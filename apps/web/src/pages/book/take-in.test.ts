@@ -239,5 +239,9 @@ describe('what a reading leaves', () => {
       '1 row changes a locked value and is left for an approver.',
     );
     expect(whatIsLeft(reading(STAND_IN_FILES.values), ['operations', 'approver'])).toBeNull();
+    expect(whatIsLeft(reading(STAND_IN_FILES.baseCases), ['operations'])).toBe(
+      '4 rows of base cases are left for the deal team.',
+    );
+    expect(whatIsLeft(reading(STAND_IN_FILES.baseCases), ['operations', 'deal_team'])).toBeNull();
   });
 });

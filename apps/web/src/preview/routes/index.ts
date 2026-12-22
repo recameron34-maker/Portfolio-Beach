@@ -98,8 +98,10 @@ import { tradeTicketRoute, tradeTicketsRoute } from './tickets.js';
 import {
   createUnderwritingCaseRoute,
   editUnderwritingCaseRoute,
+  underwritingBatchRoute,
   underwritingCaseCommandRoute,
   underwritingReadRoute,
+  underwritingWaitingRoute,
 } from './underwriting.js';
 import {
   valuationSuggestionCommandRoute,
@@ -221,8 +223,10 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   setOutlookRoute,
   valueCreationExportRoute,
   underwritingReadRoute,
+  underwritingWaitingRoute,
   createUnderwritingCaseRoute,
   editUnderwritingCaseRoute,
+  underwritingBatchRoute,
   underwritingCaseCommandRoute,
   reportPackagesRoute,
   createReportPackageRoute,

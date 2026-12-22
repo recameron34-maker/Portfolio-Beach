@@ -26,9 +26,11 @@ import {
   CLOSING_REENTERED_REASON,
   attempt,
   closingMachine,
+  dealEntryRefusal,
   dealStageMachine,
   fitFlagApplies,
   fundFitFlags,
+  isDealEntryStage,
   totalsForReader,
 } from '@pb/workflows';
 import type { ClosingState } from '@pb/workflows';
@@ -198,13 +200,16 @@ export class PipelineService {
     });
   }
 
-  /** A new deal at Sourced, led by the creator, with its first stage history row. */
+  /** A new deal at the stage it stands at, led by the creator, with its first stage history row. */
   async create(
     principal: Principal,
     requestId: string,
     body: OpportunityCreateBody,
   ): Promise<OpportunityDetail> {
     requireMoney(body.targetCommitment, 'targetCommitment');
+    const stage = body.stage ?? 'Sourced';
+    if (!isDealEntryStage(stage))
+      throw new ProblemError(422, 'workflow-precondition', dealEntryRefusal(stage));
     return this.db.run(principal, requestId, async (tx, audit) => {
       await requireTaxonomyCodes(tx, [
         { code: body.dealType, path: 'dealType' },
@@ -248,9 +253,12 @@ export class PipelineService {
             targetCommitment: body.targetCommitment ?? null,
             currency: 'USD',
             source: body.source ?? null,
+            stage,
+            note: body.note ?? null,
           },
         ],
         principal.userId,
+        this.templates,
       );
       return this.loadDetail(tx, id);
     });

@@ -29,9 +29,14 @@ describe('what an audit event says was done', () => {
     ['analytics.value_creation.read', 'Value creation opened'],
     ['report_package.file_download', 'Client package downloaded'],
     ['position_statement.create', 'Statement added'],
+    ['fund_holding_value.create', 'Figures of a fund holding added'],
+    ['fund_holding_value.supersede', 'Figures of a fund holding taken out'],
+    ['position_statement.supersede', 'Statement taken out'],
     ['quarterly_performance.promote', 'Company quarter added'],
     ['fund.create', 'Sponsor fund added'],
     ['company.keep_name', 'Company: another name for it kept'],
+    ['underwriting_case.edit', 'Base case changed'],
+    ['pacing_plan.create', 'Commitment plan added'],
   ])('%s: %s', (action, words) => {
     expect(whatWasDone(action)).toBe(words);
   });
@@ -77,6 +82,61 @@ describe('what an audit event says of a change', () => {
         ],
       }),
     ).toEqual(['Due date: none, was Mar 15, 2024', 'Applied period: 2024-Q2, was 2024-Q1']);
+  });
+
+  it('says what changed in a base case by the names of its form, and in its plan on which date', () => {
+    expect(
+      changeLines({
+        entity: 'mon.underwriting_case',
+        changes: [
+          { field: 'terms.plannedExitDate', before: '2027-05-31', after: '2028-05-31' },
+          { field: 'terms.grossMoic', before: '2.200000', after: '2.400000' },
+          { field: 'terms.grossIrr', before: '0.18000000', after: '0.16500000' },
+          { field: 'terms.sourcePage', before: '12', after: '14' },
+          { field: 'points', before: '2', after: '3' },
+          {
+            field: 'plan.revenueLtm',
+            on: '2022-12-31',
+            before: '150000000.00',
+            after: '160000000.00',
+          },
+          { field: 'plan.netDebt', on: '2022-12-31', before: null, after: '90000000.00' },
+        ],
+      }),
+    ).toEqual([
+      'Planned exit: May 31, 2028, was May 31, 2027',
+      'Gross multiple: 2.40x, was 2.20x',
+      'Gross IRR: 16.5%, was 18.0%',
+      'Source page: 14, was 12',
+      'Dates of the plan: 3, was 2',
+      'Revenue, last twelve months, on Dec 31, 2022: $160,000,000, was $150,000,000',
+    ]);
+  });
+
+  it('says what a vehicle had planned for the year', () => {
+    expect(
+      changeLines({
+        entity: 'mon.pacing_plan',
+        changes: [{ field: 'targetCommitments', before: '50000000.00', after: '60000000.00' }],
+      }),
+    ).toEqual(['Planned commitments: $60,000,000, was $50,000,000']);
+  });
+
+  it('says of which record beside it a fact is, and leaves out what is only an id', () => {
+    expect(
+      changeLines({
+        entity: 'mon.capital_notice',
+        changes: [
+          { field: 'state', before: 'Proposed', after: 'Approved' },
+          { field: 'ticket.state', before: 'Drafted', after: 'Approved' },
+          {
+            field: 'ticket.preparedBy',
+            before: '10000000-0000-4000-8000-000000000031',
+            after: '10000000-0000-4000-8000-000000000032',
+          },
+        ],
+      }),
+    ).toEqual(['State: Approved, was Proposed', 'Ticket state: Approved, was Drafted']);
   });
 });
 

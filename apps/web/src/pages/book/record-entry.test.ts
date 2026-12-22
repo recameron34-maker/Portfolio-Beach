@@ -163,6 +163,20 @@ describe('a new record in a form', () => {
     expect(values).toEqual({ investmentNumber: 'INV-0012', asOf: '2026-09-30', value: '250' });
   });
 
+  it('asks a new deal at which stage it is, and one on record no more: the pipeline moves it', () => {
+    const keysOf = (record: BookRecord | null): string[] =>
+      fieldsShown('deal', NONE, record).map((field) => field.key);
+    expect(keysOf(null).slice(-2)).toEqual(['stage', 'note']);
+    const deal: BookRecord = {
+      id: '00000000-0000-4000-8000-0000000000d1',
+      title: 'Trial Larch',
+      values: { name: 'Trial Larch', stage: 'deal_stage.passed', note: 'Priced too high' },
+      source: null,
+      updatedAt: null,
+    };
+    expect(keysOf(deal)).toEqual(keysOf(null).slice(0, -2));
+  });
+
   it('asks for a cash flow in one way, a type and an amount, and needs the amount', () => {
     const shown = fieldsShown('cash_flow', NONE, null).map((field) => field.key);
     expect(shown).toContain('flowType');
@@ -326,6 +340,31 @@ describe('the figures of a date', () => {
       values: { asOf: '2026-12-31', value: '4900000' },
       problems: {},
     });
+  });
+
+  it('are those of the whole fund where the record is what a fund holds', () => {
+    const held: BookRecord = {
+      ...holding,
+      values: {
+        fund: 'Example Growth Partners III',
+        company: 'Trial Cedar Holdings',
+        asOf: '2026-09-30',
+        cost: '120000000.00',
+        value: '180000000.00',
+        ownership: '0.62',
+        currency: 'USD',
+      },
+    };
+    expect(
+      startOf('fund_holding', standingAt('fund_holding', held, { asOf: '2026-12-31' })),
+    ).toEqual(
+      expect.objectContaining({
+        company: 'Trial Cedar Holdings',
+        cost: '',
+        value: '',
+        ownership: '',
+      }),
+    );
   });
 
   it('come back when the date does, and while no date is given', () => {

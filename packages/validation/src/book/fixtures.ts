@@ -27,6 +27,10 @@ export const LISTS: BookLists = new Map([
     'co_invest=Co-invest fund|cv=CV fund|primary_program=Primary program (fund of funds)|private_credit=Private credit vehicle|client_sma=Client separately managed account',
   ),
   list('sponsor_tier', 'core=Core relationship|active=Active|watch=Watch|new=New'),
+  list(
+    'deal_stage',
+    'sourced=Sourced|screening=Screening|prescreen=Prescreen|diligence=Diligence|ic=IC|approved=Approved|closing=Closing|closed=Closed|passed=Passed',
+  ),
   list('strategy', 'buyout=Buyout|growth=Growth|credit=Private credit|secondaries=Secondaries'),
   list(
     'sector',

@@ -5,6 +5,7 @@ import type { FundMark, StatementSource, TypedCashFlow } from '@pb/calc';
 import type { FundCommitmentRow } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { FUND_TERMS, fundTermsOf } from './fund-terms.js';
 import { loadPositionFlows, loadPositionStatements } from './loaders.js';
 import { typedFlows } from './metrics.js';
 import type { FlowRow } from './metrics.js';
@@ -168,6 +169,7 @@ export async function loadCommitments(
       sponsorFundName: schema.sponsorFund.name,
       vintage: schema.sponsorFund.vintage,
       strategy: schema.sponsorFund.strategy,
+      terms: FUND_TERMS,
       clientId: c.clientId,
       clientName: schema.client.name,
       amount: c.amount,
@@ -224,6 +226,7 @@ export async function loadCommitments(
       const row: FundCommitmentRow = {
         ...r,
         commitmentDateKnown: dateBasis === 'stated',
+        terms: fundTermsOf(r.terms),
         called: account.paidIn,
         distributed: account.distributed,
         recallable: account.recallable,

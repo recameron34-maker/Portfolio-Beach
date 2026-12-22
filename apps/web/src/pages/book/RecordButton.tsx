@@ -10,7 +10,7 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { oneRecordQuery } from './api.js';
 import { lowerFirst } from './book.js';
-import { useMay } from './may.js';
+import { useMay, useMayEnter } from './may.js';
 import type { Facts, Typed } from './record-entry.js';
 import { RecordPanel } from './RecordPanel.js';
 
@@ -47,7 +47,7 @@ export function RecordButton({
   quiet?: boolean;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
-  const mayEnter = useMay('enter');
+  const mayEnter = useMayEnter(kind);
   const [isOpen, setIsOpen] = useState(false);
   if (!mayEnter) return null;
   const words = label ?? `Add ${lowerFirst(BOOK_KIND_SPECS[kind].label)}`;
@@ -106,7 +106,7 @@ export function EditRecordButton({
   quiet?: boolean;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
-  const mayEnter = useMay('enter');
+  const mayEnter = useMayEnter(kind);
   const queryClient = useQueryClient();
   const [record, setRecord] = useState<BookRecord | null>(null);
   const find = useMutation({

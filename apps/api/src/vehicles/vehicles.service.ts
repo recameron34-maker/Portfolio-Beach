@@ -202,6 +202,8 @@ export class VehiclesService {
             currency: schema.vehicle.currency,
             closingCount: vehicleClosingCount,
             finalCloseDate: schema.vehicle.finalCloseDate,
+            investmentPeriodEnd: schema.vehicle.investmentPeriodEnd,
+            termEnd: schema.vehicle.termEnd,
             lpCommitmentsTotal: vehicleLpCommitmentTotal,
           })
           .from(schema.vehicle)

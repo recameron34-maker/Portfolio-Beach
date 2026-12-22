@@ -102,6 +102,7 @@ export function opportunityRowFixture(overrides: Partial<OpportunityRow> = {}): 
     targetCommitment: '15000000.00',
     currency: 'USD',
     stageEnteredOn: '2025-05-06',
+    broughtIn: false,
     daysInStage: 40,
     passReasonCode: null,
     investmentId: null,

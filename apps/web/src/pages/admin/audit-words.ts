@@ -1,5 +1,6 @@
 import type { AuditEventRow, BookKind } from '@pb/contracts';
 import { bookField } from '@pb/validation';
+import { formatDate } from '../../lib/format.js';
 import { valueText } from '../book/book.js';
 
 /*
@@ -35,6 +36,7 @@ const ABOUT: Record<string, string> = {
   feature_flag: 'Switch',
   fund: 'Sponsor fund',
   fund_holding: 'Fund holding',
+  fund_holding_value: 'Figures of a fund holding',
   ic_decision: 'Committee decision',
   intake: 'File',
   intake_file: 'File',
@@ -48,6 +50,7 @@ const ABOUT: Record<string, string> = {
   opportunity: 'Deal',
   'opportunity.allocations': 'Allocation of a deal',
   'opportunity.fit': 'Fit of a deal',
+  pacing_plan: 'Commitment plan',
   position_statement: 'Statement',
   quarterly_performance: 'Company quarter',
   realization_outlook: 'Realization outlook',
@@ -137,11 +140,14 @@ const WHOLE: Record<string, string> = {
   'closing.reuse': 'Closing opened again for the deal',
   'document.link': 'Document linked to what it is about',
   'documents.index': 'Documents looked for in the store',
+  // Its form was emptied of every figure: nothing newer stands in its place.
+  'fund_holding_value.supersede': 'Figures of a fund holding taken out',
   'intake.approve': 'File added to the book',
   'intake.enter': 'Form sent in',
   'intake.import': 'File received',
   'intake.reconcile': 'File compared with the book',
   'intake.revalidate': 'File checked again',
+  'position_statement.supersede': 'Statement taken out',
   'relationships.capture': 'Relationship activity taken in',
   'relationships.opt_in': 'Capture of relationship activity switched on',
   'relationships.opt_out': 'Capture of relationship activity switched off',
@@ -179,35 +185,62 @@ const FORM: Record<string, BookKind> = {
   'core.commitment': 'commitment',
   'core.investment': 'holding',
   'core.fund_holding': 'fund_holding',
+  'mon.fund_holding_value': 'fund_holding',
   'mon.cash_flow': 'cash_flow',
   'mon.valuation': 'mark',
   'mon.position_statement': 'statement',
   'mon.quarterly_performance': 'quarter',
   'mon.capital_notice': 'notice',
+  'mon.underwriting_case': 'base_case',
+  'mon.pacing_plan': 'commitment_plan',
   'rel.contact': 'contact',
   'deal.opportunity': 'deal',
 };
 
+/** The form of a line of a record that holds figures for several dates. */
+const LINE_FORM: Record<string, BookKind> = { 'mon.underwriting_case': 'base_case_year' };
+
+/** Under these names an event keeps the record's own facts together. */
+const ITS_OWN = /^(?:terms|plan)\./;
+
+/** What a form calls a fact that its record keeps under another name. */
+const ON_FORM: Record<string, string> = {
+  plannedExitDate: 'plannedExit',
+  grossMoic: 'moic',
+  grossIrr: 'irr',
+  targetCommitments: 'planned',
+};
+
+/** Facts no form asks for, in words. */
+const NO_FORM: Record<string, string> = { points: 'Dates of the plan' };
+
+const IS_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 /**
  * One line for each fact that was written over; what a new record says for the first time is on
- * the record. The ledger keeps money paid out below zero, and the type of a flow says which way it
- * went: its amount is shown as its form shows it, without the sign.
+ * the record, and an id says nothing to a reader. The ledger keeps money paid out below zero, and
+ * the type of a flow says which way it went: its amount is shown as its form shows it, without the
+ * sign.
  */
 export function changeLines({
   entity,
   changes,
 }: Pick<AuditEventRow, 'entity' | 'changes'>): string[] {
-  const kind = FORM[entity];
   return changes
-    .filter(({ before }) => before !== null)
-    .map(({ field: key, before, after }) => {
-      const field = kind === undefined ? undefined : bookField(kind, key);
+    .filter(
+      ({ before, after }) => before !== null && !IS_ID.test(before) && !IS_ID.test(after ?? ''),
+    )
+    .map(({ field: name, on, before, after }) => {
+      const key = name.replace(ITS_OWN, '');
+      const kind = (on === undefined ? FORM : LINE_FORM)[entity];
+      const field = kind === undefined ? undefined : bookField(kind, ON_FORM[key] ?? key);
+      const label = field?.label ?? NO_FORM[key] ?? sentence(spelled(key));
       const unsigned = entity === 'mon.cash_flow' && key === 'amount';
       const shown = (value: string | null): string =>
         value === null
           ? 'none'
           : valueText(field, unsigned ? value.replace(/^-/, '') : value, 'USD');
-      return `${field?.label ?? sentence(spelled(key))}: ${shown(after)}, was ${shown(before)}`;
+      return `${label}${on === undefined ? '' : `, on ${formatDate(on)}`}: ${shown(after)}, was ${shown(before)}`;
     });
 }
 

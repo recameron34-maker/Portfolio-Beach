@@ -321,9 +321,24 @@ interface WhenLine {
 }
 const NO_TYPES: ReadonlySet<string> = new Set();
 /** The kinds whose row is a figure on a day, and nothing without the two. */
-const OF_A_DAY: ReadonlySet<BookKind> = new Set(['cash_flow', 'mark', 'quarter', 'statement']);
+const OF_A_DAY: ReadonlySet<BookKind> = new Set([
+  'cash_flow',
+  'mark',
+  'quarter',
+  'statement',
+  'base_case',
+  'base_case_year',
+  'commitment_plan',
+]);
 /** The fields that say what a figure is of, and neither its day nor how much it is. */
-const NAMING: ReadonlySet<BookFieldType> = new Set(['name', 'text', 'term', 'currency', 'flag']);
+const NAMING: ReadonlySet<BookFieldType> = new Set([
+  'name',
+  'text',
+  'term',
+  'currency',
+  'country',
+  'flag',
+]);
 /** Over the whole list, and not over the rows since the last total. */
 const OF_THE_LIST = /\b(?:grand|overall|portfolio)\b/i;
 
@@ -395,7 +410,9 @@ class Sorter {
       kind === 'cash_flow' ? columns.find(({ field }) => field.key === 'amount') : undefined;
     this.flows = this.amount === undefined ? null : new FlowSums(this.flowType === null);
     this.plans = uses.flatMap(({ planned }) => planned ?? []);
-    this.isList = !BOOK_KIND_SPECS[kind].figures;
+    // The companies of a fund are a list of names until a sheet has figures of them.
+    this.isList =
+      !BOOK_KIND_SPECS[kind].figures || (kind === 'fund_holding' && this.money.length === 0);
     this.underMerge = new Set(
       mergedRanges(table.grid).flatMap(({ top, bottom }) => range(top + 1, bottom + 1)),
     );
@@ -1620,11 +1637,11 @@ class Sorter {
       wasAside = isAside;
     }
     if (blank * 2 >= rows.length) return 'mostly';
-    const { columns, kind } = this.input;
+    const { columns } = this.input;
     const comesFirst = columns.every(({ index }) => index >= column.index);
     const { type, required } = column.field;
     const isNeeded = comesFirst && type === 'name' && required === true;
-    return isNeeded && !BOOK_KIND_SPECS[kind].figures ? 'seldom' : null;
+    return isNeeded && this.isList ? 'seldom' : null;
   }
 }
 
@@ -1634,7 +1651,15 @@ const SAYS_OF_WHEN = /\b(?:as (?:of|at)|end(?:ed|ing|s)?|valued|valuation)\b/i;
 const LINES_QUOTED = 3;
 
 /** Dates that go with a row, not with what it is of. */
-const PASSING_DATES = new Set(['entryDate', 'exitDate', 'commitmentDate', 'finalCloseDate']);
+const PASSING_DATES = new Set([
+  'entryDate',
+  'exitDate',
+  'commitmentDate',
+  'finalCloseDate',
+  'investmentPeriodEnd',
+  'termEnd',
+  'plannedExit',
+]);
 const FIGURES: ReadonlySet<BookFieldType> = new Set([
   'amount',
   'signed',

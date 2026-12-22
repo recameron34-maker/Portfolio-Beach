@@ -99,6 +99,11 @@ describe('the other types', () => {
     expect(problem('count', '3.5')).toBe('Type a whole number, such as 3.');
     expect(value('currency', 'usd')).toBe('USD');
     expect(problem('currency', '$')).toBe('Type the three-letter code, such as USD.');
+    expect(value('country', 'germany')).toBe('DE');
+    expect(value('country', ' us ')).toBe('US');
+    expect(problem('country', 'Texas')).toBe(
+      'Type a country by its name or its two-letter code, such as Germany or DE.',
+    );
     expect(value('email', ' pat@example.test ')).toBe('pat@example.test');
     expect(problem('email', 'pat at example')).toBe('Type a whole email address.');
   });
@@ -135,6 +140,7 @@ describe('a value on record as a field shows it', () => {
       ['year', '2021'],
       ['count', '2'],
       ['currency', 'EUR'],
+      ['country', 'DE'],
       ['email', 'pat@example.test'],
       ['name', 'Trial Cedar Holdings'],
       ['term', 'sector.software'],
@@ -149,5 +155,6 @@ describe('a value on record as a field shows it', () => {
     expect(tidied({ type: 'amount' }, '12.5m')).toBe('12.5m');
     expect(tidied({ type: 'percent' }, '12.50%')).toBe('12.5');
     expect(tidied({ type: 'currency' }, 'usd')).toBe('USD');
+    expect(tidied({ type: 'country' }, 'uk')).toBe('United Kingdom');
   });
 });

@@ -390,6 +390,12 @@ describe('percentages and multiples', () => {
   it('refuses a share of more than the whole, and a return below minus one hundred percent', () => {
     expect(read(field('percent', { key: 'ownership' }), '120%').problem?.code).toBe('out_of_range');
     expect(read(field('percent', { key: 'ownership' }), '-5%').problem?.code).toBe('out_of_range');
+    // A fee, a share of the profit and a preferred return are shares of one too.
+    for (const key of ['managementFee', 'carriedInterest', 'preferredReturn']) {
+      expect(read(field('percent', { key }), '1.75%').value, key).toBe('0.0175');
+      expect(read(field('percent', { key }), '120%').problem?.code, key).toBe('out_of_range');
+      expect(read(field('percent', { key }), '-1%').problem?.code, key).toBe('out_of_range');
+    }
     expect(read(field('percent', { key: 'statedIrr' }), '120%').value).toBe('1.2');
     expect(read(field('percent', { key: 'statedIrr' }), '-120%').problem?.code).toBe(
       'out_of_range',
@@ -405,6 +411,11 @@ describe('percentages and multiples', () => {
     expect(styleOf('ownership', '0.125', '0.4', '1')).toBe('fraction');
     expect(styleOf('ownership', '12.5', '0.4')).toBe('points');
     expect(styleOf('ownership', '1', '1')).toBeNull();
+    // A fee of 0.75 is three quarters of a percent, or three quarters: a question, never a guess.
+    expect(styleOf('managementFee', '1.75', '0.75', '0.5')).toBe('points');
+    expect(styleOf('managementFee', '0.0175', '0.015')).toBe('fraction');
+    expect(styleOf('managementFee', '0.75', '0.5')).toBeNull();
+    expect(styleOf('carriedInterest', '0.2', '0.15')).toBe('fraction');
     expect(styleOf('statedIrr', '0.18', '1.25', '0.22', '0.31')).toBe('fraction');
     expect(styleOf('statedIrr', '18.2', '0.9', '22', '-4', '31')).toBe('points');
     expect(styleOf('statedIrr', '0.18', '22')).toBeNull();

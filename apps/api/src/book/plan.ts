@@ -1,6 +1,13 @@
 import { D } from '@pb/calc';
 import type { TieTolerances } from '@pb/calc';
-import type { BookChange, BookFinding, BookKind, BookNameChoice, BookValues } from '@pb/contracts';
+import type {
+  BookChange,
+  BookFinding,
+  BookKind,
+  BookNameChoice,
+  BookValues,
+  UnderwritingRevenueBounds,
+} from '@pb/contracts';
 import { BOOK_KIND_ORDER } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { NO_FIGURES } from './figures.js';
@@ -20,6 +27,8 @@ import {
 } from './model.js';
 import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
 import { PositionLinks } from './positions.js';
+import { BASE_CASE_PLANNERS } from './plan-base-cases.js';
+import { COMMITMENT_PLAN_PLANNERS } from './plan-commitment-plan.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
 import { NOTICE_PLANNERS } from './plan-notices.js';
 import { PARTY_PLANNERS } from './plan-parties.js';
@@ -27,7 +36,7 @@ import { POSITION_PLANNERS } from './plan-positions.js';
 import { QUARTER_PLANNERS } from './plan-quarters.js';
 import { STATED_PLANNERS } from './plan-stated.js';
 import type { OnRecord, ReaderSees } from './record.js';
-import type { SanityLimits } from './settings.js';
+import type { SanityLimits, UnusualTerms } from './settings.js';
 
 /*
  * What taking a file in would do (decision 0041, D6 to D9). Two passes over the rows: the first
@@ -78,12 +87,18 @@ export interface PlanInput {
   tie: TieTolerances;
   /** From where on the figures of a company cannot be in one unit. */
   sanity: SanityLimits;
+  /** From where on a fund's fee, its share of the profit or its preferred return is asked about. */
+  unusualTerms: UnusualTerms;
+  /** The revenue the plan of a base case may hold. */
+  revenueBounds: UnderwritingRevenueBounds;
   figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;
   /**
    * The rows being approved, by number: only they say when a position began. Every row counts
    * while a file is read and staged.
    */
   taking?: ReadonlySet<number>;
+  /** The one row is a form somebody filled in: no file says where its figures come from. */
+  isForm?: true;
 }
 
 /** How one kind is linked, and how its figures are compared once the ones on record are read. */
@@ -103,6 +118,8 @@ const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...STATED_PLANNERS,
   ...QUARTER_PLANNERS,
   ...NOTICE_PLANNERS,
+  ...BASE_CASE_PLANNERS,
+  ...COMMITMENT_PLAN_PLANNERS,
 };
 
 export interface FactOptions {

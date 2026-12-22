@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import type { BookEntryBody, BookKind, BookValues, Principal, Taxonomy } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
+import { dealStageMachine } from '@pb/workflows';
 import { standInBook } from '../pages/book/test-api.js';
 import type { StandInAnswer, StandInBook } from '../pages/book/test-api.js';
 import { taxonomyFixture } from './fixtures-pipeline.js';
@@ -33,6 +34,7 @@ export function bookTaxonomy(): Taxonomy {
       ]),
       list('notice_type', ['Capital call', 'Distribution', 'Fee notice']),
       list('valuation_method', ['Sponsor mark', 'Market multiple', 'Cost']),
+      list('deal_stage', dealStageMachine.states),
     ],
   };
 }

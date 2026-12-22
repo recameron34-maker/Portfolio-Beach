@@ -42,11 +42,12 @@ export const RESTS_ON: Record<BookNeed, readonly HeldBack[]> = {
   entry_date: ['holding_period', 'vintage', 'earlier_dates'],
   quarter: ['company_figures', 'value_creation', 'plan'],
   entry_quarter: ['value_creation', 'entry_metrics'],
-  base_case: ['plan'],
   company: ['sector', 'geography'],
   commitment_amount: ['unfunded'],
   commitment_date: ['holding_period', 'earlier_dates'],
   client_share: ['client_figures'],
+  base_case: ['plan'],
+  fund_terms: ['fund_terms'],
 };
 
 /** Whose record names what a new one is about: that of an investment, or of a commitment. */
@@ -461,14 +462,52 @@ function quarterGaps(p: PositionFacts, held: Held, asOf: string): Partial<Record
   return gaps;
 }
 
+const CASE_TERMS = ['caseDate', 'plannedExit', 'exitMultiple', 'moic', 'irr'] as const;
+
 function baseCaseGap(p: PositionFacts, held: Held): Gap | null {
   if (entryCaseOf(p.versions) !== null) return null;
-  const drafted = noCaseReason(underwritingFormOf(p.row.dealType), p.versions) === 'draft_only';
+  const form = underwritingFormOf(p.row.dealType);
+  const drafted = noCaseReason(form, p.versions) === 'draft_only';
   return gapOf(held, {
     why: drafted ? 'A draft of it waits for a second person to confirm it.' : null,
     holdsBack: ['plan'],
-    record: null,
+    // The book has no row for the case of a loan: its own page has the form.
+    record:
+      drafted || form !== 'equity'
+        ? null
+        : { kind: 'base_case', id: null, holder: held.holder, known: {}, missing: CASE_TERMS },
   });
+}
+
+/**
+ * Each fund with a commitment that has none of its terms on record. One of them is enough: what
+ * else a fund charges, or whether it has a preferred return at all, its documents may not say.
+ */
+function fundTerms(commitments: readonly LoadedCommitment[]): { of: number; gaps: Gap[] } {
+  const funds = new Map<string, FundCommitmentRow[]>();
+  for (const { row } of commitments)
+    funds.set(row.sponsorFundId, [...(funds.get(row.sponsorFundId) ?? []), row]);
+  const gaps = [...funds].flatMap(([id, rows]): Gap[] => {
+    const [{ terms, sponsorFundName: name }] = rows as [FundCommitmentRow];
+    if (Object.values(terms).some((term) => term !== null)) return [];
+    return [
+      {
+        about: {
+          investmentId: null,
+          commitmentId: null,
+          number: null,
+          name,
+          vehicleName: listed([...new Set(rows.map(({ vehicleName }) => vehicleName))]),
+          clientName: null,
+          since: null,
+        },
+        why: null,
+        holdsBack: ['fund_terms'],
+        record: { kind: 'fund', id, missing: Object.keys(terms) },
+      },
+    ];
+  });
+  return { of: funds.size, gaps };
 }
 
 function companyGap({ row }: PositionFacts, held: Held): Gap | null {
@@ -574,7 +613,6 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
     entry_date: { of: direct.length, gaps: direct.map((one) => entryDateGap(one.p, one.held)) },
     quarter: { of: reporting.length, gaps: quarters.map((gaps) => gaps.quarter) },
     entry_quarter: { of: reporting.length, gaps: quarters.map((gaps) => gaps.entry_quarter) },
-    base_case: { of: planned.length, gaps: planned.map((one) => baseCaseGap(one.p, one.held)) },
     company: { of: companies.length, gaps: companies.map((one) => companyGap(one.p, one.held)) },
     commitment_amount: { of: commitments.length, gaps: [] },
     commitment_date: {
@@ -585,6 +623,8 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
       of: asked.length,
       gaps: asked.map((share) => (share.ownershipPct === null ? shareGap(share) : null)),
     },
+    base_case: { of: planned.length, gaps: planned.map((one) => baseCaseGap(one.p, one.held)) },
+    fund_terms: fundTerms(commitments),
   };
   return BOOK_NEEDS.map((need) => ({
     need,

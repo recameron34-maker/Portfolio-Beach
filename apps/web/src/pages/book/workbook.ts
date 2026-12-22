@@ -47,23 +47,8 @@ function cellOf(field: BookField, value: string | null): StyledCell {
   return { t: 'number', v: value, style };
 }
 
-/**
- * Headings of that workbook that no field takes yet. They stay at the end of their sheet, with
- * nothing under them, so its columns are the same ones.
- */
-const LATER: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
-  vehicle: ['Investment period end', 'Term end'],
-  fund: [
-    'Management fee',
-    'Carried interest',
-    'Preferred return',
-    'Investment period end',
-    'Term end',
-  ],
-  company: ['Head office city', 'Head office country'],
-  fund_holding: ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
-  deal: ['Stage'],
-};
+/** Fields that workbook has no column for. A sheet gets one where a record of it holds such a field. */
+const NOT_ASKED: Readonly<Partial<Record<BookKind, readonly string[]>>> = { deal: ['note'] };
 
 const NARROWEST = 16;
 /** Wide enough for its heading, in characters. */
@@ -75,7 +60,7 @@ function widthOf(field: BookField): number {
       ? 30
       : LONG_TEXTS.has(field.key)
         ? 50
-        : field.type === 'text' || field.type === 'term'
+        : field.type === 'text' || field.type === 'term' || field.type === 'country'
           ? 24
           : NARROWEST;
   return Math.max(holds, headingWidth(field.label));
@@ -95,24 +80,25 @@ function sheetOf(
   over: string,
   lines: readonly StyledCell[][],
 ): StyledSheetInput {
-  const later = LATER[kind] ?? [];
   return {
     name: BOOK_KIND_SPECS[kind].plural,
-    columnWidths: [...columns.map(widthOf), ...later.map(headingWidth)],
+    columnWidths: columns.map(widthOf),
     frozenRows: FROZEN_ROWS,
     rows: [
       [{ t: 'text', v: over, style: 'note' }],
-      [...columns.map(({ label }) => label), ...later].map((v) => ({
-        t: 'text',
-        v,
-        style: 'header',
-      })),
+      columns.map(({ label }) => ({ t: 'text', v: label, style: 'header' })),
       ...lines,
     ],
   };
 }
 const columnsOf = (kind: BookKind, records: readonly Pick<BookRecord, 'values'>[]): BookField[] =>
-  fieldsUsed(kind, records).map((field) => headed(kind, field));
+  fieldsUsed(kind, records)
+    .filter(
+      ({ key }) =>
+        NOT_ASKED[kind]?.includes(key) !== true ||
+        records.some(({ values }) => (values[key] ?? null) !== null),
+    )
+    .map((field) => headed(kind, field));
 
 export const bookSheets = (onRecord: OnRecord): StyledSheetInput[] =>
   BOOK_KIND_ORDER.map((kind) => {

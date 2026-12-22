@@ -43,6 +43,7 @@ import {
   plural,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { fundEnds } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
@@ -50,6 +51,7 @@ import {
   COMMITMENT_RETURNS,
   CommitmentFigures,
   CommitmentHeads,
+  FundTermsLines,
 } from '../capital/commitment-figures.js';
 import {
   openReasons,
@@ -397,6 +399,7 @@ function FundCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode
                         <span>{c.vintage ?? MISSING}</span>
                         <span>{labelOf(c.strategy)}</span>
                       </span>
+                      <FundTermsLines terms={c.terms} asOf={vehicle.asOf} />
                     </td>
                     <CommitmentFigures row={c} />
                   </tr>
@@ -526,6 +529,9 @@ export function VehicleDetailPage(): ReactNode {
             <span>{v.currency}</span>
             {v.closingCount === 0 ? null : <span>{closingsLabel(v.closingCount)}</span>}
             <span>{finalCloseLabel(v.finalCloseDate)}</span>
+            {fundEnds(v, v.asOf).map((end) => (
+              <span key={end}>{end}</span>
+            ))}
             <span>As of {formatDate(v.asOf)}</span>
           </span>
         }

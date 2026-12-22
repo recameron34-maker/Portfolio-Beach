@@ -293,6 +293,34 @@ describe('vehicle detail', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
+  it('says when it stops investing and when it ends, beside the terms of the funds it is in', async () => {
+    params.id = VS_ID.vehiclePrimary;
+    const [first] = primaryProgramFixture().fundCommitments;
+    mockApi({
+      [vehiclePath(VS_ID.vehiclePrimary)]: ok(
+        primaryProgramFixture({
+          investmentPeriodEnd: '2025-09-30',
+          termEnd: '2031-03-31',
+          fundCommitments: [
+            {
+              ...first!,
+              terms: { ...first!.terms, managementFee: '0.015', termEnd: '2025-03-31' },
+            },
+          ],
+        }),
+      ),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    const banner = await screen.findByTestId('vehicle-banner');
+    expect(
+      within(banner).getByText('Investment period ends Sep 30, 2025, in 3 months'),
+    ).toBeInTheDocument();
+    expect(within(banner).getByText('Term ends Mar 31, 2031')).toBeInTheDocument();
+    const row = rowWith(screen.getByRole('table', { name: 'Fund commitments' }), 'Kelpwood Fund I');
+    expect(within(row).getByText('1.5% fee')).toBeInTheDocument();
+    expect(within(row).getByText('Term ended Mar 31, 2025')).toBeInTheDocument();
+  });
+
   it('counts closings only where one is on record', async () => {
     params.id = VS_ID.vehiclePrimary;
     mockApi({

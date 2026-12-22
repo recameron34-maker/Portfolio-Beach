@@ -128,10 +128,19 @@ describe('contracts', () => {
     expect(ok.data?.reported).toBeNull();
   });
 
-  it('carries a head office whole or as null, on the globe, with a two-letter country', () => {
+  it('carries a head office on the globe, or says why it is not on the map', () => {
     const hq = { city: 'Austin', country: 'US', latitude: 30.2672, longitude: -97.7431 };
-    expect(companyHq.safeParse(hq).success).toBe(true);
+    // An answer recorded before the reason travelled reads as one that is on the map.
+    expect(companyHq.parse(hq)).toEqual({ ...hq, unplaced: null });
     expect(investmentSummary.shape.hq.safeParse(null).success).toBe(true);
+    const nowhere = { ...hq, latitude: null, longitude: null };
+    for (const good of [
+      { ...nowhere, unplaced: 'city_not_listed' },
+      { ...nowhere, unplaced: 'several_cities' },
+      { ...nowhere, city: null, unplaced: 'no_city' },
+      { ...nowhere, country: null, unplaced: 'no_country' },
+    ])
+      expect(companyHq.safeParse(good).success, JSON.stringify(good)).toBe(true);
     for (const bad of [
       { ...hq, city: '' },
       { ...hq, country: 'usa' },
@@ -140,6 +149,10 @@ describe('contracts', () => {
       { ...hq, longitude: -180.5 },
       { ...hq, latitude: '30.2672' },
       { city: 'Austin', country: 'US' },
+      nowhere,
+      { ...hq, longitude: null },
+      { ...hq, unplaced: 'several_cities' },
+      { ...nowhere, city: null, country: null, unplaced: 'no_city' },
     ])
       expect(companyHq.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     expect(investmentSummary.shape.hq.safeParse(undefined).success).toBe(false);

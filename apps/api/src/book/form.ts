@@ -4,7 +4,8 @@ import { opensAloneInForm } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { ProblemError } from '../common/problem.js';
 import { FLOW_FIELDS } from './flows.js';
-import { FIGURE_KINDS, NAMING } from './model.js';
+import { NAMING, POSITION_FIGURES } from './model.js';
+import { HELD_FIGURES } from './plan-held.js';
 import type { RowInput } from './plan.js';
 import { STATED_FIGURES } from './stated.js';
 import { checkValues, missingFrom } from './values.js';
@@ -24,8 +25,9 @@ export interface Form {
   held: BookValues | null;
 }
 
-/** Kept with the date they were stated at and not with the position (mon.position_statement). */
+/** Kept with the date they were stated at and not with the record (mon.position_statement, mon.fund_holding_value). */
 const isDated = (kind: BookKind, field: string): boolean =>
+  (kind === 'fund_holding' && HELD_FIGURES.has(field)) ||
   (kind === 'holding' && (field === 'note' || STATED_FIGURES.has(field))) ||
   (kind === 'commitment' &&
     field !== 'committed' &&
@@ -56,7 +58,7 @@ export function rowOfForm(
       : another && isDated(kind, field)
         ? null
         : value;
-  if (FIGURE_KINDS.has(kind)) nameAnew(values, given);
+  if (POSITION_FIGURES.has(kind)) nameAnew(values, given);
   // What the record itself lacks is no fault of the form, unless the form is there to add it.
   const lacked = new Set(another ? [] : lacks(held).map((f) => f.message));
   const missing = lacks(values, checked.findings);

@@ -635,6 +635,28 @@ describe('commitments and unfunded', () => {
     expect(committed('Kelpwood Fund I')).toHaveTextContent(/^\$25\.0MMar 31, 2015$/);
   });
 
+  it('says under each fund what it charges and when it ends, and nothing where that is not on record', async () => {
+    const list = commitmentListFixture();
+    const [first, second] = list.items;
+    if (first === undefined || second === undefined) throw new Error('fixture has no commitments');
+    list.items[0] = {
+      ...first,
+      terms: { ...first.terms, managementFee: '0.0175', investmentPeriodEnd: '2024-12-31' },
+    };
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const lines = (name: string): (string | null)[] =>
+      [...within(table).getByText(name).closest('td')!.querySelectorAll('.pb-cell-sub')]
+        .slice(1)
+        .map((line) => line.textContent);
+    expect(lines(first.sponsorFundName)).toEqual([
+      '1.75% fee',
+      'Investment period ended Dec 31, 2024',
+    ]);
+    expect(lines(second.sponsorFundName)).toEqual([]);
+  });
+
   it('filters by vehicle, dropping the client column and the all-vehicle total', async () => {
     mockApi({ [COMMITMENTS]: ok(commitmentListFixture()) });
     renderWithQuery(<CommitmentsPage />);

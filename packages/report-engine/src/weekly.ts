@@ -430,7 +430,8 @@ function stageTotals(lines: readonly WeeklyPipelineLine[]): WeeklyPipelineStage[
  * The pipeline section: the deals as their reader reads them, each in the stage it was in on
  * the as-of date (stageOnDate). A deal received after that date is not in it. A live deal is a
  * line with its days in stage, against the aging config gives its stage; a deal settled in the
- * days of `activityDays` that end on the as-of date is a move. Every live stage is counted and
+ * days of `activityDays` that end on the as-of date is a move, and one brought in as settled only
+ * when it was received in them. Every live stage is counted and
  * its recorded targets added up per currency; a target not recorded stays missing and is
  * counted as such. Throws for a live stage config gives no aging (rule 9).
  */
@@ -480,11 +481,15 @@ export function buildWeeklyPipeline<S extends string>(
     }
     if (compareIso(on.enteredOn, before) <= 0) continue;
     const index = lastMoveBy(record.moves, asOf);
+    const fromStage = record.moves[index]?.fromStage ?? null;
+    // Brought in as settled: by then it was, and since when nobody said. It is of these days only
+    // when it came to us in them.
+    if (fromStage === null && compareIso(record.receivedDate, before) <= 0) continue;
     // The reason on record is this settlement's only while no move has come after it.
     const current = index === record.moves.length - 1;
     moves.push({
       ...names,
-      fromStage: record.moves[index]?.fromStage ?? null,
+      fromStage,
       toStage: on.stage,
       movedOn: on.enteredOn,
       passReason: current ? record.passReasonLabel : null,

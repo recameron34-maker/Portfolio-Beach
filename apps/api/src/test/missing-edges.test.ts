@@ -305,7 +305,8 @@ describe('what a position needs that is new, sold or half known', () => {
 
 describe('what a commitment needs', () => {
   it('has what a statement says, a call of nothing among it', () => {
-    expect(needsOf(data, FUND_THREE)).toEqual([]);
+    // Nothing that a figure waits for: what is left is only useful.
+    expect(needsOf(data, FUND_THREE)).toEqual(['fund_terms']);
     expect(itemOf(data, 'payments', FUND_SIX)).toMatchObject({
       why: 'No payment is on record.',
       holdsBack: ['paid_in', 'received', 'multiple', 'irr', 'holding_period', 'unfunded'],
@@ -315,7 +316,7 @@ describe('what a commitment needs', () => {
       kind: 'statement',
       missing: ['asOf', 'value', 'paidIn', 'distributions'],
     });
-    expect(needsOf(data, FUND_SIX)).toEqual(['payments', 'value']);
+    expect(needsOf(data, FUND_SIX)).toEqual(['payments', 'value', 'fund_terms']);
   });
 
   it('completes the statement that leaves out what was received', async () => {

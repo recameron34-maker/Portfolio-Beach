@@ -8,6 +8,7 @@ import {
   FIRST_ON_RECORD,
   beginning,
   entityName,
+  factNow,
   finding,
   hasError,
   holderName,
@@ -71,6 +72,9 @@ const CO_INVESTMENT = 'deal_type.co_invest_equity';
 /** The deal type of an investment nobody names one for: its vehicle's own, else a co-investment. */
 export const dealTypeIn = (vehicleType: Text): string =>
   DEAL_TYPE_OF[vehicleType ?? ''] ?? CO_INVESTMENT;
+/** What kind of deal an investment is, as the rows of the file leave it. */
+export const dealTypeNow = (position: Position): string =>
+  factNow(position, 'dealType') ?? dealTypeIn(factNow(position.vehicle, 'vehicleType'));
 
 export function finishRows(plan: Plan): Planned {
   const { taking, record, sees } = plan.input;
@@ -320,11 +324,15 @@ function pointTo(entity: Entity, field: string, party: Party | null): void {
 const fieldOr = (row: DraftRow, field: string, name: string): string =>
   bookField(row.kind, field) === undefined ? name : field;
 
-/** The type nobody gives: a program of fund commitments while no row shows the vehicle holding a company itself. */
+/**
+ * The type nobody gives: a program of fund commitments while no row shows the vehicle holding a
+ * company itself. What a vehicle plans to commit is planned for funds.
+ */
 function vehicleNeeds(rows: readonly DraftRow[], vehicle: Party, row: DraftRow): void {
   if ((vehicle.facts.vehicleType ?? null) !== null) return;
+  const plans = row.kind === 'commitment_plan';
   const program =
-    row.subject?.kind === 'commitment' &&
+    (plans || row.subject?.kind === 'commitment') &&
     !rows.some(
       (other) =>
         !hasError(other) &&
@@ -333,7 +341,7 @@ function vehicleNeeds(rows: readonly DraftRow[], vehicle: Party, row: DraftRow):
     );
   vehicle.facts.vehicleType = program ? 'vehicle_type.primary_program' : 'vehicle_type.co_invest';
   const as = program
-    ? 'a primary program, because what it holds is a commitment to a fund'
+    ? `a primary program, because what it ${plans ? 'plans' : 'holds'} is a commitment to a fund`
     : 'a co-investment vehicle';
   finding(
     row,
@@ -412,7 +420,10 @@ function currencyTaken(plan: Plan, rows: readonly DraftRow[]): BookFinding[] {
     (row) =>
       BOOK_KIND_SPECS[row.kind].figures &&
       bookField(row.kind, 'currency') !== undefined &&
-      (row.values.currency ?? null) === null,
+      (row.values.currency ?? null) === null &&
+      // The companies of a fund are names alone, in no currency, until a row has an amount of one.
+      (row.kind !== 'fund_holding' ||
+        ['cost', 'value'].some((field) => (row.values[field] ?? null) !== null)),
   ).length;
   if (silent === 0) return [];
   const { currency } = plan.input;
@@ -455,6 +466,7 @@ function gatherWalls(plan: Plan, row: DraftRow): void {
       sponsor(entity.fund.sponsor);
     } else if (entity.kind === 'sponsor') sponsor(entity);
     else if (entity.kind === 'company') plan.parties.behindWalls(entity).forEach(position);
+    else if (entity.kind === 'base_case') position(entity.position);
     else if (entity.kind === 'fund' || entity.kind === 'contact') sponsor(entity.sponsor);
     else if (entity.kind === 'deal') {
       sponsor(entity.sponsor);

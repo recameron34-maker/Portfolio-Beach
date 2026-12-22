@@ -28,6 +28,7 @@ import {
   isBookKind,
   isFigure,
   lowerFirst,
+  mayEnterKind,
   toldColumns,
   valueText,
 } from './book.js';
@@ -171,7 +172,7 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
   } = useRowKeys(records.map((record) => record.id));
   const shown = records.length;
 
-  const mayEnter = canUse(roles, 'enter');
+  const mayEnter = mayEnterKind(roles, kind);
   const isSearching = typed.trim() !== sought || list.isPlaceholderData;
   const isEmpty = !list.isPending && !list.isError && shown === 0 && sought === '';
   const add = <RecordButton kind={kind} primary onSaid={log.record} />;

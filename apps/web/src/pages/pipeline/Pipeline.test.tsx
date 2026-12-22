@@ -217,6 +217,7 @@ describe('pipeline board', () => {
       'href',
       `/pipeline/${OPP_ID.passed}`,
     );
+    expect(within(row).queryByText(/^By /)).toBeNull();
     expect(within(log).getByText('1 of 1 passed deal')).toBeInTheDocument();
     expect(asked.at(-1)).toBe('?limit=200&stage=Passed');
 
@@ -259,6 +260,27 @@ describe('pipeline board', () => {
     await userEvent.click(within(log).getByRole('button', { name: 'Clear search' }));
     await waitFor(() => expect(asked.at(-1)).toBe('?limit=200&stage=Passed'));
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('gives a deal brought in as passed the day by which it had been, never a day it was passed', async () => {
+    mockApi(
+      routes(['viewer'], {
+        '/api/v1/opportunities': () =>
+          ok(
+            opportunityPageFixture(
+              opportunityBoardRows()
+                .filter((r) => r.stage === 'Passed')
+                .map((r) => ({ ...r, broughtIn: true })),
+            ),
+          ),
+      }),
+    );
+    renderWithQuery(<PipelinePage />);
+    const row = await screen.findByTestId(`pass-log-row-${OPP_ID.passed}`);
+    expect(within(row).getByText('By Nov 18, 2024')).toHaveAttribute(
+      'title',
+      'Already at Passed when it was recorded here on Nov 18, 2024',
+    );
   });
 
   it('says so when no deal has been passed', async () => {

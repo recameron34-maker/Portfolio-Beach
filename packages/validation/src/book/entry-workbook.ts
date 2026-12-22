@@ -28,26 +28,11 @@ export const SECOND_WAY: Readonly<Partial<Record<BookKind, readonly string[]>>> 
 };
 
 const EXPLAINS = ['Read me', 'Field guide', 'Lists'];
-/** Columns of the workbook given out on 2026-12-22 that no kind has a field for yet. */
-const LATER_COLUMNS: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
-  vehicle: ['Investment period end', 'Term end'],
-  fund: [
-    'Management fee',
-    'Carried interest',
-    'Preferred return',
-    'Investment period end',
-    'Term end',
-  ],
-  company: ['Head office city', 'Head office country'],
-  fund_holding: ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
-  deal: ['Stage'],
-};
+/** Columns of a workbook given out that no kind has a field for yet. Those of 2026-12-22 all have one. */
+const LATER_COLUMNS: Readonly<Partial<Record<BookKind, readonly string[]>>> = {};
 const INVESTMENT = 'Investment number|Company|Vehicle';
 /** Its sheets that no kind stands for yet, with their headings. */
 const LATER_SHEETS: Readonly<Record<string, string>> = {
-  'Base cases': `${INVESTMENT}|Case date|Planned exit|Exit multiple|Gross multiple|Gross IRR|Currency|Note`,
-  'Base case years': `${INVESTMENT}|Case date|Period end|Revenue, last twelve months|EBITDA, last twelve months|Net debt|Currency`,
-  'Commitment plan': 'Vehicle|Year|Planned commitments|Currency',
   'Exchange rates': 'Date|Currency|US dollars for one unit|Note',
   Securities: `${INVESTMENT}|Class|Type|Terms from|Shares held|Cost|Cost per share|Issue price|Rank in a sale|Liquidation preference|Preference on|Participation|Participation cap|Dividend or interest rate|Cumulative|Dividend form|Compounding|Accrues from|Convertible|Conversion price|Conversion ratio|Accrued on conversion|Anti-dilution|Exercise price|Expiry|Maturity|Votes per share|Shares outstanding|Currency|Note`,
   'Security rights': `${INVESTMENT}|Class|Right|Summary|Changes who is paid what|Note`,

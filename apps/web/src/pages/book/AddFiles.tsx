@@ -27,6 +27,7 @@ import {
   leftWords,
   notInBook,
   readingSentence,
+  readyRows,
   thingsToSettle,
 } from './book.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
@@ -163,8 +164,7 @@ function lineOf(
   const things = thingsToSettle(reading, file.choices);
   if (reading.rows.length === 0 && things === 0)
     return line('bad', 'No rows read', words, { open: 'See how it was read' });
-  const { rows, forApprover } = addable(reading.rows, roles);
-  const ready = rows.length + forApprover.length;
+  const ready = readyRows(addable(reading.rows, roles));
   const open = things + ready === 0 ? 'See the rows' : look;
   if (things > 0)
     return line('watch', things === 1 ? '1 thing to settle' : `${things} things to settle`, words, {
@@ -273,8 +273,7 @@ function hasWork(
   roles: readonly string[],
 ): boolean {
   if (status !== 'held' || taking !== null || reading === null) return false;
-  const { rows, forApprover } = addable(reading.rows, roles);
-  return rows.length + forApprover.length + thingsToSettle(reading, choices) > 0;
+  return readyRows(addable(reading.rows, roles)) + thingsToSettle(reading, choices) > 0;
 }
 
 /** The files added on this page, each with what it is and what it needs. */

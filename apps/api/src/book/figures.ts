@@ -13,7 +13,7 @@ import type {
   StatementOnRecord,
   ValueOnRecord,
 } from './model.js';
-import { FIGURE_KINDS, positionOf } from './model.js';
+import { POSITION_FIGURES, positionOf } from './model.js';
 import type { RowInput } from './plan.js';
 import { plain } from './record.js';
 
@@ -86,7 +86,7 @@ export async function loadFigureHolders(
 ): Promise<ReadonlyMap<string, string>> {
   const holders = new Map<string, string>();
   const forms = rows.flatMap(({ kind, recordId = null }) =>
-    recordId !== null && FIGURE_KINDS.has(kind) ? [{ kind, recordId }] : [],
+    recordId !== null && POSITION_FIGURES.has(kind) ? [{ kind, recordId }] : [],
   );
   if (forms.length === 0) return holders;
   await asSystemActor(

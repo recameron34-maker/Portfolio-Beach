@@ -341,6 +341,41 @@ export const positionStatement = mon.table('position_statement', {
   ...standardColumns,
 });
 
+/**
+ * What a sponsor's fund states of one company it holds at a date: the whole fund's cost, value and
+ * share, never ours (migration 0057, decision 0041 D22). A restatement supersedes the row.
+ */
+export const fundHoldingValue = mon.table('fund_holding_value', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  sponsorFundId: uuid('sponsor_fund_id').notNull(),
+  portfolioCompanyId: uuid('portfolio_company_id').notNull(),
+  asOf: date('as_of').notNull(),
+  currency: char('currency', { length: 3 }).notNull().default('USD'),
+  cost: money('cost'),
+  value: money('value'),
+  ownership: numeric('ownership', { precision: 12, scale: 8 }),
+  status: text('status').notNull().default('record_status.draft'),
+  ...lineageColumns,
+  ...approvalColumns,
+  ...standardColumns,
+});
+
+/**
+ * What a vehicle plans to commit to funds of one vintage year (migration 0059, docs/08 section 14,
+ * decision 0041 D22). A year planned at nothing is zero; a changed plan supersedes the row.
+ */
+export const pacingPlan = mon.table('pacing_plan', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  vehicleId: uuid('vehicle_id').notNull(),
+  year: integer('year').notNull(),
+  targetCommitments: money('target_commitments').notNull(),
+  currency: char('currency', { length: 3 }).notNull().default('USD'),
+  status: text('status').notNull().default('record_status.draft'),
+  ...lineageColumns,
+  ...approvalColumns,
+  ...standardColumns,
+});
+
 export const realizationOutlook = mon.table('realization_outlook', {
   id: uuid('id').primaryKey().defaultRandom(),
   investmentId: uuid('investment_id').notNull().unique(),

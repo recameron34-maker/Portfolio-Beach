@@ -1,6 +1,6 @@
 import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
-import { bookFieldsOf, normalizeName } from '@pb/validation';
+import { normalizeName } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount, joinList } from '../common/format.js';
@@ -25,7 +25,7 @@ import type { Commitment, DraftRow, Entity, Holder, Party, Position, Text } from
 import { fundSponsor } from './plan-parties.js';
 import type { FactOptions, KindPlanner, Plan } from './plan.js';
 import { PositionLinks } from './positions.js';
-import { STATED_FIGURES, compareStated, noteStays } from './stated.js';
+import { STATED_FIGURES, compareStated, dateOfFigures } from './stated.js';
 
 /*
  * The rows that say what the vehicles hold and what they committed to funds: a schedule of
@@ -546,28 +546,7 @@ function compareCommitment(plan: Plan, row: DraftRow): void {
   plan.countsOnce(row, commitment, asOf, STATED_FIGURES);
 }
 
-/* ---- The date its figures are of ---- */
-
-/** Figures belong to a date: without one they cannot be kept, and the row says which are waiting for it. */
-function dateOfFigures(row: DraftRow, except: readonly string[] = []): Text {
-  const asOf = row.values.asOf ?? null;
-  if (asOf !== null) return asOf;
-  const given = bookFieldsOf(row.kind).filter(
-    ({ key }) =>
-      STATED_FIGURES.has(key) && !except.includes(key) && (row.values[key] ?? null) !== null,
-  );
-  if (row.findings.some((f) => f.field === 'asOf' && f.severity === 'error')) return null;
-  if (given.length > 0)
-    finding(
-      row,
-      'error',
-      'missing',
-      `As of is missing: ${joinList(given.map((f) => f.label.toLowerCase()))} ${given.length === 1 ? 'is' : 'are'} for a date. Give it here, or once for the whole sheet.`,
-      'asOf',
-    );
-  else if ((row.values.note ?? null) !== null) noteStays(row);
-  return null;
-}
+/* ---- Dates that cannot be right ---- */
 
 /** A figure from before the day somebody says the position began: one of the two dates is a slip. */
 export function beforeItBegan(row: DraftRow, holder: Holder, date: string, field: string): void {

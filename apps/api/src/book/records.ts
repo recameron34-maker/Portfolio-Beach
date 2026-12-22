@@ -15,6 +15,7 @@ import type { BookLists } from '@pb/validation';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { FIGURE_RECORDS } from './records-figures.js';
 import { PARTY_RECORDS } from './records-parties.js';
+import { PLAN_RECORDS } from './records-plans.js';
 import { POSITION_RECORDS } from './records-positions.js';
 import type { Text } from './model.js';
 import { pageOf } from './paper.js';
@@ -45,6 +46,8 @@ export interface RecordRow {
   otherwise?: string;
   /** The row of the file it came from, when its table keeps that (staged.ts): one row may give several figures. */
   locator?: Text;
+  /** Said beside where it came from, of a record that is not in force yet. */
+  standing?: string;
 }
 
 /** The part of a kind's query that is the same for every kind. */
@@ -58,7 +61,7 @@ export type Ask = (list: { sort: SQL; id: PgColumn; names: readonly (PgColumn | 
 export type RecordsOf = (tx: Tx, ask: Ask) => Promise<RecordRow[]>;
 
 const RECORDS: ReadonlyMap<string, RecordsOf> = new Map(
-  Object.entries({ ...PARTY_RECORDS, ...POSITION_RECORDS, ...FIGURE_RECORDS }),
+  Object.entries({ ...PARTY_RECORDS, ...POSITION_RECORDS, ...FIGURE_RECORDS, ...PLAN_RECORDS }),
 );
 
 /** The records of a kind that answer what is asked; none for a kind no part of the book lists. */
@@ -172,13 +175,14 @@ async function toRecords(
   lists: BookLists,
 ): Promise<BookRecord[]> {
   const sources = await sourcesOf(tx, rows);
-  return rows.map(({ id, updatedAt, values: given }) => {
+  return rows.map(({ id, updatedAt, values: given, standing }) => {
     const values = everyField(kind, given);
+    const source = sources.get(id) ?? null;
     return {
       id,
       title: titleOf({ kind, subject: null, holders: [], values }, lists),
       values,
-      source: sources.get(id) ?? null,
+      source: standing === undefined ? source : `${source ?? 'No source is named'} (${standing})`,
       updatedAt: updatedAt.toISOString(),
     };
   });

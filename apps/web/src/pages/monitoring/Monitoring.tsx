@@ -39,6 +39,7 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
+import { waitingCasesQuery } from '../deal/underwriting-api.js';
 import {
   ageLabel,
   approvalTone,
@@ -58,6 +59,7 @@ import {
   quarterLabel,
   thresholdsLine,
 } from './monitoring.js';
+import { WaitingCases } from './WaitingCases.js';
 import './monitoring.css';
 
 function Tiles({ counts }: { counts: MonitoringBoard['counts'] }): ReactNode {
@@ -301,7 +303,8 @@ function BoardPostmark({
  * under the Portfolio tabs. The quarter and the as-of day are the API's unless the reader picks
  * them; the rows are what the reader's row-level security allows, so a walled position is absent
  * for a non-member, never counted. The export is the same rows as CSV, fetched with the reader's
- * credential and offered as a file.
+ * credential and offered as a file. The base cases that wait for a second person come first: they
+ * are the one thing here that asks something of the reader.
  */
 export function MonitoringPage(): ReactNode {
   const [period, setPeriod] = useState<string | undefined>(undefined);
@@ -312,6 +315,9 @@ export function MonitoringPage(): ReactNode {
     ...(asOfInput !== null && isAsOfDate(asOfInput) ? { asOf: asOfInput.trim() } : {}),
   };
   const board = useQuery({ ...monitoringBoardQuery(filters), placeholderData: keepPreviousData });
+  // Read with the board, so that the page comes as one: the list over it would push it down later.
+  // One that could not be read is no reason to wait, also while it is asked for again.
+  const { isFetched: isListRead } = useQuery(waitingCasesQuery());
   // The quarters a reader may pick span the positions held, from the earliest entry to the as-of
   // day. The board answers for every position held on a quarter end, those since exited included,
   // so the picker reads the whole list the reader may see, paged to its end: one page ordered by
@@ -332,7 +338,7 @@ export function MonitoringPage(): ReactNode {
     mutationFn: (f: MonitoringBoardFilters) => fetchMonitoringExport(f),
   });
 
-  if (board.isPending) return <PageSkeleton tiles={6} rows={8} />;
+  if (board.isPending || !isListRead) return <PageSkeleton tiles={6} rows={8} />;
 
   const data = board.data;
   const exportCsv = (): void => {
@@ -375,6 +381,7 @@ export function MonitoringPage(): ReactNode {
         }
       />
       <TabNav label="Portfolio" items={PORTFOLIO_TABS} />
+      <WaitingCases />
       {board.isError || data === undefined ? (
         <UnavailableState
           card

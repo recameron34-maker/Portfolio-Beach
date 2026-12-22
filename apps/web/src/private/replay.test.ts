@@ -1,4 +1,4 @@
-import { ROUTES, staleRowVersionDetail } from '@pb/contracts';
+import { ROUTES, staleRowVersionDetail, underwritingBatchBody } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
 import type { EngineRequest, EngineResponse } from './engine.js';
 import { decidesOn, noteIds, putOnTop, withNewIds } from './replay.js';
@@ -156,10 +156,14 @@ describe('the records a request decides about', () => {
       // Their pages send the row version they show, so the API refuses a changed one itself.
       'PATCH /api/v1/underwriting-cases/{id}',
       'POST /api/v1/underwriting-cases/{id}/commands',
+      'POST /api/v1/underwriting-cases/batch-commands',
       'POST /api/v1/disclosures/{id}/commands',
       'POST /api/v1/approved-statistics/{id}/commands',
     ]);
-    expect(unread.every((route) => route.ifMatch !== undefined)).toBe(true);
+    // In a header, or for several at once beside the id of each.
+    const named = ({ ifMatch, body }: (typeof ROUTES)[number]): boolean =>
+      ifMatch !== undefined || body === underwritingBatchBody;
+    expect(unread.every(named)).toBe(true);
   });
 });
 

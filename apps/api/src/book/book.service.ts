@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { AdapterSet, DocumentRef, Principal } from '@pb/adapters';
-import { base64Chars, canonicalJson, documentFileEnding } from '@pb/contracts';
+import { base64Chars, canonicalJson, documentFileEnding, mayRecordKind } from '@pb/contracts';
 import type {
   BookCommandBody,
   BookEntryBody,
@@ -14,6 +14,7 @@ import type {
   BookRecordList,
   BookSheet,
   BookUploadBody,
+  DiligenceTemplates,
   IntakeFile,
   StagingState,
 } from '@pb/contracts';
@@ -24,7 +25,7 @@ import { attempt, stagingMachine } from '@pb/workflows';
 import { updateEach } from '../common/batch.js';
 import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
-import { ADAPTERS, BOOK_READER, DEFINITIONS } from '../common/tokens.js';
+import { ADAPTERS, BOOK_READER, DEFINITIONS, DILIGENCE_TEMPLATES } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
@@ -106,6 +107,7 @@ export class BookService {
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DEFINITIONS) private readonly definitions: BookDefinitions,
     @Inject(BOOK_READER) private readonly reader: BookFileReader,
+    @Inject(DILIGENCE_TEMPLATES) private readonly templates: DiligenceTemplates,
     private readonly suggestions: SuggestionDerivationService,
     private readonly documents: DocumentsService,
   ) {}
@@ -121,9 +123,20 @@ export class BookService {
 
   /** What every comparison is made with, beside the rows. */
   private against(sees: ReaderSees): Against {
-    const { currency, quarterTolerance, sameFlowDays, tie, sanity } = this.settings();
-    const today = this.adapters.clock.today();
-    return { sees, currency, quarterTolerance, sameFlowDays, tie, sanity, today };
+    // Only what rows are compared with: the settings hold what a file may be and who answers a notice too.
+    const { currency, quarterTolerance, sameFlowDays, tie, sanity, unusualTerms, revenueBounds } =
+      this.settings();
+    return {
+      sees,
+      currency,
+      quarterTolerance,
+      sameFlowDays,
+      tie,
+      sanity,
+      unusualTerms,
+      revenueBounds,
+      today: this.adapters.clock.today(),
+    };
   }
 
   private known(principal: Principal, requestId: string): Promise<Known> {
@@ -358,8 +371,11 @@ export class BookService {
       loaded.rows,
       body.rowIds,
       (row) =>
-        // "All" is every row that waits for this person: a locked value waits for an approver.
-        row.status === 'validated' && (approver || !row.payload.needsApprover),
+        // "All" is every row that waits for this person: a locked value waits for an approver, and
+        // a base case for the deal team.
+        row.status === 'validated' &&
+        (approver || !row.payload.needsApprover) &&
+        mayRecordKind(row.payload.kind, principal.roles),
     );
     if (taking.length === 0) return 0;
     const { fileHash } = loaded;
@@ -376,6 +392,7 @@ export class BookService {
       at,
       suggestions: this.suggestions,
       settlement: this.settings().settlement,
+      templates: this.templates,
       against: this.against(await whatReaderSees(tx)),
     });
     // A paper may be for a position its own rows open: it belongs to that one from now on.
@@ -477,6 +494,7 @@ export class BookService {
           },
         ],
         names,
+        isForm: true,
         ...against,
       });
       const row = planned.rows[0];
@@ -498,6 +516,7 @@ export class BookService {
           at: new Date(this.adapters.clock.now()),
           suggestions: this.suggestions,
           settlement: this.settings().settlement,
+          templates: this.templates,
           planned,
           against,
         });

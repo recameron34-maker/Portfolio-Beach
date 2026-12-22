@@ -10,6 +10,7 @@ import {
   askedBy,
   BOOK_ROLES,
   canUse,
+  mayEnterKind,
   cellOf,
   changesLocked,
   columnFindings,
@@ -27,6 +28,7 @@ import {
   oneOfWords,
   openedByParty,
   readingSentence,
+  readyRows,
   rowsNamed,
   sentence,
   sheetFindings,
@@ -127,6 +129,16 @@ describe('who may do what', () => {
     expect(canUse(['approver'], 'unlock')).toBe(true);
     expect(canUse(['operations'], 'unlock')).toBe(false);
     expect(canUse(['viewer'], 'records')).toBe(false);
+  });
+
+  it('offers the form of a base case to the deal team, and any other to whoever enters records', () => {
+    for (const kind of ['base_case', 'base_case_year'] as const) {
+      expect(mayEnterKind(['operations', 'deal_team'], kind)).toBe(true);
+      expect(mayEnterKind(['operations'], kind)).toBe(false);
+      expect(mayEnterKind(['approver'], kind)).toBe(false);
+    }
+    expect(mayEnterKind(['operations'], 'commitment_plan')).toBe(true);
+    expect(mayEnterKind(['auditor'], 'holding')).toBe(false);
   });
 });
 
@@ -246,6 +258,9 @@ describe('the sentence over a file', () => {
     }
     expect(countOf('company', 2)).toBe('2 companies');
     expect(countOf('statement', 1)).toBe('1 capital account statement');
+    // The sheet is one plan, and each of its rows is a year of it.
+    expect(countOf('commitment_plan', 1)).toBe('1 planned year');
+    expect(countOf('commitment_plan', 12)).toBe('12 planned years');
   });
 
   it('never counts a zero', () => {
@@ -471,6 +486,23 @@ describe('what can be added', () => {
     const forApprover = addable(rows, ['operations', 'approver']);
     expect(forApprover.rows.map((r) => r.row)).toEqual([5, 6, 8]);
     expect(forApprover.forApprover).toEqual([]);
+  });
+
+  it('leaves a base case for the deal team, which alone records one', () => {
+    const cases = [
+      row({ row: 2, kind: 'base_case' }),
+      row({ row: 3, kind: 'base_case_year' }),
+      row({ row: 4, kind: 'base_case', effect: 'problem' }),
+      row({ row: 5, kind: 'commitment_plan' }),
+    ];
+    const forOperations = addable(cases, ['operations', 'approver']);
+    expect(forOperations.rows.map((r) => r.row)).toEqual([5]);
+    expect(forOperations.forDealTeam.map((r) => r.row)).toEqual([2, 3]);
+    expect(forOperations.toSettle.map((r) => r.row)).toEqual([4]);
+    expect(readyRows(forOperations)).toBe(3);
+    const forDealTeam = addable(cases, ['deal_team']);
+    expect(forDealTeam.rows.map((r) => r.row)).toEqual([2, 3, 5]);
+    expect(forDealTeam.forDealTeam).toEqual([]);
   });
 
   it('knows a locked value by the finding on the row, and only where it changes', () => {

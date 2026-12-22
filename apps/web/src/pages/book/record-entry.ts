@@ -24,9 +24,16 @@ export type Facts = Readonly<Record<string, string | null>>;
 /** What the person said of a name that is close to one on record, by its nameKey: that record, or null for a new one. */
 export type SaidNames = Readonly<Record<string, string | null>>;
 
+/** What only a new record is asked: once a deal is on record, the pipeline moves it and keeps its notes. */
+const ASKED_ONCE: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
+  deal: ['stage', 'note'],
+};
+
 /** The fields a form asks for: those the kind, or the record it changes, has a place for and nothing has settled. */
 export const fieldsShown = (kind: BookKind, fixed: Facts, record: BookRecord | null): BookField[] =>
-  fieldsUsed(kind, record === null ? [] : [record]).filter((field) => !(field.key in fixed));
+  fieldsUsed(kind, record === null ? [] : [record]).filter(
+    ({ key }) => !(key in fixed) && (record === null || ASKED_ONCE[kind]?.includes(key) !== true),
+  );
 
 /**
  * What a new record needs besides, which its fields do not say: the day it began, or for a fund
@@ -79,9 +86,9 @@ export function fieldsNeeded(
   );
 }
 
-/** The date of the figures of a position, in the kinds whose record shows the latest it has. */
+/** The date of the figures, in the kinds whose record shows the latest it has. */
 const DATE_OF_FIGURES = 'asOf';
-const SHOWN_AT_LATEST: ReadonlySet<BookKind> = new Set(['holding', 'commitment']);
+const SHOWN_AT_LATEST: ReadonlySet<BookKind> = new Set(['holding', 'commitment', 'fund_holding']);
 
 /** Whether a field is the date that the figures after it in the form belong to. */
 export const isDateOfFigures = (kind: BookKind, field: Pick<BookField, 'key'>): boolean =>

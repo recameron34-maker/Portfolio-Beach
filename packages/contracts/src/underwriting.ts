@@ -357,7 +357,7 @@ export const underwritingCaseBody = z
     /** A loan only. */
     underwrittenYield: rateAboveMinusOne.optional(),
     annualLossRate: lossRate.optional(),
-    /** Equity: two or more, in date order, the last on the planned exit. */
+    /** Equity: the plan by date, in order and none past the planned exit; left out when there is none. */
     points: z.array(underwritingPointBody).max(UNDERWRITING_MAX_POINTS).optional(),
     /**
      * The currency of every figure; US dollars when left out. A code is accepted here so that
@@ -412,10 +412,12 @@ export interface UnderwritingRevenueBounds {
 
 /**
  * What a body lacks or should not carry for the form of its position, as validation issues (400).
- * Equity: an exit multiple, two plan points or more with the last on the planned exit, revenue
- * inside the bounds (a figure typed in millions, 200 for 200,000,000, is refused and never
- * guessed), and no yield or loss rate. Credit: an underwritten yield, and no exit multiple or
- * plan points. An empty list means the body is good for the form.
+ * Equity: an exit multiple, no plan date past the planned exit, revenue inside the bounds (a figure
+ * typed in millions, 200 for 200,000,000, is refused and never guessed), and no yield or loss
+ * rate. The plan may stop before the exit or be missing: what it does not say is not calculable
+ * (docs/08 section 11), and is never asked for as if it were on record (decision 0041, D22).
+ * Credit: an underwritten yield, and no exit multiple or plan points. An empty list means the body
+ * is good for the form.
  */
 export function underwritingBodyIssues(
   form: z.infer<typeof underwritingForm>,
@@ -442,13 +444,13 @@ export function underwritingBodyIssues(
     issues.push({ path: 'underwrittenYield', message: 'Only a loan has an underwritten yield' });
   if (body.annualLossRate !== undefined)
     issues.push({ path: 'annualLossRate', message: 'Only a loan has a loss rate' });
-  if (points.length < 2)
-    issues.push({ path: 'points', message: 'An equity base case has two plan points or more' });
-  else if (points[points.length - 1]?.periodEnd !== body.plannedExitDate)
-    issues.push({
-      path: `points.${points.length - 1}.periodEnd`,
-      message: 'The last plan point is dated the planned exit',
-    });
+  points.forEach((p, i) => {
+    if (p.periodEnd > body.plannedExitDate)
+      issues.push({
+        path: `points.${i}.periodEnd`,
+        message: 'A plan date is no later than the planned exit',
+      });
+  });
   const min = D(bounds.revenueMin);
   const max = D(bounds.revenueMax);
   // The bounds in full and in the millions a person types, so the sentence reads on a form that
@@ -507,9 +509,9 @@ export const UNDERWRITING_REFUSALS = {
     "underwriting_case: the case date must be a Confirmed case's (a correction) or later than every Confirmed case's (a re-underwriting)",
   /** 422: one sentence for a document the caller cannot see and for one of another position. */
   sourceDocument: "underwriting_case: the source document is not one of this position's documents",
-  /** 422: an equity case is confirmed with its plan. */
-  planRequired:
-    'underwriting_case: an equity base case is confirmed with two plan points or more, the last on its planned exit',
+  /** 422: the plan of an equity case ends at its planned exit. */
+  planPastExit:
+    'underwriting_case: a plan date is later than the planned exit; edit the Draft before it is confirmed',
   /** 409: another change reached the record first. */
   raced: 'underwriting_case: another change got there first; open the base case again',
 } as const;
@@ -526,3 +528,64 @@ export const underwritingCommandBody = z.discriminatedUnion('command', [
   z.object({ command: z.literal('retire'), reason }).strict(),
 ]);
 export type UnderwritingCommandBody = z.infer<typeof underwritingCommandBody>;
+
+/* ---- The Drafts that wait for a second person (docs/04 M9) ---- */
+
+/**
+ * What keeps the reader from confirming a Draft: their role, their own figures (SEC-5.6), a case
+ * that names no source (SEC-9.4), or a plan that runs past its own exit.
+ */
+export const UNDERWRITING_HELD = ['role', 'own_figures', 'no_source', 'plan_past_exit'] as const;
+export const underwritingHeld = z.enum(UNDERWRITING_HELD);
+export type UnderwritingHeld = z.infer<typeof underwritingHeld>;
+
+/** One Draft that waits, with the position it is of and whether the reader may confirm it. */
+export const underwritingWaitingCase = z
+  .object({
+    investmentNumber: z.string(),
+    companyName: z.string(),
+    vehicleName: z.string(),
+    case: underwritingCaseVersion,
+    /** Null when the reader may confirm it as it stands. */
+    held: underwritingHeld.nullable(),
+  })
+  .strict();
+export type UnderwritingWaitingCase = z.infer<typeof underwritingWaitingCase>;
+
+/** Every Draft of a position the reader can open, by company: one a position at most. */
+export const underwritingWaiting = z.object({ items: z.array(underwritingWaitingCase) }).strict();
+export type UnderwritingWaiting = z.infer<typeof underwritingWaiting>;
+
+/** Far above the positions of a book, and one transaction still. */
+export const UNDERWRITING_BATCH_MAX = 1000;
+
+/**
+ * Confirms the Drafts a person was shown in one act, each as the version they saw: when one of
+ * them was changed since, or may not be confirmed, none is.
+ */
+export const underwritingBatchBody = z
+  .object({
+    command: z.literal('confirm'),
+    cases: z
+      .array(z.object({ id: s.uuid, rowVersion: z.number().int().positive() }).strict())
+      .min(1)
+      .max(UNDERWRITING_BATCH_MAX)
+      .refine(
+        (cases) => new Set(cases.map(({ id }) => id)).size === cases.length,
+        'Name each base case once',
+      ),
+  })
+  .strict();
+export type UnderwritingBatchBody = z.infer<typeof underwritingBatchBody>;
+
+/** What refuses one of them, with the position it is of: the others were not confirmed either. */
+export const noneConfirmed = (refusal: string, investmentNumber: string): string =>
+  `${refusal}. None was confirmed, because of the base case of ${investmentNumber}`;
+
+/** What was confirmed, in the order sent, each with the row version it has now. */
+export const underwritingBatchResult = z
+  .object({
+    confirmed: z.array(z.object({ id: s.uuid, rowVersion: z.number().int() }).strict()),
+  })
+  .strict();
+export type UnderwritingBatchResult = z.infer<typeof underwritingBatchResult>;

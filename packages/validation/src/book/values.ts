@@ -11,6 +11,7 @@ import {
 } from '@pb/calc';
 import { foldAccents } from '../linking.js';
 import { WORKBOOK_SIGNIFICANT_DIGITS, dateOfDayNumber, plainDecimalOf } from '../holdings/cells.js';
+import { countryNameOf, countryOf } from './countries.js';
 import { bookCurrencyOf, currencyNamed, currencyOfCell } from './currencies.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import type { BookField } from './kinds.js';
@@ -535,6 +536,9 @@ const decimalText = (value: ReturnType<typeof D>, places: number): string => {
   return kept.isZero() ? '0' : trimFractionZeros(kept.toFixed());
 };
 
+/** Shares of a whole, which is all they can be: what we own, and what a fund takes or gives first. */
+const OF_THE_WHOLE = new Set(['ownership', 'managementFee', 'carriedInterest', 'preferredReturn']);
+
 function readShare(field: BookField, cell: BookCell, style: ColumnStyle): CellReading {
   const { text, kind } = cell;
   if (kind === 'error') return errorCell(text);
@@ -552,7 +556,7 @@ function readShare(field: BookField, cell: BookCell, style: ColumnStyle): CellRe
     if (style.share === null) return { value: null, question: 'percentStyle' };
     if (style.share === 'points') share = share.div(100);
   }
-  const whole = field.key === 'ownership';
+  const whole = OF_THE_WHOLE.has(field.key);
   if (whole ? share.gt(1) || share.isNegative() : share.lt(-1)) {
     return problem(
       'out_of_range',
@@ -581,6 +585,9 @@ function readMultiple(cell: BookCell, style: ColumnStyle): CellReading {
   return withNotes({ value: decimalText(multiple, MULTIPLE_PLACES) }, saidBeside(parts, text));
 }
 
+/** No fund takes this much of itself in a year, so a fee of 0.75 beside no other is a question. */
+const NO_FEE = '0.1';
+
 /**
  * Whether the plain numbers of a percentage column are points (12.5 is 12.5%) or shares (0.125
  * is). A share of a company is never above the whole, so one number above 1 settles ownership; a
@@ -592,6 +599,7 @@ export function shareStyleOf(
 ): 'points' | 'fraction' | null {
   let above = 0;
   let below = 0;
+  let isFee = true;
   for (const cell of cells) {
     if (cell.percent || (cell.kind !== 'number' && cell.kind !== 'text')) continue;
     const parts = isGap(cell.text) ? null : numberParts(cell.text);
@@ -599,11 +607,14 @@ export function shareStyleOf(
     const size = D(ratio(parts, PLAIN_STYLE) ?? '0').abs();
     if (size.gt(1)) above += 1;
     // One and nothing else is a hundredth or the whole, so it settles nothing.
-    else if (!size.isZero() && !size.eq(1)) below += 1;
+    else if (!size.isZero() && !size.eq(1)) {
+      below += 1;
+      if (size.gte(NO_FEE)) isFee = false;
+    }
   }
   if (above + below === 0) return null;
-  if (above === 0) return 'fraction';
-  if (below === 0 || fieldKey === 'ownership') return 'points';
+  if (above === 0) return fieldKey !== 'managementFee' || isFee ? 'fraction' : null;
+  if (below === 0 || OF_THE_WHOLE.has(fieldKey)) return 'points';
   if (above >= below * 2) return 'points';
   return below >= above * 2 ? 'fraction' : null;
 }
@@ -1120,6 +1131,25 @@ function readEmail({ text, kind }: BookCell): CellReading {
   return { value: address };
 }
 
+function readCountry({ text, kind }: BookCell): CellReading {
+  if (kind === 'error') return errorCell(text);
+  if (isGap(text)) return GAP;
+  const code = countryOf(text);
+  if (code === null)
+    return problem(
+      'unknown_country',
+      `${quoted(text)} is not a country this portal knows, so it is left empty. Write its name or its two-letter code, such as Germany or DE.`,
+    );
+  const name = countryNameOf(code);
+  // Its own name and its codes need no word; "England" is said to be read as the United Kingdom.
+  if (/^[a-z]{2,3}$/i.test(text.trim()) || foldAccents(text.trim()) === foldAccents(name))
+    return { value: code };
+  return {
+    value: code,
+    notes: [{ code: 'read_as', once: true, message: `${quoted(text)} is read as ${name}.` }],
+  };
+}
+
 /** A value the list does not have, as the person said to read it. */
 function asSaid(what: string, term: Term | null): CellReading {
   const message = `${what} is ${term === null ? 'left empty' : `read as ${term.label}`}, as you said.`;
@@ -1188,6 +1218,8 @@ export function readCell(
       return readCount(cell);
     case 'currency':
       return readCurrency(cell, context);
+    case 'country':
+      return readCountry(cell);
     case 'flag':
       return readFlag(cell);
     case 'term':

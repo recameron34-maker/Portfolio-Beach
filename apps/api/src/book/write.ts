@@ -2,7 +2,8 @@ import { sql } from 'drizzle-orm';
 import { updateEach } from '../common/batch.js';
 import { ProblemError } from '../common/problem.js';
 import { aboutOf } from './staged.js';
-import { writeStatements } from './statement.js';
+import { writeHeld, writePlans, writeStatements } from './statement.js';
+import { writeBaseCases } from './write-base-cases.js';
 import { writeValues } from './write-figures.js';
 import { writeFlows } from './write-flows.js';
 import { writeNotices } from './write-notices.js';
@@ -25,6 +26,8 @@ export async function writeApproved(approval: Approval): Promise<void> {
     async () => {
       await writeParties(work);
       await writeRelations(work);
+      await writeHeld(work);
+      await writePlans(work);
       await writePositions(work);
       await writeStatements(work);
       await writeQuarters(work);
@@ -37,6 +40,7 @@ export async function writeApproved(approval: Approval): Promise<void> {
     work.newOf('client').map(({ entity }) => entity.id),
   );
   await writeValues(work);
+  await writeBaseCases(work);
   await refreshAfterQuarters(work);
   await approval.audit(work.events);
   await work.asSystem(() => claimRows(work));

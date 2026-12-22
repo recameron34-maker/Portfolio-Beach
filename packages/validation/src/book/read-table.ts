@@ -22,6 +22,7 @@ import {
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { nameApart } from './beside-name.js';
 import { isFundLike } from './contents.js';
+import { countryNameOf } from './countries.js';
 import { bookCurrencyOf } from './currencies.js';
 import { OF_THE_FIGURES, withoutFigures } from './details.js';
 import type { Detail } from './details.js';
@@ -34,6 +35,7 @@ import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
+import { cityAndCountry } from './cities.js';
 import type { BookCell, BookReadRow } from './reading.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { settleCurrencies } from './row-currency.js';
@@ -51,6 +53,7 @@ import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
+import { termOf, wordsOfList } from './terms.js';
 import { totalsOf } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
@@ -311,6 +314,8 @@ class TableReader {
   private namedByCompany = 0;
   /** The rows that open an investment and state no figure of it. */
   private openedAlone = 0;
+  /** Companies whose region is the one of their head office's country. */
+  private regionsOfCountries = 0;
   /** Answers a column says something else to, by field: how many rows. */
   private readonly differs = new Map<string, number>();
   /** Fields the headings over groups give for some rows only: an answer is for the others. */
@@ -849,6 +854,7 @@ class TableReader {
         this.overrule(values, key, value);
     this.route(values);
     this.nameDeal(values);
+    this.placeHeadOffice(values);
     findings.push(...this.waiting(values, record.index));
     if (unsettledUnit)
       findings.push(
@@ -1172,6 +1178,29 @@ class TableReader {
     this.namedByCompany += 1;
   }
 
+  /**
+   * One column can hold a city and its country, and a country says the region where no column does.
+   * Our own workbook has a column for each, so there a blank cell stays blank.
+   */
+  private placeHeadOffice(values: Map<string, Filled>): void {
+    const { kind, recognition, file } = this.input;
+    const [region, country] = ['geography', 'headOfficeCountry'].map((key) => bookField(kind, key));
+    if (region === undefined || country === undefined || recognition.plain === true) return;
+    const city = values.get('headOfficeCity');
+    const both = cityAndCountry(city?.value ?? '');
+    if (city !== undefined && both !== null && (values.get(country.key)?.value ?? null) === null) {
+      values.set(city.field.key, { ...city, value: both.city });
+      values.set(country.key, { ...city, field: country, value: both.country });
+    }
+    const from = values.get(country.key);
+    const isGiven = this.fields.has(region.key) || (values.get(region.key)?.value ?? null) !== null;
+    if (from === undefined || from.value === null || isGiven) return;
+    const term = termOf(countryNameOf(from.value), wordsOfList(file, region.domain ?? ''));
+    if (term === null) return;
+    values.set(region.key, { ...from, field: region, value: term.code });
+    this.regionsOfCountries += 1;
+  }
+
   /** "Investment" over companies and funds alike: each name goes where the file, or its form, puts it. */
   private route(values: Map<string, Filled>): void {
     const { kind, file } = this.input;
@@ -1444,6 +1473,15 @@ class TableReader {
         say('name_from_company', 'note', `${which} named after the company.`, 'name'),
       );
     }
+    if (this.regionsOfCountries > 0)
+      this.findings.push(
+        say(
+          'region_from_country',
+          'note',
+          `No column gives the geography, so it is the region of the head office\u2019s country in ${counted(this.regionsOfCountries, 'row')}.`,
+          'geography',
+        ),
+      );
     for (const { said, column, cells } of this.once.values()) {
       const count = cells.size;
       const more =

@@ -1,5 +1,5 @@
 import type { Principal } from '@pb/adapters';
-import type { IntakeFile } from '@pb/contracts';
+import type { DiligenceTemplates, IntakeFile, UnderwritingRevenueBounds } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import type { SettlementRule } from '@pb/workflows';
 import { ProblemError } from '../common/problem.js';
@@ -46,9 +46,12 @@ export interface Approval {
   at: Date;
   currency: string;
   today: string;
+  /** The revenue a plan may hold, as the page of an investment takes it. */
+  revenueBounds: UnderwritingRevenueBounds;
   clientIds: readonly string[];
   suggestions: SuggestionDerivationService;
   settlement: SettlementRule;
+  templates: DiligenceTemplates;
   rows: readonly ApprovedRow[];
 }
 
@@ -202,6 +205,8 @@ function dependsOn(entity: Entity): Entity[] {
       return [entity.client, entity.vehicle];
     case 'fund_holding':
       return [entity.fund, entity.company];
+    case 'base_case':
+      return [entity.position];
     case 'contact':
       return [entity.sponsor];
     case 'deal':

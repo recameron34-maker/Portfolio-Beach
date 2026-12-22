@@ -1,3 +1,4 @@
+import { NO_FUND_TERMS, NO_FUND_HOLDINGS } from '@pb/contracts';
 import type {
   AuditPage,
   CapitalNoticePage,
@@ -513,10 +514,12 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         sizeTarget: '500000000.00',
         sizeFinal: null,
         currency: 'USD',
+        terms: NO_FUND_TERMS,
         aliases: ['KF IV'],
         holdings: 4,
         ourPositions: 2,
         ourCommitment: '22000000',
+        held: NO_FUND_HOLDINGS,
       },
       {
         id: DEAL_IDS.fundI,
@@ -526,10 +529,12 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         sizeTarget: '4000000000.00',
         sizeFinal: '3916747832.95',
         currency: 'USD',
+        terms: NO_FUND_TERMS,
         aliases: [],
         holdings: 3,
         ourPositions: 1,
         ourCommitment: null,
+        held: NO_FUND_HOLDINGS,
       },
     ],
     positions: [

@@ -267,15 +267,14 @@ describe('base case card: actions', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Review figures' }));
     expect(await screen.findByText('Give the date of the base case.')).toBeInTheDocument();
     expect(screen.getByText('Give the planned exit date.')).toBeInTheDocument();
+    // The plan is not asked for: what it does not give is a gap. A figure without its date is.
+    expect(screen.queryByTestId('underwriting-plan-faults')).not.toBeInTheDocument();
+    type('EBITDA in US$ millions, plan date 1', '40');
     expect(
-      within(screen.getByTestId('underwriting-plan-faults'))
+      within(await screen.findByTestId('underwriting-plan-faults'))
         .getAllByRole('listitem')
         .map((li) => li.textContent),
-    ).toEqual([
-      'Plan date 1: Give the plan date.',
-      'Plan date 1: Give at least one of revenue, EBITDA and net debt.',
-      'Plan date 2: Give at least one of revenue, EBITDA and net debt.',
-    ]);
+    ).toEqual(['Plan date 1: Give the plan date.']);
     expect(screen.queryByTestId('underwriting-review')).not.toBeInTheDocument();
     expect(writes()).toEqual([]);
     fillCase();
@@ -347,7 +346,7 @@ describe('base case card: actions', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Record base case' }));
     await screen.findByRole('form', { name: 'Record the base case' });
     fillCase();
-    noButton('Remove plan date 1');
+    noButton('Remove plan date 2');
     await userEvent.click(button('Add a plan date'));
     // The new date sits before the exit row, which keeps its figures.
     expect(screen.getByLabelText('Revenue in US$ millions, plan date 3')).toHaveValue('400');
@@ -366,6 +365,30 @@ describe('base case card: actions', () => {
     expect(screen.queryByLabelText('Revenue in US$ millions, plan date 3')).not.toBeInTheDocument();
     await userEvent.click(button('Cancel'));
     expect(await screen.findByTestId('deal-underwriting-empty')).toBeInTheDocument();
+  });
+
+  it('takes a plan that stops before the exit, or none, and says what is then not compared', async () => {
+    open('entered', readFixture({ versions: [] }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Record base case' }));
+    await screen.findByRole('form', { name: 'Record the base case' });
+    fillCase();
+    for (const figure of ['Revenue', 'EBITDA', 'Net debt'])
+      type(`${figure} in US$ millions, plan date 2`, '');
+    await userEvent.click(button('Review figures'));
+    const review = await screen.findByTestId('underwriting-review');
+    expect(within(review).getAllByRole('row').at(-1)).toHaveTextContent('Jun 30, 2021');
+    expect(review).toHaveTextContent(
+      'The plan has no figures at the planned exit, so value creation is not compared with it.',
+    );
+    await userEvent.click(button('Back to the form'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove plan date 1' }));
+    await userEvent.click(button('Review figures'));
+    expect(await screen.findByTestId('underwriting-review')).toHaveTextContent(
+      'It has no plan dates, so revenue, EBITDA, net debt and value creation are not compared with a plan.',
+    );
+    expect(
+      screen.queryByRole('table', { name: 'Plan as it will be saved, in dollars' }),
+    ).not.toBeInTheDocument();
   });
 
   it('edits the Draft against the version it was opened on, and says when the case changed meanwhile', async () => {

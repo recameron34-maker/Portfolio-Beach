@@ -2,7 +2,7 @@ import { D, alignedQuarterEnd } from '@pb/calc';
 import { bookField, bookFieldsOf } from '@pb/validation';
 import { VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
-import { fmtAmount, fmtPct } from '../common/format.js';
+import { fmtAmount, fmtPct, joinList } from '../common/format.js';
 import { finding, hasError, holderName, positionOf, rowWords } from './model.js';
 import type {
   DraftRow,
@@ -235,6 +235,27 @@ export const noteStays = (row: DraftRow): void => {
     'note',
   );
 };
+
+/** Figures belong to a date: without one they cannot be kept, and the row says which are waiting for it. */
+export function dateOfFigures(row: DraftRow, except: readonly string[] = []): Text {
+  const asOf = row.values.asOf ?? null;
+  if (asOf !== null) return asOf;
+  const given = bookFieldsOf(row.kind).filter(
+    ({ key }) =>
+      STATED_FIGURES.has(key) && !except.includes(key) && (row.values[key] ?? null) !== null,
+  );
+  if (row.findings.some((f) => f.field === 'asOf' && f.severity === 'error')) return null;
+  if (given.length > 0)
+    finding(
+      row,
+      'error',
+      'missing',
+      `As of is missing: ${joinList(given.map((f) => f.label.toLowerCase()))} ${given.length === 1 ? 'is' : 'are'} for a date. Give it here, or once for the whole sheet.`,
+      'asOf',
+    );
+  else if ((row.values.note ?? null) !== null) noteStays(row);
+  return null;
+}
 
 /** What a client's own account is worth is what was stated: nothing of it is locked or counted in the book. */
 function onlyStated(row: DraftRow, kind: StatementKind | null): void {

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
+import { mayRecordKind } from '@pb/contracts';
 import type { BookCommandBody, BookFile, BookRow } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
@@ -10,8 +11,10 @@ import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { EmptyLine, Notice, PageHeader, PageSkeleton } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
+import { plural } from '../../lib/format.js';
 import { rolesLabel } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { waitingCasesQuery } from '../deal/underwriting-api.js';
 import { FileActions } from '../documents/FileActions.js';
 import { dayOf } from '../intake/intake.js';
 import { bookFileQuery, takenInQuery, useFileCommand, wantsReason, whyNotDone } from './api.js';
@@ -224,8 +227,9 @@ function RowCommands({
       <PanelRefusal words={failed === null ? [] : [failed]} />
       {waiting && !ready ? (
         <p className="pb-meta">
-          It changes a value that is locked, so it is added by the {rolesLabel(BOOK_ROLES.unlock)}{' '}
-          role, with a reason.
+          {mayRecordKind(row.kind, roles)
+            ? `It changes a value that is locked, so it is added by the ${rolesLabel(BOOK_ROLES.unlock)} role, with a reason.`
+            : `A base case is added by the ${rolesLabel(['deal_team'])} role.`}
         </p>
       ) : null}
       <span className="pb-actions">
@@ -306,10 +310,42 @@ function AddedFromAnother({
 
 /* ---- What is left ---- */
 
+/** A case by what it is known by: its investment and the day it was made. */
+const madeOn = (investmentId: string, caseDate: string): string => `${investmentId} ${caseDate}`;
+
+/** The case an added row is of. A year is a row of its plan, which a file may bring in alone. */
+function caseOf({ kind, status, recordId, values, links }: BookRow): string[] {
+  if (status !== 'promoted') return [];
+  if (kind === 'base_case') return recordId ? [recordId] : [];
+  const { caseDate } = values;
+  if (kind !== 'base_case_year' || !caseDate) return [];
+  return links.flatMap(({ party, recordId: of }) =>
+    party === 'investment' && of !== null ? [madeOn(of, caseDate)] : [],
+  );
+}
+
+/** The base cases this file added to that still wait: nothing is compared with one before that. */
+function CasesToConfirm({ file }: { file: BookFile }): ReactNode {
+  const added = new Set(file.rows.flatMap(caseOf));
+  const waiting = useQuery({ ...waitingCasesQuery(), enabled: added.size > 0 });
+  const n = (waiting.data?.items ?? []).filter(
+    ({ case: { id, investmentId, caseDate } }) =>
+      added.has(id) || added.has(madeOn(investmentId, caseDate)),
+  ).length;
+  if (n === 0) return null;
+  return (
+    <Notice tone="watch" testId="cases-to-confirm">
+      {plural(n, 'base case')} {n === 1 ? 'waits' : 'wait'} for a second person to confirm{' '}
+      {n === 1 ? 'it' : 'them'}, one by one or all at once.{' '}
+      <Link to="/portfolio/monitoring">Confirm under Monitoring</Link>
+    </Notice>
+  );
+}
+
 /** What still waits in the file and what moves it on, for the person who is reading. */
 function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] }): ReactNode {
   const held = useHeldFiles().find((one) => one.taken?.fileId === file.id && one.status === 'held');
-  const { forApprover } = addable(file.rows.filter(isWaiting), roles);
+  const { forApprover, forDealTeam } = addable(file.rows.filter(isWaiting), roles);
   const toSettle = file.rows.filter((row) => row.status === 'flagged').length;
   const one = toSettle === 1;
   // What is settled is added from the file as it is taken in then: the rows here stay as they were.
@@ -327,6 +363,14 @@ function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] 
           added by the {rolesLabel(BOOK_ROLES.unlock)} role, with a reason.
         </Notice>
       )}
+      {forDealTeam.length === 0 ? null : (
+        <Notice tone="watch" testId="for-deal-team">
+          {rowsText(forDealTeam.length)}{' '}
+          {forDealTeam.length === 1 ? 'is of a base case. It is' : 'are of base cases. They are'}{' '}
+          added by the {rolesLabel(['deal_team'])} role.
+        </Notice>
+      )}
+      <CasesToConfirm file={file} />
       {toSettle === 0 ? null : (
         <Notice tone="watch" testId="left-to-settle">
           {rowsText(toSettle)} {one ? 'is' : 'are'} left to settle.{' '}

@@ -35,6 +35,29 @@
   line-height: var(--pb-text-sm-lh);
   color: var(--pb-muted-strong);
 }
+/* The base cases that wait: what is done to the list, over the list. */
+.pb-monitoring-waiting {
+  margin-block: var(--pb-space-3);
+}
+/* What opens a plan stands in its column as text does: without the room a button keeps around it. */
+.pb-monitoring-plan.fui-Button {
+  margin: -3px 0 -3px -9px;
+}
+.pb-monitoring-act {
+  margin-top: var(--pb-space-2);
+}
+.pb-table .pb-monitoring-opened > td {
+  border-bottom: 0;
+}
+/* The rest of a case, under its row: on a phone it keeps to the window while the row scrolls. */
+.pb-monitoring-case {
+  position: sticky;
+  left: var(--pb-space-2);
+  display: grid;
+  gap: var(--pb-space-3);
+  max-width: min(760px, calc(100vw - var(--pb-space-6) * 2));
+  padding-bottom: var(--pb-space-3);
+}
 /* The postmark in the page header is 120px wide, and 96px under the meta line on a phone. */
 @media (max-width: 760px) {
   .pb-monitoring-postmark > svg {

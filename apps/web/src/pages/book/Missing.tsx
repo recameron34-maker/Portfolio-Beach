@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
+import { USEFUL_NEEDS } from '@pb/contracts';
 import type { BookNeed, HeldBack, MissingData, MissingGap, MissingItem } from '@pb/contracts';
 import { previewMode } from '../../app/env.js';
 import { meQuery, missingQuery } from '../../app/queries.js';
@@ -24,7 +25,14 @@ import { downloadGaps } from './downloads.js';
 import { gapRows, keyOf } from './gaps.js';
 import { LongList } from './LeftOut.js';
 import { useMay } from './may.js';
-import { heldBackWords, HOW_TO, NEED_WORDS, onRecordWords, whoWords } from './missing-words.js';
+import {
+  heldBackWords,
+  HOW_TO,
+  NEED_WORDS,
+  onRecordWords,
+  whoWords,
+  withoutWords,
+} from './missing-words.js';
 import { MissingLine } from './MissingLine.js';
 import type { OnSaid } from './MissingLine.js';
 import { useNextPlace } from './next-place.js';
@@ -73,9 +81,9 @@ function WhatTheBookHolds({ lines, gaps }: Pick<MissingData, 'lines' | 'gaps'>):
           const held = holdsBack.get(line.need);
           return {
             check: NEED_WORDS[line.need],
-            tone: held === undefined ? ('good' as const) : ('watch' as const),
+            tone: held === undefined ? 'good' : USEFUL_NEEDS.has(line.need) ? 'neutral' : 'watch',
             result: onRecordWords(line),
-            detail: held === undefined ? undefined : heldBackWords(held),
+            detail: held === undefined ? undefined : withoutWords(line.need, held),
           };
         })}
       />

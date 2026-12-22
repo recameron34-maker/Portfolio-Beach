@@ -37,6 +37,7 @@ function typeOf({ kind, values }: SaidRow): string {
 const PERIOD_OF: Readonly<Partial<Record<BookKind, string>>> = {
   statement: 'asOf',
   quarter: 'periodEnd',
+  fund_holding: 'asOf',
 };
 
 /** What everything in a list has in common; null when it differs. */

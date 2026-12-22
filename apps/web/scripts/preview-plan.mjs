@@ -193,6 +193,12 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'investment underwriting',
         paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/underwriting')),
       },
+      // Those that wait for a second person (decision 0041, D22): the shim draws the list from the
+      // reads above, and the probe holds it against the API's own answer.
+      {
+        name: 'underwriting waiting',
+        paths: ['/api/v1/underwriting-cases/waiting'],
+      },
       {
         name: 'investment valuations',
         paths: investmentIds.map((id) =>

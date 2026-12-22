@@ -30,6 +30,21 @@ const WORDS: Readonly<Record<string, string>> = {
     'credit|credit fund|private debt|private credit fund|direct lending',
   'vehicle_type.client_sma':
     'sma|separately managed account|managed account|separate account|client sma|segregated account',
+  'deal_stage.sourced':
+    'sourcing|new|new deal|new opportunity|lead|inbound|identified|received|teaser|teaser received|origination',
+  'deal_stage.screening':
+    'screen|initial screen|initial screening|in screening|initial review|under initial review|preliminary review|first review|cim review',
+  'deal_stage.prescreen': 'pre screen|pre screening|prescreening|in prescreen',
+  'deal_stage.diligence':
+    'due diligence|dd|in dd|in diligence|in due diligence|under diligence|active diligence|full diligence|confirmatory diligence|confirmatory due diligence|confirmatory dd',
+  'deal_stage.ic':
+    'investment committee|in ic|at ic|ic review|ic pending|pending ic|at investment committee|final ic|committee',
+  'deal_stage.approved': 'ic approved|approved by ic|committee approved',
+  'deal_stage.closing':
+    'in closing|signing|signed|signed not closed|documentation|in documentation|legal documentation|pending close|pending closing|awaiting close|awaiting closing',
+  'deal_stage.closed': 'completed|closed won|won|funded|invested|done|close',
+  'deal_stage.passed':
+    'pass|passed on|dead|declined|rejected|turned down|killed|lost|closed lost|dropped|not pursued|not pursuing|no go|abandoned',
   'sponsor_tier.core': 'core sponsor|core manager',
   'sponsor_tier.active': 'active relationship|active sponsor',
   'sponsor_tier.watch': 'watch list|watchlist|on watch',

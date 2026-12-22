@@ -31,6 +31,8 @@ export type BookFieldType =
   | 'quarter_end'
   /** A three-letter currency code. */
   | 'currency'
+  /** A country's two-letter code. */
+  | 'country'
   | 'flag'
   /** One value of a list in core.taxonomy_term. */
   | 'term'
@@ -97,6 +99,18 @@ const investmentNumber: BookField = {
 };
 const currency: BookField = { key: 'currency', label: 'Currency', type: 'currency' };
 const note: BookField = { key: 'note', label: 'Note', type: 'text' };
+const investmentPeriodEnd: BookField = {
+  key: 'investmentPeriodEnd',
+  label: 'Investment period end',
+  type: 'date',
+  help: 'The last day it can make new investments.',
+};
+const termEnd: BookField = {
+  key: 'termEnd',
+  label: 'Term end',
+  type: 'date',
+  help: 'The day it ends, without extensions.',
+};
 
 const need = (field: BookField): BookField => ({ ...field, required: true });
 const as = (field: BookField, change: Partial<BookField>): BookField => ({ ...field, ...change });
@@ -332,6 +346,8 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'vintage', label: 'Vintage', type: 'year' },
       currency,
       { key: 'finalCloseDate', label: 'Final close', type: 'date' },
+      investmentPeriodEnd,
+      termEnd,
     ],
   },
   sponsor: {
@@ -362,6 +378,26 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'sizeHardCap', label: 'Hard cap', type: 'amount' },
       { key: 'sizeFinal', label: 'Final size', type: 'amount' },
       currency,
+      {
+        key: 'managementFee',
+        label: 'Management fee',
+        type: 'percent',
+        help: "Each year, as the fund's documents state it.",
+      },
+      {
+        key: 'carriedInterest',
+        label: 'Carried interest',
+        type: 'percent',
+        help: "The manager's share of the profit.",
+      },
+      {
+        key: 'preferredReturn',
+        label: 'Preferred return',
+        type: 'percent',
+        help: 'What investors earn each year before the manager shares in the profit.',
+      },
+      investmentPeriodEnd,
+      termEnd,
     ],
   },
   company: {
@@ -376,6 +412,13 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'geography', label: 'Geography', type: 'term', domain: 'geography' },
       { key: 'description', label: 'Description', type: 'text' },
       { key: 'alsoKnownAs', label: 'Also known as', type: 'text', help: 'Another name files use.' },
+      {
+        key: 'headOfficeCity',
+        label: 'Head office city',
+        type: 'text',
+        help: 'Its city on the map. Where a country has two of the name, add the region: Columbus, Ohio.',
+      },
+      { key: 'headOfficeCountry', label: 'Head office country', type: 'country' },
     ],
   },
   client: {
@@ -438,6 +481,19 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'targetCommitment', label: 'Target commitment', type: 'amount' },
       currency,
       { key: 'source', label: 'Source', type: 'text' },
+      {
+        key: 'stage',
+        label: 'Stage',
+        type: 'term',
+        domain: 'deal_stage',
+        help: 'Where the deal stands when it is brought in. From there it moves in the pipeline.',
+      },
+      {
+        key: 'note',
+        label: 'Note',
+        type: 'text',
+        help: 'Kept with that stage. For a deal that was passed, say why.',
+      },
     ],
   },
   fund_holding: {
@@ -445,13 +501,125 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
     label: 'Fund holding',
     plural: 'Fund holdings',
     says: "A company a sponsor's fund holds.",
-    figures: false,
+    figures: true,
     fields: [
       need(fund),
       need(company),
       sponsor,
       { key: 'sector', label: 'Sector', type: 'term', domain: 'sector' },
       { key: 'geography', label: 'Geography', type: 'term', domain: 'geography' },
+      {
+        key: 'asOf',
+        label: 'As of',
+        type: 'date',
+        help: 'The date of the three figures below. Needed with any of them.',
+      },
+      {
+        key: 'cost',
+        label: "Fund's cost",
+        type: 'amount',
+        help: 'What the whole fund invested in the company, not our part of it.',
+      },
+      {
+        key: 'value',
+        label: "Fund's value",
+        type: 'signed',
+        help: "What the whole fund's stake is worth at that date.",
+      },
+      {
+        key: 'ownership',
+        label: "Fund's ownership",
+        type: 'percent',
+        help: "The fund's share of the company.",
+      },
+      currency,
+    ],
+  },
+  // The case and its years are written as one draft, which a second person confirms (docs/18 section 13).
+  base_case: {
+    kind: 'base_case',
+    label: 'Base case',
+    plural: 'Base cases',
+    says: 'What the sponsor planned for one investment when we made it, up to the planned exit.',
+    figures: true,
+    fields: [
+      investmentNumber,
+      need(company),
+      vehicle,
+      need({ key: 'caseDate', label: 'Case date', type: 'date', help: 'The date it was made.' }),
+      need({
+        key: 'plannedExit',
+        label: 'Planned exit',
+        type: 'date',
+        help: 'The exit date in the case.',
+      }),
+      need({
+        key: 'exitMultiple',
+        label: 'Exit multiple',
+        type: 'multiple',
+        help: 'Enterprise value over EBITDA at the planned exit.',
+      }),
+      need({
+        key: 'moic',
+        label: 'Gross multiple',
+        type: 'multiple',
+        help: 'The multiple of our money in the case, before fees.',
+      }),
+      need({
+        key: 'irr',
+        label: 'Gross IRR',
+        type: 'percent',
+        help: 'The IRR in the case, before fees.',
+      }),
+      currency,
+      as(note, { help: 'Where the case is kept, or why it takes the place of one on record.' }),
+    ],
+  },
+  base_case_year: {
+    kind: 'base_case_year',
+    label: 'Base case year',
+    plural: 'Base case years',
+    says: 'One date of a base case: what the company was planned to earn and owe by then.',
+    figures: true,
+    fields: [
+      investmentNumber,
+      need(company),
+      vehicle,
+      need({
+        key: 'caseDate',
+        label: 'Case date',
+        type: 'date',
+        help: 'The date of the case it belongs to.',
+      }),
+      need({
+        key: 'periodEnd',
+        label: 'Period end',
+        type: 'date',
+        help: 'The date the plan is for, normally a year end.',
+      }),
+      { key: 'revenueLtm', label: 'Revenue, last twelve months', type: 'amount' },
+      { key: 'ebitdaLtm', label: 'EBITDA, last twelve months', type: 'signed' },
+      { key: 'netDebt', label: 'Net debt', type: 'signed' },
+      currency,
+    ],
+    oneOf: [['revenueLtm', 'ebitdaLtm', 'netDebt']],
+  },
+  commitment_plan: {
+    kind: 'commitment_plan',
+    label: 'Commitment plan',
+    plural: 'Commitment plan',
+    says: 'How much a vehicle plans to commit to funds of one vintage year.',
+    figures: true,
+    fields: [
+      need(vehicle),
+      need({ key: 'year', label: 'Year', type: 'year', help: 'The vintage year.' }),
+      need({
+        key: 'planned',
+        label: 'Planned commitments',
+        type: 'amount',
+        help: 'The plan for that year. 0 when nothing is planned.',
+      }),
+      currency,
     ],
   },
 };
@@ -474,6 +642,9 @@ export const BOOK_KIND_ORDER: readonly BookKind[] = [
   'notice',
   'contact',
   'deal',
+  'base_case',
+  'base_case_year',
+  'commitment_plan',
 ];
 
 export const bookFieldsOf = (kind: BookKind): readonly BookField[] => BOOK_KIND_SPECS[kind].fields;
