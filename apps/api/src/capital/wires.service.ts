@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gt, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, lt, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import type {
@@ -498,6 +498,8 @@ export class WiresService {
         .select({ id: notice.id, state: notice.state, wireChangeFlag: notice.wireChangeFlag })
         .from(notice)
         .where(and(noticesOfCounterpartyWhere(keys), ne(notice.state, 'Reconciled')))
+        // In the order whoever settles several of them locks them in (settlement.ts).
+        .orderBy(asc(notice.id))
         .for('update');
       for (const n of open) {
         if (n.state === 'TicketApproved') {

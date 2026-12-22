@@ -623,6 +623,15 @@ describe('beside a trade ticket', () => {
         after: { state: 'Withdrawn', amount: AMOUNT },
       },
     });
+
+    // Opened again it takes its steps once more, and its one ticket is drafted anew.
+    const again = await command(id, { command: 'reopen', reason: 'It paid the call before' });
+    expect(again).toMatchObject({ state: 'Extracted', ticket: { state: 'Withdrawn' } });
+    await command(id, { command: 'review' });
+    expect(await command(id, { command: 'draftTicket' })).toMatchObject({
+      state: 'TicketDrafted',
+      ticket: { id: drafted.ticket?.id, state: 'Drafted' },
+    });
   });
 
   it('an approved ticket goes on as it does today: no payment settles its notice', async () => {
