@@ -27,6 +27,28 @@ export const okBytes = (bytes: Uint8Array, mediaType: string): MockResponse => (
   file: { bytes, mediaType },
 });
 
+/**
+ * A list that answers what is asked of it, as the API does: its rows under each parameter it knows,
+ * `page` around them.
+ */
+export const narrowing =
+  <Row>(
+    page: (items: Row[]) => unknown,
+    rows: readonly Row[],
+    by: Readonly<Record<string, (row: Row, value: string) => boolean>>,
+  ) =>
+  (url: URL): MockResponse =>
+    ok(
+      page(
+        rows.filter((row) =>
+          Object.entries(by).every(([key, holds]) => {
+            const value = url.searchParams.get(key);
+            return value === null || holds(row, value);
+          }),
+        ),
+      ),
+    );
+
 const CODES: Record<number, string> = {
   403: 'forbidden',
   404: 'not-found',

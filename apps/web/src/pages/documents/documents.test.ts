@@ -12,7 +12,6 @@ import {
   classifyOffered,
   classifyProblem,
   confidenceText,
-  dateFilter,
   dayOf,
   defaultQuarterEnd,
   docTypeLabel,
@@ -26,9 +25,7 @@ import {
   hashShort,
   INDEX_ROLES,
   indexResultText,
-  isExpectedStatus,
   isPdf,
-  isReviewStatus,
   keywordsText,
   mayAdd,
   mayClassify,
@@ -53,13 +50,9 @@ import {
 } from './fixtures.js';
 
 describe('documents helpers', () => {
-  it('reads the statuses from the contract and recognizes them', () => {
+  it('reads the statuses from the contract', () => {
     expect(REVIEW_STATUSES).toEqual(['Received', 'Classified', 'NeedsReview', 'Duplicate']);
     expect(EXPECTED_STATUSES).toEqual(['expected', 'received', 'late', 'missing']);
-    expect(isReviewStatus('NeedsReview')).toBe(true);
-    expect(isReviewStatus('needs_review')).toBe(false);
-    expect(isExpectedStatus('late')).toBe(true);
-    expect(isExpectedStatus('Late')).toBe(false);
   });
 
   it('words each status beside the shared tone of lib/states, never colour alone', () => {
@@ -279,12 +272,6 @@ describe('documents helpers', () => {
     );
     expect(quarterEndProblem(' 2025-06-30 ')).toBeNull();
     expect(() => expectedDocumentGenerateBody.parse({ periodEnd: '2025-06-30' })).not.toThrow();
-  });
-
-  it('applies a date filter once it is a whole calendar date', () => {
-    expect(dateFilter('')).toBeUndefined();
-    expect(dateFilter('2025-06')).toBeUndefined();
-    expect(dateFilter('2025-06-30')).toBe('2025-06-30');
   });
 
   it('says the age in words for the cell title', () => {

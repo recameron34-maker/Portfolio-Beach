@@ -368,7 +368,7 @@ function GroupRows({
           ))}
         </ul>
       ) : (
-        <TableWrap label={label} tall>
+        <TableWrap label={label} tall file={{ none: 'a file shown on the page' }}>
           <table className="pb-table" aria-label={label}>
             <thead>
               <tr>
@@ -504,7 +504,7 @@ function RowDetails({
         </ul>
       )}
       {given.length === 0 ? null : (
-        <TableWrap label="Every value of the row">
+        <TableWrap label="Every value of the row" file={{ none: 'the facts of one record' }}>
           <table
             className={paper ? 'pb-table pb-book-values is-paper' : 'pb-table pb-book-values'}
             aria-label="Every value of the row"

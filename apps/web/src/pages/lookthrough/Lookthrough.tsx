@@ -19,8 +19,11 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { formatDate, MISSING, plural } from '../../lib/format.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn, TableFile } from '../../lib/table-file.js';
 import { dayOf } from '../intake/intake.js';
-import { lookthroughRunsQuery, useReconcile } from './lookthrough-queries.js';
+import { lookthroughRunsPage, lookthroughRunsQuery, useReconcile } from './lookthrough-queries.js';
 import {
   asOfFromFileName,
   isReconcileDate,
@@ -94,9 +97,19 @@ function RunCard({
   );
 }
 
-function RunsTable({ runs }: { runs: readonly IntakeFile[] }): ReactNode {
+const RUNS: readonly FileColumn<IntakeFile>[] = [
+  ['Run', 'text', (run) => run.fileName],
+  ['As of', 'day', (run) => asOfFromFileName(run.fileName)],
+  ['Reconciled', 'moment', (run) => run.receivedAt],
+  ['By', 'text', (run) => run.receivedBy],
+  ['Rows', 'count', (run) => run.rowCount],
+  ['Result', 'text', (run) => runStatusWord(run.status)],
+  ['Rows by outcome', 'text', (run) => runCountsLine(run.counts)],
+];
+
+function RunsTable({ runs, file }: { runs: readonly IntakeFile[]; file: TableFile }): ReactNode {
   return (
-    <TableWrap label="Reconcile runs">
+    <TableWrap label="Reconcile runs" file={file}>
       <table
         className="pb-table pb-lookthrough-runs"
         aria-label="Reconcile runs"
@@ -149,7 +162,10 @@ function RunsCard({ page, isOps }: { page: IntakeFilePage; isOps: boolean }): Re
       {page.items.length === 0 ? (
         <EmptyState title="No reconcile runs yet" detail={isOps ? NO_RUNS.ops : NO_RUNS.others} />
       ) : (
-        <RunsTable runs={page.items} />
+        <RunsTable
+          runs={page.items}
+          file={tableFile('reconcile_runs', RUNS, () => everyRow([page], lookthroughRunsPage))}
+        />
       )}
       {page.nextCursor !== null ? (
         <p className="pb-meta" data-testid="lookthrough-runs-truncated">

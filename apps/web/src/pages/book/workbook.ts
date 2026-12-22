@@ -1,7 +1,9 @@
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookField } from '@pb/validation';
-import { decimalProblem, writeStyledWorkbook } from '@pb/xlsx';
+import { aboutSheet } from '@pb/report-engine';
+import type { FileFacts } from '@pb/report-engine';
+import { decimalProblem, writeStyledWorkbook, writeTableWorkbook } from '@pb/xlsx';
 import type { StyledCell, StyledSheetInput } from '@pb/xlsx';
 import { MISSING } from '../../lib/format.js';
 import { fieldsUsed, neededWords, valueText } from './book.js';
@@ -126,8 +128,14 @@ export const bookSheets = (onRecord: OnRecord): StyledSheetInput[] =>
     );
   });
 
-export const bookWorkbook = (records: OnRecord): Uint8Array =>
-  writeStyledWorkbook({ sheets: bookSheets(records) });
+/** The file: with records in it, a sheet in front says what it is, which the reader leaves out. */
+const written = (sheets: StyledSheetInput[], facts: FileFacts | undefined): Uint8Array =>
+  facts === undefined
+    ? writeStyledWorkbook({ sheets })
+    : writeTableWorkbook({ sheets: [aboutSheet(facts), ...sheets] });
+
+export const bookWorkbook = (records: OnRecord, facts?: FileFacts): Uint8Array =>
+  written(bookSheets(records), facts);
 
 /* ---- What is missing (decision 0041, D17) ---- */
 
@@ -160,5 +168,5 @@ export const gapSheets = (rows: readonly GapRow[]): StyledSheetInput[] =>
     );
   });
 
-export const gapWorkbook = (rows: readonly GapRow[]): Uint8Array =>
-  writeStyledWorkbook({ sheets: gapSheets(rows) });
+export const gapWorkbook = (rows: readonly GapRow[], facts?: FileFacts): Uint8Array =>
+  written(gapSheets(rows), facts);

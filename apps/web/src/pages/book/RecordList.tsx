@@ -7,6 +7,7 @@ import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
 import {
   EmptyLine,
@@ -14,15 +15,16 @@ import {
   PageHeader,
   RowsSkeleton,
   TableWrap,
-  Toolbar,
 } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, MISSING } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
-import { recordsQuery } from './api.js';
+import { recordsPage, recordsQuery } from './api.js';
 import {
   canUse,
   countOf,
@@ -30,6 +32,7 @@ import {
   isBookKind,
   isFigure,
   lowerFirst,
+  recordColumns,
   toldColumns,
   valueText,
 } from './book.js';
@@ -96,7 +99,7 @@ function RecordTable({
     records.some((record) => typeof record.values[key] === 'string'),
   );
   return (
-    <TableWrap label={plural} busy={busy}>
+    <TableWrap label={plural} busy={busy} file="above">
       <table className="pb-table" aria-label={plural}>
         <thead>
           <tr>
@@ -152,7 +155,8 @@ function howMany(kind: BookKind, n: number, sought: string, more: boolean): stri
 function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] }): ReactNode {
   const { label, plural, says } = BOOK_KIND_SPECS[kind];
   const log = useActionLog();
-  const [{ q: sought = '' }, narrowBy] = useListAddress('records');
+  const [address, narrowBy] = useListAddress('records');
+  const { q: sought = '' } = address;
   const list = useInfiniteQuery({
     ...recordsQuery(kind, sought),
     placeholderData: keepPreviousData,
@@ -187,9 +191,23 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
           <AddFilesLine />
         </>
       ) : (
-        <Toolbar
-          end={
-            <span className="pb-meta" aria-live="polite">
+        <ListBar
+          file={
+            shown === 0
+              ? null
+              : tableFile(
+                  'records',
+                  (all) => recordColumns(kind, all),
+                  () =>
+                    everyRow(list.data?.pages ?? [], (cursor) => recordsPage(kind, sought, cursor)),
+                  {
+                    ...underFilters('records', { kind, ...address }, { kind: () => plural }),
+                    title: plural,
+                  },
+                )
+          }
+          count={
+            <span aria-live="polite">
               {list.isPending || list.isError
                 ? ''
                 : isSearching
@@ -206,7 +224,7 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
             words={sought}
             narrowBy={narrowBy}
           />
-        </Toolbar>
+        </ListBar>
       )}
       {list.isPending ? (
         <RowsSkeleton rows={8} label={`Loading the ${lowerFirst(plural)}`} />

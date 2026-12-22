@@ -72,15 +72,7 @@ export const GENERATE_READ_ONLY =
 /** docs/18 section 6, from the contract's enum: Received, Classified, NeedsReview, Duplicate. */
 export const REVIEW_STATUSES: readonly DocumentReviewStatus[] = documentReviewStatus.options;
 
-export function isReviewStatus(value: string): value is DocumentReviewStatus {
-  return (REVIEW_STATUSES as readonly string[]).includes(value);
-}
-
 export const EXPECTED_STATUSES: readonly ExpectedDocumentStatus[] = expectedDocumentStatus.options;
-
-export function isExpectedStatus(value: string): value is ExpectedDocumentStatus {
-  return (EXPECTED_STATUSES as readonly string[]).includes(value);
-}
 
 /** "Needs review", "Classified". */
 export function reviewWord(status: DocumentReviewStatus): string {
@@ -327,12 +319,6 @@ export function quarterEndProblem(text: string): string | null {
   if (!isQuarterEnd(date))
     return 'The date must be a quarter end (March 31, June 30, September 30 or December 31).';
   return null;
-}
-
-/** A date filter is applied once it is a whole calendar date; anything else leaves the filter off. */
-export function dateFilter(text: string): string | undefined {
-  const date = text.trim();
-  return isCalendarDate(date) ? date : undefined;
 }
 
 /** "45 days before due", "16 days past due", "received 3 days after due": the age in words for the cell's title. */

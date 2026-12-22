@@ -47,7 +47,6 @@ import {
 import { CREDIT_POSITIONS, REALIZED_POSITIONS } from '../pages/analytics/constants.js';
 import {
   investmentValueCreationQuery,
-  VALUE_CREATION_EXPORT_PATH,
   valueCreationQuery,
 } from '../pages/analytics/value-creation-queries.js';
 import { underwritingQuery } from '../pages/deal/underwriting-api.js';
@@ -286,8 +285,6 @@ describe('the recording plan', () => {
       else if (!planned.has(keyOf(path))) missing.push(path);
     }
     expect(missing).toEqual([]);
-    // The value creation export is fetched as text, outside the query builders; it is recorded too.
-    expect(planned.has(keyOf(VALUE_CREATION_EXPORT_PATH))).toBe(true);
     // Intake files, reconcile runs and data exceptions exist only once the simulation stages
     // them, so the shim answers those reads (every source, every drop folder, the queue); the
     // document hub, the extraction engine and the monitoring board are simulated the same way

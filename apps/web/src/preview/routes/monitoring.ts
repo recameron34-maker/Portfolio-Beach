@@ -14,10 +14,9 @@ import type {
   MonitoringBoardRow,
   RealizationOutlookDetail,
 } from '@pb/contracts';
-import { toCsv } from '@pb/validation';
 import type { BookInvestment, PreviewBook } from '../book.js';
 import { getKey } from '../keys.js';
-import { jsonResponse, problem, textResponse } from '../problems.js';
+import { jsonResponse, problem } from '../problems.js';
 import { quarterKey, valuesOfRun } from '../state.js';
 import type { SimOutlook, SimRun } from '../state.js';
 import { canOpen, defineSimRoute, noBook, recordActivity } from './common.js';
@@ -41,10 +40,10 @@ import { extractionSchemas } from './extraction.js';
  * the investment for the period with its undecided flags; and the approval the quarter reached:
  * approved when the run was approved, pending when the run succeeded unapproved (a revised report
  * waits in review even where the book holds an approved quarter for the period, FIN-5), approved
- * when the book holds one (approved without a time in the synthetic seed). The export is the
- * same rows as CSV. The realization outlook reads the row set this session, else the
- * credential's recorded answer (the seeded outlooks, the default, or the wall's 404); the edit is
- * the deal team's, guarded by config and recorded with before and after (SEC-11.1).
+ * when the book holds one (approved without a time in the synthetic seed). The realization
+ * outlook reads the row set this session, else the credential's recorded answer (the seeded
+ * outlooks, the default, or the wall's 404); the edit is the deal team's, guarded by config and
+ * recorded with before and after (SEC-11.1).
  */
 
 export const INVESTMENT_NOT_FOUND = 'Investment not found';
@@ -54,40 +53,6 @@ export const OUTLOOK_GUARD_PROBLEM = 'realization-outlook-guard';
 export const OUTLOOK_GUARD_KEY = 'realizationFlagEditableOnlyManually';
 /** The default every investment carries until somebody sets an outlook. */
 export const DEFAULT_OUTLOOK = { outlook: 'none', horizonMonths: 18, note: null } as const;
-
-/** The export's columns, in order: the row's fields by their contract names (apps/api/src/monitoring/board.ts). */
-export const BOARD_CSV_COLUMNS: readonly (keyof MonitoringBoardRow)[] = [
-  'investmentNumber',
-  'companyName',
-  'vehicleName',
-  'sponsorFundName',
-  'dealType',
-  'periodEnd',
-  'documentStatus',
-  'dueDate',
-  'ageDays',
-  'runState',
-  'flagsCount',
-  'approval',
-  'approvedAt',
-  'investmentId',
-  'expectedDocumentId',
-  'documentId',
-  'runId',
-];
-
-/** The board's rows as CSV: a header line and one line per row, cells quoted only when they need it; a null is an empty cell. */
-export function boardCsv(rows: readonly MonitoringBoardRow[]): string {
-  return toCsv(
-    BOARD_CSV_COLUMNS,
-    rows.map((row) =>
-      BOARD_CSV_COLUMNS.map((column) => {
-        const value = row[column];
-        return value === null ? '' : String(value);
-      }),
-    ),
-  );
-}
 
 /** The expected row that answers for the investment this quarter, with the day its document arrived. */
 interface BoardExpected {
@@ -272,25 +237,6 @@ export const boardRoute = defineSimRoute({
     const book = ctx.book;
     if (book === null) return noBook(req.url.pathname);
     return jsonResponse(200, boardOf(ctx, book, req.credential, req.query), { simulated: true });
-  },
-});
-
-/** GET /api/v1/monitoring/board/export: the same rows as the board shows the caller, as CSV text with a header line. */
-export const boardExportRoute = defineSimRoute({
-  method: 'GET',
-  path: '/api/v1/monitoring/board/export',
-  what: 'query',
-  body: null,
-  query: monitoringBoardQuery,
-  handle: (req, ctx) => {
-    const book = ctx.book;
-    if (book === null) return noBook(req.url.pathname);
-    const board = boardOf(ctx, book, req.credential, req.query);
-    return textResponse(200, boardCsv(board.rows), {
-      mediaType: 'text/csv',
-      fileName: `monitoring-board-${board.periodEnd}.csv`,
-      simulated: true,
-    });
   },
 });
 

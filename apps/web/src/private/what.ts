@@ -30,6 +30,7 @@ const SUBJECTS: readonly (readonly [string, string])[] = [
   ['/underwriting-cases', 'Base cases'],
   ['/valuation-suggestions', 'Suggested values'],
   ['/valuations', 'Valuations'],
+  ['/views', 'Kept views'],
   ['/wire-instructions', 'Wire register'],
 ];
 

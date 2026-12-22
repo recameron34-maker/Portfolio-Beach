@@ -1,36 +1,30 @@
 import type { ReactNode } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import { ArrowDownload16Regular } from '@fluentui/react-icons';
-import { describeActionError } from '../../app/mutations.js';
-import { lowerFirst } from './book.js';
+import { useDownload } from '../../components/DownloadTable.js';
 
 /** A workbook made in the page when somebody asks for it. What came of it is said by the page. */
-export function DownloadButton({
+export function DownloadButton<Rows>({
   label,
-  make,
+  file,
   onSaid,
 }: {
   label: string;
-  /** Makes it, hands it to the browser and says so. */
-  make: () => Promise<string>;
+  file: {
+    /** What it holds. */
+    read: () => Promise<Rows>;
+    /** Makes it, hands it to the browser and says so. */
+    make: (rows: Rows, reason: string | undefined) => Promise<string>;
+  };
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
-  const download = useMutation({
-    // With no connection it fails and says so, and does not wait for one.
-    networkMode: 'always',
-    mutationFn: make,
-    onSuccess: (words) => onSaid('good', words),
-    onError: (error) =>
-      onSaid('bad', `Nothing was downloaded: ${lowerFirst(describeActionError(error))}`),
-  });
+  const { start, isMaking, question } = useDownload({ ...file, onSaid });
   return (
-    <Button
-      icon={<ArrowDownload16Regular />}
-      disabledFocusable={download.isPending}
-      onClick={() => download.mutate()}
-    >
-      {download.isPending ? 'Making the workbook' : label}
-    </Button>
+    <>
+      <Button icon={<ArrowDownload16Regular />} disabledFocusable={isMaking} onClick={start}>
+        {isMaking ? 'Making the workbook' : label}
+      </Button>
+      {question}
+    </>
   );
 }

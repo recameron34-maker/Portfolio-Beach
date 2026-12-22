@@ -25,66 +25,9 @@ import {
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { plural } from '../../lib/format.js';
 import { withoutReferences } from '../../lib/references.js';
+import { tableFile } from '../../lib/table-file.js';
 import { checkWords } from '../data-display.js';
-import { AuditEvents, OpenedSwitch } from './AuditTrail.js';
 import { ROLE_ROWS, ROLE_SOURCE } from './roles.js';
-import { eventCount, useAuditTrail } from './use-audit-trail.js';
-
-/* ---- Audit trail (SEC-11) ---- */
-
-/**
- * The append-only audit trail in words: who did what to which record, when and why, with the old
- * value and the new where the reader may open the record (CLAUDE.md rule 6).
- */
-export function AuditPage(): ReactNode {
-  const events = useAuditTrail();
-  const { trail, items } = events;
-  return (
-    <>
-      <PageHeader
-        title="Audit trail"
-        meta="Who did what and when, newest first. Every change is added to it, and nothing in it is ever edited or deleted."
-      />
-      <TabNav label="Admin" items={ADMIN_TABS} />
-      {trail.isPending ? <PageSkeleton rows={8} /> : null}
-      {trail.isLoadingError ? (
-        <UnavailableState
-          card
-          subject="The audit trail"
-          error={trail.error}
-          forbidden={{
-            title:
-              'The audit trail is available to operations, approvers, auditors and platform admins',
-            detail: 'Ask a platform administrator if you need access.',
-          }}
-          notReady={{ title: 'The audit trail is not available yet' }}
-          errorTitle="Audit trail unavailable"
-          testId="audit-unavailable"
-        />
-      ) : null}
-      {items !== undefined ? (
-        <Card>
-          <SectionHeader aside={eventCount(events)} actions={<OpenedSwitch {...events} />}>
-            Events
-          </SectionHeader>
-          {items.length === 0 ? (
-            <EmptyState
-              title="No events yet"
-              detail="Events appear here as soon as a business record, approval, export or flag changes."
-              testId="audit-empty"
-            />
-          ) : (
-            <AuditEvents trail={events} label="Audit events" named />
-          )}
-          <p className="pb-meta" data-testid="audit-note">
-            A record is named, and a value that was written over is shown, only to a reader who may
-            open that record.
-          </p>
-        </Card>
-      ) : null}
-    </>
-  );
-}
 
 /* ---- Access and walls (SEC-5) ---- */
 
@@ -196,7 +139,18 @@ export function AccessPage(): ReactNode {
       ) : null}
       <Card>
         <SectionHeader aside={`${ROLE_ROWS.length} roles`}>What each role sees</SectionHeader>
-        <TableWrap label="What each role sees">
+        <TableWrap
+          label="What each role sees"
+          file={tableFile(
+            'roles',
+            [
+              ['Role', 'text', (r) => r.label],
+              ['Prototype users', 'text', (r) => holders(r.role).join(', ')],
+              ['What it can read and change', 'text', (r) => r.sees],
+            ],
+            ROLE_ROWS,
+          )}
+        >
           <table className="pb-table" aria-label="What each role sees">
             <thead>
               <tr>
@@ -291,7 +245,17 @@ export function HealthPage(): ReactNode {
           switches.length === 0 ? (
             <EmptyState title="No integration switches are configured." />
           ) : (
-            <TableWrap label="Kill switches">
+            <TableWrap
+              label="Kill switches"
+              file={tableFile(
+                'switches',
+                [
+                  ['Integration', 'text', (f) => withoutReferences(f.description)],
+                  ['State', 'text', (f) => (f.enabled ? 'On' : 'Off')],
+                ],
+                switches,
+              )}
+            >
               <table className="pb-table pb-table-short" aria-label="Kill switches">
                 <thead>
                   <tr>

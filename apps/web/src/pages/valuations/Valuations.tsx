@@ -12,11 +12,10 @@ import {
   DialogSurface,
   DialogTitle,
   Dropdown,
-  Input,
   Label,
   Option,
 } from '@fluentui/react-components';
-import { Add16Regular, Search16Regular } from '@fluentui/react-icons';
+import { Add16Regular } from '@fluentui/react-icons';
 import type {
   InvestmentPage,
   InvestmentSummary,
@@ -46,9 +45,12 @@ import {
   investmentsQuery,
   LIST_LIMIT,
   meQuery,
+  valuationsPage,
   valuationsQuery,
   vehiclesQuery,
 } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -66,7 +68,6 @@ import {
   SimulatedBadge,
   StatTile,
   TableWrap,
-  Toolbar,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, formatPct, labelOf, MISSING, plural } from '../../lib/format.js';
 import { commandLabel, commandOptions, humanizeState, valuationTone } from '../../lib/states.js';
@@ -86,15 +87,15 @@ import {
   batchPlanFor,
   batchPlans,
   filterRows,
-  isValuationState,
   lastMethodOf,
   latestFirst,
   missingMarks,
+  missingMarksFile,
   periodCounts,
   startablePositions,
   VALUATION_STATES,
   VARIANCE_TITLE,
-  vehicleNames,
+  VERSIONS_FILE,
   versionLabel,
 } from './board.js';
 import type { BatchPlan } from './board.js';
@@ -111,7 +112,10 @@ import { AddFilesLine } from '../book/AddFilesLine.js';
 import './valuations.css';
 import { balanceTiles } from '../../lib/tiles.js';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 
 type ValuationOption = CommandOption<ValuationState, ValuationCommand>;
 
@@ -196,7 +200,7 @@ function VersionTable({
     ),
   };
   return (
-    <TableWrap label="Valuations">
+    <TableWrap label="Valuations" file="above">
       <table className="pb-table pb-val-table" aria-label="Valuations">
         <thead>
           <tr>
@@ -477,7 +481,15 @@ function MissingMarksCard({
             Every active position has at least one valuation version for {formatDate(period)}.
           </p>
         ) : (
-          <TableWrap label="Missing marks">
+          <TableWrap
+            label="Missing marks"
+            file={tableFile(
+              'valuations.missing',
+              missingMarksFile(period, suggested),
+              status.missing,
+              { asOf: period },
+            )}
+          >
             <table className="pb-table" aria-label="Missing marks">
               <thead>
                 <tr>
@@ -736,10 +748,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
     placeholderData: keepPreviousData,
     retry: retryUnlessUnavailable,
   });
-  const [periodChoice, setPeriodChoice] = useState<string | null>(null);
-  const [stateFilter, setStateFilter] = useState<ValuationState | ''>('');
-  const [vehicle, setVehicle] = useState('');
-  const [search, setSearch] = useState('');
+  const [address, narrowBy] = useListAddress('valuations');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [reasonFor, setReasonFor] = useState<Pending | null>(null);
   const [newFor, setNewFor] = useState<{ investmentId: string | null } | null>(null);
@@ -760,8 +769,8 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
   const periods =
     onRecord.length > 0 || activeItems.length > 0 ? latestFirst([...onRecord, ended]) : [];
   const period =
-    periodChoice !== null && periods.includes(periodChoice)
-      ? periodChoice
+    address.period !== undefined && periods.includes(address.period)
+      ? address.period
       : (onRecord[0] ?? periods[0]);
   // The open suggestions of the quarter shown and of no other, so the one page read holds that
   // quarter's alone.
@@ -853,9 +862,18 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
   const counts = periodCounts(page.items, period);
   const partial = page.nextCursor !== null;
   const forPeriod = page.items.filter((r) => r.quarterEnd === period).length;
-  const rows = filterRows(page.items, { period, state: stateFilter, vehicle, search });
+  // A version names its vehicle and not its id, so the address's vehicle is read from the list.
+  const vehicle = vehicles.data?.items.find((v) => v.id === address.vehicle);
+  const isNaming = address.vehicle !== undefined && vehicles.isPending;
+  const onBoard = (versions: readonly ValuationRow[]): ValuationRow[] =>
+    filterRows(versions, {
+      period,
+      state: address.state,
+      vehicle: address.vehicle === undefined ? undefined : (vehicle?.name ?? ''),
+      q: address.q,
+    });
+  const rows = onBoard(page.items);
   const marks = marksStatus(active, page, period);
-  const names = vehicleNames(vehicles.data?.items, page.items);
   const start = (row: ValuationRow, option: ValuationOption): void => {
     if (option.needsReason) setReasonFor({ row, option });
     else actions.issue(row, option);
@@ -892,7 +910,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
       {isOps && period !== ended && !onRecord.includes(ended) ? (
         <p className="pb-notice" data-testid="valuation-quarter-ended">
           The quarter ended {formatDate(ended)} has no valuation on record yet.{' '}
-          <Button size="small" onClick={() => setPeriodChoice(ended)}>
+          <Button size="small" onClick={() => narrowBy({ period: ended })}>
             Open it
           </Button>
         </p>
@@ -903,7 +921,28 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
         >
           Versions
         </SectionHeader>
-        <Toolbar>
+        <ListBar
+          views="/valuations"
+          file={
+            rows.length === 0
+              ? null
+              : tableFile(
+                  'valuations',
+                  VERSIONS_FILE,
+                  async () =>
+                    onBoard(await everyRow([page], (cursor) => valuationsPage({}, cursor))),
+                  {
+                    // The quarter is said whether it was chosen or is the one the board opens on.
+                    ...underFilters(
+                      'valuations',
+                      { ...address, period },
+                      { state: humanizeState, vehicle: () => vehicle?.name },
+                    ),
+                    asOf: page.asOf,
+                  },
+                )
+          }
+        >
           <Field>
             <Label htmlFor="valuation-period">Period</Label>
             <Dropdown
@@ -913,7 +952,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
               selectedOptions={[period]}
               onOptionSelect={(_e, d) => {
                 if (d.optionValue !== undefined) {
-                  setPeriodChoice(d.optionValue);
+                  narrowBy({ period: d.optionValue });
                   clearSelection();
                 }
               }}
@@ -930,12 +969,9 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
             <Dropdown
               id="valuation-state"
               className="pb-val-filter"
-              value={stateFilter === '' ? 'All states' : humanizeState(stateFilter)}
-              selectedOptions={[stateFilter]}
-              onOptionSelect={(_e, d) => {
-                const v = d.optionValue ?? '';
-                setStateFilter(isValuationState(v) ? v : '');
-              }}
+              value={address.state === undefined ? 'All states' : humanizeState(address.state)}
+              selectedOptions={[address.state ?? '']}
+              onOptionSelect={(_e, d) => narrowBy({ state: d.optionValue ?? '' })}
             >
               <Option value="">All states</Option>
               {VALUATION_STATES.map((s) => (
@@ -950,30 +986,26 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
             <Dropdown
               id="valuation-vehicle"
               className="pb-val-filter is-wide"
-              value={vehicle === '' ? 'All vehicles' : vehicle}
-              selectedOptions={[vehicle]}
-              onOptionSelect={(_e, d) => setVehicle(d.optionValue ?? '')}
+              value={vehicle?.name ?? 'All vehicles'}
+              selectedOptions={[address.vehicle ?? '']}
+              onOptionSelect={(_e, d) => narrowBy({ vehicle: d.optionValue ?? '' })}
             >
               <Option value="">All vehicles</Option>
-              {names.map((n) => (
-                <Option key={n} value={n}>
-                  {n}
+              {vehicles.data?.items.map((v) => (
+                <Option key={v.id} value={v.id}>
+                  {v.name}
                 </Option>
               ))}
             </Dropdown>
           </Field>
-          <Field>
-            <Label htmlFor="valuation-search">Search</Label>
-            <Input
-              id="valuation-search"
-              className="pb-val-filter"
-              contentBefore={<Search16Regular />}
-              placeholder="Inv # or company"
-              value={search}
-              onChange={(_e, d) => setSearch(d.value)}
-            />
-          </Field>
-        </Toolbar>
+          <ListSearch
+            label="Search"
+            className="pb-val-filter"
+            words={address.q}
+            narrowBy={narrowBy}
+            placeholder="Inv # or company"
+          />
+        </ListBar>
         <ActionStatus latest={log.latest} testId="valuation-action-status" />
         {plans.length > 0 && rows.length > 0 ? (
           <BatchBar
@@ -985,7 +1017,9 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
             onClear={clearSelection}
           />
         ) : null}
-        {rows.length === 0 ? (
+        {isNaming ? (
+          <RowsSkeleton rows={6} label="Loading valuations" />
+        ) : rows.length === 0 ? (
           <EmptyState
             title={
               forPeriod === 0 ? 'No versions for this period' : 'No versions match these filters'

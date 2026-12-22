@@ -1,26 +1,28 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Input, Label } from '@fluentui/react-components';
-import { Search16Regular } from '@fluentui/react-icons';
-import type { DataHealth } from '@pb/contracts';
+import type { DataDictionary, DataHealth, ListAddress } from '@pb/contracts';
 import { ADMIN_TABS } from '../app/nav.js';
 import { dataDictionaryQuery, dataHealthQuery, meQuery } from '../app/queries.js';
+import { EverythingCard } from '../components/EverythingCard.js';
+import { ListBar } from '../components/ListBar.js';
+import { ListSearch } from '../components/ListSearch.js';
 import {
   Card,
   CheckList,
   EmptyState,
   ErrorState,
-  Field,
   PageHeader,
   PageSkeleton,
+  SectionHeader,
   TableWrap,
   TabNav,
-  Toolbar,
 } from '../components/ui.js';
 import type { CheckRow } from '../components/ui.js';
 import { formatDate, formatPct, plural } from '../lib/format.js';
+import { useListAddress } from '../lib/list-address.js';
 import { seesAllClients, WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
+import { tableFile, underFilters } from '../lib/table-file.js';
+import type { FileColumn } from '../lib/table-file.js';
 import { dataCheckRows, dictionaryLines } from './data-display.js';
 
 /**
@@ -92,15 +94,105 @@ export function DataHealthPage(): ReactNode {
 
 /* ---- Data dictionary ---- */
 
+type Line = ReturnType<typeof dictionaryLines>[number];
+/** A setting stands under its term on the page; in the file each row says which one that is. */
+const DEFINITIONS: readonly FileColumn<{ term: Line | undefined; line: Line }>[] = [
+  ['Term', 'text', ({ term }) => term?.name],
+  ['Setting', 'text', ({ term, line }) => (line === term ? null : line.name)],
+  ['Definition or setting', 'text', ({ line }) => line.value],
+];
+
+interface HeldColumn {
+  sheet: string;
+  name: string;
+  says: string;
+}
+const COLUMNS: readonly FileColumn<HeldColumn>[] = [
+  ['Sheet', 'text', ({ sheet }) => sheet],
+  ['Column', 'text', ({ name }) => name],
+  ['What it holds', 'text', ({ says }) => says],
+];
+
+/** What each column of "Everything, for your own models" holds, sheet by sheet, under the page's own search. */
+function ColumnsCard({
+  sheets,
+  address,
+}: {
+  sheets: DataDictionary['everything']['sheets'];
+  address: ListAddress<'definitions'>;
+}): ReactNode {
+  const needle = (address.q ?? '').toLowerCase();
+  const all = sheets.flatMap(({ name: sheet, columns }) =>
+    columns.map(({ name, says }) => ({ sheet, name, says })),
+  );
+  const shown = all.filter(({ sheet, name, says }) =>
+    [sheet, name, says].some((words) => words.toLowerCase().includes(needle)),
+  );
+  if (shown.length === 0) return null;
+  return (
+    <Card>
+      <SectionHeader
+        aside={
+          needle === ''
+            ? `${plural(all.length, 'column')} on ${plural(sheets.length, 'sheet')}`
+            : `${shown.length} of ${plural(all.length, 'column')} match`
+        }
+      >
+        What stands in that file
+      </SectionHeader>
+      <TableWrap
+        label="Columns of the data file"
+        tall
+        file={tableFile(
+          'definitions.columns',
+          COLUMNS,
+          shown,
+          underFilters('definitions.columns', address),
+        )}
+      >
+        <table className="pb-table is-dense pb-dict" aria-label="Columns of the data file">
+          <thead>
+            <tr>
+              <th scope="col">Sheet and column</th>
+              <th scope="col">What it holds</th>
+            </tr>
+          </thead>
+          {sheets.map(({ name, says }) => {
+            const columns = shown.filter(({ sheet }) => sheet === name);
+            return columns.length === 0 ? null : (
+              <tbody key={name}>
+                <tr>
+                  <th scope="row" className="pb-dict-name">
+                    {name}
+                  </th>
+                  <td className="pb-dict-value">{says}</td>
+                </tr>
+                {columns.map((column) => (
+                  <tr key={column.name}>
+                    <th scope="row" className="pb-dict-name" data-depth={1}>
+                      {column.name}
+                    </th>
+                    <td className="pb-dict-value">{column.says}</td>
+                  </tr>
+                ))}
+              </tbody>
+            );
+          })}
+        </table>
+      </TableWrap>
+    </Card>
+  );
+}
+
 export function DataDictionaryPage(): ReactNode {
   const q = useQuery(dataDictionaryQuery);
-  const [filter, setFilter] = useState('');
+  const [address, narrowBy] = useListAddress('definitions');
   if (q.isPending) return <PageSkeleton rows={8} />;
   if (q.isError) return <ErrorState title="Data dictionary unavailable" detail={q.error.message} />;
   const terms = Object.entries(q.data.definitions)
     .filter(([k]) => !k.startsWith('_'))
     .map(([key, value]) => ({ key, lines: dictionaryLines(key, value) }));
-  const needle = filter.trim().toLowerCase();
+  const needle = (address.q ?? '').toLowerCase();
   // A term matches on its words, its name as configured, or anything shown under it.
   const shown =
     needle === ''
@@ -119,26 +211,33 @@ export function DataDictionaryPage(): ReactNode {
     <>
       <PageHeader title="Data dictionary" meta={`${plural(terms.length, 'term')}.`} />
       <TabNav label="Admin" items={ADMIN_TABS} />
+      <EverythingCard />
       <Card>
-        <Toolbar>
-          <Field>
-            <Label htmlFor="dict-filter">Filter terms</Label>
-            <Input
-              id="dict-filter"
-              contentBefore={<Search16Regular />}
-              value={filter}
-              onChange={(_e, d) => setFilter(d.value)}
-            />
-          </Field>
-          {/* The count says how many match while a filter is set; the header has the whole. */}
-          <p className="pb-meta pb-toolbar-count" aria-live="polite" data-testid="dictionary-count">
-            {needle === '' ? '' : `${shown.length} of ${plural(terms.length, 'term')} match`}
-          </p>
-        </Toolbar>
+        <ListBar
+          views="/data/dictionary"
+          count={
+            // The count says how many match while a filter is set; the header has the whole.
+            <span aria-live="polite" data-testid="dictionary-count">
+              {needle === '' ? '' : `${shown.length} of ${plural(terms.length, 'term')} match`}
+            </span>
+          }
+          file={
+            shown.length === 0
+              ? null
+              : tableFile(
+                  'definitions',
+                  DEFINITIONS,
+                  shown.flatMap(({ lines }) => lines.map((line) => ({ term: lines[0], line }))),
+                  underFilters('definitions', address),
+                )
+          }
+        >
+          <ListSearch words={address.q} narrowBy={narrowBy} label="Filter terms" />
+        </ListBar>
         {shown.length === 0 ? (
           <EmptyState title="No terms match" detail="Clear the filter to see every definition." />
         ) : (
-          <TableWrap label="Definitions" tall>
+          <TableWrap label="Definitions" tall file="above">
             <table className="pb-table is-dense pb-dict" aria-label="Definitions">
               <thead>
                 <tr>
@@ -162,6 +261,7 @@ export function DataDictionaryPage(): ReactNode {
           </TableWrap>
         )}
       </Card>
+      <ColumnsCard sheets={q.data.everything.sheets} address={address} />
     </>
   );
 }

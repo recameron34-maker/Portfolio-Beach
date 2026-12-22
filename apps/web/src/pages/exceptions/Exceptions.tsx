@@ -1,10 +1,10 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useSearch } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Dropdown, Label, Option } from '@fluentui/react-components';
-import type { DataException, DataExceptionPage } from '@pb/contracts';
+import type { DataException, DataExceptionPage, ListAddress } from '@pb/contracts';
 import { LIST_LIMIT } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
 import { codeWords } from '../../components/plain-words.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -16,10 +16,14 @@ import {
   PageSkeleton,
   SectionHeader,
   TableWrap,
-  Toolbar,
 } from '../../components/ui.js';
 import { MISSING, plural } from '../../lib/format.js';
-import { exceptionsQuery } from './exceptions-queries.js';
+import { useListAddress } from '../../lib/list-address.js';
+import type { NarrowBy } from '../../lib/list-address.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
+import { exceptionsPage, exceptionsQuery } from './exceptions-queries.js';
 import type { ExceptionFilters } from './exceptions-queries.js';
 import {
   ageLabel,
@@ -28,7 +32,6 @@ import {
   EXCEPTIONS_FORBIDDEN,
   EXCEPTIONS_META,
   exceptionStateWord,
-  isExceptionState,
   knownSources,
   positionText,
   rowText,
@@ -74,6 +77,21 @@ function ContextCell({ x }: { x: DataException }): ReactNode {
   );
 }
 
+const EXCEPTIONS: readonly FileColumn<DataException>[] = [
+  ['Rule', 'text', (x) => x.ruleId],
+  ['Source', 'text', (x) => sourceLabel(x.source)],
+  ['Context', 'text', (x) => contextLink(x)?.label ?? x.context.intakeFileName ?? x.entity],
+  ['Row', 'text', rowText],
+  ['Position', 'text', positionText],
+  ['Expected', 'text', (x) => (x.expected === null ? null : codeWords(x.expected))],
+  ['Actual', 'text', (x) => (x.actual === null ? null : codeWords(x.actual))],
+  ['Severity', 'text', (x) => severityLabel(x.severity)],
+  ['State', 'text', (x) => exceptionStateWord(x.state)],
+  ['Owner', 'text', (x) => x.owner ?? 'Unassigned'],
+  ['Ticket', 'text', (x) => x.externalTicket ?? 'None'],
+  ['Opened', 'moment', (x) => x.createdAt],
+];
+
 function QueueTable({
   items,
   now,
@@ -84,7 +102,7 @@ function QueueTable({
   busy: boolean;
 }): ReactNode {
   return (
-    <TableWrap label="Data exceptions" busy={busy}>
+    <TableWrap label="Data exceptions" busy={busy} file="above">
       <table
         className="pb-table pb-exceptions-table"
         aria-label="Data exceptions"
@@ -139,42 +157,57 @@ function QueueTable({
   );
 }
 
+/** The address as the API takes it: a run or a staged file, when the queue was opened from one. */
+const filtersAsked = ({ file, ...filters }: ListAddress<'exceptions'>): ExceptionFilters => ({
+  ...filters,
+  intakeFileId: file,
+});
+
 function QueueCard({
   page,
-  filters,
-  file,
+  address,
   busy,
-  onFilters,
+  narrowBy,
 }: {
   page: DataExceptionPage;
-  filters: ExceptionFilters;
-  file: string | undefined;
+  address: ListAddress<'exceptions'>;
   busy: boolean;
-  onFilters: (next: ExceptionFilters) => void;
+  narrowBy: NarrowBy<'exceptions'>;
 }): ReactNode {
   // Opened from a run or a staged file, the API answered that file's exceptions alone.
   const fileName = page.items[0]?.context.intakeFileName ?? null;
-  const narrowed =
-    file !== undefined ||
-    filters.state !== undefined ||
-    filters.source !== undefined ||
-    filters.severity !== undefined;
+  const { state, source, severity, file } = address;
+  const narrowed = Object.keys(address).length > 0;
   const now = new Date();
   return (
     <Card testId="exceptions-card">
       <SectionHeader aside={plural(page.items.length, 'exception')}>Queue</SectionHeader>
-      <Toolbar>
+      <ListBar
+        views="/data/exceptions"
+        file={
+          page.items.length === 0
+            ? null
+            : tableFile(
+                'exceptions',
+                EXCEPTIONS,
+                () => everyRow([page], (cursor) => exceptionsPage(filtersAsked(address), cursor)),
+                underFilters('exceptions', address, {
+                  state: exceptionStateWord,
+                  source: sourceLabel,
+                  severity: severityLabel,
+                  file: () => fileName ?? undefined,
+                }),
+              )
+        }
+      >
         <Field>
           <Label htmlFor="exceptions-state">State</Label>
           <Dropdown
             id="exceptions-state"
             className="pb-exceptions-filter"
-            value={filters.state ? exceptionStateWord(filters.state) : 'All states'}
-            selectedOptions={[filters.state ?? '']}
-            onOptionSelect={(_e, d) => {
-              const v = d.optionValue ?? '';
-              onFilters({ ...filters, state: isExceptionState(v) ? v : undefined });
-            }}
+            value={state === undefined ? 'All states' : exceptionStateWord(state)}
+            selectedOptions={[state ?? '']}
+            onOptionSelect={(_e, d) => narrowBy({ state: d.optionValue ?? '' })}
           >
             <Option value="">All states</Option>
             {EXCEPTION_STATES.map((s) => (
@@ -189,12 +222,9 @@ function QueueCard({
           <Dropdown
             id="exceptions-source"
             className="pb-exceptions-filter"
-            value={filters.source ? sourceLabel(filters.source) : 'All sources'}
-            selectedOptions={[filters.source ?? '']}
-            onOptionSelect={(_e, d) => {
-              const v = d.optionValue ?? '';
-              onFilters({ ...filters, source: v === '' ? undefined : v });
-            }}
+            value={source === undefined ? 'All sources' : sourceLabel(source)}
+            selectedOptions={[source ?? '']}
+            onOptionSelect={(_e, d) => narrowBy({ source: d.optionValue ?? '' })}
           >
             <Option value="">All sources</Option>
             {knownSources(page.items).map((s) => (
@@ -209,12 +239,9 @@ function QueueCard({
           <Dropdown
             id="exceptions-severity"
             className="pb-exceptions-filter"
-            value={filters.severity ? severityLabel(filters.severity) : 'All severities'}
-            selectedOptions={[filters.severity ?? '']}
-            onOptionSelect={(_e, d) => {
-              const v = d.optionValue ?? '';
-              onFilters({ ...filters, severity: v === '' ? undefined : v });
-            }}
+            value={severity === undefined ? 'All severities' : severityLabel(severity)}
+            selectedOptions={[severity ?? '']}
+            onOptionSelect={(_e, d) => narrowBy({ severity: d.optionValue ?? '' })}
           >
             <Option value="">All severities</Option>
             {SEVERITIES.map((s) => (
@@ -224,7 +251,7 @@ function QueueCard({
             ))}
           </Dropdown>
         </Field>
-      </Toolbar>
+      </ListBar>
       {file === undefined ? null : (
         <p className="pb-notice" data-testid="exceptions-file-note">
           Showing the exceptions of {fileName ?? 'one run'}.{' '}
@@ -262,14 +289,9 @@ function QueueCard({
  * exception is worked on its own page.
  */
 export function ExceptionsPage(): ReactNode {
-  const search = useSearch({ from: '/app/data/exceptions' });
-  const [filters, setFilters] = useState<ExceptionFilters>({
-    state: search.state,
-    source: search.source,
-    severity: search.severity,
-  });
+  const [address, narrowBy] = useListAddress('exceptions');
   const q = useQuery({
-    ...exceptionsQuery({ ...filters, intakeFileId: search.file }),
+    ...exceptionsQuery(filtersAsked(address)),
     placeholderData: keepPreviousData,
   });
   if (q.isPending) return <PageSkeleton rows={6} />;
@@ -291,13 +313,7 @@ export function ExceptionsPage(): ReactNode {
   return (
     <>
       <PageHeader title="Exceptions" meta={EXCEPTIONS_META} />
-      <QueueCard
-        page={q.data}
-        filters={filters}
-        file={search.file}
-        busy={q.isPlaceholderData}
-        onFilters={setFilters}
-      />
+      <QueueCard page={q.data} address={address} busy={q.isPlaceholderData} narrowBy={narrowBy} />
     </>
   );
 }

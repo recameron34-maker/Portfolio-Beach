@@ -1,11 +1,11 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Dropdown, Label, Option } from '@fluentui/react-components';
-import type { CapitalNoticeRow, TradeTicketRow, TradeTicketState } from '@pb/contracts';
+import type { CapitalNoticeRow, TradeTicketRow } from '@pb/contracts';
 import { CAPITAL_TABS } from '../../app/nav.js';
 import { capitalNoticesQuery, LIST_LIMIT } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -18,18 +18,20 @@ import {
   SectionHeader,
   TableWrap,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState } from '../../lib/states.js';
-import { tradeTicketsQuery } from './api.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
+import { tradeTicketsPage, tradeTicketsQuery } from './api.js';
 import { noticeAmount, noticeSubject } from './notices.js';
 import {
   BLOCKER_WORDS,
   blockerLabel,
   filterTickets,
   instructionWithheld,
-  isTicketState,
   nothingToRelease,
   REGISTER_RESTRICTED,
   TICKET_STATES,
@@ -95,6 +97,41 @@ function NoticeCell({
   );
 }
 
+const instructionWords = (t: TradeTicketRow): string =>
+  t.wireInstruction !== null
+    ? `Version ${t.wireInstruction.version}: ${t.wireInstruction.bankDetailsMasked}`
+    : instructionWithheld(t)
+      ? REGISTER_RESTRICTED
+      : MISSING;
+const releaseWords = (t: TradeTicketRow): string =>
+  nothingToRelease(t.state)
+    ? 'Nothing to release'
+    : t.release.allowed
+      ? 'Allowed'
+      : t.release.blockers.map(blockerLabel).join('; ');
+
+const ticketColumns = (
+  notices: ReadonlyMap<string, CapitalNoticeRow>,
+): FileColumn<TradeTicketRow>[] => [
+  [
+    'Notice',
+    'text',
+    (t) => {
+      const notice = notices.get(t.capitalNoticeId);
+      return notice === undefined ? ticketNoticeLabel(t, notices) : noticeSubject(notice);
+    },
+  ],
+  ['Notice type', 'text', (t) => labelOf(notices.get(t.capitalNoticeId)?.noticeType ?? null)],
+  ['Currency', 'text', (t) => t.currency],
+  ['Amount', 'money', (t) => t.amount],
+  ['Funding date', 'day', (t) => t.fundingDate],
+  ['Prepared by', 'text', (t) => t.preparedBy.name],
+  ['Approved by', 'text', (t) => t.approvedBy?.name],
+  ['Instruction', 'text', instructionWords],
+  ['State', 'text', (t) => humanizeState(t.state)],
+  ['Release', 'text', releaseWords],
+];
+
 function TicketsTable({
   rows,
   notices,
@@ -103,7 +140,7 @@ function TicketsTable({
   notices: ReadonlyMap<string, CapitalNoticeRow>;
 }): ReactNode {
   return (
-    <TableWrap label="Trade tickets" tall>
+    <TableWrap label="Trade tickets" tall file="above">
       <table className="pb-table" aria-label="Trade tickets">
         <thead>
           <tr>
@@ -125,13 +162,7 @@ function TicketsTable({
               <td className="pb-nowrap">{formatDate(t.fundingDate)}</td>
               <td className="pb-nowrap">{t.preparedBy.name}</td>
               <td className="pb-nowrap">{t.approvedBy === null ? MISSING : t.approvedBy.name}</td>
-              <td className="pb-nowrap pb-wire-masked">
-                {t.wireInstruction !== null
-                  ? `Version ${t.wireInstruction.version}: ${t.wireInstruction.bankDetailsMasked}`
-                  : instructionWithheld(t)
-                    ? REGISTER_RESTRICTED
-                    : MISSING}
-              </td>
+              <td className="pb-nowrap pb-wire-masked">{instructionWords(t)}</td>
               <td className="pb-nowrap">
                 <Badge tone={ticketTone(t.state)}>{humanizeState(t.state)}</Badge>
               </td>
@@ -154,7 +185,8 @@ function TicketsTable({
 export function TradeTicketsPage(): ReactNode {
   const q = useQuery({ ...tradeTicketsQuery(), placeholderData: keepPreviousData });
   const notices = useQuery(capitalNoticesQuery({}));
-  const [state, setState] = useState<TradeTicketState | ''>('');
+  const [address, narrowBy] = useListAddress('tickets');
+  const { state = '' } = address;
   const header = (
     <>
       <PageHeader title="Trade tickets" />
@@ -193,7 +225,19 @@ export function TradeTicketsPage(): ReactNode {
       {header}
       <Card testId="trade-tickets">
         <SectionHeader aside="Latest funding date first">Tickets</SectionHeader>
-        <Toolbar>
+        <ListBar
+          views="/capital-activity/tickets"
+          file={
+            rows.length === 0
+              ? null
+              : tableFile(
+                  'tickets',
+                  ticketColumns(byNotice),
+                  async () => filterTickets(await everyRow([page], tradeTicketsPage), { state }),
+                  underFilters('tickets', address, { state: humanizeState }),
+                )
+          }
+        >
           <Field>
             <Label htmlFor="ticket-state">State</Label>
             <Dropdown
@@ -201,10 +245,7 @@ export function TradeTicketsPage(): ReactNode {
               className="pb-cap-filter"
               value={state === '' ? 'All states' : humanizeState(state)}
               selectedOptions={[state]}
-              onOptionSelect={(_e, d) => {
-                const v = d.optionValue ?? '';
-                setState(isTicketState(v) ? v : '');
-              }}
+              onOptionSelect={(_e, d) => narrowBy({ state: d.optionValue ?? '' })}
             >
               <Option value="">All states</Option>
               {TICKET_STATES.map((s) => (
@@ -214,7 +255,7 @@ export function TradeTicketsPage(): ReactNode {
               ))}
             </Dropdown>
           </Field>
-        </Toolbar>
+        </ListBar>
         {rows.length === 0 ? (
           <EmptyState
             title={page.items.length === 0 ? 'No trade tickets yet' : 'No tickets in this state'}

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { DealStage, OpportunityDetail } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { meQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -50,6 +51,8 @@ import {
 } from './pipeline.js';
 import { StageActions } from './StageActions.js';
 import { closingTone } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import './pipeline.css';
 
 const TRAIL = [{ label: 'Pipeline', to: '/pipeline' }];
@@ -121,6 +124,15 @@ function GatesCard({ detail }: { detail: OpportunityDetail }): ReactNode {
   );
 }
 
+const STAGE_MOVES: readonly FileColumn<OpportunityDetail['stageHistory'][number]>[] = [
+  ['When', 'moment', (h) => h.changedAt],
+  ['From', 'text', (h) => (h.fromStage === null ? null : humanizeState(h.fromStage))],
+  ['To', 'text', (h) => humanizeState(h.toStage)],
+  ['Command', 'text', (h) => humanizeState(h.command)],
+  ['By', 'text', (h) => h.changedBy.name],
+  ['Reason', 'text', (h) => h.reason],
+];
+
 function HistoryCard({ detail }: { detail: OpportunityDetail }): ReactNode {
   const rows = [...detail.stageHistory].sort((a, b) => b.changedAt.localeCompare(a.changedAt));
   return (
@@ -131,7 +143,7 @@ function HistoryCard({ detail }: { detail: OpportunityDetail }): ReactNode {
       {rows.length === 0 ? (
         <p className="pb-meta">No stage changes recorded.</p>
       ) : (
-        <TableWrap label="Stage history">
+        <TableWrap label="Stage history" file={tableFile('opportunity.stages', STAGE_MOVES, rows)}>
           <table className="pb-table" aria-label="Stage history">
             <thead>
               <tr>
@@ -369,5 +381,9 @@ export function OpportunityPage(): ReactNode {
       </>
     );
   }
-  return <Body detail={q.data} roles={me.data?.roles ?? []} />;
+  return (
+    <TablesOf id={id} name={`${q.data.name}: ${q.data.companyName}`}>
+      <Body detail={q.data} roles={me.data?.roles ?? []} />
+    </TablesOf>
+  );
 }

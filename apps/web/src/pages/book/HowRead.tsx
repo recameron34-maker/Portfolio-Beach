@@ -166,7 +166,7 @@ function ColumnsTable({
   const { kind } = sheet;
   const label = `${paper ? 'Figures' : 'Columns'} of ${sheet.name}`;
   return (
-    <TableWrap label={label}>
+    <TableWrap label={label} file={{ none: 'a form' }}>
       <table className="pb-table pb-book-columns" aria-label={label}>
         <thead>
           <tr>

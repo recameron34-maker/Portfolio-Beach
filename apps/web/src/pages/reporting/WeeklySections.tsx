@@ -23,6 +23,8 @@ import {
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { humanizeState } from '../../lib/states.js';
+import { irrValue, tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { notCalculable, PAYMENTS_MISSING, RECEIVED_NOT_ON_RECORD } from '../../lib/value-words.js';
 import { allLines, openMultiple, openSum } from './weekly-open.js';
 
@@ -108,9 +110,73 @@ function movedWords(move: Move): string {
     : `${humanizeState(move.fromStage)} to ${to}`;
 }
 
-function StageTable({ pipeline }: { pipeline: Pipeline }): ReactNode {
+/** Every total of a stage: a figure where there is one currency, and else each beside its own. */
+const stageTotal = ({ totals }: Stage): string | null =>
+  totals.length > 1
+    ? totals.map((t) => `${t.currency} ${t.total}`).join('; ')
+    : (totals[0]?.total ?? null);
+const STAGES: readonly FileColumn<Stage>[] = [
+  ['Stage', 'text', (s) => humanizeState(s.stage)],
+  ['Deals', 'count', (s) => s.count],
+  ['Total target', 'money', stageTotal],
+  ['Currency', 'text', (s) => s.totals.map((t) => t.currency).join('; ')],
+  ['Deals without a target', 'count', (s) => s.unrecorded],
+];
+const LIVE_DEALS: readonly FileColumn<LiveDeal>[] = [
+  ['Deal', 'text', (d) => d.name],
+  ['Company', 'text', (d) => d.companyName],
+  ['Sponsor', 'text', (d) => d.sponsorName],
+  ['Deal type', 'text', (d) => d.dealTypeLabel],
+  ['Stage', 'text', (d) => humanizeState(d.stage)],
+  ['Target', 'money', (d) => d.targetCommitment],
+  ['Currency', 'text', (d) => d.currency],
+  ['Days in stage', 'count', (d) => d.daysInStage],
+];
+const MOVES: readonly FileColumn<Move>[] = [
+  ['Deal', 'text', (m) => m.name],
+  ['Company', 'text', (m) => m.companyName],
+  ['Sponsor', 'text', (m) => m.sponsorName],
+  ['Moved', 'text', movedWords],
+  ['Date', 'day', (m) => m.movedOn],
+  ['Pass reason', 'text', (m) => (m.toStage === 'Passed' ? m.passReason : null)],
+];
+/** A row of the schedule: a vehicle with the report's sums for it, a position under it, or the total. */
+interface ScheduleRow extends Pick<Line, 'invested' | 'distributions' | 'nav' | 'grossMoic'> {
+  what: string;
+  vehicle: string | null;
+  grossIrr: string | null;
+}
+const SCHEDULE: readonly FileColumn<ScheduleRow>[] = [
+  ['Position', 'text', (r) => r.what],
+  ['Vehicle', 'text', (r) => r.vehicle],
+  ['Invested', 'money', (r) => r.invested],
+  ['Distributions', 'money', (r) => r.distributions],
+  ['NAV', 'money', (r) => r.nav],
+  ['Gross MOIC', 'multiple', (r) => r.grossMoic],
+  ['Gross IRR', 'percent', (r) => r.grossIrr],
+];
+const scheduleRows = (report: ShownReport): ScheduleRow[] => [
+  ...(report.schedule ?? []).flatMap((v) => {
+    const sums = report.byVehicle.find((b) => b.vehicleId === v.vehicleId) ?? NO_SUMS;
+    return [
+      { ...sums, what: v.vehicleName, vehicle: v.vehicleName, grossIrr: null },
+      ...v.lines.map((line) => ({
+        ...line,
+        what: `${line.investmentNumber} ${line.companyName}`,
+        vehicle: v.vehicleName,
+        grossIrr: irrValue(line),
+      })),
+    ];
+  }),
+  { ...report.summary, what: 'Total', vehicle: null, grossIrr: irrValue(report.summary) },
+];
+
+function StageTable({ pipeline, asOf }: { pipeline: Pipeline; asOf: string }): ReactNode {
   return (
-    <TableWrap label="Pipeline by stage">
+    <TableWrap
+      label="Pipeline by stage"
+      file={tableFile('weekly.stages', STAGES, pipeline.stages, { asOf })}
+    >
       <table className="pb-table pb-table-short" aria-label="Pipeline by stage">
         <thead>
           <tr>
@@ -137,9 +203,9 @@ function StageTable({ pipeline }: { pipeline: Pipeline }): ReactNode {
   );
 }
 
-function LiveDeals({ deals }: { deals: readonly LiveDeal[] }): ReactNode {
+function LiveDeals({ deals, asOf }: { deals: readonly LiveDeal[]; asOf: string }): ReactNode {
   return (
-    <TableWrap label="Live deals">
+    <TableWrap label="Live deals" file={tableFile('weekly.deals', LIVE_DEALS, deals, { asOf })}>
       <table className="pb-table" aria-label="Live deals">
         <thead>
           <tr>
@@ -174,9 +240,9 @@ function LiveDeals({ deals }: { deals: readonly LiveDeal[] }): ReactNode {
   );
 }
 
-function Moves({ moves }: { moves: readonly Move[] }): ReactNode {
+function Moves({ moves, asOf }: { moves: readonly Move[]; asOf: string }): ReactNode {
   return (
-    <TableWrap label="Closed or passed">
+    <TableWrap label="Closed or passed" file={tableFile('weekly.moves', MOVES, moves, { asOf })}>
       <table className="pb-table" aria-label="Closed or passed">
         <thead>
           <tr>
@@ -242,9 +308,9 @@ export function PipelineSection({ report }: { report: ShownReport }): ReactNode 
       ) : (
         <>
           <Subhead>By stage</Subhead>
-          <StageTable pipeline={pipeline} />
+          <StageTable pipeline={pipeline} asOf={report.asOf} />
           <Subhead>Live deals</Subhead>
-          <LiveDeals deals={pipeline.opportunities} />
+          <LiveDeals deals={pipeline.opportunities} asOf={report.asOf} />
         </>
       )}
       <Subhead>{`Closed or passed in the ${days} to the as-of date`}</Subhead>
@@ -255,7 +321,7 @@ export function PipelineSection({ report }: { report: ShownReport }): ReactNode 
           testId="pipeline-moves-empty"
         />
       ) : (
-        <Moves moves={pipeline.moves} />
+        <Moves moves={pipeline.moves} asOf={report.asOf} />
       )}
     </Card>
   );
@@ -397,7 +463,12 @@ export function ScheduleSection({ report }: { report: ShownReport }): ReactNode 
           testId="schedule-empty"
         />
       ) : (
-        <TableWrap label="Schedule of investments">
+        <TableWrap
+          label="Schedule of investments"
+          file={tableFile('weekly.schedule', SCHEDULE, scheduleRows(report), {
+            asOf: report.asOf,
+          })}
+        >
           <table className="pb-table pb-schedule-table" aria-label="Schedule of investments">
             <thead>
               <tr>

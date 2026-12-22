@@ -68,8 +68,7 @@ import {
   intakeImportRoute,
 } from './intake.js';
 import { lookthroughReconcileRoute, lookthroughRunRoute } from './lookthrough.js';
-import { boardExportRoute, boardRoute, outlookRoute, setOutlookRoute } from './monitoring.js';
-import { valueCreationExportRoute } from './valueCreation.js';
+import { boardRoute, outlookRoute, setOutlookRoute } from './monitoring.js';
 import { opsDropDropsRoute, opsDropImportRoute } from './opsDrop.js';
 import {
   createDiligenceTaskRoute,
@@ -216,10 +215,8 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   runRoute,
   runCommandRoute,
   boardRoute,
-  boardExportRoute,
   outlookRoute,
   setOutlookRoute,
-  valueCreationExportRoute,
   underwritingReadRoute,
   createUnderwritingCaseRoute,
   editUnderwritingCaseRoute,

@@ -578,6 +578,7 @@ export function auditPageFixture(overrides: Partial<AuditPage> = {}): AuditPage 
         entityId: DEAL_ID,
         record: { name: 'PB-0001 Harborview Marine Holdings', date: null },
         changes: [],
+        taken: null,
         reason: null,
         requestId: 'req-2',
       },
@@ -591,11 +592,13 @@ export function auditPageFixture(overrides: Partial<AuditPage> = {}): AuditPage 
         entityId: DEAL_ID,
         record: { name: 'Harborview Marine Holdings in Beach Co-Invest', date: '2025-06-30' },
         changes: [],
+        taken: null,
         reason: 'Quarter-end close',
         requestId: 'req-1',
       },
     ],
     nextCursor: null,
+    previousCursor: null,
     ...overrides,
   };
 }

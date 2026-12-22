@@ -14,6 +14,7 @@ import { ApiError } from '../../api/client.js';
 import { SUGGESTIONS_PATH } from '../../app/nav.js';
 import { useExtractionRunCommand } from '../../app/mutations.js';
 import { extractionRunQuery, meQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { useJustChanged, useReducedMotion } from '../../components/motion.js';
 import type { JustChangedProps } from '../../components/motion.js';
 import { plainWords } from '../../components/plain-words.js';
@@ -39,6 +40,8 @@ import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js'
 import { formatDate, formatDateTime, labelOf, MISSING, plural } from '../../lib/format.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { runStateTone, runStateWord } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import { confidenceText } from '../documents/documents.js';
 import { ApproveDialog, EditValueDialog } from './dialogs.js';
@@ -286,6 +289,22 @@ function SourceCell({
   );
 }
 
+/** The values as the page reads them, each with what the document said where a person changed it. */
+const VALUES: readonly FileColumn<ExtractedValue>[] = [
+  ['Field', 'text', (v) => v.label],
+  ['Required', 'text', (v) => (v.required ? 'Yes' : 'No')],
+  ['Value', 'text', finalValueText],
+  ['As read', 'text', (v) => (v.decision === 'edited' ? valueText(v.value, v.unit, v.kind) : null)],
+  ['Page', 'count', (v) => v.page],
+  ['Source', 'text', (v) => v.quote],
+  ['Confidence', 'text', (v) => confidenceText(v.confidence)],
+  ['Validation', 'text', (v) => validationWord(v.validationState)],
+  ['Findings', 'text', (v) => v.findings.map((f) => `${f.ruleId}: ${f.message}`).join('; ')],
+  ['Decision', 'text', (v) => (v.decision === null ? null : decisionWord(v.decision))],
+  ['Decided by', 'text', (v) => v.decidedBy],
+  ['Decided at', 'moment', (v) => v.decidedAt],
+];
+
 function ValuesTable({
   values,
   active,
@@ -320,7 +339,7 @@ function ValuesTable({
   rowProps: (key: string) => JustChangedProps;
 }): ReactNode {
   return (
-    <TableWrap label="Extracted values">
+    <TableWrap label="Extracted values" file={tableFile('run.values', VALUES, values)}>
       <table
         className="pb-table pb-extraction-fields"
         aria-label="Extracted values"
@@ -961,5 +980,9 @@ export function ExtractionRunPage(): ReactNode {
       </>
     );
   }
-  return <RunBody key={q.data.run.id} detail={q.data} roles={me.data?.roles ?? []} />;
+  return (
+    <TablesOf id={id} name={q.data.document.title}>
+      <RunBody key={q.data.run.id} detail={q.data} roles={me.data?.roles ?? []} />
+    </TablesOf>
+  );
 }

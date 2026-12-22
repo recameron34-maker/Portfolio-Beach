@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { otherButtons } from '../../test/downloads.js';
 import { DEAL_PATHS, dealDetailFixture } from '../../test/fixtures-deal.js';
 import { closingOpportunityFixture, OPP_ID, PIPE_PATHS } from '../../test/fixtures-pipeline.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -46,7 +47,7 @@ describe('diligence tab', () => {
     // A deal that was never reopened carries nothing over: the card says nothing about it.
     expect(tasks).toHaveTextContent('4 tasks, 0 required tasks open');
     expect(tasks).not.toHaveTextContent('before the deal was reopened');
-    expect(within(tasks).queryByRole('button')).toBeNull();
+    expect(otherButtons(tasks)).toEqual([]);
     expect(screen.queryByTestId('diligence-task-form')).toBeNull();
     const decisions = screen.getByTestId('ic-decisions');
     expect(within(decisions).getByRole('table', { name: 'IC decisions' })).toBeInTheDocument();

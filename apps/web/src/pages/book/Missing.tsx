@@ -20,7 +20,7 @@ import { formatDate } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { DownloadButton } from './DownloadButton.js';
-import { downloadGaps } from './downloads.js';
+import { whatIsMissing } from './downloads.js';
 import { gapRows, keyOf } from './gaps.js';
 import { LongList } from './LeftOut.js';
 import { useMay } from './may.js';
@@ -177,7 +177,7 @@ function WhatToAdd({ asOf, gaps }: Pick<MissingData, 'asOf' | 'gaps'>): ReactNod
           mayEnter && asWorkbook ? (
             <DownloadButton
               label="Download these as a workbook"
-              make={() => downloadGaps(gaps)}
+              file={whatIsMissing({ asOf, gaps })}
               onSaid={(tone, words) => {
                 setFrom(null);
                 log.record(tone, words);

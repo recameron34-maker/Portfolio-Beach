@@ -2,8 +2,14 @@ import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { ChangeRequestPage, InvestmentDetail, ValuationPage } from '@pb/contracts';
-import { meQuery, valuationsQuery } from '../../app/queries.js';
+import type {
+  ChangeRequestPage,
+  ChangeRequestRow,
+  InvestmentDetail,
+  ValuationPage,
+  ValuationRow,
+} from '@pb/contracts';
+import { meQuery, valuationsPage, valuationsQuery } from '../../app/queries.js';
 import { LineChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -28,10 +34,13 @@ import {
   plural,
 } from '../../lib/format.js';
 import { changeRequestTone, humanizeState, valuationTone } from '../../lib/states.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
-import { changeRequestsQuery } from '../valuations/api.js';
+import { changeRequestsPage, changeRequestsQuery } from '../valuations/api.js';
 import { ChangeRequestForm } from '../valuations/ChangeRequestForm.js';
 import { canSubmitRequest } from '../valuations/changes.js';
 import { SuggestedMarkPanel } from '../valuations/SuggestedMarkPanel.js';
@@ -44,6 +53,7 @@ import {
   versionsNewestFirst,
 } from './data.js';
 import type { VersionPoint } from './data.js';
+import { recordedVersionsFile } from './versions-file.js';
 import './deal.css';
 
 /** Single series: the Locked fair value per period. Drafts, versions in review and reopened versions are left out. */
@@ -83,11 +93,33 @@ function BoardLink(): ReactNode {
 }
 
 const COLUMNS = 8;
+const VERSIONS: readonly FileColumn<ValuationRow>[] = [
+  ['Period', 'day', (v) => v.periodEnd],
+  ['Version', 'count', (v) => v.version],
+  ['State', 'text', (v) => humanizeState(v.state)],
+  ['Method', 'text', (v) => labelOf(v.method)],
+  ['Prior fair value', 'money', (v) => v.priorFairValue],
+  ['Fair value', 'money', (v) => v.fairValue],
+  ['Change', 'percent', (v) => v.changePct],
+  ['Approved', 'day', (v) => (v.approvedAt === null ? null : datePart(v.approvedAt))],
+  ['Reopen reason', 'text', (v) => v.reopenReason],
+];
 
-function VersionsTable({ page }: { page: ValuationPage }): ReactNode {
+function VersionsTable({
+  page,
+  investmentId,
+}: {
+  page: ValuationPage;
+  investmentId: string;
+}): ReactNode {
   const rows = versionsNewestFirst(page.items);
+  const file = tableFile('deal.valuations', VERSIONS, async () =>
+    versionsNewestFirst(
+      await everyRow([page], (cursor) => valuationsPage({ investmentId }, cursor)),
+    ),
+  );
   return (
-    <TableWrap label="Valuation versions">
+    <TableWrap label="Valuation versions" file={file}>
       <table className="pb-table" aria-label="Valuation versions">
         <thead>
           <tr>
@@ -133,7 +165,13 @@ function VersionsTable({ page }: { page: ValuationPage }): ReactNode {
   );
 }
 
-function VersionsCard({ page }: { page: ValuationPage }): ReactNode {
+function VersionsCard({
+  page,
+  investmentId,
+}: {
+  page: ValuationPage;
+  investmentId: string;
+}): ReactNode {
   const n = page.items.length;
   return (
     <Card testId="deal-valuations">
@@ -153,7 +191,7 @@ function VersionsCard({ page }: { page: ValuationPage }): ReactNode {
       ) : (
         <>
           <LockedChart rows={page.items} />
-          <VersionsTable page={page} />
+          <VersionsTable page={page} investmentId={investmentId} />
           {page.nextCursor !== null ? (
             <p className="pb-meta pb-deal-note">
               Showing the first {n} versions; the valuation board lists every version.
@@ -185,7 +223,7 @@ function RecordedVersionsCard({ detail }: { detail: InvestmentDetail }): ReactNo
       ) : (
         <>
           <LockedChart rows={rows} />
-          <TableWrap label="Valuation versions">
+          <TableWrap label="Valuation versions" file={recordedVersionsFile(rows)}>
             <table className="pb-table" aria-label="Valuation versions">
               <thead>
                 <tr>
@@ -218,9 +256,27 @@ function RecordedVersionsCard({ detail }: { detail: InvestmentDetail }): ReactNo
   );
 }
 
-function RequestsTable({ page }: { page: ChangeRequestPage }): ReactNode {
+const REQUESTS: readonly FileColumn<ChangeRequestRow>[] = [
+  ['Change', 'text', (r) => labelOf(r.changeType)],
+  ['Effective', 'day', (r) => r.effectiveDate],
+  ['Summary', 'text', (r) => r.summary],
+  ['Owner', 'text', (r) => r.owner?.name],
+  ['State', 'text', (r) => humanizeState(r.state)],
+  ['Applied in', 'day', (r) => r.appliedPeriod],
+];
+
+function RequestsTable({
+  page,
+  investmentId,
+}: {
+  page: ChangeRequestPage;
+  investmentId: string;
+}): ReactNode {
+  const file = tableFile('deal.change_requests', REQUESTS, () =>
+    everyRow([page], (cursor) => changeRequestsPage({ investmentId }, cursor)),
+  );
   return (
-    <TableWrap label="Change requests">
+    <TableWrap label="Change requests" file={file}>
       <table className="pb-table" aria-label="Change requests">
         <thead>
           <tr>
@@ -295,7 +351,7 @@ function ChangeRequestsCard({
           detail="Requests for an add-on, a new security, a distribution treatment, a recapitalization or a partial exit on this position appear here."
         />
       ) : (
-        <RequestsTable page={q.data} />
+        <RequestsTable page={q.data} investmentId={investmentId} />
       )}
       <p className="pb-meta pb-deal-note">
         <Link to="/valuations/changes">Open the change request queue</Link>, where a request is
@@ -364,7 +420,7 @@ export function ValuationsTab(): ReactNode {
   return (
     <>
       <SuggestedMarkPanel investmentId={id} roles={roles} />
-      <VersionsCard page={q.data} />
+      <VersionsCard page={q.data} investmentId={id} />
       {requests}
     </>
   );

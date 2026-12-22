@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { PacingExposureLine, PacingVehicle, PacingView } from '@pb/contracts';
 import { pacingQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { HorizontalBars } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -25,8 +26,11 @@ import {
   plural,
   withSign,
 } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { leftOutNote, NAV_BASIS } from '../../lib/value-words.js';
+import { planColumns, rangeColumns } from './analytics-files.js';
+import type { PlanLine } from './analytics-files.js';
 
 /*
  * Pacing and targets (docs/04 M17, docs/08 section 14, decision 0033): the commitments of each
@@ -134,6 +138,8 @@ function vehicleNotes(vehicle: PacingVehicle): string[] {
   return notes;
 }
 
+const TO_DATE = 'Total to date';
+
 function PlanRow({
   label,
   figures,
@@ -156,7 +162,14 @@ function PlanRow({
   );
 }
 
-function VehicleCard({ vehicle }: { vehicle: PacingVehicle }): ReactNode {
+/** The rows of a vehicle's table as a file has them: its years, and its total to date under them. */
+const planLines = (vehicle: PacingVehicle): PlanLine[] =>
+  [
+    ...vehicle.years.map((year) => ({ label: String(year.year), figures: year })),
+    ...(vehicle.total.plannedYears > 0 ? [{ label: TO_DATE, figures: vehicle.total }] : []),
+  ].map((line) => ({ ...line, against: planFlag(line.figures, vehicle).text }));
+
+function VehicleCard({ vehicle, asOf }: { vehicle: PacingVehicle; asOf: string }): ReactNode {
   const label = `Commitments by vintage against plan, ${vehicle.vehicleName}`;
   const notes = vehicleNotes(vehicle);
   const total = vehicle.total;
@@ -180,7 +193,12 @@ function VehicleCard({ vehicle }: { vehicle: PacingVehicle }): ReactNode {
           detail="Nothing of this vehicle that you may read is placed in a year, and no plan year is set."
         />
       ) : (
-        <TableWrap label={label}>
+        <TableWrap
+          label={label}
+          file={tableFile('vehicle.plan', planColumns(vehicle.currency), planLines(vehicle), {
+            asOf,
+          })}
+        >
           <table className="pb-table pb-pacing-plan" aria-label={label}>
             <thead>
               <tr>
@@ -204,7 +222,7 @@ function VehicleCard({ vehicle }: { vehicle: PacingVehicle }): ReactNode {
             </tbody>
             {total.plannedYears > 0 ? (
               <tfoot>
-                <PlanRow label="Total to date" figures={total} vehicle={vehicle} />
+                <PlanRow label={TO_DATE} figures={total} vehicle={vehicle} />
               </tfoot>
             ) : null}
           </table>
@@ -232,7 +250,7 @@ function outsideLine(cut: Dimension): string {
   return `${cut.outOfRange} of ${ranged} ${ranged === 1 ? words.one : words.many} with a range ${cut.outOfRange === 1 ? 'is' : 'are'} outside it.`;
 }
 
-function DimensionCard({ cut }: { cut: Dimension }): ReactNode {
+function DimensionCard({ cut, asOf }: { cut: Dimension; asOf: string }): ReactNode {
   const words = DIMENSION_WORDS[cut.dimension];
   const label = `${words.title} against target ranges`;
   const bars = cut.lines.flatMap((line) =>
@@ -270,7 +288,20 @@ function DimensionCard({ cut }: { cut: Dimension }): ReactNode {
           testId={`pacing-${cut.dimension}-chart`}
         />
       ) : null}
-      <TableWrap label={label}>
+      <TableWrap
+        label={label}
+        file={tableFile(
+          'pacing.ranges',
+          rangeColumns(words.title, (line) => rangeFlag(line).text),
+          cut.lines,
+          {
+            title: label,
+            filters: { by: cut.dimension },
+            narrowed: [['Grouped by', words.title]],
+            asOf,
+          },
+        )}
+      >
         <table className="pb-table pb-pacing-ranges" aria-label={label}>
           <thead>
             <tr>
@@ -337,7 +368,11 @@ export function PacingTab(): ReactNode {
           <AddFilesLine />
         </Card>
       ) : (
-        view.vehicles.map((vehicle) => <VehicleCard key={vehicle.vehicleId} vehicle={vehicle} />)
+        view.vehicles.map((vehicle) => (
+          <TablesOf key={vehicle.vehicleId} id={vehicle.vehicleId} name={vehicle.vehicleName}>
+            <VehicleCard vehicle={vehicle} asOf={view.asOf} />
+          </TablesOf>
+        ))
       )}
       {exposure.heldNav === null || exposure.dimensions.length === 0 ? (
         <Card>
@@ -347,7 +382,9 @@ export function PacingTab(): ReactNode {
           />
         </Card>
       ) : (
-        exposure.dimensions.map((cut) => <DimensionCard key={cut.dimension} cut={cut} />)
+        exposure.dimensions.map((cut) => (
+          <DimensionCard key={cut.dimension} cut={cut} asOf={view.asOf} />
+        ))
       )}
     </>
   );

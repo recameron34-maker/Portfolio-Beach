@@ -5,6 +5,8 @@ import { reportOverrideMachine } from '@pb/workflows';
 import type { ReportOverrideCommand } from '@pb/workflows';
 import { CommandButtons, ReasonDialog } from '../../../components/WorkflowActions.js';
 import { Card, EmptyLine, SectionHeader, TableWrap } from '../../../components/ui.js';
+import { tableFile } from '../../../lib/table-file.js';
+import type { FileColumn } from '../../../lib/table-file.js';
 import { plural } from '../../../lib/format.js';
 import { commandOptions } from '../../../lib/states.js';
 import { resultSuffix } from '../../../lib/workflow.js';
@@ -68,8 +70,17 @@ function BoxesTable({
   /** The buttons of a row, for a reader who may set and withdraw; none for anyone else. */
   actions?: ((row: OverrideRow) => ReactNode) | undefined;
 }): ReactNode {
+  const columns: readonly FileColumn<OverrideRow>[] = [
+    ['Position', 'text', (row) => row.ref],
+    ['Company', 'text', (row) => names.get(row.ref)],
+    ['In the files', 'text', (row) => (row.box.why === undefined ? row.box.text : null)],
+    ['Written by', 'text', (row) => row.from],
+    ['Override in force', 'text', (row) => row.live?.value ?? 'None'],
+    ['Set by', 'text', (row) => row.live?.by],
+    ['Reason', 'text', (row) => row.live?.reason],
+  ];
   return (
-    <TableWrap label={label}>
+    <TableWrap label={label} file={tableFile('package.overrides', columns, rows)}>
       <table
         className={actions === undefined ? 'pb-table' : 'pb-table pb-pkg-boxes'}
         aria-label={label}

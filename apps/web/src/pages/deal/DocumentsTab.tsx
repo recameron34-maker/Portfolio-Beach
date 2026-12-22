@@ -1,9 +1,14 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { DocumentSummary } from '@pb/contracts';
+import type { DocumentPage, DocumentSummary } from '@pb/contracts';
 import { previewMode, privateMode } from '../../app/env.js';
-import { documentsOfInvestmentQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
+import {
+  documentsOfInvestmentQuery,
+  documentsPage,
+  LIST_LIMIT,
+  meQuery,
+} from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -16,6 +21,9 @@ import {
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import { humanizeState, reviewStatusTone, runStateTone } from '../../lib/states.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddDocument } from '../documents/AddDocument.js';
 import { mayAdd } from '../documents/documents.js';
@@ -23,9 +31,29 @@ import { datePart, documentHref, runHref, useDealId } from './data.js';
 import { HubLink } from './parts.js';
 import './deal.css';
 
-function DocumentsTable({ items }: { items: readonly DocumentSummary[] }): ReactNode {
+const DOCUMENTS: readonly FileColumn<DocumentSummary>[] = [
+  ['Document', 'text', (d) => d.title],
+  ['File name', 'text', (d) => d.fileName],
+  ['Type', 'text', (d) => labelOf(d.docType)],
+  ['Period', 'day', (d) => d.periodEnd],
+  ['Status', 'text', (d) => humanizeState(d.reviewStatus)],
+  ['Extraction', 'text', (d) => (d.latestRun === null ? null : humanizeState(d.latestRun.state))],
+  ['Received', 'day', (d) => datePart(d.receivedAt)],
+];
+
+function DocumentsTable({
+  page,
+  investmentId,
+}: {
+  page: DocumentPage;
+  investmentId: string;
+}): ReactNode {
+  const { items } = page;
+  const file = tableFile('deal.documents', DOCUMENTS, () =>
+    everyRow([page], (cursor) => documentsPage({ investmentId }, cursor)),
+  );
   return (
-    <TableWrap label="Documents">
+    <TableWrap label="Documents" file={file}>
       <table className="pb-table pb-deal-documents" aria-label="Documents">
         <thead>
           <tr>
@@ -126,7 +154,7 @@ export function DocumentsTab(): ReactNode {
           />
         ) : (
           <>
-            <DocumentsTable items={q.data.items} />
+            <DocumentsTable page={q.data} investmentId={id} />
             {q.data.nextCursor !== null ? (
               <p className="pb-meta pb-deal-note">
                 Showing the first {LIST_LIMIT} documents; the document hub lists every document.

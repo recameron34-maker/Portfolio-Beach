@@ -728,6 +728,8 @@ export function overrideResultWords(
 /** One override set or withdrawn, as the change log lists it. */
 export interface OverrideLogRow {
   at: string;
+  /** The same moment as the record has it. */
+  iso: string;
   by: string;
   /** The position the override is on, by number. */
   ref: string;
@@ -763,6 +765,7 @@ export function overrideLogRows(
       const words = overrideValueWords(entry.elementId, entry.value);
       return {
         at: formatDateTime(entry.at),
+        iso: entry.at,
         by: entry.by.name,
         ref: overrideElementOf(entry.elementId)?.ref ?? '',
         change: entry.override === 'set' ? `Set to ${words}` : `Withdrew ${words}`,

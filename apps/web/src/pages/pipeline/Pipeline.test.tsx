@@ -221,11 +221,11 @@ describe('pipeline board', () => {
     expect(asked.at(-1)).toBe('?limit=200&stage=Passed');
 
     // The name, typed: the route is asked, and what matches nothing says so.
-    await userEvent.type(within(log).getByRole('textbox', { name: 'Deal or company' }), 'heron');
+    await userEvent.type(within(log).getByRole('searchbox', { name: 'Deal or company' }), 'heron');
     expect(await within(log).findByText('No passed deal matches this search')).toBeInTheDocument();
     expect(asked.at(-1)).toBe('?limit=200&stage=Passed&q=heron');
     expect(within(log).getByText('0 of 1 passed deal')).toBeInTheDocument();
-    await userEvent.clear(within(log).getByRole('textbox', { name: 'Deal or company' }));
+    await userEvent.clear(within(log).getByRole('searchbox', { name: 'Deal or company' }));
     await within(log).findByTestId(`pass-log-row-${OPP_ID.passed}`);
 
     // The sponsor and the reason are the ones on record among the passed deals.
@@ -272,7 +272,7 @@ describe('pipeline board', () => {
     renderWithQuery(<PipelinePage />);
     const log = await screen.findByTestId('pass-log');
     expect(await within(log).findByText('No deal has been passed')).toBeInTheDocument();
-    expect(within(log).queryByRole('textbox', { name: 'Deal or company' })).toBeNull();
+    expect(within(log).queryByRole('searchbox', { name: 'Deal or company' })).toBeNull();
   });
 
   it('reads the passed deals themselves, never the page the board loaded', async () => {

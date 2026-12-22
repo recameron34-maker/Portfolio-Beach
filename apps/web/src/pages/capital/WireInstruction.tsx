@@ -9,6 +9,7 @@ import { ApiError } from '../../api/client.js';
 import { previewMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionLogCard, ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import {
@@ -26,10 +27,11 @@ import {
 } from '../../components/ui.js';
 import { formatDate, formatDateTime, MISSING } from '../../lib/format.js';
 import { humanizeState, rolesLabel } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
 import { MIN_REASON_LENGTH, resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { useWireInstructionCommand, wireInstructionQuery, wireInstructionsQuery } from './api.js';
-import { WireStateBadge, WireTable } from './WireTable.js';
+import { WireStateBadge, WireTable, WIRES } from './WireTable.js';
 import {
   CALLBACK_RESULTS,
   CALLBACK_ROLES,
@@ -384,6 +386,7 @@ function VersionsCard({ detail }: { detail: WireInstructionDetail }): ReactNode 
         <WireTable
           rows={q.data.items}
           label="Versions of this counterparty"
+          file={tableFile('wire.versions', WIRES, q.data.items)}
           showCounterparty={false}
           currentId={detail.id}
         />
@@ -437,7 +440,9 @@ function InstructionBody({
         />
         <CallbackCard detail={detail} me={me} onLog={log} />
       </div>
-      <VersionsCard detail={detail} />
+      <TablesOf id={detail.id} name={detail.counterparty.name}>
+        <VersionsCard detail={detail} />
+      </TablesOf>
       <ActionLogCard entries={log.entries} />
     </>
   );

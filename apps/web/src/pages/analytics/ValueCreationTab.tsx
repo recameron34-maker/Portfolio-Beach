@@ -1,11 +1,9 @@
 import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { Button, Dropdown, Label, Option, Switch } from '@fluentui/react-components';
-import { ArrowDownload16Regular } from '@fluentui/react-icons';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Dropdown, Label, Option, Switch } from '@fluentui/react-components';
 import type { ValueCreation, ValueCreationFilters, ValueCreationPosition } from '@pb/contracts';
-import { describeActionError } from '../../app/mutations.js';
 import { BridgeChart, ScatterChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -21,7 +19,6 @@ import {
   TableWrap,
   Toolbar,
 } from '../../components/ui.js';
-import { ActionStatus } from '../../components/WorkflowActions.js';
 import {
   formatDate,
   formatMoic,
@@ -33,21 +30,21 @@ import {
   plural,
 } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { tableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { openReasons } from '../../lib/value-words.js';
-import { useActionLog } from '../../lib/workflow.js';
-import { csvRowCount, downloadText, exportResult } from '../monitoring/monitoring.js';
-import { fetchValueCreationExport, valueCreationQuery } from './value-creation-queries.js';
-import { hasFilters } from './value-creation-filters.js';
+import { valueCreationQuery } from './value-creation-queries.js';
+import { bridgedUnder, hasFilters } from './value-creation-filters.js';
+import type { UnderFilters } from './value-creation-filters.js';
 import { shownView } from './value-creation-view.js';
 import type { ShownView } from './value-creation-view.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { useValueCreationFilters } from './useValueCreationFilters.js';
 import { ValueCreationFilterBar } from './ValueCreationFilterBar.js';
+import { VALUE_CREATION } from './analytics-files.js';
 import {
   canOpenEbitda,
   DEFAULT_SORT,
-  exportFileName,
   formatSignedMoneyM,
   gainReason,
   GROWTH_MEASURES,
@@ -529,7 +526,15 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
   );
 }
 
-function PositionsCard({ view }: { view: ShownView }): ReactNode {
+function PositionsCard({
+  view,
+  asOf,
+  underFilters,
+}: {
+  view: ShownView;
+  asOf: string;
+  underFilters: UnderFilters;
+}): ReactNode {
   const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
   // A phone holds one identity cell (the company, its number under it): a held number alone
   // would not say which company a row of figures belongs to once it is scrolled.
@@ -542,7 +547,11 @@ function PositionsCard({ view }: { view: ShownView }): ReactNode {
       <SectionHeader aside={`${positionsText(view.positions.length)}; a company opens its deal`}>
         Positions
       </SectionHeader>
-      <TableWrap label="Value creation by position" tall>
+      <TableWrap
+        label="Value creation by position"
+        tall
+        file={tableFile('value_creation', VALUE_CREATION, rows, { asOf, ...underFilters })}
+      >
         <table
           className="pb-table pb-analytics-dense pb-vc-table"
           aria-label="Value creation by position"
@@ -590,41 +599,6 @@ function PositionsCard({ view }: { view: ShownView }): ReactNode {
 }
 
 /**
- * Export CSV and the line that reports how it went, in the tab's context row. The export is the
- * API's (audited, SEC-11.1), asked with the filters of this view, which it applies by the rule the
- * page filtered its rows with.
- */
-function ExportCsv({ asOf, filters }: { asOf: string; filters: ValueCreationFilters }): ReactNode {
-  const log = useActionLog();
-  const exporter = useMutation({ mutationFn: fetchValueCreationExport });
-  const exportCsv = (): void => {
-    const fileName = exportFileName(asOf);
-    exporter.mutate(filters, {
-      onSuccess: (csv) => {
-        downloadText(fileName, csv, 'text/csv');
-        log.record('good', exportResult(csvRowCount(csv), fileName));
-      },
-      onError: (error) => log.record('bad', `Export CSV: ${describeActionError(error)}`),
-    });
-  };
-  return (
-    <>
-      <ActionStatus latest={log.latest} testId="value-creation-action-status" />
-      <Button
-        size="small"
-        appearance="outline"
-        icon={<ArrowDownload16Regular />}
-        data-testid="value-creation-export"
-        disabled={exporter.isPending}
-        onClick={exportCsv}
-      >
-        Export CSV
-      </Button>
-    </>
-  );
-}
-
-/**
  * Analytics, Value creation (docs/04 M13 and M20, docs/08 section 8): our gain and how it splits
  * into EBITDA growth, multiple expansion, debt paydown and mark and timing; valuation growth
  * against EBITDA growth per company, on our mark, the company equity value or the enterprise
@@ -665,6 +639,7 @@ export function ValueCreationTab(): ReactNode {
   ];
   const bar = (
     <ValueCreationFilterBar
+      views="/analytics/value-creation"
       positions={view.positions}
       shown={shown.positions.length}
       filters={filters}
@@ -687,16 +662,16 @@ export function ValueCreationTab(): ReactNode {
   }
   return (
     <>
-      <PageContext
-        items={scope}
-        note={left ?? undefined}
-        controls={<ExportCsv asOf={view.asOf} filters={filters} />}
-      />
+      <PageContext items={scope} note={left ?? undefined} />
       <HeadlineTiles portfolio={shown.portfolio} />
       {bar}
       <BridgeCard view={shown} />
       <GrowthCard positions={shown.positions} />
-      <PositionsCard view={shown} />
+      <PositionsCard
+        view={shown}
+        asOf={view.asOf}
+        underFilters={bridgedUnder(filters, view.positions)}
+      />
     </>
   );
 }

@@ -79,6 +79,8 @@ import type { TermField } from './pipeline.js';
 import { closingTone } from '../../lib/states.js';
 import './pipeline.css';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 
 const CLOSE_DATE_RULE =
   'The close date is the single source for every report. A change after confirmation returns the closing to Open and needs confirmation again.';
@@ -282,6 +284,14 @@ function ItemActions({
   );
 }
 
+const CHECKLIST: readonly FileColumn<ClosingItem>[] = [
+  ['Item', 'text', (i) => i.label],
+  ['Waived because', 'text', (i) => i.waivedReason],
+  ['Required', 'text', (i) => (i.required ? 'Required' : 'Optional')],
+  ['Status', 'text', (i) => humanizeState(i.status)],
+  ['Document on record', 'text', (i) => (i.documentId === null ? 'No' : 'Yes')],
+];
+
 function ItemsCard({
   closing,
   roles,
@@ -326,7 +336,10 @@ function ItemsCard({
       {closing.items.length === 0 ? (
         <p className="pb-meta">No checklist items.</p>
       ) : (
-        <TableWrap label="Closing checklist">
+        <TableWrap
+          label="Closing checklist"
+          file={tableFile('opportunity.checklist', CHECKLIST, closing.items)}
+        >
           <table className="pb-table" aria-label="Closing checklist">
             <thead>
               <tr>
@@ -658,19 +671,26 @@ function TieOutCard({ closing }: { closing: ClosingDetail }): ReactNode {
 }
 
 /** A legal term's fields one per line: the name in words ("Lock up months"), true and false as Yes and No. */
-function TermValue({
-  value,
-}: {
-  value: Readonly<Record<string, string | number | boolean>>;
-}): ReactNode {
-  const entries = Object.entries(value);
-  if (entries.length === 0) return MISSING;
+const termLines = (value: LegalTerm['value']): string[] =>
+  Object.entries(value).map(
+    ([key, v]) => `${humanizeState(key)}: ${v === true ? 'Yes' : v === false ? 'No' : String(v)}`,
+  );
+
+const LEGAL_TERMS: readonly FileColumn<LegalTerm>[] = [
+  ['Term', 'text', (t) => labelOf(t.termType)],
+  ['Value', 'text', (t) => termLines(t.value).join('; ')],
+  ['Source on record', 'text', (t) => (t.sourceDocumentId === null ? 'No' : 'Yes')],
+  ['Status', 'text', (t) => humanizeState(t.status)],
+  ['Confirmed by', 'text', (t) => personName(t.confirmedBy)],
+];
+
+function TermValue({ value }: { value: LegalTerm['value'] }): ReactNode {
+  const lines = termLines(value);
+  if (lines.length === 0) return MISSING;
   return (
     <ul className="pb-pipe-term-lines">
-      {entries.map(([key, v]) => (
-        <li key={key}>
-          {humanizeState(key)}: {v === true ? 'Yes' : v === false ? 'No' : String(v)}
-        </li>
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
       ))}
     </ul>
   );
@@ -835,7 +855,10 @@ function LegalTermsCard({
           testId="legal-terms-empty"
         />
       ) : (
-        <TableWrap label="Legal terms">
+        <TableWrap
+          label="Legal terms"
+          file={tableFile('opportunity.terms', LEGAL_TERMS, closing.legalTerms)}
+        >
           <table className="pb-table" aria-label="Legal terms">
             <thead>
               <tr>

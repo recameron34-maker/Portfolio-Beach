@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { CapitalNoticePage, InvestmentDetail } from '@pb/contracts';
+import type { CapitalNoticePage, CapitalNoticeRow, InvestmentDetail } from '@pb/contracts';
 import { privateMode } from '../../app/env.js';
-import { capitalNoticesQuery } from '../../app/queries.js';
+import { capitalNoticesPage, capitalNoticesQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -20,16 +20,45 @@ import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
 import { isFundPosition } from '../../lib/labels.js';
 import { isSettled, noticeState, paymentNote } from '../../lib/notices.js';
 import { dueLabel, dueTone } from '../../lib/states.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { openReasons, paymentsBasis } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { CashFlowTable } from './CashFlowTable.js';
 import { ALERT_DAYS_BEFORE_DUE, useDealDetail, useDealId } from './data.js';
 import './deal.css';
 
-function NoticesTable({ page }: { page: CapitalNoticePage }): ReactNode {
-  const rows = [...page.items].sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+const latestDueFirst = (rows: readonly CapitalNoticeRow[]): CapitalNoticeRow[] =>
+  [...rows].sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+
+function NoticesTable({
+  page,
+  investmentId,
+}: {
+  page: CapitalNoticePage;
+  investmentId: string;
+}): ReactNode {
+  const rows = latestDueFirst(page.items);
+  const columns: readonly FileColumn<CapitalNoticeRow>[] = [
+    ['Due', 'day', (n) => n.dueDate],
+    ['Payment', 'text', (n) => paymentNote(n, page)],
+    ['Type', 'text', (n) => labelOf(n.noticeType)],
+    ['Amount', 'money', (n) => n.amount],
+    [privateMode ? 'Paid' : 'Settled', 'money', (n) => n.settledAmount],
+    ['State', 'text', (n) => noticeState(n.state).word],
+  ];
+  const file = tableFile(
+    'deal.notices',
+    columns,
+    async () =>
+      latestDueFirst(
+        await everyRow([page], (cursor) => capitalNoticesPage({ investmentId }, cursor)),
+      ),
+    { asOf: page.asOf },
+  );
   return (
-    <TableWrap label="Capital notices">
+    <TableWrap label="Capital notices" file={file}>
       <table className="pb-table" aria-label="Capital notices">
         <thead>
           <tr>
@@ -183,7 +212,7 @@ export function CapitalTab(): ReactNode {
               </>
             ) : (
               <>
-                <NoticesTable page={q.data} />
+                <NoticesTable page={q.data} investmentId={id} />
                 {q.data.nextCursor !== null ? (
                   <p className="pb-meta pb-deal-note">
                     Showing the first {n} notices; capital activity lists every notice.

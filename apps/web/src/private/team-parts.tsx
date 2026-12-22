@@ -107,7 +107,7 @@ export function VersionTable({
   const opener = useRestoreFocusTarget();
   return (
     <>
-      <TableWrap label="Saved versions">
+      <TableWrap label="Saved versions" file={{ none: 'kept by the site and not by the book' }}>
         <table className="pb-table" aria-label="Saved versions">
           <thead>
             <tr>

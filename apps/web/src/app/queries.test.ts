@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
+import { ApiError } from '../api/client.js';
 import { DEAL_ID, DEAL_PATHS, equityPerformanceFixture } from '../test/fixtures-deal.js';
 import { failing, mockApi, ok } from '../test/api-mock.js';
 import { retryUnlessUnavailable } from '../lib/unavailable.js';
 import {
   capitalNoticeQuery,
   capitalNoticesQuery,
+  fetchPackageFile,
   intakeExportsQuery,
   intakeFileQuery,
   intakeFilesQuery,
@@ -121,5 +123,22 @@ describe('query options', () => {
     const client = new QueryClient();
     await expect(client.fetchQuery(capitalNoticeQuery('notice-1'))).rejects.toThrow();
     expect(requested()).toEqual(['/api/v1/capital-notices/notice-1']);
+  });
+
+  it('raises the problem of a file that is refused, and an answer that is none as its status', async () => {
+    const file = { code: 'letter', format: 'docx', vehicleRef: null } as const;
+    const path = '/api/v1/report-packages/package-1/files/letter';
+    mockApi({ [path]: failing(403, path) });
+    await expect(fetchPackageFile('package-1', file)).rejects.toSatisfy(
+      (error: unknown) => error instanceof ApiError && error.status === 403,
+    );
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('gone', { status: 502, statusText: 'Bad Gateway' }),
+    );
+    await expect(fetchPackageFile('package-1', file)).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof ApiError && error.status === 502 && error.message === 'Bad Gateway',
+    );
   });
 });

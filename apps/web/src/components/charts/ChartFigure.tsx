@@ -171,7 +171,7 @@ export function ChartFigure({
       <p className="pb-visually-hidden">{summary}</p>
       {showTable ? (
         <div className={swapped ? 'pb-swap-in' : undefined}>
-          <TableWrap label={`${title}, as a table`}>
+          <TableWrap label={`${title}, as a table`} file={{ none: 'the words of a chart' }}>
             <table className="pb-table pb-chart-table" aria-label={`${title}, as a table`}>
               <thead>
                 <tr>

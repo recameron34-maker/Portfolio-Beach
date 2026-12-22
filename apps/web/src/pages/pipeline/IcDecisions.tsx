@@ -14,6 +14,8 @@ import { describeActionError } from '../../app/mutations.js';
 import { Badge, Card, EmptyState, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
 import { formatDate, formatMoneyM, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { useRecordIcDecision } from './api.js';
@@ -194,6 +196,14 @@ function DecisionForm({
   );
 }
 
+const DECISIONS: readonly FileColumn<IcDecision>[] = [
+  ['Date', 'day', (d) => d.decisionDate],
+  ['Decision', 'text', (d) => humanizeState(d.decision)],
+  ['Amount', 'money', (d) => d.amount],
+  ['Conditions', 'text', (d) => (d.conditions.length === 0 ? 'None' : d.conditions.join('; '))],
+  ['Recorded by', 'text', (d) => d.recordedBy.name],
+];
+
 /**
  * IC decisions (docs/18 section 4): a new row supersedes; the latest approved one clears the gate
  * from IC to Approved. Approvers record them while the deal sits at IC.
@@ -228,7 +238,7 @@ export function IcDecisionsCard({
           testId="ic-decisions-empty"
         />
       ) : (
-        <TableWrap label="IC decisions">
+        <TableWrap label="IC decisions" file={tableFile('opportunity.decisions', DECISIONS, rows)}>
           <table className="pb-table" aria-label="IC decisions">
             <thead>
               <tr>

@@ -490,7 +490,7 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   // close date on the Closing tab and the tasks and decision on the Diligence tab, read only.
   await page.goto('/portfolio');
   await expect(page.getByTestId('portfolio-grid')).toBeVisible();
-  await page.getByLabel('Search').fill(deal.companyName);
+  await page.getByRole('main').getByRole('searchbox', { name: 'Search' }).fill(deal.companyName);
   await expect(page.getByTestId('portfolio-count')).toHaveText(/^2 of \d+ positions shown$/);
   await expect(page.getByTestId('portfolio-grid')).toContainText(deal.companyName);
   await page.goto(`/portfolio/${investmentId}/closing`);

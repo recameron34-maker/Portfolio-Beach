@@ -30,7 +30,8 @@ const { expectedDueDaysAfterQuarterEnd, lateAfterDays, missingAfterDays } = defi
 const dueDate = addDays(latestQuarter, expectedDueDaysAfterQuarterEnd);
 
 const hubTable = (page: Page) => page.getByRole('table', { name: 'Documents' });
-const search = (page: Page) => page.getByTestId('documents-search');
+const search = (page: Page) =>
+  page.getByTestId('documents-card').getByRole('searchbox', { name: 'Search' });
 
 /** Indexes the store as operations through the API (idempotent), for the tests that read documents. */
 async function indexAs(page: Page, externalId: string): Promise<void> {
@@ -126,7 +127,6 @@ test('a deal team member outside the wall finds no document of the walled compan
   await page.goto('/documents');
   await expect(hubTable(page)).toBeVisible();
   await search(page).fill(walled.companyName);
-  await search(page).press('Enter');
   await expect(page.getByTestId('documents-empty')).toContainText('No documents match');
   await expect(page.getByRole('table')).toHaveCount(0);
   await expect(page.getByTestId('documents-card')).not.toContainText(walled.companyName);
@@ -135,7 +135,6 @@ test('a deal team member outside the wall finds no document of the walled compan
   await page.goto('/documents');
   await expect(hubTable(page)).toBeVisible();
   await search(page).fill(walled.companyName);
-  await search(page).press('Enter');
   await expect(hubTable(page).getByRole('row')).toHaveCount(walledFiles.length + 1);
   for (const fileName of walledFiles) await expect(hubTable(page)).toContainText(fileName);
   await expect(

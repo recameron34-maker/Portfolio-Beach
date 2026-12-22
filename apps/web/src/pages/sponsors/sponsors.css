@@ -1,11 +1,6 @@
 /* Sponsor pages (pages/sponsors/Sponsors.tsx). Tokens only; scoped to pb-sponsors-* classes.
    styles.css loads first, so a page class wins over a shared class of the same specificity. */
 
-/* The directory's search in the page header's actions; the whole row on a phone. */
-.pb-sponsors-search .fui-Input {
-  width: 240px;
-}
-
 /* The sponsor's description, read under the title as the page's lead paragraph. */
 .pb-banner:has(+ .pb-sponsors-lead) {
   margin-bottom: var(--pb-space-2);
@@ -32,18 +27,6 @@
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
   color: var(--pb-muted-strong);
-}
-
-@media (max-width: 760px) {
-  .pb-banner-actions:has(> .pb-sponsors-search) {
-    justify-self: stretch;
-  }
-  .pb-sponsors-search {
-    flex: 1 1 auto;
-  }
-  .pb-sponsors-search .fui-Input {
-    width: 100%;
-  }
 }
 
 /* Interaction timeline (Relationships.tsx): the date, the kind and who was on it with the draft

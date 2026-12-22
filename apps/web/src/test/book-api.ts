@@ -3,6 +3,7 @@ import type { BookEntryBody, BookKind, BookValues, Principal, Taxonomy } from '@
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { standInBook } from '../pages/book/test-api.js';
 import type { StandInAnswer, StandInBook } from '../pages/book/test-api.js';
+import { exportRoute } from './downloads.js';
 import { taxonomyFixture } from './fixtures-pipeline.js';
 import { rolePrincipal } from './fixtures-valuations.js';
 
@@ -87,6 +88,7 @@ export function mockBookApi({
     const { pathname } = new URL(url, 'http://test.local');
     if (pathname === '/api/v1/auth/me') return { status: 200, body: rolePrincipal(signedIn) };
     if (pathname === '/api/v1/taxonomy') return { status: 200, body: bookTaxonomy() };
+    if (method === 'POST' && pathname === '/api/v1/exports') return exportRoute();
     if (pathname in others) return { status: 200, body: others[pathname] };
     return book.answer(method, url, body);
   };

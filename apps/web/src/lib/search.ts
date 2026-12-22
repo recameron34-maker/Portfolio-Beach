@@ -172,7 +172,8 @@ function listOf(kind: SearchKind, q: string, roles: readonly string[]): Place | 
     case 'contact':
       return recordList(kind, q, roles);
     case 'deal':
-      return { to: '/pipeline', search: { q } };
+      // The passed ones stand in their own list on the same page, with its own words.
+      return { to: '/pipeline', search: { q, passed: q } };
     case 'notice':
       return { to: '/capital-activity', search: { q } };
     case 'document':

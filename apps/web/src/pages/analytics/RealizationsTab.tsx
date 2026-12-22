@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { InvestmentPage, InvestmentSummary, PooledMetrics } from '@pb/contracts';
-import { analyticsQuery, investmentsQuery } from '../../app/queries.js';
+import { analyticsQuery, investmentsPage, investmentsQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { EntryCell } from '../../components/FigureCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -24,8 +24,11 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile } from '../../lib/table-file.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
+import { REALIZED } from './analytics-files.js';
 import { REALIZED_POSITIONS } from './constants.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { openReasons } from '../../lib/value-words.js';
@@ -84,7 +87,15 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
     );
   }
   return (
-    <TableWrap label="Realized positions">
+    <TableWrap
+      label="Realized positions"
+      file={tableFile(
+        'realized',
+        REALIZED,
+        () => everyRow([page], (cursor) => investmentsPage({ ...REALIZED_POSITIONS, cursor })),
+        { asOf: page.asOf },
+      )}
+    >
       <table className="pb-table" aria-label="Realized positions">
         <thead>
           <tr>

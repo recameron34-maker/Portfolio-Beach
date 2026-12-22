@@ -1,21 +1,16 @@
-import {
-  containingQuarterEnd,
-  isCalendarDate,
-  latestQuarterEndOnOrBefore,
-  nextQuarterEnd,
-} from '@pb/calc';
+import { containingQuarterEnd, latestQuarterEndOnOrBefore, nextQuarterEnd } from '@pb/calc';
 import type { ExpectedDocumentStatus, MonitoringApproval, MonitoringBoardRow } from '@pb/contracts';
 import definitions from '../../../../../config/definitions.json';
 import type { Tone } from '../../components/ui.js';
-import { downloadBytes } from '../../lib/download.js';
-import { formatDate, formatQuarter, MISSING, plural } from '../../lib/format.js';
+import { formatDate, formatQuarter, labelOf, MISSING, plural } from '../../lib/format.js';
+import { runStateWord } from '../../lib/states.js';
+import type { FileColumn } from '../../lib/table-file.js';
 
 /*
  * Pure helpers of the monitoring board (docs/04 M9, decision 0012): words for the three statuses
  * a row carries (their tones are the shared ones of lib/states.ts, the approval's is here), the
  * age of a report against its due date, the quarters a reader
- * may pick, and the CSV export's file name and row count. Nothing here reads the network or the
- * DOM; the download itself is the one browser call, kept at the bottom.
+ * may pick, and the columns of the board as a file. Nothing here reads the network or the DOM.
  */
 
 /** The page header's context line. */
@@ -135,78 +130,18 @@ export function periodOptions(
   return [...ends].sort((a, b) => b.localeCompare(a));
 }
 
-/** One page of a cursor-paged list, as every list of the contract answers it. */
-export interface ListPage<T> {
-  items: T[];
-  nextCursor: string | null;
-}
-
-/**
- * The most pages a list is followed for: with the contract's largest page (200) this covers far
- * more positions than docs/17 budgets, so reaching it means the cursor is broken, not the book.
- */
-export const MAX_LIST_PAGES = 50;
-
-/**
- * Every item of a cursor-paged list, following nextCursor from the first page to the last
- * (docs/17 section 3: one page is not the whole list). A cursor that comes back again, or a
- * list that has not ended within MAX_LIST_PAGES, is refused rather than returned short, so the
- * caller never mistakes part of a list for all of it.
- */
-export async function everyPage<T>(
-  fetchPage: (cursor: string | undefined) => Promise<ListPage<T>>,
-): Promise<T[]> {
-  const items: T[] = [];
-  const seen = new Set<string>();
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
-    const result = await fetchPage(cursor);
-    items.push(...result.items);
-    if (result.nextCursor === null) return items;
-    if (seen.has(result.nextCursor)) break;
-    seen.add(result.nextCursor);
-    cursor = result.nextCursor;
-  }
-  throw new Error(`The list did not end within ${MAX_LIST_PAGES} pages`);
-}
-
-/** A complete calendar day the as-of control may send; a partial or cleared value falls back to the API's today. */
-export function isAsOfDate(value: string): boolean {
-  return isCalendarDate(value.trim());
-}
-
-/** The file the export saves as; the same name the API puts in its Content-Disposition. */
-export function exportFileName(periodEnd: string): string {
-  return `monitoring-board-${periodEnd}.csv`;
-}
-
-/**
- * The rows in a CSV text: its lines beyond the header, with a line break inside a quoted cell
- * (RFC 4180) not counted as a row and a trailing line break not counted as an empty row.
- */
-export function csvRowCount(text: string): number {
-  let lines = 0;
-  let quoted = false;
-  let lineHasText = false;
-  for (const char of text) {
-    if (char === '"') quoted = !quoted;
-    if (char === '\n' && !quoted) {
-      if (lineHasText) lines += 1;
-      lineHasText = false;
-      continue;
-    }
-    if (char !== '\r') lineHasText = true;
-  }
-  if (lineHasText) lines += 1;
-  return Math.max(0, lines - 1);
-}
-
-/** "Exported 15 rows to monitoring-board-2025-06-30.csv": what the export did. */
-export function exportResult(rows: number, fileName: string): string {
-  return `Exported ${plural(rows, 'row')} to ${fileName}`;
-}
-
-/** Offers a text as a file download, through the one helper every download of the app uses. */
-export function downloadText(fileName: string, text: string, mediaType: string): void {
-  downloadBytes(fileName, text, mediaType);
-}
+/** The board as a file (decision 0041, D31), what a cell stacks in a column of its own. */
+export const BOARD: readonly FileColumn<MonitoringBoardRow>[] = [
+  ['Company', 'text', (r) => r.companyName],
+  ['Inv #', 'text', (r) => r.investmentNumber],
+  ['Vehicle', 'text', (r) => r.vehicleName],
+  ['Sponsor fund', 'text', (r) => r.sponsorFundName],
+  ['Deal type', 'text', (r) => labelOf(r.dealType)],
+  ['Report', 'text', (r) => documentStatusWord(r.documentStatus)],
+  ['Due', 'day', (r) => r.dueDate],
+  ['Timing', 'text', (r) => ageLabel(r.documentStatus, r.ageDays)],
+  ['Run', 'text', (r) => (r.runState === null ? null : runStateWord(r.runState))],
+  ['Flags', 'count', flagsText],
+  ['Approval', 'text', (r) => approvalWord(r.approval)],
+  ['Approved at', 'moment', (r) => r.approvedAt],
+];

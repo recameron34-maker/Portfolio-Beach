@@ -50,11 +50,14 @@ import { leftOutNote, NAV_BASIS, POOLED_IRR_BASIS } from '../lib/value-words.js'
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
 import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
+import { tableFile } from '../lib/table-file.js';
 import { largestByNav } from './analytics/helpers.js';
 import { NextToAdd } from './book/NextToAdd.js';
 import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
 import { StartHere } from './book/StartHere.js';
+import { attentionFile } from './capital/notice-files.js';
 import { dataCheckRows } from './data-display.js';
+import { FLAGGED } from './portfolio/watchlist-files.js';
 import { balanceTiles } from '../lib/tiles.js';
 import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../lib/watch-words.js';
 
@@ -203,7 +206,10 @@ function AttentionBody({ data }: { data: Watchlist }): ReactNode {
     );
   return (
     <>
-      <TableWrap label="Flagged positions">
+      <TableWrap
+        label="Flagged positions"
+        file={tableFile('flagged', FLAGGED, data.items, { asOf: data.asOf })}
+      >
         <table className="pb-table" aria-label="Flagged positions">
           <thead>
             <tr>
@@ -290,7 +296,7 @@ function NoticesBody({ page }: { page: CapitalNoticePage }): ReactNode {
   }
   return (
     <>
-      <TableWrap label="Capital activity in flight or due soon">
+      <TableWrap label="Capital activity in flight or due soon" file={attentionFile(due, page)}>
         <table className="pb-table" aria-label="Capital activity in flight or due soon">
           <thead>
             <tr>

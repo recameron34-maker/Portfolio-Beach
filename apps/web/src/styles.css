@@ -1175,6 +1175,33 @@ p:last-child {
 .pb-table-wrap + .pb-meta {
   margin-top: var(--pb-space-2);
 }
+/* Under a table, at its right: the button that takes it away, and what came of it. */
+.pb-table-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--pb-space-1);
+}
+.pb-table-foot + :is(.pb-table-wrap, .pb-notice, .pb-toolbar) {
+  margin-top: var(--pb-space-2);
+}
+.pb-download {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 var(--pb-space-2);
+}
+/* The pages before this one and after it, under a list that is read in parts. */
+.pb-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pb-space-2);
+  margin: var(--pb-space-3) 0 0;
+}
+/* A hash in full: it breaks where the cell ends, and is copied in one piece. */
+.pb-hash {
+  overflow-wrap: anywhere;
+}
 /* A short table of a few columns (checks, flags, switches, a deal's financial performance) stops
    at a reading width, so a state or a command sits near the words it belongs to; a register keeps
    the page's width. */
@@ -1458,6 +1485,37 @@ p:last-child {
   gap: var(--pb-space-2);
   margin-left: auto;
 }
+/* Filters behind one button: what stands beside it on the right, the fields in a row under it, on a
+   phone two across. */
+.pb-folded-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-2) var(--pb-space-3);
+}
+.pb-folded-filters-end {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-2);
+  margin-left: auto;
+}
+.pb-folded-filters-fields {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: var(--pb-space-2) var(--pb-space-3);
+}
+.pb-folded-filters-fields .fui-Dropdown {
+  width: 100%;
+  min-width: 0;
+}
+.pb-folded-filters-fields .fui-Dropdown__button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .pb-toolbar .pb-header-spacer {
   flex: 1;
 }
@@ -1611,6 +1669,43 @@ p:last-child {
 .pb-tabs a[aria-current='page'] {
   color: var(--pb-text);
   font-weight: 600;
+}
+
+/* The views kept of a page, in a row over its list: quieter than the page's tabs, the open one in
+   ink over the same rule. What is said about the open one stands under the row. */
+.pb-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-1) var(--pb-space-3);
+  margin: 0 0 var(--pb-space-3);
+}
+.pb-views > nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--pb-space-4);
+}
+.pb-views > nav > a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pb-space-1);
+  min-height: 28px;
+  color: var(--pb-muted-strong);
+  font-size: var(--pb-text-sm);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.pb-views > nav > a:hover {
+  color: var(--pb-text);
+}
+.pb-views > nav > a[aria-current='page'] {
+  color: var(--pb-text);
+  font-weight: 600;
+  border-bottom-color: var(--pb-brass-line);
+}
+.pb-views > .pb-meta {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 /* ---- Empty, notice, loading ---- */
@@ -2436,55 +2531,19 @@ p:last-child {
 .pb-grid .ag-cell-wrap-text .ag-cell-value {
   padding-block: calc((var(--ag-row-height) - var(--pb-text-md-lh)) / 2 - 1px);
 }
-/* The grid's controls in one row over it: search, deal type, active only, then on the right the
-   count, the row density and the export. Previous and Next sit under the grid, right-aligned, and
-   only when there is a second page. On a phone the search takes its own line. */
-.pb-grid-toolbar {
+/* The list has a control for the rows (the density) beside its count and its file, and a group
+   stands under a line of its name across the whole of it. */
+.pb-grid-bar .pb-toolbar-end {
+  align-items: center;
+}
+.pb-grid-group {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--pb-space-2) var(--pb-space-4);
-  margin: 0 0 var(--pb-space-3);
-}
-.pb-grid-search {
-  flex: 0 1 280px;
-  min-width: 260px;
-}
-.pb-grid-search > .fui-Input {
-  width: 100%;
-}
-.pb-grid-field {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--pb-space-2);
-}
-.pb-grid-field > .fui-Label {
-  font-size: var(--pb-text-sm);
-  line-height: var(--pb-text-sm-lh);
-  font-weight: 500;
-  color: var(--pb-muted-strong);
-  white-space: nowrap;
-}
-.pb-grid-field > .pb-grid-deal-type {
-  width: 200px;
-  min-width: 0;
-}
-.pb-grid-toolbar-end {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--pb-space-1) var(--pb-space-2);
-  margin-left: auto;
-}
-.pb-grid-toolbar-end > .pb-meta {
-  margin: 0 var(--pb-space-2) 0 0;
-  white-space: nowrap;
-}
-.pb-grid-pager {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--pb-space-2);
-  margin-top: var(--pb-space-2);
+  gap: var(--pb-space-3);
+  height: 100%;
+  padding-inline: var(--pb-space-2);
+  font-weight: 600;
+  background: var(--pb-surface);
 }
 .pb-grid .ag-row {
   cursor: pointer;
@@ -2494,17 +2553,12 @@ p:last-child {
   text-align: right;
   font-variant-numeric: tabular-nums lining-nums;
 }
-/* A column's filter and resize controls show under the pointer or the keyboard, and stay shown
-   while a filter is set; at rest the header is just its words. A touch screen has no pointer
-   resting on a header, so there they always show. */
-.pb-grid .ag-header-cell-filter-button,
+/* A column's resize control shows under the pointer or the keyboard; at rest the header is just
+   its words. A touch screen has no pointer resting on a header, so there it always shows. */
 .pb-grid .ag-header-cell-resize {
   transition: opacity var(--pb-dur-fast) var(--pb-ease);
 }
 @media (hover: hover) {
-  .pb-grid
-    .ag-header-cell:not(:hover, :focus-within, .ag-header-cell-filtered)
-    .ag-header-cell-filter-button,
   .pb-grid .ag-header-cell:not(:hover, :focus-within) .ag-header-cell-resize {
     opacity: 0;
   }
@@ -3163,27 +3217,9 @@ p:last-child {
   .pb-grid {
     height: 62vh;
   }
-  .pb-grid-search {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-  .pb-grid-toolbar-end {
-    flex: 1 1 100%;
+  /* A switch that starts a row of controls starts on the page's text edge: Fluent sets it 8px in. */
+  .pb-main .pb-toolbar > .fui-Switch > .fui-Switch__indicator {
     margin-left: 0;
-  }
-  .pb-grid-toolbar-end > .pb-meta {
-    flex: 1 1 100%;
-  }
-  .pb-grid-toolbar-end > .fui-Button {
-    white-space: nowrap;
-  }
-  /* A switch or a quiet button that starts a row of controls starts on the page's text edge:
-     Fluent sets the switch 8px in, and a quiet button's icon sits inside its own padding. */
-  .pb-main :is(.pb-toolbar, .pb-grid-toolbar) > .fui-Switch > .fui-Switch__indicator {
-    margin-left: 0;
-  }
-  .pb-grid-toolbar-end > .pb-meta + * {
-    margin-left: calc(var(--pb-space-2) * -1);
   }
   /* Sign-in: the data rule under the wordmark, the column at the phone's gutter. */
   .pb-signin-bar {
@@ -3198,6 +3234,7 @@ p:last-child {
   .pb-main .fui-Button,
   .pb-drawer .fui-Button,
   .pb-tabs a,
+  .pb-views > nav > a,
   .pb-nav-item,
   .pb-signin-row,
   .pb-chart-toggle,
@@ -3339,7 +3376,9 @@ p:last-child {
   .pb-topbar,
   .pb-skip,
   .pb-no-print,
-  .pb-tabs {
+  .pb-tabs,
+  .pb-views,
+  .pb-table-foot {
     display: none;
   }
   .pb-shell {
@@ -3603,7 +3642,6 @@ p:last-child {
   .pb-taxonomy-index button,
   .pb-file::file-selector-button,
   .pb-table-wrap,
-  .pb-grid .ag-header-cell-filter-button,
   .pb-grid .ag-header-cell-resize {
     transition: none;
   }

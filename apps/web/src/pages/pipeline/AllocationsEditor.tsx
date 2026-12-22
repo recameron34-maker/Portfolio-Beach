@@ -146,7 +146,7 @@ function Editor({
           testId="allocations-empty"
         />
       ) : (
-        <TableWrap label="Allocations">
+        <TableWrap label="Allocations" file={{ none: 'a form' }}>
           <table className="pb-table pb-pipe-allocations" aria-label="Allocations">
             <thead>
               <tr>

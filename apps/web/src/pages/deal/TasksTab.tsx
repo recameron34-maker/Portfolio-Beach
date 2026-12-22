@@ -21,6 +21,8 @@ import {
   humanizeState,
   valuationTone,
 } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { opportunityQuery } from '../pipeline/api.js';
 import { changeRequestsQuery } from '../valuations/api.js';
 import { canReadSuggestions } from '../valuations/suggestions.js';
@@ -82,9 +84,23 @@ function StateBadge({ item }: { item: OpenItem }): ReactNode {
   return <Badge tone={tone}>{humanizeState(item.state)}</Badge>;
 }
 
+const stateWord = (item: OpenItem): string =>
+  item.kind === 'Capital notice' ? noticeState(item.state).word : humanizeState(item.state);
+const nextWith = (item: OpenItem): string =>
+  `${item.nextWith ?? MISSING}${item.yours === 'role' ? ' (your role)' : item.yours === 'owner' ? ' (you)' : ''}`;
+
+const ITEMS: readonly FileColumn<OpenItem>[] = [
+  ['Item', 'text', (i) => i.title],
+  ['Type', 'text', (i) => i.kind],
+  ['Due', 'day', (i) => i.dueDate],
+  ['Payment', 'text', (i) => i.payment],
+  ['State', 'text', stateWord],
+  ['Next step with', 'text', nextWith],
+];
+
 function ItemsTable({ items }: { items: readonly OpenItem[] }): ReactNode {
   return (
-    <TableWrap label="Open work on this position">
+    <TableWrap label="Open work on this position" file={tableFile('deal.open_work', ITEMS, items)}>
       <table className="pb-table" aria-label="Open work on this position">
         <thead>
           <tr>
@@ -120,10 +136,7 @@ function ItemsTable({ items }: { items: readonly OpenItem[] }): ReactNode {
               <td>
                 <StateBadge item={item} />
               </td>
-              <td>
-                {item.nextWith ?? MISSING}
-                {item.yours === 'role' ? ' (your role)' : item.yours === 'owner' ? ' (you)' : null}
-              </td>
+              <td>{nextWith(item)}</td>
             </tr>
           ))}
         </tbody>

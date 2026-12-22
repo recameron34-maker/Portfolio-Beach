@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
-import { Search16Regular } from '@fluentui/react-icons';
-import type { IntakeCommandBody, StagingState, WeeklyFileDetail, WeeklyRow } from '@pb/contracts';
+import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
+import type { IntakeCommandBody, WeeklyFileDetail, WeeklyRow } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
+import { ListSearch } from '../../components/ListSearch.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -27,7 +28,10 @@ import {
 } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState, stagingTone } from '../../lib/states.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { FileColumn, TableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import {
@@ -37,11 +41,11 @@ import {
   hiddenRowsNote,
   INTAKE_FILTER_STATES,
   intakeActions,
-  isStagingState,
   noRowsState,
   rejectableRows,
 } from '../intake/intake.js';
 import { FileFindingsCard, FindingsCell, SubjectCell } from '../intake/IntakeFile.js';
+import { OUTCOME, SUBJECT } from '../intake/intake-files.js';
 import { useWeeklyCommand } from './mutations.js';
 import { weeklyFileQuery } from './queries.js';
 import {
@@ -135,9 +139,23 @@ function DecisionCell({ row }: { row: WeeklyRow }): ReactNode {
   );
 }
 
-function RowsTable({ rows }: { rows: readonly WeeklyRow[] }): ReactNode {
+const WEEKLY_ROWS: readonly FileColumn<WeeklyRow>[] = [
+  ...SUBJECT,
+  ['Report date', 'day', (r) => r.reportDate],
+  ['Reported value', 'money', (r) => r.reportedValue],
+  ['Prior', 'money', (r) => r.priorValue],
+  ['Prior from', 'text', priorNote],
+  ['Variance', 'percent', (r) => r.variancePct],
+  ['Flag', 'text', (r) => (isAboveThreshold(r) ? ABOVE_THRESHOLD_LABEL : null)],
+  ...OUTCOME,
+  ['Decision', 'text', decisionText],
+  ['Decided by', 'text', (r) => r.decidedBy],
+  ['Decided at', 'moment', (r) => r.decidedAt],
+];
+
+function RowsTable({ rows, file }: { rows: readonly WeeklyRow[]; file: TableFile }): ReactNode {
   return (
-    <TableWrap label="Staged weekly values">
+    <TableWrap label="Staged weekly values" file={file}>
       <table
         className="pb-table pb-hold-2 pb-weekly-rows"
         aria-label="Staged weekly values"
@@ -185,8 +203,8 @@ function RowsCard({
   file: WeeklyFileDetail;
   roles: readonly string[];
 }): ReactNode {
-  const [state, setState] = useState<StagingState | ''>('');
-  const [search, setSearch] = useState('');
+  const [address, narrowBy] = useListAddress('weekly_file.rows');
+  const { state = '', q: search = '' } = address;
   const [rejecting, setRejecting] = useState(false);
   const rejectButton = useRef<HTMLButtonElement | null>(null);
   const returnFocus = useRef(false);
@@ -278,10 +296,7 @@ function RowsCard({
             className="pb-intake-filter"
             value={state === '' ? 'All states' : humanizeState(state)}
             selectedOptions={[state]}
-            onOptionSelect={(_e, d) => {
-              const v = d.optionValue ?? '';
-              setState(isStagingState(v) ? v : '');
-            }}
+            onOptionSelect={(_e, d) => narrowBy({ state: d.optionValue ?? '' })}
           >
             <Option value="">All states</Option>
             {INTAKE_FILTER_STATES.map((s) => (
@@ -291,17 +306,13 @@ function RowsCard({
             ))}
           </Dropdown>
         </Field>
-        <Field>
-          <Label htmlFor="weekly-search">Search</Label>
-          <Input
-            id="weekly-search"
-            className="pb-intake-filter"
-            contentBefore={<Search16Regular />}
-            placeholder="Inv # or company"
-            value={search}
-            onChange={(_e, d) => setSearch(d.value)}
-          />
-        </Field>
+        <ListSearch
+          label="Search"
+          className="pb-intake-filter"
+          words={address.q}
+          narrowBy={narrowBy}
+          placeholder="Inv # or company"
+        />
       </Toolbar>
       <ActionStatus latest={log.latest} testId="weekly-action-status" />
       {hidden === null ? null : (
@@ -317,7 +328,15 @@ function RowsCard({
           detail="Clear the search, or pick another state."
         />
       ) : (
-        <RowsTable rows={rows} />
+        <RowsTable
+          rows={rows}
+          file={tableFile(
+            'weekly_file.rows',
+            WEEKLY_ROWS,
+            rows,
+            underFilters('weekly_file.rows', address, { state: humanizeState }),
+          )}
+        />
       )}
       {file.counts.promoted > 0 ? (
         <p className="pb-meta pb-weekly-board" data-testid="weekly-board-link">
@@ -417,5 +436,9 @@ export function WeeklyFilePage(): ReactNode {
       </>
     );
   }
-  return <FileBody file={q.data} roles={me.data?.roles ?? []} duplicate={duplicate === true} />;
+  return (
+    <TablesOf id={id} name={q.data.fileName}>
+      <FileBody file={q.data} roles={me.data?.roles ?? []} duplicate={duplicate === true} />
+    </TablesOf>
+  );
 }

@@ -2,13 +2,13 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
-import { Search16Regular } from '@fluentui/react-icons';
+import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
 import type { IntakeCommandBody, IntakeFileDetail, IntakeFinding, IntakeRow } from '@pb/contracts';
-import type { StagingState } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { describeActionError, useIntakeCommand } from '../../app/mutations.js';
 import { intakeFileQuery, meQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
+import { ListSearch } from '../../components/ListSearch.js';
 import { plainWords } from '../../components/plain-words.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -29,9 +29,13 @@ import {
 } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { formatDate, MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState, stagingTone } from '../../lib/states.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { TableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
+import { stagedRowColumns } from './intake-files.js';
 import {
   candidatesText,
   commandResult,
@@ -48,7 +52,6 @@ import {
   INTAKE_FILTER_STATES,
   INTAKE_FORBIDDEN,
   intakeActions,
-  isStagingState,
   linkNote,
   noRowsState,
   rejectableRows,
@@ -262,9 +265,9 @@ function DecisionCell({ row }: { row: IntakeRow }): ReactNode {
   );
 }
 
-function RowsTable({ rows }: { rows: readonly IntakeRow[] }): ReactNode {
+function RowsTable({ rows, file }: { rows: readonly IntakeRow[]; file: TableFile }): ReactNode {
   return (
-    <TableWrap label="Staged rows">
+    <TableWrap label="Staged rows" file={file}>
       <table
         className="pb-table pb-hold-2 pb-intake-rows"
         aria-label="Staged rows"
@@ -308,8 +311,8 @@ function RowsCard({
   file: IntakeFileDetail;
   roles: readonly string[];
 }): ReactNode {
-  const [state, setState] = useState<StagingState | ''>('');
-  const [search, setSearch] = useState('');
+  const [address, narrowBy] = useListAddress('intake.rows');
+  const { state = '', q: search = '' } = address;
   const [rejecting, setRejecting] = useState(false);
   const rejectButton = useRef<HTMLButtonElement | null>(null);
   const returnFocus = useRef(false);
@@ -398,10 +401,7 @@ function RowsCard({
             className="pb-intake-filter"
             value={state === '' ? 'All states' : humanizeState(state)}
             selectedOptions={[state]}
-            onOptionSelect={(_e, d) => {
-              const v = d.optionValue ?? '';
-              setState(isStagingState(v) ? v : '');
-            }}
+            onOptionSelect={(_e, d) => narrowBy({ state: d.optionValue ?? '' })}
           >
             <Option value="">All states</Option>
             {INTAKE_FILTER_STATES.map((s) => (
@@ -411,17 +411,13 @@ function RowsCard({
             ))}
           </Dropdown>
         </Field>
-        <Field>
-          <Label htmlFor="intake-search">Search</Label>
-          <Input
-            id="intake-search"
-            className="pb-intake-filter"
-            contentBefore={<Search16Regular />}
-            placeholder="Inv # or company"
-            value={search}
-            onChange={(_e, d) => setSearch(d.value)}
-          />
-        </Field>
+        <ListSearch
+          label="Search"
+          className="pb-intake-filter"
+          words={address.q}
+          narrowBy={narrowBy}
+          placeholder="Inv # or company"
+        />
       </Toolbar>
       <ActionStatus latest={log.latest} testId="intake-action-status" />
       {hidden === null ? null : (
@@ -437,7 +433,15 @@ function RowsCard({
           detail="Clear the search, or pick another state."
         />
       ) : (
-        <RowsTable rows={rows} />
+        <RowsTable
+          rows={rows}
+          file={tableFile(
+            'intake.rows',
+            stagedRowColumns,
+            rows,
+            underFilters('intake.rows', address, { state: humanizeState }),
+          )}
+        />
       )}
       {rejecting ? (
         <ReasonDialog
@@ -530,5 +534,9 @@ export function IntakeFilePage(): ReactNode {
       </>
     );
   }
-  return <FileBody file={q.data} roles={me.data?.roles ?? []} duplicate={duplicate === true} />;
+  return (
+    <TablesOf id={id} name={q.data.fileName}>
+      <FileBody file={q.data} roles={me.data?.roles ?? []} duplicate={duplicate === true} />
+    </TablesOf>
+  );
 }

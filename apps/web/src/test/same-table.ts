@@ -1,0 +1,195 @@
+import { readWorkbookAndLayout } from '@pb/xlsx';
+import { nodeInflateRaw } from '@pb/xlsx/node';
+import {
+  formatDate,
+  formatDateTime,
+  formatMonthYear,
+  formatMonthYearShort,
+  formatQuarter,
+} from '../lib/format.js';
+
+/*
+ * Whether a file that was downloaded is the table it was downloaded from (decision 0041, D31):
+ * the same rows in the same order, and each figure in full what the page shows rounded. It takes
+ * both as plain text, so a test of one page and a test in a browser ask the same of every table.
+ */
+
+export interface ShownTable {
+  headings: readonly string[];
+  rows: readonly (readonly string[])[];
+}
+interface FileCell {
+  text: string;
+  /** The number format it is shown in; "text" for words, "none" for a cell with nothing in it. */
+  format: string;
+}
+export interface TableFileRead {
+  /** The first sheet: what each line is called and what it says, a day as an ISO date. */
+  about: ReadonlyMap<string, string>;
+  /** Everything the first sheet says, line by line. */
+  aboutLines: readonly (readonly string[])[];
+  sheet: string;
+  headings: string[];
+  rows: FileCell[][];
+}
+
+/**
+ * A table of a page as text, each cell under its heading: under two rows of headings, the lower
+ * one. A cell that spans several rows is said in each of them, which is how the file has it; a
+ * line that only names the group under it is no row. It refers to nothing outside itself, so a
+ * browser can be handed it.
+ */
+export function shownIn(table: Element): ShownTable {
+  const gridOf = (rows: Iterable<HTMLTableRowElement>): string[][] => {
+    const grid: string[][] = [];
+    [...rows].forEach((row, r) => {
+      const line = (grid[r] ??= []);
+      let c = 0;
+      for (const cell of row.cells) {
+        while (line[c] !== undefined) c += 1;
+        for (let down = 0; down < cell.rowSpan; down += 1)
+          for (let across = 0; across < cell.colSpan; across += 1)
+            (grid[r + down] ??= [])[c + across] = across === 0 ? cell.textContent : '';
+        c += cell.colSpan;
+      }
+    });
+    return grid;
+  };
+  const rowsIn = (part: string): HTMLTableRowElement[] => [
+    ...table.querySelectorAll<HTMLTableRowElement>(`:scope > ${part} > tr`),
+  ];
+  const groups = (row: HTMLTableRowElement): boolean =>
+    row.cells.length === 1 && row.cells[0]?.tagName === 'TH' && row.cells[0].colSpan > 1;
+  return {
+    headings: gridOf(rowsIn('thead')).at(-1) ?? [],
+    rows: gridOf([...rowsIn('tbody'), ...rowsIn('tfoot')].filter((row) => !groups(row))),
+  };
+}
+
+const DAYS_TO_1970 = 25_569;
+const DAY_MS = 86_400_000;
+const EPSILON_MS = 0.5;
+const isoOf = (serial: string): string =>
+  new Date(Math.round((Number(serial) - DAYS_TO_1970) * DAY_MS + EPSILON_MS)).toISOString();
+
+export async function readTableFile(bytes: Uint8Array): Promise<TableFileRead> {
+  const { workbook, layout } = await readWorkbookAndLayout(bytes, { inflateRaw: nodeInflateRaw });
+  const [first, second] = workbook.sheets;
+  if (first === undefined || second === undefined)
+    throw new Error('a file of a table has a first sheet and a sheet of rows');
+  const letters = (c: number): string =>
+    c < 26 ? String.fromCharCode(65 + c) : letters(Math.floor(c / 26) - 1) + letters(c % 26);
+  const cellsOf = (sheet: number): ((row: number, column: number, text: string) => FileCell) => {
+    const formats = new Map(
+      (layout.sheets[sheet]?.cells ?? []).map((cell) => [
+        cell.reference,
+        cell.kind === 'number' ? cell.numberFormat : 'text',
+      ]),
+    );
+    return (row, column, text) => {
+      const format = formats.get(`${letters(column)}${row + 1}`) ?? 'none';
+      if (format === 'mmm d, yyyy') return { format, text: isoOf(text).slice(0, 10) };
+      return { format, text: format === 'mmm d, yyyy hh:mm' ? isoOf(text) : text };
+    };
+  };
+  const [aboutCell, rowCell] = [cellsOf(0), cellsOf(1)];
+  const aboutLines = first.rows.map((row, r) => row.map((text, c) => aboutCell(r, c, text).text));
+  const [headings = [], ...rows] = second.rows;
+  return {
+    about: new Map(aboutLines.flatMap(([name, says]) => (says ? [[name ?? '', says]] : []))),
+    aboutLines,
+    sheet: second.name,
+    headings,
+    rows: rows.map((row, r) => headings.map((_heading, c) => rowCell(r + 1, c, row[c] ?? ''))),
+  };
+}
+
+const UNITS: Readonly<Record<string, number>> = { K: 1e3, M: 1e6, B: 1e9 };
+const FIGURE = /(-|\()?\s*(?:US)?\$?\s*(\d[\d,]*)(?:\.(\d+))?\s*([KMB]\b)?/;
+
+/** The first figure a cell of the page shows, and how far the figure in full may be from it. */
+function figureIn(shown: string): { value: number; within: number } | null {
+  const found = FIGURE.exec(shown);
+  if (found === null) return null;
+  const [, minus, whole = '', fraction = '', unit = ''] = found;
+  const times = UNITS[unit] ?? 1;
+  const value = Number(`${whole.replaceAll(',', '')}.${fraction || '0'}`) * times;
+  return {
+    value: minus === undefined ? value : -value,
+    within: (0.5 / 10 ** fraction.length) * times,
+  };
+}
+
+const plain = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
+/** Words a page has where nothing is on record; no figure and no name reads like one of them. */
+const SAYS_NOTHING = /^(?:-(?: \D.*)?|)$|^(?:none|not |no |missing|open\b|never|unknown|every )/i;
+/** Which way a table is sorted, beside the heading that sorts it. */
+const SORT_MARKS = /[\u2190-\u21ff\u25b2\u25bc]/g;
+
+/** What is different between a cell of the page and the cell of the file, or null when they say the same. */
+function difference(shown: string, { text, format }: FileCell): string | null {
+  const seen = plain(shown);
+  if (format === 'none' || text === '')
+    return SAYS_NOTHING.test(seen) ? null : `the page says "${seen}", the file nothing`;
+  if (format === 'text') {
+    const said = plain(text);
+    return seen.toLowerCase().includes(said.toLowerCase()) ? null : `"${seen}" is not "${said}"`;
+  }
+  if (format === 'mmm d, yyyy') {
+    const ways = [formatDate, formatQuarter, formatMonthYear, formatMonthYearShort];
+    return ways.some((way) => seen.includes(way(text))) ? null : `"${seen}" is not ${text}`;
+  }
+  if (format === 'mmm d, yyyy hh:mm')
+    return seen.includes(formatDateTime(text)) || seen.includes(formatDate(text.slice(0, 10)))
+      ? null
+      : `"${seen}" is not ${text}`;
+  const figure = figureIn(seen);
+  if (figure === null) return `"${seen}" shows no figure, the file has ${text}`;
+  const full = Number(text) * (format.endsWith('%') ? 100 : 1);
+  // The figure in full rounds to the one the page shows.
+  const off = Math.abs(figure.value - full);
+  return off <= figure.within * (1 + 1e-9) ? null : `"${seen}" is not ${text}`;
+}
+
+/**
+ * The columns of a file that hold what a column of the page shows: the one of its name, with its
+ * zone in the file where it is a time, or, where the page has two facts in a cell ("Company and
+ * sponsor"), the one of each.
+ */
+function columnsOf(heading: string, names: readonly string[]): number[] {
+  const find = (name: string): number =>
+    names.findIndex(
+      (column) => column.replace(/ \(UTC\)$/, '').toLowerCase() === name.toLowerCase(),
+    );
+  const whole = find(heading);
+  if (whole >= 0) return [whole];
+  const parts = heading.split(' and ').map(find);
+  return parts.length > 1 && !parts.includes(-1) ? parts : [];
+}
+
+/** Every difference between a table of a page and its file, in words; none when they are the same. */
+export function differences(
+  shown: ShownTable,
+  file: Pick<TableFileRead, 'headings' | 'rows'>,
+): string[] {
+  const headings = shown.headings.map((heading) => plain(heading.replaceAll(SORT_MARKS, '')));
+  const places = headings.map((heading) => columnsOf(heading, file.headings));
+  const found: string[] = headings.flatMap((heading, c) =>
+    heading === '' || (places[c] ?? []).length > 0 ? [] : [`the file has no column "${heading}"`],
+  );
+  const kept = places.flat();
+  if (kept.some((place, i) => i > 0 && place <= (kept[i - 1] ?? -1)))
+    found.push(`the columns stand in another order: ${file.headings.join(', ')}`);
+  if (shown.rows.length !== file.rows.length)
+    found.push(`the page has ${shown.rows.length} rows, the file ${file.rows.length}`);
+  shown.rows.forEach((row, r) => {
+    places.forEach((columns, c) => {
+      for (const place of columns) {
+        const cell = file.rows[r]?.[place];
+        const why = cell === undefined ? null : difference(row[c] ?? '', cell);
+        if (why !== null) found.push(`row ${r + 1}, ${headings[c]}: ${why}`);
+      }
+    });
+  });
+  return found;
+}

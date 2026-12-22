@@ -1,15 +1,22 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
-import { Search16Regular } from '@fluentui/react-icons';
-import type { DocumentReviewStatus } from '@pb/contracts';
+import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
 import { previewMode, privateMode } from '../../app/env.js';
 import { describeActionError, useIndexDocuments } from '../../app/mutations.js';
 import { DOCUMENTS_TABS } from '../../app/nav.js';
-import { documentsQuery, LIST_LIMIT, meQuery, taxonomyQuery } from '../../app/queries.js';
+import {
+  documentsPage,
+  documentsQuery,
+  LIST_LIMIT,
+  meQuery,
+  taxonomyQuery,
+} from '../../app/queries.js';
 import type { DocumentFilters } from '../../app/queries.js';
+import { DayFilter } from '../../components/DayFilter.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
@@ -21,19 +28,19 @@ import {
   SectionHeader,
   SimulatedBadge,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import {
-  dateFilter,
   docTypeLabel,
   docTypeOptions,
   DOCUMENTS_META,
   HUB_READ_ONLY,
   indexResultText,
-  isReviewStatus,
   mayAdd,
   mayIndex,
   NO_DOCUMENTS,
@@ -41,6 +48,7 @@ import {
   reviewWord,
 } from './documents.js';
 import { DocumentsTable } from './DocumentsTable.js';
+import { DOCUMENTS } from './document-files.js';
 import './documents.css';
 
 /** What the reader may do here besides reading. */
@@ -59,26 +67,30 @@ interface HubWrites {
  */
 function HubCard({ may }: { may: HubWrites }): ReactNode {
   const navigate = useNavigate();
-  const searchId = useId();
   const typeId = useId();
   const statusId = useId();
-  const periodId = useId();
-  const [search, setSearch] = useState('');
-  const [q, setQ] = useState('');
-  const [docType, setDocType] = useState('');
-  const [status, setStatus] = useState<DocumentReviewStatus | ''>('');
-  const [period, setPeriod] = useState('');
+  const [address, narrowBy] = useListAddress('documents');
   const taxonomy = useQuery(taxonomyQuery);
   const types = docTypeOptions(taxonomy.data);
   const filters: DocumentFilters = {
-    q: q === '' ? undefined : q,
-    docType: docType === '' ? undefined : docType,
-    reviewStatus: status === '' ? undefined : status,
-    periodEnd: dateFilter(period),
+    q: address.q,
+    docType: address.type,
+    reviewStatus: address.status,
+    periodEnd: address.period,
   };
   const docs = useInfiniteQuery({ ...documentsQuery(filters), placeholderData: keepPreviousData });
-  const items = docs.data?.pages.flatMap((p) => p.items) ?? [];
-  const narrowed = Object.values(filters).some((v) => v !== undefined);
+  const pages = docs.data?.pages ?? [];
+  const items = pages.flatMap((p) => p.items);
+  const narrowed = Object.keys(address).length > 0;
+  const file =
+    items.length === 0 || docs.isPlaceholderData
+      ? null
+      : tableFile(
+          'documents',
+          DOCUMENTS,
+          () => everyRow(pages, (cursor) => documentsPage(filters, cursor)),
+          underFilters('documents', address, { type: docTypeLabel, status: reviewWord }),
+        );
   const log = useActionLog();
   const indexer = useIndexDocuments();
 
@@ -94,8 +106,10 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
       <SectionHeader aside={items.length === 0 ? undefined : plural(items.length, 'document')}>
         Documents
       </SectionHeader>
-      <Toolbar
-        end={
+      <ListBar
+        views="/documents"
+        file={file}
+        action={
           may.add || may.index ? (
             <>
               {may.add ? (
@@ -124,35 +138,21 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
           ) : undefined
         }
       >
-        <form
-          className="pb-documents-search-form"
-          role="search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setQ(search.trim());
-          }}
-        >
-          <Field>
-            <Label htmlFor={searchId}>Search</Label>
-            <Input
-              id={searchId}
-              className="pb-documents-search"
-              data-testid="documents-search"
-              contentBefore={<Search16Regular />}
-              placeholder="Title, file name or words in the text"
-              value={search}
-              onChange={(_e, d) => setSearch(d.value)}
-            />
-          </Field>
-        </form>
+        <ListSearch
+          label="Search"
+          className="pb-documents-search"
+          words={address.q}
+          narrowBy={narrowBy}
+          placeholder="Title, file name or words in the text"
+        />
         <Field>
           <Label htmlFor={typeId}>Type</Label>
           <Dropdown
             id={typeId}
             className="pb-documents-filter"
-            value={docType === '' ? 'All types' : docTypeLabel(docType)}
-            selectedOptions={[docType]}
-            onOptionSelect={(_e, d) => setDocType(d.optionValue ?? '')}
+            value={address.type === undefined ? 'All types' : docTypeLabel(address.type)}
+            selectedOptions={[address.type ?? '']}
+            onOptionSelect={(_e, d) => narrowBy({ type: d.optionValue ?? '' })}
           >
             <Option value="">All types</Option>
             {types.map((t) => (
@@ -167,12 +167,9 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
           <Dropdown
             id={statusId}
             className="pb-documents-filter"
-            value={status === '' ? 'All statuses' : reviewWord(status)}
-            selectedOptions={[status]}
-            onOptionSelect={(_e, d) => {
-              const v = d.optionValue ?? '';
-              setStatus(isReviewStatus(v) ? v : '');
-            }}
+            value={address.status === undefined ? 'All statuses' : reviewWord(address.status)}
+            selectedOptions={[address.status ?? '']}
+            onOptionSelect={(_e, d) => narrowBy({ status: d.optionValue ?? '' })}
           >
             <Option value="">All statuses</Option>
             {REVIEW_STATUSES.map((s) => (
@@ -182,17 +179,13 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
             ))}
           </Dropdown>
         </Field>
-        <Field>
-          <Label htmlFor={periodId}>Period end</Label>
-          <Input
-            id={periodId}
-            type="date"
-            className="pb-documents-filter"
-            value={period}
-            onChange={(_e, d) => setPeriod(d.value)}
-          />
-        </Field>
-      </Toolbar>
+        <DayFilter
+          label="Period end"
+          className="pb-documents-filter"
+          day={address.period}
+          onDay={(period) => narrowBy({ period })}
+        />
+      </ListBar>
       {may.add || may.index ? null : (
         <p className="pb-meta" data-testid="documents-read-only">
           {HUB_READ_ONLY}
@@ -226,6 +219,7 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
           label="Documents"
           testId="documents-table"
           busy={docs.isPlaceholderData}
+          file="above"
         />
       )}
       {docs.hasNextPage ? (

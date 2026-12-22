@@ -353,7 +353,10 @@ function People(): ReactNode {
       </Notice>
       <Unread query={list} what="the people with access" />
       {members.length === 0 ? null : (
-        <TableWrap label="People with access">
+        <TableWrap
+          label="People with access"
+          file={{ none: 'kept by the site and not by the book' }}
+        >
           <table className="pb-table" aria-label="People with access">
             <thead>
               <tr>
@@ -560,7 +563,7 @@ function YourName(): ReactNode {
 
 function ActivityList({ events }: { events: readonly ActivityEvent[] }): ReactNode {
   return (
-    <TableWrap label="Activity" tall>
+    <TableWrap label="Activity" tall file={{ none: 'kept by the site and not by the book' }}>
       <table className="pb-table" aria-label="Activity">
         <thead>
           <tr>

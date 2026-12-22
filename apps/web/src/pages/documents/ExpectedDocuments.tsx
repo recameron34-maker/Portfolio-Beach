@@ -3,11 +3,19 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
-import type { ExpectedDocument, ExpectedDocumentStatus } from '@pb/contracts';
+import type { ExpectedDocument } from '@pb/contracts';
 import { describeActionError, useGenerateExpectedDocuments } from '../../app/mutations.js';
 import { DOCUMENTS_TABS } from '../../app/nav.js';
-import { dataHealthQuery, expectedDocumentsQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
+import {
+  dataHealthQuery,
+  expectedDocumentsPage,
+  expectedDocumentsQuery,
+  LIST_LIMIT,
+  meQuery,
+} from '../../app/queries.js';
 import type { ExpectedDocumentFilters } from '../../app/queries.js';
+import { DayFilter } from '../../components/DayFilter.js';
+import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -21,15 +29,17 @@ import {
   SimulatedBadge,
   TabNav,
   TableWrap,
-  Toolbar,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
+import { everyRow } from '../../lib/pages.js';
 import { expectedStatusTone } from '../../lib/states.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
+import { EXPECTED } from './document-files.js';
 import {
   ageTitle,
-  dateFilter,
   defaultQuarterEnd,
   docTypeLabel,
   EXPECTED_META,
@@ -37,7 +47,6 @@ import {
   expectedWord,
   GENERATE_READ_ONLY,
   generateResultText,
-  isExpectedStatus,
   mayGenerate,
   quarterEndProblem,
 } from './documents.js';
@@ -143,7 +152,7 @@ function ExpectedTable({
   busy: boolean;
 }): ReactNode {
   return (
-    <TableWrap label="Expected documents" busy={busy}>
+    <TableWrap label="Expected documents" busy={busy} file="above">
       <table
         className="pb-table pb-documents-expected"
         aria-label="Expected documents"
@@ -192,19 +201,25 @@ function ExpectedTable({
 
 /** The tracker: every expected row the reader may see, newest period first, judged on the as-of day (the API's today unless set). */
 function TrackerCard({ isOps }: { isOps: boolean }): ReactNode {
-  const periodId = useId();
   const statusId = useId();
-  const asOfId = useId();
-  const [period, setPeriod] = useState('');
-  const [status, setStatus] = useState<ExpectedDocumentStatus | ''>('');
-  const [asOf, setAsOf] = useState('');
+  const [address, narrowBy] = useListAddress('expected');
   const filters: ExpectedDocumentFilters = {
-    periodEnd: dateFilter(period),
-    status: status === '' ? undefined : status,
-    asOf: dateFilter(asOf),
+    periodEnd: address.period,
+    status: address.status,
+    asOf: address.asOf,
   };
   const q = useQuery({ ...expectedDocumentsQuery(filters), placeholderData: keepPreviousData });
-  const narrowed = filters.periodEnd !== undefined || filters.status !== undefined;
+  const narrowed = address.period !== undefined || address.status !== undefined;
+  const page = q.data;
+  const file =
+    page === undefined || page.items.length === 0 || q.isPlaceholderData
+      ? null
+      : tableFile(
+          'expected',
+          EXPECTED,
+          () => everyRow([page], (cursor) => expectedDocumentsPage(filters, cursor)),
+          underFilters('expected', address, { status: expectedWord }),
+        );
   return (
     <Card testId="expected-card">
       <SectionHeader
@@ -216,28 +231,21 @@ function TrackerCard({ isOps }: { isOps: boolean }): ReactNode {
       >
         Tracker
       </SectionHeader>
-      <Toolbar>
-        <Field>
-          <Label htmlFor={periodId}>Period end</Label>
-          <Input
-            id={periodId}
-            type="date"
-            className="pb-documents-filter"
-            value={period}
-            onChange={(_e, d) => setPeriod(d.value)}
-          />
-        </Field>
+      <ListBar views="/documents/expected" file={file}>
+        <DayFilter
+          label="Period end"
+          className="pb-documents-filter"
+          day={address.period}
+          onDay={(period) => narrowBy({ period })}
+        />
         <Field>
           <Label htmlFor={statusId}>Status</Label>
           <Dropdown
             id={statusId}
             className="pb-documents-filter"
-            value={status === '' ? 'All statuses' : expectedWord(status)}
-            selectedOptions={[status]}
-            onOptionSelect={(_e, d) => {
-              const v = d.optionValue ?? '';
-              setStatus(isExpectedStatus(v) ? v : '');
-            }}
+            value={address.status === undefined ? 'All statuses' : expectedWord(address.status)}
+            selectedOptions={[address.status ?? '']}
+            onOptionSelect={(_e, d) => narrowBy({ status: d.optionValue ?? '' })}
           >
             <Option value="">All statuses</Option>
             {EXPECTED_STATUSES.map((s) => (
@@ -247,17 +255,13 @@ function TrackerCard({ isOps }: { isOps: boolean }): ReactNode {
             ))}
           </Dropdown>
         </Field>
-        <Field>
-          <Label htmlFor={asOfId}>Judged as of</Label>
-          <Input
-            id={asOfId}
-            type="date"
-            className="pb-documents-filter"
-            value={asOf}
-            onChange={(_e, d) => setAsOf(d.value)}
-          />
-        </Field>
-      </Toolbar>
+        <DayFilter
+          label="Judged as of"
+          className="pb-documents-filter"
+          day={address.asOf}
+          onDay={(asOf) => narrowBy({ asOf })}
+        />
+      </ListBar>
       {isOps ? null : (
         <p className="pb-meta" data-testid="expected-read-only">
           {GENERATE_READ_ONLY}

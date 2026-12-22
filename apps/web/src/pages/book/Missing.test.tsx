@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BookKind, BookNeed, MissingData, MissingItem, Principal } from '@pb/contracts';
+import { ABOUT_SHEET } from '@pb/report-engine';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { setCredential } from '../../app/session.js';
@@ -349,6 +350,7 @@ describe('the gaps as a workbook', () => {
       inflateRaw: nodeInflateRaw,
     });
     expect(sheets.map((sheet) => sheet.name)).toEqual([
+      ABOUT_SHEET,
       'Companies',
       'Client commitments',
       'Fund commitments',

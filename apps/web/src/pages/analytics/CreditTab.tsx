@@ -1,8 +1,13 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { InvestmentPerformance, InvestmentSummary } from '@pb/contracts';
-import { investmentPerformanceQuery, investmentsQuery } from '../../app/queries.js';
+import type { InvestmentPage, InvestmentPerformance, InvestmentSummary } from '@pb/contracts';
+import {
+  investmentPerformanceQuery,
+  investmentsPage,
+  investmentsQuery,
+} from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { LineChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -33,15 +38,27 @@ import {
   plural,
 } from '../../lib/format.js';
 import { creditStatusTone } from '../../lib/labels.js';
+import { everyRow } from '../../lib/pages.js';
+import { AMORTIZATION } from '../../lib/position-file.js';
+import { tableFile } from '../../lib/table-file.js';
+import { CREDIT_BOOK } from './analytics-files.js';
 import { CREDIT_POSITIONS } from './constants.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { openReasons } from '../../lib/value-words.js';
 
 type CreditBlock = NonNullable<InvestmentPerformance['credit']>;
 
-function BookTable({ items }: { items: InvestmentSummary[] }): ReactNode {
+function BookTable({ page }: { page: InvestmentPage }): ReactNode {
   return (
-    <TableWrap label="Credit positions">
+    <TableWrap
+      label="Credit positions"
+      file={tableFile(
+        'credit_book',
+        CREDIT_BOOK,
+        () => everyRow([page], (cursor) => investmentsPage({ ...CREDIT_POSITIONS, cursor })),
+        { asOf: page.asOf },
+      )}
+    >
       <table className="pb-table" aria-label="Credit positions">
         <thead>
           <tr>
@@ -58,7 +75,7 @@ function BookTable({ items }: { items: InvestmentSummary[] }): ReactNode {
           </tr>
         </thead>
         <tbody>
-          {items.map((i) => {
+          {page.items.map((i) => {
             const why = openReasons(i);
             return (
               <tr key={i.id}>
@@ -224,7 +241,10 @@ function AmortizationTable({ credit }: { credit: CreditBlock }): ReactNode {
     return <p className="pb-meta">No scheduled amortization on record.</p>;
   }
   return (
-    <TableWrap label="Amortization schedule">
+    <TableWrap
+      label="Amortization schedule"
+      file={tableFile('deal.amortization', AMORTIZATION, schedule)}
+    >
       <table className="pb-table is-compact" aria-label="Amortization schedule">
         <thead>
           <tr>
@@ -265,13 +285,13 @@ function CreditPositionCard({ item }: { item: InvestmentSummary }): ReactNode {
   } else {
     const credit = q.data.credit;
     body = (
-      <>
+      <TablesOf id={item.id} name={item.companyName}>
         <TermsTable credit={credit} />
         <LatestQuarter credit={credit} />
         <ValueSeries credit={credit} company={item.companyName} />
         <Subhead>Amortization schedule</Subhead>
         <AmortizationTable credit={credit} />
-      </>
+      </TablesOf>
     );
   }
   return (
@@ -315,7 +335,7 @@ export function CreditTab(): ReactNode {
             detail="A loan made directly to a borrower appears here with its terms and quarterly figures."
           />
         ) : (
-          <BookTable items={items} />
+          <BookTable page={q.data} />
         )}
         {q.data.nextCursor !== null ? (
           <p className="pb-meta">

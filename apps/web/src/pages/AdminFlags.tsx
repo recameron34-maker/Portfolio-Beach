@@ -20,6 +20,7 @@ import {
 } from '../components/ui.js';
 import { useNarrowScreen } from '../lib/media.js';
 import { withoutReferences } from '../lib/references.js';
+import { tableFile } from '../lib/table-file.js';
 
 /**
  * A flag as the result line names it: its description without the control it cites, and a kill
@@ -138,7 +139,17 @@ export function AdminFlagsPage(): ReactNode {
             </p>
           </div>
         ) : null}
-        <TableWrap label="Feature flags">
+        <TableWrap
+          label="Feature flags"
+          file={tableFile(
+            'flags',
+            [
+              ['Flag', 'text', (f) => withoutReferences(f.description)],
+              ['State', 'text', (f) => (f.enabled ? 'On' : 'Off')],
+            ],
+            flags.data.flags,
+          )}
+        >
           <table className="pb-table pb-table-short pb-flags" aria-label="Feature flags">
             <thead>
               <tr>

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -12,6 +12,8 @@ import type {
 } from '@pb/contracts';
 import { dealStageMachine } from '@pb/workflows';
 import { meQuery } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -25,19 +27,22 @@ import {
   SectionHeader,
   Subhead,
   TableWrap,
-  Toolbar,
 } from '../../components/ui.js';
 import { WorkflowSpec } from '../../components/WorkflowSpec.js';
 import { formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState } from '../../lib/states.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { blockedTitle } from '../../lib/workflow.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
-import { opportunitiesQuery } from './api.js';
+import { opportunitiesPage, opportunitiesQuery } from './api.js';
 import { PassLog } from './PassLog.js';
 import {
   agingHint,
   agingTone,
+  BOARD_FILE,
   dealTypeOptions,
   filterOpportunities,
   FIT_FLAG_NOTE,
@@ -47,9 +52,9 @@ import {
   mayUse,
   ownerOptions,
   PIPELINE_ROLES,
+  sponsorText,
   STAGES,
 } from './pipeline.js';
-import type { PipelineFilters } from './pipeline.js';
 import './pipeline.css';
 
 const META =
@@ -57,12 +62,6 @@ const META =
 
 /** The stages drawn as columns, Sourced through Closing; Closed and Passed follow the board as a table. */
 const BOARD_STAGES: readonly DealStage[] = STAGES.filter((s) => s !== 'Closed' && s !== 'Passed');
-
-function sponsorText(row: OpportunityRow): string {
-  return row.sponsorFund === null
-    ? row.sponsor.name
-    : `${row.sponsor.name}, ${row.sponsorFund.name}`;
-}
 
 /** The target commitment; a deal with none says so to a screen reader and shows the placeholder. */
 function Target({ value }: { value: string | null }): ReactNode {
@@ -179,7 +178,7 @@ function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
   return (
     <>
       <Subhead>Closed</Subhead>
-      <TableWrap label="Closed">
+      <TableWrap label="Closed" file="above">
         <table className="pb-table" aria-label="Closed">
           <thead>
             <tr>
@@ -243,19 +242,31 @@ function counts(rows: readonly OpportunityRow[]): Counts {
 
 function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[] }): ReactNode {
   const navigate = useNavigate();
-  const [filters, setFilters] = useState<PipelineFilters>({ ownerId: '', dealType: '' });
+  const [address, narrowBy] = useListAddress('deals');
+  const search = { q: address.q };
+  // With no words this is the page itself, asked once: the tiles count every deal either way.
+  const found = useQuery({
+    ...opportunitiesQuery(search),
+    placeholderData: keepPreviousData,
+  });
+  const shown = found.data ?? page;
   const canCreate = mayUse(roles, PIPELINE_ROLES.createOpportunity);
   const newBlocked = blockedTitle({ allowed: canCreate, roles: PIPELINE_ROLES.createOpportunity });
   const newReasonId = useId();
   // The card draws the deals in flight and the closed ones; the passed ones are the pass log's, so
   // neither the card's count nor its filters read them.
   const drawn = page.items.filter((r) => r.stage !== 'Passed');
-  const rows = filterOpportunities(drawn, filters);
+  const board = (deals: readonly OpportunityBoardRow[]): OpportunityBoardRow[] =>
+    filterOpportunities(
+      deals.filter((r) => r.stage !== 'Passed'),
+      address,
+    );
+  const rows = board(shown.items);
   const columns = groupByStage(rows);
   const closed = rows.filter((r) => r.stage === 'Closed');
   const owners = ownerOptions(drawn);
   const dealTypes = dealTypeOptions(drawn);
-  const owner = owners.find((o) => o.id === filters.ownerId);
+  const owner = owners.find((o) => o.id === address.lead);
   const c = counts(page.items);
   const partial = page.nextCursor !== null;
   return (
@@ -312,17 +323,35 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
         <SectionHeader aside={`${rows.length} of ${plural(drawn.length, 'deal')}`}>
           Board
         </SectionHeader>
-        <Toolbar>
+        <ListBar
+          views="/pipeline"
+          file={
+            rows.length === 0
+              ? null
+              : tableFile(
+                  'deals',
+                  BOARD_FILE,
+                  async () =>
+                    [
+                      ...groupByStage(
+                        board(
+                          await everyRow([shown], (cursor) => opportunitiesPage(search, cursor)),
+                        ),
+                      ).values(),
+                    ].flat(),
+                  underFilters('deals', address, { lead: () => owner?.name }),
+                )
+          }
+        >
+          <ListSearch words={address.q} narrowBy={narrowBy} placeholder="Search deals" />
           <Field>
             <Label htmlFor="pipeline-owner">Deal lead</Label>
             <Dropdown
               id="pipeline-owner"
               className="pb-pipe-filter"
               value={owner === undefined ? 'All deal leads' : owner.name}
-              selectedOptions={[filters.ownerId]}
-              onOptionSelect={(_e, d) =>
-                setFilters((f) => ({ ...f, ownerId: d.optionValue ?? '' }))
-              }
+              selectedOptions={[address.lead ?? '']}
+              onOptionSelect={(_e, d) => narrowBy({ lead: d.optionValue ?? '' })}
             >
               <Option value="">All deal leads</Option>
               {owners.map((o) => (
@@ -337,11 +366,9 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
             <Dropdown
               id="pipeline-deal-type"
               className="pb-pipe-filter"
-              value={filters.dealType === '' ? 'All deal types' : labelOf(filters.dealType)}
-              selectedOptions={[filters.dealType]}
-              onOptionSelect={(_e, d) =>
-                setFilters((f) => ({ ...f, dealType: d.optionValue ?? '' }))
-              }
+              value={address.dealType === undefined ? 'All deal types' : labelOf(address.dealType)}
+              selectedOptions={[address.dealType ?? '']}
+              onOptionSelect={(_e, d) => narrowBy({ dealType: d.optionValue ?? '' })}
             >
               <Option value="">All deal types</Option>
               {dealTypes.map((code) => (
@@ -351,8 +378,16 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
               ))}
             </Dropdown>
           </Field>
-        </Toolbar>
-        {page.items.length === 0 ? (
+        </ListBar>
+        {found.isError ? (
+          <UnavailableState
+            inline
+            error={found.error}
+            subject="The deals of this search"
+            errorTitle="The search could not be done"
+            testId="pipeline-search-unavailable"
+          />
+        ) : page.items.length === 0 ? (
           <>
             <EmptyState
               title="No opportunities yet"
@@ -370,7 +405,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
         ) : rows.length === 0 ? (
           <EmptyState
             title="No deals match these filters"
-            detail="Pick another deal lead or deal type."
+            detail="Try the start of another word, another deal lead or another deal type."
             testId="pipeline-empty"
           />
         ) : (
@@ -415,7 +450,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
  */
 export function PipelinePage(): ReactNode {
   const me = useQuery(meQuery);
-  const board = useQuery({ ...opportunitiesQuery({}), placeholderData: keepPreviousData });
+  const board = useQuery(opportunitiesQuery({ q: undefined }));
   if (board.isPending) return <PageSkeleton tiles={4} rows={8} />;
   if (board.isError) {
     return (

@@ -8,7 +8,7 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { canUse } from './book.js';
 import { DownloadButton } from './DownloadButton.js';
-import { downloadBlank } from './downloads.js';
+import { blankWorkbook } from './downloads.js';
 import './book.css';
 
 /** The files that fill the portal, each with what it gives, in the order in which they help. */
@@ -81,7 +81,7 @@ export function StartHere(): ReactNode {
             </Button>
             <DownloadButton
               label="Download a blank workbook"
-              make={downloadBlank}
+              file={blankWorkbook}
               onSaid={log.record}
             />
           </div>

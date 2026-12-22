@@ -38,6 +38,8 @@ import {
   termsOf,
 } from './pipeline.js';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 
 type Pending = { kind: 'complete'; task: DiligenceTask } | { kind: 'waive'; task: DiligenceTask };
 
@@ -238,6 +240,17 @@ function TaskActions({
   );
 }
 
+const TASKS: readonly FileColumn<DiligenceTask>[] = [
+  ['Workstream', 'text', (t) => labelOf(t.workstream)],
+  ['Task', 'text', (t) => t.title],
+  ['Waived because', 'text', (t) => t.waivedReason],
+  ['Owner', 'text', (t) => personName(t.owner)],
+  ['Due', 'day', (t) => t.dueDate],
+  ['Status', 'text', (t) => humanizeState(t.status)],
+  ['For IC', 'text', (t) => (t.requiredForIc ? 'Required' : 'Optional')],
+  ['Evidence on record', 'text', (t) => (t.evidenceDocumentId === null ? 'No' : 'Yes')],
+];
+
 /**
  * The diligence tasks of an opportunity (docs/04 M7 skeleton, docs/18 section 4): the template
  * tasks of its deal type plus any added by hand, with the IC gate's required flag. Read only on
@@ -306,7 +319,7 @@ export function DiligenceTasksCard({
           testId="diligence-tasks-empty"
         />
       ) : (
-        <TableWrap label="Diligence tasks">
+        <TableWrap label="Diligence tasks" file={tableFile('opportunity.tasks', TASKS, tasks)}>
           <table className="pb-table" aria-label="Diligence tasks">
             <thead>
               <tr>

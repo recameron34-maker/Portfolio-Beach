@@ -23,6 +23,7 @@ import { ApiError } from '../../api/client.js';
 import { previewMode } from '../../app/env.js';
 import { SUGGESTIONS_PATH } from '../../app/nav.js';
 import { flagsQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -56,6 +57,7 @@ import type { ActionLog } from '../../lib/workflow.js';
 import {
   describeSuggestionError,
   suggestionQuery,
+  suggestionsPage,
   suggestionsQuery,
   useSuggestionCommand,
 } from './suggestions-api.js';
@@ -88,8 +90,11 @@ import {
 import type { SuggestionStateFilter } from './suggestions.js';
 import { SuggestionWorkings } from './SuggestionWorkings.js';
 import { ValuationTabs } from './ValuationTabs.js';
+import { SUGGESTIONS } from './suggestion-file.js';
 import './valuations.css';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 
 const TITLE = 'Valuation suggestions';
 
@@ -176,7 +181,7 @@ function SuggestionsTable({
   // Listing the open suggestions, every row would say Open: the column is shown for the other lists.
   const withState = state !== 'Open';
   return (
-    <TableWrap label={TITLE} busy={busy}>
+    <TableWrap label={TITLE} busy={busy} file="above">
       <table className="pb-table pb-val-table" aria-label={TITLE} data-testid="suggestions-table">
         <thead>
           <tr>
@@ -695,8 +700,9 @@ function Queue({
     if (selectedId === undefined && was !== undefined) workingsLinkOf(was)?.focus();
   }, [selectedId]);
   const flags = useQuery(flagsQuery);
+  const asked = state === 'Open' ? {} : { state };
   const list = useQuery({
-    ...suggestionsQuery(state === 'Open' ? {} : { state }),
+    ...suggestionsQuery(asked),
     placeholderData: keepPreviousData,
   });
   const log = useActionLog();
@@ -740,7 +746,19 @@ function Queue({
         >
           Suggestions
         </SectionHeader>
-        <Toolbar>
+        <ListBar
+          views="/valuations/suggestions"
+          file={
+            page === undefined || page.items.length === 0 || list.isPlaceholderData
+              ? null
+              : tableFile(
+                  'suggestions',
+                  SUGGESTIONS,
+                  () => everyRow([page], (cursor) => suggestionsPage(asked, cursor)),
+                  underFilters('suggestions', { state }, { state: suggestionStateWord }),
+                )
+          }
+        >
           <Field>
             <Label htmlFor="suggestion-state">State</Label>
             <Dropdown
@@ -764,7 +782,7 @@ function Queue({
               ))}
             </Dropdown>
           </Field>
-        </Toolbar>
+        </ListBar>
         {list.isPending ? (
           <RowsSkeleton rows={4} label="Loading suggestions" />
         ) : list.isError ? (

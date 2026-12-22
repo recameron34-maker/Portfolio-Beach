@@ -110,7 +110,7 @@ test('a sponsor opens from the Sponsors list', async ({ page }) => {
   const sponsor = busiestSponsor();
   await signInAs(page, 'viewer.one', d);
   await page.goto('/sponsors');
-  await page.getByRole('textbox', { name: 'Search' }).fill(sponsor.name.slice(0, 5));
+  await page.getByRole('searchbox', { name: 'Search' }).fill(sponsor.name.slice(0, 5));
   await page
     .getByRole('table', { name: 'Sponsors' })
     .getByRole('link', { name: sponsor.name })

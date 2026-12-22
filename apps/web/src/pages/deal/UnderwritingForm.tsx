@@ -126,7 +126,7 @@ function Review({
       />
       {loan ? null : (
         <div className="pb-deal-gap">
-          <TableWrap label="Plan as it will be saved, in dollars">
+          <TableWrap label="Plan as it will be saved, in dollars" file={{ none: 'a form' }}>
             <table className="pb-table" aria-label="Plan as it will be saved, in dollars">
               <thead>
                 <tr>
@@ -382,7 +382,7 @@ export function UnderwritingForm({
 
       {loan ? null : (
         <>
-          <TableWrap label="Plan, in US$ millions">
+          <TableWrap label="Plan, in US$ millions" file={{ none: 'a form' }}>
             <table className="pb-table pb-deal-plan-form" aria-label="Plan, in US$ millions">
               <thead>
                 <tr>

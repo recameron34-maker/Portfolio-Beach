@@ -1,19 +1,13 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
-import { ArrowDownload16Regular } from '@fluentui/react-icons';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Dropdown, Label, Option } from '@fluentui/react-components';
 import type { MonitoringBoard, MonitoringBoardRow } from '@pb/contracts';
-import { describeActionError } from '../../app/mutations.js';
 import { PORTFOLIO_TABS } from '../../app/nav.js';
-import {
-  fetchMonitoringExport,
-  investmentsQuery,
-  LIST_LIMIT,
-  monitoringBoardQuery,
-} from '../../app/queries.js';
+import { investmentsQuery, LIST_LIMIT, monitoringBoardQuery } from '../../app/queries.js';
 import type { MonitoringBoardFilters } from '../../app/queries.js';
+import { DayFilter } from '../../components/DayFilter.js';
+import { ListBar } from '../../components/ListBar.js';
 import { freshness } from '../../components/marks/geometry.js';
 import { Postmark } from '../../components/marks/Postmark.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -29,14 +23,14 @@ import {
   StatTile,
   TableWrap,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
-import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
+import { everyPage } from '../../lib/pages.js';
 import { expectedStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
-import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import {
@@ -44,15 +38,10 @@ import {
   approvalTone,
   approvalWord,
   approvedOnText,
-  csvRowCount,
+  BOARD,
   documentStatusWord,
-  downloadText,
   DUE_DAYS_AFTER_QUARTER_END,
-  everyPage,
-  exportFileName,
-  exportResult,
   flagsText,
-  isAsOfDate,
   MONITORING_META,
   periodOptions,
   quarterLabel,
@@ -229,7 +218,7 @@ function BoardTable({
 }): ReactNode {
   const generated = rows.some((r) => r.expectedDocumentId !== null);
   return (
-    <TableWrap label="Monitoring board" busy={busy}>
+    <TableWrap label="Monitoring board" busy={busy} file="above">
       <table className="pb-table pb-monitoring-table" aria-label="Monitoring board">
         <thead>
           <tr>
@@ -300,17 +289,11 @@ function BoardPostmark({
  * The monitoring board (docs/04 M9, decision 0012): one row per position held on the quarter end,
  * under the Portfolio tabs. The quarter and the as-of day are the API's unless the reader picks
  * them; the rows are what the reader's row-level security allows, so a walled position is absent
- * for a non-member, never counted. The export is the same rows as CSV, fetched with the reader's
- * credential and offered as a file.
+ * for a non-member, never counted.
  */
 export function MonitoringPage(): ReactNode {
-  const [period, setPeriod] = useState<string | undefined>(undefined);
-  // null until the reader types: the control then shows the board's own as-of day.
-  const [asOfInput, setAsOfInput] = useState<string | null>(null);
-  const filters: MonitoringBoardFilters = {
-    ...(period === undefined ? {} : { periodEnd: period }),
-    ...(asOfInput !== null && isAsOfDate(asOfInput) ? { asOf: asOfInput.trim() } : {}),
-  };
+  const [address, narrowBy] = useListAddress('monitoring');
+  const filters: MonitoringBoardFilters = { periodEnd: address.quarter, asOf: address.asOf };
   const board = useQuery({ ...monitoringBoardQuery(filters), placeholderData: keepPreviousData });
   // The quarters a reader may pick span the positions held, from the earliest entry to the as-of
   // day. The board answers for every position held on a quarter end, those since exited included,
@@ -327,25 +310,10 @@ export function MonitoringPage(): ReactNode {
       ),
     retry: retryUnlessUnavailable,
   });
-  const log = useActionLog();
-  const exporter = useMutation({
-    mutationFn: (f: MonitoringBoardFilters) => fetchMonitoringExport(f),
-  });
 
   if (board.isPending) return <PageSkeleton tiles={6} rows={8} />;
 
   const data = board.data;
-  const exportCsv = (): void => {
-    if (data === undefined) return;
-    const fileName = exportFileName(data.periodEnd);
-    exporter.mutate(filters, {
-      onSuccess: (csv) => {
-        downloadText(fileName, csv, 'text/csv');
-        log.record('good', exportResult(csvRowCount(csv), fileName));
-      },
-      onError: (error) => log.record('bad', `Export CSV: ${describeActionError(error)}`),
-    });
-  };
 
   return (
     <>
@@ -356,21 +324,9 @@ export function MonitoringPage(): ReactNode {
             ? MONITORING_META
             : `Quarter ended ${formatDate(data.periodEnd)}, as of ${formatDate(data.asOf)}. ${MONITORING_META}.`
         }
-        actions={
-          <Button
-            size="small"
-            appearance="outline"
-            icon={<ArrowDownload16Regular />}
-            data-testid="monitoring-export"
-            disabled={data === undefined || exporter.isPending}
-            onClick={exportCsv}
-          >
-            Export CSV
-          </Button>
-        }
         mark={
           data === undefined ? undefined : (
-            <BoardPostmark data={data} firstLoad={period === undefined && asOfInput === null} />
+            <BoardPostmark data={data} firstLoad={Object.keys(address).length === 0} />
           )
         }
       />
@@ -385,17 +341,26 @@ export function MonitoringPage(): ReactNode {
         />
       ) : (
         <>
-          <Toolbar>
+          <ListBar
+            views="/portfolio/monitoring"
+            file={
+              data.rows.length === 0 || board.isPlaceholderData
+                ? null
+                : tableFile('monitoring', BOARD, data.rows, {
+                    // The quarter and the day are said whether they were chosen or are the API's.
+                    ...underFilters('monitoring', { quarter: data.periodEnd, asOf: data.asOf }),
+                    asOf: data.asOf,
+                  })
+            }
+          >
             <Field>
               <Label htmlFor="monitoring-period">Quarter</Label>
               <Dropdown
                 id="monitoring-period"
                 className="pb-monitoring-filter"
-                value={quarterLabel(period ?? data.periodEnd)}
-                selectedOptions={[period ?? data.periodEnd]}
-                onOptionSelect={(_e, d) => {
-                  if (d.optionValue !== undefined) setPeriod(d.optionValue);
-                }}
+                value={quarterLabel(address.quarter ?? data.periodEnd)}
+                selectedOptions={[address.quarter ?? data.periodEnd]}
+                onOptionSelect={(_e, d) => narrowBy({ quarter: d.optionValue ?? '' })}
               >
                 {periodOptions(
                   positions.data?.map((i) => i.entryDate) ?? [],
@@ -408,23 +373,19 @@ export function MonitoringPage(): ReactNode {
                 ))}
               </Dropdown>
             </Field>
-            <Field>
-              <Label htmlFor="monitoring-asof">As of</Label>
-              <Input
-                id="monitoring-asof"
-                type="date"
-                className="pb-monitoring-date"
-                value={asOfInput ?? data.asOf}
-                onChange={(_e, d) => setAsOfInput(d.value)}
-              />
-            </Field>
-          </Toolbar>
+            <DayFilter
+              id="monitoring-asof"
+              label="As of"
+              className="pb-monitoring-date"
+              day={address.asOf ?? data.asOf}
+              onDay={(asOf) => narrowBy({ asOf })}
+            />
+          </ListBar>
           <Tiles counts={data.counts} />
           <Card testId="monitoring-board">
             <SectionHeader aside={plural(data.rows.length, 'position')}>
               Positions for the quarter
             </SectionHeader>
-            <ActionStatus latest={log.latest} testId="monitoring-action-status" />
             <NotGeneratedLine rows={data.rows} />
             {data.rows.length === 0 ? (
               <>

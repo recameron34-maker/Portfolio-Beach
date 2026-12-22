@@ -5,6 +5,7 @@ import type { SponsorContact, SponsorInteraction } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
 import { sponsorContactsQuery, sponsorInteractionsQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   AiDraftBadge,
@@ -18,6 +19,8 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { formatDate, joinList, MISSING, plural } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import './sponsors.css';
@@ -58,8 +61,25 @@ function ContactsTable({
   brief: boolean;
 }): ReactNode {
   const address = privateMode || !brief;
+  const columns: readonly FileColumn<SponsorContact>[] = [
+    ['Name', 'text', (c) => c.fullName],
+    ['Title', 'text', (c) => c.title],
+    ...(address ? [['Email', 'text', (c: SponsorContact) => c.email] as const] : []),
+    ...(privateMode || brief
+      ? []
+      : [['Interactions', 'count', (c: SponsorContact) => c.interactions] as const]),
+    ...(privateMode
+      ? []
+      : [
+          [
+            'Last interaction',
+            'day',
+            (c: SponsorContact) => c.lastInteractionAt && dateOf(c.lastInteractionAt),
+          ] as const,
+        ]),
+  ];
   return (
-    <TableWrap label="Contacts">
+    <TableWrap label="Contacts" file={tableFile('sponsor.contacts', columns, contacts)}>
       <table className="pb-table" aria-label="Contacts">
         <thead>
           <tr>
@@ -164,7 +184,11 @@ function Contacts({ sponsor, brief }: { sponsor: SponsorName; brief: boolean }):
         }
       />
     );
-  return <ContactsTable contacts={contacts.data.items} brief={brief} />;
+  return (
+    <TablesOf {...sponsor}>
+      <ContactsTable contacts={contacts.data.items} brief={brief} />
+    </TablesOf>
+  );
 }
 
 /** The card of the people, with the way to add one for those who keep the records. */

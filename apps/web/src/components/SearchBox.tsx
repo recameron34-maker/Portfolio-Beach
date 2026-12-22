@@ -6,6 +6,7 @@ import { Button, Dialog, DialogSurface, Input } from '@fluentui/react-components
 import { Dismiss20Regular, Search16Regular, Search20Regular } from '@fluentui/react-icons';
 import { DOCUMENT_TEXT_SEARCHED } from '@pb/contracts';
 import { searchQuery } from '../app/queries.js';
+import { useFocusBack } from '../lib/focus-back.js';
 import { plural } from '../lib/format.js';
 import { usePaused } from '../lib/paused.js';
 import { hitGroups } from '../lib/search.js';
@@ -57,7 +58,6 @@ export function SearchBox({
   roles: readonly string[];
   narrow: boolean;
 }): ReactNode {
-  const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   // The last search is there again when the box is opened, marked so that typing replaces it.
   const [words, setWords] = useState('');
@@ -95,39 +95,53 @@ export function SearchBox({
           Search <kbd aria-hidden="true">/</kbd>
         </Button>
       )}
-      <Dialog
-        open={open}
-        onOpenChange={(_e, data) => setOpen(data.open)}
-        surfaceMotion={dialogSurfaceMotion(reduced)}
-      >
-        <DialogSurface
-          className="pb-dialog pb-search"
-          backdrop={{ className: 'pb-dialog-backdrop' }}
-          aria-label="Search"
-        >
-          <SearchPanel
-            roles={roles}
-            words={words}
-            onWords={setWords}
-            onClose={() => setOpen(false)}
-          />
-        </DialogSurface>
-      </Dialog>
+      {open ? (
+        <SearchDialog
+          roles={roles}
+          words={words}
+          onWords={setWords}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </>
   );
 }
 
-function SearchPanel({
-  roles,
-  words,
-  onWords,
-  onClose,
-}: {
+interface PanelProps {
   roles: readonly string[];
   words: string;
   onWords: (words: string) => void;
   onClose: () => void;
-}): ReactNode {
+}
+
+/**
+ * On the page only while it is open: Fluent's focus manager sets two hidden stops for the Tab key
+ * around every page that has a dialog, open or not.
+ */
+function SearchDialog(props: PanelProps): ReactNode {
+  const { onClose } = props;
+  const motion = dialogSurfaceMotion(useReducedMotion());
+  useFocusBack();
+  return (
+    <Dialog
+      open
+      onOpenChange={(_e, data) => {
+        if (!data.open) onClose();
+      }}
+      surfaceMotion={motion}
+    >
+      <DialogSurface
+        className="pb-dialog pb-search"
+        backdrop={{ className: 'pb-dialog-backdrop' }}
+        aria-label="Search"
+      >
+        <SearchPanel {...props} />
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+function SearchPanel({ roles, words, onWords, onClose }: PanelProps): ReactNode {
   const id = useId();
   const q = usePaused(words.trim(), PAUSE_MS);
   const asking = q.length >= FEWEST;

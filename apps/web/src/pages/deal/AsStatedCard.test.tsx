@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import type { StatementBeside } from '@pb/contracts';
 import { statedFixture } from '../../test/fixtures-deal.js';
+import { renderWithQuery } from '../../test/render.js';
 import { AsStatedCard } from './AsStatedCard.js';
 
 /*
@@ -22,7 +23,7 @@ const ON_ITS_DATE = { heldOn: '2025-03-31' };
 
 describe('the card "As stated"', () => {
   it('sets what a source states over our record on its date, and says what sets them apart', () => {
-    render(<AsStatedCard statements={[statedFixture()]} />);
+    renderWithQuery(<AsStatedCard statements={[statedFixture()]} />);
     expect(screen.getByRole('heading', { level: 2, name: /^As stated/ })).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { level: 3, name: 'Mar 31, 2025, holdings schedule' }),
@@ -45,13 +46,15 @@ describe('the card "As stated"', () => {
   });
 
   it('says nothing under two lines that agree', () => {
-    render(<AsStatedCard statements={[statedFixture({ ...HELD, ours: { paidIn: '8000000' } })]} />);
+    renderWithQuery(
+      <AsStatedCard statements={[statedFixture({ ...HELD, ours: { paidIn: '8000000' } })]} />,
+    );
     expect(screen.queryByTestId('beside-2025-03-31-schedule')).not.toBeInTheDocument();
   });
 
   it('names every other way the two can be apart', () => {
     const words = (over: Partial<StatementBeside>): string | null => {
-      render(<AsStatedCard statements={[statedFixture({ ...HELD, ...over })]} />);
+      renderWithQuery(<AsStatedCard statements={[statedFixture({ ...HELD, ...over })]} />);
       const { textContent } = screen.getByTestId('beside-2025-03-31-schedule');
       cleanup();
       return textContent;
@@ -83,7 +86,7 @@ describe('the card "As stated"', () => {
 
   it('says why our multiple is open: nothing paid in yet, or what was received not known', () => {
     const why = (over: Parameters<typeof statedFixture>[0]): string | null | undefined => {
-      render(<AsStatedCard statements={[statedFixture({ ...HELD, ...over })]} />);
+      renderWithQuery(<AsStatedCard statements={[statedFixture({ ...HELD, ...over })]} />);
       const record = linesOf('Stated for Mar 31, 2025, holdings schedule').at(-1);
       cleanup();
       return record?.[4];
@@ -97,7 +100,7 @@ describe('the card "As stated"', () => {
   });
 
   it('shows what may still be called of a fund, and what else the source states', () => {
-    render(
+    renderWithQuery(
       <AsStatedCard
         statements={[
           statedFixture({
@@ -146,7 +149,9 @@ describe('the card "As stated"', () => {
 
   it('keeps the latest three dates in view and folds the earlier ones', () => {
     const days = ['2025-03-31', '2024-12-31', '2024-09-30', '2024-06-30', '2024-03-31'];
-    render(<AsStatedCard statements={days.map((asOf) => statedFixture({ ...HELD, asOf }))} />);
+    renderWithQuery(
+      <AsStatedCard statements={days.map((asOf) => statedFixture({ ...HELD, asOf }))} />,
+    );
     const folded = screen.getByText('2 earlier statements').closest('details');
     expect(folded).not.toHaveAttribute('open');
     expect(within(folded!).getAllByRole('heading', { level: 3, hidden: true })).toHaveLength(2);

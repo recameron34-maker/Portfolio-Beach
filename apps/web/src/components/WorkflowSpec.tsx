@@ -32,7 +32,7 @@ export function WorkflowSpec({
         <p className="pb-meta">
           {detail} Starts at {humanizeState(machine.initial)}; anything not listed is refused.
         </p>
-        <TableWrap label={`${title}: steps`}>
+        <TableWrap label={`${title}: steps`} file={{ none: 'how something works' }}>
           <table className="pb-table" aria-label={`${title}: steps`}>
             <thead>
               <tr>

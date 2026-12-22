@@ -16,6 +16,8 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { formatMoic, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { SponsorRelationships } from '../sponsors/Relationships.js';
 import { useDealDetail } from './data.js';
 import './deal.css';
@@ -85,6 +87,23 @@ function SizeCell({ fund }: { fund: SponsorFund }): ReactNode {
   );
 }
 
+const FUNDS: readonly FileColumn<SponsorFund>[] = [
+  ['Name', 'text', (f) => f.name],
+  ['Vintage', 'year', (f) => f.vintage],
+  ['Strategy', 'text', (f) => labelOf(f.strategy)],
+  ['Size', 'money', (f) => f.sizeFinal ?? f.sizeTarget],
+  // The target of a fund that has not closed is no size it has.
+  ['Size is', 'text', (f) => (f.sizeFinal !== null ? 'final' : f.sizeTarget && 'target')],
+  ['Our positions', 'count', (f) => f.ourPositions],
+  ['Our commitment', 'money', (f) => f.ourCommitment],
+];
+const OTHER_POSITIONS: readonly FileColumn<SponsorDetail['positions'][number]>[] = [
+  ['Company', 'text', (p) => p.companyName],
+  ['Status', 'text', (p) => (p.isActive ? 'Active' : 'Realized')],
+  ['Vehicle', 'text', (p) => p.vehicleName],
+  ['Deal type', 'text', (p) => labelOf(p.dealType)],
+];
+
 function FundsCard({
   sponsor: s,
   detail,
@@ -101,7 +120,7 @@ function FundsCard({
           detail="The sponsor's funds appear here with their vintage, strategy and size."
         />
       ) : (
-        <TableWrap label="Sponsor funds">
+        <TableWrap label="Sponsor funds" file={tableFile('deal.sponsor_funds', FUNDS, s.funds)}>
           <table className="pb-table" aria-label="Sponsor funds">
             <thead>
               <tr>
@@ -158,7 +177,10 @@ function OtherPositionsCard({
           detail="This is the only position with this sponsor that you can see."
         />
       ) : (
-        <TableWrap label="Other positions with this sponsor">
+        <TableWrap
+          label="Other positions with this sponsor"
+          file={tableFile('deal.sponsor_positions', OTHER_POSITIONS, others)}
+        >
           <table className="pb-table" aria-label="Other positions with this sponsor">
             <thead>
               <tr>

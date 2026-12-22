@@ -29,10 +29,10 @@ const read = (): unknown => JSON.parse(screen.getByRole('status').textContent ??
 
 describe('what a list is narrowed by, in the address', () => {
   it('reads it there, and changes the filters it is given and nothing else', async () => {
-    setSearch({ q: 2021, state: 'Issued', settled: 'maybe', from: 'home' });
+    setSearch({ q: 2021, state: 'Received', settled: 'maybe', from: 'home' });
     render(<Page />);
     expect(box().value).toBe('2021');
-    expect(read()).toEqual({ q: '2021', state: 'Issued' });
+    expect(read()).toEqual({ q: '2021', state: 'Received' });
     await userEvent.click(screen.getByRole('button', { name: 'Open ones' }));
     expect(searchNow()).toEqual({ q: 2021, settled: 'no', from: 'home' });
     expect(read()).toEqual({ q: '2021', settled: 'no' });

@@ -4,6 +4,7 @@ import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { LookthroughDifference, LookthroughRow, LookthroughRunDetail } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { codeWords } from '../../components/plain-words.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -21,9 +22,12 @@ import {
 } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import { humanizeState, stagingTone } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { dayOf, exactMoney, hiddenRowsNote } from '../intake/intake.js';
 import { FileFindingsCard, FindingsCell, SubjectCell } from '../intake/IntakeFile.js';
+import { OUTCOME, SUBJECT } from '../intake/intake-files.js';
 import { lookthroughRunQuery } from './lookthrough-queries.js';
 import {
   approvedText,
@@ -159,9 +163,29 @@ function DifferencesCell({ row }: { row: LookthroughRow }): ReactNode {
   );
 }
 
+const mapped = (code: string | null): string => (code === null ? 'Not mapped' : labelOf(code));
+const RECONCILED: readonly FileColumn<LookthroughRow>[] = [
+  ...SUBJECT,
+  ['Sector', 'text', (r) => r.provider.sector],
+  ['Sector maps to', 'text', (r) => mapped(r.mapped.sector)],
+  ['Geography', 'text', (r) => r.provider.geography],
+  ['Geography maps to', 'text', (r) => mapped(r.mapped.geography)],
+  ['NAV', 'money', (r) => r.provider.exposureAtNav],
+  ['NAV on record', 'money', (r) => r.approved.exposureAtNav],
+  ['Cost', 'money', (r) => r.provider.exposureAtCost],
+  ['Cost on record', 'money', (r) => r.approved.exposureAtCost],
+  ['Differences', 'text', (r) => r.differences.map(differenceWords).join('; ')],
+  ['Not compared', 'text', notComparedText],
+  ...OUTCOME,
+  ['Exceptions', 'text', rowExceptionsText],
+];
+
 function RowsTable({ rows }: { rows: readonly LookthroughRow[] }): ReactNode {
   return (
-    <TableWrap label="Reconciled positions">
+    <TableWrap
+      label="Reconciled positions"
+      file={tableFile('reconcile_run.rows', RECONCILED, rows)}
+    >
       <table
         className="pb-table pb-hold-2 pb-lookthrough-rows"
         aria-label="Reconciled positions"
@@ -329,5 +353,9 @@ export function LookthroughRunPage(): ReactNode {
       </>
     );
   }
-  return <RunBody run={q.data} duplicate={duplicate === true} />;
+  return (
+    <TablesOf id={id} name={q.data.fileName}>
+      <RunBody run={q.data} duplicate={duplicate === true} />
+    </TablesOf>
+  );
 }

@@ -6,6 +6,8 @@ import { SUGGESTIONS_PATH } from '../../app/nav.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Badge, Card, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
 import { formatDate, formatMoneyM, formatPct, MISSING } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import { SUGGESTED_MARK } from './suggestion-file.js';
 import { suggestionsQuery } from './suggestions-api.js';
 import {
   canReadSuggestions,
@@ -92,7 +94,7 @@ export function SuggestedMarkPanel({
   return (
     <Card testId="deal-suggested-mark">
       <SectionHeader aside="Open, not yet a mark">Suggested mark</SectionHeader>
-      <TableWrap label="Suggested mark">
+      <TableWrap label="Suggested mark" file={tableFile('deal.suggested', SUGGESTED_MARK, rows)}>
         <table className="pb-table pb-val-table" aria-label="Suggested mark">
           <thead>
             <tr>

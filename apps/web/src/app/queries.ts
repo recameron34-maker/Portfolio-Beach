@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import {
   analyticsSummary,
+  auditChoices,
   auditPage,
   capitalNoticeDetail,
   capitalNoticePage,
@@ -8,6 +9,8 @@ import {
   commitmentList,
   dataDictionary,
   dataHealth,
+  DECK_MEDIA_TYPE,
+  DOCUMENT_MEDIA_TYPE,
   documentDetail,
   documentPage,
   documentPages,
@@ -23,10 +26,12 @@ import {
   investmentDetail,
   investmentPage,
   investmentPerformance,
+  keptViews,
   missingData,
   mockUserList,
   monitoringBoard,
   pacingView,
+  PDF_MEDIA_TYPE,
   principal,
   problemDetails,
   realizationOutlookDetail,
@@ -37,26 +42,25 @@ import {
   sponsorInteractionPage,
   sponsorPage,
   taxonomy,
+  UNKNOWN_MEDIA_TYPE,
   valuationPage,
   vehicleDetail,
   vehicleList,
   wallList,
   watchlist,
   weeklyReport,
-  PDF_MEDIA_TYPE,
-  UNKNOWN_MEDIA_TYPE,
-  DECK_MEDIA_TYPE,
-  DOCUMENT_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
 } from '@pb/contracts';
 import type {
+  AuditFilters,
   DocumentReviewStatus,
   ExpectedDocumentStatus,
+  InvestmentPage,
   ProblemDetails,
   ReportFile,
   ReportPackageFile,
 } from '@pb/contracts';
-import { api, ApiError } from '../api/client.js';
+import { api, ApiError, withFilters } from '../api/client.js';
 import { retryUnlessUnavailable } from '../lib/unavailable.js';
 import { getCredential } from './session.js';
 
@@ -71,10 +75,16 @@ export const mockUsersQuery = queryOptions({
   queryFn: () => api('/api/v1/auth/mock-users', mockUserList),
   staleTime: Infinity,
 });
-export const vehiclesQuery = queryOptions({
-  queryKey: ['vehicles'],
-  queryFn: () => api('/api/v1/vehicles', vehicleList),
-});
+/**
+ * The vehicles a search finds: every word by how it begins, as the API matches them. The list
+ * without words is the one other pages read too, so its key stays the same.
+ */
+export const vehiclesFoundQuery = (q: string) =>
+  queryOptions({
+    queryKey: q === '' ? ['vehicles'] : ['vehicles', { q }],
+    queryFn: () => api(withFilters('/api/v1/vehicles', { q }), vehicleList),
+  });
+export const vehiclesQuery = vehiclesFoundQuery('');
 export const flagsQuery = queryOptions({
   queryKey: ['flags'],
   queryFn: () => api('/api/v1/flags', featureFlagList),
@@ -91,19 +101,21 @@ export const dataDictionaryQuery = queryOptions({
 export interface InvestmentFilters {
   dealType?: string | undefined;
   active?: 'true' | 'false' | undefined;
+  q?: string | undefined;
   cursor?: string | undefined;
   limit?: number | undefined;
 }
 
+export const investmentsPage = ({
+  limit = 100,
+  ...narrowed
+}: InvestmentFilters): Promise<InvestmentPage> =>
+  api(withFilters('/api/v1/investments', { limit: String(limit), ...narrowed }), investmentPage);
+
 export function investmentsQuery(filters: InvestmentFilters) {
-  const params = new URLSearchParams();
-  params.set('limit', String(filters.limit ?? 100));
-  if (filters.dealType) params.set('dealType', filters.dealType);
-  if (filters.active) params.set('active', filters.active);
-  if (filters.cursor) params.set('cursor', filters.cursor);
   return queryOptions({
     queryKey: ['investments', filters],
-    queryFn: () => api(`/api/v1/investments?${params.toString()}`, investmentPage),
+    queryFn: () => investmentsPage(filters),
   });
 }
 
@@ -168,14 +180,23 @@ export const commitmentsQuery = queryOptions({
   queryKey: ['commitments'],
   queryFn: () => api('/api/v1/commitments', commitmentList),
 });
-export const clientsQuery = queryOptions({
-  queryKey: ['clients'],
-  queryFn: () => api('/api/v1/clients', clientList),
-});
-export const sponsorsQuery = queryOptions({
-  queryKey: ['sponsors'],
-  queryFn: () => api(`/api/v1/sponsors?limit=${LIST_LIMIT}`, sponsorPage),
-});
+/** The clients a search finds. */
+export const clientsFoundQuery = (q: string) =>
+  queryOptions({
+    queryKey: q === '' ? ['clients'] : ['clients', { q }],
+    queryFn: () => api(withFilters('/api/v1/clients', { q }), clientList),
+  });
+export const clientsQuery = clientsFoundQuery('');
+/** A page of the sponsors a search finds. */
+export const sponsorsPage = (q: string, cursor?: string) =>
+  api(withFilters('/api/v1/sponsors', { limit: String(LIST_LIMIT), q, cursor }), sponsorPage);
+/** The first page of the sponsors a search finds. */
+export const sponsorsFoundQuery = (q: string) =>
+  queryOptions({
+    queryKey: q === '' ? ['sponsors'] : ['sponsors', { q }],
+    queryFn: () => sponsorsPage(q),
+  });
+export const sponsorsQuery = sponsorsFoundQuery('');
 export function sponsorQuery(id: string) {
   return queryOptions({
     queryKey: ['sponsor', id],
@@ -219,36 +240,58 @@ export interface ValuationFilters {
   investmentId?: string | undefined;
   vehicleId?: string | undefined;
 }
+/** A page of the valuation versions, newest period first. */
+export const valuationsPage = (
+  { periodEnd, state, investmentId, vehicleId }: ValuationFilters,
+  cursor?: string,
+) =>
+  api(
+    withFilters('/api/v1/valuations', {
+      limit: String(LIST_LIMIT),
+      periodEnd,
+      state,
+      investmentId,
+      vehicleId,
+      cursor,
+    }),
+    valuationPage,
+  );
 export function valuationsQuery(filters: ValuationFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  if (filters.periodEnd) params.set('periodEnd', filters.periodEnd);
-  if (filters.state) params.set('state', filters.state);
-  if (filters.investmentId) params.set('investmentId', filters.investmentId);
-  if (filters.vehicleId) params.set('vehicleId', filters.vehicleId);
   return queryOptions({
     queryKey: ['valuations', filters],
-    queryFn: () => api(`/api/v1/valuations?${params.toString()}`, valuationPage),
+    queryFn: () => valuationsPage(filters),
     retry: retryUnlessUnavailable,
   });
 }
 
 export interface CapitalNoticeFilters {
+  q?: string | undefined;
   state?: string | undefined;
   vehicleId?: string | undefined;
   investmentId?: string | undefined;
   noticeType?: string | undefined;
 }
+/** A page of the capital notices, the soonest due first. */
+export const capitalNoticesPage = (
+  { q, state, vehicleId, investmentId, noticeType }: CapitalNoticeFilters,
+  cursor?: string,
+) =>
+  api(
+    withFilters('/api/v1/capital-notices', {
+      limit: String(LIST_LIMIT),
+      q,
+      state,
+      vehicleId,
+      investmentId,
+      noticeType,
+      cursor,
+    }),
+    capitalNoticePage,
+  );
 export function capitalNoticesQuery(filters: CapitalNoticeFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  if (filters.state) params.set('state', filters.state);
-  if (filters.vehicleId) params.set('vehicleId', filters.vehicleId);
-  if (filters.investmentId) params.set('investmentId', filters.investmentId);
-  if (filters.noticeType) params.set('noticeType', filters.noticeType);
   return queryOptions({
     queryKey: ['capital-notices', filters],
-    queryFn: () => api(`/api/v1/capital-notices?${params.toString()}`, capitalNoticePage),
+    queryFn: () => capitalNoticesPage(filters),
     retry: retryUnlessUnavailable,
   });
 }
@@ -260,28 +303,29 @@ export function capitalNoticeQuery(id: string) {
   });
 }
 
-export interface AuditFilters {
-  entityId?: string | undefined;
-  /** changes: without what was only opened. */
-  show?: 'changes' | undefined;
-}
-/** The audit trail newest first, a page at a time on the API's cursor (GET /audit/events). */
-export function auditQuery(filters: AuditFilters = {}) {
-  return infiniteQueryOptions({
-    queryKey: ['audit', filters],
-    queryFn: ({ pageParam }) => {
-      const params = new URLSearchParams();
-      params.set('limit', '100');
-      if (filters.entityId) params.set('entityId', filters.entityId);
-      if (filters.show) params.set('show', filters.show);
-      if (pageParam !== null) params.set('cursor', pageParam);
-      return api(`/api/v1/audit/events?${params.toString()}`, auditPage);
-    },
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.nextCursor,
+/** A part of the audit trail: what it is narrowed by, and the event it ends before or begins after. */
+export type AuditPart = AuditFilters & { cursor?: string | undefined; newer?: string | undefined };
+/** A page of it, newest first (GET /audit/events). */
+export const auditQuery = (part: AuditPart = {}) =>
+  queryOptions({
+    queryKey: ['audit', 'events', part],
+    queryFn: () => api(withFilters('/api/v1/audit/events', { limit: '100', ...part }), auditPage),
     retry: false,
   });
-}
+/** The people and the actions on it, for the choices over it. */
+export const auditChoicesQuery = queryOptions({
+  queryKey: ['audit', 'choices'],
+  queryFn: () => api('/api/v1/audit/choices', auditChoices),
+  retry: false,
+});
+/** The views that are kept of every page, the reader's own and the team's (decision 0041, D31). */
+export const viewsQuery = queryOptions({
+  queryKey: ['views'],
+  queryFn: () => api('/api/v1/views', keptViews),
+  retry: false,
+  // What a colleague shares is here a minute later, on the next page.
+  staleTime: 60_000,
+});
 /** The search of the shell: every list asked for the words at once (decision 0041, D31). */
 export function searchQuery(q: string) {
   return queryOptions({
@@ -300,9 +344,11 @@ export const wallsQuery = queryOptions({
   queryFn: () => api('/api/v1/walls', wallList),
 });
 /* Intake (docs/04 M2, SEC-9.1): the files staged from the accounting system and their rows. */
+export const intakeFilesPage = (cursor?: string) =>
+  api(withFilters('/api/v1/intake/files', { limit: String(LIST_LIMIT), cursor }), intakeFilePage);
 export const intakeFilesQuery = queryOptions({
   queryKey: ['intake-files'],
-  queryFn: () => api(`/api/v1/intake/files?limit=${LIST_LIMIT}`, intakeFilePage),
+  queryFn: () => intakeFilesPage(),
   retry: retryUnlessUnavailable,
 });
 export function intakeFileQuery(id: string) {
@@ -371,15 +417,6 @@ async function fetchRaw(path: string, accept: string): Promise<Response> {
     throw new ApiError(problem);
   }
   return res;
-}
-
-/** GET /api/v1/monitoring/board/export: the same rows as text/csv, parsed by nothing here. */
-export async function fetchMonitoringExport(filters: MonitoringBoardFilters = {}): Promise<string> {
-  const res = await fetchRaw(
-    `/api/v1/monitoring/board/export${monitoringQueryString(filters)}`,
-    'text/csv',
-  );
-  return res.text();
 }
 
 /** The bytes of a file of a package, from its route: the kept file's, or the review route under it. */
@@ -464,12 +501,9 @@ export async function fetchDocumentFile(
 
 /** The documents linked to one position, newest first (SEC-8.5: only what the caller may see). */
 export function documentsOfInvestmentQuery(investmentId: string) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  params.set('investmentId', investmentId);
   return queryOptions({
     queryKey: ['documents', { investmentId }],
-    queryFn: () => api(`/api/v1/documents?${params.toString()}`, documentPage),
+    queryFn: () => documentsPage({ investmentId }),
     retry: retryUnlessUnavailable,
   });
 }
@@ -503,26 +537,33 @@ export interface DocumentFilters {
   periodEnd?: string | undefined;
 }
 
+/** A page of the documents, newest first (GET /documents); only what the caller may see (SEC-8.5). */
+export const documentsPage = (
+  { q, docType, reviewStatus, investmentId, sponsorFundId, periodEnd }: DocumentFilters,
+  cursor?: string,
+) =>
+  api(
+    withFilters('/api/v1/documents', {
+      limit: String(LIST_LIMIT),
+      q,
+      docType,
+      reviewStatus,
+      investmentId,
+      sponsorFundId,
+      periodEnd,
+      cursor,
+    }),
+    documentPage,
+  );
+
 /**
- * Documents newest first (indexedAt, id), a page at a time on the API's cursor
- * (GET /documents); only what the caller may see (SEC-8.5). An infinite query, so the hub's
- * "Load more" appends the next page; a tab that wants one page reads pages[0].
+ * Documents newest first (indexedAt, id), a page at a time on the API's cursor. An infinite query,
+ * so the hub's "Load more" appends the next page; a tab that wants one page reads pages[0].
  */
 export function documentsQuery(filters: DocumentFilters = {}) {
   return infiniteQueryOptions({
     queryKey: ['documents', filters],
-    queryFn: ({ pageParam }) => {
-      const params = new URLSearchParams();
-      params.set('limit', String(LIST_LIMIT));
-      if (filters.q) params.set('q', filters.q);
-      if (filters.docType) params.set('docType', filters.docType);
-      if (filters.reviewStatus) params.set('reviewStatus', filters.reviewStatus);
-      if (filters.investmentId) params.set('investmentId', filters.investmentId);
-      if (filters.sponsorFundId) params.set('sponsorFundId', filters.sponsorFundId);
-      if (filters.periodEnd) params.set('periodEnd', filters.periodEnd);
-      if (pageParam !== null) params.set('cursor', pageParam);
-      return api(`/api/v1/documents?${params.toString()}`, documentPage);
-    },
+    queryFn: ({ pageParam }) => documentsPage(filters, pageParam ?? undefined),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     retry: retryUnlessUnavailable,
@@ -532,9 +573,14 @@ export function documentsQuery(filters: DocumentFilters = {}) {
 /* Extraction (docs/04 M4, docs/18 section 7, SEC-9.1): batches of runs, the runs, and one run's review. */
 
 /** Batches newest first; the first page only (the page says when more exist). */
+export const extractionBatchesPage = (cursor?: string) =>
+  api(
+    withFilters('/api/v1/extraction/batches', { limit: String(LIST_LIMIT), cursor }),
+    extractionBatchPage,
+  );
 export const extractionBatchesQuery = queryOptions({
   queryKey: ['extraction-batches'],
-  queryFn: () => api(`/api/v1/extraction/batches?limit=${LIST_LIMIT}`, extractionBatchPage),
+  queryFn: () => extractionBatchesPage(),
   retry: retryUnlessUnavailable,
 });
 
@@ -546,19 +592,25 @@ export interface ExtractionRunFilters {
 }
 
 /** Runs newest first, a page at a time on the API's cursor (GET /extraction/runs). */
+export const extractionRunsPage = (
+  { state, documentId, investmentId, batchId }: ExtractionRunFilters,
+  cursor?: string,
+) =>
+  api(
+    withFilters('/api/v1/extraction/runs', {
+      limit: String(LIST_LIMIT),
+      state,
+      documentId,
+      investmentId,
+      batchId,
+      cursor,
+    }),
+    extractionRunPage,
+  );
 export function extractionRunsQuery(filters: ExtractionRunFilters = {}) {
   return infiniteQueryOptions({
     queryKey: ['extraction-runs', filters],
-    queryFn: ({ pageParam }) => {
-      const params = new URLSearchParams();
-      params.set('limit', String(LIST_LIMIT));
-      if (filters.state) params.set('state', filters.state);
-      if (filters.documentId) params.set('documentId', filters.documentId);
-      if (filters.investmentId) params.set('investmentId', filters.investmentId);
-      if (filters.batchId) params.set('batchId', filters.batchId);
-      if (pageParam !== null) params.set('cursor', pageParam);
-      return api(`/api/v1/extraction/runs?${params.toString()}`, extractionRunPage);
-    },
+    queryFn: ({ pageParam }) => extractionRunsPage(filters, pageParam ?? undefined),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     retry: retryUnlessUnavailable,
@@ -596,9 +648,14 @@ export function documentPagesQuery(id: string) {
 }
 
 /** Documents the classifier was not sure about (NeedsReview), newest first (GET /documents/review-queue). */
+export const reviewQueuePage = (cursor?: string) =>
+  api(
+    withFilters('/api/v1/documents/review-queue', { limit: String(LIST_LIMIT), cursor }),
+    documentPage,
+  );
 export const reviewQueueQuery = queryOptions({
   queryKey: ['review-queue'],
-  queryFn: () => api(`/api/v1/documents/review-queue?limit=${LIST_LIMIT}`, documentPage),
+  queryFn: () => reviewQueuePage(),
   retry: retryUnlessUnavailable,
 });
 
@@ -612,17 +669,26 @@ export interface ExpectedDocumentFilters {
 }
 
 /** Expected documents with their derived status and age, newest period first (GET /expected-documents). */
+export const expectedDocumentsPage = (
+  { periodEnd, status, investmentId, sponsorFundId, asOf }: ExpectedDocumentFilters,
+  cursor?: string,
+) =>
+  api(
+    withFilters('/api/v1/expected-documents', {
+      limit: String(LIST_LIMIT),
+      periodEnd,
+      status,
+      investmentId,
+      sponsorFundId,
+      asOf,
+      cursor,
+    }),
+    expectedDocumentPage,
+  );
 export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  if (filters.periodEnd) params.set('periodEnd', filters.periodEnd);
-  if (filters.status) params.set('status', filters.status);
-  if (filters.investmentId) params.set('investmentId', filters.investmentId);
-  if (filters.sponsorFundId) params.set('sponsorFundId', filters.sponsorFundId);
-  if (filters.asOf) params.set('asOf', filters.asOf);
   return queryOptions({
     queryKey: ['expected-documents', filters],
-    queryFn: () => api(`/api/v1/expected-documents?${params.toString()}`, expectedDocumentPage),
+    queryFn: () => expectedDocumentsPage(filters),
     retry: retryUnlessUnavailable,
   });
 }

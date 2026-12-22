@@ -100,10 +100,6 @@ export const INTAKE_FILTER_STATES: readonly StagingState[] = [
   'rejected',
 ];
 
-export function isStagingState(value: string): value is StagingState {
-  return (stagingMachine.states as readonly string[]).includes(value);
-}
-
 /** The sample exports the preview ships (scripts/build-preview.mjs publishes preview/samples). */
 export const SAMPLE_SCENARIOS = ['clean', 'update', 'defects'] as const;
 export type SampleScenario = (typeof SAMPLE_SCENARIOS)[number];

@@ -52,7 +52,6 @@ import {
   valuationSteps,
   VARIANCE_FLAG,
   VARIANCE_TITLE,
-  vehicleNames,
   versionLabel,
 } from './board.js';
 
@@ -188,7 +187,7 @@ describe('valuation board helpers', () => {
 
   it('filters by period, state, vehicle and a search over number and company, newest version first', () => {
     const rows = valuationRows();
-    const base = { period: AS_OF, state: '' as const, vehicle: '', search: '' };
+    const base = { period: AS_OF };
     expect(filterRows(rows, base).map((r) => `${r.investmentNumber} v${r.version}`)).toEqual([
       'INV-0001 v1',
       'INV-0004 v1',
@@ -201,10 +200,12 @@ describe('valuation board helpers', () => {
       'Silverline Staffing Holdings',
     ]);
     expect(filterRows(rows, { ...base, vehicle: 'Beach Credit Partners I' })).toHaveLength(1);
-    expect(
-      filterRows(rows, { ...base, search: ' cobalt ' }).map((r) => r.investmentNumber),
-    ).toEqual(['INV-0007']);
-    expect(filterRows(rows, { ...base, search: 'inv-0012' })).toHaveLength(2);
+    expect(filterRows(rows, { ...base, q: 'cobalt' }).map((r) => r.investmentNumber)).toEqual([
+      'INV-0007',
+    ]);
+    expect(filterRows(rows, { ...base, q: 'inv-0012' })).toHaveLength(2);
+    // A word is found by how it begins, as in every search of the portal.
+    expect(filterRows(rows, { ...base, q: 'balt' })).toEqual([]);
   });
 
   it('offers every active method of the lists, and one a version already has though it is retired', () => {
@@ -221,16 +222,6 @@ describe('valuation board helpers', () => {
     // Until the lists are read, the method on record stands alone.
     expect(methodChoices([], 'valuation_method.dcf')).toEqual(['valuation_method.dcf']);
     expect(methodChoices([], null)).toEqual([]);
-  });
-
-  it('offers the vehicle names, with a fallback to the rows', () => {
-    expect(vehicleNames(undefined, valuationRows())).toEqual([
-      'Beach Co-Invest Fund I',
-      'Beach Co-Invest Fund III',
-      'Beach Credit Partners I',
-      'Beach CV Opportunities I',
-    ]);
-    expect(vehicleNames(vehicleListFixture().items, [])).toHaveLength(4);
   });
 
   it('takes an amount as digits with an optional decimal point only (the pipeline forms read it)', () => {
@@ -451,9 +442,7 @@ describe('quarters', () => {
     expect(active.map((p) => p.id)).toContain(POSITION_ID.meridian);
     expect(periodCounts(rows, '2025-06-30').locked).toBe(1);
     expect(periodCounts(rows, '2025-06-27').locked).toBe(0);
-    expect(filterRows(rows, { period: '2025-06-30', state: '', vehicle: '', search: '' })).toEqual([
-      early,
-    ]);
+    expect(filterRows(rows, { period: '2025-06-30' })).toEqual([early]);
     expect(missingMarks(active, rows, '2025-06-30').map((p) => p.id)).not.toContain(
       POSITION_ID.meridian,
     );

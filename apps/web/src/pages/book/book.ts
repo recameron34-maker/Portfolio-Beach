@@ -25,6 +25,7 @@ import {
   bookField,
   bookFieldsOf,
   countsOf,
+  valueKindOf,
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import type { Tone } from '../../components/ui.js';
@@ -37,6 +38,7 @@ import {
   lowerFirst,
   MISSING,
 } from '../../lib/format.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
 import { answersTo, listAsked, mayBeEmpty } from './answers.js';
 
@@ -490,6 +492,31 @@ export const toldColumns = (kind: BookKind, hasOne: (key: string) => boolean): B
     const field = hasOne(key) ? bookField(kind, key) : undefined;
     return field === undefined ? [] : [field];
   });
+
+/** The columns of a list of a kind as a file has them, with the currency beside the amounts. */
+export function recordColumns(
+  kind: BookKind,
+  records: readonly BookRecord[],
+): FileColumn<BookRecord>[] {
+  const isUsed = (key: string): boolean =>
+    records.some(({ values }) => typeof values[key] === 'string');
+  return [
+    [BOOK_KIND_SPECS[kind].label, 'text', (record) => record.title],
+    ...(isUsed('currency')
+      ? [['Currency', 'text', (record: BookRecord) => record.values.currency] as const]
+      : []),
+    ...toldColumns(kind, isUsed)
+      .filter(({ key }) => key !== 'currency')
+      .map((field): FileColumn<BookRecord> => {
+        const as = valueKindOf(field);
+        return as === 'text'
+          ? [field.label, as, ({ values }) => valueText(field, values[field.key], null)]
+          : [field.label, as, ({ values }) => values[field.key]];
+      }),
+    ['Came from', 'text', (record) => record.source],
+    ['Last changed', 'day', (record) => record.updatedAt?.slice(0, 10)],
+  ];
+}
 
 /** A figure, which stands at the right of its column. */
 export const isFigure = (field: Pick<BookField, 'type'>): boolean =>

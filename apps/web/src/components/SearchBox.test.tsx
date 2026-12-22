@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SearchAnswer } from '@pb/contracts';
 import { mockApi, ok } from '../test/api-mock.js';
+import { FocusManagerHost } from '../test/focus-manager.js';
 import { renderWithQuery } from '../test/render.js';
 import { SearchBox } from './SearchBox.js';
 
@@ -55,10 +56,10 @@ afterEach(() => {
 
 const show = (narrow = false): void => {
   renderWithQuery(
-    <>
+    <FocusManagerHost>
       <input aria-label="A field of the page" />
       <SearchBox roles={['operations']} narrow={narrow} />
-    </>,
+    </FocusManagerHost>,
   );
 };
 
@@ -89,6 +90,19 @@ describe('the search of the shell', () => {
 
     await user.click(screen.getByRole('button', { name: 'Search' }));
     expect(await screen.findByRole('dialog', { name: 'Search' })).toBeTruthy();
+  });
+
+  it('sets no hidden stop for the Tab key before it is opened, and gives the focus back', async () => {
+    mockApi({ [SEARCH]: ok(FOUND) });
+    show();
+    expect(document.querySelectorAll('[data-tabster-dummy]')).toHaveLength(0);
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', { name: 'Search' });
+    await user.click(button);
+    await screen.findByRole('combobox', { name: 'Search' });
+    await user.click(screen.getByRole('button', { name: 'Close the search' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(button).toHaveFocus();
   });
 
   it('shows what was found by type, and the arrow keys and Enter open one', async () => {

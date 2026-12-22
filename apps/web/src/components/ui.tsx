@@ -6,6 +6,8 @@ import { MISSING } from '../lib/format.js';
 import { useNarrowScreen } from '../lib/media.js';
 import { tabsFor } from '../lib/role-focus.js';
 import { useRoleFocus } from '../lib/role-focus-context.js';
+import type { NoFile, TableFile } from '../lib/table-file.js';
+import { DownloadTable } from './DownloadTable.js';
 
 /**
  * Section title (docs/06 section 2): an h2 in sentence case at the section title size, with an
@@ -493,15 +495,21 @@ const TALL_REGION = { share: 0.72, most: 760, over: 4 / 3 } as const;
  * when a tall region has rows below its foot (`data-more-below`: the rule at the foot), the way
  * TabNav marks the ends of its row, and when a table in a tall region runs so little past it that
  * it is shown whole (`data-whole`, TALL_REGION).
+ *
+ * Every table can be taken away (decision 0041, D31), so `file` has to be said: the table's file,
+ * whose button stands at its foot; `above` when a page's main list has it over the table, with its
+ * filters; or why the table has none.
  */
 export function TableWrap({
   label,
+  file,
   tall = false,
   busy = false,
   testId,
   children,
 }: {
   label: string;
+  file: TableFile | 'above' | NoFile;
   tall?: boolean;
   busy?: boolean;
   testId?: string | undefined;
@@ -536,7 +544,7 @@ export function TableWrap({
       resized?.disconnect();
     };
   });
-  return (
+  const framed = (
     <div
       ref={frame}
       className={tall ? 'pb-table-wrap is-tall' : 'pb-table-wrap'}
@@ -548,6 +556,15 @@ export function TableWrap({
     >
       {children}
     </div>
+  );
+  if (file === 'above' || 'none' in file) return framed;
+  return (
+    <>
+      {framed}
+      <div className="pb-table-foot">
+        <DownloadTable file={file} />
+      </div>
+    </>
   );
 }
 
@@ -568,7 +585,7 @@ export function KeyValueTable({
   const pairs: { label: string; value: ReactNode }[][] = [];
   for (let i = 0; i < rows.length; i += perRow) pairs.push(rows.slice(i, i + perRow));
   return (
-    <TableWrap label={label}>
+    <TableWrap label={label} file={{ none: 'the facts of one record' }}>
       <table className="pb-table pb-kv" aria-label={label}>
         <tbody>
           {pairs.map((pair, i) => (
@@ -623,7 +640,7 @@ export function CheckList({
   const inline = (r: CheckRow): ReactNode =>
     narrow && r.action !== undefined ? <span className="pb-check-command">{r.action}</span> : null;
   return (
-    <TableWrap label={label} testId={testId}>
+    <TableWrap label={label} testId={testId} file={{ none: 'the facts of one record' }}>
       <table className="pb-table pb-table-short pb-checks" aria-label={label}>
         <thead>
           <tr>

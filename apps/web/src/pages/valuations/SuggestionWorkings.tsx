@@ -5,12 +5,15 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import type { SuggestionInput, ValuationSuggestionRow } from '@pb/contracts';
 import { extractionRunQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Badge, NumCell, RowsSkeleton, Subhead, TableWrap } from '../../components/ui.js';
 import { formatDate, formatMoneyM2, MISSING } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
 import { findQuote } from '../extraction/extraction.js';
 import { PageView } from '../extraction/PageView.js';
 import '../extraction/extraction.css';
+import { INPUTS } from './suggestion-file.js';
 import {
   contributionsSentence,
   crossCheckSentence,
@@ -19,6 +22,7 @@ import {
   inputValueText,
   REASON_SENTENCE,
   ruleSentence,
+  suggestionLabel,
   tieSentence,
 } from './suggestions.js';
 import './valuations.css';
@@ -147,7 +151,7 @@ function InputsTable({
   onToggle: (key: string) => void;
 }): ReactNode {
   return (
-    <TableWrap label="Inputs">
+    <TableWrap label="Inputs" file={tableFile('suggestion.inputs', INPUTS, row.workings.inputs)}>
       <table className="pb-table" aria-label="Inputs" data-testid="suggestion-inputs">
         <thead>
           <tr>
@@ -188,86 +192,88 @@ export function SuggestionWorkings({ row }: { row: ValuationSuggestionRow }): Re
   const shown = row.workings.inputs.find((input) => input.key === shownKey);
   const { checks, comparison, currentMark } = row;
   return (
-    <div className="pb-val-workings" data-testid="suggestion-workings">
-      <p data-testid="suggestion-rule">{ruleSentence(row)}</p>
-      {row.suggestedValue === null ? (
-        <p className="pb-notice" data-testid="suggestion-not-calculable">
-          Not calculable this quarter.{' '}
-          {row.reasonCode === null ? null : REASON_SENTENCE[row.reasonCode]}
-        </p>
-      ) : null}
-      {checks?.ownAccount === true && row.suggestedValue !== null ? (
-        <p className="pb-meta">Read as our own account.</p>
-      ) : null}
-      {row.workings.inputs.length === 0 ? (
-        <p className="pb-meta">No input was read for this rule.</p>
-      ) : (
-        <InputsTable
-          row={row}
-          shownKey={shownKey}
-          onToggle={(key) => setShownKey((prev) => (prev === key ? null : key))}
-        />
-      )}
-      {shown === undefined ? null : (
-        <SourcePage
-          runId={row.source.extractionRunId}
-          input={shown}
-          fileName={shown.source.fileName ?? row.source.fileName ?? 'the document'}
-        />
-      )}
-      {checks === null ? null : (
-        <>
-          <Subhead>Checks on the statement</Subhead>
-          <ul className="pb-list" aria-label="Checks on the statement">
-            <li>
-              {tieSentence(checks)}
-              {checks.ties === false ? (
-                <>
-                  {' '}
-                  <Badge tone="watch">Does not tie</Badge>
-                </>
-              ) : null}
-            </li>
-            <li>
-              {contributionsSentence(checks.contributionsCheck)}
-              {checks.contributionsCheck.differs === true ? (
-                <>
-                  {' '}
-                  <Badge tone="watch">Contributions differ</Badge>
-                </>
-              ) : null}
-            </li>
-            {comparison.netOfFlows === null &&
-            comparison.beginningBalance !== null &&
-            currentMark !== null ? (
+    <TablesOf id={row.id} name={suggestionLabel(row)}>
+      <div className="pb-val-workings" data-testid="suggestion-workings">
+        <p data-testid="suggestion-rule">{ruleSentence(row)}</p>
+        {row.suggestedValue === null ? (
+          <p className="pb-notice" data-testid="suggestion-not-calculable">
+            Not calculable this quarter.{' '}
+            {row.reasonCode === null ? null : REASON_SENTENCE[row.reasonCode]}
+          </p>
+        ) : null}
+        {checks?.ownAccount === true && row.suggestedValue !== null ? (
+          <p className="pb-meta">Read as our own account.</p>
+        ) : null}
+        {row.workings.inputs.length === 0 ? (
+          <p className="pb-meta">No input was read for this rule.</p>
+        ) : (
+          <InputsTable
+            row={row}
+            shownKey={shownKey}
+            onToggle={(key) => setShownKey((prev) => (prev === key ? null : key))}
+          />
+        )}
+        {shown === undefined ? null : (
+          <SourcePage
+            runId={row.source.extractionRunId}
+            input={shown}
+            fileName={shown.source.fileName ?? row.source.fileName ?? 'the document'}
+          />
+        )}
+        {checks === null ? null : (
+          <>
+            <Subhead>Checks on the statement</Subhead>
+            <ul className="pb-list" aria-label="Checks on the statement">
               <li>
-                The statement opens the quarter at {formatMoneyM2(comparison.beginningBalance)}; the
-                mark on record is {formatMoneyM2(currentMark.value)}, so no change net of flows is
-                shown.
+                {tieSentence(checks)}
+                {checks.ties === false ? (
+                  <>
+                    {' '}
+                    <Badge tone="watch">Does not tie</Badge>
+                  </>
+                ) : null}
               </li>
-            ) : null}
-          </ul>
-          <p className="pb-meta">A check never changes the suggested value.</p>
-        </>
-      )}
-      <Subhead>Other sources for this quarter</Subhead>
-      {row.crossChecks.length === 0 ? (
-        <p className="pb-meta">No other source is on hand for this quarter.</p>
-      ) : (
-        <ul className="pb-list" aria-label="Other sources for this quarter">
-          {row.crossChecks.map((check) => (
-            <li key={check.basis}>
-              {crossCheckSentence(check, row.basis)}
-              {check.differs ? (
-                <>
-                  {' '}
-                  <Badge tone="watch">Sources differ</Badge>
-                </>
+              <li>
+                {contributionsSentence(checks.contributionsCheck)}
+                {checks.contributionsCheck.differs === true ? (
+                  <>
+                    {' '}
+                    <Badge tone="watch">Contributions differ</Badge>
+                  </>
+                ) : null}
+              </li>
+              {comparison.netOfFlows === null &&
+              comparison.beginningBalance !== null &&
+              currentMark !== null ? (
+                <li>
+                  The statement opens the quarter at {formatMoneyM2(comparison.beginningBalance)};
+                  the mark on record is {formatMoneyM2(currentMark.value)}, so no change net of
+                  flows is shown.
+                </li>
               ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+            </ul>
+            <p className="pb-meta">A check never changes the suggested value.</p>
+          </>
+        )}
+        <Subhead>Other sources for this quarter</Subhead>
+        {row.crossChecks.length === 0 ? (
+          <p className="pb-meta">No other source is on hand for this quarter.</p>
+        ) : (
+          <ul className="pb-list" aria-label="Other sources for this quarter">
+            {row.crossChecks.map((check) => (
+              <li key={check.basis}>
+                {crossCheckSentence(check, row.basis)}
+                {check.differs ? (
+                  <>
+                    {' '}
+                    <Badge tone="watch">Sources differ</Badge>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </TablesOf>
   );
 }
