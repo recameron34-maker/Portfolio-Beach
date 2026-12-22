@@ -125,7 +125,7 @@ describe('home dashboard', () => {
     expect(await within(card).findByText('Nothing needs attention')).toBeInTheDocument();
     expect(
       within(card).getByText(
-        'All 5 positions held on Jun 30, 2025 were checked and none is flagged.',
+        'All 5 positions held on Jun 30, 2025 were checked against the limits below and none is flagged.',
       ),
     ).toBeInTheDocument();
     // One count, not three of which two are zero.

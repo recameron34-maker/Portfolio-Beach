@@ -167,14 +167,7 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
         <SectionHeader aside={checked === 0 ? undefined : outOf}>Flagged positions</SectionHeader>
         {none ? (
           <>
-            <EmptyState
-              title={cleanTitle(data)}
-              detail={
-                checked === 0
-                  ? cleanWords(data)
-                  : `${cleanWords(data)} The limits are listed below.`
-              }
-            />
+            <EmptyState title={cleanTitle(data)} detail={cleanWords(data, true)} />
             {checked === 0 ? <AddFilesLine without={POSITIONS} /> : null}
           </>
         ) : (

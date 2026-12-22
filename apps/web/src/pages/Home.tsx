@@ -176,7 +176,7 @@ function AttentionBody({ data }: { data: Watchlist }): ReactNode {
   if (shown.length === 0)
     return (
       <>
-        <EmptyState title={cleanTitle(data)} detail={cleanWords(data)} />
+        <EmptyState title={cleanTitle(data)} detail={cleanWords(data, true)} />
         {checked === 0 ? null : <WatchLimits list={data} columns={1} />}
         <p className="pb-meta">{link} for everything that raises a flag.</p>
       </>

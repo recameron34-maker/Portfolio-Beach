@@ -170,7 +170,7 @@ describe('watchlist page', () => {
     expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'All 5 positions held on Jun 30, 2025 were checked and none is flagged. The limits are listed below.',
+        'All 5 positions held on Jun 30, 2025 were checked against the limits below and none is flagged.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('None of 5 positions')).toBeInTheDocument();
@@ -187,11 +187,17 @@ describe('watchlist page', () => {
   });
 
   it.each([
-    [1, 'The one position held on Jun 30, 2025 was checked and is not flagged.'],
-    [2, 'Both positions held on Jun 30, 2025 were checked and none is flagged.'],
+    [
+      1,
+      'The one position held on Jun 30, 2025 was checked against the limits below and is not flagged.',
+    ],
+    [
+      2,
+      'Both positions held on Jun 30, 2025 were checked against the limits below and none is flagged.',
+    ],
   ])('counts a small book in words: %i', async (positions, words) => {
     clean(positions);
-    expect(await screen.findByText(new RegExp(`^${words}`))).toBeInTheDocument();
+    expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
   it('never calls a portal with no position clean', async () => {

@@ -15,11 +15,15 @@ export const checkedCount = ({ items, counts }: Pick<Watchlist, 'items' | 'count
 export const cleanTitle = (list: Watchlist): string =>
   checkedCount(list) === 0 ? 'No positions to check' : 'Nothing needs attention';
 
-/** The sentence under it: every position held on the day was checked, and how many that is. */
-export function cleanWords(list: Watchlist): string {
+/**
+ * The sentence under it: every position held on the day was checked, and how many that is. A page
+ * with the limits under the sentence (WatchLimits) says that they are what was checked against.
+ */
+export function cleanWords(list: Watchlist, limitsBelow = false): string {
   const held = `held on ${formatDate(list.asOf)}`;
-  const checked = checkedCount(list);
-  if (checked === 0) return `No position was ${held}.`;
-  if (checked === 1) return `The one position ${held} was checked and is not flagged.`;
-  return `${checked === 2 ? 'Both' : `All ${checked}`} positions ${held} were checked and none is flagged.`;
+  const by = limitsBelow ? 'checked against the limits below' : 'checked';
+  const n = checkedCount(list);
+  if (n === 0) return `No position was ${held}.`;
+  if (n === 1) return `The one position ${held} was ${by} and is not flagged.`;
+  return `${n === 2 ? 'Both' : `All ${n}`} positions ${held} were ${by} and none is flagged.`;
 }
