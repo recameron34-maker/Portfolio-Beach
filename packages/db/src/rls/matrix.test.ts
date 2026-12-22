@@ -813,6 +813,25 @@ describe('RLS access matrix', () => {
       expect(await answers('service', '2024-06-30', [ids.clientA], TRIED)).toEqual([onlyAt(3)]);
     });
 
+    it('counts a position entered on the day asked for, and none entered after it', async () => {
+      const entered = (on: string) =>
+        handle.exec(
+          `update core.investment set entry_date = '${on}' where id = '${ids.investment1}'`,
+        );
+      const [was] = await handle.query<{ day: string }>(
+        `select entry_date::text as day from core.investment where id = '${ids.investment1}'`,
+      );
+      try {
+        await entered('2024-06-30');
+        expect(await answers('service', '2024-06-30', [ids.clientA], TRIED)).toEqual([onlyAt(3)]);
+        await entered('2024-07-01');
+        expect(await answers('service', '2024-06-30', [ids.clientA], TRIED)).toEqual([onlyAt(2)]);
+      } finally {
+        await entered(was!.day);
+      }
+      expect(await answers('service', '2024-06-30', [ids.clientA], TRIED)).toEqual([onlyAt(3)]);
+    });
+
     it('answers no to a count that is no count, and null to an unauthenticated transaction and about a client the caller is not entitled to', async () => {
       // No count, or a negative one, is not the count on record, whoever asks.
       expect(await answers('service', '2024-06-30', [ids.clientA], [null, -1])).toEqual([

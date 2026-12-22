@@ -63,13 +63,31 @@ What was measured before choosing (2026-12-22, this container's Chromium, made-u
 
 **D13. More than one currency.** A position is recorded in its own currency. A total across currencies needs a rate on record for the date; with none it reads "not calculable" and names the rate that is missing. Until that slice is built, a row in another currency than the book's is held with that reason, never added up.
 
+**D16. A sale is worth what is still owed.** A position sold on or before a date counted as 0 from that day on, whatever was on record. With 10.0M paid in, 14.0M marked on 2023-06-30, a sale dated 2023-09-28 and 14.4M marked on 2023-09-30 and paid on 2023-10-10, every page said 0.00x and a loss of 10.0M on 2023-09-30, the client package for September showed a loss of 14.0M, and no later package ever carried the 14.4M. Money held back after a sale (an escrow, an earn-out) was never counted at all. A team that loads its sold investments with their exit dates meets both. Decided:
+
+- **An exit date alone never makes a gain or a loss.** A value given for the day of the sale or later says what is still owed, and zero that nothing is. Without one the last value stands until the sale is paid, for 90 days at the most. After that what the sale brought is missing and is said to be, until the payment or a value of zero settles it (`docs/08` section 2, "After a sale", and rule 18.4 (d); golden file 55). The four numbers of the rule (90 days, a half, a tenth and twice) stand beside it in `packages/calc/src/value.ts`, each with its reason: they say when a payment is a sale's price, which is no preference of one firm.
+- **"Held" keeps its meaning.** A sold position is in no count and no list of active ones. In a sum of values it counts while something is owed for it, so the parts still add up to the total: the portfolio, a vehicle, a sponsor, a client, the trend by quarter, every cut of the exposure, the largest positions, the base of the target ranges and of the deal fit rooms. The pages say how much of a NAV is owed on sales. The weekly report's figures stay those of the positions held, and each sale still owed is named under them.
+- **A client package says what moved between the two days a line runs between, or leaves it open** (`docs/08` section 7 and rule 18.10): the payments on record while they are all there are, else the totals of one source on both days, where a statement that gives its own period also states the totals it opened with (rule 18.5), else nothing. An amount nobody knows is empty in the line, its gain with it, and the roll-forward check stops the package and says what to add. A sold position keeps its line while something was owed for it or money moved.
+- **Every position is counted, sold or not,** where a package proves that its preparer sees them all (migration 0056): only a position's own record says whether it still has a line. A preparer outside the wall of a position sold long ago is refused too, which is the safe side.
+- **What is owed can be entered** as any value can: by file, by form, and as a version on the valuation board. Zero is taken there from the day of the sale on and refused while the position is held.
+
+Set aside:
+
+- *0 from the exit date on*, as it was: a loss nobody had, for as long as the money is on its way.
+- *No value until somebody gives one:* a vehicle would have no total for weeks after each of its sales.
+- *Any statement dated after the sale settles it.* A statement of September 30 that says nothing was received, two days after a sale, would show a total loss until the money of October 10 is on record. A statement settles a sale by what it says was received, and by its date alone only when it is dated more than 90 days after the sale.
+- *With no value before the sale, any money received settles it.* One old dividend would turn the sale into a near total loss. What was paid in stands in for the last value instead, and the same two tests are asked of it.
+- *Settled after 90 days when anything at all came in.* Less than a tenth of what was left is a last dividend or a refund, so the money of the sale is still missing, and a value of zero is how a person says that nothing more is coming.
+
+Known to be weak: a first instalment of a tenth or more is read as the whole price. What is still to come then has to be given as a value.
+
 ## Consequences
 
 - **Security, what holds.** A person outside sees nothing: no page, no file, no book (SEC-5.3). The book and files are in the host's encrypted storage, reached only with a key and an authenticator code. Every change is in the audit trail with its source. No AI model reads anything. Nothing of the owner's is in the repository, its tests or a build session.
 - **Security, what does not hold.** The whole book is opened in each person's browser, so the app's roles decide what a person is shown and may do, but they do not keep a determined member of the team from reading the rest. Access is therefore given only to people who may see the whole book, and the page that invites them says so. In the firm's Azure the same rules run on a server and hold fully. This is the main reason the Azure installation stays the destination.
 - **Cost.** None new. The store counts toward the host's storage; the app shows how much is used.
 - **Operations.** A release changes the app for everyone on their next visit. A book is never changed by a release until someone saves; an older version can always be opened.
-- **Migration.** One migration, 0055: `mon.position_statement`, the two new intake sources, other names for vehicles, sponsors and clients, and whether an investment's entry date was stated. The book moves to Azure as it is: it is a Postgres database.
+- **Migration.** One migration, 0055: `mon.position_statement`, the two new intake sources, other names for vehicles, sponsors and clients, and whether an investment's entry date was stated. A second one, 0056, replaces the body of one function and stores nothing (D16). The book moves to Azure as it is: it is a Postgres database.
 
 ## Words for the owner
 
