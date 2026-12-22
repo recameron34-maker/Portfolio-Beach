@@ -366,7 +366,12 @@ export async function gatherSources(
   const moved =
     reference.mark === null
       ? null
-      : valueOnDate(reference.mark, paid.flows, paid.asOf, paid.statements).reported;
+      : valueOnDate(
+          { periodEnd: reference.mark.periodEnd, fairValue: reference.mark.value },
+          paid.flows,
+          paid.asOf,
+          paid.statements,
+        ).reported;
   const flowsSince =
     reference.flowsSince ||
     (moved !== null && !(moved.paidInSince.isZero() && moved.receivedSince.isZero()));
