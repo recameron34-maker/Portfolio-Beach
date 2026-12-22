@@ -76,6 +76,16 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
   },
   {
     method: 'GET',
+    path: `${API_PREFIX}/book/records`,
+    summary:
+      'How many records of each kind are on record, of those the person may see (operations, deal team, approvers and the auditor)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team', 'approver', 'auditor'],
+    auth: true,
+    response: b.bookRecordCounts,
+  },
+  {
+    method: 'GET',
     path: `${API_PREFIX}/book/records/{kind}`,
     summary:
       'What is on record of one kind, as the forms show it, found by name, page by page (operations, deal team, approvers and the auditor)',

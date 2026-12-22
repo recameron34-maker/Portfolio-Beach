@@ -12,6 +12,7 @@ import type {
   BookParty,
   BookReading,
   BookRecord,
+  BookRecordCounts,
   BookRow,
   BookScale,
   BookSheet,
@@ -21,6 +22,7 @@ import type {
   ProblemDetails,
 } from '@pb/contracts';
 import {
+  BOOK_KIND_ORDER,
   BOOK_KIND_SPECS,
   bookField,
   bookFieldsOf,
@@ -821,7 +823,7 @@ const GATES: readonly { method: string; path: RegExp; roles: readonly string[] }
   { method: 'POST', path: /^\/book\/entries$/, roles: ['operations', 'deal_team', 'approver'] },
   {
     method: 'GET',
-    path: /^\/book\/records\/[^/]+$/,
+    path: /^\/book\/records(?:\/[^/]+)?$/,
     roles: ['operations', 'deal_team', 'approver', 'auditor'],
   },
 ];
@@ -1117,7 +1119,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       field: field.key,
       label: field.label,
       reason: isPaper
-        ? 'The paper does not state it.'
+        ? 'It was not found on the paper.'
         : `This sheet has no column for ${field.label.toLowerCase()}.`,
     });
     const asked: BookSheet['needs'] = [
@@ -1654,6 +1656,13 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         ? { status: 200, body: file }
         : command(file, body as BookCommandBody);
     }
+    if (method === 'GET' && path === '/book/records')
+      return {
+        status: 200,
+        body: {
+          kinds: BOOK_KIND_ORDER.map((kind) => ({ kind, count: of(kind).length })),
+        } satisfies BookRecordCounts,
+      };
     const kind = /^\/book\/records\/([a-z_]+)$/.exec(path)?.[1];
     if (method === 'GET' && kind !== undefined && kind in BOOK_KIND_SPECS)
       return listOf(kind as BookKind, searchParams);

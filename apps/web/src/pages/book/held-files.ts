@@ -120,7 +120,8 @@ function howToCut(name: string): string {
 
 /** Why a file is not sent at all, or null when it may be. */
 function sizeProblem({ name, size }: File): string | null {
-  if (size === 0) return EMPTY_FILE_PROBLEM;
+  if (size === 0)
+    return `${EMPTY_FILE_PROBLEM} Save it again where it was made, and add that copy.`;
   if (size <= LARGEST_FILE_BYTES) return null;
   return `This file is ${sizeWords(size)}; the limit is ${sizeWords(LARGEST_FILE_BYTES)}. ${howToCut(name)}`;
 }

@@ -39,7 +39,7 @@ export interface FoundAmount {
 
 /** Hyphen, non-breaking hyphen, figure dash, en dash, em dash, minus sign. */
 const DASHES = '-\u2010\u2011\u2012\u2013\u2014\u2212';
-const APOSTROPHES = "'\u2019";
+const APOSTROPHES = "'\u2018\u2019";
 const RAISED = '*\u2020\u2021\u00a7\u00b9\u00b2\u00b3\u2070\u2074\u2075\u2076\u2077\u2078\u2079';
 
 const isDigit = (char: string | undefined): boolean =>
@@ -459,7 +459,7 @@ export function seamsOf(word: string): number[] {
     else if (isDigit(char)) steps.push({ at, as: 'digit' });
     else if (char === '(') steps.push({ at, as: 'opens' });
     else if (/[)%x]/.test(char)) steps.push({ at, as: 'closes' });
-    else if (!/[.,'\u2019]/.test(char)) steps.push({ at, as: 'other' });
+    else if (!`.,${APOSTROPHES}`.includes(char)) steps.push({ at, as: 'other' });
     at = sign?.end ?? at + 1;
   }
   const leads = steps[steps.length - 1]?.as !== 'sign';

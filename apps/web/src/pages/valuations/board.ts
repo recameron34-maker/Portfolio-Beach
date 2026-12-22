@@ -105,7 +105,8 @@ const byNumber = (a: InvestmentSummary, b: InvestmentSummary): number =>
 /**
  * Active positions held at the quarter end with no valuation version of any state for the
  * quarter, in investment number order. A position entered after the quarter end has no mark to
- * miss.
+ * miss; one nobody says when it was bought may have been held then, and leaves the NAV of that
+ * quarter not calculable (docs/08 rule 18.8), so it is listed too.
  */
 export function missingMarks(
   active: readonly InvestmentSummary[],
@@ -113,7 +114,9 @@ export function missingMarks(
   period: string,
 ): InvestmentSummary[] {
   const marked = new Set(rows.filter((r) => r.quarterEnd === period).map((r) => r.investmentId));
-  return active.filter((i) => i.entryDate <= period && !marked.has(i.id)).sort(byNumber);
+  return active
+    .filter((i) => (i.entryDate <= period || !i.entryDateKnown) && !marked.has(i.id))
+    .sort(byNumber);
 }
 
 /** A version as the one-chain-per-quarter rule reads it: its state and version number. */

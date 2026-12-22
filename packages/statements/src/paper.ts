@@ -272,9 +272,13 @@ interface Word {
   apart: boolean;
   /** Where each of its letters stands. */
   letters: { left: number; right: number }[];
-  /** Where a printer went on inside it with a capital behind a small letter: "ended" and "Twelve". */
+  /** Where a printer went on inside it with what begins a word: "ended" and "Twelve", "YTD" and "Twelve". */
   joints: number[];
 }
+
+/** A capital behind a small letter, or a capital and a small letter behind anything. */
+const beginsWord = (before: string, text: string): boolean =>
+  /^\p{Lu}/u.test(text) && (/\p{Ll}$/u.test(before) || /^\p{Lu}\p{Ll}/u.test(text));
 
 /** The words of a line, joined from its runs by position. The runs come left to right. */
 function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
@@ -307,8 +311,7 @@ function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
       } else {
         const last = words[words.length - 1];
         if (growing && last !== undefined) {
-          if (at === 0 && /\p{Lu}/u.test(char) && /\p{Ll}$/u.test(last.text))
-            last.joints.push(last.text.length);
+          if (at === 0 && beginsWord(last.text, run.text)) last.joints.push(last.text.length);
           last.text += char;
           last.letters.push({ left: x, right });
           last.right = right;

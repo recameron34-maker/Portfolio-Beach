@@ -1,11 +1,14 @@
 import { D } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
+import { saysWhere } from './bank.js';
 import { wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { groupedBy } from './groups.js';
 import type { LabelReader } from './lines.js';
 import { FORMS, endsName, wordsOf } from './names.js';
 import type { Paper } from './paper.js';
+import { foundAt } from './reading.js';
+import type { Found } from './reading.js';
 import { rollOf } from './roll.js';
 import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
@@ -35,6 +38,14 @@ const isShare =
   (share: DecimalValue, room: DecimalValue): Proof =>
   (part, whole) =>
     part.div(whole).minus(share).abs().lte(room);
+
+/** "Ownership percentage 4.00%": our part of the fund. */
+export const isOurShare = ({ name, kind, value }: Fact): boolean =>
+  name.concept === 'share' && kind === 'percent' && value !== null;
+
+/** Printed so finely that a line it fits is our part, whatever that line is called: 4.00%, and not 4%. */
+export const isFine = ({ value, places }: Fact): boolean =>
+  value !== null && percentRoom(places).lte(D(value).abs().times('0.005'));
 
 /** Half of the last printed place: "2.5%" is anything from 2.45% to 2.55%. */
 const percentRoom = (places: number): DecimalValue => D('0.005').div(D('10').pow(places));
@@ -91,6 +102,27 @@ const isInvestors = ({ label }: Fact): boolean =>
   /^(?:investor|limited partner|lp|partner|member|shareholder|client)(?:['\u2019]s)? /i.test(
     label.text,
   );
+
+export const MAY_BE_ALL = 'it may be the amount of all investors';
+export const totalBeside = (share: Fact): string =>
+  `It is a total, and the paper gives our share, "${share.found.quote}": ${MAY_BE_ALL}.`;
+
+/** The amounts in the column of a figure on rows whose names are not known, as they are printed. */
+export function strangersBeside(
+  { table, column }: Fact,
+  { paper, tables }: Sheet,
+): { value: DecimalValue; found: Found }[] {
+  return (tables[table]?.rows ?? []).flatMap((row) =>
+    row.label.name !== null
+      ? []
+      : row.figures.flatMap((figure) => {
+          const { value, kind } = figure.amount;
+          if (figure.column !== column || kind !== 'plain' || value === null) return [];
+          const found = foundAt(paper.lines, row.parts, row.at, figure);
+          return saysWhere(found.quote) ? [] : [{ value: D(value).abs(), found }];
+        }),
+  );
+}
 
 // Lines that are ours by what they are called.
 

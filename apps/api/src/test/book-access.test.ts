@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appRole, commitmentList, investmentPage, problemDetails } from '@pb/contracts';
 import type { AppRole, BookKind, BookRecord, BookRecordList, BookValues } from '@pb/contracts';
+import { BOOK_KIND_ORDER } from '@pb/validation';
 import {
   CLIENT_FUND,
   CONTINUATION_FUND,
@@ -147,6 +148,17 @@ describe('each route by each role', () => {
           await h
             .http()
             .get('/api/v1/book/records/holding')
+            .set('authorization', h.as(only(role)))
+        ).status,
+    },
+    'GET /book/records': {
+      roles: ['operations', 'deal_team', 'approver', 'auditor'],
+      ok: 200,
+      call: async (_who, role) =>
+        (
+          await h
+            .http()
+            .get('/api/v1/book/records')
             .set('authorization', h.as(only(role)))
         ).status,
     },
@@ -531,6 +543,24 @@ describe('a wall around investments', () => {
       expect([kind, seen.items]).toEqual([kind, []]);
       silent(await outside.records(kind));
     }
+  });
+
+  it('counts for each person what their own lists hold', async () => {
+    const counted: Record<string, Record<string, number>> = {};
+    for (const [name, who] of Object.entries({ inside, outside })) {
+      const listed: Record<string, number> = {};
+      for (const kind of BOOK_KIND_ORDER) {
+        const list = await who.records(kind, '?limit=200');
+        expect([kind, list.nextCursor]).toEqual([kind, null]);
+        listed[kind] = list.items.length;
+      }
+      counted[name] = Object.fromEntries(
+        (await who.counts()).map(({ kind, count }) => [kind, count]),
+      );
+      expect(counted[name]).toEqual(listed);
+    }
+    expect(counted.outside?.holding).toBeLessThan(counted.inside?.holding ?? 0);
+    expect(counted.outside?.mark).toBeLessThan(counted.inside?.mark ?? 0);
   });
 
   it('does not let a person outside it change what is behind it by its id', async () => {

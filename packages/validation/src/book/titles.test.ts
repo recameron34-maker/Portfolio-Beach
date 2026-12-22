@@ -107,6 +107,100 @@ Trial Birch Holdings | Sample Beach Co-Invest I | GBP | 8000000
   });
 });
 
+describe('two titles that do not say the same', () => {
+  it('of the unit are asked about, and nothing is multiplied by either', () => {
+    const reading = under('As of 30 September 2026, USD in millions\nAmounts in thousands');
+    expect(needs(reading)).toEqual({
+      scale:
+        'The title in A2 says "Amounts in thousands", and the title in A1 says millions. One answer is for every row: amounts in two units belong on two sheets. Are they whole, in thousands or in millions?',
+    });
+    expect(codesOf(reading)).toEqual(['5 unit_unsure', '6 unit_unsure']);
+    const settled = under('As of 30 September 2026, USD in millions\nAmounts in thousands', {
+      scale: 'Thousands',
+    });
+    expect([first(settled, 'cost'), needs(settled)]).toEqual(['12500000.00', {}]);
+  });
+
+  it('of the currency are asked about once', () => {
+    const reading = under('As of 30 September 2026, USD in thousands\nAmounts in EUR');
+    expect(needs(reading)).toEqual({
+      currency: 'The title in A1 says USD and the title in A2 says EUR.',
+    });
+    expect(codesOf(reading)).toEqual(['unit_taken', '5 currency_unsure', '6 currency_unsure']);
+    const settled = under('As of 30 September 2026, USD in thousands\nAmounts in EUR', {
+      currency: 'EUR',
+    });
+    expect([first(settled, 'currency'), needs(settled)]).toEqual(['EUR', {}]);
+  });
+
+  it('are both overruled by a column, and that is said of each', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Holdings',
+        `
+USD in thousands
+Amounts in EUR
+Company | Vehicle | As of | Currency | Cost
+Trial Cedar | Sample Beach Co-Invest I | 2026-09-30 | GBP | 12500
+`,
+      ),
+    );
+    expect(first(reading, 'currency')).toBe('GBP');
+    expect(saidLines(sheetOf(reading)).filter((line) => line.includes('GBP'))).toEqual([
+      'warning: The title in A1 says USD, and the currency column says GBP in 1 row. The column is taken.',
+      'warning: The title in A2 says EUR, and the currency column says GBP in 1 row. The column is taken.',
+    ]);
+  });
+
+  it('are no question where they say the same in other words, or where one is a note below', () => {
+    const same = under('As of 30 September 2026, USD in thousands\nAmounts in $000s');
+    expect([first(same, 'cost'), first(same, 'currency'), needs(same)]).toEqual([
+      '12500000.00',
+      'USD',
+      {},
+    ]);
+    const noted = readSheets(
+      drawnSheet(
+        'Holdings',
+        `
+USD in thousands
+Company | Vehicle | As of | Cost
+Trial Cedar | Sample Beach Co-Invest I | 2026-09-30 | 12500
+Trial Birch | Sample Beach Co-Invest I | 2026-09-30 | 8000
+
+Amounts in EUR millions were converted at the rate of the last day
+`,
+      ),
+    );
+    expect([first(noted, 'cost'), first(noted, 'currency'), needs(noted)]).toEqual([
+      '12500000.00',
+      'USD',
+      {},
+    ]);
+  });
+
+  it('are no question where one is over another table of the sheet', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Holdings',
+        `
+USD in millions
+Company | Vehicle | As of | Cost | Fair value
+Trial Cedar | Sample Beach Co-Invest I | 2026-09-30 | 12.5 | 14
+Trial Birch | Sample Beach Co-Invest I | 2026-09-30 | 8 | 9
+
+EUR in thousands
+Company | Quarter end | Revenue | EBITDA
+Trial Cedar | 2026-09-30 | 20000 | 4500
+Trial Birch | 2026-09-30 | 30000 | 7500
+`,
+      ),
+    );
+    expect(reading.sheets.map(({ needs: asked }) => asked)).toEqual([[], []]);
+    expect(reading.rows.map(({ values }) => values.currency)).toEqual(['USD', 'USD', 'EUR', 'EUR']);
+  });
+});
+
 describe('a currency in a heading', () => {
   const table = (head: string): BookFileReading =>
     readSheets(

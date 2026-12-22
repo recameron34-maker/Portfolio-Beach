@@ -1,9 +1,10 @@
 import type { IsoDate } from '@pb/calc';
+import { datesIn } from './dates.js';
 import type { LabelReader } from './lines.js';
 import type { Label, When } from './labels.js';
 import type { MoneyNote } from './scale.js';
 import type { Name } from './vocabulary.js';
-import { plainWords } from './words.js';
+import { plainWords, withPlainQuotes } from './words.js';
 
 /*
  * What stands over the columns. A heading may take two lines ("Inception" over "to date"), or
@@ -81,7 +82,7 @@ const YEAR = /^(?:19|20)\d{2}$/;
 const OPEN_DATES: readonly RegExp[] = [
   /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?,?$/i,
   /\b\d{1,2}(?:st|nd|rd|th)?[- ](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?$/i,
-  /\b(?:q[1-4]|[1-4]q|h[12]|fy|(?:first|second|third|fourth|1st|2nd|3rd|4th) quarter),?$/i,
+  /\b(?:q[1-4]|[1-4]q|h[12]|[12]h|fy|(?:first|second) half|(?:first|second|third|fourth|1st|2nd|3rd|4th) quarter),?$/i,
   /\b(?:january|february|march|april|may|june|july|august|september|october|november|december)$/i,
   /\b(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?$/i,
 ];
@@ -138,9 +139,8 @@ export function scopeOf(text: string): Scope | null {
   const owner = ownerIn(text);
   if (owner !== null) return /\b(?:gp|general partner)\b/i.test(owner) ? 'gp' : 'ours';
   // "Partnership (gross)" is the partnership's: which of its returns are meant is said apart.
-  const small = text
+  const small = withPlainQuotes(text)
     .toLowerCase()
-    .replace(/\u2019/g, "'")
     .replace(/[ ,(-]{1,3}(?:net|gross)\)?$/, '');
   const words = small.match(/[a-z]+/g) ?? [];
   if (words.length === 0 || words.some((word) => !WHOSE_WORDS.has(word))) return null;
@@ -263,7 +263,7 @@ export function readHeading(text: string, label: LabelReader): Heading {
   if (whole.name !== null) return whole;
   const { rest, basis } = basisIn(text);
   const year = YEAR_IN.exec(rest);
-  if (year !== null && !DATED.test(rest)) {
+  if (year !== null && !DATED.test(rest) && datesIn(rest, null).length === 0) {
     const other = readWords(rest.replace(YEAR_IN, ' ').trim(), label);
     if (other.asOf === null) return { ...other, text, year: Number(year[0]), basis };
   }

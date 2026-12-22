@@ -5,8 +5,8 @@ import { editDistance, normalizeName } from '@pb/validation';
  * is the name on record, or another name on record, without case, accents, spaces and punctuation.
  * A name that is merely close is never linked: a person says which it is. What counts as close is
  * the shared rule (isNearMiss) with what private equity names need beside it: "Fund III" and "Fund
- * IV" are two funds however close they read, and "Example Capital" may well be "Example Capital
- * Partners, LLC".
+ * IV" are two funds however close they read, "Example Capital" may well be "Example Capital
+ * Partners, LLC", and "Teak" is another word than "Oak" in however long a name.
  */
 
 /** What a company is called in law, or in general. It never tells two names apart. */
@@ -83,6 +83,42 @@ function allowedEdits(length: number): number {
   return length <= 6 ? 1 : Math.max(2, Math.floor(length * 0.15));
 }
 
+/** True when two neighbouring letters, written the other way round, are all that differs. */
+function areSwapped(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let at = 0;
+  while (at < a.length && a[at] === b[at]) at++;
+  return (
+    at + 1 < a.length &&
+    a[at] === b[at + 1] &&
+    a[at + 1] === b[at] &&
+    a.slice(at + 2) === b.slice(at + 2)
+  );
+}
+
+/** Whether one word is the other with a slip of the hand in it. */
+function isSlip(a: string, b: string): boolean {
+  if (a === b) return true;
+  const allowed = allowedEdits(Math.max(a.length, b.length));
+  return allowed > 0 && (areSwapped(a, b) || editDistance(a, b, allowed) <= allowed);
+}
+
+/**
+ * Whether slips are all that tells two names apart, each measured by the word it is in. When one has
+ * more words, what stands between the words both have is read as one: "Blue Water" and "Bluewater".
+ */
+function onlySlips(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length === b.length) return a.every((word, i) => isSlip(word, b[i] ?? ''));
+  const shorter = Math.min(a.length, b.length);
+  let start = 0;
+  while (start < shorter && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < shorter - start && a.at(-1 - end) === b.at(-1 - end)) end++;
+  const left = a.slice(start, a.length - end).join('');
+  const right = b.slice(start, b.length - end).join('');
+  return left === '' || right === '' || isSlip(left, right);
+}
+
 /** True when the letters alone show the two are further apart than allowed. */
 function lettersFarApart(a: Uint8Array, b: Uint8Array, allowed: number): boolean {
   let more = 0;
@@ -127,8 +163,8 @@ function closeness(a: Shape, b: Shape): number | null {
     lettersFarApart(a.letters, b.letters, allowed)
   )
     return null;
-  const edits = editDistance(a.core, b.core);
-  return edits <= allowed ? edits : null;
+  const edits = editDistance(a.core, b.core, allowed);
+  return edits <= allowed && onlySlips(a.words, b.words) ? edits : null;
 }
 
 /** Whether two names are close enough for a person to be asked. */

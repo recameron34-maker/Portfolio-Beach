@@ -689,6 +689,44 @@ describe('a statement whose lines name no time', () => {
     ]);
   });
 
+  it('is not sure of an amount that another line is exactly our share of', async () => {
+    const hidden = await told(
+      summary([
+        ['Net asset value', '$82,500,000'],
+        ['Ownership percentage', '4.00%'],
+        ['Worth of the holding', '$3,300,000'],
+      ]),
+    );
+    expect(hidden.figures.slice(1)).toEqual([
+      'ending_capital_balance ?= 82500000 USD, p1 "Net asset value $82,500,000". Another line, "Worth of the holding $3,300,000", is our share of it: it may be the amount of all investors.',
+      'investor_share_pct: none. The paper prints a share, "Ownership percentage 4.00%", beside balances that are taken as our own.',
+    ]);
+    const pledged = await told(
+      summary([
+        ['Total commitments', '$500,000,000'],
+        ['Pledge', '$20,000,000'],
+        ['Your net asset value', '$3,300,000'],
+        ['Ownership percentage', '4.00%'],
+      ]),
+    );
+    expect(pledged.figures.slice(1, 3)).toEqual([
+      'total_commitment ?= 500000000 USD, p1 "Total commitments $500,000,000". Another line, "Pledge $20,000,000", is our share of it: it may be the amount of all investors.',
+      'ending_capital_balance = 3300000 USD, p1 "Your net asset value $3,300,000"',
+    ]);
+  });
+
+  it('is not sure of a total balance beside our share', async () => {
+    const { figures } = await told(
+      summary([
+        ['Total net asset value', '$82,500,000'],
+        ['Ownership percentage', '4.00%'],
+      ]),
+    );
+    expect(figures.slice(1, 2)).toEqual([
+      'ending_capital_balance ?= 82500000 USD, p1 "Total net asset value $82,500,000". It is a total, and the paper gives our share, "Ownership percentage 4.00%": it may be the amount of all investors.',
+    ]);
+  });
+
   it('knows that paid-in capital is since inception by its name', async () => {
     const { figures } = await told(
       summary([
@@ -1343,6 +1381,39 @@ describe('a statement that leaves something open', () => {
       notes: [WHOLE_ONLY],
     });
   });
+});
+
+describe('the unit of a statement', () => {
+  const figures = async (unit: string, ...amounts: string[]): Promise<string[]> => {
+    const names = ['Total commitment', 'Contributions since inception', 'Ending capital balance'];
+    const { figures } = await told([
+      slipOf(
+        ['Capital Account Statement', 'As of June 30, 2026', unit],
+        names.map((name, index) => [name, amounts[index] ?? '']),
+      ),
+    ]);
+    return figures.slice(1);
+  };
+
+  it('is the one over its amounts, with the quote a word processor sets there', async () => {
+    expect(await figures('(EUR \u2018000)', '15,000', '11,650', '12,400')).toEqual([
+      'total_commitment = 15000 (15000000), p1 "Total commitment 15,000"',
+      'contributions_to_date = 11650 (11650000), p1 "Contributions since inception 11,650"',
+      'ending_capital_balance = 12400 (12400000), p1 "Ending capital balance 12,400"',
+    ]);
+  });
+
+  it.each(['EUR', 'All amounts in EUR'])(
+    'is not taken for whole euros where "%s" stands over amounts too small for an account',
+    async (line) => {
+      const [commitment] = await figures(line, '15,000', '11,650', '12,400');
+      expect(commitment).toBe(
+        'total_commitment ?= 15000 (15000), p1 "Total commitment 15,000". The paper does not name the unit of its amounts, and in whole units the largest would be only 15,000: they may be in thousands.',
+      );
+      const [small] = await figures(line, '650,000', '420,000', '455,300');
+      expect(small).toBe('total_commitment = 650000 (650000), p1 "Total commitment 650,000"');
+    },
+  );
 });
 
 describe('a statement that gives the whole fund and our part of it in one column', () => {

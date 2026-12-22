@@ -124,6 +124,21 @@ describe('valuation board helpers', () => {
     ]);
   });
 
+  it('misses the mark of a position nobody says when it was bought at a quarter before its first day on record', () => {
+    const undated = investmentFixture({
+      id: '00000000-0000-4000-8000-000000000997',
+      investmentNumber: 'INV-0098',
+      entryDate: AS_OF,
+      entryDateKnown: false,
+    });
+    for (const period of [PRIOR_PERIOD, AS_OF])
+      expect(
+        missingMarks([undated], valuationRows(), period).map((p) => p.investmentNumber),
+      ).toEqual(['INV-0098']);
+    // A version may not start there until somebody says that it was held (the API refuses it).
+    expect(startablePositions([undated], [], PRIOR_PERIOD)).toEqual([]);
+  });
+
   it('opens a quarter to a new version only with no version in flight and no Locked version left unreopened', () => {
     expect(openForNewVersion([])).toBe(true);
     expect(openForNewVersion([{ state: 'Reopened', version: 1 }])).toBe(true);

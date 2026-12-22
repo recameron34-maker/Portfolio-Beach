@@ -160,18 +160,25 @@ describe('What was read', () => {
   it('moves on to the next row when the one that was left out is gone', async () => {
     await open(STAND_IN_FILES.holdings);
     const names = (): HTMLElement[] =>
-      within(card('rows')).getAllByRole('button', { name: / in (?:Sample|Trial) / });
-    const [, row, next] = names();
-    if (row === undefined || next === undefined) throw new Error('there are three rows');
-    await userEvent.click(row);
-    await userEvent.click(
-      within(await screen.findByRole('dialog')).getByRole('button', {
-        name: 'Leave this row out',
-      }),
-    );
-    await waitFor(() => expect(row).toHaveFocus());
-    await waitFor(() => expect(row).not.toBeInTheDocument(), { timeout: 3000 });
-    expect(next).toHaveFocus();
+      within(card('rows')).getAllByRole('button', { name: / in / });
+    const leaveOut = async (row: HTMLElement | undefined): Promise<void> => {
+      if (row === undefined) throw new Error('there are more rows than this');
+      await userEvent.click(row);
+      await userEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', {
+          name: 'Leave this row out',
+        }),
+      );
+      await waitFor(() => expect(row).toHaveFocus());
+      await waitFor(() => expect(row).not.toBeInTheDocument(), { timeout: 3000 });
+    };
+    const [, second, third] = names();
+    await leaveOut(second);
+    expect(third).toHaveFocus();
+    // After the last of them the one before it stands nearest, and not what follows the rows.
+    const [beforeLast, last] = names().slice(-2);
+    await leaveOut(last);
+    expect(beforeLast).toHaveFocus();
   });
 
   it('asks once for what a sheet does not say, and the rows only name it', async () => {
@@ -223,6 +230,34 @@ describe('What was read', () => {
     // Another answer can still be typed, and the button stays where it was.
     fireEvent.change(within(asked).getByLabelText('As of'), { target: { value: '2026-06-30' } });
     expect(same).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('goes from row to row with the arrow keys, and gives Tab one row to stop at', async () => {
+    await open(STAND_IN_FILES.large);
+    const names = within(card('rows')).getAllByRole('button', { name: /^Trial Parcel/ });
+    // What stands under two thousand rows is one press away, and not two thousand.
+    const stops = (): HTMLElement[] => names.filter((name) => name.tabIndex === 0);
+    expect(stops()).toEqual([names[0]]);
+    act(() => names[0]?.focus());
+    await userEvent.keyboard('{ArrowUp}');
+    expect(names[0]).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}');
+    expect(names[1]).toHaveFocus();
+    await userEvent.keyboard('{End}{ArrowDown}');
+    expect(names.at(-1)).toHaveFocus();
+    // The row that was left is the one that is come back to.
+    expect(stops()).toEqual([names.at(-1)]);
+    await userEvent.keyboard('{Home}');
+    expect(names[0]).toHaveFocus();
+  });
+
+  it('goes on from the last row that was shown when more are asked for', async () => {
+    await open(STAND_IN_FILES.large);
+    const rows = card('rows');
+    await userEvent.click(within(rows).getByRole('button', { name: 'Show more' }));
+    const names = within(rows).getAllByRole('button', { name: /^Trial Parcel/ });
+    expect(names).toHaveLength(300);
+    expect(names[100]).toHaveFocus();
   });
 
   it('counts thousands of rows as every other count is written', async () => {
@@ -457,7 +492,9 @@ describe('What was read', () => {
     await open(STAND_IN_FILES.values);
     await userEvent.click(within(bar()).getByRole('button', { name: 'Add to the book' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('1 row of this file changes a value that is locked.');
+    expect(dialog).toHaveTextContent(
+      '1 row changes a value that is locked. Sample Dune Logistics in Example Shore Income Fund, Jun 30, 2026: value $7,400,000, was $7,250,000.',
+    );
     await userEvent.type(within(dialog).getByRole('textbox'), 'The audited statement arrived');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add to the book' }));
     await waitFor(() => expect(navigate).toHaveBeenCalled());
@@ -811,7 +848,7 @@ describe('What was read of a PDF', () => {
       sheets: reading.sheets.map((sheet) => ({
         ...sheet,
         needs: [
-          { field: 'vehicle', label: 'Vehicle', reason: 'The paper does not state it.' },
+          { field: 'vehicle', label: 'Vehicle', reason: 'It was not found on the paper.' },
           ...sheet.needs,
         ],
       })),
@@ -904,7 +941,10 @@ describe('What was read of a PDF', () => {
     ]);
     await userEvent.click(screen.getByRole('option', { name: 'Capital account statement' }));
     await waitFor(() => expect(asked).toHaveTextContent('Closing balance'), { timeout: 3000 });
-    expect(asked).toHaveTextContent('Closing balance. The paper does not state it.');
+    expect(asked).toHaveTextContent('Closing balance. It was not found on the paper.');
+    // Nothing was read of it: no table of headings over nothing.
+    expect(card('rows')).toHaveTextContent('Nothing on the paper for');
+    expect(within(card('rows')).queryByRole('table')).toBeNull();
     const balance = within(asked).getByRole('textbox', { name: 'Closing balance' });
     await userEvent.type(balance, '12,500,000');
     fireEvent.blur(balance);

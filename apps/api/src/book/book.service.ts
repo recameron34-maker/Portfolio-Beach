@@ -10,6 +10,7 @@ import type {
   BookFinding,
   BookKind,
   BookReading,
+  BookRecordCounts,
   BookRecordList,
   BookSheet,
   BookUploadBody,
@@ -54,7 +55,7 @@ import { BookFileRefusal, fileProblem } from './reader.js';
 import type { BookFileReader } from './reader.js';
 import { loadLists, readsAll, whatReaderSees } from './record.js';
 import type { ReaderSees } from './record.js';
-import { loadRecordOf, loadRecords } from './records.js';
+import { countRecords, loadRecordOf, loadRecords } from './records.js';
 import type { RecordPage } from './records.js';
 import { bookSettingsOf } from './settings.js';
 import type { BookDefinitions, BookSettings } from './settings.js';
@@ -544,6 +545,11 @@ export class BookService {
     const only = every[0];
     if (only === undefined) throw new Error('the form was not staged');
     return { file: { id, source: 'entry', fileName, documentId: null }, row: only };
+  }
+
+  /** How many records of each kind are on record. */
+  async counts(principal: Principal, requestId: string): Promise<BookRecordCounts> {
+    return this.db.run(principal, requestId, countRecords);
   }
 
   /** What is on record of a kind, as the forms show it. */

@@ -189,7 +189,7 @@ Accepted, Dismissed and Superseded are terminal: a suggestion is never reopened,
 - the statement is linked to no position: a fund commitment is valued through its position (`fund_commitment`, "this statement is linked to no position. A fund commitment is valued through its position."). A statement linked to a fund commitment's position passes (decision 0027): `SUGGESTION_DEAL_TYPES` is the equity deal types plus `deal_type.primary_fund`, and a fund position has no quarterly record, so only the statement basis can be on hand;
 - the position is a direct loan (`private_credit`, "suggestions are not built for a direct loan.");
 - the position is not held in US dollars: nothing is converted (`not_usd`);
-- the position is inactive, or was not held at the period end (`not_held`);
+- the position is inactive, or the record does not show it as held at the period end (`not_held`): one whose investment date nobody gave is known from its first day on record, and may have been held before it;
 - a mark for that quarter or a later one is Locked (`mark_locked`);
 - the same basis, value and inputs were dismissed (`dismissed`);
 - or are on a valuation version in progress or Locked (`on_valuation`).
@@ -325,8 +325,8 @@ A number a client document states about the firm, such as how many co-investment
 
 | From | To | Who | Preconditions |
 |---|---|---|---|
-| (none) | Proposed | Investor relations | `propose`, in the proposer's own name: a statistic of the register, an as-of date that is a quarter end before the clock's day (a day that has ended, so no close booked later that day can change the count), and an expiry after the as-of date and not before the clock's day. The value is the register's rule at the as-of date, computed then over every position on no wall; nobody types it. One live (Proposed or Approved) statistic per name and as-of date |
-| Proposed | Approved | Approver (not whoever proposed it) | `approve`, in the approver's own name: its expiry date has not passed on the clock's day, and the register's rule, counted again at its as-of date, still gives its value |
+| (none) | Proposed | Investor relations | `propose`, in the proposer's own name: a statistic of the register, an as-of date that is a quarter end before the clock's day (a day that has ended, so no close booked later that day can change the count), and an expiry after the as-of date and not before the clock's day. The value is the register's rule at the as-of date, computed then over every position on no wall; nobody types it. Where a position first on record after that date has no investment date on record (`docs/08` rule 18.8) and would change the value had it been bought by then, the proposal is refused with both counts and what to give first. One live (Proposed or Approved) statistic per name and as-of date |
+| Proposed | Approved | Approver (not whoever proposed it) | `approve`, in the approver's own name: its expiry date has not passed on the clock's day, and the register's rule, counted again at its as-of date, still gives its value, with no position nobody dated that may change it |
 | Proposed | Withdrawn | Approver | `withdraw`, in the approver's own name, with a reason |
 | Approved | Withdrawn | Approver | `withdraw`, in the approver's own name, with a reason |
 

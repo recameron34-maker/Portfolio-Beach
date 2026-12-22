@@ -3,7 +3,13 @@ import type { IsoDate } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
 import { CalcError, D, ONE, ZERO, heldAsItTravels, toCents, travels, wide } from './decimal.js';
 import { unfunded, valueChange } from './multiples.js';
-import type { PaymentRecord, PaymentsBasis, StatedFacts, StatedTotals } from './payments.js';
+import type {
+  AddedAfter,
+  PaymentRecord,
+  PaymentsBasis,
+  StatedFacts,
+  StatedTotals,
+} from './payments.js';
 import { latestStatement, onRecordAfter, paymentsOnDate, statedAsItTravels } from './payments.js';
 import { lockedNear } from './periods.js';
 import type { IrrFlag } from './pooled.js';
@@ -22,7 +28,7 @@ import type {
   RecallablesBasis,
   ReportedChangeReason,
 } from './terms.js';
-import type { ReportedFacts, ValuedMark } from './value.js';
+import type { PositionOnDate, ReportedFacts, ValuedMark } from './value.js';
 import { pooledOnDate, positionOnDate, reportedAsItTravels } from './value.js';
 
 /*
@@ -225,30 +231,50 @@ const isDistributed = (flow: TypedCashFlow): boolean =>
   flow.kind === 'interest' ||
   flow.kind === 'principal';
 
+/** Somebody's word on what may still be called, less what was called and plus what may be called again after a day. */
+function openSince(
+  open: DecimalInput,
+  record: PaymentRecord,
+  after: IsoDate | AddedAfter,
+): Decimal {
+  const since = onRecordAfter(record, after);
+  return D(open).minus(since.paidIn).plus(since.recallable);
+}
+
 /**
  * What may still be called on a date. While every payment is on record it is the commitment less
- * what was paid in plus what may be called again. Where some are not, what a statement says may
- * still be called counts, less what was called and plus what may be called again since; without
- * that it is worked out from what is known. A statement that says nothing else still says this
- * where nothing of the payments is known (`isKnown`).
+ * what was paid in plus what may be called again. Where some are only stated, or what came back is
+ * open, what the statement in force says may still be called counts, brought to the date; without
+ * that it is worked out from what is known.
  */
-function openOn(commitment: DecimalInput, record: PaymentRecord, isKnown: boolean): Decimal | null {
-  const { paidIn, recallable, statement, heldOn, addedAfter, moreReceived } =
-    paymentsOnDate(record);
-  const said = isKnown
-    ? statement
-    : latestStatement(record.statements, record.asOf, (s) => s.unfunded !== null);
-  const isWhole = addedAfter === null && moreReceived === null;
-  const open = said?.unfunded ?? null;
-  if (isKnown && (isWhole || open === null)) {
-    const since = addedAfter === null ? null : onRecordAfter(record, addedAfter).recallable;
-    return unfunded(commitment, paidIn, recallable ?? since ?? ZERO);
-  }
-  if (said === null || open === null) return null;
+function openOn(
+  commitment: DecimalInput,
+  record: PaymentRecord,
+  held: PositionOnDate,
+): Decimal | null {
+  const { paidIn, recallable, statement, heldOn, addedAfter } = paymentsOnDate(record);
+  const isWhole = addedAfter === null && held.totals.distributions !== null;
   // A payment it counted ahead is in what it says may still be called, as in its totals.
-  const ahead = isKnown ? (addedAfter ?? heldOn) : null;
-  const since = onRecordAfter(record, ahead ?? said.asOf);
-  return D(open).minus(since.paidIn).plus(since.recallable);
+  if (!isWhole && statement !== null && statement.unfunded !== null)
+    return openSince(statement.unfunded, record, addedAfter ?? heldOn ?? statement.asOf);
+  const since = addedAfter === null ? null : onRecordAfter(record, addedAfter).recallable;
+  return unfunded(commitment, paidIn, recallable ?? since ?? ZERO);
+}
+
+/**
+ * The same where nothing is known of the payments, or some are missing: the last word on it. What
+ * is missing beside a statement in force was paid after that one, by the day of the one that shows
+ * it, so an older word no longer says what may still be called, and then nothing does.
+ */
+function openAsLastStated(
+  record: PaymentRecord,
+  { stated, missing }: PositionOnDate,
+): Decimal | null {
+  const said = latestStatement(record.statements, record.asOf, (s) => s.unfunded !== null);
+  const open = said?.unfunded ?? null;
+  if (said === null || open === null) return null;
+  if (stated !== null && missing !== null && said.asOf < missing.date) return null;
+  return openSince(open, record, said.asOf);
 }
 
 /**
@@ -270,13 +296,11 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
   knownCharacters(input.flows);
   const { asOf } = input;
   const flows = input.flows.filter((flow) => flow.date <= asOf);
-  const statements = input.statements ?? [];
+  const record: PaymentRecord = { flows: input.flows, statements: input.statements ?? [], asOf };
   const held = positionOnDate({
-    flows: input.flows,
+    ...record,
     // A commitment with no position is one with no mark, never a realized one.
     marks: input.marks ?? [],
-    statements,
-    asOf,
     isActive: input.marks === null || input.exitDate === null || input.exitDate > asOf,
   });
   const { nav, reported, payments, stated, addedAfter, totals } = held;
@@ -303,11 +327,9 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
     distributed: travels(distributed),
     recallable: nothing ? null : travels(totals.recallable),
     unfunded: travels(
-      openOn(
-        input.commitment,
-        { flows: input.flows, statements, asOf },
-        !nothing && payments !== 'missing',
-      ),
+      nothing || payments === 'missing'
+        ? openAsLastStated(record, held)
+        : openOn(input.commitment, record, held),
     ),
     incomeToDate: sumOf('income'),
     returnOfCapitalToDate: sumOf('return_of_capital'),

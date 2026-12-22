@@ -6,7 +6,14 @@ import {
 } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
 import { z } from 'zod';
-import { bookFile, bookReading, bookRecordList, intakeFile } from '@pb/contracts';
+import {
+  BOOK_RECORDS_AT_ONCE,
+  bookFile,
+  bookReading,
+  bookRecordCounts,
+  bookRecordList,
+  intakeFile,
+} from '@pb/contracts';
 import type {
   BookCommandBody,
   BookEntryBody,
@@ -154,6 +161,14 @@ export function anyRecordQuery(kind: BookKind) {
   });
 }
 
+/** How many records of each kind are on record: one request, however many there are. */
+export const recordCountsQuery = queryOptions({
+  ...ASKED_AT_ONCE,
+  queryKey: ['book-records', 'counts'],
+  queryFn: () => api('/api/v1/book/records', bookRecordCounts),
+  retry: retryUnlessUnavailable,
+});
+
 /** Every record of a kind that goes by these words, or all of them, however many pages they take. */
 export async function everyRecord(kind: BookKind, q = ''): Promise<BookRecord[]> {
   const records: BookRecord[] = [];
@@ -161,7 +176,7 @@ export async function everyRecord(kind: BookKind, q = ''): Promise<BookRecord[]>
   let cursor: string | null = null;
   do {
     const page: z.infer<typeof bookRecordList> = await api(
-      recordsPath(kind, q, cursor, LIST_LIMIT),
+      recordsPath(kind, q, cursor, BOOK_RECORDS_AT_ONCE),
       bookRecordList,
     );
     records.push(...page.items);
@@ -173,7 +188,7 @@ export async function everyRecord(kind: BookKind, q = ''): Promise<BookRecord[]>
   return records;
 }
 
-/** Every record of a kind: the count on the Records page, the names a form suggests, the download. */
+/** Every record of a kind: the names a form suggests, the download. */
 export function everyRecordQuery(kind: BookKind) {
   return queryOptions({
     ...ASKED_AT_ONCE,

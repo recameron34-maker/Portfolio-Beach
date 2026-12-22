@@ -24,6 +24,7 @@ import type { Concept, Name } from './vocabulary.js';
  */
 
 export type Span = Exclude<When, 'opening' | 'closing'>;
+export type Assumed = 'size' | 'currency';
 
 export interface Fact {
   name: Name;
@@ -37,8 +38,8 @@ export interface Fact {
   /** How many decimals were printed. */
   places: number;
   scale: Scale | null;
-  /** Taken for whole units by its size alone: the paper names no unit. */
-  sized: boolean;
+  /** Why it is taken for whole units where the paper names none: for its size, or for a currency that stands alone. */
+  assumed: Assumed | null;
   /** An ISO code, or null when the paper names no currency. */
   currency: string | null;
   /** For a balance: at the start of the paper's time, or at its end. */
@@ -140,7 +141,7 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
             kind,
             places: amount.places,
             scale: kind === 'plain' ? unit.scale : null,
-            sized: kind === 'plain' && unit.sized,
+            assumed: kind === 'plain' ? unit.assumed : null,
             currency: kind === 'plain' ? unit.currency : null,
             ...time,
             basis: heading.basis,
@@ -420,7 +421,7 @@ const isPayment = (label: Label, concept: Concept, clock: Clock): boolean =>
 
 // What it is in.
 
-type Unit = Pick<Fact, 'scale' | 'currency' | 'sized'>;
+type Unit = Pick<Fact, 'scale' | 'currency' | 'assumed'>;
 interface PlacedNote {
   at: number;
   page: number;
@@ -459,11 +460,13 @@ function unitsOf(
         own.map((note) => named(note?.currency)).find((one) => one !== null) ??
         named(page?.currency) ??
         paper;
+      if (scale) return { scale, currency, assumed: null };
       // A column headed "USD" with no scale anywhere holds dollars.
       const said = own.some((note) => note !== null && note.scale === null);
       const large = whole[index] === true;
-      const sized = !scale && !said && large && !page?.currency;
-      return { scale: scale ?? (said || large ? 'ones' : null), currency, sized };
+      if (!said && !large) return { scale: null, currency, assumed: null };
+      const assumed = said || page?.currency ? 'currency' : 'size';
+      return { scale: 'ones', currency, assumed };
     },
   };
 }

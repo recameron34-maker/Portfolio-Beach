@@ -16,6 +16,7 @@ import type { Sheet } from './sheet.js';
 import { MIXED, OF_THE_WHOLE, timedStripsOf } from './strips.js';
 import type { Strip, TimedStrip } from './strips.js';
 import type { Concept } from './vocabulary.js';
+import { isOurShare } from './whose.js';
 
 /*
  * The five lines that carry an account from the start of its period to the end. They are always
@@ -402,9 +403,7 @@ function checkClosings(best: TimedStrip, strips: readonly TimedStrip[], draft: D
 }
 
 const sharesIn = (strips: readonly Strip[]): Fact[] =>
-  strips.flatMap(({ facts }) =>
-    facts.filter(({ name, kind }) => name.concept === 'share' && kind === 'percent'),
-  );
+  strips.flatMap(({ facts }) => facts.filter(isOurShare));
 
 const WHOLE_ONLY =
   'The balances are those of the whole vehicle, and the paper gives neither our share nor our own account.';

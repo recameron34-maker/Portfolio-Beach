@@ -5,7 +5,7 @@
 export type PdfErrorCode =
   /** The bytes do not start with a PDF header, so this is not a PDF file. */
   | 'not_pdf'
-  /** The document is encrypted (its trailer names an /Encrypt dictionary). */
+  /** The document opens only with a password, or is locked in a way the reader does not know. */
   | 'encrypted'
   /** A filter, a font or a construct the reader does not handle (LZW, JBIG2, a Crypt filter). */
   | 'unsupported'

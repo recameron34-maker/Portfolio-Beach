@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Principal } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
@@ -147,6 +147,17 @@ describe('a long list', () => {
     expect(screen.getByText('130 clients')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Trial Client 101' })).toHaveFocus();
+  });
+
+  it('goes from record to record with the arrow keys, and gives Tab one of them to stop at', async () => {
+    show('company');
+    const table = await screen.findByRole('table', { name: 'Companies' });
+    const all = within(table).getAllByRole('button');
+    expect(all).toHaveLength(3);
+    act(() => all[0]?.focus());
+    await userEvent.keyboard('{ArrowDown}');
+    expect(all[1]).toHaveFocus();
+    expect(all.filter((name) => name.tabIndex === 0)).toEqual([all[1]]);
   });
 
   it('keeps what it shows when the rest cannot be loaded, and can be asked again', async () => {
