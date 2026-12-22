@@ -306,6 +306,12 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
       // The same expectations through the scenario tags, so a reseed cannot silently drift.
       expect(codesById(w, h.dataset.scenarios.negative_ebitda![0]!)).toContain('negative_ebitda');
       expect(codesById(w, h.dataset.scenarios.covenant_breach![0]!)).toContain('covenant_waiver');
+      // The company with no figures since December is late with March's. The position with no mark
+      // for June is not late: nobody owes June's value on June 30.
+      expect(codesById(w, h.dataset.scenarios.figures_behind![0]!)).toEqual(['late_financials']);
+      expect(codesById(w, h.dataset.scenarios.stale_valuation![0]!)).toEqual([]);
+      // Nor is a sponsor that closes its books three days early: that is within the tolerance.
+      expect(codesById(w, h.dataset.scenarios.period_end_shift![0]!)).toEqual([]);
       // Without the quarter a year earlier growth is not calculable. That is a gap in what is on
       // record, said where the growth is shown, and nothing to look at here.
       expect(codesById(w, h.dataset.scenarios.missing_prior_year![0]!)).toEqual([]);
@@ -331,6 +337,12 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
         ?.flags.find((f) => f.code === 'past_maturity');
       expect(maturity?.severity).toBe('bad');
       expect(maturity?.message).toMatch(/^Facility matured on [A-Z][a-z]{2} \d{1,2}, \d{4} and/);
+      // Late names the quarter that is due, since when, and the newest one on record.
+      expect(
+        w.items.find((i) => i.investmentNumber === 'INV-0011')?.flags.map((f) => f.message),
+      ).toEqual([
+        'The figures for Mar 31, 2025 have been due since Jun 14, 2025, 75 days after the quarter ended; the newest approved ones are for Dec 31, 2024',
+      ]);
       for (const item of w.items) {
         expect(item.flags.length).toBeGreaterThan(0);
         for (const f of item.flags) {
@@ -356,14 +368,21 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
         valuation: { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 },
         financials: { quarterEnd: '2025-03-31', since: '2025-06-14', days: 75 },
       });
-      const stale = h.dataset.investments.find(
-        (i) => i.id === h.dataset.scenarios.stale_valuation![0],
-      )!;
-      expect(stale.investmentNumber).toBe('INV-0007');
-      // 74 days after June's quarter end, then the 75th, and the 83rd that raised every position.
-      expect(await lateOn('2025-09-12')).toEqual([]);
+      const numberOf = (scenario: string): string | undefined =>
+        h.dataset.investments.find((i) => i.id === h.dataset.scenarios[scenario]?.[0])
+          ?.investmentNumber;
+      expect(numberOf('figures_behind')).toBe('INV-0011');
+      expect(numberOf('stale_valuation')).toBe('INV-0007');
+      // The company with no figures since December is late on the book's own as-of date, and
+      // nobody else is: until June's quarter is due nobody owes June.
+      for (const asOf of ['2025-06-30', '2025-09-12'])
+        expect(await lateOn(asOf), asOf).toEqual(['INV-0011 late_financials']);
+      // The 75th day after June's quarter end, and the 83rd, that raised every position before.
       for (const asOf of ['2025-09-13', '2025-09-21', '2025-12-13'])
-        expect(await lateOn(asOf), asOf).toEqual(['INV-0007 stale_valuation']);
+        expect(await lateOn(asOf), asOf).toEqual([
+          'INV-0007 stale_valuation',
+          'INV-0011 late_financials',
+        ]);
       // September's quarter is due and the book stops at June: every position is late with both.
       const all = await lateOn('2025-12-14');
       expect(all).toHaveLength(2 * activeVisibleToViewer());

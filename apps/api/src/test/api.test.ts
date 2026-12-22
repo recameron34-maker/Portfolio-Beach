@@ -728,28 +728,29 @@ describe('Portfolio Beach API', () => {
       const read = async (path: string): Promise<unknown> =>
         (await h.http().get(`/api/v1/${path}`).set('authorization', h.as('operations')).expect(200))
           .body;
-      // The book's quarters run to June. March's are due until Sep 12 and June's until Dec 13, so
-      // nobody is late on any of these days, 166 days after the quarter end among them.
+      // The book's figures run to June, but for one company with none since December. March's
+      // quarter is due until Sep 12 and June's until Dec 13, so it alone is late on each of these
+      // days, 166 days after the quarter end among them.
+      const behind = h.dataset.scenarios.figures_behind ?? [];
+      expect(behind).toHaveLength(1);
       for (const [asOf, quarterEnd, since] of [
         ['2025-06-30', '2025-03-31', '2025-06-14'],
         ['2025-09-12', '2025-03-31', '2025-06-14'],
         ['2025-09-13', '2025-06-30', '2025-09-13'],
         ['2025-12-13', '2025-06-30', '2025-09-13'],
+        // September's are due and nobody has them.
+        ['2025-12-14', '2025-09-30', '2025-12-14'],
       ] as const) {
         const health = dataHealthSchema.parse(await read(`data-health?asOf=${asOf}`));
         expect(health.financialsDue, asOf).toEqual({ quarterEnd, since, days: 75 });
-        expect(health.staleInvestments, asOf).toBe(0);
+        const { items } = watchlistSchema.parse(await read(`monitoring/watchlist?asOf=${asOf}`));
+        const late = items
+          .filter((i) => i.flags.some((f) => f.code === 'late_financials'))
+          .map((i) => i.investmentId);
+        expect(late, asOf).toHaveLength(health.staleInvestments);
+        if (asOf === '2025-12-14') expect(late).toHaveLength(health.activeInvestments);
+        else expect(late, asOf).toEqual(behind);
       }
-      const health = dataHealthSchema.parse(await read('data-health?asOf=2025-12-14'));
-      expect(health.financialsDue).toEqual({
-        quarterEnd: '2025-09-30',
-        since: '2025-12-14',
-        days: 75,
-      });
-      expect(health.staleInvestments).toBe(health.activeInvestments);
-      const { items } = watchlistSchema.parse(await read('monitoring/watchlist?asOf=2025-12-14'));
-      const late = items.filter((i) => i.flags.some((f) => f.code === 'late_financials'));
-      expect(late).toHaveLength(health.staleInvestments);
     });
     it('answers 400 to an as-of date that is not one, and never reads it as today', async () => {
       for (const query of ['asOf=2025-02-30', 'asOf=garbage', 'day=2025-06-30'])

@@ -43,7 +43,7 @@ const scenarioInvestment = (dataset: SyntheticDataset, scenario: string) => {
 };
 
 describe('the synthetic accounting export (docs/14, docs/04 M2)', () => {
-  it('writes the layout columns in order and one row per active equity or CV position', () => {
+  it('writes the layout columns in order and one row per active equity or CV position with the quarter', () => {
     const clean = accountingExport(small);
     expect(clean.header).toEqual([
       'InvestmentNumber',
@@ -58,7 +58,10 @@ describe('the synthetic accounting export (docs/14, docs/04 M2)', () => {
     const rows = lines(clean.csv);
     expect(rows[0]).toBe(clean.header.join(','));
     expect(rows.length - 1).toBe(clean.expectations.rows);
-    const equity = equityOf(small);
+    // Nothing is made up for the position whose figures have not come: it has no row.
+    const behind = scenarioInvestment(small, 'figures_behind');
+    const equity = equityOf(small).filter((i) => i.id !== behind.id);
+    expect(equity).toHaveLength(equityOf(small).length - 1);
     expect(clean.expectations.rows).toBeGreaterThan(5);
     expect(clean.expectations.rows).toBe(equity.length);
     expect(clean.expectations).toMatchObject({ changed: [], added: [], flagged: [] });
