@@ -118,7 +118,8 @@ create policy history_read on mon.position_statement_history for select to pb_ap
 -- core.record_alias: another name a vehicle, a sponsor or a client goes by, so a file that uses it
 -- finds the record. Companies and funds keep their own tables (core.company_alias, core.fund_alias).
 -- Matched exactly after normalization and never fuzzily (docs/03 section 5): unique among vehicles,
--- among sponsors and among clients, by the letters and digits alone, so a match is never ambiguous.
+-- among sponsors and among clients, without case, spaces and punctuation, so a match is never
+-- ambiguous. Letters of any script count, as they do where names are compared (@pb/validation).
 -- One reference per kind of record, so the database itself refuses a name for a record that is not
 -- there.
 ----------------------------------------------------------------------------------------------
@@ -127,18 +128,18 @@ create table core.record_alias (
   vehicle_id uuid references core.vehicle (id),
   sponsor_id uuid references core.sponsor (id),
   client_id uuid references core.client (id),
-  alias text not null check (alias ~ '[a-zA-Z0-9]'),
+  alias text not null check (alias ~ '[^[:space:][:punct:]]'),
   created_at timestamptz not null default now(), created_by uuid,
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
   constraint record_alias_one_record check (num_nonnulls(vehicle_id, sponsor_id, client_id) = 1)
 );
 create unique index record_alias_vehicle_key
-  on core.record_alias (lower(regexp_replace(alias, '[^a-zA-Z0-9]+', '', 'g'))) where vehicle_id is not null;
+  on core.record_alias (lower(regexp_replace(alias, '[[:space:][:punct:]]+', '', 'g'))) where vehicle_id is not null;
 create unique index record_alias_sponsor_key
-  on core.record_alias (lower(regexp_replace(alias, '[^a-zA-Z0-9]+', '', 'g'))) where sponsor_id is not null;
+  on core.record_alias (lower(regexp_replace(alias, '[[:space:][:punct:]]+', '', 'g'))) where sponsor_id is not null;
 create unique index record_alias_client_key
-  on core.record_alias (lower(regexp_replace(alias, '[^a-zA-Z0-9]+', '', 'g'))) where client_id is not null;
+  on core.record_alias (lower(regexp_replace(alias, '[[:space:][:punct:]]+', '', 'g'))) where client_id is not null;
 call pb.add_standard_columns_trigger('core.record_alias');
 call audit.add_history('core.record_alias');
 

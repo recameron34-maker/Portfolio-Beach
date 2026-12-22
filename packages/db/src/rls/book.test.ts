@@ -225,6 +225,17 @@ describe('the book: statements, other names and staged rows (migration 0055)', (
     it('is never blank', async () => {
       await refused('owner', /check constraint/, alias('vehicle_id', ids.vehicle, ' - '));
     });
+
+    it('may be written in any script, and two such names stay two', async () => {
+      await allowed('owner', alias('vehicle_id', ids.vehicle, 'Παράδειγμα Ένα'));
+      await handle.query('begin');
+      try {
+        await handle.query(alias('client_id', ids.clientA, 'Πρώτο A'));
+        await handle.query(alias('client_id', ids.clientB, 'Δεύτερο A'));
+      } finally {
+        await handle.query('rollback');
+      }
+    });
   });
 
   describe('how a first date is known', () => {
