@@ -95,6 +95,23 @@ export const DATA_LINKS: { label: string; to: string }[] = [
   { label: 'Exceptions', to: '/data/exceptions' },
 ];
 
+/**
+ * Pages whose work needs something the private portal does not have (decision 0041, D6 and D11):
+ * bank details, a connected system or drop folder, a model that reads reports, or switches for any
+ * of them. Files come in through Add files there, and its people have seats, not roles.
+ */
+export const NOT_IN_PRIVATE: ReadonlySet<string> = new Set([
+  '/capital-activity/wires',
+  '/capital-activity/tickets',
+  '/documents/extraction',
+  '/data/intake',
+  '/data/weekly',
+  '/data/lookthrough',
+  '/admin/flags',
+  '/admin/access',
+  '/admin/health',
+]);
+
 /** Deal workspace tabs (docs/06 section 2). The Overview tab is the one-pager. */
 export const DEAL_TABS = [
   { path: '', label: 'Overview' },

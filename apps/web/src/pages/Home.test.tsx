@@ -158,6 +158,28 @@ describe('home dashboard', () => {
     );
   });
 
+  it('leads with the figures for a person who works every desk, and names them in one word', async () => {
+    mockApi({
+      ...routes(),
+      '/api/v1/auth/me': ok({
+        ...principalFixture(),
+        roles: ['operations', 'deal_team', 'investor_relations', 'approver', 'platform_admin'],
+      }),
+      '/api/v1/capital-notices?limit=200': ok(capitalNoticePageFixture([])),
+    });
+    renderWithQuery(<HomePage />);
+    const tiles = await screen.findByTestId('home-tiles');
+    expect(
+      screen.getByText(
+        'As of Jun 30, 2025. Emerson Marchetti, portfolio team. Figures cover the positions visible to you.',
+      ),
+    ).toBeInTheDocument();
+    const work = screen.getByTestId('home-work');
+    expect(tiles.compareDocumentPosition(work) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(work).getByText('Portfolio team')).toBeInTheDocument();
+    expect(within(work).getAllByRole('link')[0]).toHaveTextContent('Add files');
+  });
+
   it('shows a role only the sections it uses: investor relations has no capital activity or data health card', async () => {
     mockApi({
       ...routes(),

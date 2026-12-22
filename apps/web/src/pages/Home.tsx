@@ -441,8 +441,14 @@ export function HomePage(): ReactNode {
   if (me.isPending || analytics.isPending || start.isPending)
     return <PageSkeleton tiles={7} rows={3} />;
   const name = me.data?.displayName;
-  const roles = me.data === undefined ? '' : roleWords(me.data.roles);
   const focus = focusOf(me.data?.roles);
+  // Whoever works every desk is of the team as a whole: a list of every role would say less.
+  const roles =
+    me.data === undefined
+      ? ''
+      : focus?.role === 'everyDesk'
+        ? focus.area.toLowerCase()
+        : roleWords(me.data.roles);
   // With nothing on record there are no figures, and the way to fill the portal stands in their place.
   const sections = (focus?.home ?? DEFAULT_HOME).filter((key) => !start.isNone || key === 'work');
   const section = (key: HomeSection): ReactNode => {

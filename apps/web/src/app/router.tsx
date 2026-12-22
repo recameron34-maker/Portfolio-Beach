@@ -10,7 +10,7 @@ import {
   redirect,
 } from '@tanstack/react-router';
 import { AppShell } from '../components/AppShell.js';
-import { ErrorState, PageFailed, PageSkeleton } from '../components/ui.js';
+import { PageFailed, PageNotFound, PageSkeleton } from '../components/ui.js';
 import { AdminFlagsPage } from '../pages/AdminFlags.js';
 import { AccessPage, AuditPage, HealthPage } from '../pages/admin/Admin.js';
 import { TaxonomyPage } from '../pages/admin/Taxonomy.js';
@@ -99,9 +99,7 @@ import { getCredential } from './session.js';
 
 const rootRoute = createRootRoute({
   component: () => <Outlet />,
-  notFoundComponent: () => (
-    <ErrorState title="Page not found" detail="There is no page at this address." />
-  ),
+  notFoundComponent: PageNotFound,
 });
 
 const signInRoute = createRoute({
@@ -120,6 +118,7 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
   component: AppShell,
+  notFoundComponent: PageNotFound,
   beforeLoad: () => {
     // TanStack Router signals a redirect by throwing its redirect object.
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
@@ -300,6 +299,9 @@ const teamRoute = createRoute({
   },
 });
 
+/** Any other address: said inside the frame, so the way to every page is still there. */
+const unknownRoute = child('$', PageNotFound);
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   appRoute.addChildren([
@@ -385,6 +387,7 @@ const routeTree = rootRoute.addChildren([
     dataExceptionsRoute,
     dataExceptionRoute,
     teamRoute,
+    unknownRoute,
   ]),
 ]);
 

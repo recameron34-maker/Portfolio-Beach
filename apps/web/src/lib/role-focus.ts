@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import focusJson from '../../../../config/role_focus.json';
-import { previewMode } from '../app/env.js';
+import { previewMode, privateMode } from '../app/env.js';
 import {
   ADMIN_TABS,
   ANALYTICS_TABS,
@@ -9,6 +9,7 @@ import {
   DATA_LINKS,
   DOCUMENTS_TABS,
   NAV_GROUPS,
+  NOT_IN_PRIVATE,
   PORTFOLIO_TABS,
   REPORTING_TABS,
   VALUATION_TABS,
@@ -48,32 +49,50 @@ const focusConfig = z
     version: z.literal(1),
     about: z.string(),
     precedence: z.array(z.string()),
+    everyDesk: z.object({ holds: z.array(z.string()).min(2), focus: roleFocus }).strict(),
     roles: z.record(z.string(), roleFocus),
   })
   .strict();
 
 export type WorkLink = z.infer<typeof workLink>;
-export type RoleFocus = z.infer<typeof roleFocus> & { role: Role };
+export type RoleFocus = z.infer<typeof roleFocus> & {
+  /** The role the focus is that of, or `everyDesk` for a person who does the work of them all. */
+  role: Role | 'everyDesk';
+};
 
 /** The configuration as written; a file that does not fit the shape stops the app at start. */
 export const ROLE_FOCUS = focusConfig.parse(focusJson);
 
-/** The Data group of this build: the demo has no files or records of a team's own to lead to. */
-const DATA_GROUP = previewMode ? DATA_LINKS : [...BOOK_LINKS, ...DATA_LINKS];
+/**
+ * Whether a build leads to a page: the demo has no files or records of a team's own, and the
+ * private portal has none of the pages that need a system it is not connected to.
+ */
 const inThisBuild = ({ to }: { to: string }): boolean =>
-  !previewMode || !BOOK_LINKS.some((link) => link.to === to);
+  previewMode
+    ? !BOOK_LINKS.some((link) => link.to === to)
+    : !(privateMode && NOT_IN_PRIVATE.has(to));
+const DATA_GROUP = [...BOOK_LINKS, ...DATA_LINKS].filter(inThisBuild);
 
 /**
- * The focus of a user: that of the first role in the configured precedence that the user holds.
- * A user with no configured role (the service account) has none and sees the usual order.
+ * The focus of a user: that of the first role in the configured precedence that the user holds,
+ * or the whole portfolio's for a person who holds the roles of every desk. A user with no
+ * configured role (the service account) has none and sees the usual order.
  */
 export function focusOf(roles: readonly string[] | undefined): RoleFocus | null {
   if (roles === undefined) return null;
-  const role = ROLE_FOCUS.precedence.find((r) => roles.includes(r));
-  const focus = role === undefined ? undefined : ROLE_FOCUS.roles[role];
-  return role === undefined || focus === undefined
+  const { everyDesk, precedence } = ROLE_FOCUS;
+  const role = everyDesk.holds.every((r) => roles.includes(r))
+    ? 'everyDesk'
+    : precedence.find((r) => roles.includes(r));
+  const focus =
+    role === 'everyDesk'
+      ? everyDesk.focus
+      : role === undefined
+        ? undefined
+        : ROLE_FOCUS.roles[role];
+  return focus === undefined
     ? null
-    : { ...focus, work: focus.work.filter(inThisBuild), role: role as Role };
+    : { ...focus, work: focus.work.filter(inThisBuild), role: role as RoleFocus['role'] };
 }
 
 /** The listed items first, in the listed order, then every other item in its usual order. */
@@ -108,12 +127,16 @@ export interface RoleNav {
 
 const HOME = '/';
 
+/** The page an area opens on: its own, or the first of its tabs that this build has. */
+const openOn = (area: string): string =>
+  inThisBuild({ to: area }) ? area : (TAB_ROWS[area]?.find((tab) => inThisBuild(tab))?.to ?? area);
+
 /** The main navigation for a role: its own areas first, under its name, and nothing left out. */
 export function navFor(focus: RoleFocus | null): RoleNav {
   const link = (item: { to: string; label: string }): NavLink => ({
     to: item.to,
     label: item.label,
-    href: focus?.landing[item.to] ?? item.to,
+    href: focus?.landing[item.to] ?? openOn(item.to),
   });
   if (focus === null)
     return { area: null, focus: NAV_GROUPS.map(link), more: [], data: DATA_GROUP.map(link) };
@@ -133,19 +156,18 @@ export function navFor(focus: RoleFocus | null): RoleNav {
 }
 
 /**
- * The tabs of an area in the role's order. A configured order applies to the tab row that holds
- * every path it lists; a row with no configured order, and any tab the order leaves out, keeps
- * the usual order.
+ * The tabs of an area that this build has, in the role's order. A configured order applies to the
+ * tab row that holds every path it lists; a row with no configured order, and any tab the order
+ * leaves out, keeps the usual order.
  */
 export function tabsFor<T extends { to: string }>(
   items: readonly T[],
   focus: RoleFocus | null,
 ): T[] {
-  if (focus === null) return [...items];
-  const order = Object.values(focus.tabs).find(
+  const order = Object.values(focus?.tabs ?? {}).find(
     (list) => list.length > 0 && list.every((to) => items.some((item) => item.to === to)),
   );
-  return order === undefined ? [...items] : orderByFocus(items, order);
+  return orderByFocus(items.filter(inThisBuild), order ?? []);
 }
 
 /** Every path a tab row or the main navigation links to: what the configuration may name. */

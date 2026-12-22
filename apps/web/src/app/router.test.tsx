@@ -19,10 +19,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('keeps the frame around a page that fails, and the way to every other page', async () => {
-  // React reports what a boundary catches; the test is about what is shown.
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+function openTheApp(): void {
   vi.stubGlobal('fetch', () => Promise.resolve(Response.json({}, { status: 404 })));
   vi.stubGlobal('scrollTo', () => undefined);
   setCredential('someone.one');
@@ -33,10 +30,25 @@ it('keeps the frame around a page that fails, and the way to every other page', 
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+}
+
+it('keeps the frame around a page that fails, and the way to every other page', async () => {
+  // React reports what a boundary catches; the test is about what is shown.
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  openTheApp();
   expect(await screen.findByText('This page could not be shown')).toBeInTheDocument();
   expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
   await router.navigate({ to: '/data/taxonomy' });
   await waitFor(() => {
     expect(screen.getByText('The taxonomy')).toBeInTheDocument();
   });
+});
+
+it('says inside the frame that an address has no page, with the way on', async () => {
+  openTheApp();
+  router.history.push('/portfolio-of-last-year/42');
+  expect(await screen.findByText('There is no page at this address')).toBeInTheDocument();
+  expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/');
 });
