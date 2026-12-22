@@ -11,6 +11,7 @@ import {
   dealDocumentPageFixture,
 } from '../../test/fixtures-deal.js';
 import { MISSING } from '../../lib/format.js';
+import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { DocumentField } from '../documents/DocumentField.js';
 import { DocumentsTab } from './DocumentsTab.js';
@@ -36,6 +37,27 @@ vi.mock('@tanstack/react-router', async () => {
 });
 
 const EM_DASH = String.fromCharCode(0x2014);
+
+/** A form of the position that asks for a document, and the tab: one first, then the other too. */
+function FormAndTab({ first }: { first: 'form' | 'tab' }): ReactNode {
+  const [showsBoth, setShowsBoth] = useState(false);
+  return (
+    <>
+      {first === 'form' || showsBoth ? (
+        <DocumentField
+          label="Evidence"
+          value={null}
+          onChange={() => undefined}
+          investmentId={DEAL_ID}
+        />
+      ) : null}
+      {first === 'tab' || showsBoth ? <DocumentsTab /> : null}
+      <button type="button" onClick={() => setShowsBoth(true)}>
+        The other too
+      </button>
+    </>
+  );
+}
 
 describe('documents tab', () => {
   afterEach(() => {
@@ -87,36 +109,6 @@ describe('documents tab', () => {
     expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
-  });
-
-  it('opens after a form that asks for the same documents by the page, and that form after it', async () => {
-    mockApi({ [DEAL_PATHS.documents]: ok(dealDocumentPageFixture()) });
-    function Tabs(): ReactNode {
-      const [isForm, setIsForm] = useState(true);
-      return (
-        <>
-          <button onClick={() => setIsForm(!isForm)}>Other tab</button>
-          {isForm ? (
-            <DocumentField
-              label="Source document"
-              value={null}
-              onChange={() => undefined}
-              investmentId={DEAL_ID}
-            />
-          ) : (
-            <DocumentsTab />
-          )}
-        </>
-      );
-    }
-    renderWithQuery(<Tabs />);
-    fireEvent.click(screen.getByRole('button', { name: 'Other tab' }));
-    const table = await screen.findByRole('table', { name: 'Documents' });
-    expect(within(table).getAllByRole('row')).toHaveLength(3);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Other tab' }));
-    fireEvent.click(screen.getByRole('combobox', { name: 'Source document' }));
-    expect(await screen.findAllByRole('option')).toHaveLength(2);
   });
 
   it('says when only the first page is shown', async () => {
@@ -194,4 +186,27 @@ describe('documents tab', () => {
     expect(card).toHaveTextContent('Capital call');
     expect(within(card).queryByRole('link', { name: /Extraction/ })).toBeNull();
   });
+
+  it.each(['form', 'tab'] as const)(
+    'opens beside a form that lists the documents of the position too, the %s first',
+    async (first) => {
+      mockApi({
+        '/api/v1/auth/me': ok(rolePrincipal(['deal_team'])),
+        [DEAL_PATHS.documents]: ok(dealDocumentPageFixture()),
+      });
+      renderWithQuery(<FormAndTab first={first} />);
+      const choose = async (): Promise<void> => {
+        fireEvent.click(await screen.findByRole('combobox', { name: 'Evidence' }));
+        expect(await screen.findAllByRole('option')).toHaveLength(2);
+      };
+      const listed = async (): Promise<void> => {
+        const table = await screen.findByRole('table', { name: 'Documents', hidden: true });
+        expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(3);
+      };
+      const steps = first === 'form' ? [choose, listed] : [listed, choose];
+      await steps[0]!();
+      fireEvent.click(screen.getByRole('button', { name: 'The other too', hidden: true }));
+      await steps[1]!();
+    },
+  );
 });
