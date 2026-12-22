@@ -13,6 +13,7 @@ import type {
   StatementInForce,
 } from './payments.js';
 import {
+  heldByValueOf,
   leastKnown,
   moreLeftAtCost,
   movedSince,
@@ -45,11 +46,11 @@ export interface ReportedValue {
   amount: Decimal;
   /** The date the mark carries. */
   date: IsoDate;
-  /** The date the mark holds the flows up to: its own, or that of the first payment it was given for. */
+  /** The date an IRR ends in the mark on: its own, or that of a payment after it which it holds. */
   countedFrom: IsoDate;
-  /** What was paid in after that and on or before the date asked for. */
+  /** What was paid in that the mark does not hold, on or before the date asked for. */
   paidInSince: Decimal;
-  /** What was received in the same span: distributions, interest, principal and recallable ones. */
+  /** What was received likewise: distributions, interest, principal and recallable ones. */
   receivedSince: Decimal;
   /** More was received than the mark and what was paid in since can hold: the value is 0. */
   usedUp: boolean;
@@ -70,29 +71,21 @@ const FIRST_PAYMENT_DAYS = 30;
 /** And how many times the smaller of the two the larger one may be. */
 const FIRST_PAYMENT_RATIO = 2;
 
+const later = (a: IsoDate, b: IsoDate): IsoDate => (a > b ? a : b);
+
 /**
- * The date a mark holds the flows up to. That is its own, but for two marks above zero:
- *
- * - One given for a first payment that followed it: a deal valued at its closing and paid days
- *   later, a statement that counts a call due just after the quarter. The two are of one size
- *   then, and nothing came back before the mark. Money that did, a first payment on record that
- *   comes later or one far smaller or larger than the mark says instead that the payments the mark
- *   rests on are not on record.
- * - One of the same date as a statement that counted a payment made days after it: the value on
- *   that statement counts the payment as its totals do.
- *
- * A mark of zero says that nothing was held yet.
+ * The day of the first payment a mark above zero was given for, or its own date. That payment
+ * followed it: a deal valued at its closing and paid days later, a statement that counts a call
+ * due just after the quarter. The two are of one size then, and nothing came back before the mark.
+ * Money that did, a first payment on record that comes later or one far smaller or larger than the
+ * mark says instead that the payments the mark rests on are not on record.
  */
-function countedFrom(
-  mark: Pick<ValuedMark, 'periodEnd' | 'fairValue'>,
-  known: readonly TypedCashFlow[],
-  payments: PaymentsOnDate,
+function givenFor(
+  { periodEnd, fairValue }: Pick<ValuedMark, 'periodEnd' | 'fairValue'>,
+  { flows, asOf }: PaymentRecord,
 ): IsoDate {
-  const { periodEnd } = mark;
-  const amount = D(mark.fairValue);
-  if (!amount.gt(ZERO) || payments.basis === 'stated') return periodEnd;
-  const { heldOn, statement } = payments;
-  if (heldOn !== null && heldOn > periodEnd && statement?.asOf === periodEnd) return heldOn;
+  const amount = D(fairValue);
+  const known = flows.filter((f) => f.date <= asOf);
   const first = summarizeFlows(known).firstContributionDate;
   if (first === null || first <= periodEnd) return periodEnd;
   if (daysBetween(periodEnd, first) > FIRST_PAYMENT_DAYS) return periodEnd;
@@ -104,33 +97,59 @@ function countedFrom(
   return ofOneSize ? first : periodEnd;
 }
 
-/** The value a mark gives on the as-of date of a record, from payments already worked out on it. */
+/**
+ * The days up to which a mark holds what was paid in and what was received. Both are its own date,
+ * which for a mark of zero says that nothing was held yet, but for two marks above zero: one given
+ * for a first payment that followed it, while the payments are dated; and one of the same date as a
+ * statement that counted a payment made days after it. The value on that statement counts the
+ * payment as its totals do, also once a later statement is in force.
+ */
+function heldByMark(
+  mark: Pick<ValuedMark, 'periodEnd' | 'fairValue'>,
+  record: PaymentRecord,
+  payments: PaymentsOnDate,
+): AddedAfter {
+  const { periodEnd } = mark;
+  if (!D(mark.fairValue).gt(ZERO)) return { paidIn: periodEnd, received: periodEnd };
+  const held = heldByValueOf(periodEnd, record);
+  if (payments.basis === 'stated') return held;
+  const first = givenFor(mark, record);
+  return { paidIn: later(held.paidIn, first), received: later(held.received, first) };
+}
+
+/**
+ * The value a mark gives on the as-of date of a record, from payments already worked out on it;
+ * and whether an IRR can end in the mark. While the payments are dated it can, on the day it is
+ * counted from: the later of the two it holds them up to. With a payment before that day which it
+ * does not hold (money received before a call it counts already) no day has both the payment and
+ * the whole of the mark.
+ */
 function valueFrom(
   mark: Pick<ValuedMark, 'periodEnd' | 'fairValue'>,
   payments: PaymentsOnDate,
   record: PaymentRecord,
-): { value: Decimal; reported: ReportedValue } {
+): { value: Decimal; reported: ReportedValue; endsAnIrr: boolean } {
   const amount = D(mark.fairValue);
-  const known = record.flows.filter((f) => f.date <= record.asOf);
-  const from = countedFrom(mark, known, payments);
-  const { addedAfter, statement } = payments;
-  // On stated totals the value on that statement counts a payment ahead as each of them does.
-  const since =
-    addedAfter !== null && amount.gt(ZERO) && statement?.asOf === from
-      ? onRecordAfter(record, addedAfter)
-      : movedSince(from, payments, record);
+  const { periodEnd } = mark;
+  const held = heldByMark(mark, record, payments);
+  const since = movedSince(periodEnd, held, payments, record);
   const left = amount.plus(since.paidIn).minus(since.received);
   const usedUp = left.lt(ZERO);
+  const day = later(held.paidIn, held.received);
+  const before = onRecordAfter({ flows: record.flows, asOf: day }, held);
+  const endsAnIrr =
+    payments.basis === 'dated' && before.paidIn.isZero() && before.received.isZero();
   return {
     value: usedUp ? ZERO : left,
     reported: {
       amount,
-      date: mark.periodEnd,
-      countedFrom: from,
+      date: periodEnd,
+      countedFrom: endsAnIrr ? day : periodEnd,
       paidInSince: since.paidIn,
       receivedSince: since.received,
       usedUp,
     },
+    endsAnIrr,
   };
 }
 
@@ -146,7 +165,8 @@ export function valueOnDate(
   statements: readonly StatedTotals[] = [],
 ): { value: Decimal; reported: ReportedValue } {
   const record = { flows, statements, asOf };
-  return valueFrom(mark, paymentsOnDate(record), record);
+  const { value, reported } = valueFrom(mark, paymentsOnDate(record), record);
+  return { value, reported };
 }
 
 export interface PositionOnDateInput {
@@ -239,7 +259,7 @@ function missingPayments(
     if (mark.state !== 'Locked' || mark.periodEnd > asOf || !D(mark.fairValue).gt(ZERO)) continue;
     if (first === null || mark.periodEnd < first.periodEnd) first = mark;
   }
-  return first !== null && nothingPaidBy(countedFrom(first, flows, payments))
+  return first !== null && nothingPaidBy(heldByMark(first, record, payments).paidIn)
     ? { shownBy: 'mark', date: first.periodEnd }
     : (byStatement(payments.moreReceived) ?? moreLeft);
 }
@@ -257,7 +277,8 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   // While somebody says that more came back than is known, what was received is open, and with it
   // the part of it that may be called again.
   const isOpen = payments.moreReceived !== null;
-  const basis = known !== null && isOpen ? 'stated' : (known?.basis ?? 'missing');
+  const noIrr = isOpen || (held !== null && !held.reported.usedUp && !held.endsAnIrr);
+  const basis = known !== null && noIrr ? 'stated' : (known?.basis ?? 'missing');
   return {
     payments: basis,
     missing,
