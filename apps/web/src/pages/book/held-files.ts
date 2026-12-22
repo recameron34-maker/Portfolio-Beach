@@ -1,0 +1,262 @@
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
+import type { BookChoices, BookFile, BookReading } from '@pb/contracts';
+import { ApiError } from '../../api/client.js';
+import { privateMode } from '../../app/env.js';
+import { getCredential } from '../../app/session.js';
+import { bytesOf } from '../../lib/file-bytes.js';
+import { base64Of, MAX_WORKBOOK_BYTES, uploadSizeProblem } from '../intake/intake.js';
+import { readBook } from './api.js';
+import { askedBy } from './book.js';
+import type { SettleItem } from './book.js';
+
+/*
+ * The files added on the page, held until they are taken in or removed. They live in the memory
+ * of the page alone: going to another page and back keeps them, closing the tab lets them go, and
+ * nothing of them is ever put in the browser's storage (decision 0041, D7).
+ */
+
+/** What became of a file that was taken in from here. */
+export interface TakenIn {
+  fileId: string;
+  words: string;
+}
+
+export interface HeldFile {
+  key: string;
+  name: string;
+  /**
+   * opening: its bytes are being read. held: the API reads it. pdf: a document, which waits for
+   * the reader of documents. refused: not sent, and `problem` says why. taken: taken in.
+   */
+  status: 'opening' | 'held' | 'pdf' | 'refused' | 'taken';
+  problem: string | null;
+  choices: BookChoices;
+  /** Everything the file has asked, in the order it did, so an answered question keeps its place. */
+  asked: readonly SettleItem[];
+  /** The last reading, shown while the file is read again. */
+  reading: BookReading | null;
+  taken: TakenIn | null;
+}
+
+interface Entry extends HeldFile {
+  /** Whose file it is. Someone else who signs in on this page does not see it. */
+  owner: string | null;
+}
+
+let entries: readonly Entry[] = [];
+/** The files' content, as the API takes it. Apart from the entries, so it reaches no component. */
+const contents = new Map<string, string>();
+const listeners = new Set<() => void>();
+let nextKey = 1;
+/** The number of the newest request whose answer was kept: an older one that comes late is not. */
+const newest = new Map<string, number>();
+let requests = 0;
+
+const subscribe = (listener: () => void): (() => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+const publish = (next: readonly Entry[]): void => {
+  entries = next;
+  for (const listener of listeners) listener();
+};
+const change = (key: string, to: Partial<HeldFile>): void =>
+  publish(entries.map((entry) => (entry.key === key ? { ...entry, ...to } : entry)));
+
+/** One person has the whole private portal, whichever of their seats they are in. */
+const personHere = (): string | null => (privateMode ? 'this page' : getCredential());
+
+/** Over the limit, a workbook can usually be cut down: most of its size is sheets nobody needs here. */
+const TOO_LARGE_ADVICE = 'Save the sheets you need as a workbook of their own, and add that.';
+
+/** Lets go of the held files; tests start from none. */
+export function forgetHeldFiles(): void {
+  contents.clear();
+  newest.clear();
+  publish([]);
+}
+
+async function hold(file: File): Promise<void> {
+  const key = `file-${nextKey++}`;
+  const entry: Entry = {
+    key,
+    owner: personHere(),
+    name: file.name,
+    status: 'opening',
+    problem: null,
+    choices: {},
+    asked: [],
+    reading: null,
+    taken: null,
+  };
+  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+    publish([...entries, { ...entry, status: 'pdf' }]);
+    return;
+  }
+  const size = uploadSizeProblem(file.size, MAX_WORKBOOK_BYTES);
+  if (size !== null) {
+    const problem = file.size === 0 ? size : `${size} ${TOO_LARGE_ADVICE}`;
+    publish([...entries, { ...entry, status: 'refused', problem }]);
+    return;
+  }
+  publish([...entries, entry]);
+  try {
+    const content = base64Of(await bytesOf(file));
+    const same = entries.find(
+      (one) => one.owner === entry.owner && contents.get(one.key) === content,
+    );
+    if (same !== undefined) {
+      const problem = `It is the same file as ${same.name}, which is on this page already.`;
+      change(key, { status: 'refused', problem });
+      return;
+    }
+    // Removed while it was being opened: nothing of it is kept.
+    if (!entries.some((one) => one.key === key)) return;
+    contents.set(key, content);
+    change(key, { status: 'held' });
+  } catch {
+    change(key, {
+      status: 'refused',
+      problem: 'It could not be opened. Close it in other programs and add it again.',
+    });
+  }
+}
+
+export function holdFiles(files: Iterable<File>): void {
+  for (const file of files) void hold(file);
+}
+
+export function letGo(key: string): void {
+  contents.delete(key);
+  newest.delete(key);
+  publish(entries.filter((entry) => entry.key !== key));
+}
+
+/** Adds to what the person says about a file. The file is read again once they pause. */
+export function say(key: string, next: (choices: BookChoices) => BookChoices): void {
+  const entry = entries.find((one) => one.key === key);
+  if (entry !== undefined) change(key, { choices: next(entry.choices) });
+}
+
+/** The file is in: its line stays with a link to what became of it, and its content is let go. */
+export function markTaken(key: string, taken: TakenIn): void {
+  contents.delete(key);
+  change(key, { status: 'taken', taken, reading: null, asked: [] });
+}
+
+/** What was said of a file just taken in, for the page it opens on. Gone when the tab closes. */
+export const wordsOfTaken = (file: Pick<BookFile, 'id'>): string | null =>
+  entries.find((entry) => entry.taken?.fileId === file.id)?.taken?.words ?? null;
+
+/** What the API is sent for a held file, or null once its content has been let go. */
+export function bodyOf(
+  file: Pick<HeldFile, 'key' | 'name'>,
+  choices: BookChoices,
+): { fileName: string; contentBase64: string; choices: BookChoices } | null {
+  const contentBase64 = contents.get(file.key);
+  return contentBase64 === undefined ? null : { fileName: file.name, contentBase64, choices };
+}
+
+/** Keeps the newest reading of a file, and adds what it asks to what was asked before. */
+function keepReading(key: string, request: number, reading: BookReading): void {
+  const entry = entries.find((one) => one.key === key);
+  if (entry?.status !== 'held' || (newest.get(key) ?? 0) > request) return;
+  newest.set(key, request);
+  const known = new Set(entry.asked.map((item) => item.key));
+  const asks = askedBy(reading);
+  const now = new Map(asks.map((item) => [item.key, item]));
+  change(key, {
+    reading,
+    // A question asked again may be worded by what the file says now.
+    asked: [
+      ...entry.asked.map((item) => now.get(item.key) ?? item),
+      ...asks.filter((item) => !known.has(item.key)),
+    ],
+  });
+}
+
+export const readingKey = (key: string): readonly unknown[] => ['book-reading', key];
+
+/**
+ * One reading of a held file. A query, so that whatever refreshes the portal's pages refreshes it
+ * too: another file taken in, a record from a form, a colleague's save.
+ */
+function readingQuery(file: HeldFile, choices: BookChoices) {
+  return queryOptions({
+    queryKey: [...readingKey(file.key), choices],
+    queryFn: async () => {
+      const body = bodyOf(file, choices);
+      if (body === null) throw new Error('This file is no longer on the page.');
+      const request = ++requests;
+      const reading = await readBook(body);
+      keepReading(file.key, request, reading);
+      return reading;
+    },
+    enabled: file.status === 'held',
+    staleTime: Infinity,
+    // The last reading is kept with the file; the ones before it are large and not looked at again.
+    gcTime: 30_000,
+    retry: false,
+  });
+}
+
+/** Long enough to take several answers given in a row as one, short enough not to be waited for. */
+export const PAUSE_MS = 450;
+
+/** A value once it has stood still for a moment. */
+function usePaused<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    if (settled === value) return undefined;
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [settled, value, ms]);
+  return settled;
+}
+
+export interface ReadingNow {
+  /** The newest reading there is, or null before the first. */
+  reading: BookReading | null;
+  /** The reading holds everything the person has said, so what it shows is what would be taken in. */
+  settled: boolean;
+  /** Why the last attempt gave no reading, in words that say what to do. */
+  problem: { words: string; canRetry: boolean } | null;
+  again: () => void;
+}
+
+/** Why a file was not read, and whether trying again could change it. */
+export function whyNotRead(error: unknown): { words: string; canRetry: boolean } {
+  if (!(error instanceof ApiError))
+    return { words: 'The portal did not answer. Try again.', canRetry: true };
+  if (error.status === 403)
+    return { words: 'Files are read by operations and the deal team.', canRetry: false };
+  if (error.status === 413)
+    return { words: `This file is too large. ${TOO_LARGE_ADVICE}`, canRetry: false };
+  if (error.status >= 500)
+    return { words: 'Something went wrong while the file was read. Try again.', canRetry: true };
+  return { words: error.message, canRetry: false };
+}
+
+export function useReading(file: HeldFile): ReadingNow {
+  const choices = usePaused(file.choices, PAUSE_MS);
+  const query = useQuery({ ...readingQuery(file, choices), placeholderData: keepPreviousData });
+  return {
+    reading: query.data ?? file.reading,
+    settled:
+      query.isSuccess && !query.isPlaceholderData && !query.isFetching && choices === file.choices,
+    problem: query.isError && !query.isFetching ? whyNotRead(query.error) : null,
+    again: () => void query.refetch(),
+  };
+}
+
+/** The files the person who is signed in has added, in the order they did. */
+export function useHeldFiles(): readonly HeldFile[] {
+  const all = useSyncExternalStore(subscribe, () => entries);
+  const owner = personHere();
+  return useMemo(() => all.filter((entry) => entry.owner === owner), [all, owner]);
+}
+
+export function useHeldFile(key: string | undefined): HeldFile | undefined {
+  return useHeldFiles().find((file) => file.key === key);
+}

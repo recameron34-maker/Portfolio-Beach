@@ -1,0 +1,217 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'react';
+import type { ReactNode } from 'react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { setCredential } from '../../app/session.js';
+import { fileNamed, mockBookApi } from '../../test/book-api.js';
+import type { BookApi } from '../../test/book-api.js';
+import { sentPosts } from '../../test/fixtures-valuations.js';
+import { readingSentence } from './book.js';
+import { sayFact, sayName } from './choices.js';
+import {
+  bodyOf,
+  forgetHeldFiles,
+  holdFiles,
+  letGo,
+  markTaken,
+  say,
+  useHeldFiles,
+  useReading,
+} from './held-files.js';
+import type { HeldFile } from './held-files.js';
+import { STAND_IN_FILES } from './test-api.js';
+
+/** What the hook last gave, kept where a test can look at it. */
+const held: { files: readonly HeldFile[] } = { files: [] };
+
+function Line({ file }: { file: HeldFile }): ReactNode {
+  const { reading, settled, problem } = useReading(file);
+  return (
+    <li aria-label={file.name} data-settled={settled}>
+      {file.status} | {reading === null ? 'nothing yet' : readingSentence(reading)} |{' '}
+      {problem?.words ?? file.problem ?? 'no problem'}
+    </li>
+  );
+}
+function Probe(): ReactNode {
+  const files = useHeldFiles();
+  useEffect(() => {
+    held.files = files;
+  }, [files]);
+  return (
+    <ul>
+      {files.map((file) => (
+        <Line key={file.key} file={file} />
+      ))}
+    </ul>
+  );
+}
+
+let client: QueryClient;
+let api: BookApi;
+const show = (): ReturnType<typeof render> =>
+  render(
+    <QueryClientProvider client={client}>
+      <Probe />
+    </QueryClientProvider>,
+  );
+const line = (name: string): Promise<HTMLElement> => screen.findByRole('listitem', { name });
+const readings = (): unknown[] =>
+  sentPosts()
+    .filter(([path]) => path.endsWith('/book/readings'))
+    .map(([, body]) => body);
+const drop = (...added: File[]): void => act(() => holdFiles(added));
+
+beforeEach(() => {
+  client = new QueryClient();
+  setCredential('ops.one');
+  api = mockBookApi();
+});
+afterEach(() => {
+  cleanup();
+  forgetHeldFiles();
+  vi.restoreAllMocks();
+  window.sessionStorage.clear();
+});
+
+describe('files held in the page', () => {
+  it('reads every file that is added, each on its own line', async () => {
+    show();
+    drop(fileNamed(STAND_IN_FILES.holdings), fileNamed(STAND_IN_FILES.damaged));
+    await waitFor(async () =>
+      expect(await line(STAND_IN_FILES.holdings)).toHaveTextContent(
+        'Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle.',
+      ),
+    );
+    await waitFor(async () =>
+      expect(await line(STAND_IN_FILES.damaged)).toHaveTextContent(
+        'This workbook cannot be opened: the file is damaged.',
+      ),
+    );
+  });
+
+  it('does not send a PDF, an empty file, one over the limit or the same file again', async () => {
+    show();
+    const large = fileNamed('large.xlsx');
+    Object.defineProperty(large, 'size', { value: 4_100_000 });
+    drop(fileNamed('statement.PDF'), fileNamed('empty.csv', ''), large);
+    expect(await line('statement.PDF')).toHaveTextContent('pdf | nothing yet | no problem');
+    expect(await line('empty.csv')).toHaveTextContent('refused | nothing yet | The file is empty.');
+    expect(await line('large.xlsx')).toHaveTextContent(
+      'This file is 4.1 MB; the limit is 3 MB. Save the sheets you need as a workbook of their own, and add that.',
+    );
+    drop(fileNamed(STAND_IN_FILES.holdings, 'same'));
+    await waitFor(() => expect(readings()).toHaveLength(1));
+    drop(fileNamed('a copy.xlsx', 'same'));
+    await waitFor(async () =>
+      expect(await line('a copy.xlsx')).toHaveTextContent(
+        `It is the same file as ${STAND_IN_FILES.holdings}, which is on this page already.`,
+      ),
+    );
+    expect(readings()).toHaveLength(1);
+  });
+
+  it('takes answers given in a row as one, and says the reading is not current until it is', async () => {
+    show();
+    drop(fileNamed(STAND_IN_FILES.tracker));
+    const item = await line(STAND_IN_FILES.tracker);
+    await waitFor(() => expect(item).toHaveAttribute('data-settled', 'true'));
+    const sheet = held.files[0]?.reading?.sheets.find((one) => one.name === 'Commitments');
+    if (sheet === undefined) throw new Error('no such sheet');
+    const key = held.files[0]?.key ?? '';
+    act(() => say(key, (choices) => sayFact(choices, sheet, 'asOf', '2026-09-30')));
+    act(() => say(key, (choices) => sayFact(choices, sheet, 'currency', 'USD')));
+    expect(item).toHaveAttribute('data-settled', 'false');
+    await waitFor(() => expect(item).toHaveAttribute('data-settled', 'true'));
+    expect(readings()).toHaveLength(2);
+    expect(readings()[1]).toMatchObject({
+      choices: {
+        sheets: [
+          { sheet: 'Commitments', use: true, fixed: { asOf: '2026-09-30', currency: 'USD' } },
+        ],
+      },
+    });
+    // What was asked keeps its place once it is answered.
+    expect(held.files[0]?.asked.map((one) => one.key).slice(0, 2)).toEqual([
+      'need|Commitments|asOf',
+      'need|Commitments|currency',
+    ]);
+    expect(held.files[0]?.reading?.sheets.flatMap((one) => one.needs)).toEqual([]);
+  });
+
+  it('never lets a slow answer replace a newer one', async () => {
+    let answerFirst: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      answerFirst = resolve;
+    });
+    const old = api.answer('POST', '/api/v1/book/readings', {
+      fileName: STAND_IN_FILES.holdings,
+      contentBase64: 'AAAA',
+    });
+    api.once(/book\/readings/, async () => {
+      await slow;
+      return old ?? { status: 500, body: {} };
+    });
+    show();
+    drop(fileNamed(STAND_IN_FILES.holdings));
+    await waitFor(() => expect(readings()).toHaveLength(1));
+    const key = held.files[0]?.key ?? '';
+    act(() => say(key, (choices) => sayName(choices, 'fund', 'Example Growth Prtnrs III', null)));
+    const item = await line(STAND_IN_FILES.holdings);
+    await waitFor(() => expect(item).toHaveTextContent('39 new, 3 changed.'));
+    await act(async () => {
+      answerFirst();
+      await slow;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(item).toHaveTextContent('39 new, 3 changed.');
+    expect(held.files[0]?.reading?.counts.problem).toBe(0);
+  });
+
+  it('keeps the files while another page is open, and reads one again when the book changes', async () => {
+    const first = show();
+    drop(fileNamed(STAND_IN_FILES.holdings));
+    const item = await line(STAND_IN_FILES.holdings);
+    await waitFor(() => expect(item).toHaveAttribute('data-settled', 'true'));
+    first.unmount();
+    show();
+    expect(await line(STAND_IN_FILES.holdings)).toHaveTextContent(
+      '38 new, 3 changed, 1 to settle.',
+    );
+    expect(readings()).toHaveLength(1);
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(readings()).toHaveLength(2));
+  });
+
+  it("shows a person's files to that person only", async () => {
+    const first = show();
+    drop(fileNamed('statement.pdf'));
+    await line('statement.pdf');
+    first.unmount();
+    setCredential('deal.one');
+    const second = show();
+    expect(screen.queryAllByRole('listitem')).toEqual([]);
+    second.unmount();
+    setCredential('ops.one');
+    show();
+    expect(await line('statement.pdf')).toBeInTheDocument();
+  });
+
+  it('lets the content go when a file is removed or taken in, and stores nothing in the browser', async () => {
+    show();
+    drop(fileNamed(STAND_IN_FILES.holdings), fileNamed(STAND_IN_FILES.flows));
+    await waitFor(() => expect(held.files.map((file) => file.status)).toEqual(['held', 'held']));
+    const [one, two] = held.files;
+    if (one === undefined || two === undefined) throw new Error('two files are held');
+    expect(bodyOf(one, {})?.contentBase64).toBe(btoa(`the content of ${STAND_IN_FILES.holdings}`));
+    act(() => letGo(one.key));
+    act(() => markTaken(two.key, { fileId: 'x', words: '200 rows added' }));
+    expect([bodyOf(one, {}), bodyOf(two, {})]).toEqual([null, null]);
+    expect(held.files.map((file) => [file.name, file.status, file.reading])).toEqual([
+      [STAND_IN_FILES.flows, 'taken', null],
+    ]);
+    expect(Object.keys(window.sessionStorage)).toEqual(['pb.credential']);
+    expect(Object.keys(window.localStorage)).toEqual([]);
+  });
+});
