@@ -179,6 +179,35 @@ describe('What was read', () => {
     ]);
   });
 
+  it('gives the rows that lack a fact the one the others have, in one press', async () => {
+    readAs(STAND_IN_FILES.tracker, (reading) => ({
+      ...reading,
+      rows: reading.rows.map((row, at) =>
+        row.sheet === 'Commitments' && at < 3
+          ? { ...row, values: { ...row.values, asOf: '2026-09-30' } }
+          : row,
+      ),
+    }));
+    await open(STAND_IN_FILES.tracker);
+    const asked = card('to-settle');
+    const same = within(asked).getByRole('button', { name: 'The same: Sep 30, 2026' });
+    // Of the currency no row says anything, so there is nothing to take over.
+    expect(within(asked).getAllByRole('button', { name: /^The same: / })).toHaveLength(1);
+    await userEvent.click(same);
+    expect(same).toHaveAttribute('aria-pressed', 'true');
+    expect(within(asked).getByLabelText('As of')).toHaveValue('2026-09-30');
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets).toEqual([
+          { sheet: 'Commitments', use: true, fixed: { asOf: '2026-09-30' } },
+        ]),
+      { timeout: 3000 },
+    );
+    // Another answer can still be typed, and the button stays where it was.
+    fireEvent.change(within(asked).getByLabelText('As of'), { target: { value: '2026-06-30' } });
+    expect(same).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('offers the values of a list for a word the list does not have', async () => {
     await open(STAND_IN_FILES.words);
     const asked = card('to-settle');
@@ -221,6 +250,8 @@ describe('What was read', () => {
     );
     await userEvent.click(screen.getByRole('option', { name: 'Contribution' }));
     await waitFor(() => expect(asked).toHaveTextContent('All settled'), { timeout: 3000 });
+    // Nothing waits for it any more, so that is no longer said.
+    expect(asked).not.toHaveTextContent('until you choose');
     // It says what was chosen, and can be chosen again.
     expect(within(asked).getByRole('combobox', { name: 'Type "Wire"' })).toHaveTextContent(
       'Contribution',

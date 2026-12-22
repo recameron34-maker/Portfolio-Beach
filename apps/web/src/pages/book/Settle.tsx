@@ -13,7 +13,7 @@ import { termsOf } from '../pipeline/pipeline.js';
 import { AnswerButtons } from './AnswerButtons.js';
 import { answersOfList, answersTo, listAsked, mayBeEmpty, saidAnswer } from './answers.js';
 import type { BookAnswer } from './answers.js';
-import { count, isPaper, partyWord, rowsText, sheetFindings } from './book.js';
+import { count, isPaper, partyWord, rowsText, sheetFindings, valueText } from './book.js';
 import type { NameItem, NeedItem } from './book.js';
 import {
   saidColumn,
@@ -125,8 +125,11 @@ function Question({
 /** Where the reader's words about a word of the file start to list the values it could be. */
 const VALUES_FOLLOW = [' Which is it: ', ' Which are they: '];
 
-/** The question about a word, without the list of values: the answer beside it offers those. */
-function wordsBeforeList(reason: string, domain: string): string {
+/**
+ * The question about a word, without the list of values: the answer beside it offers those. Until
+ * it is answered it says what becomes of the rows.
+ */
+function wordsBeforeList(reason: string, domain: string, answered: boolean): string {
   const [one = '', others = ''] = VALUES_FOLLOW;
   const at = Math.max(reason.indexOf(one), reason.indexOf(others));
   if (at < 0) return reason;
@@ -134,17 +137,21 @@ function wordsBeforeList(reason: string, domain: string): string {
   const then = mayBeEmpty(domain)
     ? `${several ? 'They are' : 'It is'} left empty until you choose.`
     : 'The rows wait until you choose.';
-  return `${reason.slice(0, at)} ${several ? 'Which are they' : 'Which is it'}? ${then}`;
+  const which = `${reason.slice(0, at)} ${several ? 'Which are they' : 'Which is it'}?`;
+  return answered ? which : `${which} ${then}`;
 }
 
 /** A fact typed or chosen once for a sheet. It is said as soon as it can be read. */
 function FactAnswer({
   field,
   said,
+  same,
   onSay,
 }: {
   field: BookField;
   said: string | null;
+  /** What the other rows of the sheet give for it, to take over in one press. */
+  same: string | undefined;
   onSay: (value: string | null) => void;
 }): ReactNode {
   const [typed, setTyped] = useState(said ?? '');
@@ -159,27 +166,40 @@ function FactAnswer({
     if ('value' in now && now.value !== said) onSay(now.value);
   };
   return (
-    <FluentField
-      label={field.label}
-      {...(done && 'problem' in read
-        ? { validationState: 'error' as const, validationMessage: read.problem }
-        : {})}
-    >
-      <FieldInput
-        field={field}
-        typed={typed}
-        names={party === undefined ? undefined : records.map((record) => nameOf(party, record))}
-        onTyped={(text) => {
-          setTyped(text);
-          setDone(false);
-          if (atOnce) give(text);
-        }}
-        onDone={(text) => {
-          setDone(true);
-          give(text);
-        }}
-      />
-    </FluentField>
+    <>
+      {same === undefined ? null : (
+        <AnswerButtons
+          label={`${field.label}, as the other rows have it`}
+          answers={[{ value: same, words: `The same: ${valueText(field, same, null)}` }]}
+          given={said ?? undefined}
+          onAnswer={() => {
+            setTyped(same);
+            give(same);
+          }}
+        />
+      )}
+      <FluentField
+        label={field.label}
+        {...(done && 'problem' in read
+          ? { validationState: 'error' as const, validationMessage: read.problem }
+          : {})}
+      >
+        <FieldInput
+          field={field}
+          typed={typed}
+          names={party === undefined ? undefined : records.map((record) => nameOf(party, record))}
+          onTyped={(text) => {
+            setTyped(text);
+            setDone(false);
+            if (atOnce) give(text);
+          }}
+          onDone={(text) => {
+            setDone(true);
+            give(text);
+          }}
+        />
+      </FluentField>
+    </>
   );
 }
 
@@ -339,6 +359,7 @@ function NeedQuestion({
           <FactAnswer
             field={field}
             said={said}
+            same={item.same}
             onSay={(value) => onSay((c) => sayFact(c, sheet, item.field, value))}
           />
         )}
@@ -378,7 +399,9 @@ function NeedQuestion({
           <strong>{item.label}</strong>.{' '}
         </>
       ) : null}
-      {domain === null || terms.length === 0 ? item.reason : wordsBeforeList(item.reason, domain)}
+      {domain === null || terms.length === 0
+        ? item.reason
+        : wordsBeforeList(item.reason, domain, answered)}
     </Question>
   );
 }

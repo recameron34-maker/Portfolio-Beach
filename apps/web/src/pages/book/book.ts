@@ -613,6 +613,8 @@ export interface NeedItem {
   reason: string;
   /** Set when the question is what this column holds, and not what the sheet does not say. */
   column?: string;
+  /** What the rows that do give it say, when that is one thing: the others may share it. */
+  same?: string;
 }
 
 /** What a sheet needs of the person: what the reading asks, and what these pages ask of a column. */
@@ -687,6 +689,18 @@ export type SettleItem = KindItem | NeedItem | NameItem;
 export const isUnknown = (sheet: Pick<BookSheet, 'use' | 'confidence'>): boolean =>
   !sheet.use && sheet.confidence === 'unsure';
 
+/** What every row of a sheet that gives a field says for it, or null when they differ or none does. */
+function sharedValue(rows: readonly BookRow[], sheet: string, field: string): string | null {
+  let shared: string | null = null;
+  for (const row of rows) {
+    const value = row.sheet === sheet ? (row.values[field] ?? null) : null;
+    if (value === null || value === shared) continue;
+    if (shared !== null) return null;
+    shared = value;
+  }
+  return shared;
+}
+
 const needKey = (sheet: string, { field, column }: SheetNeed): string =>
   column === undefined ? `need|${sheet}|${field}` : `column|${sheet}|${column}`;
 export const nameKey = (party: BookParty, name: string): string => `name|${party}|${name}`;
@@ -710,8 +724,16 @@ export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleIt
   for (const sheet of reading.sheets)
     if (isUnknown(sheet)) items.push({ is: 'kind', key: `kind|${sheet.name}`, sheet: sheet.name });
     else if (sheet.use)
-      for (const need of sheet.needs)
-        items.push({ is: 'need', key: needKey(sheet.name, need), sheet: sheet.name, ...need });
+      for (const need of sheet.needs) {
+        const same = sharedValue(reading.rows, sheet.name, need.field);
+        items.push({
+          is: 'need',
+          key: needKey(sheet.name, need),
+          sheet: sheet.name,
+          ...need,
+          ...(same === null ? {} : { same }),
+        });
+      }
   for (const row of reading.rows) {
     for (const { state, party, name, candidates } of row.links)
       if (state === 'near') ask({ party, name, candidates });
