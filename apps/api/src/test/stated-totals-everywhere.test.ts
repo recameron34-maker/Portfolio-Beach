@@ -736,3 +736,22 @@ describe("a deal's fit with the portfolio", () => {
     });
   });
 });
+
+describe('two positions of which nobody says what was received', () => {
+  it('are named together in one footnote of the weekly report', async () => {
+    // A later schedule of EV-003 gives what was paid in and leaves out what came back.
+    await takeAndApprove(bookAs(h, OUTSIDE), [
+      holding({
+        investmentNumber: 'EV-003',
+        company: 'Trial Cedar Logistics',
+        vehicle: ONE,
+        asOf: AS_OF,
+        paidIn: '6500000.00',
+      }),
+    ]);
+    const { footnotes } = weeklyReport.parse(await get('/reports/weekly'));
+    expect(footnotes).toContain(
+      'What was invested in EV-003 and EV-004 is the total of the latest schedule or capital account statement, with the payments recorded since. What was received from them is not on record, so their distributions and their gross MOIC are not calculable this quarter.',
+    );
+  });
+});
