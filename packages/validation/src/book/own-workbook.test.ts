@@ -46,7 +46,7 @@ function exampleOf({
     case 'currency':
       return ['USD', 'USD'];
     case 'email':
-      return ['jordan@sample-growth.example.com', 'jordan@sample-growth.example.com'];
+      return ['jordan@example.com', 'jordan@example.com'];
     case 'flag':
     case 'name':
     case 'text': {

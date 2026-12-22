@@ -106,6 +106,8 @@ interface RowLook {
 }
 
 const LONGEST_HEADING = 120;
+/** How far under a row of dates its first figure can stand: under a title and a blank row or two. */
+const ROWS_UNDER_DATES = 20;
 /** Beyond these rows a new table is only looked for where one could start, so a large sheet stays quick. */
 const ROWS_LOOKED_AT_WHOLE = 200;
 
@@ -147,7 +149,28 @@ class Sheet {
       if (isFigure(cell)) return null;
       cells.push({ column, ...this.read(cell.text) });
     }
-    return cells.length === 0 ? null : lookOf(cells);
+    if (cells.length === 0) return null;
+    const look = lookOf(cells);
+    if (look.periods < 2 || this.headsFigures(index, cells)) return look;
+    // Its dates are values like any other, and say nothing for a row of headings.
+    return lookOf(
+      cells.map((cell) => ({ ...cell, heading: { ...cell.heading, period: null, periods: null } })),
+    );
+  }
+
+  /** Whether the dates of a row stand over figures. Over other dates, or over nothing, they are a row's own values. */
+  private headsFigures(index: number, cells: readonly HeadingCell[]): boolean {
+    const dated = cells.filter(({ heading }) => heading.period !== null);
+    const until = Math.min(this.grid.rows.length, index + ROWS_UNDER_DATES);
+    for (let row = index + 1; row < until; row += 1) {
+      const under = dated.map(({ column }) => this.row(row)[column]).filter(isFilled);
+      if (under.length === 0) continue;
+      const dates = under.filter(
+        ({ kind, text }) => kind === 'date' || this.read(text).heading.period !== null,
+      );
+      return dates.length * 2 <= under.length;
+    }
+    return false;
   }
 }
 
@@ -537,10 +560,29 @@ function plainHeader(sheet: Sheet, row: number): Header {
   return { top: row, bottom: row, columns, score: 0, facts: false };
 }
 
+/** The rows under headings that only say them again, as each printed page does. */
+function headingsAgain(sheet: Sheet, { top, bottom }: Header): Set<number> {
+  const wordsOf = (row: number): string[] =>
+    sheet.row(row).map(({ text }) => text.trim().replace(/\s+/g, ' ').toLowerCase());
+  const headings: string[][] = [];
+  for (let row = top; row <= bottom; row += 1) headings.push(wordsOf(row));
+  const again = new Set<number>();
+  for (let row = bottom + 1; row < sheet.grid.rows.length; row += 1) {
+    const filled = sheet.filled(row);
+    // One word alone is a name as well as a heading, unless it is all the headings there are.
+    if (filled.length < Math.min(2, sheet.filled(bottom).length) || filled.length === 0) continue;
+    const words = wordsOf(row);
+    if (headings.some((own) => filled.every((column) => own[column] === words[column])))
+      again.add(row);
+  }
+  return again;
+}
+
 /** The table with its headings on one row for certain (zero-based), and all that is under it. */
 export function plainTable(grid: BookGrid, row: number): GridTable {
   const sheet = new Sheet(grid);
-  return tableOf(sheet, plainHeader(sheet, row), 0, grid.rows.length, new Set());
+  const header = plainHeader(sheet, row);
+  return tableOf(sheet, header, 0, grid.rows.length, headingsAgain(sheet, header));
 }
 
 /**
@@ -559,6 +601,6 @@ export function tableUnder(grid: BookGrid, row: number, top: number, end: number
     header,
     Math.min(top, header.top),
     Math.max(end, header.bottom + 1),
-    new Set(),
+    headingsAgain(sheet, header),
   );
 }

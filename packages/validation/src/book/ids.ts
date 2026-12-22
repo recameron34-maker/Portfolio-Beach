@@ -6,9 +6,8 @@ import type { NamedParty } from './headings.js';
 import { bookField, bookFieldsOf } from './kinds.js';
 import type { FileNames, IdOf } from './names.js';
 import type { ColumnUse, Recognition } from './recognize.js';
-import { inSentence, say } from './say.js';
+import { inSentence, say, upper } from './say.js';
 import type { GridTable, TableColumn } from './table.js';
-import { upper } from './table-facts.js';
 import { isGap } from './values.js';
 
 /*

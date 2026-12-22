@@ -111,6 +111,8 @@ const STATUS = new Set(
 );
 const NOTE =
   /^(?:[*\u2020\u2021]|\(\w{1,2}\)|\[\w{1,2}\]|(?:foot)?notes?\b|n\.b\.|nb\b|source\b|sources\b|disclaimer|confidential|unaudited|prepared\b|printed\b|page \d|as (?:of|at)\b|all (?:amounts|figures|values)\b|(?:amounts|figures|values) (?:are|in)\b|excludes?\b|excluding\b|includes?\b|including\b|see\b)/i;
+/** A line that calls itself a note, where every other line is a record. */
+const NAMED_NOTE = /^(?:(?:foot)?notes?|sources?|comments?|remarks?)\s*:/i;
 const LONGEST_HEADING = 80;
 
 /** Whether a text on a line of its own is a remark rather than a heading. */
@@ -237,10 +239,12 @@ class Sorter {
     const label = filled.find((column) => this.cell(row, column)?.kind === 'text');
     if (label === undefined) return { is: 'record' };
     const text = this.textOf(row, label);
-    if (this.input.plain)
+    if (this.input.plain) {
+      if (filled.length === 1 && NAMED_NOTE.test(text)) return { is: 'skip', reason: REASONS.note };
       return TOTAL.test(text) && restOfTotal(text) === ''
         ? { is: 'total', label: text, rest: '', sure: true }
         : { is: 'record' };
+    }
     const total = this.totalOf(row, label, text) ?? this.totalInside(row, label);
     if (total !== null) return total;
     return filled.length === 1 && !this.underMerge.has(row)

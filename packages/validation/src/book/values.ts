@@ -11,13 +11,13 @@ import {
 } from '@pb/calc';
 import { foldAccents } from '../linking.js';
 import { WORKBOOK_SIGNIFICANT_DIGITS, dateOfDayNumber, plainDecimalOf } from '../holdings/cells.js';
-import { bookCurrencyOf, currencyNamed } from './currencies.js';
+import { bookCurrencyOf, currencyNamed, currencyOfCell } from './currencies.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import { moneyWords } from './say.js';
-import { termOf, wordsOfList } from './terms.js';
-import type { TermLists } from './terms.js';
+import { listQuestion, questionOfOthers, termOf, wordsOfList } from './terms.js';
+import type { Term, TermLists } from './terms.js';
 
 /*
  * One cell to one canonical value, by the type of its field (decision 0041, D7). Nothing is
@@ -96,20 +96,33 @@ const tidy = (text: string): string =>
     .replace(/[\u2018\u2019\u02bc]/g, "'")
     .trim();
 
-/** What people write where there is nothing yet. */
+/** What people, and the programs that write files for them, put where there is nothing yet. */
 const GAP_WORDS = new Set(
   (
-    'n/a|na|n.a.|n.a|n/ a|nm|n.m.|n/m|n.m|tbd|tbc|t.b.d.|tba|none|null|not available|' +
-    'not applicable|not meaningful|not disclosed|not reported|undisclosed|pending|unknown|blank|' +
-    'to be determined|to be confirmed|n.d.|nd|#n/a'
+    'n/a|na|n.a.|n.a|n/ a|nm|n.m.|n/m|n.m|tbd|tbc|t.b.d.|tba|none|null|undisclosed|pending|' +
+    'unknown|blank|to be determined|to be confirmed|to follow|n.d.|nd|#n/a|#n/a n/a|nan|nat|' +
+    'undefined|missing|no data|no value|none given|none provided|none stated'
   ).split('|'),
 );
+const NOT_SAID =
+  /^not (?:yet )?(?:applicable|available|calculable|calculated|confirmed|determined|disclosed|found|given|known|listed|meaningful|provided|recorded|reported|shown|specified|stated)$/;
+const LONGEST_GAP = 50;
+/** Who does not say it, or where it is not: "by the GP", "in the source". */
+const BY_WHOM = / (?:by|in|from) (?:the |our |this )?[a-z]+$/;
 
-/** Whether a cell says there is nothing: a dash, dots, or one of the words, with or without a sign of money. */
+/** Whether words say that there is nothing: "TBD", "not provided", "not disclosed by the GP". */
+function sayNothing(words: string): boolean {
+  if (words.length > LONGEST_GAP) return false;
+  const key = words.toLowerCase();
+  if (GAP_WORDS.has(key)) return true;
+  const bare = key.replace(/^[([<]/, '').replace(/[)\]>.]$/, '');
+  return GAP_WORDS.has(bare) || NOT_SAID.test(bare.replace(BY_WHOM, ''));
+}
+
+/** Whether a cell says there is nothing: a dash, dots, or words for it, with or without a sign of money. */
 export function isGap(text: string): boolean {
   const bare = tidy(text);
-  if (/^[-.()\s?_*]*$/.test(bare)) return true;
-  if (GAP_WORDS.has(bare.toLowerCase())) return true;
+  if (/^[-.()\s?_*]*$/.test(bare) || sayNothing(bare)) return true;
   if (/\d/.test(bare)) return false;
   const beside = bare.replace(/[-()\s]/g, '');
   return beside.length < bare.length && bare.includes('-') && currencyNamed(beside) !== null;
@@ -225,7 +238,8 @@ function besideNumber(word: string): { currency?: string; unit?: Unit } | null {
  * currency, a unit, a percent sign or a multiple's x.
  */
 export function numberParts(source: string): NumberParts | null {
-  let text = tidy(source);
+  // A program can write out the mark a spreadsheet shows before a number kept as text.
+  let text = tidy(source).replace(/^'/, '');
   let dropped: string | null = null;
   for (let mark = footnoteMark(text); mark !== null; mark = footnoteMark(text)) {
     const rest = text.slice(0, text.length - mark.length).trimEnd();
@@ -254,7 +268,9 @@ export function numberParts(source: string): NumberParts | null {
   let brackets = 0;
   const take = (word: string): boolean => {
     const lower = word.toLowerCase();
-    if (/^(?:~|\u2248|c\.|ca\.?|circa|approx\.?|about|est\.?)$/.test(lower)) {
+    if (
+      /^(?:~|\u2248|c\.|ca\.?|circa|approx(?:\.|imately)?|about|est(?:\.|imated?)?)$/.test(lower)
+    ) {
       parts.about = true;
       return true;
     }
@@ -289,7 +305,12 @@ export function numberParts(source: string): NumberParts | null {
     if (sign === ')') brackets -= 1;
     else if (sign === '-' && !negative) negative = true;
     else if (sign === '%' && parts.suffix === null) parts.suffix = 'percent';
-    else if (sign !== '.' && sign !== ',') {
+    else if (sign === '(') {
+      const [whole = '', inside = ''] = /^\(([^()]*)\)/.exec(after) ?? [];
+      if (whole === '' || !take(inside.trim())) return null;
+      after = after.slice(whole.length).trimStart();
+      continue;
+    } else if (sign !== '.' && sign !== ',') {
       const run = /^[^\s()%-]+/.exec(after)?.[0];
       if (run === undefined) return null;
       const suffix = /^[x\u00d7]$/i.test(run)
@@ -422,7 +443,7 @@ function readAmount(cell: BookCell, style: ColumnStyle, signed: boolean): CellRe
       number = D(text).div(shown.dividedBy).toFixed();
   } else {
     if (isGap(text)) return GAP;
-    if (/^(?:nil|zero)$/i.test(text.trim())) return { value: '0.00', exact: '0' };
+    if (/^(?:nil|zero|- ?0 ?-)$/i.test(tidy(text))) return { value: '0.00', exact: '0' };
     const parts = kind === 'text' ? numberParts(text) : null;
     if (parts?.suffix !== null) {
       return problem(
@@ -874,7 +895,7 @@ function readCount({ text, kind }: BookCell): CellReading {
 function readCurrency({ text, kind }: BookCell, context: ValueContext): CellReading {
   if (kind === 'error') return errorCell(text);
   if (isGap(text)) return GAP;
-  const named = currencyNamed(text);
+  const named = currencyOfCell(text);
   if (named === null)
     return problem(
       'unknown_currency',
@@ -917,7 +938,8 @@ function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
 
 function readText({ text, kind }: BookCell): CellReading {
   if (kind === 'error') return errorCell(text);
-  if (isGap(text)) return GAP;
+  // Who did not say it is worth keeping where there is room for a remark.
+  if (isGap(text) && !BY_WHOM.test(tidy(text).toLowerCase())) return GAP;
   const whole = text.trim();
   if (whole.length <= LONGEST_TEXT) return { value: whole };
   return {
@@ -941,13 +963,23 @@ function readEmail({ text, kind }: BookCell): CellReading {
   return { value: address };
 }
 
+/** A value the list does not have, as the person said to read it. */
+function asSaid(what: string, term: Term | null): CellReading {
+  const message = `${what} is ${term === null ? 'left empty' : `read as ${term.label}`}, as you said.`;
+  return { value: term?.code ?? null, notes: [{ code: 'read_as', once: true, message }] };
+}
+
 function readTerm(field: BookField, { text, kind }: BookCell, context: ValueContext): CellReading {
   if (kind === 'error') return errorCell(text);
   if (isGap(text)) return GAP;
   const domain = field.domain ?? '';
+  const answer = context.answers?.get(listQuestion(domain, text) ?? '');
+  if (answer !== undefined) return asSaid(quoted(text), answer);
   const term = termOf(text, wordsOfList(context, domain));
   const list = context.lists.get(domain) ?? [];
   if (term === null) {
+    const others = context.answers?.get(questionOfOthers(domain));
+    if (others !== undefined) return asSaid('What is not on the list', others);
     const has =
       list.length === 0 ? '' : ` The list has: ${list.map(({ label }) => label).join(', ')}.`;
     return problem(

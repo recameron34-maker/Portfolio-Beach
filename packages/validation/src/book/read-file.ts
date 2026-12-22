@@ -1,27 +1,28 @@
 import type { BookFinding, BookSheet, BookSheetChoice } from '@pb/contracts';
+import { foldAccents } from '../linking.js';
 import { recognizeByFigure } from './by-figure.js';
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
 import { Details } from './details.js';
 import { entrySheetsOf } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
-import { EITHER_INVESTMENT, knownHeading, readHeading } from './headings.js';
-import { nameByContents } from './identity.js';
+import { knownHeading, readHeading } from './headings.js';
+import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
-import { BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { BOOK_KIND_SPECS } from './kinds.js';
 import { FileNames } from './names.js';
 import { columnOf, hiddenIn, readTable } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
 import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
-import { say } from './say.js';
+import { counted, say } from './say.js';
 import { factsAround, NO_FACTS, titlesOf } from './sheet-facts.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
 import { plainTable, tableUnder, tablesOf } from './table.js';
 import type { GridTable } from './table.js';
 import { recognizeByParty, recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
-import { isGap } from './values.js';
+import { Unlisted } from './unlisted.js';
 
 /*
  * A file to rows of the kinds (decision 0041, D7). Every sheet is looked at first, so that what
@@ -109,14 +110,59 @@ function draftsOf(grid: BookGrid, choices: ReadonlyMap<string, BookSheetChoice>)
   });
 }
 
+/** The runs of words in a name, the longest first: "Entry workbook-Cash flows (1)" has "Cash flows". */
+function namesWithin(name: string): string[] {
+  const words = name.split(/[^\p{L}\p{Nd}]+/u).filter((word) => word !== '');
+  return [3, 2, 1].flatMap((length) =>
+    words.flatMap((_, at) =>
+      at + length <= words.length ? [words.slice(at, at + length).join(' ')] : [],
+    ),
+  );
+}
+
+/** Whether a file is the entry workbook: by the sheets that explain it, or by three of its own. */
+const isWorkbook = (entries: ReadonlyMap<BookGrid, EntrySheet>): boolean =>
+  entries.size >= 3 || [...entries.values()].some(({ header }) => header === null);
+
+/**
+ * The sheets of the entry workbook. One named for more than its sheet ("Entry workbook - Cash
+ * flows (1).csv") is still that sheet by its headings, unless the file has the sheet itself.
+ */
+function entriesOf(
+  grids: readonly BookGrid[],
+  fileName: string,
+): ReadonlyMap<BookGrid, EntrySheet> {
+  const entries = new Map(entrySheetsOf(grids));
+  const only = grids.length === 1;
+  if (!only && !isWorkbook(entries)) return entries;
+  const taken = new Set([...entries.keys()].map(({ name }) => foldAccents(name.trim())));
+  for (const grid of grids) {
+    if (entries.has(grid)) continue;
+    // The one sheet of a file is often "Sheet1", and the file has the name.
+    const names = [grid.name, ...(only ? [fileName.replace(/\.[a-z]{2,5}$/i, '')] : [])];
+    for (const name of names.flatMap(namesWithin)) {
+      const [entry] = taken.has(foldAccents(name))
+        ? []
+        : entrySheetsOf([{ ...grid, name }]).values();
+      if (entry === undefined) continue;
+      entries.set(grid, entry);
+      taken.add(foldAccents(name));
+      break;
+    }
+  }
+  return entries;
+}
+
 /** A sheet of the portal's own workbook, unless a person says it is something else. */
 function entryDraft(
   grid: BookGrid,
   entry: EntrySheet | undefined,
   choice: BookSheetChoice | undefined,
 ): Draft[] | null {
-  if (entry === undefined || choice?.headerRow !== undefined) return null;
-  if (choice?.kind !== undefined && choice.kind !== entry.kind) return null;
+  if (entry === undefined) return null;
+  const { header, kind } = entry;
+  const isMoved = choice?.headerRow !== undefined && choice.headerRow - 1 !== header;
+  if (isMoved || (choice?.kind !== undefined && choice.kind !== kind)) return null;
   const table = entry.header === null ? null : plainTable(grid, entry.header);
   return [
     { name: grid.name, grid, table, titleRows: 0, choice, recognition: null, turned: null, entry },
@@ -141,31 +187,44 @@ function recognizeDraft(draft: Draft, context: SheetContext, names: FileNames): 
     byFigure?.recognition ?? recognizeWide(table, context) ?? recognize(table, context);
 }
 
+/**
+ * A sheet someone added to the entry workbook: what was summed up, left out or not sure. It is
+ * read only once a person says what it is, because the workbook's own sheets have its records.
+ */
+function keepApart(draft: Draft): void {
+  const { recognition, table, entry, choice } = draft;
+  if (recognition === null || table === null || entry !== undefined) return;
+  const { kind, use, finding } = recognition;
+  const isSettled = kind === null ? finding?.severity === 'note' : !use;
+  if (isSettled || choice?.kind !== undefined) return;
+  draft.turned = null;
+  const rows = counted(filledRows(table.grid, table.header + 1, table.end), 'row');
+  const looks = kind === null ? '' : BOOK_KIND_SPECS[kind].plural.toLowerCase();
+  draft.recognition =
+    kind === null
+      ? {
+          ...recognition,
+          confidence: 'sure',
+          finding: say(
+            'not_of_workbook',
+            'note',
+            `It is no sheet of the entry workbook and its headings are none this portal knows, so nothing on it is read. It holds ${rows}.`,
+          ),
+        }
+      : {
+          ...recognition,
+          use: false,
+          confidence: 'unsure',
+          finding: say(
+            'not_of_workbook',
+            'warning',
+            `It is no sheet of the entry workbook, and its rows look like ${looks}. Nothing on it is read until you say what they are.`,
+          ),
+        };
+}
+
 /** The table a sheet is read from. */
 const tableOf = ({ table, turned }: Draft): GridTable | null => turned?.table ?? table;
-
-/* ---- What one sheet tells another ---- */
-
-/** Names the records of a file from the columns that give them for certain. */
-function namesOf(drafts: readonly Draft[]): FileNames {
-  const names = new FileNames();
-  for (const draft of drafts) {
-    const { recognition } = draft;
-    const table = tableOf(draft);
-    const kind = recognition?.use === true ? recognition.kind : null;
-    if (table === null || recognition === null || kind === null) continue;
-    for (const { field, strength, column, either } of recognition.columns) {
-      const party = field === null ? undefined : bookField(kind, field)?.party;
-      if (party === undefined || (strength !== 'strong' && strength !== 'given')) continue;
-      if (either === true || EITHER_INVESTMENT.has(column.heading.key)) continue;
-      for (let row = table.header + 1; row < table.end; row += 1) {
-        const cell = table.grid.rows[row]?.[column.index];
-        if (cell?.kind === 'text' && !isGap(cell.text)) names.add(party, cell.text);
-      }
-    }
-  }
-  return names;
-}
 
 /* ---- Sheets that are not read ---- */
 
@@ -233,7 +292,8 @@ function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: B
   });
   if (choice?.use === false)
     return only(leftOut(draft, say('left_out', 'note', 'You left it out.')));
-  if (draft.entry?.reason != null) return only(leftOut(draft, draft.entry.reason));
+  const notTaken = draft.entry?.reason ?? null;
+  if (notTaken !== null) return only(leftOut(draft, notTaken));
   const own = file.isTemplate && choice?.kind === undefined;
   const notKept = own ? templateReason(draft.name, filledRows(draft.grid) - 1) : null;
   if (notKept !== null) return only(leftOut({ ...draft, recognition: null }, notKept));
@@ -304,9 +364,12 @@ function asDetails(sheet: BookSheet, details: Details, hasFigures: boolean): Boo
 export function readBookFile(input: BookReadInput): BookFileReading {
   const { fileName, grids, lists, bookCurrency, limits } = input;
   const choices = new Map((input.choices?.sheets ?? []).map((choice) => [choice.sheet, choice]));
-  const context = { lists, bookCurrency, terms: new Map() };
+  const words = { lists, terms: new Map() };
+  const unlisted = new Unlisted(words, choices.values());
+  const context = { ...words, bookCurrency, answers: unlisted.answers };
   const template = isTemplate(grids);
-  const entries = entrySheetsOf(grids);
+  const entries = entriesOf(grids, fileName);
+  const isEntryWorkbook = isWorkbook(entries);
   const drafts = grids.flatMap(
     (grid) =>
       entryDraft(grid, entries.get(grid), choices.get(grid.name)) ?? draftsOf(grid, choices),
@@ -320,24 +383,25 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     given: choice?.columns,
     choice,
   });
-  for (const draft of drafts) recognizeDraft(draft, contextOf(draft), new FileNames());
-  const names = namesOf(drafts);
-  learnIds(
-    names,
-    drafts.flatMap((draft) => {
-      const { recognition } = draft;
-      const table = tableOf(draft);
-      return table === null || recognition?.use !== true ? [] : [{ table, recognition }];
-    }),
-  );
+  for (const draft of drafts) {
+    recognizeDraft(draft, contextOf(draft), new FileNames());
+    if (isEntryWorkbook) keepApart(draft);
+  }
+  const known = drafts.flatMap((draft) => {
+    const { recognition } = draft;
+    const table = tableOf(draft);
+    return table === null || recognition?.use !== true ? [] : [{ table, recognition }];
+  });
+  const names = namesOf(known);
+  learnIds(names, known);
   for (const draft of drafts) {
     // A name alone over some figures is whose they are once another sheet lists it.
     if (draft.turned !== null) recognizeDraft(draft, contextOf(draft), names);
     const table = tableOf(draft);
     if (table === null || draft.recognition === null || draft.entry !== undefined) continue;
     const byParty = draft.choice?.kind === undefined ? recognizeByParty(table, names) : null;
-    draft.recognition =
-      byParty ?? linkIds(table, nameByContents(table, draft.recognition, names), names);
+    const named = nameByLists(table, nameByContents(table, draft.recognition, names), names);
+    draft.recognition = byParty ?? linkIds(table, named, names);
     if (template && draft.choice?.kind === undefined)
       draft.recognition = settled(draft.recognition);
   }
@@ -346,6 +410,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     fileName,
     names,
     details: new Details(),
+    unlisted,
     isTemplate: template,
     writing: together(
       drafts.flatMap((draft) => {
@@ -383,5 +448,5 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     const message = `The file has ${rows.length} rows to take in, and one file can have ${limits.maxRows}. Leave some sheets out, or split the file and add its parts one by one.`;
     return { sheets, rows: [], findings: [say('too_many_rows', 'error', message)] };
   }
-  return { sheets, rows, findings: [] };
+  return { sheets: unlisted.askUnder(sheets), rows, findings: [] };
 }

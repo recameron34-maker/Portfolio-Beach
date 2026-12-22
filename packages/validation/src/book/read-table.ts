@@ -23,12 +23,12 @@ import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
 import { rowText, sortRows } from './rows.js';
 import type { RecordRow, SortedRows } from './rows.js';
-import { counted, inSentence, listed, say, spans } from './say.js';
+import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { cellAt, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
-import { labelOf, takeFacts, upper } from './table-facts.js';
+import { labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { totalsOf } from './totals.js';
 import { PLAIN_STYLE, isGap, readCell } from './values.js';
@@ -150,6 +150,13 @@ export function noFigures(cells: readonly string[]): BookFinding {
 /** Why a row is set aside that has a gap wherever a figure could be. */
 export const NO_FIGURE_AT_ALL = 'It holds no figure at any date.';
 
+/** Where a cell stands and what it says. */
+interface Place {
+  at: string;
+  text: string;
+  row: number;
+}
+
 /** One value of a row, with the cell it came from. */
 interface Filled {
   field: BookField;
@@ -170,7 +177,10 @@ interface Draft {
 }
 
 class TableReader {
+  /** The columns that give each field, on some row at least. */
   private readonly fields = new Map<string, ReadColumn[]>();
+  /** Fields whose column gives nothing on any row, so that the sheet or the person can. */
+  private readonly unfilled = new Set<string>();
   private readonly findings: BookFinding[] = [];
   private readonly needs: BookSheet['needs'] = [];
   /** What the person said of every row. */
@@ -215,6 +225,10 @@ class TableReader {
     });
     this.days = [...new Set(this.read.columns.flatMap(({ use }) => use.of ?? []))];
     for (const column of this.read.columns) {
+      if (![...cellsUnder(table, column.use.column)].some(({ text }) => !isGap(text))) {
+        this.unfilled.add(column.field.key);
+        continue;
+      }
       const held = this.fields.get(column.field.key);
       if (held === undefined) this.fields.set(column.field.key, [column]);
       else held.push(column);
@@ -244,6 +258,8 @@ class TableReader {
     this.takeAround(sorted);
     const drafts = sorted.records.flatMap((record, i) => this.draftsOf(record, i));
     const currencies = this.settleCurrency(drafts);
+    this.askBlanks(drafts);
+    this.askTypes(drafts);
     for (const draft of drafts) this.sayMissing(draft);
     this.sayOnce();
     this.sayBlank();
@@ -492,8 +508,9 @@ class TableReader {
           : this.readOne(column, carried.cell);
       const value = reading?.value ?? null;
       const text = (carried?.cell ?? table.grid.rows[record.index]?.[index])?.text.trim() ?? '';
-      if (reading !== undefined) this.judge(reading, column, { at, text }, findings);
-      if (field.type === 'currency') currency = { code: value, cell: own };
+      if (reading !== undefined) this.judge(reading, column, { at, text, row }, findings);
+      if (field.type === 'currency' && this.fields.has(field.key))
+        currency = { code: value, cell: own };
       if (value !== null && isMoney(field)) {
         amounts.push(this.saidOf(column, record.index, at, reading));
         unsettledUnit ||= this.read.doubt !== null;
@@ -505,7 +522,8 @@ class TableReader {
       const field = bookField(this.input.kind, key);
       if (field === undefined || this.fields.has(key)) continue;
       const typed: BookCell = { text, kind: 'text', percent: false };
-      const { value } = readCell(field, typed, PLAIN_STYLE, this.input.file);
+      const { value, problem } = readCell(field, typed, PLAIN_STYLE, this.input.file);
+      if (problem !== undefined) this.hold(problem, field, { at: cell, text, row }, findings);
       values.set(key, { field, value, cell });
     }
     this.fillDetails(values, record, findings);
@@ -615,17 +633,29 @@ class TableReader {
     };
   }
 
+  /** Puts with a row what keeps one of its cells from being read. */
+  private hold(
+    { code, message }: Said,
+    field: BookField,
+    { at, text, row }: Place,
+    findings: BookFinding[],
+  ): void {
+    findings.push(say(code, this.weightOf(field), message, field.key, at));
+    if (code === 'unknown_term')
+      this.input.file.unlisted.meet(field, text, this.input.table.name, row);
+  }
+
   /** Files what reading a cell gave to say: with the row, once for the column, or as a question. */
   private judge(
     reading: CellReading,
     column: ReadColumn,
-    { at: cell, text }: { at: string; text: string },
+    place: Place,
     findings: BookFinding[],
   ): void {
     const { field } = column;
     const { problem, question, notes } = reading;
-    if (problem !== undefined)
-      findings.push(say(problem.code, this.weightOf(field), problem.message, field.key, cell));
+    const { at: cell, text } = place;
+    if (problem !== undefined) this.hold(problem, field, place, findings);
     if (question !== undefined) {
       const { label, could } = ASKED[question];
       const reason = `Cell ${cell} says "${text}", ${could}, and nothing in the file settles it.`;
@@ -673,7 +703,8 @@ class TableReader {
 
   private fillFact(values: Map<string, Filled>, key: string, value: string): void {
     const field = bookField(this.input.kind, key);
-    if (field !== undefined && !values.has(key)) values.set(key, { field, value, cell: null });
+    const isOpen = !values.has(key) || (this.unfilled.has(key) && !this.fields.has(key));
+    if (field !== undefined && isOpen) values.set(key, { field, value, cell: null });
   }
 
   private overrule(values: Map<string, Filled>, key: string, value: string): void {
@@ -762,6 +793,55 @@ class TableReader {
   }
 
   /* ---- What a row lacks ---- */
+
+  /** What a column gives on some rows, always the same, and not on others is asked once for them all. */
+  private askBlanks(drafts: readonly Draft[]): void {
+    const { kind, table } = this.input;
+    for (const { key, label, type, party, required } of BOOK_KIND_SPECS[kind].fields) {
+      const [column] = this.fields.get(key) ?? [];
+      const canBeShared =
+        key === DAY_OF[kind] ||
+        type === 'term' ||
+        (party !== undefined && !IDENTITY[kind].includes(key));
+      if (required !== true || column === undefined || !canBeShared || this.given.has(key))
+        continue;
+      const said = new Map<string, Draft[]>();
+      for (const draft of drafts) {
+        const value = draft.values.get(key)?.value ?? null;
+        // A cell that could not be read is no blank, and says so itself.
+        if (value === null && draft.findings.some(({ field }) => field === key)) continue;
+        const same = said.get(value ?? '');
+        if (same === undefined) said.set(value ?? '', [draft]);
+        else same.push(draft);
+      }
+      const { length: blank } = said.get('') ?? [];
+      const [[, filled = []] = [], ...others] = [...said].filter(([value]) => value !== '');
+      const [first] = filled;
+      if (blank === 0 || first === undefined || others.length > 0) continue;
+      const text = table.grid.rows[first.index]?.[column.index]?.text.trim() ?? '';
+      const where = filled.length === 1 ? `row ${first.row}` : counted(filled.length, 'row');
+      const them = blank === 1 ? 'it' : 'them';
+      this.need(
+        key,
+        label,
+        `${upper(columnWords(column.use.column))} says "${text}" on ${where} and is blank on ${counted(blank, 'row')}. Is it the same for ${them}?`,
+      );
+    }
+  }
+
+  /** Money goes in or comes back by its type, or by its sign where some amounts have one. */
+  private askTypes(drafts: readonly Draft[]): void {
+    if (this.input.kind !== 'cash_flow' || this.fields.has('flowType')) return;
+    const untyped = drafts.flatMap(({ values }) =>
+      (values.get('flowType')?.value ?? null) === null ? (values.get('amount')?.value ?? []) : [],
+    );
+    if (untyped.length === 0 || untyped.some((amount) => D(amount).isNegative())) return;
+    this.need(
+      'flowType',
+      labelOf('cash_flow', 'flowType').replace(/^t/, 'T'),
+      'No column gives it and no amount is negative, so nothing tells money paid in from money that came back. Give it here if it is one for them all.',
+    );
+  }
 
   private sayMissing({ row, index, values, findings }: Draft): void {
     const { kind, table } = this.input;

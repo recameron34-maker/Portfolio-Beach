@@ -117,10 +117,60 @@ describe('amounts', () => {
       '...',
       'none',
       '\u20ac\u2014',
+      // What a program writes for nothing, and what people write of a source that does not say.
+      'NaN',
+      'NaT',
+      '<NA>',
+      'undefined',
+      '#N/A N/A',
+      '(blank)',
+      '[none]',
+      'Not provided',
+      'not stated.',
+      'Not given',
+      'not specified',
+      'Not yet available',
+      'not found in the source',
+      'Not disclosed by the GP',
+      'No data',
+      'none given',
+      'missing',
+      'to follow',
     ];
     for (const text of gaps) {
       expect(read('signed', text), JSON.stringify(text)).toEqual({ value: null });
     }
+    // A remark that says who does not say is kept where the record keeps remarks.
+    expect(value('text', 'Not disclosed by the GP')).toBe('Not disclosed by the GP');
+    expect(value('text', 'Not provided')).toBeNull();
+    expect(value('name', 'Missing Link Holdings')).toBe('Missing Link Holdings');
+    expect(value('signed', '-0-')).toBe('0.00');
+  });
+
+  it('reads a figure with a word in brackets, or marked as text', () => {
+    const about = (text: string): CellReading['notes'] => [
+      {
+        code: 'approximate',
+        message: `"${text}" is written as an approximate figure, and is read as it stands.`,
+      },
+    ];
+    for (const text of ['12.5M (est.)', '12.5M (approx.)', '$12.5M estimated'])
+      expect(read('signed', text), text).toEqual({
+        value: '12500000.00',
+        exact: '12500000',
+        ...(text.startsWith('$') ? { currency: '$' } : {}),
+        notes: about(text),
+      });
+    expect(read('signed', '12,500,000 (EUR)')).toMatchObject({
+      value: '12500000.00',
+      currency: 'EUR',
+    });
+    expect(value('signed', '(12.5M) (est.)')).toBe('-12500000.00');
+    expect(read('signed', '12.5M (net of fees)').problem?.code).toBe('not_amount');
+    // The mark a spreadsheet shows before a cell held as text, written out by a program.
+    expect(value('signed', "'12500000")).toBe('12500000.00');
+    expect(value('percent', "'12.5%")).toBe('0.125');
+    expect(value('date', "'2026-09-30")).toBe('2026-09-30');
   });
 
   it('says what a cell holds when it is not an amount, and leaves the figure a gap', () => {
@@ -555,6 +605,21 @@ describe('the other types', () => {
     expect(
       ['usd', '\u20ac', '$', 'US Dollars', 'Euro', ' GBP '].map((t) => value('currency', t)),
     ).toEqual(['USD', 'EUR', 'USD', 'USD', 'EUR', 'GBP']);
+    expect(
+      [
+        'USD ($)',
+        'US Dollar (USD)',
+        'GBP - British pound',
+        'EUR / \u20ac',
+        '$ USD',
+        'British pound',
+        'Swedish krona',
+        'Canadian Dollar',
+      ].map((t) => value('currency', t)),
+    ).toEqual(['USD', 'USD', 'GBP', 'EUR', 'USD', 'GBP', 'SEK', 'CAD']);
+    // Two currencies, or a unit beside one: which is meant is not this cell's to settle.
+    for (const text of ['USD/EUR', 'USD M', 'Local'])
+      expect(read('currency', text).problem?.code, text).toBe('unknown_currency');
     expect(read('currency', 'XQZ').problem).toEqual({
       code: 'unknown_currency',
       message:
@@ -615,6 +680,7 @@ describe('coded values', () => {
       ['holding', 'dealType', 'cv_single_asset', 'deal_type.cv_single_asset'],
       ['holding', 'dealType', 'deal_type.private_credit', 'deal_type.private_credit'],
       ['holding', 'dealType', 'Continuation Fund', 'deal_type.cv_single_asset'],
+      ['holding', 'dealType', 'Direct co-invest', 'deal_type.co_invest_equity'],
       ['holding', 'dealType', 'Fund Investment', 'deal_type.primary_fund'],
       ['holding', 'sector', 'Tech', 'sector.software'],
       ['holding', 'sector', 'Technology / Software', 'sector.software'],
