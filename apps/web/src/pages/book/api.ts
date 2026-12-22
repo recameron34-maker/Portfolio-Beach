@@ -116,9 +116,9 @@ export function everyRecordQuery(kind: BookKind) {
  * A change of the book is a change of every figure in the portal, and of what the files still
  * waiting on Add files are compared with, so everything on screen is asked for again.
  */
-function useBookWrite<V>(
-  write: (value: V) => Promise<BookFile>,
-): UseMutationResult<BookFile, Error, V> {
+export function useBookWrite<V, R>(
+  write: (value: V) => Promise<R>,
+): UseMutationResult<R, Error, V> {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: write,
@@ -134,5 +134,12 @@ export interface FileCommand {
   id: string;
   body: BookCommandBody;
 }
-export const useFileCommand = (): UseMutationResult<BookFile, Error, FileCommand> =>
-  useBookWrite(({ id, body }: FileCommand) => commandBook(id, body));
+/** The answer is the file as it now stands, so its page shows it at once and offers nothing twice. */
+export function useFileCommand(): UseMutationResult<BookFile, Error, FileCommand> {
+  const queryClient = useQueryClient();
+  return useBookWrite(async ({ id, body }: FileCommand) => {
+    const file = await commandBook(id, body);
+    queryClient.setQueryData(bookFileQuery(id).queryKey, file);
+    return file;
+  });
+}

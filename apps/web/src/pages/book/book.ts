@@ -1,6 +1,8 @@
 import type {
   BookChange,
+  BookChoices,
   BookColumn,
+  BookCommandBody,
   BookCounts,
   BookEffect,
   BookFinding,
@@ -21,10 +23,10 @@ import type { Tone } from '../../components/ui.js';
 import {
   formatDate,
   formatUsdExact,
+  groupThousands,
   joinList,
   labelOf,
   MISSING,
-  plural,
 } from '../../lib/format.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
 
@@ -46,6 +48,10 @@ export const BOOK_ROLES = {
   read: rolesOf('POST', '/book/readings', ['operations', 'deal_team']),
   /** Take a file in. */
   take: rolesOf('POST', '/book/files', ['operations']),
+  /** Open a file taken in. */
+  open: rolesOf('GET', '/book/files/{id}', ['operations', 'deal_team']),
+  /** See which files were taken in. */
+  list: rolesOf('GET', '/intake/files', ['operations', 'deal_team', 'approver', 'auditor']),
   /** Add the rows of a file taken in to the book, or turn them down. */
   decide: rolesOf('POST', '/book/files/{id}/commands', ['operations', 'deal_team', 'approver']),
   /** Add or change one record in a form. */
@@ -57,6 +63,8 @@ export const BOOK_ROLES = {
     'approver',
     'auditor',
   ]),
+  /** Turn down a row that was never settled (docs/18 section 2). */
+  turnDownUnsettled: ['operations'],
   /** Change a value that is locked (decision 0041, D9). */
   unlock: ['approver'],
 } as const;
@@ -68,10 +76,22 @@ export const canUse = (roles: readonly string[], what: keyof typeof BOOK_ROLES):
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
 
+/** A count as a person reads it: 2,000. */
+export const count = (n: number): string => groupThousands(String(n));
+
+/** A sentence with its period, whether it came with one or not. */
+export function sentence(text: string): string {
+  const words = text.trim();
+  return words === '' || /[.!?]$/.test(words) ? words : `${words}.`;
+}
+
+/** "1 row", "2,000 rows". */
+export const rowsText = (n: number): string => `${count(n)} ${n === 1 ? 'row' : 'rows'}`;
+
 /** "1 holding", "3 fund commitments", in the middle of a sentence. */
 export function countOf(kind: BookKind, n: number): string {
   const { label, plural: many } = BOOK_KIND_SPECS[kind];
-  return `${n} ${lowerFirst(n === 1 ? label : many)}`;
+  return `${count(n)} ${lowerFirst(n === 1 ? label : many)}`;
 }
 
 /** What a file of one kind is called; a kind not listed is called by its plural. */
@@ -103,7 +123,7 @@ const PARTY_WORDS: Readonly<Record<BookParty, readonly [string, string]>> = {
 
 export const partyWord = (party: BookParty): string => PARTY_WORDS[party][0];
 export const partyCount = (party: BookParty, n: number): string =>
-  `${n} ${PARTY_WORDS[party][n === 1 ? 0 : 1]}`;
+  `${count(n)} ${PARTY_WORDS[party][n === 1 ? 0 : 1]}`;
 
 export const SCALE_WORDS: Readonly<Record<BookScale, string>> = {
   '1': 'As written',
@@ -126,32 +146,40 @@ export const EFFECT_TONES: Readonly<Record<BookEffect, Tone>> = {
   unchanged: 'neutral',
 };
 
-/** What has become of a row of a file taken in. */
-export const STATUS_WORDS: Readonly<Record<BookRow['status'], string>> = {
-  new: 'Waiting',
-  validated: 'Waiting',
-  flagged: 'To settle',
-  approved: 'Approved',
-  promoted: 'Added',
-  rejected: 'Turned down',
+/** Where a row of a file taken in stands. */
+export type Standing = 'added' | 'on_record' | 'waiting' | 'to_settle' | 'turned_down';
+
+/** A row that says what is on record already adds nothing, whether it was approved with the rest or waits. */
+export function standingOf(row: Pick<BookRow, 'status' | 'effect'>): Standing {
+  if (row.status === 'rejected') return 'turned_down';
+  if (row.status === 'flagged') return 'to_settle';
+  if (row.effect === 'unchanged') return 'on_record';
+  return row.status === 'promoted' ? 'added' : 'waiting';
+}
+
+export const STANDING_WORDS: Readonly<Record<Standing, string>> = {
+  added: 'Added',
+  on_record: 'On record',
+  waiting: 'Waiting',
+  to_settle: 'To settle',
+  turned_down: 'Turned down',
 };
 
-export const STATUS_TONES: Readonly<Record<BookRow['status'], Tone>> = {
-  new: 'watch',
-  validated: 'watch',
-  flagged: 'bad',
-  approved: 'neutral',
-  promoted: 'good',
-  rejected: 'neutral',
+export const STANDING_TONES: Readonly<Record<Standing, Tone>> = {
+  added: 'good',
+  on_record: 'neutral',
+  waiting: 'watch',
+  to_settle: 'bad',
+  turned_down: 'neutral',
 };
 
 /** "38 new, 3 changed, 1 to settle": what there is, and never a zero. */
 export function countsWords(counts: BookCounts): string {
   const parts = [
-    counts.new > 0 ? `${counts.new} new` : '',
-    counts.changed > 0 ? `${counts.changed} changed` : '',
-    counts.unchanged > 0 ? `${counts.unchanged} already on record` : '',
-    counts.problem > 0 ? `${counts.problem} to settle` : '',
+    counts.new > 0 ? `${count(counts.new)} new` : '',
+    counts.changed > 0 ? `${count(counts.changed)} changed` : '',
+    counts.unchanged > 0 ? `${count(counts.unchanged)} already on record` : '',
+    counts.problem > 0 ? `${count(counts.problem)} to settle` : '',
   ].filter((part) => part !== '');
   return parts.join(', ');
 }
@@ -179,9 +207,12 @@ export function whatItIs(sheets: readonly BookSheet[]): string {
 
 /** "Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle." */
 export function readingSentence(reading: Pick<BookReading, 'sheets' | 'rows' | 'counts'>): string {
-  if (reading.rows.length === 0) return 'No row of this file could be read as a record.';
+  if (reading.rows.length === 0)
+    return reading.sheets.some(isUnknown)
+      ? 'Say what its rows are, and they are read.'
+      : 'No row of this file could be read as a record.';
   const { counts } = reading;
-  const rows = plural(reading.rows.length, 'row');
+  const rows = rowsText(reading.rows.length);
   if (counts.unchanged === reading.rows.length)
     return `${whatItIs(reading.sheets)}, ${rows}: ${
       reading.rows.length === 1 ? 'it is' : 'all of them are'
@@ -189,30 +220,37 @@ export function readingSentence(reading: Pick<BookReading, 'sheets' | 'rows' | '
   return `${whatItIs(reading.sheets)}, ${rows}: ${countsWords(counts)}.`;
 }
 
-/** What has been done with a file taken in, from its counts: "41 added, 1 to settle". */
-export function takenWords(counts: IntakeCounts): string {
-  const waiting = counts.new + counts.validated + counts.approved;
+/** What became of the rows of a file taken in: "41 added, 1 to settle". */
+export function takenWords(rows: readonly Pick<BookRow, 'status' | 'effect'>[]): string {
+  const many = { added: 0, on_record: 0, waiting: 0, to_settle: 0, turned_down: 0 };
+  for (const row of rows) many[standingOf(row)] += 1;
   const parts = [
-    counts.promoted > 0 ? `${counts.promoted} added` : '',
-    waiting > 0 ? `${waiting} waiting` : '',
-    counts.flagged > 0 ? `${counts.flagged} to settle` : '',
-    counts.rejected > 0 ? `${counts.rejected} turned down` : '',
+    many.added > 0 ? `${count(many.added)} added` : '',
+    many.on_record > 0 ? `${count(many.on_record)} already on record` : '',
+    many.waiting > 0 ? `${count(many.waiting)} waiting` : '',
+    many.to_settle > 0 ? `${count(many.to_settle)} to settle` : '',
+    many.turned_down > 0 ? `${count(many.turned_down)} turned down` : '',
   ].filter((part) => part !== '');
   return parts.length === 0 ? 'No rows' : parts.join(', ');
 }
 
-/** The counts of a file taken in, from its rows. */
-export function statusCounts(rows: readonly Pick<BookRow, 'status'>[]): IntakeCounts {
-  const counts: IntakeCounts = {
-    new: 0,
-    validated: 0,
-    flagged: 0,
-    approved: 0,
-    rejected: 0,
-    promoted: 0,
-  };
-  for (const row of rows) counts[row.status] += 1;
-  return counts;
+/**
+ * What is left to do with a file, from the counts of the list alone. They cannot tell a row that
+ * was added from one that was on record already, so the list says no number for what is done.
+ */
+export function leftWords(counts: IntakeCounts): { words: string; tone: Tone } {
+  const waiting = counts.new + counts.validated + counts.approved;
+  const open = [
+    waiting > 0 ? `${count(waiting)} waiting` : '',
+    counts.flagged > 0 ? `${count(counts.flagged)} to settle` : '',
+  ].filter((part) => part !== '');
+  if (open.length > 0) return { words: open.join(', '), tone: 'watch' };
+  if (counts.promoted > 0)
+    return {
+      words: counts.rejected > 0 ? `Added, ${count(counts.rejected)} turned down` : 'Added',
+      tone: 'good',
+    };
+  return { words: counts.rejected > 0 ? 'Turned down' : 'No rows', tone: 'neutral' };
 }
 
 /* ---- Values as a person reads them ---- */
@@ -297,8 +335,8 @@ export function changeText(
   return { before: valueText(field, before, currency), after: valueText(field, after, currency) };
 }
 
-/** What a new row of each kind is told by, in one line: the figures and dates a person looks for first. */
-const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
+/** What a row of each kind is told by: the figures and dates a person looks for first, a column each. */
+export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   holding: ['asOf', 'cost', 'paidIn', 'distributions', 'value'],
   commitment: ['committed', 'paidIn', 'value', 'asOf'],
   cash_flow: [
@@ -368,6 +406,30 @@ export function cellOf(
 export const fixedFrom = (sheet: BookSheet | undefined, field: string): string | null =>
   sheet?.fixed.find((fact) => fact.field === field)?.from ?? null;
 
+/** What the reader says of a column: a finding on the cell of its heading ("H4"), not on a figure under it. */
+export const columnFinding = (sheet: BookSheet, letter: string): BookFinding | undefined =>
+  sheet.findings.find(({ cell }) => {
+    const row = cell?.startsWith(letter) === true ? cell.slice(letter.length) : '';
+    return /^\d+$/.test(row) && Number(row) <= (sheet.headerRow ?? 0);
+  });
+
+/** What the reader says of a sheet that is not about one of its columns. */
+export const sheetFindings = (sheet: BookSheet): BookFinding[] =>
+  sheet.findings.filter(
+    (finding) => !sheet.columns.some((column) => columnFinding(sheet, column.letter) === finding),
+  );
+
+/** The currency every amount of a sheet is in, when the sheet has one for all of them. */
+export const sheetCurrency = (sheet: BookSheet): string | null =>
+  sheet.fixed.find((fact) => fact.field === 'currency')?.value ?? null;
+
+/** Totals a file states that its rows do not add up to: a row was missed, or the file is wrong. */
+export const totalsApart = (sheets: readonly BookSheet[]): number =>
+  sheets
+    .filter((sheet) => sheet.use)
+    .flatMap((sheet) => sheet.totals)
+    .filter((total) => !total.agrees).length;
+
 /* ---- What is asked of the person ---- */
 
 export interface NeedItem {
@@ -387,17 +449,31 @@ export interface NameItem {
   candidates: BookLink['candidates'];
 }
 
-export type SettleItem = NeedItem | NameItem;
+/** What the rows of a sheet are, when its headings do not tell: nothing of it is read until then. */
+export interface KindItem {
+  is: 'kind';
+  key: string;
+  sheet: string;
+}
+
+export type SettleItem = KindItem | NeedItem | NameItem;
+
+const isUnknown = (sheet: Pick<BookSheet, 'use' | 'confidence'>): boolean =>
+  !sheet.use && sheet.confidence === 'unsure';
 
 const needKey = (sheet: string, field: string): string => `need|${sheet}|${field}`;
 export const nameKey = (party: BookParty, name: string): string => `name|${party}|${name}`;
 
-/** What a reading asks: each fact a sheet needs, then each name that is close to another, once. */
+/**
+ * What a reading asks: what the rows of a sheet are and each fact a sheet needs, sheet by sheet,
+ * then each name that is close to another, once.
+ */
 export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleItem[] {
   const items: SettleItem[] = [];
   const seen = new Set<string>();
   for (const sheet of reading.sheets)
-    if (sheet.use)
+    if (isUnknown(sheet)) items.push({ is: 'kind', key: `kind|${sheet.name}`, sheet: sheet.name });
+    else if (sheet.use)
       for (const need of sheet.needs)
         items.push({
           is: 'need',
@@ -448,10 +524,17 @@ export function hasOwnProblem(row: BookRow, sheets: readonly BookSheet[]): boole
   return own || !asked;
 }
 
+/** Whether the person left a sheet out themselves: then nothing is asked about it any more. */
+export const isSheetLeftOut = (choices: BookChoices, sheet: string): boolean =>
+  choices.sheets?.find((one) => one.sheet === sheet)?.use === false;
+
 /** How many things a file still needs of the person, as its line says it: "2 things to settle". */
-export function thingsToSettle(reading: BookReading): number {
+export function thingsToSettle(reading: BookReading, choices: BookChoices): number {
   const rows = reading.rows.filter((row) => hasOwnProblem(row, reading.sheets)).length;
-  return askedBy(reading).length + (rows > 0 ? 1 : 0);
+  const asked = askedBy(reading).filter(
+    (item) => item.is !== 'kind' || !isSheetLeftOut(choices, item.sheet),
+  );
+  return asked.length + (rows > 0 ? 1 : 0);
 }
 
 /* ---- What can be added ---- */
@@ -486,6 +569,41 @@ export function addable(rows: readonly BookRow[], roles: readonly string[]): Add
   }
   return out;
 }
+
+/** A row of a file taken in that nobody has decided on yet and that can be added as it is. */
+export const isWaiting = (row: Pick<BookRow, 'status'>): boolean =>
+  row.status === 'new' || row.status === 'validated';
+
+const idsOf = (rows: readonly BookRow[]): string[] =>
+  rows.flatMap((row) => (row.id === null ? [] : [row.id]));
+
+/**
+ * What adds every waiting row of a file taken in that this person may add. The rows are named only
+ * when some must stay for an approver; one that is on record already is closed with the others.
+ */
+export function approveBody(
+  rows: readonly BookRow[],
+  roles: readonly string[],
+  reason?: string,
+): BookCommandBody {
+  const { rows: ready, unchanged, forApprover } = addable(rows.filter(isWaiting), roles);
+  const named = new Set([...ready, ...unchanged]);
+  return {
+    command: 'approve',
+    ...(forApprover.length === 0 ? {} : { rowIds: idsOf(rows.filter((row) => named.has(row))) }),
+    ...(reason === undefined ? {} : { reason }),
+  };
+}
+
+/** The open rows of a file taken in that this person may turn down: a row to settle, only operations. */
+export const turnedDownBy = (rows: readonly BookRow[], roles: readonly string[]): BookRow[] =>
+  canUse(roles, 'decide')
+    ? rows.filter(
+        (row) =>
+          (isWaiting(row) && row.effect !== 'unchanged') ||
+          (row.status === 'flagged' && canUse(roles, 'turnDownUnsettled')),
+      )
+    : [];
 
 /** Records that will be opened, by sort, in the order a book is filled. */
 export function openedByParty(

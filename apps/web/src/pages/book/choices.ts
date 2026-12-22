@@ -120,6 +120,16 @@ export function sayName(
 export const saidFact = (choices: BookChoices, sheet: string, field: string): string | null =>
   choices.sheets?.find((one) => one.sheet === sheet)?.fixed?.[field] ?? null;
 
+/** The column the person said holds a field, or null when they said none. */
+export const saidColumn = (choices: BookChoices, sheet: string, field: string): string | null =>
+  Object.entries(choices.sheets?.find((one) => one.sheet === sheet)?.columns ?? {}).find(
+    ([, held]) => held === field,
+  )?.[0] ?? null;
+
+/** The kind of record the person said the rows of a sheet are. */
+export const saidKind = (choices: BookChoices, sheet: string): BookKind | null =>
+  choices.sheets?.find((one) => one.sheet === sheet)?.kind ?? null;
+
 /** What was said about a name: the record, null for a new one, or undefined when nothing was. */
 export const saidName = (
   choices: BookChoices,

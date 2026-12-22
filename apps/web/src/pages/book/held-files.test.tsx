@@ -206,12 +206,24 @@ describe('files held in the page', () => {
     if (one === undefined || two === undefined) throw new Error('two files are held');
     expect(bodyOf(one, {})?.contentBase64).toBe(btoa(`the content of ${STAND_IN_FILES.holdings}`));
     act(() => letGo(one.key));
-    act(() => markTaken(two.key, { fileId: 'x', words: '200 rows added' }));
+    act(() => markTaken(two.key, { fileId: 'x', words: '198 added' }, false));
     expect([bodyOf(one, {}), bodyOf(two, {})]).toEqual([null, null]);
     expect(held.files.map((file) => [file.name, file.status, file.reading])).toEqual([
       [STAND_IN_FILES.flows, 'taken', null],
     ]);
     expect(Object.keys(window.sessionStorage)).toEqual(['pb.credential']);
     expect(Object.keys(window.localStorage)).toEqual([]);
+  });
+
+  it('keeps a file that was taken in with rows left to settle, so they can be settled and added', async () => {
+    show();
+    drop(fileNamed(STAND_IN_FILES.holdings));
+    await waitFor(() => expect(held.files[0]?.reading?.rows).toHaveLength(42));
+    const file = held.files[0];
+    if (file === undefined) throw new Error('a file is held');
+    act(() => markTaken(file.key, { fileId: 'x', words: '41 added, 1 to settle' }, true));
+    expect(held.files[0]).toMatchObject({ status: 'held', taken: { fileId: 'x' } });
+    expect(bodyOf(file, {})).not.toBeNull();
+    expect(held.files[0]?.asked).toHaveLength(1);
   });
 });

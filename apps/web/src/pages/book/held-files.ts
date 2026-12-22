@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
-import type { BookChoices, BookFile, BookReading } from '@pb/contracts';
+import type { BookChoices, BookReading } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
 import { getCredential } from '../../app/session.js';
@@ -19,6 +19,7 @@ import type { SettleItem } from './book.js';
 /** What became of a file that was taken in from here. */
 export interface TakenIn {
   fileId: string;
+  /** "41 added, 1 to settle". */
   words: string;
 }
 
@@ -27,15 +28,17 @@ export interface HeldFile {
   name: string;
   /**
    * opening: its bytes are being read. held: the API reads it. pdf: a document, which waits for
-   * the reader of documents. refused: not sent, and `problem` says why. taken: taken in.
+   * the reader of documents. same: a second copy of a file already held. refused: not sent, and
+   * `problem` says why. taken: taken in.
    */
-  status: 'opening' | 'held' | 'pdf' | 'refused' | 'taken';
+  status: 'opening' | 'held' | 'pdf' | 'same' | 'refused' | 'taken';
   problem: string | null;
   choices: BookChoices;
   /** Everything the file has asked, in the order it did, so an answered question keeps its place. */
   asked: readonly SettleItem[];
   /** The last reading, shown while the file is read again. */
   reading: BookReading | null;
+  /** Set on a file still held as well, when it was taken in with rows left to settle. */
   taken: TakenIn | null;
 }
 
@@ -108,7 +111,7 @@ async function hold(file: File): Promise<void> {
     );
     if (same !== undefined) {
       const problem = `It is the same file as ${same.name}, which is on this page already.`;
-      change(key, { status: 'refused', problem });
+      change(key, { status: 'same', problem });
       return;
     }
     // Removed while it was being opened: nothing of it is kept.
@@ -118,7 +121,8 @@ async function hold(file: File): Promise<void> {
   } catch {
     change(key, {
       status: 'refused',
-      problem: 'It could not be opened. Close it in other programs and add it again.',
+      problem:
+        'It could not be opened. If it is a folder, add the files in it. If it is open in another program, close it there and add it again.',
     });
   }
 }
@@ -139,15 +143,23 @@ export function say(key: string, next: (choices: BookChoices) => BookChoices): v
   if (entry !== undefined) change(key, { choices: next(entry.choices) });
 }
 
-/** The file is in: its line stays with a link to what became of it, and its content is let go. */
-export function markTaken(key: string, taken: TakenIn): void {
+/** Takes back everything said about a file, when it can no longer be read with it. */
+export function startAgain(key: string): void {
+  change(key, { choices: {}, asked: [] });
+}
+
+/**
+ * The file is in. Its line stays with a link to what became of it. Its content is let go, unless
+ * rows are left to settle: then it waits on the page, with what was said, to be settled and added.
+ */
+export function markTaken(key: string, taken: TakenIn, leftToSettle: boolean): void {
+  if (leftToSettle) {
+    change(key, { taken });
+    return;
+  }
   contents.delete(key);
   change(key, { status: 'taken', taken, reading: null, asked: [] });
 }
-
-/** What was said of a file just taken in, for the page it opens on. Gone when the tab closes. */
-export const wordsOfTaken = (file: Pick<BookFile, 'id'>): string | null =>
-  entries.find((entry) => entry.taken?.fileId === file.id)?.taken?.words ?? null;
 
 /** What the API is sent for a held file, or null once its content has been let go. */
 export function bodyOf(
@@ -205,7 +217,7 @@ function readingQuery(file: HeldFile, choices: BookChoices) {
 export const PAUSE_MS = 450;
 
 /** A value once it has stood still for a moment. */
-function usePaused<T>(value: T, ms: number): T {
+export function usePaused<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
     if (settled === value) return undefined;

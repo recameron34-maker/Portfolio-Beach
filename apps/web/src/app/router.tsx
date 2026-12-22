@@ -32,6 +32,9 @@ import {
   CommitmentsPage,
 } from '../pages/capital/CapitalActivity.js';
 import { DataDictionaryPage, DataHealthPage } from '../pages/Data.js';
+import { AddFilesPage } from '../pages/book/AddFiles.js';
+import { FileTakenInPage } from '../pages/book/FileTakenIn.js';
+import { ReadingPage } from '../pages/book/Reading.js';
 import { IntakePage } from '../pages/intake/Intake.js';
 import { IntakeFilePage } from '../pages/intake/IntakeFile.js';
 import { WeeklyPage } from '../pages/weekly/Weekly.js';
@@ -229,6 +232,9 @@ const adminFlagsRoute = child('/admin/flags', AdminFlagsPage);
 const adminAuditRoute = child('/admin/audit', AuditPage);
 const adminAccessRoute = child('/admin/access', AccessPage);
 const adminHealthRoute = child('/admin/health', HealthPage);
+const dataAddRoute = child('/data/add', AddFilesPage);
+const dataAddFileRoute = child('/data/add/$key', ReadingPage);
+const dataFileRoute = child('/data/files/$id', FileTakenInPage);
 const dataHealthRoute = child('/data/health', DataHealthPage);
 const dataDictionaryRoute = child('/data/dictionary', DataDictionaryPage);
 const dataTaxonomyRoute = child('/data/taxonomy', TaxonomyPage);
@@ -339,6 +345,9 @@ const routeTree = rootRoute.addChildren([
     adminAuditRoute,
     adminAccessRoute,
     adminHealthRoute,
+    dataAddRoute,
+    dataAddFileRoute,
+    dataFileRoute,
     dataHealthRoute,
     dataDictionaryRoute,
     dataTaxonomyRoute,

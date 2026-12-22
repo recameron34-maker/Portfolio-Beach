@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { BOOK_KINDS, ROUTES } from '@pb/contracts';
-import type { BookRow, BookSheet } from '@pb/contracts';
+import type { BookReading, BookRow, BookSheet } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import {
   addable,
+  approveBody,
   amountText,
   askedBy,
   BOOK_ROLES,
   canUse,
   cellOf,
   changesLocked,
+  columnFinding,
   changeText,
   countOf,
   countsWords,
@@ -21,10 +23,13 @@ import {
   oneOfWords,
   openedByParty,
   readingSentence,
-  statusCounts,
+  sentence,
+  sheetFindings,
+  leftWords,
   takenWords,
   thingsToSettle,
   toldBy,
+  turnedDownBy,
   valueText,
   whatItIs,
 } from './book.js';
@@ -263,24 +268,55 @@ describe('what is asked of the person', () => {
     ]);
   });
 
+  const readingOf = (change: Partial<BookReading>): BookReading => ({
+    fileName: 'a.xlsx',
+    contentHash: 'x',
+    fileId: null,
+    sheets: [sheet()],
+    rows: [],
+    counts: { new: 0, changed: 0, unchanged: 0, problem: 0 },
+    opens: [],
+    findings: [],
+    ...change,
+  });
+  const unsure = sheet({
+    name: 'People',
+    use: false,
+    kind: null,
+    confidence: 'unsure',
+    rowCount: 0,
+    findings: [
+      {
+        code: 'not_recognized',
+        severity: 'warning',
+        message: 'The headings do not say what the rows are.',
+        field: null,
+        cell: null,
+      },
+    ],
+  });
+
+  it('asks what the rows of a sheet are when the reader cannot say, and not of one it knows', () => {
+    const notes = sheet({ name: 'Read me', use: false, kind: null, confidence: 'sure' });
+    const reading = readingOf({ sheets: [notes, unsure] });
+    expect(askedBy(reading).map((item) => item.key)).toEqual(['kind|People']);
+    expect(thingsToSettle(reading, {})).toBe(1);
+    // A sheet the person left out is settled, whatever the reader still makes of it.
+    expect(thingsToSettle(reading, { sheets: [{ sheet: 'People', use: false }] })).toBe(0);
+    expect(readingSentence(reading)).toBe('Say what its rows are, and they are read.');
+    // Read with a guess the person can change, it asks nothing.
+    expect(askedBy(readingOf({ sheets: [{ ...unsure, use: true, kind: 'contact' }] }))).toEqual([]);
+  });
+
   it('counts the rows with a problem of their own as one more thing to settle', () => {
-    const sheets = [sheet()];
-    const counts = { new: 0, changed: 0, unchanged: 0, problem: 3 };
-    const reading = {
-      fileName: 'a.xlsx',
-      contentHash: 'x',
-      fileId: null,
-      sheets,
-      counts,
-      opens: [],
-      findings: [],
+    const reading = readingOf({
       rows: [
         row({ effect: 'problem', links: [near('Example Growth Prtnrs III')] }),
         row({ row: 6, effect: 'problem', findings: [error('cost')] }),
         row({ row: 7, effect: 'problem', findings: [error('value')] }),
       ],
-    };
-    expect(thingsToSettle(reading)).toBe(2);
+    });
+    expect(thingsToSettle(reading, {})).toBe(2);
   });
 
   it('does not count a row twice for the question asked above it', () => {
@@ -361,17 +397,130 @@ describe('what can be added', () => {
   });
 });
 
+describe('what a person can do with a file taken in', () => {
+  const at = (n: number, change: Partial<BookRow>): BookRow =>
+    row({
+      row: n,
+      id: `00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`,
+      ...change,
+    });
+  const locked = at(8, {
+    status: 'validated',
+    effect: 'changed',
+    findings: [
+      { code: 'value_locked', severity: 'warning', message: 'Locked.', field: 'value', cell: 'H8' },
+    ],
+  });
+  const rows = [
+    at(5, { status: 'validated' }),
+    at(6, { status: 'validated', effect: 'unchanged' }),
+    at(7, { status: 'flagged', effect: 'problem' }),
+    locked,
+    at(9, { status: 'promoted' }),
+    at(10, { status: 'rejected' }),
+  ];
+  const numbers = (list: readonly BookRow[]): number[] => list.map((one) => one.row);
+
+  it('names the rows to add only when some must stay for an approver, and closes those on record too', () => {
+    expect(approveBody(rows, ['operations'])).toEqual({
+      command: 'approve',
+      rowIds: [rows[0]?.id, rows[1]?.id],
+    });
+    expect(approveBody(rows, ['approver', 'deal_team'], 'A restated mark')).toEqual({
+      command: 'approve',
+      reason: 'A restated mark',
+    });
+    expect(approveBody(rows.slice(0, 3), ['operations'])).toEqual({ command: 'approve' });
+  });
+
+  it('turns down what waits, and what is to be settled only for operations', () => {
+    expect(numbers(turnedDownBy(rows, ['deal_team', 'approver']))).toEqual([5, 8]);
+    expect(numbers(turnedDownBy(rows, ['operations']))).toEqual([5, 7, 8]);
+    expect(numbers(turnedDownBy(rows, ['auditor']))).toEqual([]);
+  });
+});
+
 describe('a file taken in', () => {
+  const taken = (status: BookRow['status'], effect: BookRow['effect'] = 'new'): BookRow =>
+    row({ status, effect });
+
   it('says how many rows were added, wait, need settling or were turned down', () => {
-    const counts = statusCounts([
-      { status: 'promoted' },
-      { status: 'promoted' },
-      { status: 'validated' },
-      { status: 'flagged' },
-      { status: 'rejected' },
+    const rows = [
+      taken('promoted'),
+      taken('promoted', 'changed'),
+      taken('validated'),
+      taken('flagged', 'problem'),
+      taken('rejected'),
+    ];
+    expect(takenWords(rows)).toBe('2 added, 1 waiting, 1 to settle, 1 turned down');
+    expect(takenWords([])).toBe('No rows');
+  });
+
+  it('never counts a row that was on record already as added or as waiting', () => {
+    expect(
+      takenWords([
+        taken('promoted'),
+        taken('promoted', 'unchanged'),
+        taken('validated', 'unchanged'),
+      ]),
+    ).toBe('1 added, 2 already on record');
+  });
+
+  it('says in the list only what is left to do, since a count alone cannot tell the two apart', () => {
+    const counts = { new: 0, validated: 0, flagged: 0, approved: 0, rejected: 0, promoted: 0 };
+    expect(leftWords({ ...counts, promoted: 41 })).toEqual({ words: 'Added', tone: 'good' });
+    expect(leftWords({ ...counts, promoted: 41, flagged: 1 })).toEqual({
+      words: '1 to settle',
+      tone: 'watch',
+    });
+    expect(leftWords({ ...counts, validated: 1998, new: 2, flagged: 3 })).toEqual({
+      words: '2,000 waiting, 3 to settle',
+      tone: 'watch',
+    });
+    expect(leftWords({ ...counts, promoted: 40, rejected: 2 })).toEqual({
+      words: 'Added, 2 turned down',
+      tone: 'good',
+    });
+    expect(leftWords({ ...counts, rejected: 2 })).toEqual({
+      words: 'Turned down',
+      tone: 'neutral',
+    });
+    expect(leftWords(counts)).toEqual({ words: 'No rows', tone: 'neutral' });
+  });
+});
+
+describe('what is said of a column', () => {
+  const note = (cell: string | null, message: string, field: string | null = null) => ({
+    code: 'column_not_read',
+    severity: 'note' as const,
+    message,
+    field,
+    cell,
+  });
+
+  it('is the finding on the cell of its heading, and never one about a cell of another column', () => {
+    const of = sheet({
+      findings: [
+        note(null, 'About the sheet.'),
+        note('BB4', 'Of another column.'),
+        // The heading is two rows deep: the finding names the upper one.
+        note('B3', 'A holding has no place for it.'),
+        note('F47', 'Of a figure under the heading.'),
+      ],
+    });
+    expect(columnFinding(of, 'B')?.message).toBe('A holding has no place for it.');
+    expect(columnFinding(of, 'F')).toBeUndefined();
+    expect(sheetFindings(of).map((finding) => finding.message)).toEqual([
+      'About the sheet.',
+      'Of another column.',
+      'Of a figure under the heading.',
     ]);
-    expect(takenWords(counts)).toBe('2 added, 1 waiting, 1 to settle, 1 turned down');
-    expect(takenWords(statusCounts([]))).toBe('No rows');
+  });
+
+  it('ends a sentence once', () => {
+    expect(sentence('a total')).toBe('a total.');
+    expect(sentence('It is a total.')).toBe('It is a total.');
+    expect(sentence('  ')).toBe('');
   });
 });
 

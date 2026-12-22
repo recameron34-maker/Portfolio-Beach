@@ -284,7 +284,10 @@ const peopleSheet: StandInSheet = {
   ],
   fields: [null, null, null, null],
   findings: [
-    note('It is not clear what the rows of this sheet are. Say what it holds to read it.'),
+    note(
+      'The headings do not say what the rows are, so nothing on this sheet is read. Say what they are to have them read.',
+      'warning',
+    ),
   ],
 };
 
