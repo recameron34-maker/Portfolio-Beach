@@ -1235,7 +1235,17 @@ export const auditQuery = pageQuery.extend({
   entity: filterText.optional(),
   entityId: uuid.optional(),
   action: filterText.optional(),
+  /** changes: without what was only opened, which the trail keeps as well (SEC-11.1). */
+  show: z.enum(['changes']).optional(),
 });
+
+/** A fact that was written over, or written for the first time (before: null). */
+export const auditChange = z.object({
+  field: z.string(),
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+});
+export type AuditChange = z.infer<typeof auditChange>;
 
 export const auditEventRow = z.object({
   id: z.string(),
@@ -1245,6 +1255,13 @@ export const auditEventRow = z.object({
   action: z.string(),
   entity: z.string(),
   entityId: z.string().nullable(),
+  /**
+   * What the record is called, and its day where records share a name. Read as the person who
+   * asks: null for a record past a wall (SEC-5.3), for one that is gone, and for no one record.
+   */
+  record: z.object({ name: z.string(), date: isoDate.nullable() }).nullable(),
+  /** Old value and new, where the event keeps them; none without the record. */
+  changes: z.array(auditChange),
   reason: z.string().nullable(),
   requestId: z.string().nullable(),
 });

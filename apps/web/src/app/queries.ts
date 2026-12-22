@@ -250,14 +250,23 @@ export function capitalNoticeQuery(id: string) {
 
 export interface AuditFilters {
   entityId?: string | undefined;
+  /** changes: without what was only opened. */
+  show?: 'changes' | undefined;
 }
+/** The audit trail newest first, a page at a time on the API's cursor (GET /audit/events). */
 export function auditQuery(filters: AuditFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', '100');
-  if (filters.entityId) params.set('entityId', filters.entityId);
-  return queryOptions({
+  return infiniteQueryOptions({
     queryKey: ['audit', filters],
-    queryFn: () => api(`/api/v1/audit/events?${params.toString()}`, auditPage),
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams();
+      params.set('limit', '100');
+      if (filters.entityId) params.set('entityId', filters.entityId);
+      if (filters.show) params.set('show', filters.show);
+      if (pageParam !== null) params.set('cursor', pageParam);
+      return api(`/api/v1/audit/events?${params.toString()}`, auditPage);
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
     retry: false,
   });
 }

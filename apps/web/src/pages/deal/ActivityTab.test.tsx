@@ -141,14 +141,13 @@ describe('activity tab', () => {
     const table = await screen.findByRole('table', { name: 'Audit trail for this record' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows[0]).toHaveTextContent(
-      'Jul 1, 2025 09:15:00 UTCAvery Mbekiinvestment.performance.readnone given',
+      'Jul 1, 2025 09:15:00 UTCAvery MbekiPerformance of an investment openednone given',
     );
-    expect(within(rows[0]!).getByText('investment.performance.read')).toHaveClass('pb-key');
     expect(rows[1]).toHaveTextContent(
-      'Jun 30, 2025 17:02:11 UTCservicevaluation.lockQuarter-end close',
+      'Jun 30, 2025 17:02:11 UTCserviceValuation lockedQuarter-end close',
     );
     expect(within(rows[1]!).getByText('service')).toHaveClass('pb-badge-plain');
-    expect(screen.getByTestId('deal-audit')).toHaveTextContent('2 events, newest first');
+    expect(screen.getByTestId('deal-audit')).toHaveTextContent('2 events');
     expect(screen.getByRole('link', { name: 'Open the audit trail' })).toHaveAttribute(
       'href',
       '/admin/audit',
@@ -164,7 +163,7 @@ describe('activity tab', () => {
       [DEAL_PATHS.audit]: ok(auditPageFixture({ items: [] })),
     });
     renderWithQuery(<ActivityTab />);
-    expect(await screen.findByText('No audit events yet')).toBeInTheDocument();
+    expect(await screen.findByText('No changes yet')).toBeInTheDocument();
   });
 
   it('degrades an audit refusal to the role wording', async () => {
