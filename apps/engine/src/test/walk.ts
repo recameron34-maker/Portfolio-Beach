@@ -54,7 +54,7 @@ export const LISTS: readonly string[] = ROUTES.filter(
 export async function readLists(send: Send, who: Who = 'seat'): Promise<Map<string, string>> {
   const answers = new Map<string, string>();
   for (const path of LISTS) {
-    const headers = { authorization: `Bearer ${who}`, 'x-request-id': 'walk' };
+    const headers = { authorization: `Bearer ${who}`, 'x-request-id': 'walk-the-lists' };
     const answer = await send({ method: 'GET', path, headers, body: null });
     answers.set(path, `${answer.status} ${textOf(answer)}`);
   }
