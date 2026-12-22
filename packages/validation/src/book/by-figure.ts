@@ -340,7 +340,7 @@ class ByFigure {
     if (day !== null) {
       const at = this.side.day === null ? undefined : places.get(this.side.day.index);
       const cell = at === undefined ? 'The date' : `Cell ${cellReference(at)}`;
-      return `${cell} says "${day.cell.text.trim()}"`;
+      return `${cell} says "${day.says.trim()}"`;
     }
     const [use] = open.filter(({ column }) => places.has(column.index));
     return use === undefined
@@ -609,10 +609,13 @@ class ByFigure {
     };
   };
 
-  /** The first day of the period, where the heading of its column names it and there is one date. */
+  /** The first day of the period, where the heading over it names it and there is one date. */
   private startOfPeriod(): Fact | null {
-    const { values } = this.rows;
+    const { values, lines } = this.rows;
     if (new Set(values.map(({ dated }) => dated.heading.period)).size > 1) return null;
+    const [over, another] = new Set(lines.map(({ day }) => day));
+    if (over?.start !== undefined && over.start !== null && another === undefined)
+      return { value: over.start, from: `the heading in ${cellReference(over.at)}` };
     const own = values.find(({ time }) => time === null || time.is === 'period');
     const start = own === undefined ? null : (coversOf(own.column.heading)?.start ?? null);
     return own === undefined || start === null

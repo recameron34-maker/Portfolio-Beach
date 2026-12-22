@@ -21,8 +21,8 @@ import { isGap, isUnplaced } from './values.js';
 export interface Unit {
   /** Where each cell stands on the sheet, by its column in the table that is put together. */
   places: ReadonlyMap<number, Place>;
-  /** The date as the sheet has it, and whether it is said to be a year or twelve months. */
-  day: { cell: BookCell; ofAYear: boolean } | null;
+  /** The date as it is read and as the sheet says it, and whether that is a year or twelve months. */
+  day: { cell: BookCell; says: string; ofAYear: boolean } | null;
   /** The name over its rows, or in the heading over its figures. */
   name: string | null;
   /** What the name over its rows is said to be of: "Vehicle". */
@@ -85,7 +85,7 @@ export const isValue = (cell: BookCell | undefined): boolean =>
 interface Building {
   group: Group;
   value: ValueColumn;
-  day: { cell: BookCell; at: Place; ofAYear: boolean; ofLine?: true } | null;
+  day: { cell: BookCell; says: string; at: Place; ofAYear: boolean; ofLine?: true } | null;
   figures: Map<number, Place>;
   /** What the columns beside its figures say of it, by their index on the sheet. */
   says: Map<number, Place>;
@@ -143,7 +143,7 @@ class Unfolder {
     return parseCellReference(cell) ?? { row: this.table.header, column: index };
   }
 
-  /** The date of a figure: in the heading over it, in the date column on its row, or with its closing balance. */
+  /** The date of a figure: in the heading over it, in the date column on its row, or on a line over it. */
   private dayOf(
     { dated: column }: ValueColumn,
     onRow: Place | null,
@@ -155,14 +155,17 @@ class Unfolder {
       const cell: BookCell = isUnplaced(period)
         ? { text, kind: 'text', percent: false }
         : { text: period, kind: 'date', percent: false };
-      return { cell, at: this.placeOfHeading(column), ofAYear: isOfAYear(text) };
+      return { cell, says: text, at: this.placeOfHeading(column), ofAYear: isOfAYear(text) };
     }
     const cell = onRow === null ? undefined : this.cellOf(onRow);
     if (onRow !== null && cell !== undefined)
-      return { cell, at: onRow, ofAYear: isOfAYear(cell.text) };
+      return { cell, says: cell.text, at: onRow, ofAYear: isOfAYear(cell.text) };
     if (day === null) return null;
-    const own: BookCell = { text: day.period, kind: 'date', percent: false };
-    return { cell: own, at: day.at, ofAYear: false, ofLine: true };
+    const own: BookCell =
+      day.day === null
+        ? { text: day.text, kind: 'text', percent: false }
+        : { text: day.day, kind: 'date', percent: false };
+    return { cell: own, says: day.text, at: day.at, ofAYear: day.ofAYear, ofLine: true };
   }
 
   /** Puts every figure with its investment and its date, and in the column of its name. */

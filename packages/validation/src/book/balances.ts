@@ -67,10 +67,13 @@ function settled(
   });
   const balances = ends.flatMap((at) => own[at] ?? []);
   const inTurn = !fields.includes('opening') && areInTurn(balances, around);
-  const dayOf = (line: Line | undefined): Line['day'] =>
-    line === undefined || line.heading.period === null
-      ? null
-      : { period: line.heading.period, at: { row: line.row, column: around.column } };
+  const [over = null] = own.map(({ day }) => day);
+  const dayOf = (line: Line | undefined): Line['day'] => {
+    const { period = null, text = '' } = line?.heading ?? {};
+    if (line === undefined || period === null || period === over?.day) return over;
+    const at = { row: line.row, column: around.column };
+    return { day: period, text, at, ofAYear: false, start: null };
+  };
   const latest = own
     .filter((_, at) => fields[at] === 'value')
     .reduce<Line | undefined>(
@@ -104,15 +107,40 @@ function settled(
   );
 }
 
-/** The lines of each account of a sheet. */
+/** The lines of each account of a sheet: of one investment, and of one day where lines over them give it. */
 function accountsOf(lines: readonly Line[]): Line[][] {
   const accounts = new Map<string, Line[]>();
   for (const line of lines) {
-    const own = accounts.get(line.group.key);
-    if (own === undefined) accounts.set(line.group.key, [line]);
+    const key = `${line.group.key}\n${line.day?.day ?? line.day?.text ?? ''}`;
+    const own = accounts.get(key);
+    if (own === undefined) accounts.set(key, [line]);
     else own.push(line);
   }
   return [...accounts.values()];
+}
+
+/**
+ * The accounts of a sheet. Where the day of the opening balance stands over it and that of the
+ * closing one over that, the two are one account, of the second day.
+ */
+export function accountsIn(lines: readonly Line[]): (readonly Line[])[] {
+  const joined: (readonly Line[])[] = [];
+  for (const own of accountsOf(lines)) {
+    const before = joined.at(-1);
+    const isNext = before !== undefined && before[0]?.group.key === own[0]?.group.key;
+    const [first, last] = [before ?? [], own].map((lines) => lines.map(fieldOf));
+    const isOne =
+      first?.includes('opening') === true &&
+      !first.includes('value') &&
+      last?.includes('value') === true &&
+      !last.includes('opening');
+    if (!isNext || !isOne) joined.push(own);
+    else {
+      const day = own[0]?.day ?? null;
+      joined.splice(-1, 1, [...before.map((line) => ({ ...line, day })), ...own]);
+    }
+  }
+  return joined;
 }
 
 /**
@@ -146,6 +174,8 @@ export function withBalances(
   around: Around,
 ): { lines: Line[]; findings: BookFinding[] } {
   const findings: BookFinding[] = [];
-  const read = new Map(accountsOf(lines).flatMap((own) => [...settled(own, around, findings)]));
-  return { lines: lines.flatMap((line) => read.get(line) ?? [line]), findings };
+  const read = accountsIn(lines).flatMap((own) =>
+    [...settled(own, around, findings).values()].flat(),
+  );
+  return { lines: read.sort((a, b) => a.row - b.row), findings };
 }

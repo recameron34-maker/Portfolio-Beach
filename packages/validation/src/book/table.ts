@@ -725,6 +725,17 @@ const hasDaysOf = ({ cells: upper }: RowLook, { cells: lower }: RowLook): boolea
   );
 };
 
+/**
+ * Whether the one word on the row under some headings is of the rows behind it: "Budget" or "At
+ * entry" where the names begin. A unit there is of every amount.
+ */
+function isOverRows({ columns }: Header, { cells: [only, another] }: RowLook): boolean {
+  if (only === undefined || another !== undefined) return false;
+  const { flags, unit, currency } = only.heading;
+  const isFirst = only.column <= (columns[0]?.column ?? 0);
+  return isFirst && flags.size > 0 && (unit ?? currency) === null;
+}
+
 /** The headings that stand on or around one row, at their fullest. */
 function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   const single: Header = {
@@ -743,6 +754,7 @@ function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
     return header;
   if (areOneDate(look, below) || goesOnUnderDates(look, below) || hasDaysOf(look, below))
     return withRowAbove(sheet, paired(sheet, row, row + 1));
+  if (isOverRows(header, below)) return header;
   if (below.cells.every(saysOnlyHow))
     return isGroupHeading(sheet, row + 1) ? header : withRowBelow(sheet, header, row + 1);
   const stacked = paired(sheet, row, row + 1);

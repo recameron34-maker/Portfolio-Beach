@@ -4,7 +4,7 @@ import { figureRows } from './figure-rows.js';
 import { fieldsOfHeading, readHeading } from './headings.js';
 import { bookField } from './kinds.js';
 import { FileNames } from './names.js';
-import type { BookGrid } from './reading.js';
+import type { BookCell, BookGrid } from './reading.js';
 import { factsAround } from './sheet-facts.js';
 import { tableFrom } from './table.js';
 import type { GridTable } from './table.js';
@@ -31,13 +31,19 @@ function linesOf({ rows }: BookGrid): { first: number; amounts: number } | null 
     if (found.label !== label || found.amounts !== amounts) return null;
   }
   if (found === null) return null;
-  // "Quarter to date" alone right over the first line says something of the lines, and is no title.
+  // "Quarter to date" or "Budget" alone right over the first line is said of the lines, and is no title.
   const above = rows[found.first - 1] ?? [];
   const [only, another] = above.filter(({ kind }) => kind !== 'empty');
-  const covers =
-    only === undefined || another !== undefined ? null : coversOf(readHeading(only.text));
-  const isPart = covers?.isSure === true && covers.name === '' && above[found.label] === only;
+  const isPart =
+    only !== undefined && another === undefined && above[found.label] === only && isOfPart(only);
   return { first: isPart ? found.first - 1 : found.first, amounts: found.amounts };
+}
+/** Whether a cell says how long the amounts under it run, or that they are planned, and nothing else. */
+function isOfPart({ text }: BookCell): boolean {
+  const heading = readHeading(text);
+  const covers = coversOf(heading);
+  if (covers?.isSure === true && covers.name === '') return true;
+  return heading.core === '' && heading.flags.size > 0;
 }
 
 /** The table of such a sheet; null when its labels are not the names of figures. */
