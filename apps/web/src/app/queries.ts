@@ -453,13 +453,16 @@ export async function fetchDocumentFile(
 
 /* Phase 2 (docs/04 M3, M9): the documents of one position and its realization outlook. */
 
-/** The documents linked to one position, newest first (SEC-8.5: only what the caller may see). */
+/**
+ * The documents linked to one position, newest first (SEC-8.5: only what the caller may see). Its
+ * key is its own: documentsQuery asks for the same by the page, and a key holds one shape alone
+ * (query-keys.test.ts).
+ */
 export function documentsOfInvestmentQuery(investmentId: string) {
   const params = new URLSearchParams();
   params.set('limit', String(LIST_LIMIT));
   params.set('investmentId', investmentId);
   return queryOptions({
-    // Not the key of documentsQuery, whose list is kept page by page (query-keys.test.ts).
     queryKey: ['documents', 'of-investment', investmentId],
     queryFn: () => api(`/api/v1/documents?${params.toString()}`, documentPage),
     retry: retryUnlessUnavailable,
