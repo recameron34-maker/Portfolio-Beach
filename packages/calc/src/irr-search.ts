@@ -17,7 +17,10 @@ export interface Side {
   readonly days: readonly { readonly day: number; readonly size: number }[];
 }
 
-/** Two growths a day, the lower first, between which the lead changes its sign. */
+/**
+ * Two of the rates looked at, the lower first, between which the lead changes its sign: as growths
+ * a day, each as near to its rate as floating point comes.
+ */
 export interface Crossing {
   readonly from: number;
   readonly to: number;
@@ -59,21 +62,21 @@ function look(inflows: Side, outflows: Side, growth: number): Look {
 
 /*
  * The rates looked at, by their place: a tenth of a point apart from -99.99% to 200.01%, then 25
- * points apart from 225% to 10,000%.
+ * points apart from 225% to 10,000%. The two ends are taken a hair outside, so a rate exactly there
+ * is between two looks.
  */
 const LAST_FINE = 3000;
 const LAST_PLACE = 3392;
-const rateAt = (place: number): number =>
-  place <= LAST_FINE ? -0.9999 + place / 1000 : 2.25 + (place - LAST_FINE - 1) / 4;
+function rateAt(place: number): number {
+  if (place === 0) return -0.9999000000001;
+  if (place === LAST_PLACE) return 100.0000001;
+  return place <= LAST_FINE ? -0.9999 + place / 1000 : 2.25 + (place - LAST_FINE - 1) / 4;
+}
+/** The digits after the point that the longest of them has: written to so many, each is exact. */
+const RATE_PLACES = 13;
 /** Where a rate stands among the places: a fraction between two of them. */
 const placeOf = (rate: number): number =>
   rate <= rateAt(LAST_FINE) ? (rate + 0.9999) * 1000 : LAST_FINE + 1 + (rate - 2.25) * 4;
-
-/** ln(1 + rate) at a place. The two ends are taken a hair outside, so a rate exactly there is between two looks. */
-function yearlyGrowthAt(place: number): number {
-  const hair = place === 0 ? -1e-9 : place === LAST_PLACE ? 1e-9 : 0;
-  return Math.log1p(rateAt(place)) + hair;
-}
 
 /**
  * How far the growth can rise from a look before a lead can have closed. It closes by as many days
@@ -98,23 +101,24 @@ function clearance(lead: number, ahead: number, behind: number, other: Side): nu
  * certain to have the sign of the look before are passed over: what is found is what a look at
  * every one of them finds, in a few dozen looks as a rule where that takes 3,393. The signs decide
  * whether there is a rate at all, so one that rounding could have turned is taken from `exactSign`,
- * which works it out in decimals.
+ * which works it out in decimals. A rate that is itself a root has no sign: the next one decides.
  */
 export function crossings(
   inflows: Side,
   outflows: Side,
   basis: number,
-  exactSign: (growth: number) => number,
+  exactSign: (rate: string) => number,
 ): Crossing[] {
   const found: Crossing[] = [];
   let last: { growth: number; ahead: boolean } | null = null;
   let place = 0;
   while (place <= LAST_PLACE) {
-    const growth = yearlyGrowthAt(place) / basis;
+    const rate = rateAt(place);
+    const growth = Math.log1p(rate) / basis;
     const { lead, coming, going } = look(inflows, outflows, growth);
     place++;
     const certain = Math.max(0, Math.abs(lead) - ROUNDING);
-    const sign = certain > 0 ? lead : exactSign(growth);
+    const sign = certain > 0 ? lead : exactSign(rate.toFixed(RATE_PLACES));
     if (sign === 0) continue;
     const ahead = sign > 0;
     if (last !== null && last.ahead !== ahead) {
