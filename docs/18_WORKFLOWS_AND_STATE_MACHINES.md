@@ -189,7 +189,7 @@ Accepted, Dismissed and Superseded are terminal: a suggestion is never reopened,
 - the statement is linked to no position: a fund commitment is valued through its position (`fund_commitment`, "this statement is linked to no position. A fund commitment is valued through its position."). A statement linked to a fund commitment's position passes (decision 0027): `SUGGESTION_DEAL_TYPES` is the equity deal types plus `deal_type.primary_fund`, and a fund position has no quarterly record, so only the statement basis can be on hand;
 - the position is a direct loan (`private_credit`, "suggestions are not built for a direct loan.");
 - the position is not held in US dollars: nothing is converted (`not_usd`);
-- the position is inactive, or was not held at the period end (`not_held`);
+- the position is inactive, or the record does not show it as held at the period end (`not_held`): one whose investment date nobody gave is known from its first day on record, and may have been held before it;
 - a mark for that quarter or a later one is Locked (`mark_locked`);
 - the same basis, value and inputs were dismissed (`dismissed`);
 - or are on a valuation version in progress or Locked (`on_valuation`).

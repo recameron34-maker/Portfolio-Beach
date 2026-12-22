@@ -373,6 +373,46 @@ describe('lockedNavSeries: the NAV date rule at every quarter end', () => {
     ]);
   });
 
+  it('leaves a quarter open for a position that nobody says when it was bought', () => {
+    const marks = [mark('2025-03-31', '30')];
+    const steady = held([mark('2024-12-31', '10'), mark('2025-03-31', '11')]);
+    const firstKnown = { entryDate: '2025-03-31', entryDateBasis: 'first_on_record' };
+    const stated: StatedTotals[] = [
+      {
+        asOf: '2025-03-31',
+        source: 'schedule',
+        paidIn: '25',
+        cost: null,
+        distributions: '0',
+        recallable: null,
+        unfunded: null,
+      },
+    ];
+    // Known from a schedule of March alone: it may have been held in December, at a value nobody
+    // gave, so 10 is not what the book was worth then, and it did not grow to 41 in a quarter.
+    const open = [
+      { periodEnd: '2024-12-31', value: null },
+      { periodEnd: '2025-03-31', value: '41' },
+    ];
+    for (const statements of [stated, []])
+      expect(
+        lockedNavSeries(
+          [steady, position([], marks, { ...firstKnown, statements })],
+          '2025-06-29',
+          RULE,
+        ),
+      ).toEqual(open);
+    // While every payment is on record the first of them is the day it was bought.
+    const paid = position([flow('2025-02-10', 'contribution', '-25')], marks, {
+      ...firstKnown,
+      entryDate: '2025-02-10',
+    });
+    expect(lockedNavSeries([steady, paid], '2025-06-29', RULE)).toEqual([
+      { periodEnd: '2024-12-31', value: '10' },
+      { periodEnd: '2025-03-31', value: '41' },
+    ]);
+  });
+
   it('counts a position only at the quarter ends it was held at', () => {
     const exited = held(
       [mark('2024-12-31', '50'), mark('2025-03-31', '55')],
