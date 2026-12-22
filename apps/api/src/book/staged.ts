@@ -28,7 +28,8 @@ import { z } from 'zod';
 import { plural } from '../common/format.js';
 import { loadHeader } from '../intake/stage.js';
 import type { FileHeader } from '../intake/stage.js';
-import type { PlannedRow } from './model.js';
+import { FIGURE_KINDS } from './model.js';
+import type { PlannedRow, Text } from './model.js';
 
 /*
  * A row of the book in the staging tables: what it says, what it is linked to and what it would
@@ -106,6 +107,14 @@ export const cameFrom = (
     ? `Entered in the ${file.fileName}`
     : `${file.fileName}, row ${row ?? '?'} of ${sheet ?? '?'}`;
 
+/**
+ * The row of a file a figure came from, as the lineage column of its table keeps it
+ * (source_locator): one row of a ledger may hold several flows.
+ */
+export const locatorOf = (fileId: string, rowNo: number): string =>
+  `intake_file:${fileId}/row:${rowNo}`;
+export const LOCATOR = /^intake_file:([0-9a-f-]{36})\/row:(\d+)$/;
+
 /** A row that reads well waits for approval; one with a problem waits for whoever settles it. */
 export const statusOf = (row: Pick<PlannedRow, 'effect'>): 'validated' | 'flagged' =>
   row.effect === 'problem' ? 'flagged' : 'validated';
@@ -123,6 +132,10 @@ function choicesByName(names: readonly BookNameChoice[]): Map<string, BookNameCh
 /** A fund listed among the holdings is written as the commitment it is. */
 const targetOf = ({ kind, subject }: PlannedRow): string =>
   TARGET_ENTITY[kind === 'holding' && subject?.kind === 'commitment' ? 'commitment' : kind];
+
+/** The record on file a row is about, while it waits: for a figure that is the figure, never its investment. */
+const recordAbout = ({ kind, figure, subject }: PlannedRow): Text =>
+  FIGURE_KINDS.has(kind) ? figure : subject?.onRecord === true ? subject.id : null;
 
 /** The staged rows as stg.intake_row keeps them, each with the id it is given here. */
 export function stagedRows(
@@ -163,7 +176,7 @@ export function stagedRows(
       rowNo: row.no,
       naturalKey: `${row.kind}: ${row.title}`,
       targetEntity: targetOf(row),
-      targetId: row.subject?.onRecord === true ? row.subject.id : null,
+      targetId: recordAbout(row),
       payload,
       diff: { changes: row.changes },
       validation: row.findings,

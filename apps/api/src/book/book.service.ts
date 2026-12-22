@@ -113,8 +113,9 @@ export class BookService {
 
   /** What every comparison is made with, beside the rows. */
   private against(sees: ReaderSees): Against {
-    const { currency, quarterTolerance } = this.settings();
-    return { sees, currency, quarterTolerance, today: this.adapters.clock.today() };
+    const { currency, quarterTolerance, sameFlowDays } = this.settings();
+    const today = this.adapters.clock.today();
+    return { sees, currency, quarterTolerance, sameFlowDays, today };
   }
 
   private known(principal: Principal, requestId: string): Promise<Known> {

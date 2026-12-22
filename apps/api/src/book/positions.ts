@@ -40,6 +40,7 @@ export class PositionLinks {
   private readonly byPair = new Map<string, Position[]>();
   private readonly byCompany = new Map<string, Position[]>();
   private readonly byFund = new Map<string, Commitment[]>();
+  private readonly byThrough = new Map<string, Position[]>();
 
   constructor(
     record: OnRecord,
@@ -58,6 +59,8 @@ export class PositionLinks {
     if (position.number !== null) this.byNumber.set(numberKey(position.number), position);
     push(this.byPair, `${position.company.id}|${position.vehicle.id}`, position);
     push(this.byCompany, position.company.id, position);
+    if (position.fund !== null && position.commitment === null)
+      push(this.byThrough, position.fund.id, position);
   }
 
   /** Whether the reader may know of a position: it is on their screens only with its sponsor (SEC-5.3). */
@@ -88,6 +91,16 @@ export class PositionLinks {
   /** What a vehicle, or a client through it, committed to a fund. */
   accounts(fund: Party, vehicle: Party): readonly Commitment[] {
     return (this.byFund.get(fund.id) ?? []).filter((c) => c.vehicle === vehicle);
+  }
+
+  /** Whether anything is committed to the fund, by this vehicle when one is named. */
+  hasAccount(fund: Party, vehicle: Party | null): boolean {
+    return vehicle === null ? this.byFund.has(fund.id) : this.accounts(fund, vehicle).length > 0;
+  }
+
+  /** The investments in companies made through a fund, as far as the reader may know of them. */
+  through(fund: Party): readonly Position[] {
+    return (this.byThrough.get(fund.id) ?? []).filter(this.named);
   }
 
   /**
@@ -288,7 +301,8 @@ export class PositionLinks {
     const found = this.byNumber.get(numberKey(number));
     if (found !== undefined) {
       const { company: ofCompany, vehicle: ofVehicle } = found;
-      const fund = found.commitment?.fund ?? null;
+      // A row may name the fund it is held through and no company.
+      const fund = found.commitment?.fund ?? found.fund;
       const sameCompany =
         company === null || company === ofCompany || (fund !== null && company === fund);
       if (sameCompany && (vehicle === null || vehicle === ofVehicle))

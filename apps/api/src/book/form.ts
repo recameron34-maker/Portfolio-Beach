@@ -1,6 +1,8 @@
 import type { BookFinding, BookKind, BookValues } from '@pb/contracts';
 import type { BookLists } from '@pb/validation';
 import { ProblemError } from '../common/problem.js';
+import { FLOW_FIELDS } from './flows.js';
+import { FIGURE_KINDS, NAMING } from './model.js';
 import type { RowInput } from './plan.js';
 import { STATED_FIGURES } from './stated.js';
 import { checkValues, missingFrom } from './values.js';
@@ -8,7 +10,8 @@ import { checkValues, missingFrom } from './values.js';
 /*
  * A form as a row of the book (decision 0041, D6). Laid over the record it changes, it need not
  * send what does not change: what it leaves out stays as the record has it. The figures of a
- * date stay with that date, so a form that names another date starts from none.
+ * date stay with that date, so a form that names another date starts from none; and a figure
+ * that is moved to another investment is named by what the form sends, not by where it was.
  */
 
 export interface Form {
@@ -47,6 +50,7 @@ export function rowOfForm(
       : another && isDated(kind, field)
         ? null
         : value;
+  if (FIGURE_KINDS.has(kind)) nameAnew(values, given);
   // What the record itself lacks is no fault of the form, unless the form is there to add it.
   const lacked = new Set(another ? [] : missingFrom(kind, held, []).map((f) => f.message));
   const missing = missingFrom(kind, values, checked.findings);
@@ -55,6 +59,22 @@ export function rowOfForm(
     values,
     findings: [...checked.findings, ...missing.filter((f) => !lacked.has(f.message))],
   };
+}
+
+/** What the record says of a figure's place and its amount, once the form says one of them another way. */
+function nameAnew(values: BookValues, given: ReadonlySet<string>): void {
+  const drop = (fields: readonly string[]): void => {
+    for (const field of fields) if (!given.has(field)) values[field] = null;
+  };
+  // A number names the investment alone, and any other name takes the place of the old number.
+  if (given.has('investmentNumber') && (values.investmentNumber ?? null) !== null) drop(NAMING);
+  else if (NAMING.some((field) => given.has(field))) drop(['investmentNumber']);
+  // An investment is found by its company, whatever fund it is held through.
+  if (NAMING.some((field) => given.has(field)) && (values.company ?? null) !== null)
+    drop(['fund', 'client']);
+  // The column that is filled says what an amount is; the one amount it had says no more.
+  if (FLOW_FIELDS.some((field) => field !== 'amount' && given.has(field)))
+    drop(['amount', 'flowType']);
 }
 
 /** What a form has to have corrected, each beside its field. Nothing of it was kept. */

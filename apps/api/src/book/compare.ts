@@ -1,6 +1,6 @@
 import type { BookNameChoice } from '@pb/contracts';
 import type { Tx } from '@pb/db';
-import { loadFigures } from './figures.js';
+import { loadFigureHolders, loadFigures } from './figures.js';
 import type { Planned } from './finish.js';
 import { planBook } from './plan.js';
 import type { RowInput } from './plan.js';
@@ -15,6 +15,7 @@ export interface Against {
   currency: string;
   today: string;
   quarterTolerance: number;
+  sameFlowDays: number;
 }
 
 export interface Compared extends Against {
@@ -30,6 +31,7 @@ export async function compareRows(tx: Tx, input: Compared): Promise<Planned> {
   return planBook({
     ...input,
     record: await loadRecord(tx, kinds, clientIds),
+    figureHolders: await loadFigureHolders(tx, input.rows, clientIds),
     figuresOf: (holders) => loadFigures(tx, kinds, holders, clientIds),
   });
 }

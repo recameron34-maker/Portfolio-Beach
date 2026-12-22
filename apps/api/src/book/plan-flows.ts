@@ -1,0 +1,395 @@
+import { D, addDays } from '@pb/calc';
+import type { BookKind } from '@pb/contracts';
+import { bookFieldsOf } from '@pb/validation';
+import { fmtDate } from '../common/dates.js';
+import { fmtAmount, plural } from '../common/format.js';
+import { FLOW_FIELDS, LedgerSigns, asKept, isTotal, partsOf, sortOf } from './flows.js';
+import type { Part } from './flows.js';
+import { linkFigure } from './holders.js';
+import { NAMING, finding, hasError, holderName, isHolder, rowWords } from './model.js';
+import type { DraftRow, FlowOnRecord, FlowWrite, Holder, Text } from './model.js';
+import { beforeItBegan } from './plan-positions.js';
+import type { KindPlanner, Plan } from './plan.js';
+
+/*
+ * The rows of a ledger (decision 0041, D6 and D7). A flow is known by its position, its date, its
+ * type and its amount: one that is on record already is not added again, and two equal rows of one
+ * file are two flows, matched with as many on record. What a ledger leaves unsaid is asked, and
+ * what may be the same money twice is pointed out; nothing is dropped without a word.
+ */
+
+export const FLOW_PLANNERS = {
+  cash_flow: { link: linkFlow, compare: compareFlow, settle: settleFlows },
+} satisfies Partial<Record<BookKind, KindPlanner>>;
+
+/* ---- What the row says moved ---- */
+
+/** What a ledger's own signs say, and the rows that were read by them. */
+interface Ledger {
+  signs: LedgerSigns;
+  bySign: Set<DraftRow>;
+}
+const ledgers = new WeakMap<Plan, Ledger>();
+
+/** Read once for the file, when its rows are linked and before any of them is given a type. */
+function ledgerOf(plan: Plan): Ledger {
+  const known = ledgers.get(plan);
+  if (known !== undefined) return known;
+  const ledger = {
+    signs: new LedgerSigns(plan.rows, plan.input.sameFlowDays),
+    bySign: new Set<DraftRow>(),
+  };
+  ledgers.set(plan, ledger);
+  return ledger;
+}
+
+function linkFlow(plan: Plan, row: DraftRow): void {
+  plan.notYet(row, 'date');
+  linkFigure(plan, row, row.values.date ?? null);
+  if ((row.values.note ?? null) !== null)
+    finding(
+      row,
+      'note',
+      'note_not_kept',
+      'The note stays with this file: a cash flow keeps none of its own.',
+      'note',
+    );
+}
+
+/** What each amount of the row was, as far as the ledger says it. */
+function readAmounts(plan: Plan, row: DraftRow): void {
+  const ledger = ledgerOf(plan);
+  for (const { field, type, amount } of partsOf(row.values))
+    if (type === null) typeFromSign(plan, row, amount, ledger);
+    else oddSign(plan, row, { field, type, amount }, ledger.signs);
+  besideColumns(plan, row);
+}
+
+const OTHERS = {
+  paid: { one: 'another contribution', many: 'other contributions' },
+  received: { one: 'another amount received', many: 'other amounts received' },
+  cost: { one: 'another fee or expense', many: 'other fees and expenses' },
+};
+const GIVEN_BACK = {
+  paid: 'If the money was given back, record it as a distribution or a recallable distribution.',
+  received: 'If the money was paid back, record it as a contribution.',
+  cost: 'If the money was given back, record it as a distribution.',
+};
+
+/** A sign that says something else than the type, going by the rest of the sheet, is asked about. */
+function oddSign(
+  plan: Plan,
+  row: DraftRow,
+  { field, type, amount }: Part & { type: string },
+  signs: LedgerSigns,
+): void {
+  const what = plan.term('flow_type', type);
+  const negative = D(amount).isNegative();
+  const others = signs.against(row, type, amount);
+  if (others > 0) {
+    const sort = sortOf(type);
+    const { one, many } = OTHERS[sort];
+    finding(
+      row,
+      'error',
+      'sign_differs',
+      `The ${what} is ${negative ? 'negative' : 'positive'}, and ${others === 1 ? `${one} of this sheet is` : `${others} ${many} of this sheet are`} ${negative ? 'positive' : 'negative'}. If it takes another row back, leave both out. ${GIVEN_BACK[sort]}`,
+      field,
+    );
+  } else if (signs.readsAsPaid(row, type, amount))
+    finding(
+      row,
+      'error',
+      'sign_differs',
+      `The ${what} is negative, and so are the contributions of this sheet, so it reads as money paid. If it was received, give it without the sign. If it was paid back, record it as a contribution.`,
+      field,
+    );
+}
+
+const WHY_NOT = {
+  one_way:
+    'Give the type: none is given and no amount is negative, so nothing tells money in from money out.',
+  beside_typed:
+    'The type is missing, and other rows of this sheet have one. Give the type of this amount.',
+  unclear:
+    'Give the type: none is given, and the signs of this sheet mean one thing for one investment and the opposite for another.',
+};
+
+/** One column of amounts and no type: money out is negative, unless the sheet itself proves the opposite. */
+function typeFromSign(plan: Plan, row: DraftRow, amount: string, { signs, bySign }: Ledger): void {
+  const read = signs.bySign(row, amount);
+  if (typeof read === 'string')
+    return finding(row, 'error', 'type_missing', WHY_NOT[read], 'flowType');
+  // Kept on the row, so whoever approves it reads the type it was compared with.
+  row.values.flowType = read.type;
+  const what = `No type is given: read as a ${plan.term('flow_type', read.type)}`;
+  if (read.turnedBy === null) bySign.add(row);
+  finding(
+    row,
+    'note',
+    'type_from_sign',
+    read.turnedBy === null
+      ? `${what}, because the amount is ${D(amount).isNegative() ? 'negative' : 'positive'}.`
+      : `${what}. This sheet writes what is paid in as positive: its first amount for ${holderName(read.turnedBy)}, on the day of the ${read.turnedBy.kind}, is positive.`,
+    'flowType',
+  );
+}
+
+/** The type, the total and the parts of a row that has a column for each type. */
+function besideColumns(plan: Plan, row: DraftRow): void {
+  const { values } = row;
+  const total = isTotal(values);
+  if (total === true)
+    finding(
+      row,
+      'note',
+      'amount_is_total',
+      'The amount is the total of the others in the row, so it is not counted again.',
+      'amount',
+    );
+  if (total === false)
+    finding(
+      row,
+      'error',
+      'amount_not_total',
+      `The amount, ${fmtAmount(values.amount ?? '0')}, is not the total of the others in the row. Correct one of them, or leave the amount out.`,
+      'amount',
+    );
+  const parts = partsOf(values).filter((part) => part.field !== 'amount');
+  const { flowType = null } = values;
+  if (flowType !== null && parts.length > 0 && !parts.some((part) => part.type === flowType))
+    finding(
+      row,
+      'warning',
+      'type_differs',
+      `The type says ${plan.term('flow_type', flowType)}, and the amount stands under ${plan.term('flow_type', parts[0]?.type ?? '')}: it is kept as that.`,
+      'flowType',
+    );
+  const { distribution, recallable } = Object.fromEntries(parts.map((p) => [p.field, p.amount]));
+  if (distribution !== undefined && recallable !== undefined)
+    finding(
+      row,
+      'warning',
+      'counted_apart',
+      `The distribution and the recallable distribution are both counted, ${fmtAmount(D(distribution).abs().plus(D(recallable).abs()).toFixed(2))} in all. If one is part of the other, correct the row first.`,
+      'recallable',
+    );
+}
+
+/* ---- What of it is on record ---- */
+
+function compareFlow(plan: Plan, row: DraftRow): void {
+  // The form of a flow on record starts from its type and its amount.
+  if (row.recordId === null) readAmounts(plan, row);
+  const holder = row.subject;
+  const date = row.values.date ?? null;
+  if (holder === null || !isHolder(holder) || date === null) return;
+  if (row.recordId !== null) return compareForm(plan, row, holder, date);
+  const parts = partsOf(row.values);
+  if (parts.length === 0) {
+    row.figureIsNew = false;
+    if (FLOW_FIELDS.some((field) => (row.values[field] ?? null) !== null))
+      finding(
+        row,
+        'note',
+        'no_amount',
+        'Every amount of this row is zero, so there is no flow to record.',
+      );
+    return;
+  }
+  const flows = plan.figures.flows.get(holder.id) ?? [];
+  for (const { type, amount: written } of parts) {
+    if (type === null) continue;
+    const amount = asKept(date, type, written);
+    const twin = plan.twinOf(row, `${holder.id}|${date}|${type}|${amount}`);
+    const same = flows.find(
+      (f) => f.date === date && f.type === type && f.amount === amount && !plan.taken.has(f.id),
+    );
+    if (same !== undefined) {
+      plan.taken.add(same.id);
+      row.figure ??= same.id;
+      continue;
+    }
+    if (twin !== null) givenTwice(row, twin, 'flow');
+    row.writes.push({ what: 'flow', holder, date, type, amount, corrects: null, movedFrom: null });
+  }
+  const added = row.writes.filter((write) => write.what === 'flow');
+  row.figureIsNew = added.length > 0;
+  if (added.length > 0) beforeItBegan(row, holder, date, 'date');
+  if (added.length > 0 && added.length < parts.length)
+    finding(
+      row,
+      'note',
+      'part_on_record',
+      `Part of this row is on record already: ${plural(added.length, 'flow')} of its ${parts.length} ${added.length === 1 ? 'is' : 'are'} added.`,
+    );
+}
+
+/** Two rows that say the same are two flows, and a new one says which row it equals. */
+export function givenTwice(row: DraftRow, first: DraftRow, what: 'flow' | 'notice'): void {
+  finding(
+    row,
+    'warning',
+    `same_${what}`,
+    `${rowWords(first, row)} gives the same ${what}, and both are counted. Reject one of the two if it is the same money.`,
+  );
+}
+
+/** The form of a flow on record: its date, its type, its amount, and where it belongs. */
+function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): void {
+  const from = row.holders.at(-1) ?? holder;
+  const flow = plan.figures.flows.get(from.id)?.find((f) => f.id === row.recordId);
+  if (flow === undefined) return;
+  row.figure = flow.id;
+  row.figureIsNew = false;
+  const [part, second] = partsOf(row.values);
+  if (second !== undefined)
+    return finding(
+      row,
+      'error',
+      'several_flows',
+      'This form is about one flow. Add the other amount as a new one.',
+      second.field,
+    );
+  if ((part?.type ?? row.values.flowType ?? null) === null)
+    finding(
+      row,
+      'note',
+      'type_kept',
+      'A flow always has a type, so the one on record is kept.',
+      'flowType',
+    );
+  const type = part?.type ?? row.values.flowType ?? flow.type;
+  const amount = part === undefined ? '0.00' : asKept(date, type, part.amount);
+  const out = part === undefined;
+  const moved = from !== holder;
+  const before = row.changes.length;
+  changed(row, 'date', flow.date, date);
+  changed(row, 'flowType', flow.type, type);
+  changed(row, 'amount', D(flow.amount).abs().toFixed(2), D(amount).abs().toFixed(2));
+  if (moved) {
+    const [was, is] = [namesOf(from), namesOf(holder)];
+    for (const field of NAMING) changed(row, field, was[field], is[field]);
+  }
+  if (row.changes.length === before) return;
+  if (out)
+    finding(
+      row,
+      'warning',
+      'flow_taken_out',
+      'An amount of zero takes this flow out of the record: it counts nowhere any more, and its history is kept.',
+      'amount',
+    );
+  else {
+    beforeItBegan(row, holder, date, 'date');
+    const equal = plan.figures.flows
+      .get(holder.id)
+      ?.some((f) => f.id !== flow.id && f.date === date && f.type === type && f.amount === amount);
+    if (equal === true)
+      finding(
+        row,
+        'warning',
+        'same_flow',
+        'The record has another flow with this date, type and amount, and both are counted.',
+      );
+  }
+  if (flow.noticeId !== null)
+    finding(
+      row,
+      'warning',
+      'from_notice',
+      'A capital notice booked this flow and keeps its own date and amount. Correct the notice too if it was wrong.',
+    );
+  row.writes.push({
+    what: 'flow',
+    holder,
+    date,
+    type,
+    amount,
+    corrects: flow,
+    movedFrom: moved ? from : null,
+  });
+}
+
+/** A change of a figure's form, under the label of its field. */
+function changed(row: DraftRow, field: string, before: Text, after: Text): void {
+  const label = bookFieldsOf(row.kind).find(({ key }) => key === field)?.label;
+  if (label === undefined || before === after) return;
+  row.changes.push({ label, field, before, after });
+}
+
+/** The names a figure is found by, as its form shows them. */
+function namesOf(holder: Holder): Record<(typeof NAMING)[number], Text> {
+  const own = holder.kind === 'commitment';
+  return {
+    investmentNumber: (own ? holder.position : holder)?.number ?? null,
+    company: own ? null : holder.company.name,
+    fund: holder.fund?.name ?? null,
+    vehicle: holder.vehicle.name,
+    client: own ? (holder.client?.name ?? null) : null,
+  };
+}
+
+/* ---- What may be a slip, once every row is compared ---- */
+
+function settleFlows(plan: Plan): void {
+  sameMoney(plan);
+  comesInFirst(plan);
+}
+
+/** Every position begins with money paid in, so a first flow that comes in may be read the wrong way round. */
+function comesInFirst(plan: Plan): void {
+  const { bySign } = ledgerOf(plan);
+  const first = new Map<Holder, { date: string; row: DraftRow }>();
+  for (const row of bySign)
+    for (const write of row.writes) {
+      if (write.what !== 'flow' || hasError(row)) continue;
+      const known = first.get(write.holder);
+      if (known === undefined || write.date < known.date)
+        first.set(write.holder, { date: write.date, row });
+    }
+  for (const [holder, { date, row }] of first) {
+    if (row.writes.some((w) => w.what === 'flow' && D(w.amount).isNegative())) continue;
+    if (plan.figures.flows.get(holder.id)?.some((flow) => flow.date <= date) === true) continue;
+    finding(
+      row,
+      'warning',
+      'comes_in_first',
+      `This is the first flow known for ${holderName(holder)}, and it is read as money coming in. If this sheet writes what is paid in as positive, give the type of each amount.`,
+      'amount',
+    );
+  }
+}
+
+/**
+ * A corrected ledger comes back with a date or an amount put right. The flow it had before is
+ * still on record and no row gives it any more, so the two would count twice: the row says so.
+ */
+function sameMoney(plan: Plan): void {
+  const { sameFlowDays } = plan.input;
+  const loose = (write: FlowWrite): FlowOnRecord | undefined => {
+    const flows = (plan.figures.flows.get(write.holder.id) ?? []).filter(
+      (f) => f.type === write.type && !plan.taken.has(f.id),
+    );
+    if (flows.length === 0) return undefined;
+    const [from, to] = [addDays(write.date, -sameFlowDays), addDays(write.date, sameFlowDays)];
+    return (
+      flows.find((f) => f.amount === write.amount && f.date >= from && f.date <= to) ??
+      flows.find((f) => f.date === write.date)
+    );
+  };
+  for (const row of plan.rows) {
+    if (row.kind !== 'cash_flow' || row.done || hasError(row)) continue;
+    for (const write of row.writes) {
+      if (write.what !== 'flow' || write.corrects !== null) continue;
+      const other = loose(write);
+      if (other !== undefined)
+        finding(
+          row,
+          'warning',
+          'same_money',
+          `On record for ${fmtDate(other.date)}: ${plan.term('flow_type', other.type)}, ${fmtAmount(D(other.amount).abs().toFixed(2))}. If this is the same money, keep one of the two, because both count.`,
+        );
+    }
+  }
+}

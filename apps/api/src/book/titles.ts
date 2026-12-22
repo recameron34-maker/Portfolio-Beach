@@ -1,7 +1,9 @@
-import type { BookKind } from '@pb/contracts';
+import type { BookKind, BookValues } from '@pb/contracts';
 import type { BookLists } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
-import { entityName } from './model.js';
+import { joinList } from '../common/format.js';
+import { partsOf } from './flows.js';
+import { FIGURE_KINDS, entityName } from './model.js';
 import type { DraftRow, Text } from './model.js';
 
 /* One line that names a row or a record: the same words in a file, a form's list and the audit trail. */
@@ -16,7 +18,8 @@ const joined = (...parts: (string | null | undefined)[]): string =>
 function asWritten(kind: BookKind, values: Readonly<Record<string, Text>>): string {
   if (kind === 'fund_holding')
     return `${values.company ?? 'A company'} held by ${values.fund ?? 'a fund'}`;
-  if (kind === 'commitment')
+  const ofFund = FIGURE_KINDS.has(kind) && (values.company ?? null) === null;
+  if (kind === 'commitment' || (ofFund && (values.fund ?? null) !== null))
     return joined(
       `${values.fund ?? 'A fund'} for ${values.vehicle ?? 'a vehicle'}`,
       values.client ?? null,
@@ -45,6 +48,12 @@ const DATE_OF: Partial<Record<BookKind, string>> = {
   notice: 'dueDate',
 };
 
+/** What moved: every amount of the row by its type, or the type alone when there is none. */
+function flowTypes(values: BookValues, lists: BookLists): string | null {
+  const types = partsOf(values).flatMap((part) => label(lists, 'flow_type', part.type) ?? []);
+  return types.length > 0 ? joinList(types) : label(lists, 'flow_type', values.flowType ?? null);
+}
+
 export function titleOf(
   row: Pick<DraftRow, 'kind' | 'subject' | 'holders' | 'values'>,
   lists: BookLists,
@@ -60,7 +69,7 @@ export function titleOf(
   const date = values[DATE_OF[row.kind] ?? ''] ?? null;
   const type =
     row.kind === 'cash_flow'
-      ? label(lists, 'flow_type', values.flowType ?? null)
+      ? flowTypes(values, lists)
       : row.kind === 'notice'
         ? label(lists, 'notice_type', values.noticeType ?? null)
         : null;

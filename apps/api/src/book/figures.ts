@@ -12,7 +12,8 @@ import type {
   StatementOnRecord,
   ValueOnRecord,
 } from './model.js';
-import { positionOf } from './model.js';
+import { FIGURE_KINDS, positionOf } from './model.js';
+import type { RowInput } from './plan.js';
 import { plain } from './record.js';
 
 /*
@@ -61,11 +62,58 @@ function grouped<R, T>(
 /** The kinds that are compared with each sort of figure. */
 const COMPARED: Readonly<Record<keyof FiguresOnRecord, readonly BookKind[]>> = {
   flows: ['cash_flow'],
-  statements: ['holding', 'commitment', 'statement'],
-  values: ['holding', 'commitment', 'mark', 'statement'],
+  // A flow that is corrected may have been the first date known, and then the next one is.
+  statements: ['holding', 'commitment', 'statement', 'cash_flow'],
+  values: ['holding', 'commitment', 'mark', 'statement', 'cash_flow'],
   quarters: ['quarter'],
   notices: ['notice'],
 };
+
+/**
+ * Where each figure that a form changes stands: the id of its investment or commitment, by the
+ * figure's own id. The figure itself is read with every other one of that position.
+ */
+export async function loadFigureHolders(
+  tx: Tx,
+  rows: readonly RowInput[],
+  clientIds: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const holders = new Map<string, string>();
+  const forms = rows.flatMap(({ kind, recordId = null }) =>
+    recordId !== null && FIGURE_KINDS.has(kind) ? [{ kind, recordId }] : [],
+  );
+  if (forms.length === 0) return holders;
+  await asSystemActor(
+    tx,
+    async (stx) => {
+      for (const { kind, recordId } of forms) {
+        const holder = await holderIn(stx, kind, recordId);
+        if (holder !== null) holders.set(recordId, holder);
+      }
+    },
+    { clientIds },
+  );
+  return holders;
+}
+
+async function holderIn(tx: Tx, kind: BookKind, id: string): Promise<string | null> {
+  if (kind === 'mark' || kind === 'quarter') {
+    const t = kind === 'mark' ? schema.valuation : schema.quarterlyPerformance;
+    const [found] = await tx.select({ id: t.investmentId }).from(t).where(eq(t.id, id));
+    return found?.id ?? null;
+  }
+  const t =
+    kind === 'cash_flow'
+      ? schema.cashFlow
+      : kind === 'statement'
+        ? schema.positionStatement
+        : schema.capitalNotice;
+  const [found] = await tx
+    .select({ investmentId: t.investmentId, commitmentId: t.commitmentId })
+    .from(t)
+    .where(eq(t.id, id));
+  return found?.commitmentId ?? found?.investmentId ?? null;
+}
 
 export function loadFigures(
   tx: Tx,
@@ -105,12 +153,13 @@ export function loadFigures(
               date: f.flowDate,
               type: f.flowType,
               amount: f.amount,
+              noticeId: f.sourceNoticeId,
             })
             .from(f)
             .where(and(eq(f.status, APPROVED), flowsOf))
             .orderBy(asc(f.flowDate), asc(f.id)),
           (r) => r.investmentId ?? r.commitmentId,
-          ({ id, date, type, amount }) => ({ id, date, type, amount }),
+          ({ id, date, type, amount, noticeId }) => ({ id, date, type, amount, noticeId }),
         );
       const s = schema.positionStatement;
       const statementsOf = wanted('statements') ? ofHolders(s.investmentId, s.commitmentId) : null;

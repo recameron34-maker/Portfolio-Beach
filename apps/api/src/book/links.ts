@@ -119,6 +119,14 @@ export class PartyLinks {
     return this.names[kind].exact(name);
   }
 
+  /** Whether a name is close to one on record that may be named, or a person has said which record it is. */
+  isClose(kind: PartyKind, name: string): boolean {
+    return (
+      this.choice(kind, name) !== undefined ||
+      this.near(kind, name).some(({ record }) => record.onRecord && this.mayName(record))
+    );
+  }
+
   /** The sponsor of what nobody has named a sponsor for. */
   sponsorNotStated(): Party {
     this.notStated ??= newParty('sponsor', NOT_STATED);

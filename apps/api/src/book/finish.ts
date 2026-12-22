@@ -2,6 +2,7 @@ import type { BookEffect, BookFinding, BookKind, BookParty } from '@pb/contracts
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { plural } from '../common/format.js';
+import { partsOf } from './flows.js';
 import {
   FIRST_ON_RECORD,
   beginning,
@@ -59,7 +60,7 @@ export function finishRows(plan: Plan): Planned {
   const { taking, record, sees } = plan.input;
   const rows = plan.rows.filter((row) => !row.done);
   const counts: Counts = (row) => !hasError(row) && (taking?.has(row.no) ?? true);
-  beginnings(rows, counts);
+  beginnings(plan, rows, counts);
   waitForOthers(rows, counts, taking);
   completeNew(plan, rows, counts);
   const planned = rows.map((row): PlannedRow => {
@@ -104,12 +105,19 @@ const DATES_OF: Partial<Record<BookKind, readonly string[]>> = {
   statement: ['asOf'],
 };
 
+/** The dates on which a row says something of the position it is about. */
+const datesIn = (row: DraftRow): string[] =>
+  // On a day without an amount nothing happened, and a flow set to zero is taken out.
+  row.kind === 'cash_flow' && partsOf(row.values).length === 0
+    ? []
+    : (DATES_OF[row.kind] ?? []).flatMap((field) => row.values[field] ?? []);
+
 /**
  * A position whose date nobody states begins on the earliest date known for it, and is marked as
  * such (first_on_record). A flow that arrives later and is earlier moves it back; a stated date
  * takes its place.
  */
-function beginnings(rows: readonly DraftRow[], counts: Counts): void {
+function beginnings(plan: Plan, rows: readonly DraftRow[], counts: Counts): void {
   const earliest = new Map<Holder, { date: string; row: DraftRow }>();
   const stated = new Set<Holder>();
   const opened = new Map<Holder, DraftRow[]>();
@@ -124,13 +132,12 @@ function beginnings(rows: readonly DraftRow[], counts: Counts): void {
     for (const entity of row.opens)
       if (isHolder(entity)) opened.set(entity, [...(opened.get(entity) ?? []), row]);
     if (!counts(row)) continue;
-    for (const holder of row.holders)
-      for (const field of DATES_OF[row.kind] ?? []) {
-        const date = row.values[field] ?? null;
-        const known = earliest.get(holder);
-        if (date !== null && (known === undefined || date < known.date))
-          earliest.set(holder, { date, row });
-      }
+    const holder = row.subject;
+    if (holder === null || !isHolder(holder)) continue;
+    for (const date of datesIn(row)) {
+      const known = earliest.get(holder);
+      if (known === undefined || date < known.date) earliest.set(holder, { date, row });
+    }
   }
   for (const [holder, openers] of opened) {
     if (stated.has(holder)) continue;
@@ -161,23 +168,59 @@ function beginnings(rows: readonly DraftRow[], counts: Counts): void {
       );
   }
   for (const [holder, { date, row }] of earliest) {
-    const { field, basis, label } = beginning(holder);
-    const before = holder.facts[field] ?? null;
-    if (!holder.onRecord || stated.has(holder) || holder.facts[basis] !== FIRST_ON_RECORD) continue;
-    if (before === null || date >= before) continue;
-    row.writes.push({ what: 'fact', entity: holder, field, before, after: date });
-    // The position of a commitment began with it.
-    const position = holder.kind === 'commitment' ? holder.position : null;
-    if (position?.onRecord === true && position.facts.entryDate === before)
-      row.writes.push({ what: 'fact', entity: position, field: 'entryDate', before, after: date });
-    row.changes.push({
-      label,
-      field: [field, 'entryDate', 'date', 'asOf'].find((key) => bookField(row.kind, key)) ?? field,
-      before,
-      after: date,
-      derived: true,
-    });
+    const before = firstKnown(holder, stated);
+    if (before !== null && date < before) beganOn(row, holder, before, date);
   }
+  for (const row of rows) {
+    if (row.recordId === null || !counts(row)) continue;
+    for (const write of row.writes) {
+      if (write.what !== 'flow' || write.corrects === null) continue;
+      // A flow that was the first date known, and is corrected or gone, leaves its place to the next one.
+      const holder = write.movedFrom ?? write.holder;
+      const before = firstKnown(holder, stated);
+      if (before !== write.corrects.date) continue;
+      const own = holder === row.subject ? datesIn(row) : [];
+      const next = [...own, ...datesOnRecord(plan, holder, write.corrects.id)].sort()[0];
+      if (next !== undefined && next > before) beganOn(row, holder, before, next);
+    }
+  }
+}
+
+/** The date a position on record began, while it is only the first one known and nobody states another. */
+const firstKnown = (holder: Holder, stated: ReadonlySet<Holder>): string | null => {
+  const { field, basis } = beginning(holder);
+  if (!holder.onRecord || stated.has(holder) || holder.facts[basis] !== FIRST_ON_RECORD)
+    return null;
+  return holder.facts[field] ?? null;
+};
+
+/** Every date the record knows something of a position for, but for one flow. */
+function datesOnRecord(plan: Plan, holder: Holder, except: string): string[] {
+  const { flows, statements, values } = plan.figures;
+  const position = positionOf(holder);
+  return [
+    ...(flows.get(holder.id) ?? []).flatMap((f) => (f.id === except ? [] : f.date)),
+    ...(statements.get(holder.id) ?? []).map((s) => s.asOf),
+    ...((position === null ? undefined : values.get(position.id)) ?? []).map((v) => v.asOf),
+    ...(position?.facts.exitDate ?? []),
+  ];
+}
+
+/** The beginning of a position as a row moves it: shown on the row, and written with it. */
+function beganOn(row: DraftRow, holder: Holder, before: string, after: string): void {
+  const { field, label } = beginning(holder);
+  row.writes.push({ what: 'fact', entity: holder, field, before, after });
+  // The position of a commitment began with it.
+  const position = holder.kind === 'commitment' ? holder.position : null;
+  if (position?.onRecord === true && position.facts.entryDate === before)
+    row.writes.push({ what: 'fact', entity: position, field: 'entryDate', before, after });
+  row.changes.push({
+    label: holder === row.subject ? label : `${label} of ${holderName(holder)}`,
+    field: [field, 'entryDate', 'date', 'asOf'].find((key) => bookField(row.kind, key)) ?? field,
+    before,
+    after,
+    derived: true,
+  });
 }
 
 /* ---- What one row needs another row for ---- */
