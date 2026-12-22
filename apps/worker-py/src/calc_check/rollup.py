@@ -147,7 +147,8 @@ def _in_and_back(row: Row) -> tuple[Decimal | None, Decimal | None]:
     """What a row paid in and received: off its own flows, or as somebody states it."""
     basis = row.get("payments", "dated")
     if basis == "missing":
-        return None, None
+        # Where only the price of a sale is missing the row still says what went in.
+        return None if row["invested"] is None else Decimal(row["invested"]), None
     paid = Decimal(row["invested"] or 0)
     if basis == "stated":
         return paid, None if row["distributions"] is None else Decimal(row["distributions"])
@@ -157,8 +158,8 @@ def _in_and_back(row: Row) -> tuple[Decimal | None, Decimal | None]:
 
 def cohort(band: dict[str, str | None], members: list[Row]) -> dict[str, Any]:
     flows = [flow for r in members for flow in _runs_over(r)]
-    held = [r for r in members if r["isActive"]]
-    nav = None if any(r["nav"] is None for r in held) else _total([r["nav"] for r in held])
+    # Held or sold: what is still owed for a sold one is worth as much as any value.
+    nav = None if any(r["nav"] is None for r in members) else _total([r["nav"] for r in members])
     with localcontext(CTX):
         sides: list[Decimal | None] = []
         for side in (0, 1):

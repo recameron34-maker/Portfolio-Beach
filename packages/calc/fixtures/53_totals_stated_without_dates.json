@@ -6,7 +6,7 @@
   "input": {
     "positions": {
       "stated": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [],
         "marks": [
           {
@@ -28,7 +28,7 @@
         ]
       },
       "cash_since": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-10-20",
@@ -71,7 +71,7 @@
         ]
       },
       "on_record": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -99,7 +99,7 @@
         ]
       },
       "on_the_edge": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -127,7 +127,7 @@
         ]
       },
       "over_the_edge": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -155,7 +155,7 @@
         ]
       },
       "fees_counted": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -188,7 +188,7 @@
         ]
       },
       "call_due": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -221,7 +221,7 @@
         ]
       },
       "distribution_due": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -254,7 +254,7 @@
         ]
       },
       "two_calls_after": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -292,7 +292,7 @@
         ]
       },
       "receipts_not_on_record": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -320,7 +320,7 @@
         ]
       },
       "distributions_not_stated": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [],
         "marks": [
           {
@@ -342,7 +342,7 @@
         ]
       },
       "at_cost": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [],
         "marks": [
           {
@@ -364,7 +364,7 @@
         ]
       },
       "at_cost_after_a_return": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [],
         "marks": [
           {
@@ -386,7 +386,7 @@
         ]
       },
       "value_alone": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [],
         "marks": [
           {
@@ -398,7 +398,7 @@
         "statements": []
       },
       "part_way": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-11-15",
@@ -416,7 +416,7 @@
         "statements": []
       },
       "part_way_stated": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-11-15",
@@ -444,7 +444,7 @@
         ]
       },
       "part_way_marked_since": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-08-15",
@@ -467,7 +467,7 @@
         "statements": []
       },
       "received_before_paid": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-08-15",
@@ -490,7 +490,7 @@
         "statements": []
       },
       "part_way_sold": {
-        "isActive": false,
+        "exitDate": "2023-11-30",
         "flows": [
           {
             "date": "2023-08-15",
@@ -513,7 +513,7 @@
         "statements": []
       },
       "part_way_stated_since": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-08-15",
@@ -546,7 +546,7 @@
         ]
       },
       "zero_then_paid": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -569,7 +569,7 @@
         "statements": []
       },
       "stated_next": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-03-15",
@@ -602,7 +602,7 @@
         ]
       },
       "stated_next_held": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -635,7 +635,7 @@
         ]
       },
       "next_counted_ahead": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -668,7 +668,7 @@
         ]
       },
       "stated_before_and_next": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2021-09-30",
@@ -710,7 +710,7 @@
         ]
       },
       "receipt_alone": {
-        "isActive": false,
+        "exitDate": "2023-11-15",
         "flows": [
           {
             "date": "2023-11-15",
@@ -722,7 +722,7 @@
         "statements": []
       },
       "realized": {
-        "isActive": false,
+        "exitDate": "2023-09-15",
         "flows": [],
         "marks": [
           {
@@ -744,7 +744,7 @@
         ]
       },
       "sold_since": {
-        "isActive": false,
+        "exitDate": "2023-11-30",
         "flows": [
           {
             "date": "2023-11-30",
@@ -772,7 +772,7 @@
         ]
       },
       "nothing_called": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-10-15",
@@ -800,7 +800,7 @@
         ]
       },
       "two_sources": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [],
         "marks": [
           {
@@ -858,7 +858,7 @@
         ]
       },
       "value_behind": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [],
         "marks": [
           {
@@ -889,7 +889,7 @@
         ]
       },
       "value_behind_part_dated": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-08-15",
@@ -926,7 +926,7 @@
         ]
       },
       "value_behind_other_source": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-08-15",
@@ -963,7 +963,7 @@
         ]
       },
       "first_call_too_small": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-10-20",
@@ -981,7 +981,7 @@
         "statements": []
       },
       "mark_twice_the_payment": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-10-20",
@@ -999,7 +999,7 @@
         "statements": []
       },
       "mark_above_twice": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-10-20",
@@ -1017,7 +1017,7 @@
         "statements": []
       },
       "mark_half_the_payment": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-10-20",
@@ -1035,7 +1035,7 @@
         "statements": []
       },
       "mark_below_half": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-10-20",
@@ -1053,7 +1053,7 @@
         "statements": []
       },
       "valued_at_closing": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-10-05",
@@ -1081,7 +1081,7 @@
         ]
       },
       "used_up": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [
           {
             "date": "2023-11-15",
@@ -1109,7 +1109,7 @@
         ]
       },
       "not_marked": {
-        "isActive": true,
+        "exitDate": null,
         "flows": [],
         "marks": [
           {

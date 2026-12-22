@@ -1078,6 +1078,20 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
       amount: fixed(-base * 1.32),
       sourceNoticeId: n2,
     });
+    // The deal the scenario took over was held longer and marked after this exit. A value given
+    // after a sale says what is still owed (docs/08 section 2), and here nothing is: the first of
+    // those marks becomes the zero of the quarter end on or after the exit, and the others go.
+    // It keeps its id, so nothing is drawn for it and no other row moves.
+    const after = valuations.filter((v) => v.investmentId === inv.id && v.periodEnd >= d2);
+    for (const [k, mark] of after.entries()) {
+      if (k > 0) {
+        valuations.splice(valuations.indexOf(mark), 1);
+        continue;
+      }
+      mark.periodEnd = containingQuarterEnd(d2);
+      mark.fairValue = '0.00';
+      mark.approvedAt = `${addDays(mark.periodEnd, 40)}T15:00:00Z`;
+    }
   }
   // wire_change: a pending call, issued on the as-of date and due two days later, whose notice
   // carries changed bank details and urgency language.

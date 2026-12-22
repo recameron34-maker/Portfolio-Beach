@@ -1,0 +1,3493 @@
+{
+  "id": "55_what_is_still_owed_after_a_sale",
+  "function": "after_a_sale",
+  "note": "What a position is worth once it is sold, by hand (docs/08 section 2, \"After a sale\"), the totals a period opened with and what moved between two days (section 18, rules 18.5 and 18.10). Most of the positions paid in 10,000,000.00 on 2021-09-30, were marked at 14,000,000.00 on 2023-06-30 and sold on 2023-09-28. sold: 14,400,000.00 is marked on 2023-09-30 and received on 2023-10-10. The day before the sale and on it the June mark counts (1.4 over 638 days); from 2023-09-30 the later mark says what is still owed (1.44x, 20% over 730 days); once the money is there nothing is, and the IRR is that of the cash alone, 1.44^(365 / 740) - 1. Reading 0 from the exit date on would have shown a loss of 10,000,000.00 on 2023-09-30. sold_unmarked: with no later Locked mark (a Draft never counts) the June mark stands until the sale is paid. escrow: 13,000,000.00 came on the day, so the sale is paid and nothing is held until a mark of 1,400,000.00 on 2023-12-31 says what is still owed; 900,000.00 of it comes back, then more than the rest of it, and the value is 0 and not used up: after a sale that is the end of it. large_escrow: a mark given after the sale holds none of the money of that day, however large it is beside it: 13 + 7 million. The IRRs over three flows and more are solved by bisection. that_day: a mark of 14,400,000.00 dated on the day of the sale, and 13,000,000.00 received that day: no more than twice the mark, so the mark was given for what was sold, it is counted from the day before and 1,400,000.00 is left of it. that_day_twice: exactly twice the mark is still that. that_day_above_twice: a cent more says that the mark is what was left after the money. that_day_unpaid: with no money that day it is counted from its own date. half_back: half of the last value came back between the mark and the sale, so the sale is paid: 7,000,000.00 on 10,000,000.00; with a cent less it is not, and 7,000,000.01 stands. a_tenth: 4,000,000.00 came back before the sale, which left 10,000,000.00, and 1,000,000.00 on the day of it is a tenth of that: paid; with a cent less it is not. never_paid: day 90 after the sale is 2023-12-27, and the last value stands to the end of it; on day 91 nothing is held and what the sale brought is missing (payments_missing, shown by sale): what was paid in is known, and distributions, DPI, MOIC, gain and IRR are open. a_little_paid: 500,000.00 is less than a tenth, so the sale is not paid and it ends the same way. settled_at_zero: a mark of zero on or after the sale says that nothing is owed, so a total loss is one and nothing is missing. written_off: the last mark before the sale is zero, so nothing was left to pay. written_off_then_paid_in: 2,000,000.00 paid in after that mark is what there is to come back. never_marked: with no mark before the sale what was paid in stands in for the last value: no value within the 90 days, then 0 with the proceeds missing. never_marked_paid: an old dividend of 500,000.00 is less than half of what was paid in and settles nothing; the 14,400,000.00 does. nothing: nothing on record at all counts as nothing. stated_before_the_money: a statement of 2023-09-30, two days after the sale, says that nothing was received: the June mark stands, where a rule that lets any statement settle a sale would have shown a total loss for ten days. stated_as_received: the statement counts the 14,400,000.00 as received before it is, so nothing is owed: 1.44x with no IRR until the payment is on record on 2023-10-10. stated_part: 5,000,000.00 received in the quarter as the statement gives it, less than half: 9,000,000.00 stands, and on day 91 the proceeds are missing, because a statement given within the 90 days says nothing of what came later. stated_dividends: 8,000,000.00 received as stated was received by 2022-12-31, as an earlier statement says, so none of it is the sale's. stated_most: without that statement all of it may be, more than half of the mark, and nothing is owed. stated_and_never_marked: 12,000,000.00 received as stated is more than half of what was paid in, so the sale is paid with no value at all. stated_loss: a statement dated more than 90 days after the sale that says nothing was received settles it. stated_silent: one that does not say what was received does not. Openings, on positions still held: opening: a statement of 2023-09-30 gives 15,000,000.00 paid in and 2,000,000.00 received, 5,000,000.00 and 1,000,000.00 of it since 2023-07-01, so on 2023-06-30 it was 10,000,000.00 and 1,000,000.00 and a mark of 12,000,000.00 of that day is worth 16,000,000.00 now; on 2023-08-15 the statement states nothing yet. opening_beside_a_statement: a statement somebody gave for that day counts before the opening (9 and 1 million, so 6 million moved in). opening_below_zero: more paid in during the period than in all opens nothing. opening_half_stated: what was received in the period is not stated, so for that the payments on record count. opening_of_the_year, stated_half_a_year_before: totals of 2022-12-31 do not say what moved after a mark of 2023-06-30, because what moved before it is in the mark already. opening_seven_days, opening_eight_days: totals up to seven days older than the mark do. Pools: the escrow with the unpaid sale, 27.4 / 20; one whose proceeds are missing leaves the distributions of the pool open and is counted under payments, never a second time under distributions; one with no value yet leaves the value open. Accounts: a commitment of 25,000,000.00 whose position was sold: what is owed is its value, and the day the money is there it is distributed; with the proceeds missing what was called stays known. Moves (rule 18.10), in the quarter to 2023-09-30 and the one after it: sold: every payment is on record, so nothing moved in the first and 14,400,000.00 came back in the second. never_paid: what was paid in is known, what the sale brought is not. value_alone: nobody knows. two_statements, opening: the difference between the totals of one source on the two days. received_not_stated, opening_half_stated: each of the two on its own. on_record_since_march: the totals of 2023-03-31 are too old for the difference, but the payments on record since then, with the fee, are what the totals moved by (5,200,000.00), so those of the quarter count. on_record_in_part: 3,000,000.00 of 5,000,000.00 is on record, and which quarter the rest went in nobody knows. on_record_since_june: nothing was stated after 2023-06-30, so the payments on record count. stated_later: a statement of 2023-12-31 says that 3,000,000.00 more went in at some time since. held_and_stated_later: the same where the record holds the first statement and not the second. stated_in_between: a mark of 2023-05-31 lies between two statements; the payments on record come to what the totals moved by between those two, so none of the 2,000,000.00 came after it, and the 3,000,000.00 since 2023-06-30 did: 15,000,000.00 on 2023-12-22. total_fell: a total that is lower than before says nothing of what was paid in. one_of_two_sources: the manager's statement has no earlier one, the schedule has both days. two_sources_apart: two sources are not set against each other. entered_in_the_quarter, a_deposit_first: with no day to count from, for a position entered in the quarter, it is everything up to the last one, as stated or on record. counted_ahead: the statement of 2023-09-30 counts a call paid on 2023-10-10, so it is in the first quarter and not again in the second.",
+  "tolerance": "0",
+  "input": {
+    "positions": {
+      "sold": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-10-10",
+            "kind": "distribution",
+            "amount": "14400000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "14400000.00"
+          }
+        ],
+        "statements": []
+      },
+      "sold_unmarked": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-10-10",
+            "kind": "distribution",
+            "amount": "14400000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Draft",
+            "fairValue": "15000000.00"
+          }
+        ],
+        "statements": []
+      },
+      "escrow": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-09-28",
+            "kind": "distribution",
+            "amount": "13000000.00"
+          },
+          {
+            "date": "2024-03-15",
+            "kind": "distribution",
+            "amount": "900000.00"
+          },
+          {
+            "date": "2024-06-14",
+            "kind": "distribution",
+            "amount": "600000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "1400000.00"
+          },
+          {
+            "periodEnd": "2024-09-30",
+            "state": "Locked",
+            "fairValue": "0.00"
+          }
+        ],
+        "statements": []
+      },
+      "large_escrow": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-09-28",
+            "kind": "distribution",
+            "amount": "13000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "7000000.00"
+          }
+        ],
+        "statements": []
+      },
+      "that_day": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-09-28",
+            "kind": "distribution",
+            "amount": "13000000.00"
+          },
+          {
+            "date": "2023-10-10",
+            "kind": "distribution",
+            "amount": "1400000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2023-09-28",
+            "state": "Locked",
+            "fairValue": "14400000.00"
+          }
+        ],
+        "statements": []
+      },
+      "that_day_twice": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-09-28",
+            "kind": "distribution",
+            "amount": "13000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2023-09-28",
+            "state": "Locked",
+            "fairValue": "6500000.00"
+          }
+        ],
+        "statements": []
+      },
+      "that_day_above_twice": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-09-28",
+            "kind": "distribution",
+            "amount": "13000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2023-09-28",
+            "state": "Locked",
+            "fairValue": "6499999.99"
+          }
+        ],
+        "statements": []
+      },
+      "that_day_unpaid": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-10-10",
+            "kind": "distribution",
+            "amount": "14400000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2023-09-28",
+            "state": "Locked",
+            "fairValue": "14400000.00"
+          }
+        ],
+        "statements": []
+      },
+      "half_back": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-08-15",
+            "kind": "distribution",
+            "amount": "7000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": []
+      },
+      "half_less_a_cent": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-08-15",
+            "kind": "distribution",
+            "amount": "6999999.99"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": []
+      },
+      "a_tenth": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-08-15",
+            "kind": "distribution",
+            "amount": "4000000.00"
+          },
+          {
+            "date": "2023-09-28",
+            "kind": "distribution",
+            "amount": "1000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": []
+      },
+      "a_tenth_less_a_cent": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-08-15",
+            "kind": "distribution",
+            "amount": "4000000.00"
+          },
+          {
+            "date": "2023-09-28",
+            "kind": "distribution",
+            "amount": "999999.99"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": []
+      },
+      "never_paid": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": []
+      },
+      "a_little_paid": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-10-10",
+            "kind": "distribution",
+            "amount": "500000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": []
+      },
+      "settled_at_zero": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2023-09-28",
+            "state": "Locked",
+            "fairValue": "0.00"
+          }
+        ],
+        "statements": []
+      },
+      "written_off": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "0.00"
+          }
+        ],
+        "statements": []
+      },
+      "written_off_then_paid_in": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-08-15",
+            "kind": "contribution",
+            "amount": "-2000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "0.00"
+          }
+        ],
+        "statements": []
+      },
+      "never_marked": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [],
+        "statements": []
+      },
+      "never_marked_paid": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2022-12-15",
+            "kind": "distribution",
+            "amount": "500000.00"
+          },
+          {
+            "date": "2023-10-10",
+            "kind": "distribution",
+            "amount": "14400000.00"
+          }
+        ],
+        "marks": [],
+        "statements": []
+      },
+      "nothing": {
+        "exitDate": "2023-09-28",
+        "flows": [],
+        "marks": [],
+        "statements": []
+      },
+      "stated_before_the_money": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-10-10",
+            "kind": "distribution",
+            "amount": "14400000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "stated_as_received": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2023-10-10",
+            "kind": "distribution",
+            "amount": "14400000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "14400000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "stated_part": {
+        "exitDate": "2023-09-28",
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "5000000.00",
+            "recallable": null,
+            "unfunded": null,
+            "periodStart": "2023-07-01",
+            "contributionsInPeriod": "0.00",
+            "distributionsInPeriod": "5000000.00"
+          }
+        ]
+      },
+      "stated_dividends": {
+        "exitDate": "2023-09-28",
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "8000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2022-12-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "8000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "stated_most": {
+        "exitDate": "2023-09-28",
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "8000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "stated_and_never_marked": {
+        "exitDate": "2023-09-28",
+        "flows": [],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "12000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "stated_loss": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "stated_silent": {
+        "exitDate": "2023-09-28",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "opening": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null,
+            "periodStart": "2023-07-01",
+            "contributionsInPeriod": "5000000.00",
+            "distributionsInPeriod": "1000000.00"
+          }
+        ]
+      },
+      "opening_beside_a_statement": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null,
+            "periodStart": "2023-07-01",
+            "contributionsInPeriod": "5000000.00",
+            "distributionsInPeriod": "1000000.00"
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "9000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "opening_below_zero": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null,
+            "periodStart": "2023-07-01",
+            "contributionsInPeriod": "15000000.01",
+            "distributionsInPeriod": "1000000.00"
+          }
+        ]
+      },
+      "opening_half_stated": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null,
+            "periodStart": "2023-07-01",
+            "contributionsInPeriod": "5000000.00",
+            "distributionsInPeriod": null
+          }
+        ]
+      },
+      "opening_of_the_year": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null,
+            "periodStart": "2023-01-01",
+            "contributionsInPeriod": "5000000.00",
+            "distributionsInPeriod": "1000000.00"
+          }
+        ]
+      },
+      "opening_seven_days": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-07-07",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null,
+            "periodStart": "2023-07-01",
+            "contributionsInPeriod": "5000000.00",
+            "distributionsInPeriod": "1000000.00"
+          }
+        ]
+      },
+      "opening_eight_days": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-07-08",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null,
+            "periodStart": "2023-07-01",
+            "contributionsInPeriod": "5000000.00",
+            "distributionsInPeriod": "1000000.00"
+          }
+        ]
+      },
+      "stated_half_a_year_before": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2022-12-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "value_alone": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          },
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "17000000.00"
+          }
+        ],
+        "statements": []
+      },
+      "two_statements": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "received_not_stated": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "on_record_since_march": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2023-05-10",
+            "kind": "contribution",
+            "amount": "-2000000.00"
+          },
+          {
+            "date": "2023-08-10",
+            "kind": "contribution",
+            "amount": "-3000000.00"
+          },
+          {
+            "date": "2023-08-10",
+            "kind": "fee",
+            "amount": "-200000.00"
+          },
+          {
+            "date": "2023-08-31",
+            "kind": "distribution",
+            "amount": "1000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-03-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15200000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "on_record_in_part": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2023-08-10",
+            "kind": "contribution",
+            "amount": "-3000000.00"
+          },
+          {
+            "date": "2023-08-31",
+            "kind": "distribution",
+            "amount": "1000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-03-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "on_record_since_june": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2023-08-10",
+            "kind": "contribution",
+            "amount": "-2000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "stated_later": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2023-08-10",
+            "kind": "contribution",
+            "amount": "-2000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "held_and_stated_later": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "stated_in_between": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2023-05-10",
+            "kind": "contribution",
+            "amount": "-2000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-05-31",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-03-31",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "12000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "total_fell": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "9000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "one_of_two_sources": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15200000.00",
+            "cost": null,
+            "distributions": "2100000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "schedule",
+            "paidIn": "15000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "two_sources_apart": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "15200000.00",
+            "cost": null,
+            "distributions": "2100000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "entered_in_the_quarter": {
+        "exitDate": null,
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "10500000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "500000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "a_deposit_first": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2023-06-28",
+            "kind": "contribution",
+            "amount": "-1000000.00"
+          },
+          {
+            "date": "2023-08-15",
+            "kind": "contribution",
+            "amount": "-9000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "10500000.00"
+          }
+        ],
+        "statements": []
+      },
+      "counted_ahead": {
+        "exitDate": null,
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-9000000.00"
+          },
+          {
+            "date": "2023-10-10",
+            "kind": "contribution",
+            "amount": "-1000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2023-06-30",
+            "source": "capital_account",
+            "paidIn": "9000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-09-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "0.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      }
+    },
+    "cases": [
+      {
+        "position": "sold",
+        "asOf": "2023-09-27"
+      },
+      {
+        "position": "sold",
+        "asOf": "2023-09-28"
+      },
+      {
+        "position": "sold",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "sold",
+        "asOf": "2023-10-09"
+      },
+      {
+        "position": "sold",
+        "asOf": "2023-10-10"
+      },
+      {
+        "position": "sold",
+        "asOf": "2024-06-30"
+      },
+      {
+        "position": "sold_unmarked",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "sold_unmarked",
+        "asOf": "2023-10-10"
+      },
+      {
+        "position": "escrow",
+        "asOf": "2023-09-28"
+      },
+      {
+        "position": "escrow",
+        "asOf": "2023-12-31"
+      },
+      {
+        "position": "escrow",
+        "asOf": "2024-03-15"
+      },
+      {
+        "position": "escrow",
+        "asOf": "2024-06-14"
+      },
+      {
+        "position": "escrow",
+        "asOf": "2024-09-30"
+      },
+      {
+        "position": "large_escrow",
+        "asOf": "2023-12-31"
+      },
+      {
+        "position": "that_day",
+        "asOf": "2023-09-28"
+      },
+      {
+        "position": "that_day",
+        "asOf": "2023-10-10"
+      },
+      {
+        "position": "that_day_twice",
+        "asOf": "2023-09-28"
+      },
+      {
+        "position": "that_day_above_twice",
+        "asOf": "2023-09-28"
+      },
+      {
+        "position": "that_day_unpaid",
+        "asOf": "2023-09-28"
+      },
+      {
+        "position": "that_day_unpaid",
+        "asOf": "2023-10-10"
+      },
+      {
+        "position": "half_back",
+        "asOf": "2023-09-28"
+      },
+      {
+        "position": "half_less_a_cent",
+        "asOf": "2023-09-28"
+      },
+      {
+        "position": "a_tenth",
+        "asOf": "2023-09-28"
+      },
+      {
+        "position": "a_tenth_less_a_cent",
+        "asOf": "2023-09-28"
+      },
+      {
+        "position": "never_paid",
+        "asOf": "2023-12-27"
+      },
+      {
+        "position": "never_paid",
+        "asOf": "2023-12-28"
+      },
+      {
+        "position": "a_little_paid",
+        "asOf": "2023-12-27"
+      },
+      {
+        "position": "a_little_paid",
+        "asOf": "2023-12-28"
+      },
+      {
+        "position": "settled_at_zero",
+        "asOf": "2023-09-28"
+      },
+      {
+        "position": "settled_at_zero",
+        "asOf": "2023-12-28"
+      },
+      {
+        "position": "written_off",
+        "asOf": "2023-12-28"
+      },
+      {
+        "position": "written_off_then_paid_in",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "written_off_then_paid_in",
+        "asOf": "2023-12-28"
+      },
+      {
+        "position": "never_marked",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "never_marked",
+        "asOf": "2023-12-28"
+      },
+      {
+        "position": "never_marked_paid",
+        "asOf": "2023-10-09"
+      },
+      {
+        "position": "never_marked_paid",
+        "asOf": "2023-10-10"
+      },
+      {
+        "position": "nothing",
+        "asOf": "2023-12-28"
+      },
+      {
+        "position": "stated_before_the_money",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "stated_before_the_money",
+        "asOf": "2023-10-10"
+      },
+      {
+        "position": "stated_as_received",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "stated_as_received",
+        "asOf": "2023-10-10"
+      },
+      {
+        "position": "stated_part",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "stated_part",
+        "asOf": "2023-12-28"
+      },
+      {
+        "position": "stated_dividends",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "stated_most",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "stated_and_never_marked",
+        "asOf": "2023-09-30"
+      },
+      {
+        "position": "stated_loss",
+        "asOf": "2023-12-31"
+      },
+      {
+        "position": "stated_silent",
+        "asOf": "2023-12-31"
+      },
+      {
+        "position": "opening",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "opening",
+        "asOf": "2023-08-15"
+      },
+      {
+        "position": "opening_beside_a_statement",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "opening_below_zero",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "opening_half_stated",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "opening_of_the_year",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "opening_seven_days",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "opening_eight_days",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "stated_half_a_year_before",
+        "asOf": "2023-12-22"
+      },
+      {
+        "position": "stated_in_between",
+        "asOf": "2023-12-22"
+      }
+    ],
+    "pools": [
+      {
+        "positions": ["sold", "escrow"],
+        "asOf": "2023-09-30"
+      },
+      {
+        "positions": ["sold", "never_paid"],
+        "asOf": "2023-12-28"
+      },
+      {
+        "positions": ["sold", "never_marked"],
+        "asOf": "2023-09-30"
+      }
+    ],
+    "accounts": [
+      {
+        "commitment": "25000000.00",
+        "asOf": "2023-09-30",
+        "exitDate": "2023-09-28",
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "14400000.00"
+          }
+        ],
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00",
+            "character": null
+          },
+          {
+            "date": "2023-10-10",
+            "kind": "distribution",
+            "amount": "14400000.00",
+            "character": "realized_gain"
+          }
+        ],
+        "statements": []
+      },
+      {
+        "commitment": "25000000.00",
+        "asOf": "2023-12-31",
+        "exitDate": "2023-09-28",
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2023-09-30",
+            "state": "Locked",
+            "fairValue": "14400000.00"
+          }
+        ],
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00",
+            "character": null
+          },
+          {
+            "date": "2023-10-10",
+            "kind": "distribution",
+            "amount": "14400000.00",
+            "character": "realized_gain"
+          }
+        ],
+        "statements": []
+      },
+      {
+        "commitment": "25000000.00",
+        "asOf": "2023-12-28",
+        "exitDate": "2023-09-28",
+        "marks": [
+          {
+            "periodEnd": "2023-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00",
+            "character": null
+          }
+        ],
+        "statements": []
+      },
+      {
+        "commitment": "25000000.00",
+        "asOf": "2023-09-30",
+        "exitDate": "2023-09-28",
+        "marks": [],
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "kind": "contribution",
+            "amount": "-10000000.00",
+            "character": null
+          }
+        ],
+        "statements": []
+      }
+    ],
+    "moves": [
+      {
+        "position": "sold",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "sold",
+        "from": "2023-09-30",
+        "to": "2023-12-31"
+      },
+      {
+        "position": "never_paid",
+        "from": "2023-09-30",
+        "to": "2023-12-31"
+      },
+      {
+        "position": "value_alone",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "two_statements",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "opening",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "opening_beside_a_statement",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "opening_half_stated",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "opening_of_the_year",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "received_not_stated",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "on_record_since_march",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "on_record_in_part",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "on_record_since_june",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "stated_later",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "held_and_stated_later",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "held_and_stated_later",
+        "from": "2023-09-30",
+        "to": "2023-12-31"
+      },
+      {
+        "position": "stated_in_between",
+        "from": "2023-05-31",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "total_fell",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "one_of_two_sources",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "two_sources_apart",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "entered_in_the_quarter",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "entered_in_the_quarter",
+        "from": null,
+        "to": "2023-09-30"
+      },
+      {
+        "position": "a_deposit_first",
+        "from": null,
+        "to": "2023-09-30"
+      },
+      {
+        "position": "value_alone",
+        "from": null,
+        "to": "2023-09-30"
+      },
+      {
+        "position": "never_paid",
+        "from": null,
+        "to": "2023-12-31"
+      },
+      {
+        "position": "counted_ahead",
+        "from": "2023-06-30",
+        "to": "2023-09-30"
+      },
+      {
+        "position": "counted_ahead",
+        "from": "2023-09-30",
+        "to": "2023-12-31"
+      }
+    ]
+  },
+  "expected": {
+    "cases": [
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "14000000",
+        "dpi": "0",
+        "rvpi": "1.4",
+        "tvpi": "1.4",
+        "grossMoic": "1.4",
+        "grossIrr": "0.2122714995",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "14000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "14000000",
+        "dpi": "0",
+        "rvpi": "1.4",
+        "tvpi": "1.4",
+        "grossMoic": "1.4",
+        "grossIrr": "0.2122714995",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "14000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "14400000",
+        "dpi": "0",
+        "rvpi": "1.44",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.2",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "14400000",
+          "date": "2023-09-30",
+          "countedFrom": "2023-09-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "14400000",
+        "dpi": "0",
+        "rvpi": "1.44",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.2",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "14400000",
+          "date": "2023-09-30",
+          "countedFrom": "2023-09-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "14400000",
+        "nav": "0",
+        "dpi": "1.44",
+        "rvpi": "0",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.1970470734",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "14400000",
+        "nav": "0",
+        "dpi": "1.44",
+        "rvpi": "0",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.1970470734",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "14000000",
+        "dpi": "0",
+        "rvpi": "1.4",
+        "tvpi": "1.4",
+        "grossMoic": "1.4",
+        "grossIrr": "0.2122714995",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "14000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "14400000",
+        "nav": "0",
+        "dpi": "1.44",
+        "rvpi": "0",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.1970470734",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "13000000",
+        "nav": "0",
+        "dpi": "1.3",
+        "rvpi": "0",
+        "tvpi": "1.3",
+        "grossMoic": "1.3",
+        "grossIrr": "0.1405864075",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "13000000",
+        "nav": "1400000",
+        "dpi": "1.3",
+        "rvpi": "0.14",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.1979386313",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "1400000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "13900000",
+        "nav": "500000",
+        "dpi": "1.39",
+        "rvpi": "0.05",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.1979386313",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "1400000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "900000",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "14500000",
+        "nav": "0",
+        "dpi": "1.45",
+        "rvpi": "0",
+        "tvpi": "1.45",
+        "grossMoic": "1.45",
+        "grossIrr": "0.1987136523",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "14500000",
+        "nav": "0",
+        "dpi": "1.45",
+        "rvpi": "0",
+        "tvpi": "1.45",
+        "grossMoic": "1.45",
+        "grossIrr": "0.1987136523",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "13000000",
+        "nav": "7000000",
+        "dpi": "1.3",
+        "rvpi": "0.7",
+        "tvpi": "2",
+        "grossMoic": "2",
+        "grossIrr": "0.3950033766",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "7000000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "13000000",
+        "nav": "1400000",
+        "dpi": "1.3",
+        "rvpi": "0.14",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.20090317",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "14400000",
+          "date": "2023-09-28",
+          "countedFrom": "2023-09-27",
+          "paidInSince": "0",
+          "receivedSince": "13000000",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "14400000",
+        "nav": "0",
+        "dpi": "1.44",
+        "rvpi": "0",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.200251015",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "13000000",
+        "nav": "0",
+        "dpi": "1.3",
+        "rvpi": "0",
+        "tvpi": "1.3",
+        "grossMoic": "1.3",
+        "grossIrr": "0.1405864075",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "13000000",
+        "nav": "6499999.99",
+        "dpi": "1.3",
+        "rvpi": "0.649999999",
+        "tvpi": "1.949999999",
+        "grossMoic": "1.949999999",
+        "grossIrr": "0.3977055986",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "6499999.99",
+          "date": "2023-09-28",
+          "countedFrom": "2023-09-28",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "14400000",
+        "dpi": "0",
+        "rvpi": "1.44",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.2006012106",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "14400000",
+          "date": "2023-09-28",
+          "countedFrom": "2023-09-28",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "14400000",
+        "nav": "0",
+        "dpi": "1.44",
+        "rvpi": "0",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.1970470734",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "7000000",
+        "nav": "0",
+        "dpi": "0.7",
+        "rvpi": "0",
+        "tvpi": "0.7",
+        "grossMoic": "0.7",
+        "grossIrr": "-0.1733144845",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "6999999.99",
+        "nav": "7000000.01",
+        "dpi": "0.699999999",
+        "rvpi": "0.700000001",
+        "tvpi": "1.4",
+        "grossMoic": "1.4",
+        "grossIrr": "0.2122714995",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "14000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "6999999.99",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "5000000",
+        "nav": "0",
+        "dpi": "0.5",
+        "rvpi": "0",
+        "tvpi": "0.5",
+        "grossMoic": "0.5",
+        "grossIrr": "-0.3058731464",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "4999999.99",
+        "nav": "9000000.01",
+        "dpi": "0.499999999",
+        "rvpi": "0.900000001",
+        "tvpi": "1.4",
+        "grossMoic": "1.4",
+        "grossIrr": "0.2122714995",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "14000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "4999999.99",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "14000000",
+        "dpi": "0",
+        "rvpi": "1.4",
+        "tvpi": "1.4",
+        "grossMoic": "1.4",
+        "grossIrr": "0.2122714995",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "14000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "missing": {
+          "shownBy": "sale",
+          "date": "2023-09-28"
+        },
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "500000",
+        "nav": "13500000",
+        "dpi": "0.05",
+        "rvpi": "1.35",
+        "tvpi": "1.4",
+        "grossMoic": "1.4",
+        "grossIrr": "0.2122714995",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "14000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "500000",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "missing": {
+          "shownBy": "sale",
+          "date": "2023-09-28"
+        },
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "0",
+        "dpi": "0",
+        "rvpi": "0",
+        "tvpi": "0",
+        "grossMoic": "0",
+        "grossIrr": null,
+        "irrFlag": "insufficient_flows",
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "0",
+        "dpi": "0",
+        "rvpi": "0",
+        "tvpi": "0",
+        "grossMoic": "0",
+        "grossIrr": null,
+        "irrFlag": "insufficient_flows",
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "0",
+        "dpi": "0",
+        "rvpi": "0",
+        "tvpi": "0",
+        "grossMoic": "0",
+        "grossIrr": null,
+        "irrFlag": "insufficient_flows",
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "12000000",
+        "distributions": "0",
+        "nav": "2000000",
+        "dpi": "0",
+        "rvpi": "0.1666666667",
+        "tvpi": "0.1666666667",
+        "grossMoic": "0.1666666667",
+        "grossIrr": null,
+        "irrFlag": "same_sign",
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": {
+          "amount": "0",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "2000000",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "12000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "missing": {
+          "shownBy": "sale",
+          "date": "2023-09-28"
+        },
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": null,
+        "dpi": "0",
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "no_valuation",
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "missing": {
+          "shownBy": "sale",
+          "date": "2023-09-28"
+        },
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "500000",
+        "nav": null,
+        "dpi": "0.05",
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "no_valuation",
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "14900000",
+        "nav": "0",
+        "dpi": "1.49",
+        "rvpi": "0",
+        "tvpi": "1.49",
+        "grossMoic": "1.49",
+        "grossIrr": "0.2209453974",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": null,
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "insufficient_flows",
+        "payments": "dated",
+        "missing": null,
+        "stated": null,
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "14000000",
+        "dpi": "0",
+        "rvpi": "1.4",
+        "tvpi": "1.4",
+        "grossMoic": "1.4",
+        "grossIrr": "0.2122714995",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "0"
+        },
+        "reported": {
+          "amount": "14000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "14400000",
+        "nav": "0",
+        "dpi": "1.44",
+        "rvpi": "0",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.1970470734",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "0"
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "14400000",
+        "nav": "0",
+        "dpi": "1.44",
+        "rvpi": "0",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "14400000"
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "14400000",
+        "nav": "0",
+        "dpi": "1.44",
+        "rvpi": "0",
+        "tvpi": "1.44",
+        "grossMoic": "1.44",
+        "grossIrr": "0.1970470734",
+        "irrFlag": null,
+        "payments": "dated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "14400000"
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "5000000",
+        "nav": "9000000",
+        "dpi": "0.5",
+        "rvpi": "0.9",
+        "tvpi": "1.4",
+        "grossMoic": "1.4",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "5000000"
+        },
+        "reported": {
+          "amount": "14000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "5000000",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "missing": {
+          "shownBy": "sale",
+          "date": "2023-09-28"
+        },
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "5000000"
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "8000000",
+        "nav": "14000000",
+        "dpi": "0.8",
+        "rvpi": "1.4",
+        "tvpi": "2.2",
+        "grossMoic": "2.2",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "8000000"
+        },
+        "reported": {
+          "amount": "14000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "8000000",
+        "nav": "0",
+        "dpi": "0.8",
+        "rvpi": "0",
+        "tvpi": "0.8",
+        "grossMoic": "0.8",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "8000000"
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "12000000",
+        "nav": "0",
+        "dpi": "1.2",
+        "rvpi": "0",
+        "tvpi": "1.2",
+        "grossMoic": "1.2",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "12000000"
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "0",
+        "nav": "0",
+        "dpi": "0",
+        "rvpi": "0",
+        "tvpi": "0",
+        "grossMoic": "0",
+        "grossIrr": null,
+        "irrFlag": "insufficient_flows",
+        "payments": "dated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-12-31",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": "0"
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "missing": {
+          "shownBy": "sale",
+          "date": "2023-09-28"
+        },
+        "stated": {
+          "asOf": "2023-12-31",
+          "source": "capital_account",
+          "paidIn": "10000000",
+          "distributions": null
+        },
+        "reported": null
+      },
+      {
+        "count": 1,
+        "invested": "15000000",
+        "distributions": "2000000",
+        "nav": "16000000",
+        "dpi": "0.1333333333",
+        "rvpi": "1.0666666667",
+        "tvpi": "1.2",
+        "grossMoic": "1.2",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "15000000",
+          "distributions": "2000000"
+        },
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "5000000",
+          "receivedSince": "1000000",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": null,
+        "distributions": null,
+        "nav": "12000000",
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "missing": {
+          "shownBy": "statement",
+          "date": "2023-09-30"
+        },
+        "stated": null,
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "15000000",
+        "distributions": "2000000",
+        "nav": "17000000",
+        "dpi": "0.1333333333",
+        "rvpi": "1.1333333333",
+        "tvpi": "1.2666666667",
+        "grossMoic": "1.2666666667",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "15000000",
+          "distributions": "2000000"
+        },
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "6000000",
+          "receivedSince": "1000000",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "15000000",
+        "distributions": "2000000",
+        "nav": "12000000",
+        "dpi": "0.1333333333",
+        "rvpi": "0.8",
+        "tvpi": "0.9333333333",
+        "grossMoic": "0.9333333333",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "15000000",
+          "distributions": "2000000"
+        },
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "15000000",
+        "distributions": "2000000",
+        "nav": "17000000",
+        "dpi": "0.1333333333",
+        "rvpi": "1.1333333333",
+        "tvpi": "1.2666666667",
+        "grossMoic": "1.2666666667",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "15000000",
+          "distributions": "2000000"
+        },
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "5000000",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "15000000",
+        "distributions": "2000000",
+        "nav": "12000000",
+        "dpi": "0.1333333333",
+        "rvpi": "0.8",
+        "tvpi": "0.9333333333",
+        "grossMoic": "0.9333333333",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "15000000",
+          "distributions": "2000000"
+        },
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "15000000",
+        "distributions": "2000000",
+        "nav": "16000000",
+        "dpi": "0.1333333333",
+        "rvpi": "1.0666666667",
+        "tvpi": "1.2",
+        "grossMoic": "1.2",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "15000000",
+          "distributions": "2000000"
+        },
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-07-07",
+          "countedFrom": "2023-07-07",
+          "paidInSince": "5000000",
+          "receivedSince": "1000000",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "15000000",
+        "distributions": "2000000",
+        "nav": "12000000",
+        "dpi": "0.1333333333",
+        "rvpi": "0.8",
+        "tvpi": "0.9333333333",
+        "grossMoic": "0.9333333333",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "15000000",
+          "distributions": "2000000"
+        },
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-07-08",
+          "countedFrom": "2023-07-08",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "15000000",
+        "distributions": "2000000",
+        "nav": "12000000",
+        "dpi": "0.1333333333",
+        "rvpi": "0.8",
+        "tvpi": "0.9333333333",
+        "grossMoic": "0.9333333333",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "15000000",
+          "distributions": "2000000"
+        },
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-06-30",
+          "countedFrom": "2023-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      },
+      {
+        "count": 1,
+        "invested": "15000000",
+        "distributions": "0",
+        "nav": "15000000",
+        "dpi": "0",
+        "rvpi": "1",
+        "tvpi": "1",
+        "grossMoic": "1",
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "missing": null,
+        "stated": {
+          "asOf": "2023-09-30",
+          "source": "capital_account",
+          "paidIn": "15000000",
+          "distributions": "0"
+        },
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-05-31",
+          "countedFrom": "2023-05-31",
+          "paidInSince": "3000000",
+          "receivedSince": "0",
+          "usedUp": false
+        }
+      }
+    ],
+    "pools": [
+      {
+        "count": 2,
+        "invested": "20000000",
+        "distributions": "13000000",
+        "nav": "14400000",
+        "dpi": "0.65",
+        "rvpi": "0.72",
+        "tvpi": "1.37",
+        "grossMoic": "1.37",
+        "grossIrr": "0.1707098676",
+        "irrFlag": null,
+        "coverage": null
+      },
+      {
+        "count": 2,
+        "invested": "20000000",
+        "distributions": null,
+        "nav": "0",
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "coverage": {
+          "withoutValue": 0,
+          "withoutPayments": 1,
+          "withoutDistributions": 0,
+          "withoutDates": 0,
+          "multiplesOver": {
+            "count": 1,
+            "invested": "10000000",
+            "distributions": "14400000",
+            "nav": "0",
+            "dpi": "1.44",
+            "rvpi": "0",
+            "tvpi": "1.44",
+            "grossMoic": "1.44"
+          },
+          "irrOver": {
+            "count": 1,
+            "grossIrr": "0.1970470734",
+            "irrFlag": null
+          }
+        }
+      },
+      {
+        "count": 2,
+        "invested": "20000000",
+        "distributions": "0",
+        "nav": null,
+        "dpi": "0",
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "no_valuation",
+        "coverage": {
+          "withoutValue": 1,
+          "withoutPayments": 0,
+          "withoutDistributions": 0,
+          "withoutDates": 0,
+          "multiplesOver": {
+            "count": 1,
+            "invested": "10000000",
+            "distributions": "0",
+            "nav": "14400000",
+            "dpi": "0",
+            "rvpi": "1.44",
+            "tvpi": "1.44",
+            "grossMoic": "1.44"
+          },
+          "irrOver": {
+            "count": 1,
+            "grossIrr": "0.2",
+            "irrFlag": null
+          }
+        }
+      }
+    ],
+    "accounts": [
+      {
+        "paidIn": "10000000",
+        "distributed": "0",
+        "recallable": "0",
+        "unfunded": "15000000",
+        "incomeToDate": "0",
+        "returnOfCapitalToDate": "0",
+        "realisedGainToDate": "0",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": "14400000",
+        "navDate": "2023-09-30",
+        "markReason": null,
+        "reported": {
+          "amount": "14400000",
+          "date": "2023-09-30",
+          "countedFrom": "2023-09-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "dpi": "0",
+        "rvpi": "1.44",
+        "tvpi": "1.44",
+        "irr": "0.2",
+        "irrFlag": null,
+        "payments": "dated",
+        "stated": null
+      },
+      {
+        "paidIn": "10000000",
+        "distributed": "14400000",
+        "recallable": "0",
+        "unfunded": "15000000",
+        "incomeToDate": "0",
+        "returnOfCapitalToDate": "0",
+        "realisedGainToDate": "14400000",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": "0",
+        "navDate": null,
+        "markReason": null,
+        "reported": null,
+        "dpi": "1.44",
+        "rvpi": "0",
+        "tvpi": "1.44",
+        "irr": "0.1970470734",
+        "irrFlag": null,
+        "payments": "dated",
+        "stated": null
+      },
+      {
+        "paidIn": "10000000",
+        "distributed": null,
+        "recallable": null,
+        "unfunded": null,
+        "incomeToDate": null,
+        "returnOfCapitalToDate": null,
+        "realisedGainToDate": null,
+        "otherToDate": null,
+        "notSplitToDate": null,
+        "nav": "0",
+        "navDate": null,
+        "markReason": null,
+        "reported": null,
+        "dpi": null,
+        "rvpi": "0",
+        "tvpi": null,
+        "irr": null,
+        "irrFlag": "payments_missing",
+        "payments": "missing",
+        "stated": null
+      },
+      {
+        "paidIn": "10000000",
+        "distributed": "0",
+        "recallable": "0",
+        "unfunded": "15000000",
+        "incomeToDate": "0",
+        "returnOfCapitalToDate": "0",
+        "realisedGainToDate": "0",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": null,
+        "navDate": null,
+        "markReason": "no_locked_mark",
+        "reported": null,
+        "dpi": "0",
+        "rvpi": null,
+        "tvpi": null,
+        "irr": null,
+        "irrFlag": "no_valuation",
+        "payments": "dated",
+        "stated": null
+      }
+    ],
+    "moves": [
+      {
+        "paidIn": "0",
+        "received": "0"
+      },
+      {
+        "paidIn": "0",
+        "received": "14400000"
+      },
+      {
+        "paidIn": "0",
+        "received": null
+      },
+      {
+        "paidIn": null,
+        "received": null
+      },
+      {
+        "paidIn": "5000000",
+        "received": "1000000"
+      },
+      {
+        "paidIn": "5000000",
+        "received": "1000000"
+      },
+      {
+        "paidIn": "6000000",
+        "received": "1000000"
+      },
+      {
+        "paidIn": "5000000",
+        "received": null
+      },
+      {
+        "paidIn": null,
+        "received": null
+      },
+      {
+        "paidIn": "5000000",
+        "received": null
+      },
+      {
+        "paidIn": "3000000",
+        "received": "1000000"
+      },
+      {
+        "paidIn": null,
+        "received": "1000000"
+      },
+      {
+        "paidIn": "2000000",
+        "received": "0"
+      },
+      {
+        "paidIn": null,
+        "received": "0"
+      },
+      {
+        "paidIn": null,
+        "received": "0"
+      },
+      {
+        "paidIn": null,
+        "received": "0"
+      },
+      {
+        "paidIn": "3000000",
+        "received": "0"
+      },
+      {
+        "paidIn": null,
+        "received": "0"
+      },
+      {
+        "paidIn": "5000000",
+        "received": "1000000"
+      },
+      {
+        "paidIn": null,
+        "received": null
+      },
+      {
+        "paidIn": null,
+        "received": null
+      },
+      {
+        "paidIn": "10000000",
+        "received": "500000"
+      },
+      {
+        "paidIn": "10000000",
+        "received": "0"
+      },
+      {
+        "paidIn": null,
+        "received": null
+      },
+      {
+        "paidIn": "10000000",
+        "received": null
+      },
+      {
+        "paidIn": "1000000",
+        "received": "0"
+      },
+      {
+        "paidIn": "0",
+        "received": "0"
+      }
+    ]
+  }
+}

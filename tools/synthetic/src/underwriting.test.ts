@@ -32,11 +32,13 @@ import { verifyDataset } from './verify.js';
 /**
  * The SHA-256 of the dataset as it was generated before the base cases existed (seed 42), taken
  * on the commit before they were added. A change to the generator that is meant to move a seeded
- * value changes these on purpose; the base cases themselves must never be the reason.
+ * value changes these on purpose; the base cases themselves must never be the reason. Taken again,
+ * from the generator as it was, without the marks of the `multiple_irr` deal from its exit on:
+ * since issue 86 those are one mark of zero, which says that its sale is settled.
  */
 const BEFORE_BASE_CASES = {
-  small: '3a25fe22d770fa084dd1354fec2f1ebafe28c163868235b1e0b15db72111ea85',
-  default: '5310a10134a9738e04cd89566a2925dc54fe00343029439a7b50e9769ab9f06d',
+  small: '76be040c3ec271f952ea79dc48de8be0e8eb7f281361ae5e3a2d76eb647eb906',
+  default: 'a05df519675640eddccf5d261f8323fbb58d767c48f8b74dab4de48f6499e655',
 } as const;
 
 /**
@@ -94,8 +96,13 @@ describe.each([
       scenarios,
       ...rest
     } = d;
+    const settled = d.investments.find((i) => scenarios.multiple_irr?.includes(i.id))!;
     const before = {
       ...rest,
+      // That deal's marks from its exit on are left out here as they were when the digest was taken.
+      valuations: rest.valuations.filter(
+        (v) => v.investmentId !== settled.id || v.periodEnd < settled.exitDate!,
+      ),
       // The walled deal's wall has since gained an investor relations user of each client that
       // holds it (decision 0031 S11), after the deal team member and the approver it had: those
       // two alone, the walls are what they were, so nothing else moved.

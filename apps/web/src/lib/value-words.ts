@@ -1,5 +1,13 @@
 import type { InvestmentSummary, PoolCoverage, PooledMetrics, ReportedValue } from '@pb/contracts';
-import { formatDate, formatMoic, formatMoneyM, formatPct, joinList, plural } from './format.js';
+import {
+  formatDate,
+  formatMoic,
+  formatMoneyM,
+  formatPct,
+  formatWholeDollars,
+  joinList,
+  plural,
+} from './format.js';
 
 /*
  * What stands behind a value, in words (docs/08 section 2, "Value on a date"): a page shows the
@@ -18,11 +26,23 @@ export const POOLED_IRR_BASIS = 'Pooled cash flows to each Locked mark, XIRR';
 /** Under a figure that needs every payment, when one is neither on record nor stated. */
 export const PAYMENTS_MISSING = 'Payments missing from the record';
 
-/** Money as a page shows it, or null when it would show as nothing. */
-const shown = (value: string): string | null => {
-  const text = formatMoneyM(value);
-  return text === formatMoneyM('0') ? null : text;
-};
+/** Under what was received, when what was paid in is known and this is not. */
+const RECEIPTS_MISSING = 'What was received is not on record';
+
+/** What moved since a value, as `format` shows an amount; nothing for one it shows as nothing. */
+function movedSince(
+  { paidInSince, receivedSince }: ReportedValue,
+  format: (value: string) => string,
+): string {
+  const shown = (value: string): string | null =>
+    format(value) === format('0') ? null : format(value);
+  const paidIn = shown(paidInSince);
+  const received = shown(receivedSince);
+  return joinList([
+    ...(paidIn === null ? [] : [`plus ${paidIn} paid in`]),
+    ...(received === null ? [] : [`less ${received} received`]),
+  ]);
+}
 
 /** The line under a position's value: when it was Locked and, once cash has moved, how much was. */
 export function valueBasis(reported: ReportedValue | null): string {
@@ -31,25 +51,56 @@ export function valueBasis(reported: ReportedValue | null): string {
   const locked = `${formatMoneyM(reported.amount)} Locked ${date}`;
   if (reported.usedUp)
     return `No value left: ${formatMoneyM(reported.receivedSince)} received since the ${locked}`;
-  const paidIn = shown(reported.paidInSince);
-  const received = shown(reported.receivedSince);
-  const moved = [
-    ...(paidIn === null ? [] : [`plus ${paidIn} paid in`]),
-    ...(received === null ? [] : [`less ${received} received`]),
-  ];
-  return moved.length === 0 ? `Locked ${date}` : `${locked}, ${joinList(moved)} since`;
+  const moved = movedSince(reported, formatMoneyM);
+  return moved === '' ? `Locked ${date}` : `${locked}, ${moved} since`;
+}
+
+/** What the words of a sale read of a position. */
+type Sale = Pick<InvestmentSummary, 'exitDate' | 'nav' | 'reported' | 'payments' | 'invested'>;
+
+/** Whether what a sale brought in is not on record; what was paid in is known all the same. */
+const saleMissing = ({ payments, invested }: Pick<Sale, 'payments' | 'invested'>): boolean =>
+  payments === 'missing' && invested !== null;
+
+/**
+ * The line under the value of a position sold by the as-of date (docs/08 section 2, "After a
+ * sale"): what is still owed and when it was valued, that the last value stands until the money
+ * is on record, or what to add where the sale's money is missing. Once nothing is owed, the day
+ * it was sold.
+ */
+export function saleBasis(position: Sale): string {
+  const { exitDate, nav, reported } = position;
+  const sold = `Sold on ${formatDate(exitDate)}.`;
+  if (saleMissing(position))
+    return `${sold} What was received is not on record: add the payment, or a value of zero if nothing was.`;
+  if (nav === null)
+    return `${sold} No value is on record: add the payment, or a value for what is still owed.`;
+  if (reported === null || Number(nav) === 0) return `Realized ${formatDate(exitDate)}`;
+  const valued = formatWholeDollars(reported.amount);
+  const on = formatDate(reported.date);
+  if (exitDate !== null && reported.date < exitDate)
+    return `${sold} Its last value stands until the money is on record.`;
+  const moved = movedSince(reported, formatWholeDollars);
+  return moved === ''
+    ? `${sold} ${formatWholeDollars(nav)} is still owed, valued on ${on}.`
+    : `${sold} ${formatWholeDollars(nav)} is still owed: ${valued} valued on ${on}, ${moved} since.`;
+}
+
+/** What the sales of a set of positions still owe, for the line under its value; null for nothing. */
+export function stillOwed(nav: string | null): string | null {
+  const text = formatMoneyM(nav ?? '0');
+  return text === formatMoneyM('0') ? null : `${text} still owed on sales`;
 }
 
 /**
- * What a list says of a position's NAV; nothing for a realized one, or for a value that came
- * without the mark behind it (an answer recorded before the API gave it).
+ * What a list says of a position's NAV; nothing for a sale that is settled, or for a value that
+ * came without the mark behind it (an answer recorded before the API gave it).
  */
-export function navBasis({
-  isActive,
-  nav,
-  reported,
-}: Pick<InvestmentSummary, 'isActive' | 'nav' | 'reported'>): string | null {
-  return isActive && (reported !== null || nav === null) ? valueBasis(reported) : null;
+export function navBasis(position: Sale & Pick<InvestmentSummary, 'isActive'>): string | null {
+  const { isActive, nav, reported } = position;
+  if (!isActive)
+    return reported === null && nav !== null && !saleMissing(position) ? null : saleBasis(position);
+  return reported !== null || nav === null ? valueBasis(reported) : null;
 }
 
 /**
@@ -72,7 +123,7 @@ export function paymentsBasis(
   { payments, stated }: Pick<InvestmentSummary, 'payments' | 'stated'>,
   figures: readonly [invested: string | null, distributions: string | null],
 ): string | null {
-  if (payments === 'missing') return PAYMENTS_MISSING;
+  if (payments === 'missing') return figures[0] === null ? PAYMENTS_MISSING : RECEIPTS_MISSING;
   if (payments === 'dated' || stated === null) return null;
   const words = `Stated for ${formatDate(stated.asOf)}`;
   const moved = differs(figures[0], stated.paidIn) || differs(figures[1], stated.distributions);
@@ -95,8 +146,8 @@ export function noMoicReason({
 }: Pick<InvestmentSummary, 'payments' | 'invested' | 'distributions' | 'grossMoic'>):
   string | null {
   if (grossMoic !== null) return null;
-  if (payments === 'missing') return PAYMENTS_MISSING;
-  return invested !== null && distributions === null ? 'What was received is not on record' : null;
+  if (invested !== null) return distributions === null ? RECEIPTS_MISSING : null;
+  return payments === 'missing' ? PAYMENTS_MISSING : null;
 }
 
 /** "2 of 40 positions have", and for a set of one position "The one position has". */

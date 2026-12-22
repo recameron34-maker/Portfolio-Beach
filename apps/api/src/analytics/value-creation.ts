@@ -15,6 +15,7 @@ import {
   netDebtToEbitda,
   positionOnDate,
   sinceEntryMeasures,
+  statesInvestment,
   toSignedFlows,
   totalGain,
   turnBands,
@@ -353,7 +354,8 @@ function markIndexOf(
 ): string | null {
   const { flows, statements } = position;
   const { countedFrom } = valueOnDate(mark, flows, asOf, statements).reported;
-  const { totals } = positionOnDate({ ...position, asOf: countedFrom, isActive: true });
+  // Only what was paid in by then is read, and an exit changes nothing of that.
+  const { totals } = positionOnDate({ ...position, asOf: countedFrom, exitDate: null });
   return totals.contributions === null
     ? null
     : str(indexedLevel(mark.fairValue, totals.contributions));
@@ -392,8 +394,12 @@ export function seriesOf(
   const points: ValueCreationSeriesPoint[] = [];
   if (entry !== null)
     points.push({ periodEnd: entry.periodEnd, isEntry: true, ...company(entry), markIndex: null });
-  const marks = inputs.valuations.filter((v) => v.periodEnd <= asOf);
-  const position = { flows: typedFlows(inputs.flows), statements: inputs.statements, marks };
+  const flows = typedFlows(inputs.flows);
+  // What is still owed after a sale is no value of the company, nor is the zero that settles it.
+  const marks = inputs.valuations.filter(
+    (v) => v.periodEnd <= asOf && statesInvestment(v, inputs.row.exitDate, flows),
+  );
+  const position = { flows, statements: inputs.statements, marks };
   const quarters = withCalcStatus(inputs.operating)
     .filter(
       (r) =>

@@ -26,7 +26,13 @@ import { irrFlagHint, isFundPosition } from '../../lib/labels.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { InvestmentActions } from '../book/InvestmentActions.js';
 import { RecordResult } from '../book/RecordButton.js';
-import { irrBasis, noMoicReason, paymentsBasis, valueBasis } from '../../lib/value-words.js';
+import {
+  irrBasis,
+  noMoicReason,
+  paymentsBasis,
+  saleBasis,
+  valueBasis,
+} from '../../lib/value-words.js';
 import { isOverCalled } from '../capital/notices.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -96,8 +102,9 @@ function DealTiles({
   commitment: FundCommitment | null;
 }): ReactNode {
   const latest = d.credit?.latest ?? null;
-  // A realized position holds no NAV (docs/08 section 2): its hint is the exit, not a mark.
-  const navHint = d.isActive ? valueBasis(d.reported) : `Realized ${formatDate(d.exitDate)}`;
+  // A sold position is worth what is still owed (docs/08 section 2): its hint says what that is,
+  // or what to add where the sale's money is missing.
+  const navHint = d.isActive ? valueBasis(d.reported) : saleBasis(d);
   if (commitment !== null) {
     const row = 'row' in commitment ? commitment.row : null;
     const hint = (words: string): string => ('missing' in commitment ? commitment.missing : words);

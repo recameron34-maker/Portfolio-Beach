@@ -1224,10 +1224,11 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
     [periodEnd, fairValue]: [string, string],
     paid: [string, string][],
     statements: StatedTotals[] = [],
+    exitDate: string | null = null,
   ): string | null | undefined =>
     seriesOf(
       {
-        row: { exitDate: null },
+        row: { exitDate },
         operating: [
           {
             periodEnd: '2025-06-30',
@@ -1270,6 +1271,17 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
       '120',
     );
     expect(indexOf(['2025-06-30', '14400000.00'], [FIRST])).toBe('120');
+  });
+
+  it('leaves out what is still owed after a sale: it is no value of the company', () => {
+    const owed: [string, string] = ['2025-07-01', '1000000.00'];
+    expect(indexOf(owed, [FIRST], [], '2025-06-30')).toBeNull();
+    // A zero on the day of the sale says that it is settled.
+    expect(indexOf(['2025-06-30', '0.00'], [FIRST], [], '2025-06-30')).toBeNull();
+    // The value it was sold at, given that day, is the last point there is.
+    expect(indexOf(['2025-06-30', '14400000.00'], [FIRST], [], '2025-06-30')).toBe('120');
+    // A sale after the as-of date changes nothing yet.
+    expect(indexOf(['2025-07-01', '14400000.00'], [FIRST], [], '2025-07-31')).toBe('120');
   });
 
   it('sets the mark of a closing beside the payment that followed it, and has none without one', () => {

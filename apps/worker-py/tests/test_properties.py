@@ -289,7 +289,6 @@ def rollup_row(draw: st.DrawFn) -> dict[str, Any]:
         flows.append({"date": "2023-09-30", "amount": str(received)})
     reason = "no_gain" if gain is None else "missing_figures"
     return {
-        "isActive": True,
         "invested": str(invested),
         "nav": None if nav is None else str(nav),
         "reported": None if nav is None else unmoved("2024-06-30", nav),
@@ -1004,7 +1003,7 @@ def read(
     """A held position with one Locked mark, on a day."""
     marks = [{"periodEnd": MARKED_ON, "state": "Locked", "fairValue": str(mark)}]
     return on_date.position_on_date(
-        {"isActive": True, "flows": flows, "marks": marks, "asOf": as_of, **facts}
+        {"exitDate": None, "flows": flows, "marks": marks, "asOf": as_of, **facts}
     )
 
 
@@ -1080,7 +1079,7 @@ def test_positions_that_each_return_a_rate_return_it_together(
         positions.append(
             on_date.position_on_date(
                 {
-                    "isActive": True,
+                    "exitDate": None,
                     "asOf": "2024-06-30",
                     "flows": [
                         {"date": "2021-03-31", "kind": "contribution", "amount": str(-paid)},
@@ -1203,10 +1202,18 @@ def test_a_value_with_no_payment_before_it_has_no_multiple_in_any_pool(
 
 @settings(max_examples=60, deadline=None)
 @given(
-    cents(1, 40_000_000), st.booleans(), dated_flows(31, 80), cents(1, 90_000_000), st.booleans()
+    cents(1, 40_000_000),
+    st.booleans(),
+    dated_flows(31, 80),
+    cents(1, 90_000_000),
+    st.sampled_from([None, "2023-10-20", READ_ON, "2024-01-05"]),
 )
 def test_nothing_later_brings_back_what_was_paid_before(
-    first: Decimal, by_value: bool, later: list[dict[str, str]], latest: Decimal, held: bool
+    first: Decimal,
+    by_value: bool,
+    later: list[dict[str, str]],
+    latest: Decimal,
+    sold: str | None,
 ) -> None:
     marks = [{"periodEnd": "2023-12-21", "state": "Locked", "fairValue": str(latest)}]
     flows = list(later)
@@ -1214,7 +1221,7 @@ def test_nothing_later_brings_back_what_was_paid_before(
         marks.append({"periodEnd": MARKED_ON, "state": "Locked", "fairValue": str(first)})
     else:
         flows.append({"date": MARKED_ON, "kind": "interest", "amount": str(first)})
-    inp = {"isActive": held, "flows": flows, "marks": marks, "asOf": READ_ON}
+    inp = {"exitDate": sold, "flows": flows, "marks": marks, "asOf": READ_ON}
     account = on_date.position_on_date(inp)
     assert (account["payments"], account["paidIn"], account["received"]) == ("missing", None, None)
     stated = {**inp, "statements": [said(MARKED_ON, first, "0")]}
@@ -1228,7 +1235,7 @@ def test_before_the_first_statement_the_record_counts_only_where_it_holds_it(
 ) -> None:
     """A statement of a later day says the same of the payments on an earlier one."""
     inp = {
-        "isActive": True,
+        "exitDate": None,
         "flows": [{"date": "2023-03-15", "kind": "contribution", "amount": str(-paid)}],
         "marks": [{"periodEnd": "2023-06-30", "state": "Locked", "fairValue": str(value)}],
     }
@@ -1248,6 +1255,135 @@ def test_every_flow_on_one_date_has_no_rate() -> None:
     for amounts in (("-100", "100"), ("-100", "120"), ("-100", "-20"), ("0", "0")):
         found = xirr([(MARKED_ON, Decimal(a)) for a in amounts])
         assert (found.value, found.reason) == (None, "insufficient_flows")
+
+
+# ---- What is still owed after a sale (docs/08 section 2, "After a sale", and rule 18.10) ----
+
+
+def sold_on(
+    exit_date: str, flows: list[dict[str, str]], marks: list[tuple[str, Any]], as_of: str, **f: Any
+) -> dict[str, Any]:
+    """A position sold on a day, read on another."""
+    locked = [{"periodEnd": on, "state": "Locked", "fairValue": str(v)} for on, v in marks]
+    return on_date.position_on_date(
+        {"exitDate": exit_date, "flows": flows, "marks": locked, "asOf": as_of, **f}
+    )
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    cents(1_000_000, 40_000_000),
+    dated_flows(-1200, 0),
+    cents(1, 60_000_000),
+    st.integers(1, 80),
+    st.integers(0, 90),
+)
+def test_an_exit_date_alone_makes_no_gain_and_no_loss(
+    first: Decimal, before: list[dict[str, str]], mark: Decimal, sold: int, later: int
+) -> None:
+    flows = [{"date": "2020-01-15", "kind": "contribution", "amount": str(-first)}, *before]
+    exit_date, as_of = shifted(MARKED_ON, sold), shifted(MARKED_ON, sold + later)
+    held = read(flows, mark, as_of)
+    gone = sold_on(exit_date, flows, [(MARKED_ON, mark)], as_of)
+    # For a quarter the last value stands, and nothing about the position is another figure.
+    assert gone == held
+    # After that nobody has said what the sale paid: no loss of the whole value, but no answer.
+    late = sold_on(exit_date, flows, [(MARKED_ON, mark)], shifted(exit_date, 91))
+    assert (late["nav"], late["payments"]) == (0, "missing")
+    assert late["missing"] == {"shownBy": "sale", "date": exit_date}
+    assert (late["paidIn"], late["received"]) == (held["paidIn"], None)
+    # A value of zero says that nothing more comes: the payments on record are the whole story.
+    settled = sold_on(exit_date, flows, [(MARKED_ON, mark), (exit_date, 0)], as_of)
+    assert (settled["nav"], settled["payments"]) == (0, held["payments"])
+    assert settled["received"] == held["received"]
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    cents(1_000_000, 40_000_000),
+    cents(1_000_000, 60_000_000),
+    st.fractions(min_value="0.1", max_value=3, max_denominator=20),
+    st.integers(0, 80),
+    st.integers(0, 60),
+)
+def test_a_price_that_came_settles_a_sale_and_money_held_back_counts_beside_it(
+    first: Decimal, mark: Decimal, share: Fraction, sold: int, held_back: int
+) -> None:
+    exit_date = shifted(MARKED_ON, sold + 1)
+    paid_out = shifted(exit_date, 12)
+    price = cents_of(Fraction(mark) * share)
+    assume(10 * Fraction(price) >= Fraction(mark))
+    flows = [
+        {"date": "2020-01-15", "kind": "contribution", "amount": str(-first)},
+        {"date": paid_out, "kind": "distribution", "amount": str(price)},
+    ]
+    gone = sold_on(exit_date, flows, [(MARKED_ON, mark)], paid_out)
+    assert (gone["nav"], gone["payments"], gone["missing"]) == (0, "dated", None)
+    assert gone["received"] - gone["paidIn"] == Fraction(price) - Fraction(first)
+    # What the buyer still holds back is given by a value after the money came, and only added.
+    owed = cents_of(Fraction(mark) * held_back / 100)
+    valued = shifted(paid_out, 5)
+    escrow = sold_on(exit_date, flows, [(MARKED_ON, mark), (valued, owed)], shifted(valued, 400))
+    assert (escrow["nav"], escrow["payments"]) == (Fraction(owed), "dated")
+    assert (escrow["paidIn"], escrow["received"]) == (gone["paidIn"], gone["received"])
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    cents(5_000_000, 40_000_000),
+    cents(0, 9_000_000),
+    cents(0, 5_000_000),
+    cents(0, 9_000_000),
+    dated_flows(31, 83),
+    cents(1, 60_000_000),
+)
+def test_a_statement_of_a_period_says_what_one_at_its_start_would(
+    paid: Decimal,
+    back: Decimal,
+    called: Decimal,
+    received: Decimal,
+    after: list[dict[str, str]],
+    mark: Decimal,
+) -> None:
+    """Rule 18.5: the totals a quarter opened with are its closing ones less what moved in it."""
+    closing, opened = paid + called, back + received
+    whole = {"periodStart": "2023-10-01"}
+    period = {
+        **whole,
+        "contributionsInPeriod": str(called),
+        "distributionsInPeriod": str(received),
+    }
+    one = {**said("2023-12-15", closing, opened), **period}
+    two = [said(MARKED_ON, paid, back), said("2023-12-15", closing, opened)]
+    # Nothing of the quarter is on record but what is dated after the statement.
+    since = [f for f in after if f["date"] > "2023-12-15"]
+    assert read(since, mark, statements=[one]) == read(since, mark, statements=two)
+    inp = {"exitDate": None, "flows": [], "marks": [], "statements": [one]}
+    both = {**inp, "statements": two}
+    expected = {"paidIn": uw.travels(Fraction(called)), "received": uw.travels(Fraction(received))}
+    for asked in (inp, both):
+        assert on_date.moved_between(asked, MARKED_ON, "2023-12-15") == expected
+    # The opening is a reading of its own day only to what looks for an earlier one: on its day no
+    # statement is in force.
+    assert read([], mark, MARKED_ON, statements=[one])["stated"] is None
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    cents(1_000_000, 40_000_000),
+    dated_flows(-400, 200),
+    st.lists(st.integers(-380, 190), min_size=1, max_size=3, unique=True),
+)
+def test_what_moved_adds_up_over_the_days_between(
+    first: Decimal, more: list[dict[str, str]], days: list[int]
+) -> None:
+    flows = [{"date": "2022-01-15", "kind": "contribution", "amount": str(-first)}, *more]
+    inp = {"exitDate": None, "flows": flows, "marks": []}
+    stops = [None, *(shifted(MARKED_ON, d) for d in sorted(days)), shifted(MARKED_ON, 201)]
+    parts = [on_date.moved_between(inp, a, b or MARKED_ON) for a, b in pairwise(stops)]
+    whole = on_date.moved_between(inp, None, shifted(MARKED_ON, 201))
+    for amount in ("paidIn", "received"):
+        assert sum((p[amount] for p in parts), Decimal(0)) == whole[amount]
 
 
 # ---- Fund commitments (docs/08 section 13) ----

@@ -11,7 +11,10 @@ import { decimalString, isoDate, taxonomyCodeOf, uuid } from './schemas.js';
  * has no plan or no range, and none is assumed.
  */
 
-/** The base an exposure share is taken of: our value of the active positions (docs/08 section 2). */
+/**
+ * The base an exposure share is taken of: our value on the as-of date of the positions held, with
+ * what is still owed on sales (docs/08 section 2).
+ */
 export const EXPOSURE_BASES = ['held_nav'] as const;
 export type ExposureBase = (typeof EXPOSURE_BASES)[number];
 
@@ -189,7 +192,7 @@ export const pacingView = z.object({
   vehicles: z.array(pacingVehicle),
   exposure: z.object({
     base: z.enum(EXPOSURE_BASES),
-    /** The base itself: our value on the as-of date of the active positions the caller may read. */
+    /** The base itself, of the positions the caller may read; what is owed on a sale is in it. */
     heldNav: decimalString.nullable(),
     activePositions: z.number().int(),
     dimensions: z.array(

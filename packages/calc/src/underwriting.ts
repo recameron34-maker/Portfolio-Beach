@@ -282,7 +282,7 @@ export type ActualBridgeReason = Exclude<PlanProgressReason, 'missing_plan_figur
  */
 export interface UnderwritingInputs {
   asOf: IsoDate;
-  /** Held on the as-of date; false once realized. */
+  /** Held on the as-of date; false once sold, when the exit is what counts and not the path. */
   isActive: boolean;
   /** The approved entry snapshot dated on or before the as-of date; null when there is none. */
   entry: EntryFigures | null;
@@ -301,7 +301,7 @@ export interface UnderwritingInputs {
   distributions: DecimalInput | null;
   /**
    * The mark behind our NAV and what moved since (docs/08 section 2), which says where our IRR
-   * ends; null once realized and with no Locked mark.
+   * ends; null with no Locked mark, and once nothing is owed after a sale.
    */
   reported: ReportedFacts | null;
   grossMoic: DecimalInput | null;

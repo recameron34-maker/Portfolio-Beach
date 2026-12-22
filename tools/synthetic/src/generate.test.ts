@@ -4,7 +4,19 @@ import { sql } from 'drizzle-orm';
 import { valuationLockText } from '@pb/contracts';
 import { loadSyntheticDataset, withUserContext } from '@pb/db';
 import { createTestDb } from '@pb/db/testing';
-import { D, addMonths, daysBetween, isQuarterEnd, xirr } from '@pb/calc';
+import {
+  D,
+  addDays,
+  addMonths,
+  containingQuarterEnd,
+  daysBetween,
+  flowKindOf,
+  isQuarterEnd,
+  pooledFigures,
+  pooledOnDate,
+  positionOnDate,
+  xirr,
+} from '@pb/calc';
 import {
   BANK_NAMES,
   CONTROL_SCENARIOS,
@@ -90,6 +102,44 @@ describe('synthetic generator', () => {
     const r = xirr(flows);
     expect(r.value).toBeNull();
     expect(r.reason).toBe('multiple_irr');
+  });
+
+  it('owes nothing on a sale once its quarter is over: every sold position was paid or settled', () => {
+    for (const data of [small, generateDataset({ profile: 'default', seed: 42 })]) {
+      const sold = data.investments.filter((i) => i.exitDate !== null);
+      expect(sold.length).toBeGreaterThan(0);
+      for (const { id, investmentNumber, exitDate } of sold) {
+        const marks = data.valuations.filter((v) => v.investmentId === id);
+        const flows = data.cashFlows
+          .filter((f) => f.investmentId === id && f.status === 'record_status.approved')
+          .map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount }));
+        // The day after the sale's quarter as well as today: no figure waits for the money.
+        for (const asOf of [addDays(containingQuarterEnd(exitDate!), 1), data.asOf]) {
+          const held = positionOnDate({ flows, marks, exitDate, asOf });
+          expect([held.nav?.toString(), held.missing], `${investmentNumber} ${asOf}`).toEqual([
+            '0',
+            null,
+          ]);
+        }
+      }
+      // The scenario of two roots is a sale nobody paid for: its zero mark says it is settled.
+      const [two] = data.scenarios.multiple_irr ?? [];
+      const { exitDate } = data.investments.find((i) => i.id === two)!;
+      const after = data.valuations.filter(
+        (v) => v.investmentId === two && v.periodEnd >= exitDate!,
+      );
+      expect(after.map((v) => [v.periodEnd, v.fairValue, v.state])).toEqual([
+        [containingQuarterEnd(exitDate!), '0.00', 'Locked'],
+      ]);
+      const flows = data.cashFlows
+        .filter((f) => f.investmentId === two)
+        .map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount }));
+      const marks = data.valuations.filter((v) => v.investmentId === two);
+      const figures = pooledFigures(
+        pooledOnDate([positionOnDate({ flows, marks, exitDate, asOf: data.asOf })]),
+      );
+      expect([figures.nav, figures.irrFlag]).toEqual(['0', 'multiple_irr']);
+    }
   });
 
   it('stamps realization outlooks from the dataset dates, never the wall clock', () => {

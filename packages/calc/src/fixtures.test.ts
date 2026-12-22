@@ -46,6 +46,7 @@ import {
   markComparison,
   markOnDate,
   median,
+  movedBetween,
   leverageThroughTranche,
   loanToValue,
   navRollForward,
@@ -103,6 +104,7 @@ import type {
   AntiDilutionInput,
   BridgePoint,
   CashFlow,
+  CommitmentAccountInput,
   ConversionTerms,
   CostInput,
   Decimal,
@@ -670,6 +672,48 @@ describe('golden fixtures', () => {
           expect(input.accounts.map((account) => commitmentAccount(account))).toEqual(
             fx.expected.accounts,
           );
+          break;
+        }
+        case 'after_a_sale': {
+          type Position = Omit<PositionOnDateInput, 'asOf'>;
+          const input = fx.input as {
+            positions: Record<string, Position>;
+            cases: { position: string; asOf: string }[];
+            pools: { positions: string[]; asOf: string }[];
+            accounts: CommitmentAccountInput[];
+            moves: { position: string; from: string | null; to: string }[];
+          };
+          const at = (name: string): Position => input.positions[name]!;
+          expect(
+            input.cases.map(({ position, asOf }) => {
+              const held = positionOnDate({ ...at(position), asOf });
+              return {
+                ...pooledFigures(pooledOnDate([held])),
+                payments: held.payments,
+                missing: held.missing,
+                stated: statedAsItTravels(held.stated),
+                reported: reportedAsItTravels(held.reported),
+              };
+            }),
+          ).toEqual(fx.expected.cases);
+          expect(
+            input.pools.map(({ positions, asOf }) => {
+              const held = positions.map((name) => positionOnDate({ ...at(name), asOf }));
+              return { ...pooledFigures(pooledOnDate(held)), coverage: poolCoverage(held) };
+            }),
+          ).toEqual(fx.expected.pools);
+          expect(input.accounts.map((account) => commitmentAccount(account))).toEqual(
+            fx.expected.accounts,
+          );
+          expect(
+            input.moves.map(({ position, from, to }) => {
+              const moved = movedBetween(at(position), from, to);
+              return {
+                paidIn: toDecimalString(moved.paidIn),
+                received: toDecimalString(moved.received),
+              };
+            }),
+          ).toEqual(fx.expected.moves);
           break;
         }
         case 'entry_bands': {

@@ -17,7 +17,7 @@ import type { Tx } from '@pb/db';
 import { configDecimal, configError } from '../common/definitions.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import { loadCommitmentRows } from '../portfolio/commitments.js';
-import { figuresInput, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import { figuresInput, loadInvestmentsWithMetrics, withValue } from '../portfolio/loaders.js';
 import type { LoadedPosition } from '../portfolio/loaders.js';
 import { pooledPositionMetrics } from '../portfolio/metrics.js';
 
@@ -177,8 +177,9 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
   const { asOf, positions } = book;
   const held = positions.filter((p) => p.row.isActive);
 
-  // Shares of held NAV, as the Exposure tab takes them: over the positions with a Locked mark.
-  const marked = held.filter((p) => p.summary.nav !== null);
+  // Shares of held NAV, as the Exposure tab takes them: over the positions that have a value, and
+  // with them what is still owed on a sale.
+  const marked = withValue(positions).filter((p) => p.summary.nav !== null);
   const navOf = (rows: typeof marked): Decimal =>
     rows.reduce((sum, p) => sum.plus(p.summary.nav ?? '0'), ZERO);
   const totalNav = marked.length === 0 ? null : navOf(marked);

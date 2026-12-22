@@ -131,11 +131,10 @@ def commitment_account(inp: Row) -> Row:
     (section 18) and its position's marks."""
     _known_characters(inp["flows"])
     limit = date.fromisoformat(inp["asOf"])
-    # A position realized on or before the day holds nothing: 0, never its last mark.
-    gone = inp["exitDate"]
-    realized = inp["marks"] is not None and gone is not None and date.fromisoformat(gone) <= limit
+    # Only a position can be sold: with no marks to it there is none.
+    sold = None if inp["marks"] is None else inp["exitDate"]
     flows = [f for f in inp["flows"] if date.fromisoformat(f["date"]) <= limit]
-    ours = on_date.position_on_date({**inp, "marks": inp["marks"] or [], "isActive": not realized})
+    ours = on_date.position_on_date({**inp, "marks": inp["marks"] or [], "exitDate": sold})
     nav, reported = ours["nav"], ours["reported"]
     alone = on_date.pooled_figures([ours])
     # Nothing on record and nothing stated is nothing known, never a zero.
@@ -181,11 +180,22 @@ def commitment_account(inp: Row) -> Row:
     return out
 
 
-def stated_answers(inp: Row) -> Row:
+def stated_answers(inp: Row, sales: bool = False) -> Row:
     """Positions, pools and commitments with totals stated beside their payments (section 18)."""
     return {
-        **on_date.answers(inp, stated=True),
+        **on_date.answers(inp, stated=True, sales=sales),
         "accounts": [commitment_account(account) for account in inp["accounts"]],
+    }
+
+
+def after_a_sale_answers(inp: Row) -> Row:
+    """The same over positions that were sold, and what moved between two days (rule 18.10)."""
+    return {
+        **stated_answers(inp, sales=True),
+        "moves": [
+            on_date.moved_between(inp["positions"][m["position"]], m["from"], m["to"])
+            for m in inp["moves"]
+        ],
     }
 
 

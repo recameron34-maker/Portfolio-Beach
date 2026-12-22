@@ -48,7 +48,7 @@ A `small` profile (20 investments) exists for fast unit tests.
 | `duplicate_doc` | Same PDF delivered twice with different file names |
 | `untagged_doc` | Document with no useful filename or metadata |
 | `late_financials` | Expected document never arrives |
-| `multiple_irr` | Cash flows with more than one IRR root |
+| `multiple_irr` | Cash flows with more than one IRR root, on a realized deal whose last mark, a zero at the quarter end on or after its exit, says that nothing is still owed (docs/08 section 2, "After a sale") |
 | `pik_toggle` | A direct loan switches part of its coupon from cash to PIK mid-life |
 | `covenant_breach` | Interest coverage falls below the covenant level; waiver recorded next quarter |
 | `credit_amortization` | Scheduled principal paydowns reduce par on each payment date |
