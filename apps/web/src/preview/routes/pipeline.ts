@@ -5,6 +5,7 @@ import {
   allocationsPutBody,
   asOfQuery,
   clientList,
+  commitmentList,
   diligenceTaskCommandBody,
   diligenceTaskCreateBody,
   diligenceTemplateFor,
@@ -22,6 +23,7 @@ import {
 } from '@pb/contracts';
 import type {
   AllocationRow,
+  DealPosition,
   DiligenceTask,
   DiligenceTemplates,
   InvestmentDetail,
@@ -42,13 +44,16 @@ import {
   dealStageMachine,
   diligenceGate,
   fitFlagApplies,
+  fundCommitmentGate,
   icConditionTasks,
   icDecisionApproved,
+  largestShare,
   opportunityMatches,
   tieOutFromTotals,
   totalsForReader,
+  vehicleShares,
 } from '@pb/workflows';
-import type { StageMove } from '@pb/workflows';
+import type { FundCommitmentGate, StageMove } from '@pb/workflows';
 import { getKey } from '../keys.js';
 import { recordMiss } from '../monitor.js';
 import { overlayRecordedBody } from '../overlay.js';
@@ -92,9 +97,9 @@ import type { SimContext } from './common.js';
  * deal type (config/diligence_templates.json); Approved to Closing opens the closing record with
  * the checklist, or, for a deal that was passed and reopened, rewrites the record it had and
  * returns it to Open so operations confirm again; Closing to Closed converts the deal into a
- * position with the data captured once, which the portfolio lists and the one-pager then show. A
- * walled deal is 404 outside its wall, and so is the position it becomes; a name the caller may
- * not read shows as "Not visible" while the id travels. The gates themselves are the rules the
+ * position for each vehicle that took part, with the data captured once, which the portfolio lists
+ * and the one-pager then show. A walled deal is 404 outside its wall, and so is each position it
+ * becomes; a name the caller may not read shows as "Not visible" while the id travels. The gates themselves are the rules the
  * API uses (controls-closing.ts in @pb/workflows), read over the session's own order of events
  * (SimEventOrder in state.ts), since the contract carries no instant for a task or a decision.
  */
@@ -158,7 +163,41 @@ const stageMoves = (sim: SimOpportunity): StageMove[] =>
     at: sim.order.history[i] ?? eventKey(0),
   }));
 
-const gatesOf = (ctx: SimContext, sim: SimOpportunity): OpportunityGates => {
+/**
+ * The gate of a deal into a fund, with the vehicles on it that already have a commitment of their
+ * own to the fund: as the reader's own list shows them, or as a deal of this session made them. A
+ * vehicle whose line says it received nothing takes no part.
+ */
+function fundGateOf(
+  ctx: SimContext,
+  sim: SimOpportunity,
+  actor: SimActor,
+): FundCommitmentGate | null {
+  const deal = {
+    dealType: sim.row.dealType,
+    stage: sim.row.stage,
+    sponsorFundId: sim.row.sponsorFund?.id ?? null,
+  };
+  const recorded = ctx.recordings.read(actor.externalId, '/api/v1/commitments', commitmentList);
+  const committed = new Set([
+    ...(recorded?.items ?? [])
+      .filter((c) => c.clientName === null && c.sponsorFundId === deal.sponsorFundId)
+      .map((c) => c.vehicleId),
+    ...[...ctx.state.investments.values()]
+      .filter(
+        ({ detail }) =>
+          detail.dealType === FUND_COMMITMENT_DEAL_TYPE &&
+          detail.sponsorFundId === deal.sponsorFundId,
+      )
+      .map(({ detail }) => detail.vehicleId),
+  ]);
+  const names = sim.allocations
+    .filter((l) => committed.has(l.vehicle.id) && (l.received === null || D(l.received).gt(0)))
+    .map((l) => l.vehicle.name);
+  return fundCommitmentGate({ ...deal, committed: [...new Set(names)].sort(byText) });
+}
+
+const gatesOf = (ctx: SimContext, sim: SimOpportunity, actor: SimActor): OpportunityGates => {
   const closing =
     sim.closingId === null
       ? undefined
@@ -194,6 +233,7 @@ const gatesOf = (ctx: SimContext, sim: SimOpportunity): OpportunityGates => {
             tiedOut: tieOutFromTotals(closing.commitmentAmount, totalsOfOpportunity(sim)).tiedOut,
           },
     ),
+    fundCommitment: fundGateOf(ctx, sim, actor),
   };
 };
 
@@ -222,9 +262,19 @@ export function opportunityDetailOf(
     allocations,
     allocationTotals: totalsForReader(totalsOfOpportunity(sim), allocations.length),
     closing: closing === undefined ? null : closingSummaryOf(ctx, closing, actor),
-    gates: gatesOf(ctx, sim),
+    gates: gatesOf(ctx, sim, actor),
+    positions: sim.positions.map((position) => ({
+      ...position,
+      hasValue: position.hasValue || lockedHere(ctx, position.investmentId),
+    })),
   };
 }
+
+/** Whether a value of the position was locked in this session. */
+const lockedHere = (ctx: SimContext, investmentId: string): boolean =>
+  [...(ctx.state.valuations?.values() ?? [])].some(
+    ({ row }) => row.investmentId === investmentId && row.state === 'Locked',
+  );
 
 /** The deal for a command, or the 404 answer when the credential cannot see it. */
 function opportunityFor(
@@ -425,6 +475,7 @@ export const createOpportunityRoute = defineSimRoute({
       allocations: [],
       recordedTotals: null,
       closingId: null,
+      positions: [],
       order: { count: 1, history: [eventKey(1)], tasks: new Map(), decisions: new Map() },
       origin: 'created',
       changed: true,
@@ -467,7 +518,7 @@ function createTemplateTasks(ctx: SimContext, sim: SimOpportunity): number {
 }
 
 /** The highest INV-nnnn on record, across the book, every recorded list and the positions created this session. */
-function nextInvestmentNumber(ctx: SimContext): string {
+function highestInvestmentNumber(ctx: SimContext): number {
   let highest = 0;
   const note = (n: string): void => {
     const m = /^INV-(\d+)$/.exec(n);
@@ -479,23 +530,16 @@ function nextInvestmentNumber(ctx: SimContext): string {
     for (const i of page?.items ?? []) note(i.investmentNumber);
   }
   for (const s of ctx.state.investments.values()) note(s.detail.investmentNumber);
-  return `INV-${String(highest + 1).padStart(4, '0')}`;
+  return highest;
 }
 
-/** The line that names the vehicle the position closes into: the largest by received (else requested), then by vehicle name. */
-const largestAllocation = (rows: readonly AllocationRow[]): AllocationRow | undefined =>
-  [...rows].sort(
-    (a, b) =>
-      D(b.received ?? b.requested).comparedTo(D(a.received ?? a.requested)) ||
-      byText(a.vehicle.name, b.vehicle.name),
-  )[0];
-
 /**
- * Closing to Closed: the position is created from the deal as captured (docs/04 M5 AC: data
- * captured once), its entry date the closing's close date, its vehicle the largest allocation
- * line's; the closing is stamped with it (a write to the closing row, so its row version moves).
- * The one-pager's figures stay null: no flow or mark is on record yet, and nothing is invented
- * (rule 10). The position sits behind the walls of its deal (createdInvestmentVisible).
+ * Closing to Closed: a position for each vehicle that received something of the deal, by vehicle
+ * name, from the deal as captured (docs/04 M5 AC: data captured once), its entry date the
+ * closing's close date. The closing is stamped with the largest (a write to the closing row, so
+ * its row version moves). The one-pager's figures stay null: no flow or mark is on record yet, and
+ * nothing is invented (rule 10). Each position sits behind the walls of its deal
+ * (createdInvestmentVisible).
  */
 function convert(
   ctx: SimContext,
@@ -503,77 +547,94 @@ function convert(
   sim: SimOpportunity,
   closing: SimClosing,
   instance: string,
-): InvestmentDetail | Response {
-  const largest = largestAllocation(sim.allocations);
+): DealPosition[] | Response {
+  const shares = vehicleShares(sim.allocations);
+  const largest = largestShare(shares);
   if (largest === undefined)
-    return precondition(instance, 'no allocation names the vehicle the position closes into (M22)');
-  const detail: InvestmentDetail = {
-    id: ctx.env.newId(),
-    investmentNumber: nextInvestmentNumber(ctx),
-    companyName: sim.row.companyName,
-    sponsorId: sim.row.sponsor.id,
-    sponsorName: sim.row.sponsor.name,
-    sponsorFundName: sim.row.sponsorFund?.name ?? null,
-    vehicleId: largest.vehicle.id,
-    vehicleName: largest.vehicle.name,
-    dealType: sim.row.dealType,
-    sector: sim.row.sector,
-    geography: sim.row.geography,
-    // An opportunity records no head office; the new position has none until someone records it.
-    hq: null,
-    vintage: Number(closing.closeDate.slice(0, 4)),
-    entryDate: closing.closeDate,
-    exitDate: null,
-    isActive: true,
-    holdingPeriodYears: null,
-    invested: null,
-    distributions: null,
-    // Nothing is paid in yet, which is known: no payment is missing.
-    payments: 'dated',
-    stated: null,
-    nav: null,
-    navDate: null,
-    reported: null,
-    grossMoic: null,
-    grossIrr: null,
-    irrFlag: 'no_valuation',
-    // No commitment is written by this conversion, so none is linked to the position.
-    commitmentId: null,
-    // As the API answers it: the strategy of the fund, for a fund commitment's position only.
-    fundStrategy:
-      sim.row.dealType === FUND_COMMITMENT_DEAL_TYPE
-        ? (ctx.book?.sponsorFunds.find((f) => f.id === sim.row.sponsorFund?.id)?.strategy ?? null)
-        : null,
-    calcVersion: 'preview',
-    companyId: ctx.env.newId(),
-    sponsorFundId: sim.row.sponsorFund?.id ?? null,
-    closeDate: closing.closeDate,
-    opportunityId: sim.row.id,
-    closingId: closing.id,
-    companyDescription: null,
-    latestPeriodEnd: null,
-    cashFlows: [],
-    valuations: [],
-    credit: null,
-    operating: null,
-  };
-  ctx.state.investments.set(detail.id, {
-    detail,
-    opportunityId: sim.row.id,
-    closingId: closing.id,
+    return precondition(
+      instance,
+      'no vehicle received anything of this deal, so there is no position to open (M22)',
+    );
+  const companyId = ctx.env.newId();
+  const highest = highestInvestmentNumber(ctx);
+  const positions = shares.map(({ vehicle, amount }, i): DealPosition => {
+    const detail: InvestmentDetail = {
+      id: ctx.env.newId(),
+      investmentNumber: `INV-${String(highest + 1 + i).padStart(4, '0')}`,
+      companyName: sim.row.companyName,
+      sponsorId: sim.row.sponsor.id,
+      sponsorName: sim.row.sponsor.name,
+      sponsorFundName: sim.row.sponsorFund?.name ?? null,
+      vehicleId: vehicle.id,
+      vehicleName: vehicle.name,
+      dealType: sim.row.dealType,
+      sector: sim.row.sector,
+      geography: sim.row.geography,
+      // An opportunity records no head office; the new position has none until someone records it.
+      hq: null,
+      vintage: Number(closing.closeDate.slice(0, 4)),
+      entryDate: closing.closeDate,
+      exitDate: null,
+      isActive: true,
+      holdingPeriodYears: null,
+      invested: null,
+      distributions: null,
+      // Nothing is paid in yet, which is known: no payment is missing.
+      payments: 'dated',
+      stated: null,
+      nav: null,
+      navDate: null,
+      reported: null,
+      grossMoic: null,
+      grossIrr: null,
+      irrFlag: 'no_valuation',
+      // The commitment a deal into a fund becomes is not simulated, so none is linked here.
+      commitmentId: null,
+      // As the API answers it: the strategy of the fund, for a fund commitment's position only.
+      fundStrategy:
+        sim.row.dealType === FUND_COMMITMENT_DEAL_TYPE
+          ? (ctx.book?.sponsorFunds.find((f) => f.id === sim.row.sponsorFund?.id)?.strategy ?? null)
+          : null,
+      calcVersion: 'preview',
+      companyId,
+      sponsorFundId: sim.row.sponsorFund?.id ?? null,
+      closeDate: closing.closeDate,
+      opportunityId: sim.row.id,
+      closingId: closing.id,
+      companyDescription: null,
+      latestPeriodEnd: null,
+      cashFlows: [],
+      valuations: [],
+      credit: null,
+      operating: null,
+    };
+    ctx.state.investments.set(detail.id, {
+      detail,
+      opportunityId: sim.row.id,
+      closingId: closing.id,
+    });
+    if (vehicle.id === largest.vehicle.id) closing.investmentId = detail.id;
+    recordActivity(ctx, actor, {
+      action: 'investment.create',
+      entity: 'investment',
+      entityId: detail.id,
+      reason: null,
+      from: null,
+      to: 'active',
+    });
+    return {
+      investmentId: detail.id,
+      investmentNumber: detail.investmentNumber,
+      commitmentId: null,
+      vehicle,
+      amount,
+      hasPayments: false,
+      hasValue: false,
+    };
   });
-  closing.investmentId = detail.id;
   closing.rowVersion += 1;
   closing.changed = true;
-  recordActivity(ctx, actor, {
-    action: 'investment.create',
-    entity: 'investment',
-    entityId: detail.id,
-    reason: null,
-    from: null,
-    to: 'active',
-  });
-  return detail;
+  return positions;
 }
 
 /**
@@ -600,7 +661,7 @@ export const opportunityCommandRoute = defineSimRoute({
     const from = sim.row.stage;
     const closings = ensureClosings(ctx.state, ctx.recordings);
     const closing = sim.closingId === null ? undefined : closings.get(sim.closingId);
-    const gates = gatesOf(ctx, sim);
+    const gates = gatesOf(ctx, sim, req.actor);
     const reason = body.command === 'pass' ? body.note : body.reason;
     const result = attempt(dealStageMachine, from, body.command, {
       actorId: req.actor.userId,
@@ -620,6 +681,8 @@ export const opportunityCommandRoute = defineSimRoute({
     });
     if (!result.ok) return workflowProblem(result, { instance, simulated: true });
     const to = result.to;
+    if (body.command === 'advance' && gates.fundCommitment?.ok === false)
+      return precondition(instance, gates.fundCommitment.reason ?? '');
 
     const next: OpportunityRow = {
       ...sim.row,
@@ -710,9 +773,10 @@ export const opportunityCommandRoute = defineSimRoute({
     } else if (from === 'Closing' && to === 'Closed') {
       if (closing?.state !== 'OpsConfirmed')
         return precondition(instance, CLOSING_NOT_CONFIRMED_REFUSAL);
-      const created = convert(ctx, req.actor, sim, closing, instance);
-      if (created instanceof Response) return created;
-      next.investmentId = created.id;
+      const opened = convert(ctx, req.actor, sim, closing, instance);
+      if (opened instanceof Response) return opened;
+      sim.positions = opened;
+      next.investmentId = closing.investmentId;
     }
     if (to === 'Diligence') createTemplateTasks(ctx, sim);
 

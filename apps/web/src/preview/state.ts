@@ -20,6 +20,7 @@ import type {
   ClosingItem,
   ClosingState,
   DataExceptionState,
+  DealPosition,
   DiligenceTask,
   DisclosureVersion,
   DocumentReviewStatus,
@@ -249,6 +250,8 @@ export interface SimOpportunity {
    */
   recordedTotals: AllocationTotals | null;
   closingId: string | null;
+  /** What the deal became when it closed: as recorded, or as this session opened them. */
+  positions: DealPosition[];
   /** When each stage move, task change and decision happened, relative to one another. */
   order: SimEventOrder;
   origin: 'recorded' | 'created';
@@ -1173,6 +1176,7 @@ export function seedOpportunities(recordings: Recordings): Map<string, SimOpport
                 missingReceived: detail.allocationTotals.missingReceived,
               },
         closingId: detail?.closing?.id ?? null,
+        positions: detail?.positions ?? [],
         order: seedEventOrder(detail),
         origin: 'recorded',
         changed: false,

@@ -1,4 +1,7 @@
 import { D, ZERO } from '@pb/calc';
+import type { Decimal } from '@pb/calc';
+import { joinWords } from './controls-override.js';
+import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
 
 /*
  * The pure rules of the pipeline gates and the closing (docs/04 M7, M8, M22; docs/18 sections 4
@@ -354,3 +357,79 @@ export const icDecisionApproved = (
   decisions: readonly RoundDecision[],
   history: readonly StageMove[],
 ): boolean => icGateDecision(decisions, history)?.decision === 'approved';
+
+/* ---- What a deal becomes when it closes (docs/18 section 4) ---- */
+
+/** What one vehicle received of a deal, over all of its lines. */
+export interface VehicleShare {
+  vehicle: { id: string; name: string };
+  /** Above zero, as a decimal string to two places. */
+  amount: string;
+}
+
+const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The vehicles a deal closes into, each with what it received: its own line and the lines of the
+ * clients in it added up. A vehicle that received nothing takes no part. By name.
+ */
+export function vehicleShares(
+  lines: readonly (ReceivedLine & { vehicle: VehicleShare['vehicle'] })[],
+): VehicleShare[] {
+  const sums = new Map<string, { vehicle: VehicleShare['vehicle']; amount: Decimal }>();
+  for (const { vehicle, received } of lines) {
+    if (received === null) continue;
+    const sum = sums.get(vehicle.id) ?? { vehicle, amount: ZERO };
+    sums.set(vehicle.id, { vehicle: sum.vehicle, amount: sum.amount.plus(received) });
+  }
+  return [...sums.values()]
+    .filter(({ amount }) => amount.gt(ZERO))
+    .map(({ vehicle, amount }) => ({ vehicle, amount: amount.toFixed(2) }))
+    .sort((a, b) => byText(a.vehicle.name, b.vehicle.name) || byText(a.vehicle.id, b.vehicle.id));
+}
+
+/**
+ * The share whose position the deal and its closing name: the largest, the first by name where two
+ * are equal. The others are reached through the lines, which carry each vehicle's own position.
+ */
+export const largestShare = (shares: readonly VehicleShare[]): VehicleShare | undefined =>
+  [...shares].sort(
+    (a, b) => D(b.amount).comparedTo(D(a.amount)) || byText(a.vehicle.name, b.vehicle.name),
+  )[0];
+
+/** Whether the commitments a deal into a fund becomes can be written, and why not. */
+export interface FundCommitmentGate {
+  ok: boolean;
+  reason: string | null;
+}
+
+/** The stages from which a deal into a fund has to be able to become its commitments. */
+const FUND_GATE_STAGES: readonly string[] = ['Approved', 'Closing'];
+
+/**
+ * The gate of a deal into a fund, from Approved until it closes; null for every other deal and at
+ * every other stage. It stops the opening of the closing and, as the last guard, the close itself.
+ * One vehicle has one commitment to a fund: more money for the same fund raises the amount of the
+ * commitment on record, which is a change of that record and not a new one.
+ */
+export function fundCommitmentGate(deal: {
+  dealType: string;
+  stage: string;
+  sponsorFundId: string | null;
+  /** The names of the vehicles on the deal that already have a commitment of their own to the fund. */
+  committed: readonly string[];
+}): FundCommitmentGate | null {
+  if (deal.dealType !== FUND_COMMITMENT_DEAL_TYPE || !FUND_GATE_STAGES.includes(deal.stage))
+    return null;
+  if (deal.sponsorFundId === null)
+    return { ok: false, reason: 'Name the fund this commitment is to.' };
+  if (deal.committed.length === 0) return { ok: true, reason: null };
+  const names = joinWords(deal.committed);
+  return {
+    ok: false,
+    reason:
+      deal.committed.length === 1
+        ? `${names} already has a commitment to this fund. Raise the amount of that commitment instead, and leave the vehicle out of this deal.`
+        : `${names} already have a commitment to this fund. Raise the amounts of those commitments instead, and leave the vehicles out of this deal.`,
+  };
+}

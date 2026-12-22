@@ -367,6 +367,7 @@ describe('opportunity page', () => {
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     });
     const state = stateful(approved);
@@ -515,6 +516,7 @@ describe('opportunity page', () => {
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     });
     const state = stateful(atIc);
@@ -963,6 +965,7 @@ describe('opportunity page', () => {
             confirmed: false,
             ok: false,
           },
+          fundCommitment: null,
         },
       }),
     );
@@ -1060,6 +1063,7 @@ describe('opportunity page', () => {
         diligence: { requiredOpen: 1, ok: false, carriedOver: 2 },
         icDecision: { ok: true },
         closing: { checklistComplete: true, allocationTiedOut: false, confirmed: true, ok: false },
+        fundCommitment: null,
       },
     });
     open(['deal_team'], reopened);

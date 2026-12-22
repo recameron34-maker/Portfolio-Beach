@@ -387,10 +387,12 @@ export function opportunityDetailFixture(
     icDecisions: [],
     allocations: [],
     closing: null,
+    positions: [],
     gates: {
       diligence: { requiredOpen: 1, ok: false, carriedOver: 0 },
       icDecision: { ok: false },
       closing: { checklistComplete: false, allocationTiedOut: false, confirmed: false, ok: false },
+      fundCommitment: null,
     },
     ...overrides,
   };
@@ -426,6 +428,7 @@ export function closingOpportunityFixture(
       diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
       icDecision: { ok: true },
       closing: { checklistComplete: false, allocationTiedOut: true, confirmed: false, ok: false },
+      fundCommitment: null,
     },
     ...overrides,
   });
@@ -447,6 +450,7 @@ export function confirmedOpportunityFixture(
       diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
       icDecision: { ok: true },
       closing: { checklistComplete: true, allocationTiedOut: true, confirmed: true, ok: true },
+      fundCommitment: null,
     },
     ...overrides,
   });

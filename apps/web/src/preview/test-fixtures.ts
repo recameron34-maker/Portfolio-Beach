@@ -1482,7 +1482,7 @@ export function buildWorld(
   const o = IDS.opportunity;
   // Every recorded deal holds vehicle lines only, so each reader is shown every line: the totals
   // are those of the lines, with none hidden.
-  const recordedDeals: Omit<OpportunityDetail, 'allocationTotals'>[] = [
+  const recordedDeals: Omit<OpportunityDetail, 'allocationTotals' | 'positions'>[] = [
     {
       ...opportunityRow(o.sourced, 'Sourced'),
       source: 'Sponsor introduction',
@@ -1501,6 +1501,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1521,6 +1522,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1549,6 +1551,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1569,6 +1572,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1594,6 +1598,7 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
     {
@@ -1624,6 +1629,7 @@ export function buildWorld(
         diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
         icDecision: { ok: true },
         closing: { checklistComplete: true, allocationTiedOut: true, confirmed: true, ok: true },
+        fundCommitment: null,
       },
     },
     {
@@ -1658,12 +1664,27 @@ export function buildWorld(
           confirmed: false,
           ok: false,
         },
+        fundCommitment: null,
       },
     },
   ];
   const opportunities: OpportunityDetail[] = recordedDeals.map((d) => ({
     ...d,
     allocationTotals: totalsForReader(allocationTotals(d.allocations), d.allocations.length),
+    positions:
+      d.investmentId === null
+        ? []
+        : [
+            {
+              investmentId: d.investmentId,
+              investmentNumber: 'INV-0001',
+              commitmentId: null,
+              vehicle: { id: IDS.vehicle, name: 'Test Vehicle I' },
+              amount: allocationTotals(d.allocations).received,
+              hasPayments: true,
+              hasValue: true,
+            },
+          ],
   }));
   const rowOf = (d: OpportunityDetail): OpportunityRow => {
     const {
@@ -1676,6 +1697,7 @@ export function buildWorld(
       allocationTotals: _at,
       closing: _c,
       gates: _g,
+      positions: _pos,
       ...row
     } = d;
     return row;
