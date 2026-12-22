@@ -273,3 +273,58 @@ describe('a paper that never says what unit its amounts are in', () => {
     ]);
   });
 });
+
+describe('two returns side by side', () => {
+  it('keeps the gross one gross, though "net" stands over the middle of its group', async () => {
+    const at = [95, 170, 245, 320, 395, 470, 545].map(center);
+    const small = { size: 8, leading: 10 };
+    const read = await figures((p) => {
+      p.text('US$ millions');
+      p.rowAt([center(470)], ['Since inception net'], small);
+      p.rowAt(
+        at,
+        ['Committed', 'Unfunded', 'Distributed', 'Net assets', 'IRR (gross)', 'IRR', 'DPI'],
+        small,
+      );
+      p.rowAt(at, ['$100.0', '$56.4', '$21.6', '$64.7', '14.6%', '10.9%', '0.50x'], small);
+    });
+    expect(read.slice(3)).toEqual([
+      `distributed_to_date ?= 21.6 USD_M, p1 "$21.6". ${NO_TIME}`,
+      'unfunded = 56.4 USD_M, p1 "$56.4"',
+      'net_irr = 0.109 PCT, p1 "10.9%"',
+      'gross_irr = 0.146 PCT, p1 "14.6%"',
+      'dpi = 0.50, p1 "0.50x"',
+    ]);
+  });
+});
+
+describe('a line of a fund on a card of its own', () => {
+  const cards = (distributed: string, multiples: boolean) => (p: Page) => {
+    p.text('Amounts in USD');
+    p.rowAt(three, ['Fund size', 'Contributions to date', 'Unfunded commitments'], { size: 7 });
+    p.rowAt(three, ['1,175,000,000', '721,685,792', '453,314,208'], { size: 14, leading: 22 });
+    p.rowAt(three, ['Distributed', 'NAV', 'IRR (net)'], { size: 7 });
+    p.rowAt(three, [distributed, '1,059,912,634', '12.7%'], { size: 14, leading: 22 });
+    if (!multiples) return;
+    p.rowAt(three, ['TVPI (net)', 'DPI', 'RVPI'], { size: 7 });
+    p.rowAt(three, ['2.04x', '0.57x', '1.47x'], { size: 14 });
+  };
+  const distributed = async (draw: (p: Page) => void): Promise<string | undefined> =>
+    (await figures(draw)).find((line) => line.startsWith('distributed_to_date'));
+
+  it('is since inception when the multiples say so, wherever it stands', async () => {
+    expect(await distributed(cards('414,189,373', true))).toBe(
+      'distributed_to_date = 414189373 USD, p1 "414,189,373"',
+    );
+    expect(await distributed(cards('414,189,373', false))).toBe(
+      `distributed_to_date ?= 414189373 USD, p1 "414,189,373". ${NO_TIME}`,
+    );
+  });
+
+  it('is doubted alone when the multiples say otherwise', async () => {
+    const read = await figures(cards('14,189,373', true));
+    expect(read.filter((line) => line.includes('?='))).toEqual([
+      'distributed_to_date ?= 14189373 USD, p1 "14,189,373". The paper does not say whether it is for the period or since inception, and the multiples it prints do not come out with it.',
+    ]);
+  });
+});

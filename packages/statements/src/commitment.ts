@@ -73,7 +73,7 @@ export function readCommitment(
             const untimed = fact.span === null || (ofWhole && ownSpan(fact) === null);
             const open = (untimed || beside.has(fact)) && !rolled.has(fact);
             const said = !flow || fact.span === 'to_date' || proven.has(fact);
-            if (!said && !(open && summed.has(fact.table))) return [];
+            if (!said && !(open && (ofWhole || summed.has(fact.table)))) return [];
             const rank = ofWhole
               ? 0
               : strip.owner === 'whole'

@@ -311,6 +311,7 @@ export function readFund(paper: Sheet, fund: string | null, investor: string | n
   const proven = holdToAmounts(
     { called: 'called_to_date', distributed: 'distributed_to_date', left: 'net_asset_value' },
     draft,
+    silent,
   );
   doubt(
     draft,

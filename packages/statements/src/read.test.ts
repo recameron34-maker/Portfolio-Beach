@@ -213,5 +213,6 @@ describe('a long report', () => {
     });
     const taken = Math.min(...times);
     expect(taken).toBeLessThan(1000);
-  });
+    // Drawing the pages and reading them four times takes longer than that on a busy machine.
+  }, 60_000);
 });

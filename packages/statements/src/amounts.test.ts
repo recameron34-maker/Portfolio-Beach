@@ -190,6 +190,10 @@ describe('tailAmount', () => {
     expect(tail?.label).toBe('Return of capital - Sample Maple Logistics');
     expect(tail?.amount).toMatchObject({ value: '147164050', currency: '$' });
     expect(tailAmount('Commitment in US$ 5,000,000', '.')?.label).toBe('Commitment in');
+    // The "C" is the company's, and makes no Canadian dollars of them.
+    const company = tailAmount('Investment in Trial Alder Foods LLC$192,409,720', '.');
+    expect(company?.label).toBe('Investment in Trial Alder Foods LLC');
+    expect(company?.amount).toMatchObject({ value: '192409720', currency: '$' });
   });
 
   it('answers a plain whole number only as such, and nothing where no amount ends the text', () => {

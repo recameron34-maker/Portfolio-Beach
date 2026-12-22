@@ -3,6 +3,7 @@ import type { LabelReader } from './lines.js';
 import type { Label, When } from './labels.js';
 import type { MoneyNote } from './scale.js';
 import type { Name } from './vocabulary.js';
+import { plainWords } from './words.js';
 
 /*
  * What stands over the columns. A heading may take two lines ("Inception" over "to date"), or
@@ -168,6 +169,13 @@ const FEE_WORDS = new Set(
     'partnership vehicle your our account inception basis'
   ).split(' '),
 );
+
+/** "IRR (gross)": which of the two a return's own name says it is, whatever stands wide over it. */
+export function feesNamed(name: string): Fees | null {
+  const words = plainWords(name);
+  const [net, gross] = [words.includes('net'), words.includes('gross')];
+  return !words.includes('irr') || net === gross ? null : net ? 'net' : 'gross';
+}
 
 /** Whether some words say that returns are before the fund's costs or after them, and nothing else. */
 export function feesOf(text: string): Fees | null {
@@ -379,6 +387,8 @@ function blocksOf(lines: readonly (readonly Placed[])[], label: LabelReader): Bl
 
 /** The heading two lines make together, or null when each is a heading of its own. */
 function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading | null {
+  // "Partner: Sample Beach Co-Invest I" is a field of the paper, whatever stands under it.
+  if (/: ?\S/.test(upper.text)) return null;
   const first = readHeading(upper.text, label);
   const joined = readHeading(`${upper.text} ${lower.text}`, label);
   const [above, under, both] = [first, lower.heading, joined].map(kindsOf);
@@ -389,7 +399,8 @@ function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading
     return joined;
   if (above.length === 0 && under.length === 0) return joined;
   // "Net IRR since" over "inception": neither is a name, and the two are one.
-  if (joined.name !== null && first.name === null && lower.heading.name === null) return joined;
+  const made = joined.name?.bare === false && first.name === null && lower.heading.name === null;
+  if (made && first.scope === null) return joined;
   // One of the two says nothing alone: "Remaining" over "commitment", "As of" over a date.
   if (above.length === 0 || under.length === 0) {
     const richer = [...above, ...under].every((kind) => both.includes(kind));

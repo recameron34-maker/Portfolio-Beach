@@ -6,7 +6,7 @@ import { paperOfPdf } from './paper.js';
 import { sheetOf } from './sheet.js';
 import type { PaperKind } from './figures.js';
 import { stripsOf } from './strips.js';
-import { left, page, pdfOf, right } from './test/papers.js';
+import { center, left, page, pdfOf, right } from './test/papers.js';
 import type { Page } from './test/papers.js';
 import { PAY_TO } from './test/pay-to.js';
 import { ACCOUNT_WORDS } from './vocabulary.js';
@@ -43,6 +43,32 @@ describe('the names on a paper', () => {
       'fund: Example Growth Partners III, L.P. (Fund: Example Growth Partners III, L.P.)',
       'investor: Sample Beach Co-Invest I, L.P. (Limited Partner Sample Beach Co-Invest I, L.P.)',
       'manager: Example Growth GP III, LLC (General Partner: Example Growth GP III, LLC)',
+    ]);
+  });
+
+  it('takes no words over a column for the end of the name above them', async () => {
+    const stops = [left(60), right(290), right(390), right(480), right(570)];
+    const small = { size: 8 };
+    expect(
+      await names((p) => {
+        for (const line of [
+          'Example Ridge Buyout Fund V, LP',
+          'Statement of Capital Account',
+          'Q4 2025',
+          '(USD in millions)',
+          'Partner: Sample Beach Fund of Funds II, L.P.',
+        ])
+          p.rowAt([center(306)], [line], small);
+        p.rowAt([center(320), center(510)], ["Investor's share", 'All partners'], small);
+        p.rowAt(stops, ['', 'This quarter', 'Year to date', 'This quarter', 'Year to date'], small);
+        p.rowAt(stops, ['Beginning NAV', '$9.4', '$8.9', '$188.0', '$178.0'], small);
+        p.rowAt(stops, ['Paid-in capital', '0.7', '1.3', '14.0', '26.0'], small);
+        p.rowAt(stops, ['Net investment gain', '0.4', '0.3', '8.0', '6.0'], small);
+        p.rowAt(stops, ['Ending NAV', '$10.5', '$10.5', '$210.0', '$210.0'], small);
+      }),
+    ).toEqual([
+      'fund: Example Ridge Buyout Fund V, LP (Example Ridge Buyout Fund V, LP)',
+      'investor: Sample Beach Fund of Funds II, L.P. (Partner: Sample Beach Fund of Funds II, L.P.)',
     ]);
   });
 

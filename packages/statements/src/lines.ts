@@ -140,10 +140,13 @@ function placed(text: string, pieces: readonly Bare[]): Piece[] {
 const NEXT_SENTENCE =
   /\b(?!(?:incl|excl|approx|resp|misc)\.)(?:\p{Ll}{3,}|\d{4})\. \p{Lu}\p{Ll}* (?:\S+ ){3}/u;
 
-/** Whether some words are running text by their length alone. */
+/** "$120,229.00 is for management fees, $29,021.00 is for": what is said of a figure is a sentence. */
+const SAID_OF_IT = /\d (?:is|are|was|were|will be) \p{Ll}/u;
+
+/** Whether some words are running text, by what they say or by their length alone. */
 export function isProse(text: string, label: LabelReader): boolean {
   if (text.length < 40) return false;
-  if (NEXT_SENTENCE.test(text)) return true;
+  if (NEXT_SENTENCE.test(text) || SAID_OF_IT.test(text)) return true;
   if (label(text).name !== null) return false;
   return text.length >= PROSE_CHARACTERS || text.split(' ').length >= PROSE_WORDS;
 }

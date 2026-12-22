@@ -2,7 +2,7 @@ import { D, ZERO, addDays, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
 import { dayBefore, periodIn } from './dates.js';
-import { feesOf, isPart, kindsOf, scopeOf } from './headings.js';
+import { feesNamed, feesOf, isPart, kindsOf, scopeOf } from './headings.js';
 import type { Basis, Fees, Heading, Scope } from './headings.js';
 import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
@@ -144,7 +144,11 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
             ...time,
             basis: heading.basis,
             scope: whoseOf(row, heading),
-            fees: feesOf(row.label.text) ?? heading.fees ?? row.section.fees,
+            fees:
+              feesOf(row.label.text) ??
+              feesNamed(heading.named) ??
+              heading.fees ??
+              row.section.fees,
             account,
             total: row.label.total || heading.total,
             single,

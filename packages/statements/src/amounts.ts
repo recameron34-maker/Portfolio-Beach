@@ -429,6 +429,8 @@ function gluedAmount(text: string, word: number, mark: DecimalMark): TailAmount 
   for (let at = word + 1; at < text.length; at += 1) {
     const [before = '', first = ''] = [text[at - 1], text[at]];
     if (!/[\p{L})]/u.test(before) && !(before === '.' && /[$\u20ac\u00a3]/.test(first))) continue;
+    // "Foods LLC$192,409,720": the capital before the sign is the last of the company's own.
+    if (/\p{Lu}/u.test(before) && isLetter(first)) continue;
     const rest = text.slice(at);
     const amount = /\d[.,]\d{3}/.test(rest) ? amountOf(rest, mark) : null;
     if (amount !== null) return { label: text.slice(0, at), amount, at };

@@ -197,6 +197,38 @@ describe('headingsOver', () => {
     ]);
   });
 
+  it('takes a field over the headings for no half of one', () => {
+    const lines = [
+      [at('Partner: Sample Beach Fund of Funds II, L.P.', 250)],
+      [at("Investor's share", 270), at('All partners', 470)],
+    ];
+    const read = headingsOver(lines, columns(300, 500), label);
+    expect(read.map(({ scope, owner }) => [scope, owner])).toEqual([
+      ['ours', null],
+      ['fund', null],
+    ]);
+  });
+
+  it('does not join whose a column is to the time under it', () => {
+    const place = (text: string, left: number, right: number): Placed => ({ text, left, right });
+    const lines = [
+      [place('Your share', 403, 452), place('Total Fund', 614, 661)],
+      [place('Six months ended', 430, 510), place('Six months ended', 640, 720)],
+      [
+        place('Q2 2026', 367, 405),
+        place('June 30, 2026', 447, 510),
+        place('Q2 2026', 577, 615),
+        place('June 30, 2026', 657, 720),
+      ],
+    ];
+    expect(over(lines, columns(405, 510, 615, 720))).toEqual([
+      'from 2026-04-01, 2026-06-30, ours',
+      'year, from 2026-01-01, 2026-06-30, ours',
+      'from 2026-04-01, 2026-06-30, fund',
+      'year, from 2026-01-01, 2026-06-30, fund',
+    ]);
+  });
+
   it('starts a heading where its group starts, as a merged cell of a sheet does', () => {
     const sheet = [1, 2, 3, 4].map((column) => ({ left: column * 100, right: column * 100 + 90 }));
     const cell = (text: string, column: number): Placed => ({

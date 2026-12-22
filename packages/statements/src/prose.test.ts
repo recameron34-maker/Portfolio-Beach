@@ -151,6 +151,20 @@ describe('what a letter says in sentences', () => {
       'other 200000 ours',
     ]);
     expect(due).toEqual(['2026-09-20 "Payment is due on or before 20 September 2026"']);
+    // A line that ends on a figure is no row of a table when it says what the others are for.
+    const broken = await letter(
+      false,
+      'Your share of this capital call is $4,034,661.00, of which $3,675,196.00 is for an investment in Example Fern',
+      'Clinics, $120,229.00 is for management fees, $29,021.00 is for partnership expenses and $210,215.00',
+      'is for repayment of the credit facility. Please remit payment by March 15, 2026.',
+    );
+    expect(broken.says.map((one) => one.split(' "')[0])).toEqual([
+      'amount 4034661.00 ours',
+      'investments 3675196.00 ours',
+      'management_fees 120229.00 ours',
+      'partnership_expenses 29021.00 ours',
+      'other 210215.00 ours',
+    ]);
     const next = await letter(
       false,
       'Your share of this capital call is $2,797,391.00. Please remit your payment by',

@@ -390,9 +390,9 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
           : 'company'
         : (ROLES.get(key) ?? (run === null ? undefined : 'investor'));
       if (role === undefined || endsNameAbove(lines[index - 1], piece)) return [];
-      if (areHeadings(lines, index, pieces.slice(place, place + 2))) return [];
       const rest = piece.text.slice(run === null ? colon + 1 : run.length).trim();
       const inside = (run !== null || colon !== -1) && rest !== '';
+      if (!inside && areHeadings(lines, index, pieces.slice(place, place + 2))) return [];
       const next = pieces[place + 1];
       const beside = inside ? rest : next?.amount === null ? next.text : null;
       const start = { index, piece: inside ? piece : (next ?? piece), behind: inside };
