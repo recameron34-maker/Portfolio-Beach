@@ -1450,6 +1450,8 @@ export const taxonomy = z.object({
         z.object({
           code: z.string(),
           label: z.string(),
+          /** What the term means in plain words, where its list has them. */
+          plainWords: z.string().optional(),
           parentCode: z.string().nullable(),
           active: z.boolean(),
           sortOrder: z.number().int(),

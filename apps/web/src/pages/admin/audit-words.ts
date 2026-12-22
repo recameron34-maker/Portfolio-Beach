@@ -1,5 +1,6 @@
 import type { AuditEventRow, BookKind } from '@pb/contracts';
 import { bookField } from '@pb/validation';
+import type { BookField } from '@pb/validation';
 import { valueText } from '../book/book.js';
 
 /*
@@ -192,8 +193,25 @@ const FORM: Record<string, BookKind> = {
   'mon.position_statement': 'statement',
   'mon.quarterly_performance': 'quarter',
   'mon.capital_notice': 'notice',
+  'mon.security_class': 'security',
+  'mon.security_class_version': 'security',
+  'mon.holding_movement': 'security',
+  'mon.capital_table': 'security',
+  'mon.security_right': 'security_right',
   'rel.contact': 'contact',
   'deal.opportunity': 'deal',
+};
+
+type Worded = Pick<BookField, 'label' | 'type'>;
+/**
+ * Facts no form asks for by themselves: a form says how many shares are held, and the record keeps
+ * what was added to them.
+ */
+const NOT_ASKED: Readonly<Record<string, Worded>> = {
+  movementDate: { label: 'Date', type: 'date' },
+  movementKind: { label: 'What happened', type: 'term' },
+  sharesAdded: { label: 'Shares added', type: 'quantity' },
+  costAdded: { label: 'Cost added', type: 'amount' },
 };
 
 /**
@@ -211,6 +229,7 @@ export function changeLines({
     .map(({ field: key, before, after }) => {
       const field =
         (kind === undefined ? undefined : bookField(kind, key)) ??
+        NOT_ASKED[key] ??
         (before === 'true' || before === 'false'
           ? { type: 'flag' as const, label: null }
           : undefined);

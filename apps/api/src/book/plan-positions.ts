@@ -4,8 +4,8 @@ import { bookFieldsOf, normalizeName } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount, joinList } from '../common/format.js';
-import { datesOnRecord } from './finish.js';
-import { showLink } from './links.js';
+import { datesOnRecord, isEquity } from './finish.js';
+import { listNames, showLink } from './links.js';
 import {
   FIRST_ON_RECORD,
   NOT_STATED,
@@ -330,6 +330,7 @@ function compareInvestment(plan: Plan, stating: Stating, position: Position): vo
   }
   sponsorAndFund(plan, stating, position);
   dealType(stating, position);
+  keepsItsClasses(plan, row, position, company);
   began(plan, stating, position, 'entryDate');
   if (plan.speaks(row, 'exitDate')) stating.fact(position, 'exitDate', { firm: true });
   const [entry, exit] = [statedBeginning(position), factNow(position, 'exitDate')];
@@ -448,6 +449,32 @@ function dealType(stating: Stating, position: Position): void {
     return;
   }
   stating.fact(position, 'dealType');
+}
+
+/**
+ * Its classes of shares are those of its company, and a loan has none: an investment that has some
+ * on record is not moved from under them, because their terms would be read as those of another.
+ */
+function keepsItsClasses(plan: Plan, row: DraftRow, position: Position, company: Party): void {
+  const classes = plan.figures.securities.get(position.id)?.classes ?? [];
+  if (classes.length === 0) return;
+  const has = `${holderName(position)} has ${listNames(classes.map(({ name }) => name))} on record`;
+  if (company !== position.company)
+    finding(
+      row,
+      'error',
+      'moves_securities',
+      `${has}, and those are shares of ${position.company.name}. Add the investment in ${company.name} as one of its own. If only the name is wrong, correct it in the form of the company.`,
+      'company',
+    );
+  else if (!isEquity(position))
+    finding(
+      row,
+      'error',
+      'moves_securities',
+      `${has}, and a loan has no classes of shares. The deal type stays as it is.`,
+      'dealType',
+    );
 }
 
 /** The date a position began, once somebody states it. The position of a commitment began with it. */

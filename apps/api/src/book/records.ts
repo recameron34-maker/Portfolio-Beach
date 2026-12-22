@@ -10,6 +10,7 @@ import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { FIGURE_RECORDS } from './records-figures.js';
 import { PARTY_RECORDS } from './records-parties.js';
 import { POSITION_RECORDS } from './records-positions.js';
+import { SECURITY_RECORDS } from './records-securities.js';
 import type { Text } from './model.js';
 import { pageOf } from './paper.js';
 import { LOCATOR, cameFrom } from './staged.js';
@@ -52,7 +53,12 @@ export type Ask = (list: { sort: SQL; id: PgColumn; names: readonly (PgColumn | 
 export type RecordsOf = (tx: Tx, ask: Ask) => Promise<RecordRow[]>;
 
 const RECORDS: ReadonlyMap<string, RecordsOf> = new Map(
-  Object.entries({ ...PARTY_RECORDS, ...POSITION_RECORDS, ...FIGURE_RECORDS }),
+  Object.entries({
+    ...PARTY_RECORDS,
+    ...POSITION_RECORDS,
+    ...FIGURE_RECORDS,
+    ...SECURITY_RECORDS,
+  }),
 );
 
 /** The records of a kind that answer what is asked; none for a kind no part of the book lists. */

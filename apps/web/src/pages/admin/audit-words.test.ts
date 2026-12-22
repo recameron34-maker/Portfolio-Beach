@@ -33,6 +33,9 @@ describe('what an audit event says was done', () => {
     ['fund.create', 'Sponsor fund added'],
     ['company.keep_name', 'Company: another name for it kept'],
     ['investment.securities.read', 'Securities of an investment opened'],
+    ['security_terms.update', 'Terms of a class changed'],
+    ['holding_movement.withdraw', 'Shares held withdrawn'],
+    ['capital_table.update', 'Shares outstanding changed'],
     ['security_class_list.record', 'Said whether all the classes of a company are on record'],
   ])('%s: %s', (action, words) => {
     expect(whatWasDone(action)).toBe(words);
@@ -79,6 +82,59 @@ describe('what an audit event says of a change', () => {
         ],
       }),
     ).toEqual(['Due date: none, was Mar 15, 2024', 'Applied period: 2024-Q2, was 2024-Q1']);
+  });
+});
+
+describe('what an event says of the shares of a company', () => {
+  const lines = (entity: string, changes: [string, string | null, string | null][]): string[] =>
+    changeLines({
+      entity,
+      changes: changes.map(([field, before, after]) => ({ field, before, after })),
+    });
+
+  it('gives a term in the words of the form of its class', () => {
+    expect(
+      lines('mon.security_class_version', [
+        ['termsFrom', '2021-05-14', '2021-06-01'],
+        ['preferenceMultiple', '1', '1.5'],
+        ['issuePrice', '10', '12.5'],
+        ['dividendRate', '0.08', '0.095'],
+        ['convertible', 'false', 'true'],
+        ['conversionRatio', '1', null],
+      ]),
+    ).toEqual([
+      'Terms from: Jun 1, 2021, was May 14, 2021',
+      'Liquidation preference: 1.50x, was 1.00x',
+      'Issue price: $12.50, was $10.00',
+      'Dividend or interest rate: 9.5%, was 8.0%',
+      'Convertible: Yes, was No',
+      'Conversion ratio: none, was 1:1',
+    ]);
+    expect(lines('mon.security_class', [['securityClass', 'Common', 'Class A Common']])).toEqual([
+      'Class: Class A Common, was Common',
+    ]);
+    expect(lines('mon.security_right', [['affectsWaterfall', 'false', 'true']])).toEqual([
+      'Changes who is paid what: Yes, was No',
+    ]);
+  });
+
+  it('gives what was added to a holding and a count, which no form asks for by itself', () => {
+    expect(
+      lines('mon.holding_movement', [
+        ['movementDate', '2021-05-14', '2021-06-01'],
+        ['movementKind', 'movement_kind.purchase', 'movement_kind.split'],
+        ['sharesAdded', '500000', '510000'],
+        ['costAdded', '5000000.00', '5100000.00'],
+      ]),
+    ).toEqual([
+      'Date: Jun 1, 2021, was May 14, 2021',
+      'What happened: Split, was Purchase',
+      'Shares added: 510,000, was 500,000',
+      'Cost added: $5,100,000, was $5,000,000',
+    ]);
+    expect(lines('mon.capital_table', [['sharesOutstanding', '2000000', null]])).toEqual([
+      'Shares outstanding: none, was 2,000,000',
+    ]);
   });
 });
 
