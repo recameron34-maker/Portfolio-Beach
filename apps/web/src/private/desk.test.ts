@@ -445,8 +445,10 @@ describe('when the store does not answer', () => {
     expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
     store.reachable = false;
     await desk.check();
-    expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
+    expect(desk.view.trouble).toEqual({ kind: 'signed-out', away: true });
     store.reachable = true;
+    await desk.check();
+    expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
     store.signedIn = true;
     await desk.check();
     expect(desk.view.trouble).toBeNull();
@@ -468,7 +470,7 @@ describe('when the store does not answer', () => {
     expect(desk.view.trouble).toEqual({ kind: 'unreachable' });
     await vi.advanceTimersByTimeAsync(3_600_000);
     await desk.check();
-    expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
+    expect(desk.view.trouble).toEqual({ kind: 'signed-out', away: true });
   });
 
   it('never saves the changes of one person under the sign-in of another', async () => {

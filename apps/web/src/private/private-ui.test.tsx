@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Dialog, DialogSurface } from '@fluentui/react-components';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearCredential, getCredential, setCredential } from '../app/session.js';
 import { FocusManagerHost } from '../test/focus-manager.js';
@@ -13,7 +14,7 @@ import { leavePortal } from './leave.js';
 import { createPortalFetch } from './portal-fetch.js';
 import { LockScreen, PrivatePortal } from './PrivatePortal.js';
 import { PrivateBar, PrivateNotices, SeatSwitch } from './PrivateBar.js';
-import { SignedOutError, UnreachableError } from './server.js';
+import { RefusedError, SignedOutError, UnreachableError } from './server.js';
 import type { PrivateServer } from './server.js';
 import { PortalStart } from './start.js';
 import TeamPage from './TeamPage.js';
@@ -131,6 +132,36 @@ describe('opening the portal', () => {
     expect(await screen.findByRole('heading', { name: 'Your sign-in has ended' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
   });
+
+  it('gives the page back with the keyboard where it was, once the sign-in is there again', async () => {
+    let signedIn = true;
+    const { start } = starting((path) =>
+      !signedIn
+        ? Response.json({ error: 'Sign in first.' }, { status: 401 })
+        : path === 'book'
+          ? new Response(null, { status: 204 })
+          : Response.json(state),
+    );
+    render(
+      <PrivatePortal start={start}>
+        <button type="button">One record</button>
+      </PrivatePortal>,
+    );
+    const record = await screen.findByRole('button', { name: 'One record' });
+    record.focus();
+    signedIn = false;
+    window.dispatchEvent(new Event('focus'));
+    // A browser moves the keyboard into a modal dialog; jsdom has none.
+    (await screen.findByRole('link', { name: 'Sign in again' })).focus();
+    expect(record).not.toBeVisible();
+    signedIn = true;
+    await userEvent.click(screen.getByRole('button', { name: 'I have signed in' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('lock-screen')).toBeNull();
+    });
+    expect(record).toBeVisible();
+    expect(record).toHaveFocus();
+  });
 });
 
 describe('while the portal is open', () => {
@@ -202,6 +233,96 @@ describe('while the portal is open', () => {
     await waitFor(() => {
       expect(desk.view).toMatchObject({ trouble: null, unsaved: 0 });
     });
+  });
+
+  it('says at the lock what asking again came to', async () => {
+    const store = new SmallStore();
+    const desk = await deskOver(store);
+    store.signedIn = false;
+    await desk.check();
+    show(desk, <LockScreen />);
+    const lock = within(screen.getByTestId('lock-screen'));
+    const again = lock.getByRole('button', { name: 'I have signed in' });
+    expect(lock.getByRole('status')).toHaveTextContent('');
+    await userEvent.click(again);
+    await waitFor(() => {
+      expect(lock.getByRole('status')).toHaveTextContent('You are not signed in yet.');
+    });
+    store.reachable = false;
+    await userEvent.click(again);
+    await waitFor(() => {
+      expect(lock.getByRole('status')).toHaveTextContent(
+        'The private area does not answer. Check your connection, then try again.',
+      );
+    });
+    store.reachable = true;
+    await userEvent.click(again);
+    await waitFor(() => {
+      expect(lock.getByRole('status')).toHaveTextContent('You are not signed in yet.');
+    });
+  });
+
+  it('lets the keyboard reach everything in the lock when a dialog of the app is under it', async () => {
+    const store = new SmallStore();
+    const desk = await deskOver(store);
+    store.signedIn = false;
+    await desk.check();
+    const user = userEvent.setup();
+    const Page = ({ locked }: { locked: boolean }): ReactNode => (
+      <FocusManagerHost>
+        <DeskContext.Provider value={desk}>
+          <Dialog open>
+            <DialogSurface>
+              <button type="button">In the dialog</button>
+            </DialogSurface>
+          </Dialog>
+          {locked ? <LockScreen /> : null}
+        </DeskContext.Provider>
+      </FocusManagerHost>
+    );
+    const { rerender } = render(<Page locked={false} />);
+    await user.tab();
+    (await screen.findByRole('button', { name: 'In the dialog' })).focus();
+    rerender(<Page locked />);
+    const lock = within(screen.getByTestId('lock-screen'));
+    lock.getByText('Sign in again').focus();
+    await user.tab();
+    expect(lock.getByText('I have signed in')).toHaveFocus();
+  });
+
+  it('lets a person sign out whoever signed in from this browser after them', async () => {
+    const store = Object.assign(new SmallStore(), {
+      signOut: vi.fn(() => {
+        store.signedIn = false;
+        return Promise.resolve();
+      }),
+    });
+    const desk = await deskOver(store);
+    store.signedIn = false;
+    await desk.check();
+    show(desk, <LockScreen />);
+    const lock = within(screen.getByTestId('lock-screen'));
+    await userEvent.click(lock.getByRole('button', { name: 'I have signed in' }));
+    expect(await lock.findByText(/^You are not signed in yet\./)).toBeInTheDocument();
+    store.signedIn = true;
+    store.seat = { id: 'seat-2', name: 'Kim Reader', role: 'reader' };
+    await act(() => desk.check());
+    expect(lock.getByText(/^This browser is signed in as Kim Reader now\./)).toBeInTheDocument();
+    // Nobody asked about Kim yet.
+    expect(lock.getByRole('status')).toHaveTextContent('');
+    // The address to sign in again greets whoever is signed in, so it leads nowhere here.
+    expect(lock.queryByRole('link', { name: 'Sign in again' })).toBeNull();
+    await userEvent.click(lock.getByRole('button', { name: 'I have signed in' }));
+    await waitFor(() => {
+      expect(lock.getByRole('status')).toHaveTextContent(
+        'This browser is still signed in as Kim Reader.',
+      );
+    });
+    await userEvent.click(lock.getByRole('button', { name: 'Sign out Kim Reader' }));
+    expect(await lock.findByRole('link', { name: 'Sign in again' })).toHaveFocus();
+    expect(lock.getByRole('status')).toHaveTextContent('');
+    expect(store.signOut).toHaveBeenCalledTimes(1);
+    expect(desk.view.trouble).toEqual({ kind: 'signed-out' });
   });
 
   it('lets only the owner take a second look, on the page they are on', async () => {
@@ -551,17 +672,28 @@ describe('versions and team', () => {
 });
 
 describe('signing out', () => {
-  it('saves first, and asks before leaving changes behind', async () => {
-    const store = Object.assign(new SmallStore(), { signOut: vi.fn(() => Promise.resolve()) });
-    const desk = await deskOver(store);
-    const page = { ask: vi.fn(() => false), go: vi.fn() };
+  /** A store that ends the sign-in when asked, if it can be reached. */
+  const leaving = async () => {
+    const store = Object.assign(new SmallStore(), {
+      signOut: vi.fn(() => {
+        if (store.reachable) store.signedIn = false;
+        return Promise.resolve();
+      }),
+    });
+    const page = { ask: vi.fn(() => false), tell: vi.fn(), go: vi.fn() };
     setCredential('seat');
+    return { store, page, desk: await deskOver(store) };
+  };
+
+  it('saves first, and asks before leaving changes behind', async () => {
+    const { store, page, desk } = await leaving();
     await desk.request(write);
-    store.reachable = false;
+    store.refusal = new RefusedError('The book is larger than the private store takes.');
     await leavePortal(desk, page);
-    expect(page.ask).toHaveBeenCalledWith('1 change could not be saved. Sign out and lose them?');
+    expect(page.ask).toHaveBeenCalledWith('1 change could not be saved. Sign out and lose it?');
+    expect(store.signOut).not.toHaveBeenCalled();
     expect(page.go).not.toHaveBeenCalled();
-    store.reachable = true;
+    store.refusal = null;
     await leavePortal(desk, page);
     expect(store.newest?.version).toBe(1);
     expect(page.ask).toHaveBeenCalledTimes(1);
@@ -569,5 +701,24 @@ describe('signing out', () => {
     expect(getCredential()).toBeNull();
     expect(page.go).toHaveBeenCalledWith(new URL('./', window.location.href).href);
     expect(desk.waiting).toBe(0);
+  });
+
+  it('stays, with everything, when the private area did not hear it, and says so', async () => {
+    const { store, page, desk } = await leaving();
+    await desk.request(write);
+    page.ask.mockReturnValue(true);
+    store.reachable = false;
+    await leavePortal(desk, page);
+    expect(page.tell).toHaveBeenCalledWith(
+      'The private area did not answer, so this browser is still signed in. Check your connection, then sign out again.',
+    );
+    expect(page.go).not.toHaveBeenCalled();
+    expect(getCredential()).toBe('seat');
+    expect(desk.waiting).toBe(1);
+    store.reachable = true;
+    await leavePortal(desk, page);
+    expect(store.newest?.version).toBe(1);
+    expect(page.tell).toHaveBeenCalledTimes(1);
+    expect(page.go).toHaveBeenCalledTimes(1);
   });
 });

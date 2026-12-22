@@ -16,10 +16,13 @@ import { noteOf, subjectOf } from './what.js';
  */
 
 export type Trouble =
-  /** The sign-in ended: the page is covered until the person signs in again. */
-  | { kind: 'signed-out' }
+  /**
+   * The sign-in ended: the page is covered until the person signs in again. `away`: the store did
+   * not answer when it was last asked whether they had.
+   */
+  | { kind: 'signed-out'; away?: true }
   /** Someone else signed in from this browser. */
-  | { kind: 'someone-else'; name: string }
+  | { kind: 'someone-else'; name: string; away?: true }
   /** The store cannot be reached: changes wait, and saving is tried again by itself. */
   | { kind: 'unreachable' }
   /** The store will not take the save; its own sentence. */
@@ -28,7 +31,9 @@ export type Trouble =
   | { kind: 'stopped'; message: string };
 
 /** Whether nothing of the book may stay readable: nobody is signed in, or somebody else is. */
-export const isLocked = (trouble: Trouble | null): boolean =>
+export const isLocked = (
+  trouble: Trouble | null,
+): trouble is Extract<Trouble, { kind: 'signed-out' | 'someone-else' }> =>
   trouble?.kind === 'signed-out' || trouble?.kind === 'someone-else';
 
 /** Another version was opened under the page. */
@@ -442,8 +447,8 @@ export class BookDesk {
     else if (error instanceof UnreachableError) {
       const { trouble } = this.state;
       // No answer says nothing about the sign-in: a covered page stays covered.
-      if (!isLocked(trouble) && trouble?.kind !== 'stopped')
-        this.patch({ trouble: { kind: 'unreachable' } });
+      if (isLocked(trouble)) this.patch({ trouble: { ...trouble, away: true } });
+      else if (trouble?.kind !== 'stopped') this.patch({ trouble: { kind: 'unreachable' } });
       if (this.changes.length > 0) {
         this.wake(TRIES_MS[Math.min(this.tries, TRIES_MS.length - 1)] ?? 60_000);
         this.tries += 1;

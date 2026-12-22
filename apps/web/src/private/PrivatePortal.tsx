@@ -5,8 +5,8 @@ import { LakeScene } from '../components/marks/LakeScene.js';
 import { Notice, PageHeader } from '../components/ui.js';
 import { Wordmark } from '../components/Wordmark.js';
 import { plural } from '../lib/format.js';
-import { CHECK_MS } from './desk.js';
-import type { BookDesk, DeskStep } from './desk.js';
+import { CHECK_MS, isLocked } from './desk.js';
+import type { BookDesk, DeskStep, Trouble } from './desk.js';
 import { DeskContext, useDesk, useDeskView } from './desk-context.js';
 import type { PortalStart } from './start.js';
 import { versionLine } from './words.js';
@@ -101,6 +101,12 @@ function Failed({
 }
 
 /**
+ * Fluent's focus manager holds the keyboard in an open dialog of the app, which can stand under the
+ * lock. This keeps it out of the lock altogether; its own hook (useUncontrolledFocus) does not.
+ */
+const UNMANAGED = { 'data-tabster': JSON.stringify({ uncontrolled: { completely: true } }) };
+
+/**
  * Over the whole page while the sign-in is over: nothing of the book stays readable, and nothing
  * under it can be reached, dialogs included. A native modal dialog, because it stands above every
  * layer the app draws. The changes stay in the tab and are saved after the next sign-in.
@@ -109,6 +115,10 @@ export function LockScreen(): ReactNode {
   const desk = useDesk();
   const { trouble, seat, unsaved } = useDeskView();
   const [checking, setChecking] = useState(false);
+  /** What the page was covered for when the person said they were signed in and were not. */
+  const [denied, setDenied] = useState<Trouble['kind'] | null>(null);
+  // Where the keyboard was. The page under this is hidden, so a browser cannot give it back.
+  const [before] = useState(() => document.activeElement);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
@@ -122,47 +132,90 @@ export function LockScreen(): ReactNode {
     return () => {
       element.removeEventListener('close', show);
       element.close();
+      if (before instanceof HTMLElement) before.focus();
     };
-  }, []);
+  }, [before]);
   const other = trouble?.kind === 'someone-else' ? trouble.name : null;
+  useEffect(() => {
+    // The button to sign somebody else out goes with them, and the keyboard was on it.
+    dialog.current?.querySelector<HTMLElement>('a, button')?.focus();
+  }, [other]);
+  const ask = async (work: () => Promise<unknown>): Promise<void> => {
+    setChecking(true);
+    setDenied(null);
+    await work();
+    setChecking(false);
+  };
+  const away = isLocked(trouble) && trouble.away === true;
+  const still =
+    other === null
+      ? 'You are not signed in yet. Press Sign in again first, then come back to this tab.'
+      : `This browser is still signed in as ${other}.`;
   return (
     <dialog
       ref={dialog}
       className="pb-lock"
       aria-labelledby="pb-lock-title"
+      aria-describedby="pb-lock-why"
       data-testid="lock-screen"
+      {...UNMANAGED}
       onCancel={(event) => {
         event.preventDefault();
       }}
     >
       <Wordmark />
       <h1 id="pb-lock-title">Your sign-in has ended</h1>
-      <p>
+      <p id="pb-lock-why">
         {other === null
           ? 'Sign in again in a new tab, then come back to this one. It carries on where you were.'
-          : `This browser is signed in as ${other} now. To go on here, sign in again as ${seat.name}.`}
+          : `This browser is signed in as ${other} now. To go on here, sign them out, then sign in again as ${seat.name}.`}
       </p>
       {unsaved === 0 ? null : (
         <Notice tone="watch">
           {`${plural(unsaved, 'change')} ${unsaved === 1 ? 'is' : 'are'} waiting in this tab and will be saved then. Do not close it.`}
         </Notice>
       )}
+      <div role="status">
+        {away ? (
+          <Notice tone="bad">
+            The private area does not answer. Check your connection, then try again.
+          </Notice>
+        ) : denied !== null && denied === trouble?.kind ? (
+          <Notice tone="bad">{still}</Notice>
+        ) : null}
+      </div>
       <p className="pb-start-actions">
+        {other === null ? (
+          <Button
+            as="a"
+            appearance="primary"
+            href={desk.server.againUrl}
+            target="_blank"
+            rel="noopener"
+          >
+            Sign in again
+          </Button>
+        ) : (
+          // The address to sign in again would greet them as signed in.
+          <Button
+            appearance="primary"
+            disabledFocusable={checking}
+            onClick={() => {
+              void ask(async () => {
+                await desk.server.signOut();
+                await desk.check();
+              });
+            }}
+          >
+            {`Sign out ${other}`}
+          </Button>
+        )}
         <Button
-          as="a"
-          appearance="primary"
-          href={desk.server.againUrl}
-          target="_blank"
-          rel="noopener"
-        >
-          Sign in again
-        </Button>
-        <Button
-          disabled={checking}
+          disabledFocusable={checking}
           onClick={() => {
-            setChecking(true);
-            void desk.check().finally(() => {
-              setChecking(false);
+            void ask(async () => {
+              await desk.check();
+              setDenied(desk.view.trouble?.kind ?? null);
             });
           }}
         >
@@ -206,7 +259,7 @@ function Open({ children }: { children: ReactNode }): ReactNode {
   const desk = useDesk();
   const { trouble } = useDeskView();
   useCompany(desk);
-  const locked = trouble?.kind === 'signed-out' || trouble?.kind === 'someone-else';
+  const locked = isLocked(trouble);
   return (
     <>
       <div hidden={locked}>{children}</div>
