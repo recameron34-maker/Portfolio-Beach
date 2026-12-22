@@ -1,5 +1,15 @@
 import { ApiError } from '../api/client.js';
 
+/** Said when a request got no answer: the browser's own words for it say nothing to a person. */
+export const NO_ANSWER = 'The portal did not answer. Check your connection, then try again.';
+
+/** Why a request failed, or undefined when all there is to say is that it did. */
+export function whyFailed(error: unknown): string | undefined {
+  // Every browser fails a request that nothing answers with a TypeError ("Failed to fetch").
+  if (error instanceof TypeError) return NO_ANSWER;
+  return error instanceof Error ? error.message : undefined;
+}
+
 /** Why a read cannot be shown: the role may not see it (403) or the endpoint is not built yet (501). */
 export interface UnavailableReason {
   title: string;
