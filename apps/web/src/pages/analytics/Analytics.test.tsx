@@ -402,12 +402,16 @@ describe('analytics tabs', () => {
     expect(screen.getByTestId('largest-left-out')).toHaveTextContent(
       '3 active positions have no Locked valuation, so they are in no NAV here.',
     );
-    // With a value of every position there is nothing to say.
+    // With a value of every position none is left out; of a NAV of zero there is no share.
     cleanup();
     vi.restoreAllMocks();
-    mockApi({ [ANALYTICS]: ok(analyticsFixture()) });
+    const zero = { ...valueAlone!, nav: '0', navShare: null };
+    mockApi({ [ANALYTICS]: ok(analyticsFixture({ topPositions: [zero] })) });
     renderWithQuery(<PerformanceAnalyticsTab />);
-    await screen.findByRole('table', { name: 'Largest positions' });
+    const only = await screen.findByRole('table', { name: 'Largest positions' });
+    expect(reasonsIn(only, 'Trial Elm Software')).toMatchObject({
+      'Share of NAV': 'Not calculable: the NAV is zero',
+    });
     expect(screen.queryByTestId('largest-left-out')).toBeNull();
   });
 

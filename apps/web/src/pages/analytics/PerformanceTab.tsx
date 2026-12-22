@@ -152,6 +152,9 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   );
 }
 
+/** A share is of the NAV of every position that has a value, so only a NAV of zero leaves it open. */
+const NO_SHARE = 'Not calculable: the NAV is zero';
+
 function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
   if (first.nav === null) return 'No active position has a Locked valuation.';
   const share = first.navShare === null ? '' : `, ${formatPct(first.navShare)} of active NAV`;
@@ -161,7 +164,7 @@ function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
 function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   const top = summary.topPositions;
   const first = top[0];
-  // A share is of the NAV of the positions that have a value: how many have none is said under it.
+  // How many positions have no value, and so are in no share, is said under the table.
   const withoutValue = summary.active.coverage?.withoutValue ?? 0;
   const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0 }], false);
   // A phone holds one identity cell (the company, its number under it): two narrow columns
@@ -222,7 +225,7 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
                     <ReasonCell text={formatMoneyM(p.nav)} why={NO_LOCKED_VALUATION} />
                     <ReasonCell
                       text={formatPct(p.navShare)}
-                      why={p.nav === null ? NO_LOCKED_VALUATION : undefined}
+                      why={p.nav === null ? NO_LOCKED_VALUATION : NO_SHARE}
                     />
                     <ReasonCell
                       text={formatMoic(p.grossMoic)}
