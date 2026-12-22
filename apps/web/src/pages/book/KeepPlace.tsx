@@ -5,7 +5,7 @@ import type { ReactNode, RefObject } from 'react';
 interface Place {
   el: Element;
   top: number;
-  /** What can take the focus when what has it goes: the controls after it, then those before it. */
+  /** What can take the focus when what has it goes, the nearest first. */
   heirs: readonly HTMLElement[];
 }
 
@@ -13,12 +13,16 @@ const CONTROLS = 'button:enabled, input:enabled, textarea:enabled, a[href]';
 
 const topOf = (el: Element): number => el.getBoundingClientRect().top;
 
+/** The controls after the one with the focus, then those before it, and of both its own card's first. */
 function heirsOf(frame: Element, focused: Element): HTMLElement[] {
   const others = [...frame.querySelectorAll<HTMLElement>(CONTROLS)].filter((el) => el !== focused);
   const isAfter = (el: Element): boolean =>
     (focused.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
   const after = others.filter(isAfter);
-  return [...after, ...others.slice(0, others.length - after.length).reverse()];
+  const inTurn = [...after, ...others.slice(0, others.length - after.length).reverse()];
+  const card = focused.closest('.pb-card');
+  const isNear = (el: Element): boolean => card?.contains(el) === true;
+  return [...inTurn.filter(isNear), ...inTurn.filter((el) => !isNear(el))];
 }
 
 /** The element with the focus when it is in view, else the one at the top of what is in view. */
