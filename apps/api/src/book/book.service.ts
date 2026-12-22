@@ -50,7 +50,7 @@ import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
 import { filingOf, notKept } from './paper.js';
 import type { RowInput } from './plan.js';
-import { BookFileRefusal, fileProblem } from './reader.js';
+import { BookFileRefusal, NOT_READ, fileProblem } from './reader.js';
 import type { BookFileReader } from './reader.js';
 import { loadLists, readsAll, whatReaderSees } from './record.js';
 import type { ReaderSees } from './record.js';
@@ -90,6 +90,8 @@ interface ReadFile {
   rows: RowInput[];
   sheets: BookSheet[];
   findings: BookFinding[];
+  /** The words of a paper, page by page. */
+  pages: readonly string[];
 }
 
 /** A compared row as the staging counts it. */
@@ -161,14 +163,20 @@ export class BookService {
       const findings = [...reading.findings];
       if (rows.length === 0 && !findings.some((f) => f.severity === 'error'))
         findings.push(NO_ROWS);
-      return legible({ rows, sheets: reading.sheets, findings });
+      return {
+        ...legible({ rows, sheets: reading.sheets, findings }),
+        pages: reading.pages ?? [],
+      };
     } catch (error) {
       if (error instanceof BookFileRefusal) throw fileProblem(error);
       throw error;
     }
   }
 
-  /** Reads a file with what the person said about it. Nothing is written. */
+  /**
+   * Reads a file with what the person said about it. Nothing is written. One without a row is a
+   * paper all the same, and comes back with what it can be kept as (D24).
+   */
   async reading(
     principal: Principal,
     requestId: string,
@@ -177,6 +185,17 @@ export class BookService {
     const known = await this.known(principal, requestId);
     const bytes = Buffer.from(body.contentBase64, 'base64');
     const read = await this.readFile(body, bytes, known);
+    const contentHash = contentHashOf(bytes);
+    const { fileName } = body;
+    const keepAs =
+      read.rows.length > 0
+        ? null
+        : await this.documents.keepAs(principal, requestId, {
+            fileName,
+            bytes,
+            contentHash,
+            pages: read.pages,
+          });
     return this.db.run(principal, requestId, async (tx) => {
       const { sees } = known;
       const planned = await compareRows(tx, {
@@ -185,9 +204,8 @@ export class BookService {
         ...this.against(sees),
       });
       const shown = inFileOrder(planned.rows).filter((row) => readsAll(row.about, sees));
-      const contentHash = contentHashOf(bytes);
       return {
-        fileName: body.fileName,
+        fileName,
         contentHash,
         fileId: await takenInBefore(tx, contentHash),
         sheets: read.sheets,
@@ -211,6 +229,7 @@ export class BookService {
           ...planned.findings,
           ...rowsNotShown(planned.rows.length - shown.length),
         ],
+        ...(keepAs === null ? {} : { keepAs }),
       };
     });
   }
@@ -242,6 +261,9 @@ export class BookService {
         action: 'intake.import',
         read: async () => {
           const read = await this.readFile(body, bytes, known);
+          // A Word file, or a PDF that was not read, has nothing to take in: it is kept instead.
+          const unread = read.findings.find((finding) => finding.code === NOT_READ);
+          if (unread !== undefined) throw fileProblem(new BookFileRefusal(unread.message));
           return {
             fileFindings: intakeFindingsOf(read.findings),
             templateSignature: null,

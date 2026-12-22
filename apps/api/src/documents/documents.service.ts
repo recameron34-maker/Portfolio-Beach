@@ -20,6 +20,7 @@ import {
   UPLOADS_FOLDER,
 } from '@pb/contracts';
 import type {
+  BookKeepAs,
   DocumentAddBody,
   DocumentAddResult,
   DocumentCommandBody,
@@ -54,6 +55,7 @@ import { loadDealOf } from '../pipeline/deal-positions.js';
 import { matchExpectedDocument } from './expected.service.js';
 import { UNLINKED, documentDirectory, linkDocument } from './link.js';
 import type { DocumentDirectory, DocumentLinks, RecordLinks } from './link.js';
+import { firstWordsOf } from './office.js';
 import {
   excerptOf,
   isPdfError,
@@ -65,7 +67,7 @@ import {
   stripExtension,
   titleOf,
 } from './read.js';
-import { receivedFile } from './receive.js';
+import { receivedFile, whyNotKept } from './receive.js';
 import type { ReceivedFile } from './receive.js';
 import {
   INBOX,
@@ -79,6 +81,7 @@ import {
   toSummary,
 } from './rows.js';
 import { classifierThresholdOf, documentSettingsOf } from './settings.js';
+import { aboutOf, nameable } from './suggest.js';
 import type { DocumentDefinitions } from '@pb/contracts';
 
 /*
@@ -99,7 +102,9 @@ import type { DocumentDefinitions } from '@pb/contracts';
  * or failed call, or an item the reader refuses, the document is flagged for review instead
  * (docs/18 section 6: nothing stays in Received), the unreadable one with a data exception
  * (DOC-READ-01). A document a person adds by hand (add) is kept in the same store and goes the
- * same way, except that a person who says what it is settles it: the model is then not asked.
+ * same way, except that a person who says what it is settles it: the model is then not asked. Of
+ * a Word or PowerPoint file only the words it opens with are read. A file no figure was found in
+ * on "Add files" is offered to be kept (keepAs), with what the same model and its name say of it.
  * Every state change goes through documentClassificationMachine; a new
  * document is written as the system actor inside the caller's transaction (migration 0011: walled
  * positions get their documents) and the caller's audit event records each change. Everything a
@@ -134,16 +139,38 @@ type IndexOutcome =
       reason: string | null;
     };
 
-/** The document the classifier is asked about. */
-interface Classifiable {
-  id: string;
+/** What the classifier is asked about. */
+interface Asked {
   fileName: string;
-  fromName: DocumentFileName | null;
   contentHash: string;
   pageCount: number;
+  /** The text of each page, the first of them first. */
+  pages: readonly string[];
+}
+
+/** A document the classifier is asked about. */
+interface Classifiable extends Asked {
+  id: string;
+  fromName: DocumentFileName | null;
   /** It belongs to a deal, and stays there: its words say what it is, not whose it is. */
   ofDeal: boolean;
 }
+
+/** A file no row was read from, with the words of its pages. */
+export interface UnreadFile {
+  fileName: string;
+  bytes: Uint8Array;
+  contentHash: string;
+  pages: readonly string[];
+}
+
+/** What the classifier said of a file, as it is offered to a person. */
+type Said = Pick<BookKeepAs, 'docType' | 'sure' | 'periodEnd'>;
+const NOTHING_SAID: Said = { docType: null, sure: false, periodEnd: null };
+/** A type that says no more than that none of the others fits: a person is asked instead. */
+const OTHER_TYPE = 'doc_type.other';
+/** The files whose answer is remembered; a list of files held on a page is far below it. */
+const REMEMBERED = 200;
 
 /** What a person says a document is, its type among it: that settles it. */
 type SaidType = DocumentFacts & { docType: string };
@@ -379,6 +406,12 @@ async function opensPosition(tx: Tx, investmentId: string): Promise<boolean> {
 
 @Injectable()
 export class DocumentsService {
+  /**
+   * What was said of files read lately, by content and name: a file held on a page is read again
+   * with every change of the book, and a model is asked about it once.
+   */
+  private readonly said = new Map<string, Said>();
+
   constructor(
     private readonly db: DbService,
     private readonly flags: FlagsService,
@@ -490,8 +523,8 @@ export class DocumentsService {
 
   /**
    * A document that is new here, as the system actor: its row with what could be read of it, then
-   * its type, from the classifier or left for a person. Of the files a person adds only a PDF is
-   * read; what the index finds is always tried.
+   * its type, from the classifier or left for a person. A workbook or a CSV file a person adds has
+   * no page to read; what the index finds is always tried as a PDF.
    */
   private async takeIn(
     stx: Tx,
@@ -501,23 +534,29 @@ export class DocumentsService {
   ): Promise<IndexOutcome> {
     const { filedAs } = reading;
     const byHand = row.folder === UPLOADS_FOLDER;
+    const ending = documentFileEnding(row.fileName);
     let doc: PdfDocument | null = null;
     let refused: string | null = null;
-    if (!byHand || documentFileEnding(row.fileName) === 'pdf')
+    let pages: string[] = [];
+    if (!byHand || ending === 'pdf')
       try {
         doc = await readDocument(bytes, reading.settings);
+        pages = doc.pages.map((p) => p.text);
       } catch (error) {
         if (!isPdfError(error)) throw error;
         refused = error.code;
       }
-    const pageTexts = doc?.pages.map((p) => p.text) ?? [];
+    else if (ending === 'docx' || ending === 'pptx') {
+      const words = await firstWordsOf(ending, bytes);
+      if (words.length > 0) pages = [words.join('\n')];
+    }
     const id = await insertDocument(stx, {
       ...row,
       // A person looks for a file they added by the name they gave it, not by what a program
       // wrote into it.
       title: doc === null || byHand ? stripExtension(row.fileName) : titleOf(doc, row.fileName),
       pageCount: doc?.pageCount ?? null,
-      textExcerpt: doc === null ? null : excerptOf(pageTexts),
+      textExcerpt: pages.length === 0 ? null : excerptOf(pages),
     });
     if (id === null) return { kind: 'unchanged' };
     const said = saysType(filedAs) ? [{ reason: 'the person who added it said what it is' }] : [];
@@ -550,11 +589,12 @@ export class DocumentsService {
       });
     // The kill switch is a graceful degradation (docs/17 section 5): the item queues for a
     // person through the same transition a failed call takes, so nothing stays in Received. So
-    // does a file that is no PDF: there is no page to ask the model about.
-    const unasked = doc === null ? 'only a PDF is read' : 'classifier off';
-    if (doc === null || !reading.classifierOn)
+    // does a file without a page to ask the model about.
+    const silent = pages.length === 0;
+    const unasked = silent ? 'no page of it can be read' : 'classifier off';
+    if (silent || !reading.classifierOn)
       return this.leaveForReview(stx, id, unasked, {
-        candidates: doc === null ? [{ reason: unasked }, ...near] : near,
+        candidates: silent ? [{ reason: unasked }, ...near] : near,
         reason: unasked,
       });
     return this.classify(
@@ -564,10 +604,10 @@ export class DocumentsService {
         fileName: row.fileName,
         fromName,
         contentHash: row.contentHash,
-        pageCount: doc.pageCount,
+        pageCount: pages.length,
+        pages,
         ofDeal: (row.opportunityId ?? null) !== null,
       },
-      pageTexts,
       reading,
     );
   }
@@ -596,29 +636,22 @@ export class DocumentsService {
   }
 
   /**
-   * One model call over the redacted pages, then the links and the transition: autoClassify at
-   * or above the threshold, flagForReview below it, when the call fails (the row then keeps
-   * the links its file name resolved) or when a statement names a position that did not link
-   * (the reason is kept in the evidence, never a name). The input is the shared frame of @pb/ai
-   * (metadata, then the pages as data); the log line carries ids, token counts, latency and
-   * redaction counts only.
+   * One model call over the redacted pages. The input is the shared frame of @pb/ai (metadata,
+   * then the pages as data); the log line carries ids, token counts, latency and redaction counts
+   * only. A call that fails is answered with why, in words that name nothing.
    */
-  private async classify(
-    stx: Tx,
-    row: Classifiable,
-    pageTexts: readonly string[],
-    { directory, threshold, now }: Reading,
-  ): Promise<IndexOutcome> {
-    const { pages, counts: redactions } = redactPages(pageTexts);
+  private async ask(
+    file: Asked,
+    documentId: string | null,
+  ): Promise<ClassifierOutput | { failure: string }> {
+    const { pages, counts: redactions } = redactPages(file.pages);
     const ref = promptRef('document_classifier');
-    let output: ClassifierOutput | null = null;
-    let failure = 'classifier call failed';
     try {
       const input = buildInput({
         metadata: {
-          file_name: row.fileName,
-          content_hash: row.contentHash,
-          page_count: row.pageCount,
+          file_name: file.fileName,
+          content_hash: file.contentHash,
+          page_count: file.pageCount,
         },
         pages,
       });
@@ -634,29 +667,48 @@ export class DocumentsService {
           tokens_in: res.tokensIn,
           tokens_out: res.tokensOut,
           latency_ms: res.latencyMs,
-          document_id: row.id,
+          document_id: documentId,
           redactions,
         },
         'classifier call',
       );
-      output = res.output;
+      return res.output;
     } catch (error) {
-      if (error instanceof AiError) failure = `classifier input refused (${error.code})`;
       this.logger.warn(
         {
           prompt_id: ref.promptId,
           prompt_version: ref.promptVersion,
-          document_id: row.id,
+          document_id: documentId,
           err:
             error instanceof Error ? { name: error.name, message: error.message } : String(error),
         },
         'classifier call failed',
       );
+      return {
+        failure:
+          error instanceof AiError
+            ? `classifier input refused (${error.code})`
+            : 'classifier call failed',
+      };
     }
-    if (output === null)
-      return this.leaveForReview(stx, row.id, failure, {
-        candidates: [{ reason: failure }],
-        reason: failure,
+  }
+
+  /**
+   * What the classifier says a document is, then the links and the transition: autoClassify at or
+   * above the threshold, flagForReview below it, when the call fails (the row then keeps the links
+   * its file name resolved) or when a statement names a position that did not link (the reason is
+   * kept in the evidence, never a name).
+   */
+  private async classify(
+    stx: Tx,
+    row: Classifiable,
+    { directory, threshold, now }: Reading,
+  ): Promise<IndexOutcome> {
+    const output = await this.ask(row, row.id);
+    if ('failure' in output)
+      return this.leaveForReview(stx, row.id, output.failure, {
+        candidates: [{ reason: output.failure }],
+        reason: output.failure,
       });
 
     const { fromName } = row;
@@ -729,6 +781,52 @@ export class DocumentsService {
       docType: classified ? output.docType : null,
       reason,
     };
+  }
+
+  /**
+   * What a file no figure was found in can be kept as, for the person to confirm (decision 0041,
+   * D24); null for one the hub does not keep. Nothing is written, and nothing is said that this
+   * person may not know: not of a deal or a position behind a wall, nor that a document of one has
+   * this content (SEC-5.3).
+   */
+  async keepAs(
+    principal: Principal,
+    requestId: string,
+    file: UnreadFile,
+  ): Promise<BookKeepAs | null> {
+    if ((await whyNotKept(file.fileName, file.bytes)) !== null) return null;
+    const said = await this.whatItSays(file);
+    return this.db.run(principal, requestId, async (tx) => {
+      const kept = await originalOf(tx, file.contentHash);
+      const firstPage = file.pages.find((page) => page.trim() !== '') ?? '';
+      return {
+        ...said,
+        about: aboutOf({ fileName: file.fileName, firstPage }, await nameable(tx)),
+        document: kept === null ? null : { id: kept.id, title: kept.title },
+      };
+    });
+  }
+
+  /** The type and the period the classifier reads in a file, each with a gap where it says nothing. */
+  private async whatItSays({ fileName, contentHash, pages }: UnreadFile): Promise<Said> {
+    if (!(await this.flags.isEnabled(CLASSIFIER_SWITCH))) return NOTHING_SAID;
+    const key = `${contentHash}\n${fileName}`;
+    const before = this.said.get(key);
+    if (before !== undefined) return before;
+    // A file without a page is asked about by its name.
+    const asked = { fileName, contentHash, pageCount: pages.length };
+    const output = await this.ask({ ...asked, pages: pages.length === 0 ? [''] : pages }, null);
+    if ('failure' in output) return NOTHING_SAID;
+    const known = output.docType !== OTHER_TYPE;
+    const said: Said = {
+      docType: known ? output.docType : null,
+      sure: known && D(output.confidence).gte(classifierThresholdOf(this.definitions)),
+      periodEnd: output.periodEnd ?? null,
+    };
+    const [oldest] = this.said.keys();
+    if (this.said.size >= REMEMBERED && oldest !== undefined) this.said.delete(oldest);
+    this.said.set(key, said);
+    return said;
   }
 
   /**

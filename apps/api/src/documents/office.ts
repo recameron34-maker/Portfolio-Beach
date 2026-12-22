@@ -86,6 +86,16 @@ export async function officeFileOf(bytes: Uint8Array): Promise<OfficeFile> {
   };
 }
 
+/** What a file is as one of Office by what it holds, or null: another file, or one not to be opened. */
+export async function officeByContent(bytes: Uint8Array): Promise<OfficeKind | null> {
+  try {
+    return (await officeFileOf(bytes)).kind;
+  } catch (error) {
+    if (error instanceof WorkbookError) return null;
+    throw error;
+  }
+}
+
 type ReadPart = (path: string) => Promise<XmlElement | null>;
 
 /** The part a file opens with, as its relationships name it. */

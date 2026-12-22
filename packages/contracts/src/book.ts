@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fileBase64 } from './schemas.js';
+import { docTypeCode, fileBase64, isoDate } from './schemas.js';
 
 /*
  * The book: the team's own records, taken in from the files they keep and from forms (decision
@@ -231,6 +231,25 @@ export const bookCounts = z.object({
 });
 export type BookCounts = z.infer<typeof bookCounts>;
 
+/**
+ * What a file no row was read from can be kept as instead, a document of the hub (decision 0041,
+ * D24): what its first page and its name say, for the person to confirm. What neither says is
+ * null, and is asked.
+ */
+export const bookKeepAs = z.object({
+  docType: docTypeCode.nullable(),
+  /** Whether its first page says what it is. A name alone does not, and is to be checked. */
+  sure: z.boolean(),
+  periodEnd: isoDate.nullable(),
+  /** The one record it names, of those the reader may open. */
+  about: z
+    .object({ kind: z.enum(['deal', 'position', 'fund']), id: uuid, name: z.string() })
+    .nullable(),
+  /** The document that keeps this content already, when the reader may open it. */
+  document: z.object({ id: uuid, title: z.string() }).nullable(),
+});
+export type BookKeepAs = z.infer<typeof bookKeepAs>;
+
 /** A file read and compared with the record. Nothing is written by reading. */
 export const bookReading = z.object({
   fileName: z.string(),
@@ -243,6 +262,8 @@ export const bookReading = z.object({
   /** Records that would be opened, by party, so nothing appears that the person did not see first. */
   opens: z.array(z.object({ party: bookParty, name: z.string() })),
   findings: z.array(bookFinding),
+  /** Given for a file without a row, of a kind the hub keeps. */
+  keepAs: bookKeepAs.optional(),
 });
 export type BookReading = z.infer<typeof bookReading>;
 

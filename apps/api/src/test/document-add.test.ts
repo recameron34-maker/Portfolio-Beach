@@ -319,7 +319,14 @@ describe('a document added by hand (docs/04 M3)', () => {
       (await get('viewer', '/api/v1/documents/review-queue?limit=200').expect(200)).body,
     );
     const waiting = queue.items.find((d) => d.fileName === 'Quarterly Report June.xlsx')!;
-    expect(waiting.classifierEvidence.candidates).toEqual([{ reason: 'only a PDF is read' }]);
+    expect(waiting.classifierEvidence.candidates).toEqual([
+      { reason: 'no page of it can be read' },
+    ]);
+    // A deck is asked about by the words it opens with, and these say nothing of its kind.
+    const deck = queue.items.find((d) => d.fileName === 'Notes.PPTX')!;
+    expect(deck.classifierEvidence.candidates).toEqual([
+      { reason: 'classifier suggestion: doc_type.other' },
+    ]);
   });
 
   it('refuses what it does not take, and says what to do', async () => {
@@ -327,7 +334,9 @@ describe('a document added by hand (docs/04 M3)', () => {
     const cases: [string, Uint8Array | string, string][] = [
       ['photo.png', 'x', 'Add a PDF, an Excel, Word or PowerPoint file, or a CSV file.'],
       ['message.eml', 'From: a', 'Add a PDF'],
-      ['old book.xls', 'x', 'Add a PDF'],
+      ['old book.xls', 'x', 'Save it as an Excel workbook (.xlsx) and add that one.'],
+      ['old memo.doc', 'x', 'Save it as a Word document (.docx) and add that one.'],
+      ['memo.docm', 'x', 'A file that ends in .docm is not kept.'],
       ['no ending', '%PDF-1.7', 'Add a PDF'],
       ['.pdf/', '%PDF-1.7', 'Add a PDF'],
       ['report.pdf', 'not a pdf', 'its content is something else'],

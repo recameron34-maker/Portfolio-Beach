@@ -39,6 +39,8 @@ const OUTSIDE = ['deal.one', 'ops.one', 'viewer.one', 'auditor'];
 
 const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
 const memo = (mark: string): Uint8Array => wordFile(['Investment memo', mark]);
+/** One whose words do not say what kind of document it is, so that a person is asked. */
+const notes = (mark: string): Uint8Array => wordFile(['Notes of a visit', mark]);
 
 describe('the papers of a deal (decision 0041, D24)', () => {
   let h: Harness;
@@ -211,7 +213,7 @@ describe('the papers of a deal (decision 0041, D24)', () => {
   });
 
   it('gives somebody outside the wall who has the same file a document of their own', async () => {
-    const bytes = memo('Floodgate, second round');
+    const bytes = notes('Floodgate, second round');
     const theirs = await added('deal.three', paper(walled.id, 'Second round.docx', bytes));
     // Nothing said about it, or said to be another deal's: never that it is here.
     const mine = await added('deal.one', {
@@ -305,7 +307,7 @@ describe('the papers of a deal (decision 0041, D24)', () => {
       sponsorFundId: null,
     });
     // One that does not say waits for a person, with the deal, and one that waited takes the deal.
-    const untold = wordFile(['Notes of the site visit']);
+    const untold = notes('of the site');
     const waiting = await added('deal.one', {
       fileName: 'Notes.docx',
       contentBase64: base64(untold),
@@ -333,7 +335,7 @@ describe('the papers of a deal (decision 0041, D24)', () => {
 
   it('is given to a deal by hand from the queue, unless the deal has it', async () => {
     const waiting = async (mark: string): Promise<DocumentDetail> =>
-      added('ops.one', { fileName: `${mark}.docx`, contentBase64: base64(memo(mark)) });
+      added('ops.one', { fileName: `${mark}.docx`, contentBase64: base64(notes(mark)) });
     const first = await waiting('From the queue');
     const moved = documentDetail.parse(
       (await classify('deal.one', first.id, { docType: MEMO, opportunityId: open.id })).body,
@@ -346,7 +348,7 @@ describe('the papers of a deal (decision 0041, D24)', () => {
       second.id,
       'Classified',
     ]);
-    const there = await added('deal.one', paper(open.id, 'Twice.docx', memo('Twice')));
+    const there = await added('deal.one', paper(open.id, 'Twice.docx', notes('Twice')));
     await query('update doc.document set review_status = $2 where id = $1', [
       second.id,
       'NeedsReview',
@@ -355,7 +357,7 @@ describe('the papers of a deal (decision 0041, D24)', () => {
       refused(await classify('deal.one', second.id, { docType: MEMO, opportunityId: open.id }), 409)
         .detail,
     ).toBe('This deal has this file already. Open the deal to find it among its documents.');
-    expect((await rowsOf(memo('Twice'))).map((r) => r.id).sort()).toEqual(
+    expect((await rowsOf(notes('Twice'))).map((r) => r.id).sort()).toEqual(
       [second.id, there.id].sort(),
     );
   });
