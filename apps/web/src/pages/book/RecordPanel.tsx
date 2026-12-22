@@ -15,6 +15,7 @@ import {
   namesSaid,
   readForm,
   refusalOf,
+  standingAt,
   startOf,
 } from './record-entry.js';
 import type { Facts, Refusal, SaidNames, Typed } from './record-entry.js';
@@ -22,6 +23,7 @@ import { RecordForm } from './RecordForm.js';
 import { PanelRefusal, SidePanel } from './SidePanel.js';
 
 const NO_FACTS: Facts = {};
+const NOTHING_TYPED: Typed = {};
 
 /** Fields beyond which the panel is wide enough for three beside each other. */
 const MANY_FIELDS = 8;
@@ -115,11 +117,8 @@ export function RecordPanel({
   const formId = useId();
   const reasonId = useId();
   const enter = useEnterRecord();
-  const [{ record, start }, setAt] = useState(() => ({
-    record: opened,
-    start: startOf(kind, opened),
-  }));
-  const [typed, setTyped] = useState<Typed>(start);
+  const [record, setRecord] = useState(opened);
+  const [typed, setTyped] = useState<Typed>(NOTHING_TYPED);
   const [said, setSaid] = useState<SaidNames>({});
   const [reason, setReason] = useState('');
   /** Why a reason is needed, once the API has said so. */
@@ -140,6 +139,8 @@ export function RecordPanel({
   const spec = BOOK_KIND_SPECS[kind];
   const what = lowerFirst(spec.label);
   const title = record === null ? `Add ${what}` : record.title;
+  const standing = standingAt(kind, record, typed);
+  const start = startOf(kind, standing);
   const read = readForm({ kind, record, fixed, typed });
   const problems = tries === 0 ? {} : read.problems;
   // What was refused stands only as long as the field holds what was sent.
@@ -192,7 +193,7 @@ export function RecordPanel({
           close();
         },
         (error: unknown) => {
-          const refusal = refusalOf(error, fieldsShown(kind, fixed));
+          const refusal = refusalOf(error, fieldsShown(kind, fixed, record));
           if (!isOpen.current) {
             const all = [...Object.values(refusal.fields), refusal.reason ?? '', ...refusal.rest];
             onSaid('bad', `${title}: nothing was saved. ${all.join(' ').trim()}`);
@@ -221,7 +222,7 @@ export function RecordPanel({
     <SidePanel
       title={title}
       meta={record === null ? (about ?? spec.says) : <About kind={kind} record={record} />}
-      wide={fieldsShown(kind, fixed).length > MANY_FIELDS}
+      wide={fieldsShown(kind, fixed, record).length > MANY_FIELDS}
       mayClose={mayClose}
       onClosed={onClosed}
       foot={
@@ -259,7 +260,7 @@ export function RecordPanel({
         id={formId}
         title={title}
         kind={kind}
-        record={record}
+        record={standing}
         fixed={fixed}
         typed={typed}
         start={start}
@@ -290,12 +291,12 @@ export function RecordPanel({
           );
         }}
         onOpen={(known) => {
-          const stands = startOf(kind, known);
+          // What was typed so far is kept, over what is on record; the name is that record's own.
           const given = Object.entries(typed).filter(
-            ([key, text]) => text.trim() !== '' && known.values[key] !== text.trim(),
+            ([key, text]) => key !== kind && text.trim() !== '',
           );
-          setAt({ record: known, start: stands });
-          setTyped({ ...stands, ...Object.fromEntries(given), [kind]: stands[kind] ?? '' });
+          setRecord(known);
+          setTyped(Object.fromEntries(given));
           setTries(0);
           setRefused(null);
         }}

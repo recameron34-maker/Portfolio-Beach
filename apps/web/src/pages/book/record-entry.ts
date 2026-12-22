@@ -11,7 +11,7 @@ import { BOOK_KIND_SPECS, bookField, bookFieldsOf } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
 import { describeActionError } from '../../app/mutations.js';
-import { changeText, nameKey, oneOfWords, sentence } from './book.js';
+import { changeText, fieldsUsed, nameKey, oneOfWords, sentence } from './book.js';
 import { asTyped, readTyped } from './form-values.js';
 import { nameOf } from './names.js';
 
@@ -27,11 +27,67 @@ export type Facts = Readonly<Record<string, string>>;
 /** What the person said of a name that is close to one on record, by its nameKey: that record, or null for a new one. */
 export type SaidNames = Readonly<Record<string, string | null>>;
 
-/** The fields a form asks for: every one of the kind that is not settled. */
-export const fieldsShown = (kind: BookKind, fixed: Facts): BookField[] =>
-  bookFieldsOf(kind).filter((field) => !(field.key in fixed));
+/** The fields a form asks for: those the kind, or the record it changes, has a place for and nothing has settled. */
+export const fieldsShown = (kind: BookKind, fixed: Facts, record: BookRecord | null): BookField[] =>
+  fieldsUsed(kind, record === null ? [] : [record]).filter((field) => !(field.key in fixed));
 
-/** What the form opens with: the record as it stands, or nothing yet. */
+/** The groups of which the form is still to be given one, by the fields it shows. */
+const groupsOpen = (kind: BookKind, fixed: Facts, shown: readonly BookField[]): string[][] =>
+  (BOOK_KIND_SPECS[kind].oneOf ?? [])
+    .filter((group) => !group.some((key) => key in fixed))
+    .map((group) => group.filter((key) => shown.some((field) => field.key === key)));
+
+const lacks = (record: BookRecord | null, key: string): boolean =>
+  record !== null && (record.values[key] ?? null) === null;
+
+/**
+ * What a form cannot be sent without: the required fields, and the last one left of a group. What
+ * the record itself lacks is no fault of a change to something else.
+ */
+export function fieldsNeeded(
+  kind: BookKind,
+  fixed: Facts,
+  record: BookRecord | null,
+): ReadonlySet<string> {
+  const shown = fieldsShown(kind, fixed, record);
+  const alone = groupsOpen(kind, fixed, shown).filter((group) => group.length === 1);
+  return new Set(
+    [
+      ...shown.filter((field) => field.required === true).map((field) => field.key),
+      ...alone.flat(),
+    ].filter((key) => !lacks(record, key)),
+  );
+}
+
+/** The date of the figures of a position, in the kinds whose record shows the latest it has. */
+const DATE_OF_FIGURES = 'asOf';
+const SHOWN_AT_LATEST: ReadonlySet<BookKind> = new Set(['holding', 'commitment']);
+
+/** Whether a field is the date that the figures after it in the form belong to. */
+export const isDateOfFigures = (kind: BookKind, field: Pick<BookField, 'key'>): boolean =>
+  SHOWN_AT_LATEST.has(kind) && field.key === DATE_OF_FIGURES;
+
+/**
+ * The record a form changes, as far as it stands for the date that was typed. The figures of a
+ * date stay with it: a form that gives another date starts without them, and carries none over.
+ */
+export function standingAt(
+  kind: BookKind,
+  record: BookRecord | null,
+  typed: Typed,
+): BookRecord | null {
+  const date = (typed[DATE_OF_FIGURES] ?? '').trim();
+  if (record === null || !SHOWN_AT_LATEST.has(kind)) return record;
+  if (date === '' || date === record.values[DATE_OF_FIGURES]) return record;
+  const keys = bookFieldsOf(kind).map(({ key }) => key);
+  const figures = keys.slice(keys.indexOf(DATE_OF_FIGURES) + 1);
+  return {
+    ...record,
+    values: { ...record.values, ...Object.fromEntries(figures.map((key) => [key, null])) },
+  };
+}
+
+/** What stands in the fields that nobody has typed in: the record as it stands, or nothing yet. */
 export function startOf(kind: BookKind, record: BookRecord | null): Record<string, string> {
   return Object.fromEntries(
     bookFieldsOf(kind).map((field) => [
@@ -63,6 +119,7 @@ export interface FormNow {
   /** The record it changes, or null for a new one. */
   record: BookRecord | null;
   fixed: Facts;
+  /** Only the fields that somebody typed in. */
   typed: Typed;
 }
 
@@ -75,14 +132,17 @@ export interface ReadForm {
 
 const NEEDED = 'This is needed.';
 
-export function readForm({ kind, record, fixed, typed }: FormNow): ReadForm {
+export function readForm({ kind, record: opened, fixed, typed }: FormNow): ReadForm {
+  const record = standingAt(kind, opened, typed);
   const start = startOf(kind, record);
+  const shown = fieldsShown(kind, fixed, record);
+  const needed = fieldsNeeded(kind, fixed, record);
   const values: Record<string, string | null> = { ...fixed };
   const problems: Record<string, string> = {};
-  const given = new Set(Object.keys(fixed));
-  for (const field of fieldsShown(kind, fixed)) {
+  const given = new Set<string>();
+  for (const field of shown) {
     const { key } = field;
-    const text = typed[key] ?? '';
+    const text = typed[key] ?? start[key] ?? '';
     const before = record?.values[key] ?? null;
     // What nobody typed over is not read again: a figure on record may be finer than a form takes.
     const untouched = record !== null && text === start[key];
@@ -93,23 +153,27 @@ export function readForm({ kind, record, fixed, typed }: FormNow): ReadForm {
       continue;
     }
     if (read.value !== null) given.add(key);
-    else if (field.required === true) problems[key] = NEEDED;
+    else if (needed.has(key)) problems[key] = NEEDED;
     if (record === null ? read.value !== null : !isSame(field, read.value, before))
       values[key] = read.value;
   }
-  for (const group of BOOK_KIND_SPECS[kind].oneOf ?? []) {
+  for (const group of groupsOpen(kind, fixed, shown)) {
     const [first] = group;
-    if (first !== undefined && !group.some((key) => given.has(key)))
-      problems[first] = `Give at least one of ${oneOfWords(kind, group)}.`;
+    if (first === undefined || group.length === 1 || group.some((key) => given.has(key))) continue;
+    if (group.every((key) => lacks(opened, key))) continue;
+    problems[first] = atLeastOne(kind, group);
   }
   return { values, problems };
 }
 
-/** The groups a form still has to be given one of, in words; what the page settled is given. */
+const atLeastOne = (kind: BookKind, group: readonly string[]): string =>
+  `Give at least one of ${oneOfWords(kind, group)}.`;
+
+/** The groups a form still has to be given one of, in words. A field that is needed is marked instead. */
 export const groupsAsked = (kind: BookKind, fixed: Facts): string[] =>
-  (BOOK_KIND_SPECS[kind].oneOf ?? [])
-    .filter((group) => !group.some((key) => key in fixed))
-    .map((group) => `Give at least one of ${oneOfWords(kind, group)}.`);
+  groupsOpen(kind, fixed, fieldsShown(kind, fixed, null))
+    .filter((group) => group.length > 1)
+    .map((group) => atLeastOne(kind, group));
 
 /* ---- Names that are close to one on record ---- */
 
@@ -215,8 +279,13 @@ export function enteredWords(
 ): string {
   const row = file.rows[0];
   if (row === undefined || !isOnRecord(file)) return WAITS;
+  const found = row.findings
+    .filter(({ severity }) => severity !== 'error')
+    .map(({ message }) => sentence(message));
   if (row.effect === 'unchanged')
-    return `Nothing changed: ${row.title} is on record as you entered it.`;
+    return found.length === 0
+      ? `Nothing changed: ${row.title} is on record as you entered it.`
+      : [`Nothing changed on ${row.title}.`, ...found].join(' ');
   const { label } = BOOK_KIND_SPECS[kind];
   const said = [`${label} ${row.effect === 'new' ? 'added' : 'changed'}: ${row.title}.`];
   if (row.effect === 'changed') {
@@ -228,11 +297,13 @@ export function enteredWords(
     );
     // A list a value cannot be taken out of, a type a record cannot be without: said, not swallowed.
     if (isChange)
-      for (const key of Object.keys(sent))
-        if (!row.changes.some((change) => change.field === key))
+      for (const key of Object.keys(sent)) {
+        const isSaid = [...row.changes, ...row.findings].some(({ field }) => field === key);
+        // The date of a figure stands in the label of that figure.
+        if (!isSaid && !isDateOfFigures(kind, { key }))
           said.push(`${bookField(kind, key)?.label ?? key} stays as it was.`);
+      }
   }
-  for (const finding of row.findings)
-    if (finding.severity !== 'error') said.push(sentence(finding.message));
+  said.push(...found);
   return said.join(' ');
 }
