@@ -20,25 +20,37 @@ async function opened(names: string[]) {
     bytes: 1,
   });
   const things = () => names.map((name) => ({ id: ID, name, of: null, version }));
-  vi.stubGlobal('fetch', (input: string) =>
+  /** Takes a save made from the newest version, and answers any other with that version. */
+  const save = (base: number): Response => {
+    const takes = base === version;
+    if (takes) version += 1;
+    return Response.json(
+      { saved: takes ? book() : null, newest: book() },
+      { status: takes ? 200 : 409 },
+    );
+  };
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
     Promise.resolve(
-      input === `${area}book`
-        ? new Response(JSON.stringify(things()), {
-            headers: { 'x-pb-book': encodeURIComponent(JSON.stringify(book())) },
-          })
-        : Response.json({
+      input !== `${area}book`
+        ? Response.json({
             seat: { id: 's', name: 'Alex Example', role: 'editor' },
             organization: 'Example Capital',
             remaining: 3_600_000,
             book: book(),
-          }),
+          })
+        : init?.method === 'POST'
+          ? save(Number(new Headers(init.headers).get('x-pb-base')))
+          : new Response(JSON.stringify(things()), {
+              headers: { 'x-pb-book': encodeURIComponent(JSON.stringify(book())) },
+            }),
     ),
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } });
+  const history = { location: { href: '/' }, replace: vi.fn() };
   const start = new PortalStart({
     makeEngine: () => Promise.resolve(new SmallEngine()),
     queryClient,
-    history: { location: { href: '/' }, replace: () => undefined },
+    history,
   });
   start.begin();
   const desk = await vi.waitFor((): BookDesk => {
@@ -50,7 +62,7 @@ async function opened(names: string[]) {
     version += 1;
     await desk.check();
   };
-  return { desk, queryClient, colleagueSaves };
+  return { desk, queryClient, history, colleagueSaves };
 }
 const ask =
   (path = API, init?: RequestInit) =>
@@ -91,6 +103,24 @@ describe('the portal, once it is open', () => {
       expect(queryClient.getQueryData(page.queryKey)).toMatchObject({ name: 'worth 120' });
     });
     expect(queryClient.getQueryData(left.queryKey)).toBeUndefined();
+    leave();
+  });
+
+  it('goes on with what the page shows when its record gets another id', async () => {
+    const { queryClient, history, colleagueSaves } = await opened(['theirs']);
+    const made = (await ask(API, { method: 'POST', body: '{"name":"mine"}' })()) as { id: string };
+    const page = { queryKey: ['thing', made.id], queryFn: ask(`${API}/${made.id}`) };
+    const leave = new QueryObserver(queryClient, page).subscribe(() => undefined);
+    await queryClient.ensureQueryData(page);
+    history.location.href = `/things/${made.id}`;
+    let shown: unknown;
+    history.replace.mockImplementation((href: string) => {
+      shown = queryClient.getQueryData(['thing', href.slice('/things/'.length)]);
+    });
+    await colleagueSaves('theirs again');
+    expect(history.replace).toHaveBeenCalledTimes(1);
+    // Drawn from nothing, the page would lose what is typed on it.
+    expect(shown).toMatchObject({ name: 'mine' });
     leave();
   });
 });
