@@ -395,10 +395,11 @@
 /* ---- What is missing ---- */
 
 /* One position, or one thing a position lacks: what it is, why, and the one thing to do about it.
-   On a phone the why goes under the two, and the hand finds the button beside the name. */
+   What is done about it is a button or a link, in a column of one width, so the lines stay under
+   each other. On a phone the why goes under the two, and the hand finds the button beside the name. */
 .pb-gap-line {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) auto;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) minmax(5rem, auto);
   align-items: start;
   gap: var(--pb-space-1) var(--pb-space-4);
 }
