@@ -1,0 +1,315 @@
+import type { IsoDate } from '@pb/calc';
+import type { LabelReader } from './lines.js';
+import type { When } from './labels.js';
+import type { MoneyNote } from './scale.js';
+import type { Name } from './vocabulary.js';
+
+/*
+ * What stands over the columns. A heading may take two lines ("Inception" over "to date"), or
+ * stand once over several columns ("Limited Partner" over a quarter, a year and since inception),
+ * so the pieces over a table are first joined downwards into whole headings, and each is then laid
+ * on the columns it speaks for: those it stands over, or the group it is centered on.
+ */
+
+/** Whose figures a column holds: one investor's, the whole vehicle's, all its limited partners', its general partner's. */
+export type Scope = 'ours' | 'fund' | 'partners' | 'gp';
+
+export interface Heading {
+  text: string;
+  when: When | null;
+  prior: 'period' | 'year' | null;
+  asOf: IsoDate | null;
+  start: IsoDate | null;
+  /** "Three months ended June 30,": a day whose year stands on the next line. */
+  open: boolean;
+  /** A year alone over a column. */
+  year: number | null;
+  scope: Scope | null;
+  /** A field's own name, in a table that lists accounts or periods down the page. */
+  name: Name | null;
+  note: MoneyNote | null;
+  percent: boolean;
+  total: boolean;
+}
+
+export const NO_HEADING: Heading = {
+  text: '',
+  when: null,
+  prior: null,
+  asOf: null,
+  start: null,
+  open: false,
+  year: null,
+  scope: null,
+  name: null,
+  note: null,
+  percent: false,
+  total: false,
+};
+
+/** Something with a place across the page. */
+export interface Place {
+  left: number;
+  right: number;
+}
+export type Placed = Place & { text: string };
+
+const YEAR = /^(?:19|20)\d{2}$/;
+/** A month and a day at the end of a heading, with no year behind them. */
+const OPEN_DATE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},?$/i;
+
+/** Whose figures a heading says these are, or null when it does not say. */
+export function scopeOf(text: string): Scope | null {
+  const small = text.toLowerCase().replace(/\u2019/g, "'");
+  if (/\b(?:you|your|our)\b/.test(small)) return 'ours';
+  // "LP's allocation of total fund (incl. GP)": what is shared out does not say whose it is.
+  const whose = small
+    .replace(/\b(?:share|allocation|portion|interest|percentage) (?:of|in) .*$/, '')
+    .replace(/\b(?:incl|including|excl|excluding)\b.*$/, '');
+  if (/\b(?:gp|general partner)(?:'?s)?\b/.test(whose)) return 'gp';
+  if (
+    /\b(?:limited partners|lps|all investors|investors|members|all partners)(?! ?')\b/.test(whose)
+  )
+    return /\ball partners\b/.test(whose) ? 'fund' : 'partners';
+  if (
+    /\b(?:lp|limited partner|investor|partner|member|shareholder|client)(?:'s|s')?(?!\w)/.test(
+      whose,
+    )
+  )
+    return 'ours';
+  if (/\b(?:fund|partnership|vehicle)\b/.test(whose)) return 'fund';
+  return null;
+}
+
+export function readHeading(text: string, label: LabelReader): Heading {
+  if (YEAR.test(text.trim())) return { ...NO_HEADING, text, year: Number(text) };
+  const open = OPEN_DATE.test(text);
+  const read = label(open ? text.replace(OPEN_DATE, '') : text);
+  // "Partners' capital" names a figure, and the partners in it do not say whose column it is;
+  // "Your share" over a column says whose, and names no figure.
+  const whose = scopeOf(text);
+  const name = read.name?.bare === true && whose !== null ? null : read.name;
+  return {
+    text,
+    when: read.when,
+    prior: read.prior,
+    asOf: read.asOf,
+    start: read.start,
+    open,
+    year: null,
+    scope: name === null ? whose : read.scope,
+    name,
+    note: read.note,
+    percent: read.percent || (name === null && /%|\bper ?cent/i.test(text)),
+    total: read.total,
+  };
+}
+
+/** The kinds of thing a heading says. Each is laid on the columns apart from the others. */
+const KINDS = {
+  time: (heading: Heading): boolean =>
+    heading.when !== null || heading.prior !== null || heading.asOf !== null || heading.open,
+  year: (heading: Heading): boolean => heading.year !== null,
+  scope: (heading: Heading): boolean => heading.scope !== null,
+  name: (heading: Heading): boolean => heading.name !== null,
+  note: (heading: Heading): boolean => heading.note !== null,
+  percent: (heading: Heading): boolean => heading.percent,
+  total: (heading: Heading): boolean => heading.total,
+} as const;
+type Kind = keyof typeof KINDS;
+const ALL_KINDS = Object.keys(KINDS) as Kind[];
+/** A field, a percent sign and a total stand over their own column only. */
+const OWN_COLUMN: ReadonlySet<Kind> = new Set(['percent', 'total', 'name', 'year']);
+
+const kindsOf = (heading: Heading): Kind[] => ALL_KINDS.filter((kind) => KINDS[kind](heading));
+
+interface Block extends Placed {
+  /** The lines it was joined from: 0 is the highest. */
+  top: number;
+  bottom: number;
+  heading: Heading;
+}
+
+export const overlap = (a: Place, b: Place): number =>
+  Math.min(a.right, b.right) - Math.max(a.left, b.left);
+const middle = (place: Place): number => (place.left + place.right) / 2;
+
+/** The pieces of the lines over a table joined downwards into whole headings. */
+function blocksOf(lines: readonly (readonly Placed[])[], label: LabelReader): Block[] {
+  const blocks: Block[] = [];
+  for (let row = lines.length - 1; row >= 0; row -= 1) {
+    const pieces = lines[row] ?? [];
+    const below = blocks.filter((block) => block.top === row + 1);
+    for (const piece of pieces) {
+      const under = below.filter((block) => overlap(piece, block) > 0);
+      const [only] = under;
+      const alone =
+        only !== undefined &&
+        under.length === 1 &&
+        pieces.filter((other) => overlap(other, only) > 0).length === 1;
+      const joined = alone ? joinedHeading(piece, only, label) : null;
+      if (only !== undefined && joined !== null) {
+        only.heading = joined;
+        only.text = joined.text;
+        only.left = Math.min(only.left, piece.left);
+        only.right = Math.max(only.right, piece.right);
+        only.top = row;
+      } else {
+        const { text, left, right } = piece;
+        const heading = readHeading(text, label);
+        blocks.push({ text, left, right, top: row, bottom: row, heading });
+      }
+    }
+  }
+  return blocks;
+}
+
+/** The heading two lines make together, or null when each is a heading of its own. */
+function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading | null {
+  const first = readHeading(upper.text, label);
+  const joined = readHeading(`${upper.text} ${lower.text}`, label);
+  const [above, under, both] = [first, lower.heading, joined].map(kindsOf);
+  if (above === undefined || under === undefined || both === undefined) return null;
+  if (under.includes('year')) return first.open ? joined : null;
+  if (above.length === 0 && under.length === 0) return joined;
+  // One of the two says nothing alone: "Remaining" over "commitment", "As of" over a date.
+  if (above.length === 0 || under.length === 0) {
+    const richer = [...above, ...under].every((kind) => both.includes(kind));
+    return richer && !lost(first, lower.heading, joined) ? joined : null;
+  }
+  const same = above.some((kind) => under.includes(kind));
+  return same && both.length > 0 ? joined : null;
+}
+
+/** Whether joining a heading to words that mean nothing took away what it said. */
+function lost(first: Heading, second: Heading, joined: Heading): boolean {
+  return [first, second].some(
+    (heading) =>
+      (heading.name !== null && joined.name === null) ||
+      (heading.when !== null && joined.when === null) ||
+      (heading.asOf !== null && joined.asOf === null),
+  );
+}
+
+/** What each column's headings say, for the lines over a table and its columns, both left to right. */
+export function headingsOver(
+  lines: readonly (readonly Placed[])[],
+  columns: readonly Place[],
+  label: LabelReader,
+): Heading[] {
+  const blocks = blocksOf(lines, label);
+  const out: Heading[] = columns.map(() => ({ ...NO_HEADING }));
+  const laid = new Map<Kind, (Block | null)[]>(
+    ALL_KINDS.map((kind) => {
+      const said = blocks.filter((block) => KINDS[kind](block.heading));
+      return [kind, layOn(said, columns, OWN_COLUMN.has(kind))];
+    }),
+  );
+  columns.forEach((column, index) => {
+    const heading = out[index];
+    if (heading === undefined) return;
+    const of = (kind: Kind): Heading | null => laid.get(kind)?.[index]?.heading ?? null;
+    const year = of('year');
+    const over = of('time');
+    const time =
+      year !== null && over?.open === true ? readHeading(`${over.text} ${year.text}`, label) : over;
+    heading.when = time?.when ?? null;
+    heading.prior = time?.prior ?? null;
+    heading.asOf = time?.asOf ?? null;
+    heading.start = time?.start ?? null;
+    heading.year = time?.asOf === null || time === null ? (year?.year ?? null) : null;
+    heading.scope = of('scope')?.scope ?? null;
+    heading.name = of('name')?.name ?? null;
+    heading.note = of('note')?.note ?? null;
+    heading.percent = of('percent') !== null;
+    heading.total = of('total') !== null;
+    heading.text = blocks
+      .filter((block) => overlap(block, column) > 0)
+      .sort((a, b) => a.top - b.top)
+      .map((block) => block.text)
+      .join(' ');
+  });
+  return out;
+}
+
+/** The block that speaks for each column. */
+function layOn(
+  blocks: readonly Block[],
+  columns: readonly Place[],
+  ownColumn: boolean,
+): (Block | null)[] {
+  if (blocks.length === 0) return columns.map(() => null);
+  const pitch = pitchOf(columns);
+  const over = columns.map((column) => directlyOver(blocks, column, pitch));
+  if (ownColumn || over.every((block) => block !== null)) return over;
+  // A heading higher up that stands over others of its kind is a title of theirs, not one more.
+  const rows = blocks.filter(
+    (block) => !blocks.some((other) => other.top > block.bottom && overlap(other, block) > 0),
+  );
+  const spread = shareOut(
+    rows.toSorted((a, b) => middle(a) - middle(b)),
+    columns,
+    pitch,
+  );
+  return over.map((block, index) => block ?? spread?.[index] ?? null);
+}
+
+/** How far apart the columns stand, middle to middle. */
+function pitchOf(columns: readonly Place[]): number {
+  const [first] = columns;
+  const last = columns[columns.length - 1];
+  if (first === undefined || last === undefined || columns.length < 2) return 80;
+  return Math.max((middle(last) - middle(first)) / (columns.length - 1), 1);
+}
+
+/** The lowest heading that stands over a column, and of two on one line the nearer. */
+function directlyOver(blocks: readonly Block[], column: Place, pitch: number): Block | null {
+  const away = (block: Block): number => Math.abs(middle(block) - middle(column));
+  const near = blocks.filter((block) => overlap(block, column) > 1 || away(block) < pitch * 0.35);
+  return near.toSorted((a, b) => b.bottom - a.bottom || away(a) - away(b))[0] ?? null;
+}
+
+/** Above this many columns or headings a table is not laid out by trying every way. */
+const MOST = 14;
+
+/**
+ * Headings that stand once over a group of columns: every way of parting the columns into
+ * neighbouring groups is tried, and the one whose headings stand nearest the middle of their
+ * groups (or start where the groups start, as in a sheet) is taken. A column may be left without.
+ */
+function shareOut(
+  blocks: readonly Block[],
+  columns: readonly Place[],
+  pitch: number,
+): (Block | null)[] | null {
+  if (blocks.length > columns.length || columns.length > MOST) return null;
+  let best: { cost: number; owners: (Block | null)[] } | null = null;
+  const owners: (Block | null)[] = columns.map(() => null);
+  const place = (block: number, from: number, cost: number): void => {
+    if (best !== null && cost >= best.cost) return;
+    const heading = blocks[block];
+    if (heading === undefined) {
+      const left = (columns.length - from) * pitch * 0.25;
+      if (best === null || cost + left < best.cost)
+        best = { cost: cost + left, owners: [...owners] };
+      return;
+    }
+    for (let first = from; first < columns.length; first += 1) {
+      const skipped = (first - from) * pitch * 0.25;
+      for (let last = first; last < columns.length; last += 1) {
+        const [start, end] = [columns[first], columns[last]];
+        if (start === undefined || end === undefined) continue;
+        const group = { left: start.left, right: end.right };
+        const level = Math.abs(heading.left - group.left) <= 1;
+        // Of two ways that fit as well, the one whose headings start with their groups is meant.
+        const off = level ? 0 : Math.abs(middle(heading) - middle(group)) + 1;
+        if (off > pitch) continue;
+        owners.fill(heading, first, last + 1);
+        place(block + 1, last + 1, cost + skipped + off);
+        owners.fill(null, first, last + 1);
+      }
+    }
+  };
+  place(0, 0, 0);
+  return (best as { owners: (Block | null)[] } | null)?.owners ?? null;
+}

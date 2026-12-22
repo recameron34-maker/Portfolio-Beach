@@ -1,0 +1,173 @@
+import { amountOf, decimalMarkOf, loneLead, tailAmount } from './amounts.js';
+import type { Amount, DecimalMark } from './amounts.js';
+import { datesIn, dayOrderOf } from './dates.js';
+import type { DayOrder } from './dates.js';
+import { readLabel } from './labels.js';
+import type { Label } from './labels.js';
+import type { Paper, PaperCell, PaperLine } from './paper.js';
+import { dollarOf } from './scale.js';
+import type { Vocabulary } from './vocabulary.js';
+
+/*
+ * The lines of a paper with their figures told from their words. A label and its figure may be one
+ * piece of text, a dollar sign or a closing bracket may be a cell of its own, and a year over a
+ * column is a heading and no figure. A line of running text is set apart, so a figure inside a
+ * sentence never makes a row of a table.
+ */
+
+/** How this paper writes: settled once for the whole of it. */
+export interface Manner {
+  mark: DecimalMark;
+  order: DayOrder | null;
+  /** The currency a bare "$" stands for. */
+  dollar: string;
+}
+
+export function mannerOf(paper: Paper): Manner {
+  const texts = paper.lines.map((line) => line.text);
+  return { mark: decimalMarkOf(texts), order: dayOrderOf(texts), dollar: dollarOf(texts) };
+}
+
+/** A label read against one vocabulary, each text once: the same words stand on many pages. */
+export type LabelReader = (text: string) => Label;
+
+export function labelReader(vocabulary: Vocabulary, order: DayOrder | null): LabelReader {
+  const known = new Map<string, Label>();
+  return (text) => {
+    const before = known.get(text);
+    if (before !== undefined) return before;
+    const label = readLabel(text, vocabulary, order);
+    known.set(text, label);
+    return label;
+  };
+}
+
+export interface Piece {
+  text: string;
+  left: number;
+  right: number;
+  /** Set when the piece is a figure. */
+  amount: Amount | null;
+}
+
+export interface ReadLine {
+  /** Where the line stands among the paper's lines. */
+  at: number;
+  line: PaperLine;
+  pieces: Piece[];
+  /** It carries figures, and is neither a heading of years nor running text. */
+  figures: boolean;
+  /** Running text. */
+  prose: boolean;
+}
+
+/** A sentence is longer than any label: a label wraps before it is this long. */
+const PROSE_CHARACTERS = 90;
+const PROSE_WORDS = 12;
+
+export function readLines(paper: Paper, manner: Manner, label: LabelReader): ReadLine[] {
+  return paper.lines.map((line, at) => {
+    const pieces = piecesOf(line.cells, manner, label);
+    const words = pieces.filter((piece) => piece.amount === null);
+    const prose = words.some((piece) => isProse(piece.text, label));
+    const amounts = pieces.filter((piece) => piece.amount !== null);
+    const known = words.some((piece) => label(piece.text).name !== null);
+    const years = amounts.every((piece) => isYear(piece.text));
+    return { at, line, pieces, prose, figures: amounts.length > 0 && !prose && (known || !years) };
+  });
+}
+
+function isProse(text: string, label: LabelReader): boolean {
+  if (text.length < 40) return false;
+  if (label(text).name !== null) return false;
+  return text.length >= PROSE_CHARACTERS || text.split(' ').length >= PROSE_WORDS;
+}
+
+const isYear = (text: string): boolean => /^(?:19|20)\d{2}$/.test(text.trim());
+
+/** The words and the figures of a line, left to right. */
+function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReader): Piece[] {
+  const pieces: Piece[] = [];
+  let lead: ReturnType<typeof loneLead> = null;
+  for (const cell of cells) {
+    const own = amountOf(cell.text, manner.mark);
+    if (own !== null && !isWholeDate(cell.text, manner)) {
+      pieces.push({ ...cell, amount: withLead(own, lead) });
+      lead = null;
+      continue;
+    }
+    const sign = loneLead(cell.text);
+    if (sign !== null) {
+      lead = sign;
+      continue;
+    }
+    const last = pieces[pieces.length - 1];
+    if (last?.amount && CLOSER.test(cell.text)) {
+      last.amount = closedBy(last.amount, cell.text);
+      last.text = `${last.text} ${cell.text}`;
+      last.right = cell.right;
+      continue;
+    }
+    lead = null;
+    pieces.push(...partsOf(cell, manner, label));
+  }
+  return pieces;
+}
+
+const isWholeDate = (text: string, manner: Manner): boolean => {
+  const [date] = datesIn(text, manner.order);
+  return date?.from === 0 && date.end === text.length;
+};
+
+function withLead(amount: Amount, lead: ReturnType<typeof loneLead>): Amount {
+  if (lead === null) return amount;
+  const { value } = amount;
+  const turned =
+    lead.negative && value !== null && !value.startsWith('-') && Number(value) !== 0
+      ? `-${value}`
+      : value;
+  return { ...amount, value: turned, currency: amount.currency ?? lead.currency, strong: true };
+}
+
+/** What may stand behind a figure in a cell of its own. */
+const CLOSER = /^(?:\)|%|\)\s?%|%\s?\)|x)$/i;
+
+function closedBy(amount: Amount, closer: string): Amount {
+  if (closer.includes('%') && amount.kind === 'plain' && amount.value !== null) {
+    const share = amountOf(`${amount.value}%`, '.');
+    return share === null ? amount : { ...share, currency: amount.currency };
+  }
+  if (/x/i.test(closer) && amount.kind === 'plain')
+    return { ...amount, kind: 'multiple', strong: true };
+  return amount;
+}
+
+/**
+ * A cell of words, with the figures that end it taken off: "Net asset value: $1,234". A plain whole
+ * number is taken off only behind a label that is known, or behind a colon: "Fund 3" is a name.
+ */
+function partsOf(cell: PaperCell, manner: Manner, label: LabelReader): Piece[] {
+  const figures: Piece[] = [];
+  const share = (cell.right - cell.left) / Math.max(cell.text.length, 1);
+  let text = cell.text;
+  for (;;) {
+    const tail = tailAmount(text, manner.mark);
+    if (tail === null) break;
+    const sure = tail.amount.strong || /[:=]$/.test(tail.label) || label(tail.label).name !== null;
+    if (!sure || endsInDate(text, manner)) break;
+    figures.unshift({
+      text: text.slice(tail.at),
+      left: cell.left + tail.at * share,
+      right: cell.left + text.length * share,
+      amount: tail.amount,
+    });
+    text = tail.label;
+  }
+  return [
+    { text, left: cell.left, right: cell.left + text.length * share, amount: null },
+    ...figures,
+  ];
+}
+
+const endsInDate = (text: string, manner: Manner): boolean =>
+  datesIn(text, manner.order).some((date) => date.end === text.length);

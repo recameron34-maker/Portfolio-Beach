@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+import { headingsOver, scopeOf } from './headings.js';
+import type { Heading, Place, Placed } from './headings.js';
+import { labelReader } from './lines.js';
+import { ACCOUNT_WORDS } from './vocabulary.js';
+
+const label = labelReader(ACCOUNT_WORDS, null);
+
+/** Columns of figures 60 wide, by their right edges. */
+const columns = (...rights: number[]): Place[] =>
+  rights.map((right) => ({ left: right - 60, right }));
+/** A piece of heading centered on a place, five points to a character. */
+const at = (text: string, middle: number): Placed => {
+  const half = text.length * 2.5;
+  return { text, left: middle - half, right: middle + half };
+};
+
+const brief = (heading: Heading): string =>
+  [
+    heading.name?.concept,
+    heading.when,
+    heading.prior === null ? null : `prior ${heading.prior}`,
+    heading.start === null ? null : `from ${heading.start}`,
+    heading.asOf,
+    heading.year,
+    heading.scope,
+    heading.note === null ? null : `in ${heading.note.scale ?? heading.note.currency ?? '?'}`,
+    heading.percent ? '%' : null,
+    heading.total ? 'total' : null,
+  ]
+    .filter((part) => part !== null && part !== undefined)
+    .join(', ');
+const over = (lines: Placed[][], places: Place[]): string[] =>
+  headingsOver(lines, places, label).map(brief);
+
+describe('headingsOver', () => {
+  const three = columns(300, 400, 500);
+
+  it('lays one line of headings on their columns', () => {
+    const lines = [[at('QTD', 270), at('YTD', 370), at('Since inception', 470)]];
+    expect(over(lines, three)).toEqual(['quarter', 'year', 'to_date']);
+  });
+
+  it('joins a heading set over two or three lines', () => {
+    const lines = [
+      [at('Three months', 270), at('Six months', 370)],
+      [at('ended', 270), at('ended', 370), at('Inception', 470)],
+      [at('June 30, 2026', 270), at('June 30, 2026', 370), at('to date', 470)],
+    ];
+    expect(over(lines, three)).toEqual([
+      'quarter, from 2026-04-01, 2026-06-30',
+      'year, from 2026-01-01, 2026-06-30',
+      'to_date',
+    ]);
+  });
+
+  it('spreads a heading over the group it is centered on, narrow as it may be', () => {
+    const six = columns(200, 270, 340, 410, 480, 550);
+    const lines = [
+      [at('Limited Partner', 240), at('Total Fund', 450)],
+      ['QTD', 'YTD', 'ITD', 'QTD', 'YTD', 'ITD'].map((text, index) => at(text, 170 + index * 70)),
+    ];
+    expect(over(lines, six)).toEqual([
+      'quarter, ours',
+      'year, ours',
+      'to_date, ours',
+      'quarter, fund',
+      'year, fund',
+      'to_date, fund',
+    ]);
+  });
+
+  it('keeps a heading on its own column when the others have theirs', () => {
+    const lines = [[at('Since', 370)], [at('QTD', 270), at('inception', 370), at('YTD', 470)]];
+    expect(over(lines, three)).toEqual(['quarter', 'to_date', 'year']);
+  });
+
+  it('leaves a column without a heading when nothing speaks for it', () => {
+    const lines = [[at('QTD', 270), at('Since inception', 370)]];
+    expect(over(lines, three)).toEqual(['quarter', 'to_date', '']);
+  });
+
+  it('gives each year the date that stands once over both', () => {
+    const lines = [
+      [at('Three months ended June 30,', 320), at('As of June 30,', 470)],
+      [at('2026', 270), at('2025', 370), at('2026', 470)],
+    ];
+    expect(over(lines, three)).toEqual([
+      'quarter, from 2026-04-01, 2026-06-30',
+      'quarter, from 2025-04-01, 2025-06-30',
+      '2026-06-30',
+    ]);
+  });
+
+  it('reads whose, when and in what unit from three lines', () => {
+    const two = columns(400, 500);
+    const lines = [
+      [at("LP's Allocation of Total Fund", 370), at('Total Fund (incl. GP)', 480)],
+      [at('QTD', 370), at('QTD', 470)],
+      [at('(US$000s)', 370), at('(US$000s)', 470)],
+    ];
+    expect(over(lines, two)).toEqual([
+      'quarter, ours, in thousands',
+      'quarter, fund, in thousands',
+    ]);
+  });
+
+  it('knows a field named over its column', () => {
+    const lines = [
+      [at('Total', 270), at('Remaining', 370), at('Net asset', 470)],
+      [at('commitment', 270), at('commitment', 370), at('value', 470)],
+    ];
+    expect(over(lines, three)).toEqual(['commitment, total', 'unfunded', 'balance']);
+  });
+
+  it('does not let a page title take the place of the headings under it', () => {
+    const lines = [
+      [at('For the quarter ended June 30, 2026', 370)],
+      [at('Current period', 270), at('Prior period', 370), at('Since inception', 470)],
+    ];
+    expect(over(lines, three)).toEqual(['period', 'opening, prior period', 'to_date']);
+  });
+
+  it('starts a heading where its group starts, as a merged cell of a sheet does', () => {
+    const sheet = [1, 2, 3, 4].map((column) => ({ left: column * 100, right: column * 100 + 90 }));
+    const cell = (text: string, column: number): Placed => ({
+      text,
+      left: column * 100,
+      right: column * 100 + 90,
+    });
+    const lines = [
+      [cell('Your share', 1), cell('Total Fund', 3)],
+      [cell('QTD', 1), cell('ITD', 2), cell('QTD', 3), cell('ITD', 4)],
+    ];
+    expect(over(lines, sheet)).toEqual([
+      'quarter, ours',
+      'to_date, ours',
+      'quarter, fund',
+      'to_date, fund',
+    ]);
+  });
+
+  it('knows a column of percentages', () => {
+    const lines = [[at('US$', 270), at('% of commitment', 370), at('Amount', 470)]];
+    expect(over(lines, three)).toEqual(['in USD', '%', '']);
+  });
+});
+
+describe('scopeOf', () => {
+  it.each([
+    ['Your share', 'ours'],
+    ['Investor', 'ours'],
+    ["Limited Partner's share", 'ours'],
+    ["LP's Allocation of Total Fund", 'ours'],
+    ['Limited Partner', 'ours'],
+    ['Limited Partners', 'partners'],
+    ['All investors', 'partners'],
+    ['General Partner', 'gp'],
+    ["GP's Allocation of Total Fund", 'gp'],
+    ['Total Fund (incl. GP Allocation)', 'fund'],
+    ['Partnership', 'fund'],
+    ['All partners', 'fund'],
+    ['Quarter to date', null],
+    ['Sample Beach Co-Invest I', null],
+  ])('reads whose "%s" is', (text, expected) => {
+    expect(scopeOf(text)).toBe(expected);
+  });
+});
