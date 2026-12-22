@@ -506,6 +506,7 @@ export const capitalNoticesFixture = (
   nextCursor: null,
   asOf: AS_OF,
   attention: [notice()],
+  toConfirm: [],
   alertDaysBeforeDue: 3,
   ...over,
 });

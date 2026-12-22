@@ -566,6 +566,7 @@ describe('capital notice bodies', () => {
       daysToDue: 2,
       rowVersion: 1,
       clientName: null,
+      positionId: INV,
       cashFlows: [
         {
           id: ID,
@@ -640,7 +641,7 @@ describe('capital notice bodies', () => {
       }),
     ).toBe(true);
     // A payment that could answer the notice names the flows it is made of, one or more.
-    for (const left of ['clientName', 'payments'] as const)
+    for (const left of ['clientName', 'positionId', 'payments'] as const)
       expect(parses(capitalNoticeControlDetail, { ...detail, [left]: undefined })).not.toBe(true);
     expect(
       parses(capitalNoticeControlDetail, {

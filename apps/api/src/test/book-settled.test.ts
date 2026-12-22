@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Test } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { capitalNoticeDetail, capitalNoticePage, problemDetails } from '@pb/contracts';
+import {
+  capitalNoticeDetail,
+  capitalNoticePage,
+  investmentDetail,
+  problemDetails,
+} from '@pb/contracts';
 import type {
   BookRow,
   BookValues,
@@ -153,10 +158,12 @@ const flowsOf = async ({ investmentNumber }: Of) =>
 /** Puts a flow or a notice on record right in its form. */
 const edit = (kind: 'cash_flow' | 'notice', recordId: string, values: BookValues) =>
   ops.enter({ kind, recordId, values });
+/** What was done to a notice, oldest first; that its page was opened is kept too, and is no step. */
+const done = async (id: string): Promise<AuditRow[]> =>
+  (await eventsOf(h, id)).filter((e) => e.action !== 'capital_notice.read');
 const steps = async (id: string): Promise<string[]> =>
-  (await eventsOf(h, id)).map((e) => e.action.replace('capital_notice.', ''));
-const lastEvent = async (id: string): Promise<AuditRow | undefined> =>
-  (await eventsOf(h, id)).filter((e) => e.action !== 'capital_notice.read').at(-1);
+  (await done(id)).map((e) => e.action.replace('capital_notice.', ''));
+const lastEvent = async (id: string): Promise<AuditRow | undefined> => (await done(id)).at(-1);
 const codesOf = (row: BookRow | undefined): string[] => (row?.findings ?? []).map((f) => f.code);
 
 describe('past notices and their payments in one workbook', () => {
@@ -217,13 +224,23 @@ describe('past notices and their payments in one workbook', () => {
     expect(split.payments).toEqual([]);
     expect((await detail(items[0]?.id ?? '')).clientName).toBe(CLIENT);
     expect(split.clientName).toBeNull();
+    // The page its cash flows are listed on: the investment's, or that of the commitment's position.
+    const cedar = await detail(items[2]?.id ?? '');
+    expect(cedar.positionId).toBe(cedar.investmentId);
+    expect([split.investmentId, split.commitmentId === null]).toEqual([null, false]);
+    const position = await h
+      .http()
+      .get(`/api/v1/investments/${split.positionId ?? ''}`)
+      .set('authorization', h.as('ops.one'))
+      .expect(200);
+    expect(investmentDetail.parse(position.body).commitmentId).toBe(split.commitmentId);
   });
 
   it('say in the audit trail what settled them, that the system did, and which row brought it', async () => {
     const { items } = await page();
     const [, , cedar, late] = items;
     const [own] = (await detail(cedar?.id ?? '')).cashFlows;
-    expect(await steps(cedar?.id ?? '')).toEqual(['create', 'extract', 'settle', 'read']);
+    expect(await steps(cedar?.id ?? '')).toEqual(['create', 'extract', 'settle']);
     const event = await lastEvent(cedar?.id ?? '');
     const person = (await ops.records('cash_flow', '?q=SB-001')).items[0];
     expect(person?.id).toBe(own?.id);
@@ -298,15 +315,34 @@ describe('a notice and its payment, whichever comes first', () => {
   });
 });
 
+describe('a payment that is dated ahead', () => {
+  it('settles its notice, which says the day it is dated, and counts as money on that day', async () => {
+    const of = await position();
+    await takeAndApprove(ops, [
+      theCall(of, { issueDate: '2025-06-20', dueDate: '2025-07-10' }),
+      thePayment(of, { date: '2025-07-08' }),
+    ]);
+    const settled = await onlyNotice(of);
+    // The test's day is June 30, 2025: nothing has been paid by it.
+    expect(settled).toMatchObject({ state: 'Reconciled', settledAmount: null });
+    const { cashFlows, notes, payments } = await detail(settled.id);
+    expect(cashFlows.map((f) => [f.date, f.amount])).toEqual([['2025-07-08', '-1250000.00']]);
+    expect(notes).toEqual([]);
+    expect(payments).toEqual([]);
+  });
+});
+
 describe('what does not settle a notice', () => {
   it('a payment that is a cent off, until its form puts it right', async () => {
     const of = await position();
     await takeAndApprove(ops, [theCall(of), thePayment(of, { amount: '1250000.01' })]);
     const waiting = await onlyNotice(of);
     expect(waiting).toMatchObject({ state: 'Extracted', settledAmount: null });
-    expect((await page()).attention.map((n) => n.id)).toContain(waiting.id);
+    const listed = await page();
+    expect(listed.attention.map((n) => n.id)).toContain(waiting.id);
     // A payment of another amount is not even offered.
     expect((await detail(waiting.id)).payments).toEqual([]);
+    expect(listed.toConfirm).not.toContain(waiting.id);
     const [payment] = await flowsOf(of);
     await edit('cash_flow', payment?.id ?? '', { amount: AMOUNT });
     expect((await onlyNotice(of)).state).toBe('Reconciled');
@@ -404,12 +440,16 @@ describe('one answer only', () => {
       ['2025-02-18', 0],
       ['2025-02-21', 3],
     ]);
+    // The list says that a payment is on record for both, and that somebody has to say which.
+    expect((await page()).toConfirm).toEqual(expect.arrayContaining([first?.id, second?.id]));
     await command(first?.id ?? '', {
       command: 'settle',
       cashFlowIds: payments[0]?.cashFlows.map((f) => f.id) ?? [],
     });
     const after = await noticesOf(of);
     expect(after.map((n) => n.state)).toEqual(['Reconciled', 'Reconciled']);
+    const left = (await page()).toConfirm;
+    for (const { id } of after) expect(left).not.toContain(id);
     // The second was not named by anybody: the system took it, as a step after the first.
     expect((await lastEvent(second?.id ?? ''))?.details).toMatchObject({
       by: 'system',
@@ -687,7 +727,10 @@ describe('who may, and who is told', () => {
     expect(await refusal(send(seen?.id ?? '', settle), 422)).toBe(
       await refusal(send(seen?.id ?? '', { command: 'settle', cashFlowIds: [randomUUID()] }), 422),
     );
-    expect((await page()).attention.map((n) => n.id)).not.toContain(walled?.id);
+    const outside = await page();
+    expect(outside.attention.map((n) => n.id)).not.toContain(walled?.id);
+    expect(outside.toConfirm).not.toContain(walled?.id);
+    expect((await page(INSIDER)).toConfirm).toContain(walled?.id);
     // The one inside settles it.
     const done = await send(walled?.id ?? '', settle, INSIDER).expect(200);
     expect(capitalNoticeDetail.parse(done.body).state).toBe('Reconciled');

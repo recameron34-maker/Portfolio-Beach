@@ -1,12 +1,13 @@
 import { and, asc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import type { NoticePayment } from '@pb/contracts';
+import type { CapitalNoticeRow, NoticePayment } from '@pb/contracts';
 import { schema, SYSTEM_USER_ID } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
   attempt,
   capitalNoticeMachine,
   clearAnswers,
+  maySettle,
   paymentOf,
   paymentsFor,
   settlementsOf,
@@ -99,8 +100,18 @@ const FLOW = {
 type NoticeAt = NoticeToAnswer & Held;
 type FlowAt = PaymentFlow & Held;
 
-/** The approved flows that answer no notice yet. */
-const LOOSE = and(eq(flow.status, APPROVED), isNull(flow.sourceNoticeId));
+/** The approved flows that answer no notice yet, by the place they belong to. */
+async function looseAt(tx: Tx, places: readonly string[]): Promise<Map<string, FlowAt[]>> {
+  const at = new Map(places.map((place): [string, FlowAt[]] => [place, []]));
+  if (at.size === 0) return at;
+  const flows = await tx
+    .select(FLOW)
+    .from(flow)
+    .where(and(near(flow, places), eq(flow.status, APPROVED), isNull(flow.sourceNoticeId)))
+    .orderBy(asc(flow.flowType), asc(flow.id));
+  for (const one of flows) at.get(placeOf(one))?.push(one);
+  return at;
+}
 
 /** What is open at one place: the notices without a payment, and the flows that could be one. */
 interface OpenAt {
@@ -110,7 +121,6 @@ interface OpenAt {
 
 async function openAt(tx: Tx, places: readonly string[]): Promise<OpenAt[]> {
   if (places.length === 0) return [];
-  const at = new Map(places.map((place): [string, OpenAt] => [place, { notices: [], flows: [] }]));
   const answered = tx
     .select({ id: flow.id })
     .from(flow)
@@ -119,12 +129,13 @@ async function openAt(tx: Tx, places: readonly string[]): Promise<OpenAt[]> {
     .select(NOTICE)
     .from(notice)
     .where(and(near(notice, places), ne(notice.state, 'Reconciled'), notExists(answered)));
-  const flows = await tx
-    .select(FLOW)
-    .from(flow)
-    .where(and(near(flow, places), LOOSE));
+  const at = new Map(
+    [...(await looseAt(tx, places))].map(([place, flows]): [string, OpenAt] => [
+      place,
+      { notices: [], flows },
+    ]),
+  );
   for (const one of notices) at.get(placeOf(one))?.notices.push(one);
-  for (const one of flows) at.get(placeOf(one))?.flows.push(one);
   return [...at.values()].filter((open) => open.notices.length > 0 && open.flows.length > 0);
 }
 
@@ -139,19 +150,28 @@ function shown(payment: Payment, flows: readonly PaymentFlow[]): NoticePayment {
   };
 }
 
+/** Whether a notice still waits for the payment that answers it. */
+const waits = ({ state, settledAmount }: CapitalNoticeRow): boolean =>
+  maySettle(state) && settledAmount === null;
+
 /** The payments on record a person may say this notice was paid by, the nearest first. */
-export async function paymentsOnRecord(
-  tx: Tx,
-  of: NoticeToAnswer & Held,
-): Promise<NoticePayment[]> {
+export async function paymentsOnRecord(tx: Tx, of: CapitalNoticeRow): Promise<NoticePayment[]> {
+  if (!waits(of)) return [];
   const place = placeOf(of);
-  const flows = await tx
-    .select(FLOW)
-    .from(flow)
-    .where(and(near(flow, [place]), LOOSE))
-    .orderBy(asc(flow.flowType), asc(flow.id));
-  const here = flows.filter((one) => placeOf(one) === place);
+  const here = (await looseAt(tx, [place])).get(place) ?? [];
   return paymentsFor(of, here).map((payment) => shown(payment, here));
+}
+
+/** Those of these notices whose page offers such a payment, by their ids. */
+export async function noticesToConfirm(
+  tx: Tx,
+  rows: readonly CapitalNoticeRow[],
+): Promise<string[]> {
+  const waiting = new Map(rows.filter(waits).map((of) => [of.id, of]));
+  const flows = await looseAt(tx, [...new Set([...waiting.values()].map(placeOf))]);
+  return [...waiting.values()]
+    .filter((of) => paymentsFor(of, flows.get(placeOf(of)) ?? []).length > 0)
+    .map(({ id }) => id);
 }
 
 /**

@@ -344,6 +344,7 @@ export function noticePageFixture(
     nextCursor,
     asOf: AS_OF,
     attention: items.filter((n) => n.state !== 'Reconciled'),
+    toConfirm: [],
     alertDaysBeforeDue: 3,
   };
 }
@@ -361,6 +362,7 @@ export function noticeDetailFixture(
   return {
     ...row,
     clientName: null,
+    positionId: row.investmentId,
     cashFlows: [],
     payments: [],
     wireChangeHold: { until: '2025-07-30', holdDays: 30 },
@@ -379,6 +381,7 @@ export function settledDetailFixture(): CapitalNoticeDetail {
   return {
     ...row,
     clientName: null,
+    positionId: null,
     payments: [],
     cashFlows: [
       {

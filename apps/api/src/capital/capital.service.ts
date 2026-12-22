@@ -16,7 +16,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine, maySettle, paymentOf } from '@pb/workflows';
+import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine, paymentOf } from '@pb/workflows';
 import type { Settlement } from '@pb/workflows';
 import type { z } from 'zod';
 import { lockBook } from '../book/lock.js';
@@ -50,6 +50,7 @@ import {
   clearNow,
   linkPayments,
   namedPayment,
+  noticesToConfirm,
   paymentsOnRecord,
   placeOf,
   settleClear,
@@ -173,8 +174,8 @@ export class CapitalService {
   /**
    * The capital notice register (M16), latest due date first, with the attention list: every
    * visible notice that is still to be paid or finished (not Reconciled), whatever the page and
-   * the filters. Walls and client entitlements apply through row-level security (SEC-5.1, SEC-5.2,
-   * SEC-5.3).
+   * the filters; and which of them all wait for a person to say that a payment on record is theirs.
+   * Walls and client entitlements apply through row-level security (SEC-5.1, SEC-5.2, SEC-5.3).
    */
   async list(
     principal: Principal,
@@ -224,6 +225,7 @@ export class CapitalService {
             : null,
         asOf: opts.asOf,
         attention,
+        toConfirm: await noticesToConfirm(tx, [...page, ...attention]),
         alertDaysBeforeDue: alertDays,
       };
     });
@@ -591,12 +593,15 @@ export class CapitalService {
         urgencyFlag: notice.urgencyFlag,
         wireChangeFlag: notice.wireChangeFlag,
         clientName: schema.client.name,
+        positionId: schema.commitment.positionId,
       })
       .from(notice)
       .leftJoin(schema.commitment, eq(schema.commitment.id, notice.commitmentId))
       .leftJoin(schema.client, eq(schema.client.id, schema.commitment.clientId))
       .where(eq(notice.id, id));
     if (control === undefined) return null;
+    // Those dated ahead as well: one of them may be what the notice's state rests on. What is paid
+    // by the as-of date is `settledAmount`.
     const cashFlows = await tx
       .select({
         id: flow.id,
@@ -606,11 +611,9 @@ export class CapitalService {
         status: flow.status,
       })
       .from(flow)
-      .where(and(eq(flow.sourceNoticeId, row.id), lte(flow.flowDate, asOf)))
+      .where(eq(flow.sourceNoticeId, row.id))
       .orderBy(asc(flow.flowDate), asc(flow.id));
-
-    const payments =
-      maySettle(row.state) && row.settledAmount === null ? await paymentsOnRecord(tx, row) : [];
+    const payments = await paymentsOnRecord(tx, row);
 
     const keys = await counterpartyOfNotice(tx, row);
     // The masked active instruction and the hold are facts of the notice its readers see; the
@@ -627,7 +630,7 @@ export class CapitalService {
       notes.push(
         `Wire instructions changed on ${fmtDate(changedOn)}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
       );
-    if (row.settledAmount === null)
+    if (!cashFlows.some(({ status }) => status === APPROVED))
       notes.push(
         cashFlows.length === 0
           ? 'No cash flow has been recorded for this notice.'
@@ -653,6 +656,7 @@ export class CapitalService {
     return {
       ...row,
       clientName: control.clientName,
+      positionId: row.investmentId ?? control.positionId,
       cashFlows,
       payments,
       wireChangeHold,

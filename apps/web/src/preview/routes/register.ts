@@ -209,12 +209,13 @@ export function ticketOfNotice(
 
 /**
  * A recorded notice detail, read leniently: the three control fields are what the API serves
- * since Phase 3 wave 2 and the client and the payments since decision 0041 D14, and a detail
- * recorded before them still reads (as no ticket, no active instruction, no alerts, no client of
- * its own and no payment on record).
+ * since Phase 3 wave 2 and the client, the position and the payments since decision 0041 D14, and
+ * a detail recorded before them still reads (as no ticket, no active instruction, no alerts, no
+ * client of its own, no position's page to go to and no payment on record).
  */
 export const recordedNoticeDetail = capitalNoticeDetail.extend({
   clientName: z.string().nullable().default(null),
+  positionId: z.string().nullable().default(null),
   payments: capitalNoticeDetail.shape.payments.default([]),
   ticket: tradeTicketRow.nullable().default(null),
   activeWireInstruction: wireInstructionRow.nullable().default(null),

@@ -4,7 +4,7 @@ import {
   capitalNoticePage,
   wireInstructionDetail,
 } from '@pb/contracts';
-import type { CapitalNoticeControlDetail } from '@pb/contracts';
+import type { CapitalNoticeControlDetail, CapitalNoticePage } from '@pb/contracts';
 import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
 import { createPreviewState } from '../state.js';
@@ -40,6 +40,10 @@ function setup(): { f: typeof fetch; state: PreviewState } {
 
 const detailOf = (answer: Answer): CapitalNoticeControlDetail =>
   capitalNoticeControlDetail.parse(answer.json);
+const pageOf = async (f: typeof fetch): Promise<CapitalNoticePage> =>
+  capitalNoticePage.parse(
+    (await send(f, USERS.ops.externalId, 'GET', '/api/v1/capital-notices?limit=200')).json,
+  );
 
 beforeEach(() => {
   window.__pbPreviewMisses = [];
@@ -88,17 +92,21 @@ describe('a notice settled by a payment on record (docs/18 section 3)', () => {
     ]);
     // It was on record before: the position's figures count no new money.
     expect(state.notices?.get(id)?.cashFlows).toEqual([]);
-    const page = capitalNoticePage.parse(
-      (await send(f, USERS.ops.externalId, 'GET', '/api/v1/capital-notices?limit=200')).json,
-    );
+    const page = await pageOf(f);
     expect(page.items.find((r) => r.id === id)).toMatchObject({
       state: 'Reconciled',
       settledAmount: '2500.00',
     });
+    // What waits for somebody no longer names it, and a list that knows of its payment neither.
+    expect(page.attention.map((r) => r.id)).not.toContain(id);
+    expect(page.toConfirm).not.toContain(id);
 
     const opened = detailOf(await run(USERS.ops.externalId, open));
     expect(opened).toMatchObject({ state: 'Extracted', settledAmount: null, cashFlows: [] });
     expect(opened.payments).toEqual(before.payments);
+    const again = await pageOf(f);
+    expect(again.attention.map((r) => r.id)).toContain(id);
+    expect(again.toConfirm).toContain(id);
     expect(state.audit.filter((e) => e.entityId === id).map((e) => e.action)).toEqual(
       expect.arrayContaining(['capital_notice.settle', 'capital_notice.reopen']),
     );
@@ -116,10 +124,14 @@ describe('a notice settled by a payment on record (docs/18 section 3)', () => {
       });
     expect((await read(IDS.notice.Extracted)).payments).toHaveLength(1);
     expect((await read(IDS.notice.Reviewed)).payments).toHaveLength(1);
+    const both = [IDS.notice.Extracted, IDS.notice.Reviewed];
+    expect((await pageOf(f)).toConfirm).toEqual(expect.arrayContaining(both));
     expect((await run(IDS.notice.Extracted)).status).toBe(200);
     // The other notice is offered it no more, and is refused it.
     expect((await read(IDS.notice.Reviewed)).payments).toEqual([]);
     expect((await run(IDS.notice.Reviewed)).status).toBe(422);
+    const { toConfirm } = await pageOf(f);
+    for (const one of both) expect(toConfirm).not.toContain(one);
   });
 
   it('opens a notice again that was settled when it was recorded, unless it was funded through its ticket', async () => {
@@ -133,6 +145,7 @@ describe('a notice settled by a payment on record (docs/18 section 3)', () => {
 
     // The same notice without a ticket: a payment answered it, and that is offered back.
     state.tickets?.delete(IDS.ticket.funded);
+    expect((await pageOf(f)).attention.map((r) => r.id)).not.toContain(IDS.notice.Reconciled);
     expect(detailOf(await run())).toMatchObject({
       state: 'Extracted',
       settledAmount: null,
@@ -145,6 +158,10 @@ describe('a notice settled by a payment on record (docs/18 section 3)', () => {
         },
       ],
     });
+    // It waits again, where its due date puts it among the others.
+    const { attention } = await pageOf(f);
+    expect(attention.map((r) => r.id)).toContain(IDS.notice.Reconciled);
+    expect(attention.map((r) => r.dueDate)).toEqual([...attention.map((r) => r.dueDate)].sort());
   });
 });
 

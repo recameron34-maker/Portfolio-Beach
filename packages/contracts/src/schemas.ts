@@ -935,6 +935,11 @@ export const capitalNoticePage = z.object({
   asOf: isoDate,
   /** The notices that are still to be paid or finished: every one that is not Reconciled. */
   attention: z.array(capitalNoticeRow),
+  /**
+   * Those of both lists that a payment on record could answer and that a person settles, because
+   * the rule could not tell whether it does (docs/18 section 3). Their own pages offer it.
+   */
+  toConfirm: z.array(uuid),
   alertDaysBeforeDue: z.number().int(),
 });
 export type CapitalNoticePage = z.infer<typeof capitalNoticePage>;
@@ -1071,6 +1076,11 @@ export type NoticePayment = z.infer<typeof noticePayment>;
 export const capitalNoticeDetail = capitalNoticeRow.extend({
   /** The client whose own commitment to a fund this is; null for a vehicle's. */
   clientName: z.string().nullable(),
+  /**
+   * The position whose page lists its cash flows: its investment, or the one that stands for its
+   * commitment. Null for a commitment that has none, as a client's own.
+   */
+  positionId: uuid.nullable(),
   /** The cash flows that name this notice: its payment, or what it became when it was funded. */
   cashFlows: z.array(noticeCashFlow.extend({ date: isoDate, status: z.string() })),
   /**

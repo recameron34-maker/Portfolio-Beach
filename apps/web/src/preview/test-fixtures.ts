@@ -41,7 +41,7 @@ import {
   statisticUnit,
   valuationLockText,
 } from '@pb/contracts';
-import { allocationTotals, latestQuarterMarks, totalsForReader } from '@pb/workflows';
+import { allocationTotals, latestQuarterMarks, maySettle, totalsForReader } from '@pb/workflows';
 import checklistConfig from '../../../../config/closing_checklist.json';
 import templatesConfig from '../../../../config/diligence_templates.json';
 import { parseBook } from './book.js';
@@ -1908,6 +1908,9 @@ export function buildWorld(
       nextCursor: null,
       asOf: AS_OF,
       attention: visibleNotices.filter((r) => r.state !== 'Reconciled'),
+      toConfirm: visibleNotices
+        .filter((r) => maySettle(r.state) && paymentsOf(r).length > 0)
+        .map((r) => r.id),
       alertDaysBeforeDue: 3,
     };
     b.add(c, noticeList, noticePage);
@@ -1944,8 +1947,9 @@ export function buildWorld(
       const detail: CapitalNoticeControlDetail = {
         ...notice,
         clientName: null,
+        positionId: notice.investmentId,
         cashFlows,
-        payments: paymentsOf(notice),
+        payments: maySettle(notice.state) ? paymentsOf(notice) : [],
         wireChangeHold: until === null ? null : { until, holdDays: HOLD_DAYS },
         notes,
         ticket: ticket === undefined ? null : ticketFor(ticket, user),
