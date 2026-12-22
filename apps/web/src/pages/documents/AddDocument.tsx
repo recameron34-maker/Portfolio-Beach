@@ -14,6 +14,7 @@ import {
   Input,
   Option,
 } from '@fluentui/react-components';
+import { DocumentAdd16Regular } from '@fluentui/react-icons';
 import { taxonomyQuery } from '../../app/queries.js';
 import type { DocumentHome } from '../../app/queries.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
@@ -132,7 +133,7 @@ export function AddDocument({
     <>
       <Button
         ref={captureButton}
-        size="small"
+        icon={<DocumentAdd16Regular />}
         onClick={() => {
           returnFocus.current = true;
           setOpen(true);

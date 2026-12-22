@@ -109,17 +109,17 @@ export function DocumentsCard({
   const adds = !previewMode && mayAdd(me.data?.roles ?? []);
   return (
     <Card testId={testId}>
-      <SectionHeader aside={n > 0 ? `${plural(n, 'document')}, newest first` : undefined}>
+      <SectionHeader
+        aside={n > 0 ? `${plural(n, 'document')}, newest first` : undefined}
+        actions={
+          adds ? (
+            <AddDocument home={home} onSaid={(words) => log.record('good', words)} />
+          ) : undefined
+        }
+      >
         Documents
       </SectionHeader>
-      {adds ? (
-        <>
-          <div className="pb-actions">
-            <AddDocument home={home} onSaid={(words) => log.record('good', words)} />
-          </div>
-          <ActionStatus latest={log.latest} testId={`${testId}-status`} />
-        </>
-      ) : null}
+      {adds ? <ActionStatus latest={log.latest} testId={`${testId}-status`} /> : null}
       {q.isPending ? <RowsSkeleton rows={3} label="Loading documents" /> : null}
       {q.isLoadingError ? (
         <UnavailableState

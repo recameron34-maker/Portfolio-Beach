@@ -577,7 +577,7 @@ function RowDetails({
                         {place ?? noPlace}
                         {page === null ? null : (
                           <>
-                            {' '}
+                            {'\u00a0 '}
                             <PageOf page={page} words={place} />
                           </>
                         )}

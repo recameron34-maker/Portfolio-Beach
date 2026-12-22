@@ -65,7 +65,7 @@ export function AddFile({
   const button = (
     <>
       <Button
-        size="small"
+        size={saysWhatItTakes ? 'small' : 'medium'}
         appearance={appearance}
         disabled={disabled}
         disabledFocusable={add.isPending}

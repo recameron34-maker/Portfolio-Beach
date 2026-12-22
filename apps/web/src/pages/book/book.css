@@ -725,9 +725,10 @@
     transform: translateY(-50%);
   }
 }
-/* One that comes first starts where the words under it start. */
+/* One at the start of a line starts where the words of the other lines start. */
 .pb-cell-sub > .pb-paper-page,
-.pb-book-finding > .pb-paper-page {
+.pb-book-finding > .pb-paper-page,
+.pb-book-values-cell > .pb-paper-page {
   margin-left: calc(-1 * var(--pb-space-1));
 }
 @media (min-width: 1100px) {
