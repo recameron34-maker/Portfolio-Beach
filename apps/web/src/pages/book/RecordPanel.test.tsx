@@ -10,6 +10,7 @@ import type { BookApi } from '../../test/book-api.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { fieldsNeeded, fieldsShown } from './record-entry.js';
+import { RecordButton } from './RecordButton.js';
 import { RecordPanel } from './RecordPanel.js';
 
 let api: BookApi;
@@ -415,17 +416,48 @@ describe('what becomes of what was typed', () => {
     expect(entries()).toEqual([]);
   });
 
-  it('keeps it when the connection fails, and says so', async () => {
-    api.once(/\/book\/entries$/, () => Promise.reject(new TypeError('Failed to fetch')));
+  it('keeps it when no answer comes back, and does not say that nothing was saved', async () => {
+    const UNKNOWN =
+      'No answer came back, so it is not known whether that was done. Try again when the portal answers: nothing is added twice.';
+    const before = api.records('client').length;
+    api.lose(/\/book\/entries$/);
     await open({ kind: 'client' });
     typeName();
     await press('Add client');
-    await waitFor(() => expect(screen.getByTestId('panel-refusal')).not.toBeEmptyDOMElement());
+    await waitFor(() => expect(screen.getByTestId('panel-refusal')).toHaveTextContent(UNKNOWN));
     expect(input('Name')).toHaveValue('Trial Dune Capital');
+    // It was saved, only nobody heard of it: sent again it is the same record.
+    expect(api.records('client')).toHaveLength(before + 1);
     await press('Add client');
-    await waitFor(() =>
-      expect(onSaid).toHaveBeenCalledWith('good', 'Client added: Trial Dune Capital.'),
-    );
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(api.records('client')).toHaveLength(before + 1);
+    // Under the same key, so the portal answers what the first one did.
+    const keys = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.filter(([url]) => url === '/api/v1/book/entries')
+      .map(([, init]) => new Headers(init?.headers).get('idempotency-key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('says so on the page when the form is closed by then', async () => {
+    const answer = api.hold(/\/book\/entries$/);
+    api.lose(/\/book\/entries$/);
+    renderWithQuery(<RecordButton kind="client" onSaid={onSaid} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add client' }));
+    const form = within(await screen.findByRole('dialog'));
+    typeName();
+    await userEvent.click(form.getByRole('button', { name: 'Add client' }));
+    await press('Cancel');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onSaid).not.toHaveBeenCalled();
+    await act(answer);
+    expect(onSaid.mock.calls).toEqual([
+      [
+        'bad',
+        'Add client. No answer came back, so it is not known whether that was done. Try again when the portal answers: nothing is added twice.',
+      ],
+    ]);
   });
 
   it('says on the page what came of it when the panel was closed before the answer', async () => {

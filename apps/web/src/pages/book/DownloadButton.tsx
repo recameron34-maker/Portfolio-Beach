@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import { ArrowDownload16Regular } from '@fluentui/react-icons';
+import { describeActionError } from '../../app/mutations.js';
+import { lowerFirst } from './book.js';
 
 /** A workbook made in the page when somebody asks for it. What came of it is said by the page. */
 export function DownloadButton({
@@ -15,9 +17,12 @@ export function DownloadButton({
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
   const download = useMutation({
+    // With no connection it fails and says so, and does not wait for one.
+    networkMode: 'always',
     mutationFn: make,
     onSuccess: (words) => onSaid('good', words),
-    onError: (error) => onSaid('bad', `Nothing was downloaded: ${error.message}`),
+    onError: (error) =>
+      onSaid('bad', `Nothing was downloaded: ${lowerFirst(describeActionError(error))}`),
   });
   return (
     <Button

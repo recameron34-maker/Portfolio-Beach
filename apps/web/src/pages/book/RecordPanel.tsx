@@ -14,6 +14,7 @@ import {
   fieldsShown,
   isTouched,
   namesSaid,
+  notEnteredWords,
   readForm,
   refusalOf,
   standingAt,
@@ -193,8 +194,7 @@ export function RecordPanel({
         (error: unknown) => {
           const refusal = refusalOf(error, fieldsShown(kind, fixed, record));
           if (!isOpen.current) {
-            const all = [...Object.values(refusal.fields), refusal.reason ?? '', ...refusal.rest];
-            onSaid('bad', `${title}: nothing was saved. ${all.join(' ').trim()}`);
+            onSaid('bad', notEnteredWords(title, error, refusal));
             return;
           }
           if (refusal.reason !== null) setWhy(refusal.reason);

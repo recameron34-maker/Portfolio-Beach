@@ -10,6 +10,7 @@ import {
   groupsAsked,
   isTouched,
   namesSaid,
+  notEnteredWords,
   readForm,
   refusalOf,
   standingAt,
@@ -411,6 +412,28 @@ describe('a refusal', () => {
     ]);
     expect(refusalOf(odd, shown).rest).toHaveLength(1);
     expect(refusalOf(odd, shown).rest[0]).toMatch(/not valid/);
+  });
+});
+
+describe('what is said of a form that was closed by then', () => {
+  const of = (error: unknown): string =>
+    notEnteredWords('Trial Cedar, Inc.', error, refusalOf(error, [{ key: 'name' }]));
+
+  it('is that nothing was saved, and each reason the portal gave', () => {
+    const errors = [
+      { path: 'values.name', message: 'Name is missing' },
+      { path: 'reason', message: 'Say why the locked value changes.' },
+      { path: 'values', message: 'Give at least one of cost and value' },
+    ];
+    expect(of(refused(422, 'Some of it needs another look.', errors))).toBe(
+      'Trial Cedar, Inc.: nothing was saved. Name is missing. Say why the locked value changes. Give at least one of cost and value.',
+    );
+  });
+
+  it('is only what is known when no answer came back', () => {
+    expect(of(new Error('It is not known whether that was done.'))).toBe(
+      'Trial Cedar, Inc. It is not known whether that was done.',
+    );
   });
 });
 

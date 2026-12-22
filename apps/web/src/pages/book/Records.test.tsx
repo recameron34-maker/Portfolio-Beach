@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { onlineManager } from '@tanstack/react-query';
 import type { Principal } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { readWorkbook } from '@pb/xlsx';
@@ -52,6 +53,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.restoreAllMocks();
   window.sessionStorage.clear();
 });
@@ -185,5 +187,21 @@ describe('Download everything as Excel', () => {
       SLOW,
     );
     expect(downloads).toEqual([]);
+  });
+
+  it('says at once that nothing answers when there is no connection', async () => {
+    const api = show();
+    const button = await screen.findByRole('button', { name: 'Download everything as Excel' });
+    api.connect(false);
+    onlineManager.setOnline(false);
+    await userEvent.click(button);
+    await waitFor(
+      () =>
+        expect(status()).toHaveTextContent(
+          /^Nothing was downloaded: the \w+ could not be loaded\. The portal did not answer\./,
+        ),
+      SLOW,
+    );
+    expect(button).toHaveTextContent('Download everything as Excel');
   });
 });
