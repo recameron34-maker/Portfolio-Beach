@@ -404,6 +404,18 @@ function UploadCard({ onStaged }: { onStaged: (result: IntakeImportResult) => vo
   );
 }
 
+/** The file's name, opening the page of its source when it has one. */
+function FileName({ file }: { file: IntakeFile }): ReactNode {
+  const to = fileRoute(file.source);
+  return to === null ? (
+    file.fileName
+  ) : (
+    <Link to={to} params={{ id: file.id }}>
+      {file.fileName}
+    </Link>
+  );
+}
+
 function FilesTable({ files }: { files: readonly IntakeFile[] }): ReactNode {
   return (
     <TableWrap label="Intake files">
@@ -428,9 +440,7 @@ function FilesTable({ files }: { files: readonly IntakeFile[] }): ReactNode {
           {files.map((file) => (
             <tr key={file.id}>
               <td>
-                <Link to={fileRoute(file.source)} params={{ id: file.id }}>
-                  {file.fileName}
-                </Link>
+                <FileName file={file} />
               </td>
               <td>
                 <span>{sourceWord(file.source)}</span>

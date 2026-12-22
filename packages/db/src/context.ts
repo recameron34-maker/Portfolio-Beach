@@ -70,6 +70,16 @@ export async function withUserContext<T>(
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
+/** What a step gives the system actor for as long as it runs. */
+export interface SystemActorOptions {
+  /**
+   * The clients the step is about. The system actor holds no client entitlement (SEC-5.2), so a
+   * step that writes a client's record for a person names those clients, after that person has
+   * read them; it reads and writes those and no other, and the entitlement ends with the step.
+   */
+  clientIds?: readonly string[];
+}
+
 /**
  * Runs `fn` inside an open user transaction with the identity switched to the system actor (the
  * `service` role, migration 0008), then restores the caller's identity. This is the one way server
@@ -81,7 +91,13 @@ export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
  * on the caller's own transaction. The switch sits in a savepoint, so a statement that fails inside
  * `fn` leaves the transaction usable and the caller's identity in place.
  */
-export async function asSystemActor<T>(tx: Tx, fn: (tx: Tx) => Promise<T>): Promise<T> {
+export async function asSystemActor<T>(
+  tx: Tx,
+  fn: (tx: Tx) => Promise<T>,
+  options: SystemActorOptions = {},
+): Promise<T> {
+  for (const c of options.clientIds ?? []) assertUuid(c, 'clientId');
+  const clients = (options.clientIds ?? []).join(',');
   const saved = await tx.execute<{
     user_id: string | null;
     roles: string | null;
@@ -95,7 +111,7 @@ export async function asSystemActor<T>(tx: Tx, fn: (tx: Tx) => Promise<T>): Prom
   await tx.execute(sql`savepoint pb_system_actor`);
   try {
     await tx.execute(
-      sql`select set_config('app.user_id', ${SYSTEM_USER_ID}, true), set_config('app.roles', 'service', true), set_config('app.client_ids', '', true)`,
+      sql`select set_config('app.user_id', ${SYSTEM_USER_ID}, true), set_config('app.roles', 'service', true), set_config('app.client_ids', ${clients}, true)`,
     );
     const result = await fn(tx);
     await tx.execute(

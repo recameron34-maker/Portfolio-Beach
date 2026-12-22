@@ -7,6 +7,8 @@ import { PacingService } from './analytics/pacing.service.js';
 import { AuditController } from './audit/audit.controller.js';
 import { AuditService } from './audit/audit.service.js';
 import { AuthController } from './auth/auth.controller.js';
+import { BookController } from './book/book.controller.js';
+import { BookService } from './book/book.service.js';
 import { CapitalController } from './capital/capital.controller.js';
 import { CapitalService } from './capital/capital.service.js';
 import { WiresController } from './capital/wires.controller.js';
@@ -22,6 +24,7 @@ import { IdempotencyInterceptor } from './common/idempotency.js';
 import { ProblemFilter } from './common/problem.js';
 import {
   ACCOUNTING_LAYOUT,
+  BOOK_READER,
   CLOSING_CHECKLIST,
   DILIGENCE_TEMPLATES,
   LOOKTHROUGH_MAPPING,
@@ -125,6 +128,7 @@ export const CONTROLLERS = [
   OpsDropController,
   WeeklyController,
   LookthroughController,
+  BookController,
   ExceptionsController,
   DocumentsController,
   ExtractionController,
@@ -149,6 +153,7 @@ export class AppModule implements NestModule {
         { provide: ACCOUNTING_LAYOUT, useValue: runtime.accountingLayout },
         { provide: LOOKTHROUGH_MAPPING, useValue: runtime.lookthroughMapping },
         { provide: OPS_DROP_TEMPLATES, useValue: runtime.opsDropTemplates },
+        { provide: BOOK_READER, useValue: runtime.bookReader },
         { provide: CLOSING_CHECKLIST, useValue: runtime.closingChecklist },
         { provide: DILIGENCE_TEMPLATES, useValue: runtime.diligenceTemplates },
         { provide: PACING_CONFIG, useValue: runtime.pacing },
@@ -187,6 +192,7 @@ export class AppModule implements NestModule {
         OpsDropService,
         WeeklyService,
         LookthroughService,
+        BookService,
         ExceptionsService,
         DocumentsService,
         ExpectedDocumentsService,

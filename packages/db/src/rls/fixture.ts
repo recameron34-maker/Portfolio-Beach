@@ -38,7 +38,11 @@ import type { AppRole } from '../roles.js';
  * (migration 0038): two Released packages of client Alpha, one holding the open position and
  * one the walled position too, each with its served file and one record of its sending; the wall
  * on a sponsor (migration 0044): a position of the sponsor behind the wall, itself on no wall, a
- * package of client Alpha that holds it and a weekly issue that holds it and names no deal.
+ * package of client Alpha that holds it and a weekly issue that holds it and names no deal;
+ * what others state (migration 0055): two statements of one date on the open position, the later
+ * one in force, and one each on the walled position, on the commitment whose position is walled
+ * and on the separate account of client Beta; another name for the vehicle, for each sponsor and
+ * for two clients.
  * Loaded as the owner, outside RLS.
  */
 export const ids = {
@@ -262,6 +266,19 @@ export const ids = {
   packageOverrideDroppedA: 'c0000000-0000-4000-8000-000000000015',
   overrideDroppedWalledA: 'f2000000-0000-4000-8000-000000000003',
   qaResultOverrideDroppedA: 'c0000000-0000-4000-8000-000000000016',
+  // What others state about a position (migration 0055, decision 0041 D8). A schedule stated the
+  // open position twice for one date: the later one is in force and the earlier one stays
+  // readable. The other three follow the wall of their position, or the client they belong to.
+  statementOpenReplaced: 'f5000000-0000-4000-8000-000000000001',
+  statementOpen: 'f5000000-0000-4000-8000-000000000002',
+  statementWalled: 'f5000000-0000-4000-8000-000000000003',
+  statementFundWalled: 'f5000000-0000-4000-8000-000000000004',
+  statementSmaB: 'f5000000-0000-4000-8000-000000000005',
+  aliasVehicle: 'f5000000-0000-4000-8000-000000000006',
+  aliasSponsor: 'f5000000-0000-4000-8000-000000000007',
+  aliasSponsorWalled: 'f5000000-0000-4000-8000-000000000008',
+  aliasClientA: 'f5000000-0000-4000-8000-000000000009',
+  aliasClientB: 'f5000000-0000-4000-8000-000000000010',
 } as const;
 
 /** What a package note may be cited for, as the reference wording of a package note says. */
@@ -812,5 +829,24 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.overrideDroppedWalledA}', '${ids.packageOverrideDroppedA}', 'realization:INV-0002', 'full', 'The sponsor signed the sale of the company in the quarter.', '${u.wallMember}', '2025-02-07T09:05:00Z');
     insert into rpt.qa_result (id, package_id, run_no, rule, entity_ref, expected, actual, passed, detail) values
       ('${ids.qaResultOverrideDroppedA}', '${ids.packageOverrideDroppedA}', 2, 'QA-OVR-01', 'INV-0002', null, null, false, 'The realization of INV-0002 Tidewater Diagnostics is overridden, and this generation does not hold the position.');
+  `);
+  // What others state about a position, and the other names of a vehicle, a sponsor and a client
+  // (migration 0055).
+  await handle.exec(`
+    insert into mon.position_statement (id, investment_id, as_of, source_kind, cost, paid_in, distributions, value, status, source_locator, approved_by, approved_at) values
+      ('${ids.statementOpenReplaced}', '${ids.investment1}', '2024-06-30', 'schedule', 30000000, 30000000, 5000000, 44000000, 'record_status.approved', 'Holdings row 2', '${u.operations}', '2024-07-20T09:00:00Z');
+    update mon.position_statement set status = 'record_status.superseded' where id = '${ids.statementOpenReplaced}';
+    insert into mon.position_statement (id, investment_id, as_of, source_kind, cost, paid_in, distributions, value, status, source_locator, approved_by, approved_at) values
+      ('${ids.statementOpen}', '${ids.investment1}', '2024-06-30', 'schedule', 30000000, 30000000, 5000000, 45000000, 'record_status.approved', 'Holdings row 2', '${u.operations}', '2024-08-01T09:00:00Z'),
+      ('${ids.statementWalled}', '${ids.investmentWalled}', '2024-06-30', 'schedule', 20000000, 20000000, 0, 30000000, 'record_status.approved', 'Holdings row 3', '${u.operations}', '2024-08-01T09:00:00Z');
+    insert into mon.position_statement (id, commitment_id, as_of, period_start, source_kind, committed, paid_in, value, status, approved_by, approved_at) values
+      ('${ids.statementFundWalled}', '${ids.commitmentFundWalled}', '2024-06-30', '2024-04-01', 'capital_account', 12000000, 1800000, 1750000, 'record_status.approved', '${u.operations}', '2024-08-01T09:00:00Z'),
+      ('${ids.statementSmaB}', '${ids.commitmentSmaB}', '2024-06-30', '2024-04-01', 'capital_account', 5000000, 3200000, 3600000, 'record_status.approved', '${u.operations}', '2024-08-01T09:00:00Z');
+    insert into core.record_alias (id, vehicle_id, sponsor_id, client_id, alias) values
+      ('${ids.aliasVehicle}', '${ids.vehicle}', null, null, 'Beach CIF I'),
+      ('${ids.aliasSponsor}', null, '${ids.sponsor}', null, 'Harborlight'),
+      ('${ids.aliasSponsorWalled}', null, '${ids.sponsorWalled}', null, 'Kestrel Point'),
+      ('${ids.aliasClientA}', null, null, '${ids.clientA}', 'Alpha Pension'),
+      ('${ids.aliasClientB}', null, null, '${ids.clientB}', 'Beta Pension');
   `);
 }

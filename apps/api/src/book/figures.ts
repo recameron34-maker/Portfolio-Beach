@@ -1,0 +1,239 @@
+import { and, asc, eq, inArray, or } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
+import type { BookKind } from '@pb/contracts';
+import { asSystemActor, schema } from '@pb/db';
+import type { Tx } from '@pb/db';
+import type {
+  FlowOnRecord,
+  Holder,
+  NoticeOnRecord,
+  QuarterOnRecord,
+  StatementOnRecord,
+  ValueOnRecord,
+} from './model.js';
+import { positionOf } from './model.js';
+import { plain } from './record.js';
+
+/*
+ * The figures on record of the positions a file is about: flows, statements, values, quarters and
+ * notices, read once for the whole file and only for what its kinds are compared with. As the
+ * system actor, like the record itself (record.ts).
+ */
+
+export interface FiguresOnRecord {
+  /** Approved flows by the id of the investment or commitment that holds them. */
+  flows: ReadonlyMap<string, readonly FlowOnRecord[]>;
+  /** Approved statements, by holder. */
+  statements: ReadonlyMap<string, readonly StatementOnRecord[]>;
+  /** Every version of every value, by investment, oldest version first. */
+  values: ReadonlyMap<string, readonly ValueOnRecord[]>;
+  quarters: ReadonlyMap<string, readonly QuarterOnRecord[]>;
+  notices: ReadonlyMap<string, readonly NoticeOnRecord[]>;
+}
+
+export const NO_FIGURES: FiguresOnRecord = {
+  flows: new Map(),
+  statements: new Map(),
+  values: new Map(),
+  quarters: new Map(),
+  notices: new Map(),
+};
+
+const APPROVED = 'record_status.approved';
+
+function grouped<R, T>(
+  rows: readonly R[],
+  keyOf: (row: R) => string | null,
+  of: (row: R) => T,
+): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    if (key === null) continue;
+    const list = out.get(key);
+    if (list === undefined) out.set(key, [of(row)]);
+    else list.push(of(row));
+  }
+  return out;
+}
+
+/** The kinds that are compared with each sort of figure. */
+const COMPARED: Readonly<Record<keyof FiguresOnRecord, readonly BookKind[]>> = {
+  flows: ['cash_flow'],
+  statements: ['holding', 'commitment', 'statement'],
+  values: ['holding', 'commitment', 'mark', 'statement'],
+  quarters: ['quarter'],
+  notices: ['notice'],
+};
+
+export function loadFigures(
+  tx: Tx,
+  kinds: ReadonlySet<BookKind>,
+  holders: ReadonlySet<Holder>,
+  clientIds: readonly string[],
+): Promise<FiguresOnRecord> {
+  const wanted = (what: keyof FiguresOnRecord): boolean =>
+    COMPARED[what].some((kind) => kinds.has(kind));
+  const investments = new Set<string>();
+  const commitments = new Set<string>();
+  for (const holder of holders) {
+    const position = positionOf(holder);
+    if (position?.onRecord === true) investments.add(position.id);
+    if (holder.kind === 'commitment' && holder.onRecord) commitments.add(holder.id);
+  }
+  /** Rows of a table that belongs to an investment or a commitment. Null when none can. */
+  const ofHolders = (investment: PgColumn, commitment: PgColumn): SQL | undefined | null => {
+    const either: SQL[] = [];
+    if (investments.size > 0) either.push(inArray(investment, [...investments]));
+    if (commitments.size > 0) either.push(inArray(commitment, [...commitments]));
+    return either.length === 0 ? null : or(...either);
+  };
+  return asSystemActor(
+    tx,
+    async (stx) => {
+      const figures = { ...NO_FIGURES };
+      const f = schema.cashFlow;
+      const flowsOf = wanted('flows') ? ofHolders(f.investmentId, f.commitmentId) : null;
+      if (flowsOf !== null)
+        figures.flows = grouped(
+          await stx
+            .select({
+              id: f.id,
+              investmentId: f.investmentId,
+              commitmentId: f.commitmentId,
+              date: f.flowDate,
+              type: f.flowType,
+              amount: f.amount,
+            })
+            .from(f)
+            .where(and(eq(f.status, APPROVED), flowsOf))
+            .orderBy(asc(f.flowDate), asc(f.id)),
+          (r) => r.investmentId ?? r.commitmentId,
+          ({ id, date, type, amount }) => ({ id, date, type, amount }),
+        );
+      const s = schema.positionStatement;
+      const statementsOf = wanted('statements') ? ofHolders(s.investmentId, s.commitmentId) : null;
+      if (statementsOf !== null)
+        figures.statements = grouped(
+          await stx
+            .select()
+            .from(s)
+            .where(and(eq(s.status, APPROVED), statementsOf))
+            .orderBy(asc(s.asOf), asc(s.id)),
+          (r) => r.investmentId ?? r.commitmentId,
+          (r): StatementOnRecord => ({
+            id: r.id,
+            kind: r.sourceKind === 'schedule' ? 'schedule' : 'capital_account',
+            asOf: r.asOf,
+            figures: {
+              periodStart: r.periodStart,
+              note: r.note,
+              committed: r.committed,
+              cost: r.cost,
+              paidIn: r.paidIn,
+              distributions: r.distributions,
+              recallable: r.recallable,
+              unfunded: r.unfunded,
+              opening: r.opening,
+              contributionsInPeriod: r.contributionsInPeriod,
+              distributionsInPeriod: r.distributionsInPeriod,
+              feesInPeriod: r.feesInPeriod,
+              gainInPeriod: r.gainInPeriod,
+              value: r.value,
+              ownership: plain(r.ownership),
+              statedMultiple: plain(r.statedMultiple),
+              statedIrr: plain(r.statedIrr),
+            },
+          }),
+        );
+      if (investments.size > 0 && wanted('values')) {
+        const v = schema.valuation;
+        figures.values = grouped(
+          await stx
+            .select({
+              id: v.id,
+              investmentId: v.investmentId,
+              asOf: v.periodEnd,
+              value: v.fairValue,
+              version: v.version,
+              method: v.method,
+              state: v.state,
+            })
+            .from(v)
+            .where(inArray(v.investmentId, [...investments]))
+            .orderBy(asc(v.periodEnd), asc(v.version)),
+          (r) => r.investmentId,
+          ({ id, asOf, value, version, method, state }) => ({
+            id,
+            asOf,
+            value,
+            version,
+            method,
+            state,
+          }),
+        );
+      }
+      if (investments.size > 0 && wanted('quarters')) {
+        const q = schema.quarterlyPerformance;
+        figures.quarters = grouped(
+          await stx
+            .select({
+              id: q.id,
+              investmentId: q.investmentId,
+              periodEnd: q.periodEnd,
+              revenueLtm: q.revenueLtm,
+              ebitdaLtm: q.ebitdaLtm,
+              ev: q.ev,
+              netDebt: q.netDebt,
+              cash: q.cash,
+              totalEquity: q.totalEquity,
+              commentary: q.commentary,
+              status: q.status,
+              isEntrySnapshot: q.isEntrySnapshot,
+            })
+            .from(q)
+            .where(inArray(q.investmentId, [...investments]))
+            .orderBy(asc(q.periodEnd)),
+          (r) => r.investmentId,
+          ({ id, investmentId: _of, periodEnd, commentary, status, isEntrySnapshot, ...all }) => ({
+            id,
+            periodEnd,
+            commentary,
+            status,
+            isEntrySnapshot,
+            figures: all,
+          }),
+        );
+      }
+      const n = schema.capitalNotice;
+      const noticesOf = wanted('notices') ? ofHolders(n.investmentId, n.commitmentId) : null;
+      if (noticesOf !== null)
+        figures.notices = grouped(
+          await stx
+            .select({
+              id: n.id,
+              investmentId: n.investmentId,
+              commitmentId: n.commitmentId,
+              noticeType: n.noticeType,
+              issueDate: n.issueDate,
+              dueDate: n.dueDate,
+              amount: n.amount,
+            })
+            .from(n)
+            .where(noticesOf)
+            .orderBy(asc(n.issueDate), asc(n.id)),
+          (r) => r.commitmentId ?? r.investmentId,
+          ({ id, noticeType, issueDate, dueDate, amount }) => ({
+            id,
+            noticeType,
+            issueDate,
+            dueDate,
+            amount,
+          }),
+        );
+      return figures;
+    },
+    { clientIds },
+  );
+}

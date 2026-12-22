@@ -165,6 +165,12 @@
     "workbookMaxSheets": 16,
     "workbookMaxPartBytes": 16777216
   },
+  "book": {
+    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; maxFileBase64Chars caps an uploaded file and stays under the API's 8 MB request limit, which also carries what the person said about the file.",
+    "currency": "USD",
+    "maxRowsPerFile": 10000,
+    "maxFileBase64Chars": 7500000
+  },
   "documents": {
     "_note": "Document hub (docs/04 M3, decision 0012). expectedDueDaysAfterQuarterEnd is when a quarter's report is due; lateAfterDays and missingAfterDays count from the due date and give the expected-document status (expected, received, late, missing), derived when read and never stored; searchPageSize is the hub's page; maxPdfBytes and maxPages are the limits the PDF reader works to on an indexed item.",
     "expectedDueDaysAfterQuarterEnd": 45,
