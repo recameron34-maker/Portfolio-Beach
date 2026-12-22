@@ -1,0 +1,257 @@
+import { describe, expect, it } from 'vitest';
+import type { BookCell, BookGrid } from './reading.js';
+import { gridOf } from './fixtures.js';
+import { tablesOf } from './table.js';
+import type { GridTable } from './table.js';
+
+/* Finding the table in a sheet (decision 0041, D7). Every name and figure is invented. */
+
+const seen = (grid: BookGrid): unknown[] =>
+  tablesOf(grid).map((table: GridTable) => ({
+    name: table.name,
+    from: table.top + 1,
+    header: table.header + 1,
+    to: table.end,
+    headings: table.columns.map(({ letter, heading }) => `${letter}: ${heading.text}`),
+    repeats: [...table.repeats].map((row) => row + 1),
+  }));
+const headerOf = (grid: BookGrid): [number, number] | null => {
+  const [table] = tablesOf(grid);
+  return table === undefined ? null : [table.headerTop + 1, table.header + 1];
+};
+const headings = (grid: BookGrid): string[] =>
+  (tablesOf(grid)[0]?.columns ?? []).map(({ heading }) => heading.text);
+
+const HEAD = ['Company', 'Vehicle', 'Cost', 'Fair value'];
+const ROWS = [
+  ['Trial Cedar', 'Sample Beach I', '3250000', '4700000'],
+  ['Trial Birch', 'Sample Beach I', '1000000', '900000'],
+];
+
+describe('the row of headings', () => {
+  it('is found first, or after titles, facts, blank rows and a logo row', () => {
+    expect(headerOf(gridOf('Holdings', [HEAD, ...ROWS]))).toEqual([1, 1]);
+    const titled = [
+      ['Sample Beach Partners'],
+      ['Schedule of investments'],
+      ['As of', '30 Sep 2026', 'Currency', 'USD'],
+      [],
+      ['', '', '', 'Confidential'],
+      [],
+      HEAD,
+      ...ROWS,
+    ];
+    expect(seen(gridOf('Holdings', titled))).toEqual([
+      {
+        name: 'Holdings',
+        from: 1,
+        header: 7,
+        to: 9,
+        headings: ['A: Company', 'B: Vehicle', 'C: Cost', 'D: Fair value'],
+        repeats: [],
+      },
+    ]);
+  });
+
+  it('is two rows deep when a merged group stands over the headings', () => {
+    const grid: BookGrid = {
+      ...gridOf('Commitments', [
+        ['', '', 'Commitment', '', 'Net asset value', ''],
+        ['Fund', 'Vehicle', 'Local', 'USD', 'Local', 'USD'],
+        ['Example Growth III', 'Sample Beach I', '10', '11', '12', '13'],
+      ]),
+      merged: ['C1:D1', 'E1:F1'],
+    };
+    expect(headerOf(grid)).toEqual([1, 2]);
+    expect(headings(grid)).toEqual([
+      'Fund',
+      'Vehicle',
+      'Commitment Local',
+      'Commitment USD',
+      'Net asset value Local',
+      'Net asset value USD',
+    ]);
+    // Without the merge a group still runs over the columns that follow it.
+    expect(headings({ ...grid, merged: undefined })).toEqual(headings(grid));
+  });
+
+  it('is two rows deep when its words are stacked, or its units stand on a row of their own', () => {
+    const stacked = gridOf('Holdings', [
+      ['Portfolio', 'Holding', 'Cost', 'Fair'],
+      ['Company', 'Vehicle', 'Basis', 'Value'],
+      ...ROWS,
+    ]);
+    expect(headerOf(stacked)).toEqual([1, 2]);
+    expect(headings(stacked)).toEqual([
+      'Portfolio Company',
+      'Holding Vehicle',
+      'Cost Basis',
+      'Fair Value',
+    ]);
+    const units = gridOf('Holdings', [HEAD, ['', '', '($000s)', '($000s)'], ...ROWS]);
+    expect(headerOf(units)).toEqual([1, 2]);
+    expect(tablesOf(units)[0]?.columns.map(({ heading }) => heading.unit)).toEqual([
+      null,
+      null,
+      '1000',
+      '1000',
+    ]);
+  });
+
+  it('never takes a lone title for a group, merged across the table or not', () => {
+    const grid = gridOf('Holdings', [['Schedule of investments'], HEAD, ...ROWS]);
+    expect(headerOf(grid)).toEqual([2, 2]);
+    expect(headerOf({ ...grid, merged: ['A1:D1'] })).toEqual([2, 2]);
+  });
+
+  it('is found over quarters set out as columns, typed or as dates', () => {
+    const typed = gridOf('Revenue', [
+      ['Company', 'Q1 2026', 'Q2 2026', 'Q3 2026'],
+      ['Trial Cedar', '100', '110', '120'],
+    ]);
+    expect(headerOf(typed)).toEqual([1, 1]);
+    const dates = gridOf('Trial Cedar', [
+      ['Trial Cedar Holdings'],
+      ['($mm)', date('2026-03-31'), date('2026-06-30'), date('2026-09-30')],
+      ['Revenue', '100', '110', '120'],
+      ['EBITDA', '20', '21', '24'],
+    ]);
+    expect(headerOf(dates)).toEqual([2, 2]);
+    expect(tablesOf(dates)[0]?.columns.map(({ heading }) => heading.period)).toEqual([
+      null,
+      '2026-03-31',
+      '2026-06-30',
+      '2026-09-30',
+    ]);
+  });
+
+  it('is found over a list of one column, past the title of the list', () => {
+    expect(
+      headerOf(
+        gridOf('Clients', [
+          ['Clients'],
+          ['Client name'],
+          ['Trial Endowment'],
+          ['Probe Pension Plan'],
+        ]),
+      ),
+    ).toEqual([2, 2]);
+    expect(headerOf(gridOf('Vehicles', [['Name'], ['Sample Beach I']]))).toEqual([1, 1]);
+  });
+
+  it('is not made up where there is none', () => {
+    expect(tablesOf(gridOf('Notes', [['Read this first'], ['Fill in the yellow cells']]))).toEqual(
+      [],
+    );
+    expect(tablesOf(gridOf('Empty', []))).toEqual([]);
+    expect(
+      tablesOf(
+        gridOf('Data', [
+          ['Trial Cedar', '1', '2'],
+          ['Trial Birch', '3', '4'],
+        ]),
+      ),
+    ).toEqual([]);
+  });
+});
+
+const date = (text: string): BookCell => ({ text, kind: 'date', percent: false });
+
+describe('the columns', () => {
+  it('include one with cells and no heading, and skip one with neither', () => {
+    const grid = gridOf('Holdings', [
+      ['Company', '', 'Cost', 'Fair value'],
+      ['Trial Cedar', '', '1', '2', '', 'check this with the sponsor'],
+    ]);
+    expect(
+      tablesOf(grid)[0]?.columns.map(({ letter, heading, cell }) => [letter, heading.text, cell]),
+    ).toEqual([
+      ['A', 'Company', 'A1'],
+      ['C', 'Cost', 'C1'],
+      ['D', 'Fair value', 'D1'],
+      ['F', '', 'F1'],
+    ]);
+  });
+});
+
+describe('more than one table on a sheet', () => {
+  it('gives a second table its own name, from the row its title stands on', () => {
+    const grid = gridOf('Holdings', [
+      HEAD,
+      ...ROWS,
+      ['Total', '', '4250000', '5600000'],
+      [],
+      ['Fund commitments'],
+      ['Fund', 'Commitment', 'NAV'],
+      ['Example Growth III', '10000000', '4000000'],
+    ]);
+    expect(seen(grid)).toEqual([
+      {
+        name: 'Holdings',
+        from: 1,
+        header: 1,
+        to: 4,
+        headings: ['A: Company', 'B: Vehicle', 'C: Cost', 'D: Fair value'],
+        repeats: [],
+      },
+      {
+        name: 'Holdings, from row 6',
+        from: 6,
+        header: 7,
+        to: 8,
+        headings: ['A: Fund', 'B: Commitment', 'C: NAV'],
+        repeats: [],
+      },
+    ]);
+  });
+
+  it('keeps one table whose headings are repeated for each page or block', () => {
+    const grid = gridOf('Holdings', [
+      ['Sample Beach I'],
+      HEAD,
+      ...ROWS,
+      [],
+      ['Sample Beach II'],
+      HEAD,
+      ['Trial Elm', 'Sample Beach II', '5', '6'],
+    ]);
+    const [table, ...more] = tablesOf(grid);
+    expect(more).toEqual([]);
+    expect([...(table?.repeats ?? [])]).toEqual([6]);
+    expect(table?.end).toBe(8);
+  });
+
+  it('does not take a facts row over a table for a table', () => {
+    const grid = gridOf('Holdings', [
+      ['Fund', 'Sample Beach I', 'Currency', 'USD'],
+      [],
+      HEAD,
+      ...ROWS,
+    ]);
+    expect(tablesOf(grid)).toHaveLength(1);
+    expect(headerOf(grid)).toEqual([3, 3]);
+  });
+});
+
+describe('a large sheet', () => {
+  it('is searched quickly, numbers or words', () => {
+    const rows = Array.from({ length: 10_000 }, (_, i) => [
+      `Trial ${i}`,
+      'Sample Beach I',
+      String(i),
+      '4700000',
+    ]);
+    const people = Array.from({ length: 10_000 }, (_, i) => [
+      `Probe Person ${i}`,
+      `Example Firm ${i}`,
+      `p${i}@example.com`,
+      'Partner',
+    ]);
+    const started = performance.now();
+    expect(tablesOf(gridOf('Holdings', [HEAD, ...rows]))[0]?.end).toBe(10_001);
+    expect(
+      tablesOf(gridOf('Contacts', [['Name', 'Firm', 'Email', 'Title'], ...people]))[0]?.end,
+    ).toBe(10_001);
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+});

@@ -1,4 +1,4 @@
-import type { BookLists } from './reading.js';
+import type { BookCell, BookGrid, BookLists } from './reading.js';
 
 /*
  * What the tests of the file reader share. The lists are the ones the database is seeded with
@@ -45,3 +45,24 @@ export const LISTS: BookLists = new Map([
     'sponsor_mark=Sponsor mark|market_multiple=Market multiple|dcf=Discounted cash flow|cost=Cost|par_plus_accrued=Par plus accrued (credit)|weekly_report=Weekly report value|report_indication=Indication from sponsor report',
   ),
 ]);
+
+const EMPTY: BookCell = { text: '', kind: 'empty', percent: false };
+
+/**
+ * A sheet written as rows of text. A cell of plain digits is a number, as a workbook holds one;
+ * anything a spreadsheet would keep as typed is text. A cell can be given whole when its kind or
+ * its format matters.
+ */
+export function gridOf(name: string, rows: readonly (readonly (string | BookCell)[])[]): BookGrid {
+  return {
+    name,
+    rows: rows.map((row) =>
+      row.map((cell) => {
+        if (typeof cell !== 'string') return cell;
+        if (cell.trim() === '') return EMPTY;
+        const kind = /^-?\d+(?:\.\d+)?$/.test(cell) ? 'number' : 'text';
+        return { text: cell, kind, percent: false };
+      }),
+    ),
+  };
+}
