@@ -12,6 +12,7 @@ import {
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
 import { inSentence } from './say.js';
+import { tabAndFile } from './sheet-facts.js';
 import type { GridTable, TableColumn } from './table.js';
 
 /*
@@ -111,9 +112,8 @@ export function wordsAround(table: GridTable, fileName: string, only: boolean): 
       const from = `the title in ${cellReference({ row, column })}`;
       if (kind === 'text') words.push({ text, from, loose: false });
     });
-  words.push({ text: table.grid.name, from: 'the name of the sheet', loose: true });
-  const file = fileName.replace(/\.[a-z]{2,5}$/i, '');
-  if (only) words.push({ text: file, from: 'the name of the file', loose: true });
+  for (const { text, from, where } of tabAndFile(table, fileName))
+    if (where === 'sheet' || only) words.push({ text, from, loose: true });
   return words;
 }
 

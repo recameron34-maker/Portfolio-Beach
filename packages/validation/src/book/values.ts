@@ -121,9 +121,9 @@ function sayNothing(words: string): boolean {
 
 /** Whether a cell says there is nothing: a dash, dots, or words for it, with or without a sign of money. */
 export function isGap(text: string): boolean {
+  if (/\d/.test(text)) return false;
   const bare = tidy(text);
   if (/^[-.()\s?_*]*$/.test(bare) || sayNothing(bare)) return true;
-  if (/\d/.test(bare)) return false;
   const beside = bare.replace(/[-()\s]/g, '');
   return beside.length < bare.length && bare.includes('-') && currencyNamed(beside) !== null;
 }
@@ -151,9 +151,12 @@ const UNIT_WORDS: Readonly<Record<string, Unit>> = {
   billions: '1000000000',
   mrd: '1000000000',
 };
+/** "thousands" with a point after it. */
+const LONGEST_UNIT = 10;
 
 /** The unit a word beside a number states ("m", "bn", "thousand"), or null. */
 export function unitNamed(word: string): Unit | null {
+  if (word.length > LONGEST_UNIT) return null;
   const key = word.toLowerCase().replace(/\.$/, '');
   return Object.hasOwn(UNIT_WORDS, key) ? (UNIT_WORDS[key] ?? null) : null;
 }
@@ -225,8 +228,11 @@ function besideNumber(word: string): { currency?: string; unit?: Unit } | null {
   if (unit !== null) return { unit };
   for (let cut = 1; cut < word.length; cut += 1) {
     const [left, right] = [word.slice(0, cut), word.slice(cut)];
+    const [before, after] = [unitNamed(left), unitNamed(right)];
+    // Nearly no word begins or ends with a unit, so the currencies are looked for last.
+    if (before === null && after === null) continue;
     const money = currencyNamed(left) ?? currencyNamed(right);
-    const size = currencyNamed(left) === null ? unitNamed(left) : unitNamed(right);
+    const size = currencyNamed(left) === null ? before : after;
     if (money !== null && size !== null) return { currency: money, unit: size };
   }
   return null;
@@ -914,7 +920,7 @@ function readFlag({ text, kind }: BookCell): CellReading {
 }
 
 const LONGEST_NAME = 300;
-const LONGEST_TEXT = 4000;
+export const LONGEST_TEXT = 4000;
 
 function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
   if (kind === 'error') return errorCell(text);
@@ -922,18 +928,23 @@ function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
   const line = text.trim().replace(/\s+/g, ' ');
   if (line.length > LONGEST_NAME)
     return problem('too_long', `${quoted(line)} is too long to be a name. Is it a note?`);
-  const mark = style.keepMarks === true ? null : footnoteMark(line);
-  const name = mark === null ? line : line.slice(0, line.length - mark.length).trimEnd();
-  if (mark === null || name === '') return { value: line };
-  return {
-    value: name,
-    notes: [
-      {
-        code: 'mark_dropped',
-        message: `The mark "${mark}" after "${name}" is taken for a footnote and left off the name.`,
-      },
-    ],
-  };
+  let name = line;
+  let marks = 0;
+  for (;;) {
+    const mark = style.keepMarks === true ? null : footnoteMark(name);
+    const rest = mark === null ? '' : name.slice(0, name.length - mark.length).trimEnd();
+    if (rest === '') break;
+    name = rest;
+    marks += 1;
+  }
+  if (marks === 0) return { value: line };
+  const dropped = line.slice(name.length).trim();
+  const [what, taken] =
+    marks === 1
+      ? [`The mark "${dropped}"`, 'is taken for a footnote']
+      : [`The marks "${dropped}"`, 'are taken for footnotes'];
+  const message = `${what} after "${name}" ${taken} and left off the name.`;
+  return { value: name, notes: [{ code: 'mark_dropped', message }] };
 }
 
 function readText({ text, kind }: BookCell): CellReading {

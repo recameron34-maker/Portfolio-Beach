@@ -1,4 +1,6 @@
+import { D, isCalendarDate } from '@pb/calc';
 import type { BookSheet, BookSheetChoice } from '@pb/contracts';
+import { UNSAVED_FORMULA } from './grids.js';
 import { readBookFile } from './read-file.js';
 import type { BookCell, BookFileReading, BookGrid, BookLists } from './reading.js';
 
@@ -71,6 +73,36 @@ export function gridOf(name: string, rows: readonly (readonly (string | BookCell
 
 /** A date as a workbook holds one. */
 export const dateCell = (text: string): BookCell => ({ text, kind: 'date', percent: false });
+/** A cell that holds an error, as a workbook holds one. */
+const errorCell = (text: string): BookCell => ({ text, kind: 'error', percent: false });
+/** A number in a cell that shows percentages, given as it is shown: "12.5%" holds 0.125. */
+export const shareCell = (text: string): BookCell => ({
+  text: D(text.slice(0, -1)).div(100).toFixed(),
+  kind: 'number',
+  percent: true,
+});
+const EXCEL_ERROR = /^#(?:N\/A|REF!|DIV\/0!|VALUE!|NAME\?|NULL!|NUM!)$/;
+/**
+ * A sheet drawn as lines, with a bar between two cells. A day written 2021-03-15 is a date and
+ * 12.5% a share, both as a workbook holds them, #REF! is an error, a cell that begins with "=" is
+ * a formula whose result was never saved, and \\n is a line break inside a cell.
+ */
+export const drawnSheet = (name: string, lines: string): BookGrid =>
+  gridOf(
+    name,
+    lines
+      .split('\n')
+      .slice(1, -1)
+      .map((line) =>
+        line.split('|').map((part) => {
+          const text = part.trim().replaceAll('\\n', '\n');
+          if (isCalendarDate(text)) return dateCell(text);
+          if (text.startsWith('=')) return errorCell(UNSAVED_FORMULA);
+          if (EXCEL_ERROR.test(text)) return errorCell(text);
+          return /^-?\d+(?:\.\d+)?%$/.test(text) ? shareCell(text) : text;
+        }),
+      ),
+  );
 
 /** What the reader makes of some sheets, in a book kept in dollars. */
 export const readSheets = (
@@ -121,3 +153,44 @@ export const codesOf = ({ sheets, rows }: BookFileReading): string[] => [
   ...sheets.flatMap(({ findings }) => findings.map(({ code }) => code)),
   ...rows.flatMap(({ row, findings }) => findings.map(({ code }) => `${row} ${code}`)),
 ];
+/**
+ * All that a reading says, line by line: each sheet with its columns, what was taken from around
+ * the table, what is asked, set aside, added up and said, then its rows with what is said of them.
+ * A line break inside a cell is written as \n.
+ */
+export function linesOf(reading: BookFileReading): string[] {
+  const { sheets, rows, findings } = reading;
+  const ofSheet = (sheet: BookSheet): string[] => {
+    const { name, use, kind, confidence, headerRow, scale, fixed, needs, totals, rowCount } = sheet;
+    const what = use
+      ? `${kind ?? 'nothing'}, ${confidence}, headings in row ${headerRow ?? 'none'}, times ${scale}, rows: ${rowCount}`
+      : `not read, ${confidence}`;
+    return [
+      `${name}: ${what}`,
+      ...(use ? columnLines(sheet).map((line) => `  ${line}`) : []),
+      ...fixed.map(({ field, value, from }) => `  ${field} is ${value}, from ${from}`),
+      ...needs.map(({ field, reason }) => `  asks for ${field}: ${reason}`),
+      ...skippedLines(sheet).map((line) => `  not row ${line}`),
+      ...totals.map(
+        ({ row, field, stated, added, agrees }) =>
+          `  total in row ${row}: ${field} ${stated} ${agrees ? 'agrees' : `against ${added}`}`,
+      ),
+      ...saidLines(sheet).map((line) => `  ${line}`),
+      ...rows
+        .filter((row) => row.sheet === name)
+        .flatMap((row) => [
+          ...rowLines({ ...reading, rows: [row] }).map((line) => `  row ${line}`),
+          ...saidLines(row).map((line) => `    ${line}`),
+        ]),
+    ];
+  };
+  return [...sheets.flatMap(ofSheet), ...saidLines({ findings })].map((line) =>
+    line.replace(/\n/g, '\\n'),
+  );
+}
+/** A block of lines in a test, without the indent it has there. */
+export function block(text: string): string[] {
+  const lines = text.split('\n').slice(1, -1);
+  const indent = Math.min(...lines.map((line) => line.length - line.trimStart().length));
+  return lines.map((line) => line.slice(indent));
+}

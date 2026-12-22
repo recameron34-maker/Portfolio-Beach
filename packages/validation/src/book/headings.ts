@@ -34,6 +34,7 @@ const PHRASES: readonly (readonly [RegExp, string])[] = [
   [/\bgeneral partners?\b/g, 'gp'],
   [/\blimited partners?\b/g, 'lp'],
   [/\balso known as\b/g, 'aka'],
+  [/\brec d\b/g, 'received'],
 ];
 
 /** Short forms, and forms of one word, by the word the lists below are written with. */
@@ -89,7 +90,9 @@ const SAME_WORD: Readonly<Record<string, string>> = {
 };
 
 /** Words that carry nothing between two others. One that stands alone is kept: "From", "To". */
-const FILLER = new Set('of the a an and to in for per by on at with or from is'.split(' '));
+const FILLER = new Set(
+  'of the a an and to in for per by on at with or from is vs versus'.split(' '),
+);
 
 /** A word without its plural and with one spelling for -ise and -ize. */
 function stem(word: string): string {
@@ -222,7 +225,7 @@ export function piecesOf(source: string): { word: string; inside: boolean }[] {
 const FLAG_WORDS: readonly (readonly [HeadingFlag, RegExp])[] = [
   ['earlier', /\b(?:prior|previous|prev|last) (?:quarter|qtr|period|year|month)(?: end)?\b/g],
   ['earlier', /\b(?:prior|previous|prev|py|pq)\b/g],
-  ['change', /\b(?:change|delta|variance|difference|qoq|yoy|movement)\b|\u0394|\u2206/g],
+  ['change', /\b(?:change|delta|variance|difference|qoq|yoy|movement)\b|[\u0394\u03b4\u2206]/g],
   ['entry', /\b(?:at (?:entry|acquisition|close|closing|investment)|entry)\b/g],
   [
     'forecast',
@@ -336,6 +339,7 @@ export function readHeading(source: string): Heading {
     rest = without;
   }
   let core = rest.trim() === '' ? [] : wordsOf(rest);
+  if (flags.size > 0 && core.every((word) => FILLER.has(word))) core = [];
   // "Fair value as of" once its date is taken out.
   if (period !== null && core.length > 1) core = core.filter((word) => word !== 'asof');
   return {
@@ -410,7 +414,7 @@ const IRR =
 const DEAL_TYPE =
   'deal type|investment type|transaction type|type of investment|type of deal|deal structure|transaction structure|investment structure';
 const ENTRY_DATE =
-  'investment date|entry date|date of investment|date invested|date of entry|initial investment date|original investment date|acquisition date|date acquired|date of acquisition|purchase date|closing date|deal closing|deal closing date|date closed|initial closing|initial closing date|inception date|funding date|initial funding date|first funding|first funding date|deal date|transaction date|start date|investitionsdatum|date d investissement';
+  'investment date|entry date|date of investment|date invested|date of entry|initial investment date|original investment date|acquisition date|date acquired|date of acquisition|purchase date|closing date|deal closing|deal closing date|date closed|initial closing|initial closing date|inception date|funding date|initial funding date|first funding|first funding date|deal date|transaction date|start date|investitionsdatum|einstieg|einstiegsdatum|erwerbsdatum|date d investissement|date d acquisition';
 const VINTAGE = 'vintage|vintage year|fund vintage|year of vintage|vy|fund year|jahrgang|millesime';
 
 /** The parties a record is of or with, each known by its name. */
@@ -480,7 +484,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
     ],
     entryDate: [ENTRY_DATE, 'closing|entry|date|invested|acquired'],
     exitDate: [
-      'exit date|date of exit|date exited|exited|exit|realization date|date realized|realized date|disposition date|sale date|date sold|date of sale|liquidation date|exit closing date',
+      'exit date|date of exit|date exited|exited|exit|realization date|date realized|realized date|disposition date|sale date|date sold|date of sale|liquidation date|exit closing date|ausstieg|ausstiegsdatum|date de sortie',
     ],
   },
   commitment: {
@@ -556,7 +560,7 @@ const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
       'equity|equity fair value',
     ],
     commentary: [
-      `${NOTE}|highlight|update|quarterly update|management commentary|key development|business update|quarterly commentary|performance commentary|performance update`,
+      `${NOTE}|highlight|update|quarterly update|management commentary|key development|business update|quarterly commentary|performance commentary|performance update|gp commentary|gp comment|gp update|sponsor commentary|sponsor comment|sponsor update|manager commentary|manager comment|company commentary|company update`,
       'summary|discussion|description|detail',
     ],
   },
@@ -765,7 +769,7 @@ const LEFT_OUT_EVERYWHERE: readonly (readonly [string, string])[] = [
 const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, string])[]>> = {
   deal: [
     [
-      'stage|status|deal stage|deal status|pipeline stage|pipeline status|current stage|next step|next steps|probability|likelihood',
+      'stage|status|deal stage|deal status|pipeline stage|pipeline status|current stage|current status|next step|status next step|probability|likelihood|expected closing|expected closing date|exp closing|exp closing date|target closing|target closing date|estimated closing|est closing|closing date|anticipated closing',
       'a deal\u2019s stage is set in the pipeline, step by step',
     ],
     [
@@ -775,7 +779,7 @@ const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, string])[]>
   ],
   contact: [
     [
-      'phone|phone number|telephone|mobile|mobile phone|mobile number|cell|cell phone|office phone|work phone|direct|direct line|fax|street|street address|city|state|zip|zip code|postal code|country|linkedin|linkedin url|website',
+      'phone|phone number|telephone|telephone number|tel|tel number|mobile|mobile phone|mobile number|cell|cell phone|cell number|office phone|work phone|direct|direct line|direct dial|switchboard|fax|street|street address|city|state|zip|zip code|postal code|country|linkedin|linkedin url|website',
       'the record keeps no phone numbers or addresses',
     ],
   ],
@@ -807,6 +811,9 @@ export interface HeadingMatch {
 
 type Dictionary = ReadonlyMap<string, readonly HeadingMatch[]>;
 const dictionaries = new Map<BookKind, Dictionary>();
+/** The words of a dictionary by their first letter and length, each with its first match and its place. */
+type ByStart = ReadonlyMap<string, readonly { key: string; first: HeadingMatch; place: number }[]>;
+const starts = new WeakMap<Dictionary, ByStart>();
 
 /** The words of one kind by their shared form. Built when first asked for, and kept. */
 function dictionaryOf(kind: BookKind): Dictionary {
@@ -855,19 +862,40 @@ function dictionaryOf(kind: BookKind): Dictionary {
 const LONG_ENOUGH = 6;
 const VERY_LONG = 10;
 
+const startOf = (word: string, length: number): string => `${word.charAt(0)}${length}`;
+
+/** The words of a dictionary by how they begin and how long they are. A large file has many to look for. */
+function byStart(words: Dictionary): ByStart {
+  const known = starts.get(words);
+  if (known !== undefined) return known;
+  const sorted = new Map<string, { key: string; first: HeadingMatch; place: number }[]>();
+  let place = 0;
+  for (const [key, [first]] of words) {
+    place += 1;
+    if (first === undefined) continue;
+    const start = startOf(key, key.length);
+    const here = sorted.get(start);
+    if (here === undefined) sorted.set(start, [{ key, first, place }]);
+    else here.push({ key, first, place });
+  }
+  starts.set(words, sorted);
+  return sorted;
+}
+
 /** The entry one or two letters away from a word, when all such entries mean one field. */
 function nearMatch(core: string, words: Dictionary): HeadingMatch | null {
   if (core.length < LONG_ENOUGH) return null;
   const allowed = core.length >= VERY_LONG ? 2 : 1;
-  let found: HeadingMatch | null = null;
-  for (const [key, [first]] of words) {
+  let found: { first: HeadingMatch; place: number } | null = null;
+  for (let length = core.length - allowed; length <= core.length + allowed; length += 1) {
     // The first letter must agree, so "realized" is never taken for a slip in "unrealized".
-    if (!key.startsWith(core.charAt(0)) || Math.abs(key.length - core.length) > allowed) continue;
-    if (first === undefined || editDistance(key, core) > allowed) continue;
-    if (found !== null && found.field !== first.field) return null;
-    found = first;
+    for (const { key, first, place } of byStart(words).get(startOf(core, length)) ?? []) {
+      if (editDistance(key, core, allowed) > allowed) continue;
+      if (found !== null && found.first.field !== first.field) return null;
+      if (found === null || found.place < place) found = { first, place };
+    }
   }
-  return found === null ? null : { ...found, strength: 'near' };
+  return found === null ? null : { ...found.first, strength: 'near' };
 }
 
 /** A heading's core without the words that only fill it out. */
@@ -903,13 +931,18 @@ function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
       .slice(0, 1);
   // Of a heading two rows deep, the reading that names a field for certain goes first.
   const found = known.find(([first]) => first?.strength === 'strong') ?? known[0] ?? near();
+  // "Prior quarter" or "Change" alone is of the figure in the columns beside it.
+  if (found.length === 0 && heading.core === '' && heading.period === null) {
+    const says = (['change', 'earlier'] as const).find((flag) => heading.flags.has(flag));
+    return says === undefined ? [] : [leftOut(FLAG_REASONS[says])];
+  }
   for (const flag of heading.flags) {
     // A known figure of another date, or a forecast of one, is not the figure on record.
-    if (flag !== 'local' && found.length > 0)
-      return [{ field: null, strength: 'strong', reason: FLAG_REASONS[flag] }];
+    if (flag !== 'local' && found.length > 0) return [leftOut(FLAG_REASONS[flag])];
   }
   return found;
 }
+const leftOut = (reason: string): HeadingMatch => ({ field: null, strength: 'strong', reason });
 
 let everyWord: ReadonlyMap<string, 'certain' | 'loose'> | undefined;
 

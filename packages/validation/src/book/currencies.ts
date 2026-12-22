@@ -84,12 +84,17 @@ const NAMES: Readonly<Record<string, string>> = {
   '\u20a9': 'KRW',
 };
 
+/** Longer than any name in the list, with room for spaces written twice. */
+const TOO_LONG = 30;
+
 /**
  * The currency a sign, a code or a word names, or null when the text is none of them. A dollar
  * sign alone comes back as '$', for `bookCurrencyOf` to settle.
  */
 export function currencyNamed(text: string): string | null {
-  const key = text.trim().replace(/\s+/g, ' ').toUpperCase();
+  const bare = text.trim();
+  if (bare.length > TOO_LONG) return null;
+  const key = bare.replace(/\s+/g, ' ').toUpperCase();
   if (CODES.has(key)) return key;
   return Object.hasOwn(NAMES, key) ? (NAMES[key] ?? null) : null;
 }

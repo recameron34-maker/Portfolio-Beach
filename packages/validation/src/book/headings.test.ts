@@ -127,6 +127,14 @@ describe('fieldOfHeading', () => {
       ['holding', 'Prior Quarter Fair Value', null],
       ['holding', 'Change in FV', null],
       ['holding', 'Astrology', undefined],
+      ['quarter', 'GP Commentary', 'commentary'],
+      ['quarter', 'Sponsor comments', 'commentary'],
+      ['deal', 'Rec\u2019d', 'receivedDate'],
+      ['deal', "Date rec'd", 'receivedDate'],
+      ['deal', 'Exp. close', null],
+      ['deal', 'Status / next step', null],
+      ['contact', 'Tel.', null],
+      ['contact', 'Mobile no.', null],
       ['commitment', 'Partnership', 'fund'],
       ['commitment', 'Vintage Year', 'vintage'],
       ['commitment', 'Capital Called', 'paidIn'],
@@ -216,6 +224,16 @@ describe('fieldOfHeading', () => {
       'it is of an earlier date',
     );
     expect(fieldOfHeading('deal', readHeading('Stage'))?.reason).toMatch(/step by step/);
+    // A heading that says nothing but that is told by it.
+    for (const text of ['Change', 'Variance', 'QoQ', 'Change vs. prior quarter', '\u0394 QoQ'])
+      expect(fieldOfHeading('mark', readHeading(text))?.reason, text).toBe(
+        'it is a change, worked out from other figures',
+      );
+    for (const text of ['Prior', 'Prior quarter', 'Last quarter', 'Previous'])
+      expect(fieldOfHeading('mark', readHeading(text))?.reason, text).toBe(
+        'it is of an earlier date',
+      );
+    expect(fieldOfHeading('mark', readHeading('Change of control'))).toBeNull();
   });
 });
 

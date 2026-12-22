@@ -53,6 +53,34 @@ describe('the currency of a row', () => {
     }
   });
 
+  it('is not the one another sheet has the investment in, and is asked when nothing else is said', () => {
+    const beside = (code: string, cell: string) => ({ code, sheet: 'Deal Facts', cell });
+    const unsaid = settle([
+      { row: 2, amounts: [amount('D2')], beside: beside('USD', 'E2') },
+      { row: 3, amounts: [amount('D3')], beside: beside('EUR', 'E3') },
+    ]);
+    expect(codes(unsaid)).toEqual(['USD', null]);
+    expect(unsaid.question).toBe(
+      'In row 3 cell E3 of the sheet "Deal Facts" says EUR for this investment, and nothing here says what its amounts are in.',
+    );
+    // The two agree, so nothing is assumed.
+    const same = settle([{ row: 2, amounts: [amount('D2')], beside: beside('USD', 'E2') }]);
+    expect(same.fixed).toEqual({ value: 'USD', from: 'the sheet "Deal Facts"' });
+    expect(same.findings).toEqual([]);
+
+    const heading = { named: 'USD', cell: 'D1' };
+    const stated = settle([
+      { row: 2, amounts: [amount('D2', { heading })], beside: beside('USD', 'E2') },
+      { row: 3, amounts: [amount('D3', { heading })], beside: beside('EUR', 'E3') },
+      { row: 4, amounts: [amount('D4', { heading })], beside: beside('EUR', 'E4') },
+    ]);
+    expect(codes(stated)).toEqual(['USD', 'USD', 'USD']);
+    expect(stated.question).toBeNull();
+    expect(stated.findings.map(({ severity, message }) => `${severity}: ${message}`)).toEqual([
+      'warning: The sheet "Deal Facts" says EUR for 2 rows whose amounts here are in USD. That is taken for the currency of the investment itself, and the amounts stay in USD.',
+    ]);
+  });
+
   it('is the book\u2019s dollar, or the one the file names, under a bare dollar sign', () => {
     const dollar = amount('D2', { typed: '$' });
     expect(codes(settle([{ row: 2, amounts: [dollar] }]))).toEqual(['USD']);

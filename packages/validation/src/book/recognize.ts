@@ -18,6 +18,7 @@ import {
   knownHeading,
 } from './headings.js';
 import type { HeadingMatch } from './headings.js';
+import { areOfFigures, comesBack, datedRows } from './history.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookQuestion } from './questions.js';
 import type { BookCell } from './reading.js';
@@ -58,6 +59,8 @@ export interface ColumnUse {
   stands?: (id: string) => string | null;
   /** What it would be read as if another column did not give that already. */
   second?: { field: string; strength: Strength };
+  /** It says which security a row is; 'mixed' when it does so among the names of the companies. */
+  part?: 'own' | 'mixed';
 }
 
 /** A question the rows of a sheet wait on, that is no field of its kind. */
@@ -114,6 +117,8 @@ export interface SheetContext extends TermLists {
   dates?: boolean;
   /** The figures are of funds, as the names over them or in a title tell. */
   ofFunds?: boolean;
+  /** Another sheet has the figures of investments, and this one can say more about them. */
+  schedule?: boolean;
 }
 
 /* ---- One kind at a time ---- */
@@ -406,7 +411,7 @@ class Trial {
         if (this.isOfSponsor(claim.at, claimsOf('sponsor'), texts))
           claim.rank = Math.min(claim.rank, 1.5);
     }
-    // One date on every row is the day of the figures; many are the days things happened.
+    // "Date" is the day of the figures, or the day things happened: the days themselves tell.
     for (const claim of claimsOf('asOf')) {
       if (claim.match.strength !== 'weak') continue;
       const rival = claims.find(
@@ -414,8 +419,7 @@ class Trial {
           at === claim.at && (match.field === 'entryDate' || match.field === 'commitmentDate'),
       );
       if (rival === undefined) continue;
-      const same = texts(claim.at).length <= 1;
-      claim.rank = same ? 1.9 : 2.5;
+      claim.rank = this.areOfFigures(claim.at, claims) ? 1.9 : 2.5;
     }
     // The investor of a fund is a client, or one of our vehicles when it is named like one.
     for (const claim of claimsOf('vehicle')) {
@@ -440,6 +444,23 @@ class Trial {
         if (beside && !this.isOfSponsor(claim.at, claimsOf('sponsor'), texts)) claim.rank = -0.5;
       }
     }
+  }
+
+  /** Whether the days of a column headed only "Date" are those the figures of its rows are of. */
+  private areOfFigures(at: number, claims: readonly Claim[]): boolean {
+    const beside = (...fields: string[]): number[] =>
+      claims
+        .filter((claim) => claim.at !== at && fields.includes(claim.match.field))
+        .sort((a, b) => a.rank - b.rank)
+        .map((claim) => claim.at);
+    const names = [
+      ...beside('company', 'fund', 'investmentNumber'),
+      ...beside('vehicle', 'client'),
+    ];
+    const [date = -1, ...columns] = [at, ...new Set(names)].flatMap(
+      (one) => this.table.columns[one]?.index ?? [],
+    );
+    return areOfFigures(datedRows(this.table, date, columns));
   }
 
   /** Whether the names of a column begin like those of the sponsors beside it. */
@@ -482,8 +503,11 @@ class Trial {
     const read = `${which} ${one ? 'is' : 'are'} read as`;
     const over = this.overTime(uses, open);
     const { cell } = first.column;
-    if (over === 'falls') {
-      const why = 'some amounts fall from one date to the next, and a total to date does not';
+    if (over === 'falls' || over === 'apart') {
+      const why =
+        over === 'falls'
+          ? 'some amounts fall from one date to the next, and a total to date does not'
+          : 'no row gives more than one of them, and a row of totals to date gives them all';
       const message = `${read} what moved in each period: ${why}.`;
       return [say('in_period', 'note', message, null, cell)];
     }
@@ -495,8 +519,14 @@ class Trial {
     return [say('to_date', 'warning', message, null, cell)];
   }
 
-  /** Whether some amounts of one account fall from one date to the next; null when no account has two. */
-  private overTime(uses: ColumnUse[], amounts: readonly ColumnUse[]): 'falls' | 'never' | null {
+  /**
+   * Whether some amounts of one account fall from one date to the next, or stand apart, one of them
+   * on each row; null when no account has two dates.
+   */
+  private overTime(
+    uses: ColumnUse[],
+    amounts: readonly ColumnUse[],
+  ): 'falls' | 'apart' | 'never' | null {
     const { grid, header, end, repeats } = this.table;
     const at = (...fields: string[]): number[] =>
       uses.flatMap(({ field, column }) =>
@@ -527,10 +557,16 @@ class Trial {
           said.map((amount) => amount ?? ''),
         );
     }
-    let over: 'falls' | 'never' | null = null;
+    let over: 'never' | null = null;
+    let [isApart, isTogether] = [false, false];
     for (const dates of accounts.values()) {
       const byDay = [...dates].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, said]) => said);
       if (byDay.length > 1) over ??= 'never';
+      const given = byDay.map((said) =>
+        said.flatMap((amount, i) => (amount === '' || D(amount).isZero() ? [] : i)),
+      );
+      isTogether ||= given.some((columns) => columns.length > 1);
+      isApart ||= new Set(given.flat()).size > 1;
       const falls = amounts.some((_, i) => {
         const own = byDay.flatMap((said) =>
           said[i] === undefined || said[i] === '' ? [] : said[i],
@@ -545,7 +581,7 @@ class Trial {
       });
       if (falls) return 'falls';
     }
-    return over;
+    return isApart && !isTogether ? 'apart' : over;
   }
 
   /** An amount another column of the ledger has already is not read a second time. */
@@ -730,33 +766,24 @@ export function namedKinds(
   table: GridTable,
   { titles, fileName, only }: SheetContext,
 ): BookKind | null {
-  const own = kindOfSheetName(table.name.replace(/, from row \d+$/, ''));
+  const own = kindOfSheetName(table.grid.name);
   // A second table on a sheet is what its own title says, whatever the sheet is called.
+  const isSecond = table.top > 0 || table.name !== table.grid.name;
   const names = [...titles, ...(only ? [fileName.replace(/\.[a-z]{2,5}$/i, '')] : [])];
   const fromTitles = names.map(kindOfSheetName).find((kind) => kind !== null) ?? null;
-  return table.top > 0 ? (fromTitles ?? own) : (own ?? fromTitles);
+  return isSecond ? (fromTitles ?? own) : (own ?? fromTitles);
 }
 
 /** Whether one name stands on several rows with different dates: a history, not a list. */
 function isHistory(table: GridTable, { columns }: Try): boolean {
-  const at = (...fields: string[]): number | undefined =>
-    columns.find(({ field }) => field !== null && fields.includes(field))?.column.index;
-  const name = at('company', 'fund', 'investmentNumber');
-  const vehicle = at('vehicle');
-  const date = at('asOf');
+  const at = (...fields: string[]): number[] =>
+    columns
+      .filter(({ field }) => field !== null && fields.includes(field))
+      .map(({ column }) => column.index);
+  const [name] = at('company', 'fund', 'investmentNumber');
+  const [date] = at('asOf');
   if (name === undefined || date === undefined) return false;
-  const dates = new Map<string, string>();
-  for (let row = table.header + 1; row < table.end; row += 1) {
-    const cells = table.grid.rows[row] ?? [];
-    const text = (index: number | undefined): string =>
-      index === undefined ? '' : (cells[index]?.text.trim() ?? '');
-    const [who, when] = [`${text(name)}|${text(vehicle)}`, text(date)];
-    if (text(name) === '' || when === '' || isGap(when)) continue;
-    const before = dates.get(who);
-    if (before === undefined) dates.set(who, when);
-    else if (before !== when) return true;
-  }
-  return false;
+  return comesBack(datedRows(table, date, [name, ...at('vehicle')]));
 }
 
 /** Fields of a holding that say more than what it is worth. */
@@ -808,7 +835,12 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     'holding',
     'mark',
     (holding, mark, { table, named, dates }) => {
-      if (has(holding, ...MORE_THAN_VALUE)) return 'holding';
+      const says = holding.columns.filter(({ field }) => MORE_THAN_VALUE.includes(field ?? ''));
+      // "Date" alone says no more than when, once a company comes back at another one.
+      const onlyWhen = says.every(
+        ({ field, strength }) => field === 'entryDate' && strength === 'weak',
+      );
+      if (says.length > 0 && !(onlyWhen && isHistory(table, mark))) return 'holding';
       if (dates || has(mark, 'method') || isHistory(table, mark)) return 'mark';
       if (named === 'mark' || named === 'holding') return named;
       if (!has(holding, 'company')) return 'mark';
@@ -859,8 +891,12 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     'fund',
     'vehicle',
     (fund, vehicle, { named }) => {
+      const strengthOf = ({ columns }: Try, name: string): Strength | null =>
+        columns.find(({ field }) => field === name)?.strength ?? null;
+      const isCalledSo = strengthOf(vehicle, 'vehicle') === 'strong';
+      if (named === 'vehicle' || (isCalledSo && strengthOf(fund, 'fund') === 'weak'))
+        return 'vehicle';
       if (has(fund, 'sponsor', 'sizeTarget', 'sizeHardCap', 'sizeFinal')) return 'fund';
-      if (named === 'vehicle') return 'vehicle';
       const type = vehicle.columns.find(({ field }) => field === 'vehicleType');
       if (has(fund, 'strategy'))
         return type?.strength === 'strong' && type.bears === true ? 'ask' : 'fund';
@@ -918,13 +954,18 @@ const DETAILS = [
 ];
 
 /** Whether a table lists investments with facts about them and no figure at all. */
-function isDetails(holding: Try, best: Try | undefined): boolean {
+function isDetails(holding: Try, best: Try | undefined, schedule: boolean): boolean {
   if (!has(holding, 'company', 'investmentNumber') || holding.possible) return false;
   const says = DETAILS.filter((field) => has(holding, field)).length;
-  if (says < 2 || !has(holding, 'vehicle', 'dealType', 'entryDate')) return false;
+  // Beside the schedule one fact of the investment is enough: a list of companies has no place for it.
+  if (says < (schedule ? 1 : 2) || !has(holding, 'vehicle', 'dealType', 'entryDate')) return false;
+  const isPlain = holding.columns.some(
+    ({ field, strength }) => DETAILS.includes(field ?? '') && strength !== 'weak',
+  );
   // What it lacks is known: the figures and their day. Neither counts against it here.
   const score = holding.score + NOT_THERE * holding.missing.length;
-  return best === undefined || score > best.score;
+  if (best === undefined || score > best.score) return true;
+  return schedule && isPlain && best.kind === 'company' && score === best.score;
 }
 
 /** What a table adds its figures up by, when it has no line for an investment: "vehicle". */
@@ -987,11 +1028,11 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     finding,
   });
   if (isPivot(table)) return nothing('sure', say('no_records', 'note', IS_PIVOT));
-  const reason = noRecordsReason(table.name);
+  const reason = noRecordsReason(table.grid.name);
   if (reason !== null && (best === undefined || best.score < NAMED_SO * 3))
     return nothing('sure', say('no_records', 'note', reason));
   const holding = tries.find(({ kind }) => kind === 'holding');
-  if (!dates && holding !== undefined && isDetails(holding, best))
+  if (!dates && holding !== undefined && isDetails(holding, best, context.schedule === true))
     return taken(holding, { confidence: 'likely', details: true });
   if (best === undefined) {
     const by = holding === undefined ? null : addedUpBy(holding);

@@ -407,6 +407,8 @@ export interface OpenWorkbook {
   sheetElements: readonly XmlElement[];
   /** Whether the workbook counts its day numbers from 1904 (`workbookPr date1904`); from 1900 otherwise. */
   date1904: boolean;
+  /** Whether it asks for every formula to be worked out when it is opened, as a program that works none out does. */
+  awaitsResults: boolean;
   /** The name of a listed sheet and the root of its part; refuses a sheet the workbook does not place. */
   openSheet: (element: XmlElement) => Promise<{ name: string; root: XmlElement }>;
   limits: ReadLimits;
@@ -465,6 +467,9 @@ export async function openWorkbook(
   const properties = firstChild(workbook, 'workbookPr');
   const dateSystem = properties ? attribute(properties, 'date1904') : undefined;
   const date1904 = dateSystem === '1' || dateSystem === 'true';
+  const calculation = firstChild(workbook, 'calcPr');
+  const onLoad = calculation ? attribute(calculation, 'fullCalcOnLoad') : undefined;
+  const awaitsResults = onLoad === '1' || onLoad === 'true';
   const baseDir = dirOf(workbookPath);
   const relationshipsPath = relationshipsPathOf(workbookPath);
   const relationships = await relationshipsOf(relationshipsPath);
@@ -500,7 +505,7 @@ export async function openWorkbook(
       );
     return { name, root };
   };
-  return { readPart, baseDir, related, sheetElements, date1904, openSheet, limits };
+  return { readPart, baseDir, related, sheetElements, date1904, awaitsResults, openSheet, limits };
 }
 
 /**

@@ -181,7 +181,7 @@ describe('a column filled on some rows only', () => {
     expect(sheetOf(reading).needs).toEqual([]);
     const [, , last] = reading.rows;
     expect(last === undefined ? [] : saidLines(last)).toEqual([
-      'error E4: As of is missing. Cell E4 is empty.',
+      'error E4: As-of date is missing. Cell E4 is empty.',
     ]);
   });
 });
@@ -235,6 +235,24 @@ describe('a capital account over several dates', () => {
     ]);
     expect(columnLines(sheetOf(chosen))[2]).toBe('C Contributions: contributionsInPeriod');
     expect(codesOf(chosen)).not.toContain('to_date');
+  });
+
+  it('takes amounts that are never beside each other for what moved', () => {
+    const reading = readSheets(
+      gridOf('Capital accounts', [
+        ['Fund', 'As of', 'Contributions', 'Distributions', 'NAV'],
+        ['Example Growth Partners III', '2026-03-31', '5000000', '', '9000000'],
+        ['Example Growth Partners III', '2026-06-30', '', '2000000', '7500000'],
+        ['Example Growth Partners III', '2026-09-30', '6000000', '', '13500000'],
+      ]),
+    );
+    expect(columnLines(sheetOf(reading)).slice(2, 4)).toEqual([
+      'C Contributions: contributionsInPeriod',
+      'D Distributions: distributionsInPeriod',
+    ]);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'note C1: "Contributions" and "Distributions" are read as what moved in each period: no row gives more than one of them, and a row of totals to date gives them all.',
+    );
   });
 
   it('says nothing of it for one date', () => {
@@ -328,6 +346,51 @@ describe('"Fund" beside the companies', () => {
       ]),
     );
     expect(columnLines(sheetOf(reading))[1]).toBe('B Fund: fund');
+  });
+});
+
+describe('a currency column beside amounts in two currencies', () => {
+  const HEAD = ['Fund', 'Vintage', 'Ccy', 'Commitment (local)', 'Commitment (USD)', 'NAV (USD)'];
+  const rows = [
+    ['Example Buyout Fund VII', '2021', 'USD', '40000000', '40000000', '26400000'],
+    ['Example Mid-Market Fund II', '2022', 'EUR', '20000000', '21600000', '11900000'],
+  ];
+
+  it('is the currency of the local amounts, and that is said', () => {
+    const reading = readSheets(gridOf('Commitments at 2026-06-30', [HEAD, ...rows]));
+    const sheet = sheetOf(reading);
+    expect(sheet.needs.map(({ field }) => field)).toEqual(['vehicle']);
+    expect(reading.rows.map(({ values }) => [values.committed, values.currency])).toEqual([
+      ['40000000.00', 'USD'],
+      ['21600000.00', 'USD'],
+    ]);
+    expect(saidLines(sheet)).toContain(
+      'warning C1: Column C, "Ccy", says EUR in 1 row. That is taken for the currency of column D, "Commitment (local)", which is not read: the amounts read are in USD, as their headings say.',
+    );
+  });
+
+  it('is asked about when no column is of the local amounts', () => {
+    const without = (row: readonly string[]): string[] => row.filter((_, i) => i !== 3);
+    const reading = readSheets(
+      gridOf('Commitments at 2026-06-30', [without(HEAD), ...rows.map(without)]),
+    );
+    expect(sheetOf(reading).needs.map(({ field }) => field)).toEqual(['vehicle', 'currency']);
+  });
+});
+
+describe('an amount a list can do without', () => {
+  it('does not hold the row when it cannot be read', () => {
+    const reading = readSheets(
+      gridOf('Pipeline', [
+        ['Deal', 'Sponsor', 'Date received', 'Target commitment ($m)'],
+        ['Project Cedar', 'Example Partners', '2026-11-03', '10-15'],
+      ]),
+    );
+    const [row] = reading.rows;
+    expect(row?.values.targetCommitment).toBeNull();
+    expect(row?.findings.map(({ severity, code }) => [severity, code])).toEqual([
+      ['warning', 'not_amount'],
+    ]);
   });
 });
 

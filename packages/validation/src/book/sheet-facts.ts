@@ -191,11 +191,19 @@ function readAround(
       } else lines.push({ text: cell.text, from, cell: at, where });
     }
   }
-  const sheet = table.grid.name;
-  lines.push({ text: sheet, from: 'the name of the sheet', cell: null, where: 'sheet' });
-  const file = fileName.replace(/\.[a-z]{2,5}$/i, '');
-  lines.push({ text: file, from: 'the name of the file', cell: null, where: 'file' });
+  for (const named of tabAndFile(table, fileName)) lines.push({ ...named, cell: null });
   return { pairs, lines };
+}
+
+/** What a tab and a file are called. The one sheet of a text file has no name but the file's. */
+export function tabAndFile(
+  { grid }: GridTable,
+  fileName: string,
+): { text: string; from: string; where: 'sheet' | 'file' }[] {
+  const text = fileName.replace(/\.[a-z]{2,5}$/i, '');
+  const file = { text, from: 'the name of the file', where: 'file' } as const;
+  if (grid.name === text) return [file];
+  return [{ text: grid.name, from: 'the name of the sheet', where: 'sheet' }, file];
 }
 
 /** The lines of text over a table, for telling what it holds. */
@@ -338,7 +346,8 @@ const WHAT_IT_IS = new Set(
     'contribution and distribution|call|call and distribution|notice|quarterly figures|key figures|' +
     'analysis|model|master|final|draft|copy|confidential|private and confidential|' +
     'strictly private and confidential|unaudited|audited|estimated|preliminary|internal use only|' +
-    'for internal use only|all|total|the|our|sheet|tab|table'
+    'for internal use only|all|total|the|our|sheet|tab|table|beteiligung|beteiligungen|portfoliobericht|' +
+    'ubersicht|aufstellung|kapitalkonto|participation|portefeuille|releve'
   )
     .split('|')
     .map(headingKey),
@@ -349,7 +358,10 @@ const ENDS_A_NAME = new Set(['holding', 'investment']);
 const VERSION = /^(?:v\d+(?:\.\d+)*|\(\d+\)|(?:sheet|tab|table|book)\d+)$/i;
 const JOINS = /^(?:of|for|by|in|at|and|&)$/i;
 const LEADS_TO_DAY =
-  /^(?:as|of|at|for|the|on|per|dated|to|from|through|quarter|period|year|months?|half|ended|ending|end|-|stand|zum|vom|bis|au|du)$/i;
+  /^(?:as|of|at|for|the|on|last|per|dated|to|from|through|quarter|period|year|months?|half|ended|ending|end|-|stand|zum|vom|bis|au|du)$/i;
+/** How a title says when a file was made, and by whom. */
+const MADE =
+  /^(?:(?:last |date )?(?:printed|prepared|created|updated|generated|exported|downloaded|extracted|refreshed|reviewed|approved|saved)|(?:report )?run)\b/i;
 const LONGEST_NAME = 80;
 const MOST_WORDS = 9;
 
@@ -362,8 +374,12 @@ function namesIn(line: Line): string[] {
     const [start, end] = placeOf(text, date.split(' '));
     if (start < 0) continue;
     const before = text.slice(0, start).split(' ');
-    while (before.length > 0 && LEADS_TO_DAY.test(unmarked(before.at(-1) ?? '', ',(') || 'of'))
+    for (;;) {
+      const last = before.at(-1);
+      const word = unmarked(last ?? '', ',(') || 'of';
+      if (last === undefined || !(LEADS_TO_DAY.test(word) || MADE.test(word))) break;
       before.pop();
+    }
     text = `${before.join(' ')} - ${text.slice(end)}`;
   }
   return text
@@ -372,6 +388,9 @@ function namesIn(line: Line): string[] {
     .filter(
       (part) =>
         /\p{L}{2}/u.test(part) &&
+        // A title that names somebody has a capital in it; a tab or a file may do without.
+        (line.where !== 'title' || /\p{Lu}|\p{Lo}/u.test(part)) &&
+        !MADE.test(part) &&
         part.length <= LONGEST_NAME &&
         part.split(/\s+/).length <= MOST_WORDS &&
         measureOf(part) === null &&

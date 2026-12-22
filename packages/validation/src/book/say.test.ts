@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { counted, listed, moneyWords, spans } from './say.js';
+import { counted, inSentence, listed, moneyWords, spans } from './say.js';
 
 describe('lists in a sentence', () => {
   it('joins words', () => {
@@ -19,6 +19,13 @@ describe('lists in a sentence', () => {
     expect(moneyWords('5600100.00')).toBe('5,600,100.00');
     expect(moneyWords('-1234.5')).toBe('-1,234.5');
     expect(moneyWords('999')).toBe('999');
+  });
+
+  it('writes a label as the middle of a sentence has it', () => {
+    expect(inSentence('Stated IRR')).toBe('stated IRR');
+    expect(inSentence('EBITDA, last twelve months')).toBe('EBITDA, last twelve months');
+    // "Read as the as of" is no sentence.
+    expect(inSentence('As of')).toBe('as-of date');
   });
 
   it('counts', () => {

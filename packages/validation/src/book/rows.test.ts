@@ -134,6 +134,14 @@ describe('rows that are no record', () => {
     // The last one adds up to nothing, so it stays a row, and says it has no name.
     expect(records(found).map(([row]) => row)).toEqual([2, 3, 5, 6]);
     expect(skipped(found)).toEqual([[4, 'It adds up the rows above it, without saying so.']]);
+    // A multiple beside the sums is worked out like them.
+    const withMultiple = sorted([
+      ['Company', 'Cost', 'Fair value', 'MOIC'],
+      ['Trial Cedar', '100', '150', '1.5'],
+      ['Trial Oak', '200', '250', '1.25'],
+      ['', '300', '400', '1.33'],
+    ]);
+    expect(skipped(withMultiple)).toEqual(skipped(found));
   });
 
   it('are totals wherever the word stands and whatever is written with it', () => {
@@ -190,6 +198,54 @@ describe('rows that are no record', () => {
       [3, 'Its status is "Superseded".'],
       [4, 'Its status is "Void".'],
     ]);
+  });
+});
+
+describe('what stands beside the investments of a schedule', () => {
+  it('is set aside: the cash, the other assets and all of it together', () => {
+    const lines = [
+      'Cash and cash equivalents',
+      'Cash at bank',
+      'Other assets, net of liabilities',
+      'Liabilities in excess of other assets',
+      'Receivables',
+      'Net Assets',
+      'Net asset value',
+      'Partners\u2019 capital',
+    ];
+    const found = sorted([
+      HEAD,
+      ['Trial Cedar', 'Software', '100', '150'],
+      ['Total investments', '', '100', '150'],
+      ...lines.map((line) => [line, '', '', '10']),
+    ]);
+    expect(records(found)).toEqual([[2, {}]]);
+    const reason = 'It is cash, another asset or the net assets of the vehicle, and no investment.';
+    expect(skipped(found).slice(1)).toEqual(lines.map((_, i) => [i + 4, reason]));
+  });
+
+  it('is told from a company whose name has such a word in it', () => {
+    const found = sorted([
+      HEAD,
+      ['Cash Logistics Group', 'Software', '100', '150'],
+      ['Capital Assets', 'Financials', '50', '60'],
+      ['Net Zero Assets Ltd', '', '20', '30'],
+    ]);
+    expect(records(found).map(([row]) => row)).toEqual([2, 3, 4]);
+  });
+});
+
+describe('a line that counts the rows', () => {
+  it('is set aside', () => {
+    const list: Rows = [
+      ['Sponsor', 'Tier', 'Region'],
+      ['Example Partners', 'Core', 'US'],
+      ['Sample Capital', 'Watch', 'Europe'],
+      ['2 managers'],
+    ];
+    const found = sorted(list, { kind: 'sponsor' });
+    expect(skipped(found)).toEqual([[4, 'It counts the rows.']]);
+    expect(found.findings).toEqual([]);
   });
 });
 
@@ -272,6 +328,42 @@ describe('a name alone over a group', () => {
     ]);
   });
 
+  it('is not asked about when it says how far the rows under it are', () => {
+    const pipeline = sorted(
+      [
+        ['Deal', 'Sponsor', 'Date received'],
+        ['Active'],
+        ['Project Cedar', 'Example Partners', '2026-11-03'],
+        ['On hold:'],
+        ['Project Oak', 'Example Partners', '2026-11-20'],
+        ['Passed (1)'],
+        ['Project Elm', 'Example Partners', '2026-11-21'],
+      ],
+      { kind: 'deal' },
+    );
+    expect(pipeline.unnamed).toEqual([]);
+    expect(skipped(pipeline)).toEqual(
+      [2, 4, 6].map((row) => [
+        row,
+        'It is a heading over the rows under it, and says how far they are, not what they are of.',
+      ]),
+    );
+    const track = sorted([
+      HEAD,
+      ['Fully Realized Investments'],
+      ['Trial Cedar', 'Software', '100', '0'],
+      ['Unrealized'],
+      ['Trial Birch', 'Software', '100', '150'],
+    ]);
+    expect([track.unnamed, records(track)]).toEqual([
+      [],
+      [
+        [3, {}],
+        [5, {}],
+      ],
+    ]);
+  });
+
   it('names what a ledger without names is of', () => {
     const found = sorted(
       [
@@ -320,6 +412,35 @@ describe('a name given once for several rows', () => {
     const found = sorted(ledger, { kind: 'cash_flow' });
     expect(carried(found)).toEqual([undefined, 'A2', 'A2', undefined, 'A5']);
     expect(found.findings.map(({ code }) => code)).toEqual(['carried_down']);
+  });
+
+  it('is read for one blank cell too when a row cannot do without the name', () => {
+    const people: Rows = [
+      ['Firm', 'Name', 'Email'],
+      ['Example Partners', 'Ana Probe', 'ana@example.com'],
+      ['', 'Ben Probe', 'ben@example.com'],
+      ['Sample Capital', 'Cleo Probe', 'cleo@example.com'],
+      ['Trial Equity', 'Dan Probe', 'dan@example.com'],
+    ];
+    const found = sorted(people, { kind: 'contact' });
+    expect(carried(found)).toEqual([undefined, 'A2', undefined, undefined]);
+    expect(found.findings.map(({ severity, message }) => [severity, message])).toEqual([
+      [
+        'warning',
+        'Column A gives a sponsor once over the rows it is for: the blank cell in row 3 is read as the one above it. Check that this is right.',
+      ],
+    ]);
+    // Money is not put under a name on so little: the row is held until it says whose it is.
+    const holdings = sorted([
+      ['Vehicle', 'Company', 'Cost'],
+      ['Sample Beach I', 'Trial Cedar', '100'],
+      ['Sample Beach II', 'Trial Oak', '200'],
+      ['', 'Trial Elm', '300'],
+    ]);
+    expect(carried(holdings)).toEqual([undefined, undefined, undefined]);
+    // Where a name is written twice in turn, a blank is a gap.
+    const twice = people.map((row, i) => (i === 4 ? ['Sample Capital', ...row.slice(1)] : row));
+    expect(carried(sorted(twice, { kind: 'contact' }))).toEqual(Array(4).fill(undefined));
   });
 
   it('is read under a merged cell, and nowhere else', () => {

@@ -1,0 +1,374 @@
+import { describe, expect, it } from 'vitest';
+import { gridOfLines, SENT_EXPLAINS, SENT_SHEETS } from './entry-workbook.sent.js';
+import {
+  codesOf,
+  dateCell,
+  gridOf,
+  readSheets,
+  rowLines,
+  saidLines,
+  sheetOf,
+  skippedLines,
+} from './fixtures.js';
+import { bookField } from './kinds.js';
+import { positionsOf } from './positions.js';
+import type { Filled, PositionLine } from './positions.js';
+import type { BookFileReading } from './reading.js';
+import { isSecurity, withoutSecurity } from './securities.js';
+
+/*
+ * A schedule that goes by security, or by purchase: several lines for one position (decision
+ * 0041, D7). The record keeps a position by company, so its lines are added up, and said to be.
+ */
+
+const TITLES = [
+  ['Sample Beach Co-Invest I, L.P.'],
+  ['Schedule of investments, September 30, 2026'],
+];
+const AROUND = 'asOf 2026-09-30, vehicle Sample Beach Co-Invest I, L.P., currency USD';
+const rowSays = ({ rows }: BookFileReading): string[] =>
+  rows.flatMap(({ row, findings }) => saidLines({ findings }).map((line) => `${row} ${line}`));
+
+describe('the name of a security', () => {
+  it('is told from the name of a company', () => {
+    for (const name of [
+      'Common',
+      'Class A Common Stock',
+      'Series B Preferred Stock',
+      'Series B',
+      'Common Units',
+      'LLC interests',
+      'Warrants, expiring 2030',
+      '8.0% Convertible Note, due 6/30/2028',
+      'First lien term loan',
+      'Preferred equity',
+      'Shareholder loan',
+      'Follow-on',
+    ])
+      expect(isSecurity(name), name).toBe(true);
+    for (const name of [
+      'Trial Cedar Holdings',
+      'Common Sense Software',
+      'Preferred Care Group',
+      'Trial Equity Partners III',
+      'Example Growth, L.P.',
+      'Class Act Foods',
+      'Term',
+      '12',
+      '',
+    ])
+      expect(isSecurity(name), name).toBe(false);
+  });
+
+  it('is cut off a company behind a mark, and nothing else is', () => {
+    const cut = (text: string): string | null => {
+      const found = withoutSecurity(text);
+      return found === null ? null : `${found.name} | ${found.security}`;
+    };
+    expect(cut('Trial Cedar Holdings, Inc. - Class A Common Stock')).toBe(
+      'Trial Cedar Holdings, Inc. | Class A Common Stock',
+    );
+    expect(cut('Trial Cedar Holdings (Series B Preferred)')).toBe(
+      'Trial Cedar Holdings | Series B Preferred',
+    );
+    expect(cut('Trial Oak, LLC, 8% Note, due 2028')).toBe('Trial Oak, LLC | 8% Note, due 2028');
+    expect(cut('Trial Oak Group: follow-on')).toBe('Trial Oak Group | follow-on');
+    expect(cut('Trial Oak, LLC')).toBeNull();
+    expect(cut('Trial Oak (formerly Trial Elm)')).toBeNull();
+    expect(cut('Common Stock')).toBeNull();
+  });
+});
+
+describe('a schedule by security', () => {
+  it('has the company over its securities', () => {
+    const reading = readSheets(
+      gridOf('SOI', [
+        ...TITLES,
+        ['Investment', 'Shares / Par', 'Cost', 'Fair Value'],
+        ['Trial Cedar Holdings'],
+        ['Class A Common Stock', '1,250,000', '9,000,000', '14,000,000'],
+        ['Series B Preferred Stock', '350,000', '3,500,000', '4,750,000'],
+        ['Total Trial Cedar Holdings', '', '12,500,000', '18,750,000'],
+        ['Trial Oak Group'],
+        ['Common Units', '10,000', '10,000,000', '12,500,000'],
+        ['8.0% Convertible Note, due 6/30/2028', '2,000,000', '2,000,000', '2,000,000'],
+        ['Trial Birch Group', '100', '7,000,000', '6,250,000'],
+        ['Total investments', '', '31,500,000', '39,500,000'],
+      ]),
+    );
+    const sheet = sheetOf(reading);
+    expect(sheet.needs).toEqual([]);
+    expect(rowLines(reading)).toEqual([
+      `5 holding: company Trial Cedar Holdings A4, cost 12500000.00 C5:C6, value 18750000.00 D5:D6, ${AROUND}`,
+      `9 holding: company Trial Oak Group A8, cost 12000000.00 C9:C10, value 14500000.00 D9:D10, ${AROUND}`,
+      `11 holding: company Trial Birch Group A11, cost 7000000.00 C11, value 6250000.00 D11, ${AROUND}`,
+    ]);
+    expect(rowSays(reading)).toEqual([
+      '5 note: Rows 5 and 6 are added up as one position: "Class A Common Stock" and "Series B Preferred Stock".',
+      '9 note: Rows 9 and 10 are added up as one position: "Common Units" and "8.0% Convertible Note, due 6/30/2028".',
+    ]);
+    expect(skippedLines(sheet)).toEqual([
+      '1: It stands over the table.',
+      '2: It stands over the table.',
+      '4: It is the heading of the rows under it, and gives their company.',
+      '6: It is another line of the position on row 5, and is added to it.',
+      '7: It is a total of other rows.',
+      '8: It is the heading of the rows under it, and gives their company.',
+      '10: It is another line of the position on row 9, and is added to it.',
+      '12: It is a total of other rows.',
+    ]);
+    expect(sheet.totals.every(({ agrees }) => agrees)).toBe(true);
+    expect(sheet.rowCount).toBe(3);
+    expect(saidLines(sheet)).toContain(
+      'note A3: Column A, "Investment", names the securities under each company, and the rows of one company are added up.',
+    );
+  });
+
+  it('has the company once, on the first of its lines', () => {
+    const reading = readSheets(
+      gridOf('SOI by security', [
+        ...TITLES,
+        ['Portfolio Company', 'Sponsor', 'Security', 'Cost', 'Fair Value'],
+        ['Trial Cedar Holdings', 'Example Partners', 'Class A Common', '9,000,000', '14,000,000'],
+        ['', '', 'Series B Preferred', '3,500,000', '4,750,000'],
+        ['Trial Oak Group', 'Sample Capital', 'Common Units', '10,000,000', '12,500,000'],
+        ['Trial Birch Group', 'Sample Capital', 'Common Units', '7,000,000', '6,250,000'],
+        ['Total', '', '', '29,500,000', '37,500,000'],
+      ]),
+    );
+    expect(rowLines(reading)).toEqual([
+      `4 holding: company Trial Cedar Holdings A4, sponsor Example Partners B4, cost 12500000.00 D4:D5, value 18750000.00 E4:E5, ${AROUND}`,
+      `6 holding: company Trial Oak Group A6, sponsor Sample Capital B6, cost 10000000.00 D6, value 12500000.00 E6, ${AROUND}`,
+      `7 holding: company Trial Birch Group A7, sponsor Sample Capital B7, cost 7000000.00 D7, value 6250000.00 E7, ${AROUND}`,
+    ]);
+    const said = saidLines(sheetOf(reading));
+    for (const line of [
+      'note C3: Column C, "Security", is not read: it says which security each row is, and the rows of one company are added up.',
+      'note: Column A gives a company once over its securities: a blank cell is read as the one above it.',
+    ])
+      expect(said).toContain(line);
+  });
+
+  it('has the company on every line, and other vehicles stay apart', () => {
+    const day = dateCell('2026-09-30');
+    const [first, later] = [dateCell('2021-03-15'), dateCell('2022-07-01')];
+    const reading = readSheets(
+      gridOf('Holdings', [
+        [
+          'Company',
+          'Vehicle',
+          'Security',
+          'Investment date',
+          'Cost',
+          'Fair value',
+          'MOIC',
+          'As of',
+        ],
+        ['Trial Cedar', 'Sample Beach I', 'Preferred', later, '3500000', '4750000', '1.36', day],
+        ['Trial Cedar', 'Sample Beach II', 'Common', later, '3500000', '4750000', '1.36', day],
+        ['Trial Cedar', 'Sample Beach I', 'Common', first, '9000000', '14000000', '1.56', day],
+      ]),
+    );
+    expect(rowLines(reading)).toEqual([
+      '2 holding: company Trial Cedar A2, vehicle Sample Beach I B2, entryDate 2021-03-15 D4, cost 12500000.00 E2, E4, value 18750000.00 F2, F4, statedMultiple none, asOf 2026-09-30 H2, currency USD',
+      '3 holding: company Trial Cedar A3, vehicle Sample Beach II B3, entryDate 2022-07-01 D3, cost 3500000.00 E3, value 4750000.00 F3, statedMultiple 1.36 G3, asOf 2026-09-30 H3, currency USD',
+    ]);
+    expect(rowSays(reading)).toEqual([
+      '2 note: Rows 2 and 4 are added up as one position: "Preferred" and "Common".',
+      '2 note: The stated multiple is given line by line, so none is read for the position.',
+    ]);
+  });
+
+  it('can have a line for the company with its securities under it', () => {
+    const rows = (cost: string): string[][] => [
+      ...TITLES,
+      ['Investment', 'Cost', 'Fair Value'],
+      ['Trial Cedar Holdings', cost, '18,750,000'],
+      ['Class A Common Stock', '9,000,000', '14,000,000'],
+      ['Series B Preferred Stock', '3,500,000', '4,750,000'],
+      ['Trial Oak Group', '10,000,000', '12,500,000'],
+      ['Common Units', '10,000,000', '12,500,000'],
+    ];
+    const reading = readSheets(gridOf('SOI', rows('12,500,000')));
+    const oak = `7 holding: company Trial Oak Group A7, cost 10000000.00 B7, value 12500000.00 C7, ${AROUND}`;
+    expect(rowLines(reading)).toEqual([
+      `4 holding: company Trial Cedar Holdings A4, cost 12500000.00 B4, value 18750000.00 C4, ${AROUND}`,
+      oak,
+    ]);
+    expect(rowSays(reading)).toEqual([]);
+    expect(skippedLines(sheetOf(reading)).slice(2)).toEqual([
+      '5: It is one security of the position on row 4, which has it added up already.',
+      '6: It is one security of the position on row 4, which has it added up already.',
+      '8: It is one security of the position on row 7, which has it added up already.',
+    ]);
+
+    // A line that does not add up holds the position until one of the two is left out.
+    const wrong = gridOf('SOI', rows('12,000,000'));
+    expect(rowSays(readSheets(wrong))).toEqual([
+      '4 error B4: Row 4 gives a cost of 12,000,000.00, and its securities on rows 5 and 6 add up to 12,500,000.00. Leave out row 4 or the rows under it, whichever is wrong.',
+    ]);
+    const without = (...leaveOut: number[]): string | undefined =>
+      rowLines(readSheets(wrong, [{ sheet: 'SOI', use: true, leaveOut }]))[0];
+    expect(without(4)).toBe(
+      `5 holding: company Trial Cedar Holdings A4, cost 12500000.00 B5:B6, value 18750000.00 C5:C6, ${AROUND}`,
+    );
+    expect(without(5, 6)).toBe(
+      `4 holding: company Trial Cedar Holdings A4, cost 12000000.00 B4, value 18750000.00 C4, ${AROUND}`,
+    );
+  });
+
+  it('can have the security behind the name of the company', () => {
+    const reading = readSheets(
+      gridOf('Holdings', [
+        ...TITLES,
+        ['Company', 'Cost', 'Fair Value'],
+        ['Trial Cedar Holdings, Inc. - Common Stock', '9,000,000', '14,000,000'],
+        ['Trial Cedar Holdings, Inc. - Series B Preferred', '3,500,000', '4,750,000'],
+        ['Trial Oak Group', '10,000,000', '12,500,000'],
+      ]),
+    );
+    expect(rowLines(reading)).toEqual([
+      `4 holding: company Trial Cedar Holdings, Inc. A4, cost 12500000.00 B4:B5, value 18750000.00 C4:C5, ${AROUND}`,
+      `6 holding: company Trial Oak Group A6, cost 10000000.00 B6, value 12500000.00 C6, ${AROUND}`,
+    ]);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'note: Column A: The words "Common Stock" after "Trial Cedar Holdings, Inc." say which security it is, and are left off the name. 1 more cell is like it.',
+    );
+  });
+});
+
+describe('the lines of one position', () => {
+  const HEADINGS = [
+    'Company',
+    'Vehicle',
+    'Security',
+    'Investment date',
+    'Cost',
+    'Fair value',
+    'As of',
+  ];
+  const day = dateCell('2026-09-30');
+  const line = (
+    security: string,
+    date: string,
+    cost: string,
+    value: string,
+    vehicle = 'Sample Beach I',
+  ) => ['Trial Cedar', vehicle, security, date === '' ? '' : dateCell(date), cost, value, day];
+
+  it('can be purchases at different dates, and that is worth a look', () => {
+    const reading = readSheets(
+      gridOf('Holdings', [
+        HEADINGS,
+        line('', '2021-03-15', '9000000', '14000000'),
+        line('', '2022-07-01', '3500000', '4750000'),
+      ]),
+    );
+    expect(rowLines(reading)).toEqual([
+      '2 holding: company Trial Cedar A2, vehicle Sample Beach I B2, entryDate 2021-03-15 D2, cost 12500000.00 E2:E3, value 18750000.00 F2:F3, asOf 2026-09-30 G2, currency USD',
+    ]);
+    expect(rowSays(reading)).toEqual([
+      '2 warning: Rows 2 and 3 are added up as one position, because they give two investment dates: 2021-03-15 and 2022-07-01. Leave one out if it is not a purchase of its own.',
+    ]);
+  });
+
+  it('are left as they are when nothing tells them apart', () => {
+    const reading = readSheets(
+      gridOf('Holdings', [
+        HEADINGS,
+        line('Common', '2021-03-15', '9000000', '14000000'),
+        line('Common', '2021-03-15', '3500000', '4750000'),
+      ]),
+    );
+    expect(reading.rows.map(({ row }) => row)).toEqual([2, 3]);
+    expect(rowSays(reading)).toEqual([]);
+  });
+
+  it('say what one of them lacks, and are not added up across currencies', () => {
+    const lacking = readSheets(
+      gridOf('Holdings', [
+        HEADINGS,
+        line('Common', '2021-03-15', '9000000', '14000000'),
+        line('Warrants', '', '', '250000'),
+      ]),
+    );
+    expect(rowLines(lacking)).toEqual([
+      '2 holding: company Trial Cedar A2, vehicle Sample Beach I B2, entryDate 2021-03-15 D2, cost 9000000.00 E2, value 14250000.00 F2:F3, asOf 2026-09-30 G2, currency USD',
+    ]);
+    expect(rowSays(lacking)).toEqual([
+      '2 note: Rows 2 and 3 are added up as one position: "Common" and "Warrants".',
+      '2 warning E3: Row 3 gives no cost, so the cost added up is without it.',
+    ]);
+
+    const apart = readSheets(
+      gridOf('Holdings', [
+        HEADINGS,
+        line('Common', '2021-03-15', '$9,000,000', '$14,000,000'),
+        line('Warrants', '', '€100,000', '€250,000'),
+      ]),
+    );
+    expect(apart.rows.map(({ row, values }) => [row, values.currency])).toEqual([
+      [2, 'USD'],
+      [3, 'EUR'],
+    ]);
+    const said =
+      'Rows 2 and 3 are lines of one position in USD and EUR, so they cannot be added up. Give the position on one row, in one currency.';
+    expect(rowSays(apart)).toEqual([`2 error: ${said}`, `3 error: ${said}`]);
+  });
+
+  it('go with the first position they agree with, whatever its day', () => {
+    const lines = [
+      ['Sample Beach I', '2026-06-30', 'Common'],
+      ['Sample Beach II', '2026-09-30', 'Common'],
+      ['Sample Beach II', '2026-06-30', 'Common'],
+      ['Sample Beach II', null, 'Warrants'],
+      ['Sample Beach II', '2026-06-30', 'Warrants'],
+    ].map(([vehicle = null, asOf = null, part = null], i): PositionLine => {
+      const says = Object.entries({ company: 'Trial Cedar', vehicle, asOf, value: '100.00' });
+      const values = says.flatMap(([key, value]): [string, Filled][] => {
+        const field = bookField('holding', key);
+        return field === undefined ? [] : [[key, { field, value, cell: null }]];
+      });
+      return { row: i + 1, values: new Map(values), findings: [], part };
+    });
+    const { lines: kept, added } = positionsOf('holding', lines);
+    expect(kept.map(({ row, values }) => [row, values.get('value')?.value])).toEqual([
+      [1, '100.00'],
+      [2, '200.00'],
+      [3, '200.00'],
+    ]);
+    expect(added.map(({ line, reason }) => [line.row, reason])).toEqual([
+      [4, 'It is another line of the position on row 2, and is added to it.'],
+      [5, 'It is another line of the position on row 3, and is added to it.'],
+    ]);
+  });
+
+  it('are records of their own in the entry workbook', () => {
+    const { over = '', headings = [] } = SENT_SHEETS.find(({ name }) => name === 'Holdings') ?? {};
+    const row = (date: string, cost: string): string[] => {
+      const values: Record<string, string> = {
+        Company: 'Trial Cedar - Common Stock',
+        Vehicle: 'Sample Beach I',
+        'As of': '2026-09-30',
+        'Investment date': date,
+        Cost: cost,
+        Currency: 'USD',
+      };
+      return headings.map((heading) => values[heading] ?? '');
+    };
+    const reading = readSheets([
+      ...SENT_EXPLAINS,
+      gridOfLines('Holdings', [
+        [over],
+        headings,
+        row('2021-03-15', '9000000'),
+        row('2022-07-01', '3500000'),
+      ]),
+    ]);
+    expect(reading.rows.map(({ row: at, values }) => [at, values.company, values.cost])).toEqual([
+      [3, 'Trial Cedar - Common Stock', '9000000.00'],
+      [4, 'Trial Cedar - Common Stock', '3500000.00'],
+    ]);
+    expect(codesOf(reading).filter((code) => code.includes('lines'))).toEqual([]);
+  });
+});

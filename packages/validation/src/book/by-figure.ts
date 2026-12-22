@@ -2,14 +2,21 @@ import { isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
 import { cellReference } from '@pb/xlsx';
 import { placeOf } from './columns.js';
-import { contentsOf, isFundLike, isOurs, isVehicleLike, mostAre } from './contents.js';
+import { isFundLike, isOurs, isVehicleLike, mostAre } from './contents.js';
 import { GIVES_NAME, figureRows, isSomebody, sentence } from './figure-rows.js';
 import type { FigureRows } from './figure-rows.js';
 import { OVER_A_YEAR, figureOf, saysLtm, wordsAround } from './figures.js';
 import { wordsBeside } from './headings.js';
 import { bookField } from './kinds.js';
 import type { FileNames } from './names.js';
-import { NO_FIGURE_AT_ALL, columnOf, hiddenIn, noFigures, whyLeftOut } from './read-table.js';
+import {
+  NO_FIGURE_AT_ALL,
+  cellsHeld,
+  columnOf,
+  noFigures,
+  tableNotes,
+  whyLeftOut,
+} from './read-table.js';
 import type { BookCell } from './reading.js';
 import { recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
@@ -456,7 +463,6 @@ class ByFigure {
     noQuarter: ReadonlyMap<TableColumn, string>,
   ): void {
     const { table, rows, side } = this;
-    const contents = contentsOf(table);
     const varies = 'it says something else of each figure of one record';
     for (const column of table.columns) {
       const own = side.kept.get(column);
@@ -471,7 +477,7 @@ class ByFigure {
             : use?.field === null
               ? { ...use, column }
               : null;
-      if (why !== null) this.notes.push(whyLeftOut(why, contents.get(column.index)?.filled ?? 0));
+      if (why !== null) this.notes.push(whyLeftOut(why, cellsHeld(table, column)));
     }
   }
 
@@ -532,7 +538,7 @@ class ByFigure {
       skipped: [...own, ...this.rowsNotRead(uses, units), ...sheet.skipped].sort(
         (a, b) => a.row - b.row,
       ),
-      findings: [...hiddenIn(table), ...sheet.findings],
+      findings: [...tableNotes(table), ...sheet.findings],
     };
   }
 
