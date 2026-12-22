@@ -1,5 +1,6 @@
 import { capitalNoticeControlDetail } from './controls.js';
 import { BOOK_ROUTES } from './routes-book.js';
+import { DEAL_ROUTES } from './routes-deals.js';
 import { missingData } from './missing.js';
 import { CONTROL_ROUTES } from './routes-controls.js';
 import { DISCLOSURE_ROUTES } from './routes-disclosures.js';
@@ -756,4 +757,5 @@ export const ROUTES: readonly RouteDefinition[] = [
   ...STATISTIC_ROUTES,
   ...DISTRIBUTION_ROUTES,
   ...BOOK_ROUTES,
+  ...DEAL_ROUTES,
 ];

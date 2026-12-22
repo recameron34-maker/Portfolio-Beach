@@ -1422,7 +1422,7 @@ export const WRITE_MATRIX: WriteCase[] = [
   },
   {
     name: 'send a paper of the open deal',
-    sql: `insert into deal.paper (opportunity_id, kind, version, file_name, media_type, bytes, byte_size, sha256, content, sent_by) values ('${ids.opportunityOpen}', 'committee', 2, 'committee-paper-2.docx', 'application/zip', '\\x504b0304', 4, repeat('d', 64), '{}', pb.current_user_id())`,
+    sql: `insert into deal.paper (opportunity_id, kind, version, file_name, media_type, bytes, byte_size, sha256, content, names, sent_by) values ('${ids.opportunityOpen}', 'committee', 2, 'committee-paper-2.docx', 'application/zip', '\\x504b0304', 4, repeat('d', 64), '{}', '[]', pb.current_user_id())`,
     allowed: ['deal_team', 'approver', 'wall_member(deal_team)', 'service'],
   },
   {

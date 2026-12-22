@@ -1,4 +1,5 @@
 import type { BookKind } from '@pb/contracts';
+import { columnLetters } from '@pb/xlsx';
 import { describe, expect, it } from 'vitest';
 import { columnLines, gridOf, LISTS, readSheets, saidLines, sheetOf } from './fixtures.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookFieldsOf } from './kinds.js';
@@ -89,9 +90,7 @@ describe('the workbook the portal gives out', () => {
     const sheet = sheetOf(reading);
     expect(sheet).toMatchObject({ use: true, kind, confidence: 'sure', headerRow: 2, needs: [] });
     expect(columnLines(sheet)).toEqual(
-      fields.map(
-        (field, i) => `${String.fromCharCode(65 + i)} ${headingOf(kind, field)}: ${field.key}`,
-      ),
+      fields.map((field, i) => `${columnLetters(i)} ${headingOf(kind, field)}: ${field.key}`),
     );
     expect(reading.rows.map(({ values }) => values)).toEqual([
       Object.fromEntries(fields.map((field) => [field.key, exampleOf(field)[0]])),

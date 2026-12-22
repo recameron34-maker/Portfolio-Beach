@@ -5,7 +5,7 @@ import type { BookCell } from './reading.js';
 import type { GridTable } from './table.js';
 import { termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
-import { dateParts, dayOfNoYear, isGap, numberParts } from './values.js';
+import { dateParts, dayOfNoYear, isExpected, isGap, numberParts } from './values.js';
 
 /*
  * What the cells under a heading are, from the first rows of a table: names, amounts, dates or
@@ -154,8 +154,9 @@ export function fits(
       return most(numbers) || most(dates);
     case 'date':
     case 'quarter_end':
-      // Figures of a whole year are as of its last day. Nothing is bought or paid on a year.
-      return most(dates) || (most(years) && isOfFigures(field));
+      // Figures of a whole year are as of its last day, and a year is all that may be known of a day
+      // to come. Nothing is bought or paid on a year.
+      return most(dates) || (most(years) && (isOfFigures(field) || isExpected(field)));
     case 'currency':
       return most(currencies);
     case 'email':

@@ -306,6 +306,29 @@ describe('deals from the first word to the decision (migration 0071)', () => {
     );
     await refused('owner', /immutable/, `delete from deal.paper where id = '${ids.paperOpen}'`);
   });
+
+  it('closes a paper to whoever may not read something it names, also when the wall goes up later', async () => {
+    const wall = 'b1000000-0000-4000-8000-0000000000f2';
+    const one = `select id from deal.paper where id = '${ids.paperOpen}'`;
+    expect(await readAs('deal_team', one)).toEqual([ids.paperOpen]);
+    await handle.exec(`
+      insert into core.wall (id, name) values ('${wall}', 'Project Sandspit');
+      insert into core.wall_member (wall_id, user_id) values ('${wall}', '${ids.users.approver}');
+      insert into core.walled_record (wall_id, entity, entity_id) values ('${wall}', 'investment', '${ids.investment1}');
+    `);
+    // The deal itself is open to them all, and only who may read the position reads its paper.
+    expect(
+      await readAs(
+        'deal_team',
+        `select id from deal.opportunity where id = '${ids.opportunityOpen}'`,
+      ),
+    ).toEqual([ids.opportunityOpen]);
+    expect(await readAs('deal_team', one)).toEqual([]);
+    expect(await readAs('auditor', one)).toEqual([]);
+    expect(await readAs('approver', one)).toEqual([ids.paperOpen]);
+    await handle.exec(`delete from core.walled_record where wall_id = '${wall}'`);
+    expect(await readAs('deal_team', one)).toEqual([ids.paperOpen]);
+  });
 });
 
 describe('a book saved before migration 0071', () => {

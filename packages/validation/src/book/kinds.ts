@@ -1,4 +1,4 @@
-import type { BookKind, BookParty } from '@pb/contracts';
+import type { AppRole, BookKind, BookParty } from '@pb/contracts';
 
 /*
  * The one list of what the team can record and which facts each kind holds (decision 0041). The
@@ -49,6 +49,8 @@ export interface BookField {
   party?: BookParty;
   /** One line under the field in a form, when the label is not enough. */
   help?: string;
+  /** The part of a long record it belongs to, by its title: a form folds each part away until it is wanted. */
+  part?: string;
 }
 
 export interface BookKindSpec {
@@ -61,6 +63,11 @@ export interface BookKindSpec {
   says: string;
   /** True when a row carries a number a client could see (CLAUDE.md rules 5 and 6). */
   figures: boolean;
+  /**
+   * The only roles that read it, when not everyone who keeps the book does. A row of it that
+   * somebody else brings waits for an approver, and they are not told what is on record.
+   */
+  readBy?: readonly AppRole[];
   /** At least one field of each group must be given, beyond the required ones. */
   oneOf?: readonly (readonly string[])[];
   fields: readonly BookField[];
@@ -97,6 +104,12 @@ const investmentNumber: BookField = {
 };
 const currency: BookField = { key: 'currency', label: 'Currency', type: 'currency' };
 const note: BookField = { key: 'note', label: 'Note', type: 'text' };
+
+/** The parts of a deal, and of a fund, beyond who and what it is (decision 0041, D33). */
+const NEXT = 'What comes next';
+const OFFER = 'What is offered';
+const ENDED = 'How it ended';
+const COMING_BACK = 'When its manager comes back';
 
 const need = (field: BookField): BookField => ({ ...field, required: true });
 const as = (field: BookField, change: Partial<BookField>): BookField => ({ ...field, ...change });
@@ -357,6 +370,35 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'sizeHardCap', label: 'Hard cap', type: 'amount' },
       { key: 'sizeFinal', label: 'Final size', type: 'amount' },
       currency,
+      {
+        key: 'nextRaise',
+        label: 'Expected to raise next',
+        type: 'date',
+        part: COMING_BACK,
+        help: 'The day its manager should be in the market again, as near as anybody knows.',
+      },
+      {
+        key: 'investedShare',
+        label: 'Share invested',
+        type: 'percent',
+        part: COMING_BACK,
+        help: 'How much of the fund is invested.',
+      },
+      { key: 'investedAsOf', label: 'Invested as of', type: 'date', part: COMING_BACK },
+      {
+        key: 'decidedBy',
+        label: 'Who decided last time',
+        type: 'text',
+        part: COMING_BACK,
+        help: 'Who took the decision on this fund here.',
+      },
+      {
+        key: 'wantedToSee',
+        label: 'What they wanted to see',
+        type: 'text',
+        part: COMING_BACK,
+        help: 'What has to have happened before the next fund.',
+      },
     ],
   },
   company: {
@@ -433,6 +475,108 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'targetCommitment', label: 'Target commitment', type: 'amount' },
       currency,
       { key: 'source', label: 'Source', type: 'text' },
+      {
+        key: 'answerBy',
+        label: 'Answer by',
+        type: 'date',
+        part: NEXT,
+        help: 'The day the sponsor wants to hear from us.',
+      },
+      { key: 'expectedClose', label: 'Expected close', type: 'date', part: NEXT },
+      {
+        key: 'nextStep',
+        label: 'Next step',
+        type: 'text',
+        part: NEXT,
+        help: 'What happens next, in a few words.',
+      },
+      {
+        key: 'owner',
+        label: 'Deal lead',
+        type: 'text',
+        part: NEXT,
+        help: 'Somebody of the team, by the name this portal shows. Whoever adds a deal leads it until then.',
+      },
+      {
+        key: 'parkedUntil',
+        label: 'Parked until',
+        type: 'date',
+        part: NEXT,
+        help: 'It stands last on the board until that day.',
+      },
+      {
+        key: 'strategy',
+        label: 'Strategy',
+        type: 'term',
+        domain: 'strategy',
+        part: OFFER,
+      },
+      {
+        key: 'roundSize',
+        label: 'Size of the round',
+        type: 'amount',
+        part: OFFER,
+        help: 'The whole round, or the whole fund.',
+      },
+      {
+        key: 'offeredAmount',
+        label: 'Offered to us',
+        type: 'amount',
+        part: OFFER,
+        help: 'How much of it we may take.',
+      },
+      {
+        key: 'offeredFee',
+        label: 'Fee offered',
+        type: 'percent',
+        part: OFFER,
+        help: 'The management fee each year. A deal without one has 0.',
+      },
+      {
+        key: 'offeredCarry',
+        label: 'Carry offered',
+        type: 'percent',
+        part: OFFER,
+        help: "The manager's share of our profit. A deal without one has 0.",
+      },
+      {
+        key: 'offeredCostShare',
+        label: 'Our share of costs',
+        type: 'percent',
+        part: OFFER,
+        help: "How much of the deal's costs we would carry.",
+      },
+      {
+        key: 'termsFrom',
+        label: 'Terms from',
+        type: 'text',
+        part: OFFER,
+        help: 'The letter or the paper that says so, with its date.',
+      },
+      {
+        key: 'previousFund',
+        label: 'Fund before it',
+        type: 'text',
+        help: "For a new fund: the same manager's fund before this one.",
+      },
+      {
+        key: 'outcome',
+        label: 'Outcome',
+        type: 'term',
+        domain: 'deal_outcome',
+        part: ENDED,
+        help: 'Only for a deal from before this portal, which is over: taken or passed.',
+      },
+      { key: 'decidedOn', label: 'Decision date', type: 'date', part: ENDED },
+      { key: 'passReason', label: 'Pass reason', type: 'term', domain: 'pass_reason', part: ENDED },
+      { key: 'askedAmount', label: 'Amount asked for', type: 'amount', part: ENDED },
+      {
+        key: 'receivedAmount',
+        label: 'Amount received',
+        type: 'amount',
+        part: ENDED,
+        help: 'What we were given of it.',
+      },
     ],
   },
   fund_holding: {
@@ -447,6 +591,30 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       sponsor,
       { key: 'sector', label: 'Sector', type: 'term', domain: 'sector' },
       { key: 'geography', label: 'Geography', type: 'term', domain: 'geography' },
+    ],
+  },
+  restricted_name: {
+    kind: 'restricted_name',
+    label: 'Restricted name',
+    plural: 'Restricted names',
+    says: 'A name we may not invest in before somebody has looked at it.',
+    figures: false,
+    readBy: ['approver', 'auditor'],
+    fields: [
+      need({
+        key: 'name',
+        label: 'Name',
+        type: 'text',
+        help: 'A company, a manager or a fund, as a deal would name it. Every new deal is compared with it.',
+      }),
+      need({
+        key: 'reason',
+        label: 'Reason',
+        type: 'text',
+        help: 'Why it is restricted, in a few words.',
+      }),
+      { key: 'startsOn', label: 'From', type: 'date', help: 'Leave it out when it always was.' },
+      { key: 'endsOn', label: 'To', type: 'date', help: 'The last day it holds, if there is one.' },
     ],
   },
 };
@@ -469,6 +637,7 @@ export const BOOK_KIND_ORDER: readonly BookKind[] = [
   'notice',
   'contact',
   'deal',
+  'restricted_name',
 ];
 
 export const bookFieldsOf = (kind: BookKind): readonly BookField[] => BOOK_KIND_SPECS[kind].fields;

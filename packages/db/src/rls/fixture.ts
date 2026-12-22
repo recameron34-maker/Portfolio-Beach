@@ -900,9 +900,9 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into deal.paper_part (id, opportunity_id, part, words) values
       ('${ids.paperPartOpen}', '${ids.opportunityOpen}', 'why_now', 'The company sells to the same customers for ten years.'),
       ('${ids.paperPartWalled}', '${ids.opportunityWalled}', 'why_now', 'The company doubled its sites in two years.');
-    insert into deal.paper (id, opportunity_id, kind, version, file_name, media_type, bytes, byte_size, sha256, content, sent_by) values
-      ('${ids.paperOpen}', '${ids.opportunityOpen}', 'committee', 1, 'committee-paper-1.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ${paperBytes}, '${u.dealTeam}'),
-      ('${ids.paperWalled}', '${ids.opportunityWalled}', 'committee', 1, 'committee-paper-1.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ${paperBytes}, '${u.wallMember}');
+    insert into deal.paper (id, opportunity_id, kind, version, file_name, media_type, bytes, byte_size, sha256, content, names, sent_by) values
+      ('${ids.paperOpen}', '${ids.opportunityOpen}', 'committee', 1, 'committee-paper-1.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ${paperBytes}, '[{"entity": "sponsor", "id": "${ids.sponsor}"}, {"entity": "investment", "id": "${ids.investment1}"}]', '${u.dealTeam}'),
+      ('${ids.paperWalled}', '${ids.opportunityWalled}', 'committee', 1, 'committee-paper-1.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ${paperBytes}, '[{"entity": "investment", "id": "${ids.investmentWalled}"}]', '${u.wallMember}');
     insert into deal.committee (id, members, quorum, set_by) values
       ('${ids.committee}', array['${u.approver}', '${u.dealTeam}', '${u.wallMember}']::uuid[], 2, '${u.approver}');
     insert into deal.ic_vote (id, opportunity_id, member_id, vote, comment, paper_id) values

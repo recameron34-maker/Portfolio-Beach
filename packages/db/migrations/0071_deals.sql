@@ -13,7 +13,7 @@
 -- deal.opportunity, deal.diligence_task, deal.ic_decision, deal.closing_item and
 -- core.sponsor_fund with their checks, and give deal.opportunity its two checks of migration 0013
 -- again; drop the tables below in reverse order, then the functions deal.guard_split(),
--- pb.restricted_name_readable() and pb.conflict_match_visible(text, uuid), and the taxonomy rows
+-- pb.restricted_name_readable() and pb.named_record_visible(text, uuid), and the taxonomy rows
 -- of the domain deal_outcome. What they held is lost with them.
 
 ----------------------------------------------------------------------------------------------
@@ -166,12 +166,13 @@ create table deal.conflict_match (
   unique (conflict_check_id, entity, entity_id)
 );
 
--- Whether the caller may read the record a match names, by that record's own rule.
-create or replace function pb.conflict_match_visible(entity_name text, record_id uuid) returns boolean
+-- Whether the caller may read a record that a match or a paper names, by that record's own rule.
+create or replace function pb.named_record_visible(entity_name text, record_id uuid) returns boolean
 language sql stable as $$
   select case entity_name
     when 'investment' then pb.investment_visible(record_id)
     when 'opportunity' then pb.opportunity_visible(record_id)
+    when 'sponsor' then exists (select 1 from core.sponsor s where s.id = record_id)
     when 'fund_holding' then exists (select 1 from core.fund_holding h where h.id = record_id)
     when 'restricted_name' then exists (select 1 from core.restricted_name r where r.id = record_id)
     else false
@@ -213,7 +214,9 @@ alter table deal.diligence_task
 ----------------------------------------------------------------------------------------------
 -- deal.paper_part and deal.paper: the papers of a deal. A part is what a person writes where the
 -- record cannot (docs/04 M7), one text for each part. A paper is a file as it was sent: its content,
--- its bytes and their SHA-256. It is never changed; a later one is the next version.
+-- its bytes and their SHA-256. It is never changed; a later one is the next version. It says what
+-- else it names (its sponsor, positions of ours, other deals), and whoever may not read one of
+-- them does not read the paper: a wall that goes up later closes the papers sent before it.
 ----------------------------------------------------------------------------------------------
 create table deal.paper_part (
   id uuid primary key default gen_random_uuid(),
@@ -237,6 +240,8 @@ create table deal.paper (
   byte_size integer not null check (byte_size > 0),
   sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
   content jsonb not null,
+  -- A list of {"entity", "id"}.
+  names jsonb not null check (jsonb_typeof(names) = 'array'),
   bytes bytea not null,
   sent_by uuid not null references core.app_user (id),
   created_at timestamptz not null default now(), created_by uuid,
@@ -296,7 +301,8 @@ create table deal.split (
   version integer not null check (version >= 1),
   -- What is shared out: the lines add up to it.
   amount numeric(20,2) not null check (amount > 0),
-  basis text not null check (basis in ('capital_left', 'asked')),
+  -- What the policy worked it out from; null where the policy could give no shares.
+  basis text check (basis in ('capital_left', 'asked')),
   follows_policy boolean not null,
   reason text check (length(btrim(reason)) between 1 and 1000),
   state text not null check (state in ('Sent', 'Approved', 'Returned', 'Withdrawn')),
@@ -309,6 +315,7 @@ create table deal.split (
   row_version integer not null default 1,
   unique (opportunity_id, version),
   constraint split_reason check (follows_policy or reason is not null),
+  constraint split_policy_has_a_basis check (not follows_policy or basis is not null),
   constraint split_second_person check (
     (state <> 'Approved' or follows_policy or decided_by is not null)
     and (state = 'Withdrawn' or decided_by is null or decided_by <> prepared_by)),
@@ -321,10 +328,11 @@ create table deal.split_line (
   id uuid primary key default gen_random_uuid(),
   split_id uuid not null references deal.split (id),
   vehicle_id uuid not null references core.vehicle (id),
-  asked numeric(20,2) check (asked >= 0),
+  asked numeric(20,2) not null check (asked >= 0),
+  -- What it had left to invest that day, where that was on record.
   capital_left numeric(20,2),
-  -- What the policy gives the vehicle, and what this version gives it.
-  proposed numeric(20,2) not null check (proposed >= 0),
+  -- What the policy gives the vehicle, null where it could give none; and what this version gives it.
+  proposed numeric(20,2) check (proposed >= 0),
   amount numeric(20,2) not null check (amount >= 0),
   created_at timestamptz not null default now(), created_by uuid,
   updated_at timestamptz not null default now(), updated_by uuid,
@@ -435,12 +443,12 @@ create policy clear_it on deal.conflict_check for insert to pb_app
       where o.id = opportunity_id and o.owner_id is distinct from pb.current_user_id()));
 create policy read_visible on deal.conflict_match for select to pb_app
   using (exists (select 1 from deal.conflict_check c where c.id = conflict_check_id)
-    and pb.conflict_match_visible(entity, entity_id));
+    and pb.named_record_visible(entity, entity_id));
 create policy clear_it on deal.conflict_match for insert to pb_app
   with check (pb.has_any_role(array['approver', 'service'])
     and exists (select 1 from deal.conflict_check c
       where c.id = conflict_check_id and c.checked_by = pb.current_user_id())
-    and pb.conflict_match_visible(entity, entity_id));
+    and pb.named_record_visible(entity, entity_id));
 
 create policy read_inside on deal.background_check for select to pb_app
   using (pb.has_any_role(array['deal_team', 'approver', 'auditor', 'service']) and pb.opportunity_visible(opportunity_id));
@@ -455,7 +463,9 @@ create policy read_visible on deal.paper_part for select to pb_app
   using (pb.opportunity_visible(opportunity_id));
 call pb.add_write_policies('deal.paper_part', array['deal_team', 'approver', 'service'], 'pb.opportunity_visible(opportunity_id)');
 create policy read_visible on deal.paper for select to pb_app
-  using (pb.opportunity_visible(opportunity_id));
+  using (pb.opportunity_visible(opportunity_id) and not exists (
+    select 1 from jsonb_array_elements(names) as named
+    where not pb.named_record_visible(named->>'entity', (named->>'id')::uuid)));
 create policy send_paper on deal.paper for insert to pb_app
   with check (pb.has_any_role(array['deal_team', 'approver', 'service'])
     and sent_by = pb.current_user_id() and pb.opportunity_visible(opportunity_id));

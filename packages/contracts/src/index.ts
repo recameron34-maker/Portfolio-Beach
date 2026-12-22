@@ -2,6 +2,7 @@ export * from './schemas.js';
 export * from './routes.js';
 export * from './openapi.js';
 export * from './simulated.js';
+export * from './deal-next.js';
 export * from './controls.js';
 export * from './suggestions.js';
 export * from './routes-controls.js';
@@ -25,6 +26,8 @@ export * from './securities.js';
 export * from './statistics.js';
 export * from './book.js';
 export * from './routes-book.js';
+export * from './deals.js';
+export * from './routes-deals.js';
 export * from './missing.js';
 export {
   CSV_MEDIA_TYPE,

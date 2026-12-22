@@ -29,6 +29,7 @@ export const BOOK_KINDS = [
   'contact',
   'deal',
   'fund_holding',
+  'restricted_name',
 ] as const;
 export const bookKind = z.enum(BOOK_KINDS);
 export type BookKind = z.infer<typeof bookKind>;

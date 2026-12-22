@@ -62,6 +62,7 @@ export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
   contact: ['fullName', 'email'],
   deal: ['name', 'company'],
   fund_holding: ['company'],
+  restricted_name: ['name'],
 };
 
 /** The field that holds the day the figures of a kind are of. */

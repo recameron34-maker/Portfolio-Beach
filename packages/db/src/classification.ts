@@ -254,6 +254,7 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       media_type: 'internal',
       byte_size: 'internal',
       sha256: 'internal',
+      names: 'internal',
       sent_by: 'confidential_personal',
     },
   },

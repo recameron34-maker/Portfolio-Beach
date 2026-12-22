@@ -1,0 +1,145 @@
+import { addDays } from '@pb/calc';
+import { latestReopen } from './controls-closing.js';
+import type { StageMove } from './controls-closing.js';
+import { isLiveStage } from './controls-pipeline.js';
+import type {
+  ConflictCommand,
+  ConflictState,
+  DealAnswerCommand,
+  DealAnswerState,
+} from './machines-deal.js';
+
+/*
+ * Rules of a deal beside its stage (docs/18 section 4, decision 0041 D33), which the API and the
+ * pages both follow. Pure functions: today comes from the caller, and nothing here reads a database.
+ */
+
+/* ---- What a deal is due ---- */
+
+export interface DealDates {
+  stage: string;
+  stageEnteredOn: string;
+  /** The day the sponsor wants our answer by. */
+  answerBy: string | null;
+  expectedClose: string | null;
+  /** Set aside until this day. */
+  parkedUntil: string | null;
+}
+
+export interface DealDue {
+  what: 'answer' | 'close' | 'look_again';
+  on: string;
+  state: 'overdue' | 'due_soon' | 'later';
+  /** Set aside for now: nothing is asked of it before that day. */
+  isParked: boolean;
+}
+
+/** The stages from which on the sponsor has our answer. */
+const ANSWERED: readonly string[] = ['Approved', 'Closing'];
+
+/**
+ * What a live deal is due first, from the dates on its record; null when none asks for anything.
+ * A deal that is parked asks for nothing until its day, and from then on to be looked at again,
+ * until its stage has moved.
+ */
+export function dealDue(deal: DealDates, today: string, soonDays: number): DealDue | null {
+  const { stage, stageEnteredOn, answerBy, expectedClose, parkedUntil } = deal;
+  if (!isLiveStage(stage)) return null;
+  if (parkedUntil !== null && parkedUntil > today)
+    return { what: 'look_again', on: parkedUntil, state: 'later', isParked: true };
+  const asked: { what: DealDue['what']; on: string }[] = [];
+  if (answerBy !== null && !ANSWERED.includes(stage)) asked.push({ what: 'answer', on: answerBy });
+  if (expectedClose !== null) asked.push({ what: 'close', on: expectedClose });
+  if (parkedUntil !== null && stageEnteredOn < parkedUntil)
+    asked.push({ what: 'look_again', on: parkedUntil });
+  // Of two on one day the first asked stays first: the sort is stable.
+  const first = asked.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0))[0];
+  if (first === undefined) return null;
+  const state =
+    first.on < today
+      ? ('overdue' as const)
+      : first.on <= addDays(today, soonDays)
+        ? ('due_soon' as const)
+        : ('later' as const);
+  return { ...first, state, isParked: false };
+}
+
+/** The order of a column of deals: what is due first, then the longest in its stage, then what is parked. */
+export function compareDue(
+  a: { name: string; daysInStage: number; due: DealDue | null },
+  b: { name: string; daysInStage: number; due: DealDue | null },
+): number {
+  const rank = ({ due }: { due: DealDue | null }): number =>
+    due === null ? 1 : due.isParked ? 2 : 0;
+  const byRank = rank(a) - rank(b);
+  if (byRank !== 0) return byRank;
+  const [onA, onB] = [a.due?.on ?? '', b.due?.on ?? ''];
+  if (onA !== onB) return onA < onB ? -1 : 1;
+  return b.daysInStage - a.daysInStage || a.name.localeCompare(b.name);
+}
+
+/* ---- Is there a conflict? (docs/18 section 4.1) ---- */
+
+export type ConflictAnswer = 'none' | 'cleared_with_conditions' | 'not_cleared';
+
+/**
+ * The look for a conflict that is in force: the last one since the deal was last reopened. A deal
+ * that comes back is looked at anew, because what we hold may have changed since it was passed.
+ */
+export function conflictInForce<T extends { at: string }>(
+  checks: readonly T[],
+  history: readonly StageMove[],
+): T | null {
+  const since = latestReopen(history);
+  return checks
+    .filter((check) => since === null || check.at > since)
+    .reduce<T | null>((last, check) => (last === null || check.at > last.at ? check : last), null);
+}
+
+/** Whether the way to the committee is open by it: config says if it needs a look at all. */
+export const conflictCleared = (result: ConflictAnswer | null, isRequired: boolean): boolean =>
+  !isRequired || result === 'none' || result === 'cleared_with_conditions';
+
+const CONFLICT_STATES: Record<ConflictAnswer, ConflictState> = {
+  none: 'Clear',
+  cleared_with_conditions: 'ClearedWithConditions',
+  not_cleared: 'NotCleared',
+};
+const CONFLICT_COMMANDS: Record<ConflictAnswer, ConflictCommand> = {
+  none: 'clear',
+  cleared_with_conditions: 'clearWithConditions',
+  not_cleared: 'refuse',
+};
+
+/** Where conflictCheckMachine stands for a deal at this stage, after what was said last. */
+export const conflictStateOf = (stage: string, result: ConflictAnswer | null): ConflictState =>
+  !isLiveStage(stage) ? 'Settled' : result === null ? 'Unchecked' : CONFLICT_STATES[result];
+export const conflictCommandOf = (result: ConflictAnswer): ConflictCommand =>
+  CONFLICT_COMMANDS[result];
+
+/* ---- What a command on a deal is refused for, in the words of the API and the preview ---- */
+
+export const BACKGROUND_TASK_REFUSAL =
+  'this task closes when the outcome of its background check is recorded, or the check is cancelled (docs/18 section 4.4)';
+export const NO_COMMITTEE_REFUSAL =
+  'this team has no committee that votes: an approver sets who votes under Pipeline, Decisions';
+export const NOT_AT_IC_REFUSAL = 'members vote while the deal is at IC (docs/18 section 4.2)';
+export const VOTE_LATE_REFUSAL =
+  'the decision is recorded: a vote after it does not count. An approver can defer it to vote again';
+export const NO_MORE_CHECKS_REFUSAL = 'a deal that is closed or passed needs no more checks';
+export const NO_MORE_SPLITS_REFUSAL = 'a deal that is closed or passed is shared out no more';
+export const NOT_PASSED_REFUSAL = 'what became of a deal is recorded once we passed on it';
+
+/* ---- A deal brought in with its answer ---- */
+
+/** The answers of the taxonomy (domain deal_outcome). */
+export const DEAL_TAKEN = 'deal_outcome.taken';
+export const DEAL_PASSED = 'deal_outcome.passed';
+
+export const answerOf = (outcome: string | null): DealAnswerState =>
+  outcome === null ? 'Open' : outcome === DEAL_TAKEN ? 'Taken' : 'Passed';
+export const answerCommand = (outcome: string): DealAnswerCommand =>
+  outcome === DEAL_TAKEN ? 'take' : 'pass';
+/** The stage a deal stands at with its answer. */
+export const answeredStage = (outcome: string): 'Closed' | 'Passed' =>
+  outcome === DEAL_TAKEN ? 'Closed' : 'Passed';

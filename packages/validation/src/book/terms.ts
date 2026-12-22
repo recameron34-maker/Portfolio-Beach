@@ -40,6 +40,22 @@ const WORDS: Readonly<Record<string, string>> = {
   'strategy.credit': 'private debt|direct lending|debt|mezzanine|senior debt|distressed debt',
   'strategy.secondaries':
     'secondary|secondary fund|secondaries fund|gp led secondaries|lp secondaries',
+  'deal_outcome.taken':
+    'took|take|yes|closed|invested|done|completed|funded|approved|accepted|won|participated|in',
+  'deal_outcome.passed':
+    'pass|no|declined|decline|dead|rejected|not approved|turned down|lost|withdrawn|dropped|did not proceed|out',
+  'pass_reason.valuation':
+    'price|pricing|too expensive|entry multiple|multiple|valuation too high|high valuation|price too high',
+  'pass_reason.fund_fit':
+    'fit|not a fit|mandate|out of mandate|size|too small|too large|portfolio fit',
+  'pass_reason.sponsor': 'gp|manager|sponsor quality|sponsor concerns|team',
+  'pass_reason.sector': 'industry|sector concerns|sector exposure|cyclicality|cyclical',
+  'pass_reason.timing': 'timeline|time|no time|ran out of time|deadline|too fast',
+  'pass_reason.lost_to_competitor':
+    'lost|competition|competitor|outbid|allocation full|full|no allocation|oversubscribed',
+  'pass_reason.diligence_findings':
+    'diligence|dd|dd findings|diligence|business quality|commercial diligence|legal findings',
+  'pass_reason.other': 'other reason|various|misc',
   'sector.software':
     'tech|technology|software and services|software and technology|technology and software|information technology|it|saas|enterprise software|application software|vertical software|technologie|logiciels',
   'sector.healthcare':

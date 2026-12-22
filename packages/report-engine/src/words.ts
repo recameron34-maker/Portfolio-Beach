@@ -69,3 +69,58 @@ export function codeWords(code: string): string {
 export function listCodeWords(code: string): string {
   return codeWords(code.slice(code.indexOf('.') + 1));
 }
+
+/** What a deal was answered, as its page, the log of offers and its papers say it. */
+export const ANSWER_WORDS: Readonly<Record<'open' | 'taken' | 'passed', string>> = {
+  open: 'Open',
+  taken: 'Taken',
+  passed: 'Passed',
+};
+
+/** A member's vote on a deal, on its page and in the minute. */
+export const VOTE_WORDS: Readonly<Record<'for' | 'against' | 'abstain' | 'aside', string>> = {
+  for: 'For',
+  against: 'Against',
+  abstain: 'Abstained',
+  aside: 'Stood aside',
+};
+
+/** The terms of an offer, on the deal's page and in its papers. */
+export const OFFER_TERM_NAMES: Readonly<
+  Record<
+    'strategy' | 'roundSize' | 'offeredAmount' | 'offeredFee' | 'offeredCarry' | 'offeredCostShare',
+    string
+  >
+> = {
+  strategy: 'Strategy',
+  roundSize: 'Size of the round',
+  offeredAmount: 'Offered to us',
+  offeredFee: 'Fee offered',
+  offeredCarry: 'Carry offered',
+  offeredCostShare: 'Our share of costs',
+};
+
+/**
+ * The measures of a deal's fit against the portfolio (docs/08 section 8), as the deal's page and
+ * its papers name them.
+ */
+export const FIT_NAMES: Readonly<
+  Record<
+    | 'sponsor_relationship'
+    | 'track_record'
+    | 'fund_relationship'
+    | 'sector_room'
+    | 'sponsor_room'
+    | 'geography_room'
+    | 'size_fit',
+    string
+  >
+> = {
+  sponsor_relationship: 'Sponsor relationship',
+  track_record: 'Track record with the sponsor',
+  fund_relationship: 'Fund relationship',
+  sector_room: 'Room in the sector',
+  sponsor_room: 'Room with the sponsor',
+  geography_room: 'Room in the geography',
+  size_fit: 'Deal size',
+};

@@ -27,6 +27,34 @@ export const SECOND_WAY: Readonly<Partial<Record<BookKind, readonly string[]>>> 
   cash_flow: ['contribution', 'distribution', 'recallable', 'fee', 'expense'],
 };
 
+/**
+ * Fields a kind got after the workbook was first given out: a sheet from before has none of them.
+ * They tell it as well as any other, and none of them is missed (decision 0041, D33).
+ */
+export const CAME_LATER: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
+  fund: ['nextRaise', 'investedShare', 'investedAsOf', 'decidedBy', 'wantedToSee'],
+  deal: [
+    'answerBy',
+    'expectedClose',
+    'nextStep',
+    'owner',
+    'parkedUntil',
+    'strategy',
+    'roundSize',
+    'offeredAmount',
+    'offeredFee',
+    'offeredCarry',
+    'offeredCostShare',
+    'termsFrom',
+    'previousFund',
+    'outcome',
+    'decidedOn',
+    'passReason',
+    'askedAmount',
+    'receivedAmount',
+  ],
+};
+
 const EXPLAINS = ['Read me', 'Field guide', 'Lists'];
 /** Columns of the workbook given out on 2026-12-22 that no kind has a field for yet. */
 const LATER_COLUMNS: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
@@ -78,7 +106,7 @@ interface Known {
   kind: BookKind | null;
   /** The field under each heading, or null for one without a place. */
   headings: ReadonlyMap<string, string | null>;
-  /** How many headings the sheet has. */
+  /** How many headings the sheet has had from the start. */
   size: number;
 }
 function sheetOfKind(kind: BookKind): Known {
@@ -91,7 +119,11 @@ function sheetOfKind(kind: BookKind): Known {
       ...later.map((heading) => [keyOf(heading), null] as const),
       ...fields.map((field) => [keyOf(entryHeading(kind, field)), field.key] as const),
     ]),
-    size: later.length + fields.length - (SECOND_WAY[kind]?.length ?? 0),
+    size:
+      later.length +
+      fields.length -
+      (SECOND_WAY[kind]?.length ?? 0) -
+      (CAME_LATER[kind]?.length ?? 0),
   };
 }
 function laterSheet([name, line]: [string, string]): Known {

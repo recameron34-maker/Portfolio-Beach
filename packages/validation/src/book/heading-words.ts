@@ -401,6 +401,19 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'final size|fund size|size|final fund size|size final|fund size final|final closing size|final closing amount|raised|amount raised|capital raised|total commitment|fund commitment|total fund size',
       'final closing|commitment',
     ],
+    nextRaise: [
+      'next raise|next fundraise|next fundraising|next fund|next fund date|next fund expected|expected next fund|expected next raise|expected raise|back in market|back in the market|back to market|coming back to market|return to market|next in market|raising next',
+    ],
+    investedShare: [
+      'percent invested|percent of fund invested|invested percent|share of fund invested|fund invested|percent deployed|deployed|percent of fund deployed',
+      'invested|deployment',
+    ],
+    investedAsOf: ['invested as of|invested at|deployed as of|date of percent invested'],
+    decidedBy: ['decided by|who decided|decision maker|decision makers|approved by|ic lead'],
+    wantedToSee: [
+      'wanted to see|what we wanted to see|what we want to see|want to see|conditions for next fund|conditions for the next fund|open points|watch points|what must happen',
+      'conditions|condition',
+    ],
   },
   company: {
     company: [`name|${COMPANY}|legal name`, 'target name'],
@@ -465,10 +478,89 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'source|deal source|source of deal|lead source|sourced by|sourced from|introduced by|referral|referred by|intermediary|origination|originator|channel|adviser|advisor|placement agent|broker|sourcing|origination source|source type|sourcing channel|how sourced|contact source|source referral|sell side adviser|sell side advisor|sell side|deal sourcing|sourced through',
       'banker|bank|investment bank|agent|finder',
     ],
+    answerBy: [
+      `${each('answer|reply|response|respond|bid|ioi|loi|indication|decision|feedback', 'due|due date|due by|by|deadline|needed by|required by')}|deadline|bid date|final bid date|due to sponsor|due to gp`,
+      'due|due date|due by|next deadline',
+    ],
+    expectedClose: [
+      `${each('expected|exp|target|targeted|estimated|est|anticipated|projected|planned', 'closing|closing date|date of closing|transaction close')}`,
+      'closing|closing date|date closed',
+    ],
+    nextStep: [
+      'next step|status next step|next action|next step status|next thing to do|follow up|to do',
+      'action|action item',
+    ],
+    owner: [
+      'deal lead|lead|deal owner|deal captain|captain|deal team lead|team lead|owner|responsible|person responsible|led by|lead person|coverage',
+      'deal team|team|assigned to|assigned|analyst|who',
+    ],
+    parkedUntil: [
+      'parked until|parked to|on hold until|hold until|revisit|revisit on|revisit date|revisit in|look again on|check back|check back on|paused until',
+    ],
+    strategy: [
+      'strategy|deal strategy|investment strategy|fund strategy',
+      'style|investment style',
+    ],
+    roundSize: [
+      'round|round size|size of round|total round|total round size|raise|raise size|total raise|amount raising|offering size|fund size|target fund size|size of the raise',
+    ],
+    offeredAmount: [
+      'offered|amount offered|offered amount|size offered|offered size|offer|allocation offered|offered allocation|amount offered to us|size offered to us|on offer to us',
+    ],
+    offeredFee: [
+      `${each('management|mgmt|annual|annual management|offered|coinvest', 'fee|fee rate|fee offered')}|fee|fee terms`,
+    ],
+    offeredCarry: [
+      'carry|carried interest|carried interest offered|carry rate|carried interest rate|promote|performance fee|incentive fee|carry terms',
+    ],
+    offeredCostShare: [
+      'share of costs|share of cost|share of deal costs|our share of deal costs|cost share|costs share|percent of costs|share of expenses|our share of expenses|broken deal cost share|share of broken deal costs|our share of broken deal costs',
+    ],
+    termsFrom: [
+      'terms from|terms per|source of terms|terms source|per document|terms according to|terms document|term sheet',
+    ],
+    previousFund: [
+      'fund before it|fund before|previous fund|prior fund|predecessor|predecessor fund|last fund|earlier fund',
+    ],
+    outcome: [
+      'outcome|deal outcome|result|final outcome|final decision|our decision|ic decision|committee decision|decision|taken or passed',
+      'invested|closed|answer|our answer',
+    ],
+    decidedOn: [
+      'date decided|decided on|decided|date of decision|date passed|passed on|date declined|ic date|date of ic|committee date|answered on|answer date|date of outcome|outcome date',
+    ],
+    passReason: [
+      'reason passed|reason for passing|passed reason|why passed|why we passed|reason declined|reason for decline|reason dead|reason for pass|decline reason|dead reason',
+      'reason',
+    ],
+    askedAmount: [
+      'asked for|amount asked|asked amount|we asked for|asked|our ask|amount we asked for|bid amount|our bid',
+    ],
+    receivedAmount: [
+      'allocated|amount allocated|allocated amount|allocation received|received allocation|final allocation|amount given|amount awarded|awarded|we received|amount taken|taken amount|amount closed',
+    ],
   },
   fund_holding: {
     fund: [`${SPONSOR_FUND}|fund|fund name|held by|holding fund|held by fund`, 'investment'],
     company: [`${COMPANY}|underlying holding|look through company`, 'name'],
+  },
+  restricted_name: {
+    name: [
+      'restricted name|restricted party|restricted company|restricted issuer|restricted entity|restricted security|name restricted|name on restricted list',
+      'name|company|company name|issuer|entity|party|manager',
+    ],
+    reason: [
+      'reason|reason restricted|reason for restriction|why restricted|restriction reason|nature of restriction|basis of restriction',
+      'restriction|why|note|comment',
+    ],
+    startsOn: [
+      'from|restricted from|restricted since|since|start|start date|starts on|starting|effective from|effective date|restriction start|date restricted',
+      'date|date added|added|added on',
+    ],
+    endsOn: [
+      'to|until|restricted until|restricted to|end|end date|ends on|ending|expires|expiry|expiry date|expiration date|lifted|lifted on|date lifted|restriction end|date removed',
+      'removed|released',
+    ],
   },
 };
 
@@ -516,7 +608,7 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
   commitment: [OF_THE_WHOLE_FUND],
   deal: [
     [
-      'stage|status|deal stage|deal status|pipeline stage|pipeline status|current stage|current status|next step|status next step|probability|likelihood|expected closing|expected closing date|exp closing|exp closing date|target closing|target closing date|estimated closing|est closing|closing date|anticipated closing',
+      'stage|status|deal stage|deal status|pipeline stage|pipeline status|current stage|current status|probability|likelihood',
       'a deal\u2019s stage is set in the pipeline, step by step',
     ],
     [
@@ -680,4 +772,6 @@ export const SHEET_NAMES: Readonly<Record<BookKind, string>> = {
   deal: 'deal|pipeline|deal pipeline|deal log|deal flow|dealflow|opportunity|active deal|screening|deal list|deal tracker|pipeline tracker',
   fund_holding:
     'fund holding|look through|underlying holding|underlying company|fund portfolio company|fund company|underlying investment',
+  restricted_name:
+    'restricted name|restricted list|restricted|restricted party|restricted company|restricted issuer|restriction|restriction list|no trade list|do not trade list',
 };

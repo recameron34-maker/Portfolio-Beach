@@ -283,6 +283,12 @@ export const paperPart = deal.table('paper_part', {
   ...standardColumns,
 });
 
+/** A record that a paper names beside its own deal. */
+export interface PaperName {
+  entity: 'sponsor' | 'investment' | 'opportunity';
+  id: string;
+}
+
 /** A paper as it was sent: its content, its bytes and their SHA-256. Never changed. */
 export const paper = deal.table('paper', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -295,6 +301,8 @@ export const paper = deal.table('paper', {
   byteSize: integer('byte_size').notNull(),
   sha256: text('sha256').notNull(),
   content: jsonb('content').notNull(),
+  /** What else it names: whoever may not read one of them does not read the paper. */
+  names: jsonb('names').$type<PaperName[]>().notNull(),
   bytes: bytea('bytes').notNull(),
   sentBy: uuid('sent_by').notNull(),
   ...standardColumns,
@@ -327,8 +335,8 @@ export const split = deal.table('split', {
   opportunityId: uuid('opportunity_id').notNull(),
   version: integer('version').notNull(),
   amount: money('amount').notNull(),
-  /** capital_left or asked: what the policy shared by. */
-  basis: text('basis').notNull(),
+  /** capital_left or asked: what the policy shared by; null where it could give no shares. */
+  basis: text('basis'),
   followsPolicy: boolean('follows_policy').notNull(),
   reason: text('reason'),
   /** Sent, Approved, Returned or Withdrawn. */
@@ -340,14 +348,14 @@ export const split = deal.table('split', {
   ...standardColumns,
 });
 
-/** One vehicle of a split: what it asked for, what the policy gives it and what this gives it. */
+/** One vehicle of a split: what it asked for, what the policy gives it, if anything, and what this gives it. */
 export const splitLine = deal.table('split_line', {
   id: uuid('id').primaryKey().defaultRandom(),
   splitId: uuid('split_id').notNull(),
   vehicleId: uuid('vehicle_id').notNull(),
-  asked: money('asked'),
+  asked: money('asked').notNull(),
   capitalLeft: money('capital_left'),
-  proposed: money('proposed').notNull(),
+  proposed: money('proposed'),
   amount: money('amount').notNull(),
   ...standardColumns,
 });

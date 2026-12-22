@@ -88,7 +88,7 @@ describe('a live deal: the stages the weekly report counts and ages', () => {
   });
 });
 
-describe('searching the pipeline list (the pass log, decision 0033)', () => {
+describe('searching the pipeline list (decision 0033)', () => {
   const row = {
     name: 'Project Kittiwake',
     companyName: 'Saltmarsh Freight Group',

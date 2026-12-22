@@ -170,6 +170,8 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
     ['sponsor', 'receivedDate', 'targetCommitment', 'source', 'dealType'],
   ],
   fund_holding: [['company'], ['fund']],
+  // A name and a reason stand on many lists: all four together are this one.
+  restricted_name: [['name'], ['reason'], ['startsOn'], ['endsOn']],
 };
 
 /** Another way to show it: remarks and dates are of a company only beside its name. */
@@ -186,6 +188,7 @@ const SHOWS_WHEN_NAMED: Partial<Record<BookKind, readonly (readonly string[])[]>
   notice: [['amount'], ['issueDate', 'dueDate', 'fund', 'company']],
   fund_holding: [['company']],
   contact: [['fullName'], ['sponsor', 'title']],
+  restricted_name: [['name']],
 };
 
 /** What moves, each sort in a column of its own: a further one of the same sort is a row of its own. */

@@ -889,11 +889,16 @@ const NOT_EXITED = new Set(
 
 const NOT_DATE = 'Write it as 2026-09-30 or 30 Sep 2026.';
 
+/** A day somebody expects is known only so well: a month, a quarter or a year stands for its last day. */
+const EXPECTED_DAYS: ReadonlySet<string> = new Set(['expectedClose', 'nextRaise']);
+export const isExpected = ({ key }: Pick<BookField, 'key'>): boolean => EXPECTED_DAYS.has(key);
+
 function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellReading {
   const { text, kind, shown } = cell;
   if (kind === 'error') return errorCell(text);
   const quarter = field.type === 'quarter_end';
-  const takesPeriod = quarter || field.key === 'asOf';
+  const isOfFigures = quarter || field.key === 'asOf';
+  const takesPeriod = isOfFigures || isExpected(field);
   const lastDayOf = (day: string, said: string): CellReading => ({
     value: day,
     notes: [
@@ -947,7 +952,7 @@ function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellRea
     const ofYear = kind === 'flag' ? null : dayOfNoYear(bare);
     if (ofYear === null)
       return problem('not_date', `${quoted(text)} is not a date this can read. ${NOT_DATE}`);
-    if (!takesPeriod || style.upTo === undefined)
+    if (!isOfFigures || style.upTo === undefined)
       return problem('no_year', `${quoted(text)} names no year. ${NOT_DATE}`);
     const day = lastTime(ofYear, style.upTo.day);
     const read = settle(day);

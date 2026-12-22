@@ -7,6 +7,13 @@ import {
   overrideSinceGenerationRefusal,
 } from './controls-override.js';
 import { sameFigure, statisticExpired } from './controls-statistic.js';
+import {
+  backgroundCheckMachine,
+  conflictCheckMachine,
+  dealAnswerMachine,
+  splitMachine,
+  voteRoundMachine,
+} from './machines-deal.js';
 
 // ---- 1. Valuation (docs/18 section 1) --------------------------------------------------------
 export type ValuationState = 'Draft' | 'OpsPrepared' | 'DealTeamApproved' | 'Locked' | 'Reopened';
@@ -421,6 +428,16 @@ const diligenceGate = (ctx: TransitionContext): string | null => {
   return 'required diligence tasks are open; an Approver may override with a reason';
 };
 
+/**
+ * No role goes past this one with a reason: an approver who does not lead the deal can say in the
+ * same minute what it asks for (section 4.1).
+ */
+const conflictGate = flag(
+  'conflictCleared',
+  true,
+  'somebody other than the deal lead records first that there is no conflict, or one that is cleared',
+);
+
 export const dealStageMachine: Machine<DealStage, DealCommand> = {
   name: 'deal_stage',
   states: [
@@ -446,7 +463,7 @@ export const dealStageMachine: Machine<DealStage, DealCommand> = {
       to: 'IC',
       command: 'advance',
       roles: ['deal_team', 'approver'],
-      precondition: diligenceGate,
+      precondition: all(diligenceGate, conflictGate),
     },
     {
       from: 'IC',
@@ -1469,6 +1486,11 @@ export const MACHINES = {
   staging: stagingMachine,
   capitalNotice: capitalNoticeMachine,
   dealStage: dealStageMachine,
+  dealAnswer: dealAnswerMachine,
+  conflictCheck: conflictCheckMachine,
+  voteRound: voteRoundMachine,
+  split: splitMachine,
+  backgroundCheck: backgroundCheckMachine,
   reportingPackage: reportingPackageMachine,
   reportOverride: reportOverrideMachine,
   documentClassification: documentClassificationMachine,

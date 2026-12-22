@@ -49,7 +49,7 @@ export function fundFitFlags<K extends string>(
     .map((m) => m.key);
 }
 
-/** What the pipeline list may be searched by (the pass log): every one optional, all must hold. */
+/** What the pipeline list may be searched by: every one optional, all must hold. */
 export interface OpportunitySearch {
   /** Text found anywhere in the deal name or the company name, whatever the case. */
   q?: string | undefined;
