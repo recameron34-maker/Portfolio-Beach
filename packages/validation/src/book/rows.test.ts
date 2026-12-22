@@ -134,6 +134,14 @@ describe('rows that are no record', () => {
     // The last one adds up to nothing, so it stays a row, and says it has no name.
     expect(records(found).map(([row]) => row)).toEqual([2, 3, 5, 6]);
     expect(skipped(found)).toEqual([[4, 'It adds up the rows above it, without saying so.']]);
+    // A multiple beside the sums is worked out like them.
+    const withMultiple = sorted([
+      ['Company', 'Cost', 'Fair value', 'MOIC'],
+      ['Trial Cedar', '100', '150', '1.5'],
+      ['Trial Oak', '200', '250', '1.25'],
+      ['', '300', '400', '1.33'],
+    ]);
+    expect(skipped(withMultiple)).toEqual(skipped(found));
   });
 
   it('are totals wherever the word stands and whatever is written with it', () => {

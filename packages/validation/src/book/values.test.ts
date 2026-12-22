@@ -714,6 +714,21 @@ describe('coded values', () => {
       expect(term(kind, key, text).value, text).toBe(code);
   });
 
+  it('knows the usual words of German and French files', () => {
+    const cases: [string, string, string][] = [
+      ['geography', 'Deutschland', 'geography.europe'],
+      ['geography', 'Österreich', 'geography.europe'],
+      ['geography', 'États-Unis', 'geography.north_america'],
+      ['sector', 'Gesundheitswesen', 'sector.healthcare'],
+      ['sector', 'Industrie', 'sector.industrials'],
+      ['flow_type', 'Kapitalabruf', 'flow_type.contribution'],
+      ['flow_type', 'Ausschüttung', 'flow_type.distribution'],
+      ['valuation_method', 'Market comps', 'valuation_method.market_multiple'],
+    ];
+    for (const [domain, text, code] of cases)
+      expect(termOf(text, termWords(LISTS, domain))?.code, text).toBe(code);
+  });
+
   it("says once how a word was read when it is not the list's own", () => {
     expect(term('holding', 'sector', 'Tech').notes).toEqual([
       { code: 'read_as', once: true, message: '"Tech" is read as Software.' },

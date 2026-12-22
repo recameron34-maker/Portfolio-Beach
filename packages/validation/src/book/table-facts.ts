@@ -276,7 +276,7 @@ class Taker {
     const words = wordsOfList(file, domain);
     const named: Fact[] = [
       ...titlesOf(table).map((value) => ({ value, from: 'the title over the table' })),
-      { value: table.name, from: 'the name of the sheet' },
+      { value: table.grid.name, from: 'the name of the sheet' },
       { value: file.fileName.replace(/\.[a-z]{2,5}$/i, ''), from: 'the name of the file' },
     ];
     for (const { value, from } of named) {

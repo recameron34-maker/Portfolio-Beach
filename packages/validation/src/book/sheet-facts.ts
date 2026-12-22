@@ -338,7 +338,8 @@ const WHAT_IT_IS = new Set(
     'contribution and distribution|call|call and distribution|notice|quarterly figures|key figures|' +
     'analysis|model|master|final|draft|copy|confidential|private and confidential|' +
     'strictly private and confidential|unaudited|audited|estimated|preliminary|internal use only|' +
-    'for internal use only|all|total|the|our|sheet|tab|table'
+    'for internal use only|all|total|the|our|sheet|tab|table|beteiligung|beteiligungen|portfoliobericht|' +
+    'ubersicht|aufstellung|kapitalkonto|participation|portefeuille|releve'
   )
     .split('|')
     .map(headingKey),

@@ -18,7 +18,8 @@ import type { Recognition, SheetContext } from './recognize.js';
 import { counted, say } from './say.js';
 import { factsAround, NO_FACTS, titlesOf } from './sheet-facts.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
-import { plainTable, tableUnder, tablesOf } from './table.js';
+import { tablesOn } from './sides.js';
+import { plainTable, tableUnder } from './table.js';
 import type { GridTable } from './table.js';
 import { recognizeByParty, recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
@@ -68,10 +69,9 @@ function likeATable(grid: BookGrid): GridTable | null {
 
 /** The tables of a sheet, with the row of the headings where the person said it is. */
 function draftsOf(grid: BookGrid, choices: ReadonlyMap<string, BookSheetChoice>): Draft[] {
-  const found = tablesOf(grid);
+  const found = tablesOn(grid);
   const guess = found.length > 0 ? null : likeATable(grid);
   const tables = guess === null ? found : [guess];
-  const titleRows = tables[0]?.headerTop ?? 0;
   if (tables.length === 0) {
     const choice = choices.get(grid.name);
     const row = choice?.headerRow;
@@ -83,14 +83,16 @@ function draftsOf(grid: BookGrid, choices: ReadonlyMap<string, BookSheetChoice>)
       { name: grid.name, grid, table, titleRows: 0, choice, recognition: null, turned: null },
     ];
   }
-  return tables.map((own, i) => {
+  return tables.map((own) => {
     const choice = choices.get(own.name);
     const row = choice?.headerRow;
     const moved = row !== undefined && row !== own.header + 1 && row <= grid.rows.length;
+    // One of two tables side by side has its own part of the sheet, and a first table there.
+    const first = tables.find((table) => table.grid === own.grid) ?? own;
     const table = moved
       ? {
           ...tableUnder(
-            grid,
+            own.grid,
             row - 1,
             Math.min(own.top, row - 1),
             row < own.end ? own.end : grid.rows.length,
@@ -100,9 +102,9 @@ function draftsOf(grid: BookGrid, choices: ReadonlyMap<string, BookSheetChoice>)
       : own;
     return {
       name: own.name,
-      grid,
+      grid: own.grid,
       table,
-      titleRows: i === 0 ? 0 : titleRows,
+      titleRows: first === own ? 0 : first.headerTop,
       choice,
       recognition: null,
       turned: null,

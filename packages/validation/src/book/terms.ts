@@ -41,32 +41,33 @@ const WORDS: Readonly<Record<string, string>> = {
   'strategy.secondaries':
     'secondary|secondary fund|secondaries fund|gp led secondaries|lp secondaries',
   'sector.software':
-    'tech|technology|software and services|software and technology|technology and software|information technology|it|saas|enterprise software|application software|vertical software',
+    'tech|technology|software and services|software and technology|technology and software|information technology|it|saas|enterprise software|application software|vertical software|technologie|logiciels',
   'sector.healthcare':
-    'health care|health|healthcare services|health care services|pharma|pharmaceuticals|life sciences|medical|medical devices|medtech|biotech|biotechnology|healthcare it',
+    'health care|health|healthcare services|health care services|pharma|pharmaceuticals|life sciences|medical|medical devices|medtech|biotech|biotechnology|healthcare it|gesundheit|gesundheitswesen|sante',
   'sector.industrials':
-    'industrial|industrial goods|industrial products|manufacturing|aerospace and defense|aerospace and defence|industrial manufacturing|industrial technology|building products',
+    'industrial|industrial goods|industrial products|manufacturing|aerospace and defense|aerospace and defence|industrial manufacturing|industrial technology|industrial tech|building products|industrie|industrien',
   'sector.consumer':
-    'consumer goods|consumer products|retail|consumer and retail|consumer discretionary|consumer staples|food and beverage|consumer services',
+    'consumer goods|consumer products|retail|consumer and retail|consumer discretionary|consumer staples|food and beverage|consumer services|konsum|konsumguter|biens de consommation',
   'sector.business_services':
     'professional services|commercial services|commercial and professional services|b2b services|tech enabled services|outsourced services',
-  'sector.financials': 'financial|finance|financial services|insurance|banking|insurance services',
+  'sector.financials':
+    'financial|finance|financial services|insurance|banking|insurance services|finanzdienstleistungen|services financiers',
   'sector.energy_transition':
     'renewables|renewable energy|clean energy|cleantech|clean tech|renewable power|decarbonization|decarbonisation',
   'geography.north_america':
-    'us|usa|united states|united states of america|na|n america|canada|us and canada|u s|u s a|noram|us canada',
+    'us|usa|united states|united states of america|na|n america|canada|us and canada|u s|u s a|noram|us canada|nordamerika|vereinigte staaten|kanada|amerique du nord|etats unis',
   'geography.europe':
-    'eu|european union|uk|united kingdom|great britain|western europe|northern europe|germany|france|italy|spain|netherlands|the netherlands|belgium|switzerland|austria|ireland|portugal|sweden|norway|denmark|finland|poland|luxembourg|nordics|dach|benelux|iberia|scandinavia|pan european|pan europe|europe uk|uk and europe',
+    'eu|european union|uk|united kingdom|great britain|western europe|northern europe|germany|france|italy|spain|netherlands|the netherlands|belgium|switzerland|austria|ireland|portugal|sweden|norway|denmark|finland|poland|luxembourg|nordics|dach|benelux|iberia|scandinavia|pan european|pan europe|europe uk|uk and europe|europa|deutschland|osterreich|schweiz|frankreich|italien|spanien|niederlande|belgien|luxemburg|grossbritannien|schweden|norwegen|danemark|finnland|polen|irland|allemagne|autriche|suisse|italie|espagne|pays bas|belgique|royaume uni',
   'geography.asia_pacific':
     'asia|apac|asia pac|china|india|japan|australia|new zealand|singapore|south korea|korea|hong kong|taiwan|southeast asia|asia pacific region',
   'geography.other':
     'rest of world|row|rest of the world|latin america|latam|south america|middle east|africa|mena|brazil|mexico|israel',
   'flow_type.contribution':
-    'capital call|capital calls|contributions|drawdown|drawdowns|draw down|call|called|called capital|capital called|capital contribution|capital contributions|investment|initial investment|additional investment|follow on|follow on investment|purchase|funding|paid in|paid in capital|equity contribution|invested|acquisition|buy|cash out',
+    'capital call|capital calls|contributions|drawdown|drawdowns|draw down|call|called|called capital|capital called|capital contribution|capital contributions|investment|initial investment|additional investment|follow on|follow on investment|purchase|funding|paid in|paid in capital|equity contribution|invested|acquisition|buy|cash out|kapitalabruf|abruf|einzahlung|appel de fonds|appel de capital',
   'flow_type.distribution':
-    'distributions|distributed|proceeds|return of capital|roc|dividend|dividends|dividend recap|dividend recapitalization|realization|realisation|realized proceeds|exit|exit proceeds|sale|sale proceeds|cash distribution|capital distribution|return of cost|gain|realized gain|capital gain|income|income distribution|profit distribution|liquidation proceeds|recap proceeds|cash in',
+    'distributions|distributed|proceeds|return of capital|roc|dividend|dividends|dividend recap|dividend recapitalization|realization|realisation|realized proceeds|exit|exit proceeds|sale|sale proceeds|cash distribution|capital distribution|return of cost|gain|realized gain|capital gain|income|income distribution|profit distribution|liquidation proceeds|recap proceeds|cash in|ausschuttung|ausschuttungen|auszahlung|ruckzahlung|dividende',
   'flow_type.fee':
-    'fees|mgmt fee|mgmt fees|management fee|management fees|admin fee|administration fee|monitoring fee|transaction fee|closing fee|performance fee|service fee|structuring fee',
+    'fees|mgmt fee|mgmt fees|management fee|management fees|admin fee|administration fee|monitoring fee|transaction fee|closing fee|performance fee|service fee|structuring fee|gebuhr|gebuhren|verwaltungsgebuhr|frais de gestion',
   'flow_type.expense':
     'expenses|partnership expense|partnership expenses|fund expenses|organizational expenses|organisational expenses|organization costs|legal expenses|legal fees|deal expenses|transaction expenses|transaction costs|operating expenses|costs|audit fee|audit fees',
   'flow_type.interest': 'interest income|interest payment|interest received|cash interest|coupon',
@@ -85,7 +86,7 @@ const WORDS: Readonly<Record<string, string>> = {
   'valuation_method.sponsor_mark':
     'gp mark|sponsor|gp|gp nav|sponsor nav|manager mark|manager nav|per gp|gp reported|sponsor reported|reported nav|nav|manager|as reported',
   'valuation_method.market_multiple':
-    'market multiples|multiple|multiples|comparable companies|comparable company analysis|comps|trading comps|trading multiples|public comps|public comparables|ev ebitda|ebitda multiple|market approach',
+    'market multiples|multiple|multiples|comparable companies|comparable company analysis|comps|trading comps|trading multiples|public comps|public comparables|market comps|comparables|comparable transactions|precedent transactions|transaction comps|transaction multiples|ev ebitda|ebitda multiple|ebitda multiples|market approach',
   'valuation_method.dcf': 'discounted cash flows|discounted cash flow analysis|income approach',
   'valuation_method.cost':
     'at cost|held at cost|cost basis|original cost|transaction price|recent transaction price',

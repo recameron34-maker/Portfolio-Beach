@@ -420,6 +420,18 @@ describe('what a sheet is', () => {
     }
   });
 
+  it('is a list of vehicles when it calls them so, whatever their size', () => {
+    const vehicles = [
+      ['Vehicle', 'Type', 'Vintage', 'Size ($m)'],
+      ['Sample Beach Co-Invest I, L.P.', 'Co-invest fund', '2020', '150'],
+      ['Sample Beach Primary Program', 'Fund of funds', '2019', '400'],
+    ];
+    expect(seen(gridOf('Sheet1', vehicles)).kind).toBe('vehicle');
+    const funds = vehicles.map(([, ...row], i) => [i === 0 ? 'Fund' : `Example Fund ${i}`, ...row]);
+    expect(seen(gridOf('Vehicles', funds)).kind).toBe('vehicle');
+    expect(seen(gridOf('Sheet1', funds)).kind).toBe('fund');
+  });
+
   it('is settled by the values where the headings leave it open', () => {
     const kindOf = (type: string): BookKind | null =>
       seen(table('Funds', 'Name|Type|Vintage|Currency', `Sample Beach I|${type}|2021|USD`)).kind;

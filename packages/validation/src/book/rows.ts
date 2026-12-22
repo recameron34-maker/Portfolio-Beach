@@ -509,9 +509,10 @@ class Sorter {
   private isSilentTotal(row: number, since: number): boolean {
     if (this.identity.length === 0 && this.describing.length === 0) return false;
     const { columns } = this.input;
+    // A multiple or a return beside the sums is worked out like them.
     const other = columns.some(
       (column) =>
-        !isMoney(column.field) && column.field.type !== 'currency' && this.says(row, column),
+        !isMoney(column.field) && !BESIDE_SUMS.has(column.field.type) && this.says(row, column),
     );
     return !other && this.silentCover(row, since).length > 1;
   }
@@ -751,6 +752,7 @@ const FIGURES: ReadonlySet<BookFieldType> = new Set([
   'multiple',
   'count',
 ]);
+const BESIDE_SUMS: ReadonlySet<BookFieldType> = new Set(['currency', 'percent', 'multiple']);
 const NOTHING_CARRIED: RecordRow['carried'] = new Map();
 const range = (from: number, to: number): number[] =>
   Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);

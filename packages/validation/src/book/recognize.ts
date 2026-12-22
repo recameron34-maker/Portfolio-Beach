@@ -730,11 +730,12 @@ export function namedKinds(
   table: GridTable,
   { titles, fileName, only }: SheetContext,
 ): BookKind | null {
-  const own = kindOfSheetName(table.name.replace(/, from row \d+$/, ''));
+  const own = kindOfSheetName(table.grid.name);
   // A second table on a sheet is what its own title says, whatever the sheet is called.
+  const isSecond = table.top > 0 || table.name !== table.grid.name;
   const names = [...titles, ...(only ? [fileName.replace(/\.[a-z]{2,5}$/i, '')] : [])];
   const fromTitles = names.map(kindOfSheetName).find((kind) => kind !== null) ?? null;
-  return table.top > 0 ? (fromTitles ?? own) : (own ?? fromTitles);
+  return isSecond ? (fromTitles ?? own) : (own ?? fromTitles);
 }
 
 /** Whether one name stands on several rows with different dates: a history, not a list. */
@@ -859,8 +860,12 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     'fund',
     'vehicle',
     (fund, vehicle, { named }) => {
+      const strengthOf = ({ columns }: Try, name: string): Strength | null =>
+        columns.find(({ field }) => field === name)?.strength ?? null;
+      const isCalledSo = strengthOf(vehicle, 'vehicle') === 'strong';
+      if (named === 'vehicle' || (isCalledSo && strengthOf(fund, 'fund') === 'weak'))
+        return 'vehicle';
       if (has(fund, 'sponsor', 'sizeTarget', 'sizeHardCap', 'sizeFinal')) return 'fund';
-      if (named === 'vehicle') return 'vehicle';
       const type = vehicle.columns.find(({ field }) => field === 'vehicleType');
       if (has(fund, 'strategy'))
         return type?.strength === 'strong' && type.bears === true ? 'ask' : 'fund';
@@ -987,7 +992,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     finding,
   });
   if (isPivot(table)) return nothing('sure', say('no_records', 'note', IS_PIVOT));
-  const reason = noRecordsReason(table.name);
+  const reason = noRecordsReason(table.grid.name);
   if (reason !== null && (best === undefined || best.score < NAMED_SO * 3))
     return nothing('sure', say('no_records', 'note', reason));
   const holding = tries.find(({ kind }) => kind === 'holding');
