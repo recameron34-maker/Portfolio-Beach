@@ -100,14 +100,17 @@ export function wholeUnits(fact: Pick<Fact, 'value' | 'scale'>): DecimalValue | 
   return toDollars(fact.value, UNITS[fact.scale]);
 }
 
-/** Half of the last printed place of every line, and never less than one unit. */
-export function roomFor(facts: readonly Fact[]): DecimalValue {
-  const half = facts.reduce((total, { scale, places }) => {
-    const unit = wholeUnits({ value: '1', scale: scale ?? 'ones' }) ?? ZERO;
-    return total.plus(unit.div(D('10').pow(places)).div('2'));
-  }, ZERO);
-  return half.gt('1') ? half : D('1');
+/** Half of the last printed place of a figure, which is as far as it may be from what it rounds. */
+export function halfPlaceOf({ scale, places }: Fact): DecimalValue {
+  const unit = wholeUnits({ value: '1', scale: scale ?? 'ones' }) ?? ZERO;
+  return unit.div(D('10').pow(places)).div('2');
 }
+
+/** What the roundings of some figures may come to, and never less than one unit. */
+export function roomFor(facts: readonly Fact[]): DecimalValue {
+  return roomOf(facts.reduce((total, fact) => total.plus(halfPlaceOf(fact)), ZERO));
+}
+export const roomOf = (halves: DecimalValue): DecimalValue => (halves.gt('1') ? halves : D('1'));
 
 export interface Clock {
   start: IsoDate | null;
@@ -218,9 +221,11 @@ const basisOf = ({ basis }: Section): Basis | null => (basis === 'actual' ? null
 
 /**
  * What stands over a column where it leaves open what the figures are: words that are not known and
- * are nobody's name (those are told apart elsewhere), or a balance before carried interest.
+ * are nobody's name (those are told apart elsewhere), beside a name or alone, or a balance before
+ * carried interest.
  */
-function asideOver({ name, text }: Heading): string | null {
+function asideOver({ name, named, aside, text }: Heading): string | null {
+  if (aside !== null) return named;
   const isStrange = name === null && strangersIn(text).length > 0 && !isName(text);
   return isStrange || readPhrase(text)?.carry === 'gross' ? text : null;
 }

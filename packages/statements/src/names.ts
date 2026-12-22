@@ -199,7 +199,8 @@ export function namesOf(input: NamesInput): PaperNames {
     fund: of('fund'),
     investor: of('investor'),
     manager: of('manager'),
-    company: of('company'),
+    // A fund's report is on the fund, and on none of the companies it lists.
+    company: input.kind === 'fund_report' ? gap() : of('company'),
   };
 }
 

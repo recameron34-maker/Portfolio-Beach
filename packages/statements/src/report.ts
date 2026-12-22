@@ -4,6 +4,7 @@ import { choose } from './answers.js';
 import type { Answer, Candidate } from './answers.js';
 import { NO_TIME, meets, nameOn } from './balances.js';
 import { commitmentLines, readCommitment } from './commitment.js';
+import { isShortOf } from './companies.js';
 import { doubt, draftOf, isUnread, note } from './draft.js';
 import type { Draft } from './draft.js';
 import { roomFor, wholeUnits } from './facts.js';
@@ -18,7 +19,6 @@ import { stripsOf } from './strips.js';
 import type { Strip } from './strips.js';
 import type { Concept } from './vocabulary.js';
 import { withOwners } from './whose.js';
-import { plainWords } from './words.js';
 
 /*
  * A quarterly report, on one company or on a whole fund. A company's sales and earnings are asked
@@ -512,16 +512,7 @@ function standingOf(strips: readonly Strip[]): { draft: Draft; silent: string[] 
  */
 function ofThisFund(strips: readonly Strip[], fund: string | null): Strip[] {
   const lists = new Set(strips.flatMap(({ table, account }) => (account === null ? [] : [table])));
-  const words = fund === null ? [] : plainWords(fund);
-  const numbers = words.filter((word) => NUMERAL.test(word));
-  const isOwn = ({ account }: Strip): boolean => {
-    const own = account === null ? [] : plainWords(account);
-    return (
-      own.length > 0 &&
-      own.every((word) => words.includes(word)) &&
-      numbers.every((number) => own.includes(number))
-    );
-  };
+  const isOwn = ({ account }: Strip): boolean => account !== null && isShortOf(account, fund);
   return strips.flatMap((strip): Strip[] => {
     if (!lists.has(strip.table)) return [strip];
     const list = strips.filter(({ table }) => table === strip.table);
@@ -536,7 +527,6 @@ function ofThisFund(strips: readonly Strip[], fund: string | null): Strip[] {
 /** The row or the column a strip stands in: "Fund size" and "NAV" of one row may be two strips. */
 const placeOf = ({ facts: [first] }: Strip): string =>
   first?.across === true ? `row ${String(first.row)}` : `column ${String(first?.column)}`;
-const NUMERAL = /^(?:[ivx]{1,5}|\d{1,3})$/;
 
 /** What the fund is worth at the end of the period: all partners' before the limited partners' alone. */
 function readNetAssets(strips: readonly Strip[], draft: Draft): void {
