@@ -35,6 +35,7 @@ describe('what an audit event says was done', () => {
     ['task.done', 'Task done'],
     ['task.reopen', 'Task reopened'],
     ['comment.add', 'Comment added'],
+    ['expected_documents.remind', 'Manager asked for documents that are late'],
   ])('%s: %s', (action, words) => {
     expect(whatWasDone(action)).toBe(words);
   });

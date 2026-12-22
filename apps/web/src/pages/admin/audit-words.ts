@@ -141,6 +141,8 @@ const WHOLE: Record<string, string> = {
   'closing.reuse': 'Closing opened again for the deal',
   'document.link': 'Document linked to what it is about',
   'documents.index': 'Documents looked for in the store',
+  'expected_documents.generate': 'Older quarter opened for its documents',
+  'expected_documents.remind': 'Manager asked for documents that are late',
   'intake.approve': 'File added to the book',
   'intake.enter': 'Form sent in',
   'intake.import': 'File received',

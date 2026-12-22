@@ -46,11 +46,15 @@ import {
   documentPagesRoute,
   documentRoute,
   documentsRoute,
-  expectedDocumentsRoute,
-  generateExpectedDocumentsRoute,
   indexDocumentsRoute,
   reviewQueueRoute,
 } from './documents.js';
+import {
+  expectedDocumentsRoute,
+  generateExpectedDocumentsRoute,
+  lateDocumentsRoute,
+  remindRoute,
+} from './expected.js';
 import { exceptionCommandRoute, exceptionRoute, exceptionsRoute } from './exceptions.js';
 import {
   batchesRoute,
@@ -209,6 +213,8 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   documentFileRoute,
   documentCommandRoute,
   expectedDocumentsRoute,
+  lateDocumentsRoute,
+  remindRoute,
   generateExpectedDocumentsRoute,
   createBatchRoute,
   batchesRoute,

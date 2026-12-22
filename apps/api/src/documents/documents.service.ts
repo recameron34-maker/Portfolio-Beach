@@ -50,7 +50,6 @@ import { DbService } from '../db/db.service.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import { FlagsService } from '../flags/flags.service.js';
 import { EXCEPTION_SEVERITY } from '../intake/stage.js';
-import { matchExpectedDocument } from './expected.service.js';
 import { documentDirectory, linkDocument } from './link.js';
 import type { DocumentDirectory, DocumentLinks, RecordLinks } from './link.js';
 import {
@@ -677,14 +676,6 @@ export class DocumentsService {
         classifiedAt: classified ? now : null,
       })
       .where(eq(d.id, row.id));
-    if (classified)
-      await matchExpectedDocument(stx, {
-        id: row.id,
-        docType: output.docType,
-        periodEnd,
-        investmentId: links.investmentId,
-        sponsorFundId: links.sponsorFundId,
-      });
     return {
       kind: 'indexed',
       id: row.id,
@@ -879,7 +870,7 @@ export class DocumentsService {
     links: RecordLinks,
     from: Record<string, unknown>,
   ): Promise<void> {
-    const { id, docType, periodEnd, reviewStatus } = original;
+    const { id } = original;
     const said = original.investmentId ?? original.sponsorFundId;
     const missing =
       links.investmentId !== null
@@ -896,8 +887,6 @@ export class DocumentsService {
         .update(d)
         .set(after)
         .where(or(eq(d.id, id), eq(d.duplicateOfId, id)));
-      if (reviewStatus === 'Classified')
-        await matchExpectedDocument(stx, { id, docType, periodEnd, ...after });
     });
     const { investmentId, sponsorFundId } = original;
     await audit({
@@ -1111,7 +1100,6 @@ export class DocumentsService {
           periodEnd: after.periodEnd,
         })
         .where(eq(d.duplicateOfId, id));
-      await matchExpectedDocument(stx, { id, ...after });
     });
     await audit({
       action: 'document.classify',

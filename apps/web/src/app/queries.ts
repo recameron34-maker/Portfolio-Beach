@@ -12,6 +12,7 @@ import {
   documentPage,
   documentPages,
   expectedDocumentPage,
+  lateDocuments,
   extractionBatchPage,
   extractionRunDetail,
   extractionRunPage,
@@ -598,11 +599,12 @@ export interface ExpectedDocumentFilters {
   status?: ExpectedDocumentStatus | undefined;
   investmentId?: string | undefined;
   sponsorFundId?: string | undefined;
+  sponsorId?: string | undefined;
   /** The day the status is judged on; the API's clock when left out. */
   asOf?: string | undefined;
 }
 
-/** Expected documents with their derived status and age, newest period first (GET /expected-documents). */
+/** What the quarters followed wait for, newest due date first (GET /expected-documents). */
 export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
   const params = new URLSearchParams();
   params.set('limit', String(LIST_LIMIT));
@@ -610,6 +612,7 @@ export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
   if (filters.status) params.set('status', filters.status);
   if (filters.investmentId) params.set('investmentId', filters.investmentId);
   if (filters.sponsorFundId) params.set('sponsorFundId', filters.sponsorFundId);
+  if (filters.sponsorId) params.set('sponsorId', filters.sponsorId);
   if (filters.asOf) params.set('asOf', filters.asOf);
   return queryOptions({
     queryKey: ['expected-documents', filters],
@@ -617,3 +620,10 @@ export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
     retry: retryUnlessUnavailable,
   });
 }
+
+/** What is late, by the manager to ask, with its contacts (GET /expected-documents/late). */
+export const lateDocumentsQuery = queryOptions({
+  queryKey: ['expected-documents', 'late'],
+  queryFn: () => api('/api/v1/expected-documents/late', lateDocuments),
+  retry: retryUnlessUnavailable,
+});

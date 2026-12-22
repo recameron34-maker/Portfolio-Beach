@@ -158,6 +158,7 @@ describe('the records a request decides about', () => {
       'POST /api/v1/underwriting-cases/{id}/commands',
       'POST /api/v1/disclosures/{id}/commands',
       'POST /api/v1/approved-statistics/{id}/commands',
+      'POST /api/v1/tasks/{id}/commands',
     ]);
     expect(unread.every((route) => route.ifMatch !== undefined)).toBe(true);
   });

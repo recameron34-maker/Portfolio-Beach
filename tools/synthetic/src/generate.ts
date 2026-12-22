@@ -83,6 +83,9 @@ const TIERS = [
 ];
 
 /** Last day of the calendar quarter containing the date. */
+/** How long after its last day a quarter's figures are approved: before the report would be late. */
+const APPROVED_AFTER_DAYS = 40;
+
 function fixed(value: number): string {
   return (Math.round(value * 100) / 100).toFixed(2);
 }
@@ -637,6 +640,7 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
           paymentStatus: 'payment_status.current',
           isEntrySnapshot: false,
           status: 'record_status.approved',
+          approvedAt: null,
           scenarioTags: [] as string[],
         };
         creditPerformance.push(creditRow);
@@ -713,6 +717,7 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
       commentary: null,
       isEntrySnapshot: true,
       status: 'record_status.approved',
+      approvedAt: null,
       scenarioTags: [],
     });
     let revenue = entryRevenue;
@@ -742,6 +747,7 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
         commentary: null,
         isEntrySnapshot: false,
         status: 'record_status.approved',
+        approvedAt: null,
         scenarioTags: [],
       });
       if (!(realized && k === keep.length - 1))
@@ -1365,6 +1371,12 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
   // ---- The approved statistic (docs/14 section 14) -------------------------------------------
   // From the positions and walls as they finally stand, with an id from a stream of its own.
   const statistics = generateStatistics({ asOf, users, investments, walls }, seed);
+
+  // The figures of the last quarter are on record without a day: theirs would be after the as-of day.
+  for (const row of [...quarterlyPerformance, ...creditPerformance]) {
+    const day = addDays(row.periodEnd, APPROVED_AFTER_DAYS);
+    if (day <= asOf) row.approvedAt = `${day}T10:00:00.000Z`;
+  }
 
   const dataset: GeneratedDataset = {
     version: 1,

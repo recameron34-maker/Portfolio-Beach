@@ -452,6 +452,7 @@ export interface SimAuditEvent {
     | 'data_exception'
     | 'document'
     | 'expected_document'
+    | 'expected_reminder'
     | 'extraction_batch'
     | 'extraction_run'
     | 'extracted_value'
@@ -531,15 +532,12 @@ export interface SimDocument {
   rowVersion: number;
 }
 
-/** One expected document of a quarter (doc.expected_document); status and age are derived when read. */
-export interface SimExpectedDocument {
-  id: string;
-  investmentId: string | null;
-  sponsorFundId: string | null;
-  periodEnd: string;
-  docType: string;
-  dueDate: string;
-  receivedDocumentId: string | null;
+/** That a person asked a manager for one paper (doc.expected_reminder), by the id of its line. */
+export interface SimReminder {
+  sendingId: string;
+  lineId: string;
+  sentOn: string;
+  by: string;
   createdAt: string;
 }
 
@@ -775,8 +773,13 @@ export interface PreviewState {
   exceptions: Map<string, SimException>;
   /** Documents the simulated index wrote this session, by id (insertion order is index order). */
   documents: Map<string, SimDocument>;
-  /** Expected documents generated this session, by id. */
-  expectedDocuments: Map<string, SimExpectedDocument>;
+  /**
+   * The quarters somebody opened this session, from before those that are followed by themselves:
+   * their lines are worked out like any other's, so the quarter is all there is to keep.
+   */
+  openedQuarters: Set<string>;
+  /** The reminders recorded this session, in the order they were. */
+  reminders: SimReminder[];
   /** Extraction batches started this session, by id. */
   batches: Map<string, SimBatch>;
   /** Extraction runs queued this session, by id. */
@@ -882,7 +885,8 @@ export function createPreviewState(): PreviewState {
     lookthroughRuns: new Map(),
     exceptions: new Map(),
     documents: new Map(),
-    expectedDocuments: new Map(),
+    openedQuarters: new Set(),
+    reminders: [],
     batches: new Map(),
     runs: new Map(),
     values: new Map(),
@@ -917,7 +921,8 @@ export function resetPreviewState(state: PreviewState): void {
   state.lookthroughRuns.clear();
   state.exceptions.clear();
   state.documents.clear();
-  state.expectedDocuments.clear();
+  state.openedQuarters.clear();
+  state.reminders.length = 0;
   state.batches.clear();
   state.runs.clear();
   state.values.clear();

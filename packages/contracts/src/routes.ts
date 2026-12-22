@@ -637,7 +637,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: 'GET',
     path: `${API_PREFIX}/expected-documents`,
     summary:
-      'Expected documents with their status (expected, received, late, missing) and age, newest period first',
+      'What the quarters followed wait for, each with its status (expected, received, late, missing) and age, newest due date first',
     tags: ['documents'],
     roles: [],
     auth: true,
@@ -645,10 +645,32 @@ export const ROUTES: readonly RouteDefinition[] = [
     response: s.expectedDocumentPage,
   },
   {
+    method: 'GET',
+    path: `${API_PREFIX}/expected-documents/late`,
+    summary: 'What is late or missing, by the manager to ask, with its contacts on record',
+    tags: ['documents'],
+    roles: ['operations', 'deal_team'],
+    auth: true,
+    response: s.lateDocuments,
+  },
+  {
+    method: 'POST',
+    path: `${API_PREFIX}/expected-documents/reminders`,
+    summary:
+      'Record that a manager was asked for papers that are late, on a day; the app sends nothing itself',
+    tags: ['documents'],
+    roles: ['operations', 'deal_team'],
+    auth: true,
+    body: s.expectedReminderBody,
+    response: s.expectedReminderResult,
+    responseStatus: 201,
+    idempotent: true,
+  },
+  {
     method: 'POST',
     path: `${API_PREFIX}/expected-documents/generate`,
     summary:
-      'Generate the expected documents of a quarter for every active investment and sponsor fund; existing rows are kept',
+      'Follow a quarter from before the book was kept here; the later ones are followed by themselves',
     tags: ['documents'],
     roles: ['operations'],
     auth: true,

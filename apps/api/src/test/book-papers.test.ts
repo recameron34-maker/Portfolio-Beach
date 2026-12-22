@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { bookFile, documentAddResult, documentDetail, documentPage } from '@pb/contracts';
+import {
+  bookFile,
+  documentAddResult,
+  documentDetail,
+  documentPage,
+  expectedDocumentPage,
+} from '@pb/contracts';
 import type { BookChoices, BookFile, DocumentDetail } from '@pb/contracts';
 import { writePdf } from '@pb/pdf';
 import { bookFileReader } from '../book/file-reader.js';
@@ -312,17 +318,20 @@ describe('a notice and a report added to the book', () => {
 
   it('counts as the quarterly report the tracker waits for', async () => {
     const investment = await idOf('SB-001');
-    await h.runtime.db.query(
-      `insert into doc.expected_document (investment_id, period_end, doc_type, due_date)
-       values ($1, '2025-03-31', 'doc_type.quarterly_financials', '2025-05-15')`,
-      [investment],
-    );
+    const waits = async () => {
+      const res = await h
+        .http()
+        .get(`/api/v1/expected-documents?periodEnd=2025-03-31&investmentId=${investment}`)
+        .set('authorization', h.as('ops.one'))
+        .expect(200);
+      return expectedDocumentPage
+        .parse(res.body)
+        .items.map((line) => [line.dueDate, line.status, line.receivedDocumentId]);
+    };
+    // The quarter opened by itself, and the report was late.
+    expect(await waits()).toEqual([['2025-05-15', 'late', null]]);
     const staged = await take('ops.one', 'Cedar Q1.pdf', reportOf(CEDAR, 'March 31, 2025', '90.0'));
-    const [expected] = await h.runtime.db.query<Record<string, unknown>>(
-      'select received_document_id from doc.expected_document where investment_id = $1',
-      [investment],
-    );
-    expect(expected).toEqual({ received_document_id: staged.documentId });
+    expect(await waits()).toEqual([['2025-05-15', 'received', staged.documentId]]);
   });
 });
 

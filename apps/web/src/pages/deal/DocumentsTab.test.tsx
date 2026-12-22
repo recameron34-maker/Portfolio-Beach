@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { cleanup, screen, within } from '@testing-library/react';
 import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
+import type { MockRoutes } from '../../test/api-mock.js';
 import {
   DEAL_DOCUMENT_ID,
   DEAL_PATHS,
@@ -10,6 +11,7 @@ import {
 } from '../../test/fixtures-deal.js';
 import { MISSING } from '../../lib/format.js';
 import { renderWithQuery } from '../../test/render.js';
+import { expectedDocumentFixture, expectedPageFixture } from '../documents/fixtures.js';
 import { DocumentsTab } from './DocumentsTab.js';
 
 vi.mock('@tanstack/react-router', async () => {
@@ -33,6 +35,11 @@ vi.mock('@tanstack/react-router', async () => {
 });
 
 const EM_DASH = String.fromCharCode(0x2014);
+const EXPECTED = '/api/v1/expected-documents';
+
+/** The tab of a position no quarter waits for, unless a test says otherwise. */
+const mockTab = (routes: MockRoutes): void =>
+  mockApi({ [EXPECTED]: ok(expectedPageFixture([])), ...routes });
 
 describe('documents tab', () => {
   afterEach(() => {
@@ -41,7 +48,7 @@ describe('documents tab', () => {
   });
 
   it('lists the documents of the position newest first, each linked, with type, period, status and run', async () => {
-    mockApi({ [DEAL_PATHS.documents]: ok(dealDocumentPageFixture()) });
+    mockTab({ [DEAL_PATHS.documents]: ok(dealDocumentPageFixture()) });
     renderWithQuery(<DocumentsTab />);
     const table = await screen.findByRole('table', { name: 'Documents' });
     const card = screen.getByTestId('deal-documents');
@@ -87,7 +94,7 @@ describe('documents tab', () => {
   });
 
   it('says when only the first page is shown', async () => {
-    mockApi({
+    mockTab({
       [DEAL_PATHS.documents]: ok({ ...dealDocumentPageFixture(), nextCursor: 'later|cursor' }),
     });
     renderWithQuery(<DocumentsTab />);
@@ -95,7 +102,7 @@ describe('documents tab', () => {
   });
 
   it('shows the empty state when no document is linked to the position', async () => {
-    mockApi({ [DEAL_PATHS.documents]: ok(dealDocumentPageFixture([])) });
+    mockTab({ [DEAL_PATHS.documents]: ok(dealDocumentPageFixture([])) });
     renderWithQuery(<DocumentsTab />);
     const empty = await screen.findByTestId('deal-documents-empty');
     expect(empty).toHaveTextContent('No documents for this position');
@@ -107,14 +114,14 @@ describe('documents tab', () => {
   });
 
   it('says it is loading until the list arrives', () => {
-    mockApi({ [DEAL_PATHS.documents]: ok(dealDocumentPageFixture()) });
+    mockTab({ [DEAL_PATHS.documents]: ok(dealDocumentPageFixture()) });
     renderWithQuery(<DocumentsTab />);
     expect(screen.getByText('Loading documents')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('degrades a 403 to the role sentence inside the card', async () => {
-    mockApi({ [DEAL_PATHS.documents]: failing(403, DEAL_PATHS.documents) });
+    mockTab({ [DEAL_PATHS.documents]: failing(403, DEAL_PATHS.documents) });
     renderWithQuery(<DocumentsTab />);
     expect(await screen.findByTestId('deal-documents-unavailable')).toHaveTextContent(
       'Documents: not visible to your role',
@@ -123,7 +130,7 @@ describe('documents tab', () => {
   });
 
   it('degrades a 501 to the not-built sentence inside the card', async () => {
-    mockApi({ [DEAL_PATHS.documents]: failing(501, DEAL_PATHS.documents) });
+    mockTab({ [DEAL_PATHS.documents]: failing(501, DEAL_PATHS.documents) });
     renderWithQuery(<DocumentsTab />);
     expect(await screen.findByTestId('deal-documents-unavailable')).toHaveTextContent(
       'The document hub is not available in this build',
@@ -131,7 +138,7 @@ describe('documents tab', () => {
   });
 
   it('shows any other failure as an error notice, after the one retry a server failure gets', async () => {
-    mockApi({
+    mockTab({
       [DEAL_PATHS.documents]: {
         status: 500,
         body: { ...problemFixture(404, DEAL_PATHS.documents), status: 500, title: 'Server error' },
@@ -147,7 +154,7 @@ describe('documents tab', () => {
   }, 20_000);
 
   it('renders a document the classifier linked without a run and without a type as it stands', async () => {
-    mockApi({
+    mockTab({
       [DEAL_PATHS.documents]: ok(
         dealDocumentPageFixture([
           dealDocumentFixture({ docType: 'doc_type.capital_call', latestRun: null }),
@@ -160,5 +167,43 @@ describe('documents tab', () => {
     expect(card).toHaveTextContent('1 document, newest first');
     expect(card).toHaveTextContent('Capital call');
     expect(within(card).queryByRole('link', { name: /Extraction/ })).toBeNull();
+  });
+
+  it('says what its quarters wait for and what answered them, the last six with a way to the rest', async () => {
+    const quarters = ['2025-06-30', '2025-03-31', '2024-12-31', '2024-09-30', '2024-06-30'];
+    const lines = [...quarters, '2024-03-31', '2023-12-31'].map((periodEnd, i) =>
+      expectedDocumentFixture({
+        id: `00000000-0000-4000-8000-00000000095${i}`,
+        periodEnd,
+        ...(i === 0
+          ? { receivedDocumentId: null, receivedOn: null, status: 'late' as const, ageDays: 20 }
+          : {}),
+      }),
+    );
+    mockTab({
+      [DEAL_PATHS.documents]: ok(dealDocumentPageFixture()),
+      [EXPECTED]: ok(expectedPageFixture(lines)),
+    });
+    renderWithQuery(<DocumentsTab />);
+    const card = await screen.findByTestId('deal-expected');
+    const rows = within(card).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toHaveTextContent('Jun 30, 2025');
+    expect(rows[0]).toHaveTextContent('Late');
+    expect(rows[1]).toHaveTextContent('Received');
+    // The page is about this one position: its name is not said again on every line.
+    expect(card).not.toHaveTextContent('Meridian Data Partners');
+    expect(card).toHaveTextContent('with 1 earlier one of this position');
+    expect(within(card).getByRole('link', { name: 'Every expected document' })).toHaveAttribute(
+      'href',
+      '/documents/expected',
+    );
+  });
+
+  it('shows no such card for a position no quarter waits for', async () => {
+    mockTab({ [DEAL_PATHS.documents]: ok(dealDocumentPageFixture()) });
+    renderWithQuery(<DocumentsTab />);
+    await screen.findByRole('table', { name: 'Documents' });
+    expect(screen.queryByTestId('deal-expected')).toBeNull();
   });
 });

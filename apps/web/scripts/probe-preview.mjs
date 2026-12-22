@@ -507,26 +507,41 @@ check(
     (await page.getByTestId('document-classify').count()) === 0,
 );
 await page.goto(`${origin}/#/documents/expected`);
-await page.getByTestId('expected-generate').waitFor();
-check(
-  'documents: the tracker proposes the latest quarter end',
-  (await page.getByTestId('expected-generate').getByLabel('Quarter end').inputValue()) ===
-    quarterEnd,
-);
-await page.getByRole('button', { name: 'Generate expected documents' }).click();
-await page.getByTestId('expected-action-status').filter({ hasText: 'generated' }).waitFor();
-const generatePhrase = await page.getByTestId('expected-action-status').innerText();
 await page.getByTestId('expected-table').waitFor();
+const quartersCard = page.getByTestId('expected-quarters');
+await quartersCard.waitFor();
+check(
+  'documents: the quarter that had last ended is followed without anybody opening it, and its figures on record count as received',
+  (await quartersCard.innerText()).includes('beginning with Q1 2025') &&
+    (await page.getByText(/^Figures on record since /).count()) > 0,
+  await quartersCard.innerText(),
+);
+await quartersCard.getByRole('button', { name: 'Open this quarter' }).click();
+await page.getByTestId('expected-action-status').filter({ hasText: 'Q4 2024' }).waitFor();
+const openedPhrase = await page.getByTestId('expected-action-status').innerText();
+check(
+  'documents: operations opens the quarter before it by hand',
+  /Q4 2024 opened: [1-9]\d* documents/.test(openedPhrase),
+  openedPhrase,
+);
+const firstLate = page.getByTestId('late-manager').first();
+const lateName = await firstLate.getByRole('heading', { level: 3 }).innerText();
+await firstLate.getByRole('button', { name: `Write a reminder to ${lateName}` }).click();
+const reminderBody = await page.getByRole('textbox', { name: /^Text/ }).inputValue();
+await page.getByRole('button', { name: 'Record that you sent it' }).click();
+await page.getByTestId('late-action-status').filter({ hasText: 'Recorded:' }).waitFor();
+check(
+  'documents: the reminder to a manager names papers and days on record and no amount, and that it was sent is kept',
+  /due/.test(reminderBody) &&
+    !/\$|INV-/.test(reminderBody) &&
+    (await firstLate.innerText()).includes('last asked'),
+  reminderBody,
+);
 const lateRow = page
   .getByTestId('expected-table')
   .getByRole('row')
   .filter({ hasText: lateFinancials?.investmentNumber ?? '' });
-check(
-  'documents: expected documents generated for the latest quarter; the absent report reads Expected',
-  /Expected documents generated: [1-9]\d* created, 0 existing/.test(generatePhrase) &&
-    (await lateRow.innerText()).includes('Expected'),
-  generatePhrase,
-);
+await page.getByLabel('Period end').fill(quarterEnd);
 await page.getByLabel('Judged as of').fill(addDays(reportDue, 16));
 await lateRow.filter({ hasText: 'Late' }).waitFor();
 await page.getByLabel('Judged as of').fill(addDays(reportDue, 76));

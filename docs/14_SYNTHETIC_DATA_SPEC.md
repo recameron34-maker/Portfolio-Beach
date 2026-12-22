@@ -17,7 +17,7 @@ The prototype's realism depends on this generator. It must produce data that **l
 | Clients | 3, each with different reporting bases |
 | Investments | 160 active + 40 realized (about 25 of the active positions are direct loans; with the stream of section 13 the default profile draws about nine direct loans and adds a position per credit fund commitment) |
 | Credit managers and funds (section 13) | 8 outside credit managers and 14 credit funds in the default profile, 3 and 4 in the small one: each fund with one commitment of the credit vehicle, its position, its cash by quarter with the parts of each distribution, its marks, four seeded quarterly reports and its documents |
-| Quarterly periods | 12 per active investment (with gaps by scenario) |
+| Quarterly periods | 12 per active investment (with gaps by scenario). A quarter older than the last carries the day it was approved, 40 days after it ended; the last one carries none, so its papers are still waited for |
 | Commitments | Vehicle-to-fund commitments for every fund of vintage 2014 or later from the primary program, plus client-directed commitments from the separate account (about 150 in the default profile, including the same fund held both pooled and client-directed); LP commitments: every client in at least two vehicles, one client joining at a second closing |
 | Contacts | 600; interactions 8,000 (generated with the relationship module in Phase 5) |
 | Capital notices | About 900 in the default profile (calls, distributions, interest and principal notices, an equalization sequence); each approved cash flow points at its notice |

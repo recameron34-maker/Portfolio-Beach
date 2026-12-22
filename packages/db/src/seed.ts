@@ -210,6 +210,7 @@ export const syntheticDatasetSchema = z.object({
       commentary: z.string().nullable(),
       isEntrySnapshot: z.boolean(),
       status: z.string(),
+      approvedAt: instant.nullable().default(null),
       scenarioTags: z.array(z.string()).default([]),
     }),
   ),
@@ -259,6 +260,7 @@ export const syntheticDatasetSchema = z.object({
       paymentStatus: z.string().nullable(),
       isEntrySnapshot: z.boolean(),
       status: z.string(),
+      approvedAt: instant.nullable().default(null),
       scenarioTags: z.array(z.string()).default([]),
     }),
   ),
@@ -759,13 +761,19 @@ export async function loadSyntheticDataset(
   await insert(
     'quarterlyPerformance',
     schema.quarterlyPerformance,
-    data.quarterlyPerformance.map(({ scenarioTags: _tags, ...row }) => row),
+    data.quarterlyPerformance.map(({ scenarioTags: _tags, approvedAt, ...row }) => ({
+      ...row,
+      approvedAt: toDateOrNull(approvedAt),
+    })),
   );
   await insert('creditTerms', schema.creditTerms, data.creditTerms);
   await insert(
     'creditPerformance',
     schema.creditPerformance,
-    data.creditPerformance.map(({ scenarioTags: _tags, ...row }) => row),
+    data.creditPerformance.map(({ scenarioTags: _tags, approvedAt, ...row }) => ({
+      ...row,
+      approvedAt: toDateOrNull(approvedAt),
+    })),
   );
   await insert(
     'valuations',

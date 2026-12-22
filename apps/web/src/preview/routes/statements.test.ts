@@ -31,13 +31,13 @@ import { parseBook } from '../book.js';
 import { createPreviewFetch } from '../shim.js';
 import { createPreviewState, quarterKey } from '../state.js';
 import type { PreviewState } from '../state.js';
-import { generatedWorld, send, serveSamples } from '../test-fixtures.js';
+import { commitmentRowsOf, generatedWorld, send, serveSamples } from '../test-fixtures.js';
 
 /**
  * The four guards of a capital account statement in the simulation, as the API holds them
  * (apps/api/src/test/statement-guards.test.ts, decision 0023, docs/18 section 6): a statement
  * that names a position which does not link is held for a person; only a statement linked to no
- * position fills a fund's expected row; the monitoring board keeps the report's run; and
+ * position answers for a fund's commitment; the monitoring board keeps the report's run; and
  * approving a statement run promotes nothing. The simulation runs with the statement schema of
  * config/extraction_schema.json over the seeded statements and over statements written beside
  * them with the generator's own builder.
@@ -158,7 +158,7 @@ built.investments.push({
   investmentNumber: 'INV-0921',
 });
 const book = parseBook(built);
-const fixtures = generatedWorld(book, walledId);
+const fixtures = generatedWorld(book, walledId, [], { commitments: commitmentRowsOf(dataset) });
 const assets = serveSamples(new Map(set.documents.map((d) => [d.fileName, d.bytes])));
 
 let ids = 0;

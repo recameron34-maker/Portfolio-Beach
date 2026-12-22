@@ -10,8 +10,8 @@ import { loadDataset, signInAs, switchTo, walledDeal } from './fixtures.js';
  * synthetic document set and reads the counts, classifies the untagged scan from the review
  * queue, a deal team member outside the wall searching the walled company's name finds nothing
  * while the wall member finds its reports (the M3 search-permission acceptance criterion,
- * SEC-8.5), and the expected documents of the latest quarter are generated, the position whose
- * report is deliberately absent reading late and then missing as the as-of day moves. The set is
+ * SEC-8.5), and the tracker follows each quarter by itself, the position whose report is
+ * deliberately absent reading late and then missing as the as-of day moves. The set is
  * generated in the test from the same dataset the API is seeded with (small profile, seed 42), so
  * its expectations name the counts and files to look for.
  */
@@ -143,7 +143,7 @@ test('a deal team member outside the wall finds no document of the walled compan
   ).toHaveAttribute('href', `/portfolio/${walled.id}`);
 });
 
-test('operations generates the expected documents of the latest quarter; the absent report reads late, then missing', async ({
+test('the tracker follows each quarter by itself; the absent report reads late, then missing; an older quarter is opened by hand', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -152,51 +152,70 @@ test('operations generates the expected documents of the latest quarter; the abs
   await signInAs(page, 'ops.one', d);
   await page.goto('/documents/expected');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Expected documents');
-  const card = page.getByTestId('expected-generate');
-  // The latest quarter of the record is picked by default.
-  await expect(card.getByLabel('Quarter end')).toHaveValue(latestQuarter);
-  await card.getByRole('button', { name: 'Generate expected documents' }).click();
-  const status = page.getByTestId('expected-action-status');
-  await expect(status).toContainText(/Expected documents generated: \d+ created, \d+ existing/);
-  // The suite shares one API: a spec that generated the quarter before leaves nothing to create.
-  const counts = /generated: (\d+) created, (\d+) existing/.exec(
-    (await status.textContent()) ?? '',
-  );
-  const wanted = Number(counts?.[1]) + Number(counts?.[2]);
-  expect(wanted).toBeGreaterThan(0);
-  // Idempotent: a second generation creates nothing and counts every row as existing.
-  await card.getByRole('button', { name: 'Generate expected documents' }).click();
-  await expect(status).toContainText(`Expected documents generated: 0 created, ${wanted} existing`);
-
-  // Judged on the record's own day nothing is due yet; the reports indexed earlier are received.
+  // Nobody opened a quarter: the last one that had ended when the book began is there, and the
+  // figures on record for it count as received.
+  const quarters = page.getByTestId('expected-quarters');
+  await expect(quarters).toContainText('beginning with Q1 2025');
   const table = page.getByTestId('expected-table');
-  await expect(table).toBeVisible();
+  await expect(table.getByText('Received', { exact: true }).first()).toBeVisible();
+  await expect(table.getByText(/^Figures on record since /).first()).toBeVisible();
+
+  // Past the grace the absent report of the latest quarter is late, and past the missing
+  // threshold it is missing; the reports indexed earlier are received.
+  await page.getByLabel('Period end').fill(latestQuarter);
+  await page.getByLabel('Judged as of').fill(addDays(dueDate, lateAfterDays + 1));
   const lateRow = table.getByRole('row').filter({ hasText: late?.investmentNumber ?? '' });
   await expect(lateRow).toContainText(late?.companyName ?? '');
-  await expect(lateRow).toContainText('Expected');
-  await expect(table.getByText('Received').first()).toBeVisible();
+  await expect(lateRow).toContainText('Late');
+  await expect(lateRow).toContainText(String(lateAfterDays + 1));
   await expect(table.getByRole('link', { name: 'Open document' }).first()).toHaveAttribute(
     'href',
     /\/documents\/[0-9a-f-]{36}$/,
   );
-
-  // Past the grace the absent report is late, and past the missing threshold it is missing.
-  await page.getByLabel('Judged as of').fill(addDays(dueDate, lateAfterDays + 1));
-  await expect(lateRow).toContainText('Late');
-  await expect(lateRow).toContainText(String(lateAfterDays + 1));
   await page.getByLabel('Judged as of').fill(addDays(dueDate, missingAfterDays + 1));
   await expect(lateRow).toContainText('Missing');
   await expect(lateRow).toContainText(String(missingAfterDays + 1));
-  // A filter on the status keeps the missing rows alone (the absent report, and any position
-  // whose report carries a period end that is not the quarter end).
+  // A filter on the status keeps the missing rows alone.
   await page.getByRole('combobox', { name: 'Status' }).click();
   await page.getByRole('option', { name: 'Missing' }).click();
   await expect(lateRow).toContainText('Missing');
-  await expect(table.getByText('Received')).toHaveCount(0);
-  await expect(table.getByText('Late')).toHaveCount(0);
-  await expect(table.getByText('Expected')).toHaveCount(0);
+  for (const word of ['Received', 'Late', 'Expected'])
+    await expect(table.getByText(word, { exact: true })).toHaveCount(0);
   const rows = await table.getByRole('row').count();
-  await expect(table.getByText('Missing')).toHaveCount(rows - 1);
+  await expect(table.getByText('Missing', { exact: true })).toHaveCount(rows - 1);
+
+  // The quarter before the first one followed is offered, and opening it twice adds nothing. The
+  // suite shares one API: another spec may have opened it before.
+  await expect(quarters.getByLabel('An older quarter, by its last day')).toHaveValue('2024-12-31');
+  const open = quarters.getByRole('button', { name: 'Open this quarter' });
+  const status = page.getByTestId('expected-action-status');
+  await open.click();
+  await expect(status).toContainText(/Q4 2024 (opened|is followed already): \d+ documents/);
+  const count = /: (\d+) documents/.exec((await status.textContent()) ?? '')?.[1];
+  await open.click();
+  await expect(status).toContainText(`Q4 2024 is followed already: ${count ?? ''} documents`);
+});
+
+test('what is late is listed by manager with a reminder to send by hand, and that it was sent stays on record', async ({
+  page,
+}) => {
+  await signInAs(page, 'deal.two', d);
+  await page.goto('/documents/expected');
+  const card = page.getByTestId('late-card');
+  const manager = card.getByTestId('late-manager').first();
+  const name = (await manager.getByRole('heading', { level: 3 }).textContent()) ?? '';
+  await manager.getByRole('button', { name: `Write a reminder to ${name}` }).click();
+  const text = card.getByRole('textbox', { name: /^Text/ });
+  // The names, quarters and days on record, and never a number of ours or an amount.
+  await expect(text).toHaveValue(/Q1 2025/);
+  await expect(text).not.toHaveValue(/INV-|\$/);
+  await expect(card.getByRole('link', { name: 'Open in your mail program' })).toHaveAttribute(
+    'href',
+    /^mailto:/,
+  );
+  await card.getByRole('button', { name: 'Record that you sent it' }).click();
+  await expect(card.getByTestId('late-action-status')).toContainText(`Recorded: ${name} was asked`);
+  await expect(manager).toContainText('last asked');
 });
 
 test('a viewer reads the document hub and the tracker without the write buttons', async ({
@@ -210,8 +229,7 @@ test('a viewer reads the document hub and the tracker without the write buttons'
   await expect(page.getByRole('button', { name: 'Index documents' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add documents' })).toHaveCount(0);
   await page.goto('/documents/expected');
-  await expect(page.getByTestId('expected-read-only')).toHaveText(
-    'Operations generates expected documents; your role reads the tracker.',
-  );
-  await expect(page.getByTestId('expected-generate')).toHaveCount(0);
+  await expect(page.getByTestId('expected-quarters')).toContainText('Every quarter is followed');
+  await expect(page.getByRole('button', { name: 'Open this quarter' })).toHaveCount(0);
+  await expect(page.getByTestId('late-card')).toHaveCount(0);
 });

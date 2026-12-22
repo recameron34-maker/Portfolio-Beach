@@ -200,7 +200,6 @@ await p.send('admin.one', 'PATCH', '/api/v1/flags/ai.extraction', {
   enabled: true,
   reason: 'Enabled for the site screenshots',
 });
-await p.send('ops.one', 'POST', '/api/v1/expected-documents/generate', { periodEnd: quarter });
 await p.send('ops.one', 'POST', '/api/v1/extraction/batches', {
   periodEnd: quarter,
   docType: 'doc_type.quarterly_financials',

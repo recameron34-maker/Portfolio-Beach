@@ -2,7 +2,6 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { latestQuarterEndOnOrBefore } from '@pb/calc';
 import { generateDataset, lookthroughExtract, weeklyValues } from '@pb/synthetic';
 import { ANALYTICS_TABS, DEAL_TABS } from '../src/app/nav.js';
 import {
@@ -530,19 +529,14 @@ async function stageIntakePages(page: Page): Promise<Visit[]> {
 }
 
 /**
- * What the documents pages need before they can be scanned: the store indexed and the latest
- * quarter's expected rows generated, as operations through the API (both idempotent). Then the
- * hub, the newest document, the document waiting for review with its classify form (the scan,
- * until a journey classifies it), the review queue and the expected-document tracker.
+ * What the documents pages need before they can be scanned: the store indexed, as operations
+ * through the API (idempotent). Then the hub, the newest document, the document waiting for review
+ * with its classify form (the scan, until a journey classifies it), the review queue and the
+ * expected-document tracker.
  */
 async function documentPages(page: Page): Promise<Visit[]> {
   const headers = { authorization: 'Bearer ops.one' };
   expect((await page.request.post('/api/v1/documents/index', { headers })).ok()).toBe(true);
-  const generated = await page.request.post('/api/v1/expected-documents/generate', {
-    headers,
-    data: { periodEnd: latestQuarterEndOnOrBefore(full.asOf) },
-  });
-  expect(generated.ok()).toBe(true);
   const firstOf = async (path: string): Promise<string | undefined> => {
     const body = (await (await page.request.get(path, { headers })).json()) as {
       items: { id: string }[];

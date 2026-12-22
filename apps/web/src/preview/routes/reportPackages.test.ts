@@ -1822,6 +1822,7 @@ function handBuilt(): { fixtures: PreviewFixtures; book: PreviewBook } {
       sector: null,
       geography: null,
       sponsorId: inv.sponsorId,
+      sponsorName: inv.sponsorName,
       sponsorFundId: inv.sponsorFundId,
       vehicleId: inv.vehicleId,
       vehicleName: inv.vehicleName,

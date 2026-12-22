@@ -8,7 +8,7 @@ import type { MockResponse } from '../../test/api-mock.js';
 import { DEAL_ID, dealDocumentFixture, dealDocumentPageFixture } from '../../test/fixtures-deal.js';
 import { rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
-import { docTypeTaxonomyFixture } from '../documents/fixtures.js';
+import { docTypeTaxonomyFixture, expectedPageFixture } from '../documents/fixtures.js';
 import { DocumentsTab } from './DocumentsTab.js';
 
 /* The documents of a position where people add them: a file added here is filed for the position. */
@@ -48,6 +48,7 @@ const open = (
   mockApi({
     '/api/v1/auth/me': ok(rolePrincipal(roles)),
     '/api/v1/taxonomy': ok(docTypeTaxonomyFixture()),
+    '/api/v1/expected-documents': ok(expectedPageFixture([])),
     [LIST]: (_url, method) => (method === 'POST' ? added() : ok(dealDocumentPageFixture(onRecord))),
   });
   renderWithQuery(<DocumentsTab />);

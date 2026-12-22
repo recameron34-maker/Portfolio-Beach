@@ -9,7 +9,7 @@ import {
   redact,
 } from '@pb/ai';
 import type { ClassifierOutput, DocumentFileName } from '@pb/ai';
-import { D, addDays, daysBetween } from '@pb/calc';
+import { D } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import {
   DOCUMENT_FILES,
@@ -17,8 +17,6 @@ import {
   documentDefinitions,
   documentFileEnding,
   documentListQuery,
-  expectedDocumentGenerateBody,
-  expectedDocumentListQuery,
   pageQuery,
   taxonomy,
 } from '@pb/contracts';
@@ -31,22 +29,11 @@ import type {
   DocumentPage,
   DocumentPages,
   DocumentSummary,
-  ExpectedDocument,
-  ExpectedDocumentGenerateResult,
-  ExpectedDocumentPage,
-  ExpectedDocumentStatus,
 } from '@pb/contracts';
 import { PdfError, readPdf } from '@pb/pdf';
 import type { PdfDocument } from '@pb/pdf';
-import {
-  EXPECTED_DOC_TYPES,
-  expectedParentOf,
-  isNearMiss,
-  linkInvestment,
-  normalizeName,
-  statementHold,
-} from '@pb/validation';
-import { attempt, documentClassificationMachine } from '@pb/workflows';
+import { isNearMiss, linkInvestment, normalizeName, statementHold } from '@pb/validation';
+import { EXPECTED_DOC_TYPES, attempt, documentClassificationMachine } from '@pb/workflows';
 import type { DocumentCommand } from '@pb/workflows';
 import { documentSamplePath } from '../book.js';
 import type { BookDocument, BookInvestment, BookSponsorFund, PreviewBook } from '../book.js';
@@ -54,7 +41,7 @@ import { sha256Hex } from '../hash.js';
 import { browserInflate } from '../inflate.js';
 import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
 import { latestRunOf } from '../state.js';
-import type { PreviewState, SimDocument, SimDocumentPage, SimExpectedDocument } from '../state.js';
+import type { PreviewState, SimDocument, SimDocumentPage } from '../state.js';
 import {
   EXCEPTION_SEVERITY,
   SYSTEM_ACTOR,
@@ -84,9 +71,8 @@ import { hashRefusal } from './intake.js';
  * the item is unreadable or when the ai.classifier switch is off (WF-5: nothing stays in
  * Received). A reader sees the documents attached to positions their own recordings let them
  * open; the rest are absent (SEC-8.5, M3 AC).
- * The classify command runs the same table for the caller; the expected-document tracker is
- * generated from the book's investments and committed sponsor funds with the due days of config
- * and judged when read, never stored. Every change is recorded in the session's activity list.
+ * The classify command runs the same table for the caller. What each quarter waits for is worked
+ * out beside it (expected.ts). Every change is recorded in the session's activity list.
  */
 
 /** The store the prototype indexes (docs/04 M3: SharePoint in production). */
@@ -99,8 +85,6 @@ export const CLASSIFIER_SWITCH = 'ai.classifier';
 export const UNREADABLE_RULE = 'DOC-READ-01';
 /** How much of the text the index keeps for search (doc.document.text_excerpt). */
 const TEXT_EXCERPT_CHARS = 2000;
-/** The two document types the tracker expects: a report per investment, a statement per sponsor fund (shared with the API). */
-export { EXPECTED_DOC_TYPES };
 const machine = documentClassificationMachine;
 
 const notFound = (instance: string): Response =>
@@ -120,50 +104,6 @@ export function classifierThreshold(): Decimal {
 
 /** The record's as-of day, the clock every judgment of the simulation reads (the recordings were made with it). */
 export const todayOf = (book: PreviewBook): string => book.asOf;
-
-/* ---- The expected-document rules (apps/api/src/documents/expected.ts) ---- */
-
-export interface ExpectedTiming {
-  dueDate: string;
-  receivedDocumentId: string | null;
-  /** The calendar day (UTC) the matched document was received; null when none is matched. */
-  receivedOn: string | null;
-}
-
-/** When a quarter's document is due: the period end plus the configured days. */
-export function dueDateFor(
-  periodEnd: string,
-  settings: Pick<DocumentDefinitions, 'expectedDueDaysAfterQuarterEnd'>,
-): string {
-  return addDays(periodEnd, settings.expectedDueDaysAfterQuarterEnd);
-}
-
-/** received when matched; expected until lateAfterDays past the due date, late until missingAfterDays, missing after. */
-export function expectedStatusOf(
-  row: ExpectedTiming,
-  asOf: string,
-  settings: Pick<DocumentDefinitions, 'lateAfterDays' | 'missingAfterDays'>,
-): ExpectedDocumentStatus {
-  if (row.receivedDocumentId !== null) return 'received';
-  const overdue = daysBetween(row.dueDate, asOf);
-  if (overdue <= settings.lateAfterDays) return 'expected';
-  if (overdue <= settings.missingAfterDays) return 'late';
-  return 'missing';
-}
-
-/** Whole days from the due date to the as-of day (negative while not yet due), or to the receipt day once received. */
-export function expectedAgeDays(row: ExpectedTiming, asOf: string): number {
-  const judged = row.receivedDocumentId !== null && row.receivedOn !== null ? row.receivedOn : asOf;
-  return daysBetween(row.dueDate, judged);
-}
-
-export function deriveExpected(
-  row: ExpectedTiming,
-  asOf: string,
-  settings: Pick<DocumentDefinitions, 'lateAfterDays' | 'missingAfterDays'>,
-): { status: ExpectedDocumentStatus; ageDays: number } {
-  return { status: expectedStatusOf(row, asOf, settings), ageDays: expectedAgeDays(row, asOf) };
-}
 
 /* ---- The book's directory: investments, sponsor funds and the links a document gets ---- */
 
@@ -426,33 +366,6 @@ function originalOf(state: PreviewState, contentHash: string): SimDocument | und
   return found;
 }
 
-/**
- * Sets the received document on the empty expected row a classified document answers (same
- * parent, period and type). Which row that is comes from expectedParentOf of @pb/validation, as
- * in the API: a report answers for its investment, and a statement for its sponsor fund only
- * when it is linked to no position, so a position-level statement never fills a fund's row.
- */
-export function matchExpectedDocument(
-  state: PreviewState,
-  doc: Pick<SimDocument, 'id' | 'docType' | 'periodEnd' | 'investmentId' | 'sponsorFundId'>,
-): boolean {
-  if (doc.periodEnd === null) return false;
-  const answers = expectedParentOf(doc);
-  if (answers === null) return false;
-  for (const row of state.expectedDocuments.values()) {
-    if (
-      row.receivedDocumentId === null &&
-      row.docType === answers.docType &&
-      row.periodEnd === doc.periodEnd &&
-      (answers.kind === 'investment' ? row.investmentId : row.sponsorFundId) === answers.id
-    ) {
-      row.receivedDocumentId = doc.id;
-      return true;
-    }
-  }
-  return false;
-}
-
 /** What the index did with one item of the store. */
 type IndexOutcome =
   | { kind: 'unchanged' }
@@ -707,7 +620,6 @@ async function indexOne(
     now,
   );
   if (classified instanceof Response) return classified;
-  if (doc.reviewStatus === 'Classified') matchExpectedDocument(state, doc);
   return { kind: 'indexed', doc, ...classified };
 }
 
@@ -989,7 +901,7 @@ function checkLinks(
 /**
  * POST /api/v1/documents/{id}/commands (deal team, operations): NeedsReview > Classified through
  * the table with the body's type and links; a link left out keeps what the classifier found. The
- * duplicates take the same links and the expected document is matched, as the system actor.
+ * duplicates take the same links, as the system actor.
  */
 export const documentCommandRoute = defineSimRoute({
   method: 'POST',
@@ -1030,7 +942,6 @@ export const documentCommandRoute = defineSimRoute({
       copy.sponsorId = doc.sponsorId;
       copy.periodEnd = doc.periodEnd;
     }
-    matchExpectedDocument(ctx.state, doc);
     recordActivity(ctx, req.actor, {
       action: 'document.classify',
       entity: 'document',
@@ -1043,162 +954,6 @@ export const documentCommandRoute = defineSimRoute({
   },
 });
 
-/* ---- The expected-document tracker ---- */
-
 /** Held on the day: entered by it and not exited by it (apps/api/src/portfolio/loaders.ts heldOn). */
 export const heldOn = (inv: Pick<BookInvestment, 'entryDate' | 'exitDate'>, day: string): boolean =>
   inv.entryDate <= day && (inv.exitDate === null || inv.exitDate > day);
-
-/** The calendar day (UTC) a document was received. */
-const receivedOnOf = (doc: SimDocument | undefined): string | null =>
-  doc === undefined ? null : doc.receivedAt.slice(0, 10);
-
-/** An expected row for the caller, judged on the as-of day. */
-export function toExpected(
-  ctx: SimContext,
-  row: SimExpectedDocument,
-  asOf: string,
-  settings: DocumentDefinitions,
-): ExpectedDocument {
-  const book = ctx.book;
-  const investment = book === null ? undefined : investmentOf(book, row.investmentId);
-  const fund = book === null ? undefined : fundOf(book, row.sponsorFundId);
-  const received =
-    row.receivedDocumentId === null ? undefined : ctx.state.documents.get(row.receivedDocumentId);
-  return {
-    id: row.id,
-    investmentId: row.investmentId,
-    investmentNumber: investment?.investmentNumber ?? null,
-    companyName: investment?.companyName ?? null,
-    sponsorFundId: row.sponsorFundId,
-    sponsorFundName: fund?.name ?? null,
-    periodEnd: row.periodEnd,
-    docType: row.docType,
-    dueDate: row.dueDate,
-    receivedDocumentId: row.receivedDocumentId,
-    ...deriveExpected(
-      {
-        dueDate: row.dueDate,
-        receivedDocumentId: row.receivedDocumentId,
-        receivedOn: receivedOnOf(received),
-      },
-      asOf,
-      settings,
-    ),
-  };
-}
-
-/**
- * GET /api/v1/expected-documents: the rows the caller may see (a row of a walled position only for
- * its members), newest due date first, judged on the day asked (the record's as-of day otherwise),
- * with the status filter applied after the judgment and cursor paging.
- */
-export const expectedDocumentsRoute = defineSimRoute({
-  method: 'GET',
-  path: '/api/v1/expected-documents',
-  what: 'query',
-  body: null,
-  query: expectedDocumentListQuery,
-  handle: (req, ctx) => {
-    const instance = req.url.pathname;
-    const book = ctx.book;
-    if (book === null) return noBook(instance);
-    const settings = documentSettings();
-    const q = req.query;
-    const asOf = q.asOf ?? todayOf(book);
-    const rows = [...ctx.state.expectedDocuments.values()]
-      .filter(
-        (r) =>
-          (r.investmentId === null || canOpen(ctx, req.credential, r.investmentId)) &&
-          (q.periodEnd === undefined || r.periodEnd === q.periodEnd) &&
-          (q.investmentId === undefined || r.investmentId === q.investmentId) &&
-          (q.sponsorFundId === undefined || r.sponsorFundId === q.sponsorFundId),
-      )
-      .map((r) => toExpected(ctx, r, asOf, settings))
-      .filter((r) => q.status === undefined || r.status === q.status);
-    const page = pageNewestFirst(rows, (r) => ({ at: `${r.dueDate}T00:00:00.000Z`, id: r.id }), q);
-    if (page === null)
-      return problem(400, 'validation', 'Invalid cursor', { instance, simulated: true });
-    const body: ExpectedDocumentPage = page;
-    return jsonResponse(200, body, { simulated: true });
-  },
-});
-
-/**
- * POST /api/v1/expected-documents/generate (operations): one quarterly_financials row per
- * investment held on the quarter end whose deal type reports quarterly figures, one
- * capital_account_statement row per sponsor fund with a commitment dated on or before it, each
- * due the configured days after the quarter end; rows the quarter already has are kept and
- * counted; documents classified earlier are matched. Recorded with the counts only.
- */
-export const generateExpectedDocumentsRoute = defineSimRoute({
-  method: 'POST',
-  path: '/api/v1/expected-documents/generate',
-  what: 'generation',
-  body: expectedDocumentGenerateBody,
-  handle: (req, ctx) => {
-    const instance = req.url.pathname;
-    const book = ctx.book;
-    if (book === null) return noBook(instance);
-    const settings = documentSettings();
-    const { periodEnd } = req.body;
-    const dueDate = dueDateFor(periodEnd, settings);
-    const defaults = book.expectedDocumentDefaults;
-    const wanted: Pick<SimExpectedDocument, 'investmentId' | 'sponsorFundId' | 'docType'>[] = [
-      ...book.investments
-        .filter((i) => heldOn(i, periodEnd) && defaults.reportingDealTypes.includes(i.dealType))
-        .map((i) => ({
-          investmentId: i.id,
-          sponsorFundId: null,
-          docType: EXPECTED_DOC_TYPES.quarterlyFinancials,
-        })),
-      ...defaults.fundCommitments
-        .filter((c) => c.commitmentDate <= periodEnd)
-        .map((c) => ({
-          investmentId: null,
-          sponsorFundId: c.sponsorFundId,
-          docType: EXPECTED_DOC_TYPES.capitalAccountStatement,
-        })),
-    ];
-    const key = (r: Pick<SimExpectedDocument, 'investmentId' | 'sponsorFundId' | 'docType'>) =>
-      `${r.investmentId ?? ''}|${r.sponsorFundId ?? ''}|${r.docType}`;
-    const have = new Set(
-      [...ctx.state.expectedDocuments.values()].filter((r) => r.periodEnd === periodEnd).map(key),
-    );
-    const missing = wanted.filter((w) => !have.has(key(w)));
-    const createdAt = ctx.env.now();
-    for (const m of missing) {
-      const row: SimExpectedDocument = {
-        id: ctx.env.newId(),
-        ...m,
-        periodEnd,
-        dueDate,
-        receivedDocumentId: null,
-        createdAt,
-      };
-      ctx.state.expectedDocuments.set(row.id, row);
-    }
-    // The empty rows of the quarter take the earliest indexed Classified document of the same
-    // parent, period and type.
-    let matched = 0;
-    const classified = [...ctx.state.documents.values()]
-      .filter((d) => d.reviewStatus === 'Classified' && d.periodEnd === periodEnd)
-      .sort((a, b) => -newestFirst(a, b));
-    for (const doc of classified) if (matchExpectedDocument(ctx.state, doc)) matched += 1;
-    const result: ExpectedDocumentGenerateResult = {
-      periodEnd,
-      created: missing.length,
-      existing: wanted.length - missing.length,
-    };
-    recordActivity(ctx, req.actor, {
-      action: 'expected_documents.generate',
-      entity: 'expected_document',
-      entityId: periodEnd,
-      reason: null,
-      from: null,
-      to: null,
-      details: { created: result.created, existing: result.existing, matched },
-    });
-    return jsonResponse(201, result, { simulated: true });
-  },
-});

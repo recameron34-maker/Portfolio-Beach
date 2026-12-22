@@ -3,7 +3,12 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { DocumentSummary } from '@pb/contracts';
 import { previewMode, privateMode } from '../../app/env.js';
-import { documentsOfInvestmentQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
+import {
+  documentsOfInvestmentQuery,
+  expectedDocumentsQuery,
+  LIST_LIMIT,
+  meQuery,
+} from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -18,6 +23,7 @@ import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import { humanizeState, reviewStatusTone, runStateTone } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddDocument } from '../documents/AddDocument.js';
+import { ExpectedTable } from '../documents/ExpectedDocuments.js';
 import { mayAdd } from '../documents/documents.js';
 import { datePart, documentHref, runHref, useDealId } from './data.js';
 import { HubLink } from './parts.js';
@@ -82,6 +88,35 @@ function emptyLine(adds: boolean): string {
     : 'Statements, notices, reports and other files about this position are kept here once they are added.';
 }
 
+/** How many of its lines a position shows: about a year of a company, and the last ones of a fund. */
+const LINES_SHOWN = 6;
+
+/** What the last quarters wait for from this company or fund, the newest first (decision 0041 D32). */
+function WaitingFor({ id }: { id: string }): ReactNode {
+  const q = useQuery(expectedDocumentsQuery({ investmentId: id }));
+  const items = q.data?.items ?? [];
+  if (q.isLoadingError)
+    return (
+      <Card testId="deal-expected">
+        <SectionHeader>Expected documents</SectionHeader>
+        <UnavailableState inline error={q.error} subject="Expected documents" />
+      </Card>
+    );
+  if (items.length === 0) return null;
+  return (
+    <Card testId="deal-expected">
+      <SectionHeader>Expected documents</SectionHeader>
+      <ExpectedTable items={items.slice(0, LINES_SHOWN)} busy={false} ofOne />
+      <p className="pb-meta pb-deal-note">
+        <Link to="/documents/expected">Every expected document</Link>
+        {items.length > LINES_SHOWN
+          ? `, with ${plural(items.length - LINES_SHOWN, 'earlier one')} of this position.`
+          : null}
+      </p>
+    </Card>
+  );
+}
+
 /**
  * Documents tab (docs/04 M3): the documents the hub has linked to this position, newest first,
  * with the type and period the classifier or a reviewer set, the review status, the latest
@@ -95,56 +130,59 @@ export function DocumentsTab(): ReactNode {
   const n = q.data?.items.length ?? 0;
   const adds = !previewMode && mayAdd(me.data?.roles ?? []);
   return (
-    <Card testId="deal-documents">
-      <SectionHeader aside={n > 0 ? `${plural(n, 'document')}, newest first` : undefined}>
-        Documents
-      </SectionHeader>
-      {adds ? (
-        <>
-          <div className="pb-deal-actions">
-            <AddDocument investmentId={id} onSaid={(words) => log.record('good', words)} />
-          </div>
-          <ActionStatus latest={log.latest} testId="deal-documents-status" />
-        </>
-      ) : null}
-      {q.isPending ? <RowsSkeleton rows={3} label="Loading documents" /> : null}
-      {q.isLoadingError ? (
-        <UnavailableState
-          inline
-          error={q.error}
-          subject="Documents"
-          notReady={{ title: 'The document hub is not available in this build' }}
-          testId="deal-documents-unavailable"
-        />
-      ) : null}
-      {q.data !== undefined ? (
-        n === 0 ? (
-          <EmptyState
-            title="No documents for this position"
-            detail={emptyLine(adds)}
-            testId="deal-documents-empty"
+    <>
+      <Card testId="deal-documents">
+        <SectionHeader aside={n > 0 ? `${plural(n, 'document')}, newest first` : undefined}>
+          Documents
+        </SectionHeader>
+        {adds ? (
+          <>
+            <div className="pb-deal-actions">
+              <AddDocument investmentId={id} onSaid={(words) => log.record('good', words)} />
+            </div>
+            <ActionStatus latest={log.latest} testId="deal-documents-status" />
+          </>
+        ) : null}
+        {q.isPending ? <RowsSkeleton rows={3} label="Loading documents" /> : null}
+        {q.isLoadingError ? (
+          <UnavailableState
+            inline
+            error={q.error}
+            subject="Documents"
+            notReady={{ title: 'The document hub is not available in this build' }}
+            testId="deal-documents-unavailable"
           />
-        ) : (
-          <>
-            <DocumentsTable items={q.data.items} />
-            {q.data.nextCursor !== null ? (
-              <p className="pb-meta pb-deal-note">
-                Showing the first {LIST_LIMIT} documents; the document hub lists every document.
-              </p>
-            ) : null}
-          </>
-        )
-      ) : null}
-      <p className="pb-meta pb-deal-note">
-        {privateMode ? (
-          <Link to="/documents">All documents</Link>
-        ) : (
-          <>
-            <Link to="/documents">Open the document hub</Link> for every document, the review queue
-            and the expected-document tracker.
-          </>
-        )}
-      </p>
-    </Card>
+        ) : null}
+        {q.data !== undefined ? (
+          n === 0 ? (
+            <EmptyState
+              title="No documents for this position"
+              detail={emptyLine(adds)}
+              testId="deal-documents-empty"
+            />
+          ) : (
+            <>
+              <DocumentsTable items={q.data.items} />
+              {q.data.nextCursor !== null ? (
+                <p className="pb-meta pb-deal-note">
+                  Showing the first {LIST_LIMIT} documents; the document hub lists every document.
+                </p>
+              ) : null}
+            </>
+          )
+        ) : null}
+        <p className="pb-meta pb-deal-note">
+          {privateMode ? (
+            <Link to="/documents">All documents</Link>
+          ) : (
+            <>
+              <Link to="/documents">Open the document hub</Link> for every document and the review
+              queue.
+            </>
+          )}
+        </p>
+      </Card>
+      <WaitingFor id={id} />
+    </>
   );
 }

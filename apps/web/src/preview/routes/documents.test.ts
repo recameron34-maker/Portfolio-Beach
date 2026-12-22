@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addDays, daysBetween, latestQuarterEndOnOrBefore } from '@pb/calc';
+import { latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
   dataExceptionPage,
   documentDetail,
   documentIndexResult,
   documentPage,
   documentPages,
-  expectedDocumentGenerateResult,
-  expectedDocumentPage,
   problemDetails,
 } from '@pb/contracts';
 import type { DocumentSummary } from '@pb/contracts';
@@ -23,7 +21,7 @@ import { createPreviewFetch } from '../shim.js';
 import { createPreviewState } from '../state.js';
 import type { PreviewState } from '../state.js';
 import { USERS, generatedWorld, problemOf, send, serveSamples } from '../test-fixtures.js';
-import { documentSettings, heldOn, indexOrder } from './documents.js';
+import { indexOrder } from './documents.js';
 
 /**
  * The simulated document hub over the real generator: the small synthetic profile (seed 42) gives
@@ -40,13 +38,10 @@ const walledId = dataset.scenarios.walled_deal?.[0] ?? '';
 const walled = book.investments.find((i) => i.id === walledId);
 const expectations = set.expectations;
 const latestQuarter = latestQuarterEndOnOrBefore(book.asOf);
-const settings = documentSettings();
 
 const INDEX = '/api/v1/documents/index';
 const HUB = '/api/v1/documents?limit=200';
 const QUEUE = '/api/v1/documents/review-queue?limit=200';
-const EXPECTED = '/api/v1/expected-documents?limit=200';
-const GENERATE = '/api/v1/expected-documents/generate';
 const detailPath = (id: string): string => `/api/v1/documents/${id}`;
 const pagesPath = (id: string): string => `/api/v1/documents/${id}/pages`;
 const commandsPath = (id: string): string => `/api/v1/documents/${id}/commands`;
@@ -420,133 +415,6 @@ describe('the simulated document index (docs/04 M3) over the bundled set and the
     expect((await classify('deal.one', valid)).status).toBe(409);
   });
 
-  it('generates the expected documents of a quarter from the book, matches the indexed reports and judges them on the as-of day', async () => {
-    const { f, state } = setup();
-    expect((await send(f, 'deal.one', 'POST', GENERATE, { periodEnd: latestQuarter })).status).toBe(
-      403,
-    );
-    expect((await send(f, 'ops.one', 'POST', GENERATE, { periodEnd: '2025-06-15' })).status).toBe(
-      400,
-    );
-    const generated = await send(f, 'ops.one', 'POST', GENERATE, { periodEnd: latestQuarter });
-    expect(generated.status, generated.text).toBe(201);
-    const result = expectedDocumentGenerateResult.parse(generated.json);
-    const reporting = book.investments.filter(
-      (i) =>
-        heldOn(i, latestQuarter) &&
-        book.expectedDocumentDefaults.reportingDealTypes.includes(i.dealType),
-    );
-    const funds = book.expectedDocumentDefaults.fundCommitments.filter(
-      (c) => c.commitmentDate <= latestQuarter,
-    );
-    expect(result).toEqual({
-      periodEnd: latestQuarter,
-      created: reporting.length + funds.length,
-      existing: 0,
-    });
-    expect(reporting.length).toBeGreaterThan(0);
-    expect(funds.length).toBeGreaterThan(0);
-    const again = expectedDocumentGenerateResult.parse(
-      (await send(f, 'ops.one', 'POST', GENERATE, { periodEnd: latestQuarter })).json,
-    );
-    expect(again).toEqual({ periodEnd: latestQuarter, created: 0, existing: result.created });
-    expect(state.audit.filter((e) => e.action === 'expected_documents.generate')).toHaveLength(2);
-
-    // Before any index: every row is expected, due 45 days after the quarter end, not yet due.
-    const dueDate = addDays(latestQuarter, settings.expectedDueDaysAfterQuarterEnd);
-    const before = expectedDocumentPage.parse((await send(f, 'ops.one', 'GET', EXPECTED)).json);
-    expect(before.items).toHaveLength(result.created - 1);
-    expect(before.items.some((r) => r.investmentId === walledId)).toBe(false);
-    expect(before.items.every((r) => r.status === 'expected' && r.dueDate === dueDate)).toBe(true);
-    expect(before.items.every((r) => r.ageDays === daysBetween(dueDate, book.asOf))).toBe(true);
-    for (let i = 1; i < before.items.length; i++)
-      expect(before.items[i - 1]!.dueDate >= before.items[i]!.dueDate).toBe(true);
-    const member = expectedDocumentPage.parse((await send(f, 'deal.three', 'GET', EXPECTED)).json);
-    expect(member.items).toHaveLength(result.created);
-
-    // After the index the reports and statements are matched, the absent report stays expected.
-    await index(f);
-    const after = expectedDocumentPage.parse((await send(f, 'deal.three', 'GET', EXPECTED)).json);
-    const late = expectations.lateFinancials;
-    const lateRow = after.items.find((r) => r.investmentId === late?.investmentId);
-    expect(lateRow?.status).toBe('expected');
-    expect(lateRow?.receivedDocumentId).toBeNull();
-    expect(lateRow?.investmentNumber).toBe(late?.investmentNumber);
-    expect(lateRow?.companyName).toBe(late?.companyName);
-    const received = after.items.filter((r) => r.status === 'received');
-    expect(received.length).toBeGreaterThan(0);
-    const docs = await hub(f, 'deal.three');
-    for (const row of received) {
-      const doc = docs.find((d) => d.id === row.receivedDocumentId);
-      expect(doc?.docType).toBe(row.docType);
-      expect(doc?.periodEnd).toBe(row.periodEnd);
-      if (row.investmentId !== null) expect(doc?.investmentId).toBe(row.investmentId);
-      else expect(doc?.sponsorFundId).toBe(row.sponsorFundId);
-      // Received on the record's as-of day, 45 days before the due date.
-      expect(row.ageDays).toBe(daysBetween(dueDate, book.asOf));
-    }
-    expect(received.filter((r) => r.sponsorFundId !== null)).toHaveLength(funds.length);
-    const statusOf = async (asOf: string) =>
-      expectedDocumentPage
-        .parse((await send(f, 'ops.one', 'GET', `${EXPECTED}&asOf=${asOf}`)).json)
-        .items.find((r) => r.investmentId === late?.investmentId)?.status;
-    expect(await statusOf(addDays(dueDate, settings.lateAfterDays))).toBe('expected');
-    expect(await statusOf(addDays(dueDate, settings.lateAfterDays + 1))).toBe('late');
-    expect(await statusOf(addDays(dueDate, settings.missingAfterDays + 1))).toBe('missing');
-    const missing = expectedDocumentPage.parse(
-      (
-        await send(
-          f,
-          'ops.one',
-          'GET',
-          `${EXPECTED}&status=missing&asOf=${addDays(dueDate, settings.missingAfterDays + 1)}`,
-        )
-      ).json,
-    );
-    expect(missing.items.every((r) => r.status === 'missing')).toBe(true);
-    expect(missing.items.some((r) => r.investmentId === late?.investmentId)).toBe(true);
-    expect(
-      expectedDocumentPage.parse(
-        (await send(f, 'ops.one', 'GET', `${EXPECTED}&periodEnd=2024-03-31`)).json,
-      ).items,
-    ).toEqual([]);
-    expect(window.__pbPreviewMisses).toEqual([]);
-  });
-
-  it('matches a document classified after its row existed, by hand too', async () => {
-    // The absent report's row stays empty after the index; classifying the scan as that report
-    // by hand fills it, as the API's classify command matches the expected row.
-    const { f } = setup();
-    await index(f);
-    const scan = (await hub(f, 'ops.one', '&reviewStatus=NeedsReview'))[0];
-    const late = expectations.lateFinancials;
-    await send(f, 'ops.one', 'POST', GENERATE, { periodEnd: late?.periodEnd ?? '' });
-    const rowOf = async () =>
-      expectedDocumentPage
-        .parse(
-          (
-            await send(
-              f,
-              'deal.three',
-              'GET',
-              `${EXPECTED}&investmentId=${late?.investmentId ?? ''}`,
-            )
-          ).json,
-        )
-        .items.find((r) => r.periodEnd === late?.periodEnd);
-    expect((await rowOf())?.status).toBe('expected');
-    const done = await send(f, 'deal.one', 'POST', commandsPath(scan?.id ?? ''), {
-      command: 'classify',
-      docType: 'doc_type.quarterly_financials',
-      investmentId: late?.investmentId,
-      periodEnd: late?.periodEnd,
-    });
-    expect(done.status, done.text).toBe(200);
-    const rowAfter = await rowOf();
-    expect(rowAfter?.status).toBe('received');
-    expect(rowAfter?.receivedDocumentId).toBe(scan?.id);
-  });
-
   it('with the classifier off, flags every item for review with the links its file name gives it, inside the wall (W1, WF-5)', async () => {
     const { f, state } = setup();
     const off = await send(f, 'admin.one', 'PATCH', CLASSIFIER, {
@@ -696,7 +564,6 @@ describe('the simulated document index (docs/04 M3) over the bundled set and the
     const refused = await send(noBook.f, 'ops.one', 'POST', INDEX);
     expect(refused.status).toBe(503);
     expect(problemOf(refused).code).toBe('unavailable');
-    expect((await send(noBook.f, 'ops.one', 'GET', EXPECTED)).status).toBe(503);
     // Without a book the hub still answers the empty state.
     expect(documentPage.parse((await send(noBook.f, 'ops.one', 'GET', HUB)).json).items).toEqual(
       [],
@@ -704,16 +571,10 @@ describe('the simulated document index (docs/04 M3) over the bundled set and the
 
     const { f, state } = setup();
     await index(f);
-    await send(f, 'ops.one', 'POST', GENERATE, { periodEnd: latestQuarter });
     expect(state.documents.size).toBeGreaterThan(0);
-    expect(state.expectedDocuments.size).toBeGreaterThan(0);
     expect((await send(f, 'viewer.one', 'POST', '/api/v1/preview/reset')).status).toBe(200);
     expect(state.documents.size).toBe(0);
-    expect(state.expectedDocuments.size).toBe(0);
     expect(state.audit).toEqual([]);
     expect(await hub(f, 'deal.three')).toEqual([]);
-    expect(
-      expectedDocumentPage.parse((await send(f, 'ops.one', 'GET', EXPECTED)).json).items,
-    ).toEqual([]);
   });
 });

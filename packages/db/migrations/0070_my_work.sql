@@ -12,8 +12,8 @@
 -- ops.comment; delete the rows of doc.expected_document that name a commitment or a vehicle, drop
 -- its policy follows_record and those two columns, and make the check and the index
 -- expected_document_sponsor_fund_key again as migration 0011 wrote them; drop the functions
--- pb.comment_readable, pb.person_inside, pb.record_visible and pb.company_open, and force row level
--- security on deal.opportunity again. The term
+-- pb.book_since, pb.comment_readable, pb.person_inside, pb.record_visible and pb.company_open, and
+-- force row level security on deal.opportunity and core.commitment again. The term
 -- strategy.fund_of_funds stays while a fund names it. Every comment, every record of a reminder and
 -- what was noted on a task is lost with them.
 
@@ -252,6 +252,24 @@ create unique index expected_document_commitment_key
   on doc.expected_document (commitment_id, period_end, doc_type) where commitment_id is not null;
 comment on column doc.expected_document.vehicle_id is
   'The vehicle of ours a tax form is for. Null for a document the fund sends once to everyone.';
+
+----------------------------------------------------------------------------------------------
+-- pb.book_since: the day the first position or commitment was recorded here. Every quarter from the
+-- one that had last ended then is followed without anybody opening it (docs/18 section 6). Security
+-- definer with the pinned search path: the day is the same for everyone, whoever may read that first
+-- record, and it is a day and nothing else. The application role stays bound to core.commitment by
+-- enable, as it is to core.investment (migration 0035).
+----------------------------------------------------------------------------------------------
+alter table core.commitment no force row level security;
+
+create function pb.book_since() returns date
+language sql stable security definer set search_path = pg_catalog, public as $$
+  select (least(
+    (select min(i.created_at) from core.investment i),
+    (select min(c.created_at) from core.commitment c)
+  ) at time zone 'UTC')::date
+  where pb.is_authenticated()
+$$;
 
 create policy follows_record on doc.expected_document as restrictive for all to pb_app
   using ((sponsor_fund_id is null or pb.record_visible('core.sponsor_fund', sponsor_fund_id))

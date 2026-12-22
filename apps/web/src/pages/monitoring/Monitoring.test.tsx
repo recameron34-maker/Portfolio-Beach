@@ -218,40 +218,8 @@ describe('monitoring board', () => {
     expect(boardRequests()).toEqual([BOARD]);
   });
 
-  it('says why no row has a due date before the quarter is generated on Expected documents', async () => {
-    const ungenerated = boardRows().map((r) => ({
-      ...r,
-      expectedDocumentId: null,
-      documentStatus: 'expected' as const,
-      dueDate: null,
-      ageDays: null,
-    }));
-    mockApi(routes(['deal_team'], { [BOARD]: ok(boardFixture(ungenerated)) }));
-    renderWithQuery(<MonitoringPage />);
-    const line = await screen.findByTestId('monitoring-not-generated');
-    expect(line).toHaveTextContent(
-      'No report is expected for this quarter yet, so no position has a due date. The dates are set when the quarter is generated on Expected documents.',
-    );
-    expect(within(line).getByRole('link', { name: 'Expected documents' })).toHaveAttribute(
-      'href',
-      '/documents/expected',
-    );
-    const table = screen.getByRole('table', { name: 'Monitoring board' });
-    expect(within(table).getAllByText('Not set yet')).toHaveLength(ungenerated.length);
-    cleanup();
-    vi.restoreAllMocks();
-
-    // A board whose quarter is generated says nothing of it.
-    mockApi(routes());
-    renderWithQuery(<MonitoringPage />);
-    await screen.findByRole('table', { name: 'Monitoring board' });
-    expect(screen.queryByTestId('monitoring-not-generated')).toBeNull();
-  });
-
-  it('says a position has no expected report on record once the quarter is generated, and that generating again adds any now due', async () => {
-    // The quarter's rows were generated, but this position has no expected row: its sponsor fund
-    // may have no statement due, or it came on the books after the quarter was generated (a
-    // closing converted later), when generating again adds its row. The page cannot tell which.
+  it('shows no date for a position whose expected document the reader cannot see', async () => {
+    // A fund position waits for the account of its commitment, which may be a client's own.
     const rows = boardRows().map((r) =>
       r.investmentNumber === 'INV-0002'
         ? {
@@ -265,19 +233,10 @@ describe('monitoring board', () => {
     );
     mockApi(routes(['deal_team'], { [BOARD]: ok(boardFixture(rows)) }));
     renderWithQuery(<MonitoringPage />);
-    const line = await screen.findByTestId('monitoring-not-generated');
-    expect(line).toHaveTextContent(
-      /^1 position has no expected report on record for this quarter\. Generating the quarter again on Expected documents adds any now due\.$/,
-    );
-    expect(within(line).getByRole('link', { name: 'Expected documents' })).toHaveAttribute(
-      'href',
-      '/documents/expected',
-    );
-    const table = screen.getByRole('table', { name: 'Monitoring board' });
+    const table = await screen.findByRole('table', { name: 'Monitoring board' });
     const summit = within(table).getByText('INV-0002').closest('tr')!;
     expect(within(summit).getByText('None on record')).toHaveClass('pb-meta');
-    expect(table).not.toHaveTextContent('No report expected');
-    expect(table).not.toHaveTextContent('Not set yet');
+    expect(within(table).getAllByText('None on record')).toHaveLength(1);
   });
 
   it('offers the quarters the positions span and reads the board for the one picked', async () => {

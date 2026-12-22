@@ -5,6 +5,7 @@ export * from './controls-closing.js';
 export * from './controls-disclosure.js';
 export * from './controls-distribution.js';
 export * from './controls-due.js';
+export * from './controls-expected.js';
 export * from './controls-override.js';
 export * from './controls-package.js';
 export * from './controls-pipeline.js';

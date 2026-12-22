@@ -12,8 +12,7 @@ import { loadDataset, signInAs, switchTo, walledDeal } from './fixtures.js';
 
 /**
  * The monitoring board (docs/04 M9, decision 0012) over the real API: after the document set is
- * indexed, the quarter's expected documents are generated and a batch has run over the quarter's
- * reports, operations reads the board under the Portfolio tabs, pins the quarter, moves the
+ * indexed and a batch has run over the quarter's reports, operations reads the board under the Portfolio tabs, pins the quarter, moves the
  * as-of day past the grace period and past the missing threshold and sees the late_financials
  * investment turn late, then missing; the rows with a run show its state, its flags and a link
  * to its review; a quarter the record approved shows as approved (with the placeholder where the
@@ -83,23 +82,16 @@ const asUser = (externalId: string): Record<string, string> => ({
 
 /**
  * What the board reads, staged through the API as the intake spec does: the document set that
- * scripts/e2e-api.mjs wrote into the store is indexed, the quarter's expected documents are
- * generated, ai.extraction is switched on (audited, as platform_admin) and a batch runs over the
- * quarter's reports so the rows carry runs. Every call is idempotent or additive, since the specs
- * share one API process: a second index finds everything unchanged, a second generation counts
- * the rows as existing, a second batch adds newer runs.
+ * scripts/e2e-api.mjs wrote into the store is indexed, ai.extraction is switched on (audited, as
+ * platform_admin) and a batch runs over the quarter's reports so the rows carry runs. Every call
+ * is idempotent or additive, since the specs share one API process: a second index finds
+ * everything unchanged, a second batch adds newer runs.
  */
 async function prepare(request: APIRequestContext): Promise<void> {
   const index = await request.post('/api/v1/documents/index', { headers: asUser('ops.one') });
   expect(index.ok(), `index answered ${index.status()}`).toBe(true);
   const counts = (await index.json()) as IndexCounts;
   expect(counts.indexed + counts.duplicates + counts.unchanged).toBe(set.expectations.total);
-
-  const generated = await request.post('/api/v1/expected-documents/generate', {
-    headers: asUser('ops.one'),
-    data: { periodEnd: quarterEnd },
-  });
-  expect(generated.status(), `generate answered ${generated.status()}`).toBe(201);
 
   const flag = await request.patch('/api/v1/flags/ai.extraction', {
     headers: asUser('admin.one'),

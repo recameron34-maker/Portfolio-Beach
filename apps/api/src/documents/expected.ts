@@ -1,74 +1,280 @@
-import { addDays, daysBetween } from '@pb/calc';
-import type { DocumentDefinitions, ExpectedDocumentStatus } from '@pb/contracts';
-import { EQUITY_DEAL_TYPES } from '@pb/workflows';
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { docTypeCode } from '@pb/contracts';
+import type { ExpectedDocument } from '@pb/contracts';
+import { schema } from '@pb/db';
+import type { Tx } from '@pb/db';
+import {
+  EQUITY_DEAL_TYPES,
+  EXPECTED_DOC_TYPES,
+  expectedLineKey,
+  expectedRows,
+  isLate,
+  quartersFollowed,
+} from '@pb/workflows';
+import type {
+  ExpectedSource,
+  NamedCommitment,
+  NamedPosition,
+  OnFile,
+  Reminded,
+} from '@pb/workflows';
+import { configInteger } from '../common/definitions.js';
+import { APPROVED } from '../intake/promote.js';
+import { loadInvestmentRows } from '../portfolio/loaders.js';
+import { receivedOnSql } from './rows.js';
+import { documentSettingsOf } from './settings.js';
 
 /*
- * The expected-document tracker's rules (docs/04 M3, decision 0012), pure so the list, the
- * monitoring board and the preview derive the same status from the same row. A status is never
- * stored: it is judged on an as-of day against the due date and the two aging thresholds of
- * config/definitions.json documents.*, so changing a threshold changes every row at once.
+ * What the quarters wait for, read over the database (docs/04 M3, docs/18 section 6, decision 0041
+ * D32). The rule is controls-expected.ts of @pb/workflows; this file reads what it asks about,
+ * under the caller's own row-level security: a position or a commitment past their walls has no
+ * line for them, and a paper filed for one answers nothing they see. The lines are worked out with
+ * every read and nothing is written: Expected documents, Monitoring, the position, My work and the
+ * calendar all read them here.
  */
 
 /**
- * The deal types whose sponsors report quarterly figures, so a quarterly_financials row is
- * expected each quarter: the equity deal types, the list a valuation suggestion is worked out for
- * (EQUITY_DEAL_TYPES of @pb/workflows).
+ * The deal types with a value creation bridge and a quarterly record of a company: the equity
+ * deal types, the list a valuation suggestion is worked out for (EQUITY_DEAL_TYPES of
+ * @pb/workflows).
  */
 export const QUARTERLY_REPORTING_DEAL_TYPES: readonly string[] = EQUITY_DEAL_TYPES;
 
-/**
- * The two document types the tracker expects (a report per investment, a statement per sponsor
- * fund) and which expected row a classified document answers: shared with the preview through
- * @pb/validation, so a position-level statement fills a fund's row on neither side.
- */
-export { EXPECTED_DOC_TYPES, expectedParentOf } from '@pb/validation';
+const d = schema.document;
+const x = schema.expectedDocument;
+const r = schema.expectedReminder;
+const c = schema.commitment;
+const PAPERS: string[] = Object.values(EXPECTED_DOC_TYPES);
 
-/** When a quarter's document is due: the period end plus the configured days. */
-export function dueDateFor(
-  periodEnd: string,
-  settings: Pick<DocumentDefinitions, 'expectedDueDaysAfterQuarterEnd'>,
-): string {
-  return addDays(periodEnd, settings.expectedDueDaysAfterQuarterEnd);
+/* ---- The record, as the caller sees it ---- */
+
+const loadPositions = async (tx: Tx): Promise<NamedPosition[]> =>
+  (await loadInvestmentRows(tx)).map(
+    ({
+      id,
+      dealType,
+      companyId,
+      companyName,
+      vehicleId,
+      vehicleName,
+      sponsorFundId,
+      sponsorFundName,
+      sponsorFundStrategy,
+      sponsorId,
+      sponsorName,
+      investmentNumber,
+      entryDate,
+      exitDate,
+    }) => ({
+      id,
+      dealType,
+      companyId,
+      companyName,
+      vehicleId,
+      vehicleName,
+      sponsorFundId,
+      sponsorFundName,
+      sponsorFundStrategy,
+      sponsorId,
+      sponsorName,
+      investmentNumber,
+      entryDate,
+      exitDate,
+    }),
+  );
+
+const loadCommitments = (tx: Tx): Promise<NamedCommitment[]> =>
+  tx
+    .select({
+      id: c.id,
+      vehicleId: c.vehicleId,
+      vehicleName: schema.vehicle.name,
+      sponsorFundId: c.sponsorFundId,
+      sponsorFundName: schema.sponsorFund.name,
+      strategy: schema.sponsorFund.strategy,
+      sponsorId: schema.sponsor.id,
+      sponsorName: schema.sponsor.name,
+      positionId: c.positionId,
+      commitmentDate: c.commitmentDate,
+    })
+    .from(c)
+    .innerJoin(schema.vehicle, eq(schema.vehicle.id, c.vehicleId))
+    .innerJoin(schema.sponsorFund, eq(schema.sponsorFund.id, c.sponsorFundId))
+    .innerJoin(schema.sponsor, eq(schema.sponsor.id, schema.sponsorFund.sponsorId))
+    .orderBy(asc(schema.vehicle.name), asc(schema.sponsorFund.name), asc(c.id));
+
+type Answer = Omit<OnFile, 'receivedOn'> & { receivedOn: string | null };
+
+/** A row that says neither when its paper came nor when it was approved answers nothing. */
+const withDay = (rows: readonly Answer[]): OnFile[] =>
+  rows.flatMap(({ receivedOn, ...row }) => (receivedOn === null ? [] : [{ ...row, receivedOn }]));
+
+async function loadPapers(tx: Tx): Promise<OnFile[]> {
+  const rows = await tx
+    .select({
+      documentId: d.id,
+      docType: d.docType,
+      periodEnd: d.periodEnd,
+      investmentId: d.investmentId,
+      sponsorFundId: d.sponsorFundId,
+      receivedOn: receivedOnSql(),
+    })
+    .from(d)
+    .where(
+      and(eq(d.reviewStatus, 'Classified'), inArray(d.docType, PAPERS), isNotNull(d.periodEnd)),
+    )
+    .orderBy(asc(d.indexedAt), asc(d.id));
+  return withDay(
+    rows.flatMap(({ docType, periodEnd, ...row }) =>
+      docType === null || periodEnd === null
+        ? []
+        : [{ ...row, docType, periodEnd, commitmentId: null }],
+    ),
+  );
 }
 
-/** What the derivation reads of an expected row: its due date and, when matched, the document and the day it was received. */
-export interface ExpectedTiming {
-  dueDate: string;
-  receivedDocumentId: string | null;
-  /** The calendar day (UTC) the matched document was received; null when none is matched. */
-  receivedOn: string | null;
-}
+/** The day an answer came: its paper's, or the day the figures were approved when no paper is kept. */
+const answeredOnSql = (approvedAt: AnyPgColumn): SQL<string | null> =>
+  sql<
+    string | null
+  >`coalesce(${receivedOnSql()}, to_char(${approvedAt} at time zone 'UTC', 'YYYY-MM-DD'))`;
 
 /**
- * received when a document is matched; otherwise expected until lateAfterDays past the due
- * date, late until missingAfterDays past it, missing after that.
+ * The approved figures and statements on record, each with the paper it was read from where the
+ * caller sees one. Figures somebody entered or loaded without a paper answer a line all the same,
+ * from the day they were approved: asking a manager for what is on record already helps nobody.
  */
-export function expectedStatusOf(
-  row: ExpectedTiming,
+async function loadFigures(tx: Tx): Promise<OnFile[]> {
+  const ofPosition = async (
+    t: typeof schema.quarterlyPerformance | typeof schema.creditPerformance,
+  ): Promise<Answer[]> => {
+    const rows = await tx
+      .select({
+        investmentId: t.investmentId,
+        periodEnd: t.periodEnd,
+        documentId: d.id,
+        receivedOn: answeredOnSql(t.approvedAt),
+      })
+      .from(t)
+      .leftJoin(d, eq(d.id, t.sourceDocumentId))
+      .where(eq(t.status, APPROVED))
+      .orderBy(asc(t.createdAt), asc(t.id));
+    return rows.map((row) => ({
+      ...row,
+      docType: EXPECTED_DOC_TYPES.quarterlyFinancials,
+      commitmentId: null,
+      sponsorFundId: null,
+    }));
+  };
+  const s = schema.positionStatement;
+  const statements = await tx
+    .select({
+      investmentId: s.investmentId,
+      commitmentId: s.commitmentId,
+      periodEnd: s.asOf,
+      documentId: d.id,
+      receivedOn: answeredOnSql(s.approvedAt),
+    })
+    .from(s)
+    .leftJoin(d, eq(d.id, s.sourceDocumentId))
+    .where(and(eq(s.status, APPROVED), eq(s.sourceKind, 'capital_account')))
+    .orderBy(asc(s.createdAt), asc(s.id));
+  return withDay([
+    ...(await ofPosition(schema.quarterlyPerformance)),
+    ...(await ofPosition(schema.creditPerformance)),
+    ...statements.map((row) => ({
+      ...row,
+      docType: EXPECTED_DOC_TYPES.capitalAccountStatement,
+      sponsorFundId: null,
+    })),
+  ]);
+}
+
+/** The last reminder on record for each line. */
+async function loadReminded(tx: Tx): Promise<Map<string, Reminded>> {
+  const rows = await tx
+    .select({
+      investmentId: r.investmentId,
+      commitmentId: r.commitmentId,
+      sponsorFundId: r.sponsorFundId,
+      vehicleId: r.vehicleId,
+      periodEnd: r.periodEnd,
+      docType: r.docType,
+      on: r.sentOn,
+      by: schema.appUser.displayName,
+    })
+    .from(r)
+    .innerJoin(schema.appUser, eq(schema.appUser.id, r.createdBy))
+    .orderBy(asc(r.sentOn), asc(r.createdAt));
+  return new Map(
+    rows.map(({ on, by, docType, periodEnd, ...source }) => [
+      expectedLineKey(docType, source, periodEnd),
+      { on, by },
+    ]),
+  );
+}
+
+/* ---- The lines ---- */
+
+/** The quarters whose lines are asked for on a day, and the first that is followed by itself. */
+export async function loadFollowed(
+  tx: Tx,
   asOf: string,
-  settings: Pick<DocumentDefinitions, 'lateAfterDays' | 'missingAfterDays'>,
-): ExpectedDocumentStatus {
-  if (row.receivedDocumentId !== null) return 'received';
-  const overdue = daysBetween(row.dueDate, asOf);
-  if (overdue <= settings.lateAfterDays) return 'expected';
-  if (overdue <= settings.missingAfterDays) return 'late';
-  return 'missing';
+): Promise<{ quarters: string[]; from: string | null }> {
+  const since = await tx.execute<{ day: string | null }>(
+    sql`select to_char(pb.book_since(), 'YYYY-MM-DD') as day`,
+  );
+  const bookFrom = since.rows[0]?.day ?? null;
+  const opened = await tx.selectDistinct({ periodEnd: x.periodEnd }).from(x);
+  const [from = null] = quartersFollowed(asOf, bookFrom, []);
+  const quarters = quartersFollowed(
+    asOf,
+    bookFrom,
+    opened.map(({ periodEnd }) => periodEnd),
+  );
+  return { quarters, from };
 }
 
-/**
- * Whole days from the due date to the as-of day (negative while not yet due); for a received
- * document, from the due date to the day it was received, so a late receipt keeps its age.
- */
-export function expectedAgeDays(row: ExpectedTiming, asOf: string): number {
-  const judged = row.receivedDocumentId !== null && row.receivedOn !== null ? row.receivedOn : asOf;
-  return daysBetween(row.dueDate, judged);
+/** A line as the contract carries it, with the record it comes from (what a reminder is kept by). */
+export interface LoadedExpected {
+  row: ExpectedDocument;
+  source: ExpectedSource;
 }
 
-/** The status and the age together, as the contract carries them on every expected row. */
-export function deriveExpected(
-  row: ExpectedTiming,
+/** The lines of the quarters given, as they stand on a day, for whoever the transaction acts as. */
+export async function loadExpected(
+  tx: Tx,
+  definitions: unknown,
+  at: { asOf: string; quarters: readonly string[] },
+): Promise<LoadedExpected[]> {
+  const settings = documentSettingsOf(definitions);
+  const { priorYearPeriodEndToleranceDays: tolerance } = (definitions ?? {}) as {
+    priorYearPeriodEndToleranceDays?: unknown;
+  };
+  const toleranceDays = configInteger(tolerance, 'priorYearPeriodEndToleranceDays');
+  if (at.quarters.length === 0) return [];
+  const record = {
+    positions: await loadPositions(tx),
+    commitments: await loadCommitments(tx),
+    papers: await loadPapers(tx),
+    figures: await loadFigures(tx),
+    reminded: await loadReminded(tx),
+  };
+  return expectedRows(record, at, settings, toleranceDays).map(({ row, source }) => ({
+    row: { ...row, docType: docTypeCode.parse(row.docType) },
+    source,
+  }));
+}
+
+/** What is late or missing among the quarters followed: what somebody has to ask for. */
+export async function loadLate(
+  tx: Tx,
+  definitions: unknown,
   asOf: string,
-  settings: Pick<DocumentDefinitions, 'lateAfterDays' | 'missingAfterDays'>,
-): { status: ExpectedDocumentStatus; ageDays: number } {
-  return { status: expectedStatusOf(row, asOf, settings), ageDays: expectedAgeDays(row, asOf) };
+): Promise<LoadedExpected[]> {
+  const { quarters } = await loadFollowed(tx, asOf);
+  const all = await loadExpected(tx, definitions, { asOf, quarters });
+  return all.filter(({ row }) => isLate(row.status));
 }
