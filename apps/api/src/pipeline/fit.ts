@@ -187,6 +187,9 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
     totalNav === null || totalNav.isZero()
       ? null
       : toDecimalString(navOf(marked.filter(belongs)).div(totalNav));
+  // What the record gives none for; a fund has none of its own, which is known (decision 0027).
+  const unplaced = (of: 'sector' | 'geography'): string =>
+    shareOf((p) => p.row[of] === null && p.row.dealType !== FUND_COMMITMENT_DEAL_TYPE) ?? '0';
 
   // The sponsor, as the sponsor page has it: every position with it, pooled, and its commitments.
   const withSponsor = positions.filter((p) => p.row.sponsorId === deal.sponsorId);
@@ -223,10 +226,12 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
     commitment,
     sector: deal.sector,
     sectorShare: deal.sector === null ? null : shareOf((p) => p.row.sector === deal.sector),
+    sectorUnplaced: unplaced('sector'),
     sponsorShare: shareOf((p) => p.row.sponsorId === deal.sponsorId),
     geography: deal.geography,
     geographyShare:
       deal.geography === null ? null : shareOf((p) => p.row.geography === deal.geography),
+    geographyUnplaced: unplaced('geography'),
     withoutValue: held.filter((p) => p.summary.nav === null).length,
     targetCommitment: deal.targetCommitment,
     currency: deal.currency,
@@ -242,8 +247,10 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
       sponsorMoic: inputs.sponsorMoic,
       commitment: inputs.commitment,
       sectorShare: inputs.sectorShare,
+      sectorUnplaced: inputs.sectorUnplaced,
       sponsorShare: inputs.sponsorShare,
       geographyShare: inputs.geographyShare,
+      geographyUnplaced: inputs.geographyUnplaced,
       targetCommitment: comparable,
       medianPosition,
     },

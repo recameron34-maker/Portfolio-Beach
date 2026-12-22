@@ -2671,7 +2671,11 @@ def pacing_commitments(draw: st.DrawFn) -> list[dict[str, Any]]:
 def exposure_lines(draw: st.DrawFn) -> list[dict[str, Any]]:
     amounts = draw(st.lists(st.one_of(st.none(), cents(0, 900_000_000)), max_size=9))
     return [
-        {"key": f"bucket.{n}", "amount": None if amount is None else str(amount)}
+        {
+            "key": f"bucket.{n}",
+            "amount": None if amount is None else str(amount),
+            "unplaced": draw(st.sampled_from([False, False, False, True])),
+        }
         for n, amount in enumerate(amounts)
     ]
 
@@ -2759,15 +2763,28 @@ def test_shares_of_one_base_sum_to_one_whatever_the_order(
         return
     # Each share is rounded half up to ten places, so each is at most half a place out.
     assert abs(sum(shares, Fraction(0)) - 1) <= Fraction(5, 10**11) * len(shares)
+    # A share is anything from none of what has no bucket on record to all of it, and a status
+    # says what holds from one end to the other.
+    apart = {line["key"] for line in lines if line["unplaced"]}
+    free = sum((Fraction(line["amount"] or 0) for line in lines if line["unplaced"]), Fraction(0))
+    whole = Fraction(answer["base"])
     outside = 0
     for line in answer["lines"]:
         if line["status"] is None:
+            assert line["reason"] is not None
             continue
-        share = Fraction(line["share"])
-        below = line["low"] is not None and share < Fraction(line["low"])
-        above = line["high"] is not None and share > Fraction(line["high"])
-        assert line["status"] == ("below" if below else "above" if above else "within")
-        outside += below or above
+        least = Fraction(line["share"])
+        most = least if line["key"] in apart else (Fraction(line["amount"]) + free) / whole
+        slack = Fraction(5, 10**11)
+        low = Fraction(line["low"] or 0)
+        high = Fraction(line["high"] or 1)
+        if line["status"] == "below":
+            assert most < low + slack
+        elif line["status"] == "above":
+            assert least > high
+        else:
+            assert low <= least and most <= high + slack
+        outside += line["status"] != "within"
     assert answer["outOfRange"] == outside
 
 

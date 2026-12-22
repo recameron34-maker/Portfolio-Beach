@@ -29,6 +29,7 @@ import {
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import {
+  leftOutNote,
   NO_LOCKED_VALUATION,
   NOTHING_SAID_RECEIVED,
   openReasons,
@@ -163,6 +164,9 @@ function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
 function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   const top = summary.topPositions;
   const first = top[0];
+  // How many positions have no value, and so are in no share, is said under the table.
+  const withoutValue = summary.active.coverage?.withoutValue ?? 0;
+  const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0 }], false);
   // A phone holds one identity cell (the company, its number under it): two narrow columns
   // wrapped every company to a word a line and held only the number in view.
   const narrow = useNarrowScreen();
@@ -232,6 +236,11 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
               </tbody>
             </table>
           </TableWrap>
+          {leftOut === null ? null : (
+            <p className="pb-meta" data-testid="largest-left-out">
+              {leftOut}
+            </p>
+          )}
         </>
       )}
     </Card>

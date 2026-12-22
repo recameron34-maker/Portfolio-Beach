@@ -115,7 +115,7 @@ describe('capital activity tab', () => {
         'Payments missing from the record',
         'Payments missing from the record',
       ],
-      [open, 'No payment on record', 'No payment on record'],
+      [open, 'No contribution on record', 'No contribution on record'],
     ];
     for (const [position, invested, distributions] of lines) {
       mockApi({
