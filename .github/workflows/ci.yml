@@ -125,16 +125,17 @@ jobs:
       # One run: it includes the tests tagged @a11y. `pnpm test:a11y` runs those alone, for a
       # laptop; running it here as well repeated 29 of the 64 tests and overran the limit.
       - run: pnpm test:e2e --shard=${{ matrix.part }}/3
-  # The one check that stands for the three parts.
+  # The one check that stands for the three parts, and for the private portal further down.
   e2e:
-    needs: browser
+    needs: [browser, portal]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$BROWSER" = "success"
+      - run: test "$BROWSER $PORTAL" = "success success"
         env:
           BROWSER: ${{ needs.browser.result }}
+          PORTAL: ${{ needs.portal.result }}
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 30
