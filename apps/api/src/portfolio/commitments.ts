@@ -157,6 +157,7 @@ export async function loadCommitmentRows(
       clientName: schema.client.name,
       amount: c.amount,
       commitmentDate: c.commitmentDate,
+      dateBasis: c.dateBasis,
       positionId: c.positionId,
       investmentNumber: schema.investment.investmentNumber,
       positionExitDate: schema.investment.exitDate,
@@ -184,7 +185,7 @@ export async function loadCommitmentRows(
         compareClientName(a.clientName, b.clientName) ||
         compareText(a.id, b.id),
     )
-    .map(({ clientId, positionExitDate, ...r }) => {
+    .map(({ clientId, positionExitDate, dateBasis, ...r }) => {
       const flows = r.positionId === null ? own.get(r.id) : held.get(r.positionId);
       const statements =
         (r.positionId === null ? ownAsStated.get(r.id) : heldAsStated.get(r.positionId)) ?? [];
@@ -204,6 +205,7 @@ export async function loadCommitmentRows(
       });
       return {
         ...r,
+        commitmentDateKnown: dateBasis === 'stated',
         called: account.paidIn,
         distributed: account.distributed,
         recallable: account.recallable,

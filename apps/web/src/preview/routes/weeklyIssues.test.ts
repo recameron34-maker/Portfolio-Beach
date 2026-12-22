@@ -224,6 +224,7 @@ const commitmentsWithAccount: CommitmentList = {
       recallable: null,
       unfunded: null,
       commitmentDate: '2022-03-31',
+      commitmentDateKnown: true,
       positionId: null,
       investmentNumber: null,
       nav: null,

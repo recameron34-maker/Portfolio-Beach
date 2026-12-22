@@ -642,6 +642,11 @@ export const fundCommitmentRow = z.object({
   stated: statedPayments.nullable().default(null),
   commitmentDate: isoDate,
   /**
+   * False when nobody gave the commitment date: commitmentDate is then the earliest date on record
+   * for it, which is no date to show (docs/08 rule 18.8).
+   */
+  commitmentDateKnown: z.boolean().default(true),
+  /**
    * The position that carries the commitment's mark (docs/03 section 2, decision 0027) with its
    * number, and our value in the fund as that position shows it: its latest Locked mark on or
    * before the as-of date with the cash that moved since (docs/08 rule 13.2). A client's separate

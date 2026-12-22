@@ -469,6 +469,23 @@ describe('commitments and unfunded', () => {
     expect(vehicle.querySelector('.pb-cell-sub')).toBeNull();
   });
 
+  it('says of a commitment nobody dated that no date is on record, not the first day there is', async () => {
+    const list = commitmentListFixture();
+    const items = list.items.map((c) => ({
+      ...c,
+      commitmentDateKnown: c.sponsorFundName !== 'Oysterbed Credit Fund I',
+    }));
+    mockApi({ [COMMITMENTS]: ok({ ...list, items }) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const committed = (fund: string): HTMLElement =>
+      within(within(table).getByText(fund).closest('tr')!).getAllByRole('cell')[2]!;
+    expect(committed('Oysterbed Credit Fund I')).toHaveTextContent(
+      /^\$31\.0MNo commitment date on record$/,
+    );
+    expect(committed('Kelpwood Fund I')).toHaveTextContent(/^\$25\.0MMar 31, 2015$/);
+  });
+
   it('filters by vehicle, dropping the client column and the all-vehicle total', async () => {
     mockApi({ [COMMITMENTS]: ok(commitmentListFixture()) });
     renderWithQuery(<CommitmentsPage />);

@@ -100,6 +100,7 @@ export function fundCommitmentFixture(
     recallable: '0',
     unfunded: '2225000',
     commitmentDate: '2015-03-31',
+    commitmentDateKnown: true,
     positionId: null,
     investmentNumber: null,
     nav: null,
