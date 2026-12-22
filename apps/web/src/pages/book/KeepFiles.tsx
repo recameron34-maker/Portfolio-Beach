@@ -76,13 +76,16 @@ function KeepRow({
   const as = keptAs(file);
   const before = offerOf(file)?.document ?? null;
   const isReady = factsOf(as) !== null;
-  const keptAt = file.kept?.document?.id ?? null;
+  const { kept } = file;
+  const keptAt = kept?.document?.id ?? null;
+  // "Kept" says it all, but of a file that was there before.
+  const isNews = kept !== null && (kept.alreadyHere || kept.document === null);
   return (
     <tr>
       <th scope="row" className="pb-keep-file">
         <span className="pb-book-file-name">{file.name}</span>
         {file.notKept === null ? null : <span className="pb-keep-refusal">{file.notKept}</span>}
-        {file.kept === null ? null : <span className="pb-meta">{addedLine(file.kept)}</span>}
+        {isNews ? <span className="pb-meta">{addedLine(kept)}</span> : null}
         {before === null ? null : (
           <span className="pb-meta">
             It is kept already, as <DocumentLink {...before} />.
@@ -108,8 +111,8 @@ function KeepRow({
           </button>
         ) : null}
       </th>
-      {file.kept !== null ? (
-        <KeptCells document={file.kept.document} />
+      {kept !== null ? (
+        <KeptCells document={kept.document} />
       ) : before !== null ? (
         <td colSpan={3} className="pb-keep-nothing" />
       ) : (
@@ -134,9 +137,9 @@ function KeepRow({
           <span className="pb-visually-hidden">{file.name}: </span>
           {file.isKeeping ? (
             <Badge tone="neutral">Keeping</Badge>
-          ) : file.kept !== null ? (
-            <Badge tone={file.kept.alreadyHere ? 'neutral' : 'good'}>
-              {file.kept.alreadyHere ? 'Kept already' : 'Kept'}
+          ) : kept !== null ? (
+            <Badge tone={kept.alreadyHere ? 'neutral' : 'good'}>
+              {kept.alreadyHere ? 'Kept already' : 'Kept'}
             </Badge>
           ) : before !== null ? (
             <Badge tone="neutral">Kept already</Badge>

@@ -8,6 +8,7 @@ import type { BookApi } from '../../test/book-api.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { navigate } from '../../test/router-mock.js';
+import { documentDetailFixture } from '../documents/fixtures.js';
 import { AddFilesPage } from './AddFiles.js';
 import { forgetHeldFiles, holdFiles } from './held-files.js';
 import { STAND_IN_FILES } from './test-api.js';
@@ -141,6 +142,8 @@ describe('Files without figures', () => {
     const done = await line(memo);
     expect(done).toHaveTextContent('Kept');
     expect(done).toHaveTextContent('Trial Cedar buyout');
+    // That it is kept is said once in its line.
+    expect(done).not.toHaveTextContent('added to the documents');
     expect(within(done).getByRole('link', { name: 'Open it' })).toHaveAttribute(
       'href',
       expect.stringMatching(/^\/documents\/[0-9a-f-]{36}$/),
@@ -305,6 +308,22 @@ describe('Files without figures', () => {
     expect(within(again).queryByRole('button', { name: /^Keep/ })).toBeNull();
     expect(await papers()).not.toHaveTextContent('Keep it as a document?');
     expect(kept()).toHaveLength(1);
+  });
+
+  it('says of a file that somebody else kept meanwhile what it stands as', async () => {
+    const api = mockBookApi();
+    await add([memo]);
+    const row = await line(memo);
+    const document = documentDetailFixture({ title: 'Trial Cedar memo' });
+    api.once(/\/api\/v1\/documents$/, () => ({
+      status: 200,
+      body: { document, alreadyHere: true },
+    }));
+    await userEvent.click(within(row).getByRole('button', { name: `Keep, ${memo}` }));
+    await waitFor(() => expect(row).toHaveTextContent('Kept already'));
+    expect(row).toHaveTextContent(
+      'This file was here already, as Trial Cedar memo, and stays filed as it was.',
+    );
   });
 
   it('keeps a workbook without rows as a document only where a person asks for it', async () => {
