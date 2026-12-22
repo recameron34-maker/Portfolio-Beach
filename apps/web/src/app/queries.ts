@@ -474,7 +474,7 @@ export const healthReadyQuery = queryOptions({
 /* Documents (docs/04 M3, decision 0012): the hub, one document, its pages, the review queue and the expected-document tracker. */
 
 export interface DocumentFilters {
-  /** Full-text query over title, file name and text excerpt (plainto_tsquery on the API). */
+  /** Words of the title, the file name and the text's beginning, each by how it begins. */
   q?: string | undefined;
   docType?: string | undefined;
   reviewStatus?: DocumentReviewStatus | undefined;

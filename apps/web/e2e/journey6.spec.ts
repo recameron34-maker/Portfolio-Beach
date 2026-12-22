@@ -104,6 +104,13 @@ async function choose(page: Page, combobox: ReturnType<Page['getByRole']>, optio
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 
+/** Chooses a document by its title, as a person does: the newest stands first in the list. */
+async function chooseDocument(page: Page, field: ReturnType<Page['getByRole']>, title: string) {
+  await field.click();
+  await page.getByRole('option', { name: title }).first().click();
+  await expect(field).toHaveValue(title);
+}
+
 test('a deal moves from Sourced to Closed through the diligence gate and the closing checklist, and becomes a position', async ({
   page,
 }) => {
@@ -118,7 +125,7 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     'ops.one',
     documentPage,
   );
-  const documentId = idOf(documents.items[0]?.id, 'document in the hub');
+  const { id: documentId, title: documentTitle } = idOf(documents.items[0], 'document in the hub');
 
   // The board: the sourced deal sits in the Sourced column; its card opens the opportunity.
   await page.goto('/pipeline');
@@ -182,7 +189,8 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     await page.getByRole('button', { name: `Complete, ${task.title}`, exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Complete task');
-    if (i === 0) await dialog.getByLabel('Evidence document id').fill(documentId);
+    if (i === 0)
+      await chooseDocument(page, dialog.getByRole('combobox', { name: 'Evidence' }), documentTitle);
     await dialog.getByRole('button', { name: 'Complete', exact: true }).click();
     await expect(opportunityStatus(page)).toContainText(`${task.title} is now Done`);
     await expect(page.getByTestId(`diligence-task-${task.id}`)).toContainText('Done');
@@ -287,7 +295,7 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     await page.getByRole('button', { name: `Receive, ${item.label}`, exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Receive item');
-    await dialog.getByLabel('Document id').fill(documentId);
+    await chooseDocument(page, dialog.getByRole('combobox', { name: 'Document' }), documentTitle);
     await dialog.getByRole('button', { name: 'Receive', exact: true }).click();
     await expect(closingStatus(page)).toContainText(`${item.label} is now Received`);
     const row = page.getByTestId(`closing-item-${item.itemCode}`);
@@ -444,7 +452,7 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   });
   await receiveOpenItem.click();
   const lateDialog = page.getByRole('dialog');
-  await lateDialog.getByLabel('Document id').fill(documentId);
+  await chooseDocument(page, lateDialog.getByRole('combobox', { name: 'Document' }), documentTitle);
   await lateDialog.getByRole('button', { name: 'Receive', exact: true }).click();
   await expect(closingStatus(page)).toContainText(`${openItem.label} is now Received`);
   await expect(confirm).toBeEnabled();

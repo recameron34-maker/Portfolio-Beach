@@ -20,6 +20,7 @@ import {
   PIPE_PATHS,
   taxonomyFixture,
 } from '../../test/fixtures-pipeline.js';
+import { DEAL_DOCUMENT_ID, dealDocumentPageFixture } from '../../test/fixtures-deal.js';
 import {
   refusalFixture,
   rolePrincipal,
@@ -422,14 +423,16 @@ describe('opportunity page', () => {
       [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal)]: ok(after('done')),
       [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskCommercial)]: ok(reopened),
       [PIPE_PATHS.tasks(OPP_ID.diligence)]: ok(opportunityDetailFixture()),
+      '/api/v1/documents': ok(dealDocumentPageFixture()),
     });
     await screen.findByTestId('opportunity-detail');
     await userEvent.click(button('Complete, Legal due diligence summary'));
     const dialog = await screen.findByRole('dialog');
-    await userEvent.type(within(dialog).getByLabelText(/Evidence document id/), 'not-a-uuid');
-    expect(within(dialog).getByRole('button', { name: 'Complete' })).toBeDisabled();
-    await userEvent.clear(within(dialog).getByLabelText(/Evidence document id/));
-    await userEvent.type(within(dialog).getByLabelText(/Evidence document id/), PIPE_ID.document);
+    expect(dialog).toHaveTextContent('Optional: the document that shows the task is done.');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Evidence' }));
+    await userEvent.click(
+      await screen.findByRole('option', { name: /^Meridian Data Partners quarterly/ }, TIMEOUT),
+    );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Complete' }));
     await dialogClosed();
     expect(await screen.findByTestId('opportunity-action-status')).toHaveTextContent(
@@ -460,7 +463,7 @@ describe('opportunity page', () => {
     expect(sentPosts()).toEqual([
       [
         PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal),
-        { command: 'complete', evidenceDocumentId: PIPE_ID.document },
+        { command: 'complete', evidenceDocumentId: DEAL_DOCUMENT_ID.report },
       ],
       [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskCommercial), { command: 'reopen' }],
       [

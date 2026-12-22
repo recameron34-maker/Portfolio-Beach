@@ -15,9 +15,10 @@
 ----------------------------------------------------------------------------------------------
 -- mon.position_statement: a position as someone else states it at a date (decision 0041 D8). A
 -- schedule of holdings and a capital account statement give totals to a date, not dated flows, so
--- they are kept as stated and never turned into flows. With dated, approved flows on record those
--- are the source of paid in and distributions; with none, the latest approved statement is
--- (docs/08 section 18). Paid in, distributions and the amounts of a period are positive as stated;
+-- they are kept as stated and never turned into flows. The dated flows on record are the source of
+-- paid in and distributions while they hold what the latest approved statement says; where they
+-- fall short of it, its totals are, with the flows since (docs/08 section 18). Paid in,
+-- distributions and the amounts of a period are positive as stated;
 -- a gain and a value are signed, and so is an unfunded amount, which a statement may show as
 -- negative when more was called than committed. A figure nobody stated is null, never zero.
 ----------------------------------------------------------------------------------------------

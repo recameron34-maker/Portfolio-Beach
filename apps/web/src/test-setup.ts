@@ -1,4 +1,10 @@
 import '@testing-library/jest-dom/vitest';
+import { configure } from '@testing-library/react';
+
+// Beside the other suites on a busy machine a page takes several times what it takes alone, so
+// what a test waits for is given longer before it is called missing. A test that finds it at once
+// is no slower for it (the limit of a whole test is in vitest.config.ts).
+configure({ asyncUtilTimeout: 5_000 });
 
 /**
  * Fluent's focus manager (tabster) hides from assistive technology every modal dialog that is not

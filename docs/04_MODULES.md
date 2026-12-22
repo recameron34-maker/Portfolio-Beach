@@ -50,7 +50,8 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Doc types (config): quarterly financials, quarterly letter, capital call, distribution notice, capital account statement, K-1, audited financials, CIM, management presentation, LPA, side letter, subscription docs, closing set, valuation support, AGM materials, other.
 - Expected Document tracker per investment and period with aging and "missing" alerts.
 - A capital account statement is one of two kinds, and the kind is its link (decision 0023): linked to a position it is our capital account for that one co-investment or continuation vehicle, or, when the position is a fund commitment's, our account in that fund (decision 0027); linked to no position it is our account in a fund we committed to. The tracker expects a statement per fund position, and one fund-level statement per committed fund that has a pooled commitment with no position; only a statement linked to no position fills a fund's row (`docs/18` section 6). A statement that names a position which does not link to exactly one, or whose reference and company name disagree, goes to the review queue whatever the classifier's confidence (`docs/18` section 6); the reviewer chooses the position or leaves it empty for a fund statement.
-- Full-text and semantic search, filtered by permissions.
+- Full-text and semantic search, filtered by permissions. The full-text search finds every word by how it begins, in any order; one with no word in it finds nothing.
+- Adding a document by hand, with what it is and what it belongs to, and opening it again; one field that chooses a document by its title wherever a record needs one (decision 0041, D20).
 - Duplicate detection by content hash.
 **Prototype scope:** local folder adapter; synthetic PDFs from `tools/synthetic`.
 **Depends on:** M1.
@@ -58,6 +59,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Classifier precision at least 95% on the labeled synthetic eval set for quarterly financials, capital calls and distribution notices before auto-tagging is enabled.
 - No document is processed for extraction without an index row.
 - A user cannot find, via search, a document attached to a record they cannot see (test).
+- Adding a file that is already on record adds nothing, and says nothing about a document the person may not open (test).
 
 ## M4. AI Extraction Engine
 **Purpose:** turn sponsor reports into reviewed data with citations.
@@ -227,7 +229,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 ## M15. Shared Services and Assistants
 **Features**
 - Task and notification hub; login digest of missed items (deterministic filter, then AI classifier).
-- Audit: history tables, `audit.event`, ODD evidence export.
+- Audit: history tables, `audit.event`, ODD evidence export. The trail names each record and shows the old and the new value of what changed, to a reader who may open that record (decision 0041, D18).
 - Exceptions dashboard; systems issue log.
 - Cost tracking (cloud + AI tokens by module).
 - Assistants: **Ask Portfolio Beach** (permission-aware read tools, cites records, respects walls), Market Intelligence (research library with dated citations), IRR workbook reviewer, email drafting from deal context.

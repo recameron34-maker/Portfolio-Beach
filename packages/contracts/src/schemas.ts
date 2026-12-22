@@ -2416,7 +2416,10 @@ export const documentPage = z.object({
 });
 export type DocumentPage = z.infer<typeof documentPage>;
 
-/** Newest first (indexedAt, id). `q` is a full-text query over title, file name and text excerpt. */
+/**
+ * Newest first (indexedAt, id). `q` is a full-text query over title, file name and text excerpt:
+ * every word of it, each found by how it begins.
+ */
 export const documentListQuery = pageQuery.extend({
   q: filterText.optional(),
   docType: docTypeCode.optional(),

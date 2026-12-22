@@ -7,6 +7,7 @@ import {
   IDEMPOTENCY_KEY_REUSE,
   IF_MATCH_ISSUE,
   capitalNoticeRow,
+  documentAddResult,
   documentDetail,
   documentIndexResult,
   expectedDocumentGenerateResult,
@@ -22,8 +23,11 @@ import {
 import type {
   CapitalNoticeCommand,
   CapitalNoticeRow,
+  DocumentAddBody,
+  DocumentAddResult,
   DocumentCommandBody,
   DocumentDetail,
+  DocumentFacts,
   DocumentIndexResult,
   ExpectedDocumentGenerateBody,
   ExpectedDocumentGenerateResult,
@@ -44,6 +48,7 @@ import type {
 import type { z as zod } from 'zod';
 import { api, ApiError } from '../api/client.js';
 import { MACHINES } from '@pb/workflows';
+import { base64Of, bytesOf } from '../lib/file-bytes.js';
 import { commandLabel, humanizeState } from '../lib/states.js';
 import { withoutReferences } from '../lib/references.js';
 
@@ -478,6 +483,14 @@ export function postIndexDocuments(): Promise<DocumentIndexResult> {
   return post('/api/v1/documents/index', documentIndexResult);
 }
 
+/**
+ * POST /api/v1/documents: keep a file as a document (deal team, operations), with what the person
+ * says it is. The same content is the same document, so adding it again answers the one on record.
+ */
+export function postDocument(body: DocumentAddBody): Promise<DocumentAddResult> {
+  return post('/api/v1/documents', documentAddResult, body);
+}
+
 /** POST /api/v1/documents/{id}/commands: classify a NeedsReview document by hand (deal team, operations); audited. */
 export function postDocumentCommand(
   id: string,
@@ -513,6 +526,24 @@ export function useIndexDocuments(): UseMutationResult<DocumentIndexResult, Erro
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => postIndexDocuments(),
+    onSuccess: () => invalidate(queryClient, DOCUMENT_KEYS),
+  });
+}
+
+/** Keeps a file as a document. Its bytes are read only when it is sent, so nothing holds them. */
+export function useAddDocument(): UseMutationResult<
+  DocumentAddResult,
+  Error,
+  { file: File; filedAs?: DocumentFacts | undefined }
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ file, filedAs }) =>
+      postDocument({
+        fileName: file.name,
+        contentBase64: base64Of(await bytesOf(file)),
+        ...(filedAs === undefined ? {} : { filedAs }),
+      }),
     onSuccess: () => invalidate(queryClient, DOCUMENT_KEYS),
   });
 }

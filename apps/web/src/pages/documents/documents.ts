@@ -1,5 +1,6 @@
 import type {
   ClassifierEvidence,
+  DocumentAddResult,
   DocumentCommandBody,
   DocumentFileEnding,
   DocumentIndexResult,
@@ -175,6 +176,17 @@ export function noTextLine(doc: FileFacts): string | null {
   if (doc.pageCount !== null || isPdf(doc)) return null;
   const ending = documentFileEnding(doc.fileName);
   return `This is ${ending === null ? 'not a PDF' : FILE_KINDS[ending]}, and only the text of a PDF is shown here. Download it to read it.`;
+}
+
+/** What came of a file a person added. Nothing here names what they may not open (SEC-5.3). */
+export function addedLine({ document, alreadyHere }: DocumentAddResult): string {
+  if (document === null) return 'This file is kept already, among documents you cannot open.';
+  if (alreadyHere)
+    return `This file was here already, as ${document.title}, and stays filed as it was.`;
+  const added = `${document.title} is added to the documents.`;
+  return document.reviewStatus === 'NeedsReview'
+    ? `${added} What kind of document it is could not be told: say so on its page.`
+    : added;
 }
 
 /** Why a person is asked what a document is. */

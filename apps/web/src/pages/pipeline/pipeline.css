@@ -382,13 +382,6 @@
   flex-wrap: nowrap;
 }
 
-/* The lock-style monospace fields (ids) wrap anywhere so a card never scrolls sideways. */
-.pb-pipe-id {
-  font-family: var(--pb-font-mono);
-  font-size: var(--pb-text-sm);
-  overflow-wrap: anywhere;
-}
-
 /* Once the deal is a position, the closing panel says so once at its top; the sections under the
    sentence draw no rule of their own. */
 .pb-page-body > .pb-notice:first-child {
