@@ -7,7 +7,7 @@ import type { BookCommandBody, BookFile, BookRow } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
 import { previewMode } from '../../app/env.js';
-import { meQuery } from '../../app/queries.js';
+import { fetchDocumentFile, meQuery } from '../../app/queries.js';
 import { EmptyLine, Notice, PageHeader, PageSkeleton } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { rolesLabel } from '../../lib/states.js';
@@ -42,6 +42,7 @@ import { useIsHere } from './is-here.js';
 import { LeftOutSection } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
+import { PaperBeside } from './Paper.js';
 import { FILE_VIEWS } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { PanelRefusal } from './SidePanel.js';
@@ -382,6 +383,53 @@ function TakenInFile({
     say('good', words);
   };
   const onFailed = (words: string): void => say('bad', words);
+  const { documentId } = file;
+  // Asked for each time the paper is shown, so that each reading of it is on the audit trail.
+  const original = useCallback(
+    async () => new Blob([(await fetchDocumentFile(documentId ?? '')).bytes as BlobPart]),
+    [documentId],
+  );
+  const rows = (
+    <>
+      <WhatIsLeft file={file} roles={roles} />
+      {file.findings.map((finding, at) => (
+        <Notice key={at} tone={noticeTone(finding)}>
+          {finding.message}
+        </Notice>
+      ))}
+      <RowsSection
+        title="Rows"
+        rows={file.rows}
+        sheets={file.sheets}
+        paper={isPaper(file)}
+        by="standing"
+        views={FILE_VIEWS}
+        view={view}
+        onView={setView}
+        empty={{
+          changed: 'No row changes what was on record',
+          waiting: 'No row is waiting',
+          to_settle: 'Nothing is left to settle',
+          added: 'No row was added',
+          on_record: 'No row was on record already',
+          turned_down: 'No row was turned down',
+        }}
+        foot={(row) => (
+          <RowCommands
+            key={row.id}
+            file={file}
+            row={row}
+            roles={roles}
+            onDone={onDone}
+            onFailed={onFailed}
+          />
+        )}
+      />
+      {file.sheets.length === 0 ? null : (
+        <LeftOutSection sheets={file.sheets} rows={file.rows} paper={isPaper(file)} choices={{}} />
+      )}
+    </>
+  );
   return (
     <>
       <PageHeader
@@ -422,42 +470,12 @@ function TakenInFile({
           otherwise by now.
         </MayBeBehind>
       )}
-      <WhatIsLeft file={file} roles={roles} />
-      {file.findings.map((finding, at) => (
-        <Notice key={at} tone={noticeTone(finding)}>
-          {finding.message}
-        </Notice>
-      ))}
-      <RowsSection
-        title="Rows"
-        rows={file.rows}
-        sheets={file.sheets}
-        paper={isPaper(file)}
-        by="standing"
-        views={FILE_VIEWS}
-        view={view}
-        onView={setView}
-        empty={{
-          changed: 'No row changes what was on record',
-          waiting: 'No row is waiting',
-          to_settle: 'Nothing is left to settle',
-          added: 'No row was added',
-          on_record: 'No row was on record already',
-          turned_down: 'No row was turned down',
-        }}
-        foot={(row) => (
-          <RowCommands
-            key={row.id}
-            file={file}
-            row={row}
-            roles={roles}
-            onDone={onDone}
-            onFailed={onFailed}
-          />
-        )}
-      />
-      {file.sheets.length === 0 ? null : (
-        <LeftOutSection sheets={file.sheets} rows={file.rows} paper={isPaper(file)} choices={{}} />
+      {isPaper(file) && documentId !== undefined ? (
+        <PaperBeside name={file.fileName} read={original} hasOwnButton>
+          {rows}
+        </PaperBeside>
+      ) : (
+        rows
       )}
     </>
   );

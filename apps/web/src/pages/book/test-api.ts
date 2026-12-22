@@ -178,6 +178,8 @@ interface StandInSheet {
    * the values, and this is the words each value was read from.
    */
   quotes?: readonly string[];
+  /** The page of a paper each of its figures stands on. */
+  pages?: readonly number[];
   /** The fields a paper contradicts itself in: a person says whether they stand as printed. */
   doubted?: readonly string[];
   /** The companies a fund's report lists, each a row of its own. They stand in no figure's words. */
@@ -465,6 +467,7 @@ function paper(
     rows: [each.map(([heading = '']) => heading), each.map(([, , value = '']) => value)],
     fields: each.map(([, field = '']) => (field === '' ? null : field)),
     quotes: each.map(([, , , words = '']) => words),
+    pages: each.map(([, , , , page = '1']) => Number(page)),
     fixed: [{ field: 'currency', value: 'USD', from: 'the paper' }],
     ...more,
   };
@@ -481,8 +484,8 @@ const statementPaper = paper(
   Contributions in the period | contributionsInPeriod | 1,750,000 | Capital contributions 1,750,000
   Distributions in the period | distributionsInPeriod | 800,000 | Distributions (800,000)
   Ending capital balance | value | 20,050,000 | Ending capital account balance $20,050,000
-  Contributions to date | paidIn | 19,500,000 | Contributions since inception 19,500,000
-  Distributions to date | distributions | 4,300,000 | Distributions since inception 4,300,000
+  Contributions to date | paidIn | 19,500,000 | Contributions since inception 19,500,000 | 2
+  Distributions to date | distributions | 4,300,000 | Distributions since inception 4,300,000 | 2
   Management fees in the period | | | Management fees (75,000)
   Partnership expenses in the period | | | Partnership expenses (12,500)`,
   {
@@ -1050,7 +1053,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     });
 
   const judge = (
-    row: Pick<BookRow, 'sheet' | 'row' | 'kind' | 'values'>,
+    row: Pick<BookRow, 'sheet' | 'row' | 'kind' | 'values' | 'cells'>,
     names: readonly BookNameChoice[],
     findings: readonly BookFinding[],
   ): BookRow => {
@@ -1149,6 +1152,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         field: chosen === undefined ? own : chosen,
         scale,
         samples: samples.slice(0, 3),
+        ...(isPaper ? { page: sheet.pages?.[at] ?? 1 } : {}),
       };
     });
     const skipped: BookSheet['skipped'] = [];
@@ -1219,6 +1223,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
           bookFieldsOf(kind).map((field) => [field.key, null]),
         );
         const findings: BookFinding[] = [];
+        /** Only a paper's: a value of a sheet stands under its column, in the row's own line. */
+        const places: NonNullable<BookRow['cells']> = {};
         const take = (key: string, cell: string, where: string | null): void => {
           const field = bookField(kind, key);
           if (field === undefined) return;
@@ -1243,11 +1249,22 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         };
         for (const fact of fixed) take(fact.field, fact.value, null);
         columns.forEach((column, c) => {
-          if (column.field !== null)
-            take(column.field, line[c] ?? '', isPaper ? 'page 1' : `${column.letter}${at}`);
+          if (column.field === null) return;
+          const { page = 1 } = column;
+          take(column.field, line[c] ?? '', isPaper ? `page ${page}` : `${column.letter}${at}`);
+          if (isPaper)
+            places[column.field] = {
+              column: column.heading,
+              page,
+              cell: null,
+              words: column.samples[0] ?? null,
+            };
         });
         const company = listed?.[offset];
-        if (company !== undefined) values.company = company;
+        if (company !== undefined) {
+          values.company = company;
+          places.company = { column: 'Company', page: 2, cell: null, words: `${company} 10.0` };
+        }
         for (const need of needs)
           findings.push({
             code: need.field === 'asPrinted' ? 'asked' : 'needed',
@@ -1283,7 +1300,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
             code: stands === 'no' ? 'left_out' : 'as_printed',
           });
         }
-        rows.push(judge({ sheet: sheet.name, row: at, kind, values }, names, findings));
+        const place = { sheet: sheet.name, row: at, ...(isPaper ? { cells: places } : {}) };
+        rows.push(judge({ ...place, kind, values }, names, findings));
       });
     }
     const totals = (sheet.totals ?? []).flatMap((total): BookSheet['totals'] => {

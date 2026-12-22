@@ -59,6 +59,7 @@ import type { RecordPage } from './records.js';
 import { bookSettingsOf } from './settings.js';
 import type { BookDefinitions, BookSettings } from './settings.js';
 import {
+  cellsIn,
   countEffects,
   formName,
   intakeFindingsOf,
@@ -157,6 +158,7 @@ export class BookService {
           kind: row.kind,
           values: checked.values,
           cells: row.cells,
+          words: row.words,
           findings: [...said, ...missingFrom(row.kind, checked.values, said)],
         };
       });
@@ -204,6 +206,7 @@ export class BookService {
         ...this.against(sees),
       });
       const shown = inFileOrder(planned.rows).filter((row) => readsAll(row.about, sees));
+      const cellsOf = cellsIn(read.sheets);
       return {
         fileName,
         contentHash,
@@ -216,6 +219,7 @@ export class BookService {
           kind: row.kind,
           title: row.title,
           values: row.values,
+          ...cellsOf(row),
           links: row.links,
           effect: row.effect,
           changes: row.changes,

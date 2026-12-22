@@ -25,6 +25,8 @@ import {
   notInBook,
   oneOfWords,
   openedByParty,
+  pageOfFigures,
+  placeOnPaper,
   readingSentence,
   rowsNamed,
   sentence,
@@ -324,6 +326,42 @@ describe('values as a person reads them', () => {
     // Given once for the whole sheet: it has no cell of its own.
     expect(cellOf(sheet(), row(), 'asOf')).toBeNull();
     expect(cellOf(undefined, row(), 'cost')).toBeNull();
+    // A row says where a value stands that is not in its own line.
+    const at = (cell: string): BookRow['cells'] => ({
+      vehicle: { column: null, page: null, cell, words: null },
+    });
+    expect(cellOf(sheet(), row({ cells: at('A2') }), 'vehicle')).toBe('A2');
+    expect(cellOf(sheet(), row({ cells: at('A2') }), 'cost')).toBe('F5');
+  });
+
+  it('finds the page of a figure and the words it was read from', () => {
+    const paper = sheet({
+      columns: [
+        { letter: 'A', heading: 'Fees', field: 'fees', scale: '1', samples: ['Fees 10'], page: 2 },
+        { letter: 'B', heading: 'Costs', field: 'fees', scale: '1', samples: ['Costs 5'], page: 3 },
+      ],
+    });
+    const own = { fees: { column: 'Fees', page: 4, cell: null, words: 'Fees (10)' } };
+    expect(placeOnPaper(paper, row({ cells: own }), 'fees')).toEqual({
+      page: 4,
+      words: 'Fees (10)',
+    });
+    // A file taken in before each figure kept its own place has that of the reading.
+    expect(placeOnPaper(paper, row(), 'fees')).toEqual({ page: 2, words: 'Fees 10; Costs 5' });
+    // Behind a wall the reading says no words: what the figure is called there still finds it.
+    const walled = { fees: { column: 'Fees', page: 4, cell: null, words: null } };
+    expect(placeOnPaper(undefined, row({ cells: walled }), 'fees')).toEqual({
+      page: 4,
+      words: 'Fees',
+    });
+    expect(placeOnPaper(paper, row(), 'value')).toEqual({ page: null, words: null });
+  });
+
+  it('turns to the page that holds most of the figures of a row', () => {
+    const on = (page: number | null) => ({ column: null, page, cell: null, words: null });
+    const cells = { company: on(1), cost: on(2), value: on(2), asOf: on(1) };
+    expect(pageOfFigures(row({ cells }))).toBe(2);
+    expect(pageOfFigures(row())).toBeNull();
   });
 });
 

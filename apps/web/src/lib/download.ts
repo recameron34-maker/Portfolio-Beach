@@ -47,12 +47,12 @@ export function tabFor(fileName: string): Window | null {
 }
 
 /**
- * Shows a PDF in a tab of `tabFor`, with the browser's own reader. Only a PDF: any other kind in
- * a tab could be a page that runs as part of the portal. The address is the portal page's memory
- * and is let go with that page, not before: the reader's own save button reads it again.
+ * Shows a PDF in a tab of `tabFor`, with the browser's own reader, at a page of it when one is
+ * given. Only a PDF: any other kind in a tab could be a page that runs as part of the portal. The
+ * address is the portal page's memory and is let go with that page, not before: the reader's own
+ * save button reads it again.
  */
-export function showPdf(tab: Window, bytes: Uint8Array): void {
-  tab.location.replace(
-    URL.createObjectURL(new Blob([bytes as BlobPart], { type: PDF_MEDIA_TYPE })),
-  );
+export function showPdf(tab: Window, bytes: Uint8Array, page: number | null = null): void {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: PDF_MEDIA_TYPE }));
+  tab.location.replace(page === null ? url : `${url}#page=${page}`);
 }

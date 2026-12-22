@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { bookFile, documentAddResult, documentDetail, documentPage } from '@pb/contracts';
+import {
+  bookFile,
+  bookReading,
+  documentAddResult,
+  documentDetail,
+  documentPage,
+} from '@pb/contracts';
 import type { BookChoices, BookFile, DocumentDetail } from '@pb/contracts';
 import { writePdf } from '@pb/pdf';
 import { bookFileReader } from '../book/file-reader.js';
@@ -204,6 +210,28 @@ describe('a statement added to the book', () => {
       'document.file.read',
     ]);
     expect(events[0]?.details).toMatchObject({ intakeFileId: staged.id, fileName: NAME });
+  });
+
+  it('gives each figure its page and the words it was read from, read and taken in alike', async () => {
+    const value = {
+      column: 'Ending capital balance',
+      page: 1,
+      cell: null,
+      words: 'Ending balance $ 1,075,000',
+    };
+    const read = bookReading.parse(
+      (
+        await post('ops.one', 'book/readings', {
+          fileName: NAME,
+          contentBase64: base64(BYTES),
+        }).expect(200)
+      ).body,
+    );
+    expect(read.rows[0]?.cells).toMatchObject({ value, fund: { page: 1, words: FUND_FOUR } });
+    // The currency stands in no words of the paper, so it has no place on it.
+    expect(read.rows[0]?.cells).not.toHaveProperty('currency');
+    expect(staged.rows[0]?.cells).toEqual(read.rows[0]?.cells);
+    expect(read.sheets[0]?.columns.every(({ page }) => page === 1)).toBe(true);
   });
 
   it('is among the documents of our position in that fund', async () => {
@@ -463,6 +491,9 @@ describe('a paper about something behind a wall', () => {
       investmentId: await idOf('SB-001'),
       docType: 'doc_type.quarterly_financials',
     });
+    // What is kept of the file as a whole says none of its words; the row, behind its wall, does.
+    expect(JSON.stringify(seen.sheets)).not.toContain('88.0');
+    expect(seen.rows[0]?.cells?.revenueLtm).toMatchObject({ page: 2, words: 'LTM revenue 88.0' });
   });
 
   it('is not kept as a document when no position stands behind that wall with it', async () => {

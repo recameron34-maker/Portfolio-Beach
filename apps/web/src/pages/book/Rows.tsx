@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Button, Input, Label } from '@fluentui/react-components';
 import { ChevronDown20Regular, ChevronUp20Regular } from '@fluentui/react-icons';
 import type { BookFinding, BookKind, BookLink, BookRow, BookSheet } from '@pb/contracts';
-import { BOOK_KIND_SPECS } from '@pb/validation';
+import { BOOK_KIND_SPECS, pageOfPlace } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, EmptyLine, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
 import { joinList, MISSING } from '../../lib/format.js';
@@ -26,8 +26,10 @@ import {
   lowerFirst,
   matchesText,
   needsOver,
+  pageOfFigures,
   paperWord,
   partyWord,
+  placeOnPaper,
   rowsText,
   sheetOf,
   STANDING_TONES,
@@ -36,8 +38,9 @@ import {
   toldColumns,
   valueText,
   wasWords,
-  wordsOnPaper,
 } from './book.js';
+import { PageOf } from './Paper.js';
+import { useFollowPage, usePaper } from './paper-at-hand.js';
 import { useRowKeys } from './row-keys.js';
 import { saidOnce, waitsFor } from './row-views.js';
 import type { RowView, SaidOnce } from './row-views.js';
@@ -88,11 +91,18 @@ const columnsFor = (kind: BookKind, rows: readonly BookRow[]): BookField[] =>
     ),
   );
 
-/** One thing said about a row, with the cell it is about. */
+/** One thing said about a row, with the cell it is about, or the page of the paper beside it. */
 export function FindingLine({ finding }: { finding: BookFinding }): ReactNode {
+  const paper = usePaper();
+  const { cell } = finding;
+  const page = cell === null || paper === null ? null : pageOfPlace(cell);
   return (
     <span className="pb-book-finding" data-tone={findingTone(finding.severity)}>
-      {finding.cell === null ? null : <span className="pb-key">{finding.cell}</span>}
+      {page !== null ? (
+        <PageOf page={page} />
+      ) : cell === null ? null : (
+        <span className="pb-key">{cell}</span>
+      )}
       {finding.message}
     </span>
   );
@@ -461,8 +471,10 @@ function RowDetails({
       !(finding.severity === 'error' && isAskedAbove(finding, needs, row)) &&
       !(paper && isUnplaced(finding)),
   );
+  useFollowPage(paper ? pageOfFigures(row) : null);
   const placeOf = (field: string): string | null =>
-    (paper ? wordsOnPaper(sheet, field) : cellOf(sheet, row, field)) ?? fixedFrom(sheet, field);
+    (paper ? placeOnPaper(sheet, row, field).words : cellOf(sheet, row, field)) ??
+    fixedFrom(sheet, field);
   const fields = BOOK_KIND_SPECS[row.kind].fields.filter(({ key }) => key in row.values);
   const isGiven = ({ key }: BookField): boolean =>
     typeof row.values[key] === 'string' ||
@@ -523,6 +535,8 @@ function RowDetails({
                 const link = row.links.find(
                   (one) => one.party === field.party && one.name === value,
                 );
+                const place = placeOf(field.key);
+                const page = paper ? placeOnPaper(sheet, row, field.key).page : null;
                 return (
                   <tr key={field.key}>
                     <th scope="row">{field.label}</th>
@@ -537,7 +551,14 @@ function RowDetails({
                       )}
                     </td>
                     {placed ? (
-                      <td className="pb-book-values-cell">{placeOf(field.key) ?? noPlace}</td>
+                      <td className="pb-book-values-cell">
+                        {place ?? noPlace}
+                        {page === null ? null : (
+                          <span className="pb-cell-sub">
+                            <PageOf page={page} words={place} />
+                          </span>
+                        )}
+                      </td>
                     ) : null}
                   </tr>
                 );
@@ -598,6 +619,7 @@ export function RowsSection({
 }): ReactNode {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const isBesidePaper = usePaper()?.isBeside === true;
   const sought = useDeferredValue(search);
   const section = useRef<HTMLDivElement>(null);
   const all = useMemo(() => named(rows), [rows]);
@@ -752,6 +774,7 @@ export function RowsSection({
             </>
           }
           foot={foot?.(current.row)}
+          beside={isBesidePaper}
           onClosed={() => setOpen(null)}
           onFocusLost={() => section.current?.focus()}
         >

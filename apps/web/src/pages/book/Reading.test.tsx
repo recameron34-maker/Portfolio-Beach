@@ -64,6 +64,7 @@ afterEach(() => {
   navigate.mockReset();
   window.sessionStorage.clear();
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  Reflect.deleteProperty(navigator, 'pdfViewerEnabled');
 });
 
 describe('What was read', () => {
@@ -700,6 +701,53 @@ describe('What was read of a PDF', () => {
     );
   });
 
+  it('stands beside what was read from it, at the page of the figure in hand', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true, configurable: true });
+    const kept: Blob[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      kept.push(blob as Blob);
+      return 'blob:paper';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+    await open(STAND_IN_FILES.statement);
+    const frame = (): HTMLElement | null => card('paper').querySelector('iframe');
+    await waitFor(() => expect(frame()).toHaveAttribute('src', 'blob:paper#page=1&view=FitH'));
+    // The file as it was chosen: nothing is asked of the API for it.
+    expect(await kept[0]?.text()).toBe(await fileNamed(STAND_IN_FILES.statement).text());
+    const paidIn = figure(/^Contributions to date/);
+    await userEvent.click(within(paidIn).getByRole('button', { name: /^Page 2/ }));
+    expect(frame()).toHaveAttribute('src', 'blob:paper#page=2&view=FitH');
+    expect(card('paper')).toHaveTextContent('Look for: Contributions since inception 19,500,000');
+    // How it was read leads there too.
+    const how = card('how-read');
+    await userEvent.click(within(how).getByText('statement-q2'));
+    const balance = within(how).getByRole('row', { name: /^Ending capital balance/ });
+    await userEvent.click(within(balance).getByRole('button', { name: /^Page 1/ }));
+    expect(frame()).toHaveAttribute('src', 'blob:paper#page=1&view=FitH');
+  });
+
+  it('keeps the paper in sight while a row of it is looked at', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true, configurable: true });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:paper');
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+    await open(STAND_IN_FILES.report);
+    await waitFor(() => expect(card('paper').querySelector('iframe')).not.toBeNull());
+    await userEvent.click(within(card('rows')).getByRole('button', { name: /Trial Harbor/ }));
+    const panel = await screen.findByRole('dialog');
+    // Not modal: the paper is read and turned while the row is open.
+    expect(panel).not.toHaveAttribute('aria-modal', 'true');
+    expect(document.querySelector('.pb-dialog-backdrop')).toBeNull();
+    expect(card('paper').querySelector('iframe')).toHaveAttribute(
+      'src',
+      'blob:paper#page=2&view=FitH',
+    );
+  });
+
+  it('has no paper beside it when it is a workbook', async () => {
+    await open(STAND_IN_FILES.holdings);
+    expect(screen.queryByTestId('paper')).toBeNull();
+  });
+
   it('says how it was read as a paper is read: by its figures, without letters or headings', async () => {
     await open(STAND_IN_FILES.statement);
     const how = card('how-read');
@@ -1040,8 +1088,9 @@ describe('What was read of a PDF', () => {
       within(card('rows')).getByRole('button', { name: /^Sample Juniper Foods/ }),
     );
     const panel = await screen.findByRole('dialog');
+    // A company of its list names its own line and page, like any other figure.
     expect(within(panel).getByRole('row', { name: /^Company/ })).toHaveTextContent(
-      'In its list of companies',
+      /Sample Juniper Foods 10\.0Page 2$/,
     );
     expect(within(panel).getByRole('row', { name: /^Sponsor Example/ })).toHaveTextContent(
       'General Partner: Example Growth Partners',

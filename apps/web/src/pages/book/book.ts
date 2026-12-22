@@ -24,6 +24,7 @@ import {
   bookField,
   bookFieldsOf,
   countsOf,
+  pageOfRow,
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import type { Tone } from '../../components/ui.js';
@@ -545,12 +546,17 @@ export const sheetOf = (
 export const columnOf = (sheet: BookSheet | undefined, field: string): BookColumn | undefined =>
   sheet?.columns.find((column) => column.field === field);
 
-/** "F12", or null for a value given once for the whole sheet or typed in a form. */
+/**
+ * "F12": the cell the row names for the value, or the one under its column in the row's own line.
+ * Null for a value given once for the whole sheet or typed in a form.
+ */
 export function cellOf(
   sheet: BookSheet | undefined,
-  row: Pick<BookRow, 'row'>,
+  row: Pick<BookRow, 'row' | 'cells'>,
   field: string,
 ): string | null {
+  const own = row.cells?.[field]?.cell;
+  if (typeof own === 'string') return own;
   const column = columnOf(sheet, field);
   return column === undefined ? null : `${column.letter}${row.row}`;
 }
@@ -562,6 +568,29 @@ export function wordsOnPaper(sheet: BookSheet | undefined, field: string): strin
   // Two figures of one field are added up: a person checks the sum against both.
   return figures.map(({ heading, samples }) => samples[0] ?? heading.trim()).join('; ');
 }
+
+/** The words a value of a row was read from on its paper, and the page they stand on. */
+export function placeOnPaper(
+  sheet: BookSheet | undefined,
+  row: Pick<BookRow, 'cells'>,
+  field: string,
+): { page: number | null; words: string | null } {
+  const own = row.cells?.[field];
+  return {
+    page: own?.page ?? columnOf(sheet, field)?.page ?? null,
+    words: own?.words ?? wordsOnPaper(sheet, field) ?? own?.column ?? null,
+  };
+}
+
+/** The page of a paper that the figures of a row stand on; null for a row of a sheet. */
+export const pageOfFigures = ({
+  kind,
+  cells = {},
+}: Pick<BookRow, 'kind' | 'cells'>): number | null =>
+  pageOfRow(
+    kind,
+    Object.entries(cells).map(([field, { page }]) => [field, page] as const),
+  );
 
 /** What a paper gives besides, which the book has no field for, in the reader's own words. */
 export const isUnplaced = ({ code }: Pick<BookFinding, 'code'>): boolean => code === 'no_field';

@@ -68,6 +68,7 @@ export const inputOf = (row: StagedBookRow): RowInput => ({
   given: new Set(row.payload.given),
   values: row.payload.values,
   cells: row.payload.cells,
+  words: row.payload.words,
   findings: row.payload.read,
   done: row.status === 'promoted',
 });

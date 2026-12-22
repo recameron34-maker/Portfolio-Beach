@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -45,6 +45,7 @@ import {
   bodyOf,
   failTaking,
   markTaken,
+  originalOf,
   say,
   startAgain,
   startTaking,
@@ -61,6 +62,7 @@ import { KeepPlace } from './KeepPlace.js';
 import { LeftOutSection } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
+import { PaperBeside } from './Paper.js';
 import { RecordResult } from './RecordButton.js';
 import { EFFECT_VIEWS, useShowRows } from './row-views.js';
 import { RowsSection } from './Rows.js';
@@ -366,6 +368,8 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
   /** What came of a record that was added here, for a paper that lacked it. */
   const added = useActionLog();
   useFileDrop(null);
+  const { key } = file;
+  const original = useCallback(() => originalOf({ key }), [key]);
   const paper = isPaper({ fileName: file.name });
   // What a paper could not be told for is said with the question, right below, and not here too.
   const isAsked = paper && reading?.rows.length === 0 && reading.sheets.some(isUnknown);
@@ -419,6 +423,52 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
         {finding.message}
       </Notice>
     ));
+  const read = (
+    <KeepPlace>
+      <TakenBefore file={file} reading={reading} before={before} roles={roles} />
+      {notes}
+      <TotalsNotice apart={totalsApart(reading.sheets)} />
+      <SettleSection
+        file={file}
+        reading={reading}
+        settled={settled}
+        onShowProblems={() => {
+          setView('problem');
+          showRows();
+        }}
+        onSaid={added.record}
+      />
+      <KeepCard file={file} />
+      <OpensSection opens={reading.opens} />
+      {reading.rows.length === 0 ? null : (
+        <RowsSection
+          title="Rows"
+          rows={reading.rows}
+          sheets={reading.sheets}
+          paper={paper}
+          by="effect"
+          views={EFFECT_VIEWS}
+          view={view}
+          onView={setView}
+          empty={{
+            new: 'No row is new',
+            changed: 'No row changes a record',
+            problem: 'Nothing is left to settle',
+            unchanged: 'No row is on record already',
+          }}
+          foot={(row) => <LeaveOutButton file={file} reading={reading} row={row} />}
+        />
+      )}
+      <HowReadSection file={file} reading={reading} />
+      <LeftOutSection
+        sheets={reading.sheets}
+        rows={reading.rows}
+        paper={paper}
+        choices={file.choices}
+        onSay={(next) => say(file.key, next)}
+      />
+    </KeepPlace>
+  );
   return (
     <>
       {header}
@@ -428,50 +478,13 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
         <AddBar file={file} now={{ reading, settled, problem, before }} roles={roles} />
       )}
       <RecordResult log={added} />
-      <KeepPlace>
-        <TakenBefore file={file} reading={reading} before={before} roles={roles} />
-        {notes}
-        <TotalsNotice apart={totalsApart(reading.sheets)} />
-        <SettleSection
-          file={file}
-          reading={reading}
-          settled={settled}
-          onShowProblems={() => {
-            setView('problem');
-            showRows();
-          }}
-          onSaid={added.record}
-        />
-        <KeepCard file={file} />
-        <OpensSection opens={reading.opens} />
-        {reading.rows.length === 0 ? null : (
-          <RowsSection
-            title="Rows"
-            rows={reading.rows}
-            sheets={reading.sheets}
-            paper={paper}
-            by="effect"
-            views={EFFECT_VIEWS}
-            view={view}
-            onView={setView}
-            empty={{
-              new: 'No row is new',
-              changed: 'No row changes a record',
-              problem: 'Nothing is left to settle',
-              unchanged: 'No row is on record already',
-            }}
-            foot={(row) => <LeaveOutButton file={file} reading={reading} row={row} />}
-          />
-        )}
-        <HowReadSection file={file} reading={reading} />
-        <LeftOutSection
-          sheets={reading.sheets}
-          rows={reading.rows}
-          paper={paper}
-          choices={file.choices}
-          onSay={(next) => say(file.key, next)}
-        />
-      </KeepPlace>
+      {paper ? (
+        <PaperBeside name={file.name} read={original}>
+          {read}
+        </PaperBeside>
+      ) : (
+        read
+      )}
     </>
   );
 }

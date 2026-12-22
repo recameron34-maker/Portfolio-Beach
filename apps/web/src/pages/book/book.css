@@ -643,6 +643,110 @@
   margin: 0 0 var(--pb-space-2);
 }
 
+/* ---- The paper beside its figures ---- */
+
+.pb-paper-side {
+  min-width: 0;
+  margin-bottom: var(--pb-space-4);
+  scroll-margin-top: var(--pb-book-covered);
+}
+.pb-paper-side:empty {
+  display: none;
+}
+.pb-paper-side > .pb-notice {
+  margin: var(--pb-space-2) 0 0;
+}
+.pb-paper-rows {
+  min-width: 0;
+}
+.pb-paper-rows:focus {
+  outline: none;
+}
+.pb-paper-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--pb-space-1) var(--pb-space-3);
+  margin-bottom: var(--pb-space-2);
+}
+.pb-paper-place {
+  display: grid;
+  flex: 1 1 16ch;
+  gap: 2px;
+  margin: 0;
+  padding-top: 3px;
+}
+/* The words of a figure run to two lines at most here: they stand in full beside the figure. */
+.pb-paper-place > .pb-meta {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.pb-paper-frame {
+  display: block;
+  width: 100%;
+  height: min(70dvh, 640px);
+  margin: 0;
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius);
+  background: var(--pb-card);
+}
+.pb-paper-waits {
+  display: grid;
+  place-content: center;
+}
+/* A page is short beside a figure, and is pressed, so it keeps the height of a finger on a phone. */
+.pb-paper-page {
+  font-size: var(--pb-text-sm);
+}
+@media (min-width: 1100px) {
+  .pb-paper.is-open {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: var(--pb-space-5);
+  }
+  /* The paper stays in sight while the rows beside it are gone through. */
+  .pb-paper.is-open > .pb-paper-side {
+    position: sticky;
+    top: calc(var(--pb-book-covered) + var(--pb-space-2));
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--pb-book-covered) - var(--pb-space-5));
+    margin-bottom: 0;
+  }
+  .pb-paper.is-open .pb-paper-frame {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+  /* Half a page has no room for a question, its answer and its state in one line. */
+  .pb-paper.is-open .pb-book-question {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pb-paper.is-open .pb-book-question-answer {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    max-width: 480px;
+  }
+  .pb-paper.is-open .pb-book-opens > div,
+  .pb-paper.is-open .pb-book-left {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The panel of a row covers the rows at most, never the paper it is read with. */
+  .fui-OverlayDrawer.pb-drawer.pb-book-panel.is-beside {
+    --fui-Drawer--size: min(520px, 46vw);
+  }
+}
+@media print {
+  .pb-paper-side {
+    display: none;
+  }
+}
+
 @media (max-width: 1080px) {
   .pb-book-question {
     grid-template-columns: minmax(0, 1fr) auto;

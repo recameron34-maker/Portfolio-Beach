@@ -1,5 +1,5 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
-import { EXPECTED_DOC_TYPES, bookField } from '@pb/validation';
+import { EXPECTED_DOC_TYPES, pageOfPlace, pageOfRow } from '@pb/validation';
 import type { PaperFiling } from '../documents/documents.service.js';
 import { UNLINKED } from '../documents/link.js';
 import type { RecordLinks } from '../documents/link.js';
@@ -130,24 +130,9 @@ function linksOf(
 
 /* ---- Where on the paper ---- */
 
-const PAGE = /^page (\d+)$/;
-/** A name or a date says what a figure is about. The page to look at is the figure's. */
-const BESIDE = new Set(['name', 'date', 'quarter_end', 'term', 'text', 'currency']);
-
-/**
- * The page of a PDF the figures of a row stand on: the one that holds most of them, the first of
- * two that hold as many. Null for a row of a workbook.
- */
-export function pageOf(kind: BookKind, cells: Readonly<Record<string, string>>): number | null {
-  const pages = Object.entries(cells).flatMap(([key, cell]) => {
-    const page = PAGE.exec(cell)?.[1];
-    if (page === undefined) return [];
-    return [{ page: Number(page), figure: !BESIDE.has(bookField(kind, key)?.type ?? 'text') }];
-  });
-  const figures = pages.filter(({ figure }) => figure);
-  const counts = new Map<number, number>();
-  for (const { page } of figures.length > 0 ? figures : pages)
-    counts.set(page, (counts.get(page) ?? 0) + 1);
-  const [most] = [...counts].toSorted(([a, n], [b, m]) => m - n || a - b);
-  return most?.[0] ?? null;
-}
+/** The page of a PDF the figures of a row stand on, by the place of each. Null for a row of a workbook. */
+export const pageOf = (kind: BookKind, cells: Readonly<Record<string, string>>): number | null =>
+  pageOfRow(
+    kind,
+    Object.entries(cells).map(([field, place]) => [field, pageOfPlace(place)] as const),
+  );

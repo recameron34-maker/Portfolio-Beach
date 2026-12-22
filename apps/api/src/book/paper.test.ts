@@ -206,9 +206,12 @@ describe('the page a row stands on', () => {
     ).toBe(3);
   });
 
-  it('is the first of two that hold as many, and of its names when it has no figure', () => {
+  it('is the first of two that hold as many', () => {
     expect(pageOf('statement', { value: 'page 12', committed: 'page 2' })).toBe(2);
-    expect(pageOf('fund_holding', { fund: 'page 1', company: 'page 7' })).toBe(1);
+  });
+
+  it('is the line of the list for a company a report only names, not the first page of the report', () => {
+    expect(pageOf('fund_holding', { fund: 'page 1', company: 'page 7' })).toBe(7);
   });
 
   it('is none for a row of a workbook', () => {

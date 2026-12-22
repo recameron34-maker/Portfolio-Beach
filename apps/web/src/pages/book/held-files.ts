@@ -11,7 +11,7 @@ import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { getCredential } from '../../app/session.js';
-import { bytesOf } from '../../lib/file-bytes.js';
+import { bytesFrom, bytesOf } from '../../lib/file-bytes.js';
 import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
 import { base64Of, EMPTY_FILE_PROBLEM } from '../intake/intake.js';
 import { withSubjects } from './about-paper.js';
@@ -310,6 +310,14 @@ export function contentOf(
 ): { fileName: string; contentBase64: string } | null {
   const contentBase64 = contents.get(file.key);
   return contentBase64 === undefined ? null : { fileName: nameToSend(file.name), contentBase64 };
+}
+
+/** A held file as it was chosen, for the person to look at. */
+export function originalOf(file: Pick<HeldFile, 'key'>): Promise<Blob> {
+  const content = contents.get(file.key);
+  return content === undefined
+    ? Promise.reject(new Error('This file is no longer on the page.'))
+    : Promise.resolve(new Blob([bytesFrom(content) as BlobPart]));
 }
 
 /** What the API is sent to read a held file, or null once its content has been let go. */

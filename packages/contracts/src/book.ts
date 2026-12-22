@@ -160,6 +160,19 @@ export type BookChange = z.infer<typeof bookChange>;
 export const bookEffect = z.enum(['new', 'changed', 'unchanged', 'problem']);
 export type BookEffect = z.infer<typeof bookEffect>;
 
+/** Where a value of a row stands in its file, so that a person can look at it there. */
+export const bookCell = z.object({
+  /** What the file calls it: the heading over it, or the name of the figure on the paper. */
+  column: z.string().nullable(),
+  /** The page of a paper; null on a sheet. */
+  page: z.number().int().min(1).nullable(),
+  /** The cell of a sheet ("F12"); null on a paper. */
+  cell: z.string().nullable(),
+  /** The words it was read from; null where the cell alone leads to them. */
+  words: z.string().nullable(),
+});
+export type BookCell = z.infer<typeof bookCell>;
+
 export const bookRow = z.object({
   /** The staged row; null while the file is only being read. */
   id: uuid.nullable(),
@@ -172,6 +185,12 @@ export const bookRow = z.object({
   /** One line that names it: "Example Co in Vehicle A". */
   title: z.string(),
   values: bookValues,
+  /**
+   * The place of each value, by its field: the page of a paper with the words on it, or a cell. A
+   * value that stands under its column in the row's own line is not among them: the columns of the
+   * sheet say where it is, and a book has thousands of rows.
+   */
+  cells: z.record(z.string(), bookCell).optional(),
   links: z.array(bookLink),
   effect: bookEffect,
   changes: z.array(bookChange),
@@ -188,6 +207,8 @@ export const bookColumn = z.object({
   scale: bookScale,
   /** Up to three cells, as the file shows them, so the person can tell what the column holds. */
   samples: z.array(z.string()),
+  /** The page of a paper the figure stands on. A column of a sheet has none. */
+  page: z.number().int().min(1).optional(),
 });
 export type BookColumn = z.infer<typeof bookColumn>;
 
