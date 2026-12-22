@@ -8,9 +8,12 @@ import { doubt, draftOf, note } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
 import {
+  UNSAID_SIGN,
   answerParts,
   checkParts,
+  courseOf,
   distinct,
+  doubtSigns,
   keysBeside,
   makes,
   partsIn,
@@ -26,6 +29,7 @@ import { WHOLE, bestRank, isCurrent, of, ranked, statedIn } from './stated.js';
 import type { Half, Stated } from './stated.js';
 import { OF_THE_WHOLE } from './strips.js';
 import { apart, noticeLines } from './notice-whose.js';
+import { goesBack, wayOf } from './ways.js';
 import { sizeOf } from './whose.js';
 
 /*
@@ -58,13 +62,21 @@ export function readNotice(
       );
     const amount = readAmount(stated, against, draft, payment);
     const parts = partsIn(stated, amount, payment);
+    // Beside the other half a sign says no more than which of the two is taken off.
+    const isAlone = against === null;
+    const course = amount && (isAlone ? courseOf(parts, amount) : 'own');
+    if (amount !== null && course === 'back')
+      draft.figures.amount = gap(payment ? ASKED_OF_US : PAID_TO_US, amount.found);
     answerParts(parts, draft);
     if (amount !== null) {
       checkParts(parts, amount, draft);
       const rival = rivalOf(amount, stated);
       if (rival !== null) doubt(draft, keysBeside(parts, amount), rival);
     }
-    readStanding(stated, amount, against, draft, payment);
+    if (isAlone) doubtSigns(parts, amount, draft);
+    const moved = course === 'back' ? null : amount;
+    const isMoved = readStanding(stated, moved, against, draft, payment);
+    if (course === null && !isMoved) doubt(draft, ['amount'], UNSAID_SIGN);
   }
   readDays(
     sheet,
@@ -73,6 +85,10 @@ export function readNotice(
   );
   return draft;
 }
+
+const PAID_TO_US =
+  'This is paid to you, and not asked of you: read the paper as a distribution notice.';
+const ASKED_OF_US = 'This is asked of you, and not paid to you: read the paper as a capital call.';
 
 const NET = /\bnet\b/i;
 const saysNet = ({ fact: { label, heading } }: Stated): boolean =>
@@ -119,7 +135,9 @@ function readAmount(
 ): Fact | null {
   const able = stated.filter((one) => of('amount')(one) && isCurrent(one));
   const { gross: own, net } =
-    against === null ? { gross: able, net: [] } : halves(able, stated, against.value, payment);
+    against === null
+      ? { gross: sayWhatGoesBack(able, draft, payment), net: [] }
+      : halves(able, stated, against.value, payment);
   // "Distribution of proceeds from Trial Cedar Holdings" is the amount where no line sums it up,
   // and "Total called", which may be every call so far, where the parts come to it.
   const bare = stated.filter(
@@ -160,6 +178,21 @@ function readAmount(
   }
   draft.figures.amount = answer.figure;
   return answer.fact;
+}
+
+/** "Capital call" beside "Amount payable to you": the second is money that goes the other way, and is said. */
+function sayWhatGoesBack(able: readonly Stated[], draft: Draft, payment: boolean): Stated[] {
+  const own = able.filter(({ fact }) => !goesBack(fact, payment));
+  const [other] = able.filter(({ fact, owner }) => goesBack(fact, payment) && owner !== 'whole');
+  if (own.length === 0 || other === undefined) return [...able];
+  const [way, kind] = payment
+    ? ['asked of you', 'capital call']
+    : ['paid to you', 'distribution notice'];
+  note(
+    draft,
+    `The paper also has "${other.fact.found.quote}", which is ${way}: read the paper as a ${kind} too, to record it.`,
+  );
+  return own;
 }
 
 /**
@@ -224,9 +257,10 @@ function halves(
 ): { gross: Stated[]; net: Stated[] } {
   const sum = sumOfParts(partsIn(stated, able[0]?.fact ?? null, payment));
   const isNet = (one: Stated): boolean => {
+    if (saysNet(one) || goesBack(one.fact, payment)) return true;
     const size = sizeOf(one.fact);
-    if (sum === null || size === null || meets(sum, size, [one.fact])) return saysNet(one);
-    return saysNet(one) || meets(sum.minus(against).abs(), size, [one.fact]);
+    if (sum === null || size === null || meets(sum, size, [one.fact])) return false;
+    return meets(sum.minus(against).abs(), size, [one.fact]);
   };
   return { gross: able.filter((one) => !isNet(one)), net: able.filter(isNet) };
 }
@@ -280,8 +314,10 @@ export function mainHalf(call: Sheet): 'capital_call' | 'distribution' {
     (one) => of('amount')(one) && isCurrent(one) && one.owner !== 'whole',
   );
   if (paid === null)
-    // "Net amount called / (distributed)" in brackets is money on its way to us.
-    return amounts.some(({ fact }) => fact.value?.startsWith('-') === true)
+    // An amount in brackets is money on its way to us, unless its name says something else.
+    return amounts.some(({ fact }) =>
+      wayOf(fact) === null ? fact.value?.startsWith('-') === true : wayOf(fact) === 'paid',
+    )
       ? 'distribution'
       : 'capital_call';
   const called = sumOfParts(partsIn(stated, null, false));

@@ -4,7 +4,9 @@ import { datesIn, periodIn, placesOf, withoutDates } from './dates.js';
 import type { DayOrder } from './dates.js';
 import { withoutNote } from './scale.js';
 import type { MoneyNote } from './scale.js';
+import { EITHER_WAY } from './vocabulary.js';
 import type { Concept, Name, Vocabulary } from './vocabulary.js';
+import { eitherWay } from './ways.js';
 import { plainWords } from './words.js';
 
 /*
@@ -607,6 +609,12 @@ const namedWithACompany = (text: string, vocabulary: Vocabulary): Name | null =>
   return found === undefined ? null : (vocabulary.get(found[1]) ?? null);
 };
 
+/** Whether the names are those of a notice. */
+const isOfNotice = (vocabulary: Vocabulary): boolean => vocabulary.has('distribution from company');
+
+/** "Less: distribution of proceeds from Trial Cedar Holdings": the word holds before a name the list has not. */
+const LESS: Partial<Said> = { sign: '-' };
+
 /** What the amount of a notice is made of. */
 const PARTS: ReadonlySet<Concept> = new Set<Concept>([
   'investments',
@@ -636,7 +644,7 @@ const RECALLABLE = /\b(non[- ]?)?recallable\b/i;
  * The name holds when the other words name nothing else.
  */
 function partIn(text: string, vocabulary: Vocabulary): (Named & { about: string }) | null {
-  if (!vocabulary.has('distribution from company')) return null;
+  if (!isOfNotice(vocabulary)) return null;
   for (const { 0: mark, index } of text.matchAll(BREAKS)) {
     const sides = [text.slice(0, index), text.slice(index + mark.length)];
     const [first, second] = sides.map((side) => nameIn(plainWords(side), vocabulary));
@@ -695,12 +703,13 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
     return { from: from - lead, end };
   });
   const undated = withoutAmounts(withoutDates(plain, places));
-  const words = plainWords(undated);
-  const known = nameIn(words, vocabulary);
+  const either = isOfNotice(vocabulary) ? eitherWay(undated) : null;
+  const words = plainWords(either?.rest ?? undated);
+  const known = (either && nameIn(words, EITHER_WAY)) ?? nameIn(words, vocabulary);
   const part = known === null ? partIn(undated, vocabulary) : null;
   const aside = known === null && part === null ? asideIn(undated, vocabulary) : null;
   const found = known ?? part ?? aside;
-  const effect = found?.effect ?? saidOnly(words) ?? {};
+  const effect = found?.effect ?? saidOnly(words) ?? (/^\s*less\b/i.test(undated) ? LESS : {});
   return {
     ...SILENT,
     ...effect,
