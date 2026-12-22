@@ -27,14 +27,6 @@ export class BookFileRefusal extends Error {
   }
 }
 
-/** Until the reader is plugged in, a file is refused and a form works. */
-export const noFileReader: BookFileReader = {
-  grids: () => {
-    throw new BookFileRefusal('Files cannot be read here yet. Add the record in its form.');
-  },
-  read: () => ({ sheets: [], rows: [], findings: [] }),
-};
-
 /** A refusal of the reader as the problem the API answers: 413 for size, 422 for anything else. */
 export const fileProblem = (refusal: BookFileRefusal): ProblemError =>
   refusal.tooLarge

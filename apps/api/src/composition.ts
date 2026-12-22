@@ -46,7 +46,7 @@ import type {
   WeeklyFileRenderer,
 } from '@pb/report-engine';
 import { z } from 'zod';
-import { noFileReader } from './book/reader.js';
+import { bookFileReader } from './book/file-reader.js';
 import type { BookFileReader } from './book/reader.js';
 import { bookSettingsOf } from './book/settings.js';
 import type { ApiConfig } from './config.js';
@@ -475,7 +475,7 @@ export async function buildRuntime(
     accountingLayout: loadAccountingLayout(config.PB_CONFIG_DIR),
     lookthroughMapping: loadLookthroughMapping(config.PB_CONFIG_DIR),
     opsDropTemplates: loadOpsDropTemplates(config.PB_CONFIG_DIR),
-    bookReader: overrides.bookReader ?? noFileReader,
+    bookReader: overrides.bookReader ?? bookFileReader,
     extractionSchemas,
     closingChecklist: loadClosingChecklist(config.PB_CONFIG_DIR),
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
