@@ -27,7 +27,7 @@ export const HOW_TO: Readonly<Partial<Record<BookNeed, string>>> = {
   payments:
     'Each payment has a date and an amount of its own, so a file with every cash flow fills them all at once. Where nothing has been called yet, a statement with 0 paid in says so.',
   received: 'Everything that came back up to that date. If nothing did, give 0.',
-  entry_date: 'Where the first date on record is the right one, give that.',
+  entry_date: 'Once every payment is on record, the date of the first one is used.',
   quarter:
     'Revenue and EBITDA are of the last twelve months, enterprise value and net debt of the quarter end.',
   entry_quarter:
@@ -55,8 +55,7 @@ const FIGURES: Readonly<Partial<Record<HeldBack, string>>> = {
 
 /** What is said in words of its own, the longest that fits first. */
 const CLAUSES: readonly (readonly [readonly HeldBack[], string])[] = [
-  [['vintage', 'earlier_dates'], 'vintage by the first date on record and not counted before it'],
-  [['vintage'], 'vintage by the first date on record'],
+  [['vintage'], 'vintage not known'],
   [['earlier_dates'], 'not counted before the first date on record'],
   [['value_creation'], 'not in value creation'],
   [['sector', 'geography'], 'shown as "Not recorded" by sector and by geography'],

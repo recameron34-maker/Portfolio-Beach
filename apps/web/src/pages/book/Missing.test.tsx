@@ -104,7 +104,7 @@ describe('what the book holds', () => {
       'Value | 11 of 14 | No value, multiple or IRR',
       'Every payment with its date | 11 of 14 | No total paid in, total received, multiple, IRR or holding period',
       'What was received | 11 of 12 | No total received or multiple',
-      'Date of the investment | 10 of 12 | No holding period, vintage by the first date on record and not counted before it',
+      'Date of the investment | 10 of 12 | No holding period, vintage not known, not counted before the first date on record',
       'Company figures, latest quarter | 9 of 11 | No complete company figures, not in value creation',
       'Company figures at entry | 10 of 11 | No complete entry metrics, not in value creation',
       'Base case | 10 of 12 | No comparison with the base case',
@@ -179,7 +179,7 @@ describe('what to add', () => {
     });
     expect(linesOf('payments')).toEqual([
       'Trial Alder SystemsMI-001Sample Beach Co-Invest ISince Apr 28, 2023 | No payment is on record. | Add',
-      'Trial Dune LogisticsMI-003Sample Beach Co-Invest ISince May 31, 2022 | The statement of Jun 30, 2026 says that more was paid in than is on record. | Add',
+      'Trial Birch ClinicsMI-004Sample Beach Co-Invest I | The statement of Jun 30, 2026 says that more was paid in than is on record. | Add',
       // What it holds back of its own, where that is not what the others do.
       'Trial Maple FoodsMI-002Sample Beach Co-Invest I | What was paid in is known as a total only, from the schedule of Jun 30, 2026.No IRR or holding period | Add',
     ]);

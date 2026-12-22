@@ -21,7 +21,6 @@ export const MISSING_AS_OF = '2026-09-30';
 export const LACKING = {
   alder: idOf(1),
   maple: idOf(2),
-  dune: idOf(3),
   birch: idOf(4),
   cedar: idOf(5),
   quartz: idOf(6),
@@ -68,7 +67,6 @@ const position = (
 
 const ALDER = position(LACKING.alder, 'MI-001', 'Trial Alder Systems', { since: '2023-04-28' });
 const MAPLE = position(LACKING.maple, 'MI-002', 'Trial Maple Foods');
-const DUNE = position(LACKING.dune, 'MI-003', 'Trial Dune Logistics', { since: '2022-05-31' });
 const BIRCH = position(LACKING.birch, 'MI-004', 'Trial Birch Clinics');
 const CEDAR = position(LACKING.cedar, 'MI-005', 'Trial Cedar Holdings', { since: '2024-02-15' });
 const QUARTZ = position(LACKING.quartz, 'MI-006', 'Trial Quartz Software', { since: '2021-11-30' });
@@ -157,9 +155,9 @@ const ITEMS: Record<BookNeed, readonly MissingItem[]> = {
         'amount',
       ]),
     }),
-    item(DUNE, ['paid_in', 'received', 'multiple', 'irr', 'holding_period'], {
+    item(BIRCH, ['paid_in', 'received', 'multiple', 'irr', 'holding_period'], {
       why: 'The statement of Jun 30, 2026 says that more was paid in than is on record.',
-      record: record('cash_flow', null, namesOf(DUNE), ['date', 'flowType', 'amount']),
+      record: record('cash_flow', null, namesOf(BIRCH), ['date', 'flowType', 'amount']),
     }),
     item(MAPLE, ['irr', 'holding_period'], {
       why: 'What was paid in is known as a total only, from the schedule of Jun 30, 2026.',

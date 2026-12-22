@@ -38,9 +38,9 @@ describe('what is not worked out without it', () => {
     [['value_creation'], 'Not in value creation'],
     [
       ['holding_period', 'vintage', 'earlier_dates'],
-      'No holding period, vintage by the first date on record and not counted before it',
+      'No holding period, vintage not known, not counted before the first date on record',
     ],
-    [['vintage'], 'Vintage by the first date on record'],
+    [['vintage'], 'Vintage not known'],
     [['earlier_dates'], 'Not counted before the first date on record'],
     [['sector', 'geography'], 'Shown as "Not recorded" by sector and by geography'],
     [['sector'], 'Shown as "Not recorded" by sector'],

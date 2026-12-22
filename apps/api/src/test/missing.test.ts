@@ -148,7 +148,8 @@ const book: readonly GivenRow[] = [
       finalCloseDate: '2026-03-31',
     },
   },
-  ...position('MI-001', 'Trial Alder Holdings'),
+  // The one that is whole: nobody gives its date, and its first payment says when it was bought.
+  ...position('MI-001', 'Trial Alder Holdings', { without: ['date'] }),
   ...position('MI-002', 'Trial Birch Clinics', { without: ['value'] }),
   ...position('MI-003', 'Trial Cedar Foods', { without: ['payment'] }),
   ...position('MI-004', 'Trial Dune Logistics', {
@@ -159,7 +160,11 @@ const book: readonly GivenRow[] = [
     without: ['payment'],
     facts: { paidIn: '10000000.00' },
   }),
-  ...position('MI-006', 'Trial Fern Dental', { without: ['date'] }),
+  // Its schedule gives totals and no date, as many do.
+  ...position('MI-006', 'Trial Fern Dental', {
+    without: ['date', 'payment'],
+    facts: { paidIn: '10000000.00', distributions: '0.00' },
+  }),
   ...position('MI-007', 'Trial Grove Packaging', { without: ['quarter'] }),
   ...position('MI-008', 'Trial Hazel Bakeries', { without: ['entry'] }),
   ...position('MI-009', 'Trial Iris Optics', { figures: { ...FIGURES, netDebt: null } }),
@@ -259,6 +264,8 @@ const itemOf = (data: MissingData, need: BookNeed, name: string): MissingItem =>
   if (found === undefined) throw new Error(`${need} of ${name} is not among the gaps`);
   return found;
 };
+const needsOf = ({ gaps }: MissingData, name: string): BookNeed[] =>
+  gaps.filter(({ items }) => items.some((item) => item.name === name)).map(({ need }) => need);
 /** What is known of a record, as a row of the workbook gives it: a blank cell gives nothing. */
 const knownOf = ({ values }: MissingRecord): BookValues =>
   Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null));
@@ -336,7 +343,7 @@ describe('a book with one position of each gap', () => {
     expect(countsOf(data)).toEqual({
       // Twelve companies, two funds and the two accounts of a client's own.
       value: '13 of 16',
-      payments: '12 of 16',
+      payments: '11 of 16',
       // The two nobody knows the payments of are counted there and not here.
       received: '13 of 14',
       entry_date: '11 of 12',
@@ -358,8 +365,8 @@ describe('a book with one position of each gap', () => {
       'payments',
       'value',
       'quarter',
-      'received',
       'entry_date',
+      'received',
       'entry_quarter',
       'base_case',
       'client_share',
@@ -369,6 +376,7 @@ describe('a book with one position of each gap', () => {
     expect(itemsOf(data, 'payments').map(({ name }) => name)).toEqual([
       CLIENT_FUND,
       'Trial Cedar Foods',
+      'Trial Fern Dental',
       'Trial Dune Logistics',
       'Trial Elder Software',
     ]);
@@ -440,6 +448,11 @@ describe('a book with one position of each gap', () => {
       why: 'What was paid in is known as a total only, from the schedule of Mar 31, 2025.',
       holdsBack: ['irr'],
     });
+    // The first of them would say when it was bought, which nobody has said either.
+    expect(itemOf(data, 'payments', 'Trial Fern Dental')).toMatchObject({
+      since: null,
+      holdsBack: ['irr', 'holding_period'],
+    });
     expect(itemOf(data, 'payments', CLIENT_FUND)).toMatchObject({
       clientName: CLIENT,
       why: 'No payment is on record.',
@@ -472,12 +485,12 @@ describe('a book with one position of each gap', () => {
     });
   });
 
-  it('asks when an investment was made where only the first date on record is known', async () => {
+  it('asks when an investment was made where neither a person nor the first payment says it', async () => {
     expect(itemOf(data, 'entry_date', 'Trial Fern Dental')).toMatchObject({
       investmentId: await idOf('MI-006'),
-      since: ENTRY,
-      why: 'The first date on record for it is May 31, 2022.',
-      holdsBack: ['vintage', 'earlier_dates'],
+      since: null,
+      why: 'The first date on record for it is Mar 31, 2025.',
+      holdsBack: ['holding_period', 'vintage', 'earlier_dates'],
       record: {
         kind: 'holding',
         id: await idOf('MI-006'),
@@ -485,6 +498,9 @@ describe('a book with one position of each gap', () => {
         missing: ['entryDate'],
       },
     });
+    // Every payment of this one is on record, and the first was made the day it was bought
+    // (docs/08 rule 18.8). A commitment is another matter: it is made before anything is called.
+    expect(needsOf(data, 'Trial Alder Holdings')).toEqual([]);
     expect(itemOf(data, 'commitment_date', FUND_FIVE)).toMatchObject({
       why: 'The first date on record for it is Mar 15, 2024.',
       holdsBack: ['earlier_dates'],
@@ -686,13 +702,13 @@ describe('what each person is told', () => {
       const outside = await missing();
       expect(countsOf(outside)).toMatchObject({
         value: '12 of 15',
-        payments: '12 of 15',
+        payments: '11 of 15',
         entry_date: '10 of 11',
         base_case: '9 of 11',
       });
       expect(JSON.stringify(outside)).not.toContain('Trial Cedar Foods');
       const inside = await missing(INSIDER);
-      expect(countsOf(inside)).toMatchObject({ value: '13 of 16', payments: '12 of 16' });
+      expect(countsOf(inside)).toMatchObject({ value: '13 of 16', payments: '11 of 16' });
       expect(itemOf(inside, 'payments', 'Trial Cedar Foods').investmentId).toBe(walled);
     } finally {
       await h.runtime.db.query('delete from core.walled_record where wall_id = $1', [wall]);
@@ -705,12 +721,14 @@ describe('what each person is told', () => {
 describe('the book on an earlier day', () => {
   it('needs only what was there then, and has only what was known of it', async () => {
     const data = await missing(undefined, '2023-01-31');
-    // The twelve companies and the first fund, of which nothing was called or stated yet.
+    // The first fund, of which nothing was called or stated yet, and the companies but one: of
+    // Trial Fern Dental nobody knows that it was held before the day of its schedule.
     expect(countsOf(data)).toMatchObject({
-      value: '0 of 13',
+      value: '0 of 12',
       commitment_amount: '1 of 1',
-      entry_quarter: '11 of 12',
-      quarter: '0 of 12',
+      entry_date: '11 of 11',
+      entry_quarter: '10 of 11',
+      quarter: '0 of 11',
     });
     // What a later schedule says was paid in was not on record then.
     expect(itemOf(data, 'payments', 'Trial Dune Logistics').why).toBe(
@@ -812,7 +830,7 @@ describe('the records it hands out', () => {
     const left = await missing();
     expect(left.gaps.map(({ need }) => need)).toEqual(['base_case']);
     expect((await eventsOf(h, await idOf('MI-006'))).at(-1)?.details).toMatchObject({
-      entryDate: { before: ENTRY, after: '2022-05-20' },
+      entryDate: { before: Q1, after: '2022-05-20' },
     });
     // Confirmed and drawn up, those are there as well, and nothing is left to add.
     await confirmCase(drafted);

@@ -77,7 +77,7 @@ describe('Home, for a book with gaps', () => {
     ).toEqual([
       'Every payment with its date3 positions | No total paid in, total received, multiple, IRR or holding period',
       'Value2 positions and 1 commitment | No value, multiple or IRR',
-      'Date of the investment2 positions | No holding period, vintage by the first date on record and not counted before it',
+      'Date of the investment2 positions | No holding period, vintage not known, not counted before the first date on record',
     ]);
     expect(within(card).getByRole('link', { name: 'What is missing' })).toHaveAttribute(
       'href',
@@ -164,7 +164,7 @@ describe('the page of a position', () => {
     await screen.findByRole('button', { name: 'Add cash flow for Trial Maple Foods, MI-002' });
     expect(lines()).toEqual([
       'Every payment with its date | What was paid in is known as a total only, from the schedule of Jun 30, 2026.No IRR or holding period | Add',
-      'Date of the investment | The first date on record for it is Jun 30, 2026.No holding period, vintage by the first date on record and not counted before it | Edit',
+      'Date of the investment | The first date on record for it is Jun 30, 2026.No holding period, vintage not known, not counted before the first date on record | Edit',
       'What was received | The schedule of Jun 30, 2026 does not say what was received.No total received or multiple | Add',
     ]);
   });
@@ -173,7 +173,7 @@ describe('the page of a position', () => {
     await position(LACKING.birch, { roles: ['viewer'] });
     await screen.findByTestId('position-gaps');
     await settled();
-    expect(lines()).toHaveLength(2);
+    expect(lines()).toHaveLength(3);
     expect(screen.queryByRole('button')).toBeNull();
   });
 

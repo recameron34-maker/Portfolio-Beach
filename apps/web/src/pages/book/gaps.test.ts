@@ -20,7 +20,7 @@ describe('the rows that close the gaps', () => {
       'holding MI-002: entryDate, distributions',
       'holding MI-004: entryDate, asOf, value',
       'cash_flow MI-001: date, amount',
-      'cash_flow MI-003: date, flowType, amount',
+      'cash_flow MI-004: date, flowType, amount',
       'cash_flow MI-002: date, amount',
       'statement Example Growth Partners IV: asOf, value, paidIn, distributions',
       'quarter MI-005: periodEnd, revenueLtm, ebitdaLtm, ev, netDebt',

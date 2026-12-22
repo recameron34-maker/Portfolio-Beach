@@ -433,16 +433,17 @@ function companyGap({ row }: PositionFacts, held: Held): Gap | null {
 /** A date that is only the first one on record: nobody has said when it began. */
 const firstKnown = (date: string): string => `The first date on record for it is ${fmtDate(date)}.`;
 
+/** With every payment on record the first of them says when it was bought (docs/08 rule 18.8). */
 const entryDateGap = ({ row }: PositionFacts, held: Held): Gap | null =>
-  row.entryDateBasis === STATED
+  held.about.since !== null
     ? null
     : gapOf(held, {
         why: firstKnown(row.entryDate),
-        // The vintage and the earlier days go by the first date known, as long as that is all.
         holdsBack: [...lacking(held, ['holding_period']), 'vintage', 'earlier_dates'],
         record: { ...held.holder, missing: ['entryDate'] },
       });
 
+/** A commitment is made before anything is called, so no payment says when. */
 const commitmentDateGap = (
   { row, dateBasis }: LoadedCommitment,
   about: Gap['about'],
