@@ -636,9 +636,42 @@ describe('What was read of a PDF', () => {
     expect(asked).toHaveTextContent('2 left');
     expect(asked).toHaveTextContent('No commitment to this fund is on record.');
     expect(asked).toHaveTextContent(
-      'It cannot be added as it is: The date it is at cannot be read.This file waits here until you remove it or close the tab.',
+      'It cannot be added as it is: The date it is at cannot be read.Enter its figures under Records, or ask the sender for a corrected paper.',
     );
     expect(asked).not.toHaveTextContent('1 row');
+  });
+
+  it('offers what is known of a fact the paper does not state, by its name alone', async () => {
+    readAs(STAND_IN_FILES.doubtful, (reading) => ({
+      ...reading,
+      sheets: reading.sheets.map((sheet) => ({
+        ...sheet,
+        needs: [
+          { field: 'vehicle', label: 'Vehicle', reason: 'The paper does not state it.' },
+          ...sheet.needs,
+        ],
+      })),
+      rows: reading.rows.map((row) => ({
+        ...row,
+        values: { ...row.values, vehicle: 'Sample Beach Co-Invest I' },
+      })),
+    }));
+    await open(STAND_IN_FILES.doubtful);
+    const known = within(card('to-settle')).getByRole('button', {
+      name: 'Sample Beach Co-Invest I',
+    });
+    await userEvent.click(known);
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets).toEqual([
+          {
+            sheet: 'statement-to-check',
+            use: true,
+            fixed: { vehicle: 'Sample Beach Co-Invest I' },
+          },
+        ]),
+      { timeout: 3000 },
+    );
   });
 
   it('asks whether the manager a report names is the sponsor the fund is on record with', async () => {

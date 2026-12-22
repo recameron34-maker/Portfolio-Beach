@@ -291,9 +291,9 @@ export function enteredWords(
   if (row.effect === 'unchanged')
     return found.length === 0
       ? `Nothing changed: ${row.title} is on record as you entered it.`
-      : [`Nothing changed on ${row.title}.`, ...found].join(' ');
+      : [sentence(`Nothing changed on ${row.title}`), ...found].join(' ');
   const { label } = BOOK_KIND_SPECS[kind];
-  const said = [`${label} ${row.effect === 'new' ? 'added' : 'changed'}: ${row.title}.`];
+  const said = [sentence(`${label} ${row.effect === 'new' ? 'added' : 'changed'}: ${row.title}`)];
   if (row.effect === 'changed') {
     said.push(
       ...row.changes.slice(0, MOST_CHANGES).map((change) => changeWords(change, row)),

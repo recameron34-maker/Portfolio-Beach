@@ -103,13 +103,13 @@ function wordsBeforeList(reason: string, domain: string, answered: boolean): str
 function FactAnswer({
   field,
   said,
-  same,
+  known,
   onSay,
 }: {
   field: BookField;
   said: string | null;
-  /** What the other rows of the sheet give for it, to take over in one press. */
-  same: string | undefined;
+  /** What it most likely is, to take in one press, and what says so. */
+  known: { value: string; words: string; from: string } | undefined;
   onSay: (value: string | null) => void;
 }): ReactNode {
   const [typed, setTyped] = useState(said ?? '');
@@ -125,14 +125,14 @@ function FactAnswer({
   };
   return (
     <>
-      {same === undefined ? null : (
+      {known === undefined ? null : (
         <AnswerButtons
-          label={`${field.label}, as the other rows have it`}
-          answers={[{ value: same, words: `The same: ${valueText(field, same, null)}` }]}
+          label={`${field.label}, ${known.from}`}
+          answers={[known]}
           given={said ?? undefined}
           onAnswer={() => {
-            setTyped(same);
-            give(same);
+            setTyped(known.value);
+            give(known.value);
           }}
         />
       )}
@@ -285,6 +285,14 @@ function NeedQuestion({
   const known = sheet.kind === null ? undefined : bookField(sheet.kind, item.field);
   // A question that is about no field of ours is still asked: its answer goes back as typed.
   const field: BookField = known ?? { key: item.field, label: item.label, type: 'text' };
+  const { same } = item;
+  const text = same === undefined ? '' : valueText(field, same, null);
+  const likely =
+    same === undefined
+      ? undefined
+      : paper
+        ? { value: same, words: text, from: 'as it is known' }
+        : { value: same, words: `The same: ${text}`, from: 'as the other rows have it' };
   const inColumn = !paper && FIGURES.has(field.type);
   const hasFreeColumn = sheet.columns.some((one) => one.field === null || one.letter === column);
   const misread = sheet.columns.find((one) => one.letter === item.column);
@@ -329,7 +337,7 @@ function NeedQuestion({
           <FactAnswer
             field={field}
             said={said}
-            same={item.same}
+            known={likely}
             onSay={(value) => onSay((c) => sayFact(c, sheet, item.field, value))}
           />
         )}
@@ -457,7 +465,8 @@ function whatToDo(reasons: readonly ProblemReason[], one: boolean, paper: boolea
       </>
     );
   // A paper is what its sender printed: nothing in it is there to be corrected.
-  if (paper) return 'This file waits here until you remove it or close the tab.';
+  if (paper)
+    return <>Enter its figures under {records}, or ask the sender for a corrected paper.</>;
   if (helps.has('record'))
     return (
       <>

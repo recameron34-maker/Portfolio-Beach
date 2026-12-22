@@ -406,6 +406,11 @@ describe('what a form did', () => {
     expect(enteredWords('fund', row('fund', {}), { fund: 'x' }, false)).toBe(
       'Sponsor fund added: Example Growth Partners III.',
     );
+    // A name that ends in a period of its own gets no second one.
+    const own = row('fund', { title: 'Sample Quarry Credit Fund II, L.P.' });
+    expect(enteredWords('fund', own, { fund: 'x' }, false)).toBe(
+      'Sponsor fund added: Sample Quarry Credit Fund II, L.P.',
+    );
     const assumed = row('vehicle', {
       findings: [
         {

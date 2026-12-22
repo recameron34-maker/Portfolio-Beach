@@ -10,6 +10,7 @@ import { answersTo } from './answers.js';
 import {
   columnFindings,
   count,
+  factFrom,
   isPaper,
   isUnknown,
   lowerFirst,
@@ -114,7 +115,7 @@ function FactChoice({
   return (
     <FluentField
       label={field.label}
-      hint={`From ${fact.from}`}
+      hint={`From ${factFrom(fact)}`}
       {...(done && 'problem' in read
         ? { validationState: 'error' as const, validationMessage: read.problem }
         : {})}

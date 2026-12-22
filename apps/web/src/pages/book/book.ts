@@ -535,10 +535,16 @@ export const isUnplaced = ({ code }: Pick<BookFinding, 'code'>): boolean => code
 export const addsUp = (paper: boolean, field: string | null): boolean =>
   paper && field?.endsWith('InPeriod') === true;
 
+/** Where a fact of a sheet came from, within a sentence. The reader of papers says "you". */
+export const factFrom = ({ from }: BookSheet['fixed'][number]): string =>
+  from === 'you' ? 'your answer' : from;
+
 /** Where a value that has no cell of its own came from: "The title in A2". */
 export function fixedFrom(sheet: BookSheet | undefined, field: string): string | null {
-  const from = sheet?.fixed.find((fact) => fact.field === field)?.from;
-  return from === undefined ? null : from.charAt(0).toUpperCase() + from.slice(1);
+  const fact = sheet?.fixed.find((one) => one.field === field);
+  if (fact === undefined) return null;
+  const from = factFrom(fact);
+  return from.charAt(0).toUpperCase() + from.slice(1);
 }
 
 /** What the reader says of a column: findings on the cell of its heading ("H4"), not on a figure under it. */
