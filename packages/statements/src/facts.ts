@@ -307,7 +307,8 @@ function timeOf(
   const sources: Timed[] = [
     {
       ...label,
-      prior: label.when === 'opening' ? null : label.prior,
+      // "Prior period ending balance" opens this period; "Prior contributions" are none of it.
+      prior: label.when !== 'opening' ? label.prior : stock ? null : 'period',
       ...(dated ? { asOf: null } : {}),
     },
     heading,

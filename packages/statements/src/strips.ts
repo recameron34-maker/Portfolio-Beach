@@ -1,7 +1,7 @@
 import { addDays, addMonths, formatIso, parseIso } from '@pb/calc';
 import type { IsoDate } from '@pb/calc';
 import { isStock } from './facts.js';
-import type { Fact, Span } from './facts.js';
+import type { Clock, Fact, Span } from './facts.js';
 import { groupedBy } from './groups.js';
 import { kindsOf } from './headings.js';
 import { rollOf } from './roll.js';
@@ -81,16 +81,24 @@ export function stripsOf({ facts: all }: Sheet): Strip[] {
 }
 
 /** The strips by time: the movements of each with the balances they stand between. */
-export const timedStripsOf = (strips: readonly Strip[], end: IsoDate | null): TimedStrip[] =>
-  strips.flatMap((strip) =>
-    timesOf(strip.facts).map((span) => {
-      const facts = strip.facts.filter(
-        ({ name, span: own }) => isStock(name.concept) || own === null || own === span,
-      );
-      const roll = rollOf(facts.filter(({ kind }) => kind === 'plain'));
-      return { ...strip, span, start: startOf(span, strip.facts, end), facts, roll };
-    }),
-  );
+export const timedStripsOf = (strips: readonly Strip[], { start, end }: Clock): TimedStrip[] =>
+  strips.flatMap((strip) => {
+    const startsOn = (span: Span | null): IsoDate | null => startOf(span, strip.facts, end);
+    const times = timesOf(strip.facts);
+    // "During the period" is the time the paper is for, whatever a line beside it calls that time.
+    const same = start === null ? undefined : times.find((span) => startsOn(span) === start);
+    const isOf = (own: Span | null, span: Span | null): boolean =>
+      own === null || own === span || (own === 'period' && span === same);
+    return times
+      .filter((span) => span !== 'period' || same === undefined || same === span)
+      .map((span) => {
+        const facts = strip.facts.filter(
+          ({ name, span: own }) => isStock(name.concept) || isOf(own, span),
+        );
+        const roll = rollOf(facts.filter(({ kind }) => kind === 'plain'));
+        return { ...strip, span, start: startsOn(span), facts, roll };
+      });
+  });
 
 /** A column is one owner's, whatever some of its labels leave open; where they name two, it is parted. */
 function byOwner(
@@ -108,8 +116,12 @@ function byOwner(
         : others
           ? 'ours'
           : 'unknown';
-  const ownerOf = ({ scope }: Fact): Owner =>
-    scope === null ? beside : scope === 'ours' ? 'ours' : scope === 'gp' ? 'other' : 'whole';
+  // "Total" beside "General Partner" and "Limited Partners" is all of the vehicle.
+  const parted = [...scoped].some((scope) => scope === 'gp' || scope === 'partners');
+  const ownerOf = ({ scope, across, label, heading }: Fact): Owner => {
+    if (scope === null) return parted && (across ? label : heading).total ? 'whole' : beside;
+    return scope === 'ours' ? 'ours' : scope === 'gp' ? 'other' : 'whole';
+  };
   const owners = groupedBy(group, ownerOf);
   const known = [...owners.keys()].filter((owner) => owner !== 'unknown');
   const [only] = known;

@@ -118,11 +118,37 @@ const ACTUAL = /\bactuals?\b/gi;
 /** "2025A", "Q2-26E": a letter behind the year says whether it was or is hoped for. */
 const LETTERED = /\b((?:FY|Q[1-4]|H[12]|[A-Z][a-z]{2})?[-' ]?(?:20)?\d{2})([AEFPB])\b/;
 
+/** Of those words, the ones that names are made with: "Sample Growth Equity II", "Example Pension Plan". */
+const IN_NAMES = /\b(?:plan|growth|change|target)\b/gi;
+/** Words that stand beside them where they are none. */
+const BESIDE = new Set(
+  (
+    'ltm ttm fy py cy pq months three six nine twelve ended ending first second third fourth half ' +
+    'same over by run rate pro forma organic adjusted reported actual audited unaudited vs versus ' +
+    'preliminary draft final approved board original revised initial management sponsor lender ' +
+    'base case underwriting operating annual full latest revenue sales ebitda percent amount net ' +
+    'gross cost value fair market gain loss number'
+  ).split(' '),
+);
+const MONTH = /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/;
+const ENTITY =
+  /\b(?:l\.?p\b|llc|llp|ltd|inc|corp|plc|funds?|partners|capital|equity|pension|retirement|trust|holdings?|[ivx]{2,4}\b)/i;
+
+/** Whether what is left of a heading is the name of somebody. */
+function isName(rest: string): boolean {
+  const words = rest.toLowerCase().match(/[a-z]{3,}/g) ?? [];
+  const others = words.filter(
+    (word) => !WHOSE_WORDS.has(word) && !BESIDE.has(word) && !MONTH.test(word),
+  );
+  return others.length > 1 || (others.length === 1 && ENTITY.test(rest));
+}
+
 /** A heading without the words that say it holds a plan or a change, and which it is. */
 function basisIn(text: string): { rest: string; basis: Basis | null } {
   const lettered = LETTERED.exec(text);
   const letter = lettered?.[2] ?? 'A';
   let rest = lettered === null ? text : text.replace(LETTERED, '$1');
+  if (isName(rest.replace(IN_NAMES, ' '))) rest = rest.replace(IN_NAMES, ' ');
   let basis: Basis | null = letter === 'A' ? null : 'plan';
   for (const [words, kind] of BASES) {
     const without = rest.replace(words, ' ');
@@ -274,7 +300,7 @@ export function headingsOver(
   const saying = (kind: Kind): Block[] => blocks.filter((block) => KINDS[kind](block.heading));
   const fields = saying('name');
   const laid = new Map<Kind, (Block | null)[]>(
-    ALL_KINDS.map((kind) => [kind, layOn(saying(kind), columns, OWN_COLUMN.has(kind), fields)]),
+    ALL_KINDS.map((kind) => [kind, layOn(saying(kind), { columns, all: blocks, fields, kind })]),
   );
   columns.forEach((column, index) => {
     const heading = out[index];
@@ -304,17 +330,21 @@ export function headingsOver(
   return out;
 }
 
+interface Over {
+  columns: readonly Place[];
+  /** Every block over the table, whatever it says. */
+  all: readonly Block[];
+  /** Those that name a figure. */
+  fields: readonly Block[];
+  kind: Kind;
+}
+
 /** The block that speaks for each column. */
-function layOn(
-  blocks: readonly Block[],
-  columns: readonly Place[],
-  ownColumn: boolean,
-  fields: readonly Block[],
-): (Block | null)[] {
+function layOn(blocks: readonly Block[], { columns, all, fields, kind }: Over): (Block | null)[] {
   if (blocks.length === 0) return columns.map(() => null);
   const pitch = pitchOf(columns);
   const over = columns.map((column) => directlyOver(blocks, column, pitch));
-  if (ownColumn || over.every((block) => block !== null)) return over;
+  if (OWN_COLUMN.has(kind) || over.every((block) => block !== null)) return over;
   // A heading higher up that stands over others of its kind is a title of theirs, not one more,
   // and what is said in a field's name ("Contributions to date") or under it is said of that field.
   const rows = blocks.filter(
@@ -323,12 +353,54 @@ function layOn(
       !blocks.some((other) => other.top > block.bottom && overlap(other, block) > 0) &&
       !fields.some((field) => field.bottom < block.top && overlap(field, block) > 0),
   );
-  const spread = shareOut(
-    rows.toSorted((a, b) => middle(a) - middle(b)),
-    columns,
-    pitch,
-  );
-  return over.map((block, index) => block ?? spread?.[index] ?? null);
+  // "For the quarter ended June 30, 2026" across the page gives the time of every column.
+  const [title] = rows;
+  if (kind === 'time' && title !== undefined && rows.length === 1 && isTitle(title, over, all))
+    return over.map((block) => block ?? title);
+  const inOrder = rows.toSorted((a, b) => middle(a) - middle(b));
+  const lowest = columns.map((column) => directlyOver(all, column, pitch));
+  const spread = byTurns(inOrder, columns, lowest) ?? shareOut(inOrder, columns, pitch);
+  return over.map((block, index) => {
+    const wide = spread?.[index] ?? null;
+    if (block !== null || wide === null) return block;
+    // Where the column has words of its own on the same line, the heading beside them is not its.
+    const own = lowest[index];
+    const beside = own && own !== wide && own.top <= wide.bottom && own.bottom >= wide.top;
+    return beside === true ? null : wide;
+  });
+}
+
+/** Whether a heading stands alone on its lines and over several columns, as the title of a page does. */
+const isTitle = (block: Block, over: readonly (Block | null)[], all: readonly Block[]): boolean =>
+  over.filter((one) => one === block).length > 1 &&
+  all.every((other) => other === block || other.bottom < block.top || other.top > block.bottom);
+
+/**
+ * "QTD, YTD, ITD, QTD, YTD, ITD" under "Investor" and "Fund": where the lowest headings repeat in
+ * as many turns as there are headings over them, each of those has one turn, wherever over its
+ * columns it was set.
+ */
+function byTurns(
+  blocks: readonly Block[],
+  columns: readonly Place[],
+  lowest: readonly (Block | null)[],
+): Block[] | null {
+  const size = columns.length / blocks.length;
+  if (blocks.length < 2 || size < 2 || !Number.isInteger(size)) return null;
+  const texts = lowest.map((block) => (block === null || blocks.includes(block) ? '' : block.text));
+  const first = texts.slice(0, size);
+  if (first.includes('') || new Set(first).size !== size) return null;
+  if (texts.some((text, index) => text !== first[index % size])) return null;
+  const owners = columns.flatMap((_column, index) => blocks[Math.floor(index / size)] ?? []);
+  const near = blocks.every((block, turn) => {
+    const [start, end] = [columns[turn * size], columns[(turn + 1) * size - 1]];
+    return (
+      start !== undefined &&
+      end !== undefined &&
+      overlap(block, { left: start.left, right: end.right }) > 0
+    );
+  });
+  return near ? owners : null;
 }
 
 /** How far apart the columns stand, middle to middle. */

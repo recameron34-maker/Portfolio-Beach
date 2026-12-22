@@ -56,6 +56,33 @@ describe('readLines', () => {
     expect(read[0]!.pieces[1]!.amount).toMatchObject({ currency: '$' });
   });
 
+  it('takes a footnote sign and the number of a call for no figure', async () => {
+    const read = await lines((p) => {
+      p.row('Contributions (1)', '480');
+      p.text('Capital Call 7');
+      p.text('Distribution No. 12');
+    });
+    expect(brief(read)).toEqual([
+      ['Contributions (1)', '= 480'],
+      ['Capital Call 7'],
+      ['Distribution No. 12'],
+    ]);
+  });
+
+  it('keeps signs and codes that stand alone over the columns', async () => {
+    const read = await lines(
+      (p) => {
+        p.row('', 'GBP', 'GBP');
+        p.row('Drawdowns', '640,000', '5,900,000');
+      },
+      { stops: [left(72), right(400), right(500)] },
+    );
+    expect(brief(read)).toEqual([
+      ['GBP', 'GBP'],
+      ['Drawdowns', '= 640000', '= 5900000'],
+    ]);
+  });
+
   it('takes two figures off one piece of text', async () => {
     const read = await lines((p) => p.text('Contributions 1,234 5,678'));
     expect(brief(read)).toEqual([['Contributions', '= 1234', '= 5678']]);

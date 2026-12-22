@@ -3,6 +3,7 @@ import type { Candidate } from './answers.js';
 import { bankLines } from './bank.js';
 import { wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
+import type { Label } from './labels.js';
 import type { Paper } from './paper.js';
 import { proseFacts } from './prose.js';
 import { sheetOf } from './sheet.js';
@@ -54,8 +55,11 @@ function asPart(fact: Fact): Fact {
 
 export function statedIn(sheet: Sheet, payment: boolean): Stated[] {
   const { label } = sheet;
+  // "Prior contributions" and "Capital previously called" are what was called before this notice.
+  const callIn = ({ call, when }: Label): Label['call'] =>
+    call ?? (when === 'opening' ? 'before' : null);
   const stageOf = ({ label: own, heading }: Fact): Stated['stage'] => {
-    const call = own.call ?? label(heading.text).call;
+    const call = callIn(own) ?? callIn(label(heading.text));
     return call === 'this' ? null : call;
   };
   const tabled = stripsOf(sheet).flatMap(({ owner, facts }) =>

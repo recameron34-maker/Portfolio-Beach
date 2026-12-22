@@ -135,6 +135,33 @@ describe('a capital call', () => {
     });
   });
 
+  it('reads a numbered notice, where the number is no figure and an offset is taken off', async () => {
+    expect(await told(NOTICES.numberedCall())).toEqual({
+      kind: 'capital_call in USD: Capital Call 8',
+      names: [
+        'fund = Sample Quarry Credit Fund II, L.P., p1 "Sample Quarry Credit Fund II, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "Investor Sample Beach Co-Invest I, L.P."',
+      ],
+      figures: [
+        'notice_date = 2026-06-22 DATE, p1 "Date of notice June 22, 2026"',
+        'due_date = 2026-07-07 DATE, p1 "Due date July 7, 2026"',
+        'amount = 1090000 USD, p1 "Net capital call 1,090,000"',
+        'investments = 900000 USD, p1 "New portfolio investments 900,000"',
+        'management_fees = 40000 USD, p1 "Quarterly management fee 40,000"',
+        'other = 160000 USD, p1 "Paydown of credit facility 160,000"',
+        'total_commitment = 9000000 USD, p1 "Capital commitment 9,000,000"',
+        'cumulative_called: none, p1 "Capital previously called 5,500,000". The paper gives it before this call and not after.',
+        'remaining_commitment = 2410000 USD, p1 "Remaining uncalled capital after this notice 2,410,000"',
+      ],
+      missing: 'partnership_expenses recallable',
+      checks: [
+        'yes Parts of the call: 900,000 for investments + 40,000 for management fees + 160,000 for other purposes - 10,000 of fee offsets = 1,090,000, as the amount says.',
+        'yes Due date after notice date: The money is due 15 days after the date of the notice.',
+      ],
+      notes: [],
+    });
+  });
+
   it('says what each account pays when the notice is for several of them', async () => {
     const each =
       'The notice is for 2 accounts: Sample Beach Co-Invest I 400,000 and Sample Beach Co-Invest II 200,000, together 600,000. Record each on its own.';
@@ -271,6 +298,31 @@ describe('a distribution', () => {
         'yes Parts of the payment: 500,000 of capital returned + 260,000 of gain - 60,000 of carried interest = 700,000, as the amount says.',
         'yes Commitment before and after this payment: 15,000,000 before this payment + 100,000 given back = 15,100,000, as the paper says.',
         'yes Due date after notice date: The money is due 14 days after the date of the notice.',
+      ],
+      notes: [],
+    });
+  });
+
+  it('proves the amount to be wired by the gross amount less what is kept back', async () => {
+    expect(await told(NOTICES.taxedDistribution())).toEqual({
+      kind: 'distribution in USD: Distribution 4',
+      names: [
+        'fund = Trial Heather Infrastructure Fund LP, p1 "Trial Heather Infrastructure Fund LP"',
+        'investor = Sample Beach Co-Invest I, p1 "Limited Partner: Sample Beach Co-Invest I"',
+      ],
+      figures: [
+        'notice_date = 2026-08-03 DATE, p1 "Notice date: 3 August 2026"',
+        'due_date = 2026-08-10 DATE, p1 "Payment date: 10 August 2026"',
+        'amount = 383000 USD, p1 "Net amount to be wired 383,000"',
+        'other = -25000 USD, p1 "Less: management fees netted 25,000"',
+        'withheld = 12000 USD, p1 "Less: U.S. withholding tax 12,000"',
+        'recallable = 300000 USD, p1 "Portion subject to recall 300,000"',
+      ],
+      missing:
+        'return_of_capital realized_gain income carried_interest total_commitment cumulative_distributed remaining_commitment',
+      checks: [
+        'yes Parts of the payment: 420,000 before what is kept back - 25,000 of other items - 12,000 of tax withheld = 383,000, as the amount says.',
+        'yes Due date after notice date: The money is due 7 days after the date of the notice.',
       ],
       notes: [],
     });

@@ -36,8 +36,9 @@ export function sheetOf(paper: Paper, vocabulary: Vocabulary, options: SheetOpti
   const lines = readLines(paper, manner, label);
   const tables = tablesOf(lines, label);
   const period = periodOf(paper, lines, tables, manner);
-  const clock = options.timeless === true ? { start: null, end: null } : period;
-  const { unnamed } = options;
-  const facts = factsOf({ paper, lines, tables, manner, clock, unnamed });
+  const { unnamed, timeless } = options;
+  const clock = timeless === true ? { start: null, end: null } : period;
+  const all = factsOf({ paper, lines, tables, manner, clock, unnamed });
+  const facts = timeless === true ? all.map((fact) => ({ ...fact, prior: null })) : all;
   return { paper, manner, label, lines, tables, dated: datedLabels(lines, manner), period, facts };
 }

@@ -42,6 +42,9 @@ export function shownFor(facts: readonly Pick<Fact, 'scale' | 'places'>[]): Show
   return { show: (value) => said(value.div(one), places), unit: SCALES[shared] };
 }
 
+/** The end of a sentence, without a second stop behind "L.P.". */
+export const ended = (text: string): string => (text.endsWith('.') ? text : `${text}.`);
+
 /** "a", "a and b", "a, b and c". */
 export function listed(parts: readonly string[]): string {
   if (parts.length < 2) return parts[0] ?? '';

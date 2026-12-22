@@ -41,6 +41,31 @@ export const NOTICES = {
     }),
   ],
 
+  /** The call by its number, a loan paid back, and what is taken off before the net amount. */
+  numberedCall: (): PaperPage[] => [
+    page((p) => {
+      p.text('Sample Quarry Credit Fund II, L.P.', { size: 13, leading: 20 });
+      p.text('Capital Call 8', { size: 11, leading: 22 });
+      p.stops([left(72), left(200)]);
+      p.row('Date of notice', 'June 22, 2026');
+      p.row('Due date', 'July 7, 2026');
+      p.row('Investor', 'Sample Beach Co-Invest I, L.P.');
+      p.skip(12);
+      p.stops([left(72), right(500)]);
+      p.row('', 'USD');
+      p.row('New portfolio investments', '900,000');
+      p.row('Quarterly management fee', '40,000');
+      p.row('Paydown of credit facility', '160,000');
+      p.row('Gross capital call', '1,100,000');
+      p.row('Less: management fee offset', '10,000');
+      p.row('Net capital call', '1,090,000');
+      p.skip(12);
+      p.row('Capital commitment', '9,000,000');
+      p.row('Capital previously called', '5,500,000');
+      p.row('Remaining uncalled capital after this notice', '2,410,000');
+    }),
+  ],
+
   /** Every figure in a sentence, and the bank in one too. */
   letterCall: (): PaperPage[] => [
     page((p) => {
@@ -223,6 +248,26 @@ export const NOTICES = {
       p.row('Cumulative distributions including this distribution', '$4,985,000');
       p.row('Unfunded commitment before this distribution', '$3,000,000');
       p.row('Unfunded commitment after this distribution', '$3,250,000');
+    }),
+  ],
+
+  /** Tax and a fee kept back between the gross amount and what is paid. */
+  taxedDistribution: (): PaperPage[] => [
+    page((p) => {
+      p.text('Trial Heather Infrastructure Fund LP', { size: 13, leading: 20 });
+      p.text('Distribution 4', { size: 11, leading: 22 });
+      p.stops([left(72), left(200)]);
+      p.row('Notice date:', '3 August 2026');
+      p.row('Payment date:', '10 August 2026');
+      p.row('Limited Partner:', 'Sample Beach Co-Invest I');
+      p.skip(12);
+      p.text('Amounts in US dollars', { leading: 18 });
+      p.stops([left(72), right(500)]);
+      p.row('Gross distribution', '420,000');
+      p.row('Less: management fees netted', '25,000');
+      p.row('Less: U.S. withholding tax', '12,000');
+      p.row('Net amount to be wired', '383,000');
+      p.row('Portion subject to recall', '300,000');
     }),
   ],
 

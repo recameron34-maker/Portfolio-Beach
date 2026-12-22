@@ -36,7 +36,7 @@ const PAYMENT_PARTS: readonly Part[] = [
   { key: 'return_of_capital', concept: 'return_of_capital', words: 'of capital returned' },
   { key: 'realized_gain', concept: 'realized_gain', words: 'of gain' },
   { key: 'income', concept: 'income', words: 'of income' },
-  { key: 'other', concept: 'other', words: 'of other proceeds' },
+  { key: 'other', concept: 'other', words: 'of other items' },
   { key: 'withheld', concept: 'withheld', words: 'of tax withheld', off: true },
   { key: 'carried_interest', concept: 'carried_interest', words: 'of carried interest', off: true },
 ];
@@ -50,6 +50,8 @@ export interface Parts {
   /** The amount is printed below nought, as "called / (distributed)" has it, and its parts with it. */
   flipped: boolean;
   lines: PartLine[];
+  /** The amount before anything is kept back, where the paper prints it as a step on the way. */
+  gross: Fact | null;
   /** Lines beside them whose names say nothing the list knows. */
   others: Fact[];
 }
@@ -60,10 +62,10 @@ export function partsIn(stated: readonly Stated[], amount: Fact | null, payment:
   const lines = (payment ? PAYMENT_PARTS : CALL_PARTS).flatMap((part) =>
     linesOf(part, all, amount).map((fact) => ({ part, fact })),
   );
-  const others = all
-    .filter((one) => !isKnown(one) && amount !== null && standsWith(one.fact, amount))
-    .map(({ fact }) => fact);
-  return { payment, flipped: amount?.value?.startsWith('-') === true, lines, others };
+  const beside = all.filter(({ fact }) => amount !== null && standsWith(fact, amount));
+  const others = beside.filter((one) => !isKnown(one)).map(({ fact }) => fact);
+  const gross = beside.find(of('gross'))?.fact ?? null;
+  return { payment, flipped: amount?.value?.startsWith('-') === true, lines, gross, others };
 }
 
 function linesOf({ concept }: Part, all: readonly Stated[], amount: Fact | null): Fact[] {
@@ -96,7 +98,8 @@ const distinct = (facts: readonly Fact[]): Fact[] =>
 
 const printed = (fact: Fact, { flipped }: Parts): DecimalValue => {
   const value = wholeUnits(fact) ?? ZERO;
-  return flipped ? value.neg() : value;
+  if (flipped) return value.neg();
+  return fact.label.sign === '-' ? value.abs().neg() : value;
 };
 const valueOf = ({ part, fact }: PartLine, parts: Parts): DecimalValue =>
   part.off === true ? (wholeUnits(fact) ?? ZERO).abs().neg() : printed(fact, parts);
@@ -133,41 +136,72 @@ export function answerParts(parts: Parts, draft: Draft): void {
   }
 }
 
+/** One line of the sum: what it adds, and what for. */
+interface Term {
+  fact: Fact;
+  value: DecimalValue;
+  words: string;
+}
+
+/**
+ * The sums that could make the amount, the plainest first: the parts, the parts with the lines of
+ * unknown names, and the gross amount less what is kept back.
+ */
+function waysOf(parts: Parts): Term[][] {
+  const lines = parts.lines.map((line): Term => ({
+    fact: line.fact,
+    value: valueOf(line, parts),
+    words: line.part.words,
+  }));
+  const others = parts.others.map((fact): Term => ({
+    fact,
+    value: printed(fact, parts),
+    words: `for "${nameOn(fact)}"`,
+  }));
+  const kept = lines.filter(({ value }) => value.isNegative());
+  const { gross } = parts;
+  const top: Term[] =
+    gross === null
+      ? []
+      : [{ fact: gross, value: printed(gross, parts), words: 'before what is kept back' }];
+  return [
+    lines,
+    ...(others.length > 0 ? [[...lines, ...others]] : []),
+    ...(top.length > 0 ? [[...top, ...kept]] : []),
+  ];
+}
+
 /** Holds the parts to the amount, with a line of an unknown name taken in where the sum needs it. */
 export function checkParts(parts: Parts, amount: Fact, draft: Draft): void {
   const { payment, lines, others } = parts;
   const total = wholeUnits(amount)?.abs();
-  const sum = sumOfParts(parts);
-  if (total === undefined || sum === null) return;
-  const facts = [amount, ...lines.map(({ fact }) => fact)];
-  const rest = others.reduce((made, fact) => made.plus(printed(fact, parts)), ZERO);
-  const alone = meets(sum, total, facts);
-  const filled = !alone && others.length > 0 && meets(sum.plus(rest), total, [...facts, ...others]);
+  if (total === undefined) return;
+  const sumOf = (way: readonly Term[]): DecimalValue =>
+    way.reduce((sum, { value }) => sum.plus(value), ZERO);
+  const fits = (way: readonly Term[]): boolean =>
+    way.length > 0 && meets(sumOf(way).abs(), total, [amount, ...way.map(({ fact }) => fact)]);
+  const ways = waysOf(parts);
+  const fitting = ways.find(fits);
   // "Of which $50,000 for expenses" leaves the rest unsaid, and unsaid is no contradiction.
   const main = lines.some(
     ({ part }) => part.concept === (payment ? 'return_of_capital' : 'investments'),
   );
   const listed = lines.some(({ fact }) => fact.table >= 0 && standsWith(fact, amount));
-  if (!alone && !filled && (lines.length < 2 || !(main || listed))) return;
-  if (lines.length + (filled ? others.length : 0) < 2) return;
+  if (fitting === undefined && (lines.length < 2 || !(main || listed))) return;
+  const way = fitting ?? (main ? ways[0] : ways.at(-1)) ?? [];
+  if (way.length < 2) return;
   const [other] = others;
-  if (filled && others.length === 1 && other !== undefined && isUnread(draft, 'other'))
-    draft.figures.other = whole([other], (fact) => printed(fact, parts), 'other');
-  const { show, unit } = shownFor([...facts, ...(filled ? others : [])]);
-  const terms = [
-    ...lines.map((line) => ({ value: valueOf(line, parts), words: line.part.words })),
-    ...(filled
-      ? others.map((fact) => ({ value: printed(fact, parts), words: `for "${nameOn(fact)}"` }))
-      : []),
-  ];
-  const made = filled ? sum.plus(rest) : sum;
-  const text = terms
+  if (others.length === 1 && way.some(({ fact }) => fact === other) && isUnread(draft, 'other'))
+    draft.figures.other = whole(others, (fact) => printed(fact, parts), 'other');
+  const { show, unit } = shownFor([amount, ...way.map(({ fact }) => fact)]);
+  const text = way
     .map(({ value, words }, index) => {
       const sign = value.isNegative() ? '- ' : index === 0 ? '' : '+ ';
       return `${sign}${show(value.abs())} ${words}`;
     })
     .join(' ');
-  const agrees = alone || filled;
+  const made = sumOf(way).abs();
+  const agrees = fitting !== undefined;
   draft.checks.push({
     name: payment ? 'Parts of the payment' : 'Parts of the call',
     agrees,

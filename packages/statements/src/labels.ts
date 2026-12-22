@@ -1,5 +1,5 @@
 import type { IsoDate } from '@pb/calc';
-import { datesIn, periodIn, withoutDates } from './dates.js';
+import { datesIn, periodIn, placesOf, withoutDates } from './dates.js';
 import type { DayOrder } from './dates.js';
 import { moneyNote } from './scale.js';
 import type { MoneyNote } from './scale.js';
@@ -124,6 +124,7 @@ say({ when: 'opening', prior: 'period' }, [
   'last quarter',
   'prior',
   'previous',
+  'previously',
   'prior period end',
   'prior quarter end',
   'previous statement',
@@ -546,7 +547,7 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
   const plain = note === null ? text : `${text.slice(0, note.from)} ${text.slice(note.end)}`;
   const dates = datesIn(plain, order);
   const period = dates.length === 0 ? null : periodIn(plain, order);
-  const words = plainWords(withoutDates(plain, dates));
+  const words = plainWords(withoutDates(plain, placesOf(dates, period)));
   const found = nameIn(words, vocabulary);
   const effect = found?.effect ?? saidOnly(words) ?? {};
   return {

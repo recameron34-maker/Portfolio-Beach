@@ -1,9 +1,11 @@
 import { addDays, compareIso, dateWords, parseIso } from '@pb/calc';
 import type { IsoDate } from '@pb/calc';
-import { datesIn, periodIn, readBothWays, withoutDates } from './dates.js';
+import { datesIn, periodIn, placesOf, readBothWays, withoutDates } from './dates.js';
 import type { FoundPeriod } from './dates.js';
 import { datedLabels, endOf } from './dated.js';
 import type { DatedLabel } from './dated.js';
+import { titlesOf } from './kind.js';
+import { readPhrase } from './labels.js';
 import type { Manner, Piece, ReadLine } from './lines.js';
 import type { Paper } from './paper.js';
 import { dateFigure, foundAt, gap } from './reading.js';
@@ -45,11 +47,14 @@ export function periodOf(
   const labelled = ends.map((one) => ofLabel(paper, one));
   // "Statement date: June 30, 2026" is the date of the statement and no title.
   const others = new Set(dated.filter(({ name }) => name !== 'period_end').map((one) => one.at));
-  const titled = titleLines(lines, manner)
+  const titled = titleLines(paper, lines, manner)
     .filter((index) => !others.has(lines[index]?.at ?? -1))
     .flatMap((line) => inTitle(paper, lines, line, manner));
   const said = [...labelled, ...titled];
-  const [first] = said.toSorted((a, b) => Number(b.period.exact) - Number(a.period.exact));
+  const over = overColumns(paper, lines, manner);
+  const [named] = said.toSorted((a, b) => Number(b.period.exact) - Number(a.period.exact));
+  // "Q2 2026" in the title is settled by "Apr-26 - Jun-26" over the columns.
+  const first = named?.period.exact === false ? (sameTime(over, named.period) ?? named) : named;
   const other = said.find(({ period }) => first !== undefined && period.end !== first.period.end);
   if (first !== undefined) {
     const why =
@@ -60,7 +65,7 @@ export function periodOf(
           : first.period.exact
             ? null
             : `The paper names the time and not the day it ends: ${dateWords(first.period.end)} is its last.`;
-    const longest = said.find(
+    const longest = [first, ...said].find(
       ({ period }) => period.end === first.period.end && period.start !== null,
     );
     // "Period end" beside a title of the same day is the plainer place to look it up.
@@ -72,7 +77,10 @@ export function periodOf(
     return answer(paper, first.period.end, cited, why, longest ?? first, dated);
   }
   const closing = closingDay(paper, lines, tables);
-  if (closing !== null) return answer(paper, closing.iso, closing.found, null, null, dated);
+  if (closing !== null) {
+    const stretch = sameTime(over, { start: null, end: closing.iso });
+    return answer(paper, closing.iso, closing.found, null, stretch, dated);
+  }
   const stated = dated.find(({ name, date }) => name === 'statement' && endsMonth(date.iso));
   if (stated !== undefined) {
     const found = foundAt(paper.lines, stated.words, stated.at, stated);
@@ -124,12 +132,40 @@ function ofLabel(paper: Paper, one: DatedLabel): Said {
     other: date.other,
     from: date.from,
     to: date.end,
+    first: null,
   };
   return {
     ...foundAt(paper.lines, words, at, { from, end }),
     period: named(one.label, whole),
     first: one.first === null ? null : foundAt(paper.lines, words, at, one.first),
   };
+}
+
+/** The stretches of time over the columns: "(Apr-26 - Jun-26)". */
+function overColumns(paper: Paper, lines: readonly ReadLine[], manner: Manner): Said[] {
+  return lines.flatMap((line) => {
+    if (line.figures || line.prose) return [];
+    return line.pieces.flatMap((piece): Said[] => {
+      const dates = datesIn(piece.text, manner.order);
+      const period = periodIn(piece.text, manner.order);
+      if (period?.exact !== true || period.start === null) return [];
+      if (readPhrase(withoutDates(piece.text, placesOf(dates, period))) === null) return [];
+      const at = (from: number, end: number): Found =>
+        foundAt(paper.lines, [], line.at, { from: piece.from + from, end: piece.from + end });
+      const { first } = period;
+      return [{ ...at(0, piece.text.length), period, first: first && at(first.from, first.end) }];
+    });
+  });
+}
+
+/** The stretch over the columns that ends with a time and starts with it, or else the shortest. */
+function sameTime(
+  over: readonly Said[],
+  { start, end }: Pick<FoundPeriod, 'start' | 'end'>,
+): Said | null {
+  const same = over.filter(({ period }) => period.end === end);
+  const shortest = same.toSorted((a, b) => compareIso(b.period.start ?? '', a.period.start ?? ''));
+  return same.find(({ period }) => period.start === start) ?? shortest[0] ?? null;
 }
 
 /** "Quarter ended: June 30, 2026": the label says how long the time is. */
@@ -143,11 +179,14 @@ function named(label: string, period: FoundPeriod): FoundPeriod {
  * The lines a title can stand on: the first of the paper that hold no running text, and not two
  * dates side by side, which are the headings of columns.
  */
-function titleLines(lines: readonly ReadLine[], manner: Manner): number[] {
+function titleLines(paper: Paper, lines: readonly ReadLine[], manner: Manner): number[] {
   const page = lines[0]?.line.page;
+  // A title with a long name in it is as long as a line of running text.
+  const titles = new Set(titlesOf(paper).map(({ at }) => at));
   return lines.flatMap((line, index) => {
     const dates = line.pieces.filter(({ text }) => datesIn(text, manner.order).length > 0);
-    const title = index < TITLE_LINES && line.line.page === page && !line.prose;
+    const plain = !line.prose || titles.has(line.at);
+    const title = index < TITLE_LINES && line.line.page === page && plain;
     return title && dates.length < 2 ? [index] : [];
   });
 }
@@ -185,9 +224,7 @@ function inTitle(paper: Paper, lines: readonly ReadLine[], index: number, manner
     const until = (end: number): Found =>
       foundAt(paper.lines, words, line.at, { from: piece.from, end: piece.from + end - shift });
     // "April 1, 2026 to June 30, 2026": a first day of its own stands in the text.
-    const [day] = datesIn(text, manner.order);
-    const start =
-      day !== undefined && day.exact && day.iso === period.start ? until(day.end) : null;
+    const start = period.first && until(period.first.end);
     return [{ ...until(period.to), period, first: start }];
   });
 }

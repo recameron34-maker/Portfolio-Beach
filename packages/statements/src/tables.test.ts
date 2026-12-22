@@ -191,6 +191,20 @@ describe('tablesOf', () => {
     expect(below).toEqual(cards);
   });
 
+  it('takes a title for no account, and the name behind the word for one', async () => {
+    const read = await rows((p) => {
+      p.text('Partner Capital Statement');
+      p.row('Beginning balance', '1,000,000');
+      p.skip(20);
+      p.text('Account Sample Beach Co-Invest I');
+      p.row('Ending balance', '1,200,000');
+    });
+    expect(read).toEqual([
+      'balance, opening: 1000000',
+      '{account Sample Beach Co-Invest I} balance, closing: 1200000',
+    ]);
+  });
+
   it('starts a new table where new headings stand', async () => {
     const read = await rows(
       (p) => {

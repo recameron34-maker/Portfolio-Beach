@@ -5,7 +5,7 @@ import { paragraphsOf } from './prose.js';
 import { quoteOf, shortened } from './quotes.js';
 import { gap } from './reading.js';
 import type { Found, ReadFigure } from './reading.js';
-import { listed } from './say.js';
+import { ended, listed } from './say.js';
 import type { Sheet } from './sheet.js';
 import { nameOver } from './strips.js';
 import type { Strip } from './strips.js';
@@ -145,8 +145,11 @@ export function namesOf(input: NamesInput): PaperNames {
   const put = (role: Role, figure: ReadFigure): void => {
     if (!names.has(role)) names.set(role, figure);
   };
+  const labels = labelled(lines, input);
+  const several = severalInvestors(labels);
+  if (several !== null) put('investor', several);
   for (const { role, name, found } of [
-    ...labelled(lines, input),
+    ...labels,
     ...inSentences(lines),
     ...atTheEnd(lines, input),
     ...inTitle(input),
@@ -180,6 +183,8 @@ interface NameFound {
   role: Role;
   name: string;
   found: Found;
+  /** The plain words of the label that gives it. */
+  label?: string;
 }
 
 const named = (name: string, { page, quote }: Found, why: string | null): ReadFigure => ({
@@ -255,6 +260,17 @@ function placeOf(text: string, words: string, from: number): { from: number; end
 
 // Said by a label.
 
+/** One label with a name for each of several investors, as a file with a page for each has it. */
+function severalInvestors(labels: readonly NameFound[]): ReadFigure | null {
+  const [first, ...others] = labels.filter(({ role }) => role === 'investor');
+  const plain = (name: string): string => plainWords(name).join(' ');
+  const same = others.filter(({ label }) => label === first?.label);
+  const names = new Map(
+    [...(first === undefined ? [] : [first]), ...same].map(({ name }) => [plain(name), name]),
+  );
+  return names.size > 1 ? severalNames([...names.values()]) : null;
+}
+
 /** "Prepared for Sample Beach Co-Invest I", with no colon and no gap between the two. */
 const RUN_ON =
   /^((?:statement )?prepared for|(?:capital account )?statement for|for the account of|to|investor|limited partner|general partner|portfolio company)\s+(?=[\p{Lu}\d])/iu;
@@ -289,7 +305,7 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
           inside ? piece.from + head.length : (next?.from ?? 0),
         );
         const found = quoteOf(sheet.paper.lines, [], line.at, { from: piece.from, end });
-        return [{ role, name, found: { page: line.line.page, quote: found } }];
+        return [{ role, name, found: { page: line.line.page, quote: found }, label: key }];
       }
       return inside ? [] : under(lines, index, piece, role, sheet);
     });
@@ -396,7 +412,10 @@ function movedBy(lines: readonly ReadLine[], { sheet, kind }: NamesInput): ReadF
   if (row !== undefined) {
     const names = [...new Set(inRows.map(({ name }) => name))];
     if (names.length === 1) return named(row.name, row.found, null);
-    return gap(`The paper names ${String(names.length)} companies: ${listed(names)}.`, row.found);
+    return gap(
+      ended(`The paper names ${String(names.length)} companies: ${listed(names)}`),
+      row.found,
+    );
   }
   const said = paragraphsOf(lines).flatMap(({ text, page }) =>
     [...text.matchAll(IN_WORDS)].flatMap(({ index, 0: lead }): NameFound[] => {
@@ -460,7 +479,11 @@ function inTitle({ sheet, title, kind: paper }: NamesInput): NameFound[] {
   const subject = SUBJECT.exec(text)?.[0].length ?? 0;
   const before = cutEnd(text.slice(subject, phrase.from), BREAKS).split(' ');
   while (TIME.test(before[before.length - 1] ?? '')) before.pop();
-  const behind = text.slice(phrase.end).replace(NUMBER, '');
+  // "Capital Account Statement (Q2 2026) for Sample Beach Co-Invest I": the time is no part of it.
+  const behind = text
+    .slice(phrase.end)
+    .replace(NUMBER, '')
+    .replace(/^ ?\([^()]{2,40}\)/, '');
   const main: Role = paper === 'company_report' ? 'company' : 'fund';
   const forWhom = kind === 'capital_account' && /^ ?(?:for|of) /i.test(behind);
   // "Distribution of proceeds from Trial Cedar Holdings" names what was sold, and not who pays.
@@ -494,9 +517,11 @@ function accountOf(strips: readonly Strip[]): ReadFigure | null {
   const names = [...new Set((ours.length > 0 ? ours : named).map(({ name }) => name))];
   const [only] = ours.length > 0 ? ours : named;
   if (only === undefined || !names.every((name) => /\p{Lu}/u.test(name))) return null;
-  if (names.length === 1) return nameFigure(only.name, only.page);
+  return names.length === 1 ? nameFigure(only.name, only.page) : severalNames(names);
+}
+function severalNames(names: readonly string[]): ReadFigure {
   const all = names.length > 4 ? [...names.slice(0, 3), 'others'] : names;
-  return gap(`The paper lists ${String(names.length)} accounts: ${listed(all)}.`);
+  return gap(ended(`The paper lists ${String(names.length)} accounts: ${listed(all)}`));
 }
 const nameFigure = (name: string, page: number): ReadFigure =>
   named(name, { page, quote: shortened(name) }, null);

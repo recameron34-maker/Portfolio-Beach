@@ -34,11 +34,18 @@ export type DayOrder = 'month_first' | 'day_first';
 export interface FoundPeriod {
   start: IsoDate | null;
   end: IsoDate;
+  /** Its last day was printed, or its first month and its last one were. */
   exact: boolean;
   other: IsoDate | null;
   /** Where the words of it stand in the text. */
   from: number;
   to: number;
+  /** Where its first day stands, when that is printed. */
+  first: Place | null;
+}
+interface Place {
+  from: number;
+  end: number;
 }
 
 /** The number of the month a word names, or null: "June", "Jun", "Sept". */
@@ -215,7 +222,11 @@ const STRETCH =
   /\b(?:(quarter|year|half[- ]year|month)|(one|three|six|nine|twelve|1|3|6|9|12)[- ]months?)[- ](?:period )?(?:ended|ending|to)\b/i;
 const JOINED = /^[\s)]*(?:to|through|thru|until|till|[-\u2010-\u2014])[\s(]*$/i;
 const MONTH_DAY =
-  /\b(?:([A-Za-z]{3,9})\.? (\d{1,2})|(\d{1,2}) ([A-Za-z]{3,9}))(?:st|nd|rd|th)?,? ?(?:to|through|thru|until|[-\u2010-\u2014]) ?$/i;
+  /\b((?:([A-Za-z]{3,9})\.? (\d{1,2})|(\d{1,2}) ([A-Za-z]{3,9}))(?:st|nd|rd|th)?),? ?(?:to|through|thru|until|[-\u2010-\u2014]) ?$/i;
+
+/** "Apr-26": one month named without a day. */
+const isMonth = ({ exact, start, iso }: FoundDate): boolean =>
+  !exact && start !== null && addMonths(start, 1) > iso;
 
 /** The period a text names: "for the quarter ended June 30, 2026", "April 1 to June 30, 2026", "as of June 30, 2026". */
 export function periodIn(text: string, order: DayOrder | null): FoundPeriod | null {
@@ -226,16 +237,20 @@ export function periodIn(text: string, order: DayOrder | null): FoundPeriod | nu
   const before = dates[dates.length - 2];
   if (before !== undefined && JOINED.test(text.slice(before.end, last.from)) && before.iso < end) {
     const start = before.start ?? before.iso;
-    return { start, end, exact, other, from: before.from, to: last.end };
+    const whole = exact || (isMonth(before) && isMonth(last));
+    const first = whole ? { from: before.from, end: before.end } : null;
+    return { start, end, exact: whole, other, from: before.from, to: last.end, first };
   }
   const dayOnly = MONTH_DAY.exec(text.slice(0, last.from));
   if (dayOnly !== null) {
-    const month = monthOf(dayOnly[1] ?? dayOnly[4] ?? '');
-    const date = Number(dayOnly[2] ?? dayOnly[3]);
+    const month = monthOf(dayOnly[2] ?? dayOnly[5] ?? '');
+    const date = Number(dayOnly[3] ?? dayOnly[4]);
     const { year } = parseIso(end);
     const same = month === null ? null : dayOf(year, month, date);
     const start = same !== null && same > end ? addMonths(same, -12) : same;
-    if (start !== null) return { start, end, exact, other, from: dayOnly.index, to: last.end };
+    const from = dayOnly.index;
+    const first = { from, end: from + (dayOnly[1]?.length ?? 0) };
+    if (start !== null) return { start, end, exact, other, from, to: last.end, first };
   }
   const named = STRETCH.exec(text.slice(0, last.from));
   if (named !== null) {
@@ -251,13 +266,14 @@ export function periodIn(text: string, order: DayOrder | null): FoundPeriod | nu
             : word !== undefined
               ? 6
               : (COUNTS[count] ?? Number(count));
-    return { start: startOf(end, months), end, exact, other, from: named.index, to: last.end };
+    const from = named.index;
+    return { start: startOf(end, months), end, exact, other, from, to: last.end, first: null };
   }
-  return { start: last.start, end, exact, other, from: last.from, to: last.end };
+  return { start: last.start, end, exact, other, from: last.from, to: last.end, first: null };
 }
 
 /** A text with its dates taken out, for the words of a label alone. */
-export function withoutDates(text: string, dates: readonly FoundDate[]): string {
+export function withoutDates(text: string, dates: readonly Place[]): string {
   let out = '';
   let at = 0;
   for (const date of dates) {
@@ -265,6 +281,13 @@ export function withoutDates(text: string, dates: readonly FoundDate[]): string 
     at = date.end;
   }
   return out + text.slice(at);
+}
+
+/** The dates of a text as places to take out: "April 1 to June 30, 2026" is one of them. */
+export function placesOf(dates: readonly FoundDate[], period: FoundPeriod | null): Place[] {
+  if (period?.first === null || period === null) return [...dates];
+  const whole = { from: period.first.from, end: period.to };
+  return [...dates.filter(({ from }) => from < whole.from), whole];
 }
 
 /** The day before one: what an opening balance stands at when the period starts on the day given. */

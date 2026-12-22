@@ -127,6 +127,36 @@ describe('headingsOver', () => {
     expect(over(lines, three)).toEqual(['period', 'opening, prior period', 'to_date']);
   });
 
+  it('gives each of two owners its turn of the times that repeat under them', () => {
+    const six = columns(200, 270, 340, 410, 480, 550);
+    const times = ['QTD', 'YTD', 'ITD', 'QTD', 'YTD', 'ITD'];
+    const lines = [
+      [at('Investor', 190), at('Fund', 520)],
+      times.map((text, index) => at(text, 170 + index * 70)),
+    ];
+    expect(over(lines, six)).toEqual([
+      ...['quarter, ours', 'year, ours', 'to_date, ours'],
+      ...['quarter, fund', 'year, fund', 'to_date, fund'],
+    ]);
+  });
+
+  it('does not lay a heading on a column that has words of its own beside it', () => {
+    const lines = [[at('Year to date', 270), at('Balance sheet', 370)]];
+    expect(over(lines, columns(300, 400))).toEqual(['year', '']);
+  });
+
+  it("gives every column the time in the page's own title", () => {
+    const lines = [
+      [at('For the quarter ended June 30, 2026', 300)],
+      [at('General Partner', 270), at('Limited Partners', 370), at('Total', 470)],
+    ];
+    expect(over(lines, three)).toEqual([
+      'quarter, from 2026-04-01, 2026-06-30, gp',
+      'quarter, from 2026-04-01, 2026-06-30, partners',
+      'quarter, from 2026-04-01, 2026-06-30, total',
+    ]);
+  });
+
   it('starts a heading where its group starts, as a merged cell of a sheet does', () => {
     const sheet = [1, 2, 3, 4].map((column) => ({ left: column * 100, right: column * 100 + 90 }));
     const cell = (text: string, column: number): Placed => ({
@@ -195,6 +225,14 @@ describe('readHeading', () => {
     ['LTM Revenue', 'revenue, ltm'],
   ])('reads "%s"', (text, expected) => {
     expect(brief(readHeading(text, company))).toBe(expected);
+  });
+
+  it.each([
+    'Sample Willow Growth Equity II, L.P.',
+    'Example Teachers Pension Plan',
+    'Sample Growth Fund',
+  ])('takes the name "%s" for no plan and no growth', (text) => {
+    expect(readHeading(text, label).basis).toBeNull();
   });
 
   it('leaves a change that is a figure of the statement alone', () => {

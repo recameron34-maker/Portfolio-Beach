@@ -334,12 +334,20 @@ interface Loose extends LabelPart {
 const ACCOUNT =
   /^(?:account|investor|limited partner|partner|vehicle|entity|client|member)(?: name)?(?: ?[:-])? +(\S.*)$/i;
 
+/** "Partner Capital Statement" and "Account summary" are titles and give nobody's name. */
+const NO_ACCOUNT =
+  /^(?:capital|statements?|summary|activity|balances?|details?|information|data|number|no\b|id\b|#|type|class|value|name|letter|report(?:ing)?|relations|services|notices?|commitments?|contributions?|distributions?|share|allocation|interest|level|of|as|for|and|&|on|in|the|\d)/i;
+
 /** "Investor | Sample Beach Co-Invest I | Due date | July 7, 2026": the piece beside the word is the name. */
 function accountOn([first, second]: readonly Piece[]): string | null {
   if (first === undefined) return null;
-  const inside = ACCOUNT.exec(first.text)?.[1];
-  if (inside !== undefined || second === undefined) return inside ?? null;
-  return ACCOUNT.exec(`${first.text} ${second.text}`)?.[1] ?? null;
+  const behind = (text: string): string | null => {
+    const name = ACCOUNT.exec(text)?.[1];
+    return name === undefined || NO_ACCOUNT.test(name) ? null : name;
+  };
+  return (
+    behind(first.text) ?? (second === undefined ? null : behind(`${first.text} ${second.text}`))
+  );
 }
 
 const looseOf = (line: ReadLine, index: number, pieces: readonly Piece[]): Loose => ({
@@ -526,7 +534,11 @@ function nameRow(
     ...around.above.map((_line, index) => withLines(index + 1, false)),
     ...(down ? around.above.map((_line, index) => withLines(index + 1, true)) : []),
   ].filter((one) => one.label.name !== null);
-  if (own.name === null || goesOn(own.text)) return tries[0] ?? alone;
+  if (own.name === null || goesOn(own.text)) {
+    // "appreciation (depreciation)" over "on investments" goes on from a line above it too.
+    const whole = tries.find(({ parts }) => !goesOn(parts[0]?.text ?? ''));
+    return whole ?? tries[0] ?? alone;
+  }
   const downward = tries.find((one) => one.above === 0);
   if (downward !== undefined) return downward;
   // "Unfunded" over "Commitment": the line above changes what the label names.

@@ -68,6 +68,45 @@ describe('periodOf', () => {
     });
   });
 
+  it('takes a first and a last month for the days they start and end on', async () => {
+    const read = await period((p) => p.text('Reporting period: April 2026 to June 2026'));
+    expect(said(read)).toBe('2026-06-30: Reporting period: April 2026 to June 2026');
+    expect(read.figures.period_start).toMatchObject({
+      value: '2026-04-01',
+      quote: 'Reporting period: April 2026',
+      sure: true,
+    });
+  });
+
+  it('reads a first day that leaves its year to the last one', async () => {
+    const read = await period((p) => p.text('For the period April 1 through June 30, 2026'));
+    expect(read).toMatchObject({ start: '2026-04-01', end: '2026-06-30' });
+    expect(read.figures.period_start).toMatchObject({
+      value: '2026-04-01',
+      quote: 'For the period April 1',
+    });
+  });
+
+  it('settles a quarter in the title by the months over the columns', async () => {
+    const read = await period((p) => {
+      p.text('Capital Account Statement (Q2 2026) for Sample Beach Co-Invest I, L.P.', { size: 9 });
+      p.row('', '(Apr-26 - Jun-26)', '(Jan-26 - Jun-26)');
+      p.row('Net asset value', '1,200,000', '1,200,000');
+    });
+    expect(read).toMatchObject({ start: '2026-04-01', end: '2026-06-30' });
+    expect(said(read)).toBe('2026-06-30: (Apr-26 - Jun-26)');
+    expect(read.figures.period_start).toMatchObject({ value: '2026-04-01', quote: 'Apr-26' });
+  });
+
+  it('takes the shortest time over the columns when nothing else says one', async () => {
+    const read = await period((p) => {
+      p.row('', 'Jan 1 - Jun 30, 2026', 'Apr 1 - Jun 30, 2026');
+      p.row('Capital contributions', '200,000', '100,000');
+      p.row('Net asset value', '1,200,000', '1,200,000');
+    });
+    expect(read).toMatchObject({ start: '2026-04-01', end: '2026-06-30' });
+  });
+
   it('reads a title whose date stands on the next line', async () => {
     const read = await period((p) => {
       p.text('For the quarter ended');
