@@ -149,6 +149,18 @@ describe('kept files over HTTP', () => {
     expect(calls[1]?.init?.body).toBe(bytes);
   });
 
+  it('leave no request open: what the store says of a file that was sent is read', async () => {
+    const cut = new ReadableStream<Uint8Array>({
+      start: (stream) => stream.error(new TypeError('terminated')),
+    });
+    const answers = [Response.json({ kept: name }), new Response(cut, { status: 201 })];
+    const files = filesAt('/pe/files', answering(...answers).send);
+    // Its status has said that the file is kept, whatever becomes of the rest.
+    await files.put(name, bytes);
+    await files.put(name, bytes);
+    expect(answers.map((answer) => answer.bodyUsed)).toEqual([true, true]);
+  });
+
   it('say in plain words what went wrong', async () => {
     const { send } = answering(
       new Response(null, { status: 404 }),

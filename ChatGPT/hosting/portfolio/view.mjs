@@ -38,10 +38,14 @@ function node(tag, attrs, ...children) {
     if (typeof value === 'function') el.addEventListener(name, value);
     else if (value !== undefined && value !== false) el.setAttribute(name, String(value));
   }
-  for (const child of children.flat(Infinity))
-    if (child !== null && child !== false && child !== undefined) el.append(child);
+  el.append(...given(children));
   return el;
 }
+/** What a page really holds of a list of parts: the browser would write null and false as words. */
+function given(parts) {
+  return parts.flat(Infinity).filter((p) => p !== null && p !== false && p !== undefined);
+}
+const fill = (el, ...parts) => el.replaceChildren(...given(parts));
 const div = (cls, ...items) => node('div', { class: cls }, ...items);
 const hint = (...items) => node('p', { class: 'intro' }, ...items);
 const head = (...items) => div('row', ...items);
@@ -303,7 +307,8 @@ function importForm(root, book, accept, alive, team) {
           problems.push(error.message);
         }
       if (problems.length) {
-        results.replaceChildren(
+        fill(
+          results,
           node(
             'p',
             { role: 'alert' },
@@ -398,7 +403,8 @@ function importForm(root, book, accept, alive, team) {
         }
         enable();
         replace.onchange = enable;
-        results.replaceChildren(
+        fill(
+          results,
           head(
             heading('Review totals'),
             badge(checked?.matched ? 'Control totals match' : 'Rows validated', 'good'),
@@ -654,7 +660,7 @@ function paging(rows, render) {
       area.append(
         actions(
           button('Previous page', () => show(i - length), 'quiet', { disabled: i === 0 }),
-          i + 1 + '–' + Math.min(i + length, rows.length) + ' of ' + rows.length,
+          i + 1 + ' to ' + Math.min(i + length, rows.length) + ' of ' + rows.length,
           button('Next page', () => show(i + length), 'quiet', {
             disabled: i + length >= rows.length,
           }),
@@ -1128,6 +1134,8 @@ export function openPortfolio(root, trial, team = null) {
                       ...reconcileSheet(book).map((row) => row.slice(0, 5)),
                     ],
                   },
+                  // The two sheets the full portal knows this workbook by.
+                  ...(team?.tables ? [inputMap, guideSheet()] : []),
                   ...sheetsFor(team?.tables || {}),
                 ]),
               team?.tables ? 'quiet' : '',
@@ -1512,20 +1520,23 @@ export function openPortfolio(root, trial, team = null) {
         section(
           'Investments · ' + label,
           actions(
-            input,
-            vehicle,
-            select(
+            field('Find investments', input),
+            field('Vehicle', vehicle),
+            field(
               'Sort by',
-              [
-                ['fairValue', 'Highest fair value'],
-                ['cost', 'Highest cost'],
-                ['name', 'Name A–Z'],
-              ],
-              sort,
-              (v) => {
-                sort = v;
-                update();
-              },
+              select(
+                'Sort by',
+                [
+                  ['fairValue', 'Highest fair value'],
+                  ['cost', 'Highest cost'],
+                  ['name', 'Name, A to Z'],
+                ],
+                sort,
+                (v) => {
+                  sort = v;
+                  update();
+                },
+              ),
             ),
           ),
           filter &&
@@ -1652,7 +1663,8 @@ async function start(root) {
         redirect: 'error',
         signal: AbortSignal.timeout(10000),
       });
-      if (!res.ok) return lock();
+      if (res.status === 401) return lock();
+      if (!res.ok) throw Error('No answer');
       const { remaining } = await res.json();
       if (closed) return;
       deadline = Math.min(deadline, now + remaining);

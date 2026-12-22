@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, Field, Input, Select, useRestoreFocusTarget } from '@fluentui/react-components';
 import {
   Badge,
@@ -17,9 +16,10 @@ import { downloadBytes } from '../lib/download.js';
 import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
 import { SignedOutError } from './server.js';
-import type { ActivityEvent, Member, PrivateServer } from './server.js';
+import type { ActivityEvent, Member } from './server.js';
 import { Ask, Said, Unread, VersionTable } from './team-parts.js';
 import type { Outcome } from './team-parts.js';
+import { useStore } from './use-store.js';
 import { BOOK_FILE, bookFileName, downloadVersion } from './version-file.js';
 import {
   activityDetail,
@@ -34,29 +34,6 @@ import './private.css';
 
 /** The versions a page shows before "Show all". */
 const FIRST_VERSIONS = 12;
-
-/** A read of the private store. An ended sign-in locks the page, as it does while saving. */
-function useStore<T>(
-  key: readonly unknown[],
-  read: (server: PrivateServer) => Promise<T>,
-  enabled = true,
-): UseQueryResult<T> {
-  const desk = useDesk();
-  return useQuery({
-    queryKey: ['private', ...key],
-    enabled,
-    // The list stays, and the keyboard with it, until the next one is there.
-    placeholderData: keepPreviousData,
-    queryFn: async () => {
-      try {
-        return await read(desk.server);
-      } catch (error) {
-        if (error instanceof SignedOutError) void desk.check();
-        throw error;
-      }
-    },
-  });
-}
 
 type Say = (said: Outcome | null) => void;
 

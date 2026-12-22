@@ -103,7 +103,8 @@ async function check() {
       redirect: 'error',
       signal: AbortSignal.timeout(10000),
     });
-    if (!res.ok) return lock();
+    if (res.status === 401) return lock();
+    if (!res.ok) throw Error('No answer');
     const data = await res.json();
     if (expired) return;
     if (typeof data.owner !== 'boolean' || data.owner !== !!id('issue')) return lock();
