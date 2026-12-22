@@ -304,6 +304,8 @@ describe('the portfolio with nothing on it', () => {
     expect(await screen.findByRole('link', LINK)).toHaveAttribute('href', '/data/add');
     expect(screen.queryByTestId('portfolio-grid')).toBeNull();
     expect(screen.queryByRole('switch', { name: 'Active only' })).toBeNull();
+    // There is no row to open.
+    expect(screen.getByText(/^As of/)).not.toHaveTextContent('Open a row');
   });
 
   it('keeps both when only realized positions are on record', async () => {

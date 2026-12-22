@@ -278,9 +278,9 @@ export function PortfolioPage(): ReactNode {
       <PageHeader
         title="Portfolio"
         meta={
-          page.data !== undefined ? (
-            <>As of {formatDate(page.data.asOf)}. Open a row for the one-pager.</>
-          ) : undefined
+          page.data !== undefined
+            ? `As of ${formatDate(page.data.asOf)}.${isEmpty ? '' : ' Open a row for the one-pager.'}`
+            : undefined
         }
         actions={<RecordButton kind="holding" primary onSaid={log.record} />}
       />
