@@ -154,6 +154,8 @@ export interface DatedLabel {
   at: number;
   from: number;
   end: number;
+  /** Where the first day of the stretch stands, when it is printed. */
+  first: { from: number; end: number } | null;
 }
 
 const nameOf = (label: string): DateName | null => KNOWN.get(plainWords(label).join(' ')) ?? null;
@@ -184,6 +186,10 @@ export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLa
         at: line.at,
         from: piece.from + start,
         end: piece.from + last.end,
+        first:
+          first.exact && period?.start === first.iso
+            ? { from: piece.from + first.from, end: piece.from + first.end }
+            : null,
       });
     });
   });
