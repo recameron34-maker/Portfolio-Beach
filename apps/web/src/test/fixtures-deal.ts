@@ -550,6 +550,8 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         dealType: 'deal_type.cv_single_asset',
         isActive: false,
         exitDate: '2020-09-01',
+        nav: '0',
+        navDate: null,
       }),
     ],
     commitments: [],

@@ -5,7 +5,7 @@ import { fmtAmount, joinList } from '../common/format.js';
 import { linkFigure } from './holders.js';
 import { NAMING, factNow, finding, holderName, isHolder } from './model.js';
 import type { DraftRow, Holder } from './model.js';
-import { afterItEnded, beforeItBegan, isWorthMore } from './plan-positions.js';
+import { afterItEnded, beforeItBegan } from './plan-positions.js';
 import type { KindPlanner, Plan } from './plan.js';
 import { compareStated } from './stated.js';
 
@@ -45,7 +45,7 @@ function ownPlace(
     .find((figure) => figure.id === row.recordId);
   if (!sameRecord(plan, row, { what, date: asOf, field: 'asOf', held: held?.asOf })) return null;
   beforeItBegan(row, holder, asOf, 'asOf');
-  if (isWorthMore(row)) afterItEnded(row, holder, asOf, 'asOf');
+  afterItEnded(row, holder, { date: asOf, field: 'asOf', what: 'value' });
   return { holder, asOf };
 }
 

@@ -39,8 +39,9 @@ export const reportPackageLine = z.object({
   ref: z.string(),
   enteredInPeriod: z.boolean(),
   beginNav: s.decimalString.nullable(),
-  contributions: s.decimalString,
-  distributions: s.decimalString,
+  /** Null where neither the payments on record nor the totals others state say it; never 0 then. */
+  contributions: s.decimalString.nullable(),
+  distributions: s.decimalString.nullable(),
   gainLoss: s.decimalString.nullable(),
   endNav: s.decimalString.nullable(),
   /**
@@ -48,7 +49,10 @@ export const reportPackageLine = z.object({
    * few days of a quarter end reports for it). Earlier than the package's period when it is stale.
    */
   endNavPeriodEnd: s.isoDate.nullable(),
-  /** The date of that mark, the day the sponsor closed its books; null when no mark stands behind the end NAV. */
+  /**
+   * The date of that mark, the day the sponsor closed its books; null when no mark stands behind
+   * the end NAV, as once nothing is owed any more after a sale.
+   */
   endNavMarkDate: s.isoDate.nullable(),
   recordedQuarterStartNav: s.decimalString.nullable(),
   latestFigureDate: s.isoDate.nullable(),

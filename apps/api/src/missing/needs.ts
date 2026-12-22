@@ -119,12 +119,8 @@ const lacking = (held: Held, figures: readonly HeldBack[]): HeldBack[] =>
   figures.filter((figure) => held.shown[figure] === null);
 
 /** Held or committed since: the day somebody stated, else the first payment while all are on record. */
-const sinceOf = (
-  date: string,
-  basis: string,
-  { payments, totals }: PositionOnDate,
-): string | null =>
-  basis === STATED ? date : payments === 'dated' ? totals.firstContributionDate : null;
+const sinceOf = (date: string, basis: string, { totals }: PositionOnDate): string | null =>
+  basis === STATED ? date : totals.firstContributionDate;
 
 const hasPaidInto = (flows: readonly TypedCashFlow[], asOf: string): boolean =>
   summarizeFlows(flows.filter(({ date }) => date <= asOf)).firstContributionDate !== null;
@@ -184,7 +180,7 @@ function heldCommitment(
   own: NonNullable<LoadedCommitment['own']>,
   asOf: string,
 ): Held {
-  const on = positionOnDate({ ...own, asOf, isActive: true });
+  const on = positionOnDate({ ...own, asOf, exitDate: null });
   return {
     about: { ...namedBy(row), since: sinceOf(row.commitmentDate, dateBasis, on) },
     holder: { kind: 'commitment', id: row.id },

@@ -46,7 +46,7 @@ import {
 } from '../lib/format.js';
 import { irrFlagHint, watchFlagLabel } from '../lib/labels.js';
 import { isSettled, noticeState, paymentNote } from '../lib/notices.js';
-import { leftOutNote, NAV_BASIS, POOLED_IRR_BASIS } from '../lib/value-words.js';
+import { leftOutNote, NAV_BASIS, POOLED_IRR_BASIS, salesInNav } from '../lib/value-words.js';
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
 import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
@@ -70,6 +70,9 @@ const toNumber = (value: string | null): number | null => (value === null ? null
 
 function Tiles({ summary }: { summary: AnalyticsSummary }): ReactNode {
   const a = summary.active;
+  // The NAV is of every position, as its trend and its parts are: what is still owed on a sale is
+  // in all three.
+  const sales = salesInNav(summary);
   // The sparkline shows the latest unbroken run of calculable quarters only, so it never draws
   // across a quarter whose NAV is not calculable and its label counts what it shows.
   const series = summary.navSeries.map((p) => toNumber(p.value));
@@ -88,8 +91,8 @@ function Tiles({ summary }: { summary: AnalyticsSummary }): ReactNode {
         />
         <StatTile
           label="Current NAV"
-          value={formatMoneyM(a.nav)}
-          hint="Locked marks"
+          value={formatMoneyM(summary.totals.nav)}
+          hint={sales === null ? 'Locked marks' : `Includes ${sales}`}
           title={NAV_BASIS}
           figure={
             navPoints.length >= 2 ? (

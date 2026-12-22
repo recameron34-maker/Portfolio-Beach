@@ -1,7 +1,7 @@
 import type { InvestmentSummary, SponsorSummary } from '@pb/contracts';
 import type { BarDatum } from '../../components/charts/index.js';
 import type { Tone } from '../../components/ui.js';
-import { formatMoneyM, formatMoneyMIn } from '../../lib/format.js';
+import { formatMoneyM, formatMoneyMIn, plural } from '../../lib/format.js';
 
 /** Tier chips: a core relationship in the brand tone, a sponsor on watch in the watch tone, the rest neutral. */
 const TIER_TONES: Readonly<Record<string, Tone>> = {
@@ -33,30 +33,51 @@ export function sponsorCountLabel(shown: number, total: number): string {
 }
 
 export interface NavBars {
+  /** Each position with a value: those held, and those sold for which something is still owed. */
   bars: BarDatum[];
+  /** How many of the bars are of positions sold. */
+  sold: number;
   /** Active positions left out because they have no Locked valuation. */
   withoutNav: number;
 }
 
 /**
- * NAV per active position, largest first, for the bar chart. Number is used for bar geometry
+ * NAV per position, largest first, for the bar chart: the bars add up to the NAV beside it, so a
+ * sold position has one while something is still owed for it. Number is used for bar geometry
  * only; each label is the API's figure formatted. A company held twice gets its investment
  * number in the label so every bar stays distinct.
  */
 export function navByPosition(positions: readonly InvestmentSummary[]): NavBars {
-  const active = positions.filter((p) => p.isActive);
-  const withNav = active.filter((p): p is InvestmentSummary & { nav: string } => p.nav !== null);
+  const withNav = positions.filter(
+    (p): p is InvestmentSummary & { nav: string } =>
+      p.nav !== null && (p.isActive || Number(p.nav) > 0),
+  );
   const names = new Map<string, number>();
   for (const p of withNav) names.set(p.companyName, (names.get(p.companyName) ?? 0) + 1);
   const bars = withNav
-    .map((p) => ({
-      label:
-        (names.get(p.companyName) ?? 0) > 1
-          ? `${p.companyName} (${p.investmentNumber})`
-          : p.companyName,
-      value: Number(p.nav),
-      display: formatMoneyM(p.nav),
-    }))
+    .map((p) => {
+      const apart = [
+        ...((names.get(p.companyName) ?? 0) > 1 ? [p.investmentNumber] : []),
+        ...(p.isActive ? [] : ['sold']),
+      ];
+      return {
+        label: apart.length === 0 ? p.companyName : `${p.companyName} (${apart.join(', ')})`,
+        value: Number(p.nav),
+        display: formatMoneyM(p.nav),
+      };
+    })
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
-  return { bars, withoutNav: active.length - withNav.length };
+  return {
+    bars,
+    sold: withNav.filter((p) => !p.isActive).length,
+    withoutNav: positions.filter((p) => p.isActive && p.nav === null).length,
+  };
+}
+
+/** What the bars are of: "2 active positions", "3 positions, 1 of them sold", "1 sold position". */
+export function chartedWords(charted: number, sold: number): string {
+  if (sold === 0) return plural(charted, 'active position');
+  return sold === charted
+    ? plural(charted, 'sold position')
+    : `${plural(charted, 'position')}, ${sold} of them sold`;
 }

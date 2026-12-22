@@ -1,3 +1,4 @@
+import { D } from '@pb/calc';
 import { z } from 'zod';
 import * as s from './schemas.js';
 
@@ -87,6 +88,25 @@ export const positiveMoney = z
   )
   .refine((value) => !MONEY_PATTERN.test(value) || /[1-9]/.test(value), 'Must be above zero');
 
+/** The same with zero: the fair value of a version, which fairValueRefusal holds to its position. */
+export const fairValueMoney = z
+  .string()
+  .regex(MONEY_PATTERN, 'An amount in digits: at most 18 before the decimal point and two after');
+
+/**
+ * Why a version may not carry a fair value, null when it may. The mark of a position still held
+ * is above zero. From the day it was sold a mark says what is still owed for it, and that may be
+ * nothing (docs/08 section 2, "After a sale").
+ */
+export function fairValueRefusal(
+  fairValue: string,
+  { periodEnd, exitDate }: { periodEnd: string; exitDate: string | null },
+): string | null {
+  const value = D(fairValue);
+  const soldByThen = exitDate !== null && exitDate <= periodEnd;
+  return value.gt(0) || (value.isZero() && soldByThen) ? null : 'Must be above zero';
+}
+
 /** A decimal string of zero or more (an allocation requested or received). */
 export const nonNegativeDecimal = s.decimalString.refine(
   (value) => !value.startsWith('-'),
@@ -118,7 +138,7 @@ export const valuationCreateBody = z
     investmentId: s.uuid,
     periodEnd: s.isoDate,
     method: z.string().min(1),
-    fairValue: positiveMoney,
+    fairValue: fairValueMoney,
     inputs: valuationInputs.optional(),
   })
   .strict();
@@ -133,7 +153,7 @@ export type ValuationCreateBody = z.infer<typeof valuationCreateBody>;
 export const valuationEditBody = z
   .object({
     method: z.string().min(1).optional(),
-    fairValue: positiveMoney.optional(),
+    fairValue: fairValueMoney.optional(),
     inputs: valuationInputs.optional(),
   })
   .strict()

@@ -569,7 +569,7 @@ const noOverrideSinceGeneration =
  * Every position or no package (decision 0031 S11). A generation builds the content from what
  * its preparer reads, so a preparer outside a deal wall would leave the walled positions of the
  * client out of the package and nobody would know. The record says whether the preparer reads
- * every position the client holds on the period end (readsEveryPosition, which
+ * every position of the client entered by the period end, sold since or not (readsEveryPosition, which
  * packageCommandRecord in controls-package.ts works out from the preparer's own read and the
  * count on record, which the API knows only when pb.client_position_counts answers that the two
  * are equal); a record that does not say so is refused, so the control never passes by default.

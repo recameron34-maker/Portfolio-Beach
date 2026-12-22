@@ -447,10 +447,7 @@ describe('the schedule of investments of the weekly report', () => {
       'Not calculable: no Locked valuation on or before the as-of date',
     );
     expect(shown(irr!)).toBe('-');
-    expect(irr).toHaveAttribute(
-      'title',
-      'Not calculable: a position still held has no Locked valuation',
-    );
+    expect(irr).toHaveAttribute('title', 'Not calculable: a position has no Locked valuation');
     // A figure that is there, zero included, is shown as it is.
     expect(cells(2)[1]).toHaveTextContent('$0.0M');
     const tidewater = cells(4);

@@ -140,7 +140,8 @@ function compareQuarter(plan: Plan, row: DraftRow): void {
   if (!ownQuarter(plan, row, date)) return;
   const positions = row.holders.filter((holder) => holder.kind === 'investment');
   // Every one of them has ended when the first has (PositionLinks.running).
-  if (positions[0] !== undefined) afterItEnded(row, positions[0], date, 'periodEnd');
+  if (positions[0] !== undefined)
+    afterItEnded(row, positions[0], { date, field: 'periodEnd', what: 'figure' });
   const atEntry = row.values[AT_ENTRY] === 'true';
   if (atEntry && !beganTogether(row, positions)) return;
   const differs = new Map<string, Differs[]>();

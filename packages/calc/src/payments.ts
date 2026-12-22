@@ -1,9 +1,9 @@
 import type { FlowSummary, TypedCashFlow } from './cashflows.js';
 import { summarizeFlows } from './cashflows.js';
 import type { IsoDate } from './dates.js';
-import { addDays } from './dates.js';
-import type { Decimal, DecimalInput } from './decimal.js';
-import { D, ZERO, travels } from './decimal.js';
+import { addDays, earlierOf, laterOf } from './dates.js';
+import type { DecimalInput } from './decimal.js';
+import { D, Decimal, ZERO, travels } from './decimal.js';
 
 /*
  * What a position has paid in and received by a date when a source states totals and not the dates
@@ -32,6 +32,12 @@ export interface StatedTotals {
   recallable: DecimalInput | null;
   /** What may still be called. */
   unfunded: DecimalInput | null;
+  /** The first day of the period it reports on; left out, as the next two, where it gives none. */
+  periodStart?: IsoDate | null;
+  /** What of `paidIn` was paid in during that period. */
+  contributionsInPeriod?: DecimalInput | null;
+  /** What of `distributions` was received during it. */
+  distributionsInPeriod?: DecimalInput | null;
 }
 
 /**
@@ -71,6 +77,8 @@ export interface PaymentRecord {
    */
   statements: readonly StatedTotals[];
   asOf: IsoDate;
+  /** The day the position was sold; left out, as with null, while it is held. */
+  soldOn?: IsoDate | null;
 }
 
 /** What was paid in and received by a date, from the payments on record and what is stated. */
@@ -103,12 +111,20 @@ export interface AddedAfter {
   received: IsoDate;
 }
 
+/** One of the two sums a position's payments come to. */
+export type Side = keyof AddedAfter;
+
 /** How much of a stated total the payments on record may fall short of and still hold it. */
 const SHORT_OF_STATED = '0.02';
 /** How near to it the last payment that the statement counted brings them. */
 const COMES_TO_STATED = '0.001';
 /** A statement may count a payment that is made within this many days after its date. */
-const COUNTED_AHEAD_DAYS = 30;
+export const COUNTED_AHEAD_DAYS = 30;
+/**
+ * How many days apart a day and the statement that says the totals of it may be: a close a few
+ * days off the quarter end, as for a mark (section 5). What moved in any longer time is not told.
+ */
+const STATES_A_DAY_WITHIN = 7;
 
 /**
  * What a statement says was paid in. What still stands invested at cost is all of it while nothing
@@ -198,8 +214,6 @@ export function statementInForce(
     unfunded: read(said.unfunded),
   };
 }
-
-export const later = (a: IsoDate, b: IsoDate): IsoDate => (a > b ? a : b);
 
 /** True when a sum of payments does not fall short of a stated total by more than the share. */
 const holds = (total: Decimal, sum: Decimal): boolean =>
@@ -586,63 +600,268 @@ export function heldByTotals(
   asOf: IsoDate,
 ): AddedAfter {
   return {
-    paidIn: later(asOf, after?.paidIn ?? asOf),
-    received: later(asOf, after?.received ?? asOf),
+    paidIn: laterOf(asOf, after?.paidIn ?? asOf),
+    received: laterOf(asOf, after?.received ?? asOf),
   };
 }
 
-/** What a statement says brought to a later day: its totals, and the payments on record since. */
-function broughtTo(day: IsoDate, said: Said, flows: readonly TypedCashFlow[]): Said {
-  const since = onRecordBetween(flows, heldUpTo(said, flows), day);
+/** What a statement says of one of the two sums; null when it does not say. */
+const statedOf = (said: StatedTotals, side: Side): Decimal | null =>
+  side === 'paidIn' ? statedPaidIn(said) : read(said.distributions);
+
+/**
+ * The totals a statement's period opened with, as a statement of the day before it: what it
+ * states less what it says moved in the period. Null where it gives no period or nothing of what
+ * moved in it, and where it says that more moved in the period than in all.
+ */
+function openingOf(said: StatedTotals): StatedTotals | null {
+  const start = said.periodStart ?? null;
+  if (start === null || start > said.asOf) return null;
+  const before = (side: Side, moved: DecimalInput | null | undefined): Decimal | null =>
+    moved === null || moved === undefined ? null : (statedOf(said, side)?.minus(moved) ?? null);
+  const paidIn = before('paidIn', said.contributionsInPeriod);
+  const distributions = before('received', said.distributionsInPeriod);
+  if (paidIn === null && distributions === null) return null;
+  if (paidIn?.isNegative() || distributions?.isNegative()) return null;
   return {
-    asOf: day,
-    paidIn: said.paidIn?.plus(since.paidIn) ?? null,
-    distributions: said.distributions?.plus(since.received) ?? null,
+    asOf: addDays(start, -1),
+    source: said.source,
+    paidIn,
+    cost: null,
+    distributions,
+    recallable: null,
+    unfunded: null,
   };
+}
+
+/**
+ * Statements, and what their periods opened with. Of two of one source on one day the first listed
+ * counts, so a statement somebody gave for a day counts before an opening worked out for it.
+ */
+const withOpenings = (statements: readonly StatedTotals[]): StatedTotals[] => [
+  ...statements,
+  ...statements.map(openingOf).filter((said) => said !== null),
+];
+
+/** A sum by a day as somebody tells it, and the statement it rests on. */
+interface Told {
+  sum: Decimal;
+  said: StatedTotals;
+}
+
+/** A stated total brought to a later day: with the payments on record after those it holds. */
+const broughtTo = (
+  day: IsoDate,
+  said: StatedTotals,
+  side: Side,
+  flows: readonly TypedCashFlow[],
+): Told => {
+  const since = onRecordAfter({ flows, asOf: day }, heldUpTo(inAmounts(said), flows));
+  return { sum: (statedOf(said, side) ?? ZERO).plus(since[side]), said };
+};
+
+/**
+ * One of the two sums by a day, as one source tells it: the last total it stated by then, with the
+ * payments on record since. Null where nobody can say that nothing else moved in between. Nothing
+ * is taken to have within a week of the statement and up to a payment it counted ahead; where the
+ * payments on record come to what its next total has more; and after the statement in force, unless
+ * the other source says that there was more. A total stated in the week after the day tells it as
+ * well, less the payments on record in between, but for the money of a sale, which comes in just
+ * those days.
+ */
+function toldBy(
+  source: StatementSource,
+  side: Side,
+  day: IsoDate,
+  { flows, statements, soldOn = null }: PaymentRecord,
+  inForce: StatementInForce | null,
+): Told | null {
+  const gives = (said: StatedTotals): boolean => statedOf(said, side) !== null;
+  const totalOf = (said: StatedTotals): Decimal => statedOf(said, side) ?? ZERO;
+  const upTo = (said: StatedTotals): IsoDate => heldUpTo(inAmounts(said), flows)[side];
+  const onRecord = (after: IsoDate, by: IsoDate): Decimal =>
+    onRecordAfter({ flows, asOf: by }, after)[side];
+  const fees = (after: IsoDate | null, by: IsoDate): Decimal =>
+    side === 'received'
+      ? ZERO
+      : summarizeFlows(flows.filter((f) => (after === null || f.date > after) && f.date <= by))
+          .feesAndExpenses;
+
+  const own = withOpenings(statements.filter((said) => said.source === source));
+  const last = latestStatement(own, day, gives);
+  const next = firstAfter({ statements: own, asOf: day }, gives);
+  if (last !== null) {
+    const brought = broughtTo(day, last, side, flows);
+    const others = statements.filter((said) => said.source !== source && said.asOf > last.asOf);
+    const saysMore = (said: StatedTotals | null): boolean => {
+      if (said === null) return false;
+      const sums = (by: IsoDate): [Decimal, Decimal] => {
+        const { sum } = broughtTo(by, last, side, flows);
+        return [sum, sum.plus(fees(null, by))];
+      };
+      return totalHeldOn({ total: statedOf(said, side), sums }, said, flows) === null;
+    };
+    if (!saysMore(latestStatement(others, day, gives))) {
+      if (day <= laterOf(addDays(last.asOf, STATES_A_DAY_WITHIN), upTo(last))) return brought;
+      const isLastWord = source === inForce?.source && last.asOf === inForce.asOf;
+      if (next === null)
+        return isLastWord && !saysMore(firstAfter({ statements: others, asOf: day }, gives))
+          ? brought
+          : null;
+    }
+    if (next !== null) {
+      const [moved, after, by] = [totalOf(next).minus(totalOf(last)), upTo(last), upTo(next)];
+      const sum = onRecord(after, by);
+      if ([sum, sum.plus(fees(after, by))].some((s) => isThat(moved, s, ZERO))) return brought;
+    }
+  }
+  if (next === null || next.asOf > addDays(day, STATES_A_DAY_WITHIN)) return null;
+  const isAtASale = side === 'received' && soldOn !== null && soldOn >= day && soldOn <= next.asOf;
+  return isAtASale ? null : { sum: totalOf(next).minus(onRecord(day, upTo(next))), said: next };
+}
+
+/**
+ * What each source tells moved of a sum between two days (docs/08 rule 18.10), and all of it by
+ * the second with no first: its total by the one less that by the other. The source in force on
+ * the last day asked about comes first. Two sources may not count alike (fees, what was returned
+ * and called again), so each is set against itself.
+ */
+export function toldBySources(
+  side: Side,
+  from: IsoDate | null,
+  to: IsoDate,
+  record: PaymentRecord,
+  inForce: StatementInForce | null,
+): Told[] {
+  const isFirst = (source: StatementSource): number => (source === inForce?.source ? 0 : 1);
+  const sources = [...STATEMENT_SOURCES].sort((a, b) => isFirst(a) - isFirst(b));
+  return sources.flatMap((source) => {
+    const end = toldBy(source, side, to, record, inForce);
+    const start = from === null ? ZERO : toldBy(source, side, from, record, inForce)?.sum;
+    return end === null || start === undefined ? [] : [{ ...end, sum: end.sum.minus(start) }];
+  });
+}
+
+/** What moved since a value was given, to bring the value to the as-of date. */
+export interface MovedSince {
+  paidIn: Decimal;
+  received: Decimal;
+  /**
+   * The most that can have been received: more than `received` where a stated total holds money and
+   * nobody says whether it came before the value or after it.
+   */
+  mostReceived: Decimal;
+  /** The days the two are counted up to: the as-of date, or a later payment a total had counted. */
+  upTo: AddedAfter;
 }
 
 /**
  * What moved between what a value holds (`after`) and what the totals hold on the as-of date. That
  * is the sum of the payments on record, unless the totals were stated after the day of the value: a
- * payment between the two may then have no date on record. What moved of a total is then the difference
- * between it and the last one stated by the day, with the payments since; on one date the source
- * of the totals is read first. It is set against what was stated and never against the record,
- * which may count fees apart. The other source may as well, or round: where its word and the
- * payments on record since come to the total only they moved, and nothing did where it said more.
+ * payment between the two may then have no date on record. What moved is then what one source
+ * tells of it, the one of the totals first. Where none tells it, it is the difference between the
+ * total and the last word on it by the day, however old, brought to the day by the payments on
+ * record; or, with none by then, the first word after it, and what is on record up to that. On one
+ * date the source of the totals is read first. A total is set against what was stated and never
+ * against the record, which may count fees apart. The other source may as well, or round: where its
+ * word and the payments on record since come to the total only they moved, and nothing did where it
+ * said more.
  */
 export function movedSince(
   day: IsoDate,
   after: AddedAfter,
   payments: PaymentsOnDate,
   record: PaymentRecord,
-): Pick<Moved, 'paidIn' | 'received'> {
-  const onRecord = onRecordBetween(record.flows, after, heldByTotals(payments, record.asOf));
+): MovedSince {
+  const { flows, asOf } = record;
   const { basis, statement } = payments;
-  if (basis === 'dated' || statement === null || statement.asOf <= day) return onRecord;
-  const isOwn = (said: StatedTotals): boolean => said.source === statement.source;
-  const since = (
-    total: 'paidIn' | 'distributions',
-    now: Decimal,
-    { until, dated }: { until: IsoDate; dated: Decimal },
-  ): Decimal => {
-    const told = record.statements.filter(total === 'paidIn' ? saysPaidIn : saysReceived);
-    const last = latestStatement(told, day, () => true);
-    const said = told.find((other) => isOwn(other) && other.asOf === last?.asOf) ?? last;
-    const then = said === null ? null : broughtTo(until, inAmounts(said), record.flows)[total];
-    if (said === null || then === null) return dated;
-    const moved = now.minus(then);
-    if (isOwn(said)) return moved;
-    if (isThat(now, then.plus(dated), ZERO)) return dated;
-    return moved.isNegative() ? ZERO : moved;
+  const totals = heldByTotals(payments, asOf);
+  // One dated after the as-of date states nothing yet, nor does the period it reports on. A payment
+  // after it that one by the date had counted is in that one's totals all the same.
+  const statements = record.statements.filter((said) => said.asOf <= asOf);
+
+  const since = (side: Side): { moved: Decimal; most: Decimal; upTo: IsoDate } => {
+    const now = payments[side];
+    const onRecordTo = (from: IsoDate, to: IsoDate): Decimal =>
+      onRecordBetween(flows, from, to)[side];
+    const byRecord = (moved: Decimal) => ({ moved, most: moved, upTo: totals[side] });
+    const by = earlierOf(day, after[side]);
+    const isOwn = ({ source }: StatedTotals): boolean => source === statement?.source;
+    const gives = (said: StatedTotals): boolean => statedOf(said, side) !== null;
+    const words = withOpenings(statements).filter(gives);
+    const word =
+      latestStatement(words, by, gives) ?? firstAfter({ statements: words, asOf: by }, gives);
+    const then = words.find((said) => isOwn(said) && said.asOf === word?.asOf) ?? word;
+    if (
+      basis === 'dated' ||
+      statement === null ||
+      then === null ||
+      now === null ||
+      statement.asOf <= by
+    )
+      return byRecord(onRecordTo(after[side], totals[side]));
+    const resting = (moved: Decimal, on: Said) => ({
+      moved,
+      most: moved,
+      upTo: laterOf(asOf, heldUpTo(on, flows)[side]),
+    });
+    const told = toldBySources(side, after[side], asOf, { ...record, statements }, statement).find(
+      ({ sum, said }) => isOwn(said) || !sum.isNegative(),
+    );
+    if (told !== undefined) return resting(told.sum, inAmounts(told.said));
+
+    // Up to a first word after the day it is what is on record, and from there the difference.
+    const isAfter = then.asOf > by;
+    const start = isAfter ? heldUpTo(inAmounts(then), flows)[side] : after[side];
+    const { sum } = broughtTo(start, then, side, flows);
+    const dated = onRecordTo(start, totals[side]);
+    let rest = resting(now.minus(sum), statement);
+    if (!isOwn(then)) {
+      if (isThat(now, sum.plus(dated), ZERO)) rest = byRecord(dated);
+      else if (rest.moved.isNegative()) rest = byRecord(ZERO);
+    }
+    if (!isAfter) return rest;
+    const moved = rest.moved.plus(onRecordTo(after[side], start));
+    const { contributions, distributions } = onRecordBy(flows, by);
+    const before = side === 'paidIn' ? contributions : distributions;
+    return { ...rest, moved, most: Decimal.max(moved, now.minus(before)) };
   };
-  const { paidIn, received } = payments;
+
+  const paidIn = since('paidIn');
+  const received = since('received');
   return {
-    paidIn: since('paidIn', paidIn, { until: after.paidIn, dated: onRecord.paidIn }),
-    received:
-      received === null
-        ? onRecord.received
-        : since('distributions', received, { until: after.received, dated: onRecord.received }),
+    paidIn: paidIn.moved,
+    received: received.moved,
+    mostReceived: received.most,
+    upTo: { paidIn: paidIn.upTo, received: received.upTo },
   };
+}
+
+/**
+ * True while the payments on record are all there are of a sum by the as-of date, as far as anybody
+ * says. The last total stated by then does not say more, nor does the next one where that is older
+ * than a week: something after it may not be on record. The record is read with what is dated later.
+ */
+export function isWholeOnRecord(side: Side, record: PaymentRecord): boolean {
+  const { flows, asOf } = record;
+  const statements = withOpenings(record.statements);
+  const gives = (said: StatedTotals): boolean => statedOf(said, side) !== null;
+  const isHeld = (said: StatedTotals): boolean =>
+    totalHeldOn(sidesOf(inAmounts(said), flows)[side], said, flows) !== null;
+  const last = latestStatement(record.statements, asOf, gives);
+  if (last !== null && !isHeld(last)) return false;
+  if (last !== null && addDays(last.asOf, STATES_A_DAY_WITHIN) >= asOf) return true;
+  const isOwn = (said: StatedTotals): boolean => said.source === last?.source;
+  const next =
+    firstAfter({ statements, asOf }, (said) => gives(said) && isOwn(said)) ??
+    firstAfter({ statements, asOf }, gives);
+  return next === null || isHeld(next);
+}
+
+/** What was paid in and received between two days; null for what nobody can say. */
+export interface MovedBetween {
+  paidIn: Decimal | null;
+  received: Decimal | null;
 }
 
 /** The statement in force as it travels (docs/08 section 1). */

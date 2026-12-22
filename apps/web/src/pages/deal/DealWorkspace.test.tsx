@@ -558,6 +558,21 @@ describe('deal workspace', () => {
       expect(tile).toHaveTextContent(words);
       leave();
     }
+    // Sold, and what it brought is not on record: what was called is known, and with it what may
+    // still be called, from every payment or as a statement gives it.
+    const sold = { ...some, called: '23500000' };
+    for (const [unfunded, said, words] of [
+      ['1500000', [], '$1.5MCommitted less called, plus recallable'],
+      ['9700000', statements, `$9.7M${from}`],
+    ] as const) {
+      mockApi(answers({ ...sold, unfunded }, { statements: [...said] }));
+      const { unmount: leave } = renderWithQuery(<DealWorkspace />);
+      const tiles = within(await screen.findByTestId('deal-tiles'));
+      const textOf = (name: string) => tiles.getByRole('group', { name }).textContent;
+      expect(textOf('Called')).toBe('Called$23.5MContributions to date');
+      expect(textOf('Unfunded')).toBe(`Unfunded${words}`);
+      leave();
+    }
   });
 
   it('gives no date to a fund commitment nobody dated', async () => {
@@ -587,6 +602,67 @@ describe('deal workspace', () => {
     expect(screen.getByTestId('detail-banner')).toHaveTextContent('As of Jun 30, 2025');
     expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
       'Position cash flows, XIRR',
+    );
+  });
+
+  it('says of a sold position what is still owed, what stands for it until it is paid, or what to add', async () => {
+    const mark = (amount: string, date: string) => ({
+      amount,
+      date,
+      countedFrom: date,
+      paidInSince: '0',
+      receivedSince: '0',
+      usedUp: false,
+    });
+    const nav = async (sale: Parameters<typeof dealDetailFixture>[0]): Promise<HTMLElement> => {
+      cleanup();
+      mockApi({
+        [DEAL_PATHS.detail]: ok(
+          dealDetailFixture({ isActive: false, exitDate: '2023-09-28', navDate: null, ...sale }),
+        ),
+      });
+      renderWithQuery(<DealWorkspace />);
+      const tiles = await screen.findByTestId('deal-tiles');
+      return within(tiles).getByRole('group', { name: 'Current NAV' });
+    };
+    expect(
+      await nav({ nav: '1400000', navDate: '2023-12-31', reported: mark('1400000', '2023-12-31') }),
+    ).toHaveTextContent(
+      '$1.4MSold on Sep 28, 2023. $1,400,000 is still owed, valued on Dec 31, 2023.',
+    );
+    expect(
+      await nav({
+        nav: '14000000',
+        navDate: '2023-06-30',
+        reported: mark('14000000', '2023-06-30'),
+      }),
+    ).toHaveTextContent(
+      '$14.0MSold on Sep 28, 2023. Its last value stands until the money is on record.',
+    );
+    // Ninety days later nobody has said what came: what was paid in is known, and no return is.
+    expect(
+      await nav({
+        nav: '0',
+        reported: null,
+        payments: 'missing',
+        distributions: null,
+        grossMoic: null,
+        grossIrr: null,
+        irrFlag: 'payments_missing',
+      }),
+    ).toHaveTextContent(
+      '$0.0MSold on Sep 28, 2023. What was received is not on record: add the payment, or a value of zero if nothing was.',
+    );
+    const tiles = screen.getByTestId('deal-tiles');
+    // What was paid in is right as it stands: what is missing is said where it is missing.
+    expect(within(tiles).getByRole('group', { name: 'Invested capital' })).toHaveTextContent(
+      /^Invested capital\$[\d.]+M$/,
+    );
+    expect(within(tiles).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent(
+      'What was received is not on record',
+    );
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Not calculable: payments are missing from the record',
     );
   });
 

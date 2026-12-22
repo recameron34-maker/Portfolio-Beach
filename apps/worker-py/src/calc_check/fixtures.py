@@ -287,6 +287,10 @@ def _stated_totals(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
     _fail_on(uw.differences(fund.stated_answers(inp), exp, "stated"))
 
 
+def _after_a_sale(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+    _fail_on(uw.differences(fund.after_a_sale_answers(inp), exp, "after a sale"))
+
+
 def _refused(run: Callable[[], object], code: str, what: str) -> None:
     try:
         run()
@@ -686,6 +690,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "value_creation_rollup": _rollup,
     "position_on_date": _position_on_date,
     "stated_totals": _stated_totals,
+    "after_a_sale": _after_a_sale,
     "entry_bands": _bands,
     "deal_fit": _deal_fit,
     "pacing_and_exposure": _pacing_and_exposure,

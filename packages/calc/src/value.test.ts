@@ -5,21 +5,31 @@ import {
   ZERO,
   addDays,
   latestLocked,
+  movedBetween,
   pooledFigures,
   pooledOnDate,
   positionOnDate,
+  positionValue,
   reportedAsItTravels,
   returnFlows,
+  statesInvestment,
   totalGain,
   valueOnDate,
   xirr,
 } from './index.js';
-import type { Decimal, FlowKind, PositionOnDateInput, TypedCashFlow, ValuedMark } from './index.js';
+import type {
+  Decimal,
+  FlowKind,
+  PositionOnDateInput,
+  StatedTotals,
+  TypedCashFlow,
+  ValuedMark,
+} from './index.js';
 
 /**
  * Property and unit tests for a position's value and its cash on one date (docs/08 section 2,
- * "Value on a date"). Golden fixture 54 pins the worked examples; these pin what holds for any
- * mark and any cash after it.
+ * "Value on a date" and "After a sale"). Golden fixtures 54 and 55 pin the worked examples; these
+ * pin what holds for any mark, any cash after it and any day of a sale.
  */
 
 const START = '2020-01-15';
@@ -71,7 +81,7 @@ const at = (
   flows: readonly TypedCashFlow[],
   marks: readonly ValuedMark[],
   extra: Partial<PositionOnDateInput> = {},
-) => positionOnDate({ flows, marks, asOf: AS_OF, isActive: true, ...extra });
+) => positionOnDate({ flows, marks, asOf: AS_OF, exitDate: null, ...extra });
 
 const irrOf = (p: ReturnType<typeof positionOnDate>) =>
   xirr(returnFlows(p.signed, p.reported)).value;
@@ -235,21 +245,393 @@ describe('positionOnDate (docs/08 section 2, Value on a date)', () => {
       ).toMatchObject({ nav: '10000000', grossMoic: '1', irrFlag: 'insufficient_flows' });
   });
 
-  it('holds nothing once realized and has no value while unmarked', () => {
+  it('holds nothing once sold and paid, and has no value while unmarked', () => {
     const flows: TypedCashFlow[] = [
       { date: START, kind: 'contribution', amount: '-100.00' },
       { date: '2023-11-15', kind: 'distribution', amount: '130.00' },
     ];
-    const realized = at(flows, [locked('120.00')], { isActive: false });
-    expect(realized.nav!.isZero()).toBe(true);
-    expect(realized.reported).toBeNull();
-    expect(returnFlows(realized.signed, realized.reported).map((f) => String(f.amount))).toEqual([
+    const sold = at(flows, [locked('120.00')], { exitDate: '2023-11-15' });
+    expect(sold.nav!.isZero()).toBe(true);
+    expect(sold.reported).toBeNull();
+    expect(returnFlows(sold.signed, sold.reported).map((f) => String(f.amount))).toEqual([
       '-100',
       '130',
     ]);
     const unmarked = at(flows, [{ ...locked('120.00'), state: 'Approved' }]);
     expect([unmarked.nav, unmarked.reported]).toEqual([null, null]);
     expect(reportedAsItTravels(null)).toBeNull();
+  });
+});
+
+describe('a position after its sale (docs/08 section 2, After a sale)', () => {
+  /** Sold sixteen days after the mark. */
+  const SOLD = '2023-10-16';
+  const PAID: TypedCashFlow = { date: START, kind: 'contribution', amount: '-1000000.00' };
+  const backOf = (flows: readonly TypedCashFlow[]): Decimal =>
+    flows
+      .filter((f) => !OUT.includes(f.kind))
+      .reduce((acc, f) => acc.plus(D(f.amount).abs()), ZERO);
+  /** 1,000,000.00 was paid in, as stated, and this came back. */
+  const said = (asOf: string, distributions: string | null): StatedTotals => ({
+    asOf,
+    source: 'capital_account',
+    paidIn: '1000000.00',
+    cost: null,
+    distributions,
+    recallable: null,
+    unfunded: null,
+  });
+
+  it('an exit date alone makes no gain and no loss: it says nothing until the sale is paid or 90 days are over', () => {
+    fc.assert(
+      fc.property(
+        before,
+        fc.array(flow(1, 15), { maxLength: 4 }),
+        cents(1, 60_000_000),
+        fc.integer({ min: 0, max: 90 }),
+        fc.integer({ min: 91, max: 900 }),
+        (early, late, mark, soon, later) => {
+          const flows = [...early, ...late];
+          const held = at(flows, [locked(mark)], { asOf: addDays(SOLD, soon) });
+          const { amount, paidInSince, receivedSince } = held.reported!;
+          // Half of what was there came back before the day of the sale: that is the sale's money.
+          const paid = receivedSince.times(2).gte(amount.plus(paidInSince));
+          const sold = at(flows, [locked(mark)], {
+            asOf: addDays(SOLD, soon),
+            exitDate: SOLD,
+          });
+          if (paid)
+            expect([sold.nav!.toString(), sold.reported, sold.missing]).toEqual(['0', null, null]);
+          else expect(sold).toEqual(held);
+          const over = at(flows, [locked(mark)], {
+            asOf: addDays(SOLD, later),
+            exitDate: SOLD,
+          });
+          expect(over.nav!.isZero()).toBe(true);
+          expect(over.missing).toEqual(paid ? null : { shownBy: 'sale', date: SOLD });
+          expect(gainOf(paid ? over : held)).not.toBeNull();
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('sold at its last value, it is worth the same before the money comes and after, however late', () => {
+    fc.assert(
+      fc.property(
+        before,
+        cents(1, 60_000_000),
+        fc.integer({ min: 1, max: 700 }),
+        (early, mark, days) => {
+          const paidOn = addDays(SOLD, days);
+          const price: TypedCashFlow = { date: paidOn, kind: 'distribution', amount: mark };
+          const on = (asOf: string) =>
+            at([...early, price], [locked(mark)], { asOf, exitDate: SOLD });
+          const [waiting, there] = [on(addDays(paidOn, -1)), on(paidOn)];
+          expect(waiting.missing).toBeNull();
+          expect(waiting.nav!.eq(mark)).toBe(true);
+          expect([there.nav!.toString(), there.reported]).toEqual(['0', null]);
+          expect(gainOf(there)!.eq(gainOf(waiting)!)).toBe(true);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it('sold at its last value and paid in parts within the 90 days, it makes no gain and no loss on any day', () => {
+    const part = fc.record({ size: cents(1, 20_000_000), day: fc.integer({ min: 0, max: 90 }) });
+    fc.assert(
+      fc.property(
+        before,
+        fc.array(part, { minLength: 1, maxLength: 5 }),
+        fc.integer({ min: 0, max: 400 }),
+        (early, parts, days) => {
+          const price = parts.reduce((sum, { size }) => sum.plus(size), ZERO).toFixed(2);
+          const flows = parts.map(({ size, day }): TypedCashFlow => ({
+            date: addDays(SOLD, day),
+            kind: 'distribution',
+            amount: size,
+          }));
+          const on = (asOf: string) =>
+            at([...early, ...flows], [locked(price)], { asOf, exitDate: SOLD });
+          expect(gainOf(on(addDays(SOLD, days)))!.eq(gainOf(on(MARK))!)).toBe(true);
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('what is still owed is the mark given since, brought to the day, and never below zero', () => {
+    fc.assert(
+      fc.property(before, after, cents(0, 6_000_000), (early, late, owed) => {
+        const sold = at([...early, ...late], [locked('5000000.00', '2023-06-30'), locked(owed)], {
+          exitDate: '2023-08-15',
+        });
+        const held = at([...early, ...late], [locked(owed)]);
+        expect(sold.nav!.eq(held.nav!)).toBe(true);
+        // Once nothing is left there is no value for an IRR to end in, and nothing is used up.
+        expect(sold.reported).toEqual(held.nav!.isZero() ? null : held.reported);
+        expect(sold.missing).toBeNull();
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('a value of zero given on the sale or after it settles it, however little was received', () => {
+    fc.assert(
+      fc.property(
+        before,
+        cents(1, 60_000_000),
+        fc.integer({ min: 0, max: 400 }),
+        fc.integer({ min: 0, max: 400 }),
+        (early, mark, given, more) => {
+          const day = addDays(SOLD, given);
+          const settled = at(early, [locked(mark), locked('0.00', day)], {
+            asOf: addDays(day, more),
+            exitDate: SOLD,
+          });
+          expect([settled.nav!.toString(), settled.reported, settled.missing]).toEqual([
+            '0',
+            null,
+            null,
+          ]);
+          expect(settled.totals.distributions!.eq(backOf(early))).toBe(true);
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
+
+  it('reads neither the order of the payments nor that of marks on different dates', () => {
+    fc.assert(
+      fc.property(
+        before,
+        after,
+        cents(0, 60_000_000),
+        cents(0, 60_000_000),
+        fc.integer({ min: -120, max: 80 }),
+        (early, late, mark, other, sold) => {
+          const flows = [...early, ...late];
+          const marks = [
+            locked(other, '2023-06-30'),
+            locked(mark),
+            { ...locked(other, '2023-12-15'), state: 'In Review' as const },
+          ];
+          const exitDate = addDays(MARK, sold);
+          const one = at(flows, marks, { exitDate });
+          const two = at([...flows].reverse(), [...marks].reverse(), { exitDate });
+          expect(two.nav?.toString()).toBe(one.nav?.toString());
+          expect(two.missing).toEqual(one.missing);
+          expect(reportedAsItTravels(two.reported)).toEqual(reportedAsItTravels(one.reported));
+          expect(one.nav!.gte(0)).toBe(true);
+          expect(one.reported === null).toBe(one.nav!.isZero());
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('knows what was paid in, and nothing of what came back, while what the sale brought is missing', () => {
+    const interest: TypedCashFlow = { date: '2023-10-20', kind: 'interest', amount: '5000.00' };
+    const open = at([PAID, interest], [locked('1200000.00')], {
+      asOf: '2024-06-30',
+      exitDate: SOLD,
+    });
+    expect(open).toMatchObject({
+      payments: 'missing',
+      missing: { shownBy: 'sale', date: SOLD },
+      totals: { distributions: null, recallable: null, firstContributionDate: START },
+    });
+    expect(open.totals.contributions!.toString()).toBe('1000000');
+    expect(pooledOnDate([open])).toMatchObject({ grossMoic: null, irrFlag: 'payments_missing' });
+    // What shows that a payment before the sale is missing is named first.
+    const noCall = at([interest], [locked('1200000.00')], { asOf: '2024-06-30', exitDate: SOLD });
+    expect(noCall.missing).toEqual({ shownBy: 'receipt', date: '2023-10-20' });
+    expect(noCall.totals.contributions).toBeNull();
+  });
+
+  it('stands past the 90 days while something later shows that the sale was still open', () => {
+    const owed = (marks: ValuedMark[], flows: TypedCashFlow[], statements: StatedTotals[] = []) => {
+      const all = [locked('1200000.00'), ...marks];
+      const p = at([PAID, ...flows], all, { asOf: '2024-03-31', exitDate: SOLD, statements });
+      return [p.nav!.toString(), p.missing?.shownBy ?? null];
+    };
+    const paid = (amount: string): TypedCashFlow[] => [
+      { date: '2024-06-14', kind: 'distribution', amount },
+    ];
+    expect(owed([], [])).toEqual(['0', 'sale']);
+    // Money that pays it, and not a last dividend.
+    expect(owed([], paid('1300000.00'))).toEqual(['1200000', null]);
+    expect(owed([], paid('119999.99'))).toEqual(['0', 'sale']);
+    // A value of what was still owed.
+    expect(owed([locked('1250000.00', '2024-06-30')], [])).toEqual(['1200000', null]);
+    // A total given once the 90 days were over that has nothing back, and the price of it in a later one.
+    const price = said('2024-12-31', '1300000.00');
+    for (const day of ['2024-01-15', '2024-03-31', '2024-06-30'])
+      expect(owed([], [], [said(day, '0.00'), price])).toEqual(['1200000', null]);
+    // Without the first of them, with one of the 90 days or a silent one, nobody says that it was
+    // open so long: the price came at some time, and where it is on record nobody sees.
+    expect(owed([], [], [price])).toEqual(['0', 'statement']);
+    for (const before of [said('2024-01-14', '0.00'), said('2024-03-31', null)])
+      expect(owed([], [], [before, price])).toEqual(['0', 'sale']);
+  });
+
+  it('is settled past the 90 days by a total given since them, and by a value of zero whenever given', () => {
+    const owed = (marks: ValuedMark[], statements: StatedTotals[] = []) => {
+      const all = [locked('1200000.00'), ...marks];
+      const p = at([PAID], all, { asOf: '2024-03-31', exitDate: SOLD, statements });
+      const received = p.totals.distributions?.toString() ?? null;
+      return [p.nav!.toString(), received, p.missing?.shownBy ?? null];
+    };
+    expect(owed([])).toEqual(['0', null, 'sale']);
+    expect(owed([], [said('2024-03-31', '0.00')])).toEqual(['0', '0', null]);
+    // That nothing was to come is no reason to show the last value for longer, however late it is said.
+    for (const day of ['2024-06-30', '2030-03-31'])
+      expect(owed([locked('0.00', day)])).toEqual(['0', '0', null]);
+    expect(owed([{ ...locked('0.00', '2024-06-30'), state: 'Draft' }])).toEqual([
+      '0',
+      null,
+      'sale',
+    ]);
+    // Beside a total that has the price of it, it says that it was paid, and nobody when.
+    const statements = [said('2023-12-31', null), said('2024-12-31', '1300000.00')];
+    expect(owed([locked('0.00', '2024-12-31')], statements)).toEqual(['0', null, 'sale']);
+  });
+
+  it('known only as totals, a sale reads as it does with its payments on record', () => {
+    const QUARTERS = ['2023-06-30', '2023-09-30', '2023-12-31', '2024-03-31', '2024-06-30'];
+    fc.assert(
+      fc.property(
+        cents(1_000_000, 40_000_000),
+        cents(1_000_000, 40_000_000),
+        fc.integer({ min: 50, max: 200 }),
+        fc.integer({ min: 1, max: 360 }),
+        fc.integer({ min: 0, max: 200 }),
+        (paid, value, price, sale, wait) => {
+          const exitDate = addDays('2023-06-30', sale);
+          const back = D(value).times(price).div(100).toFixed(2);
+          const flows: TypedCashFlow[] = [
+            { date: START, kind: 'contribution', amount: `-${paid}` },
+            { date: addDays(exitDate, wait), kind: 'distribution', amount: back },
+          ];
+          const statements = QUARTERS.map((asOf): StatedTotals => ({
+            asOf,
+            source: 'schedule',
+            paidIn: paid,
+            cost: null,
+            distributions: flows[1]!.date <= asOf ? back : '0.00',
+            recallable: null,
+            unfunded: null,
+          }));
+          const marks = QUARTERS.filter((day) => day < exitDate).map((day) => locked(value, day));
+          for (const asOf of QUARTERS.slice(0, -1)) {
+            // What nobody can know yet: money that comes after the last total there is.
+            fc.pre(flows[1]!.date <= QUARTERS.at(-1)!);
+            const recorded = at(flows, marks, { asOf, exitDate });
+            const known = at([], marks, { asOf, exitDate, statements });
+            expect([asOf, known.nav?.toString(), gainOf(known)?.toString()]).toEqual([
+              asOf,
+              recorded.nav?.toString(),
+              gainOf(recorded)?.toString(),
+            ]);
+          }
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
+  it('has the money of the day in a mark of that day, and never a call of it twice', () => {
+    const SOLD = '2023-09-28';
+    const day = (kind: FlowKind, amount: string): TypedCashFlow => ({ date: SOLD, kind, amount });
+    const flows = [PAID, day('distribution', '1440000.00'), day('contribution', '-10000.00')];
+    // The last call of the day is in the mark with the money of the sale: nothing is still owed.
+    const paid = at(flows, [locked('1440000.00', SOLD)], { exitDate: SOLD });
+    expect([paid.nav!.toString(), paid.totals.contributions!.toString()]).toEqual(['0', '1010000']);
+    // The same where only the totals of that day are known, with an earlier word on them or not.
+    const totals = (fairValue: string, statements: StatedTotals[]) => {
+      const p = at([], [locked(fairValue, SOLD)], { exitDate: SOLD, statements });
+      return [p.nav!.toString(), gainOf(p)!.toString()];
+    };
+    for (const asOf of [SOLD, '2023-09-30'])
+      for (const earlier of [[], [said('2023-06-30', '0.00')]]) {
+        const all = [...earlier, said(asOf, '1440000.00')];
+        expect([asOf, ...totals('1440000.00', all)]).toEqual([asOf, '0', '440000']);
+        // A mark far below that money is what was left after it: held back, and still owed.
+        expect([asOf, ...totals('140000.00', all)]).toEqual([asOf, '140000', '580000']);
+      }
+  });
+
+  it('tells a mark of the investment from one that says what is still owed for it', () => {
+    const SOLD = '2023-09-28';
+    const received = (amount: string): TypedCashFlow[] => [
+      { date: START, kind: 'contribution', amount: '-10000000' },
+      { date: SOLD, kind: 'distribution', amount },
+    ];
+    const recorded = (flows: TypedCashFlow[]) => ({ flows, statements: [], asOf: '2024-06-30' });
+    const states = (periodEnd: string, fairValue: string, flows: TypedCashFlow[] = []) =>
+      statesInvestment({ periodEnd, fairValue }, SOLD, recorded(flows));
+    expect(states('2023-09-27', '0')).toBe(true);
+    expect(states('2023-09-29', '14000000')).toBe(false);
+    // On the day itself: what it was sold for, paid that day or not, against what was left of it.
+    expect(states(SOLD, '14000000')).toBe(true);
+    expect(states(SOLD, '14000000', received('14400000'))).toBe(true);
+    expect(states(SOLD, '7200000', received('14400000'))).toBe(true);
+    expect(states(SOLD, '7199999.99', received('14400000'))).toBe(false);
+    expect(states(SOLD, '0')).toBe(false);
+    // While it is held every mark is one of the investment.
+    const held = statesInvestment({ periodEnd: '2023-12-31', fairValue: '0' }, null, recorded([]));
+    expect(held).toBe(true);
+  });
+
+  it('is worth the same by the marks handed on, whoever chose them', () => {
+    const flows = [PAID];
+    const marks = [locked('1200000.00'), locked('30000.00', '2023-12-31')];
+    const input = { flows, marks, asOf: '2024-02-15', exitDate: SOLD };
+    const { nav, reported } = positionOnDate(input);
+    expect(positionValue(input)).toMatchObject({ nav, reported, proceedsMissing: false });
+    expect(nav!.toString()).toBe('30000');
+    // Without the later one the sale was never paid.
+    expect(positionValue({ ...input, marks: marks.slice(0, 1) })).toMatchObject({
+      reported: null,
+      proceedsMissing: true,
+    });
+  });
+});
+
+describe('movedBetween (docs/08 rule 18.10)', () => {
+  it('is what the totals moved by, and two spans add up, while every payment is on record', () => {
+    fc.assert(
+      fc.property(
+        before,
+        after,
+        cents(1, 60_000_000),
+        fc.tuple(fc.integer({ min: 0, max: 40 }), fc.integer({ min: 41, max: 83 })),
+        (early, late, mark, [a, b]) => {
+          const position = { flows: [...early, ...late], marks: [locked(mark)], exitDate: null };
+          const [from, middle, to] = [MARK, addDays(MARK, a), addDays(MARK, b)];
+          const whole = movedBetween(position, from, to);
+          const [one, two] = [
+            movedBetween(position, from, middle),
+            movedBetween(position, middle, to),
+          ];
+          expect(one.paidIn!.plus(two.paidIn!).eq(whole.paidIn!)).toBe(true);
+          expect(one.received!.plus(two.received!).eq(whole.received!)).toBe(true);
+          const totals = (asOf: string) => positionOnDate({ ...position, asOf }).totals;
+          expect(
+            totals(to).contributions!.minus(totals(from).contributions!).eq(whole.paidIn!),
+          ).toBe(true);
+          expect(
+            totals(to).distributions!.minus(totals(from).distributions!).eq(whole.received!),
+          ).toBe(true);
+          // With no first day it is everything up to the second.
+          const all = movedBetween(position, null, to);
+          expect(all.paidIn!.eq(totals(to).contributions!)).toBe(true);
+          expect(all.received!.eq(totals(to).distributions!)).toBe(true);
+        },
+      ),
+      { numRuns: 100 },
+    );
   });
 });
 
@@ -278,10 +660,17 @@ describe('valueOnDate and latestLocked', () => {
 });
 
 describe('pooledOnDate (docs/08 section 2, a set of positions)', () => {
+  // Held, or sold within the 90 days before the as-of date, when its last value may stand.
   const position = fc
-    .tuple(before, after, cents(0, 50_000_000), fc.constantFrom('2023-06-30', MARK), fc.boolean())
-    .map(([early, late, mark, dated, isActive]) =>
-      at([...early, ...late], [locked(mark, dated)], { isActive }),
+    .tuple(
+      before,
+      after,
+      cents(0, 50_000_000),
+      fc.constantFrom('2023-06-30', MARK),
+      fc.constantFrom(null, '2023-10-02', '2023-12-15'),
+    )
+    .map(([early, late, mark, dated, exitDate]) =>
+      at([...early, ...late], [locked(mark, dated)], { exitDate }),
     );
 
   it('sums what its positions sum, and a pool of one is the position', () => {
@@ -331,7 +720,7 @@ describe('pooledOnDate (docs/08 section 2, a set of positions)', () => {
             ],
             marks: [{ periodEnd: dated, state: 'Locked', fairValue: mark }],
             asOf: '2024-06-30',
-            isActive: true,
+            exitDate: null,
           });
         });
         fc.pre(positions.every((p) => !p.reported!.usedUp));

@@ -168,8 +168,7 @@ function sentEdits(): [string, unknown, string | null][] {
     ]);
 }
 
-const MONEY_SHAPE =
-  'An amount above zero: at most 18 digits before the decimal point and two after';
+const MONEY_SHAPE = 'An amount in digits: at most 18 before the decimal point and two after';
 
 describe('valuation version screen', () => {
   afterEach(() => {
@@ -640,15 +639,16 @@ describe('valuation version screen', () => {
       // Nothing changed yet, so there is nothing to send.
       expect(save).toBeDisabled();
 
-      // The fair value is checked with the contract (positiveMoney) and refused in its words.
+      // The fair value is checked with the contract (fairValueMoney) and refused in its words.
+      // Zero passes: it is a value of a sold position, and the API knows whether this one was.
       await userEvent.clear(value);
       await userEvent.type(value, '28000000.505');
       expect(within(dialog).getByText(MONEY_SHAPE)).toBeInTheDocument();
       expect(save).toBeDisabled();
       await userEvent.clear(value);
       await userEvent.type(value, '0');
-      expect(within(dialog).getByText('Must be above zero')).toBeInTheDocument();
-      expect(save).toBeDisabled();
+      expect(within(dialog).getByText('Reads as $0.0M.')).toBeInTheDocument();
+      expect(save).toBeEnabled();
       await userEvent.clear(value);
       await userEvent.type(value, '28000000.5');
       expect(within(dialog).getByText('Reads as $28.0M.')).toBeInTheDocument();
