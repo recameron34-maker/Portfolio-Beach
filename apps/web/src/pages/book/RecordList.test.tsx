@@ -149,6 +149,24 @@ describe('a long list', () => {
     expect(screen.getByRole('button', { name: 'Trial Client 101' })).toHaveFocus();
   });
 
+  it('leaves the person where they went while the rest was on its way', async () => {
+    at.kind = 'client';
+    const api = mockBookApi({ empty: true });
+    for (let n = 1; n <= 130; n += 1)
+      api.add('client', { client: `Trial Client ${String(n).padStart(3, '0')}` });
+    renderWithQuery(<RecordListPage />);
+    await waitFor(() => expect(names()).toHaveLength(100));
+    const arrive = api.hold(/cursor=/);
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Trial Client 002' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Trial Client 002' });
+    const field = within(dialog).getByLabelText(/^Name/, INPUT);
+    await userEvent.click(field);
+    await act(arrive);
+    await waitFor(() => expect(names()).toHaveLength(130));
+    expect(field).toHaveFocus();
+  });
+
   it('goes from record to record with the arrow keys, and gives Tab one of them to stop at', async () => {
     show('company');
     const table = await screen.findByRole('table', { name: 'Companies' });
