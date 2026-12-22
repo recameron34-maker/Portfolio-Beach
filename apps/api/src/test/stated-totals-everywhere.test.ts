@@ -1,7 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { commitmentList } from '@pb/contracts';
-import type { FundCommitmentRow } from '@pb/contracts';
+import {
+  analyticsSummary,
+  clientList,
+  commitmentList,
+  investmentDetail,
+  investmentPage,
+  sponsorDetail,
+  valueCreation,
+  vehicleDetail,
+  weeklyReport,
+} from '@pb/contracts';
+import type { FundCommitmentRow, InvestmentSummary } from '@pb/contracts';
 import { bookAs, rowsReader, takeAndApprove } from './book-kit.js';
 import type { GivenRow } from './book-kit.js';
 import { startHarness } from './harness.js';
@@ -41,7 +51,11 @@ const PENSION = 'Example Pension Plan';
 const ENDOWMENT = 'Trial Endowment Fund';
 const AS_OF = '2025-06-30';
 const Q1 = '2025-03-31';
+const WALLED = 'EV-008';
 const INSIDER_ID = randomUUID();
+/** On the wall, and off it: both of operations, who read every client. */
+const INSIDE = 'ops.inside';
+const OUTSIDE = 'ops.one';
 
 const vehicle = (name: string, vehicleType: string): GivenRow => ({
   kind: 'vehicle',
@@ -211,7 +225,7 @@ const book: readonly GivenRow[] = [
 
 let h: Harness;
 
-const get = async (path: string, asOf = AS_OF, who = 'ops.one'): Promise<unknown> =>
+const get = async (path: string, asOf = AS_OF, who = OUTSIDE): Promise<unknown> =>
   (
     await h
       .http()
@@ -235,7 +249,21 @@ beforeAll(async () => {
       },
     ],
   });
-  await takeAndApprove(bookAs(h, 'ops.one'), book);
+  await takeAndApprove(bookAs(h, OUTSIDE), book);
+  // The value alone behind a wall: written as the database owner, since walls have no route here.
+  const walled = investmentPage
+    .parse(await get('/investments?limit=200'))
+    .items.find((i) => i.investmentNumber === WALLED)!;
+  const wallId = randomUUID();
+  await h.runtime.db.query('insert into core.wall (id, name) values ($1, $2)', [wallId, 'A wall']);
+  await h.runtime.db.query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [
+    wallId,
+    INSIDER_ID,
+  ]);
+  await h.runtime.db.query(
+    "insert into core.walled_record (wall_id, entity, entity_id) values ($1, 'investment', $2)",
+    [wallId, walled.id],
+  );
 }, 120_000);
 afterAll(async () => {
   await h.close();
@@ -258,4 +286,94 @@ describe("a client's own commitment, before its latest payment", () => {
     });
     expect(await own('2023-12-31')).toMatchObject({ payments: 'dated', called: '8000000' });
   });
+});
+
+/** Every answer that shows or pools a position's figures, as one person reads it on one day. */
+async function everything(asOf: string, who: string) {
+  const grid = investmentPage.parse(await get('/investments?limit=200', asOf, who)).items;
+  const each = async <T>(ids: readonly string[], path: string, read: (body: unknown) => T) => {
+    const out: T[] = [];
+    for (const id of new Set(ids)) out.push(read(await get(`${path}/${id}`, asOf, who)));
+    return out;
+  };
+  return {
+    grid,
+    details: await each(
+      grid.map((p) => p.id),
+      '/investments',
+      (body) => investmentDetail.parse(body),
+    ),
+    vehicles: await each(
+      grid.map((p) => p.vehicleId),
+      '/vehicles',
+      (body) => vehicleDetail.parse(body),
+    ),
+    sponsors: await each(
+      grid.map((p) => p.sponsorId),
+      '/sponsors',
+      (body) => sponsorDetail.parse(body),
+    ),
+    summary: analyticsSummary.parse(await get('/analytics/summary', asOf, who)),
+    created: valueCreation.parse(await get('/analytics/value-creation', asOf, who)),
+    weekly: weeklyReport.parse(await get('/reports/weekly', asOf, who)),
+    commitments: commitmentList.parse(await get('/commitments', asOf, who)),
+    clients: clientList.parse(await get('/clients', asOf, who)),
+  };
+}
+
+const figuresOf = (p: InvestmentSummary) => ({
+  invested: p.invested,
+  distributions: p.distributions,
+  nav: p.nav,
+  grossMoic: p.grossMoic,
+  grossIrr: p.grossIrr,
+  irrFlag: p.irrFlag,
+});
+
+describe('the same position on the same day', () => {
+  it.each([AS_OF, Q1, '2024-12-31', '2024-09-30', '2023-12-31', '2021-12-31'])(
+    'is the same number wherever it is shown, as of %s',
+    async (asOf) => {
+      const seen = await everything(asOf, INSIDE);
+      expect(JSON.stringify(seen)).not.toMatch(/NaN|Infinity|undefined/);
+      for (const p of seen.grid) {
+        const at = `${p.investmentNumber} as of ${asOf}`;
+        const figures = figuresOf(p);
+        const lists = [
+          ...seen.details,
+          ...seen.vehicles.flatMap((v) => v.positions),
+          ...seen.sponsors.flatMap((s) => s.positions),
+        ].filter((other) => other.id === p.id);
+        expect(lists.length, at).toBe(3);
+        for (const other of lists) {
+          expect(figuresOf(other), at).toEqual(figures);
+          expect([other.payments, other.stated], at).toEqual([p.payments, p.stated]);
+        }
+        const line = seen.weekly.schedule
+          .flatMap((v) => v.lines)
+          .find((l) => l.investmentId === p.id);
+        // The weekly report lists what is held, the other lists what was ever held.
+        expect(line === undefined, at).toBe(!p.isActive);
+        if (line !== undefined) expect(line, at).toMatchObject(figures);
+        const created = seen.created.positions.find((c) => c.id === p.id);
+        if (p.dealType === 'deal_type.primary_fund') {
+          expect(created, at).toBeUndefined();
+          expect(
+            seen.commitments.items.find((c) => c.positionId === p.id),
+            at,
+          ).toMatchObject({
+            called: p.invested,
+            distributed: p.distributions,
+            nav: p.nav,
+            tvpi: p.grossMoic,
+            irr: p.grossIrr,
+            payments: p.payments,
+          });
+        } else expect(created, at).toMatchObject({ ...figures, payments: p.payments });
+        const top = seen.summary.topPositions.find((t) => t.id === p.id);
+        if (top !== undefined)
+          expect(top, at).toMatchObject({ nav: p.nav, grossMoic: p.grossMoic });
+      }
+    },
+  );
 });
