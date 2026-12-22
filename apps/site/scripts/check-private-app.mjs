@@ -541,15 +541,19 @@ async function everyForm(person, address, opened) {
     opened.add(`${record} ${name}`);
     const where = `"${name}" on ${address}`;
     const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
-    // What asks for a file opens a window of the browser's own instead of a form.
-    const asked = page.waitForEvent('filechooser', { timeout: 15_000 }).then(
-      () => 'a file',
-      () => 'nothing',
-    );
+    // What asks for a file opens a window of the browser's own instead of a form, and what has a
+    // page of its own leads there.
+    const patience = { timeout: 15_000 };
+    const answer = Promise.any([
+      cancel.waitFor(patience).then(() => 'a form'),
+      page.waitForEvent('filechooser', patience).then(() => 'a file'),
+      page.waitForURL((url) => url.hash !== `#${address}`, patience).then(() => 'a page'),
+    ]).catch(() => 'nothing');
     await main.getByRole('button', { name, exact: true }).first().click();
-    const what = await Promise.race([cancel.waitFor().then(() => 'a form'), asked]);
+    const what = await answer;
     if (what !== 'a form') {
       if (what === 'nothing') wrongHere(where, 'it opens no form');
+      if (what === 'a page') await look(person, where);
       await go(person, address);
       continue;
     }
@@ -826,7 +830,7 @@ async function earlierPortal() {
 }
 
 // An answer that never comes would otherwise hold the job until it is ended from outside.
-const LIMIT_MINUTES = 10;
+const LIMIT_MINUTES = 15;
 setTimeout(() => {
   say(`NOT DONE within ${String(LIMIT_MINUTES)} minutes`);
   process.exit(1);
