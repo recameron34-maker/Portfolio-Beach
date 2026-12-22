@@ -91,7 +91,8 @@ const STORE = 'https://book.internal';
 async function askStore(input: PortalRequest, path: string): Promise<Response> {
   const { request } = input;
   const headers = new Headers({
-    'x-pb-session': input.session ?? '',
+    // Called a token so that the host blanks it wherever it logs the headers of a request.
+    'x-pb-session-token': input.session ?? '',
     'x-pb-admin': input.adminDigest,
   });
   for (const name of PASSED) {

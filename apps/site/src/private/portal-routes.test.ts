@@ -118,7 +118,7 @@ describe("the full portal's files", () => {
       new Set(['GET https://book.internal/state']),
     );
     expect(store).toHaveLength(4);
-    expect(store[0]?.headers.get('x-pb-session')).toBe('the-session');
+    expect(store[0]?.headers.get('x-pb-session-token')).toBe('the-session');
     expect(store[0]?.headers.get('x-pb-admin')).toBe('the-digest');
   });
 
@@ -164,7 +164,7 @@ describe('the book and the files', () => {
         'x-pb-note': 'Added%20a%20file',
         'x-pb-seat': 'seat-1',
         'x-pb-admin': 'forged',
-        'x-pb-session': 'forged',
+        'x-pb-session-token': 'forged',
         cookie: 'a=b',
       },
     });
@@ -180,10 +180,23 @@ describe('the book and the files', () => {
       'x-pb-base': '6',
       'x-pb-note': 'Added%20a%20file',
       'x-pb-seat': 'seat-1',
-      'x-pb-session': 'the-session',
+      'x-pb-session-token': 'the-session',
       'x-pb-admin': 'the-digest',
     });
     expect(asked!.headers.has('cookie')).toBe(false);
+  });
+
+  it('hand the sign-in over under a name the host leaves out of its logs', async () => {
+    // The host can log the headers of every request, also of those to the store. It blanks a value
+    // only when the name says what it is (Cloudflare's page on Workers Logs, read 2026-12-22).
+    const { ask, store } = around();
+    await ask('GET', '/book/state');
+    await ask('GET', '/app/');
+    const names = store.flatMap(({ headers }) =>
+      [...headers].filter(([, value]) => value.includes('the-session')).map(([name]) => name),
+    );
+    expect(names).toHaveLength(2);
+    for (const name of names) expect(name).toMatch(/^cookie$|auth|jwt|key|secret|token/);
   });
 
   it('keep the query of a version and the status of a refusal', async () => {

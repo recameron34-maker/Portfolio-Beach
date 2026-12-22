@@ -99,7 +99,7 @@ export class TeamBook {
   /** The saved book and the uploaded files: the body is bytes, so the sign-in is in the headers. */
   async bookRequest(request) {
     const adminDigest = request.headers.get('x-pb-admin') ?? '';
-    const session = request.headers.get('x-pb-session');
+    const session = request.headers.get('x-pb-session-token');
     ensure(/^[0-9a-f]{64}$/.test(adminDigest), 503, 'The PE access service is not configured.');
     const digest = valid(session) ? await hash(session) : null;
     // Asked once more when a body has arrived: an upload takes a while, and a sign-in can end.
