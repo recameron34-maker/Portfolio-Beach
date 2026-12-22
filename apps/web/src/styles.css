@@ -1410,7 +1410,8 @@ p:last-child {
 .pb-btn-quiet:active {
   background: var(--pb-primary-tint-12);
 }
-.pb-btn-quiet:disabled {
+.pb-btn-quiet:disabled,
+.pb-btn-quiet[aria-disabled='true'] {
   color: var(--pb-muted-strong);
   background: transparent;
   cursor: default;

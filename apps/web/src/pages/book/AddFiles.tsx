@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -108,7 +108,7 @@ const fileIdOf = ({ taken, reading }: HeldFile): string | null =>
 /** What a file is and what it needs, from where its reading stands. */
 function lineOf(
   file: HeldFile,
-  { reading, problem }: ReadingNow,
+  { reading, problem, isAgain }: ReadingNow,
   listed: TakenInFile | undefined,
   roles: readonly string[],
 ): Line {
@@ -144,7 +144,7 @@ function lineOf(
     return line('neutral', file.taking === 'add' ? 'Adding' : 'Sending', TAKING_WORDS[file.taking]);
   const look = canUse(roles, 'take') ? 'Check and add' : 'See what was read';
   if (file.notTaken !== null) return line('bad', 'Not added', file.notTaken, { open: look });
-  if (problem !== null) {
+  if (problem !== null && !isAgain) {
     const again = problem.help === 'again';
     const state = !again ? 'Cannot be read' : reading === null ? 'Not read yet' : 'Not read again';
     return line(again ? 'watch' : 'bad', state, problem.words, {
@@ -206,9 +206,7 @@ function FileLine({
 }): ReactNode {
   const navigate = useNavigate();
   const now = useReading(file);
-  const [isAsked, setAsked] = useState(false);
   const line = lineOf(file, now, listed, roles);
-  const isAskedAgain = isAsked && now.reading === null && now.problem === null;
   const open = (): void => void navigate({ to: '/data/add/$key', params: { key: file.key } });
   return (
     <li className="pb-book-file">
@@ -231,15 +229,12 @@ function FileLine({
       <span className="pb-actions">
         {/* What reads the file again is the button that then opens it: another would not have the
             focus. Buttons and no links: the file is held here, and a new tab would not have it. */}
-        {line.canRetry || isAskedAgain ? (
+        {line.canRetry || now.isAgain ? (
           <LineButton
             words="Read again"
             file={file}
-            disabledFocusable={isAskedAgain}
-            onClick={() => {
-              setAsked(true);
-              now.again();
-            }}
+            disabledFocusable={now.isAgain}
+            onClick={now.again}
           />
         ) : line.open === null ? null : (
           <LineButton
