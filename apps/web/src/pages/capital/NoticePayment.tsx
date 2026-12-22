@@ -16,8 +16,8 @@ import type { PaidBy } from './payments.js';
 
 /*
  * What the notice's page says and offers of its payment (docs/18 section 3, decision 0041 D14).
- * The rule settles most notices by itself; what stands here is how one was paid, the payments it
- * could not tell apart, and the way to record one that is not on record yet.
+ * The rule settles most notices by itself; what stands here is how one was paid, the payments on
+ * record that may be its own, and the way to record one that is not on record yet.
  */
 
 type Option = CommandOption<CapitalNoticeState, CapitalNoticeCommand>;
@@ -66,7 +66,10 @@ export function PaidLine({
   );
 }
 
-/** The payments on record that could answer the notice, each with the word that it is the one. */
+/**
+ * The payments on record that could answer the notice, each with the word that it is the one. The
+ * question holds whether the rule could not tell or a person has said that it was not its payment.
+ */
 export function PaymentsOnRecord({
   notice,
   settle,
@@ -82,13 +85,13 @@ export function PaymentsOnRecord({
   const isOne = payments.length === 1;
   const others = isOne
     ? ' Someone in operations can confirm it.'
-    : ' Someone in operations can say which.';
+    : ' Someone in operations can say.';
   return (
     <div className="pb-cap-offers" data-testid="notice-payments">
       <p>
         {isOne
-          ? 'This payment of the whole amount is on record. The portal could not tell by itself whether it answers this notice.'
-          : 'These payments of the whole amount are on record. The portal could not tell by itself which of them answers this notice.'}
+          ? 'This payment of the whole amount is on record. Is it the payment of this notice?'
+          : 'These payments of the whole amount are on record. Which of them is the payment of this notice?'}
         {settle.allowed ? null : others}
       </p>
       <ul aria-label="Payments on record">

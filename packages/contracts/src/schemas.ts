@@ -937,7 +937,7 @@ export const capitalNoticePage = z.object({
   attention: z.array(capitalNoticeRow),
   /**
    * Those of both lists that a payment on record could answer and that a person settles, because
-   * the rule could not tell whether it does (docs/18 section 3). Their own pages offer it.
+   * the rule did not (docs/18 section 3). Their own pages offer it.
    */
   toConfirm: z.array(uuid),
   alertDaysBeforeDue: z.number().int(),

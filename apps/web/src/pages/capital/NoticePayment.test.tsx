@@ -185,7 +185,7 @@ describe('a notice that the payment on record settled', () => {
   });
 });
 
-describe('payments on record that the portal could not tell apart by itself', () => {
+describe('payments on record that may be its own', () => {
   it('offers the one there is, and settles the notice by it', async () => {
     const both = payment({
       cashFlows: [
@@ -196,7 +196,7 @@ describe('payments on record that the portal could not tell apart by itself', ()
     const block = await show(open({ payments: [both] }));
     const offer = screen.getByTestId('notice-payments');
     expect(offer).toHaveTextContent(
-      'This payment of the whole amount is on record. The portal could not tell by itself whether it answers this notice.',
+      'This payment of the whole amount is on record. Is it the payment of this notice?',
     );
     expect(within(offer).getByRole('listitem')).toHaveTextContent(
       'Contribution of $1,500,000 and fee of $300,000 on Mar 24, 2025, 1 day before the due date',
@@ -225,7 +225,7 @@ describe('payments on record that the portal could not tell apart by itself', ()
     await show(open({ payments: [payment(), later] }));
     const offer = within(screen.getByTestId('notice-payments'));
     expect(screen.getByTestId('notice-payments')).toHaveTextContent(
-      'The portal could not tell by itself which of them answers this notice.',
+      'These payments of the whole amount are on record. Which of them is the payment of this notice?',
     );
     await userEvent.click(
       offer.getByRole('button', {
@@ -239,7 +239,9 @@ describe('payments on record that the portal could not tell apart by itself', ()
     const block = await show(open({ payments: [payment()] }), ['viewer']);
     const offer = screen.getByTestId('notice-payments');
     expect(within(offer).queryByRole('button')).toBeNull();
-    expect(offer).toHaveTextContent('Someone in operations can confirm it.');
+    expect(offer).toHaveTextContent(
+      'Is it the payment of this notice? Someone in operations can confirm it.',
+    );
     expect(buttons(block)).toEqual(['Draft ticket']);
   });
 
