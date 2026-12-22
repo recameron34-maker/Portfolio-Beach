@@ -1,4 +1,4 @@
-import { D } from '@pb/calc';
+import { D, isCalendarDate } from '@pb/calc';
 import type { BookSheet, BookSheetChoice } from '@pb/contracts';
 import { UNSAVED_FORMULA } from './grids.js';
 import { readBookFile } from './read-file.js';
@@ -96,7 +96,7 @@ export const drawnSheet = (name: string, lines: string): BookGrid =>
       .map((line) =>
         line.split('|').map((part) => {
           const text = part.trim().replaceAll('\\n', '\n');
-          if (/^\d{4}-\d\d-\d\d$/.test(text)) return dateCell(text);
+          if (isCalendarDate(text)) return dateCell(text);
           if (text.startsWith('=')) return errorCell(UNSAVED_FORMULA);
           if (EXCEL_ERROR.test(text)) return errorCell(text);
           return /^-?\d+(?:\.\d+)?%$/.test(text) ? shareCell(text) : text;

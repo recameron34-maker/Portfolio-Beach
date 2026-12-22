@@ -3,14 +3,15 @@ import { foldAccents } from '../linking.js';
 import { recognizeByFigure } from './by-figure.js';
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
-import { Details } from './details.js';
+import { Details, OF_THE_FIGURES } from './details.js';
 import { entrySheetsOf } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { knownHeading, readHeading } from './headings.js';
 import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
-import { BOOK_KIND_SPECS } from './kinds.js';
+import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { FileNames } from './names.js';
+import { BOOK_ANSWERS } from './questions.js';
 import { columnOf, readTable, tableNotes } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
 import { noRecordsReason, recognize } from './recognize.js';
@@ -329,9 +330,31 @@ function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: B
   return { sheet: turned.entry(sheet), rows };
 }
 
+/** What the figures have of themselves, and no other sheet gives them. */
+const isOfFigures = (field: string | null): boolean => field !== null && OF_THE_FIGURES.has(field);
+
+/**
+ * What the rows of such a sheet have that could not be read. It is said on the sheet, once and
+ * where it stands, because the row of figures it was meant for only shows a gap. What a question
+ * already says is left to the question.
+ */
+function troublesOf(name: string, { details, unlisted }: FileContext): BookFinding[] {
+  return details.rowsOf(name).flatMap(({ row, findings }) =>
+    findings.flatMap((finding): BookFinding[] => {
+      const { code, field, cell, severity } = finding;
+      const domain = field === null ? undefined : bookField('holding', field)?.domain;
+      const isAsked =
+        code === 'asked' ||
+        (code === 'unknown_term' && domain !== undefined && unlisted.asks(domain, name, row));
+      if (cell === null || code === 'missing' || isAsked || field === 'asOf') return [];
+      return [severity === 'error' ? { ...finding, severity: 'warning' } : finding];
+    }),
+  );
+}
+
 /** The entry of a sheet whose facts went to the rows of the investments they are about. */
-function asDetails(sheet: BookSheet, details: Details, hasFigures: boolean): BookSheet {
-  const { name, columns, findings, skipped, rowCount } = sheet;
+function asDetails(sheet: BookSheet, file: FileContext, hasFigures: boolean): BookSheet {
+  const { name, columns, findings, fixed, needs, skipped, rowCount } = sheet;
   if (!hasFigures)
     return {
       ...sheet,
@@ -350,20 +373,35 @@ function asDetails(sheet: BookSheet, details: Details, hasFigures: boolean): Boo
         ),
       ],
     };
-  const unmet = details.unmet(name).map(({ row, values }) => ({
+  const unmet = file.details.unmet(name).map(({ row: { row, values }, reason }) => ({
     row,
-    reason: 'No sheet of this file gives figures for this investment.',
+    reason,
     text: [values.investmentNumber ?? [], values.company ?? []].flat().join(' | '),
   }));
+  const day = columns.flatMap(({ field, letter, heading }) =>
+    field === 'asOf'
+      ? say(
+          'details_day',
+          'note',
+          `Column ${letter}, "${heading}", is not read: the figures are of the day their own sheet gives.`,
+          null,
+          `${letter}${sheet.headerRow ?? 1}`,
+        )
+      : [],
+  );
   const joined =
     'It says more about the investments whose figures stand on another sheet. What it says fills the gaps of their rows.';
   return {
     ...sheet,
     confidence: 'sure',
-    fixed: [],
-    needs: [],
+    columns: columns.map((column) =>
+      column.field === 'asOf' ? { ...column, field: null } : column,
+    ),
+    fixed: fixed.filter(({ field }) => !isOfFigures(field)),
+    // What it lacks as a schedule is not asked. How its cells are written is, as on any sheet.
+    needs: needs.filter(({ field }) => Object.hasOwn(BOOK_ANSWERS, field)),
     skipped: [...skipped, ...unmet].sort((a, b) => a.row - b.row),
-    findings: [say('details', 'note', joined), ...findings],
+    findings: [say('details', 'note', joined), ...findings, ...day, ...troublesOf(name, file)],
     rowCount: rowCount - unmet.length,
   };
 }
@@ -402,9 +440,16 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   });
   const names = namesOf(known);
   learnIds(names, known);
+  const schedule = known.some(
+    ({ recognition: { kind, details } }) => kind === 'holding' && details !== true,
+  );
   for (const draft of drafts) {
+    const { kind = null } = draft.recognition ?? {};
     // A name alone over some figures is whose they are once another sheet lists it.
     if (draft.turned !== null) recognizeDraft(draft, contextOf(draft), names);
+    // Companies with a date they were bought say more about the investments of the schedule.
+    else if (schedule && kind === 'company' && !template)
+      recognizeDraft(draft, { ...contextOf(draft), schedule }, names);
     const table = tableOf(draft);
     if (table === null || draft.recognition === null || draft.entry !== undefined) continue;
     const byParty = draft.choice?.kind === undefined ? recognizeByParty(table, names) : null;
@@ -444,7 +489,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   const hasFigures = rows.some(({ kind }) => kind === 'holding');
   const sheets = drafts.flatMap((draft, i) => {
     const more = saysMore.get(draft);
-    if (more !== undefined) return asDetails(more, file.details, hasFigures);
+    if (more !== undefined) return asDetails(more, file, hasFigures);
     const sheet = read[i]?.sheet;
     if (sheet === undefined) return [];
     if (!template || sheet.name !== 'Control totals' || sheet.use) return sheet;

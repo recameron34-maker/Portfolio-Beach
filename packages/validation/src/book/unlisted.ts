@@ -68,6 +68,12 @@ export class Unlisted {
     met.rows.add(`${sheet}|${row}`);
   }
 
+  /** Whether what a row gives for a coded field is asked about. */
+  asks(domain: string, sheet: string, row: number): boolean {
+    const at = `${sheet}|${row}`;
+    return [...this.met.values()].some((one) => one.domain === domain && one.rows.has(at));
+  }
+
   /** The sheets with their questions: each value once, under the first sheet read that has it. */
   askUnder(sheets: readonly BookSheet[]): BookSheet[] {
     if (this.met.size === 0) return [...sheets];

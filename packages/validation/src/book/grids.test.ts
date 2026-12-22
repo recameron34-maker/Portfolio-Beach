@@ -164,7 +164,9 @@ describe('workbookGrids', () => {
     const row = await firstRow(
       '<c r="A1" t="inlineStr"><is><t>Trial Cedar</t></is></c><c r="B1"><v>3703703.6699999999</v></c>' +
         '<c r="C1"><v>1.25E+7</v></c><c r="D1" t="b"><v>1</v></c><c r="E1" t="e"><v>#DIV/0!</v></c>' +
-        '<c r="G1" t="inlineStr"><is><t xml:space="preserve">  </t></is></c><c r="H1" t="d"><v>2026-09-30T00:00:00</v></c>',
+        '<c r="G1" t="inlineStr"><is><t xml:space="preserve">  </t></is></c><c r="H1" t="d"><v>2026-09-30T00:00:00</v></c>' +
+        // No program writes a day that there is not, and a file can hold one all the same.
+        '<c r="I1" t="d"><v>2026-13-45</v></c>',
     );
     expect(row.map(plain)).toEqual([
       ['text', 'Trial Cedar'],
@@ -175,6 +177,7 @@ describe('workbookGrids', () => {
       ['empty', ''],
       ['empty', ''],
       ['date', '2026-09-30'],
+      ['text', '2026-13-45'],
     ]);
   });
 

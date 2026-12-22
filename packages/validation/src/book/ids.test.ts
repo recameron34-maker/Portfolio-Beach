@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   codesOf,
+  columnLines,
   gridOf,
   readSheets,
   rowLines,
@@ -8,6 +9,7 @@ import {
   sheetOf,
   skippedLines,
 } from './fixtures.js';
+import type { BookGrid } from './reading.js';
 
 /* Workbooks kept like a database: a record is listed once, and its ID stands for it elsewhere. */
 
@@ -294,6 +296,188 @@ describe('a sheet with more about the investments another sheet has the figures 
     ]);
     expect(sheetOf(reading, 'Positions').needs.map(({ field }) => field)).toEqual(['vehicle']);
     expect(reading.rows[0]?.values.sponsor).toBeUndefined();
+  });
+
+  /** Two investments with the figures, and what a sheet of facts says of them. */
+  const beside = (facts: BookGrid, ...headings: string[]): BookGrid[] => [
+    gridOf('Positions', [
+      ['Company', 'Vehicle', 'Cost', 'Fair Value', ...headings],
+      ...['Trial Cedar Holdings', 'Trial Oak Group'].map((name) => [
+        name,
+        'Sample Beach Co-Invest I',
+        '10000000',
+        '15000000',
+        ...headings.map(() => '2026-09-30'),
+      ]),
+    ]),
+    facts,
+  ];
+
+  it('says which of its cells it could not read, once and where they stand', () => {
+    const error = { text: '#REF!', kind: 'error', percent: false } as const;
+    const facts = gridOf('Deal Facts', [
+      ['Company', 'Vehicle', 'Entry Date', 'Ownership %', 'Sector', 'Sponsor'],
+      ['Trial Cedar Holdings', '', 'sometime in 2022', '12.5%', 'Materials', 'Example Growth'],
+      ['Trial Oak Group', '', '2023-01-15', 'about a third', '', error],
+    ]);
+    const sheet = sheetOf(readSheets(beside(facts, 'As of')), 'Deal Facts');
+    expect(saidLines(sheet)).toEqual([
+      'note: It says more about the investments whose figures stand on another sheet. What it says fills the gaps of their rows.',
+      'warning C2: "sometime in 2022" is not a date this can read. Write it as 2026-09-30 or 30 Sep 2026.',
+      'warning D3: "about a third" is not a percentage this can read. Write it as 12.5% or leave it empty.',
+      'warning F3: The cell holds #REF!, an error of the spreadsheet. Put the figure right in the file and add it again.',
+    ]);
+    // The value that is not on the list is asked for, which says it.
+    expect(sheet.needs.map(({ field }) => field)).toEqual(['sector:materials']);
+  });
+
+  it('asks how its dates and percentages are written, and takes the answers', () => {
+    const facts = gridOf('Deal Facts', [
+      ['Company', 'Vehicle', 'Entry Date', 'Ownership %', 'Sponsor'],
+      ['Trial Cedar Holdings', '', '03/04/2021', '0.12', 'Example Growth'],
+      ['Trial Oak Group', '', '05/06/2022', '0.3', 'Example Harbor'],
+    ]);
+    const asked = readSheets(beside(facts, 'As of'));
+    expect(sheetOf(asked, 'Deal Facts').needs.map(({ field }) => field)).toEqual([
+      'dateOrder',
+      'percentStyle',
+    ]);
+    expect(asked.rows.map(({ values }) => values.entryDate ?? null)).toEqual([null, null]);
+    const answered = readSheets(beside(facts, 'As of'), [
+      {
+        sheet: 'Deal Facts',
+        use: true,
+        fixed: { dateOrder: 'day first', percentStyle: 'fraction' },
+      },
+    ]);
+    expect(sheetOf(answered, 'Deal Facts').needs).toEqual([]);
+    expect(answered.rows.map(({ values }) => [values.entryDate, values.ownership])).toEqual([
+      ['2021-04-03', '0.12'],
+      ['2022-06-05', '0.3'],
+    ]);
+  });
+
+  it('gives the figures no day, from its title or from a column', () => {
+    const titled = gridOf('Deal Facts', [
+      ['Deal facts as of January 15, 2026'],
+      ['Company', 'Vehicle', 'Entry Date', 'Sponsor'],
+      ['Trial Cedar Holdings', 'Sample Beach Co-Invest I', '2021-04-03', 'Example Growth'],
+      ['Trial Oak Group', 'Sample Beach Co-Invest I', '2022-06-05', 'Example Harbor'],
+    ]);
+    const column = gridOf('Deal Facts', [
+      ['Company', 'Vehicle', 'Entry Date', 'Sponsor', 'As of'],
+      ['Trial Cedar Holdings', '', '2021-04-03', 'Example Growth', '2026-01-15'],
+      ['Trial Oak Group', '', '2022-06-05', 'Example Harbor', '2026-01-15'],
+    ]);
+    for (const facts of [titled, column]) {
+      const reading = readSheets(beside(facts));
+      expect(reading.rows.map(({ values }) => values.asOf ?? null)).toEqual([null, null]);
+      expect(sheetOf(reading, 'Positions').needs.map(({ field }) => field)).toEqual(['asOf']);
+    }
+    const sheet = sheetOf(readSheets(beside(column, 'As of')), 'Deal Facts');
+    expect(columnLines(sheet).at(-1)).toBe('E As of: none');
+    expect(saidLines(sheet).slice(1)).toEqual([
+      'note E1: Column E, "As of", is not read: the figures are of the day their own sheet gives.',
+    ]);
+  });
+
+  it('gives the figures no currency either, and holds a row it puts in doubt', () => {
+    const facts = gridOf('Deal Facts', [
+      ['Company', 'Vehicle', 'Entry Date', 'Sponsor', 'Currency'],
+      ['Trial Cedar Holdings', '', '2021-04-03', 'Example Growth', 'USD'],
+      ['Trial Oak Group', '', '2022-06-05', 'Example Harbor', 'EUR'],
+    ]);
+    const reading = readSheets(beside(facts, 'As of'));
+    expect(reading.rows.map(({ values, cells }) => [values.currency, cells.currency])).toEqual([
+      ['USD', undefined],
+      [null, undefined],
+    ]);
+    expect(codesOf(reading)).toEqual(['details', '3 currency_unsure']);
+    expect(sheetOf(reading, 'Positions').needs.map(({ field }) => field)).toEqual(['currency']);
+    const settled = readSheets(beside(facts, 'As of'), [
+      { sheet: 'Positions', use: true, fixed: { currency: 'USD' } },
+    ]);
+    expect(settled.rows.map(({ values }) => values.currency)).toEqual(['USD', 'USD']);
+    expect(codesOf(settled)).toEqual(['details']);
+  });
+
+  it('adds its note to the one a row has', () => {
+    const facts = gridOf('Deal Facts', [
+      ['Company', 'Vehicle', 'Entry Date', 'Sponsor', 'Comments'],
+      ['Trial Cedar Holdings', '', '2021-04-03', 'Example Growth', 'Observer seat on the board'],
+      ['Trial Oak Group', '', '2022-06-05', 'Example Harbor', 'Observer seat on the board'],
+    ]);
+    const reading = readSheets([
+      gridOf('Positions', [
+        ['Company', 'As of', 'Cost', 'Fair Value', 'Notes'],
+        ['Trial Cedar Holdings', '2026-09-30', '10000000', '15000000', 'Add-on closed in May'],
+        ['Trial Oak Group', '2026-09-30', '20000000', '18000000', ''],
+      ]),
+      facts,
+    ]);
+    expect(reading.rows.map(({ values, cells }) => [values.note, cells.note])).toEqual([
+      ['Add-on closed in May; Observer seat on the board', 'E2'],
+      ['Observer seat on the board', 'Deal Facts!E3'],
+    ]);
+  });
+
+  it('says from where in its titles it fills a gap', () => {
+    const facts = gridOf('Deal Facts', [
+      ['Sample Beach Co-Invest I, L.P.'],
+      ['Company', 'Entry Date', 'Deal Type', 'Sponsor'],
+      ['Trial Cedar Holdings', '2021-04-03', 'Co-Invest', 'Example Growth'],
+    ]);
+    const reading = readSheets([
+      gridOf('Positions', [
+        ['Company', 'As of', 'Cost', 'Fair Value'],
+        ['Trial Cedar Holdings', '2026-09-30', '10000000', '15000000'],
+      ]),
+      facts,
+    ]);
+    expect(reading.rows[0]?.values.vehicle).toBe('Sample Beach Co-Invest I, L.P.');
+    expect(sheetOf(reading, 'Deal Facts').fixed).toEqual([
+      { field: 'vehicle', value: 'Sample Beach Co-Invest I, L.P.', from: 'the title in A1' },
+    ]);
+  });
+
+  it('is told from a list of companies by what it says of the investment', () => {
+    const facts = gridOf('Portfolio companies', [
+      ['Company', 'Sector', 'Investment date'],
+      ['Trial Cedar Holdings', 'Software', '2021-04-03'],
+      ['Trial Oak Group', 'Healthcare', '2022-06-05'],
+    ]);
+    const reading = readSheets(beside(facts, 'As of'));
+    expect(reading.rows.map(({ kind, values }) => [kind, values.entryDate, values.sector])).toEqual(
+      [
+        ['holding', '2021-04-03', 'sector.software'],
+        ['holding', '2022-06-05', 'sector.healthcare'],
+      ],
+    );
+    // Without a schedule in the file the companies are what there is to record.
+    const alone = readSheets(facts);
+    expect(alone.rows.map(({ kind }) => kind)).toEqual(['company', 'company']);
+    expect(saidLines(sheetOf(alone))).toEqual([
+      'warning C1: Column C, "Investment date", is not read: a company has no place for it. It holds 2 cells.',
+    ]);
+  });
+
+  it('says when it could not tell which of its rows is meant', () => {
+    const facts = gridOf('Deal Facts', [
+      ['Company', 'Vehicle', 'Entry Date', 'Sponsor'],
+      ['Trial Cedar Holdings', 'Sample Beach I', '2022-03-31', 'Example Growth'],
+      ['Trial Cedar Holdings', 'Sample Beach II', '2024-03-31', 'Example Growth'],
+    ]);
+    const reading = readSheets([
+      gridOf('Positions', [
+        ['Company', 'As of', 'Cost', 'Fair Value'],
+        ['Trial Cedar Holdings', '2026-09-30', '10000000', '15000000'],
+      ]),
+      facts,
+    ]);
+    expect(skippedLines(sheetOf(reading, 'Deal Facts'))).toEqual([
+      '2: More than one row here could be of the figures for it, so none is used. Give its vehicle or its ID beside the figures.',
+      '3: More than one row here could be of the figures for it, so none is used. Give its vehicle or its ID beside the figures.',
+    ]);
   });
 
   it('can be left out by the person', () => {

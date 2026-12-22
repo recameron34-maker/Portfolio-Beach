@@ -1,3 +1,4 @@
+import { isCalendarDate } from '@pb/calc';
 import {
   WorkbookError,
   cellReference,
@@ -228,8 +229,9 @@ function workbookCell(
   if (cell?.kind === 'other') {
     if (stored === 'TRUE' || stored === 'FALSE')
       return { text: stored, kind: 'flag', percent: false };
-    if (/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(stored))
-      return { text: stored.slice(0, 10), kind: 'date', percent: false };
+    const day = stored.slice(0, 10);
+    if (isCalendarDate(day) && /^(?:T|$)/.test(stored.slice(10)))
+      return { text: day, kind: 'date', percent: false };
     if (stored.startsWith('#')) return { text: stored, kind: 'error', percent: false };
   }
   return textCell(text);

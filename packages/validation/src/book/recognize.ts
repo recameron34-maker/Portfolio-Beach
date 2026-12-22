@@ -117,6 +117,8 @@ export interface SheetContext extends TermLists {
   dates?: boolean;
   /** The figures are of funds, as the names over them or in a title tell. */
   ofFunds?: boolean;
+  /** Another sheet has the figures of investments, and this one can say more about them. */
+  schedule?: boolean;
 }
 
 /* ---- One kind at a time ---- */
@@ -952,13 +954,18 @@ const DETAILS = [
 ];
 
 /** Whether a table lists investments with facts about them and no figure at all. */
-function isDetails(holding: Try, best: Try | undefined): boolean {
+function isDetails(holding: Try, best: Try | undefined, schedule: boolean): boolean {
   if (!has(holding, 'company', 'investmentNumber') || holding.possible) return false;
   const says = DETAILS.filter((field) => has(holding, field)).length;
-  if (says < 2 || !has(holding, 'vehicle', 'dealType', 'entryDate')) return false;
+  // Beside the schedule one fact of the investment is enough: a list of companies has no place for it.
+  if (says < (schedule ? 1 : 2) || !has(holding, 'vehicle', 'dealType', 'entryDate')) return false;
+  const isPlain = holding.columns.some(
+    ({ field, strength }) => DETAILS.includes(field ?? '') && strength !== 'weak',
+  );
   // What it lacks is known: the figures and their day. Neither counts against it here.
   const score = holding.score + NOT_THERE * holding.missing.length;
-  return best === undefined || score > best.score;
+  if (best === undefined || score > best.score) return true;
+  return schedule && isPlain && best.kind === 'company' && score === best.score;
 }
 
 /** What a table adds its figures up by, when it has no line for an investment: "vehicle". */
@@ -1025,7 +1032,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   if (reason !== null && (best === undefined || best.score < NAMED_SO * 3))
     return nothing('sure', say('no_records', 'note', reason));
   const holding = tries.find(({ kind }) => kind === 'holding');
-  if (!dates && holding !== undefined && isDetails(holding, best))
+  if (!dates && holding !== undefined && isDetails(holding, best, context.schedule === true))
     return taken(holding, { confidence: 'likely', details: true });
   if (best === undefined) {
     const by = holding === undefined ? null : addedUpBy(holding);

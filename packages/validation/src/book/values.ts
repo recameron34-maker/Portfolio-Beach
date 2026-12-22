@@ -920,7 +920,7 @@ function readFlag({ text, kind }: BookCell): CellReading {
 }
 
 const LONGEST_NAME = 300;
-const LONGEST_TEXT = 4000;
+export const LONGEST_TEXT = 4000;
 
 function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
   if (kind === 'error') return errorCell(text);

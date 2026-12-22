@@ -181,7 +181,7 @@ describe('a column filled on some rows only', () => {
     expect(sheetOf(reading).needs).toEqual([]);
     const [, , last] = reading.rows;
     expect(last === undefined ? [] : saidLines(last)).toEqual([
-      'error E4: As of is missing. Cell E4 is empty.',
+      'error E4: As-of date is missing. Cell E4 is empty.',
     ]);
   });
 });

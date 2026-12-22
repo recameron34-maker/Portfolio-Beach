@@ -14,16 +14,25 @@ export interface Identity {
   vehicle: string | null;
 }
 
+/** What figures have of themselves: another sheet gives them neither their day nor their currency. */
+export const OF_THE_FIGURES: ReadonlySet<string> = new Set(['asOf', 'currency']);
+
 export interface Detail {
   sheet: string;
   row: BookReadRow;
 }
+
+const NO_FIGURES = 'No sheet of this file gives figures for this investment.';
+const UNCLEAR =
+  'More than one row here could be of the figures for it, so none is used. Give its vehicle or its ID beside the figures.';
 
 export class Details {
   private readonly rows: Detail[] = [];
   private readonly byNumber = new Map<string, Detail>();
   private readonly byCompany = new Map<string, Detail[]>();
   private readonly met = new Set<BookReadRow>();
+  /** Rows of which more than one could be of the same figures. */
+  private readonly unclear = new Set<BookReadRow>();
 
   add(sheet: string, rows: readonly BookReadRow[]): void {
     for (const row of rows) {
@@ -48,6 +57,7 @@ export class Details {
       const own = normalizeName(row.values.investmentNumber ?? '');
       return (held === '' || other === '' || held === other) && (number === '' || own === '');
     });
+    if (named.length > 1) for (const { row } of named) this.unclear.add(row);
     return named.length === 1 ? (named[0] ?? null) : null;
   }
 
@@ -56,10 +66,16 @@ export class Details {
     this.met.add(row);
   }
 
-  /** The rows of one sheet that no row of figures is for. */
-  unmet(sheet: string): BookReadRow[] {
-    return this.rows.flatMap((one) =>
-      one.sheet === sheet && !this.met.has(one.row) ? [one.row] : [],
-    );
+  /** The rows of one sheet that no row of figures took anything from, and why. */
+  unmet(sheet: string): { row: BookReadRow; reason: string }[] {
+    return this.rowsOf(sheet).flatMap((row) => {
+      if (this.met.has(row)) return [];
+      return { row, reason: this.unclear.has(row) ? UNCLEAR : NO_FIGURES };
+    });
+  }
+
+  /** The rows of one sheet. */
+  rowsOf(sheet: string): BookReadRow[] {
+    return this.rows.flatMap((one) => (one.sheet === sheet ? [one.row] : []));
   }
 }

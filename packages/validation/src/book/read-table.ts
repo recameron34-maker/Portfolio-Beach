@@ -12,6 +12,7 @@ import { normalizeName } from '../linking.js';
 import { cellsUnder, columnWords, isMoney, placeOf, readColumns, UNIT_WORDS } from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { isFundLike } from './contents.js';
+import { OF_THE_FIGURES } from './details.js';
 import type { Detail } from './details.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import { EITHER_INVESTMENT } from './headings.js';
@@ -36,7 +37,7 @@ import type { GridTable, TableColumn } from './table.js';
 import { labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { totalsOf } from './totals.js';
-import { PLAIN_STYLE, isGap, readCell } from './values.js';
+import { LONGEST_TEXT, PLAIN_STYLE, isGap, readCell } from './values.js';
 import type { CellReading, ColumnStyle, Question, Said } from './values.js';
 
 /*
@@ -445,7 +446,8 @@ class TableReader {
       hasColumn: (field) => this.fields.has(field),
       gives: (field) =>
         this.fields.has(field) ||
-        records.every((record) => (this.detailOf(record)?.row.values[field] ?? null) !== null) ||
+        (!OF_THE_FIGURES.has(field) &&
+          records.every((record) => (this.detailOf(record)?.row.values[field] ?? null) !== null)) ||
         (this.days.length > 0 && field === DAY_OF[kind]) ||
         this.given.has(field) ||
         inSections.has(field) ||
@@ -620,7 +622,7 @@ class TableReader {
       values,
       findings,
       part,
-      said: { row, amounts, column: currency },
+      said: { row, amounts, column: currency, beside: this.currencyBeside(record) },
     };
   }
 
@@ -665,22 +667,36 @@ class TableReader {
     this.input.file.details.meet(detail);
     for (const [key, value] of Object.entries(row.values)) {
       const field = bookField('holding', key);
-      if (field === undefined || value === null || key === 'note') continue;
+      if (field === undefined || value === null || OF_THE_FIGURES.has(key)) continue;
       const own = values.get(key);
       const at = row.cells[key];
-      if ((own?.value ?? null) === null)
+      const both = `${own?.value ?? ''}; ${value}`;
+      if (own === undefined || own.value === null)
         values.set(key, { field, value, cell: at === undefined ? null : `${sheet}!${at}` });
-      else if (normalizeName(own?.value ?? '') !== normalizeName(value))
+      else if (normalizeName(own.value) === normalizeName(value)) continue;
+      else if (key === 'note' && both.length <= LONGEST_TEXT)
+        values.set(key, { ...own, value: both });
+      else
         findings.push(
           say(
             'details_differ',
             'warning',
             `The sheet "${sheet}" gives another ${inSentence(field.label)} for this investment${at === undefined ? '' : ` in ${at}`}. The one on this row is kept.`,
             key,
-            own?.cell ?? null,
+            own.cell,
           ),
         );
     }
+  }
+
+  /** The currency another sheet gives the investment of a row. */
+  private currencyBeside(record: RecordRow): RowSaid['beside'] {
+    const detail = this.detailOf(record);
+    const code = detail?.row.values.currency ?? null;
+    const cell = detail?.row.cells.currency;
+    return detail === null || code === null || cell === undefined
+      ? undefined
+      : { code, sheet: detail.sheet, cell };
   }
 
   /** What a row says of the questions the whole sheet waits on. */
@@ -992,7 +1008,8 @@ class TableReader {
       const [column] = this.fields.get(key) ?? [];
       const cell = column === undefined ? null : cellAt(table, index, column.index);
       const where = cell === null ? 'Give it once for the sheet.' : `Cell ${cell} is empty.`;
-      findings.push(say('missing', 'error', `${label} is missing. ${where}`, key, cell));
+      const what = upper(inSentence(label));
+      findings.push(say('missing', 'error', `${what} is missing. ${where}`, key, cell));
       held.add(key);
     }
     for (const group of oneOf) {

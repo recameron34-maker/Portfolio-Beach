@@ -27,6 +27,8 @@ export interface RowSaid {
   amounts: readonly AmountSaid[];
   /** What the row's currency column holds: a code, or null when it is blank. Left out without a column. */
   column?: { code: string | null; cell: string } | undefined;
+  /** What another sheet says the investment is in, which its amounts here need not be. */
+  beside?: { code: string; sheet: string; cell: string } | undefined;
 }
 
 export interface CurrencyInput {
@@ -49,7 +51,7 @@ export interface CurrenciesSettled {
 }
 
 /** Where an amount's currency is said. */
-type Source = 'typed' | 'heading' | 'shown' | 'column' | 'sheet' | 'others' | 'book';
+type Source = 'typed' | 'heading' | 'shown' | 'column' | 'sheet' | 'others' | 'beside' | 'book';
 interface Statement {
   named: string;
   /** "cell E5", for the middle of a sentence. */
@@ -103,7 +105,7 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
   const codes = new Set<string>();
   const held: { row: number; why: string }[] = [];
 
-  const settled = rows.map(({ row, amounts, column }) => {
+  const settled = rows.map(({ row, amounts, column, beside }) => {
     const hold = (why: string): CurrenciesSettled['rows'][number] => {
       held.push({ row, why });
       const finding = say(
@@ -165,19 +167,26 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
     // All that say it count as its sources, or which one is named would hang on the order of the columns.
     if (said !== undefined) for (const { source } of own) sources.add(source);
     if (said !== undefined) return take(said);
-    return blank(column, take, hold);
+    return blank({ column, beside }, take, hold);
   });
 
   /** A row that says nothing of its currency, on a sheet that says nothing of it either. */
   function blank(
-    column: RowSaid['column'],
+    { column, beside }: Pick<RowSaid, 'column' | 'beside'>,
     take: (said: Statement, finding?: BookFinding) => CurrenciesSettled['rows'][number],
     hold: (why: string) => CurrenciesSettled['rows'][number],
   ): CurrenciesSettled['rows'][number] {
     const others =
       column === undefined ? elsewhere : columnCodes.length > 0 ? columnCodes : elsewhere;
     const [only] = others;
-    if (only === undefined) return take({ named: bookCurrency, where: '', source: 'book' });
+    if (only === undefined) {
+      if (beside === undefined) return take({ named: bookCurrency, where: '', source: 'book' });
+      const { code, sheet: other, cell } = beside;
+      if (agree(code, bookCurrency)) return take({ named: code, where: '', source: 'beside' });
+      return hold(
+        `cell ${cell} of the sheet "${other}" says ${code} for this investment, and nothing here says what its amounts are in`,
+      );
+    }
     if (others.length > 1) {
       const what =
         column === undefined
@@ -238,6 +247,7 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
         'currency',
       ),
     );
+  findings.push(...ownCurrencies(rows, settled));
   return {
     rows: settled,
     fixed: one === undefined ? null : { value: one, from: fromWhere(input, sources) },
@@ -247,6 +257,29 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
         : `In row ${first.row} ${first.why}.${held.length === 1 ? '' : ` The same is so in ${counted(held.length - 1, 'more row')}.`}`,
     findings,
   };
+}
+
+/** Investments another sheet has in another currency than their amounts are read in here. */
+function ownCurrencies(
+  rows: readonly RowSaid[],
+  settled: CurrenciesSettled['rows'],
+): BookFinding[] {
+  const counts = new Map<string, { own: string; code: string; sheet: string; count: number }>();
+  rows.forEach(({ beside }, i) => {
+    const code = settled[i]?.code ?? null;
+    if (beside === undefined || code === null || agree(beside.code, code)) return;
+    const { code: own, sheet } = beside;
+    const key = [own, code, sheet].join('|');
+    counts.set(key, { own, code, sheet, count: (counts.get(key)?.count ?? 0) + 1 });
+  });
+  return [...counts.values()].map(({ own, code, sheet, count }) =>
+    say(
+      'currency_own',
+      'warning',
+      `The sheet "${sheet}" says ${own} for ${counted(count, 'row')} whose amounts here are in ${code}. That is taken for the currency of the investment itself, and the amounts stay in ${code}.`,
+      'currency',
+    ),
+  );
 }
 
 /** Where the one currency of a sheet is said, the plainest place first. */
@@ -259,5 +292,7 @@ function fromWhere({ rows, sheet }: CurrencyInput, sources: ReadonlySet<Source>)
   }
   if (sources.has('typed')) return 'the signs beside the amounts';
   if (sources.has('sheet')) return sheet?.from ?? '';
+  const beside = sources.has('beside') ? rows.find((row) => row.beside !== undefined) : undefined;
+  if (beside !== undefined) return `the sheet "${beside.beside?.sheet ?? ''}"`;
   return sources.has('shown') ? 'the signs the amounts are shown with' : BOOK_CURRENCY;
 }
