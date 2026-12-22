@@ -1,4 +1,8 @@
 import { inArray, not } from 'drizzle-orm';
+import { classifyByWords } from '@pb/ai';
+import type { FileWords } from '@pb/ai';
+import { D } from '@pb/calc';
+import type { Decimal } from '@pb/calc';
 import type { BookKeepAs } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -6,12 +10,28 @@ import { foldAccents } from '@pb/validation';
 import { documentDirectory } from './link.js';
 
 /*
- * What a file without a figure is about (decision 0041, D24), as its name or the head of its first
- * page says it: the whole name of one record, never a near one. It is offered to the person who
- * keeps the file and is written only when they say so, so where the words name more than one
- * record nothing is offered. The records are those the person may open: nobody learns from a file
- * of their own that a deal behind a wall exists (SEC-5.3).
+ * What a file without a figure is and what it is about (decision 0041, D24), as its name and its
+ * first page say it. It is offered to the person who keeps the file and is written only when they
+ * say so. Rules say it and no model is asked: until somebody keeps a file it is only looked at, so
+ * it is sent nowhere, and the private portal has no model to ask.
  */
+
+/** A type that says no more than that none of the others fits: a person is asked instead. */
+const OTHER_TYPE = 'doc_type.other';
+
+/** What a file is, and its date, each with a gap where its words do not say it. */
+export function typeOf(
+  words: FileWords,
+  sureFrom: Decimal,
+): Pick<BookKeepAs, 'docType' | 'sure' | 'periodEnd'> {
+  const { docType, confidence, periodEnd } = classifyByWords(words);
+  const known = docType !== OTHER_TYPE;
+  return {
+    docType: known ? docType : null,
+    sure: known && D(confidence).gte(sureFrom),
+    periodEnd: periodEnd ?? null,
+  };
+}
 
 export type About = NonNullable<BookKeepAs['about']>;
 
@@ -61,14 +81,16 @@ function namedIn(text: string, from: Nameable, leastWords: number): About | 'sev
   return null;
 }
 
-/** The one record a file is about: by its name first, and then by the head of its first page. */
-export function aboutOf(
-  { fileName, firstPage }: { fileName: string; firstPage: string },
-  from: Nameable,
-): About | null {
+/**
+ * The one record a file is about: by its name first, and then by the head of its first page. It is
+ * the whole name of one record, never a near one, and where the words name more than one record
+ * nothing is offered. The records are those the person may open: nobody learns from a file of
+ * their own that a deal behind a wall exists (SEC-5.3).
+ */
+export function aboutOf({ fileName, pageOne }: FileWords, from: Nameable): About | null {
   // One word on a page can be any word: a name of one word counts in the name of a file only.
   const said =
-    namedIn(worded(fileName), from, 1) ?? namedIn(worded(firstPage.slice(0, HEAD)), from, 2);
+    namedIn(worded(fileName), from, 1) ?? namedIn(worded(pageOne.slice(0, HEAD)), from, 2);
   return said === 'several' ? null : said;
 }
 

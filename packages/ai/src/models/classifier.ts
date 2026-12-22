@@ -158,15 +158,19 @@ function periodEndFrom(pageOne: string, fileName: string): string | null {
   return fromName?.periodEnd ?? null;
 }
 
+/** What the rules read of a file: its name and the words of its first page. */
+export interface FileWords {
+  fileName: string;
+  pageOne: string;
+}
+
 /**
- * Classifies a model input built by buildInput. Evidence is looked for in the title block, then
- * the rest of page 1, then the file name; the best tier of each signature competes, the table
- * order breaks ties, and a document with no evidence is doc_type.other at the lowest confidence.
+ * What a document is by the words it goes by. Evidence is looked for in the title block, then the
+ * rest of page 1, then the file name; the best tier of each signature competes, the table order
+ * breaks ties, and a document with no evidence is doc_type.other at the lowest confidence. These
+ * are rules and no model: they suggest a type wherever a person confirms it (decision 0041, D24).
  */
-export function keywordClassifier(input: string): ClassifierOutput {
-  const { metadata, pages } = parseInput(input);
-  const fileName = metadata.file_name ?? '';
-  const pageOne = pages[0] ?? '';
+export function classifyByWords({ fileName, pageOne }: FileWords): ClassifierOutput {
   const lines = pageOne.split('\n').filter((line) => line.trim() !== '');
   const title = lines.slice(0, TITLE_LINES).join('\n').toLowerCase();
   const body = lines.slice(TITLE_LINES).join('\n').toLowerCase();
@@ -203,4 +207,10 @@ export function keywordClassifier(input: string): ClassifierOutput {
   const fromName = parseDocumentFileName(fileName);
   if (fromName !== null) output.sponsorFundName = fromName.sponsorFundName;
   return classifierOutputSchema.parse(output);
+}
+
+/** The prototype model: the same rules, over a model input built by buildInput. */
+export function keywordClassifier(input: string): ClassifierOutput {
+  const { metadata, pages } = parseInput(input);
+  return classifyByWords({ fileName: metadata.file_name ?? '', pageOne: pages[0] ?? '' });
 }

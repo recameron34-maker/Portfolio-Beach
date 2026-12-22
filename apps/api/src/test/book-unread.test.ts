@@ -231,29 +231,26 @@ describe('files without a figure (decision 0041, D24)', () => {
     });
   });
 
-  it('asks the model once about a file that is read again, and not at all when it is off', async () => {
+  it('is told by rules: a file that is only looked at is sent to no model', async () => {
     const asked = vi.spyOn(h.runtime.adapters.ai, 'complete');
-    const bytes = paper('Side letter', 'Asked about once');
-    const first = await read('deal.one', 'Agreement.pdf', bytes);
-    expect(first.keepAs).toMatchObject({ docType: 'doc_type.side_letter', sure: true });
-    expect(await read('deal.one', 'Agreement.pdf', bytes)).toEqual(first);
-    expect(asked).toHaveBeenCalledTimes(1);
-    const turn = async (enabled: boolean): Promise<void> => {
-      await h
-        .http()
-        .patch('/api/v1/flags/ai.classifier')
-        .set('authorization', h.as('platform_admin'))
-        .send({ enabled, reason: 'test' })
-        .expect(200);
-    };
-    await turn(false);
-    try {
-      const { keepAs } = await read('deal.one', 'Other.pdf', bytes);
-      expect(keepAs).toMatchObject({ docType: null, sure: false });
-      expect(asked).toHaveBeenCalledTimes(1);
-    } finally {
-      await turn(true);
-    }
+    const { keepAs } = await read('deal.one', 'Agreement.pdf', paper('Side letter', 'Looked at'));
+    expect(keepAs).toMatchObject({ docType: 'doc_type.side_letter', sure: true });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('says what it is by the first page with words, when a picture stands before it', async () => {
+    const bytes = writePdf({
+      pages: [
+        { items: [] },
+        {
+          items: [
+            { kind: 'text', text: 'Side letter', x: 72, y: 720, size: 10, font: 'Helvetica' },
+          ],
+        },
+      ],
+    });
+    const { keepAs } = await read('deal.one', 'Scanned cover.pdf', bytes);
+    expect(keepAs).toMatchObject({ docType: 'doc_type.side_letter', sure: true });
   });
 
   it('is read for its type when it is added by hand, a Word file and a deck by their first words', async () => {

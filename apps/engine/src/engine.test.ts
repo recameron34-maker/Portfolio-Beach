@@ -1,8 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@pb/api/dist/common/logging.js';
-import { ROUTES, noteVersionList, problemDetails, sponsorInteraction } from '@pb/contracts';
+import {
+  ROUTES,
+  bookReading,
+  noteVersionList,
+  problemDetails,
+  sponsorInteraction,
+} from '@pb/contracts';
 import { loadMigrations } from '@pb/db';
 import type { DbHandle, SyntheticDataset } from '@pb/db';
+import { writePdf } from '@pb/pdf';
 import { generateDataset } from '@pb/synthetic';
 import { openBook, readBook } from './book-file.js';
 import type { FilePort } from './connections.js';
@@ -144,6 +151,28 @@ describe('the engine', () => {
       expect(ready.status).toBe('ok');
       expect(ready.checks['mail.not_connected']?.detail).toBe('Not connected: mailbox');
       expect(ready.checks['reader.not_connected']?.detail).toBe('Not connected: reader');
+    });
+
+    it('says what a paper without figures is, with no model to ask', async () => {
+      const line = (text: string, y: number) =>
+        ({ kind: 'text', text, x: 72, y, size: 10, font: 'Helvetica' }) as const;
+      const read = async (fileName: string, ...lines: string[]) => {
+        const items = lines.map((text, at) => line(text, 720 - at * 18));
+        const contentBase64 = Buffer.from(writePdf({ pages: [{ items }] })).toString('base64');
+        const answer = await ask(sending(engine), 'seat', 'POST', '/api/v1/book/readings', 200, {
+          fileName,
+          contentBase64,
+        });
+        return bookReading.parse(answer.json()).keepAs;
+      };
+      expect(await read('Scan 7.pdf', 'Side letter', 'Between the partners')).toMatchObject({
+        docType: 'doc_type.side_letter',
+        sure: true,
+      });
+      expect(await read('IC memo final.pdf')).toMatchObject({
+        docType: 'doc_type.investment_memo',
+        sure: false,
+      });
     });
   });
 

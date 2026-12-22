@@ -81,7 +81,7 @@ import {
   toSummary,
 } from './rows.js';
 import { classifierThresholdOf, documentSettingsOf } from './settings.js';
-import { aboutOf, nameable } from './suggest.js';
+import { aboutOf, nameable, typeOf } from './suggest.js';
 import type { DocumentDefinitions } from '@pb/contracts';
 
 /*
@@ -104,7 +104,7 @@ import type { DocumentDefinitions } from '@pb/contracts';
  * (DOC-READ-01). A document a person adds by hand (add) is kept in the same store and goes the
  * same way, except that a person who says what it is settles it: the model is then not asked. Of
  * a Word or PowerPoint file only the words it opens with are read. A file no figure was found in
- * on "Add files" is offered to be kept (keepAs), with what the same model and its name say of it.
+ * on "Add files" is offered to be kept (keepAs), with what its first page and its name say of it.
  * Every state change goes through documentClassificationMachine; a new
  * document is written as the system actor inside the caller's transaction (migration 0011: walled
  * positions get their documents) and the caller's audit event records each change. Everything a
@@ -139,19 +139,13 @@ type IndexOutcome =
       reason: string | null;
     };
 
-/** What the classifier is asked about. */
-interface Asked {
+/** A document the classifier is asked about. */
+interface Classifiable {
+  id: string;
   fileName: string;
+  fromName: DocumentFileName | null;
   contentHash: string;
   pageCount: number;
-  /** The text of each page, the first of them first. */
-  pages: readonly string[];
-}
-
-/** A document the classifier is asked about. */
-interface Classifiable extends Asked {
-  id: string;
-  fromName: DocumentFileName | null;
   /** It belongs to a deal, and stays there: its words say what it is, not whose it is. */
   ofDeal: boolean;
 }
@@ -163,14 +157,6 @@ export interface UnreadFile {
   contentHash: string;
   pages: readonly string[];
 }
-
-/** What the classifier said of a file, as it is offered to a person. */
-type Said = Pick<BookKeepAs, 'docType' | 'sure' | 'periodEnd'>;
-const NOTHING_SAID: Said = { docType: null, sure: false, periodEnd: null };
-/** A type that says no more than that none of the others fits: a person is asked instead. */
-const OTHER_TYPE = 'doc_type.other';
-/** The files whose answer is remembered; a list of files held on a page is far below it. */
-const REMEMBERED = 200;
 
 /** What a person says a document is, its type among it: that settles it. */
 type SaidType = DocumentFacts & { docType: string };
@@ -406,12 +392,6 @@ async function opensPosition(tx: Tx, investmentId: string): Promise<boolean> {
 
 @Injectable()
 export class DocumentsService {
-  /**
-   * What was said of files read lately, by content and name: a file held on a page is read again
-   * with every change of the book, and a model is asked about it once.
-   */
-  private readonly said = new Map<string, Said>();
-
   constructor(
     private readonly db: DbService,
     private readonly flags: FlagsService,
@@ -605,9 +585,9 @@ export class DocumentsService {
         fromName,
         contentHash: row.contentHash,
         pageCount: pages.length,
-        pages,
         ofDeal: (row.opportunityId ?? null) !== null,
       },
+      pages,
       reading,
     );
   }
@@ -636,22 +616,29 @@ export class DocumentsService {
   }
 
   /**
-   * One model call over the redacted pages. The input is the shared frame of @pb/ai (metadata,
-   * then the pages as data); the log line carries ids, token counts, latency and redaction counts
-   * only. A call that fails is answered with why, in words that name nothing.
+   * One model call over the redacted pages, then the links and the transition: autoClassify at
+   * or above the threshold, flagForReview below it, when the call fails (the row then keeps
+   * the links its file name resolved) or when a statement names a position that did not link
+   * (the reason is kept in the evidence, never a name). The input is the shared frame of @pb/ai
+   * (metadata, then the pages as data); the log line carries ids, token counts, latency and
+   * redaction counts only.
    */
-  private async ask(
-    file: Asked,
-    documentId: string | null,
-  ): Promise<ClassifierOutput | { failure: string }> {
-    const { pages, counts: redactions } = redactPages(file.pages);
+  private async classify(
+    stx: Tx,
+    row: Classifiable,
+    pageTexts: readonly string[],
+    { directory, threshold, now }: Reading,
+  ): Promise<IndexOutcome> {
+    const { pages, counts: redactions } = redactPages(pageTexts);
     const ref = promptRef('document_classifier');
+    let output: ClassifierOutput | null = null;
+    let failure = 'classifier call failed';
     try {
       const input = buildInput({
         metadata: {
-          file_name: file.fileName,
-          content_hash: file.contentHash,
-          page_count: file.pageCount,
+          file_name: row.fileName,
+          content_hash: row.contentHash,
+          page_count: row.pageCount,
         },
         pages,
       });
@@ -667,48 +654,29 @@ export class DocumentsService {
           tokens_in: res.tokensIn,
           tokens_out: res.tokensOut,
           latency_ms: res.latencyMs,
-          document_id: documentId,
+          document_id: row.id,
           redactions,
         },
         'classifier call',
       );
-      return res.output;
+      output = res.output;
     } catch (error) {
+      if (error instanceof AiError) failure = `classifier input refused (${error.code})`;
       this.logger.warn(
         {
           prompt_id: ref.promptId,
           prompt_version: ref.promptVersion,
-          document_id: documentId,
+          document_id: row.id,
           err:
             error instanceof Error ? { name: error.name, message: error.message } : String(error),
         },
         'classifier call failed',
       );
-      return {
-        failure:
-          error instanceof AiError
-            ? `classifier input refused (${error.code})`
-            : 'classifier call failed',
-      };
     }
-  }
-
-  /**
-   * What the classifier says a document is, then the links and the transition: autoClassify at or
-   * above the threshold, flagForReview below it, when the call fails (the row then keeps the links
-   * its file name resolved) or when a statement names a position that did not link (the reason is
-   * kept in the evidence, never a name).
-   */
-  private async classify(
-    stx: Tx,
-    row: Classifiable,
-    { directory, threshold, now }: Reading,
-  ): Promise<IndexOutcome> {
-    const output = await this.ask(row, row.id);
-    if ('failure' in output)
-      return this.leaveForReview(stx, row.id, output.failure, {
-        candidates: [{ reason: output.failure }],
-        reason: output.failure,
+    if (output === null)
+      return this.leaveForReview(stx, row.id, failure, {
+        candidates: [{ reason: failure }],
+        reason: failure,
       });
 
     const { fromName } = row;
@@ -795,38 +763,18 @@ export class DocumentsService {
     file: UnreadFile,
   ): Promise<BookKeepAs | null> {
     if ((await whyNotKept(file.fileName, file.bytes)) !== null) return null;
-    const said = await this.whatItSays(file);
+    const words = {
+      fileName: file.fileName,
+      pageOne: file.pages.find((page) => page.trim() !== '') ?? '',
+    };
     return this.db.run(principal, requestId, async (tx) => {
       const kept = await originalOf(tx, file.contentHash);
-      const firstPage = file.pages.find((page) => page.trim() !== '') ?? '';
       return {
-        ...said,
-        about: aboutOf({ fileName: file.fileName, firstPage }, await nameable(tx)),
+        ...typeOf(words, classifierThresholdOf(this.definitions)),
+        about: aboutOf(words, await nameable(tx)),
         document: kept === null ? null : { id: kept.id, title: kept.title },
       };
     });
-  }
-
-  /** The type and the period the classifier reads in a file, each with a gap where it says nothing. */
-  private async whatItSays({ fileName, contentHash, pages }: UnreadFile): Promise<Said> {
-    if (!(await this.flags.isEnabled(CLASSIFIER_SWITCH))) return NOTHING_SAID;
-    const key = `${contentHash}\n${fileName}`;
-    const before = this.said.get(key);
-    if (before !== undefined) return before;
-    // A file without a page is asked about by its name.
-    const asked = { fileName, contentHash, pageCount: pages.length };
-    const output = await this.ask({ ...asked, pages: pages.length === 0 ? [''] : pages }, null);
-    if ('failure' in output) return NOTHING_SAID;
-    const known = output.docType !== OTHER_TYPE;
-    const said: Said = {
-      docType: known ? output.docType : null,
-      sure: known && D(output.confidence).gte(classifierThresholdOf(this.definitions)),
-      periodEnd: output.periodEnd ?? null,
-    };
-    const [oldest] = this.said.keys();
-    if (this.said.size >= REMEMBERED && oldest !== undefined) this.said.delete(oldest);
-    this.said.set(key, said);
-    return said;
   }
 
   /**

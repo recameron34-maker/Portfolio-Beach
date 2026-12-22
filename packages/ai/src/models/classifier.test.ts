@@ -4,6 +4,7 @@ import { isDocTypeCode } from '../taxonomy.js';
 import {
   CLASSIFIER_CONFIDENCE,
   DOC_TYPE_SIGNATURES,
+  classifyByWords,
   keywordClassifier,
   parseDocumentFileName,
 } from './classifier.js';
@@ -107,6 +108,19 @@ describe('keywordClassifier (docs/04 M3 prototype model)', () => {
         ]),
       ).docType,
     ).toBe('doc_type.quarterly_financials');
+  });
+
+  it('goes by rules that can be asked without a model, from a name and a first page', () => {
+    const fileName = '2025-06-30 Harbor Growth Fund III - Quarterly financials.pdf';
+    const pageOne = 'Side letter\nHarbor Growth Fund III\nAs of July 1, 2025';
+    expect(classifyByWords({ fileName, pageOne })).toEqual(
+      keywordClassifier(input(fileName, [pageOne, 'Quarterly report'])),
+    );
+    expect(classifyByWords({ fileName: 'Scan 3.pdf', pageOne: '' })).toEqual({
+      docType: 'doc_type.other',
+      confidence: CLASSIFIER_CONFIDENCE.none,
+      evidence: [],
+    });
   });
 
   it('looks for a phrase as words of its own, and for strokes in a name as the spaces they stand for', () => {

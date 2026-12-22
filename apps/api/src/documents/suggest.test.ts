@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { aboutOf } from './suggest.js';
+import { D } from '@pb/calc';
+import { aboutOf, typeOf } from './suggest.js';
 import type { Nameable, Named } from './suggest.js';
 
-/* What a file without a figure is about, told by whole names alone (decision 0041, D24). */
+/*
+ * What a file without a figure is, by the words it goes by, and what it is about, told by whole
+ * names alone (decision 0041, D24).
+ */
 
 const named = (kind: Named['about']['kind'], id: string, ...names: string[]): Named => ({
   about: { kind, id, name: names[0]! },
@@ -25,8 +29,38 @@ const from: Nameable = {
   ],
   guarded: ['Trial Cedar Holdings North'],
 };
-const about = (fileName: string, firstPage = ''): string | null =>
-  aboutOf({ fileName, firstPage }, from)?.id ?? null;
+const about = (fileName: string, pageOne = ''): string | null =>
+  aboutOf({ fileName, pageOne }, from)?.id ?? null;
+
+describe('what a file is', () => {
+  const what = (fileName: string, pageOne = '') => typeOf({ fileName, pageOne }, D('0.85'));
+
+  it('is sure from its page, and to be checked when its name alone says it', () => {
+    expect(what('Scan 3.pdf', 'Side letter\nBetween the partners')).toEqual({
+      docType: 'doc_type.side_letter',
+      sure: true,
+      periodEnd: null,
+    });
+    expect(what('Trial Cedar side letter.pdf')).toMatchObject({
+      docType: 'doc_type.side_letter',
+      sure: false,
+    });
+  });
+
+  it('is asked for when nothing says it, and never said to be another sort', () => {
+    expect(what('Scan 3.pdf', 'Boards of cedar and oak')).toEqual({
+      docType: null,
+      sure: false,
+      periodEnd: null,
+    });
+  });
+
+  it('has the date its page gives', () => {
+    expect(what('Q2.pdf', 'Quarterly letter\nFor the quarter ended June 30, 2026').periodEnd).toBe(
+      '2026-06-30',
+    );
+  });
+});
 
 describe('what a file is about', () => {
   it('is the record its name says in full, however it is written', () => {
