@@ -1414,6 +1414,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       counts: reading.counts,
       findings: reading.findings,
       duplicate: false,
+      // A paper is kept as the document it is; a workbook is not.
+      ...(reading.fileName.endsWith('.pdf') ? { documentId: newId() } : {}),
     };
     refresh(file);
     files.set(source === 'book' ? key : file.id, file);

@@ -12,6 +12,7 @@ import { EmptyLine, Notice, PageHeader, PageSkeleton } from '../../components/ui
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { rolesLabel } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { FileActions } from '../documents/FileActions.js';
 import { dayOf } from '../intake/intake.js';
 import { bookFileQuery, takenInQuery, useFileCommand, wantsReason, whyNotDone } from './api.js';
 import { arriveWith, useArrival } from './arrival.js';
@@ -399,7 +400,28 @@ function TakenInFile({
             : [{ label: 'Add files', to: '/data/add' }]
         }
         title={<span className="pb-book-title">{file.fileName}</span>}
-        meta={fileSentence(file)}
+        meta={
+          file.documentId === undefined ? (
+            fileSentence(file)
+          ) : (
+            <>
+              {fileSentence(file)}{' '}
+              <Link to="/documents/$id" params={{ id: file.documentId }}>
+                Kept among the documents
+              </Link>
+            </>
+          )
+        }
+        actions={
+          file.documentId === undefined ? undefined : (
+            <FileActions
+              id={file.documentId}
+              fileName={file.fileName}
+              pdf={isPaper(file)}
+              log={log}
+            />
+          )
+        }
       />
       <FileCommands file={file} roles={roles} onDone={onDone} onFailed={onFailed} />
       <ActionStatus latest={log.latest} testId={STATUS_ID} id={STATUS_ID} />

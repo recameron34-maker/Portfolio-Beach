@@ -104,6 +104,30 @@ describe('A file taken in', () => {
     expect(screen.getByTestId('left-out')).toHaveTextContent('Other figures');
   });
 
+  it('opens the paper its figures were read from, and leads to it among the documents', async () => {
+    const { documentId } = await open(STAND_IN_FILES.statement);
+    expect(documentId).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Kept among the documents' })).toHaveAttribute(
+      'href',
+      `/documents/${documentId}`,
+    );
+    const location = { replace: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue({ document: { body: {} }, location } as never);
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:paper');
+    api.once(new RegExp(`/api/v1/documents/${documentId}/file$`), () => ({
+      status: 200,
+      body: 'the paper',
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Open the file' }));
+    await waitFor(() => expect(location.replace).toHaveBeenCalledWith('blob:paper'));
+  });
+
+  it('has no paper to open for a workbook, which is not kept as one', async () => {
+    await open(STAND_IN_FILES.holdings);
+    expect(screen.queryByRole('button', { name: 'Open the file' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Kept among the documents' })).toBeNull();
+  });
+
   it('turns rows down only with a reason', async () => {
     const file = await open(STAND_IN_FILES.holdings, { first: approveAll });
     const flagged = file.rows.filter((row) => row.status === 'flagged').map((row) => row.id);

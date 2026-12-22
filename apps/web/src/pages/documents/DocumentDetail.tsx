@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
-import { ArrowDownload16Regular, Open16Regular } from '@fluentui/react-icons';
 import type { DocumentDetail, DocumentPages } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
@@ -11,7 +10,6 @@ import { describeActionError, useClassifyDocument } from '../../app/mutations.js
 import {
   documentPagesQuery,
   documentQuery,
-  fetchDocumentFile,
   investmentsQuery,
   meQuery,
   sponsorQuery,
@@ -34,7 +32,6 @@ import {
   SimulatedBadge,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
-import { downloadBytes, downloadStartedWords, showPdf, tabFor } from '../../lib/download.js';
 import { formatDate, MISSING, plural } from '../../lib/format.js';
 import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
@@ -63,6 +60,7 @@ import {
   whyAskedLine,
 } from './documents.js';
 import type { ClassifyForm } from './documents.js';
+import { FileActions } from './FileActions.js';
 import './documents.css';
 
 /** The candidate the API writes for the classifier's own suggestion: "classifier suggestion: <code>". */
@@ -118,53 +116,6 @@ function Links({ doc }: { doc: DocumentDetail }): ReactNode {
         </Link>
       )}
     </span>
-  );
-}
-
-/**
- * The document as it was kept: a PDF opens in a tab of its own, and any file can be saved. The
- * file is asked for on each press, so that each reading of it is on the audit trail.
- */
-function FileActions({ doc, log }: { doc: DocumentDetail; log: ActionLog }): ReactNode {
-  const read = useMutation({
-    mutationFn: (_tab: Window | null) => fetchDocumentFile(doc.id),
-    onSuccess: ({ bytes, mediaType }, tab) => {
-      if (tab !== null) {
-        showPdf(tab, bytes);
-        return;
-      }
-      downloadBytes(doc.fileName, bytes, mediaType);
-      log.record('good', downloadStartedWords(doc.fileName));
-    },
-    onError: (error, tab) => {
-      tab?.close();
-      log.record('bad', `${doc.fileName}: ${describeActionError(error)}`);
-    },
-  });
-  return (
-    <>
-      {isPdf(doc) ? (
-        <Button
-          size="small"
-          appearance="primary"
-          icon={<Open16Regular />}
-          disabledFocusable={read.isPending}
-          // Where the browser opens no tab, the file is saved instead.
-          onClick={() => read.mutate(tabFor(doc.fileName))}
-        >
-          Open the file
-        </Button>
-      ) : null}
-      <Button
-        size="small"
-        appearance={isPdf(doc) ? 'outline' : 'primary'}
-        icon={<ArrowDownload16Regular />}
-        disabledFocusable={read.isPending}
-        onClick={() => read.mutate(null)}
-      >
-        Download
-      </Button>
-    </>
   );
 }
 
@@ -605,7 +556,7 @@ function DocumentBody({
             <Links doc={doc} />
           </span>
         }
-        actions={<FileActions doc={doc} log={log} />}
+        actions={<FileActions id={doc.id} fileName={doc.fileName} pdf={isPdf(doc)} log={log} />}
         testId="document-banner"
       />
       <ActionStatus latest={log.latest} testId="document-action-status" />
