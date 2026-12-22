@@ -9,12 +9,17 @@ import type { ReaderSees } from './record.js';
 
 /* Rows held against the record as it is in this transaction: read, staged and approved the same way. */
 
-export interface Compared {
-  rows: readonly RowInput[];
-  names: readonly BookNameChoice[];
+/** What every comparison is made with, beside the rows. */
+export interface Against {
   sees: ReaderSees;
   currency: string;
   today: string;
+  quarterTolerance: number;
+}
+
+export interface Compared extends Against {
+  rows: readonly RowInput[];
+  names: readonly BookNameChoice[];
   /** The rows being approved, by number; every row counts when left out. */
   taking?: ReadonlySet<number>;
 }

@@ -13,16 +13,14 @@ import type {
   BookRecordList,
   BookSheet,
   BookUploadBody,
-  BookValues,
   IntakeFile,
   StagingState,
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { emptyCounts, fileStatusOf } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
-import { attempt, stagingMachine } from '@pb/workflows';
-import { ProblemError, workflowProblem } from '../common/problem.js';
+import { updateEach } from '../common/batch.js';
+import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import { ADAPTERS, BOOK_READER, DEFINITIONS } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
@@ -31,15 +29,17 @@ import type { AuditWriter } from '../db/db.service.js';
 import {
   NOT_FOUND,
   contentHashOf,
-  countsByFile,
   importLabel,
   receiveFile,
   writeStaged,
 } from '../intake/stage.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { ComparedAgain, approveRows, choicesOf, inputOf, stillSpeaks } from './approve.js';
+import { refreshStatus, rejectRows, rowsFor } from './commands.js';
 import { compareRows } from './compare.js';
+import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
+import { rowOfForm, toCorrect } from './form.js';
 import type { PlannedRow } from './model.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, fileProblem } from './reader.js';
@@ -49,7 +49,7 @@ import type { ReaderSees } from './record.js';
 import { loadRecordOf, loadRecords } from './records.js';
 import type { RecordPage } from './records.js';
 import { bookSettingsOf } from './settings.js';
-import type { BookSettings } from './settings.js';
+import type { BookDefinitions, BookSettings } from './settings.js';
 import {
   countEffects,
   formName,
@@ -62,7 +62,6 @@ import {
   statusOf,
 } from './staged.js';
 import type { LoadedBookFile, StagedBookRow } from './staged.js';
-import { updateEach } from './work.js';
 import { checkValues, missingFrom } from './values.js';
 
 /*
@@ -98,7 +97,7 @@ export class BookService {
   constructor(
     private readonly db: DbService,
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
-    @Inject(DEFINITIONS) private readonly definitions: { book?: unknown },
+    @Inject(DEFINITIONS) private readonly definitions: BookDefinitions,
     @Inject(BOOK_READER) private readonly reader: BookFileReader,
     private readonly suggestions: SuggestionDerivationService,
   ) {}
@@ -113,8 +112,9 @@ export class BookService {
   }
 
   /** What every comparison is made with, beside the rows. */
-  private against(sees: ReaderSees): { sees: ReaderSees; currency: string; today: string } {
-    return { sees, currency: this.settings().currency, today: this.adapters.clock.today() };
+  private against(sees: ReaderSees): Against {
+    const { currency, quarterTolerance } = this.settings();
+    return { sees, currency, quarterTolerance, today: this.adapters.clock.today() };
   }
 
   private known(principal: Principal, requestId: string): Promise<Known> {
@@ -297,7 +297,7 @@ export class BookService {
         const rows =
           body.command === 'approve'
             ? await this.approve(tx, audit, principal, loaded, body, at)
-            : await reject(tx, principal, loaded, body, at);
+            : await rejectRows(tx, principal, loaded.rows, body, at);
         if (rows > 0) await refreshStatus(tx, principal, fileId);
         await audit({
           action: `intake.${body.command}`,
@@ -326,23 +326,22 @@ export class BookService {
     const taking = rowsFor(
       loaded.rows,
       body.rowIds,
-      ['validated', 'flagged'],
       (row) =>
         // "All" is every row that waits for this person: a locked value waits for an approver.
         row.status === 'validated' && (approver || !row.payload.needsApprover),
     );
     if (taking.length === 0) return 0;
-    const { id, fileName } = loaded.book;
+    const { file } = loaded.header;
     await approveRows(tx, audit, {
       principal,
-      file: { id, fileName },
-      every: await loadEveryRow(tx, id),
+      file,
+      every: await loadEveryRow(tx, file.id),
       taking,
-      reason: body.reason ?? importLabel(loaded.header.file),
+      reason: body.reason ?? importLabel(file),
       given: body.reason ?? null,
       at,
       suggestions: this.suggestions,
-      ...this.against(await whatReaderSees(tx)),
+      against: this.against(await whatReaderSees(tx)),
     });
     return taking.length;
   }
@@ -395,14 +394,6 @@ export class BookService {
       const held = recordId === undefined ? null : await loadRecordOf(tx, kind, recordId, lists);
       if (recordId !== undefined && held === null)
         throw new ProblemError(404, 'not-found', NO_RECORD);
-      const given = Object.keys(body.values);
-      const checked = checkValues(kind, body.values, lists);
-      // What a form leaves out stays as the record has it, so it need not send what does not change.
-      const values: BookValues = {
-        ...(held === null ? checked.values : held.values),
-        ...Object.fromEntries(given.map((key) => [key, checked.values[key] ?? null])),
-      };
-      const findings = [...checked.findings, ...missingFrom(kind, values, checked.findings)];
       const against = this.against(await whatReaderSees(tx));
       const names = body.names ?? [];
       const form = formName(kind);
@@ -414,10 +405,8 @@ export class BookService {
             row: 1,
             kind,
             recordId: recordId ?? null,
-            given: new Set(given),
-            values,
             cells: {},
-            findings,
+            ...rowOfForm({ kind, sent: body.values, held: held?.values ?? null }, lists),
           },
         ],
         names,
@@ -436,12 +425,12 @@ export class BookService {
           file: staged.file,
           every: [staged.row],
           taking: [staged.row],
-          reason: body.reason ?? importLabel({ source: 'entry', fileName }),
+          reason: body.reason ?? importLabel(staged.file),
           given: body.reason ?? null,
           at: new Date(this.adapters.clock.now()),
           suggestions: this.suggestions,
           planned,
-          ...against,
+          against,
         });
         await refreshStatus(tx, principal, id);
       }
@@ -464,7 +453,7 @@ export class BookService {
     planned: Planned,
     names: BookEntryBody['names'] & object,
     fileName: string,
-  ): Promise<{ file: { id: string; fileName: string }; row: StagedBookRow }> {
+  ): Promise<{ file: { id: string; source: 'entry'; fileName: string }; row: StagedBookRow }> {
     const id = randomUUID();
     const [staged] = stagedRows(id, [row], names);
     if (staged === undefined) throw new Error('the form was not staged');
@@ -486,7 +475,7 @@ export class BookService {
     const every = await loadEveryRow(tx, id);
     const only = every[0];
     if (only === undefined) throw new Error('the form was not staged');
-    return { file: { id, fileName }, row: only };
+    return { file: { id, source: 'entry', fileName }, row: only };
   }
 
   /** What is on record of a kind, as the forms show it. */
@@ -535,101 +524,4 @@ async function takenInBefore(tx: Tx, fileHash: string): Promise<string | null> {
     .orderBy(desc(f.receivedAt), desc(f.id))
     .limit(1);
   return found[0]?.id ?? null;
-}
-
-/**
- * The rows a command is for: the ones named, each a row of this file the person sees that has not
- * been decided on, or every row that waits for them. A row they do not see is refused like one of
- * another file.
- */
-function rowsFor(
-  rows: readonly StagedBookRow[],
-  rowIds: readonly string[] | undefined,
-  waiting: readonly StagingState[],
-  waitsForThem: (row: StagedBookRow) => boolean,
-): StagedBookRow[] {
-  if (rowIds === undefined) return rows.filter(waitsForThem);
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  return [...new Set(rowIds)].map((id) => {
-    const row = byId.get(id);
-    if (row === undefined || !waiting.includes(row.status))
-      throw new ProblemError(400, 'validation', 'Invalid rowIds', [
-        {
-          path: 'rowIds',
-          message: 'Every row must belong to this file and still wait for a decision',
-        },
-      ]);
-    return row;
-  });
-}
-
-async function reject(
-  tx: Tx,
-  principal: Principal,
-  loaded: LoadedBookFile,
-  body: BookCommandBody,
-  at: Date,
-): Promise<number> {
-  const waiting: StagingState[] = ['validated', 'flagged'];
-  const decide = (status: StagingState) =>
-    attempt(stagingMachine, status, 'reject', {
-      actorId: principal.userId,
-      actorRoles: principal.roles,
-      ...(body.reason === undefined ? {} : { reason: body.reason }),
-      record: {},
-    });
-  const rows = rowsFor(loaded.rows, body.rowIds, waiting, (row) => {
-    const decided = waiting.includes(row.status) ? decide(row.status) : null;
-    // A row this role does not decide on is left; a reason that is missing is said below.
-    return decided !== null && (decided.ok || decided.code === 'precondition');
-  });
-  for (const status of new Set(rows.map((row) => row.status))) {
-    const decided = decide(status);
-    if (!decided.ok) throw workflowProblem(decided);
-  }
-  const { userId } = principal;
-  const written = await systemStep(tx, principal, () =>
-    updateEach(
-      tx,
-      (list) => sql`
-        update stg.intake_row r
-           set status = 'rejected', decision = ${body.reason ?? null}, reviewer_id = ${userId}::uuid,
-               decided_at = ${at.toISOString()}::timestamptz
-          from jsonb_to_recordset(${list}) as x(id uuid)
-         where r.id = x.id and r.status in ('validated', 'flagged')
-        returning r.id`,
-      rows.map(({ id }) => ({ id })),
-    ),
-  );
-  if (written !== rows.length)
-    throw new ProblemError(
-      409,
-      'conflict',
-      'Someone else approved or rejected one of these rows first. Open the file again.',
-    );
-  return rows.length;
-}
-
-/** The status of the file from its rows, as every intake derives it. */
-async function refreshStatus(tx: Tx, principal: Principal, fileId: string): Promise<void> {
-  const counts = (await countsByFile(tx, [fileId])).get(fileId) ?? emptyCounts();
-  await systemStep(tx, principal, async () => {
-    await tx
-      .update(schema.intakeFile)
-      .set({ status: fileStatusOf(counts) })
-      .where(eq(schema.intakeFile.id, fileId));
-  });
-}
-
-/** What a form has to have corrected, each beside its field. Nothing of it was kept. */
-function toCorrect(findings: readonly BookFinding[]): ProblemError {
-  const errors = findings
-    .filter((f) => f.severity === 'error')
-    .map((f) => ({ path: f.field === null ? 'values' : `values.${f.field}`, message: f.message }));
-  return new ProblemError(
-    400,
-    'validation',
-    errors.length === 1 ? errors[0]?.message : 'Some of what was entered needs another look.',
-    errors,
-  );
 }

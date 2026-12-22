@@ -2,20 +2,22 @@ import { eq } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { inChunks } from '../common/batch.js';
 import { canonicalName } from '../pipeline/convert.js';
 import { openOpportunities } from '../pipeline/open.js';
 import type { AliasWrite, Facts, Party, PartyKind, Text } from './model.js';
-import { asNew, inChunks, notWritten } from './work.js';
+import { asNew, notWritten } from './work.js';
 import type { ApprovedRow, NewFact, Work } from './work.js';
 
 /* The records that say who and what there is, written once each (work.ts). */
 
-type To<T extends PgTable> = Readonly<
+/** How the facts of a record fill the columns of its table. */
+export type To<T extends PgTable> = Readonly<
   Record<string, (value: Text, points: Party | null) => Partial<T['$inferInsert']>>
 >;
 const year = (value: Text): number | null => (value === null ? null : Number(value));
 /** Only for a column that is never empty; the plan refuses a gap in it. */
-const sure = (value: Text): string => value ?? '';
+export const sure = (value: Text): string => value ?? '';
 const named = (value: Text): { name: string; canonicalName: string } => ({
   name: sure(value),
   canonicalName: canonicalName(sure(value)),

@@ -1,7 +1,11 @@
 import { sql } from 'drizzle-orm';
+import { updateEach } from '../common/batch.js';
 import { ProblemError } from '../common/problem.js';
+import { writeStatements } from './statement.js';
+import { writeValues } from './write-figures.js';
 import { writeParties, writeRelations } from './write-parties.js';
-import { Work, updateEach } from './work.js';
+import { writePositions } from './write-positions.js';
+import { Work } from './work.js';
 import type { Approval } from './work.js';
 
 /*
@@ -16,10 +20,13 @@ export async function writeApproved(approval: Approval): Promise<void> {
     async () => {
       await writeParties(work);
       await writeRelations(work);
+      await writePositions(work);
+      await writeStatements(work);
     },
     // A client opened here is one the step may write about.
     work.newOf('client').map(({ entity }) => entity.id),
   );
+  await writeValues(work);
   await approval.audit(work.events);
   await work.asSystem(() => claimRows(work));
 }

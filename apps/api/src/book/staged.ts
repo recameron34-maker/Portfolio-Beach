@@ -96,6 +96,16 @@ export interface StagedBookRow {
   findings: BookFinding[];
 }
 
+/** Where a record or a figure came from, in the words its page shows. */
+export const cameFrom = (
+  file: { source: string; fileName: string },
+  sheet: string | null,
+  row: string | number | null,
+): string =>
+  file.source === 'entry'
+    ? `Entered in the ${file.fileName}`
+    : `${file.fileName}, row ${row ?? '?'} of ${sheet ?? '?'}`;
+
 /** A row that reads well waits for approval; one with a problem waits for whoever settles it. */
 export const statusOf = (row: Pick<PlannedRow, 'effect'>): 'validated' | 'flagged' =>
   row.effect === 'problem' ? 'flagged' : 'validated';
@@ -109,6 +119,10 @@ function choicesByName(names: readonly BookNameChoice[]): Map<string, BookNameCh
   }
   return out;
 }
+
+/** A fund listed among the holdings is written as the commitment it is. */
+const targetOf = ({ kind, subject }: PlannedRow): string =>
+  TARGET_ENTITY[kind === 'holding' && subject?.kind === 'commitment' ? 'commitment' : kind];
 
 /** The staged rows as stg.intake_row keeps them, each with the id it is given here. */
 export function stagedRows(
@@ -148,7 +162,7 @@ export function stagedRows(
       intakeFileId: fileId,
       rowNo: row.no,
       naturalKey: `${row.kind}: ${row.title}`,
-      targetEntity: TARGET_ENTITY[row.kind],
+      targetEntity: targetOf(row),
       targetId: row.subject?.onRecord === true ? row.subject.id : null,
       payload,
       diff: { changes: row.changes },

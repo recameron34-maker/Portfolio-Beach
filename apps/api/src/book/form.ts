@@ -1,0 +1,71 @@
+import type { BookFinding, BookKind, BookValues } from '@pb/contracts';
+import type { BookLists } from '@pb/validation';
+import { ProblemError } from '../common/problem.js';
+import type { RowInput } from './plan.js';
+import { STATED_FIGURES } from './stated.js';
+import { checkValues, missingFrom } from './values.js';
+
+/*
+ * A form as a row of the book (decision 0041, D6). Laid over the record it changes, it need not
+ * send what does not change: what it leaves out stays as the record has it. The figures of a
+ * date stay with that date, so a form that names another date starts from none.
+ */
+
+export interface Form {
+  kind: BookKind;
+  /** What the form sends, as it was typed. */
+  sent: BookValues;
+  /** The record it changes, as the forms show it; null for a new one. */
+  held: BookValues | null;
+}
+
+/** Kept with the date they were stated at and not with the position (mon.position_statement). */
+const isDated = (kind: BookKind, field: string): boolean =>
+  (kind === 'holding' && (field === 'note' || STATED_FIGURES.has(field))) ||
+  (kind === 'commitment' &&
+    field !== 'committed' &&
+    (field === 'note' || STATED_FIGURES.has(field)));
+
+export function rowOfForm(
+  { kind, sent, held }: Form,
+  lists: BookLists,
+): Pick<RowInput, 'given' | 'values' | 'findings'> {
+  const checked = checkValues(kind, sent, lists);
+  const given = new Set(Object.keys(sent));
+  if (held === null)
+    return {
+      given,
+      values: checked.values,
+      findings: [...checked.findings, ...missingFrom(kind, checked.values, checked.findings)],
+    };
+  const date = checked.values.asOf ?? null;
+  const another = date !== null && date !== held.asOf;
+  const values: BookValues = {};
+  for (const [field, value] of Object.entries(held))
+    values[field] = given.has(field)
+      ? (checked.values[field] ?? null)
+      : another && isDated(kind, field)
+        ? null
+        : value;
+  // What the record itself lacks is no fault of the form, unless the form is there to add it.
+  const lacked = new Set(another ? [] : missingFrom(kind, held, []).map((f) => f.message));
+  const missing = missingFrom(kind, values, checked.findings);
+  return {
+    given,
+    values,
+    findings: [...checked.findings, ...missing.filter((f) => !lacked.has(f.message))],
+  };
+}
+
+/** What a form has to have corrected, each beside its field. Nothing of it was kept. */
+export function toCorrect(findings: readonly BookFinding[]): ProblemError {
+  const errors = findings
+    .filter((f) => f.severity === 'error')
+    .map((f) => ({ path: f.field === null ? 'values' : `values.${f.field}`, message: f.message }));
+  return new ProblemError(
+    400,
+    'validation',
+    errors.length === 1 ? errors[0]?.message : 'Some of what was entered needs another look.',
+    errors,
+  );
+}

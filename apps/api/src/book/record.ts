@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
@@ -39,6 +39,11 @@ export interface OnRecord {
   fundHoldings: readonly FundHolding[];
   contacts: readonly Contact[];
   deals: readonly Deal[];
+  /**
+   * The latest date others have stated each position at, by the id of its investment or commitment:
+   * what a schedule of an earlier date says of the position does not take the place of a later one.
+   */
+  statedUntil: ReadonlyMap<string, string>;
   /** The investments, sponsors and deals that stand behind any wall. */
   walled: ReadonlySet<string>;
 }
@@ -366,6 +371,8 @@ export function loadRecord(
         fundHoldings: kinds.has('fund_holding') ? await loadFundHoldings(stx, find) : [],
         contacts: kinds.has('contact') ? await loadContacts(stx, find) : [],
         deals: kinds.has('deal') ? await loadDeals(stx, find) : [],
+        statedUntil:
+          kinds.has('holding') || kinds.has('commitment') ? await loadStatedUntil(stx) : new Map(),
         walled: new Set(
           (await stx.select({ id: schema.walledRecord.entityId }).from(schema.walledRecord)).map(
             (w) => w.id,
@@ -375,6 +382,27 @@ export function loadRecord(
     },
     { clientIds },
   );
+}
+
+/** From the schedules taken in and from the values others state (docs/03, mon.position_statement and mon.valuation). */
+async function loadStatedUntil(tx: Tx): Promise<Map<string, string>> {
+  const s = schema.positionStatement;
+  const v = schema.valuation;
+  const holder = sql<string>`coalesce(${s.investmentId}, ${s.commitmentId})`;
+  const schedules = await tx
+    .select({ id: holder, until: sql<string>`max(${s.asOf})::text` })
+    .from(s)
+    .where(and(eq(s.status, 'record_status.approved'), eq(s.sourceKind, 'schedule')))
+    .groupBy(holder);
+  const values = await tx
+    .select({ id: v.investmentId, until: sql<string>`max(${v.periodEnd})::text` })
+    .from(v)
+    .where(and(eq(v.state, 'Locked'), isNull(v.preparedBy)))
+    .groupBy(v.investmentId);
+  const latest = new Map<string, string>();
+  for (const { id, until } of [...schedules, ...values])
+    if (until > (latest.get(id) ?? '')) latest.set(id, until);
+  return latest;
 }
 
 type Find = Record<PartyKind, Map<string, Party>>;

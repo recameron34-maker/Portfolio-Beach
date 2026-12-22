@@ -1,4 +1,3 @@
-import { sql } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import type { Tx } from '@pb/db';
 import { ProblemError } from '../common/problem.js';
@@ -33,7 +32,7 @@ export interface Approval {
   audit: AuditWriter;
   /** The person who approves. */
   principal: Principal;
-  file: { id: string; fileName: string };
+  file: { id: string; source: string; fileName: string };
   /** What the person said, or the file the rows came from. */
   reason: string;
   /** What the person said, when they said anything: a figure that is locked is changed for a reason. */
@@ -44,15 +43,6 @@ export interface Approval {
   clientIds: readonly string[];
   suggestions: SuggestionDerivationService;
   rows: readonly ApprovedRow[];
-}
-
-/** Rows written by one statement. */
-const AT_ONCE = 500;
-
-export function inChunks<T>(items: readonly T[]): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += AT_ONCE) out.push(items.slice(i, i + AT_ONCE));
-  return out;
 }
 
 type EntityOf<K extends Entity['kind']> = K extends PartyKind
@@ -214,19 +204,3 @@ export const asNew = (facts: Readonly<Facts>): Record<string, { before: null; af
 /** A record that was there a moment ago and is not written now: the whole approval stops. */
 export const notWritten = (what: string): ProblemError =>
   new ProblemError(409, 'conflict', `${what} was changed by someone else. Open the file again.`);
-
-/** Many rows of one table changed by one statement, each by its id: the values travel as one JSON list. */
-export async function updateEach(
-  tx: Tx,
-  statement: (list: ReturnType<typeof sql>) => ReturnType<typeof sql>,
-  items: readonly Record<string, unknown>[],
-): Promise<number> {
-  let changed = 0;
-  for (const batch of inChunks(items)) {
-    const result = await tx.execute<{ id: string }>(
-      statement(sql`${JSON.stringify(batch)}::jsonb`),
-    );
-    changed += result.rows.length;
-  }
-  return changed;
-}

@@ -10,6 +10,7 @@ import { entityName, finding, hasError, pointedAt, rowWords } from './model.js';
 import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
 import { PositionLinks } from './positions.js';
 import { PARTY_PLANNERS } from './plan-parties.js';
+import { POSITION_PLANNERS } from './plan-positions.js';
 import type { OnRecord, ReaderSees } from './record.js';
 
 /*
@@ -51,6 +52,8 @@ export interface PlanInput {
   currency: string;
   /** Today, for a date that has not come yet. */
   today: string;
+  /** How far a date may sit from a quarter end and still report for that quarter, in days. */
+  quarterTolerance: number;
   figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;
   /**
    * The rows being approved, by number: only they say when a position began. Every row counts
@@ -65,7 +68,10 @@ export interface KindPlanner {
   compare?(plan: Plan, row: DraftRow): void;
 }
 
-const PLANNERS: Partial<Record<BookKind, KindPlanner>> = { ...PARTY_PLANNERS };
+const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
+  ...PARTY_PLANNERS,
+  ...POSITION_PLANNERS,
+};
 
 export interface FactOptions {
   /** The row's own field, when it is called something else there. */
@@ -75,6 +81,8 @@ export interface FactOptions {
   points?: Party | null;
   /** A figure or a term of the investment: two rows that disagree stop the later one. */
   firm?: boolean;
+  /** It only follows from another fact of the row, which is the one shown. */
+  silent?: boolean;
 }
 
 /** What the planners of the kinds share. */
@@ -105,10 +113,24 @@ export class Plan {
     );
   }
 
-  /** The record a name field of the row means; null when the field is empty or the name is a question. */
-  party(row: DraftRow, kind: PartyKind, field: string = kind): Party | null {
+  /**
+   * The record a name field of the row means; null when the field is empty or the name is a
+   * question. A form sends back the name it was shown, which is `own`, whoever else goes by it.
+   */
+  party(
+    row: DraftRow,
+    kind: PartyKind,
+    field: string = kind,
+    own: Party | null = null,
+  ): Party | null {
     const name = row.values[field] ?? null;
-    return name === null ? null : this.parties.link(row, kind, field, name);
+    if (name === null) return null;
+    const party =
+      own !== null && own.name === name
+        ? this.parties.implied(row, own)
+        : this.parties.link(row, kind, field, name);
+    if (party !== null) row.named.set(field, party);
+    return party;
   }
 
   /**
@@ -131,6 +153,8 @@ export class Plan {
     const mark = points === undefined ? after : (points?.id ?? null);
     const label = bookField(row.kind, from)?.label ?? from;
     const said = entity.said.get(field);
+    // What the row has said once already: a fund and its positions name their sponsor together.
+    if (said?.row === row && said.value === mark) return;
     if (said !== undefined && said.value !== mark && !hasError(said.row)) {
       const dates = { theirs: said.row.values.asOf ?? null, mine: row.values.asOf ?? null };
       const about = `${rowWords(said.row, row)} gives another ${label.toLowerCase()} for ${entityName(entity)}`;
@@ -159,7 +183,18 @@ export class Plan {
     const write: FactWrite = { what: 'fact', entity, field, before, after };
     if (points !== undefined) write.points = points;
     row.writes.push(write);
-    if (entity.onRecord) row.changes.push({ label, field: from, before, after });
+    if (!entity.onRecord || options.silent === true) return;
+    // Two records that change alike read as one change.
+    if (row.changes.some((c) => c.field === from && c.before === before && c.after === after))
+      return;
+    row.changes.push({ label, field: from, before, after });
+  }
+
+  /** The sponsor of a fund as the rows of the file leave it. */
+  sponsorOf(fund: Party): Party | null {
+    const said = fund.said.get('sponsor');
+    const id = said === undefined || hasError(said.row) ? null : said.value;
+    return (id === null ? undefined : this.parties.find(id)) ?? fund.sponsor;
   }
 
   /**
@@ -216,6 +251,7 @@ function draftOf(input: RowInput): DraftRow {
     findings: input.findings.map((f) => ({ ...f })),
     read: input.findings,
     links: [],
+    named: new Map(),
     title: '',
     subject: null,
     holders: [],

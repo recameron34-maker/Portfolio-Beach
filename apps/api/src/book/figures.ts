@@ -126,9 +126,9 @@ export function loadFigures(
             id: r.id,
             kind: r.sourceKind === 'schedule' ? 'schedule' : 'capital_account',
             asOf: r.asOf,
-            periodStart: r.periodStart,
-            note: r.note,
             figures: {
+              periodStart: r.periodStart,
+              note: r.note,
               committed: r.committed,
               cost: r.cost,
               paidIn: r.paidIn,

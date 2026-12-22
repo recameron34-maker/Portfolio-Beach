@@ -136,9 +136,8 @@ export interface StatementWrite {
   holder: Holder;
   kind: StatementKind;
   asOf: string;
-  periodStart: Text;
+  /** What the row gives and nothing else, by field key, its note and the start of its period among them. */
   figures: Facts;
-  note: Text;
   /** The approved statement it restates. */
   replaces: StatementOnRecord | null;
 }
@@ -148,7 +147,8 @@ export interface ValueWrite {
   holder: Holder;
   asOf: string;
   value: string;
-  method: string;
+  /** Null when the row names none: the value is then what the sponsor says it is. */
+  method: Text;
   note: Text;
   /** The locked value it takes the place of. */
   replaces: ValueOnRecord | null;
@@ -189,9 +189,8 @@ export interface StatementOnRecord {
   id: string;
   kind: StatementKind;
   asOf: string;
-  periodStart: Text;
+  /** Every figure by field key, with the note and the start of the period. */
   figures: Facts;
-  note: Text;
 }
 
 export interface ValueOnRecord {
@@ -245,6 +244,8 @@ export interface DraftRow {
   /** What was said of the row before it was linked: kept apart, because the rest is worked out again at approval. */
   readonly read: readonly BookFinding[];
   readonly links: BookLink[];
+  /** The record each name of the row was linked to, by the field that gives it. */
+  readonly named: Map<string, Party>;
   title: string;
   /** What the row is about; null when it could not be linked. */
   subject: Entity | null;
@@ -275,6 +276,23 @@ export const isParty = (entity: Entity): entity is Party =>
   entity.kind === 'fund' ||
   entity.kind === 'company' ||
   entity.kind === 'client';
+
+export const isHolder = (entity: Entity): entity is Holder =>
+  entity.kind === 'investment' || entity.kind === 'commitment';
+
+/** When a position began: the field that holds the date, and the one that says whether anyone stated it. */
+export const beginning = (holder: Holder): { field: string; basis: string; label: string } =>
+  holder.kind === 'commitment'
+    ? { field: 'commitmentDate', basis: 'dateBasis', label: 'Commitment date' }
+    : { field: 'entryDate', basis: 'entryDateBasis', label: 'Investment date' };
+export const FIRST_ON_RECORD = 'first_on_record';
+export const STATED = 'stated';
+
+/** What the rows of the file say of a fact, else what is on record. */
+export function factNow(entity: Entity, field: string): Text {
+  const said = entity.said.get(field);
+  return said !== undefined && !hasError(said.row) ? said.value : (entity.facts[field] ?? null);
+}
 
 /** The position whose wall decides who may read a holder: a commitment's own, when it has one. */
 export const positionOf = (holder: Holder): Position | null =>

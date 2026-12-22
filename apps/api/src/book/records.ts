@@ -8,6 +8,8 @@ import { BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { PARTY_RECORDS } from './records-parties.js';
+import { POSITION_RECORDS } from './records-positions.js';
+import { cameFrom } from './staged.js';
 import { titleOf } from './titles.js';
 
 /*
@@ -40,7 +42,7 @@ export interface Asked {
 export type Ask = (list: { sort: SQL; id: PgColumn; names: readonly (PgColumn | SQL)[] }) => Asked;
 export type RecordsOf = (tx: Tx, ask: Ask) => Promise<RecordRow[]>;
 
-const RECORDS: Partial<Record<BookKind, RecordsOf>> = { ...PARTY_RECORDS };
+const RECORDS: Partial<Record<BookKind, RecordsOf>> = { ...PARTY_RECORDS, ...POSITION_RECORDS };
 
 const CURSOR = /^([^\n]*)\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
@@ -149,16 +151,7 @@ async function sourcesOf(tx: Tx, ids: readonly string[]): Promise<Map<string, st
     .orderBy(r.targetId, sql`${r.promotedAt} desc`, sql`${r.id}`);
   return new Map(
     rows.flatMap(({ targetId, source, fileName, sheet, row }): [string, string][] =>
-      targetId === null
-        ? []
-        : [
-            [
-              targetId,
-              source === 'entry'
-                ? `Entered in the ${fileName}`
-                : `${fileName}, row ${row ?? '?'} of ${sheet ?? '?'}`,
-            ],
-          ],
+      targetId === null ? [] : [[targetId, cameFrom({ source, fileName }, sheet, row)]],
     ),
   );
 }

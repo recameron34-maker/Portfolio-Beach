@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { BookNameChoice } from '@pb/contracts';
 import { entityName, finding, holderName } from './model.js';
 import type { Commitment, DraftRow, Holder, Party, Position, Text } from './model.js';
-import { listNames, showLink } from './links.js';
+import { listNames, newParty, showLink } from './links.js';
 import type { PartyLinks } from './links.js';
 import type { OnRecord, ReaderSees } from './record.js';
 
@@ -32,6 +32,9 @@ export interface PositionNamed {
   at: Text;
 }
 
+/** Whether a row may open what is not there: 'first' only where the vehicle has no commitment to the fund at all. */
+export type MayOpen = boolean | 'first';
+
 export class PositionLinks {
   private readonly byNumber = new Map<string, Position>();
   private readonly byPair = new Map<string, Position[]>();
@@ -57,12 +60,77 @@ export class PositionLinks {
     push(this.byCompany, position.company.id, position);
   }
 
+  /** Whether the reader may know of a position: it is on their screens only with its sponsor (SEC-5.3). */
   private readonly named = (position: Position): boolean =>
-    !position.onRecord || this.sees.investments.has(position.id);
+    !position.onRecord ||
+    (this.sees.investments.has(position.id) &&
+      (position.sponsor === null || this.parties.mayName(position.sponsor)));
+
+  private readonly namedAccount = ({ fund, position }: Commitment): boolean =>
+    (position === null || this.named(position)) &&
+    (fund.sponsor === null || this.parties.mayName(fund.sponsor));
 
   /** Every position that holds a company, as far as the reader may know of them. */
   holding(company: Party): readonly Position[] {
     return (this.byCompany.get(company.id) ?? []).filter(this.named);
+  }
+
+  /** The investment that goes by this number, whatever its case. */
+  numbered(number: string): Position | null {
+    return this.byNumber.get(numberKey(number)) ?? null;
+  }
+
+  /** What the reader may know of the positions one company has in one vehicle. */
+  heldIn(company: Party, vehicle: Party): readonly Position[] {
+    return this.pair(company, vehicle).filter(this.named);
+  }
+
+  /** What a vehicle, or a client through it, committed to a fund. */
+  accounts(fund: Party, vehicle: Party): readonly Commitment[] {
+    return (this.byFund.get(fund.id) ?? []).filter((c) => c.vehicle === vehicle);
+  }
+
+  /**
+   * The position that carries the value of a pooled commitment (docs/03 section 2): the one on
+   * record, else one that is opened with it. A client's own commitment carries none.
+   */
+  positionFor(commitment: Commitment): Position | null {
+    if (commitment.client !== null) return null;
+    commitment.position ??= {
+      kind: 'investment',
+      id: randomUUID(),
+      onRecord: false,
+      number: null,
+      vehicle: commitment.vehicle,
+      company: { ...newParty('company', commitment.fund.name), standsForFund: true },
+      fund: commitment.fund,
+      sponsor: commitment.fund.sponsor,
+      commitment,
+      facts: {},
+      said: new Map(),
+    };
+    return commitment.position;
+  }
+
+  /** Another number of an investment, for the rows that follow; said to be another's when it is. */
+  giveNumber(row: DraftRow, position: Position, number: string): boolean {
+    const held = this.numbered(number);
+    if (held === null) this.byNumber.set(numberKey(number), position);
+    if (held === null || held === position) return true;
+    this.numberTaken(row, held, number, holderName(PositionLinks.holderOf(position)));
+    return false;
+  }
+
+  private numberTaken(row: DraftRow, held: Position, number: string, not: string): void {
+    finding(
+      row,
+      'error',
+      'number_of_another',
+      this.named(held)
+        ? `Investment number ${number} is ${entityName(PositionLinks.holderOf(held))}, not ${not}. Correct the number or the name.`
+        : `Investment number ${number} cannot be used here. Check it, or leave it out.`,
+      'investmentNumber',
+    );
   }
 
   /** The numbers of the positions one company has in one vehicle; what a second one is told apart by. */
@@ -225,12 +293,11 @@ export class PositionLinks {
         company === null || company === ofCompany || (fund !== null && company === fund);
       if (sameCompany && (vehicle === null || vehicle === ofVehicle))
         return this.use(row, found, mayOpen);
-      finding(
+      this.numberTaken(
         row,
-        'error',
-        'number_of_another',
-        `Investment number ${number} is ${entityName(found)}, not ${company?.name ?? ofCompany.name} in ${vehicle?.name ?? ofVehicle.name}. Correct the number or the name.`,
-        'investmentNumber',
+        found,
+        number,
+        [company?.name, vehicle?.name].filter((name) => name !== undefined).join(' in '),
       );
       return null;
     }
@@ -256,48 +323,49 @@ export class PositionLinks {
       return null;
     }
     const held = this.pair(company, vehicle);
-    const known = held.filter((p) => p.onRecord);
     if (!mayOpen) {
+      const known = held.filter(this.named).flatMap((p) => p.number ?? []);
       finding(
         row,
         'error',
         'no_investment',
         known.length === 0
           ? `Investment number ${number} is not on record, and ${company.name} is not held by ${vehicle.name}. Add it as a holding first, or put the holding in the same file.`
-          : `Investment number ${number} is not on record. ${company.name} in ${vehicle.name} is ${listNames(known.map((p) => p.number ?? ''))}: use that number, or leave it out.`,
+          : `Investment number ${number} is not on record. ${company.name} in ${vehicle.name} is ${listNames(known)}: use that number, or leave it out.`,
         'investmentNumber',
       );
       return null;
     }
-    return this.numberIsNew(row, { company, vehicle, known, number });
+    return this.numberIsNew(row, { company, vehicle, held, number });
   }
 
   /**
    * A number nobody has used, for a company the vehicle may already hold. The team's own number
-   * takes the place of one the book gave; a second number in one file is a second investment;
-   * anything else is asked.
+   * takes the place of one the book gave, or of none; a second number in one file is a second
+   * investment; anything else is asked.
    */
   private numberIsNew(
     row: DraftRow,
-    is: { company: Party; vehicle: Party; known: readonly Position[]; number: string },
+    is: { company: Party; vehicle: Party; held: readonly Position[]; number: string },
   ): Position | null {
-    const { company, vehicle, known, number } = is;
+    const { company, vehicle, held, number } = is;
     const open = (): Position => this.openPosition(row, company, vehicle, number);
-    const free = known.filter(
+    const free = held.filter(
       (p) => p.number === null || !this.numbersInFile.has(numberKey(p.number)),
     );
     if (free.length === 0) return open();
     const answer: BookNameChoice | undefined = this.parties.choice('investment', number);
     if (answer?.recordId === null) return open();
-    const only = free.length === 1 && known.length === 1 ? free[0] : undefined;
+    const only = held.length === 1 ? free[0] : undefined;
     const chosen =
       answer !== undefined
         ? free.find((p) => p.id === answer.recordId)
-        : isGiven(only?.number ?? null)
+        : only !== undefined && (only.number === null || isGiven(only.number))
           ? only
           : undefined;
     if (chosen !== undefined) {
       this.byNumber.set(numberKey(number), chosen);
+      if (!chosen.onRecord) chosen.facts.investmentNumber = chosen.number = number;
       return this.use(row, chosen, true);
     }
     row.links.push({
@@ -314,7 +382,7 @@ export class PositionLinks {
       row,
       'error',
       'near_number',
-      `Investment number ${number} is not on record, and ${company.name} in ${vehicle.name} is there as ${listNames(free.map((p) => p.number ?? ''))}. Say whether it is that investment or a second one.`,
+      `Investment number ${number} is not on record, and ${company.name} in ${vehicle.name} is there as ${listNames(free.filter(this.named).map((p) => p.number ?? ''))}. Say whether it is that investment or a second one.`,
       'investmentNumber',
     );
     return null;
@@ -324,7 +392,7 @@ export class PositionLinks {
   account(
     row: DraftRow,
     named: { fund: Party; vehicle: Party | null; client: Party | null },
-    mayOpen: boolean,
+    mayOpen: MayOpen,
   ): Commitment | null {
     const { fund, client } = named;
     const all = this.byFund.get(fund.id) ?? [];
@@ -333,7 +401,7 @@ export class PositionLinks {
       const vehicles = [
         ...new Set(
           all
-            .filter((c) => c.position === null || this.named(c.position))
+            .filter(this.namedAccount)
             .filter((c) => client === null || c.client === client)
             .map((c) => c.vehicle),
         ),
@@ -346,10 +414,12 @@ export class PositionLinks {
       }
       vehicle = this.impliedVehicle(row, only, fund.name);
     }
-    const here = all.filter((c) => c.vehicle === vehicle);
-    const exact = here.find((c) => c.client === client);
-    if (exact !== undefined) return this.useAccount(row, exact, mayOpen);
-    if (mayOpen) return this.openAccount(row, { fund, vehicle, client });
+    const everyone = this.accounts(fund, vehicle);
+    const exact = everyone.find((c) => c.client === client);
+    if (exact !== undefined) return this.useAccount(row, exact, mayOpen !== false);
+    if (mayOpen === true || (mayOpen === 'first' && everyone.length === 0))
+      return this.openAccount(row, { fund, vehicle, client });
+    const here = everyone.filter(this.namedAccount);
     if (client !== null) {
       this.noAccount(row, `${fund.name} for ${client.name} through ${vehicle.name}`);
       return null;

@@ -8,14 +8,14 @@ import { ProblemError, workflowProblem } from '../common/problem.js';
 import type { AuditWriter } from '../db/db.service.js';
 import type { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { compareRows } from './compare.js';
+import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
 import type { PlannedRow } from './model.js';
 import { inFillOrder } from './plan.js';
 import type { RowInput } from './plan.js';
-import type { ReaderSees } from './record.js';
 import type { StagedBookRow } from './staged.js';
 import { writeApproved } from './write.js';
-import type { ApprovedRow } from './work.js';
+import type { Approval, ApprovedRow } from './work.js';
 
 /*
  * The approval of staged rows. The record is read again and every row of the file that still
@@ -26,7 +26,7 @@ import type { ApprovedRow } from './work.js';
 
 export interface ApproveInput {
   principal: Principal;
-  file: { id: string; fileName: string };
+  file: Approval['file'];
   /** Every row of the file, the ones the person may not read included. */
   every: readonly StagedBookRow[];
   /** The rows the person approves. */
@@ -36,9 +36,7 @@ export interface ApproveInput {
   /** What the person said. */
   given: string | null;
   at: Date;
-  sees: ReaderSees;
-  currency: string;
-  today: string;
+  against: Against;
   suggestions: SuggestionDerivationService;
   /** The comparison, when it was made a moment ago in the same transaction. */
   planned?: Planned;
@@ -82,7 +80,7 @@ export const choicesOf = (rows: readonly StagedBookRow[]): BookNameChoice[] => {
 };
 
 export async function approveRows(tx: Tx, audit: AuditWriter, input: ApproveInput): Promise<void> {
-  const { principal, every, taking, sees, currency, today } = input;
+  const { principal, every, taking, against } = input;
   const approver = principal.roles.includes('approver');
   for (const status of new Set(taking.map((row) => row.status))) {
     const approved = attempt(stagingMachine, status, 'approve', {
@@ -104,9 +102,7 @@ export async function approveRows(tx: Tx, audit: AuditWriter, input: ApproveInpu
     (await compareRows(tx, {
       rows: rows.map(inputOf),
       names: choicesOf(rows),
-      sees,
-      currency,
-      today,
+      ...against,
       taking: new Set(taking.map((row) => row.no)),
     }));
   const now = new Map(planned.rows.map((row) => [row.no, row]));
@@ -126,9 +122,9 @@ export async function approveRows(tx: Tx, audit: AuditWriter, input: ApproveInpu
       reason: input.reason,
       given: input.given,
       at: input.at,
-      currency,
-      today,
-      clientIds: sees.clientIds,
+      currency: against.currency,
+      today: against.today,
+      clientIds: against.sees.clientIds,
       suggestions: input.suggestions,
       // As they are written, not as the file has them: a record is opened by the row that is about it.
       rows: inFillOrder(approvedRows),

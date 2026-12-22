@@ -3,10 +3,13 @@ import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { plural } from '../common/format.js';
 import {
+  FIRST_ON_RECORD,
+  beginning,
   entityName,
   finding,
   hasError,
   holderName,
+  isHolder,
   isParty,
   positionOf,
   rowWords,
@@ -101,11 +104,6 @@ const DATES_OF: Partial<Record<BookKind, readonly string[]>> = {
   statement: ['asOf'],
 };
 
-const beginning = (holder: Holder): { field: string; basis: string; label: string } =>
-  holder.kind === 'commitment'
-    ? { field: 'commitmentDate', basis: 'dateBasis', label: 'Commitment date' }
-    : { field: 'entryDate', basis: 'entryDateBasis', label: 'Investment date' };
-
 /**
  * A position whose date nobody states begins on the earliest date known for it, and is marked as
  * such (first_on_record). A flow that arrives later and is earlier moves it back; a stated date
@@ -118,8 +116,11 @@ function beginnings(rows: readonly DraftRow[], counts: Counts): void {
   for (const row of rows) {
     if (hasError(row)) continue;
     for (const write of row.writes)
-      if (write.what === 'fact' && isHolder(write.entity) && write.after !== null)
-        if (write.field === beginning(write.entity).field) stated.add(write.entity);
+      if (write.what === 'fact' && isHolder(write.entity)) {
+        // Written only when somebody states the date, also when it is the one that was first known.
+        const { basis } = beginning(write.entity);
+        if (write.field === basis) stated.add(write.entity);
+      }
     for (const entity of row.opens)
       if (isHolder(entity)) opened.set(entity, [...(opened.get(entity) ?? []), row]);
     if (!counts(row)) continue;
@@ -149,7 +150,7 @@ function beginnings(rows: readonly DraftRow[], counts: Counts): void {
       continue;
     }
     holder.facts[field] = first.date;
-    holder.facts[basis] = 'first_on_record';
+    holder.facts[basis] = FIRST_ON_RECORD;
     for (const row of openers)
       finding(
         row,
@@ -162,10 +163,13 @@ function beginnings(rows: readonly DraftRow[], counts: Counts): void {
   for (const [holder, { date, row }] of earliest) {
     const { field, basis, label } = beginning(holder);
     const before = holder.facts[field] ?? null;
-    if (!holder.onRecord || stated.has(holder) || holder.facts[basis] !== 'first_on_record')
-      continue;
+    if (!holder.onRecord || stated.has(holder) || holder.facts[basis] !== FIRST_ON_RECORD) continue;
     if (before === null || date >= before) continue;
     row.writes.push({ what: 'fact', entity: holder, field, before, after: date });
+    // The position of a commitment began with it.
+    const position = holder.kind === 'commitment' ? holder.position : null;
+    if (position?.onRecord === true && position.facts.entryDate === before)
+      row.writes.push({ what: 'fact', entity: position, field: 'entryDate', before, after: date });
     row.changes.push({
       label,
       field: [field, 'entryDate', 'date', 'asOf'].find((key) => bookField(row.kind, key)) ?? field,
@@ -175,9 +179,6 @@ function beginnings(rows: readonly DraftRow[], counts: Counts): void {
     });
   }
 }
-
-const isHolder = (entity: Entity): entity is Holder =>
-  entity.kind === 'investment' || entity.kind === 'commitment';
 
 /* ---- What one row needs another row for ---- */
 
