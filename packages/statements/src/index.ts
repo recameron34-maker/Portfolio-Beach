@@ -4,6 +4,8 @@
  * notices, and quarterly reports on a company or a fund. Pure TypeScript with no clock, no file
  * and no network, so the same code answers in the API, in a test and in the browser.
  */
+export { readBookPaper } from './book.js';
+export type { BookPaperInput } from './book.js';
 export { labelExtractor } from './extractor.js';
 export { PAPER_KINDS } from './figures.js';
 export type { FigureKind, PaperFigure, PaperKind, PaperKindSpec, SchemaId } from './figures.js';

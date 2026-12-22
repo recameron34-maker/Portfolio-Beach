@@ -10,6 +10,7 @@
   "references": [
     { "path": "../ai" },
     { "path": "../calc" },
+    { "path": "../contracts" },
     { "path": "../pdf" },
     { "path": "../validation" },
     { "path": "../../tools/synthetic" }

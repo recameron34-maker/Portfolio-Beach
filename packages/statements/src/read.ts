@@ -1,5 +1,6 @@
 import { D } from '@pb/calc';
 import { readAccount } from './account.js';
+import { mayBeInFull } from './answers.js';
 import { bankLines } from './bank.js';
 import { BALANCE_KEYS } from './balances.js';
 import { doubt } from './draft.js';
@@ -104,7 +105,7 @@ function unread(paper: Paper, why: string | null, notes: readonly string[]): Pap
 }
 
 /** The pages nothing could be read from, when the others could. */
-function blankNotes({ blankPages, lines }: Paper): string[] {
+export function blankNotes({ blankPages, lines }: Paper): string[] {
   if (blankPages.length === 0 || lines.length === 0) return [];
   const pages = listed(blankPages.map(String));
   return [
@@ -133,7 +134,7 @@ function doubtScale(draft: Draft, kind: PaperKind): void {
   doubt(
     draft,
     scaled.map(({ key }) => key),
-    `The unit the paper names would make one of its amounts ${grouped(beyond.amount.toFixed())}: they may be printed in full.`,
+    mayBeInFull(grouped(beyond.amount.toFixed())),
   );
 }
 

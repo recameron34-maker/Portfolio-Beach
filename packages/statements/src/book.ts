@@ -1,0 +1,699 @@
+import { D } from '@pb/calc';
+import type {
+  BookChoices,
+  BookColumn,
+  BookFinding,
+  BookKind,
+  BookScale,
+  BookSheet,
+  BookSheetChoice,
+} from '@pb/contracts';
+import {
+  BOOK_KIND_SPECS,
+  answerTo,
+  bookField,
+  inSentence,
+  scaleOf,
+  typedAnswer,
+} from '@pb/validation';
+import type { BookFileReading, BookLists, BookReadRow } from '@pb/validation';
+import { doubtsOf } from './answers.js';
+import { PAPER_KINDS } from './figures.js';
+import type { FigureKind, PaperKind } from './figures.js';
+import { titlesOf } from './kind.js';
+import type { Paper } from './paper.js';
+import { papersIn } from './papers.js';
+import { blankNotes, readPaper } from './read.js';
+import { NOT_STATED, gap } from './reading.js';
+import type { PaperReading, ReadFigure } from './reading.js';
+import { grouped, listed } from './say.js';
+import { plainWords } from './words.js';
+
+/*
+ * A paper as rows of the book (decision 0041, D10). A statement, a notice or a report says what a
+ * row of a workbook says, so it becomes the same rows and goes the same way: checked, linked to
+ * the record, approved by a person, written. Each value keeps the page it stands on, and the sheet
+ * keeps the words it was read from. A figure that something on the paper speaks against is shown
+ * and holds the row until a person says to take it as printed or to leave it out. A figure the
+ * paper does not give is a gap, with the reason when there is one.
+ */
+
+export interface BookPaperInput {
+  fileName: string;
+  paper: Paper;
+  choices?: BookChoices | undefined;
+  lists: BookLists;
+  /** Taken only when neither the paper nor the person names a currency, and said so. */
+  bookCurrency: string;
+}
+
+type Read = Pick<BookFileReading, 'rows'> & { sheet: BookSheet };
+
+export function readBookPaper(input: BookPaperInput): BookFileReading {
+  const papers = papersIn(input.paper);
+  // A sheet's name is what the person's choices go by, and may have 200 letters.
+  const file = input.fileName.replace(/\.[a-z0-9]{1,5}$/i, '').slice(0, 160);
+  const read = papers.map(({ pages, paper }) => {
+    const name = papers.length === 1 ? file : `${file}, ${pageWords(pages)}`;
+    const choice = input.choices?.sheets?.find(({ sheet }) => sheet === name);
+    return readOne({ ...input, name, paper, choice });
+  });
+  return {
+    sheets: read.map(({ sheet }) => sheet),
+    rows: read.flatMap(({ rows }) => rows),
+    findings: [],
+  };
+}
+
+/** "page 3", "pages 3 to 5". The pages of a paper that is interrupted by another are listed. */
+function pageWords(pages: readonly number[]): string {
+  const [first = 1] = pages;
+  const last = pages.at(-1) ?? first;
+  if (first === last) return `page ${String(first)}`;
+  return last - first + 1 === pages.length
+    ? `pages ${String(first)} to ${String(last)}`
+    : `pages ${listed(pages.map(String))}`;
+}
+
+const say = (
+  code: string,
+  severity: BookFinding['severity'],
+  message: string,
+  field: string | null = null,
+  page: number | null = null,
+): BookFinding => ({ code, severity, message, field, cell: page === null ? null : pageCell(page) });
+const pageCell = (page: number): string => `page ${String(page)}`;
+
+/* ---- What it is ---- */
+
+const AS_BOOK: Readonly<Record<PaperKind, BookKind>> = {
+  capital_account: 'statement',
+  capital_call: 'notice',
+  distribution: 'notice',
+  company_report: 'quarter',
+  fund_report: 'fund_holding',
+};
+const AS_PAPER: Readonly<Partial<Record<BookKind, PaperKind>>> = {
+  statement: 'capital_account',
+  quarter: 'company_report',
+  fund_holding: 'fund_report',
+};
+const NOTICE_TYPES = {
+  capital_call: 'notice_type.capital_call',
+  distribution: 'notice_type.distribution',
+} as const;
+
+interface SheetInput extends BookPaperInput {
+  name: string;
+  choice: BookSheetChoice | undefined;
+}
+
+function readOne(input: SheetInput): Read {
+  const { name, paper, choice } = input;
+  const wanted = choice?.kind;
+  const possible = wanted === undefined || wanted === 'notice' || AS_PAPER[wanted] !== undefined;
+  const reading = possible ? readAs(input) : null;
+  const kind = reading?.kind ?? null;
+  const left = (findings: BookFinding[], over: Partial<BookSheet> = {}): Read => ({
+    sheet: {
+      name,
+      use: false,
+      kind: kind === null ? null : AS_BOOK[kind],
+      confidence: kind === null ? 'unsure' : 'sure',
+      headerRow: null,
+      scale: '1',
+      columns: [],
+      fixed: [],
+      needs: [],
+      skipped: [],
+      totals: [],
+      findings,
+      rowCount: kind === null ? 0 : 1,
+      ...over,
+    },
+    rows: [],
+  });
+  if (choice?.use === false) return left([say('left_out', 'note', 'You left it out.')]);
+  if (reading === null) {
+    const other = inSentence(BOOK_KIND_SPECS[wanted ?? 'statement'].plural);
+    return left([
+      say(
+        'not_a_paper',
+        'warning',
+        `A PDF is read as a capital account statement, a capital notice, a company quarter or fund holdings, and not as ${other}.`,
+      ),
+    ]);
+  }
+  if (kind === null)
+    return left(reading.notes.map((note) => say('not_recognized', 'warning', note)));
+  const titled = wanted !== undefined || titlesOf(paper).length > 0;
+  return new PaperSheet(input, reading, kind, titled).run();
+}
+
+/** The paper read as what the person says it is, or as what it says itself. */
+function readAs({ paper, choice, ...from }: SheetInput): PaperReading {
+  const wanted = choice?.kind;
+  const as = wanted === undefined ? undefined : AS_PAPER[wanted];
+  if (as !== undefined) return readPaper(paper, { as });
+  const type = typedAnswer('notice', 'noticeType', choice?.fixed?.noticeType ?? '', from)?.value;
+  for (const notice of ['capital_call', 'distribution'] as const)
+    if (type === NOTICE_TYPES[notice]) return readPaper(paper, { as: notice });
+  const own = readPaper(paper);
+  if (wanted !== 'notice' || own.kind === 'capital_call' || own.kind === 'distribution') return own;
+  // A notice that does not say which: the one it has more figures for.
+  const call = readPaper(paper, { as: 'capital_call' });
+  const payment = readPaper(paper, { as: 'distribution' });
+  const count = ({ figures }: PaperReading): number =>
+    Object.values(figures).filter(({ value }) => value !== null).length;
+  return count(payment) > count(call) ? payment : call;
+}
+
+/* ---- What it says ---- */
+
+/** One thing the paper says, and the field of the record it goes to. */
+interface Fact {
+  /** The figure's own key, or the party's for a name. */
+  key: string;
+  heading: string;
+  type: FigureKind | 'name' | 'term';
+  figure: ReadFigure;
+  field: string | null;
+  /** The letter it goes by in what a person says of the paper; null for a gap. */
+  letter: string | null;
+  /** A person put it where it is, or left it out. */
+  moved: boolean;
+}
+
+/** What a notice says its money is for: the record keeps it as a note. */
+const PARTS = new Set(
+  (
+    'investments management_fees partnership_expenses other return_of_capital realized_gain ' +
+    'income withheld carried_interest'
+  ).split(' '),
+);
+/** The figure a kind is about, and its date: a gap here is worth a look. */
+const MAIN: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
+  statement: ['asOf', 'value'],
+  notice: ['dueDate', 'amount'],
+  quarter: ['periodEnd', 'revenueLtm', 'ebitdaLtm'],
+};
+/** The dates that decide what a figure counts for. Another date is only looked at. */
+const DECIDING = new Set(['asOf', 'periodEnd', 'dueDate']);
+const YOU = 'you';
+
+class PaperSheet {
+  private readonly kind: BookKind;
+  private readonly findings: BookFinding[] = [];
+  /** What is said beside the one row of a statement, a notice or a company's report. */
+  private readonly beside: BookFinding[] = [];
+  private readonly needs: BookSheet['needs'] = [];
+  private readonly given = new Map<string, string>();
+  private readonly facts: Fact[];
+  private readonly unit: BookScale | null;
+  private readonly asPrinted: string | null;
+
+  constructor(
+    private readonly input: SheetInput,
+    private readonly reading: PaperReading,
+    private readonly paperKind: PaperKind,
+    private readonly titled: boolean,
+  ) {
+    this.kind = AS_BOOK[paperKind];
+    this.unit = scaleOf(input.choice);
+    this.asPrinted = answerTo(input.choice, 'asPrinted');
+    this.sayKind();
+    this.takeAnswers();
+    this.facts = this.place(this.said());
+  }
+
+  run(): Read {
+    this.sayNotes();
+    const currency = this.settleCurrency();
+    const rows = this.kind === 'fund_holding' ? this.holdings() : this.oneRow(currency.value);
+    return {
+      sheet: {
+        name: this.input.name,
+        use: true,
+        kind: this.kind,
+        confidence: this.titled ? 'sure' : 'likely',
+        headerRow: null,
+        scale: this.scale(),
+        columns: this.columns(),
+        fixed: [
+          ...[...this.given].map(([field, value]) => ({ field, value, from: YOU })),
+          ...(this.given.has('currency') || this.kind === 'fund_holding'
+            ? []
+            : [{ field: 'currency', ...currency }]),
+        ],
+        needs: this.needs,
+        skipped: [],
+        totals: [],
+        findings: this.findings,
+        rowCount: rows.length,
+      },
+      rows,
+    };
+  }
+
+  /* ---- The paper as a whole ---- */
+
+  private sayKind(): void {
+    if (this.titled) return;
+    const what = inSentence(PAPER_KINDS[this.paperKind].label);
+    this.findings.push(
+      say(
+        'kind_by_figures',
+        'warning',
+        `Nothing on the paper says what it is. It is taken for a ${what} because it gives ${listed(this.reading.evidence)}.`,
+      ),
+    );
+  }
+
+  private sayNotes(): void {
+    const pictures = new Set(blankNotes(this.input.paper));
+    for (const note of this.reading.notes)
+      this.findings.push(say('paper_note', pictures.has(note) ? 'warning' : 'note', note));
+  }
+
+  private takeAnswers(): void {
+    for (const [key, text] of Object.entries(this.input.choice?.fixed ?? {})) {
+      const answer = typedAnswer(this.kind, key, text, this.input);
+      if (answer === null) continue;
+      if (answer.value !== null) {
+        this.given.set(key, answer.value);
+        continue;
+      }
+      const label = inSentence(bookField(this.kind, key)?.label ?? key);
+      const message = `Your answer for the ${label} was not used. ${answer.why}`;
+      this.findings.push(say('answer_unread', 'warning', message, key));
+    }
+  }
+
+  /** The currency of its amounts, with what says so. */
+  private settleCurrency(): { value: string; from: string } {
+    const { currency } = this.reading;
+    const { bookCurrency } = this.input;
+    if (currency !== null) return { value: currency, from: 'the paper' };
+    const from = 'the currency of the book, because the paper names none';
+    const amounts = this.facts.filter(({ type, figure }) => type === 'money' && figure.value);
+    if (amounts.length === 0 || this.given.has('currency')) return { value: bookCurrency, from };
+    if (amounts.some(({ figure }) => !doubtsOf(figure.why).currency)) {
+      const reason = 'The paper\u2019s figures are in more than one currency.';
+      this.need('currency', 'Currency', reason);
+      this.beside.push(
+        say('currency_unsure', 'error', `${reason} Say which it is, and correct the others.`),
+      );
+      return { value: bookCurrency, from };
+    }
+    this.findings.push(
+      say(
+        'currency_of_book',
+        'warning',
+        `The paper does not name its currency. Its amounts are taken in ${bookCurrency}, the currency of the book.`,
+        'currency',
+      ),
+    );
+    return { value: bookCurrency, from };
+  }
+
+  /* ---- Its figures ---- */
+
+  /** Everything the paper is read for, in the order the record has it. */
+  private said(): Omit<Fact, 'letter' | 'moved'>[] {
+    const { fund, investor, company, manager, figures } = this.reading;
+    const name = (
+      field: string,
+      figure: ReadFigure,
+      goes = true,
+    ): Omit<Fact, 'letter' | 'moved'>[] => {
+      const spec = bookField(this.kind, field);
+      if (spec === undefined) return [];
+      return [
+        { key: field, heading: spec.label, type: 'name', figure, field: goes ? field : null },
+      ];
+    };
+    // What a fund calls for a company is still a call of the fund; a quarter is the company's own.
+    const ofFund = this.kind !== 'quarter' && (fund.value !== null || this.given.has('fund'));
+    const parties = [
+      ...name('fund', fund),
+      // A company's quarter is the same for every vehicle that holds it.
+      ...(this.kind === 'quarter' ? [] : name('vehicle', investor)),
+      ...(this.kind === 'fund_holding' ? [] : name('company', company, !ofFund)),
+      ...name('sponsor', manager),
+    ];
+    const own = PAPER_KINDS[this.paperKind].figures.map(({ key, label, kind, record }) => ({
+      key,
+      heading: label,
+      type: kind,
+      figure: figures[key] ?? gap(),
+      field: record?.field ?? null,
+    }));
+    const all = [...this.noticeType(), ...parties, ...own];
+    const order = BOOK_KIND_SPECS[this.kind].fields.map(({ key }) => key);
+    const placeOf = ({ field }: { field: string | null }): number =>
+      field === null ? order.length : order.indexOf(field);
+    return all.toSorted((a, b) => placeOf(a) - placeOf(b));
+  }
+
+  private noticeType(): Omit<Fact, 'letter' | 'moved'>[] {
+    if (this.paperKind !== 'capital_call' && this.paperKind !== 'distribution') return [];
+    const code = NOTICE_TYPES[this.paperKind];
+    const listedIn = this.input.lists.get('notice_type')?.some((term) => term.code === code);
+    const [title] = titlesOf(this.input.paper);
+    const figure: ReadFigure = {
+      ...gap(),
+      value: listedIn === true ? code : null,
+      page: title?.page ?? null,
+      quote: title?.text ?? null,
+      sure: true,
+      why: null,
+    };
+    return [{ key: 'type', heading: 'Type', type: 'term', figure, field: 'noticeType' }];
+  }
+
+  private place(facts: readonly Omit<Fact, 'letter' | 'moved'>[]): Fact[] {
+    let letters = 0;
+    return facts.map((fact): Fact => {
+      if (fact.figure.value === null) return { ...fact, letter: null, moved: false };
+      const letter = letterAt(letters);
+      letters += 1;
+      const to = this.input.choice?.columns?.[letter];
+      const known = to === null || (to !== undefined && bookField(this.kind, to) !== undefined);
+      return known
+        ? { ...fact, letter, field: to, moved: true }
+        : { ...fact, letter, moved: false };
+    });
+  }
+
+  private columns(): BookColumn[] {
+    return this.facts.flatMap(({ letter, heading, field, type, figure }) =>
+      letter === null
+        ? []
+        : [
+            {
+              letter,
+              heading,
+              field,
+              scale: type === 'money' ? (this.unit ?? unitOf(figure) ?? '1') : '1',
+              samples: figure.quote === null ? [] : [figure.quote],
+            },
+          ],
+    );
+  }
+
+  /** The unit its amounts are printed in, when they share one. */
+  private scale(): BookScale {
+    if (this.unit !== null) return this.unit;
+    const units = new Set(
+      this.facts.flatMap(({ type, figure }) => (type === 'money' ? (unitOf(figure) ?? []) : [])),
+    );
+    const [only, ...others] = units;
+    return only === undefined || others.length > 0 ? '1' : only;
+  }
+
+  /** A figure as the record writes it. */
+  private canonical({ type, figure }: Fact): string | null {
+    const { value, amount } = figure;
+    if (value === null) return null;
+    if (type === 'money') {
+      const whole = this.unit === null ? amount : D(value).times(this.unit).toFixed();
+      return whole === null ? null : cents(whole);
+    }
+    return type === 'percent' || type === 'multiple' ? D(value).toFixed() : value;
+  }
+
+  /* ---- A statement, a notice, a company's quarter ---- */
+
+  private oneRow(currency: string): BookReadRow[] {
+    const values = new Map<string, { value: string; page: number | null }>();
+    const kept = this.lookAt(this.facts.filter(({ field }) => !this.given.has(field ?? '')));
+    const added = new Map<string, Fact[]>();
+    for (const fact of kept) {
+      const value = this.canonical(fact);
+      if (fact.field === null || value === null) continue;
+      const before = values.get(fact.field);
+      if (before === undefined) values.set(fact.field, { value, page: fact.figure.page });
+      else if (fact.type === 'money')
+        values.set(fact.field, { ...before, value: cents(D(before.value).plus(value).toFixed()) });
+      else continue;
+      added.set(fact.field, [...(added.get(fact.field) ?? []), fact]);
+    }
+    values.set('currency', { value: currency, page: null });
+    const note = this.note(kept);
+    if (note !== null) values.set('note', { value: note, page: null });
+    for (const [field, value] of this.given) values.set(field, { value, page: null });
+    this.sayChecks();
+    for (const facts of added.values())
+      if (facts.length > 1)
+        this.beside.push(say('added_up', 'note', `${headings(facts, true)} are added up.`));
+    this.askMissing(values);
+    this.sayGaps(kept);
+    this.sayOthers(this.beside);
+    const fields = BOOK_KIND_SPECS[this.kind].fields.flatMap(({ key }) => {
+      const said = values.get(key);
+      return said === undefined ? [] : [{ key, ...said }];
+    });
+    return [
+      {
+        sheet: this.input.name,
+        row: 1,
+        kind: this.kind,
+        values: Object.fromEntries(fields.map(({ key, value }) => [key, value])),
+        cells: Object.fromEntries(
+          fields.flatMap(({ key, page }) => (page === null ? [] : [[key, pageCell(page)]])),
+        ),
+        findings: this.beside,
+      },
+    ];
+  }
+
+  /** Says what is not certain, asks once about the figures, and gives back what goes on the row. */
+  private lookAt(facts: readonly Fact[]): Fact[] {
+    const doubted: { fact: Fact; why: string }[] = [];
+    let unit: string | null = null;
+    for (const fact of facts) {
+      const { field, type, figure, heading } = fact;
+      if (field === null || figure.value === null || figure.why === null) continue;
+      const doubts = doubtsOf(figure.why);
+      unit ??= doubts.unit;
+      if (doubts.rest === null) continue;
+      if (type === 'name' || (type === 'date' && !DECIDING.has(field)))
+        this.beside.push(
+          say('unsure', 'warning', `${heading}: ${doubts.rest}`, field, figure.page),
+        );
+      else doubted.push({ fact, why: doubts.rest });
+    }
+    if (unit !== null && this.unit === null) {
+      this.need('scale', 'Amounts are in', unit);
+      const message =
+        'It is not settled whether the amounts are whole, in thousands or in millions.';
+      this.beside.push(say('unit_unsure', 'error', message, 'scale'));
+    }
+    if (doubted.length === 0) return [...facts];
+    const all = inSentence(
+      headings(
+        doubted.map(({ fact }) => fact),
+        false,
+      ),
+    );
+    if (this.asPrinted === 'no') {
+      this.beside.push(say('left_out', 'note', `Left out at your word: ${all}.`));
+      return facts.filter((fact) => !doubted.some((one) => one.fact === fact));
+    }
+    if (this.asPrinted === 'yes')
+      this.beside.push(say('as_printed', 'warning', `Taken as printed at your word: ${all}.`));
+    else {
+      const reasons = byReason(doubted).map(([why, ones]) => `${headings(ones, true)}: ${why}`);
+      const reason = reasons.join(' ');
+      this.need('asPrinted', 'Figures to check on the paper', reason);
+      this.beside.push(say('asked', 'error', reason, 'asPrinted'));
+    }
+    return [...facts];
+  }
+
+  private need(field: string, label: string, reason: string): void {
+    this.needs.push({ field, label, reason });
+  }
+
+  private sayChecks(): void {
+    for (const { name, agrees, says } of this.reading.checks)
+      this.beside.push(
+        say(
+          agrees ? 'check_agrees' : 'check_differs',
+          agrees ? 'note' : 'warning',
+          `${name}: ${says}`,
+        ),
+      );
+  }
+
+  /** Why a figure the record has a place for is not there, each reason once. */
+  private sayGaps(facts: readonly Fact[]): void {
+    const main = new Set(MAIN[this.kind]);
+    const asked = new Set(this.needs.map(({ field }) => field));
+    const gaps = facts.flatMap((fact) => {
+      const { field, figure } = fact;
+      const { value, why, quote } = figure;
+      const isGap = field !== null && value === null && why !== null;
+      return isGap && (why !== NOT_STATED || quote !== null) ? [{ fact, why }] : [];
+    });
+    for (const [why, ones] of byReason(gaps)) {
+      if (ones.every(({ field }) => asked.has(field ?? ''))) continue;
+      const severity = ones.some(({ field }) => main.has(field ?? '')) ? 'warning' : 'note';
+      const verb = ones.length === 1 ? 'is' : 'are';
+      this.beside.push(
+        say('figure_gap', severity, `${headings(ones, true)} ${verb} left out. ${why}`),
+      );
+    }
+  }
+
+  /** What the record cannot be without, asked with the reason the paper does not give it. */
+  private askMissing(values: ReadonlyMap<string, unknown>): void {
+    const { fields, oneOf } = BOOK_KIND_SPECS[this.kind];
+    const ask = (field: string): void => {
+      const { figure } = this.facts.find((fact) => fact.field === field) ?? { figure: gap() };
+      // An amount whose unit is open is there, and the unit is what is asked.
+      if (figure.value !== null && doubtsOf(figure.why).unit !== null) return;
+      this.need(field, bookField(this.kind, field)?.label ?? field, figure.why ?? NOT_STATED);
+    };
+    for (const { key, required } of fields) if (required === true && !values.has(key)) ask(key);
+    for (const group of oneOf ?? []) {
+      const [first] = group.filter((key) => key !== 'investmentNumber');
+      if (first !== undefined && !group.some((key) => values.has(key))) ask(first);
+    }
+  }
+
+  /** What the money of a notice is for, in words. */
+  private note(facts: readonly Fact[]): string | null {
+    if (this.kind !== 'notice') return null;
+    const company = facts.find(({ key, field }) => key === 'company' && field === null);
+    const parts = facts.filter(
+      (fact) => this.isPart(fact) && (fact.figure.sure || this.asPrinted === 'yes'),
+    );
+    const said = parts.map((fact) => `${fact.heading} ${this.words(fact)}`);
+    const first = company?.figure.sure === true ? `For ${String(company.figure.value)}.` : '';
+    const rest = said.length === 0 ? '' : `${joined(said)}.`;
+    return `${first} ${rest}`.trim() || null;
+  }
+
+  private readonly isPart = ({ key, field, figure }: Fact): boolean =>
+    this.kind === 'notice' && field === null && figure.value !== null && PARTS.has(key);
+
+  /** The figures the book has no field for, so that nothing on the paper goes unsaid. */
+  private sayOthers(findings: BookFinding[]): void {
+    const others = this.facts.filter(
+      (fact) =>
+        fact.field === null &&
+        !fact.moved &&
+        fact.type !== 'name' &&
+        fact.figure.value !== null &&
+        !this.isPart(fact),
+    );
+    if (others.length === 0) return;
+    const said = others.map((fact) => `${inSentence(fact.heading)} ${this.words(fact)}`);
+    findings.push(
+      say(
+        'no_field',
+        'note',
+        `The paper also gives figures the book has no field for: ${listed(said)}.`,
+      ),
+    );
+  }
+
+  /** A figure as a sentence has it. */
+  private words(fact: Fact): string {
+    const value = this.canonical(fact) ?? fact.figure.value ?? '';
+    if (fact.type === 'percent') return `${D(value).times(100).toFixed()}%`;
+    if (fact.type === 'multiple') return `${value}x`;
+    return fact.type === 'date' ? value : grouped(value.replace(/\.00$/, ''));
+  }
+
+  /* ---- The companies of a fund ---- */
+
+  private holdings(): BookReadRow[] {
+    const stated = (key: string): Fact | undefined =>
+      this.facts.find(({ field, figure }) => field === key && figure.value !== null);
+    const fund = stated('fund');
+    const sponsor = stated('sponsor');
+    const named = [fund, sponsor].flatMap((fact) => fact ?? []);
+    for (const { key, heading, figure } of named)
+      if (figure.why !== null && !this.given.has(key))
+        this.findings.push(say('unsure', 'warning', `${heading}: ${figure.why}`, key, figure.page));
+    const companies = new Map(
+      this.reading.holdings
+        .toReversed()
+        .map(({ company, cost, value }) => [
+          plainWords(company).join(' '),
+          { company, page: cost.page ?? value.page },
+        ]),
+    );
+    const rows = [...companies.values()].toReversed().map(({ company, page }, index) => {
+      const said: Record<string, { value: string; page: number | null }> = {
+        company: { value: company, page },
+      };
+      for (const { key, figure } of named)
+        if (figure.value !== null) said[key] = { value: figure.value, page: figure.page };
+      for (const [key, value] of this.given) said[key] = { value, page: null };
+      const fields = BOOK_KIND_SPECS.fund_holding.fields.flatMap(({ key }) => {
+        const one = said[key];
+        return one === undefined ? [] : [{ key, ...one }];
+      });
+      return {
+        sheet: this.input.name,
+        row: index + 1,
+        kind: this.kind,
+        values: Object.fromEntries(fields.map(({ key, value }) => [key, value])),
+        cells: Object.fromEntries(
+          fields.flatMap((one) => (one.page === null ? [] : [[one.key, pageCell(one.page)]])),
+        ),
+        findings: [],
+      };
+    });
+    if (rows.length === 0)
+      this.findings.push(
+        say(
+          'no_rows',
+          'warning',
+          'No list of the companies the fund holds could be read from it, so there is nothing to take in as records.',
+        ),
+      );
+    this.sayOthers(this.findings);
+    return rows;
+  }
+}
+
+/* ---- Words and numbers ---- */
+
+/** The figures with one reason together, in the order they come. */
+function byReason(all: readonly { fact: Fact; why: string }[]): [string, Fact[]][] {
+  const groups = new Map<string, Fact[]>();
+  for (const { fact, why } of all) groups.set(why, [...(groups.get(why) ?? []), fact]);
+  return [...groups];
+}
+
+/** "Opening balance, fees and value", the first as a sentence starts or as its middle goes on. */
+function headings(facts: readonly Pick<Fact, 'heading'>[], starts: boolean): string {
+  return listed(
+    facts.map(({ heading }, index) => (index === 0 && starts ? heading : inSentence(heading))),
+  );
+}
+/** "For investments 2,000,000 and for management fees 200,000". */
+const joined = (parts: readonly string[]): string =>
+  listed(parts.map((part, index) => (index === 0 ? part : inSentence(part))));
+
+function cents(amount: string): string {
+  const rounded = D(amount).toDecimalPlaces(2);
+  return rounded.isZero() ? '0.00' : rounded.toFixed(2);
+}
+
+/** What an amount was printed in: whole, thousands or millions. */
+function unitOf({ value, amount }: ReadFigure): BookScale | null {
+  if (value === null || amount === null || D(value).isZero()) return null;
+  const times = D(amount).div(D(value)).toFixed();
+  return times === '1' || times === '1000' || times === '1000000' ? times : null;
+}
+
+/** A, B, ... Z, AA: what a figure is called in a person's choices. */
+function letterAt(index: number): string {
+  const letter = String.fromCharCode(65 + (index % 26));
+  return index < 26 ? letter : `${letterAt(Math.floor(index / 26) - 1)}${letter}`;
+}

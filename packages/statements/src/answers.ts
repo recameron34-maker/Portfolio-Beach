@@ -26,6 +26,32 @@ export interface Candidate {
 const SCALE_UNKNOWN =
   'The paper does not say whether its amounts are whole, in thousands or in millions.';
 const CURRENCY_UNKNOWN = 'The paper does not name its currency.';
+const IN_FULL = {
+  from: 'The unit the paper names would make one of its amounts ',
+  to: ': they may be printed in full.',
+};
+/** The unit named on the paper makes an amount too large to be one of its kind. */
+export const mayBeInFull = (amount: string): string => `${IN_FULL.from}${amount}${IN_FULL.to}`;
+
+/** What is not certain of a figure: its unit and its currency are those of the whole paper. */
+export interface Doubts {
+  unit: string | null;
+  currency: boolean;
+  rest: string | null;
+}
+
+export function doubtsOf(why: string | null): Doubts {
+  if (why === null) return { unit: null, currency: false, rest: null };
+  const from = why.indexOf(IN_FULL.from);
+  const to = from === -1 ? -1 : why.indexOf(IN_FULL.to, from);
+  const full = to === -1 ? null : why.slice(from, to + IN_FULL.to.length);
+  const unit = why.includes(SCALE_UNKNOWN) ? SCALE_UNKNOWN : full;
+  let rest = why;
+  for (const known of [CURRENCY_UNKNOWN, SCALE_UNKNOWN, full])
+    if (known !== null) rest = rest.replace(known, '');
+  rest = rest.replace(/ {2,}/g, ' ').trim();
+  return { unit, currency: why.includes(CURRENCY_UNKNOWN), rest: rest === '' ? null : rest };
+}
 export const DASH = 'The paper prints a dash here.';
 
 /** An answer with the fact it was made from, for the sums that check it. */
