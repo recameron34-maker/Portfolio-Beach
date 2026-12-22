@@ -9,6 +9,7 @@ import { digest, office, pageOf } from './fixtures/office.mjs';
 import { keys, readSchedule, suggest, workbookRows } from './portfolio/book.mjs';
 import { unseal } from './portfolio/device.mjs';
 import { catalog, checkTables, countTables } from './portal/tables.mjs';
+import { KEEP_LAST } from '../../apps/site/src/private/book-shelf.ts';
 
 const text = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const held = JSON.parse(text('fixtures/earlier-portal.json'));
@@ -185,7 +186,8 @@ test('the versions and the papers of the full portal open as they were saved', a
   const browser = await inPortal(at, signIn.ownerCode);
   const page = pageOf(at, browser);
   assert.deepEqual(lasting(await page.state()), full.answers.state);
-  assert.deepEqual(await page.versions(), full.answers.versions);
+  const { versions, used } = await page.versions();
+  assert.deepEqual({ versions, used }, full.answers.versions);
   for (const [version, , body] of full.tables.book_parts.rows)
     assert.deepEqual(plain((await page.open(version)).bytes), body);
   for (const [sha, , body] of full.tables.file_parts.rows) {
@@ -200,12 +202,13 @@ test('the next versions and papers join them, and the oldest version gives way',
   const browser = await inPortal(at, signIn.ownerCode);
   const page = pageOf(at, browser);
   const [first, second] = [await page.open(1), await page.open(2)];
-  for (let version = 4; version <= 53; version += 1)
+  const last = 3 + KEEP_LAST;
+  for (let version = 4; version <= last; version += 1)
     assert.equal((await page.save(version - 1, second.bytes, '')).saved?.version, version);
   await assert.rejects(page.open(1), /no longer kept/);
   // Sent once more, because its answer was lost, it is known by the line that is left of it.
   assert.equal((await page.save(0, first.bytes, first.book.note)).saved?.version, 1);
-  assert.equal((await page.restore(3, 53)).saved?.version, 54);
+  assert.equal((await page.restore(3, last)).saved?.version, last + 1);
   const paper = Buffer.from('Another made-up paper.');
   const kept = await at.ask('PUT', '/secret/team/files/' + digest(paper), {
     ...browser,
