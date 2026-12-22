@@ -6,7 +6,7 @@ import { fmtAmount, plural } from '../common/format.js';
 import { FLOW_FIELDS, LedgerSigns, asKept, isTotal, partsOf, sortOf } from './flows.js';
 import type { Part } from './flows.js';
 import { linkFigure } from './holders.js';
-import { finding, hasError, holderName, isHolder, rowWords } from './model.js';
+import { finding, hasError, holderName, isHolder, mention, rowWords } from './model.js';
 import type { DraftRow, FlowOnRecord, FlowWrite, Facts, Holder, NAMING, Text } from './model.js';
 import { beforeItBegan } from './plan-positions.js';
 import type { KindPlanner, Plan } from './plan.js';
@@ -181,6 +181,19 @@ function besideColumns(plan: Plan, row: DraftRow): void {
 
 /* ---- What of it is on record ---- */
 
+const unsigned = (amount: string): string => D(amount).abs().toFixed(2);
+
+/** The first flow on record of a position that a row speaks of and no other row has: it is this one's from here on. */
+function take(
+  plan: Plan,
+  holder: Holder,
+  is: (flow: FlowOnRecord) => boolean,
+): FlowOnRecord | undefined {
+  const found = plan.figures.flows.get(holder.id)?.find((f) => !plan.taken.has(f.id) && is(f));
+  if (found !== undefined) plan.taken.add(found.id);
+  return found;
+}
+
 function compareFlow(plan: Plan, row: DraftRow): void {
   // The form of a flow on record starts from its type and its amount.
   if (row.recordId === null) readAmounts(plan, row);
@@ -200,20 +213,27 @@ function compareFlow(plan: Plan, row: DraftRow): void {
       );
     return;
   }
-  const flows = plan.figures.flows.get(holder.id) ?? [];
+  // A row that is asked about leaves the flow on record to one that reads well (settleFlows).
+  if (hasError(row) && !row.done) return;
   for (const { type, amount: written } of parts) {
     if (type === null) continue;
     const amount = asKept(date, type, written);
     const twin = plan.twinOf(row, `${holder.id}|${date}|${type}|${amount}`);
-    const same = flows.find(
-      (f) => f.date === date && f.type === type && f.amount === amount && !plan.taken.has(f.id),
-    );
+    const isThis = (f: FlowOnRecord): boolean =>
+      f.date === date && f.type === type && f.amount === amount;
+    const same = take(plan, holder, isThis);
     if (same !== undefined) {
-      plan.taken.add(same.id);
       row.figure ??= same.id;
       continue;
     }
     if (twin !== null) givenTwice(row, twin, 'flow');
+    if (plan.figures.takenOut.get(holder.id)?.some(isThis) === true)
+      finding(
+        row,
+        'warning',
+        'taken_out',
+        'This flow was on record and somebody took it out. Reject this row if it is not to count again.',
+      );
     row.writes.push({ what: 'flow', holder, date, type, amount, corrects: null, movedFrom: null });
   }
   const added = row.writes.filter((write) => write.what === 'flow');
@@ -267,7 +287,6 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): v
   const amount = part === undefined ? '0.00' : asKept(date, type, part.amount);
   const out = part === undefined;
   const moved = from !== holder;
-  const unsigned = (value: string): string => D(value).abs().toFixed(2);
   compareFields(
     row,
     { date: flow.date, flowType: flow.type, amount: unsigned(flow.amount) },
@@ -351,7 +370,19 @@ function namesOf(holder: Holder): Record<(typeof NAMING)[number], Text> {
 /* ---- What may be a slip, once every row is compared ---- */
 
 function settleFlows(plan: Plan): void {
-  sameMoney(plan);
+  // Once every row that reads well has its flow, one that is asked about still speaks of the day and the amount.
+  for (const row of plan.rows) {
+    const { subject: holder } = row;
+    if (row.kind !== 'cash_flow' || row.done || !hasError(row)) continue;
+    if (holder === null || !isHolder(holder)) continue;
+    for (const part of partsOf(row.values))
+      take(
+        plan,
+        holder,
+        (f) => f.date === row.values.date && unsigned(f.amount) === unsigned(part.amount),
+      );
+  }
+  leftOut(plan, sameMoney(plan));
   comesInFirst(plan);
 }
 
@@ -379,35 +410,131 @@ function comesInFirst(plan: Plan): void {
   }
 }
 
+/** A flow on record that no row of the file gives, and where it stands. */
+interface Left {
+  holder: Holder;
+  flow: FlowOnRecord;
+}
+
 /**
- * A corrected ledger comes back with a date or an amount put right. The flow it had before is
- * still on record and no row gives it any more, so the two would count twice: the row says so.
+ * A corrected ledger comes back with a date, an amount, a type or an investment put right. The
+ * flow it had before is still on record and no row gives it any more, so the two would count
+ * twice: the row says so. Answers the flows on record that were asked about.
  */
-function sameMoney(plan: Plan): void {
-  const { sameFlowDays } = plan.input;
-  const loose = (write: FlowWrite): FlowOnRecord | undefined => {
-    const flows = (plan.figures.flows.get(write.holder.id) ?? []).filter(
+function sameMoney(plan: Plan): Set<string> {
+  const { sameFlowDays, record } = plan.input;
+  /** By the day and the amount, whatever the type and wherever they stand. */
+  const byMoney = new Map<string, Left[]>();
+  const moneyOf = ({ date, amount }: { date: string; amount: string }): string =>
+    `${date}|${unsigned(amount)}`;
+  for (const holder of new Set(plan.rows.map((row) => row.subject))) {
+    if (holder === null || !isHolder(holder)) continue;
+    for (const flow of plan.figures.flows.get(holder.id) ?? []) {
+      if (plan.taken.has(flow.id)) continue;
+      const list = byMoney.get(moneyOf(flow));
+      if (list === undefined) byMoney.set(moneyOf(flow), [{ holder, flow }]);
+      else list.push({ holder, flow });
+    }
+  }
+  const slipOf = (write: FlowWrite): Left | undefined => {
+    const { holder } = write;
+    const alike = (plan.figures.flows.get(holder.id) ?? []).filter(
       (f) => f.type === write.type && !plan.taken.has(f.id),
     );
-    if (flows.length === 0) return undefined;
     const [from, to] = [addDays(write.date, -sameFlowDays), addDays(write.date, sameFlowDays)];
+    const flow =
+      alike.find((f) => f.amount === write.amount && f.date >= from && f.date <= to) ??
+      alike.find((f) => f.date === write.date);
+    if (flow !== undefined) return { holder, flow };
+    const money = byMoney.get(moneyOf(write)) ?? [];
     return (
-      flows.find((f) => f.amount === write.amount && f.date >= from && f.date <= to) ??
-      flows.find((f) => f.date === write.date)
+      money.find((left) => left.holder === holder) ??
+      // One that stands behind a wall is never brought up beside another investment.
+      money.find((left) => !isWalled(record, left.holder))
     );
   };
+  const asked = new Set<string>();
   for (const row of plan.rows) {
     if (row.kind !== 'cash_flow' || row.done || hasError(row)) continue;
     for (const write of row.writes) {
       if (write.what !== 'flow' || write.corrects !== null) continue;
-      const other = loose(write);
-      if (other !== undefined)
-        finding(
-          row,
-          'warning',
-          'same_money',
-          `On record for ${fmtDate(other.date)}: ${plan.term('flow_type', other.type)}, ${fmtAmount(D(other.amount).abs().toFixed(2))}. If this is the same money, keep one of the two, because both count.`,
-        );
+      const slip = slipOf(write);
+      if (slip === undefined) continue;
+      const { holder, flow } = slip;
+      asked.add(flow.id);
+      if (holder !== write.holder) mention(row, holder);
+      finding(
+        row,
+        'warning',
+        'same_money',
+        `On record for ${fmtDate(flow.date)}${holder === write.holder ? '' : ` under ${holderName(holder)}`}: ${plan.term('flow_type', flow.type)}, ${fmtAmount(unsigned(flow.amount))}. If this is the same money, keep one of the two, because both count.`,
+      );
     }
   }
+  return asked;
+}
+
+/** The days a sheet runs over, the types it gives, and a row to say something of each position beside. */
+interface Covered {
+  from: string;
+  to: string;
+  types: Set<string>;
+  rows: Map<Holder, DraftRow>;
+}
+/** How many flows one sentence lists. */
+const LISTED = 5;
+
+/**
+ * What a corrected ledger no longer gives is still on record, and still counts. So every flow on
+ * record within the days of a sheet, of a type the sheet gives, that no row gives and nobody was
+ * asked about is said beside a row of its investment.
+ */
+function leftOut(plan: Plan, asked: ReadonlySet<string>): void {
+  const sheets = new Map<string, Covered>();
+  for (const row of plan.rows) {
+    const { date = null } = row.values;
+    if (row.kind !== 'cash_flow' || row.recordId !== null || date === null) continue;
+    const sheet = sheets.get(row.sheet) ?? {
+      from: date,
+      to: date,
+      types: new Set(),
+      rows: new Map<Holder, DraftRow>(),
+    };
+    sheets.set(row.sheet, sheet);
+    if (date < sheet.from) sheet.from = date;
+    if (date > sheet.to) sheet.to = date;
+    for (const { type } of partsOf(row.values)) if (type !== null) sheet.types.add(type);
+    const { subject: holder } = row;
+    if (row.done || holder === null || !isHolder(holder)) continue;
+    // A row that adds a flow is the one a person looks at.
+    if (row.writes.length > 0 || (sheet.rows.get(holder)?.writes.length ?? 0) === 0)
+      sheet.rows.set(holder, row);
+  }
+  for (const { from, to, types, rows } of sheets.values())
+    for (const [holder, row] of from === to ? [] : rows) {
+      const left = (plan.figures.flows.get(holder.id) ?? []).filter(
+        (f) =>
+          !plan.taken.has(f.id) &&
+          !asked.has(f.id) &&
+          types.has(f.type) &&
+          f.date >= from &&
+          f.date <= to,
+      );
+      if (left.length === 0) continue;
+      const list = left
+        .slice(0, LISTED)
+        .map(
+          (f) =>
+            `${plan.term('flow_type', f.type)}, ${fmtAmount(unsigned(f.amount))}, ${fmtDate(f.date)}`,
+        )
+        .join('; ');
+      const more = left.length > LISTED ? `; and ${left.length - LISTED} more` : '';
+      const one = left.length === 1;
+      finding(
+        row,
+        'warning',
+        'left_out_of_sheet',
+        `The record has ${one ? 'a flow' : plural(left.length, 'flow')} of ${holderName(holder)} that this sheet does not give: ${list}${more}. ${one ? 'It still counts' : 'They still count'}. If the ledger was corrected, correct ${one ? 'it in its form, or set its amount to zero to take it out' : 'them in their form, or set their amount to zero to take them out'}.`,
+      );
+    }
 }

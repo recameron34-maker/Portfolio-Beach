@@ -139,6 +139,9 @@ export async function approveRows(tx: Tx, audit: AuditWriter, input: ApproveInpu
   }
 }
 
+/** What a row says when the same money may be on record already. */
+const COUNTED_TWICE: ReadonlySet<string> = new Set(['same_money', 'taken_out']);
+
 /** A row does now what it was shown to do, or less; anything else is shown again first. */
 function holdAgainst(shown: StagedBookRow, now: PlannedRow): void {
   const error = now.findings.find((f) => f.severity === 'error');
@@ -151,6 +154,9 @@ function holdAgainst(shown: StagedBookRow, now: PlannedRow): void {
   if (now.needsApprover && !shown.payload.needsApprover) throw new ComparedAgain(shown);
   if (now.effect === 'new' && shown.payload.effect !== 'new') throw new ComparedAgain(shown);
   if (!staysWhereShown(shown, now)) throw new ComparedAgain(shown);
+  const told = new Set(shown.findings.map((f) => f.message));
+  if (now.findings.some((f) => COUNTED_TWICE.has(f.code) && !told.has(f.message)))
+    throw new ComparedAgain(shown);
   for (const change of now.changes) {
     if (change.derived === true) continue;
     const seen = shown.changes.some(

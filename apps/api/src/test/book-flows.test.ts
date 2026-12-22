@@ -741,3 +741,149 @@ describe('the form of a cash flow', () => {
     expect(codesOf(saved.rows[0])).toEqual(['from_notice']);
   });
 });
+
+describe('a ledger that comes back corrected', () => {
+  const RECALLABLE = 'flow_type.recallable';
+  const reef = `Trial Kelp Marine in ${CO_INVEST}`;
+  const of = (
+    date: string,
+    flowType: string,
+    amount: string,
+    number = 'SB-070',
+    sheet?: string,
+  ): GivenRow => flow({ date, investmentNumber: number, flowType, amount }, sheet);
+  const first = [
+    of('2023-01-31', OUT, '4000000.00'),
+    of('2023-07-31', FEE, '20000.00'),
+    of('2024-03-15', IN, '600000.00'),
+    of('2024-11-29', OUT, '750000.00'),
+    of('2023-01-31', OUT, '9000000.00', 'SB-071'),
+  ];
+  const [paid, fee, received, followOn, other] = first as [
+    GivenRow,
+    GivenRow,
+    GivenRow,
+    GivenRow,
+    GivenRow,
+  ];
+  const LEFT = 'left_out_of_sheet';
+
+  beforeAll(async () => {
+    await takeAndApprove(ops, [
+      ...['Trial Kelp Marine', 'Sample Kelp Foods'].map((company, i): GivenRow => ({
+        kind: 'holding',
+        values: {
+          investmentNumber: `SB-07${i}`,
+          company,
+          vehicle: CO_INVEST,
+          sponsor: 'Placeholder Capital',
+          dealType: 'deal_type.co_invest_equity',
+          entryDate: '2023-01-31',
+          asOf: '2025-03-31',
+          cost: '1.00',
+        },
+      })),
+      ...first,
+    ]);
+  });
+
+  it('asks about a flow whose type is put right, because both would count', async () => {
+    const { rows } = await ops.read([
+      paid,
+      of('2023-07-31', 'flow_type.expense', '20000.00'),
+      of('2024-03-15', RECALLABLE, '600000.00'),
+      followOn,
+    ]);
+    expect(effectsOf(rows)).toEqual(['unchanged', 'new', 'new', 'unchanged']);
+    expect(saysOf(rows[1], 'same_money')).toBe(
+      'On record for Jul 31, 2023: fee, 20,000. If this is the same money, keep one of the two, because both count.',
+    );
+    expect(saysOf(rows[2], 'same_money')).toContain('Mar 15, 2024: distribution, 600,000');
+  });
+
+  it('asks about a flow that is moved to another investment', async () => {
+    const { rows } = await ops.read([
+      paid,
+      fee,
+      of('2024-03-15', IN, '600000.00', 'SB-071'),
+      followOn,
+      other,
+    ]);
+    expect(effectsOf(rows)).toEqual(['unchanged', 'unchanged', 'new', 'unchanged', 'unchanged']);
+    expect(saysOf(rows[2], 'same_money')).toBe(
+      `On record for Mar 15, 2024 under ${reef}: distribution, 600,000. If this is the same money, keep one of the two, because both count.`,
+    );
+    // Two investments may well pay the same amount on one day: with a row for each, nothing is asked.
+    const both = await ops.read([...first, of('2024-03-15', IN, '600000.00', 'SB-071')]);
+    expect(both.rows.flatMap(codesOf)).toEqual([]);
+  });
+
+  it('says which flow on record it does not give any more', async () => {
+    // The follow-on is put right by a month and by its amount, and the fee is gone.
+    const { rows } = await ops.read([
+      paid,
+      received,
+      of('2024-12-31', OUT, '700000.00'),
+      of('2025-01-31', FEE, '1.00'),
+      other,
+    ]);
+    expect(rows.map(codesOf)).toEqual([[], [], [], [LEFT], []]);
+    expect(saysOf(rows[3], LEFT)).toBe(
+      `The record has 2 flows of ${reef} that this sheet does not give: fee, 20,000, Jul 31, 2023; contribution, 750,000, Nov 29, 2024. They still count. If the ledger was corrected, correct them in their form, or set their amount to zero to take them out.`,
+    );
+    // A ledger of one quarter, or of calls alone, says nothing of the others.
+    const later = await ops.read([
+      of('2025-04-30', IN, '5.00'),
+      of('2025-05-30', OUT, '6.00'),
+      of('2025-06-13', FEE, '7.00'),
+    ]);
+    expect(later.rows.flatMap(codesOf)).toEqual([]);
+    expect((await ops.read([paid, followOn, other])).rows.flatMap(codesOf)).toEqual([]);
+  });
+
+  it('leaves the flow on record to the row that reads well, whichever comes first', async () => {
+    const { rows } = await ops.read([
+      of('2023-01-31', OUT, '-4000000.00'),
+      paid,
+      followOn,
+      other,
+      received,
+    ]);
+    expect(effectsOf(rows)).toEqual([
+      'problem',
+      'unchanged',
+      'unchanged',
+      'unchanged',
+      'unchanged',
+    ]);
+  });
+
+  it('asks about a flow that somebody took out, when a file gives it again', async () => {
+    const [fees] = (await flowsListed('SB-070')).filter((f) => f.values.flowType === FEE);
+    await ops.enter({ kind: 'cash_flow', recordId: fees?.id ?? '', values: { amount: '0' } });
+    const { rows } = await ops.read(first);
+    expect(effectsOf(rows)).toEqual(['unchanged', 'new', 'unchanged', 'unchanged', 'unchanged']);
+    expect(saysOf(rows[1], 'taken_out')).toBe(
+      'This flow was on record and somebody took it out. Reject this row if it is not to count again.',
+    );
+    expect(rows.map(codesOf)).toEqual([[], ['taken_out'], [], [], []]);
+  });
+
+  it('is shown again when another file wrote the same money meanwhile', async () => {
+    const [mine, theirs] = [
+      await ops.take([of('2025-02-14', IN, '80000.00')]),
+      await ops.take([of('2025-02-17', IN, '80000.00')]),
+    ];
+    expect(codesOf(theirs.rows[0])).toEqual([]);
+    await ops.command(mine.id, { command: 'approve' });
+    const refusal = problemDetails.parse(
+      (await ops.post(`files/${theirs.id}/commands`, { command: 'approve' }).expect(422)).body,
+    );
+    expect(refusal.detail).toContain('has changed since the file was read');
+    const again = await ops.file(theirs.id);
+    expect(saysOf(again.rows[0], 'same_money')).toContain('Feb 14, 2025: distribution, 80,000');
+    // Told of it, the person decides.
+    await ops.command(theirs.id, { command: 'approve' });
+    expect(await kept({ number: 'SB-070' })).toHaveLength(5);
+  });
+});
