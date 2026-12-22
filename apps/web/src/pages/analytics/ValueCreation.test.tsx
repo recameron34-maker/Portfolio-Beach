@@ -285,13 +285,23 @@ describe('value creation fixtures and helpers', () => {
         dune(),
       ]),
     ).toEqual([
-      '1 position has no Locked valuation and 2 have payments missing from the record: a band that holds one has no MOIC and no IRR.',
-      '1 position has what was paid in only as a total, without dates: a band that holds one has no IRR.',
+      '1 of 5 positions has no Locked valuation and 2 have payments missing from the record: a band that holds one has no MOIC and no IRR.',
+      '1 of 5 positions has what was paid in only as a total, without dates: a band that holds one has no IRR.',
     ]);
     expect(
       openBandNotes([saltmarsh({ payments: 'stated' }), kelp({ payments: 'stated' })]),
     ).toEqual([
-      '2 positions have what was paid in only as a total, without dates: a band that holds one has no IRR.',
+      '2 of 2 positions have what was paid in only as a total, without dates: a band that holds one has no IRR.',
+    ]);
+    // A statement that gives only a cost: what came back is not known, so there is no MOIC either.
+    expect(
+      openBandNotes([
+        saltmarsh({ payments: 'stated', distributions: null, grossMoic: null }),
+        kelp(),
+      ]),
+    ).toEqual([
+      '1 of 2 positions has no figure for what was received: a band that holds one has no MOIC and no IRR.',
+      '1 of 2 positions has what was paid in only as a total, without dates: a band that holds one has no IRR.',
     ]);
   });
 
@@ -1243,8 +1253,29 @@ describe('Analytics: Entry metrics tab', () => {
     renderWithQuery(<EntryMetricsTab />);
     for (const testId of ['entry-multiple', 'entry-leverage'])
       expect(within(await screen.findByTestId(testId)).getByTestId('band-notes')).toHaveTextContent(
-        '1 position has no Locked valuation: a band that holds one has no MOIC and no IRR.',
+        '1 of 2 positions has no Locked valuation: a band that holds one has no MOIC and no IRR.',
       );
+  });
+
+  it('says how many positions of a band its EBITDA growth covers, where not all have both figures', async () => {
+    mockApi({
+      [VIEW]: ok(
+        valueCreationFixture({
+          positions: [
+            saltmarsh(),
+            kelp({ payments: 'missing', invested: null, distributions: null }),
+          ],
+        }),
+      ),
+    });
+    renderWithQuery(<EntryMetricsTab />);
+    const table = await screen.findByRole('table', {
+      name: 'Performance by entry purchase multiple',
+    });
+    // Saltmarsh alone: what Kelp cost is not known, so its growth weighs nothing here.
+    expect(within(rowOf(table, '9.0x to 11.0x')).getAllByRole('cell').at(-1)).toHaveTextContent(
+      '62.5%1 of 2 positions',
+    );
   });
 
   it('shows performance by entry net leverage band the same way', async () => {
