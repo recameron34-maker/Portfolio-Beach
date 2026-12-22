@@ -346,6 +346,49 @@ describe('the approved statistics register', () => {
     }
   });
 
+  it('refuses to approve a statistic once a position nobody dated may change it, and to propose it again until it is dated', async () => {
+    const asOf = '2022-03-31';
+    const statistic = await proposed('ir.one', asOf);
+    // Loaded since from one value of March 2025: a co-investment nobody says when it was bought.
+    const undated = (
+      await h.runtime.db.query<{ id: string }>(
+        `insert into core.investment (investment_number, vehicle_id, portfolio_company_id, sponsor_id, deal_type, entry_date, entry_date_basis)
+         select 'EV-010', i.vehicle_id, i.portfolio_company_id, i.sponsor_id, i.deal_type, '2025-03-31', 'first_on_record'
+           from core.investment i
+          where i.deal_type = 'deal_type.co_invest_equity'
+            and not exists (select 1 from core.walled_record w where w.entity_id in (i.id, i.sponsor_id))
+          limit 1
+         returning id`,
+      )
+    )[0];
+    if (undated === undefined) throw new Error('no co-investment on no wall');
+    const dateIt = (day: string) =>
+      h.runtime.db.query(
+        "update core.investment set entry_date = $2, entry_date_basis = 'stated' where id = $1",
+        [undated.id, day],
+      );
+    try {
+      expect(
+        problem((await command('head.one', statistic.id, { command: 'approve' }).expect(422)).body)
+          .detail,
+      ).toBe(
+        'approved_statistic: a statistic is approved only while the rule still gives its value at its as-of date: withdraw it and propose it again',
+      );
+      await command('head.one', statistic.id, { command: 'withdraw', reason: REASON }).expect(200);
+      const again = await propose('ir.one', { name: CO, asOf, expiresAt: '2026-12-31' }).expect(
+        422,
+      );
+      expect(problem(again.body).detail).toBe(
+        STATISTIC_REFUSALS.undated(CO, asOf, statistic.value, String(Number(statistic.value) + 1)),
+      );
+      await dateIt('2022-02-10');
+      expect((await proposed('ir.one', asOf)).value).toBe(String(Number(statistic.value) + 1));
+    } finally {
+      // After every date the other tests count at.
+      await dateIt('2025-06-30');
+    }
+  });
+
   it('withdraws a Proposed or Approved statistic with a reason it keeps out of the event, and nothing moves out of Withdrawn', async () => {
     const proposal = await proposed('ir.one', '2023-12-31');
     const approval = await proposed('ir.one', '2023-09-30');

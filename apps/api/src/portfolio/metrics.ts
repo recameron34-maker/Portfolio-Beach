@@ -139,6 +139,10 @@ function entryOf(
   return { entryDate: known ?? p.entryDate, entryDateKnown: known !== null };
 }
 
+/** Whether the record, as it is on a date, says when a position was bought. */
+export const isEntryDateKnown = (p: DatedPosition, asOf: string): boolean =>
+  entryOf(p, onDate(p, asOf)).entryDateKnown;
+
 /**
  * Gross deal-level metrics from what was paid in and received and the latest Locked valuation
  * (docs/08 sections 2 and 18): a pool of this one position, so a position and every view that
@@ -354,7 +358,7 @@ export function lockedNavSeries(
   const last = latestQuarterEndOnOrBefore(asOf);
   const marked = positions.map((p) => ({
     p,
-    entryDateKnown: entryOf(p, onDate(p, asOf)).entryDateKnown,
+    entryDateKnown: isEntryDateKnown(p, asOf),
     flows: typedFlows(p.flows),
     marks: p.valuations
       .filter((v) => v.state === 'Locked' && v.periodEnd <= asOf)

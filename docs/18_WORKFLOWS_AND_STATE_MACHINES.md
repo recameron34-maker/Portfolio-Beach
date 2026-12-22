@@ -308,8 +308,8 @@ A number a client document states about the firm, such as how many co-investment
 
 | From | To | Who | Preconditions |
 |---|---|---|---|
-| (none) | Proposed | Investor relations | `propose`, in the proposer's own name: a statistic of the register, an as-of date that is a quarter end before the clock's day (a day that has ended, so no close booked later that day can change the count), and an expiry after the as-of date and not before the clock's day. The value is the register's rule at the as-of date, computed then over every position on no wall; nobody types it. One live (Proposed or Approved) statistic per name and as-of date |
-| Proposed | Approved | Approver (not whoever proposed it) | `approve`, in the approver's own name: its expiry date has not passed on the clock's day, and the register's rule, counted again at its as-of date, still gives its value |
+| (none) | Proposed | Investor relations | `propose`, in the proposer's own name: a statistic of the register, an as-of date that is a quarter end before the clock's day (a day that has ended, so no close booked later that day can change the count), and an expiry after the as-of date and not before the clock's day. The value is the register's rule at the as-of date, computed then over every position on no wall; nobody types it. Where a position first on record after that date has no investment date on record (`docs/08` rule 18.8) and would change the value had it been bought by then, the proposal is refused with both counts and what to give first. One live (Proposed or Approved) statistic per name and as-of date |
+| Proposed | Approved | Approver (not whoever proposed it) | `approve`, in the approver's own name: its expiry date has not passed on the clock's day, and the register's rule, counted again at its as-of date, still gives its value, with no position nobody dated that may change it |
 | Proposed | Withdrawn | Approver | `withdraw`, in the approver's own name, with a reason |
 | Approved | Withdrawn | Approver | `withdraw`, in the approver's own name, with a reason |
 
