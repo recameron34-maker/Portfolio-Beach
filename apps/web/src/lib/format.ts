@@ -1,3 +1,5 @@
+import { conversionRatioWords, D } from '@pb/calc';
+import type { Decimal } from '@pb/calc';
 import { DECIMAL_PATTERN } from '@pb/contracts';
 import { listCodeWords } from '@pb/report-engine';
 import brand from '../../../../config/brand.json';
@@ -123,6 +125,47 @@ export function formatUsdExact(value: string | null | undefined): string {
   const cents = withoutLeadingZeros(rounded).padStart(3, '0');
   const text = `$${groupThousands(cents.slice(0, -2))}.${cents.slice(-2)}`;
   return negative && /[1-9]/.test(cents) ? `-${text}` : text;
+}
+
+/** A decimal string as a figure to write out; null for a gap, and for what is no figure. */
+const figureOf = (value: string | null | undefined): Decimal | null =>
+  value === null || value === undefined || !DECIMAL_PATTERN.test(value) ? null : D(value);
+
+/**
+ * A figure of a share: its thousands grouped, with `least` decimals and up to four when it has
+ * more. One too small to show in four is written in full: nothing is not what it is.
+ */
+function ofAShare(figure: Decimal, least: number): string {
+  const four = figure.toDecimalPlaces(4);
+  const [whole = '0', fraction = ''] = (four.isZero() ? figure : four).toFixed().split('.');
+  const decimals = fraction.padEnd(least, '0');
+  return groupThousands(whole) + (decimals === '' ? '' : `.${decimals}`);
+}
+
+/** Dollars a share: cents, and up to four places when it has more: "$25.00", "$9.0909". */
+export function formatPerShare(value: string | null | undefined): string {
+  const figure = figureOf(value);
+  if (figure === null) return MISSING;
+  return `${figure.isNegative() && !figure.isZero() ? '-' : ''}$${ofAShare(figure.abs(), 2)}`;
+}
+
+/** A number of shares in full: "1,250,000", and four places at most of a fraction: "250.5". */
+export function formatShares(value: string | null | undefined): string {
+  const figure = figureOf(value);
+  return figure === null ? MISSING : ofAShare(figure, 0);
+}
+
+/** A preference or its cap: "1.0x", "1.5x", and "1.25x" when the second place says something. */
+export function formatPreference(value: string | null | undefined): string {
+  const figure = figureOf(value);
+  if (figure === null) return MISSING;
+  return `${figure.toFixed(Math.min(2, Math.max(1, figure.decimalPlaces())))}x`;
+}
+
+/** The shares one share converts into: "2:1" when whole, else to four places: "1.0870:1". */
+export function formatRatio(value: string | null | undefined): string {
+  const figure = figureOf(value);
+  return figure === null ? MISSING : conversionRatioWords(figure);
 }
 
 /**

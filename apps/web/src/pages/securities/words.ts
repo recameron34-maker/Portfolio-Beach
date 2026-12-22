@@ -1,0 +1,505 @@
+import { D } from '@pb/calc';
+import type { PositionSecurities, RecordLackingRead, SecurityHolding } from '@pb/contracts';
+import { CLAIM_TYPES, CONVERTING_TYPES, SECURITY_TYPE } from '@pb/validation';
+import {
+  formatDate,
+  formatPct,
+  formatPerShare,
+  formatPreference,
+  formatRatio,
+  formatWholeDollars,
+  joinList,
+  labelOf,
+  lowerFirst,
+  MISSING,
+} from '../../lib/format.js';
+import {
+  CAP_ON_ALL,
+  CAPPED,
+  countText,
+  fieldOfTerm,
+  FULL,
+  gapWords,
+  isByAmount,
+  isNote,
+  isNothing,
+  isSomething,
+  ON_ELECTION,
+} from './terms.js';
+
+/*
+ * What a class of shares or notes gives us, in words (docs/04, decision 0041 D21): what we hold and
+ * paid, what a sale of the company brings and what it earns. A sentence says what is on record; a
+ * part nobody gave is left out of it and named at the end. Nothing is worked out here: every
+ * figure is the API's, written as docs/06 section 3 says.
+ */
+
+const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/* ---- What a class is beside the others ---- */
+
+/** The classes that stand in a sale: those with shares outstanding, or with no count yet. */
+const standing = (cls: SecurityHolding): boolean => !isNothing(cls.count?.outstanding);
+
+/** "Series A Preferred and Common", or "Series A Preferred, Series B Preferred and 4 more". */
+function named(classes: readonly SecurityHolding[]): string {
+  const names = classes.map((cls) => cls.shortName);
+  return joinList(names.length <= 3 ? names : [...names.slice(0, 2), `${names.length - 2} more`]);
+}
+
+/** What a class turns into: "common", or its name where there are several classes of it. */
+function common(cls: SecurityHolding, all: readonly SecurityHolding[]): string {
+  const commons = all.filter((one) => one.securityType === SECURITY_TYPE.common);
+  const into = commons.find((one) => one.classId === cls.terms?.underlyingClassId);
+  return commons.length > 1 && into !== undefined ? into.shortName : 'common';
+}
+
+/* ---- What we hold ---- */
+
+function holdingSentence(cls: SecurityHolding): string {
+  const { cost, purchases, averageCost } = cls.cost;
+  const each = cls.terms?.originalIssuePrice ?? null;
+  const count = countText(cls, cls.holding.held);
+  const held = isByAmount(cls)
+    ? `${count} of the ${cls.shortName}`
+    : `${count} ${cls.shortName}${isNote(cls) && each !== null ? ` of ${formatPerShare(each)} each` : ''}`;
+  if (cost === null || averageCost === null)
+    return `We hold ${held}. What ${isByAmount(cls) ? 'it' : 'they'} cost is not on record.`;
+  if (isNothing(cost)) return `We hold ${held}, which cost nothing.`;
+  const average = purchases.length > 1 ? ' on average' : '';
+  const paid = !isByAmount(cls)
+    ? `${formatPerShare(averageCost)} ${isNote(cls) ? 'each' : 'a share'}`
+    : D(averageCost).eq(1)
+      ? 'face value'
+      : `${formatPct(averageCost, 2)} of face value`;
+  return `We hold ${held}, bought at ${paid}${average}.`;
+}
+
+/* ---- What a sale brings ---- */
+
+/** A sentence as far as the record goes, and what it lacks. */
+interface Said {
+  text: string;
+  gaps: string[];
+}
+
+function rankWords(cls: SecurityHolding, all: readonly SecurityHolding[], paid: string): string {
+  const rank = cls.terms?.seniorityRank ?? null;
+  if (rank === null) return `${paid} ahead of the common`;
+  const others = all.filter(
+    (one) => one.classId !== cls.classId && CLAIM_TYPES.includes(one.securityType) && standing(one),
+  );
+  const at = (is: (theirs: number) => boolean): SecurityHolding[] =>
+    others.filter((one) => {
+      const theirs = one.terms?.seniorityRank ?? null;
+      return theirs !== null && is(theirs);
+    });
+  const ahead = at((theirs) => theirs < rank);
+  const beside = at((theirs) => theirs === rank);
+  const place =
+    ahead.length > 0 ? `after ${named(ahead)}` : rank === 1 ? 'first' : `at rank ${rank}`;
+  return `${paid} ${place}${beside.length === 0 ? '' : `, side by side with ${named(beside)}`}`;
+}
+
+/** What a preferred class is paid ahead of the common: "1.0x of the issue price". */
+function preferenceWords({ terms }: SecurityHolding, gaps: string[]): string {
+  const multiple = terms?.preferenceMultiple ?? null;
+  if (multiple === null) gaps.push('their preference');
+  const base = terms?.preferenceBase ?? null;
+  if (base === null) gaps.push('what the preference is on');
+  if (multiple === null) return '';
+  const amount = terms?.preferenceStatedAmount ?? null;
+  const of =
+    base === null
+      ? ''
+      : base === 'preference_base.stated_amount'
+        ? ` of the stated amount${amount === null ? '' : ` of ${formatPerShare(amount)} a share`}`
+        : base === 'preference_base.issue_price_and_accrued'
+          ? ' of the issue price and unpaid dividends'
+          : ' of the issue price';
+  if (base === 'preference_base.stated_amount' && amount === null) gaps.push('the stated amount');
+  const accrues =
+    terms?.accruedInPreference === true &&
+    isSomething(terms.dividendRate) &&
+    base !== 'preference_base.issue_price_and_accrued';
+  return `, ${formatPreference(multiple)}${of}${accrues ? ' and unpaid dividends' : ''}`;
+}
+
+/** What a preferred class takes after its preference, or in place of it. */
+function restWords(cls: SecurityHolding, all: readonly SecurityHolding[], gaps: string[]): string {
+  const { terms } = cls;
+  const { participation = null, convertible = null } = terms ?? {};
+  const ratio = cls.conversion?.stated ?? null;
+  const into = common(cls, all);
+  if (participation === null) gaps.push('whether they share in what is left');
+  if (convertible === null) gaps.push('whether they convert');
+  else if (convertible && ratio === null) gaps.push('the conversion price or ratio');
+  if (participation === FULL || participation === CAPPED) {
+    const rate = convertible === true ? ratio : (terms?.conversionRatioStated ?? null);
+    const as =
+      rate === null
+        ? ` with the ${into}`
+        : ` as if converted at ${convertible === true ? rate : formatRatio(rate)}`;
+    const share = `, and then share in what is left${as}`;
+    if (participation === FULL) return share;
+    const cap = terms?.participationCapMultiple ?? null;
+    const counts = terms?.participationCapBasis ?? null;
+    if (cap === null) gaps.push('the cap');
+    if (counts === null) gaps.push('what the cap counts');
+    const upTo =
+      cap === null
+        ? ', up to a cap'
+        : `, up to ${formatPreference(cap)}${counts === null ? '' : counts === CAP_ON_ALL ? ' in all' : ' more'}`;
+    return `${share}${upTo}${convertible === true ? `, or convert into ${into}` : ''}`;
+  }
+  if (convertible === true)
+    return `, or convert into ${into}${ratio === null ? '' : ` at ${ratio}`}`;
+  return participation !== null && convertible === false ? ', and nothing more' : '';
+}
+
+function preferredSale(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
+  const gaps: string[] = [];
+  if ((cls.terms?.seniorityRank ?? null) === null) gaps.push('their rank');
+  const place = isNothing(cls.terms?.preferenceMultiple)
+    ? 'have no preference'
+    : `are ${rankWords(cls, all, 'paid')}${preferenceWords(cls, gaps)}`;
+  return { text: `In a sale they ${place}${restWords(cls, all, gaps)}.`, gaps };
+}
+
+function noteSale(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
+  const gaps: string[] = [];
+  const { terms } = cls;
+  if ((terms?.seniorityRank ?? null) === null) gaps.push('its rank');
+  const times = terms?.saleRepaymentMultiple ?? null;
+  if (times === null) gaps.push('what it is repaid in a sale');
+  const interest = isSomething(terms?.dividendRate) ? ' and unpaid interest' : '';
+  const amount = times === null ? '' : `, ${formatPreference(times)} of its face amount${interest}`;
+  let converts = '';
+  if (CONVERTING_TYPES.includes(cls.securityType)) {
+    const price = terms?.saleConversionPrice ?? null;
+    if ((terms?.convertible ?? null) === null) gaps.push('whether it converts');
+    else if (terms?.convertible === true) {
+      if (price === null) gaps.push('the conversion price');
+      const at = price === null ? '' : ` at ${formatPerShare(price)} a share`;
+      converts = `, or converts into ${common(cls, all)}${at}`;
+    }
+  }
+  return { text: `In a sale it is ${rankWords(cls, all, 'repaid')}${amount}${converts}.`, gaps };
+}
+
+function commonSale(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
+  const ahead = all.filter((one) => CLAIM_TYPES.includes(one.securityType) && standing(one));
+  const text =
+    ahead.length === 0
+      ? 'In a sale they share in all of the equity: no class on record is paid before them.'
+      : `In a sale they share in what is left once ${named(ahead)} ${ahead.length === 1 ? 'is' : 'are'} paid.`;
+  return { text, gaps: [] };
+}
+
+/** What a warrant or an option buys and when, and what it is worth then. */
+function warrantSale(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
+  const gaps: string[] = [];
+  const { terms } = cls;
+  const buys = all.find((one) => one.classId === terms?.underlyingClassId);
+  if (buys === undefined) gaps.push('the class it buys');
+  const price = terms?.exercisePrice ?? null;
+  if (price === null) gaps.push('the exercise price');
+  const until = terms?.expiryDate ?? null;
+  const what =
+    `Each buys one share${buys === undefined ? '' : ` of ${buys.shortName}`}` +
+    (price === null ? '' : ` at ${formatPerShare(price)}`) +
+    (until === null ? '.' : `, until ${formatDate(until)}.`);
+  return {
+    text:
+      price === null
+        ? what
+        : `${what} In a sale it is worth what a share of common is paid above that price.`,
+    gaps,
+  };
+}
+
+function profitsSale({ terms }: SecurityHolding): Said {
+  const above = terms?.participationThreshold ?? null;
+  return above === null
+    ? { text: '', gaps: ['what a share of common is paid before they take part'] }
+    : {
+        text: `In a sale each takes what a share of common is paid above ${formatPerShare(above)}.`,
+        gaps: [],
+      };
+}
+
+function saleOf(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
+  if (isNote(cls)) return noteSale(cls, all);
+  switch (cls.securityType) {
+    case SECURITY_TYPE.common:
+      return commonSale(cls, all);
+    case SECURITY_TYPE.preferred:
+      return preferredSale(cls, all);
+    case SECURITY_TYPE.warrant:
+    case SECURITY_TYPE.option:
+      return warrantSale(cls, all);
+    case SECURITY_TYPE.profitsInterest:
+      return profitsSale(cls);
+    default:
+      return {
+        text: `What they are paid in a sale is ${cls.rights.length === 0 ? 'not on record' : 'in their rights'}.`,
+        gaps: [],
+      };
+  }
+}
+
+/* ---- What it earns ---- */
+
+const paidIn = (one: boolean): Readonly<Record<string, string>> => ({
+  'dividend_form.cash': ', paid in cash',
+  'dividend_form.pik_accrete': `, added to what ${one ? 'is' : 'they are'} owed (PIK)`,
+  'dividend_form.pik_shares': one
+    ? ', paid in more of the same notes (PIK)'
+    : ', paid in more of the same shares (PIK)',
+  [ON_ELECTION]: ', in cash or in kind as chosen each time',
+});
+
+function earnsOf(cls: SecurityHolding): Said {
+  if (!CLAIM_TYPES.includes(cls.securityType)) return { text: '', gaps: [] };
+  const rate = cls.terms?.dividendRate ?? null;
+  const one = isNote(cls);
+  if (rate === null) return { text: '', gaps: [one ? 'its interest rate' : 'their dividend rate'] };
+  if (isNothing(rate)) return { text: '', gaps: [] };
+  const form = cls.terms?.dividendForm ?? null;
+  const owed = cls.preference?.perShare ?? null;
+  const today =
+    owed === null || !isSomething(cls.preference?.accrued)
+      ? ''
+      : form === 'dividend_form.pik_accrete'
+        ? `: ${formatPerShare(owed)} a share today`
+        : `. With what has built up they are owed ${formatPerShare(owed)} a share today`;
+  const paid = form === null ? '' : (paidIn(one)[form] ?? '');
+  return {
+    text: `${one ? 'It earns' : 'They earn'} ${formatPct(rate, 2)} a year${paid}${today}.`,
+    gaps: form === null ? [`how the ${one ? 'interest' : 'dividend'} is paid`] : [],
+  };
+}
+
+/** What we hold of a class and what it gives us, sentence by sentence; what is not on record last. */
+export function leadOf(cls: SecurityHolding, all: readonly SecurityHolding[]): string[] {
+  const held = holdingSentence(cls);
+  if (cls.terms === null)
+    return [held, 'Its terms start later than today, so none of them counts yet.'];
+  const parts = [saleOf(cls, all), earnsOf(cls)];
+  const gaps = parts.flatMap((part) => part.gaps);
+  return [
+    held,
+    ...parts.map((part) => part.text).filter((text) => text !== ''),
+    ...(gaps.length === 0 ? [] : [`Not on record: ${joinList(gaps)}.`]),
+  ];
+}
+
+/** Whether any of a class is ours. */
+export const isHeld = (cls: SecurityHolding): boolean => isSomething(cls.holding.held);
+
+/** "1,250,000 Series B Preferred and 50,000 Common Warrants"; null when we hold none of them. */
+export function heldAs(classes: readonly SecurityHolding[]): string | null {
+  const held = classes.filter(isHeld);
+  return held.length === 0
+    ? null
+    : joinList(held.map((cls) => `${countText(cls, cls.holding.held)} ${cls.shortName}`));
+}
+
+/* ---- Why a figure is not there ---- */
+
+type Answer = Pick<PositionSecurities, 'classes' | 'company'>;
+
+const nameIn = ({ classes }: Pick<Answer, 'classes'>, id: string): string =>
+  classes.find((cls) => cls.classId === id)?.shortName ?? 'a class no longer on record';
+
+/** What a figure needs of the company as a whole and does not have: a word, or a count. */
+function companyWords({ classes, company }: Answer): string {
+  const names = (ids: readonly string[]): string =>
+    joinList(ids.map((id) => nameIn({ classes }, id)));
+  if (company.withoutCount.length > 0)
+    return `The number of shares outstanding is not on record for ${names(company.withoutCount)}.`;
+  if (company.said?.complete !== true)
+    return 'Nobody has said yet that these are all the classes of the company.';
+  if (company.addedSince.length > 0)
+    return `${names(company.addedSince)} ${company.addedSince.length === 1 ? 'was' : 'were'} recorded after someone said that these are all the classes of the company.`;
+  return 'The classes on record do not make up the whole company.';
+}
+
+/** The terms a figure lacks, class by class: "Not on record for Series B Preferred: the day count." */
+function lackingWords(missing: readonly RecordLackingRead[], answer: Answer): string {
+  const said = missing.flatMap(({ record, key, terms }) => {
+    const cls = record === 'class' ? answer.classes.find((one) => one.classId === key) : undefined;
+    if (cls === undefined) return [];
+    const gaps = terms.map((term) => fieldOfTerm(term, cls)).filter((field) => field !== undefined);
+    return gaps.length === 0
+      ? []
+      : [`Not on record for ${cls.shortName}: ${joinList([...new Set(gaps)].map(gapWords))}.`];
+  });
+  return said.length === 0 ? 'A term it needs is not on record.' : said.join(' ');
+}
+
+const NONE_HELD = 'We hold none of this class.';
+const NO_COST_GIVEN = 'What these shares cost is not on record.';
+const NO_VEHICLE_SHARE = 'Our share of the vehicle that holds them is not on record.';
+
+const REASON_WORDS: Readonly<Record<string, string>> = {
+  no_residual_holder: 'No class of common with shares outstanding is on record.',
+  no_vehicle_share: NO_VEHICLE_SHARE,
+  no_shares_held: NONE_HELD,
+  cost_not_recorded: NO_COST_GIVEN,
+  no_cost: 'They cost nothing.',
+  no_locked_mark: 'No approved value is on record.',
+  mark_above_payoff: 'The value on record is more than these shares can be paid at any price.',
+  minimum_after_cash: 'A minimum return after a dividend was paid in cash is not worked out here.',
+};
+
+/** Why a figure is not there, in a sentence that says what is missing and of which class. */
+export function whyNot(
+  reason: string | null,
+  missing: readonly RecordLackingRead[],
+  answer: Answer,
+  notModeled: readonly string[] = [],
+): string {
+  const names = notModeled.map((id) => nameIn(answer, id));
+  switch (reason ?? '') {
+    case 'stack_incomplete':
+      return companyWords(answer);
+    case 'term_missing':
+      return lackingWords(missing, answer);
+    case 'instrument_not_modeled':
+      return names.length === 0
+        ? 'The record holds a class of a kind this figure is not worked out for.'
+        : `${joinList(names)} ${names.length === 1 ? 'is' : 'are'} of a kind this figure is not worked out for.`;
+    case 'right_not_modeled':
+      return `A right${names.length === 0 ? '' : ` of ${joinList(names)}`} changes who is paid what.`;
+    default:
+      return REASON_WORDS[reason ?? ''] ?? 'It cannot be worked out from what is on record.';
+  }
+}
+
+/* ---- The table of classes ---- */
+
+/** A cell: its figure, a second line under it, and why there is none where the figure is a gap. */
+export interface Cell {
+  text: string;
+  sub?: string;
+  why?: string;
+}
+
+export interface ClassRow {
+  classId: string;
+  name: string;
+  type: string;
+  held: Cell;
+  cost: Cell;
+  costPerShare: Cell;
+  preference: Cell;
+  dividend: Cell;
+  conversion: Cell;
+  ourPart: Cell;
+  ownership: Cell;
+}
+
+const NONE: Cell = { text: 'None' };
+const gap = (why: string): Cell => ({ text: MISSING, why });
+/** A term nobody gave, named by its field: "The liquidation preference is not on record." */
+const unsaid = (field: string): Cell => gap(`${upperFirst(gapWords(field))} is not on record.`);
+
+function costCells(cls: SecurityHolding): Pick<ClassRow, 'cost' | 'costPerShare'> {
+  const { cost, averageCost, reason } = cls.cost;
+  if (isNothing(cls.holding.held)) return { cost: { text: '$0' }, costPerShare: gap(NONE_HELD) };
+  const why = REASON_WORDS[reason ?? ''] ?? NO_COST_GIVEN;
+  return {
+    cost: cost === null ? gap(why) : { text: formatWholeDollars(cost) },
+    costPerShare:
+      averageCost === null
+        ? gap(why)
+        : isByAmount(cls)
+          ? { text: formatPct(averageCost, 2), sub: 'of face value' }
+          : { text: formatPerShare(averageCost) },
+  };
+}
+
+function preferenceCell(cls: SecurityHolding): Cell {
+  const { terms } = cls;
+  const multiple = terms?.preferenceMultiple ?? null;
+  if (multiple === null)
+    return CLAIM_TYPES.includes(cls.securityType) ? unsaid('preferenceMultiple') : NONE;
+  const base = terms?.preferenceBase ?? null;
+  const text = formatPreference(multiple);
+  if (isNote(cls)) return { text, sub: 'of the face amount' };
+  return base === null ? { text } : { text, sub: `of the ${lowerFirst(labelOf(base))}` };
+}
+
+function dividendCell({ terms, securityType }: SecurityHolding): Cell {
+  const rate = terms?.dividendRate ?? null;
+  if (rate === null) return CLAIM_TYPES.includes(securityType) ? unsaid('dividendRate') : NONE;
+  if (isNothing(rate)) return NONE;
+  const form = terms?.dividendForm ?? null;
+  return { text: formatPct(rate, 2), ...(form === null ? {} : { sub: labelOf(form) }) };
+}
+
+function conversionCell(cls: SecurityHolding, answer: Answer): Cell {
+  const { terms, conversion } = cls;
+  const exercise = terms?.exercisePrice ?? null;
+  if (exercise !== null) return { text: formatPerShare(exercise), sub: 'exercise price' };
+  if (!CONVERTING_TYPES.includes(cls.securityType))
+    return cls.securityType === SECURITY_TYPE.warrant || cls.securityType === SECURITY_TYPE.option
+      ? unsaid('exercisePrice')
+      : NONE;
+  if (terms?.convertible === false) return NONE;
+  if ((terms?.convertible ?? null) === null) return unsaid('convertible');
+  const price = terms?.conversionPrice ?? null;
+  if (isNote(cls))
+    return price === null
+      ? unsaid('conversionPrice')
+      : { text: formatPerShare(price), sub: 'a share' };
+  const stated = conversion?.stated ?? null;
+  if (stated === null)
+    return gap(whyNot(conversion?.reason ?? 'term_missing', conversion?.missing ?? [], answer));
+  return {
+    text: stated,
+    ...(price === null ? {} : { sub: `at ${formatPerShare(price)} a share` }),
+  };
+}
+
+/** Ownership to one decimal, and to two below one percent, where one would show next to nothing. */
+export const ownershipText = (part: string): string =>
+  formatPct(part, isSomething(part) && D(part).abs().lt('0.01') ? 2 : 1);
+
+/** One class as a row of the table: every figure on the day, or why there is none. */
+export function classRow(cls: SecurityHolding, answer: PositionSecurities): ClassRow {
+  const { ownership } = answer;
+  const uncounted = `${upperFirst(gapWords('sharesOutstanding'))} is not on record.`;
+  const part = cls.ownership?.part ?? null;
+  return {
+    classId: cls.classId,
+    name: cls.shortName,
+    type: labelOf(cls.securityType),
+    held:
+      cls.holding.held === null
+        ? gap(NO_VEHICLE_SHARE)
+        : { text: countText(cls, cls.holding.held) },
+    ...costCells(cls),
+    preference: preferenceCell(cls),
+    dividend: dividendCell(cls),
+    conversion: conversionCell(cls, answer),
+    ourPart:
+      cls.ourPart !== null
+        ? { text: ownershipText(cls.ourPart) }
+        : gap(cls.count === null ? uncounted : 'No shares of this class are outstanding.'),
+    ownership:
+      part !== null
+        ? { text: ownershipText(part) }
+        : gap(
+            cls.count === null
+              ? uncounted
+              : whyNot(
+                  ownership.asConverted.reason,
+                  ownership.missing,
+                  answer,
+                  ownership.notModeled,
+                ),
+          ),
+  };
+}

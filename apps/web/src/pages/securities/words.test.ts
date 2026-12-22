@@ -1,0 +1,423 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { positionSecurities } from '@pb/contracts';
+import type { SecurityTerms } from '@pb/contracts';
+import { SECURITY_TYPE } from '@pb/validation';
+import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
+import {
+  boughtAt,
+  classId,
+  classOf,
+  COMMON,
+  rightOf,
+  securitiesFixture,
+  SERIES_B,
+} from './securities.fixtures.js';
+import { classRow, heldAs, leadOf, whyNot } from './words.js';
+
+beforeAll(() =>
+  registerTaxonomyLabels([
+    { code: 'security_type.preferred', label: 'Preferred shares' },
+    { code: 'security_type.common', label: 'Common shares' },
+    { code: 'dividend_form.pik_accrete', label: 'Accrues to the preference' },
+    { code: 'dividend_form.cash', label: 'Paid in cash' },
+    { code: 'preference_base.issue_price', label: 'Issue price' },
+    { code: 'participation.full', label: 'Fully participating' },
+  ]),
+);
+afterAll(clearTaxonomyLabels);
+
+/** Series B with some of its terms said another way. */
+const seriesB = (terms: Partial<SecurityTerms>) => ({
+  ...SERIES_B,
+  terms: { ...SERIES_B.terms!, ...terms },
+});
+
+const say = (cls: typeof SERIES_B, beside: readonly (typeof SERIES_B)[] = [COMMON]): string =>
+  leadOf(cls, [cls, ...beside]).join(' ');
+
+describe('the fixtures of this page', () => {
+  it('are what the API may answer', () => {
+    expect(positionSecurities.parse(securitiesFixture())).toEqual(securitiesFixture());
+  });
+});
+
+describe('what we hold, in one look', () => {
+  it('says what we hold, what it cost a share, and what a sale gives', () => {
+    expect(say(SERIES_B)).toBe(
+      'We hold 1,250,000 Series B Preferred, bought at $10.00 a share. ' +
+        'In a sale they are paid first, 1.0x of the issue price, or convert into common at 2:1.',
+    );
+  });
+
+  it('says so when several purchases make up the cost, and when it is not known or nothing', () => {
+    const said = (cost: Partial<(typeof SERIES_B)['cost']>) =>
+      leadOf({ ...SERIES_B, cost: { ...SERIES_B.cost, ...cost } }, [SERIES_B, COMMON])[0];
+    expect(said(boughtAt('1250000', '12500000', '9.0909090909', { times: 2 }))).toBe(
+      'We hold 1,250,000 Series B Preferred, bought at $9.0909 a share on average.',
+    );
+    expect(said({ cost: null, averageCost: null, reason: 'cost_not_recorded' })).toBe(
+      'We hold 1,250,000 Series B Preferred. What they cost is not on record.',
+    );
+    expect(said({ cost: '0', averageCost: '0' })).toBe(
+      'We hold 1,250,000 Series B Preferred, which cost nothing.',
+    );
+  });
+
+  it('says how a class that takes part shares in the rest, and what stops it', () => {
+    expect(say(seriesB({ participation: 'participation.full' }))).toContain(
+      'paid first, 1.0x of the issue price, and then share in what is left as if converted at 2:1.',
+    );
+    const capped = { participation: 'participation.capped', participationCapMultiple: '3.000000' };
+    expect(
+      say(seriesB({ ...capped, participationCapBasis: 'cap_basis.total', convertible: true })),
+    ).toContain(
+      '1.0x of the issue price, and then share in what is left as if converted at 2:1, up to 3.0x in all, or convert into common.',
+    );
+    expect(
+      say(seriesB({ ...capped, participationCapBasis: 'cap_basis.participation_only' })),
+    ).toContain('up to 3.0x more, or convert into common.');
+    expect(say(seriesB({ convertible: false }))).toContain(
+      'paid first, 1.0x of the issue price, and nothing more.',
+    );
+  });
+
+  it('names the classes that are paid before it, and those that are paid beside it', () => {
+    const c = classOf({ n: 3, shortName: 'Series C Preferred', terms: { seniorityRank: 1 } });
+    expect(say(seriesB({ seniorityRank: 2 }), [COMMON, c])).toContain(
+      'In a sale they are paid after Series C Preferred, 1.0x of the issue price',
+    );
+    expect(say(SERIES_B, [COMMON, c])).toContain(
+      'In a sale they are paid first, side by side with Series C Preferred, 1.0x of the issue price',
+    );
+    // A class with nothing outstanding stands in nobody's way.
+    const gone = { ...c, count: { outstanding: '0', countedOn: '2022-03-31' } };
+    expect(say(seriesB({ seniorityRank: 2 }), [COMMON, gone])).toContain(
+      'In a sale they are paid at rank 2, 1.0x',
+    );
+  });
+
+  it('says what a dividend adds, and what they are owed with it today', () => {
+    const accruing = {
+      ...seriesB({
+        dividendRate: '0.08000000',
+        dividendForm: 'dividend_form.pik_accrete',
+        accruedInPreference: true,
+      }),
+      preference: {
+        perShare: '12.36',
+        accreted: '12.36',
+        accrued: '2.36',
+        reason: null,
+        missing: [],
+      },
+    };
+    expect(say(accruing)).toContain('1.0x of the issue price and unpaid dividends, or convert');
+    expect(leadOf(accruing, [accruing, COMMON]).at(-1)).toBe(
+      'They earn 8.00% a year, added to what they are owed (PIK): $12.36 a share today.',
+    );
+    const form = (dividendForm: string | null) =>
+      leadOf(seriesB({ dividendRate: '0.08000000', dividendForm }), [SERIES_B, COMMON])[2];
+    expect(form('dividend_form.cash')).toBe('They earn 8.00% a year, paid in cash.');
+    expect(form('dividend_form.pik_shares')).toBe(
+      'They earn 8.00% a year, paid in more of the same shares (PIK).',
+    );
+    expect(form('dividend_form.election')).toBe(
+      'They earn 8.00% a year, in cash or in kind as chosen each time.',
+    );
+    expect(form(null)).toBe('They earn 8.00% a year.');
+  });
+
+  it('leaves out what nobody gave, and names it', () => {
+    const bare = classOf({
+      n: 1,
+      held: '1000',
+      cost: boughtAt('1000', '10000', '10'),
+      shortName: 'Series B Preferred',
+    });
+    expect(say(bare)).toBe(
+      'We hold 1,000 Series B Preferred, bought at $10.00 a share. ' +
+        'In a sale they are paid ahead of the common. ' +
+        'Not on record: their rank, their preference, what the preference is on, whether they share in what is left, whether they convert and their dividend rate.',
+    );
+    const half = {
+      ...seriesB({ conversionPrice: null, conversionRatioStated: null }),
+      conversion: {
+        perUnit: null,
+        words: null,
+        stated: null,
+        reason: 'term_missing' as const,
+        missing: [],
+      },
+    };
+    expect(say(half)).toContain(
+      'or convert into common. Not on record: the conversion price or ratio.',
+    );
+    expect(
+      say(seriesB({ participation: 'participation.capped', participationCapMultiple: null })),
+    ).toContain('Not on record: the cap and what the cap counts.');
+    expect(
+      say(seriesB({ participation: 'participation.capped', participationCapMultiple: '3' })),
+    ).toContain('Not on record: what the cap counts.');
+  });
+
+  it('says of common what is paid before it', () => {
+    const common = { ...COMMON, ...classOf({ n: 2, held: '500000', shortName: 'Common Stock' }) };
+    const ours = {
+      ...common,
+      securityType: SECURITY_TYPE.common,
+      cost: boughtAt('500000', '6000000', '12'),
+    };
+    expect(say(ours, [SERIES_B])).toBe(
+      'We hold 500,000 Common Stock, bought at $12.00 a share. ' +
+        'In a sale they share in what is left once Series B Preferred is paid.',
+    );
+    expect(say(ours, [])).toBe(
+      'We hold 500,000 Common Stock, bought at $12.00 a share. ' +
+        'In a sale they share in all of the equity: no class on record is paid before them.',
+    );
+  });
+
+  it('counts a note by its face amount, or by the note', () => {
+    const note = classOf({
+      n: 4,
+      shortName: 'Shareholder Loan Note',
+      securityType: SECURITY_TYPE.loanNote,
+      held: '5000000',
+      cost: boughtAt('5000000', '5000000', '1'),
+      terms: {
+        originalIssuePrice: '1.0000000000',
+        seniorityRank: 1,
+        saleRepaymentMultiple: '1.000000',
+        preferenceMultiple: '1.000000',
+        dividendRate: '0.10000000',
+        dividendForm: 'dividend_form.pik_accrete',
+      },
+    });
+    expect(say(note)).toBe(
+      'We hold $5,000,000 of the Shareholder Loan Note, bought at face value. ' +
+        'In a sale it is repaid first, 1.0x of its face amount and unpaid interest. ' +
+        'It earns 10.00% a year, added to what is owed (PIK).',
+    );
+    const below = { ...note, cost: boughtAt('5000000', '4900000', '0.98') };
+    expect(leadOf(below, [below])[0]).toContain('bought at 98.00% of face value.');
+    const byTheNote = {
+      ...note,
+      holding: { ...note.holding, held: '5000' },
+      terms: { ...note.terms!, originalIssuePrice: '1000.0000000000' },
+      cost: boughtAt('5000', '4900000', '980'),
+    };
+    expect(leadOf(byTheNote, [byTheNote])[0]).toBe(
+      'We hold 5,000 Shareholder Loan Note of $1,000.00 each, bought at $980.00 each.',
+    );
+    const converts = {
+      ...note,
+      securityType: SECURITY_TYPE.convertibleNote,
+      terms: { ...note.terms!, convertible: true, saleConversionPrice: '12.5000000000' },
+    };
+    expect(say(converts)).toContain(
+      '1.0x of its face amount and unpaid interest, or converts into common at $12.50 a share.',
+    );
+  });
+
+  it('says what a warrant buys, at what price and until when', () => {
+    const warrant = classOf({
+      n: 5,
+      shortName: 'Common Warrants',
+      securityType: SECURITY_TYPE.warrant,
+      held: '50000',
+      cost: boughtAt('50000', '0', '0'),
+      terms: {
+        exercisePrice: '5.0000000000',
+        expiryDate: '2030-06-30',
+        underlyingClassId: classId(2),
+      },
+    });
+    expect(say(warrant)).toBe(
+      'We hold 50,000 Common Warrants, which cost nothing. ' +
+        'Each buys one share of Common at $5.00, until Jun 30, 2030. ' +
+        'In a sale it is worth what a share of common is paid above that price.',
+    );
+    const bare = {
+      ...warrant,
+      terms: { ...warrant.terms!, exercisePrice: null, expiryDate: null },
+    };
+    expect(say(bare)).toContain(
+      'Each buys one share of Common. Not on record: the exercise price.',
+    );
+  });
+
+  it('says of a profits interest and of a type of its own what is on record, and no more', () => {
+    const profits = classOf({
+      n: 6,
+      shortName: 'Class P Units',
+      securityType: SECURITY_TYPE.profitsInterest,
+      held: '100',
+      cost: { cost: null, averageCost: null, reason: 'cost_not_recorded' },
+      terms: { participationThreshold: '15.0000000000', underlyingClassId: classId(2) },
+    });
+    expect(say(profits)).toContain(
+      'In a sale each takes what a share of common is paid above $15.00.',
+    );
+    const other = classOf({
+      n: 7,
+      shortName: 'Royalty Units',
+      securityType: SECURITY_TYPE.other,
+      held: '100',
+      cost: boughtAt('100', '100', '1'),
+    });
+    expect(say(other)).toContain('What they are paid in a sale is not on record.');
+    expect(say({ ...other, rights: [rightOf()] })).toContain(
+      'What they are paid in a sale is in their rights.',
+    );
+  });
+
+  it('says the classes we hold in a line, for the overview', () => {
+    expect(heldAs([COMMON, SERIES_B])).toBe('1,250,000 Series B Preferred');
+    expect(heldAs([COMMON])).toBeNull();
+    const more = classOf({ n: 8, shortName: 'Common Warrants', held: '50000' });
+    expect(heldAs([COMMON, SERIES_B, more])).toBe(
+      '1,250,000 Series B Preferred and 50,000 Common Warrants',
+    );
+  });
+});
+
+describe('a row of the table of classes', () => {
+  const answer = securitiesFixture();
+
+  it('gives every figure as the page shows it', () => {
+    expect(classRow(SERIES_B, answer)).toEqual({
+      classId: classId(1),
+      name: 'Series B Preferred',
+      type: 'Preferred shares',
+      held: { text: '1,250,000' },
+      cost: { text: '$12,500,000' },
+      costPerShare: { text: '$10.00' },
+      preference: { text: '1.0x', sub: 'of the issue price' },
+      dividend: { text: 'None' },
+      conversion: { text: '2:1', sub: 'at $5.00 a share' },
+      ourPart: { text: '62.5%' },
+      ownership: { text: '25.0%' },
+    });
+    // Common has no preference, no set dividend and nothing to convert into; none of it is ours.
+    expect(classRow(COMMON, answer)).toMatchObject({
+      held: { text: '0' },
+      cost: { text: '$0' },
+      costPerShare: { text: MISSING, why: 'We hold none of this class.' },
+      preference: { text: 'None' },
+      dividend: { text: 'None' },
+      conversion: { text: 'None' },
+      ourPart: { text: '0.0%' },
+      ownership: { text: '0.0%' },
+    });
+  });
+
+  it('shows a gap as a gap, and says which term it is', () => {
+    const gaps = classOf({
+      n: 3,
+      shortName: 'Series C Preferred',
+      held: '100',
+      cost: { cost: null, averageCost: null, reason: 'cost_not_recorded' },
+      conversion: {
+        perUnit: null,
+        words: null,
+        stated: null,
+        reason: 'term_missing',
+        missing: [{ record: 'class', key: classId(3), terms: ['convertible'] }],
+      },
+    });
+    const row = classRow(gaps, { ...answer, classes: [...answer.classes, gaps] });
+    expect(row.preference).toEqual({
+      text: MISSING,
+      why: 'The liquidation preference is not on record.',
+    });
+    expect(row.dividend).toEqual({
+      text: MISSING,
+      why: 'The dividend or interest rate is not on record.',
+    });
+    expect(row.conversion).toEqual({
+      text: MISSING,
+      why: 'Whether it converts is not on record.',
+    });
+    expect(row.cost).toEqual({ text: MISSING, why: 'What these shares cost is not on record.' });
+    expect(row.ourPart).toEqual({
+      text: MISSING,
+      why: 'The number of shares outstanding is not on record.',
+    });
+    expect(row.ownership).toEqual({
+      text: MISSING,
+      why: 'The number of shares outstanding is not on record.',
+    });
+  });
+
+  it('shows the dividend with its form, and a note with its conversion price', () => {
+    const paid = seriesB({ dividendRate: '0.08000000', dividendForm: 'dividend_form.cash' });
+    expect(classRow(paid, answer).dividend).toEqual({ text: '8.00%', sub: 'Paid in cash' });
+    const note = classOf({
+      n: 4,
+      shortName: 'Convertible Note',
+      securityType: SECURITY_TYPE.convertibleNote,
+      held: '500000',
+      cost: boughtAt('500000', '500000', '1'),
+      terms: {
+        originalIssuePrice: '1',
+        convertible: true,
+        conversionPrice: '12.5000000000',
+        saleConversionPrice: '12.5000000000',
+        saleRepaymentMultiple: '1.000000',
+        preferenceMultiple: '1.000000',
+      },
+    });
+    expect(classRow(note, answer)).toMatchObject({
+      held: { text: '$500,000' },
+      costPerShare: { text: '100.00%', sub: 'of face value' },
+      preference: { text: '1.0x', sub: 'of the face amount' },
+      conversion: { text: '$12.50', sub: 'a share' },
+    });
+    const warrant = classOf({
+      n: 5,
+      securityType: SECURITY_TYPE.warrant,
+      terms: { exercisePrice: '5.0000000000' },
+    });
+    expect(classRow(warrant, answer).conversion).toEqual({
+      text: '$5.00',
+      sub: 'exercise price',
+    });
+  });
+});
+
+describe('why a figure is not there', () => {
+  const answer = securitiesFixture();
+  it('names the class and the term in words', () => {
+    expect(
+      whyNot(
+        'term_missing',
+        [{ record: 'class', key: classId(1), terms: ['dayCount', 'firstCompoundingDate'] }],
+        answer,
+      ),
+    ).toBe('Not on record for Series B Preferred: the day count and the first compounding date.');
+  });
+  it('says what is not said of the company', () => {
+    const company = (over: Partial<typeof answer.company>) => ({
+      ...answer,
+      company: { ...answer.company, complete: false, ...over },
+    });
+    expect(whyNot('stack_incomplete', [], company({ said: null }))).toBe(
+      'Nobody has said yet that these are all the classes of the company.',
+    );
+    expect(whyNot('stack_incomplete', [], company({ addedSince: [classId(2)] }))).toBe(
+      'Common was recorded after someone said that these are all the classes of the company.',
+    );
+    expect(
+      whyNot('stack_incomplete', [], company({ withoutCount: [classId(2), classId(1)] })),
+    ).toBe('The number of shares outstanding is not on record for Common and Series B Preferred.');
+  });
+  it('says every other reason in words', () => {
+    expect(whyNot('instrument_not_modeled', [], { ...answer })).toBe(
+      'The record holds a class of a kind this figure is not worked out for.',
+    );
+    expect(whyNot('no_residual_holder', [], answer)).toBe(
+      'No class of common with shares outstanding is on record.',
+    );
+    expect(whyNot('no_locked_mark', [], answer)).toBe('No approved value is on record.');
+  });
+});

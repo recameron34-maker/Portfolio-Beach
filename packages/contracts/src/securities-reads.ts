@@ -381,6 +381,11 @@ export const securityHolding = z.object({
   versionId: uuid.nullable(),
   version: z.number().int().nullable(),
   /**
+   * The first Current version. A term that no version states is given there: what is stated holds
+   * from its day on, so given later it would still be missing before.
+   */
+  firstVersionId: uuid,
+  /**
    * The terms in effect on the date: what the version states, else what an earlier one stated, for
    * a term a version leaves out is as it was. Null is a term nobody gave.
    */
@@ -433,6 +438,8 @@ export const securityHolding = z.object({
       asConverted: maybe,
       fullyDiluted: maybe,
       ours: maybe,
+      /** Our part of the company, as converted, that comes with this class: the parts add up to the position's. */
+      part: maybe,
     })
     .nullable(),
   /**

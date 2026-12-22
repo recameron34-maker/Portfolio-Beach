@@ -276,6 +276,21 @@ const allocationOf = (answer: WaterfallAllocation) => ({
   reason: answer.reason,
 });
 
+/** Our units of a class as converted, over all of the company as converted (rule 15.6). */
+function partOf(
+  {
+    ours,
+    outstanding,
+    asConverted,
+  }: Record<'ours' | 'asConverted', Decimal | null> & {
+    outstanding: Decimal;
+  },
+  total: Decimal | null,
+): Decimal | null {
+  if (total === null || asConverted === null || ours === null) return null;
+  return outstanding.isZero() ? ZERO : ours.times(asConverted).div(outstanding).div(total);
+}
+
 /** A sale of the company at a value: who is paid what, and what we receive over what our shares cost. */
 function saleAt(records: PositionSecurityRecords, stack: StackOnDate, value: Decimal | null) {
   let cost: Decimal | null = ZERO;
@@ -446,6 +461,7 @@ export class SecuritiesService {
           securityType: cls.securityType,
           versionId: cls.now?.version.id ?? null,
           version: cls.now?.version.version ?? null,
+          firstVersionId: cls.days[0]!.version.id,
           terms: cls.now?.terms ?? null,
           statedIn: { ...cls.now?.statedIn },
           settled: cls.now?.settled ?? [],
@@ -497,6 +513,7 @@ export class SecuritiesService {
                   asConverted: owned.asConverted,
                   fullyDiluted: owned.fullyDiluted,
                   ours: owned.ours,
+                  part: partOf(owned, ownership.asConverted.total),
                 },
           cost: costFigures,
           valuePerShare: atMark?.perUnit ?? null,

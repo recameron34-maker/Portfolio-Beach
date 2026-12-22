@@ -189,6 +189,12 @@ describe('the reads reproduce the worked examples from the records', () => {
       ours: '100000',
       reason: null,
     });
+    // Which comes with 80,000 Series C and 20,000 common.
+    expect(seriesC.ownership?.part).toBe('0.0296296296');
+    expect(common.ownership?.part).toBe('0.0074074074');
+    expect(seriesA.ownership?.part).toBe('0');
+    // Where a term that no version states is given: at the first one that stands.
+    expect(common.firstVersionId).toBe(K.commonV2);
   });
 });
 
