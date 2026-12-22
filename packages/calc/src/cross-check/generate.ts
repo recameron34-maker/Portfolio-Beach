@@ -2235,18 +2235,21 @@ function run(seed: number, perKind: number): Case[] {
     /**
      * What one source states quarter after quarter, beside a record that holds some of it. Chance
      * alone hardly ever makes a statement that counted a payment of the weeks after it, one that
-     * counts fees as paid in, two of them around a mark, one that is silent on what was paid in, or
-     * a next one, of either source, that comes before the next value and may know of more received.
+     * counts fees as paid in, two of them around a mark, one that is silent on what was paid in and
+     * gives what is left at cost of it, or a next one, of either source, that comes before the next
+     * value and may know of more received.
      */
     const statedEachQuarter = (): Omit<PositionOnDateInput, 'asOf'> => {
       // Now and then every payment is on record, the one counted ahead from its own day on.
       const whole = rnd() < 0.4;
+      // A schedule of holdings may never say what was paid in, only what is left of it at cost.
+      const onlyAtCost = rnd() < 0.3;
       const side = (kind: 'contribution' | 'distribution') => {
         const [before, after] = [amount(5_000_000, 20_000_000), amount(1_000_000, 4_000_000)];
         const on = (share: number, days: number, size: string): TypedCashFlow[] =>
           rnd() < share ? [flowOf(addDays(quarterEnd, days), kind, size)] : [];
         const flows = [
-          ...on(whole ? 1 : 0.9, -int(95, 900), before),
+          ...on(whole ? 1 : onlyAtCost ? 0.5 : 0.9, -int(95, 900), before),
           ...on(whole ? 1 : 0.8, int(1, 32), after),
           ...on(whole ? 0 : 0.3, int(1, 80), amount(1_000, 900_000)),
         ];
@@ -2259,13 +2262,15 @@ function run(seed: number, perKind: number): Case[] {
       const fee = rnd() < 0.3 ? amount(200_000, 900_000) : null;
       const own = pick(STATEMENT_SOURCES);
       const said = (asOf: string, paid: Decimal, back: Decimal, source = own): StatedTotals => {
-        const paidIn = paid.plus(fee ?? '0').toFixed(2);
-        const silent = rnd() < 0.3;
+        const paidIn = paid.plus(fee ?? '0');
+        const silent = onlyAtCost || rnd() < 0.3;
+        // What came back was gain, or capital, or some of each.
+        const left = paidIn.minus(back.times(pick(['0', '0.05', '0.1', '1'])));
         return {
           asOf,
           source,
-          paidIn: silent ? null : paidIn,
-          cost: silent && rnd() < 0.7 ? paidIn : null,
+          paidIn: silent ? null : paidIn.toFixed(2),
+          cost: silent && rnd() < 0.8 ? (left.isNegative() ? '0.00' : left.toFixed(2)) : null,
           distributions: rnd() < 0.1 ? null : back.toFixed(2),
           recallable: rnd() < 0.5 ? null : amount(1_000, 900_000),
           unfunded: rnd() < 0.5 ? null : amount(1_000_000, 30_000_000),

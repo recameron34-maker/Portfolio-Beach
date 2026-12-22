@@ -956,9 +956,60 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
     const later = says('2000000.00', '0.00');
     expect(shown([followOn], [atCost({ asOf: '2023-06-30' }), later])).toBeNull();
     expect(shown([followOn], [atCost({ paidIn: '2000000.00' })])).toBeNull();
-    // An older one that a later one of its kind replaces says nothing either.
+    // An older one that a later one of its kind replaces says nothing either of what came back.
     const replaced = says(null, '5000000.00', { asOf: '2023-06-30' });
     expect(shown([paid, back('2022-06-30')], [replaced, returned])).toBeNull();
+    // What is left at cost falls with each return, so an older one still shows what went in.
+    const june = { asOf: '2023-06-30' };
+    const fell = atCost({ cost: '1500000.00' });
+    expect(shown([followOn], [atCost(june), fell])).toEqual(byStatement('2023-06-30'));
+    expect(shown([followOn], [atCost({ ...june, cost: '2000000.00' }), fell])).toBeNull();
+    // A call made after it explains what is left only where that is what is left with it.
+    const call = (size: string) => flow('2023-10-20', 'contribution', size);
+    const left = [atCost({ cost: '13000000.00' })];
+    expect(shown([paid, back('2022-06-30'), call('4000000.00')], left)).toBeNull();
+    expect(shown([paid, back('2022-06-30'), call('2000000.00')], left)).toEqual(byStatement());
+    expect(shown([paid, back('2022-06-30'), call('9000000.00')], left)).toEqual(byStatement());
+    expect(shown([paid, call('4000000.00')], left)).toEqual(byStatement());
+  });
+
+  it('what is left at cost after a return holds a call it counted ahead, as the value does', () => {
+    fc.assert(
+      fc.property(
+        cents(10 * M, 30 * M),
+        cents(M, 5 * M),
+        fc.integer({ min: 0, max: 100 }),
+        cents(M, 9 * M),
+        cents(10 * M, 60 * M),
+        fc.integer({ min: 1, max: 30 }),
+        fc.boolean(),
+        fc.boolean(),
+        (paid, back, ofCapital, call, mark, days, givesBack, inForce) => {
+          const day = addDays(STATED, days);
+          const flows = [
+            flow(START, 'contribution', paid),
+            flow('2022-06-30', 'distribution', back),
+            flow(day, 'contribution', call),
+          ];
+          const returned = D(back).times(ofCapital).div(100);
+          const cost = D(paid).plus(call).minus(returned).toFixed(2);
+          // So much is left that the record is short of it without the call.
+          fc.pre(D(cost).times('0.98').gt(paid));
+          const statements = [
+            says(null, givesBack ? back : null, { cost }),
+            ...(inForce ? [says(paid, back, { asOf: '2023-06-30' })] : []),
+          ];
+          const position = { flows, marks: [locked(mark)], statements };
+          const p = at(position);
+          expect([p.payments, p.missing]).toEqual(['dated', null]);
+          expect(p.nav!.toString()).toBe(D(mark).toString());
+          const before = at({ ...position, asOf: addDays(day, -1) });
+          expect(before.missing).toEqual({ shownBy: 'statement', date: STATED });
+          expect(before.nav!.toString()).toBe(D(mark).toString());
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 
   it('a silent statement that says no more than is known changes no figure', () => {
