@@ -875,6 +875,23 @@ describe('what was paid in and received, from totals stated without their dates 
     });
   });
 
+  it('what may still be called is open once a value shows a call after a statement of none', () => {
+    const account = (...later: StatedTotals[]) =>
+      commitmentAccount({
+        commitment: '20000000.00',
+        flows: [],
+        marks: [locked('6000000.00', '2023-11-30')],
+        exitDate: null,
+        asOf: AS_OF,
+        statements: [says('0.00', '0.00', { unfunded: '20000000.00' }), ...later],
+      });
+    const open = { payments: 'missing', paidIn: null };
+    expect(account()).toMatchObject({ ...open, unfunded: null });
+    // A schedule of the day of the value that gives it has the call in its word.
+    const november = { asOf: '2023-11-30', source: 'schedule', unfunded: '14500000.00' };
+    expect(account(says(null, null, november))).toMatchObject({ ...open, unfunded: '14500000' });
+  });
+
   it('what came back is unknown when nobody states it, whatever came back since', () => {
     fc.assert(
       fc.property(stated, payments(1, 83), ([paid, , mark], later) => {
@@ -1204,6 +1221,74 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
         },
       ),
       { numRuns: 200 },
+    );
+  });
+
+  it('a statement that nothing was paid in answers up to its own date, and for nothing after it', () => {
+    const nothing = says('0.00', '0.00');
+    const shown = (input: Partial<PositionOnDateInput>) =>
+      at({ ...input, statements: [nothing, ...(input.statements ?? [])] });
+    const value = locked('9000000.00', '2023-11-30');
+    const byMark = { shownBy: 'mark', date: '2023-11-30' };
+    // A value two months later rests on payments nobody recorded, and stands alone.
+    const alone = shown({ marks: [value] });
+    expect(alone).toMatchObject({ payments: 'missing', missing: byMark });
+    expect(pooledFigures(pooledOnDate([alone]))).toMatchObject({
+      invested: null,
+      nav: '9000000',
+      irrFlag: 'payments_missing',
+    });
+    // A call after it does not make the multiple 10.0x.
+    const call = flow('2023-12-15', 'contribution', '1000000.00');
+    expect(shown({ marks: [value], flows: [call] }).missing).toEqual(byMark);
+    // So does the first money received, on record or by the word of another statement.
+    const back = flow('2023-11-15', 'distribution', '500000.00');
+    expect(shown({ marks: [value], flows: [back, call] }).missing).toEqual({
+      shownBy: 'receipt',
+      date: '2023-11-15',
+    });
+    const returned = says(null, '500000.00', { asOf: '2023-10-31', source: 'schedule' });
+    expect(shown({ statements: [returned], flows: [call] }).missing).toEqual({
+      shownBy: 'statement',
+      date: '2023-10-31',
+    });
+    // Its own date is in its word: a fund may invest on credit before it calls anything.
+    const early = locked('300000.00');
+    const called = flow('2023-11-15', 'contribution', '5000000.00');
+    expect(shown({ marks: [early] })).toMatchObject({ payments: 'dated', missing: null });
+    const first = shown({ marks: [early], flows: [called] });
+    expect(first.payments).toBe('dated');
+    expect(pooledFigures(pooledOnDate([first])).grossMoic).toBe('1.06');
+    // A payment by the day of the value is what the value rests on, one it was given for as well.
+    expect(shown({ marks: [value], flows: [called] })).toMatchObject({ missing: null });
+    const soon = flow('2023-12-10', 'contribution', '8800000.00');
+    expect(shown({ marks: [value], flows: [soon] })).toMatchObject({
+      missing: null,
+      reported: { countedFrom: '2023-12-10' },
+    });
+    // The next one that says what was paid in answers for the value again.
+    const next = says('8000000.00', '0.00', { asOf: '2023-12-15' });
+    expect(shown({ marks: [value], statements: [next] })).toMatchObject({
+      payments: 'stated',
+      missing: null,
+    });
+  });
+
+  it('a statement of nothing before everything else hides no gap and changes no figure', () => {
+    const marks = fc.array(
+      fc
+        .tuple(cents(0, 40 * M), fc.integer({ min: 1, max: 83 }))
+        .map(([value, days]) => locked(value, addDays(STATED, days))),
+      { maxLength: 2 },
+    );
+    fc.assert(
+      fc.property(payments(1, 83, 20 * M), marks, fc.boolean(), (flows, values, isActive) => {
+        const input = { flows, marks: values, isActive };
+        const { stated: inForce, ...beside } = at({ ...input, statements: [says('0.00', '0.00')] });
+        expect(inForce!.paidIn.isZero()).toBe(true);
+        expect({ ...beside, stated: null }).toEqual(at(input));
+      }),
+      { numRuns: 300 },
     );
   });
 

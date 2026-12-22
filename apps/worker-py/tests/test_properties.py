@@ -1589,6 +1589,25 @@ def test_nothing_later_brings_back_what_was_paid_before(
 
 
 @settings(max_examples=100, deadline=None)
+@given(
+    dated_flows(1, 83),
+    st.lists(st.tuples(st.integers(1, 83), cents(0, 40_000_000)), max_size=2),
+    st.booleans(),
+)
+def test_a_statement_that_nothing_was_paid_in_hides_no_gap_that_comes_after_it(
+    later: list[dict[str, str]], values: list[tuple[int, Decimal]], held: bool
+) -> None:
+    """It answers up to its own day: what follows is read as if nobody had stated anything."""
+    marks = [
+        {"periodEnd": shifted(MARKED_ON, days), "state": "Locked", "fairValue": str(value)}
+        for days, value in values
+    ]
+    inp = {"isActive": held, "flows": later, "marks": marks, "asOf": READ_ON}
+    beside = on_date.position_on_date({**inp, "statements": [said(MARKED_ON, 0, 0)]})
+    assert {**beside, "stated": None} == on_date.position_on_date(inp)
+
+
+@settings(max_examples=100, deadline=None)
 @given(cents(1_000_000, 20_000_000), cents(1_000_000, 60_000_000), st.integers(0, 400))
 def test_before_the_first_statement_the_record_counts_only_where_it_holds_it(
     paid: Decimal, value: Decimal, percent: int
