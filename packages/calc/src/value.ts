@@ -378,11 +378,12 @@ export function statesInvestment(
  *    of that day is in it, and comes off.
  * 2. Without one the last value before the sale stands until the sale is paid. With no value
  *    either, what was paid in stands in for it, to tell whether it was paid. It stands for 90 days,
- *    and after them for as long as something later shows that it was still open: money that pays it,
- *    on record or in a total, or a value given for what was owed. A sale paid in parts is paid by
- *    the first of them that is a price, unless most of what it left still came within those 90 days.
- * 3. After that nothing is owed, and unless a statement dated later than those 90 days says what
- *    was received, the money of the sale is missing.
+ *    and after them for as long as something later shows that it was still open: money on record
+ *    that pays it, a value above zero for what was owed, or two totals given after them of which
+ *    the first has not got the price and the next has. A sale paid in parts is paid by the first of
+ *    them that is a price, unless most of what it left still came within those 90 days.
+ * 3. After that nothing is owed. The money of the sale is missing then, unless a statement dated
+ *    later than those 90 days says what was received, or a later value of zero that none was.
  */
 function valueAfterSale(
   sold: IsoDate,
@@ -430,36 +431,41 @@ function valueAfterSale(
   const isPaidWith = (more: Decimal): boolean =>
     back.plus(more).gte(atStake.times(MOST_OF_IT_BACK)) ||
     fromSale.plus(more).gte(left.times(PRICE_OF_A_SALE));
-  /** What came after the date and by another, or ever: on record, or as a later total has it. */
-  const cameLater = (by: IsoDate | null): Decimal =>
-    Decimal.max(
-      receivedOnRecord(flows, holds.received, by),
-      ...statements
-        .filter(
-          (said) =>
-            said.distributions !== null && said.asOf > asOf && (by === null || said.asOf <= by),
-        )
-        .map((said) => D(said.distributions ?? ZERO).minus(known)),
-    );
+  const timeIsUp = addDays(sold, PAID_OUT_WITHIN_DAYS);
+  /** The totals that say what was received, and what each has more than is known on the date. */
+  const totals = statements.flatMap(({ asOf: day, distributions }) =>
+    distributions === null ? [] : [{ day, more: D(distributions).minus(known) }],
+  );
+  const toldLater = totals.filter(({ day }) => day > asOf);
   if (isPaidWith(ZERO)) {
     const rest = atStake.minus(back);
     // Money nobody can place is not off the value that stands: the two would count it twice.
     const isOffIt = held === null || held.worth.nav.eq(rest);
-    const inTime = cameLater(addDays(sold, PAID_OUT_WITHIN_DAYS));
-    const isAPart = isOffIt && rest.gt(ZERO) && inTime.gte(rest.times(MOST_OF_IT_BACK));
+    const inTime = toldLater.filter(({ day }) => day <= timeIsUp).map(({ more }) => more);
+    const came = Decimal.max(receivedOnRecord(flows, holds.received, timeIsUp), ...inTime);
+    const isAPart = isOffIt && rest.gt(ZERO) && came.gte(rest.times(MOST_OF_IT_BACK));
     return isAPart ? stands : nothing;
   }
 
+  // A later total that has the price does not say when it came. It was still to come on the day of
+  // one before it, given once the time was up, that has not.
+  const [paidBy] = toldLater
+    .filter(({ more }) => isPaidWith(more))
+    .map(({ day }) => day)
+    .sort();
+  const wasStillToCome =
+    paidBy !== undefined && totals.some(({ day }) => day > timeIsUp && day < paidBy);
+  const valuedLater = locked.filter((m) => m.periodEnd > asOf).map((m) => D(m.fairValue));
   const isStillOpen =
-    daysBetween(sold, asOf) <= PAID_OUT_WITHIN_DAYS ||
-    isPaidWith(cameLater(null)) ||
-    locked.some((m) => m.periodEnd > asOf);
+    asOf <= timeIsUp ||
+    isPaidWith(receivedOnRecord(flows, holds.received, null)) ||
+    wasStillToCome ||
+    valuedLater.some((value) => value.gt(ZERO));
   if (isStillOpen) return stands;
   const { statement } = payments;
   const isSettled =
-    statement !== null &&
-    statement.distributions !== null &&
-    daysBetween(sold, statement.asOf) > PAID_OUT_WITHIN_DAYS;
+    (valuedLater.length > 0 && paidBy === undefined) ||
+    (statement !== null && statement.distributions !== null && statement.asOf > timeIsUp);
   return { ...nothing, proceedsMissing: !isSettled };
 }
 

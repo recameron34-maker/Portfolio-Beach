@@ -82,7 +82,7 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
       expect(viewer.totals.invested).not.toBeNull();
       expect(D(viewer.totals.invested ?? '0').gt(0)).toBe(true);
       expect(viewer.active.nav).not.toBeNull();
-      // Realized positions carry no NAV, so the realized set is fully distributed.
+      // Nothing is still owed on a sale of the made-up book, so the realized set is fully distributed.
       expect(viewer.realized.nav).toBe('0');
       expect(viewer.realized.rvpi).toBe('0');
       expect(viewer.realized.dpi).toBe(viewer.realized.tvpi);

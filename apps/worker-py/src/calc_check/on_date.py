@@ -230,6 +230,7 @@ def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], paid:
     worth what the position was, until the price is there or the time to pay it has run out: a
     quarter, or longer when something of a later day shows that it was still open then. A price
     paid in parts within that time is not there while at least half of the rest is still to come.
+    A value of zero, whenever it is given, says that no price was to come.
     """
     sold, as_of = str(inp["exitDate"]), str(inp["asOf"])
     totals_hold = payments.counted_by(paid, _day(as_of))
@@ -264,12 +265,16 @@ def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], paid:
         in_parts = back + more >= MOST_OF_IT * whole_of_it
         return in_parts or price + more >= A_PRICE * (whole_of_it - (back - price))
 
+    # The totals stated of what was received, and what the later ones have more than is known.
+    stated = [
+        (_day(s["asOf"]), Fraction(s["distributions"]) - ever)
+        for s in statements
+        if s["distributions"] is not None
+    ]
+    told_later = [(day, more) for day, more in stated if day > until]
+
     def yet_to_come(last_day: date) -> Fraction:
-        told = [
-            Fraction(s["distributions"]) - ever
-            for s in statements
-            if s["distributions"] is not None and until < _day(s["asOf"]) <= last_day
-        ]
+        told = [more for day, more in told_later if day <= last_day]
         return max([payments.account(flows, last_day, after=totals_hold[1]).received, *told])
 
     time_is_up = _day(sold) + timedelta(days=DAYS_TO_PAY_OUT)
@@ -278,16 +283,23 @@ def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], paid:
         # What stands has to be the rest itself: some of what came back may have no day.
         a_part = still.amount in (None, due) and due > 0
         return still if a_part and yet_to_come(time_is_up) >= MOST_OF_IT * due else settled
-    valued_later = any(_day(m["periodEnd"]) > until for m in locked)
-    if until <= time_is_up or valued_later or paid_with(yet_to_come(date.max)):
+
+    # A total with the price in it gives no day for it. It was still to come on the day of one
+    # before that, given once the time was up, which has not got it.
+    first_with_it = min((day for day, more in told_later if paid_with(more)), default=None)
+    waited = first_with_it is not None and any(
+        time_is_up < day < first_with_it for day, _ in stated
+    )
+    comes_later = paid_with(payments.account(flows, date.max, after=totals_hold[1]).received)
+    valued_later = [Fraction(m["fairValue"]) for m in locked if _day(m["periodEnd"]) > until]
+    if until <= time_is_up or comes_later or waited or any(worth > 0 for worth in valued_later):
         return still
     said = paid["statement"]
-    late_enough = (
-        said is not None
-        and said["distributions"] is not None
-        and (_day(said["asOf"]) - _day(sold)).days > DAYS_TO_PAY_OUT
-    )
-    return Worth(Fraction(0), None, True, settled.held_to, price_missing=not late_enough)
+    says = said is not None and said["distributions"] is not None
+    settles = says and _day(said["asOf"]) > time_is_up
+    written_off = bool(valued_later) and first_with_it is None
+    missing = not (settles or written_off)
+    return Worth(Fraction(0), None, True, settled.held_to, price_missing=missing)
 
 
 def worth_on_date(inp: Row) -> Worth:

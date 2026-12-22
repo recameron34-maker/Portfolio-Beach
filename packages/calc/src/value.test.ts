@@ -271,6 +271,16 @@ describe('a position after its sale (docs/08 section 2, After a sale)', () => {
     flows
       .filter((f) => !OUT.includes(f.kind))
       .reduce((acc, f) => acc.plus(D(f.amount).abs()), ZERO);
+  /** 1,000,000.00 was paid in, as stated, and this came back. */
+  const said = (asOf: string, distributions: string | null): StatedTotals => ({
+    asOf,
+    source: 'capital_account',
+    paidIn: '1000000.00',
+    cost: null,
+    distributions,
+    recallable: null,
+    unfunded: null,
+  });
 
   it('an exit date alone makes no gain and no loss: it says nothing until the sale is paid or 90 days are over', () => {
     fc.assert(
@@ -453,25 +463,39 @@ describe('a position after its sale (docs/08 section 2, After a sale)', () => {
     // Money that pays it, and not a last dividend.
     expect(owed([], paid('1300000.00'))).toEqual(['1200000', null]);
     expect(owed([], paid('119999.99'))).toEqual(['0', 'sale']);
-    // A value for what was owed, zero among them: it was a loss from that day on, and not before.
-    for (const value of ['1250000.00', '0.00'])
-      expect(owed([locked(value, '2024-06-30')], [])).toEqual(['1200000', null]);
-    expect(owed([{ ...locked('0.00', '2024-06-30'), state: 'Draft' }], [])).toEqual(['0', 'sale']);
-    // A total: nothing back by March 31 as stated then, and the price of it in the next one.
-    const said = (asOf: string, distributions: string | null): StatedTotals => ({
-      asOf,
-      source: 'capital_account',
-      paidIn: '1000000.00',
-      cost: null,
-      distributions,
-      recallable: null,
-      unfunded: null,
-    });
-    expect(owed([], [], [said('2024-03-31', '0.00')])).toEqual(['0', null]);
-    expect(owed([], [], [said('2024-03-31', '0.00'), said('2024-12-31', '1300000.00')])).toEqual([
-      '1200000',
+    // A value of what was still owed.
+    expect(owed([locked('1250000.00', '2024-06-30')], [])).toEqual(['1200000', null]);
+    // A total given once the 90 days were over that has nothing back, and the price of it in a later one.
+    const price = said('2024-12-31', '1300000.00');
+    for (const day of ['2024-01-15', '2024-03-31', '2024-06-30'])
+      expect(owed([], [], [said(day, '0.00'), price])).toEqual(['1200000', null]);
+    // Without the first of them, with one of the 90 days or a silent one, nobody says that it was
+    // open so long: the price came at some time, and where it is on record nobody sees.
+    expect(owed([], [], [price])).toEqual(['0', 'statement']);
+    for (const before of [said('2024-01-14', '0.00'), said('2024-03-31', null)])
+      expect(owed([], [], [before, price])).toEqual(['0', 'sale']);
+  });
+
+  it('is settled past the 90 days by a total given since them, and by a value of zero whenever given', () => {
+    const owed = (marks: ValuedMark[], statements: StatedTotals[] = []) => {
+      const all = [locked('1200000.00'), ...marks];
+      const p = at([PAID], all, { asOf: '2024-03-31', exitDate: SOLD, statements });
+      const received = p.totals.distributions?.toString() ?? null;
+      return [p.nav!.toString(), received, p.missing?.shownBy ?? null];
+    };
+    expect(owed([])).toEqual(['0', null, 'sale']);
+    expect(owed([], [said('2024-03-31', '0.00')])).toEqual(['0', '0', null]);
+    // That nothing was to come is no reason to show the last value for longer, however late it is said.
+    for (const day of ['2024-06-30', '2030-03-31'])
+      expect(owed([locked('0.00', day)])).toEqual(['0', '0', null]);
+    expect(owed([{ ...locked('0.00', '2024-06-30'), state: 'Draft' }])).toEqual([
+      '0',
       null,
+      'sale',
     ]);
+    // Beside a total that has the price of it, it says that it was paid, and nobody when.
+    const statements = [said('2023-12-31', null), said('2024-12-31', '1300000.00')];
+    expect(owed([locked('0.00', '2024-12-31')], statements)).toEqual(['0', null, 'sale']);
   });
 
   it('known only as totals, a sale reads as it does with its payments on record', () => {
@@ -525,15 +549,6 @@ describe('a position after its sale (docs/08 section 2, After a sale)', () => {
     const paid = at(flows, [locked('1440000.00', SOLD)], { exitDate: SOLD });
     expect([paid.nav!.toString(), paid.totals.contributions!.toString()]).toEqual(['0', '1010000']);
     // The same where only the totals of that day are known, with an earlier word on them or not.
-    const said = (asOf: string, distributions: string): StatedTotals => ({
-      asOf,
-      source: 'capital_account',
-      paidIn: '1000000.00',
-      cost: null,
-      distributions,
-      recallable: null,
-      unfunded: null,
-    });
     const totals = (fairValue: string, statements: StatedTotals[]) => {
       const p = at([], [locked(fairValue, SOLD)], { exitDate: SOLD, statements });
       return [p.nav!.toString(), gainOf(p)!.toString()];
