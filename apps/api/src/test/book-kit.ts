@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Test } from 'supertest';
 import { expect } from 'vitest';
-import { bookFile, bookReading, bookRecordList } from '@pb/contracts';
+import { bookFile, bookReading, bookRecordCounts, bookRecordList } from '@pb/contracts';
 import type {
   BookChoices,
   BookCommandBody,
@@ -10,6 +10,7 @@ import type {
   BookFinding,
   BookKind,
   BookReading,
+  BookRecordCounts,
   BookRecordList,
   BookRow,
   BookSheet,
@@ -101,6 +102,7 @@ export interface BookAs {
   enter: (body: BookEntryBody) => Promise<BookFile>;
   file: (id: string) => Promise<BookFile>;
   records: (kind: BookKind, query?: string) => Promise<BookRecordList>;
+  counts: () => Promise<BookRecordCounts['kinds']>;
 }
 
 export function bookAs(h: Harness, who: string): BookAs {
@@ -141,6 +143,11 @@ export function bookAs(h: Harness, who: string): BookAs {
             .expect(200)
         ).body,
       ),
+    counts: async () =>
+      bookRecordCounts.parse(
+        (await h.http().get('/api/v1/book/records').set('authorization', h.as(who)).expect(200))
+          .body,
+      ).kinds,
   };
 }
 

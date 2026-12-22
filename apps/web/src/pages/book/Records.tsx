@@ -1,20 +1,18 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { UseQueryResult } from '@tanstack/react-query';
-import type { BookKind, BookRecord } from '@pb/contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { BookKind } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { EmptyLine, PageHeader, TableWrap } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
-import { whyFailed } from '../../lib/unavailable.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
-import { everyRecordQuery } from './api.js';
+import { recordCountsQuery } from './api.js';
 import { canUse, count } from './book.js';
-import { UntilKnown } from './CouldNotLoad.js';
+import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
 import { DownloadButton } from './DownloadButton.js';
 import { downloadEverything } from './downloads.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
@@ -31,25 +29,27 @@ export function RecordsForOthers(): ReactNode {
   );
 }
 
-/** How many are on record, or why that is not known. */
-function CountCell({ records }: { records: UseQueryResult<BookRecord[]> }): ReactNode {
-  if (records.isError)
-    return (
-      <td className="num is-missing">
-        Not counted
-        <span className="pb-cell-sub">{whyFailed(records.error)}</span>
-      </td>
-    );
-  return <td className="num">{records.isPending ? null : count(records.data.length)}</td>;
+/** How many are on record. While that is asked for the cell is empty; why it is not known is said once, over the table. */
+function CountCell({
+  records,
+  isUnknown,
+}: {
+  records: number | undefined;
+  isUnknown: boolean;
+}): ReactNode {
+  if (isUnknown) return <td className="num is-missing">Not counted</td>;
+  return <td className="num">{records === undefined ? null : count(records)}</td>;
 }
 
 function KindLine({
   kind,
   records,
+  isUnknown,
   onSaid,
 }: {
   kind: BookKind;
-  records: UseQueryResult<BookRecord[]>;
+  records: number | undefined;
+  isUnknown: boolean;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
   const { plural, says } = BOOK_KIND_SPECS[kind];
@@ -61,7 +61,7 @@ function KindLine({
         </Link>
         <span className="pb-cell-sub">{says}</span>
       </td>
-      <CountCell records={records} />
+      <CountCell records={records} isUnknown={isUnknown} />
       <td className="pb-col-fit">
         <RecordButton kind={kind} quiet onSaid={onSaid} />
       </td>
@@ -71,8 +71,9 @@ function KindLine({
 
 function Kinds({ log }: { log: ActionLog }): ReactNode {
   const queryClient = useQueryClient();
-  const kinds = useQueries({ queries: BOOK_KIND_ORDER.map(everyRecordQuery) });
-  const isEmpty = kinds.every((records) => records.data?.length === 0);
+  const counts = useQuery(recordCountsQuery);
+  const onRecord = new Map(counts.data?.kinds.map((kind) => [kind.kind, kind.count]));
+  const isEmpty = counts.data?.kinds.every((kind) => kind.count === 0) ?? false;
   return (
     <>
       <PageHeader
@@ -96,7 +97,10 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
           <AddFilesLine />
         </>
       ) : null}
-      <TableWrap label="Kinds of record" busy={kinds.some((records) => records.isPending)}>
+      {counts.isError ? (
+        <CouldNotLoad query={counts} subject="The number of records" inline />
+      ) : null}
+      <TableWrap label="Kinds of record" busy={counts.isPending}>
         <table className="pb-table" aria-label="Kinds of record">
           <thead>
             <tr>
@@ -110,12 +114,15 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
             </tr>
           </thead>
           <tbody>
-            {BOOK_KIND_ORDER.map((kind, at) => {
-              const records = kinds[at];
-              return records === undefined ? null : (
-                <KindLine key={kind} kind={kind} records={records} onSaid={log.record} />
-              );
-            })}
+            {BOOK_KIND_ORDER.map((kind) => (
+              <KindLine
+                key={kind}
+                kind={kind}
+                records={onRecord.get(kind)}
+                isUnknown={counts.data === undefined && counts.isError}
+                onSaid={log.record}
+              />
+            ))}
           </tbody>
         </table>
       </TableWrap>

@@ -313,6 +313,12 @@ export const bookRecordList = z.object({
 });
 export type BookRecordList = z.infer<typeof bookRecordList>;
 
+/** How many records of each kind are on record, of those the person who asks may see. */
+export const bookRecordCounts = z.object({
+  kinds: z.array(z.object({ kind: bookKind, count: z.number().int().nonnegative() })),
+});
+export type BookRecordCounts = z.infer<typeof bookRecordCounts>;
+
 export const bookRecordQuery = z.object({
   q: z.string().trim().max(200).optional(),
   cursor: z.string().max(400).optional(),
