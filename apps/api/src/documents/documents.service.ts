@@ -270,15 +270,16 @@ async function originalOf(stx: Tx, contentHash: string): Promise<Original | null
 }
 
 /**
- * Writes a document row and answers its id, or null when the store's key (source_system,
- * source_item_id) is already taken: another scan indexed the item between this scan's read and
- * its write, and the item is then unchanged for this scan (docs/17 section 3, idempotency).
+ * Writes a document row and answers its id, or null when the store's key is already taken
+ * (source_system and source_item_id, once for each deal and once for everything else): another
+ * scan indexed the item between this scan's read and its write, and the item is then unchanged
+ * for this scan (docs/17 section 3, idempotency).
  */
 async function insertDocument(stx: Tx, values: typeof d.$inferInsert): Promise<string | null> {
   const inserted = await stx
     .insert(d)
     .values(values)
-    .onConflictDoNothing({ target: [d.sourceSystem, d.sourceItemId] })
+    .onConflictDoNothing({ target: [d.sourceSystem, d.sourceItemId, d.opportunityId] })
     .returning();
   return inserted[0]?.id ?? null;
 }

@@ -123,7 +123,9 @@ export const READ_MATRIX: Record<string, Row> = {
   // report per investment, one of them walled, each expected, with one run and two values; and
   // for the next quarter (migration 0023) a report and a capital account statement on the open
   // investment and a statement on the walled one, each with one approved run and no staged value.
-  'doc.document': row(3, 3, 3, 3, 3, 3, 3, 5, 5),
+  // A document of a deal carries the wall of the deal (migration 0064): a memo on the open deal and
+  // one on the walled deal.
+  'doc.document': row(4, 4, 4, 4, 4, 4, 4, 7, 7),
   'doc.expected_document': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'doc.extraction_run': row(3, 3, 3, 3, 3, 3, 3, 5, 5),
   'stg.extracted_value': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
@@ -243,9 +245,15 @@ export const READ_MATRIX: Record<string, Row> = {
   // (two attendees) at the open sponsor, and the same again behind the wall. An opt-in is read
   // by its own person, the auditor and the system actor: the deal team and the wall member
   // have one each.
+  // Beside them two calls written down by hand (migration 0064), each about a deal of the open
+  // sponsor, with one attendee: the one about the walled deal is read inside the wall of the deal,
+  // though its sponsor is everyone's. Their history is no wider than they are, and holds nothing
+  // of a captured message. The next step of each is a task, read where its note is.
   'rel.contact': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
-  'rel.interaction': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
-  'rel.interaction_attendee': row(0, 2, 2, 2, 0, 0, 2, 4, 4),
+  'rel.interaction': row(0, 2, 2, 2, 0, 0, 2, 4, 4),
+  'rel.interaction_attendee': row(0, 3, 3, 3, 0, 0, 3, 6, 6),
+  'rel.interaction_history': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
+  'ops.task': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
   'rel.capture_optin': row(0, 1, 0, 0, 0, 0, 2, 1, 2),
   // The disclosure library (migration 0034, decision 0031 D25, SEC-5.6): every signed-in role
   // reads the Approved and Retired versions, the published wording (Public in docs/05); a
@@ -535,6 +543,32 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'classify the document attached to the walled investment',
     sql: "update doc.document set review_status = 'Classified', doc_type = 'doc_type.quarterly_letter' where id = 'a0000000-0000-4000-8000-000000000002'",
     // The wall on the investment is the wall on its document: everyone else is shown no such row.
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  // The papers of a deal (migration 0064, SEC-5.3): as any document, inside the wall of the deal.
+  {
+    name: 'file a document for the open deal',
+    sql: `insert into doc.document (source_system, source_item_id, file_name, folder, title, content_hash, size_bytes, received_at, opportunity_id) values ('local_folder', 'uploads/matrix.docx', 'matrix.docx', 'uploads', 'matrix', 'matrix-hash', 4096, now(), '${ids.opportunityOpen}')`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'file a document for the walled deal',
+    sql: `insert into doc.document (source_system, source_item_id, file_name, folder, title, content_hash, size_bytes, received_at, opportunity_id) values ('local_folder', 'uploads/matrix.docx', 'matrix.docx', 'uploads', 'matrix', 'matrix-hash', 4096, now(), '${ids.opportunityWalled}')`,
+    allowed: ['service'],
+  },
+  {
+    name: 'classify the document of the open deal',
+    sql: `update doc.document set doc_type = 'doc_type.cim' where id = '${ids.documentDealOpen}'`,
+    allowed: ['deal_team', 'operations', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'classify the document of the walled deal',
+    sql: `update doc.document set doc_type = 'doc_type.cim' where id = '${ids.documentDealWalled}'`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'move the document of the open deal to the walled one',
+    sql: `update doc.document set opportunity_id = '${ids.opportunityWalled}' where id = '${ids.documentDealOpen}'`,
     allowed: ['wall_member(deal_team)', 'service'],
   },
   {
@@ -1080,6 +1114,54 @@ export const WRITE_MATRIX: WriteCase[] = [
     sql: "delete from rel.interaction where id = 'e1000000-0000-4000-8000-000000000004'",
     // Removal is an update that keeps the message id, so nobody holds the delete grant.
     allowed: [],
+  },
+  // What a person writes down by hand (migration 0064, decision 0041 D24): in their own name, with
+  // no opt-in, inside the walls of the sponsor and of the deal. Only its writer corrects it.
+  {
+    name: 'write down a call as themselves',
+    sql: `insert into rel.interaction (sponsor_id, type, occurred_at, note, captured_by) values ('${ids.sponsor}', 'call', '2024-10-01T12:00:00Z', 'They will send the letter.', pb.current_user_id())`,
+    allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: "write down a call in the deal team's name",
+    sql: `insert into rel.interaction (sponsor_id, type, occurred_at, note, captured_by) values ('${ids.sponsor}', 'call', '2024-10-01T12:00:00Z', 'They will send the letter.', '${ids.users.dealTeam}')`,
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'write down a call about the walled deal',
+    sql: `insert into rel.interaction (sponsor_id, opportunity_id, type, occurred_at, note, captured_by) values ('${ids.sponsor}', '${ids.opportunityWalled}', 'call', '2024-10-01T12:00:00Z', 'They will send the letter.', pb.current_user_id())`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'write down a call about the walled position',
+    sql: `insert into rel.interaction (sponsor_id, investment_id, type, occurred_at, note, captured_by) values ('${ids.sponsor}', '${ids.investmentWalled}', 'call', '2024-10-01T12:00:00Z', 'They will send the letter.', pb.current_user_id())`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'correct the note the deal team wrote',
+    sql: `update rel.interaction set note = 'The sponsor expects to sign in November.' where id = '${ids.noteDealOpen}'`,
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'correct the note the wall member wrote',
+    sql: `update rel.interaction set note = 'The seller asked for a longer exclusivity.' where id = '${ids.noteDealWalled}'`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'add a next step to the open note',
+    sql: `insert into ops.task (regarding_entity, regarding_id, title) values ('rel.interaction', '${ids.noteDealOpen}', 'Call again')`,
+    // Investor relations write tasks and read no note, so they add none to one.
+    allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'add a next step to the walled note',
+    sql: `insert into ops.task (regarding_entity, regarding_id, title) values ('rel.interaction', '${ids.noteDealWalled}', 'Call again')`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'finish the next step of the walled note',
+    sql: `update ops.task set state = 'done' where id = '${ids.nextStepWalled}'`,
+    allowed: ['wall_member(deal_team)', 'service'],
   },
   // The disclosure library (migration 0034, docs/18 section 20, SEC-5.6, SEC-9.1). Investor
   // relations write a Draft in their own name; an approver approves another person's Draft or

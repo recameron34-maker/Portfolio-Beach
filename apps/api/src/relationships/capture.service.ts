@@ -489,7 +489,7 @@ export class CaptureService {
         ...people,
       ];
       return {
-        captured: captured.map((r) => r.id),
+        captured: captured.flatMap((r) => r.id ?? []),
         contacts,
         walledNames: names
           .map((w) => ({ ...w, name: w.name.trim().toLowerCase() }))
