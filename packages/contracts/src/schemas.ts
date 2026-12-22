@@ -338,14 +338,16 @@ export const operatingPeriod = z.object({
 /**
  * Where a stated total of a position's payments is not what is on record by its date, within the
  * 2% of docs/08 rule 18.2, and by how much. `less` and `more`: so much of it is not on record, or
- * is on record beyond it; `later`: it counts a payment made after its date (`heldOn`); `as_fees`:
- * it counts as paid in what is on record as a fee or an expense.
+ * is on record beyond it; `later`: it counts a payment made after its date; `as_fees`: it counts as
+ * paid in what is on record as a fee or an expense.
  */
 export const apartFromStated = z
   .object({
     figure: z.enum(['paid_in', 'received']),
     by: decimalString,
     onRecord: z.enum(['less', 'more', 'later', 'as_fees']),
+    /** The day from which the payments on record hold this total; null while some are missing. */
+    heldOn: isoDate.nullable(),
   })
   .strict();
 export type ApartFromStated = z.infer<typeof apartFromStated>;
@@ -392,8 +394,6 @@ export const statementBeside = z
       .strict(),
     /** How the payments behind our multiple and IRR are known on that date. */
     payments: paymentsBasis,
-    /** The day from which the payments on record hold its totals; null while some are missing. */
-    heldOn: isoDate.nullable(),
     apart: z.array(apartFromStated),
     note: z.string().nullable(),
   })
