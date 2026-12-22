@@ -445,7 +445,7 @@ describe('vehicle detail', () => {
     expect(reasonsIn(table, 'Trial Dune Foods')).toEqual({
       Distributed: 'What was received is not on record',
       'Gross MOIC': 'What was received is not on record',
-      'Gross IRR': 'Not calculable: what was paid in is known only as a total, without dates',
+      'Gross IRR': 'Not calculable: payments are known only as totals, without their dates',
     });
     expect(reasonsIn(table, 'Trial Iris Tools')).toEqual({
       NAV: 'No Locked valuation',

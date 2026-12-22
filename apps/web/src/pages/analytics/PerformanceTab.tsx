@@ -42,21 +42,15 @@ import { AddFilesLine } from '../book/AddFilesLine.js';
 function flowsLeftOut(coverage: PooledMetrics['coverage']): string | null {
   if (coverage === null) return null;
   const { withoutDates, withoutPayments } = coverage;
+  const have = (n: number, what: string): string[] =>
+    n === 0 ? [] : [`${plural(n, 'position')} ${n === 1 ? 'has' : 'have'} payments ${what}`];
   const parts = [
-    ...(withoutDates === 0
-      ? []
-      : [
-          `what was paid into ${plural(withoutDates, 'position')} is known only as a total, without dates`,
-        ]),
-    ...(withoutPayments === 0
-      ? []
-      : [
-          `${plural(withoutPayments, 'position')} ${withoutPayments === 1 ? 'has' : 'have'} payments missing from the record`,
-        ]),
+    ...have(withoutDates, 'known only as totals, without their dates'),
+    ...have(withoutPayments, 'missing from the record'),
   ];
-  if (parts.length === 0) return null;
-  const said = parts.join(', and ');
-  return `Only dated payments are in these figures. ${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
+  return parts.length === 0
+    ? null
+    : `Only dated payments are in these figures. ${parts.join(', and ')}.`;
 }
 
 function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {

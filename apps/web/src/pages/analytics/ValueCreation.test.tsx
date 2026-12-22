@@ -792,7 +792,7 @@ describe('Analytics: Value creation tab', () => {
     expect(stated[0]).toHaveTextContent('1.05x');
     expect(stated[1]).toHaveAttribute(
       'title',
-      'Not calculable: what was paid in is known only as a total, without dates',
+      'Not calculable: payments are known only as totals, without their dates',
     );
   });
 

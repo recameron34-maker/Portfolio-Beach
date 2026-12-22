@@ -93,7 +93,7 @@ export const PROGRESS_REASON_TEXT: Readonly<
 
 /** Said of our own payments, by the path and by the IRR alike (docs/08 section 18). */
 const PAYMENTS_MISSING = 'Payments are missing from the record.';
-const UNDATED_FLOWS = 'What was paid in is known only as a total, without dates.';
+const UNDATED_FLOWS = 'Payments are known only as totals, without their dates.';
 
 /** Why a held position has no MOIC on the underwritten path. */
 export const PATH_REASON_TEXT: Readonly<

@@ -49,7 +49,7 @@ describe('the positions grid', () => {
     expect(told('distributions', stated)).toBe('Stated for Mar 31, 2025');
     expect(told('grossMoic', stated)).toBeNull();
     expect(told('grossIrr', stated)).toBe(
-      'Not calculable: what was paid in is known only as a total, without dates',
+      'Not calculable: payments are known only as totals, without their dates',
     );
   });
 
@@ -141,7 +141,7 @@ describe('the file of the positions grid', () => {
       'Notes',
     ]);
     const undated =
-      'gross IRR not calculable: what was paid in is known only as a total, without dates';
+      'gross IRR not calculable: payments are known only as totals, without their dates';
     expect(rows.map((row) => row.at(-1))).toEqual([
       '',
       `Stated for Mar 31, 2025, with the payments since; ${undated}`,

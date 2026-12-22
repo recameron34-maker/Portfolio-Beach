@@ -36,7 +36,7 @@ describe('the card "As stated"', () => {
         '$1.0M',
         '$9.1M',
         '1.26x',
-        '- Not calculable: what was paid in is known only as a total, without dates',
+        '- Not calculable: payments are known only as totals, without their dates',
       ],
     ]);
     expect(screen.getByTestId('beside-2025-03-31-schedule')).toHaveTextContent(

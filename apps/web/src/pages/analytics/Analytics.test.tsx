@@ -295,7 +295,7 @@ describe('analytics tabs', () => {
     });
     renderWithQuery(<PerformanceAnalyticsTab />);
     expect(await screen.findByTestId('flows-left-out')).toHaveTextContent(
-      'Only dated payments are in these figures. What was paid into 30 positions is known only as a total, without dates, and 3 positions have payments missing from the record.',
+      'Only dated payments are in these figures. 30 positions have payments known only as totals, without their dates, and 3 positions have payments missing from the record.',
     );
     // With every payment on record there is nothing to say.
     cleanup();
@@ -528,7 +528,7 @@ describe('analytics tabs', () => {
     expect(reasonsIn(table, 'Trial Dune Foods')).toEqual({
       Distributions: 'What was received is not on record',
       'Gross MOIC': 'What was received is not on record',
-      'Gross IRR': 'Not calculable: what was paid in is known only as a total, without dates',
+      'Gross IRR': 'Not calculable: payments are known only as totals, without their dates',
     });
     // A position known by its totals has no first contribution to count from (docs/08 rule 18.8).
     expect(
