@@ -8,6 +8,7 @@ import {
   CONTINUATION,
   CO_INVEST,
   CO_INVEST_TWO,
+  FUND_THREE,
   PROGRAM,
   bookAs,
   changesOf,
@@ -246,6 +247,59 @@ describe('a record that moved between the reading and the approval', () => {
     ).toEqual([`SB-051 ${at}`, `SB-051 ${at}`]);
     expect((await ops.records('cash_flow', '?q=bakery')).items).toEqual([]);
     expect((await ops.records('mark', '?q=bakery')).items).toEqual([]);
+  });
+
+  it('is shown again when what somebody added since decides whether a figure counts', async () => {
+    const kelp = { investmentNumber: 'SB-055', company: 'Trial Kelp Storage', vehicle: CO_INVEST };
+    await ops.enter({
+      kind: 'holding',
+      values: {
+        ...kelp,
+        sponsor: 'Placeholder Capital',
+        dealType: 'deal_type.co_invest_equity',
+        asOf: '2024-09-30',
+        cost: '100.00',
+      },
+      names: [{ party: 'investment', name: 'SB-055', recordId: null }],
+    });
+    const recordId = (await ops.records('holding', '?q=kelp')).items[0]?.id ?? '';
+    const edit = (values: Record<string, string>) =>
+      ops.enter({ kind: 'holding', recordId, values });
+    /** What the row says once the record has moved under it; told of it, the person decides. */
+    const saysAfter = async (row: GivenRow, moves: () => Promise<unknown>) => {
+      const staged = await ops.take([row]);
+      expect(staged.rows[0]?.findings).toEqual([]);
+      await moves();
+      expect(await told(ops, staged, { command: 'approve' }, 422)).toContain('has changed since');
+      const again = await ops.file(staged.id);
+      expect(effectsOf((await ops.command(staged.id, { command: 'approve' })).rows)).toEqual([
+        'new',
+      ]);
+      return again.rows[0]?.findings.map((f) => f.message);
+    };
+    const mark = (asOf: string): GivenRow => ({
+      kind: 'mark',
+      values: { ...kelp, asOf, value: '900.00' },
+    });
+    expect(await saysAfter(mark('2023-06-30'), () => edit({ entryDate: '2024-01-31' }))).toEqual([
+      'Jun 30, 2023 is before the investment date, Jan 31, 2024. Check the two dates.',
+    ]);
+    expect(await saysAfter(mark('2025-03-31'), () => edit({ exitDate: '2024-10-31' }))).toEqual([
+      'Mar 31, 2025 is after the exit date, Oct 31, 2024. Check the two dates.',
+    ]);
+    const commits = {
+      vehicle: PROGRAM,
+      fund: FUND_THREE,
+      committed: '3000000.00',
+      commitmentDate: '2024-06-28',
+    };
+    expect(
+      await saysAfter({ kind: 'commitment', values: commits }, () =>
+        ops.enter({ kind: 'commitment', values: { ...commits, client: 'Example Pension Plan' } }),
+      ),
+    ).toEqual([
+      `${FUND_THREE} for ${PROGRAM} is on record too: Example Pension Plan, 3,000,000. Both are counted. If this row is about the same money, name the client.`,
+    ]);
   });
 
   it('stays as it is when the row no longer reads well, and says why', async () => {
