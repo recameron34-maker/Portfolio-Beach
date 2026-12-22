@@ -449,6 +449,7 @@ describe('capital activity and the wire register: review fixes (SEC-5.3, SEC-12,
     expect(done.state).toBe('Reconciled');
     expect(done.cashFlows).toEqual([
       {
+        id: expect.any(String),
         date: h.dataset.asOf,
         flowType: 'flow_type.contribution',
         amount: '-250000.00',

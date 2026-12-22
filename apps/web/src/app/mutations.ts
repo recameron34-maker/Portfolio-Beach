@@ -21,7 +21,7 @@ import {
   valuationRow,
 } from '@pb/contracts';
 import type {
-  CapitalNoticeCommand,
+  CapitalNoticeCommandBody,
   CapitalNoticeRow,
   DocumentAddBody,
   DocumentAddResult,
@@ -94,7 +94,7 @@ export function postValuationCommand(
 
 export function postCapitalNoticeCommand(
   id: string,
-  body: CommandBody<CapitalNoticeCommand>,
+  body: CapitalNoticeCommandBody,
 ): Promise<CapitalNoticeRow> {
   return post(`/api/v1/capital-notices/${encodeURIComponent(id)}/commands`, capitalNoticeRow, body);
 }
@@ -431,15 +431,19 @@ export function useCreateValuation(): UseMutationResult<ValuationRow, Error, Val
   });
 }
 
+export interface NoticeCommandVariables {
+  id: string;
+  body: CapitalNoticeCommandBody;
+}
+
 export function useCapitalNoticeCommand(): UseMutationResult<
   CapitalNoticeRow,
   Error,
-  CommandVariables<CapitalNoticeCommand>
+  NoticeCommandVariables
 > {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: CommandVariables<CapitalNoticeCommand>) =>
-      postCapitalNoticeCommand(id, body),
+    mutationFn: ({ id, body }: NoticeCommandVariables) => postCapitalNoticeCommand(id, body),
     onSuccess: () => invalidate(queryClient, NOTICE_KEYS),
   });
 }

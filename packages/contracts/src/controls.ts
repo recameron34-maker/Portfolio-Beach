@@ -422,6 +422,8 @@ export const capitalNoticeCommand = z.enum([
   'wireChanged',
   'confirmFunding',
   'reconcile',
+  'settle',
+  'reopen',
 ]);
 export type CapitalNoticeCommand = z.infer<typeof capitalNoticeCommand>;
 
@@ -431,7 +433,8 @@ const plainNoticeCommand = <C extends string>(command: C) =>
 /**
  * draftTicket may name the funding date and amount (the notice's due date and amount otherwise);
  * wireChanged is fired by the service when a new instruction version is proposed, and a person
- * firing it may say why; every other command takes an optional reason as before.
+ * firing it may say why; settle names the cash flows that were the payment (the detail's
+ * `payments`), and reopen says why they were not; every other command takes an optional reason.
  */
 export const capitalNoticeCommandBody = z.discriminatedUnion('command', [
   plainNoticeCommand('extract'),
@@ -448,6 +451,14 @@ export const capitalNoticeCommandBody = z.discriminatedUnion('command', [
   plainNoticeCommand('wireChanged'),
   plainNoticeCommand('confirmFunding'),
   plainNoticeCommand('reconcile'),
+  z
+    .object({
+      command: z.literal('settle'),
+      cashFlowIds: z.array(s.uuid).min(1).max(100),
+      reason: reason.optional(),
+    })
+    .strict(),
+  z.object({ command: z.literal('reopen'), reason }).strict(),
 ]);
 export type CapitalNoticeCommandBody = z.infer<typeof capitalNoticeCommandBody>;
 

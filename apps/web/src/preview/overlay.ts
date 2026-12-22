@@ -28,10 +28,12 @@ import {
 import type {
   CapitalNoticeControlDetail,
   CapitalNoticePage,
+  CapitalNoticeRow,
   DataHealth,
   InvestmentDetail,
   InvestmentPage,
   InvestmentPerformance,
+  NoticePayment,
   QuarterRow,
   ValuationPage,
   ValuationRow,
@@ -39,7 +41,14 @@ import type {
 import { latestQuarterMarks } from '@pb/workflows';
 import type { z } from 'zod';
 import type { Recordings } from './fixtures.js';
-import { controlDetailOf, controlsTouched, recordedNoticeDetail } from './routes/register.js';
+import { byText } from './routes/common.js';
+import {
+  controlDetailOf,
+  controlsTouched,
+  paymentsOnOffer,
+  readNoticeDetail,
+  recordedNoticeDetail,
+} from './routes/register.js';
 import type { RecordedNoticeDetail } from './routes/register.js';
 import { QUARTERLY_FIGURE_KEYS, VALUATIONS_PATH, createdInvestmentVisible } from './state.js';
 import type {
@@ -196,31 +205,39 @@ export function overlayInvestmentDetail(
   return { ...detail, valuations };
 }
 
+/**
+ * The notices with this session's steps laid over them, by the API's two rules: what waits for
+ * somebody is every notice that is not Reconciled, the first due first, and it is to be confirmed
+ * while its own page offers a payment on record. `offered` answers for a notice as it now stands,
+ * null for one the reader cannot open.
+ */
 export function overlayCapitalNoticePage(
   page: CapitalNoticePage,
   sims: Iterable<SimNotice>,
   filters: { state?: string },
+  offered: (id: string) => readonly NoticePayment[] | null,
 ): CapitalNoticePage {
   const touched = new Map<string, SimNotice>();
-  for (const sim of sims) if (sim.changed) touched.set(sim.row.id, sim);
+  for (const sim of sims)
+    if (sim.changed && offered(sim.row.id) !== null) touched.set(sim.row.id, sim);
   if (touched.size === 0) return page;
-  let changed = false;
-  const replace = (
-    rows: CapitalNoticePage['items'],
-    keep: (sim: SimNotice) => boolean,
-  ): CapitalNoticePage['items'] =>
-    rows.flatMap((row) => {
-      const sim = touched.get(row.id);
-      if (sim === undefined) return [row];
-      changed = true;
-      return keep(sim) ? [sim.row] : [];
-    });
-  const items = replace(
-    page.items,
-    (sim) => filters.state === undefined || sim.row.state === filters.state,
+  const now = (row: CapitalNoticeRow): CapitalNoticeRow => touched.get(row.id)?.row ?? row;
+  const items = page.items
+    .map(now)
+    .filter(
+      (row) => !touched.has(row.id) || filters.state === undefined || row.state === filters.state,
+    );
+  const waited = new Set(page.attention.map(({ id }) => id));
+  const attention = [
+    ...page.attention.map(now),
+    ...[...touched.values()].map(({ row }) => row).filter(({ id }) => !waited.has(id)),
+  ]
+    .filter(({ state }) => state !== 'Reconciled')
+    .sort((a, b) => byText(a.dueDate, b.dueDate) || byText(a.id, b.id));
+  const toConfirm = [...new Set([...items, ...attention].map(({ id }) => id))].filter(
+    (id) => (offered(id)?.length ?? 0) > 0,
   );
-  const attention = replace(page.attention, () => true);
-  return changed ? { ...page, items, attention } : page;
+  return { ...page, items, attention, toConfirm };
 }
 
 /**
@@ -576,6 +593,13 @@ export function overlayRecordedBody(url: URL, text: string, ctx: OverlayContext)
           page,
           notices.values(),
           noticeState === undefined ? {} : { state: noticeState },
+          (id) => {
+            const sim = notices.get(id);
+            const recorded = readNoticeDetail(ctx.recordings, ctx.credential, id);
+            return sim === undefined || recorded === undefined
+              ? null
+              : paymentsOnOffer(ctx, recorded, sim);
+          },
         ),
       );
     }

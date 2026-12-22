@@ -220,6 +220,62 @@ describe('the form for a new record', () => {
   });
 });
 
+describe('a form that begins with what the page expects', () => {
+  const payment = {
+    kind: 'cash_flow' as const,
+    title: 'Record the payment',
+    about: 'Capital call, Trial Cedar Holdings',
+    fixed: {
+      investmentNumber: 'INV-0012',
+      company: null,
+      fund: null,
+      vehicle: null,
+      client: null,
+    },
+    begin: {
+      flowType: 'flow_type.contribution',
+      amount: '1,800,000',
+      date: '2026-12-18',
+      currency: 'USD',
+    },
+  };
+
+  it('goes by the name the page has for it, and is sent with what was not typed over', async () => {
+    const dialog = await open(payment);
+    expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Record the payment',
+    );
+    expect(within(dialog).getByRole('form')).toHaveAccessibleName('Record the payment');
+    expect(dialog).toHaveTextContent('Capital call, Trial Cedar Holdings');
+    expect(input('Amount')).toHaveValue('1,800,000');
+    expect(input('Date')).toHaveValue('2026-12-18');
+    expect(input('Currency')).toHaveValue('USD');
+    // It is the field's own help that stands under it: nothing was on record before.
+    expect(under('Date')).not.toContain('Was');
+    fireEvent.change(input('Date'), { target: { value: '2026-12-15' } });
+    expect(under('Date')).not.toContain('Was');
+    await press('Record the payment');
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    expect(entries()[0]).toEqual({
+      kind: 'cash_flow',
+      values: {
+        investmentNumber: 'INV-0012',
+        ...payment.begin,
+        amount: '1800000',
+        date: '2026-12-15',
+      },
+    });
+    await waitFor(() => expect(onClosed).toHaveBeenCalled());
+  });
+
+  it('closes at once while nothing in it was typed over', async () => {
+    await open(payment);
+    await press('Cancel');
+    await waitFor(() => expect(onClosed).toHaveBeenCalled());
+    expect(entries()).toEqual([]);
+  });
+});
+
 describe('a name that is close to one on record', () => {
   const near = 'Example Growth Prtners';
   const tryIt = async (): Promise<void> => {

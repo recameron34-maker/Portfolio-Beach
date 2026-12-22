@@ -1,5 +1,6 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { EXPECTED_DOC_TYPES, bookField } from '@pb/validation';
+import { FLOW_OF_NOTICE } from '@pb/workflows';
 import type { PaperFiling } from '../documents/documents.service.js';
 import type { RecordLinks } from '../documents/link.js';
 import type { DraftRow, Entity, Party, Position, Text } from './model.js';
@@ -23,17 +24,11 @@ const TYPE_OF: Readonly<Partial<Record<BookKind, string>>> = {
   quarter: quarterlyFinancials,
   fund_holding: quarterlyFinancials,
 };
-/** The notices of money that comes to us. Every other one asks for money. */
-const PAID_TO_US: ReadonlySet<string> = new Set([
-  'notice_type.distribution',
-  'notice_type.equalization',
-  'notice_type.interest_payment',
-  'notice_type.principal_repayment',
-]);
 
+/** A notice is filed by the way its money goes: to us, or asked of us. */
 function typeOf({ kind, values }: SaidRow): string {
   if (kind !== 'notice') return TYPE_OF[kind] ?? 'doc_type.other';
-  return PAID_TO_US.has(values.noticeType ?? '')
+  return FLOW_OF_NOTICE[values.noticeType ?? '']?.sign === 1
     ? 'doc_type.distribution_notice'
     : 'doc_type.capital_call';
 }

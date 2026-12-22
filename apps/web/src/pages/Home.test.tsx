@@ -346,6 +346,9 @@ describe('home dashboard', () => {
     });
     const first = renderWithQuery(<HomePage />);
     expect(await screen.findByText('Nothing due')).toBeInTheDocument();
+    expect(
+      screen.getByText('No notice waits for its payment as of Jun 30, 2025.'),
+    ).toBeInTheDocument();
     first.unmount();
     vi.restoreAllMocks();
 
@@ -367,6 +370,48 @@ describe('home dashboard', () => {
     expect(within(table).getByText('Reviewed')).toBeInTheDocument();
     expect(within(table).getByText('$2.5M')).toBeInTheDocument();
     expect(within(table).getByText('Jun 28, 2025')).toBeInTheDocument();
+    // It may be overdue, or paid with nobody having told the portal: it says which of the two it knows.
+    expect(within(table).getByText('No payment on record')).toHaveClass('pb-cell-sub');
+  });
+
+  it('lists what is still to be paid, and nothing whose money has moved', async () => {
+    const id = (n: number): string => `00000000-0000-4000-8000-0000000009${10 + n}`;
+    const open = Array.from({ length: 7 }, (_, n) =>
+      noticeFixture({ id: id(n), dueDate: `2025-07-0${n + 1}`, daysToDue: n + 1 }),
+    );
+    // Ahead of them by date: funded and settled notices, which are done.
+    const done = [
+      noticeFixture({ id: id(8), state: 'Funded', dueDate: '2025-06-20', daysToDue: -10 }),
+      noticeFixture({ id: id(9), state: 'Reconciled', dueDate: '2025-06-21', daysToDue: -9 }),
+    ];
+    mockApi({
+      ...routes(),
+      '/api/v1/capital-notices?limit=200': ok({
+        ...capitalNoticePageFixture([...done, ...open]),
+        toConfirm: [id(0)],
+      }),
+    });
+    renderWithQuery(<HomePage />);
+    const table = await screen.findByRole('table', {
+      name: 'Capital activity in flight or due soon',
+    });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toHaveTextContent('Jul 1, 2025Payment to confirm');
+    expect(within(table).queryByText('Overdue')).not.toBeInTheDocument();
+    expect(within(table).queryByText('Funded')).not.toBeInTheDocument();
+    expect(screen.getByTestId('home-capital')).toHaveTextContent(
+      'Open capital activity for all 7 notices in flight or due soon.',
+    );
+    cleanup();
+    vi.restoreAllMocks();
+
+    mockApi({
+      ...routes(),
+      '/api/v1/capital-notices?limit=200': ok(capitalNoticePageFixture(done)),
+    });
+    renderWithQuery(<HomePage />);
+    expect(await screen.findByText('Nothing due')).toBeInTheDocument();
   });
 
   it('shows NM with the reason when the pooled IRR is flagged', async () => {

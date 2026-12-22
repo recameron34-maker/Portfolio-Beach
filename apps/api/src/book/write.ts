@@ -9,6 +9,7 @@ import { writeNotices } from './write-notices.js';
 import { writeParties, writeRelations } from './write-parties.js';
 import { writePositions } from './write-positions.js';
 import { refreshAfterQuarters, writeQuarters } from './write-quarters.js';
+import { withSettlements } from './write-settlements.js';
 import { Work } from './work.js';
 import type { Approval } from './work.js';
 
@@ -26,9 +27,11 @@ export async function writeApproved(approval: Approval): Promise<void> {
       await writeRelations(work);
       await writePositions(work);
       await writeStatements(work);
-      await writeFlows(work);
       await writeQuarters(work);
-      await writeNotices(work);
+      await withSettlements(work, async () => {
+        await writeFlows(work);
+        await writeNotices(work);
+      });
     },
     // A client opened here is one the step may write about.
     work.newOf('client').map(({ entity }) => entity.id),

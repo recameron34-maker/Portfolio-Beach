@@ -2,7 +2,13 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
-import type { AnalyticsSummary, CapitalNoticePage, Watchlist, WatchlistItem } from '@pb/contracts';
+import type {
+  AnalyticsSummary,
+  CapitalNoticePage,
+  CapitalNoticeRow,
+  Watchlist,
+  WatchlistItem,
+} from '@pb/contracts';
 import {
   analyticsQuery,
   capitalNoticesQuery,
@@ -39,6 +45,7 @@ import {
   plural,
 } from '../lib/format.js';
 import { irrFlagHint, watchFlagLabel } from '../lib/labels.js';
+import { isSettled, noticeState, paymentNote } from '../lib/notices.js';
 import { leftOutNote, NAV_BASIS, POOLED_IRR_BASIS } from '../lib/value-words.js';
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
@@ -46,7 +53,6 @@ import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
 import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
 import { StartHere } from './book/StartHere.js';
 import { dataCheckRows } from './data-display.js';
-import { humanizeState, noticeTone } from '../lib/states.js';
 import { balanceTiles } from '../lib/tiles.js';
 import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../lib/watch-words.js';
 
@@ -234,13 +240,48 @@ function AttentionCard(): ReactNode {
   );
 }
 
+/** One notice still to be paid or received; `known` says beside its date what is known of its payment. */
+function NoticeRow({
+  notice: n,
+  known,
+}: {
+  notice: CapitalNoticeRow;
+  known: string | null;
+}): ReactNode {
+  const { word, tone } = noticeState(n.state);
+  const isOverdue = n.daysToDue < 0;
+  return (
+    <tr>
+      <td>
+        <Link to="/capital-activity/$id" params={{ id: n.id }}>
+          {labelOf(n.noticeType)}
+        </Link>
+        <span className="pb-cell-sub">{n.companyName ?? n.sponsorFundName ?? n.vehicleName}</span>
+      </td>
+      <td className="pb-nowrap">
+        <span className="pb-marker-row">
+          <span className={isOverdue ? 'pb-overdue-date' : undefined}>{formatDate(n.dueDate)}</span>
+          {isOverdue ? <Badge tone="bad">Overdue</Badge> : null}
+        </span>
+        {known === null ? null : <span className="pb-cell-sub">{known}</span>}
+      </td>
+      <NumCell>{formatMoneyM(n.amount)}</NumCell>
+      <td>
+        <Badge tone={tone}>{word}</Badge>
+      </td>
+    </tr>
+  );
+}
+
+/** What is still to be paid or received: a notice whose money has moved is done, and is not here. */
 function NoticesBody({ page }: { page: CapitalNoticePage }): ReactNode {
-  const rows = page.attention.slice(0, NOTICE_ROWS);
+  const due = page.attention.filter((n) => !isSettled(n.state));
+  const rows = due.slice(0, NOTICE_ROWS);
   if (rows.length === 0) {
     return (
       <EmptyState
         title="Nothing due"
-        detail={`No notice is open or due within ${plural(page.alertDaysBeforeDue, 'day')} of ${formatDate(page.asOf)}.`}
+        detail={`No notice waits for its payment as of ${formatDate(page.asOf)}.`}
       />
     );
   }
@@ -258,38 +299,15 @@ function NoticesBody({ page }: { page: CapitalNoticePage }): ReactNode {
           </thead>
           <tbody>
             {rows.map((n) => (
-              <tr key={n.id}>
-                <td>
-                  <Link to="/capital-activity/$id" params={{ id: n.id }}>
-                    {labelOf(n.noticeType)}
-                  </Link>
-                  <span className="pb-cell-sub">
-                    {n.companyName ?? n.sponsorFundName ?? n.vehicleName}
-                  </span>
-                </td>
-                <td className="pb-nowrap">
-                  {n.daysToDue < 0 ? (
-                    <span className="pb-marker-row">
-                      <span className="pb-overdue-date">{formatDate(n.dueDate)}</span>
-                      <Badge tone="bad">Overdue</Badge>
-                    </span>
-                  ) : (
-                    formatDate(n.dueDate)
-                  )}
-                </td>
-                <NumCell>{formatMoneyM(n.amount)}</NumCell>
-                <td>
-                  <Badge tone={noticeTone(n.state)}>{humanizeState(n.state)}</Badge>
-                </td>
-              </tr>
+              <NoticeRow key={n.id} notice={n} known={paymentNote(n, page.toConfirm)} />
             ))}
           </tbody>
         </table>
       </TableWrap>
       <p className="pb-meta">
         <Link to="/capital-activity">Open capital activity</Link>
-        {page.attention.length > rows.length
-          ? ` for all ${page.attention.length} notices in flight or due soon.`
+        {due.length > rows.length
+          ? ` for all ${due.length} notices in flight or due soon.`
           : ' for every notice.'}
       </p>
     </>
