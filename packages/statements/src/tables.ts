@@ -205,8 +205,10 @@ function tablesIn(stream: readonly ReadLine[], label: LabelReader, titles: Title
   let done = -1;
   const close = (): void => {
     if (open === null) return;
-    tables.push(tableOf(...ownPart(stream, open, done, label), label, titles));
-    done = open.last;
+    const { table, taken } = tableOf(...ownPart(stream, open, done, label), label, titles);
+    tables.push(table);
+    // Names set under their figures are no headings of what stands below them.
+    done = open.last + taken;
     open = null;
   };
   stream.forEach((line, index) => {
@@ -364,13 +366,19 @@ const regionOf = (columns: readonly Place[]): Region => ({
 
 /** How far outside the columns the middle of a heading may stand. */
 const REGION_SLACK = 12;
-/** A heading set to the right ends where the figures under it do, however far to the left it starts. */
+/**
+ * A heading set to the right ends where the figures under it do, however far to the left it
+ * starts, and one set to the left starts where they do.
+ */
 const FLUSH = 2;
 const standsOver = (piece: Piece, region: Region): boolean => {
   const middle = (piece.left + piece.right) / 2;
   return (
     (middle > region.left - REGION_SLACK && middle < region.right + REGION_SLACK) ||
-    region.columns.some((column) => Math.abs(column.right - piece.right) <= FLUSH)
+    region.columns.some(
+      ({ left, right }) =>
+        Math.abs(right - piece.right) <= FLUSH || Math.abs(left - piece.left) <= FLUSH,
+    )
   );
 };
 
@@ -379,8 +387,8 @@ const startsIn = (piece: Piece, { right }: Region): boolean => piece.left < righ
 
 /**
  * The lines since the table before with only what can be this table's own on them, and so without
- * the words that start right of where its columns end. The line below it is kept, for a name under
- * a card.
+ * the words that start right of where its columns end. The line below it is kept, for the rest of
+ * a name, and below figures without a word beside them all that may name them.
  */
 function ownPart(
   stream: readonly ReadLine[],
@@ -389,7 +397,8 @@ function ownPart(
   label: LabelReader,
 ): [ReadLine[], Stretch] {
   const region = regionOf(stretch.columns);
-  const lines = stream.slice(done + 1, stretch.last + 2).flatMap((line, index) => {
+  const kept = isBare(stream, stretch) ? NAME_LINES : 1;
+  const lines = stream.slice(done + 1, stretch.last + 1 + kept).flatMap((line, index) => {
     // Beside a row and among the headings words may stand in a column right of the figures.
     const all = line.figures || done + 1 + index < stretch.first;
     const pieces = all ? line.pieces : line.pieces.filter((piece) => startsIn(piece, region));
@@ -434,7 +443,7 @@ function tableOf(
   stretch: Stretch,
   label: LabelReader,
   titles: Titles,
-): Table {
+): { table: Table; taken: number } {
   const region = regionOf(stretch.columns);
   const isOfPaper = headOf(stream, stretch, titles, label);
   const over: number[] = [];
@@ -457,9 +466,10 @@ function tableOf(
   }
   const placed = (index: number): Piece[] =>
     at(stream, index).pieces.filter((piece) => standsOver(piece, region));
-  let headings = headingsOver(over.map(placed), stretch.columns, label);
-  if (headings.every((heading) => heading.name === null))
-    headings = namesBelow(stream, stretch, headings, label);
+  const above = headingsOver(over.map(placed), stretch.columns, label);
+  const { headings, taken } = above.every((heading) => heading.name === null)
+    ? namesBelow(stream, stretch, above, label)
+    : { headings: above, taken: 0 };
   const top = Math.max((over[0] ?? stretch.first - LINES_BETWEEN) - 2, 0);
   const words: Loose[] = [];
   for (let index = top; index < stretch.first; index += 1) {
@@ -476,11 +486,12 @@ function tableOf(
   const heads = over
     .map((index) => at(stream, index).pieces.filter((piece) => !standsOver(piece, region)))
     .findLast((pieces) => pieces.length > 0);
-  return {
+  const table = {
     page: at(stream, stretch.first).line.page,
     headings,
     rows: rowsOf(stream, stretch, { headings, heads: heads ?? [] }, words, label),
   };
+  return { table, taken };
 }
 
 /**
@@ -538,24 +549,52 @@ export const isSetOver = (words: Place, column: Place): boolean =>
   Math.abs(words.right - column.right) <= FLUSH ||
   Math.abs(words.left + words.right - column.left - column.right) <= 2 * FLUSH;
 
-/** One line of figures with their names set under them, as a page of highlights has it. */
+/** Whether a table is one line of figures without a word beside them. */
+const isBare = (stream: readonly ReadLine[], { first, last }: Stretch): boolean =>
+  first === last && at(stream, first).pieces.every(isFigure);
+
+/** A name set under its figure takes at most this many lines. */
+const NAME_LINES = 3;
+
+/**
+ * One line of figures with their names set under them, as a page of highlights has it, and how
+ * many lines the names take: as many as name the most figures, and those that go on from them.
+ */
 function namesBelow(
   stream: readonly ReadLine[],
   stretch: Stretch,
   headings: Heading[],
   label: LabelReader,
-): Heading[] {
-  const line = at(stream, stretch.first);
-  const below = stream[stretch.last + 1];
-  const alone =
-    stretch.first === stretch.last && line.pieces.every((piece) => piece.amount !== null);
-  if (!alone || below === undefined || below.figures || below.prose) return headings;
-  const under = headingsOver([below.pieces], stretch.columns, label);
-  return headings.map((heading, index) => ({
-    ...heading,
-    name: under[index]?.name ?? null,
-    named: under[index]?.named ?? '',
-  }));
+): { headings: Heading[]; taken: number } {
+  const none = { headings, taken: 0 };
+  if (!isBare(stream, stretch)) return none;
+  const below = stream.slice(stretch.last + 1, stretch.last + 1 + NAME_LINES);
+  const end = below.findIndex((line) => line.figures || line.prose);
+  const lines = (end === -1 ? below : below.slice(0, end)).map(({ pieces }) => pieces);
+  let best: { under: Heading[]; named: number; taken: number } | null = null;
+  for (let taken = 1; taken <= lines.length; taken += 1) {
+    const under = headingsOver(lines.slice(0, taken), stretch.columns, label);
+    const named = under.filter(({ name }) => name !== null).length;
+    const [over = [], last = []] = [lines[taken - 2], lines[taken - 1]];
+    const runsOn = last.every(
+      (piece) =>
+        goesOn(piece.text) ||
+        over.some((upper) => overlap(upper, piece) > 0 && unfinished(upper.text)),
+    );
+    const more = named - (best?.named ?? 0);
+    if (more > 0 || (more === 0 && runsOn)) best = { under, named, taken };
+  }
+  if (best === null || best.named === 0) return none;
+  const { under, taken } = best;
+  return {
+    headings: headings.map((heading, index) => {
+      const own = under[index];
+      if (own === undefined) return heading;
+      const { name, named, when } = own;
+      return { ...heading, name, named, when: when ?? heading.when };
+    }),
+    taken,
+  };
 }
 
 // The rows.

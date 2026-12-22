@@ -347,14 +347,20 @@ function blocksOf(lines: readonly (readonly Placed[])[], label: LabelReader): Bl
   for (let row = lines.length - 1; row >= 0; row -= 1) {
     const pieces = lines[row] ?? [];
     const below = blocks.filter((block) => block.top === row + 1);
-    for (const piece of pieces) {
+    const pairs = pieces.map((piece) => {
       const under = below.filter((block) => overlap(piece, block) > 0);
       const [only] = under;
       const alone =
         only !== undefined &&
         under.length === 1 &&
         pieces.filter((other) => overlap(other, only) > 0).length === 1;
-      const joined = alone ? joinedHeading(piece, only, label) : null;
+      if (!alone) return { piece, only: undefined, joined: null };
+      return { piece, only, joined: joinedHeading(piece, only, label) };
+    });
+    // Beside "Capital" over "called", "Total LP" over "commitments" is the first half of a name.
+    const halves = pairs.some(({ joined }) => joined !== null && joined.name !== null);
+    for (const { piece, only, joined: own } of pairs) {
+      const joined = own ?? (halves && only !== undefined ? wholeName(piece, only, label) : null);
       if (only !== undefined && joined !== null) {
         only.heading = joined;
         only.text = joined.text;
@@ -382,6 +388,8 @@ function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading
   if (joined.call !== null && ![first.call, lower.heading.call].includes(joined.call))
     return joined;
   if (above.length === 0 && under.length === 0) return joined;
+  // "Net IRR since" over "inception": neither is a name, and the two are one.
+  if (joined.name !== null && first.name === null && lower.heading.name === null) return joined;
   // One of the two says nothing alone: "Remaining" over "commitment", "As of" over a date.
   if (above.length === 0 || under.length === 0) {
     const richer = [...above, ...under].every((kind) => both.includes(kind));
@@ -389,6 +397,13 @@ function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading
   }
   const same = above.some((kind) => under.includes(kind));
   return same && both.length > 0 && !lost(first, lower.heading, joined) ? joined : null;
+}
+
+/** The name that whose it is and what it is make together, or null when they make none. */
+function wholeName(upper: Placed, lower: Block, label: LabelReader): Heading | null {
+  if (lower.heading.name === null || scopeOf(upper.text) === null) return null;
+  const joined = readHeading(`${upper.text} ${lower.text}`, label);
+  return joined.name === null ? null : joined;
 }
 
 /** Whether joining two headings took away what one of them said. */

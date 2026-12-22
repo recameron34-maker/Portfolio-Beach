@@ -36,6 +36,8 @@ export interface Fact {
   /** How many decimals were printed. */
   places: number;
   scale: Scale | null;
+  /** Taken for whole units by its size alone: the paper names no unit. */
+  sized: boolean;
   /** An ISO code, or null when the paper names no currency. */
   currency: string | null;
   /** For a balance: at the start of the paper's time, or at its end. */
@@ -137,6 +139,7 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
             kind,
             places: amount.places,
             scale: kind === 'plain' ? unit.scale : null,
+            sized: kind === 'plain' && unit.sized,
             currency: kind === 'plain' ? unit.currency : null,
             ...time,
             basis: heading.basis,
@@ -403,7 +406,7 @@ const isPayment = (label: Label, concept: Concept, clock: Clock): boolean =>
 
 // What it is in.
 
-type Unit = Pick<Fact, 'scale' | 'currency'>;
+type Unit = Pick<Fact, 'scale' | 'currency' | 'sized'>;
 interface PlacedNote {
   at: number;
   page: number;
@@ -443,9 +446,10 @@ function unitsOf(
         named(page?.currency) ??
         paper;
       // A column headed "USD" with no scale anywhere holds dollars.
-      const plain =
-        own.some((note) => note !== null && note.scale === null) || whole[index] === true;
-      return { scale: scale ?? (plain ? 'ones' : null), currency };
+      const said = own.some((note) => note !== null && note.scale === null);
+      const large = whole[index] === true;
+      const sized = !scale && !said && large && !page?.currency;
+      return { scale: scale ?? (said || large ? 'ones' : null), currency, sized };
     },
   };
 }

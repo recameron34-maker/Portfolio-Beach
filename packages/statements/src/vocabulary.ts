@@ -885,8 +885,14 @@ const CAPITAL = {
   total_value: [
     'total value',
     'total value to investor',
-    'net asset value plus distributions',
-    'distributions plus net asset value',
+    ...['nav', 'net asset value'].flatMap((value) =>
+      ['plus', '+', 'and'].flatMap((sign) => [
+        `${value} ${sign} distributions`,
+        `distributions ${sign} ${value}`,
+        `total value (${value} ${sign} distributions)`,
+        `total value (distributions ${sign} ${value})`,
+      ]),
+    ),
     'total realized and unrealized value',
   ],
   share: [

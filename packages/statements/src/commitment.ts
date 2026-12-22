@@ -69,7 +69,9 @@ export function readCommitment(
         ? []
         : strip.facts.flatMap((fact): Placed[] => {
             if (conceptOf(fact) !== concept || !isPlain(fact)) return [];
-            const open = (fact.span === null || beside.has(fact)) && !rolled.has(fact);
+            // "Q2 2026" over the commitments and the value of a fund is the day they stand at.
+            const untimed = fact.span === null || (ofWhole && ownSpan(fact) === null);
+            const open = (untimed || beside.has(fact)) && !rolled.has(fact);
             const said = !flow || fact.span === 'to_date' || proven.has(fact);
             if (!said && !(open && summed.has(fact.table))) return [];
             const rank = ofWhole

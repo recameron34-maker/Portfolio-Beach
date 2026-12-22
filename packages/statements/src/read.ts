@@ -58,6 +58,7 @@ export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading
   )
     doubt(draft, BALANCE_KEYS, NOBODY_NAMED);
   doubtScale(draft, kind);
+  doubtFullAmounts(draft, kind, sheet().facts);
   const { currency, notes } = currencyOf(draft, sheet().facts);
   return {
     kind,
@@ -137,6 +138,30 @@ function doubtScale(draft: Draft, kind: PaperKind): void {
     draft,
     scaled.map(({ key }) => key),
     `The unit the paper names would make one of its amounts ${grouped(beyond.amount.toFixed())}: they may be printed in full.`,
+  );
+}
+
+/** Below this the largest amount of a paper is more likely printed in thousands than in full. */
+const LEAST: Readonly<Partial<Record<PaperKind, string>>> = {
+  capital_account: '1000000',
+  company_report: '10000000',
+  fund_report: '10000000',
+};
+
+/** "Total commitments $1,250,000" of a whole fund, on a paper that never says what unit it prints. */
+function doubtFullAmounts(draft: Draft, kind: PaperKind, facts: readonly Fact[]): void {
+  const least = LEAST[kind];
+  const plain = facts.filter(({ kind: one, value }) => one === 'plain' && value !== null);
+  if (least === undefined || plain.length === 0 || !plain.every(({ sized }) => sized)) return;
+  const money = Object.entries(draft.figures).flatMap(([key, { amount }]) =>
+    amount === null ? [] : [{ key, amount: D(amount).abs() }],
+  );
+  const [largest] = money.toSorted((a, b) => b.amount.cmp(a.amount));
+  if (largest === undefined || largest.amount.gte(least)) return;
+  doubt(
+    draft,
+    money.map(({ key }) => key),
+    `The paper does not name the unit of its amounts, and in whole units the largest would be only ${grouped(largest.amount.toFixed())}: they may be in thousands.`,
   );
 }
 

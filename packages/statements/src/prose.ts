@@ -288,6 +288,7 @@ function factOf(
     kind: 'plain',
     places: amount.places,
     scale: amount.scale ?? 'ones',
+    sized: false,
     currency: amount.currency === '$' ? place.dollar : amount.currency,
     moment: null,
     span,
