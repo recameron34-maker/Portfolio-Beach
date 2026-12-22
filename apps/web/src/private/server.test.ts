@@ -38,6 +38,28 @@ describe('the private store as the page speaks to it', () => {
     });
   });
 
+  it('takes a book that arrived short for no answer, never for the book', async () => {
+    const { server } = answering(
+      () =>
+        new Response(new Uint8Array([1, 2, 3]), {
+          headers: { 'x-pb-book': encodeURIComponent(JSON.stringify(book)) },
+        }),
+    );
+    await expect(server.open()).rejects.toBeInstanceOf(UnreachableError);
+  });
+
+  it('cuts a long note between two characters, never through one', async () => {
+    const { server, send } = answering(() => json(200, { saved: book, newest: book }));
+    const start = 'Opened the copy '.padEnd(199, 'x');
+    await server.save(2, new Uint8Array([9]), `${start}\u{1f4d8} of March`);
+    // A name with half a character in it, as an old file system can hold one.
+    await server.save(2, new Uint8Array([9]), 'Opened the copy \ud83d.pbbook');
+    const notes = send.mock.calls.map(([, init]) =>
+      decodeURIComponent((init?.headers as Record<string, string>)['x-pb-note'] ?? ''),
+    );
+    expect(notes).toEqual([start, 'Opened the copy .pbbook']);
+  });
+
   it('tells an ended sign-in, a refusal and a silence apart', async () => {
     const failure = (answer: () => Response): Promise<unknown> =>
       answering(answer)
@@ -66,11 +88,18 @@ describe('the private store as the page speaks to it', () => {
       expect(await failure(answer)).toBeInstanceOf(UnreachableError);
   });
 
-  it('ends the sign-in without following where the answer leads, even when nobody answers', async () => {
-    const { server, send } = answering(() => {
+  it('ends the sign-in without following where the answer leads, and says when that did not work', async () => {
+    const { server, send } = answering(() => new Response(null, { status: 303 }));
+    await expect(server.signOut()).resolves.toBe(true);
+    expect(send).toHaveBeenCalledWith(`${area}logout`, { method: 'POST', redirect: 'manual' });
+    // How a browser gives a redirect that is not followed.
+    const browser = answering(() => ({ type: 'opaqueredirect', status: 0 }) as Response);
+    await expect(browser.server.signOut()).resolves.toBe(true);
+    const silent = answering(() => {
       throw new TypeError('Failed to fetch');
     });
-    await expect(server.signOut()).resolves.toBeUndefined();
-    expect(send).toHaveBeenCalledWith(`${area}logout`, { method: 'POST', redirect: 'manual' });
+    await expect(silent.server.signOut()).resolves.toBe(false);
+    const broken = answering(() => new Response('Bad gateway', { status: 502 }));
+    await expect(broken.server.signOut()).resolves.toBe(false);
   });
 });

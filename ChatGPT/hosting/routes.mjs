@@ -158,7 +158,9 @@ export function createHandler(publicFetch, files) {
   return async function handle(req, env, ctx) {
     const u = new URL(req.url),
       p = u.pathname;
-    if (u.protocol !== 'https:' || (p !== start && !p.startsWith(start + '/')))
+    // Plain http is sent on to the same address on https, this one like every other.
+    if (u.protocol !== 'https:') return publicFetch(req, env, ctx);
+    if (p !== start && !p.startsWith(start + '/'))
       // The full portal's files are in the site's folder. Asked for from outside, they are not
       // there: the answer is the site's own for an address that names no page.
       return publicFetch(
@@ -170,7 +172,7 @@ export function createHandler(publicFetch, files) {
     let company = null,
       misconfigured = false;
     function reply(body, status = 200, type = 'text/html; charset=utf-8', extra = {}) {
-      const headers = {
+      const headers = new Headers({
         'Content-Type': type,
         'Cache-Control': 'private, no-store',
         'X-Robots-Tag': 'noindex, nofollow, noarchive',
@@ -180,8 +182,10 @@ export function createHandler(publicFetch, files) {
         'Strict-Transport-Security': 'max-age=15552000',
         'Cross-Origin-Resource-Policy': 'same-origin',
         'Content-Security-Policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; font-src data:; img-src data: 'self'; connect-src 'self'${p === pe ? ' https://login.microsoftonline.com ' + (company?.origin ?? '') : ''}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
-        ...extra,
-      };
+      });
+      // Set, so that one takes the place of the header above it. Listed beside it in other letters
+      // it would be added to it, and a browser obeys both of two policies.
+      for (const [name, value] of Object.entries(extra)) headers.set(name, value);
       if (
         typeof body === 'string' &&
         type.startsWith('text/html') &&

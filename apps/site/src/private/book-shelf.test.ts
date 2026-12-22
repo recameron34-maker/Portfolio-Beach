@@ -8,14 +8,16 @@ import {
   BOOK_HEADER,
   BOOK_LIMIT,
   BookShelf,
+  FILES_BUDGET,
   KEEP_ALWAYS,
   KEEP_LAST,
+  KEEP_LINES,
   NOTE_HEADER,
   SHELF_ORIGIN,
   serveShelf,
   versionsToKeep,
 } from './book-shelf.js';
-import type { SavedBook, SeatRole, ShelfSeat, ShelfStorage } from './book-shelf.js';
+import type { SaveAnswer, SavedBook, SeatRole, ShelfSeat, ShelfStorage } from './book-shelf.js';
 
 const NOW = Date.UTC(2026, 11, 22, 12);
 const DAY = 86_400_000;
@@ -62,6 +64,13 @@ const seat = (role: SeatRole = 'editor', name = 'Alex Example', id = name): Shel
 });
 const book = (words: string): Uint8Array => new Uint8Array(gzipSync(words));
 const shaOf = (body: Uint8Array): string => createHash('sha256').update(body).digest('hex');
+/** The bytes of a version as the shelf gives them out; the newest when none is named. */
+const bytesOf = async (shelf: BookShelf, version?: number): Promise<Uint8Array> =>
+  new Uint8Array(
+    await new Response(
+      shelf.book(version)?.body as ReadableStream<Uint8Array<ArrayBuffer>>,
+    ).arrayBuffer(),
+  );
 
 function asker(
   shelf: BookShelf,
@@ -79,8 +88,7 @@ function asker(
         ...(init.body === undefined ? {} : { body: init.body as Uint8Array<ArrayBuffer> }),
       }),
       shelf,
-      who,
-      init.now ?? NOW,
+      () => ({ seat: who, now: init.now ?? NOW }),
     );
 }
 const save = (
@@ -132,6 +140,68 @@ describe('the shelf of the private store', () => {
     ]);
   });
 
+  it('reads a large book from the store part by part, and breaks off when a part is gone', async () => {
+    const port = storage();
+    let read = 0;
+    const shelf = new BookShelf({
+      ...port,
+      sql: {
+        exec(query, ...values) {
+          const rows = port.sql.exec(query, ...values).toArray();
+          for (const { body } of rows) read += body instanceof Uint8Array ? body.length : 0;
+          return { toArray: () => rows };
+        },
+      },
+    });
+    const ask = asker(shelf);
+    const MB = 1024 * 1024;
+    const large = new Uint8Array(gzipSync(randomBytes(6 * MB)));
+    await ask(seat(), 'POST', '/book', { body: large, headers: { [BASE_HEADER]: '0' } });
+    const reader = (await ask(seat('reader'), 'GET', '/book')).body!.getReader();
+    await reader.read();
+    // The object that holds the store has 128 MB for everyone at once, so what is not sent yet
+    // stays in the database.
+    expect(read).toBeLessThanOrEqual(3 * MB);
+    // Never a short book that looks whole.
+    port.sql.exec('DELETE FROM book_parts WHERE part=?', 5);
+    await expect(
+      (async () => {
+        while (!(await reader.read()).done);
+      })(),
+    ).rejects.toThrow('did not give the whole');
+  });
+
+  it('takes a body that comes without its length, and no more of it than the limit', async () => {
+    const shelf = new BookShelf(storage());
+    const pieces = (count: number): ReadableStream<Uint8Array> => {
+      let sent = 0;
+      return new ReadableStream({
+        pull(controller) {
+          sent += 1;
+          controller.enqueue(sent === 1 ? book('first piece') : new Uint8Array(700_000).fill(sent));
+          if (sent === count) controller.close();
+        },
+      });
+    };
+    const send = (count: number, base: string): Promise<Response> =>
+      serveShelf(
+        new Request(`${SHELF_ORIGIN}/book`, {
+          method: 'POST',
+          headers: { [BASE_HEADER]: base },
+          body: pieces(count),
+          duplex: 'half',
+        } as RequestInit),
+        shelf,
+        () => ({ seat: seat(), now: NOW }),
+      );
+    expect((await send(8, '0')).status).toBe(200);
+    const whole = new Uint8Array(await new Response(pieces(8)).arrayBuffer());
+    const kept = await asker(shelf)(seat(), 'GET', '/book');
+    expect(shaOf(new Uint8Array(await kept.arrayBuffer()))).toBe(shaOf(whole));
+    expect((await send(80, '1')).status).toBe(413);
+    expect(shelf.newest()).toMatchObject({ version: 1 });
+  });
+
   it('refuses a save made from an older version and names the newest, keeping nothing', async () => {
     const shelf = new BookShelf(storage());
     const ask = asker(shelf);
@@ -164,6 +234,64 @@ describe('the shelf of the private store', () => {
     expect(shelf.versions()).toHaveLength(2);
   });
 
+  it('knows a save sent again even when its version is no longer kept', async () => {
+    // The computer went to sleep before the answer came, and the team worked on all afternoon.
+    // Told that nothing was kept, the page would put the same changes on top a second time.
+    const shelf = new BookShelf(storage());
+    const ask = asker(shelf);
+    await save(ask, seat(), 0, 'one');
+    await save(ask, seat(), 1, 'the answer to this one was lost');
+    for (let base = 2; base < KEEP_LAST + 5; base += 1)
+      await save(ask, seat('editor', 'Robin Sample'), base, `later ${String(base)}`);
+    expect(shelf.book(2)).toBeNull();
+    const again = await save(ask, seat(), 1, 'the answer to this one was lost');
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({
+      saved: { version: 2, base: 1, by: 'Alex Example' },
+      newest: { version: KEEP_LAST + 5 },
+    });
+    // Only that save: another one from the same version was never kept.
+    expect((await save(ask, seat(), 1, 'something else')).status).toBe(409);
+    expect(
+      (await save(ask, seat('editor', 'Kim Sample'), 1, 'the answer to this one was lost')).status,
+    ).toBe(409);
+    expect(shelf.versions()).toHaveLength(KEEP_LAST);
+  });
+
+  it('keeps nothing of a save or a file when writing it fails half way', async () => {
+    const kept = storage();
+    /** How many more parts there is room for. */
+    let room = 1;
+    const full = new BookShelf({
+      ...kept,
+      sql: {
+        exec(query, ...values) {
+          if (/^INSERT INTO (?:book|file)_parts/.test(query) && (room -= 1) < 0)
+            throw new Error('database or disk is full: SQLITE_FULL');
+          return kept.sql.exec(query, ...values);
+        },
+      },
+    });
+    const ask = asker(full);
+    const large = new Uint8Array(gzipSync(randomBytes(2_100_000)));
+    const send = (path: string, method: string): Promise<Response> =>
+      ask(seat(), method, path, { body: large, headers: { [BASE_HEADER]: '1' } });
+    await save(ask, seat(), 0, 'one');
+    room = 2;
+    await expect(send('/book', 'POST')).rejects.toThrow('SQLITE_FULL');
+    room = 2;
+    await expect(send(`/files/${shaOf(large)}`, 'PUT')).rejects.toThrow('SQLITE_FULL');
+    for (const table of ['books', 'book_parts', 'files', 'file_parts'])
+      expect(kept.sql.exec(`SELECT * FROM ${table}`).toArray()).toHaveLength(
+        table.startsWith('book') ? 1 : 0,
+      );
+    // With room again the same save and the same file go in.
+    room = 100;
+    expect((await send('/book', 'POST')).status).toBe(200);
+    expect((await send(`/files/${shaOf(large)}`, 'PUT')).status).toBe(200);
+    expect(full.used()).toEqual({ books: book('one').length + large.length, files: large.length });
+  });
+
   it('refuses what is not a book, an empty one and one over the limit, and keeps what was there', async () => {
     const shelf = new BookShelf(storage());
     const ask = asker(shelf);
@@ -191,8 +319,30 @@ describe('the shelf of the private store', () => {
     expect(await (await back(owner, '1', '2')).json()).toMatchObject({
       saved: { version: 3, note: 'Went back to version 1' },
     });
-    expect(shelf.book()?.body).toEqual(book('one'));
-    expect(shelf.book(2)?.body).toEqual(book('two'));
+    expect(await bytesOf(shelf)).toEqual(book('one'));
+    expect(await bytesOf(shelf, 2)).toEqual(book('two'));
+  });
+
+  it('knows a going back that is sent again, also when the version itself is no longer kept', async () => {
+    const shelf = new BookShelf(storage());
+    const ask = asker(shelf);
+    const owner = seat('owner', 'Sam Owner');
+    for (let base = 0; base < KEEP_LAST; base += 1)
+      await save(ask, owner, base, `save ${String(base + 1)}`);
+    const back = (version: number): Promise<Response> =>
+      ask(owner, 'POST', `/restore?version=${String(version)}`, {
+        headers: { [BASE_HEADER]: String(KEEP_LAST) },
+      });
+    // Going back to the oldest of fifty makes a fifty-first, and that one goes.
+    expect((await back(1)).status).toBe(200);
+    expect(shelf.book(1)).toBeNull();
+    const again = await back(1);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({
+      saved: { version: KEEP_LAST + 1, note: 'Went back to version 1' },
+    });
+    expect((await back(2)).status).toBe(409);
+    expect(shelf.newest()?.version).toBe(KEEP_LAST + 1);
   });
 
   it('lets a reader read the newest book and nothing else', async () => {
@@ -257,7 +407,96 @@ describe('the versions kept', () => {
     );
   });
 
-  it('removes the others from the store, body and all', () => {
+  it('keeps the last of each day before the earlier saves of today when the books are large', () => {
+    // Twenty saves a day for forty days, each a sixtieth of the room there is.
+    const all = versions(800, (index) => NOW - index * (DAY / 20), BOOKS_BUDGET / 60);
+    const kept = all.filter((saved) => versionsToKeep(all, NOW).has(saved.version));
+    expect(kept.slice(0, KEEP_ALWAYS)).toEqual(all.slice(0, KEEP_ALWAYS));
+    expect(new Set(kept.map((saved) => Math.floor(saved.at / DAY))).size).toBe(41);
+    expect(kept).toHaveLength(60);
+  });
+
+  it('gives earlier days half of the ten when hardly any fit', () => {
+    const all = versions(100, (index) => NOW - index * (DAY / 20), BOOKS_BUDGET);
+    const kept = all.filter((saved) => versionsToKeep(all, NOW).has(saved.version));
+    expect(kept).toHaveLength(KEEP_ALWAYS);
+    expect(kept.slice(0, 5)).toEqual(all.slice(0, 5));
+    expect(new Set(kept.slice(5).map((saved) => Math.floor(saved.at / DAY))).size).toBe(5);
+  });
+
+  it('leaves room in the store whatever the team saves', () => {
+    // Past the free plan's gigabyte every write fails, a sign-in included. One version more than
+    // are kept is there while it is saved; the team book beside it has two copies of 8 MB.
+    const most = Math.max(BOOKS_BUDGET, KEEP_ALWAYS * BOOK_LIMIT) + BOOK_LIMIT + FILES_BUDGET;
+    expect(most + 2 * 8 * 1024 * 1024).toBeLessThan(0.97e9);
+  });
+
+  it('remembers the versions that went by number, and no more than it says', () => {
+    const kept = storage();
+    const shelf = new BookShelf(kept);
+    const newest = KEEP_LINES + 100;
+    kept.sql.exec(
+      "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?) INSERT INTO thinned_books SELECT i,i-1,?,'Alex Example','Alex Example','',9,'sha of '||i FROM n",
+      newest - 1,
+      NOW,
+    );
+    kept.sql.exec(
+      "INSERT INTO books VALUES(?,?,?,'Alex Example','Alex Example','',9,'')",
+      newest,
+      newest - 1,
+      NOW,
+    );
+    const again = (version: number): SaveAnswer =>
+      shelf.save({
+        base: version - 1,
+        body: book('the same'),
+        sha: `sha of ${String(version)}`,
+        note: '',
+        seat: seat(),
+        now: NOW,
+      });
+    expect(again(1).saved?.version).toBe(1);
+    expect(again(newest + 1).saved?.version).toBe(newest + 1);
+    expect(again(102).saved?.version).toBe(102);
+    expect(again(101).saved).toBeNull();
+  });
+
+  it('reads no more for a save or a file when there have been thousands before it', async () => {
+    // The host counts every row that is read. On its free plan the store answers nobody any more
+    // that day after five million: some hundred saves a day that each go through all earlier ones.
+    const kept = storage();
+    const throughAll: string[] = [];
+    const shelf = new BookShelf({
+      ...kept,
+      sql: {
+        exec(query, ...values) {
+          if (/^(?:SELECT|INSERT|DELETE)/.test(query))
+            for (const { detail } of kept.sql
+              .exec(`EXPLAIN QUERY PLAN ${query}`, ...values)
+              .toArray())
+              if (/^SCAN (?!books\b)/.test(String(detail))) throughAll.push(query);
+          return kept.sql.exec(query, ...values);
+        },
+      },
+    });
+    const ask = asker(shelf);
+    const owner = seat('owner', 'Sam Owner');
+    for (let base = 0; base < KEEP_LAST + 5; base += 1)
+      await save(ask, owner, base, `save ${String(base)}`);
+    await save(ask, owner, 1, 'save 1');
+    await ask(owner, 'POST', `/restore?version=${String(KEEP_LAST)}`, {
+      headers: { [BASE_HEADER]: String(KEEP_LAST + 5) },
+    });
+    for (let file = 0; file < 20; file += 1) {
+      const body = new Uint8Array(randomBytes(100));
+      const put = await ask(owner, 'PUT', `/files/${shaOf(body)}`, { body });
+      expect(put.status).toBe(200);
+    }
+    // The files are added up once, not again for each file that comes.
+    expect(throughAll).toEqual(['SELECT coalesce(sum(bytes),0) AS total FROM files']);
+  });
+
+  it('removes the others from the store, body and all', async () => {
     const port = storage();
     const shelf = new BookShelf(port);
     for (let n = 0; n < KEEP_LAST + 5; n += 1)
@@ -274,6 +513,6 @@ describe('the versions kept', () => {
     expect(port.sql.exec('SELECT count(DISTINCT version) AS n FROM book_parts').toArray()).toEqual([
       { n: KEEP_LAST },
     ]);
-    expect(shelf.book()?.body).toEqual(book(`version ${String(KEEP_LAST + 5)}`));
+    expect(await bytesOf(shelf)).toEqual(book(`version ${String(KEEP_LAST + 5)}`));
   });
 });

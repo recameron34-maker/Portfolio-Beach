@@ -81,6 +81,10 @@ export class RefusedError extends Error {
 
 const refusal = z.object({ error: z.string().min(1) });
 
+/** A note as a header carries it: 200 characters at most, and none of them half a one. */
+const noteHeader = (note: string): string =>
+  encodeURIComponent(note.slice(0, 200).replace(/\p{Surrogate}/gu, ''));
+
 export interface OpenedBook {
   book: SavedBook;
   bytes: Uint8Array;
@@ -93,6 +97,8 @@ export interface OpenedBook {
 export class PrivateServer {
   private readonly area: string;
   private readonly send: typeof fetch;
+  /** Whose page this is: the first sign-in it saw. The store refuses its saves under another. */
+  private seat: string | undefined;
   /** `area` is the private area's address with its slash: the page itself is one step below it. */
   constructor(area: string, send: typeof fetch) {
     this.area = area;
@@ -142,8 +148,18 @@ export class PrivateServer {
     });
   }
 
+  /** What every save carries: the version it was made from, and whose page it comes from. */
+  private savedFrom(base: number): Record<string, string> {
+    return {
+      'x-pb-base': String(base),
+      ...(this.seat === undefined ? {} : { 'x-pb-seat': this.seat }),
+    };
+  }
+
   async state(): Promise<PortalState> {
-    return this.read(await this.ask('book/state'), portalState);
+    const state = await this.read(await this.ask('book/state'), portalState);
+    this.seat ??= state.seat.id;
+    return state;
   }
 
   /** The newest book, or null when nothing was ever saved. A named version is for people who may save. */
@@ -168,6 +184,8 @@ export class PrivateServer {
     } catch {
       throw new UnreachableError();
     }
+    if (bytes.length !== book.bytes)
+      throw new UnreachableError('The book did not arrive whole from the private store.');
     return { book, bytes };
   }
 
@@ -179,8 +197,8 @@ export class PrivateServer {
         method: 'POST',
         headers: {
           'content-type': 'application/octet-stream',
-          'x-pb-base': String(base),
-          'x-pb-note': encodeURIComponent(note.slice(0, 200)),
+          'x-pb-note': noteHeader(note),
+          ...this.savedFrom(base),
         },
         // The bytes are handed over as they are; the cast is for the typed-array generics alone.
         body: bytes as BodyInit,
@@ -193,7 +211,7 @@ export class PrivateServer {
   async restore(version: number, base: number): Promise<SaveAnswer> {
     const answer = await this.ask(
       `book/restore?version=${String(version)}`,
-      { method: 'POST', headers: { 'x-pb-base': String(base) } },
+      { method: 'POST', headers: this.savedFrom(base) },
       [200, 409],
     );
     return this.read(answer, saveAnswer);
@@ -225,13 +243,18 @@ export class PrivateServer {
     return (await this.read(await this.ask('activity'), activity)).events;
   }
 
-  /** Ends the sign-in for every tab. */
-  async signOut(): Promise<void> {
+  /**
+   * Ends the sign-in for every tab. False when the private area did not answer: this browser is
+   * then still signed in, until the sign-in ends by itself within hours.
+   */
+  async signOut(): Promise<boolean> {
     try {
-      // The answer sends a browser to the sign-in page; here only the end of the sign-in matters.
-      await this.send(`${this.area}logout`, { method: 'POST', redirect: 'manual' });
+      // The answer sends a browser to the sign-in page, which is not followed: a browser gives that
+      // the status 0. Only the end of the sign-in matters here.
+      const answer = await this.send(`${this.area}logout`, { method: 'POST', redirect: 'manual' });
+      return answer.status < 400;
     } catch {
-      // Nobody answered: the page still leaves, and the sign-in ends by itself within hours.
+      return false;
     }
   }
 }

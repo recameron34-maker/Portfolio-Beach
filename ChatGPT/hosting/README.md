@@ -2,16 +2,25 @@
 
 Open [the Lab](https://cameroncastle.com/secret) with the owner code. The interactive CFO book starts with six synthetic holdings worth $37.0M across five teams as of Sep 30, 2026. It supports a rehearsal in a single browser tab. Switch between Team analyst, Operations analyst, Finance sponsor, Reporting and CFO to rehearse a handoff. They provide no separation of duties or access control between individuals. The source and fixtures in this repository are public.
 
-## Open a saved portfolio from Login
+## The full portal behind Login
 
-[Login](https://cameroncastle.com/secret/team/portal) beside **Try the demo** opens the private PE portfolio. Use this path only for records authorized for this PE environment, including its Cloudflare storage and role-based exports. Keep the public demo, personal sandbox, CFO and other team rehearsals on example records. No approved PE data flows into those surfaces.
+[Login](https://cameroncastle.com/secret/team/app/) beside **Try the demo** opens the full portal ([decision 0041](../../docs/decisions/0041-the-full-portal-on-own-files.md)). The app and its database run in the browser, and what the team records is saved by itself to the private store. It has the same accounts, codes and roles as the team book below. The earlier portal stays at `/secret/team/portal` and the team book at `/secret/team` until the full portal holds what they hold.
+
+- Every save is a version of the whole book, of at most 40 MB. The last 50 are kept, and the last of each day for 90 days. When these take more than 300 MB, the newest five are kept first, then the last of each day, then the others, and never fewer than ten. Going back to a version makes a new one of it.
+- A document is at most 25 MB and is kept once, under the SHA-256 of its content. There is room for 450 MB of them. Nothing removes one yet.
+- The host's free plan gives the store 1 GB. The limits stay inside that, because a full store cannot sign anyone in either.
+- `node apps/site/scripts/check-private-store.mjs` checks the store in Cloudflare's own runtime, on this machine only. The rules are tested by `node --test ChatGPT/hosting/private-app.test.mjs` and `pnpm exec vitest run apps/site/src/private`.
+
+## The earlier portal and the team book
+
+`/secret/team/portal` opens the portfolio saved in the team book. Use this path only for records authorized for this PE environment, including its Cloudflare storage and role-based exports. Keep the public demo, personal sandbox, CFO and other team rehearsals on example records. No approved PE data flows into those surfaces.
 
 ### First sign-in and access
 
 1. The PE owner enters the separate PE owner code. Add the setup key to an authenticator as a time-based account, enter the private organization name on first setup and verify with a six-digit code. Store the access code in an approved password manager. The Lab keys, workbook passes, retired trial codes and cookies cannot unlock PE.
 2. Choose **Manage access**. Create one named account per verified PE colleague. Deliver the one-time display of their code through an approved secure channel. Each person must pair their own authenticator. Check enrollment in **Manage access**. Revoke and reissue a lost credential. Revocation ends future server access but cannot recall downloads.
 3. The owner manages members and edits. Editors import, correct and submit. Reviewers inspect the complete draft, return it with a reason or approve it for PE readers. Readers can open and export only the latest approval. All roles can see the entire book for their version, including notes. There are no per-deal barriers or enterprise identity integration. Verify membership independently.
-4. A five-minute sign-in challenge becomes an eight-hour session after successful verification. Five incorrect second factors pause the account for five minutes. Each login replaces the previous session for that account. Member access ends after 30 days. Sign out separately from the Lab.
+4. A five-minute sign-in challenge becomes an eight-hour session after successful verification. Five incorrect second factors in a row pause the account for five minutes, and every further five for twice as long as the time before, up to a day. Each login replaces the previous session for that account. Member access ends after 30 days. Sign out separately from the Lab.
 
 ### Temporary PE owner code
 

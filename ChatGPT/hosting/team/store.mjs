@@ -29,6 +29,9 @@ function ensure(ok, status = 403, message = 'This action is unavailable for your
 }
 const clean = (text, max) =>
   typeof text === 'string' && text.length <= max && !/\p{Cc}/u.test(text) && !!text.trim();
+/** A person's name as people have them: accents of every script, and the apostrophe phones type. */
+const named = (text) => clean(text, 40) && /^[\p{L}\p{M}\p{N} ._'’-]+$/u.test(text);
+const nameRule = 'Use up to 40 letters, spaces, points, apostrophes and hyphens for the name.';
 
 export function validateRows(rows) {
   ensure(
@@ -96,24 +99,23 @@ export class TeamBook {
   /** The saved book and the uploaded files: the body is bytes, so the sign-in is in the headers. */
   async bookRequest(request) {
     const adminDigest = request.headers.get('x-pb-admin') ?? '';
-    const session = request.headers.get('x-pb-session');
+    const session = request.headers.get('x-pb-session-token');
     ensure(/^[0-9a-f]{64}$/.test(adminDigest), 503, 'The PE access service is not configured.');
-    const now = Date.now();
     const digest = valid(session) ? await hash(session) : null;
-    const actor = this.signedIn(digest, adminDigest, now);
-    ensure(actor, 401, 'Your session ended. Sign in again.');
-    return serveShelf(
-      request,
-      this.shelf,
-      {
+    // Asked once more when a body has arrived: an upload takes a while, and a sign-in can end.
+    return serveShelf(request, this.shelf, () => {
+      const now = Date.now();
+      const actor = this.signedIn(digest, adminDigest, now);
+      ensure(actor, 401, 'Your session ended. Sign in again.');
+      const seat = {
         id: actor.id,
         name: actor.alias,
         role: actor.role,
         organization: this.organization() ?? null,
         remaining: actor.expires - now,
-      },
-      now,
-    );
+      };
+      return { seat, now };
+    });
   }
   removeSeat(id) {
     this.sql.exec('DELETE FROM sessions WHERE seat=?', id);
@@ -264,24 +266,23 @@ export class TeamBook {
     };
     if (operation === 'invite') {
       ensure(admin);
-      ensure(
-        clean(input.alias, 40) &&
-          /^[\p{L}\p{N} ._-]+$/u.test(input.alias) &&
-          input.alias.trim().toLowerCase() !== 'owner',
-        422,
-        'Use a short, unique name without an email address.',
-      );
+      ensure(named(input.alias), 422, nameRule);
       const alias = input.alias.trim();
+      ensure(
+        alias.toLowerCase() !== 'owner',
+        422,
+        'Choose another name: that one stands for the owner.',
+      );
       ensure(['editor', 'reviewer', 'reader'].includes(input.role), 422, 'Choose a team role.');
       ensure(
         !this.one('SELECT id FROM seats WHERE alias=?', alias),
         409,
-        'Choose a unique alias or revoke the existing seat first.',
+        'Someone on the team already has this name. Choose another, or remove their access first.',
       );
       ensure(
         this.one('SELECT count(*) AS n FROM seats').n < 50,
         422,
-        'Remove unused seats before adding more.',
+        'The team has 50 people, as many as it can have. Remove someone who no longer needs access first.',
       );
       const expires = now + 30 * 24 * hour;
       sql.exec(
@@ -298,11 +299,7 @@ export class TeamBook {
     if (operation === 'rename') {
       // The owner's seat is made with the name "Owner"; the record should name the person.
       ensure(admin);
-      ensure(
-        clean(input.alias, 40) && /^[\p{L}\p{N} .'-]+$/u.test(input.alias),
-        422,
-        'Use up to 40 letters, spaces, points, apostrophes and hyphens.',
-      );
+      ensure(named(input.alias), 422, nameRule);
       const alias = input.alias.trim();
       ensure(
         !this.one('SELECT id FROM seats WHERE alias=? AND id!=?', alias, actor.id),

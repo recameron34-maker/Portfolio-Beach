@@ -43,7 +43,14 @@ export async function timeCode(seed, step) {
   return String((mac.getUint32(mac.getUint8(19) & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
 }
 const expired = { status: 401, error: 'Sign in again with your individual PE code.' };
-const limited = { status: 429, error: 'Too many attempts. Wait five minutes and sign in again.' };
+/**
+ * How long a person's sign-in is paused after this many wrong codes in a row: after every fifth,
+ * for five minutes at first and then for twice as long as the time before, up to a day. With five
+ * minutes every time, trying all day for a month would have got in one time in eight.
+ */
+const pauseAfter = (wrong) =>
+  wrong % 5 === 0 ? Math.min(windowMs * 2 ** (wrong / 5 - 1), 24 * 3600000) : 0;
+const paused = (until, now) => ({ status: 429, retry: Math.ceil((until - now) / 1000) });
 export async function authenticate(db, command, digest, token, nextDigest) {
   const { sql } = db;
   const { operation, adminDigest, input } = command;
@@ -63,7 +70,7 @@ export async function authenticate(db, command, digest, token, nextDigest) {
         },
         now,
       );
-      if (match.retry) return { status: 429, retry: match.retry };
+      if (match.retry) return { status: 429, retry: match.retry, short: true };
       if (!match.expires) return expired;
       shortUntil = match.expires;
     } else if (digest === adminDigest) {
@@ -96,7 +103,7 @@ export async function authenticate(db, command, digest, token, nextDigest) {
     if (!seat) return expired;
     sql.exec('INSERT OR IGNORE INTO factors VALUES(?,NULL,-1,0,0)', seat.id);
     const factor = db.one('SELECT * FROM factors WHERE seat=?', seat.id);
-    if (factor.blocked > now) return limited;
+    if (factor.blocked > now) return paused(factor.blocked, now);
     // A candidate seed belongs to just one challenge. Never display the enrolled secret.
     const candidate = factor.seed ? null : encodeSeed(crypto.getRandomValues(new Uint8Array(20)));
     sql.exec('DELETE FROM challenges WHERE seat=?', seat.id);
@@ -121,18 +128,19 @@ export async function authenticate(db, command, digest, token, nextDigest) {
     adminDigest,
   );
   if (!step) return expired;
-  if (step.blocked > now) return limited;
+  if (step.blocked > now) return paused(step.blocked, now);
   const setup = {
     setupKey: step.seed ? null : step.candidate,
     organization: step.role === 'owner' && !db.organization(),
   };
   if (operation === 'challenge') return setup;
   const name = input.organization?.trim();
-  if (setup.organization && !/^[\p{L}\p{N} .&'-]{1,48}$/u.test(name || ''))
+  if (setup.organization && !/^[\p{L}\p{M}\p{N} .,&'’()/-]{1,48}$/u.test(name || ''))
     return {
       ...setup,
       status: 422,
-      error: 'Enter your organization name using up to 48 characters.',
+      error:
+        'Enter the name of your organization with up to 48 letters, numbers, spaces, commas, points, brackets, & and hyphens.',
     };
   const tick = Math.floor(now / 30000);
   const match = (
@@ -144,18 +152,23 @@ export async function authenticate(db, command, digest, token, nextDigest) {
     )
   ).find(([n, code]) => n > step.lastStep && code === input.otp);
   if (!match) {
-    const attempts = step.attempts + 1;
-    const block = attempts >= 5;
+    // Counted on until the right code comes, which sets it back to nothing.
+    const wrong = step.attempts + 1;
+    const pause = pauseAfter(wrong);
     sql.exec(
       'UPDATE factors SET attempts=?,blocked=? WHERE seat=?',
-      block ? 0 : attempts,
-      block ? now + windowMs : 0,
+      wrong,
+      pause ? now + pause : 0,
       step.id,
     );
-    if (block) sql.exec('DELETE FROM challenges WHERE seat=?', step.id);
-    return block
-      ? limited
-      : { ...setup, status: 422, error: 'Check your authenticator. Enter a fresh six-digit code.' };
+    if (!pause)
+      return {
+        ...setup,
+        status: 422,
+        error: 'Check your authenticator. Enter a fresh six-digit code.',
+      };
+    sql.exec('DELETE FROM challenges WHERE seat=?', step.id);
+    return paused(now + pause, now);
   }
   const expires = Math.min(step.expires, now + sessionMs);
   db.storage.transactionSync(() => {

@@ -1,7 +1,7 @@
 /*
  * The shelf of the private store (decision 0041, D3): every saved version of the book and every
  * uploaded file. It lives in the Durable Object that already holds the seats (TeamBook in
- * ChatGPT/hosting/team/store.mjs), adds four tables and changes none of those that are there.
+ * ChatGPT/hosting/team/store.mjs), adds five tables and changes none of those that are there.
  *
  * It keeps bytes and never reads them: what a book says is the engine's business. A body is kept
  * in parts of 1 MB (one value may hold at most 8 MB, Cloudflare's limits page of 2026-11-13).
@@ -56,13 +56,18 @@ const PART = MB;
 /** A compressed book. A made-up one of 60 positions is 0.2 MB. */
 export const BOOK_LIMIT = 40 * MB;
 export const FILE_LIMIT = 25 * MB;
-/** The store holds 1 GB on the host's free plan; the shelf stays well inside it. */
+/**
+ * The store holds 1 GB on the host's free plan, and once that is full nobody can sign in either.
+ * The shelf stays inside it even when each of the versions it always keeps is of the largest size.
+ */
 export const BOOKS_BUDGET = 300 * MB;
-export const FILES_BUDGET = 600 * MB;
-/** The versions kept: the last ones, then the last of each day, and never fewer than ALWAYS. */
+export const FILES_BUDGET = 450 * MB;
+/** The versions kept: the last ones and the last of each day, and never fewer than ALWAYS. */
 export const KEEP_LAST = 50;
 export const KEEP_DAYS = 90;
 export const KEEP_ALWAYS = 10;
+/** Of the last this many versions the line stays, so that a save sent again is known: 0.2 KB each. */
+export const KEEP_LINES = 20_000;
 const DAY = 86_400_000;
 
 /** A refusal the person reads, with the status it is answered with. */
@@ -88,36 +93,33 @@ function savedBook(row: Record<string, unknown>): SavedBook {
   };
 }
 
-/** The parts of a body, each its own buffer, as the store takes them. */
-function* partsOf(body: Uint8Array): Generator<[number, ArrayBuffer]> {
-  for (let part = 0; part * PART < body.length; part += 1) {
-    const slice = body.slice(part * PART, (part + 1) * PART);
-    yield [part, slice.buffer];
-  }
+/** The parts of a body as the store takes them: views of it, so that it is not held twice. */
+function* partsOf(body: Uint8Array): Generator<[number, Uint8Array]> {
+  for (let part = 0; part * PART < body.length; part += 1)
+    yield [part, body.subarray(part * PART, (part + 1) * PART)];
 }
 
-function joined(rows: Record<string, unknown>[], bytes: number): Uint8Array {
-  const body = new Uint8Array(bytes);
-  let at = 0;
-  for (const row of rows) {
-    const part = new Uint8Array(row.body as ArrayBuffer);
-    body.set(part, at);
-    at += part.length;
-  }
-  if (at !== bytes) throw new ShelfError(503, 'The store did not give the whole file. Try again.');
-  return body;
-}
-
-/** The versions to keep, newest first in and out (decision 0041, D3). */
+/**
+ * The versions to keep, of a list with the newest first (decision 0041, D3). When there is no room
+ * for all of them, the newest few come first, then the last of each day, then the others of the
+ * last fifty: those can all be from one afternoon, and a mistake is often noticed days later.
+ */
 export function versionsToKeep(newestFirst: readonly SavedBook[], now: number): Set<number> {
-  const kept = new Set<number>();
+  const newest: SavedBook[] = [];
+  const daily: SavedBook[] = [];
+  const recent: SavedBook[] = [];
   const days = new Set<number>();
-  let bytes = 0;
   for (const [index, book] of newestFirst.entries()) {
     const day = Math.floor(book.at / DAY);
-    const wanted = index < KEEP_LAST || (!days.has(day) && now - book.at <= KEEP_DAYS * DAY);
+    const lastOfDay = !days.has(day) && now - book.at <= KEEP_DAYS * DAY;
     days.add(day);
-    if (!wanted) continue;
+    if (index < KEEP_ALWAYS / 2) newest.push(book);
+    else if (lastOfDay) daily.push(book);
+    else if (index < KEEP_LAST) recent.push(book);
+  }
+  const kept = new Set<number>();
+  let bytes = 0;
+  for (const book of [...newest, ...daily, ...recent]) {
     bytes += book.bytes;
     if (kept.size >= KEEP_ALWAYS && bytes > BOOKS_BUDGET) break;
     kept.add(book.version);
@@ -125,13 +127,22 @@ export function versionsToKeep(newestFirst: readonly SavedBook[], now: number): 
   return kept;
 }
 
+/**
+ * A save or an upload never goes through all the lines that earlier ones left. The host counts the
+ * rows read, and past a daily number (five million on its free plan, its pricing page of
+ * 2026-12-22) the store answers nobody until midnight.
+ */
 export class BookShelf {
   private readonly storage: ShelfStorage;
+  /** What the files take together: added up once, then kept with each file. */
+  private filesTotal: number | null = null;
   constructor(storage: ShelfStorage) {
     this.storage = storage;
     storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS books(version INTEGER PRIMARY KEY, base INTEGER, at INTEGER, seat TEXT, actor TEXT, note TEXT, bytes INTEGER, sha TEXT); ' +
         'CREATE TABLE IF NOT EXISTS book_parts(version INTEGER, part INTEGER, body BLOB, PRIMARY KEY(version,part)); ' +
+        // What is left of a version that is no longer kept: its line in books, without a body.
+        'CREATE TABLE IF NOT EXISTS thinned_books(version INTEGER PRIMARY KEY, base INTEGER, at INTEGER, seat TEXT, actor TEXT, note TEXT, bytes INTEGER, sha TEXT); ' +
         'CREATE TABLE IF NOT EXISTS files(sha TEXT PRIMARY KEY, bytes INTEGER, at INTEGER, seat TEXT, actor TEXT); ' +
         'CREATE TABLE IF NOT EXISTS file_parts(sha TEXT, part INTEGER, body BLOB, PRIMARY KEY(sha,part));',
     );
@@ -152,8 +163,32 @@ export class BookShelf {
     );
     return row === undefined ? null : savedBook(row);
   }
+  /**
+   * A kept body, read one part at a time as it is sent: the host gives the store 128 MB for
+   * everyone at once. A part that is gone (the version was thinned out meanwhile) breaks the
+   * answer off, so that half a book is never taken for a whole one.
+   */
+  private bodyOf(query: string, key: number | string, bytes: number): ReadableStream<Uint8Array> {
+    let part = 0;
+    let left = bytes;
+    return new ReadableStream({
+      pull: (controller) => {
+        const [row] = this.all(query, key, part);
+        const body = row === undefined ? null : new Uint8Array(row.body as ArrayBuffer);
+        if (body === null || body.length > left) {
+          controller.error(new Error('The store did not give the whole file.'));
+          return;
+        }
+        controller.enqueue(body);
+        part += 1;
+        left -= body.length;
+        if (left === 0) controller.close();
+      },
+    });
+  }
+
   /** One version with its body; the newest when no version is named. */
-  book(version?: number): { book: SavedBook; body: Uint8Array } | null {
+  book(version?: number): { book: SavedBook; body: ReadableStream<Uint8Array> } | null {
     const book =
       version === undefined
         ? this.newest()
@@ -162,16 +197,30 @@ export class BookShelf {
             version,
           ).map(savedBook)[0] ?? null);
     if (book === null) return null;
-    const rows = this.all(
-      'SELECT body FROM book_parts WHERE version=? ORDER BY part',
-      book.version,
-    );
-    return { book, body: joined(rows, book.bytes) };
+    const parts = 'SELECT body FROM book_parts WHERE version=? AND part=?';
+    return { book, body: this.bodyOf(parts, book.version, book.bytes) };
+  }
+
+  /** The line of a version, also of one that is no longer kept. */
+  private line(version: number): Record<string, unknown> | undefined {
+    return this.all(
+      'SELECT * FROM (SELECT * FROM books UNION ALL SELECT * FROM thinned_books) WHERE version=?',
+      version,
+    )[0];
+  }
+  /**
+   * What someone sent before, when it was kept and only the answer was lost: the version after the
+   * one it was made from, theirs and with the same content.
+   */
+  private sentBefore(base: number, sha: unknown, seat: ShelfSeat): SavedBook | null {
+    const next = this.line(base + 1);
+    return next?.sha === sha && next?.seat === seat.id ? savedBook(next) : null;
   }
 
   /**
    * Keeps a new version made from `base`. When someone else saved since, nothing is kept and the
-   * newest version is named instead. A save sent twice (its answer was lost) is kept once.
+   * newest version is named instead. A save sent twice is kept once, however much was saved in
+   * between: told that it was not kept, the page would make its changes again.
    */
   save(input: {
     base: number;
@@ -188,15 +237,8 @@ export class BookShelf {
     return this.storage.transactionSync(() => {
       const newest = this.newest();
       const current = newest?.version ?? 0;
-      if (input.base !== current) {
-        const [same] = this.all(
-          'SELECT version,base,at,actor,note,bytes FROM books WHERE base=? AND sha=? AND seat=? ORDER BY version DESC LIMIT 1',
-          input.base,
-          input.sha,
-          input.seat.id,
-        );
-        return { saved: same === undefined ? null : savedBook(same), newest };
-      }
+      if (input.base !== current)
+        return { saved: this.sentBefore(input.base, input.sha, input.seat), newest };
       const version = current + 1;
       this.keep(version, input, body.length, input.sha);
       for (const [part, bytes] of partsOf(body))
@@ -211,8 +253,11 @@ export class BookShelf {
   restore(input: { version: number; base: number; seat: ShelfSeat; now: number }): SaveAnswer {
     return this.storage.transactionSync(() => {
       const newest = this.newest();
-      if (input.base !== (newest?.version ?? 0)) return { saved: null, newest };
-      const [row] = this.all('SELECT bytes,sha,at FROM books WHERE version=?', input.version);
+      if (input.base !== (newest?.version ?? 0)) {
+        const sha = this.line(input.version)?.sha;
+        return { saved: this.sentBefore(input.base, sha, input.seat), newest };
+      }
+      const [row] = this.all('SELECT bytes,sha FROM books WHERE version=?', input.version);
       if (row === undefined) throw new ShelfError(404, 'That version is no longer kept.');
       const version = input.base + 1;
       this.keep(
@@ -252,20 +297,28 @@ export class BookShelf {
   }
   private prune(now: number): void {
     const versions = this.versions();
+    const newest = versions[0]?.version ?? 0;
     const kept = versionsToKeep(versions, now);
     for (const { version } of versions) {
       if (kept.has(version)) continue;
+      this.storage.sql.exec(
+        'INSERT INTO thinned_books SELECT * FROM books WHERE version=?',
+        version,
+      );
       this.storage.sql.exec('DELETE FROM book_parts WHERE version=?', version);
       this.storage.sql.exec('DELETE FROM books WHERE version=?', version);
     }
+    this.storage.sql.exec('DELETE FROM thinned_books WHERE version<=?', newest - KEEP_LINES);
   }
 
   /** Keeps an uploaded file once, under the SHA-256 of its bytes. */
   putFile(input: { sha: string; body: Uint8Array; seat: ShelfSeat; now: number }): void {
     if (input.body.length === 0) throw new ShelfError(422, 'The file is empty.');
+    let total = this.filesTotal;
     this.storage.transactionSync(() => {
       if (this.all('SELECT 1 AS found FROM files WHERE sha=?', input.sha).length > 0) return;
-      if (this.used().files + input.body.length > FILES_BUDGET)
+      total = (total ?? this.used().files) + input.body.length;
+      if (total > FILES_BUDGET)
         throw new ShelfError(
           507,
           'The private store has no room for more files. The owner can see what is used under Saved versions.',
@@ -281,14 +334,14 @@ export class BookShelf {
       for (const [part, bytes] of partsOf(input.body))
         this.storage.sql.exec('INSERT INTO file_parts VALUES(?,?,?)', input.sha, part, bytes);
     });
+    // Only now: a file that could not be kept has not been added.
+    this.filesTotal = total;
   }
-  file(sha: string): Uint8Array | null {
+  file(sha: string): ReadableStream<Uint8Array> | null {
     const [row] = this.all('SELECT bytes FROM files WHERE sha=?', sha);
     if (row === undefined) return null;
-    return joined(
-      this.all('SELECT body FROM file_parts WHERE sha=? ORDER BY part', sha),
-      number(row.bytes),
-    );
+    const parts = 'SELECT body FROM file_parts WHERE sha=? AND part=?';
+    return this.bodyOf(parts, sha, number(row.bytes));
   }
 
   /** The bytes the shelf holds. */
@@ -305,6 +358,8 @@ export const SHELF_ORIGIN = 'https://book.internal';
 /** The headers a save travels with. */
 export const BASE_HEADER = 'x-pb-base';
 export const NOTE_HEADER = 'x-pb-note';
+/** The seat of the person whose page it is. */
+export const SEAT_HEADER = 'x-pb-seat';
 /** Which version an opened book is: its SavedBook as JSON, encoded for a header. */
 export const BOOK_HEADER = 'x-pb-book';
 
@@ -315,32 +370,35 @@ async function sha256(body: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** The whole body, or a refusal as soon as it is longer than allowed. */
+/**
+ * The whole body, or a refusal as soon as it is longer than allowed. It is gathered in one buffer
+ * of the length the request names; without a name, in one that grows.
+ */
 async function bodyWithin(request: Request, limit: number, tooLong: string): Promise<Uint8Array> {
-  if (Number(request.headers.get('content-length') ?? '0') > limit)
-    throw new ShelfError(413, tooLong);
-  const parts: Uint8Array[] = [];
+  const named = Number(request.headers.get('content-length') ?? '0');
+  if (named > limit) throw new ShelfError(413, tooLong);
+  let body = new Uint8Array(named > 0 ? named : 0);
   let length = 0;
   if (request.body !== null) {
     const reader = request.body.getReader();
     for (;;) {
       const { done, value } = (await reader.read()) as { done: boolean; value?: Uint8Array };
       if (done || value === undefined) break;
-      length += value.length;
-      if (length > limit) {
+      const next = length + value.length;
+      if (next > limit) {
         await reader.cancel();
         throw new ShelfError(413, tooLong);
       }
-      parts.push(value);
+      if (next > body.length) {
+        const larger = new Uint8Array(Math.min(limit, 2 * next));
+        larger.set(body.subarray(0, length));
+        body = larger;
+      }
+      body.set(value, length);
+      length = next;
     }
   }
-  const body = new Uint8Array(length);
-  let at = 0;
-  for (const part of parts) {
-    body.set(part, at);
-    at += part.length;
-  }
-  return body;
+  return body.subarray(0, length);
 }
 
 function whole(value: string | null, what: string): number {
@@ -348,8 +406,11 @@ function whole(value: string | null, what: string): number {
   return Number(value);
 }
 
-const bytesAnswer = (body: Uint8Array, headers: Record<string, string> = {}): Response =>
-  new Response(body as Uint8Array<ArrayBuffer>, {
+const bytesAnswer = (
+  body: ReadableStream<Uint8Array>,
+  headers: Record<string, string> = {},
+): Response =>
+  new Response(body as ReadableStream<Uint8Array<ArrayBuffer>>, {
     headers: { 'content-type': 'application/octet-stream', ...headers },
   });
 const saveAnswer = (answer: SaveAnswer): Response =>
@@ -359,16 +420,28 @@ const mayChange = (seat: ShelfSeat): void => {
   if (seat.role === 'reader') throw new ShelfError(403, 'Your access is to read only.');
 };
 
-/** Answers one request about the book or a file for a person whose sign-in was just checked. */
+/**
+ * Answers one request about the book or a file. `who` checks the sign-in and names the person, or
+ * throws. It is asked again when a body has arrived: what took its time is kept only for someone
+ * who is still signed in by then.
+ */
 export async function serveShelf(
   request: Request,
   shelf: BookShelf,
-  seat: ShelfSeat,
-  now: number,
+  who: () => { seat: ShelfSeat; now: number },
 ): Promise<Response> {
   const url = new URL(request.url);
   const asked = `${request.method} ${url.pathname}`;
+  /** A browser holds one sign-in for all its tabs: it can be another person's than the page's. */
+  const person = (): ReturnType<typeof who> => {
+    const page = request.headers.get(SEAT_HEADER);
+    const found = who();
+    if (page !== null && page !== found.seat.id)
+      throw new ShelfError(401, 'Someone else is signed in from this browser now.');
+    return found;
+  };
   try {
+    const { seat } = person();
     if (asked === 'GET /state')
       return Response.json({
         seat: { id: seat.id, name: seat.name, role: seat.role },
@@ -397,7 +470,8 @@ export async function serveShelf(
         BOOK_LIMIT,
         'The book is larger than the private store takes (40 MB). Nothing was saved.',
       );
-      return saveAnswer(shelf.save({ base, body, sha: await sha256(body), note, seat, now }));
+      const sha = await sha256(body);
+      return saveAnswer(shelf.save({ base, body, sha, note, ...person() }));
     }
     if (asked === 'GET /versions') {
       mayChange(seat);
@@ -414,8 +488,7 @@ export async function serveShelf(
         shelf.restore({
           version: whole(url.searchParams.get('version'), 'version to go back to'),
           base: whole(request.headers.get(BASE_HEADER), 'version it was made from'),
-          seat,
-          now,
+          ...person(),
         }),
       );
     }
@@ -436,7 +509,7 @@ export async function serveShelf(
         );
         if ((await sha256(body)) !== sha)
           throw new ShelfError(422, 'The file did not arrive whole. Try again.');
-        shelf.putFile({ sha, body, seat, now });
+        shelf.putFile({ sha, body, ...person() });
         return Response.json({ sha, bytes: body.length });
       }
     }

@@ -201,12 +201,15 @@ function peSignIn(title, form) {
     'Private equity · Team access',
   );
 }
-/** The sign-in page. `door` is the address under /secret/team it leads to, the full portal's by default. */
-export function portalGate(denied, limited = false, door = '/app', enroll = false) {
+/**
+ * The sign-in page. `alert` says why the last attempt did not work. `door` is the address under
+ * /secret/team it leads to, the full portal's by default.
+ */
+export function portalGate(alert = '', door = '/app', enroll = false) {
   return peSignIn(
     enroll ? 'Pair your authenticator' : 'Private equity',
     `<p class="intro">${enroll ? 'For first-time setup, paste the full key from your private PE owner file. After pairing, use your short code and authenticator.' : 'Use your individual PE access code and authenticator app to open the team portfolio.'}</p>
- ${limited ? '<p role="alert">Too many attempts. Wait before trying again.</p>' : denied ? '<p role="alert">Check your PE code. It may be expired or revoked.</p>' : ''}
+ ${alert ? '<p role="alert">' + alert + '</p>' : ''}
  <form method="post" action="/secret/team${door}/unlock">
  <label for="code">${enroll ? 'Full PE owner key' : 'PE access code'}</label><div class="actions"><input id="code" name="code" type="password" required maxlength="64" autocomplete="current-password">
  <button>${enroll ? 'Continue' : 'Login'}</button></div></form><p class="hint">${enroll ? 'Keep your full key private for account recovery.' : 'First visit? Ask your PE administrator for your own code.'}</p>`,
@@ -219,7 +222,7 @@ export function verifyGate({ setupKey, organization, error }) {
   ${
     setupKey
       ? `<p>In Microsoft Authenticator, add an Other account and choose manual entry. Use Portfolio Beach PE as the account name. Choose a time-based key and enter this setup key once.</p>
-  <code id="setup-key" style="overflow-wrap:anywhere">${setupKey}</code><p class="hint">Keep this key private. It will disappear after verification.</p>`
+  <code id="setup-key" style="overflow-wrap:anywhere">${setupKey}</code><p class="hint">Keep this key private. It will disappear after verification. If you had to start again, this key is a new one: remove the entry you made before from the app.</p>`
       : '<p>Open the Portfolio Beach PE entry in your authenticator app.</p>'
   }
   ${error ? '<p role="alert">' + error + '</p>' : ''}
