@@ -58,8 +58,9 @@ export function paperOfPdf(pdf: PdfDocument): Paper {
 }
 
 function linesOfPage(page: PdfPage): PaperLine[] {
-  const groups = groupRuns(page.runs).map((runs) => runs.filter(hasText));
-  const words = groups.map((runs) => wordsOf(runs));
+  const drawn = groupRuns(page.runs).map((runs) => runs.filter((run) => !run.undecodable));
+  const words = drawn.map(wordsOf);
+  const groups = drawn.map((runs) => runs.filter(({ text }) => text.trim() !== ''));
   const edges = columnEnds(words);
   const lines: PaperLine[] = [];
   groups.forEach((runs, index) => {
@@ -73,7 +74,6 @@ function linesOfPage(page: PdfPage): PaperLine[] {
   return lines;
 }
 
-const hasText = (run: PdfRun): boolean => run.undecodable !== true && run.text.trim() !== '';
 const sizeOf = (runs: readonly PdfRun[]): number => Math.max(...runs.map((run) => run.size));
 
 /** Whether a line holds nothing but the marks of the line beside it (a raised "1", the "th" of a date). */
@@ -116,6 +116,12 @@ function wordsOf(runs: readonly PdfRun[]): Word[] {
     const width = run.width > 0 ? run.width : run.text.length * run.size * 0.5;
     if (run.x - end > Math.max(kept?.size ?? 0, run.size) * WORD_GAP) growing = false;
     end = run.x + width;
+    // A printer that sets a line letter by letter draws its spaces like letters.
+    if (run.text.trim() === '') {
+      growing = false;
+      spaces += run.text.length;
+      return;
+    }
     const beside = kept ?? runs[index + 1] ?? null;
     if (beside !== null && run.size < beside.size * MARK_SIZE && isMark(run.text)) return;
     kept = run;

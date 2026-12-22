@@ -61,11 +61,20 @@ describe('readLines', () => {
       p.row('Contributions (1)', '480');
       p.text('Capital Call 7');
       p.text('Distribution No. 12');
+      p.row('Distribution number', '4');
+      p.row('Call No.', '12');
+      p.row('Notice #', '3');
+      p.row('Capital call', '7');
     });
     expect(brief(read)).toEqual([
       ['Contributions (1)', '= 480'],
       ['Capital Call 7'],
       ['Distribution No. 12'],
+      ['Distribution number', '4'],
+      ['Call No.', '12'],
+      ['Notice #', '3'],
+      // In millions this may be the money called, so it stays a figure.
+      ['Capital call', '= 7'],
     ]);
   });
 

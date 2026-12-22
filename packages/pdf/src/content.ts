@@ -6,8 +6,12 @@
  * the current transformation matrix), so x and y are page coordinates with y up. Form XObjects
  * are entered with their /Matrix and resources; images, paths, color, clipping, shading and
  * every other operator are skipped (their operands dropped). Inline images are skipped by their
- * `ID ... EI` extent. Operators are counted against the read limit across the whole document.
+ * `ID ... EI` extent. A marked span that states its text (BDC with /ActualText, section 14.9.4)
+ * is one run of that text: a browser prints figures of one width, ligatures and the like as
+ * glyphs that map to no character of their own, and says there what they stand for. Operators
+ * are counted against the read limit across the whole document.
  */
+import { textString } from './bytes.js';
 import { PdfError } from './errors.js';
 import { loadFont, undecodableFont, type LoadedFont } from './fonts.js';
 import {
@@ -82,6 +86,12 @@ interface GraphicsState {
   rise: number;
 }
 
+/** Marked content on the way in: the text it states for its glyphs, and where its runs begin. */
+interface MarkedSpan {
+  text: string | null;
+  from: number;
+}
+
 interface Context {
   file: PdfFile;
   budget: OperatorBudget;
@@ -120,6 +130,7 @@ async function fontFor(
 class Interpreter {
   private state: GraphicsState;
   private readonly stack: GraphicsState[] = [];
+  private readonly spans: MarkedSpan[] = [];
   private textMatrix: Matrix = IDENTITY;
   private lineMatrix: Matrix = IDENTITY;
 
@@ -272,6 +283,17 @@ class Interpreter {
         if (isName(name)) await this.drawXObject(name.name);
         break;
       }
+      case 'BMC':
+        this.spans.push({ text: null, from: this.context.runs.length });
+        break;
+      case 'BDC': {
+        const text = await this.statedText(args[1]);
+        this.spans.push({ text, from: this.context.runs.length });
+        break;
+      }
+      case 'EMC':
+        this.closeSpan();
+        break;
       default:
         break;
     }
@@ -317,6 +339,53 @@ class Interpreter {
       text: undecodable ? '' : text,
     };
     if (undecodable) run.undecodable = true;
+    this.context.runs.push(run);
+  }
+
+  /** The text a span states for its glyphs, from its own properties or those named in the resources. */
+  private async statedText(properties: PdfObject | undefined): Promise<string | null> {
+    const { file } = this.context;
+    let dict = properties ?? null;
+    if (isName(dict)) {
+      const named = await file.get(this.resources, 'Properties');
+      dict = isDict(named) ? await file.get(named, dict.name) : null;
+    }
+    const stated = isDict(dict) ? await file.get(dict, 'ActualText') : null;
+    if (!isString(stated)) return null;
+    try {
+      return textString(stated.bytes, 'The text of a span').replace(/\s+/g, ' ');
+    } catch (error) {
+      if (error instanceof PdfError) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * Puts the text a span states in the place of its glyphs: one run from the first of them to the
+   * last on its line, or none when they stand for nothing (a hyphen where a word is broken). A
+   * number is not taken on its word against glyphs that show another: that run is undecodable.
+   */
+  private closeSpan(): void {
+    const span = this.spans.pop();
+    if (span === undefined || span.text === null) return;
+    const { text, from } = span;
+    const glyphs = this.context.runs.splice(from);
+    const [first] = glyphs;
+    if (first === undefined || text === '') return;
+    const line = glyphs.filter(({ y }) => y === first.y);
+    const x = Math.min(...line.map((run) => run.x));
+    const run: TextRun = {
+      x,
+      y: first.y,
+      width: Math.max(...line.map((each) => each.x + each.width)) - x,
+      size: first.size,
+      font: first.font,
+      text,
+    };
+    const shown = digitsOf(glyphs.map((each) => each.text).join(''));
+    const stated = digitsOf(text);
+    if (shown !== '' && stated !== '' && shown !== stated)
+      Object.assign(run, { text: '', undecodable: true });
     this.context.runs.push(run);
   }
 
@@ -368,6 +437,8 @@ class Interpreter {
     }
   }
 }
+
+const digitsOf = (text: string): string => text.replace(/\D/g, '');
 
 /** Skips the binary data of an inline image: after `ID` and one white-space byte, up to `EI`. */
 function skipInlineImage(parser: Parser): void {

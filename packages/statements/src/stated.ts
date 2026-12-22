@@ -1,7 +1,7 @@
 import type { DecimalValue } from '@pb/calc';
 import type { Candidate } from './answers.js';
 import { bankLines } from './bank.js';
-import { wholeUnits } from './facts.js';
+import { isStock, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import type { Label } from './labels.js';
 import type { Paper } from './paper.js';
@@ -53,14 +53,25 @@ function asPart(fact: Fact): Fact {
   return isPart ? { ...fact, name: UNKNOWN, across: false, account: null } : fact;
 }
 
+/** "Commitment status after this distribution": a title that says it of every balance under it. */
+const AFTER =
+  /\b(?:after|following|including|post)\b(?: giving effect to)?[- ](?:this|the|current|the current|present)[- ](?:capital |cash )?(?:call|drawdown|distribution|notice|transaction|contribution|payment)\b/i;
+const BEFORE =
+  /\b(?:before|prior to|excluding|pre)\b[- ](?:this|the|current|the current|present)[- ](?:capital |cash )?(?:call|drawdown|distribution|notice|transaction|contribution|payment)\b/i;
+function stageOver(texts: readonly string[]): Stated['stage'] {
+  const [after, before] = [AFTER, BEFORE].map((words) => texts.some((text) => words.test(text)));
+  return after === before ? null : after === true ? 'after' : 'before';
+}
+
 export function statedIn(sheet: Sheet, payment: boolean): Stated[] {
   const { label } = sheet;
   // "Prior contributions" and "Capital previously called" are what was called before this notice.
   const callIn = ({ call, when }: Label): Label['call'] =>
     call ?? (when === 'opening' ? 'before' : null);
-  const stageOf = ({ label: own, heading }: Fact): Stated['stage'] => {
+  const stageOf = ({ label: own, heading, section, name, span }: Fact): Stated['stage'] => {
     const call = callIn(own) ?? callIn(label(heading.text));
-    return call === 'this' ? null : call;
+    if (call !== null) return call === 'this' ? null : call;
+    return isStock(name.concept) || span === 'to_date' ? stageOver(section.texts) : null;
   };
   const tabled = stripsOf(sheet).flatMap(({ owner, facts }) =>
     facts.map((fact): Stated => ({

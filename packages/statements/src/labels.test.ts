@@ -247,6 +247,40 @@ describe('readLabel on a notice', () => {
     expect(said('Paydown of credit facility', CALL_WORDS)).toBe('other');
   });
 
+  it.each([
+    ['Return of capital: sale of Sample Tide Energy', 'return_of_capital'],
+    ['Return of capital - Sample Tide Energy', 'return_of_capital'],
+    ['Return of capital from Sample Tide Energy, Inc.', 'return_of_capital'],
+    ['Realized gain on sale of Sample Tide Energy', 'realized_gain'],
+    ['Sample Tide Energy: realized gain', 'realized_gain'],
+    ['Dividend from Trial Cedar Holdings', 'income'],
+    ['Interest income (Trial Cedar Holdings)', 'income'],
+    ['Return of capital (recallable)', 'return_of_capital, with recallable'],
+    ['Return of capital - non-recallable', 'return_of_capital, without recallable'],
+    ['Realized gain - recallable', 'realized_gain, with recallable'],
+    ['Distributions to date - return of capital', 'nothing known'],
+    ['Sample Tide Energy', 'nothing known'],
+  ])('knows the part of a payment in "%s"', (text, expected) => {
+    expect(said(text, PAYMENT_WORDS)).toBe(expected);
+  });
+
+  it.each([
+    ['Investment: Trial Cedar Holdings', 'investments'],
+    ['Investments - follow-on in Trial Cedar Holdings', 'investments'],
+    ['Purchase of Trial Cedar Holdings', 'investments'],
+    ['Trial Cedar Holdings - follow-on investment', 'investments'],
+    ['Management fees for the third quarter', 'management_fees'],
+    ['Partnership expenses: audit and tax', 'partnership_expenses'],
+    ['Partnership expenses (outside commitment)', 'partnership_expenses'],
+    ['Remaining commitment for investments', 'nothing known'],
+  ])('knows the part of a call in "%s"', (text, expected) => {
+    expect(said(text, CALL_WORDS)).toBe(expected);
+  });
+
+  it('leaves a statement\u2019s own lines to their whole names', () => {
+    expect(said('Capital contributions: Trial Cedar Holdings')).toBe('nothing known');
+  });
+
   it('knows a balance before the notice from the same balance after it', () => {
     expect(said('LP Unfunded Balance (Prior to Current Notice)')).toBe('unfunded, before call');
     expect(said('LP Unfunded Balance (Including Current Notice)')).toBe('unfunded, after call');

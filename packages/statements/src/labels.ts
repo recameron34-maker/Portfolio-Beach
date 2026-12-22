@@ -3,7 +3,7 @@ import { datesIn, periodIn, placesOf, withoutDates } from './dates.js';
 import type { DayOrder } from './dates.js';
 import { moneyNote } from './scale.js';
 import type { MoneyNote } from './scale.js';
-import type { Name, Vocabulary } from './vocabulary.js';
+import type { Concept, Name, Vocabulary } from './vocabulary.js';
 import { plainWords } from './words.js';
 
 /*
@@ -46,6 +46,8 @@ export interface Label extends Said {
   /** The first day, when the label names a stretch of time. */
   start: IsoDate | null;
   note: MoneyNote | null;
+  /** What the part of a notice is said to be about: "sale of Sample Tide Energy". */
+  about: string | null;
 }
 
 const SILENT: Said = {
@@ -455,14 +457,16 @@ interface Reach {
   effect: Partial<Said>;
 }
 
+interface Named {
+  name: Name;
+  effect: Partial<Said>;
+}
+
 /**
  * The name inside the words and what the words around it say. Every word has to be accounted for.
  * The longest name wins, so "unfunded commitment" is never "commitment" with a stray word before it.
  */
-function nameIn(
-  words: readonly string[],
-  vocabulary: Vocabulary,
-): { name: Name; effect: Partial<Said> } | null {
+function nameIn(words: readonly string[], vocabulary: Vocabulary): Named | null {
   const count = words.length;
   if (count === 0 || count > MAX_WORDS) return null;
   const reach = new Map<number, Reach>([[count, { steps: 0, effect: {} }]]);
@@ -528,7 +532,7 @@ function saidOnly(words: readonly string[]): Partial<Said> | null {
  */
 const WITH_A_COMPANY: readonly (readonly [RegExp, string])[] = [
   [
-    /^(?:new |follow[- ]on |add[- ]on |bridge )?investments? in(?:to)? \S/i,
+    /^(?:(?:new |follow[- ]on |add[- ]on |bridge )?investments? in(?:to)?|(?:purchase|acquisition) of) \S/i,
     'investment into company',
   ],
   [
@@ -541,14 +545,66 @@ const namedWithACompany = (text: string, vocabulary: Vocabulary): Name | null =>
   return found === undefined ? null : (vocabulary.get(found[1]) ?? null);
 };
 
+/** What the amount of a notice is made of. */
+const PARTS: ReadonlySet<Concept> = new Set<Concept>([
+  'investments',
+  'management_fees',
+  'partnership_expenses',
+  'fees_and_expenses',
+  'return_of_capital',
+  'realized_gain',
+  'income',
+  'withheld',
+  'carried_interest',
+  'other',
+]);
+/** What such a part may be said to be beside its name: "Management fees (outside commitment)". */
+const QUALIFIES: ReadonlySet<Concept> = new Set<Concept>([
+  'recallable',
+  'inside_commitment',
+  'outside_commitment',
+]);
+const BREAKS =
+  / ?: | [-\u2013\u2014] ?| ?\(|, | (?:from|for|related to|relating to|in respect of|on (?:the )?(?:partial |full )?(?:sale|exit|realization|disposal|disposition|redemption|recapitalization) of) /gi;
+const RECALLABLE = /\b(non[- ]?)?recallable\b/i;
+
+/**
+ * A line of a notice often says beside its name what it is about: "Return of capital: sale of
+ * Sample Tide Energy", "Dividend from Trial Cedar Holdings", "Sample Tide Energy - realized gain".
+ * The name holds when the other words name nothing else.
+ */
+function partIn(text: string, vocabulary: Vocabulary): (Named & { about: string }) | null {
+  if (!vocabulary.has('distribution from company')) return null;
+  for (const { 0: mark, index } of text.matchAll(BREAKS)) {
+    const sides = [text.slice(0, index), text.slice(index + mark.length)];
+    const [first, second] = sides.map((side) => nameIn(plainWords(side), vocabulary));
+    // Behind a sign the name may stand second; "Remaining commitment for investments" names no part.
+    const part = first ?? (/^ ?[^ a-z]/i.test(mark) ? second : null);
+    const other = part === first ? second : first;
+    if (!part || !PARTS.has(part.name.concept)) continue;
+    if (other && !QUALIFIES.has(other.name.concept)) continue;
+    // "Dividend from the sale of Sample Tide Energy": the mark itself says that something was sold.
+    const sold = mark.endsWith(' of ') ? 'sale of ' : '';
+    const about = part === first ? `${sold}${sides[1] ?? ''}` : (sides[0] ?? '');
+    const recall = RECALLABLE.exec(text);
+    const effect: Partial<Said> =
+      recall === null ? part.effect : { ...part.effect, recall: recall[1] ? 'without' : 'with' };
+    return { ...part, effect, about: about.replace(/\)$/, '').trim() };
+  }
+  return null;
+}
+
 /** A label taken apart: its name, and what its other words say about it. */
 export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder | null): Label {
   const note = moneyNote(text);
   const plain = note === null ? text : `${text.slice(0, note.from)} ${text.slice(note.end)}`;
   const dates = datesIn(plain, order);
   const period = dates.length === 0 ? null : periodIn(plain, order);
-  const words = plainWords(withoutDates(plain, placesOf(dates, period)));
-  const found = nameIn(words, vocabulary);
+  const undated = withoutDates(plain, placesOf(dates, period));
+  const words = plainWords(undated);
+  const known = nameIn(words, vocabulary);
+  const part = known === null ? partIn(undated, vocabulary) : null;
+  const found = known ?? part;
   const effect = found?.effect ?? saidOnly(words) ?? {};
   return {
     ...SILENT,
@@ -558,6 +614,7 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
     asOf: period?.end ?? null,
     start: period?.start ?? null,
     note,
+    about: part?.about ?? null,
   };
 }
 

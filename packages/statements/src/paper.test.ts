@@ -68,6 +68,37 @@ describe('paperOfPdf', () => {
     expect(texts(paper)).toEqual([['Capital calls', '1,234,567']]);
   });
 
+  it('knows a space a printer drew by itself for the space it is', async () => {
+    const set = async (...words: string[]): Promise<string[][]> =>
+      texts(
+        paperOfPdf(
+          await pieces(
+            ...words.flatMap((word, index) => [
+              ...(index === 0 ? [] : [{ text: ' ' }]),
+              ...[...word].map((char) => ({ text: char })),
+            ]),
+          ),
+        ),
+      );
+    expect(await set('Partnership', 'expenses', '(12,500)')).toEqual([
+      ['Partnership expenses (12,500)'],
+    ]);
+    expect(await set('1,234,567', '2,345,678')).toEqual([['1,234,567', '2,345,678']]);
+    // A row of cells with a space drawn at the end of each, and a line of spaces alone.
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.row('Contributions', '1,750,000');
+          p.put(72 + measureText('Contributions', 'Helvetica', 10), 720, ' ');
+          p.put(72, 600, '   ');
+          p.put(300, 500, ' ');
+        }),
+      ),
+    );
+    expect(texts(paper)).toEqual([['Contributions', '1,750,000']]);
+    expect(paper.blankPages).toEqual([]);
+  });
+
   it('parts two amounts that stand close, and keeps an amount grouped with spaces whole', async () => {
     const close = await pieces(
       { text: 'Contributions' },
