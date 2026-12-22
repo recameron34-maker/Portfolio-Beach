@@ -196,11 +196,15 @@ export function cellsHeld(table: GridTable, column: TableColumn): number {
 
 /** Why a column is not read. What is lost with it is a warning, what stands elsewhere a note. */
 export function whyLeftOut(
-  { column, reason, unknown, strength }: ColumnUse,
+  { column, reason, unknown, strength, differs }: ColumnUse,
   held: number,
 ): BookFinding {
   const because = held === 0 && strength !== 'given' ? 'it is empty' : reason;
   const why = `${upper(columnWords(column))} is not read: ${because ?? 'another column gives the same'}.`;
+  if (differs !== undefined) {
+    const apart = `${why} The two are not the same: row ${differs} is the first where they differ.`;
+    return say('column_differs', 'warning', apart, null, column.cell);
+  }
   if (unknown !== true || held === 0) return say('column_left_out', 'note', why, null, column.cell);
   const holds = `${why} It holds ${counted(held, 'cell')}.`;
   return say('column_unknown', 'warning', holds, null, column.cell);
