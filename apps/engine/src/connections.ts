@@ -59,11 +59,22 @@ function wordsFor(status: number, asked: Asked): string {
   return `The file could not be ${asked} (${status}). Try again.`;
 }
 
+/**
+ * How long one file may take. A save of the book waits for every request before it, so a store
+ * that never answers would hold back all of them.
+ */
+const LONGEST_WAIT_MS = 120_000;
+
 /** The kept files at `<address>/<hash>`, with the session of the page that opened the engine. */
-export function filesAt(address: string, send: typeof fetch = fetch): FilePort {
+export function filesAt(
+  address: string,
+  send: typeof fetch = fetch,
+  longestWaitMs = LONGEST_WAIT_MS,
+): FilePort {
   const base = address.replace(/\/$/, '');
   const ask = async (asked: Asked, name: string, init: RequestInit): Promise<Response> => {
-    const answer = await reached(send(`${base}/${name}`, init));
+    const signal = AbortSignal.timeout(longestWaitMs);
+    const answer = await reached(send(`${base}/${name}`, { ...init, signal }));
     if (answer.ok) return answer;
     if (answer.status === 404 && asked === 'read') throw new Error(NOT_KEPT);
     const said = refusal.safeParse(await answer.json().catch(() => null));

@@ -182,6 +182,17 @@ describe('a saved book', () => {
     expect(rows).toEqual(words.map((w) => ({ words: w, blank: null, doubled: w + w })));
   });
 
+  it('leaves nothing out: the database keeps rows in ordinary tables only', async () => {
+    const db = keep(await fresh());
+    // A stored view or a table in parts would hold rows the book does not take.
+    const others = `select relnamespace::regnamespace || '.' || relname as name, relkind as kind
+      from pg_class where relkind not in ('r', 'i', 'S', 'v', 'c', 't')`;
+    expect(await db.query(others)).toEqual([]);
+    expect(await db.query('select count(*)::int as n from pg_largeobject_metadata')).toEqual([
+      { n: 0 },
+    ]);
+  });
+
   it('is not written when a row of the database did not get into it', async () => {
     const db = keep(await openBook(null, ready));
     loseCopies(db);

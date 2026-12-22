@@ -165,6 +165,16 @@ describe('kept files over HTTP', () => {
     await expect(files.put(name, bytes)).rejects.toThrow('too large');
   });
 
+  it('are given up on when the store does not answer, so nothing waits for it for ever', async () => {
+    const silent: typeof fetch = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
+      });
+    const files = filesAt('/pe/files', silent, 10);
+    await expect(files.get(name)).rejects.toThrow('could not be reached');
+    await expect(files.put(name, bytes)).rejects.toThrow('could not be reached');
+  });
+
   it("give the store's own sentence when it has one", async () => {
     const said = (status: number, error: unknown): Response => Response.json({ error }, { status });
     const { send } = answering(
