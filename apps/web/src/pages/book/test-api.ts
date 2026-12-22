@@ -1703,6 +1703,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         position: {
           payments: paidIn === null ? 'missing' : 'stated',
           missing: null,
+          shortOf: { paidIn: null, received: null },
           totals: {
             contributions: paidIn,
             distributions: figure('distributions'),

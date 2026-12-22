@@ -78,7 +78,10 @@ export const standingsOn = (tx: Tx, asOf: string): Promise<Standings> =>
     return new Map(
       rows.map((row) => {
         const { isActive: held } = asOfStatus(row, asOf);
-        const { payments, totals, nav } = onDate({ ...recordOf(row.id), isActive: held }, asOf);
+        const { payments, totals, nav } = onDate(
+          { ...recordOf(row.id), exitDate: row.exitDate },
+          asOf,
+        );
         return [
           row.id,
           {
@@ -145,6 +148,7 @@ const read = (value: string | null): Decimal | null => (value === null ? null : 
 const asPosition = ({ payments, paidIn, received, value }: Standing): PositionOnDate => ({
   payments,
   missing: null,
+  shortOf: { paidIn: null, received: null },
   totals: {
     contributions: read(paidIn),
     distributions: read(received),
