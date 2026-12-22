@@ -33,11 +33,11 @@ let head: BookAs;
 /** What the reader answers a file it is told to refuse. */
 let refuse: BookFileRefusal | null = null;
 const reader: BookFileReader = {
-  grids: (file) => {
+  ...rowsReader,
+  read: (input) => {
     if (refuse !== null) throw refuse;
-    return rowsReader.grids(file);
+    return rowsReader.read(input);
   },
-  read: (input) => rowsReader.read(input),
 };
 
 beforeAll(async () => {
