@@ -100,6 +100,13 @@ const CLASSES_CHANGED =
 const NO_SECURITIES =
   'Only a co-investment or a continuation vehicle holds securities of its company: a fund commitment or a private credit position has none to read';
 
+/** The common a class converts into, where the ratio of its terms is read and none is on record. */
+const SOME_COMMON: StackOnDate['input']['classes'][number] = {
+  id: 'common',
+  securityType: SECURITY_TYPE.common,
+  versions: [],
+};
+
 /** A position that holds securities of its company, or the refusal (D1). */
 async function positionOf(tx: Tx, id: string): Promise<{ id: string; dealType: string }> {
   const [row] = await tx
@@ -645,10 +652,19 @@ export class SecuritiesService {
     const { asOf } = stack.input;
     const unit = commonSharesPerUnit(cls, classes, eventsOf, asOf);
     const perUnit = stack.inUnits({ classId: cls.id, ratio: unit.perUnit }).ratio;
-    // What the terms state is the ratio of a share on which nothing accrues.
+    // What the terms state is the ratio of a share on which nothing accrues. It stands also while
+    // the common it converts into is not on record: that class is what is missing, not the ratio.
     const nothing = { dividendRate: ZERO, accruedOnConversion: 'accrued_on_conversion.forfeited' };
-    const bare = { ...cls, versions: cls.versions.map((v) => ({ ...v, ...nothing })) };
-    const stated = commonSharesPerUnit(bare, classes, eventsOf, asOf).perUnit;
+    const bare = {
+      ...cls,
+      versions: cls.versions.map((v) => ({
+        ...v,
+        ...nothing,
+        underlyingClassId: v.underlyingClassId ?? SOME_COMMON.id,
+      })),
+    };
+    const beside = new Map([...classes, [SOME_COMMON.id, SOME_COMMON]]);
+    const stated = commonSharesPerUnit(bare, beside, eventsOf, asOf).perUnit;
     const words = (ratio: Decimal | null): string | null =>
       ratio === null || ratio.isZero() ? null : conversionRatioWords(ratio);
     return {

@@ -28,6 +28,7 @@ import {
   changeRows,
   multipleOf,
   needsOf,
+  NOT_PAID,
   payoffLine,
   rightsWords,
   saleRows,
@@ -35,6 +36,7 @@ import {
   stopsSale,
 } from './sale.js';
 import type { ChangingRight } from './sale.js';
+import { isSomething } from './terms.js';
 import { WholeCompanyButton } from './WholeCompany.js';
 import { wordNeeded } from './words.js';
 
@@ -43,6 +45,7 @@ type OnSaid = (tone: 'good' | 'bad', words: string) => void;
 
 const TITLE = 'What we would receive in a sale';
 const AMOUNT = { type: 'amount' } as const;
+const SAME_SPLIT = 'The split is the same at every equity value.';
 
 /** The rights that change who is paid what: a sale is worked out without them only when asked. */
 function RightsList({
@@ -200,13 +203,17 @@ function SaleFigures({
         <StatTile
           label="We paid"
           value={formatMoneyM(sale.cost)}
-          hint={sale.cost === null ? 'What our shares cost is not on record' : 'For what we hold'}
+          hint={sale.cost === null ? NOT_PAID : 'For what we hold'}
         />
         <StatTile label="Multiple" value={multiple.value} hint={multiple.hint} />
         <StatTile
           label="A share of common is paid"
           value={formatPerShare(waterfall.price)}
-          hint="Once the claims ahead of it are met"
+          hint={
+            answer.stack.some(({ role }) => role === 'claim')
+              ? 'Once the claims ahead of it are met'
+              : 'No class is paid before it'
+          }
         />
       </div>
       <TableWrap label={name}>
@@ -214,7 +221,7 @@ function SaleFigures({
           <thead>
             <tr>
               <th scope="col">Class</th>
-              {['Paid first', 'Of the rest', 'In all', 'A share', 'Ours'].map((head) => (
+              {['In all', 'Ours', 'Paid first', 'Of the rest', 'Per share'].map((head) => (
                 <th key={head} scope="col" className="num">
                   {head}
                 </th>
@@ -228,21 +235,20 @@ function SaleFigures({
                   {row.name}
                   {row.note === undefined ? null : <span className="pb-cell-sub">{row.note}</span>}
                 </th>
+                <ReasonCell text={row.payout} />
+                <ReasonCell text={row.ours} why={unknown} />
                 <ReasonCell text={row.first} />
                 <ReasonCell text={row.rest} />
-                <ReasonCell text={row.payout} />
-                <ReasonCell text={row.each} />
-                <ReasonCell text={row.ours} why={unknown} />
+                <ReasonCell {...row.each} />
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr>
               <th scope="row">All classes</th>
-              <td colSpan={2} />
               <ReasonCell text={value} />
-              <td />
               <ReasonCell text={ours} why={unknown} />
+              <td colSpan={3} />
             </tr>
           </tfoot>
         </table>
@@ -257,6 +263,10 @@ function Payoff({ answer, classes }: { answer: CapitalStructure; classes: Classe
   const rows = changeRows(answer, classes);
   const { ourPayout = null } = answer.sale.waterfall ?? {};
   const name = 'Where the split changes';
+  const bends =
+    rows.length === 0
+      ? SAME_SPLIT
+      : `The split changes at ${rows.length === 1 ? 'one value' : `${rows.length} values`}.`;
   return (
     <>
       {line === null || line.values.every((value) => value === null) ? null : (
@@ -269,7 +279,7 @@ function Payoff({ answer, classes }: { answer: CapitalStructure; classes: Classe
           series={[{ name: 'What we receive', values: line.values }]}
           kind="money"
           format={moneyLabel}
-          summary={`What we receive from an equity value of ${line.x[0] ?? ''} to ${line.x[line.x.length - 1] ?? ''}. The split changes at ${rows.length === 1 ? 'one value' : `${rows.length} values`}.`}
+          summary={`What we receive from an equity value of ${line.x[0] ?? ''} to ${line.x[line.x.length - 1] ?? ''}. ${bends}`}
           marked={
             line.sale === null
               ? undefined
@@ -278,7 +288,9 @@ function Payoff({ answer, classes }: { answer: CapitalStructure; classes: Classe
           testId="sale-payoff"
         />
       )}
-      {rows.length === 0 ? null : (
+      {rows.length === 0 ? (
+        <p className="pb-meta">{SAME_SPLIT}</p>
+      ) : (
         <>
           <Subhead>{name}</Subhead>
           <TableWrap label={name}>
@@ -435,8 +447,10 @@ export function SaleCard({
         <SaleFigures answer={answer} classes={classes} busy={sale.isPlaceholderData} />
         <Payoff answer={answer} classes={classes} />
         <p className="pb-note">
-          By the terms on record, before taxes, fees and what is held back in a sale. Unpaid
-          dividends and interest run to {formatDate(answer.asOf)}.
+          By the terms on record, before taxes, fees and what is held back in a sale.
+          {classes.some(({ terms }) => isSomething(terms?.dividendRate))
+            ? ` Unpaid dividends and interest run to ${formatDate(answer.asOf)}.`
+            : null}
         </p>
       </>
     );

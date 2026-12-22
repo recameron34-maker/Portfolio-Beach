@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CapitalStructure, PositionSecurities, Principal, Taxonomy } from '@pb/contracts';
 import { SECURITY_TYPE } from '@pb/validation';
@@ -174,7 +174,7 @@ describe('Securities tab', () => {
     });
     const table = await screen.findByRole('table', { name: 'Classes of the company' });
     const cells = within(rowOf(table, /^Series A Preferred/)).getAllByRole('cell');
-    expect(cells[1]).toHaveTextContent(`${MISSING} What these shares cost is not on record.`);
+    expect(cells[1]).toHaveTextContent(`${MISSING} What we paid is not on record.`);
     expect(cells[3]).toHaveTextContent(`${MISSING} The liquidation preference is not on record.`);
     expect(cells[7]).toHaveTextContent(
       `${MISSING} The number of shares outstanding is not on record.`,
@@ -232,10 +232,12 @@ describe('Securities tab', () => {
     const right = (at: number): HTMLElement | undefined =>
       within(list).getAllByRole('listitem')[at];
     // In the order of the list of rights once it is read, whatever order they were recorded in.
-    await waitFor(() => expect(right(1)).toHaveTextContent('Redemption Changes who is paid what'));
+    await waitFor(() =>
+      expect(right(1)).toHaveTextContent('Redemption · Changes who is paid what'),
+    );
     const items = within(list).getAllByRole('listitem');
-    expect(items[0]).toHaveTextContent('Redemption Nobody has said whether it changes');
-    expect(items[2]).toHaveTextContent('Board seat Does not change who is paid what');
+    expect(items[0]).toHaveTextContent('Redemption · Nobody has said whether it changes');
+    expect(items[2]).toHaveTextContent('Board seat · Does not change who is paid what');
     expect(items[2]).toHaveTextContent('The holders appoint one of five directors.');
     expect(items[2]).toHaveTextContent('Note: Side letter, section 2.');
     expect(
@@ -396,6 +398,30 @@ describe('Securities tab', () => {
       expect(within(form).queryByRole('combobox', { name: /Company/ })).not.toBeInTheDocument();
     });
 
+    it('still says what came of the first class once the tab is full of it', async () => {
+      const others: Record<string, unknown> = {
+        [DEAL_PATHS.detail]: dealDetailFixture(),
+        [SEC_PATH]: securitiesFixture({ classes: [] }),
+        [SALE_PATH]: saleFixture(),
+      };
+      mockBookApi({ others });
+      renderWithQuery(<SecuritiesTab />);
+      const empty = await screen.findByTestId('securities-empty');
+      const says = screen.getByTestId('record-status');
+      await userEvent.click(within(empty).getByRole('button', { name: 'Add class' }));
+      const form = await screen.findByRole('form', { name: 'Add security' }, TIMEOUT);
+      fireEvent.change(within(form).getByRole('textbox', { name: /^Class/ }), {
+        target: { value: 'Series B Preferred' },
+      });
+      await userEvent.click(within(form).getByRole('combobox', { name: /^Type/ }));
+      await userEvent.click(await screen.findByRole('option', { name: 'Preferred' }));
+      others[SEC_PATH] = securitiesFixture();
+      await userEvent.click(screen.getByRole('button', { name: 'Add security' }));
+      expect(await screen.findByTestId('securities-held', undefined, TIMEOUT)).toBeVisible();
+      expect(says).toBeVisible();
+      expect(says).toHaveTextContent(/^Security added: /);
+    });
+
     it('adds later terms of a class with its name and type settled, and opens what its type has', async () => {
       open();
       const [first] = await screen.findAllByTestId('securities-class');
@@ -423,15 +449,60 @@ describe('Securities tab', () => {
       expect(within(tiles).getByRole('group', { name: 'We receive' })).toHaveTextContent('$15.0M');
       expect(within(tiles).getByRole('group', { name: 'We paid' })).toHaveTextContent('$12.5M');
       expect(within(tiles).getByRole('group', { name: 'Multiple' })).toHaveTextContent('1.20x');
+      expect(
+        within(tiles).getByRole('group', { name: 'A share of common is paid' }),
+      ).toHaveTextContent('Once the claims ahead of it are met');
       const table = within(card).getByRole('table', { name: /class by class$/ });
+      // What a class and we receive stands first, so a phone shows it without a scroll.
+      expect(
+        within(table)
+          .getAllByRole('columnheader')
+          .map((th) => th.textContent),
+      ).toEqual(['Class', 'In all', 'Ours', 'Paid first', 'Of the rest', 'Per share']);
       expect(rowOf(table, /^Series B Preferred/)).toHaveTextContent(
-        'Series B PreferredConverts into common$0.0M$24.0M$24.0M$12.00$15.0M',
+        'Series B PreferredConverts into common$24.0M$15.0M$0.0M$24.0M$12.00',
       );
       expect(rowOf(table, /^All classes/)).toHaveTextContent('$60.0M$15.0M');
       const bends = within(card).getByRole('table', { name: 'Where the split changes' });
-      expect(bends).toHaveTextContent('$50.0MSeries B Preferred converts into common');
+      expect(bends).toHaveTextContent('$50.0MSeries B Preferred: worth more converted into common');
       expect(within(card).getByRole('figure', { name: /What we receive/ })).toBeInTheDocument();
+      // No class of this company earns a dividend or interest, so nothing is said of one.
+      expect(card).toHaveTextContent(/By the terms on record/);
+      expect(card).not.toHaveTextContent(/Unpaid dividends/);
       expect(requested(SALE_PATH)).toEqual([SALE_PATH]);
+    });
+
+    it('says to which day unpaid dividends run, where a class earns one', async () => {
+      show({
+        securities: {
+          classes: [COMMON, { ...SERIES_B, terms: { ...SERIES_B.terms!, dividendRate: '0.08' } }],
+        },
+      });
+      expect(await screen.findByText(/By the terms on record/)).toHaveTextContent(
+        'Unpaid dividends and interest run to Mar 31, 2025.',
+      );
+    });
+
+    it('says of a company with common alone that nothing comes before it, at any value', async () => {
+      const base = saleFixture();
+      const [start, , , end] = base.curve.points;
+      const [, common] = base.sale.waterfall!.classes;
+      show({
+        securities: { classes: [COMMON] },
+        sale: {
+          stack: base.stack.filter(({ role }) => role === 'residual'),
+          sale: { ...base.sale, waterfall: { ...base.sale.waterfall!, classes: [common!] } },
+          curve: { ...base.curve, points: [start!, end!] },
+        },
+      });
+      const tiles = await screen.findByTestId('sale-tiles');
+      expect(
+        within(tiles).getByRole('group', { name: 'A share of common is paid' }),
+      ).toHaveTextContent('No class is paid before it');
+      expect(screen.getByText('The split is the same at every equity value.')).toBeVisible();
+      expect(
+        screen.queryByRole('table', { name: 'Where the split changes' }),
+      ).not.toBeInTheDocument();
     });
 
     it('works out the value that is typed, once it is asked to', async () => {

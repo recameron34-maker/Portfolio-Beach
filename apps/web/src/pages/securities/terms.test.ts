@@ -134,6 +134,11 @@ describe('the terms of a class', () => {
       'Exercise price',
       'Expiry',
     ]);
+    // What common was first sold for settles nothing, so only one that is given is shown.
+    const common = (terms: Partial<SecurityTerms>) =>
+      labels(classOf({ securityType: SECURITY_TYPE.common, terms }));
+    expect(common({})).toEqual(['Terms from', 'Votes per share', 'Shares outstanding']);
+    expect(common({ originalIssuePrice: '2' })).toContain('Issue price');
     const other = classOf({ securityType: SECURITY_TYPE.other, terms: { seniorityRank: 3 } });
     expect(labels(other)).toEqual(['Terms from', 'Shares outstanding', 'Rank in a sale']);
     const note = classOf({
@@ -200,5 +205,8 @@ describe('the field a missing term is given in', () => {
     expect(gapWords('convertible')).toBe('whether it converts');
     expect(gapWords('convertsInto')).toBe('the class it converts into');
     expect(gapWords('sharesOutstanding')).toBe('the number of shares outstanding');
+    // "The votes per share is not on record" is no sentence.
+    expect(gapWords('votesPerShare')).toBe('how it votes');
+    expect(gapWords('antiDilution')).toBe('whether it is protected against dilution');
   });
 });

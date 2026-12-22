@@ -21,17 +21,20 @@ import { JumpLinks } from './parts.js';
 import '../securities/securities.css';
 import './deal.css';
 
+type OnSaid = (tone: 'good' | 'bad', words: string) => void;
+
 /** What we hold in one look: a sentence or two of each class of ours, then every class side by side. */
 function HeldCard({
   answer,
   investmentNumber,
   maySay,
+  onSaid,
 }: {
   answer: PositionSecurities;
   investmentNumber: string;
   maySay: boolean;
+  onSaid: OnSaid;
 }): ReactNode {
-  const log = useActionLog();
   const held = inOrder(answer.classes).filter(isHeld);
   return (
     <Card id="securities-held" testId="securities-held">
@@ -42,19 +45,18 @@ function HeldCard({
             kind="security"
             fixed={ofInvestment('security', investmentNumber)}
             label="Add class"
-            onSaid={log.record}
+            onSaid={onSaid}
           />
         }
       >
         What we hold
       </SectionHeader>
-      <RecordResult log={log} />
       {held.length === 0 ? (
         <p className="pb-deal-narrative">We hold none of the classes on record.</p>
       ) : (
         held.map((cls) => (
           <p key={cls.classId} className="pb-deal-narrative" data-testid="securities-lead">
-            {leadOf(cls, answer.classes).join(' ')}
+            {leadOf(cls, answer).join(' ')}
           </p>
         ))
       )}
@@ -69,15 +71,20 @@ function HeldCard({
         company={answer.company}
         classes={answer.classes}
         maySay={maySay}
-        onSaid={log.record}
+        onSaid={onSaid}
       />
     </Card>
   );
 }
 
 /** Before any class is recorded: what this tab will say, and the two ways to fill it. */
-function NoClass({ investmentNumber }: { investmentNumber: string }): ReactNode {
-  const log = useActionLog();
+function NoClass({
+  investmentNumber,
+  onSaid,
+}: {
+  investmentNumber: string;
+  onSaid: OnSaid;
+}): ReactNode {
   return (
     <Card testId="securities-empty">
       <SectionHeader
@@ -87,13 +94,12 @@ function NoClass({ investmentNumber }: { investmentNumber: string }): ReactNode 
             fixed={ofInvestment('security', investmentNumber)}
             label="Add class"
             primary
-            onSaid={log.record}
+            onSaid={onSaid}
           />
         }
       >
         Securities
       </SectionHeader>
-      <RecordResult log={log} />
       <EmptyState
         title="No class of shares or notes of this company is on record"
         detail="Once one is, this tab says what we hold, what it cost a share, what it entitles us to and what we would receive in a sale."
@@ -115,50 +121,64 @@ function Securities({
   const read = useQuery(classesQuery(detail.id, sold ?? undefined));
   // Nobody's word is taken in the demo, which keeps nobody's records.
   const maySay = useMay('enter') && canSayAllClasses(roles);
+  const log = useActionLog();
   if (read.isPending) return <PageSkeleton rows={6} />;
   if (read.data === undefined)
     return <UnavailableState error={read.error} subject="The classes of this company" card />;
   const answer = read.data;
   const { investmentNumber } = detail;
   const classes = inOrder(answer.classes);
-  if (classes.length === 0) return <NoClass investmentNumber={investmentNumber} />;
   return (
     <>
-      <JumpLinks
-        items={[
-          { id: 'securities-held', label: 'What we hold' },
-          { id: 'securities-terms', label: 'Terms and rights' },
-          ...(sold === null ? [{ id: 'securities-sale', label: 'In a sale' }] : []),
-        ]}
-      />
-      {sold === null ? null : (
-        <Notice>
-          This position was realized on {formatDate(sold)}. What is here is how it stood that day.
-        </Notice>
-      )}
-      <HeldCard answer={answer} investmentNumber={investmentNumber} maySay={maySay} />
-      <Card id="securities-terms" testId="securities-terms">
-        <SectionHeader aside={classes.length === 1 ? 'One class' : `${classes.length} classes`}>
-          Terms and rights
-        </SectionHeader>
-        {classes.map((cls) => (
-          <ClassDetails
-            key={cls.classId}
-            cls={cls}
+      {/* Above the empty tab and the full one alike: the first class turns one into the other. */}
+      <RecordResult log={log} />
+      {classes.length === 0 ? (
+        <NoClass investmentNumber={investmentNumber} onSaid={log.record} />
+      ) : (
+        <>
+          <JumpLinks
+            items={[
+              { id: 'securities-held', label: 'What we hold' },
+              { id: 'securities-terms', label: 'Terms and rights' },
+              ...(sold === null ? [{ id: 'securities-sale', label: 'In a sale' }] : []),
+            ]}
+          />
+          {sold === null ? null : (
+            <Notice>
+              This position was realized on {formatDate(sold)}. What is here is how it stood that
+              day.
+            </Notice>
+          )}
+          <HeldCard
             answer={answer}
             investmentNumber={investmentNumber}
-            startsOpen={classes.length === 1}
+            maySay={maySay}
+            onSaid={log.record}
           />
-        ))}
-      </Card>
-      {sold === null ? (
-        <SaleCard
-          investmentId={detail.id}
-          investmentNumber={investmentNumber}
-          classes={classes}
-          maySay={maySay}
-        />
-      ) : null}
+          <Card id="securities-terms" testId="securities-terms">
+            <SectionHeader aside={classes.length === 1 ? 'One class' : `${classes.length} classes`}>
+              Terms and rights
+            </SectionHeader>
+            {classes.map((cls) => (
+              <ClassDetails
+                key={cls.classId}
+                cls={cls}
+                answer={answer}
+                investmentNumber={investmentNumber}
+                startsOpen={classes.length === 1}
+              />
+            ))}
+          </Card>
+          {sold === null ? (
+            <SaleCard
+              investmentId={detail.id}
+              investmentNumber={investmentNumber}
+              classes={classes}
+              maySay={maySay}
+            />
+          ) : null}
+        </>
+      )}
     </>
   );
 }

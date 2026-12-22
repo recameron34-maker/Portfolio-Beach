@@ -49,9 +49,10 @@ export function ClassHistory({
           {classHistory(read.data, all).map((one) => (
             <li key={one.key}>
               <p>
-                <strong>{one.what}</strong>{' '}
+                <strong>{one.what}</strong>
                 <span className="pb-meta">
-                  Version {one.version}, {one.state.toLowerCase()}
+                  {' '}
+                  · Version {one.version}, {one.state.toLowerCase()}
                 </span>
               </p>
               <p>{one.who}</p>

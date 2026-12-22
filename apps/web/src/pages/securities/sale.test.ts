@@ -42,7 +42,7 @@ describe('who is paid what in a sale', () => {
         first: '$0.0M',
         rest: '$24.0M',
         payout: '$24.0M',
-        each: '$12.00',
+        each: { text: '$12.00' },
         ours: '$15.0M',
       },
       {
@@ -51,10 +51,46 @@ describe('who is paid what in a sale', () => {
         first: '$0.0M',
         rest: '$36.0M',
         payout: '$36.0M',
-        each: '$6.00',
+        each: { text: '$6.00' },
         ours: '$0.0M',
       },
     ]);
+  });
+
+  it('follows the order a sale pays them in, and puts a class no longer on record last', () => {
+    const { sale } = saleFixture();
+    const waterfall = sale.waterfall!;
+    const [preferred, common] = waterfall.classes;
+    const gone = { ...common!, classId: classId(9) };
+    const answer = saleFixture({
+      sale: { ...sale, waterfall: { ...waterfall, classes: [gone, common!, preferred!] } },
+    });
+    expect(saleRows(answer, [COMMON, SERIES_B]).map(({ name }) => name)).toEqual([
+      'Series B Preferred',
+      'Common',
+      'A class no longer on record',
+    ]);
+  });
+
+  it('says what one of them is paid: of a note its part of the face value, of a warrant by the warrant', () => {
+    const { sale } = saleFixture();
+    const waterfall = sale.waterfall!;
+    const [first] = waterfall.classes;
+    const each = (cls: typeof SERIES_B, perUnit: string) =>
+      saleRows(
+        saleFixture({
+          sale: { ...sale, waterfall: { ...waterfall, classes: [{ ...first!, perUnit }] } },
+        }),
+        [cls],
+      )[0]?.each;
+    const note = (originalIssuePrice: string) =>
+      classOf({ securityType: SECURITY_TYPE.loanNote, terms: { originalIssuePrice } });
+    expect(each(note('1'), '1.1141')).toEqual({ text: '111.41%', sub: 'of face value' });
+    expect(each(note('1000'), '1114.1')).toEqual({ text: '$1,114.10', sub: 'a note' });
+    expect(each(classOf({ securityType: SECURITY_TYPE.warrant }), '2.5')).toEqual({
+      text: '$2.50',
+      sub: 'a warrant',
+    });
   });
 
   it('has none while the sale has no figures', () => {
@@ -69,11 +105,11 @@ describe('who is paid what in a sale', () => {
     expect(of({})).toEqual({ value: '1.20x', hint: 'What we receive over what we paid' });
     expect(of({ multiple: null, multipleReason: 'cost_not_recorded' })).toEqual({
       value: MISSING,
-      hint: 'What our shares cost is not on record',
+      hint: 'What we paid is not on record',
     });
     expect(of({ multiple: null, multipleReason: 'no_cost' })).toEqual({
       value: MISSING,
-      hint: 'Our shares cost nothing',
+      hint: 'What we hold cost nothing',
     });
   });
 
@@ -102,41 +138,81 @@ describe('where the split of a sale changes', () => {
     expect(changeRows(saleFixture(), CLASSES)).toEqual([
       {
         value: '$20.0M',
-        words: 'Series B Preferred is paid in full. Common starts to be paid.',
+        words: 'Series B Preferred: paid in full. Common: paid from here on.',
         ours: '$12.5M',
       },
       {
         value: '$50.0M',
         words:
-          'Series B Preferred converts into common: above this it receives more that way. A share of common is paid $5.00 here.',
+          'Series B Preferred: worth more converted into common above this. A share of common is paid $5.00 here.',
         ours: '$12.5M',
       },
     ]);
   });
 
-  it('says when a warrant takes part and when a cap is reached', () => {
+  const at = (
+    changes: CapitalStructure['curve']['points'][number]['changes'],
+    classes = CLASSES,
+  ): string | undefined => {
     const base = saleFixture();
     const [start, whole] = base.curve.points;
-    const at = (changes: (typeof base.curve.points)[number]['changes']) =>
-      changeRows(
-        saleFixture({
-          curve: { ...base.curve, points: [start!, { ...whole!, price: '5', changes }] },
-        }),
-        CLASSES,
-      )[0]?.words;
-    expect(at([{ code: 'takes_above', classId: classId(1), rank: null }])).toBe(
-      'Series B Preferred starts to gain: a share of common is paid $5.00 here.',
+    return changeRows(
+      saleFixture({
+        curve: { ...base.curve, points: [start!, { ...whole!, price: '5', changes }] },
+      }),
+      classes,
+    )[0]?.words;
+  };
+
+  it('says when a warrant takes part and when a cap is reached', () => {
+    const over = (securityType: string) =>
+      at(
+        [{ code: 'takes_above', classId: classId(5), rank: null }],
+        [...CLASSES, classOf({ n: 5, shortName: 'Class P', securityType })],
+      );
+    expect(over(SECURITY_TYPE.warrant)).toBe(
+      'Class P: worth exercising above this. A share of common is paid $5.00 here.',
+    );
+    expect(over(SECURITY_TYPE.option)).toBe(over(SECURITY_TYPE.warrant));
+    expect(over(SECURITY_TYPE.profitsInterest)).toBe(
+      'Class P: takes part above this. A share of common is paid $5.00 here.',
     );
     expect(at([{ code: 'cap_reached', classId: classId(1), rank: null }])).toBe(
-      'Series B Preferred reaches its cap.',
+      'Series B Preferred: the cap is reached.',
     );
+  });
+
+  it('says of notes that they are repaid', () => {
+    const notes = classOf({
+      n: 1,
+      shortName: 'Loan Notes',
+      securityType: SECURITY_TYPE.loanNote,
+    });
+    expect(at([{ code: 'rank_whole', classId: null, rank: 1 }], [notes, COMMON])).toBe(
+      'Loan Notes: repaid in full.',
+    );
+  });
+
+  it('has no row for a company that is worth nothing: nobody is paid there', () => {
+    const base = saleFixture();
+    const [start, , , end] = base.curve.points;
+    const changes = [
+      { code: 'start' as const, classId: null, rank: null },
+      { code: 'residual_starts' as const, classId: null, rank: null },
+    ];
+    expect(
+      changeRows(
+        saleFixture({ curve: { ...base.curve, points: [{ ...start!, changes }, end!] } }),
+        CLASSES,
+      ),
+    ).toEqual([]);
   });
 });
 
 describe('the line of what we receive', () => {
   it('goes through every point of the curve and the sale itself, in order of value', () => {
     expect(payoffLine(saleFixture())).toEqual({
-      x: ['$0.0M', '$20.0M', '$50.0M', '$60.0M', '$62.5M'],
+      x: ['$0', '$20.0M', '$50.0M', '$60.0M', '$62.5M'],
       at: [0, 20000000, 50000000, 60000000, 62500000],
       values: [0, 12500000, 12500000, 15000000, 15625000],
       sale: 3,

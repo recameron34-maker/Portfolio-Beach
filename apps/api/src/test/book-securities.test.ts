@@ -486,6 +486,14 @@ describe('a class of shares', () => {
     expect(effectsOf((await ops.read([first, second])).rows)).toEqual(['unchanged', 'unchanged']);
   });
 
+  it('says the ratio its terms state also while no common is on record, and names that class as what is missing', async () => {
+    const path = `investments/${await positionOf('SC-002')}/securities?asOf=2022-12-31`;
+    const [cls] = positionSecurities.parse((await read('ops.one', path)).body).classes;
+    expect(cls?.terms).toMatchObject({ convertible: true, underlyingClassId: null });
+    expect(cls?.conversion).toMatchObject({ stated: '1:1', words: null, perUnit: null });
+    expect(cls?.conversion?.missing.flatMap(({ terms }) => terms)).toContain('underlyingClassId');
+  });
+
   it('has a row for a day before those on record beside them, and the shares are not counted twice', async () => {
     const before = security(ROWAN, 'Series A Preferred', {
       ...PREFERRED,

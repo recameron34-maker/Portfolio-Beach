@@ -1,13 +1,17 @@
 import type { CapitalStructure, SecurityHolding } from '@pb/contracts';
+import { SECURITY_TYPE } from '@pb/validation';
 import {
   formatDate,
   formatMoic,
   formatMoneyM,
+  formatPct,
   formatPerShare,
   joinList,
   MISSING,
 } from '../../lib/format.js';
-import { fieldOfTerm, gapWords, isNote } from './terms.js';
+import { fieldOfTerm, gapWords, isByAmount, isNote, isNothing } from './terms.js';
+import { inOrder, oneOf } from './words.js';
+import type { Cell } from './words.js';
 
 /*
  * What a sale of the company brings, in words and as a line (docs/04, decision 0041 D21; the
@@ -32,27 +36,46 @@ export interface SaleRow {
   first: string;
   rest: string;
   payout: string;
-  each: string;
+  /** What one of the class is paid; of a note counted in dollars, the part of its face value. */
+  each: Cell;
   ours: string;
 }
 
-/** Each class at the value of the sale; none while the sale cannot be worked out. */
-export function saleRows({ sale }: CapitalStructure, classes: Classes): SaleRow[] {
-  return (sale.waterfall?.classes ?? []).map((row) => ({
-    classId: row.classId,
-    name: nameOf(classes, row.classId),
-    ...(row.converted ? { note: 'Converts into common' } : {}),
-    first: formatMoneyM(row.claimPaid),
-    rest: formatMoneyM(row.shared),
-    payout: formatMoneyM(row.payout),
-    each: formatPerShare(row.perUnit),
-    ours: formatMoneyM(row.ourPayout),
-  }));
+function eachCell(perUnit: string, cls: SecurityHolding | undefined): Cell {
+  if (cls === undefined) return { text: formatPerShare(perUnit) };
+  if (isByAmount(cls)) return { text: formatPct(perUnit, 2), sub: 'of face value' };
+  const one = oneOf(cls);
+  return { text: formatPerShare(perUnit), ...(one === 'a share' ? {} : { sub: one }) };
 }
 
+/** Each class at the value of the sale, as it is paid; none while the sale cannot be worked out. */
+export function saleRows({ sale }: CapitalStructure, classes: Classes): SaleRow[] {
+  const known = inOrder(classes);
+  const paid = sale.waterfall?.classes ?? [];
+  const place = (id: string): number => {
+    const at = known.findIndex(({ classId }) => classId === id);
+    return at === -1 ? known.length : at;
+  };
+  return [...paid]
+    .sort((a, b) => place(a.classId) - place(b.classId))
+    .map((row) => ({
+      classId: row.classId,
+      name: nameOf(classes, row.classId),
+      ...(row.converted ? { note: 'Converts into common' } : {}),
+      first: formatMoneyM(row.claimPaid),
+      rest: formatMoneyM(row.shared),
+      payout: formatMoneyM(row.payout),
+      each: eachCell(row.perUnit, known[place(row.classId)]),
+      ours: formatMoneyM(row.ourPayout),
+    }));
+}
+
+/** What we paid, where the record does not say. */
+export const NOT_PAID = 'What we paid is not on record';
+
 const NO_MULTIPLE = {
-  no_cost: 'Our shares cost nothing',
-  cost_not_recorded: 'What our shares cost is not on record',
+  no_cost: 'What we hold cost nothing',
+  cost_not_recorded: NOT_PAID,
   no_vehicle_share: 'Our share of the vehicle that holds them is not on record',
 } as const;
 
@@ -78,33 +101,38 @@ export function startWords({ sale, reported, mark }: CapitalStructure): string |
 
 /* ---- Where the split changes ---- */
 
+/** What changes at a point. A class is named before a colon, since a name may be one or many. */
 function changeWords(
   { code, classId, rank }: Change,
   { price }: Point,
   { stack }: CapitalStructure,
   classes: Classes,
 ): string | null {
+  const find = (id: string | null): SecurityHolding | undefined =>
+    classes.find((cls) => cls.classId === id);
   const name = nameOf(classes, classId);
-  const here = `a share of common is paid ${formatPerShare(price)} here`;
+  const here = `A share of common is paid ${formatPerShare(price)} here.`;
   switch (code) {
     case 'rank_whole': {
       const paid = stack.filter((cls) => cls.role === 'claim' && cls.rank === rank);
-      const names = joinList(paid.map((cls) => nameOf(classes, cls.classId)));
-      const areNotes = paid.every((one) =>
-        classes.some((cls) => cls.classId === one.classId && isNote(cls)),
-      );
-      return `${names} ${paid.length === 1 ? 'is' : 'are'} ${areNotes ? 'repaid' : 'paid'} in full.`;
+      const areNotes = paid.every((one) => {
+        const cls = find(one.classId);
+        return cls !== undefined && isNote(cls);
+      });
+      return `${joinList(paid.map((cls) => nameOf(classes, cls.classId)))}: ${areNotes ? 'repaid' : 'paid'} in full.`;
     }
     case 'residual_starts': {
       const rest = stack.filter((cls) => cls.role === 'residual');
-      return `${joinList(rest.map((cls) => nameOf(classes, cls.classId)))} ${rest.length === 1 ? 'starts' : 'start'} to be paid.`;
+      return `${joinList(rest.map((cls) => nameOf(classes, cls.classId)))}: paid from here on.`;
     }
     case 'takes_above':
-      return `${name} starts to gain: ${here}.`;
+      return find(classId)?.securityType === SECURITY_TYPE.profitsInterest
+        ? `${name}: takes part above this. ${here}`
+        : `${name}: worth exercising above this. ${here}`;
     case 'cap_reached':
-      return `${name} reaches its cap.`;
+      return `${name}: the cap is reached.`;
     case 'converts_above':
-      return `${name} converts into common: above this it receives more that way. A${here.slice(1)}.`;
+      return `${name}: worth more converted into common above this. ${here}`;
     case 'start':
     case 'end':
       return null;
@@ -120,6 +148,8 @@ export interface ChangeRow {
 /** The equity values at which the split changes, each with what changes and what we receive there. */
 export function changeRows(answer: CapitalStructure, classes: Classes): ChangeRow[] {
   return answer.curve.points.flatMap((point) => {
+    // A company worth nothing pays nobody: what starts there is so at every value.
+    if (isNothing(point.value)) return [];
     const words = point.changes
       .map((change) => changeWords(change, point, answer, classes))
       .filter((said) => said !== null);
@@ -159,7 +189,7 @@ export function payoffLine({ curve, sale }: CapitalStructure): PayoffLine | null
   points.sort((a, b) => Number(a.value) - Number(b.value));
   const found = points.findIndex((point) => Number(point.value) === Number(asked));
   return {
-    x: points.map((point) => formatMoneyM(point.value)),
+    x: points.map(({ value }) => (isNothing(value) ? '$0' : formatMoneyM(value))),
     at: points.map((point) => Number(point.value)),
     values: points.map(({ ourPayout }) => (ourPayout === null ? null : Number(ourPayout))),
     sale: answered ? found : null,

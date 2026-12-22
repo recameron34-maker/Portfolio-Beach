@@ -81,6 +81,23 @@ function common(cls: SecurityHolding, all: readonly SecurityHolding[]): string {
   return commons.length > 1 && into !== undefined ? into.shortName : 'common';
 }
 
+/* ---- What one of them is called ---- */
+
+type OfType = Pick<SecurityHolding, 'securityType'>;
+
+const ONE: Readonly<Record<string, string>> = {
+  [SECURITY_TYPE.warrant]: 'a warrant',
+  [SECURITY_TYPE.option]: 'an option',
+  [SECURITY_TYPE.profitsInterest]: 'a unit',
+};
+
+/** One of a class, as a figure for each is told: "a share", "a note", "a warrant". */
+export const oneOf = (cls: OfType): string =>
+  isNote(cls) ? 'a note' : (ONE[cls.securityType] ?? 'a share');
+
+/** What a price was paid for: "a share", and "each" for what is no share. */
+const priceOf = (cls: OfType): string => (oneOf(cls) === 'a share' ? 'a share' : 'each');
+
 /* ---- What we hold ---- */
 
 function holdingSentence(cls: SecurityHolding): string {
@@ -95,7 +112,7 @@ function holdingSentence(cls: SecurityHolding): string {
   if (isNothing(cost)) return `We hold ${held}, which cost nothing.`;
   const average = purchases.length > 1 ? ' on average' : '';
   const paid = !isByAmount(cls)
-    ? `${formatPerShare(averageCost)} ${isNote(cls) ? 'each' : 'a share'}`
+    ? `${formatPerShare(averageCost)} ${priceOf(cls)}`
     : D(averageCost).eq(1)
       ? 'face value'
       : `${formatPct(averageCost, 2)} of face value`;
@@ -286,7 +303,7 @@ const paidIn = (one: boolean): Readonly<Record<string, string>> => ({
   [ON_ELECTION]: ', in cash or in kind as chosen each time',
 });
 
-function earnsOf(cls: SecurityHolding): Said {
+function earnsOf(cls: SecurityHolding, asOf: string): Said {
   if (!CLAIM_TYPES.includes(cls.securityType)) return { text: '', gaps: [] };
   const rate = cls.terms?.dividendRate ?? null;
   const one = isNote(cls);
@@ -294,25 +311,31 @@ function earnsOf(cls: SecurityHolding): Said {
   if (isNothing(rate)) return { text: '', gaps: [] };
   const form = cls.terms?.dividendForm ?? null;
   const owed = cls.preference?.perShare ?? null;
-  const today =
-    owed === null || !isSomething(cls.preference?.accrued)
-      ? ''
-      : form === 'dividend_form.pik_accrete'
-        ? `: ${formatPerShare(owed)} a share today`
-        : `. With what has built up they are owed ${formatPerShare(owed)} a share today`;
+  const then = `${formatPerShare(owed)} a share on ${formatDate(asOf)}`;
+  const builtUp = !isSomething(cls.preference?.accrued)
+    ? ''
+    : form === 'dividend_form.pik_accrete'
+      ? `: ${then}`
+      : `. With what has built up they are owed ${then}`;
   const paid = form === null ? '' : (paidIn(one)[form] ?? '');
   return {
-    text: `${one ? 'It earns' : 'They earn'} ${formatPct(rate, 2)} a year${paid}${today}.`,
+    text: `${one ? 'It earns' : 'They earn'} ${formatPct(rate, 2)} a year${paid}${builtUp}.`,
     gaps: form === null ? [`how the ${one ? 'interest' : 'dividend'} is paid`] : [],
   };
 }
 
+/** Of a class whose first terms start after the day looked at. */
+export const notYetWords = (asOf: string): string =>
+  `Its terms start after ${formatDate(asOf)}, so none of them counts yet.`;
+
 /** What we hold of a class and what it gives us, sentence by sentence; what is not on record last. */
-export function leadOf(cls: SecurityHolding, all: readonly SecurityHolding[]): string[] {
+export function leadOf(
+  cls: SecurityHolding,
+  { asOf, classes }: Pick<PositionSecurities, 'asOf' | 'classes'>,
+): string[] {
   const held = holdingSentence(cls);
-  if (cls.terms === null)
-    return [held, 'Its terms start later than today, so none of them counts yet.'];
-  const parts = [saleOf(cls, all), earnsOf(cls)];
+  if (cls.terms === null) return [held, notYetWords(asOf)];
+  const parts = [saleOf(cls, classes), earnsOf(cls, asOf)];
   const gaps = parts.flatMap((part) => part.gaps);
   return [
     held,
@@ -330,7 +353,7 @@ const VIA_VEHICLE = 'held_via.vehicle';
 const priceWords = (cls: SecurityHolding, each: string): string =>
   isByAmount(cls)
     ? `${formatPct(each, 2)} of face value`
-    : `${formatPerShare(each)} ${isNote(cls) ? 'each' : 'a share'}`;
+    : `${formatPerShare(each)} ${priceOf(cls)}`;
 
 /** One change to what we hold of a class: "Bought 1,250,000 for $12,500,000, $10.00 a share." */
 export function movementWords(moved: HoldingMovementRead, cls: SecurityHolding): string {
@@ -344,14 +367,20 @@ export function movementWords(moved: HoldingMovementRead, cls: SecurityHolding):
   return `Bought ${count} for ${formatWholeDollars(moved.cost)}${each === null ? '' : `, ${priceWords(cls, each)}`}${via}.`;
 }
 
-/** What a share of ours is worth at the latest approved value, or why it is not known; null for none of ours. */
+/** What one of ours is worth at the latest approved value, or why it is not known; null for none of ours. */
 export function worthWords(cls: SecurityHolding, answer: PositionSecurities): string | null {
   if (!isHeld(cls)) return null;
-  if (cls.valuePerShare === null)
-    return `What a share is worth is not known. ${whyNot(cls.valueReason, cls.valueMissing, answer)}`;
-  const { valueToCost, value } = cls;
-  const over = valueToCost === null ? '' : `, ${formatMoic(valueToCost)} what they cost`;
-  return `At the approved value as of ${formatDate(answer.mark.periodEnd)} a share is worth ${formatPerShare(cls.valuePerShare)} and ours ${formatMoneyM(value)} in all${over}.`;
+  const { valuePerShare: each, valueToCost } = cls;
+  if (each === null)
+    return `What ${oneOf(cls)} is worth is not known. ${whyNot(cls.valueReason, cls.valueMissing, answer)}`;
+  const whole = isByAmount(cls);
+  const value = formatMoneyM(cls.value);
+  const worth = whole
+    ? `ours is worth ${formatPct(each, 2)} of its face value, ${value}`
+    : `${oneOf(cls)} is worth ${formatPerShare(each)} and ours ${value}`;
+  const over =
+    valueToCost === null ? '' : `, ${formatMoic(valueToCost)} what ${whole ? 'it' : 'they'} cost`;
+  return `At the approved value as of ${formatDate(answer.mark.periodEnd)} ${worth} in all${over}.`;
 }
 
 /** Whether any of a class is ours. */
@@ -405,7 +434,7 @@ function lackingWords(missing: readonly RecordLackingRead[], answer: Answer): st
 }
 
 const NONE_HELD = 'We hold none of this class.';
-const NO_COST_GIVEN = 'What these shares cost is not on record.';
+const NO_COST_GIVEN = 'What we paid is not on record.';
 const NO_VEHICLE_SHARE = 'Our share of the vehicle that holds them is not on record.';
 
 const REASON_WORDS: Readonly<Record<string, string>> = {
@@ -554,14 +583,39 @@ function conversionCell(cls: SecurityHolding, answer: Answer): Cell {
 }
 
 /** Ownership to one decimal, and to two below one percent, where one would show next to nothing. */
-export const ownershipText = (part: string): string =>
+const ownershipText = (part: string): string =>
   formatPct(part, isSomething(part) && D(part).abs().lt('0.01') ? 2 : 1);
+
+/** What is exercised over another class, or shares in gains alone, by the many of it. */
+const OVER_A_CLASS: Readonly<Record<string, { many: string; adds: string }>> = {
+  [SECURITY_TYPE.warrant]: { many: 'warrants', adds: 'until exercised' },
+  [SECURITY_TYPE.option]: { many: 'options', adds: 'until exercised' },
+  [SECURITY_TYPE.profitsInterest]: { many: 'profits interests', adds: 'not counted' },
+};
+
+/** Our part of the company as converted, and what of ours that leaves out (docs/08, rule 15.6). */
+export function ownedCell(
+  answer: Pick<PositionSecurities, 'classes' | 'company' | 'ownership'>,
+): Cell {
+  const { asConverted, missing, notModeled } = answer.ownership;
+  if (asConverted.ownership === null)
+    return gap(whyNot(asConverted.reason, missing, answer, notModeled));
+  const left = answer.classes
+    .filter(isHeld)
+    .map((cls) => OVER_A_CLASS[cls.securityType]?.many)
+    .filter((many) => many !== undefined);
+  return {
+    text: ownershipText(asConverted.ownership),
+    ...(left.length === 0 ? {} : { sub: `without our ${joinList([...new Set(left)])}` }),
+  };
+}
 
 /** One class as a row of the table: every figure on the day, or why there is none. */
 export function classRow(cls: SecurityHolding, answer: PositionSecurities): ClassRow {
   const { ownership } = answer;
   const uncounted = unsaidWords('sharesOutstanding');
   const part = cls.ownership?.part ?? null;
+  const adds = isHeld(cls) ? OVER_A_CLASS[cls.securityType]?.adds : undefined;
   return {
     classId: cls.classId,
     name: cls.shortName,
@@ -580,7 +634,7 @@ export function classRow(cls: SecurityHolding, answer: PositionSecurities): Clas
         : gap(cls.count === null ? uncounted : 'No shares of this class are outstanding.'),
     ownership:
       part !== null
-        ? { text: ownershipText(part) }
+        ? { text: ownershipText(part), ...(adds === undefined ? {} : { sub: adds }) }
         : gap(
             cls.count === null
               ? uncounted

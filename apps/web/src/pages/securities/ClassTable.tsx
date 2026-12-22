@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import type { PositionSecurities } from '@pb/contracts';
 import { ReasonCell, TableWrap } from '../../components/ui.js';
-import { MISSING } from '../../lib/format.js';
-import { classRow, inOrder, ownershipText, whyNot } from './words.js';
+import { classRow, inOrder, ownedCell } from './words.js';
 
 const TITLE = 'Classes of the company';
 
@@ -24,10 +23,9 @@ const COLUMNS = [
  */
 export function ClassTable({ answer }: { answer: PositionSecurities }): ReactNode {
   const rows = inOrder(answer.classes).map((cls) => classRow(cls, answer));
-  const { asConverted, missing, notModeled } = answer.ownership;
   return (
     <TableWrap label={TITLE}>
-      <table className="pb-table pb-deal-dense pb-deal-totals" aria-label={TITLE}>
+      <table className="pb-table pb-deal-totals pb-sec-table" aria-label={TITLE}>
         <thead>
           <tr>
             <th scope="col">Class</th>
@@ -56,14 +54,7 @@ export function ClassTable({ answer }: { answer: PositionSecurities }): ReactNod
             <tr>
               <th scope="row">All we hold</th>
               <td colSpan={COLUMNS.length - 1} />
-              {asConverted.ownership === null ? (
-                <ReasonCell
-                  text={MISSING}
-                  why={whyNot(asConverted.reason, missing, answer, notModeled)}
-                />
-              ) : (
-                <ReasonCell text={ownershipText(asConverted.ownership)} />
-              )}
+              <ReasonCell {...ownedCell(answer)} />
             </tr>
           </tfoot>
         ) : null}

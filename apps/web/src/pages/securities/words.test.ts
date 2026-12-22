@@ -10,6 +10,7 @@ import {
   COMMON,
   movementOf,
   rightOf,
+  SEC_AS_OF,
   securitiesFixture,
   SERIES_B,
 } from './securities.fixtures.js';
@@ -20,6 +21,7 @@ import {
   inOrder,
   leadOf,
   movementWords,
+  ownedCell,
   whyNot,
   worthWords,
 } from './words.js';
@@ -42,8 +44,14 @@ const seriesB = (terms: Partial<SecurityTerms>) => ({
   terms: { ...SERIES_B.terms!, ...terms },
 });
 
-const say = (cls: typeof SERIES_B, beside: readonly (typeof SERIES_B)[] = [COMMON]): string =>
-  leadOf(cls, [cls, ...beside]).join(' ');
+/** The sentences of a class among those beside it, on the day of the fixture. */
+const lead = (
+  cls: typeof SERIES_B,
+  beside: readonly (typeof SERIES_B)[] = [COMMON],
+): readonly string[] => leadOf(cls, { asOf: SEC_AS_OF, classes: [cls, ...beside] });
+
+const say = (cls: typeof SERIES_B, beside?: readonly (typeof SERIES_B)[]): string =>
+  lead(cls, beside).join(' ');
 
 describe('the fixtures of this page', () => {
   it('are what the API may answer', () => {
@@ -61,7 +69,7 @@ describe('what we hold, in one look', () => {
 
   it('says so when several purchases make up the cost, and when it is not known or nothing', () => {
     const said = (cost: Partial<(typeof SERIES_B)['cost']>) =>
-      leadOf({ ...SERIES_B, cost: { ...SERIES_B.cost, ...cost } }, [SERIES_B, COMMON])[0];
+      lead({ ...SERIES_B, cost: { ...SERIES_B.cost, ...cost } })[0];
     expect(said(boughtAt('1250000', '12500000', '9.0909090909', { times: 2 }))).toBe(
       'We hold 1,250,000 Series B Preferred, bought at $9.0909 a share on average.',
     );
@@ -106,7 +114,7 @@ describe('what we hold, in one look', () => {
     );
   });
 
-  it('says what a dividend adds, and what they are owed with it today', () => {
+  it('says what a dividend adds, and what they are owed with it on the day', () => {
     const accruing = {
       ...seriesB({
         dividendRate: '0.08000000',
@@ -122,11 +130,18 @@ describe('what we hold, in one look', () => {
       },
     };
     expect(say(accruing)).toContain('1.0x of the issue price and unpaid dividends, or convert');
-    expect(leadOf(accruing, [accruing, COMMON]).at(-1)).toBe(
-      'They earn 8.00% a year, added to what they are owed (PIK): $12.36 a share today.',
+    expect(lead(accruing).at(-1)).toBe(
+      'They earn 8.00% a year, added to what they are owed (PIK): $12.36 a share on Mar 31, 2025.',
+    );
+    const built = {
+      ...accruing,
+      terms: { ...accruing.terms, dividendForm: 'dividend_form.cash' },
+    };
+    expect(lead(built).at(-1)).toBe(
+      'They earn 8.00% a year, paid in cash. With what has built up they are owed $12.36 a share on Mar 31, 2025.',
     );
     const form = (dividendForm: string | null) =>
-      leadOf(seriesB({ dividendRate: '0.08000000', dividendForm }), [SERIES_B, COMMON])[2];
+      lead(seriesB({ dividendRate: '0.08000000', dividendForm }))[2];
     expect(form('dividend_form.cash')).toBe('They earn 8.00% a year, paid in cash.');
     expect(form('dividend_form.pik_shares')).toBe(
       'They earn 8.00% a year, paid in more of the same shares (PIK).',
@@ -135,6 +150,13 @@ describe('what we hold, in one look', () => {
       'They earn 8.00% a year, in cash or in kind as chosen each time.',
     );
     expect(form(null)).toBe('They earn 8.00% a year.');
+  });
+
+  it('says so when the terms of a class start after the day', () => {
+    expect(lead({ ...SERIES_B, terms: null, versionId: null })).toEqual([
+      'We hold 1,250,000 Series B Preferred, bought at $10.00 a share.',
+      'Its terms start after Mar 31, 2025, so none of them counts yet.',
+    ]);
   });
 
   it('leaves out what nobody gave, and names it', () => {
@@ -168,6 +190,26 @@ describe('what we hold, in one look', () => {
     expect(
       say(seriesB({ participation: 'participation.capped', participationCapMultiple: '3' })),
     ).toContain('Not on record: what the cap counts.');
+  });
+
+  it('says the ratio also while the common it converts into is not on record', () => {
+    const alone = {
+      ...seriesB({ conversionPrice: null, underlyingClassId: null }),
+      conversion: {
+        perUnit: null,
+        words: null,
+        stated: '2:1',
+        reason: 'term_missing' as const,
+        missing: [
+          { record: 'class' as const, key: classId(1), terms: ['underlyingClassId' as const] },
+        ],
+      },
+    };
+    expect(say(alone, [])).toContain('or convert into common at 2:1.');
+    expect(say(alone, [])).not.toContain('Not on record');
+    expect(classRow(alone, securitiesFixture({ classes: [alone] })).conversion).toEqual({
+      text: '2:1',
+    });
   });
 
   it('says of common what is paid before it', () => {
@@ -209,14 +251,14 @@ describe('what we hold, in one look', () => {
         'It earns 10.00% a year, added to what is owed (PIK).',
     );
     const below = { ...note, cost: boughtAt('5000000', '4900000', '0.98') };
-    expect(leadOf(below, [below])[0]).toContain('bought at 98.00% of face value.');
+    expect(lead(below)[0]).toContain('bought at 98.00% of face value.');
     const byTheNote = {
       ...note,
       holding: { ...note.holding, held: '5000' },
       terms: { ...note.terms!, originalIssuePrice: '1000.0000000000' },
       cost: boughtAt('5000', '4900000', '980'),
     };
-    expect(leadOf(byTheNote, [byTheNote])[0]).toBe(
+    expect(lead(byTheNote)[0]).toBe(
       'We hold 5,000 Shareholder Loan Note of $1,000.00 each, bought at $980.00 each.',
     );
     const converts = {
@@ -246,6 +288,9 @@ describe('what we hold, in one look', () => {
       'We hold 50,000 Common Warrants, which cost nothing. ' +
         'Each buys one share of Common at $5.00, until Jun 30, 2030. ' +
         'In a sale it is worth what a share of common is paid above that price.',
+    );
+    expect(lead({ ...warrant, cost: boughtAt('50000', '121230', '2.4246') })[0]).toBe(
+      'We hold 50,000 Common Warrants, bought at $2.4246 each.',
     );
     const bare = {
       ...warrant,
@@ -367,7 +412,7 @@ describe('a row of the table of classes', () => {
       text: MISSING,
       why: 'Whether it converts is not on record.',
     });
-    expect(row.cost).toEqual({ text: MISSING, why: 'What these shares cost is not on record.' });
+    expect(row.cost).toEqual({ text: MISSING, why: 'What we paid is not on record.' });
     expect(row.ourPart).toEqual({
       text: MISSING,
       why: 'The number of shares outstanding is not on record.',
@@ -410,6 +455,60 @@ describe('a row of the table of classes', () => {
     expect(classRow(warrant, answer).conversion).toEqual({
       text: '$5.00',
       sub: 'exercise price',
+    });
+  });
+});
+
+describe('our ownership as converted', () => {
+  const over = (n: number, securityType: string, held = '50000') =>
+    classOf({
+      n,
+      held,
+      securityType,
+      count: { outstanding: '100000', countedOn: '2022-03-31' },
+      ownership: {
+        outstanding: '100000',
+        ratio: '0',
+        asConverted: '0',
+        fullyDiluted: '100000',
+        ours: held,
+        part: '0',
+      },
+    });
+
+  it('says of ours over another class why they add nothing yet', () => {
+    const answer = securitiesFixture();
+    const owned = (cls: typeof SERIES_B) => classRow(cls, answer).ownership;
+    expect(owned(over(5, SECURITY_TYPE.warrant))).toEqual({ text: '0.0%', sub: 'until exercised' });
+    expect(owned(over(5, SECURITY_TYPE.option))).toEqual({ text: '0.0%', sub: 'until exercised' });
+    expect(owned(over(5, SECURITY_TYPE.profitsInterest))).toEqual({
+      text: '0.0%',
+      sub: 'not counted',
+    });
+    // None of these is ours, so there is nothing to explain.
+    expect(owned(over(5, SECURITY_TYPE.warrant, '0'))).toEqual({ text: '0.0%' });
+  });
+
+  it('says beside the whole what of ours it leaves out', () => {
+    const base = securitiesFixture();
+    expect(ownedCell(base)).toEqual({ text: '25.0%' });
+    const held = (...types: string[]) =>
+      ownedCell({ ...base, classes: [...base.classes, ...types.map((t, i) => over(5 + i, t))] });
+    expect(held(SECURITY_TYPE.warrant)).toEqual({ text: '25.0%', sub: 'without our warrants' });
+    expect(held(SECURITY_TYPE.warrant, SECURITY_TYPE.warrant, SECURITY_TYPE.option)).toEqual({
+      text: '25.0%',
+      sub: 'without our warrants and options',
+    });
+    const none = { total: null, ours: null, ownership: null, reason: 'stack_incomplete' as const };
+    expect(
+      ownedCell({
+        ...base,
+        company: { ...base.company, complete: false, said: null },
+        ownership: { ...base.ownership, asConverted: none },
+      }),
+    ).toEqual({
+      text: MISSING,
+      why: 'Nobody has said yet that these are all the classes of the company.',
     });
   });
 });
@@ -543,6 +642,26 @@ describe('what a share is worth at the value on record', () => {
     );
     expect(at({ valuePerShare: '12', value: '15000000', valueReason: null })).toBe(
       'At the approved value as of Dec 31, 2024 a share is worth $12.00 and ours $15.0M in all.',
+    );
+  });
+
+  it('says it of a note by its face value or by the note, and of a warrant by the warrant', () => {
+    const worth = { valueReason: null, value: '19400000', valueToCost: '1.11' };
+    const note = (originalIssuePrice: string): Partial<typeof SERIES_B> => ({
+      ...worth,
+      securityType: SECURITY_TYPE.loanNote,
+      terms: { ...SERIES_B.terms!, originalIssuePrice },
+    });
+    expect(at({ ...note('1'), valuePerShare: '1.1141' })).toBe(
+      'At the approved value as of Dec 31, 2024 ours is worth 111.41% of its face value, $19.4M in all, 1.11x what it cost.',
+    );
+    expect(at({ ...note('1000'), valuePerShare: '1114.1' })).toBe(
+      'At the approved value as of Dec 31, 2024 a note is worth $1,114.10 and ours $19.4M in all, 1.11x what they cost.',
+    );
+    const warrant = { ...worth, securityType: SECURITY_TYPE.warrant, valuePerShare: '2.5' };
+    expect(at(warrant)).toContain('a warrant is worth $2.50 and ours $19.4M in all');
+    expect(at({ ...warrant, valuePerShare: null, valueReason: 'no_locked_mark' })).toBe(
+      'What a warrant is worth is not known. No approved value is on record.',
     );
   });
 

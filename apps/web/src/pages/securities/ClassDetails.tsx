@@ -12,7 +12,7 @@ import { ClassHistory } from './ClassHistory.js';
 import { SourceLine } from './SourceLine.js';
 import { gapWords, termGroups } from './terms.js';
 import type { TermRow } from './terms.js';
-import { movementWords, unsaidWords, worthWords } from './words.js';
+import { movementWords, notYetWords, unsaidWords, worthWords } from './words.js';
 
 type OnSaid = (tone: 'good' | 'bad', words: string) => void;
 
@@ -100,8 +100,8 @@ function Rights({
             <li key={right.id} className="pb-sec-right">
               <div>
                 <p>
-                  <strong title={words.says(right.rightType)}>{labelOf(right.rightType)}</strong>{' '}
-                  <span className="pb-meta">{effectWords(right)}</span>
+                  <strong title={words.says(right.rightType)}>{labelOf(right.rightType)}</strong>
+                  <span className="pb-meta"> · {effectWords(right)}</span>
                 </p>
                 <p className="pb-sec-text">{right.summary}</p>
                 <SourceLine source={right.source} note={right.note} />
@@ -183,7 +183,8 @@ export function ClassDetails({
       data-testid="securities-class"
     >
       <summary>
-        {cls.shortName} <span className="pb-meta">{labelOf(cls.securityType)}</span>
+        {cls.shortName}
+        <span className="pb-meta"> · {labelOf(cls.securityType)}</span>
       </summary>
       <div className="pb-sec-class-body">
         <div className="pb-actions">
@@ -209,9 +210,7 @@ export function ClassDetails({
           />
         </div>
         <RecordResult log={log} />
-        {cls.terms === null ? (
-          <p className="pb-meta">Its terms start later than today, so none of them counts yet.</p>
-        ) : null}
+        {cls.terms === null ? <p className="pb-meta">{notYetWords(answer.asOf)}</p> : null}
         {groups.map(({ label, rows }) => (
           <div key={label}>
             <Subhead>{label}</Subhead>

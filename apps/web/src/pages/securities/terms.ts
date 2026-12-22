@@ -93,6 +93,8 @@ const GAP_WORDS: Readonly<Record<string, string>> = {
   convertible: 'whether it converts',
   convertsInto: 'the class it converts into',
   accruedOnConversion: 'what happens to what has accrued on conversion',
+  antiDilution: 'whether it is protected against dilution',
+  votesPerShare: 'how it votes',
 };
 
 /** "the day count", "whether it converts": a term by its field, in the middle of a sentence. */
@@ -130,6 +132,9 @@ function isAsked(key: string, securityType: string, terms: SecurityTerms): boole
   const isOver = TYPES_OVER_A_CLASS.includes(securityType);
   const isProfits = securityType === SECURITY_TYPE.profitsInterest;
   switch (key) {
+    // No rule reads what common was first sold for: what ours cost is its own figure.
+    case 'issuePrice':
+      return securityType !== SECURITY_TYPE.common;
     case 'statedAmount':
       return terms.preferenceBase === ON_STATED_AMOUNT;
     case 'accruedInPreference':
