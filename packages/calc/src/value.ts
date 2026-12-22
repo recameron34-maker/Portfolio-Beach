@@ -1,6 +1,7 @@
 import type { CashFlow, FlowSummary, TypedCashFlow } from './cashflows.js';
 import { summarizeFlows, toSignedFlows } from './cashflows.js';
 import type { IsoDate } from './dates.js';
+import { daysBetween } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
 import { D, ZERO, travels } from './decimal.js';
 import type { MarkRow } from './periods.js';
@@ -26,10 +27,7 @@ export interface ReportedValue {
   amount: Decimal;
   /** The date the mark carries. */
   date: IsoDate;
-  /**
-   * The date the mark holds the flows up to: its own, or that of the first contribution for a mark
-   * above zero given before anything was paid in.
-   */
+  /** The date the mark holds the flows up to: its own, or that of the first payment it was given for. */
   countedFrom: IsoDate;
   /** Contributions dated after that and on or before the date asked for. */
   paidInSince: Decimal;
@@ -49,6 +47,31 @@ export function latestLocked<T extends MarkRow>(marks: readonly T[], asOf: IsoDa
   return best;
 }
 
+/** How soon after a mark the first payment has to follow for the mark to have been given for it. */
+const FIRST_PAYMENT_DAYS = 30;
+
+/**
+ * The date a mark holds the flows up to. That is its own, but for a mark above zero given for a
+ * first payment that followed it: a deal valued at its closing and paid days later, a statement
+ * that counts a call due just after the quarter. Money that came back before the mark, or a first
+ * payment on record that comes later than that, says instead that the payments the mark rests on
+ * are not on record. A mark of zero says that nothing was held yet.
+ */
+function countedFrom(
+  mark: Pick<ValuedMark, 'periodEnd' | 'fairValue'>,
+  known: readonly TypedCashFlow[],
+): IsoDate {
+  const { periodEnd } = mark;
+  const first = summarizeFlows(known).firstContributionDate;
+  const givenForIt =
+    D(mark.fairValue).gt(ZERO) &&
+    first !== null &&
+    first > periodEnd &&
+    daysBetween(periodEnd, first) <= FIRST_PAYMENT_DAYS &&
+    summarizeFlows(known.filter((f) => f.date <= periodEnd)).distributions.isZero();
+  return givenForIt ? first : periodEnd;
+}
+
 /**
  * The value a mark gives on a date on or after its own: the mark, plus what was paid in and less
  * what was received after the date it is counted from, and never below zero. Fees and expenses are
@@ -61,12 +84,8 @@ export function valueOnDate(
 ): { value: Decimal; reported: ReportedValue } {
   const amount = D(mark.fairValue);
   const known = flows.filter((f) => f.date <= asOf);
-  // A mark above zero dated before anything was paid in was given for that first payment, so the
-  // payment is in it. A mark of zero says nothing was held yet.
-  const first = summarizeFlows(known).firstContributionDate;
-  const countedFrom =
-    first !== null && first > mark.periodEnd && amount.gt(ZERO) ? first : mark.periodEnd;
-  const since = summarizeFlows(known.filter((f) => f.date > countedFrom));
+  const from = countedFrom(mark, known);
+  const since = summarizeFlows(known.filter((f) => f.date > from));
   const left = amount.plus(since.contributions).minus(since.distributions);
   const usedUp = left.lt(ZERO);
   return {
@@ -74,7 +93,7 @@ export function valueOnDate(
     reported: {
       amount,
       date: mark.periodEnd,
-      countedFrom,
+      countedFrom: from,
       paidInSince: since.contributions,
       receivedSince: since.distributions,
       usedUp,

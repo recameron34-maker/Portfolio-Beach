@@ -606,6 +606,75 @@ const source = (over: Partial<SnapshotSource> = {}): SnapshotSource => ({
   ...over,
 });
 
+describe('package snapshot: a mark given before the first payment, and one the cash used up', () => {
+  /** Closed on March the 31st, and paid for on April the 3rd. */
+  const paidLater = (...marks: PositionRecord['marks'][number][]): PositionRecord =>
+    position('INV-C', {
+      entryDate: START,
+      marks,
+      flows: [{ date: '2025-04-03', kind: 'contribution', amount: '-40' }],
+    });
+  const closing = { periodEnd: START, nav: '40' };
+
+  it('starts after the payment its first mark was given for, so that is no loss', () => {
+    // The March mark of 40 is for the 40 paid on April the 3rd: 40 + 0 - 0 + 2 = 42.
+    const line = lineOf([paidLater(closing, { periodEnd: PERIOD, nav: '42' })], 'INV-C');
+    expect(line).toMatchObject({
+      beginNav: '40',
+      contributions: '0',
+      distributions: '0',
+      gainLoss: '2',
+      endNav: '42',
+    });
+  });
+
+  it('holds that payment in the line of the quarter the mark is for, so it is no gain there', () => {
+    // The March package: 0 + 40 - 0 + 0 = 40.
+    const line = lineOf([paidLater(closing)], 'INV-C', { periodEnd: START, asOf: '2025-05-15' });
+    expect(line).toMatchObject({
+      enteredInPeriod: true,
+      beginNav: null,
+      contributions: '40',
+      gainLoss: '0',
+      endNav: '40',
+      endNavPeriodEnd: START,
+      endNavMarkDate: START,
+    });
+    // A package made before the payment knows nothing of it.
+    expect(
+      lineOf([paidLater(closing)], 'INV-C', { periodEnd: START, asOf: '2025-04-02' }),
+    ).toMatchObject({ contributions: '0', endNav: '40' });
+  });
+
+  it('does not add that payment to the mark when it brings the mark forward', () => {
+    // No mark for June: the March mark holds the payment, so 40 and not 80.
+    const line = lineOf([paidLater(closing)], 'INV-C', { label: 'preliminary' });
+    expect(line).toMatchObject({
+      beginNav: '40',
+      contributions: '0',
+      gainLoss: '0',
+      endNav: '40',
+      endNavPeriodEnd: START,
+    });
+  });
+
+  it('leaves nothing, never less than nothing, once more came back than the last mark', () => {
+    // No mark for June, and 130 received since the March mark of 100: 100 + 0 - 130 + 30 = 0.
+    const usedUp = position('INV-E', {
+      marks: [{ periodEnd: START, nav: '100' }],
+      flows: [{ date: '2025-05-20', kind: 'distribution', amount: '130' }],
+    });
+    expect(lineOf([usedUp], 'INV-E', { label: 'preliminary' })).toMatchObject({
+      beginNav: '100',
+      distributions: '130',
+      gainLoss: '30',
+      endNav: '0',
+      endNavPeriodEnd: START,
+      endNavMarkDate: START,
+    });
+  });
+});
+
 describe('snapshot request: read from the record', () => {
   it('carries the package, its positions and the client share, with no commentary and no prior release', () => {
     expect(snapshotRequestOf(source())).toEqual({

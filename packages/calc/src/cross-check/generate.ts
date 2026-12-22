@@ -2089,9 +2089,13 @@ function run(seed: number, perKind: number): Case[] {
     const positions: Record<string, Omit<PositionOnDateInput, 'asOf'>> = {};
     const names = Array.from({ length: int(1, 4) }, (_, n) => `p${n + 1}`);
     for (const name of names) {
-      // Mostly funded well before the quarter end; now and then around it, or not at all.
+      // Mostly funded well before the quarter end; now and then around it, up to the thirty days
+      // in which a mark can have been given for the first payment and past them, or not at all.
       const first = addDays(quarterEnd, pick([-1, -1, -1, 1]) * int(0, pick([5, 900, 1800])));
-      const funded = first > addDays(quarterEnd, 60) ? addDays(quarterEnd, int(1, 60)) : first;
+      const funded =
+        first > addDays(quarterEnd, 60)
+          ? addDays(quarterEnd, pick([int(1, 60), int(1, 25), 30, 31]))
+          : first;
       const flows: PositionOnDateInput['flows'][number][] = [];
       if (rnd() > 0.05) {
         flows.push({
@@ -2099,6 +2103,13 @@ function run(seed: number, perKind: number): Case[] {
           kind: 'contribution',
           amount: `-${amount(1_000_000, 30_000_000)}`,
         });
+        // Money that came back before the first payment on record: a history that starts part way.
+        if (rnd() < 0.15)
+          flows.push({
+            date: addDays(pick([funded, quarterEnd]), -int(0, 40)),
+            kind: pick(['distribution', 'interest', 'principal', 'recallable']),
+            amount: amount(1_000, 900_000),
+          });
         for (let n = int(0, 7); n > 0; n--) {
           const kind = pick(allKinds);
           const size = amount(1_000, pick([900_000, 9_000_000, 40_000_000]));

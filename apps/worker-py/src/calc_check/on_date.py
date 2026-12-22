@@ -24,6 +24,9 @@ PAID_IN = ("contribution",)
 RECEIVED = ("distribution", "recallable", "interest", "principal")
 BESIDE = ("fee", "expense")
 
+# A call is paid within about two weeks of its notice: a month after a mark is well past that.
+DAYS_TO_PAY = 30
+
 
 def _day(iso: str) -> date:
     return date.fromisoformat(iso)
@@ -52,11 +55,14 @@ def value_on_date(mark: Row, flows: list[Row], as_of: str) -> tuple[Fraction, Ro
     """What a mark is worth on a later day, and the account it was worked out on."""
     opening = Fraction(mark["fairValue"])
     known = [f for f in flows if _day(f["date"]) <= _day(as_of)]
-    payments = [f["date"] for f in known if f["kind"] in PAID_IN]
     opens = mark["periodEnd"]
-    # A mark above zero given before a cent was paid in is what the first payment bought.
-    if opening > 0 and payments and all(_day(on) > _day(opens) for on in payments):
-        opens = min(payments, key=_day)
+    moved = sorted(_day(f["date"]) for f in known if f["kind"] not in BESIDE)
+    payments = sorted(_day(f["date"]) for f in known if f["kind"] in PAID_IN)
+    # A mark above zero with no money in or out before it is what the first payment bought, when
+    # that payment follows within the month. Otherwise it rests on payments nobody recorded.
+    if opening > 0 and payments and moved[0] > _day(opens):
+        if (payments[0] - _day(opens)).days <= DAYS_TO_PAY:
+            opens = payments[0].isoformat()
     since = [f for f in known if _day(f["date"]) > _day(opens)]
     paid_in = sum((_size(f) for f in since if f["kind"] in PAID_IN), Fraction(0))
     received = sum((_size(f) for f in since if f["kind"] in RECEIVED), Fraction(0))

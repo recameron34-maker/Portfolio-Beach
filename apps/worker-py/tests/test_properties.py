@@ -1028,6 +1028,21 @@ def test_cash_after_the_mark_is_no_gain_no_loss_and_no_other_irr(
     assert xirr(now["returnFlows"]) == xirr(then["returnFlows"])
 
 
+@settings(max_examples=60, deadline=None)
+@given(cents(1, 40_000_000), cents(1, 40_000_000), st.integers(1, 83), st.booleans())
+def test_a_first_payment_is_in_the_mark_only_when_the_mark_was_given_for_it(
+    mark: Decimal, paid: Decimal, days: int, came_back: bool
+) -> None:
+    flows = [{"date": shifted(MARKED_ON, days), "kind": "contribution", "amount": str(-paid)}]
+    if came_back:
+        flows.append({"date": shifted(MARKED_ON, -10), "kind": "interest", "amount": "5.00"})
+    # Within thirty days, with nothing moved before the mark: any other mark rests on a payment
+    # that is not on record, and a mark of zero on none.
+    given_for_it = days <= 30 and not came_back
+    assert read(flows, mark)["nav"] == Fraction(mark) + (0 if given_for_it else Fraction(paid))
+    assert read(flows, Decimal("0"))["nav"] == Fraction(paid)
+
+
 @settings(max_examples=40, deadline=None)
 @given(
     st.integers(-30, 60),

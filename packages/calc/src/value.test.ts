@@ -179,6 +179,22 @@ describe('positionOnDate (docs/08 section 2, Value on a date)', () => {
     expect(at(paid, [locked('1000.00')], { asOf: '2023-10-04' }).reported!.countedFrom).toBe(MARK);
   });
 
+  it('adds the first payment on record to a mark it cannot have been given for', () => {
+    const paidAfter = (days: number, ...earlier: TypedCashFlow[]) =>
+      at(
+        [...earlier, { date: addDays(MARK, days), kind: 'contribution', amount: '-50.00' }],
+        [locked('1000.00')],
+      );
+    // Within thirty days the mark is the first payment's; later than that it is not.
+    expect(paidAfter(30)).toMatchObject({ reported: { countedFrom: addDays(MARK, 30) } });
+    expect(paidAfter(30).nav!.toString()).toBe('1000');
+    expect(paidAfter(31)).toMatchObject({ reported: { countedFrom: MARK } });
+    expect(paidAfter(31).nav!.toString()).toBe('1050');
+    // Money that came back before the mark came out of a payment that is not on record.
+    for (const kind of ['distribution', 'interest', 'principal', 'recallable'] as const)
+      expect(paidAfter(5, { date: MARK, kind, amount: '7.00' }).nav!.toString()).toBe('1050');
+  });
+
   it('holds nothing once realized and has no value while unmarked', () => {
     const flows: TypedCashFlow[] = [
       { date: START, kind: 'contribution', amount: '-100.00' },

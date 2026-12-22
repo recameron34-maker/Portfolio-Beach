@@ -10,6 +10,7 @@ import {
   summarizeFlows,
   toCents,
   toDecimalString,
+  valueOnDate,
 } from '@pb/calc';
 import type { Decimal, TypedCashFlow } from '@pb/calc';
 import { STALE_FOOTNOTE, rankMovers } from './qa.js';
@@ -242,15 +243,18 @@ const latest = (dates: readonly string[]): string | null =>
  * quarter end it is dated within the tolerance of (alignedQuarterEnd), and the mark of a quarter
  * is the latest dated of those (lockedNear): the rule of the valuation board and the weekly
  * report, so a sponsor that closes its books a few days early or late is marked for the quarter
- * here as it is there. A mark holds the flows up to its own date, so the flows of a line are
- * those after the date of the mark it starts from and on or before the date of the mark it ends
- * on, and the calendar quarter end stands in on a side that has no mark. A flow between a
- * sponsor's close and the calendar quarter end is therefore in the next quarter's line, once.
+ * here as it is there. A mark holds the flows up to the date it is counted from (section 2: its
+ * own, or that of the first payment for a mark given before it), so the flows of a line are those
+ * after that date of the mark it starts from and on or before that date of the mark it ends on,
+ * and the calendar quarter end stands in on a side that has no mark. Every flow is therefore in
+ * one line, once: one between a sponsor's close and the calendar quarter end is in the next
+ * quarter's.
  */
 function lineOf(
   position: PositionRecord,
   periodEnd: string,
   quarterStart: string,
+  asOf: string,
   toleranceDays: number,
 ): QaLine {
   const enteredInPeriod = position.entryDate > quarterStart;
@@ -265,12 +269,15 @@ function lineOf(
   const recorded = startMark === null ? null : D(startMark.nav);
   const begin = enteredInPeriod ? null : recorded;
 
-  // The window of the line: from the date of the mark it starts from to the date of its own.
-  const from = startMark === null || enteredInPeriod ? quarterStart : startMark.periodEnd;
-  const to = current === null ? periodEnd : current.periodEnd;
-  const between = (after: string, onOrBefore: string): TypedCashFlow[] =>
-    position.flows.filter((f) => f.date > after && f.date <= onOrBefore);
-  const inQuarter = between(from, to);
+  // The window of the line: from the date the mark it starts from is counted from, to that of the
+  // quarter's own.
+  const onDate = (mark: { periodEnd: string; nav: string }, date: string) =>
+    valueOnDate({ periodEnd: mark.periodEnd, fairValue: mark.nav }, position.flows, date);
+  const countedFrom = (mark: { periodEnd: string; nav: string }): string =>
+    onDate(mark, asOf).reported.countedFrom;
+  const from = startMark === null || enteredInPeriod ? quarterStart : countedFrom(startMark);
+  const to = current === null ? periodEnd : countedFrom(current);
+  const inQuarter = position.flows.filter((f) => f.date > from && f.date <= to);
   const quarter = summarizeFlows(inQuarter);
 
   let end: Decimal | null = null;
@@ -286,14 +293,13 @@ function lineOf(
     end = ZERO;
     endPeriod = periodEnd;
   } else {
-    // No mark for the period: the latest one for an earlier period, rolled forward with the
-    // flows since its own date.
+    // No mark for the period: the latest one for an earlier period, brought to the quarter end by
+    // the cash since.
     let last: (typeof marks)[number] | null = null;
     for (const m of marks)
       if (m.reportsFor < periodEnd && (last === null || m.periodEnd > last.periodEnd)) last = m;
     if (last !== null) {
-      const since = summarizeFlows(between(last.periodEnd, periodEnd));
-      end = D(last.nav).plus(since.contributions).minus(since.distributions);
+      end = onDate(last, periodEnd).value;
       endPeriod = last.reportsFor;
       endMarkDate = last.periodEnd;
     }
@@ -387,7 +393,7 @@ export function buildPackageSnapshot(request: SnapshotRequest): QaSnapshot {
   const held = request.positions
     .filter((p) => heldInQuarter(p, periodEnd, quarterStart))
     .sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
-  const lines = held.map((p) => lineOf(p, periodEnd, quarterStart, toleranceDays));
+  const lines = held.map((p) => lineOf(p, periodEnd, quarterStart, asOf, toleranceDays));
 
   const footnotes = lines
     .filter((l) => l.endNav !== null && l.endNavPeriodEnd !== null && l.endNavPeriodEnd < periodEnd)
