@@ -117,6 +117,19 @@ export function decodeEntities(text: string, fail: (what: string) => never): str
   return out + text.slice(from);
 }
 
+/** What an element holds until something is read into it. Shared, so nothing is ever added to them. */
+const NO_ATTRIBUTES: Record<string, string> = {};
+const NO_CHILDREN: XmlNode[] = [];
+
+/**
+ * Puts a node under its parent. A list begun with its first node takes room for one, and one that
+ * a node is pushed into takes room for sixteen: a sheet has a list of one node for every cell.
+ */
+function adopt(parent: XmlElement, node: XmlNode): void {
+  if (parent.children.length === 0) parent.children = [node];
+  else parent.children.push(node);
+}
+
 export function parseXml(text: string, options: ParseXmlOptions): XmlElement {
   const { maxDepth, maxNodes, part } = options;
   const fail = (what: string): never => {
@@ -142,7 +155,7 @@ export function parseXml(text: string, options: ParseXmlOptions): XmlElement {
     const parent = stack[stack.length - 1];
     if (parent) {
       countNode();
-      parent.children.push(value);
+      adopt(parent, value);
     } else if (value.trim() !== '') fail('text outside the root element');
   };
 
@@ -189,7 +202,7 @@ export function parseXml(text: string, options: ParseXmlOptions): XmlElement {
     while (i < length && !endsName(text.charCodeAt(i))) i += 1;
     const name = text.slice(nameStart, i);
     if (name === '') fail('an element has no name');
-    const attributes: Record<string, string> = {};
+    let attributes = NO_ATTRIBUTES;
     let selfClosing = false;
     for (;;) {
       while (i < length && isSpace(text.charCodeAt(i))) i += 1;
@@ -224,6 +237,7 @@ export function parseXml(text: string, options: ParseXmlOptions): XmlElement {
       const raw = text.slice(i, valueEnd);
       if (raw.includes('<')) fail(`the attribute ${attribute} of <${name}> holds a "<"`);
       if (attribute in attributes) fail(`the element <${name}> repeats the attribute ${attribute}`);
+      if (attributes === NO_ATTRIBUTES) attributes = {};
       attributes[attribute] = decodeEntities(parsedText(raw, fail), fail);
       i = valueEnd + 1;
     }
@@ -231,9 +245,9 @@ export function parseXml(text: string, options: ParseXmlOptions): XmlElement {
       throw new WorkbookError(`${part} nests elements deeper than ${maxDepth} levels`, 'too_large');
     }
     countNode();
-    const element: XmlElement = { name, attributes, children: [] };
+    const element: XmlElement = { name, attributes, children: NO_CHILDREN };
     const parent = stack[stack.length - 1];
-    if (parent) parent.children.push(element);
+    if (parent) adopt(parent, element);
     else if (root) fail('more than one root element');
     else root = element;
     if (!selfClosing) stack.push(element);

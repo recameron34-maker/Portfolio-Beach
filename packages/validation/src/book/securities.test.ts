@@ -10,6 +10,9 @@ import {
   sheetOf,
   skippedLines,
 } from './fixtures.js';
+import { bookField } from './kinds.js';
+import { positionsOf } from './positions.js';
+import type { Filled, PositionLine } from './positions.js';
 import type { BookFileReading } from './reading.js';
 import { isSecurity, withoutSecurity } from './securities.js';
 
@@ -311,6 +314,33 @@ describe('the lines of one position', () => {
     const said =
       'Rows 2 and 3 are lines of one position in USD and EUR, so they cannot be added up. Give the position on one row, in one currency.';
     expect(rowSays(apart)).toEqual([`2 error: ${said}`, `3 error: ${said}`]);
+  });
+
+  it('go with the first position they agree with, whatever its day', () => {
+    const lines = [
+      ['Sample Beach I', '2026-06-30', 'Common'],
+      ['Sample Beach II', '2026-09-30', 'Common'],
+      ['Sample Beach II', '2026-06-30', 'Common'],
+      ['Sample Beach II', null, 'Warrants'],
+      ['Sample Beach II', '2026-06-30', 'Warrants'],
+    ].map(([vehicle = null, asOf = null, part = null], i): PositionLine => {
+      const says = Object.entries({ company: 'Trial Cedar', vehicle, asOf, value: '100.00' });
+      const values = says.flatMap(([key, value]): [string, Filled][] => {
+        const field = bookField('holding', key);
+        return field === undefined ? [] : [[key, { field, value, cell: null }]];
+      });
+      return { row: i + 1, values: new Map(values), findings: [], part };
+    });
+    const { lines: kept, added } = positionsOf('holding', lines);
+    expect(kept.map(({ row, values }) => [row, values.get('value')?.value])).toEqual([
+      [1, '100.00'],
+      [2, '200.00'],
+      [3, '200.00'],
+    ]);
+    expect(added.map(({ line, reason }) => [line.row, reason])).toEqual([
+      [4, 'It is another line of the position on row 2, and is added to it.'],
+      [5, 'It is another line of the position on row 3, and is added to it.'],
+    ]);
   });
 
   it('are records of their own in the entry workbook', () => {

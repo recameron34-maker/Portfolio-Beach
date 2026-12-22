@@ -42,13 +42,6 @@ const OF_WHOM = ['company', 'investmentNumber', 'vehicle', 'client', 'fund', 'sp
 const valueOf = ({ values }: PositionLine, key: string): string | null =>
   values.get(key)?.value ?? null;
 
-function areOfOne(kind: BookKind, a: PositionLine, b: PositionLine): boolean {
-  return [...OF_WHOM, DAY_OF[kind] ?? ''].every((key) => {
-    const [one, other] = [valueOf(a, key), valueOf(b, key)];
-    return one === null || other === null || normalizeName(one) === normalizeName(other);
-  });
-}
-
 /** What shows that some lines are different parts: their securities, or the days they were bought. */
 function toldBy(lines: readonly PositionLine[]): 'part' | 'entryDate' | null {
   const areApart = (says: readonly (string | null)[]): boolean =>
@@ -58,24 +51,49 @@ function toldBy(lines: readonly PositionLine[]): 'part' | 'entryDate' | null {
   return areApart(lines.map((line) => valueOf(line, 'entryDate'))) ? 'entryDate' : null;
 }
 
+/** The lines of one position, with what they say together of its day and of whose it is. */
+interface Group<Line extends PositionLine> {
+  /** Its place among them, in the order of the sheet. */
+  at: number;
+  lines: Line[];
+  says: (string | null)[];
+}
+
 /** The lines of each position, in the order of the sheet. */
 function groupsOf<Line extends PositionLine>(kind: BookKind, lines: readonly Line[]): Line[][] {
-  const groups: Line[][] = [];
-  const byName = new Map<string, Line[][]>();
+  const keys = [DAY_OF[kind] ?? '', ...OF_WHOM];
+  const groups: Group<Line>[] = [];
+  // By name and by day: a history has one name on thousands of days, each a position of its own.
+  const named = new Map<string, Map<string | null, Group<Line>[]>>();
   for (const line of lines) {
-    const name = valueOf(line, 'company') ?? valueOf(line, 'investmentNumber');
-    const key = name === null ? null : normalizeName(name);
-    const known = key === null ? [] : (byName.get(key) ?? []);
-    const own = known.find((group) => group.every((other) => areOfOne(kind, other, line)));
-    if (own !== undefined) {
-      own.push(line);
-      continue;
+    const says = keys.map((key) => {
+      const value = valueOf(line, key);
+      return value === null ? null : normalizeName(value);
+    });
+    const [day = null, company = null, number = null] = says;
+    const name = company ?? number;
+    const days =
+      (name === null ? null : named.get(name)) ?? new Map<string | null, Group<Line>[]>();
+    if (name !== null) named.set(name, days);
+    // A line that does not say its day can be of any, and one that does of a line that does not.
+    const near = [...(day === null ? days.keys() : [day, null])]
+      .flatMap((one) => days.get(one) ?? [])
+      .sort((a, b) => a.at - b.at);
+    const own = near.find((group) =>
+      group.says.every((said, i) => said === null || says[i] === null || said === says[i]),
+    );
+    if (own === undefined) {
+      const group = { at: groups.length, lines: [line], says };
+      groups.push(group);
+      const same = days.get(day);
+      if (same === undefined) days.set(day, [group]);
+      else same.push(group);
+    } else {
+      own.lines.push(line);
+      own.says = own.says.map((said, i) => said ?? says[i] ?? null);
     }
-    const group = [line];
-    groups.push(group);
-    if (key !== null) byName.set(key, [...known, group]);
   }
-  return groups;
+  return groups.map((group) => group.lines);
 }
 
 /** Cells of one column in rows under each other as a range, and any others by name. */
@@ -221,6 +239,9 @@ export function positionsOf<Line extends PositionLine>(
   kind: BookKind,
   lines: readonly Line[],
 ): { lines: Line[]; added: AddedLine<Line>[] } {
+  // Nothing says of any line that it is a part, as in most sheets: each is a position as it stands.
+  if (!lines.some((line) => line.part !== null || valueOf(line, 'entryDate') !== null))
+    return { lines: [...lines], added: [] };
   const kept = new Map<Line, Line>();
   const added: AddedLine<Line>[] = [];
   for (const group of groupsOf(kind, lines)) {

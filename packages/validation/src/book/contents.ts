@@ -47,12 +47,17 @@ function sampleOf({ grid, header, end, repeats }: GridTable): (readonly BookCell
   return lines.length > 0 ? lines : rows;
 }
 
-/** What the columns of a table hold, by their index in the grid. */
+const known = new WeakMap<GridTable, ReadonlyMap<number, Contents>>();
+/** What the columns of a table hold, by their index in the grid. Each step of the reading asks it again. */
 export function contentsOf(table: GridTable): ReadonlyMap<number, Contents> {
+  const before = known.get(table);
+  if (before !== undefined) return before;
   const rows = sampleOf(table);
-  return new Map(
+  const contents = new Map(
     table.columns.map(({ index }) => [index, contentsOfCells(rows.map((row) => row[index]))]),
   );
+  known.set(table, contents);
+  return contents;
 }
 
 /** Whether a text looks like an email address. The reader of the cell is stricter. */

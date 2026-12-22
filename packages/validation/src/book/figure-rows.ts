@@ -201,6 +201,7 @@ const NOBODY: Group = { key: '', who: new Map(), over: null };
 class Finder {
   private readonly contents: ReadonlyMap<number, Contents>;
   private readonly headings = new Map<string, Heading>();
+  private readonly numbered = new Map<number, boolean>();
   private readonly skipped: BookSheet['skipped'] = [];
   private readonly isDated: boolean;
 
@@ -279,6 +280,16 @@ class Finder {
 
   /* ---- Which column is what ---- */
 
+  /** Whether a row has a number in some column. Every column of names asks it of the same rows. */
+  private holdsNumber(row: number): boolean {
+    let holds = this.numbered.get(row);
+    if (holds === undefined) {
+      holds = this.input.table.columns.some(({ index }) => isNumber(this.cell(row, index)));
+      this.numbered.set(row, holds);
+    }
+    return holds;
+  }
+
   /** The column whose cells are the names of figures, or null when the sheet has none. */
   private labelColumn(): { label: TableColumn; ofCompany: boolean } | null {
     const { table, given } = this.input;
@@ -303,13 +314,16 @@ class Finder {
     figures: number;
     ofCompany: boolean;
   } {
-    const { header, end, columns, repeats } = this.input.table;
+    const { header, end, repeats } = this.input.table;
     const figures = new Set<string>();
     let [all, known, ofCompany] = [0, 0, false];
-    for (let row = header + 1; row < Math.min(end, header + 1 + ROWS_LOOKED_AT); row += 1) {
+    const last = Math.min(end, header + 1 + ROWS_LOOKED_AT) - 1;
+    for (let row = header + 1; row <= last; row += 1) {
+      // Too few rows are left for the names of figures to be the two in five that it takes.
+      if ((known + last - row + 1) * 5 < (all + last - row + 1) * 2) break;
       const cell = this.cell(row, index);
       if (cell?.kind !== 'text' || repeats.has(row)) continue;
-      if (!columns.some((other) => isNumber(this.cell(row, other.index)))) continue;
+      if (!this.holdsNumber(row)) continue;
       all += 1;
       const heading = this.read(cell.text);
       if (!isLine(heading)) continue;

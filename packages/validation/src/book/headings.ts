@@ -811,6 +811,9 @@ export interface HeadingMatch {
 
 type Dictionary = ReadonlyMap<string, readonly HeadingMatch[]>;
 const dictionaries = new Map<BookKind, Dictionary>();
+/** The words of a dictionary by their first letter and length, each with its first match and its place. */
+type ByStart = ReadonlyMap<string, readonly { key: string; first: HeadingMatch; place: number }[]>;
+const starts = new WeakMap<Dictionary, ByStart>();
 
 /** The words of one kind by their shared form. Built when first asked for, and kept. */
 function dictionaryOf(kind: BookKind): Dictionary {
@@ -859,19 +862,40 @@ function dictionaryOf(kind: BookKind): Dictionary {
 const LONG_ENOUGH = 6;
 const VERY_LONG = 10;
 
+const startOf = (word: string, length: number): string => `${word.charAt(0)}${length}`;
+
+/** The words of a dictionary by how they begin and how long they are. A large file has many to look for. */
+function byStart(words: Dictionary): ByStart {
+  const known = starts.get(words);
+  if (known !== undefined) return known;
+  const sorted = new Map<string, { key: string; first: HeadingMatch; place: number }[]>();
+  let place = 0;
+  for (const [key, [first]] of words) {
+    place += 1;
+    if (first === undefined) continue;
+    const start = startOf(key, key.length);
+    const here = sorted.get(start);
+    if (here === undefined) sorted.set(start, [{ key, first, place }]);
+    else here.push({ key, first, place });
+  }
+  starts.set(words, sorted);
+  return sorted;
+}
+
 /** The entry one or two letters away from a word, when all such entries mean one field. */
 function nearMatch(core: string, words: Dictionary): HeadingMatch | null {
   if (core.length < LONG_ENOUGH) return null;
   const allowed = core.length >= VERY_LONG ? 2 : 1;
-  let found: HeadingMatch | null = null;
-  for (const [key, [first]] of words) {
+  let found: { first: HeadingMatch; place: number } | null = null;
+  for (let length = core.length - allowed; length <= core.length + allowed; length += 1) {
     // The first letter must agree, so "realized" is never taken for a slip in "unrealized".
-    if (!key.startsWith(core.charAt(0)) || Math.abs(key.length - core.length) > allowed) continue;
-    if (first === undefined || editDistance(key, core) > allowed) continue;
-    if (found !== null && found.field !== first.field) return null;
-    found = first;
+    for (const { key, first, place } of byStart(words).get(startOf(core, length)) ?? []) {
+      if (editDistance(key, core, allowed) > allowed) continue;
+      if (found !== null && found.first.field !== first.field) return null;
+      if (found === null || found.place < place) found = { first, place };
+    }
   }
-  return found === null ? null : { ...found, strength: 'near' };
+  return found === null ? null : { ...found.first, strength: 'near' };
 }
 
 /** A heading's core without the words that only fill it out. */
