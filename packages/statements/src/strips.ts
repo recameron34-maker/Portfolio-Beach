@@ -25,6 +25,8 @@ export interface Strip {
   account: string | null;
   /** The total over the accounts above it. */
   total: boolean;
+  /** Lines that do not say whose they are, in a column that has the whole fund's and ours. */
+  mixed: boolean;
   facts: Fact[];
 }
 
@@ -53,6 +55,11 @@ export function nameOver({ heading, across }: Pick<Fact, 'heading' | 'across'>):
   return words.length === 0 || words.every((word) => NOBODY.has(word)) ? null : text;
 }
 
+export const OF_THE_WHOLE =
+  'It is the whole fund\u2019s, and the paper does not give our part of it.';
+export const MIXED =
+  'The column also has the whole fund\u2019s figures, and nothing says whose this one is.';
+
 /** The figures of the paper's own time, in the columns and rows they belong together in. */
 export function stripsOf({ facts: all }: Sheet): Strip[] {
   const facts = all.filter(({ prior, basis }) => prior === null && basis === null);
@@ -70,11 +77,11 @@ export function stripsOf({ facts: all }: Sheet): Strip[] {
       ].join('|'),
     );
     return [...groups.values()].flatMap((group) =>
-      byOwner(group, scoped).flatMap(({ owner, own }): Strip[] => {
+      byOwner(group, scoped).flatMap(({ owner, own, mixed }): Strip[] => {
         const [first] = own;
         if (first === undefined) return [];
         const total = first.section.total || (first.across && first.total);
-        return [{ table: first.table, owner, account: accountOf(first), total, facts: own }];
+        return [{ table: first.table, owner, account: accountOf(first), total, mixed, facts: own }];
       }),
     );
   });
@@ -104,7 +111,7 @@ export const timedStripsOf = (strips: readonly Strip[], { start, end }: Clock): 
 function byOwner(
   group: readonly Fact[],
   scoped: ReadonlySet<Fact['scope']>,
-): { owner: Owner; own: Fact[] }[] {
+): { owner: Owner; own: Fact[]; mixed: boolean }[] {
   const [first] = group;
   if (first === undefined) return [];
   const others = [...scoped].some((scope) => scope !== 'ours');
@@ -125,9 +132,13 @@ function byOwner(
   const owners = groupedBy(group, ownerOf);
   const known = [...owners.keys()].filter((owner) => owner !== 'unknown');
   const [only] = known;
-  if (known.length < 2 && !isTold(owners.get('whole') ?? [], owners.get('unknown') ?? []))
-    return [{ owner: only ?? 'unknown', own: [...group] }];
-  return [...owners].map(([owner, own]) => ({ owner, own }));
+  const [whole, open] = [owners.get('whole') ?? [], owners.get('unknown') ?? []];
+  const told = isTold(whole, open);
+  // "Fund net asset value" over a column's other lines says nothing of those.
+  if (known.length < 2 && !told && (only !== 'whole' || open.length === 0))
+    return [{ owner: only ?? 'unknown', own: [...group], mixed: false }];
+  const mixed = whole.length > 0 && (known.length > 1 || !told);
+  return [...owners].map(([owner, own]) => ({ owner, own, mixed: mixed && owner === 'unknown' }));
 }
 
 /** "Total fund commitments" beside "Commitment": what the paper gives of the fund by name, it does not give of it again. */

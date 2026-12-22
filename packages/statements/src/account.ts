@@ -1,13 +1,17 @@
+import { D } from '@pb/calc';
+import type { DecimalValue } from '@pb/calc';
 import { choose } from './answers.js';
-import { readBalances } from './balances.js';
+import { BALANCE_KEYS, readBalances } from './balances.js';
 import { commitmentLines, readCommitment } from './commitment.js';
-import { draftOf } from './draft.js';
+import { doubt, draftOf } from './draft.js';
 import type { Draft } from './draft.js';
 import { wholeUnits } from './facts.js';
 import { readReturns } from './returns.js';
+import { said } from './say.js';
 import type { Sheet } from './sheet.js';
 import { stripsOf } from './strips.js';
 import type { Strip } from './strips.js';
+import { withOwners } from './whose.js';
 
 const LINES = commitmentLines({
   commitment: 'total_commitment',
@@ -17,15 +21,46 @@ const LINES = commitmentLines({
 });
 
 /** A capital account statement: where the commitment stands, the account over the period, and its returns. */
-export function readAccount(sheet: Sheet): Draft {
+export function readAccount(
+  paper: Sheet,
+  /** The investor the statement names, whose lines are ours. */
+  investor: string | null = null,
+): Draft {
   const draft = draftOf('capital_account');
+  const sheet = withOwners(paper, investor);
   const strips = stripsOf(sheet);
   Object.assign(draft.figures, sheet.period.figures);
   readBalances(sheet, strips, draft);
   readCommitment(strips, LINES, draft);
   readRecallable(strips, draft);
   readReturns(strips, draft);
+  doubtSize(draft);
   return draft;
+}
+
+/** How many times what was committed an account may come to before one of the two is hard to believe. */
+const TIMES = '5';
+const OF_AN_ACCOUNT = [
+  ...BALANCE_KEYS,
+  'contributions_to_date',
+  'distributions_to_date',
+  'unfunded_commitment',
+] as const;
+
+/** The whole fund's figures without a word that says so show by their size, beside what we committed. */
+function doubtSize(draft: Draft): void {
+  const amountOf = (key: string): DecimalValue | null => {
+    const amount = draft.figures[key]?.amount ?? null;
+    return amount === null ? null : D(amount).abs();
+  };
+  const committed = amountOf('total_commitment');
+  if (committed === null || committed.isZero()) return;
+  for (const key of OF_AN_ACCOUNT) {
+    const amount = amountOf(key);
+    if (amount?.gt(committed.times(TIMES)) !== true) continue;
+    const times = said(amount.div(committed), 1);
+    doubt(draft, [key], `It is ${times} times the commitment, so one of the two may not be ours.`);
+  }
 }
 
 /** What was paid out and may be called again, since inception where the paper says so. */

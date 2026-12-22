@@ -4,7 +4,7 @@ import { choose } from './answers.js';
 import type { Answer, Candidate } from './answers.js';
 import { meets, nameOn } from './balances.js';
 import { commitmentLines, readCommitment } from './commitment.js';
-import { doubt, draftOf, isUnread } from './draft.js';
+import { doubt, draftOf, isUnread, note } from './draft.js';
 import type { Draft } from './draft.js';
 import { roomFor, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
@@ -15,6 +15,7 @@ import type { Sheet } from './sheet.js';
 import { stripsOf } from './strips.js';
 import type { Strip } from './strips.js';
 import type { Concept } from './vocabulary.js';
+import { withOwners } from './whose.js';
 import { plainWords } from './words.js';
 
 /*
@@ -293,17 +294,38 @@ const FUND_LINES = commitmentLines({
   unfunded: 'unfunded',
 });
 
-export function readFund(sheet: Sheet, fund: string | null): Draft {
-  const draft = draftOf('fund_report');
-  draft.figures.period_end = sheet.period.figures.period_end;
+const OURS = 'It is our own part, and the paper does not give the whole fund\u2019s.';
+const HALVES =
+  'The report gives our own figures beside the fund\u2019s. Read it as a capital account statement for those.';
+
+export function readFund(paper: Sheet, fund: string | null, investor: string | null): Draft {
+  const sheet = withOwners(paper, investor);
   const strips = ofThisFund(stripsOf(sheet), fund);
-  readNetAssets(strips, draft);
-  readCommitment(strips, FUND_LINES, draft, true);
-  readReturns(strips, draft, true);
+  const ours = strips.filter(({ owner }) => owner === 'ours');
+  // In its own report the lines that do not say whose they are, are the fund's.
+  const own = strips
+    .filter(({ owner }) => owner !== 'ours')
+    .map((strip) => ({ ...strip, mixed: false }));
+  const draft = standingOf(own);
+  draft.figures.period_end = sheet.period.figures.period_end;
   holdToAmounts(
     { called: 'called_to_date', distributed: 'distributed_to_date', left: 'net_asset_value' },
     draft,
   );
+  for (const [key, { page, quote }] of Object.entries(standingOf(ours).figures)) {
+    if (page === null || quote === null) continue;
+    note(draft, HALVES);
+    if (isUnread(draft, key)) draft.figures[key] = gap(OURS, { page, quote });
+  }
+  return draft;
+}
+
+/** Its value, its commitments and its returns. */
+function standingOf(strips: readonly Strip[]): Draft {
+  const draft = draftOf('fund_report');
+  readNetAssets(strips, draft);
+  readCommitment(strips, FUND_LINES, draft, true);
+  readReturns(strips, draft, true);
   return draft;
 }
 
@@ -349,7 +371,7 @@ function readNetAssets(strips: readonly Strip[], draft: Draft): void {
           )
           .map((fact) => ({
             fact,
-            rank: owner === 'ours' ? 4 : fact.scope === 'partners' ? 1 : 0,
+            rank: fact.scope === 'partners' ? 1 : 0,
             order: fact.moment === null ? 1 : 0,
           })),
   );

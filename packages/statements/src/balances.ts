@@ -1,4 +1,4 @@
-import { ZERO, dateWords } from '@pb/calc';
+import { D, ZERO, dateWords } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { alsoSays, choose, figureOf, sameFigure } from './answers.js';
 import type { Candidate } from './answers.js';
@@ -11,9 +11,9 @@ import { gap } from './reading.js';
 import type { ReadFigure } from './reading.js';
 import { rollOf } from './roll.js';
 import type { Roll } from './roll.js';
-import { listed, shownFor } from './say.js';
+import { listed, said, shownFor } from './say.js';
 import type { Sheet } from './sheet.js';
-import { timedStripsOf } from './strips.js';
+import { MIXED, OF_THE_WHOLE, timedStripsOf } from './strips.js';
 import type { Strip, TimedStrip } from './strips.js';
 import type { Concept } from './vocabulary.js';
 
@@ -52,6 +52,13 @@ export function readBalances(sheet: Sheet, strips: readonly Strip[], draft: Draf
     return;
   }
   const { strip: best } = first;
+  if (best.owner === 'whole' && hasOwn(strips)) {
+    readApart(sheet, strips, draft);
+    leaveWhole(best.roll, draft);
+    noteShare(strips, draft);
+    checkShare(best.roll.closing, strips, draft);
+    return;
+  }
   if (best.owner === 'whole' && !readShare(strips, draft)) return;
   const equals = able.filter((one) => compare(one.rank, first.rank) === 0).map((one) => one.strip);
   const accounts = [...new Set(equals.flatMap(({ account }) => account ?? []))];
@@ -68,6 +75,7 @@ export function readBalances(sheet: Sheet, strips: readonly Strip[], draft: Draf
     if (!roll.check.agrees)
       doubt(draft, BALANCE_KEYS, 'The lines between the two balances do not add up.');
   }
+  if (best.mixed) doubt(draft, BALANCE_KEYS, MIXED);
   sayRival(best, equals, draft);
   checkClosings(best, timed, draft);
   if (best.owner !== 'whole') noteShare(strips, draft);
@@ -75,6 +83,25 @@ export function readBalances(sheet: Sheet, strips: readonly Strip[], draft: Draf
 }
 
 const isOfPartners = ({ facts }: Strip): boolean => facts[0]?.scope === 'partners';
+
+/** Our own balance stands beside the account of the whole fund. */
+const hasOwn = (strips: readonly Strip[]): boolean =>
+  strips.some(({ owner, facts }) => owner === 'ours' && facts.some(isClosing));
+/** "Net asset value" on a statement is the one it is made for, though it does not say so. */
+const isClosing = ({ name, kind, label, moment }: Fact): boolean =>
+  name.concept === 'balance' &&
+  kind === 'plain' &&
+  label.carry !== 'gross' &&
+  (moment === 'closing' || (moment === null && !name.bare));
+
+/** What only the whole fund has: a gap that quotes its line. */
+function leaveWhole({ opening, contributions, distributions, gain }: Roll, draft: Draft): void {
+  const of = [opening, contributions[0], distributions[0], gain[0]];
+  BALANCE_KEYS.slice(0, of.length).forEach((key, index) => {
+    const fact = of[index];
+    if (fact && isUnread(draft, key)) draft.figures[key] = gap(OF_THE_WHOLE, fact.found);
+  });
+}
 
 const compare = (a: readonly number[], b: readonly number[]): number =>
   a.map((value, index) => value - (b[index] ?? 0)).find((difference) => difference !== 0) ?? 0;
@@ -228,7 +255,8 @@ function readApart({ facts }: Sheet, strips: readonly Strip[], draft: Draft): vo
   const accounts = [
     ...new Set(all.flatMap(({ account, total }) => (total ? [] : (account ?? [])))),
   ];
-  const shared = sharesIn(strips).length > 0;
+  // The whole fund's and our share of it, and never the whole fund's beside a balance of our own.
+  const shared = sharesIn(strips).length > 0 && !hasOwn(strips);
   const before = facts.filter(({ moment, prior }) => moment === 'opening' && prior === 'period');
   for (const [key, moment] of [
     ['beginning_capital_balance', 'opening'],
@@ -236,16 +264,18 @@ function readApart({ facts }: Sheet, strips: readonly Strip[], draft: Draft): vo
   ] as const) {
     if (!isUnread(draft, key)) continue;
     const isIt = (fact: Fact): boolean =>
-      fact.name.concept === 'balance' &&
-      fact.kind === 'plain' &&
-      fact.label.carry !== 'gross' &&
-      // "Net asset value" on a statement is the one it is made for, though it does not say so.
-      (fact.moment === moment || (moment === 'closing' && fact.moment === null && !fact.name.bare));
-    const candidates = all.flatMap(({ facts: own, owner, total }) =>
+      moment === 'closing'
+        ? isClosing(fact)
+        : fact.name.concept === 'balance' &&
+          fact.kind === 'plain' &&
+          fact.label.carry !== 'gross' &&
+          fact.moment === moment;
+    const candidates = all.flatMap(({ facts: own, owner, total, mixed }) =>
       own.filter(isIt).map((fact): Candidate => ({
         fact,
         rank: owner === 'whole' ? 2 : owner === 'unknown' && owned ? 1 : 0,
         order: (fact.moment === null ? 1 : 0) + (total ? 2 : 0),
+        doubt: mixed ? MIXED : null,
       })),
     );
     if (moment === 'opening')
@@ -350,6 +380,34 @@ function readShare(strips: readonly Strip[], draft: Draft): boolean {
   draft.figures.investor_share_pct = share.figure;
   note(draft, 'The balances are those of the whole vehicle, and the paper gives our share of it.');
   return true;
+}
+
+/** Our balance beside the whole fund's: our percentage of the one should make the other. */
+function checkShare(closing: Fact | null, strips: readonly Strip[], draft: Draft): void {
+  const own = strips.find(({ owner }) => owner === 'ours')?.facts.find(isClosing);
+  const [share, ...others] = sharesIn(strips);
+  if (!closing || !own || !share?.value || others.length > 0) return;
+  const [whole, ours] = [wholeUnits(closing), wholeUnits(own)];
+  if (whole === null || ours === null) return;
+  const part = D(share.value);
+  const made = whole.times(part);
+  // As exact as the percentage is printed: 2.5% is anything from 2.45% to 2.55%.
+  const room = whole.abs().times(D('0.005').div(D('10').pow(share.places)));
+  const agrees = made
+    .minus(ours)
+    .abs()
+    .lte(room.plus(roomFor([closing, own])));
+  const { show, unit } = shownFor([closing, own]);
+  const sum = `${said(part.times('100'), share.places)}% of ${show(whole)} = ${show(made)}`;
+  draft.checks.push({
+    name: 'Our share of the balance',
+    agrees,
+    says: agrees
+      ? `${sum}, as the paper says${unit}.`
+      : `${sum}, and the paper says ${show(ours)}: ${show(made.minus(ours).abs())} apart${unit}. Fees and carried interest that are not the same for every investor can explain it.`,
+  });
+  if (!agrees)
+    doubt(draft, ['ending_capital_balance'], 'Our share of the whole balance is another figure.');
 }
 
 function noteShare(strips: readonly Strip[], draft: Draft): void {

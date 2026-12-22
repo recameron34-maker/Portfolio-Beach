@@ -107,6 +107,18 @@ export function page(draw: (page: Page) => void, options: PageOptions = {}): Pap
   return { width, height, items };
 }
 
+/** A paper of one column: whose and what it is, one line each, then a label and its figure a line. */
+export const slipOf = (
+  lines: readonly string[],
+  rows: readonly (readonly [string, string])[],
+): PaperPage =>
+  page((p) => {
+    p.text('Example Growth Partners III, L.P.');
+    for (const line of lines) p.text(line);
+    p.skip(8);
+    for (const row of rows) p.row(...row);
+  });
+
 export async function pdfOf(...pages: PaperPage[]): Promise<PdfDocument> {
   return readPdf(writePdf({ pages }), { inflate: nodeInflate });
 }

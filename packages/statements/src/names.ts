@@ -278,7 +278,8 @@ export const wordsOf = (text: string): string[] =>
     .split(/[ ,]+/)
     .map((word) => word.replace(/[.()]/g, ''))
     .filter((word) => word !== '');
-const endsName = (word: string): boolean => LAST_WORDS.has(word) || /^\d{1,4}$/.test(word);
+/** "Sample Beach Co-Invest I", "... L.P.": whether a name may end on this word. */
+export const endsName = (word: string): boolean => LAST_WORDS.has(word) || /^\d{1,4}$/.test(word);
 /** "Sample Beach Private Equity Fund of": more of the name is to come. */
 const OPEN_END = /(?:[&-]| (?:of|and|for|the))$/i;
 

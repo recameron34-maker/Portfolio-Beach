@@ -3,7 +3,7 @@ import { paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
-import { pdfOf } from './test/papers.js';
+import { pdfOf, slipOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
 import { STATEMENTS } from './test/statements.js';
 import { tell } from './test/telling.js';
@@ -667,5 +667,186 @@ describe('a statement that leaves something open', () => {
       checks: [],
       notes: [WHOLE_ONLY],
     });
+  });
+});
+
+describe('a statement that gives the whole fund and our part of it in one column', () => {
+  const OF_THE_WHOLE = 'It is the whole fund\u2019s, and the paper does not give our part of it.';
+  const slip = (rows: readonly (readonly [string, string])[], day = 'As of'): PaperPage[] => [
+    slipOf(
+      [
+        'Capital Account Statement',
+        'Investor: Sample Beach Co-Invest I, L.P.',
+        `${day} June 30, 2026`,
+      ],
+      rows,
+    ),
+  ];
+  const balanceOf = async (rows: readonly (readonly [string, string])[]): Promise<string[]> =>
+    (await told(slip(rows))).figures.filter((figure) =>
+      figure.startsWith('ending_capital_balance'),
+    );
+
+  it.each<[string, [string, string][], string]>([
+    [
+      'by a share in money under it',
+      [
+        ['Total net asset value', '$132,000,000'],
+        ['Your share', '$3,300,000'],
+      ],
+      'Your share $3,300,000',
+    ],
+    [
+      'by a line that says it is ours',
+      [
+        ['Net asset value', '$132,000,000'],
+        ['Ownership percentage', '2.5%'],
+        ['Investor\u2019s share of net asset value', '$3,300,000'],
+      ],
+      'Investor\u2019s share of net asset value $3,300,000',
+    ],
+    [
+      'by a balance of ours under all partners\u2019',
+      [
+        ['Total partners\u2019 capital', '$132,000,000'],
+        ['Your share', '2.5%'],
+        ['Your capital account', '$3,300,000'],
+      ],
+      'Your capital account $3,300,000',
+    ],
+    [
+      'by our percentage, where nothing else tells',
+      [
+        ['Net asset value of the Fund', '$132,000,000'],
+        ['Your ownership', '2.5%'],
+        ['Net asset value', '$3,300,000'],
+      ],
+      'Net asset value $3,300,000',
+    ],
+    [
+      'by a line in our own name',
+      [
+        ['Net asset value', '$132,000,000'],
+        ['Sample Beach Co-Invest I, L.P.', '$3,300,000'],
+      ],
+      'Sample Beach Co-Invest I, L.P. $3,300,000',
+    ],
+  ])('tells the two apart %s', async (_how, rows, quote) => {
+    expect(await balanceOf(rows)).toEqual([`ending_capital_balance = 3300000 USD, p1 "${quote}"`]);
+  });
+
+  it('is not sure where nothing tells them apart, and quotes both', async () => {
+    expect(
+      await balanceOf([
+        ['Net asset value', '$132,000,000'],
+        ['Net asset value', '$3,300,000'],
+      ]),
+    ).toEqual([
+      'ending_capital_balance ?= 132000000 USD, p1 "Net asset value $132,000,000". The paper also has "Net asset value $3,300,000".',
+    ]);
+  });
+
+  it('takes our own lines where every line stands there twice', async () => {
+    const { figures } = await told(
+      slip([
+        ['Total commitments', '$200,000,000'],
+        ['Total contributions to date', '$120,000,000'],
+        ['Total net asset value', '$132,000,000'],
+        ['Your commitment', '$5,000,000'],
+        ['Your contributions to date', '$3,000,000'],
+        ['Your net asset value', '$3,300,000'],
+      ]),
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      'total_commitment = 5000000 USD, p1 "Your commitment $5,000,000"',
+      'contributions_to_date = 3000000 USD, p1 "Your contributions to date $3,000,000"',
+      'ending_capital_balance = 3300000 USD, p1 "Your net asset value $3,300,000"',
+    ]);
+  });
+
+  it('takes the lines under one of ours for ours too, and is not sure of those under the fund\u2019s', async () => {
+    const { figures } = await told(
+      slip([
+        ['Total commitments', '$200,000,000'],
+        ['Total distributions to date', '$20,000,000'],
+        ['Your commitment', '$5,000,000'],
+        ['Contributions to date', '$3,000,000'],
+        ['Unfunded commitment', '$2,000,000'],
+        ['Net asset value', '$3,300,000'],
+      ]),
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      'total_commitment = 5000000 USD, p1 "Your commitment $5,000,000"',
+      'contributions_to_date = 3000000 USD, p1 "Contributions to date $3,000,000"',
+      'distributions_to_date ?= 20000000 USD, p1 "Total distributions to date $20,000,000". The column also has the whole fund\u2019s figures, and nothing says whose this one is.',
+      'unfunded_commitment = 2000000 USD, p1 "Unfunded commitment $2,000,000"',
+      'ending_capital_balance = 3300000 USD, p1 "Net asset value $3,300,000"',
+    ]);
+  });
+
+  it.each<[string, [string, string], [string, string], [string, string]]>([
+    [
+      'that our balance is a share of',
+      ['Beginning balance', '$120,000,000'],
+      ['Ending balance', '$132,000,000'],
+      ['Your balance', '$3,300,000'],
+    ],
+    [
+      'that says it is the fund\u2019s',
+      ['Fund balance, March 31, 2026', '$120,000,000'],
+      ['Fund balance, June 30, 2026', '$132,000,000'],
+      ['Investor balance, June 30, 2026', '$3,300,000'],
+    ],
+  ])(
+    'does not take the account of the whole fund for ours, one %s',
+    async (_how, from, to, our) => {
+      const { figures, checks } = await told(
+        slip(
+          [
+            from,
+            ['Contributions', '$5,000,000'],
+            ['Distributions', '($1,000,000)'],
+            ['Net gain', '$8,000,000'],
+            to,
+            ['Ownership percentage', '2.5%'],
+            our,
+          ],
+          'For the quarter ended',
+        ),
+      );
+      expect(figures).toEqual([
+        'period_end = 2026-06-30 DATE, p1 "For the quarter ended June 30, 2026"',
+        `beginning_capital_balance: none, p1 "${from.join(' ')}". ${OF_THE_WHOLE}`,
+        `contributions_in_period: none, p1 "Contributions $5,000,000". ${OF_THE_WHOLE}`,
+        `distributions_in_period: none, p1 "Distributions ($1,000,000)". ${OF_THE_WHOLE}`,
+        `net_gain_loss: none, p1 "Net gain $8,000,000". ${OF_THE_WHOLE}`,
+        `ending_capital_balance = 3300000 USD, p1 "${our.join(' ')}"`,
+        'investor_share_pct: none. The paper prints a share, "Ownership percentage 2.5%", beside balances that are taken as our own.',
+        `period_start: none. ${NO_FIRST_DAY}`,
+      ]);
+      expect(checks).toEqual([
+        'yes Our share of the balance: 2.5% of 132,000,000 = 3,300,000, as the paper says.',
+      ]);
+    },
+  );
+
+  it('is not sure of amounts that are many times our commitment', async () => {
+    const { figures } = await told(
+      slip([
+        ['Your commitment', '$5,000,000'],
+        ['Contributions to date', '$120,000,000'],
+        ['Distributions to date', '$20,000,000'],
+        ['Net asset value', '$132,000,000'],
+      ]),
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "As of June 30, 2026"',
+      'total_commitment = 5000000 USD, p1 "Your commitment $5,000,000"',
+      'contributions_to_date ?= 120000000 USD, p1 "Contributions to date $120,000,000". It is 24.0 times the commitment, so one of the two may not be ours.',
+      'distributions_to_date = 20000000 USD, p1 "Distributions to date $20,000,000"',
+      'ending_capital_balance ?= 132000000 USD, p1 "Net asset value $132,000,000". It is 26.4 times the commitment, so one of the two may not be ours.',
+    ]);
   });
 });

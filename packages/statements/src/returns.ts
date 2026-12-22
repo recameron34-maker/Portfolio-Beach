@@ -8,6 +8,7 @@ import type { Fact } from './facts.js';
 import type { Fees } from './headings.js';
 import type { ReadFigure } from './reading.js';
 import { said } from './say.js';
+import { MIXED } from './strips.js';
 import type { Strip } from './strips.js';
 import type { Concept } from './vocabulary.js';
 
@@ -23,7 +24,7 @@ export function readReturns(strips: readonly Strip[], draft: Draft, ofWhole = fa
     kinds: readonly Fact['kind'][],
     other: Fees = 'gross',
   ): Candidate[] =>
-    strips.flatMap(({ owner, facts }) =>
+    strips.flatMap(({ owner, facts, mixed }) =>
       owner === 'other'
         ? []
         : facts
@@ -35,7 +36,9 @@ export function readReturns(strips: readonly Strip[], draft: Draft, ofWhole = fa
               doubt:
                 owner === 'whole' && !ofWhole
                   ? 'It is the whole fund\u2019s, and not our own.'
-                  : null,
+                  : mixed
+                    ? MIXED
+                    : null,
             })),
     );
   // "IRR" under "Net" is the net one, and under "Gross" the gross one.

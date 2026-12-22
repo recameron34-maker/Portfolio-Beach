@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
 import type { PaperReading } from './reading.js';
-import { left, page, pdfOf, right } from './test/papers.js';
+import { left, page, pdfOf, right, slipOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
 import { REPORTS } from './test/reports.js';
 import { tell } from './test/telling.js';
@@ -393,5 +393,124 @@ describe('what a report is held against', () => {
       ]),
     );
     expect(figures[2]).toBe('net_debt = 12000 USD_K, p1 "Net debt (12,000)"');
+  });
+});
+
+describe('a report that gives our own part as well', () => {
+  const OURS = 'It is our own part, and the paper does not give the whole fund\u2019s.';
+  const HALVES =
+    'The report gives our own figures beside the fund\u2019s. Read it as a capital account statement for those.';
+  const TITLE = 'Quarterly Report to Limited Partners';
+  const report = (heads: readonly string[], rows: readonly (readonly string[])[]): PaperPage[] => [
+    page((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text(TITLE);
+      p.text('June 30, 2026');
+      p.skip(8);
+      p.stops([
+        left(72),
+        ...heads.map((_head, index) => right(540 - (heads.length - 1 - index) * 110)),
+      ]);
+      p.row('', ...heads);
+      for (const row of rows) p.row(...row);
+    }),
+  ];
+  const ROWS = [
+    ['Commitments', '$200,000,000', '$5,000,000'],
+    ['Contributions to date', '$120,000,000', '$3,000,000'],
+    ['Distributions to date', '$20,000,000', '$500,000'],
+    ['Unfunded commitment', '$80,000,000', '$2,000,000'],
+    ['Net asset value', '$132,000,000', '$3,300,000'],
+    ['Net IRR', '12.5%', '12.1%'],
+    ['TVPI', '1.27x', '1.27x'],
+  ] as const;
+
+  it('answers the fund\u2019s and not ours, and says that ours are there', async () => {
+    const { kind, figures, notes } = await told(report(['Total fund', 'Your share'], ROWS));
+    expect(kind).toBe(
+      `fund_report in USD: ${TITLE} | Commitments | Contributions to date | Distributions to date`,
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "June 30, 2026"',
+      'net_asset_value = 132000000 USD, p1 "Net asset value $132,000,000"',
+      'total_commitments = 200000000 USD, p1 "Commitments $200,000,000"',
+      'called_to_date = 120000000 USD, p1 "Contributions to date $120,000,000"',
+      'distributed_to_date = 20000000 USD, p1 "Distributions to date $20,000,000"',
+      'unfunded = 80000000 USD, p1 "Unfunded commitment $80,000,000"',
+      'net_irr = 0.125 PCT, p1 "Net IRR 12.5%"',
+      'tvpi = 1.27, p1 "TVPI 1.27x"',
+    ]);
+    expect(notes).toEqual([HALVES]);
+  });
+
+  it('is our account when every figure in it is ours', async () => {
+    const { kind, figures } = await told(
+      report(
+        ['Your share'],
+        ROWS.map(([label, , own]) => [label, own]),
+      ),
+    );
+    expect(kind).toBe(
+      `capital_account in USD: ${TITLE} | Commitments | Contributions to date | Distributions to date`,
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "June 30, 2026"',
+      'total_commitment = 5000000 USD, p1 "Commitments $5,000,000"',
+      'contributions_to_date = 3000000 USD, p1 "Contributions to date $3,000,000"',
+      'distributions_to_date = 500000 USD, p1 "Distributions to date $500,000"',
+      'unfunded_commitment = 2000000 USD, p1 "Unfunded commitment $2,000,000"',
+      'ending_capital_balance = 3300000 USD, p1 "Net asset value $3,300,000"',
+      'net_irr = 0.121 PCT, p1 "Net IRR 12.1%"',
+      'tvpi = 1.27, p1 "TVPI 1.27x"',
+    ]);
+  });
+
+  it('tells the two apart in one column, and leaves a gap where only ours is given', async () => {
+    const { kind, figures, notes } = await told([
+      slipOf(
+        ['Quarterly Report', 'June 30, 2026'],
+        [
+          ['Net asset value', '$132,000,000'],
+          ['Total commitments', '$200,000,000'],
+          ['Distributions to date', '$20,000,000'],
+          ['Your commitment', '$5,000,000'],
+          ['Your share of net asset value', '$3,300,000'],
+          ['Your contributions to date', '$3,000,000'],
+        ],
+      ),
+    ]);
+    expect(kind).toBe(
+      'fund_report in USD: Quarterly Report | Total commitments | Distributions to date | Your contributions to date',
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "June 30, 2026"',
+      'net_asset_value = 132000000 USD, p1 "Net asset value $132,000,000"',
+      'total_commitments = 200000000 USD, p1 "Total commitments $200,000,000"',
+      `called_to_date: none, p1 "Your contributions to date $3,000,000". ${OURS}`,
+      'distributed_to_date = 20000000 USD, p1 "Distributions to date $20,000,000"',
+    ]);
+    expect(notes).toEqual([HALVES]);
+  });
+
+  it('knows a fund\u2019s report by its value, its commitments and what it called', async () => {
+    const { kind, figures } = await told([
+      slipOf(
+        ['Quarterly Report', 'June 30, 2026'],
+        [
+          ['Net asset value', '$132,000,000'],
+          ['Total commitments', '$200,000,000'],
+          ['Contributions to date', '$120,000,000'],
+        ],
+      ),
+    ]);
+    expect(kind).toBe(
+      'fund_report in USD: Quarterly Report | Total commitments | Contributions to date | Net asset value',
+    );
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "June 30, 2026"',
+      'net_asset_value = 132000000 USD, p1 "Net asset value $132,000,000"',
+      'total_commitments = 200000000 USD, p1 "Total commitments $200,000,000"',
+      'called_to_date = 120000000 USD, p1 "Contributions to date $120,000,000"',
+    ]);
   });
 });

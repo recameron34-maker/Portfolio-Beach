@@ -10,18 +10,11 @@ import type { Fact } from './facts.js';
 import { gap } from './reading.js';
 import type { ReadFigure } from './reading.js';
 import { shownFor } from './say.js';
-import {
-  OF_THE_WHOLE,
-  WHOLE,
-  bestRank,
-  isCurrent,
-  isToDate,
-  of,
-  ranked,
-  sizeOf,
-} from './stated.js';
+import { WHOLE, bestRank, isCurrent, isToDate, of, ranked } from './stated.js';
 import type { Half, Stated } from './stated.js';
+import { OF_THE_WHOLE } from './strips.js';
 import type { Concept } from './vocabulary.js';
+import { sizeOf } from './whose.js';
 
 /*
  * Where the commitment stands. A notice gives what was called and what is left before this notice,

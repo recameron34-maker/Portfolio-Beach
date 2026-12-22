@@ -11,18 +11,11 @@ import { readStanding } from './notice-standing.js';
 import { gap } from './reading.js';
 import { listed, shownFor } from './say.js';
 import type { Sheet } from './sheet.js';
-import {
-  OF_THE_WHOLE,
-  WHOLE,
-  bestRank,
-  isCurrent,
-  of,
-  ranked,
-  sizeOf,
-  statedIn,
-} from './stated.js';
+import { WHOLE, bestRank, isCurrent, of, ranked, statedIn } from './stated.js';
 import type { Half, Stated } from './stated.js';
-import { apart, ownLines } from './whose.js';
+import { OF_THE_WHOLE } from './strips.js';
+import { apart, noticeLines } from './notice-whose.js';
+import { sizeOf } from './whose.js';
 
 /*
  * A notice: money asked for, or money on its way. It says one amount that is ours, what it is made
@@ -38,7 +31,7 @@ export function readNotice(
   investor: string | null = null,
 ): Draft {
   const draft = draftOf(payment ? 'distribution' : 'capital_call');
-  const sheet = { ...paper, facts: ownLines(paper, investor) };
+  const sheet = { ...paper, facts: noticeLines(paper, investor) };
   const stated = apart(statedIn(sheet, payment), sheet, payment);
   if (!listsAccounts(stated, draft)) {
     const against = sizeOfHalf(otherHalf(stated, payment));

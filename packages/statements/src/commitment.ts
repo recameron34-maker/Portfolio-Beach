@@ -8,7 +8,7 @@ import { wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { gap } from './reading.js';
 import { shownFor } from './say.js';
-import { timedStripsOf } from './strips.js';
+import { MIXED, timedStripsOf } from './strips.js';
 import type { Strip, TimedStrip } from './strips.js';
 import type { Concept } from './vocabulary.js';
 
@@ -89,6 +89,7 @@ export function readCommitment(
                 order: total ? 0 : strip.account === null ? 1 : 2,
                 // What is unfunded may be below nought: more was called than was committed.
                 adds: concept === 'unfunded' ? undefined : wholeUnits(fact)?.abs(),
+                doubt: strip.mixed ? MIXED : null,
               },
             ];
           }),

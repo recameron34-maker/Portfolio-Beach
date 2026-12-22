@@ -7,8 +7,9 @@ import { wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { gap } from './reading.js';
 import { shownFor } from './say.js';
-import { OF_THE_WHOLE, WHOLE, bestRank, isCurrent, isKnown, of, ranked } from './stated.js';
+import { WHOLE, bestRank, isCurrent, isKnown, of, ranked } from './stated.js';
 import type { Stated } from './stated.js';
+import { OF_THE_WHOLE } from './strips.js';
 import type { Concept } from './vocabulary.js';
 
 /*

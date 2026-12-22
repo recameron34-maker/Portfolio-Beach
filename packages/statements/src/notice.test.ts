@@ -4,7 +4,7 @@ import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
 import { NOTICES } from './test/notices.js';
-import { left, page, pdfOf, right } from './test/papers.js';
+import { left, page, pdfOf, right, slipOf } from './test/papers.js';
 import type { Page, PaperPage } from './test/papers.js';
 import { PAY_TO } from './test/pay-to.js';
 import { tell } from './test/telling.js';
@@ -303,13 +303,7 @@ describe('a capital call', () => {
 
   describe('that gives the whole call and our part of it in one column', () => {
     const slip = (rows: readonly (readonly [string, string])[]): PaperPage[] => [
-      page((p) => {
-        p.text('Example Growth Partners III, L.P.');
-        p.text('Capital Call Notice');
-        p.text('Investor: Sample Beach Co-Invest I, L.P.');
-        p.skip(8);
-        for (const row of rows) p.row(...row);
-      }),
+      slipOf(['Capital Call Notice', 'Investor: Sample Beach Co-Invest I, L.P.'], rows),
     ];
     const WHOLE = 'It is the whole fund\u2019s, and the paper does not give our part of it.';
 

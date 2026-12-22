@@ -130,8 +130,6 @@ export interface Half {
 
 /** From this rank on a candidate is the whole fund's. */
 export const WHOLE = 6;
-export const OF_THE_WHOLE =
-  'It is the whole fund\u2019s, and the paper does not give our part of it.';
 
 /** Ours before one that does not say whose it is, and the whole fund's last. */
 export function ranked(
@@ -153,7 +151,3 @@ export function ranked(
 
 export const bestRank = (candidates: readonly Candidate[]): number =>
   Math.min(...candidates.map(({ rank }) => rank));
-
-/** A figure without its sign, in whole units. */
-export const sizeOf = (fact: Fact | null | undefined): DecimalValue | null =>
-  fact ? (wholeUnits(fact)?.abs() ?? null) : null;

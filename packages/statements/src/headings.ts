@@ -124,7 +124,8 @@ export function scopeOf(text: string): Scope | null {
   )
     return /\ball partners\b/.test(whose) ? 'fund' : 'partners';
   if (
-    /\b(?:lp|limited partner|investor|partner|member|shareholder|client)(?:'s|s')?(?!\w)/.test(
+    // "Partners' capital" is on the statement of one partner and on the account of all of them.
+    /\b(?:lp|limited partner|investor|partner|member|shareholder|client)(?:'s)?(?![\w'])/.test(
       whose,
     )
   )
