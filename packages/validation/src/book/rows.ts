@@ -417,7 +417,11 @@ class Sorter {
     const status = this.status === null ? undefined : this.cell(row, this.status)?.text.trim();
     if (status !== undefined && SET_ASIDE.test(status))
       return { is: 'skip', reason: `Its status is "${status}".` };
-    if (filled.length > 1 && filled.every((column) => HINT.test(this.textOf(row, column))))
+    // One such word alone says it right under the headings, and is a name anywhere else.
+    if (
+      (filled.length > 1 || row === table.header + 1) &&
+      filled.every((column) => HINT.test(this.textOf(row, column)))
+    )
       return { is: 'skip', reason: REASONS.hints };
     if (this.flowType !== null && VALUE_AT_DATE.test(this.textOf(row, this.flowType)))
       return { is: 'skip', reason: REASONS.valueAtDate };

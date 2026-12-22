@@ -460,7 +460,7 @@ describe('analytics tabs', () => {
     expect(reasonsIn(book, 'Trial Dune Foods')).toEqual({
       Distributions: 'What was received is not on record',
       'Gross MOIC': 'What was received is not on record',
-      'Gross IRR': 'Not calculable: what was paid in is known only as a total, without dates',
+      'Gross IRR': 'Not calculable: payments are known only as totals, without their dates',
     });
     expect(reasonsIn(book, 'Trial Iris Tools')).toEqual({
       'Fair value': 'No Locked valuation',
