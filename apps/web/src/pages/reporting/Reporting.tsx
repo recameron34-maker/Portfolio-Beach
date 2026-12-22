@@ -40,6 +40,7 @@ import { dueLabel, humanizeState, noticeTone } from '../../lib/states.js';
 import { isSettled } from '../capital/notices.js';
 import { changeBadge } from './report-ui.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { NAV_BASIS } from '../../lib/value-words.js';
 import { IssuedReports } from './IssuedReports.js';
 import { KeptFiles } from './packages/KeptFiles.js';
 import { ISSUE_COVERS, positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
@@ -60,7 +61,7 @@ function SummaryTiles({ report }: { report: ShownReport }): ReactNode {
       <StatTile label="Active positions" value={String(s.activeInvestments)} />
       <StatTile label="Invested" value={formatMoneyM(s.invested)} />
       <StatTile label="Distributions" value={formatMoneyM(s.distributions)} />
-      <StatTile label="NAV" value={formatMoneyM(s.nav)} hint="Latest Locked valuations" />
+      <StatTile label="NAV" value={formatMoneyM(s.nav)} hint={NAV_BASIS} />
       <StatTile label="DPI" value={formatMoic(s.dpi)} hint="Distributions / invested" />
       <StatTile label="TVPI" value={formatMoic(s.tvpi)} hint="(Distributions + NAV) / invested" />
       <StatTile label="Gross MOIC" value={formatMoic(s.grossMoic)} />

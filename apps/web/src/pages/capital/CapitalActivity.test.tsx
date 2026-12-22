@@ -330,6 +330,21 @@ describe('commitments and unfunded', () => {
     );
   });
 
+  it('says that a commitment whose position is realized holds nothing, not that a valuation is missing', async () => {
+    // As the API answers one: 0, with no mark behind it and no reason for a missing one.
+    const list = commitmentListFixture();
+    list.items = list.items.map((row) =>
+      row.sponsorFundName === 'Oysterbed Credit Fund I'
+        ? { ...row, nav: '0', navDate: null, reported: null, markReason: null }
+        : row,
+    );
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const row = within(table).getByText('Oysterbed Credit Fund I').closest('tr')!;
+    expect(within(row).getAllByRole('cell')[7]).toHaveTextContent(/^\$0\.0MRealized$/);
+  });
+
   it('shows the missing placeholder for a vintage or strategy the record lacks, and no client line for a pooled vehicle', async () => {
     const list = commitmentListFixture();
     const first = list.items[0];

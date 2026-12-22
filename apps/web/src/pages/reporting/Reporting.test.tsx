@@ -45,7 +45,10 @@ describe('weekly report page', () => {
     expect(header).not.toHaveTextContent('PowerPoint');
 
     const tiles = screen.getByTestId('weekly-tiles');
-    expect(within(tiles).getByRole('group', { name: 'NAV' })).toHaveTextContent('$40.0M');
+    // The value on the as-of date: the marks, and the cash since (docs/08 section 2).
+    expect(within(tiles).getByRole('group', { name: 'NAV' })).toHaveTextContent(
+      '$40.0MLocked marks, with cash since',
+    );
     expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent('14.2%');
     expect(within(tiles).getByRole('group', { name: 'DPI' })).toHaveTextContent('0.17x');
 

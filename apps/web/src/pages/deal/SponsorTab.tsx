@@ -19,6 +19,7 @@ import { SponsorRelationships } from '../sponsors/Relationships.js';
 import { useDealDetail } from './data.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
+import { NAV_BASIS } from '../../lib/value-words.js';
 
 type SponsorFund = SponsorDetail['funds'][number];
 
@@ -60,7 +61,7 @@ function MetricsCard({ sponsor: s }: { sponsor: SponsorDetail }): ReactNode {
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles">
         <StatTile label="Positions" value={String(m.count)} hint="Active and realized" />
         <StatTile label="Invested" value={formatMoneyM(m.invested)} hint="Contributions to date" />
-        <StatTile label="NAV" value={formatMoneyM(m.nav)} hint="Latest Locked valuations" />
+        <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
         <StatTile
           label="Gross MOIC"
           value={formatMoic(m.grossMoic)}

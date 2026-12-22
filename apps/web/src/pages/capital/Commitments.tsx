@@ -46,9 +46,10 @@ function UnfundedCell({ row }: { row: FundCommitmentRow }): ReactNode {
 
 /**
  * The value of a commitment: the latest Locked mark of its position with the cash since, and under
- * it the date the mark is for and what moved. A commitment with no value shows the missing placeholder, never a zero, and says
- * why to a pointer and to a screen reader: it has no position, its position has no Locked mark,
- * or it is client-directed and no mark is kept for it.
+ * it the date the mark is for and what moved. One whose position is realized holds nothing: 0 with
+ * no mark behind it (docs/08 section 2). A commitment with no value shows the missing placeholder,
+ * never a zero, and says why to a pointer and to a screen reader: it has no position, its position
+ * has no Locked mark, or it is client-directed and no mark is kept for it.
  */
 function NavCell({ row }: { row: FundCommitmentRow }): ReactNode {
   const why = row.nav === null ? (noMarkTitle(row.markReason) ?? 'No value on record.') : null;
@@ -64,7 +65,9 @@ function NavCell({ row }: { row: FundCommitmentRow }): ReactNode {
   return (
     <td className="num">
       {formatMoneyM(row.nav)}
-      <span className="pb-cell-sub">{valueBasis(row.reported)}</span>
+      <span className="pb-cell-sub">
+        {row.navDate === null ? 'Realized' : valueBasis(row.reported)}
+      </span>
     </td>
   );
 }
