@@ -33,6 +33,8 @@ export async function createPageApp(
   const app = await NestFactory.create(options.module ?? AppModule.forRuntime(runtime), adapter, {
     logger: false,
     bodyParser: false,
+    // Nest ends the program by default, and then nobody would hear why.
+    abortOnError: false,
   });
   for (const rule of requestRules(runtime)) app.use(rule);
   for (const { path, handler } of options.answeredFirst ?? []) app.use(path, handler);
