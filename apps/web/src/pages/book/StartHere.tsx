@@ -65,7 +65,7 @@ export function StartHere(): ReactNode {
       <p className="pb-start-lead">
         The portfolio is empty: no holding and no fund commitment is on record yet.{' '}
         {mayRead
-          ? 'Add the workbooks your team keeps, as they are. You see what was read before anything is added.'
+          ? 'Add the workbooks your team keeps and the PDFs its managers send, as they are. You see what was read before anything is added.'
           : 'Operations adds the files the team keeps.'}{' '}
         {!mayRead && canUse(roles, 'enter') ? (
           <>
