@@ -424,14 +424,13 @@ function began(plan: Plan, stating: Stating, holder: Holder, from: string): void
   const date = row.values[from] ?? null;
   const { field, basis, label } = beginning(holder);
   const before = holder.facts[field] ?? null;
+  const firstKnown = holder.facts[basis] === FIRST_ON_RECORD;
   if (date === null) {
-    if (row.recordId !== null && row.given.has(from) && before !== null)
+    // Where only the first one known is on record the form shows none, and there is none to keep.
+    if (row.recordId !== null && row.given.has(from) && before !== null && !firstKnown)
       finding(row, 'note', 'date_kept', `${label}: the one on record is kept.`, from);
     return;
   }
-  const firstKnown = holder.facts[basis] === FIRST_ON_RECORD;
-  // A form shows the first date known and sends it back: nobody has stated it by that.
-  if (row.recordId !== null && firstKnown && before === date) return;
   if (!stating.fact(holder, field, { from, firm: true })) return;
   const silent = { from, after: STATED, silent: true };
   plan.fact(row, holder, basis, silent);
