@@ -99,7 +99,9 @@ export function filesAt(
         headers: { 'content-type': 'application/octet-stream' },
         body: bytes as Uint8Array<ArrayBuffer>,
       };
-      await ask('saved', name, init, bytes.byteLength);
+      const answer = await ask('saved', name, init, bytes.byteLength);
+      // An answer nobody reads leaves the request open, and the browser reports it as broken off.
+      await answer.arrayBuffer().catch(() => null);
     },
   };
 }
