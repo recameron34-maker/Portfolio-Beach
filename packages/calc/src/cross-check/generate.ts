@@ -144,6 +144,11 @@ function run(seed: number, perKind: number): Case[] {
         amount: String(sign * int(10_000, 4_000_000)),
       });
     }
+    // Every fourth set starts years earlier with a day that comes to nothing: it moves no rate.
+    if (i % 4 === 0) {
+      const date = '2004-01-01';
+      flows.unshift({ date, amount: '-250000' }, { date, amount: '250000' });
+    }
     const r = xirr(flows);
     cases.push({
       id: id++,
