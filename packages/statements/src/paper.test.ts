@@ -68,6 +68,23 @@ describe('paperOfPdf', () => {
     expect(texts(paper)).toEqual([['Capital calls', '1,234,567']]);
   });
 
+  it('knows a space a printer moved on by without drawing one', async () => {
+    // A space is a quarter of the size in most fonts; letters set by hand stand a tenth apart.
+    const paper = paperOfPdf(
+      await pieces(
+        { text: 'Total' },
+        { text: 'commitment', after: 2.5 },
+        { text: 'to', after: 2.3 },
+        { text: 'the', after: 2.8 },
+        { text: 'Fu', after: 2.5 },
+        { text: 'nd', after: 1 },
+        { text: '25,000,000', at: 300 },
+      ),
+    );
+    expect(texts(paper)).toEqual([['Total commitment to the Fund', '25,000,000']]);
+    expect(paper.lines[0]!.text).toBe('Total commitment to the Fund 25,000,000');
+  });
+
   it('knows a space a printer drew by itself for the space it is', async () => {
     const set = async (...words: string[]): Promise<string[][]> =>
       texts(

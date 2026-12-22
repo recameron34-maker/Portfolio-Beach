@@ -1,7 +1,8 @@
+import { compareIso } from '@pb/calc';
 import type { IsoDate } from '@pb/calc';
 import { datesIn, periodIn, withoutDates } from './dates.js';
-import type { FoundDate, FoundPeriod } from './dates.js';
-import type { Manner, ReadLine } from './lines.js';
+import type { DayOrder, FoundDate, FoundPeriod } from './dates.js';
+import type { Manner, Piece, ReadLine } from './lines.js';
 import { plainWords } from './words.js';
 
 /*
@@ -180,12 +181,13 @@ export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLa
       const label = labelBefore(lines, index, place, own);
       const name = label === null ? null : nameOf(label.text);
       if (label === null || name === null) return;
+      if (name.startsWith('period') && !isOwnTime(piece, label, manner.order)) return;
       found.push({
         name,
         label: label.text,
         date: last,
         period: (period?.start ?? null) === null ? null : period,
-        words: [label],
+        words: [{ at: label.at, text: label.text, from: label.from }],
         at: line.at,
         from: piece.from + start,
         end: piece.from + last.end,
@@ -196,28 +198,64 @@ export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLa
   return found;
 }
 
-/** The words a date answers: before it in its own cell, in the cell before, or on the line above. */
+/** Whether a piece holds a date and no words: "June 30, 2026", "Q2'26". */
+function isDate(piece: Piece | undefined): boolean {
+  if (piece === undefined) return false;
+  const dates = datesIn(piece.text, null);
+  return dates.length > 0 && !/\p{L}/u.test(withoutDates(piece.text, dates));
+}
+
+const overlaps = (a: Piece, b: Piece): boolean => a.left < b.right && a.right > b.left;
+
+/** The words a date answers, and the dates beside it that answer the same words. */
+interface Label {
+  at: number;
+  text: string;
+  from: number;
+  beside: readonly Piece[];
+}
+
+/** Before the date in its own cell, in the cell before, or on the line above. */
 function labelBefore(
   lines: readonly ReadLine[],
   index: number,
   place: number,
   own: string,
-): { at: number; text: string; from: number } | null {
+): Label | null {
   const line = lines[index];
   const piece = line?.pieces[place];
   if (line === undefined || piece === undefined) return null;
-  if (own !== '') return { at: line.at, text: withoutTail(own), from: piece.from };
-  const before = line.pieces[place - 1];
+  if (own !== '') return { at: line.at, text: withoutTail(own), from: piece.from, beside: [] };
+  let first = place;
+  while (isDate(line.pieces[first - 1])) first -= 1;
+  let last = place;
+  while (isDate(line.pieces[last + 1])) last += 1;
+  const before = line.pieces[first - 1];
   if (before !== undefined && datesIn(before.text, null).length === 0) {
     if (before.amount !== null) return null;
-    return { at: line.at, text: withoutTail(before.text), from: before.from };
+    const beside = line.pieces.slice(first, last + 1).filter((other) => other !== piece);
+    return { at: line.at, text: withoutTail(before.text), from: before.from, beside };
   }
   const above = lines[index - 1];
   if (above?.line.page !== line.line.page) return null;
-  const over = above.pieces.find(
-    (other) => other.amount === null && other.left < piece.right && other.right > piece.left,
+  const labelOf = (date: Piece): Piece | undefined =>
+    above.pieces.find((other) => other.amount === null && overlaps(other, date));
+  const over = labelOf(piece);
+  if (over === undefined) return null;
+  const beside = line.pieces.filter(
+    (other) => other !== piece && isDate(other) && [over, undefined].includes(labelOf(other)),
   );
-  return over === undefined ? null : { at: above.at, text: over.text, from: over.from };
+  return { at: above.at, text: over.text, from: over.from, beside };
+}
+
+/** Words that ask for a time. "Valuation" before several dates is the name of their table. */
+const ASKS = /\b(?:ended|ending|end|as (?:of|at)|start|date|period|quarter)\b/i;
+
+/** "Quarter ended | June 30, 2026 | March 31, 2026": the paper's own time is the latest of them. */
+function isOwnTime(piece: Piece, { text, beside }: Label, order: DayOrder | null): boolean {
+  if (beside.length === 0) return true;
+  const end = ({ text }: Piece): string => periodIn(text, order)?.end ?? '';
+  return ASKS.test(text) && beside.every((other) => compareIso(end(other), end(piece)) <= 0);
 }
 
 /** A label without the colon or the dash that leads to its answer. */

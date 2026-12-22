@@ -1,5 +1,5 @@
 import { D } from '@pb/calc';
-import { groupRuns } from '@pb/pdf';
+import { GAP_FRACTION, groupRuns } from '@pb/pdf';
 import type { PdfDocument, PdfPage, PdfRun } from '@pb/pdf';
 import type { BookCell, BookGrid } from '@pb/validation';
 import { isStrongAmount, opensAmount } from './amounts.js';
@@ -41,8 +41,6 @@ export interface Paper {
 
 /** A gap wider than this many font sizes parts two cells; a space inside a sentence is about a quarter. */
 const CELL_GAP = 0.8;
-/** A gap wider than this many font sizes is a space (the rule `@pb/pdf` joins a line's text by). */
-const WORD_GAP = 1 / 3;
 /** A mark is set smaller than the text it stands on: at most this share of its size. */
 const MARK_SIZE = 0.9;
 /** And raised or lowered from its line by a share of its size between these. */
@@ -229,7 +227,7 @@ function setTogether(line: readonly PdfRun[]): PdfRun[][] {
       continue;
     }
     const alike = last?.size === run.size && last.y === run.y;
-    const near = last !== undefined && run.x - (last.x + widthOf(last)) <= run.size * WORD_GAP;
+    const near = last !== undefined && run.x - (last.x + widthOf(last)) <= run.size * GAP_FRACTION;
     if (alike && near) sets[sets.length - 1]?.push(run);
     else sets.push([run]);
     last = run;
@@ -259,7 +257,7 @@ function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
   for (const run of runs) {
     if (kept !== null && drawnAgain(run, kept)) continue;
     const width = widthOf(run);
-    if (run.x - end > Math.max(kept?.size ?? 0, run.size) * WORD_GAP) growing = false;
+    if (run.x - end > Math.max(kept?.size ?? 0, run.size) * GAP_FRACTION) growing = false;
     end = reach.get(run) ?? run.x + width;
     // A printer that sets a line letter by letter draws its spaces like letters.
     if (run.text.trim() === '') {
@@ -360,7 +358,7 @@ function closeHeadings(words: readonly Word[], edges: ReadonlySet<number>): Read
     const before = words[index - 1];
     if (before === undefined || word.spaces > 0) return [];
     const gap = (word.left - before.right) / word.size;
-    return gap > WORD_GAP && gap <= CELL_GAP ? [{ word, end: before.right }] : [];
+    return gap > GAP_FRACTION && gap <= CELL_GAP ? [{ word, end: before.right }] : [];
   });
   const typed = words.some((word) => word.spaces > 0);
   const placed = untyped.every(({ end }) =>
