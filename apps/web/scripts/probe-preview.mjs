@@ -2589,10 +2589,14 @@ await signIn('viewer.one');
 await page.goto(`${origin}/#/analytics/value-creation`);
 await page.getByTestId('value-creation-tiles').waitFor();
 const vcPortfolio = vcViewer.portfolio;
-const vcBridge = page.getByRole('group', { name: 'Our gain by driver' });
-const bridgeMarks = await vcBridge
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+// What a chart's marks say. A chart is drawn once its width is known, a moment after the figures and
+// the table beside it, so its first mark is waited for.
+const marksOf = async (name) => {
+  const marks = page.getByRole('group', { name }).getByRole('img');
+  await marks.first().waitFor();
+  return marks.evaluateAll((all) => all.map((m) => m.getAttribute('aria-label')));
+};
+const bridgeMarks = await marksOf('Our gain by driver');
 check(
   'value creation tab: the headline is the recorded gain and the bridge shows the recorded steps',
   (
@@ -2622,11 +2626,7 @@ const pickOption = async (combobox, option) => {
   await page.getByRole('combobox', { name: combobox, exact: true }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 };
-const growthMarks = () =>
-  page
-    .getByRole('group', { name: 'Valuation growth against EBITDA growth' })
-    .getByRole('img')
-    .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const growthMarks = () => marksOf('Valuation growth against EBITDA growth');
 const onMark = await growthMarks();
 await pickOption('Valuation measure', 'Enterprise value');
 const onEv = await growthMarks();
@@ -2691,9 +2691,7 @@ await page
   .getByTestId('value-creation-filter-count')
   .filter({ hasText: `${vcVehicleRows.length} of ${vcViewer.positions.length} positions` })
   .waitFor();
-const filteredMarks = await vcBridge
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const filteredMarks = await marksOf('Our gain by driver');
 check(
   'value creation tab: a filter to one vehicle recomputes the headline and the bridge exactly, keeps the filter in the address and records nothing new',
   vcVehicleRows.length > 1 &&
@@ -2742,10 +2740,7 @@ check(
 // The filter carries to the Entry metrics tab, where each cohort is pooled over the vehicle's rows.
 await page.getByRole('navigation', { name: 'Analytics' }).getByText('Entry metrics').click();
 await page.getByRole('table', { name: 'Performance by entry purchase multiple' }).waitFor();
-const filteredBars = await page
-  .getByRole('group', { name: 'Gross MOIC by entry purchase multiple' })
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const filteredBars = await marksOf('Gross MOIC by entry purchase multiple');
 check(
   'entry metrics tab: under the filter each band is pooled again over the rows that pass (MOIC bars as rolled up), and the filter came with the tab',
   page.url().includes(`vehicleId=${vcVehicleId}`) &&
@@ -2773,10 +2768,7 @@ await page.goto(`${origin}/#/analytics/entry-metrics`);
 await page.getByRole('table', { name: 'Performance by entry net leverage' }).waitFor();
 const bandsOk = async (metric, cohorts) => {
   const banded = cohorts.filter((c) => c.key !== 'not_calculable');
-  const bars = await page
-    .getByRole('group', { name: `Gross MOIC by ${metric}` })
-    .getByRole('img')
-    .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+  const bars = await marksOf(`Gross MOIC by ${metric}`);
   const rows = await page
     .getByRole('table', { name: `Performance by ${metric}` })
     .locator('tbody tr')
@@ -2804,10 +2796,7 @@ check(
 const vcDeal = vcViewer.positions.find((p) => p.bridge !== null && p.isActive);
 await page.goto(`${origin}/#/portfolio/${vcDeal.id}/performance`);
 await page.getByTestId('deal-value-creation').waitFor();
-const dealMarks = await page
-  .getByRole('group', { name: 'Value creation bridge' })
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const dealMarks = await marksOf('Value creation bridge');
 check(
   'deal workspace: the value creation card shows the company bridge, the indexed lines and entry against current',
   JSON.stringify(dealMarks) ===
