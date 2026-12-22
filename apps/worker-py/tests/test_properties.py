@@ -2167,7 +2167,11 @@ def test_a_statement_of_a_period_says_what_one_at_its_start_would(
     assert read(since, mark, statements=[one]) == read(since, mark, statements=two)
     inp = {"exitDate": None, "flows": [], "marks": [], "statements": [one]}
     both = {**inp, "statements": two}
-    expected = {"paidIn": uw.travels(Fraction(called)), "received": uw.travels(Fraction(received))}
+    expected = {
+        "paidIn": uw.travels(Fraction(called)),
+        "received": uw.travels(Fraction(received)),
+        "hasMoved": called > 0 or received > 0,
+    }
     for asked in (inp, both):
         assert on_date.moved_between(asked, MARKED_ON, "2023-12-15") == expected
     # The opening is a reading of its own day only to what looks for an earlier one: on its day no

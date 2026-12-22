@@ -498,6 +498,50 @@ describe('a position after its sale (docs/08 section 2, After a sale)', () => {
     expect(owed([locked('0.00', '2024-12-31')], statements)).toEqual(['0', null, 'sale']);
   });
 
+  it('stays paid when a later statement is silent on what was received, or on what was paid in', () => {
+    const shown = (statements: StatedTotals[], asOf: string, flows: TypedCashFlow[]) => {
+      const marks = [locked('1200000.00')];
+      const { nav, totals, missing } = at(flows, marks, { asOf, exitDate: SOLD, statements });
+      return [nav!.toString(), totals.distributions?.toString() ?? null, missing?.shownBy ?? null];
+    };
+    const october = (back: string) => said('2023-10-31', back);
+    const silent: StatedTotals = { ...said('2023-12-31', null), source: 'schedule' };
+    const onlyBack: StatedTotals = { ...said('2023-12-31', '1300000.00'), paidIn: null };
+    // Within the 90 days and after them, whether or not the purchase is on record. What was
+    // received is open, as it is on every page: the totals that count do not have it.
+    for (const flows of [[], [PAID]])
+      for (const asOf of ['2023-12-31', '2024-03-31']) {
+        expect(shown([october('1300000.00'), silent], asOf, flows)).toEqual(['0', null, null]);
+        expect(shown([october('10000.00'), onlyBack], asOf, flows)).toEqual(['0', null, null]);
+      }
+    // Nor is the money of a poor sale missing again, once a total given after the 90 days had it.
+    const january = said('2024-01-31', '50000.00');
+    const march: StatedTotals = { ...silent, asOf: '2024-03-31' };
+    expect(shown([january], '2024-03-31', [])).toEqual(['0', '50000', null]);
+    expect(shown([january, march], '2024-03-31', [])).toEqual(['0', null, null]);
+    // One of the 90 days had it as well: the rest could still come, and nobody says that it did.
+    expect(shown([october('50000.00'), march], '2024-03-31', [])).toEqual(['0', null, 'sale']);
+  });
+
+  it('is not paid by money its last value was net of, where a later statement is silent on it', () => {
+    // The totals of the day of the value had counted 800,000.00 that came ten days later. Some of
+    // what was paid in is not on record, so it is the totals that count.
+    const flows: TypedCashFlow[] = [
+      { ...PAID, amount: '-900000.00' },
+      { date: addDays(MARK, 10), kind: 'distribution', amount: '800000.00' },
+    ];
+    const silent: StatedTotals = { ...said('2023-12-31', null), source: 'schedule' };
+    const statements = [said(MARK, '800000.00'), silent];
+    const shown = (asOf: string) => {
+      const marks = [locked('1200000.00')];
+      const { nav, missing } = at(flows, marks, { asOf, exitDate: SOLD, statements });
+      return [nav!.toString(), missing?.shownBy ?? null];
+    };
+    expect(shown('2023-12-30')).toEqual(['1200000', null]);
+    expect(shown('2023-12-31')).toEqual(['1200000', null]);
+    expect(shown('2024-03-31')).toEqual(['0', 'sale']);
+  });
+
   it('known only as totals, a sale reads as it does with its payments on record', () => {
     const QUARTERS = ['2023-06-30', '2023-09-30', '2023-12-31', '2024-03-31', '2024-06-30'];
     fc.assert(

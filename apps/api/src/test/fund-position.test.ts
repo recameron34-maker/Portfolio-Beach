@@ -694,6 +694,7 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
     });
   });
 
+  // Before the tests below, which write payments to the position and leave them.
   describe('a fund position sold by the date', () => {
     it("is worth what is still owed for it, on its own page and on its commitment's row alike", async () => {
       const row = async (at: string) =>

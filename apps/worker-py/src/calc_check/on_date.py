@@ -249,6 +249,9 @@ def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], paid:
     until, the_day_before = _day(as_of), _day(sold) - timedelta(days=1)
     on_record = payments.account(flows, until).received
     ever: Fraction = on_record if paid["received"] is None else paid["received"]
+    # The totals that count may be silent on it, or have less than the last word on it.
+    word = payments.last_word("distributions", flows, statements, until, settled.held_to[1])
+    ever = max(ever, word or Fraction(0))
     if last is None:
         # With no value to go by, what was paid in stands in for one to tell whether it was paid.
         still = Worth(None, None, True, settled.held_to)
@@ -294,9 +297,7 @@ def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], paid:
     valued_later = [Fraction(m["fairValue"]) for m in locked if _day(m["periodEnd"]) > until]
     if until <= time_is_up or comes_later or waited or any(worth > 0 for worth in valued_later):
         return still
-    said = paid["statement"]
-    says = said is not None and said["distributions"] is not None
-    settles = says and _day(said["asOf"]) > time_is_up
+    settles = any(time_is_up < day <= until for day, _ in stated)
     written_off = bool(valued_later) and first_with_it is None
     missing = not (settles or written_off)
     return Worth(Fraction(0), None, True, settled.held_to, price_missing=missing)
@@ -458,9 +459,25 @@ def position_on_date(inp: Row) -> Row:
     }
 
 
+def _as_it_stood(inp: Row, on: str) -> Row:
+    """A position on a day as we had it then: without anything of a later day."""
+
+    def by_then(rows: list[Row], dated: str) -> list[Row]:
+        return [r for r in rows if _day(r[dated]) <= _day(on)]
+
+    return {
+        **inp,
+        "flows": by_then(inp["flows"], "date"),
+        "marks": by_then(inp["marks"], "periodEnd"),
+        "statements": by_then(inp.get("statements") or [], "asOf"),
+        "asOf": on,
+    }
+
+
 def moved_between(inp: Row, start: str | None, end: str) -> Row:
     """Rule 18.10: what was paid in and received between the values of two days, or up to the
-    second with no first, as it travels; None for what nobody can say.
+    second with no first, as it travels; None for what nobody can say. And whether anything moved,
+    which may be seen where nobody can say how much.
 
     Each sum runs from the last payment the first value holds to the last one the second does. Our
     own payments come first while every one of them has its day, and what the sources tell first
@@ -476,6 +493,11 @@ def moved_between(inp: Row, start: str | None, end: str) -> Row:
     gap = _gap({**inp, "asOf": by}, now, later) is not None
     sold = None if inp["exitDate"] is None else _day(inp["exitDate"])
 
+    def on_record(side: int) -> Fraction:
+        after = date.min if first is None else first.held_to[side]
+        ours = payments.account(flows, second.held_to[side], after=after)
+        return ours.paid_in if side == 0 else ours.received
+
     def between(what: str, side: int) -> Fraction | None:
         if side == 1 and second.price_missing:
             return None
@@ -483,14 +505,15 @@ def moved_between(inp: Row, start: str | None, end: str) -> Row:
         if side == 0 and gap and now["statement"] is not None:
             return None
         after, until = None if first is None else first.held_to[side], second.held_to[side]
-        ours = payments.account(flows, until, after=after or date.min)
-        own = [ours.paid_in if side == 0 else ours.received]
-        # Totals that count and are silent on what came back leave it open, whatever we have of it.
+        # Ours are not the whole of it while totals count that are silent on what came back, nor
+        # where a statement of either day has more: by the first one that is in the span before.
         silent = side == 1 and now["received"] is None
-        if gap or silent or not payments.all_ours(what, flows, statements, by):
-            own = []
+        whole = not gap and not silent and payments.all_ours(what, flows, statements, until)
+        if after is not None:
+            whole = whole and payments.is_level(what, flows, statements, after)
+        own = [on_record(side)] if whole else []
         read = payments.told(what, (after, until), flows, statements, now["statement"], sold)
-        told = [amount for amount, _ in read]
+        told = [amount for amount, _, _ in read]
         may_be = [a for a in (own + told if now["basis"] == "dated" else told + own) if a >= 0]
         begins, ends = None if first is None else first.account, second.account
         if begins is not None and ends is not None and begins["date"] == ends["date"]:
@@ -499,9 +522,30 @@ def moved_between(inp: Row, start: str | None, end: str) -> Row:
             may_be = [a for a in may_be if a == ends[key] - begins[key]]
         return may_be[0] if may_be else None
 
+    amounts = {what: between(what, side) for side, what in enumerate(("paidIn", "distributions"))}
+
+    def something_did(what: str, side: int) -> bool:
+        amount = amounts[what]
+        if amount is not None:
+            return amount != 0
+        if on_record(side) != 0:
+            return True
+        if start is None or first is None:
+            return False
+        # Nobody can say how much, and somebody may still have another sum by the second day than
+        # we knew on the first. Until then nothing may have begun, or the price was missing: a
+        # first word on either is of something that was, on whatever day.
+        knew = position_on_date(_as_it_stood(inp, start))
+        if side == 1 and knew["missing"] is not None and knew["missing"]["shownBy"] == "sale":
+            return False
+        known = (knew["paidIn"], knew["received"])[side] if knew["paidIn"] else None
+        span, held = (_day(start), _day(end)), (first.held_to[side], second.held_to[side])
+        return payments.heard_of_more(what, span, held, flows, statements, known)
+
     return {
-        "paidIn": travels(between("paidIn", 0)),
-        "received": travels(between("distributions", 1)),
+        "paidIn": travels(amounts["paidIn"]),
+        "received": travels(amounts["distributions"]),
+        "hasMoved": something_did("paidIn", 0) or something_did("distributions", 1),
     }
 
 

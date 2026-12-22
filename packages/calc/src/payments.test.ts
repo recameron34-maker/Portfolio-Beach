@@ -680,6 +680,46 @@ describe('what was paid in and received, from totals stated without their dates 
     }
   });
 
+  it('moves by the totals that count, where another source has another sum on one of the days', () => {
+    const june = '2023-06-30';
+    const schedule = { source: 'schedule' } as const;
+    /** What was paid in, what came back and the value of 20,000,000.00 in June, on September 30. */
+    const now = (statements: StatedTotals[], flows: TypedCashFlow[] = []) => {
+      const marks = [locked('20000000.00', june)];
+      const { totals, nav } = at({ flows, statements, marks, asOf: STATED });
+      return [totals.contributions, totals.distributions, nav].map((v) => v?.toString());
+    };
+    // The schedule has both days, and on the last one the capital account counts, which has more.
+    const before = says('10000000.00', '2000000.00', { asOf: june, ...schedule });
+    const beside = (paidIn: string, back: string, other = '2000000.00') =>
+      now([before, says('10000000.00', other, schedule), says(paidIn, back)]);
+    expect(beside('10000000.00', '5000000.00')).toEqual(['10000000', '5000000', '17000000']);
+    expect(beside('13000000.00', '2000000.00')).toEqual(['13000000', '2000000', '23000000']);
+    // Or less: what only the schedule has is in no figure, so it does not come off the value.
+    expect(beside('10000000.00', '2000000.00', '5000000.00')).toEqual([
+      ...['10000000', '2000000', '20000000'],
+    ]);
+    // On the day of the value 1,000,000.00 had come back, the schedule says; five days later the
+    // capital account has 3,000,000.00: the rest came since, and not in the 91 days before.
+    const early = says('10000000.00', '1000000.00', { asOf: june, ...schedule });
+    const july = says('10000000.00', '3000000.00', { asOf: '2023-07-05' });
+    const later = says('10000000.00', '3000000.00');
+    expect(now([early, july, later])).toEqual(['10000000', '3000000', '18000000']);
+    // A capital account of June 26 had counted what was paid on July 3, and the value had not.
+    const bought = flow('2021-09-30', 'contribution', '10000000.00');
+    const paid = [
+      flow('2023-02-10', 'distribution', '1000000.00'),
+      flow('2023-07-03', 'distribution', '4000000.00'),
+    ];
+    const ahead = says('10000000.00', '5000000.00', { asOf: '2023-06-26' });
+    const september = says('10000000.00', '9000000.00');
+    for (const said of [
+      [ahead, early, september],
+      [ahead, september],
+    ])
+      expect(now(said, [bought, ...paid])).toEqual(['10000000', '9000000', '12000000']);
+  });
+
   it('reads neither the order of statements and payments nor a statement dated later', () => {
     fc.assert(
       fc.property(stated, payments(1, 83), ([paid, back, mark], later) => {
@@ -1800,11 +1840,12 @@ describe('the totals a period opened with (docs/08 rules 18.5 and 18.10)', () =>
         const statements = [says(paid, back, period(called, '0', start))];
         const marks = [locked('12000000.00', JUNE)];
         // The value is brought on from the last word there is, however old, so that it makes no
-        // gain of its own. How much of that went in before June 30 nobody can say, nor a quarter.
+        // gain of its own. How much of that went in before June 30 nobody can say, nor a quarter:
+        // only that something did since the last word on it.
         expect(at({ marks, statements }).nav!.eq(D('12000000').plus(called))).toBe(true);
         expect(
           movedBetween({ flows: [], marks, statements, exitDate: null }, JUNE, STATED),
-        ).toEqual({ paidIn: null, received: D('0') });
+        ).toEqual({ paidIn: null, received: D('0'), hasMoved: true });
       }),
       { numRuns: 100 },
     );
