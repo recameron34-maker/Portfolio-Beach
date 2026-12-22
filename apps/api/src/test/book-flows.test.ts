@@ -82,6 +82,14 @@ const saysOf = (row: BookRow | undefined, code: string): string | undefined =>
 const wrong = async (values: BookValues): Promise<string[]> =>
   problemsOf((await ops.read([flow({ date: '2024-01-31', ...values })])).rows);
 
+const began = async (number: string): Promise<string | undefined> =>
+  (
+    await h.runtime.db.query<{ day: string }>(
+      'select entry_date::text as day from core.investment where investment_number = $1',
+      [number],
+    )
+  )[0]?.day;
+
 const page = async (number: string) => {
   const [found] = (await ops.records('holding', `?q=${number}`)).items;
   return investmentDetail.parse(
@@ -714,8 +722,10 @@ describe('the form of a cash flow', () => {
       '2024-05-01 fee -210.00',
       '2024-08-30 contribution -100.00',
     ]);
-    // The date it began was the date of this flow, so it moves with it.
-    expect((await page('SB-002')).entryDate).toBe('2024-05-01');
+    // The date it began was the date of this flow, so it moves with it. The page shows the day of
+    // the first contribution, since nobody gave a date (docs/08 rule 18.8): this one is a fee now.
+    expect(await began('SB-002')).toBe('2024-05-01');
+    expect((await page('SB-002')).entryDate).toBe('2024-08-30');
     const events = await eventsOf(h, first?.id);
     expect(events.at(-1)).toMatchObject({
       action: 'cash_flow.update',
