@@ -372,8 +372,11 @@ function datesIn(text: string): Dated {
   return { dates: [], words: [] };
 }
 
+/** A whole year, and no end of one: "FY26", "fiscal year 2026". */
+const WHOLE_YEAR = /^(?:fy|cy|year)\W?\d+$/i;
+
 /** Files what the days of a line are: the figures' own, or some other. */
-function readDays(line: Line, lead: string, found: Finding): void {
+function readDays(line: Line, kind: BookKind, lead: string, found: Finding): void {
   const { dates, words } = datesIn(line.text);
   const [first, second] = dates;
   const { from } = line;
@@ -391,9 +394,10 @@ function readDays(line: Line, lead: string, found: Finding): void {
     }
   }
   for (const { at, text, parts } of dates) {
-    const before = [lead, ...words.slice(Math.max(0, at - 4), at), text].join(' ');
-    if (NOT_OF_FIGURES.test(before)) continue;
-    const stated = OF_FIGURES.test(before);
+    const before = [lead, ...words.slice(Math.max(0, at - 4), at)].join(' ');
+    if (NOT_OF_FIGURES.test(`${before} ${text}`)) continue;
+    const isYear = WHOLE_YEAR.test(text);
+    const stated = OF_FIGURES.test(isYear ? before : `${before} ${text}`);
     const day = oneDay(parts);
     if (day === null) {
       const { dayFirst, monthFirst } = parts;
@@ -402,9 +406,13 @@ function readDays(line: Line, lead: string, found: Finding): void {
       continue;
     }
     if (line.where === 'note' && !stated) continue;
-    // "FY26" is a year as well, for quarters that name none.
-    if (/^(?:fy|cy)\W?\d+$/i.test(text)) found.years.push({ value: day.slice(0, 4), from });
-    if (stated || parts.period !== null || isMonthEnd(day))
+    // It is the year of quarters that name none, and the end of it is when a company closes its
+    // books. Holdings are of a day, and can be put together at any time of the year.
+    if (isYear) found.years.push({ value: day.slice(0, 4), from });
+    if (isYear && !stated && kind !== 'quarter') {
+      const lead = /^fiscal$/i.test(words[at - 1] ?? '') ? `${words[at - 1] ?? ''} ` : '';
+      found.year ??= { value: `${lead}${text}`, from };
+    } else if (stated || parts.period !== null || isMonthEnd(day))
       found[placeOf(line, stated)].push({ value: day, from });
     else found.otherDays.push({ value: day, from });
   }
@@ -426,9 +434,10 @@ function readPartOfDay(line: Line, lead: string, found: Finding): void {
   if (day === null || day.forecast || NOT_OF_FIGURES.test(text)) return;
   if (where === 'note' && !stated) return;
   if (day.isYear) {
-    const [year, another] = words.filter((word) => /^(?:19|20)\d{2}$/.test(word));
-    if (year !== undefined && another === undefined && !endsWithYear(text, year))
-      found.years.push({ value: year, from });
+    const year = ownYear(text);
+    if (year === null) return;
+    found.years.push({ value: year, from });
+    if (where !== 'file') found.year ??= { value: year, from };
     return;
   }
   const place = placeOf(line, stated);
@@ -450,11 +459,25 @@ function onlyDay(words: readonly string[], { rest, yearless }: DayNamed): string
   return own.join(' ');
 }
 
+/** The year in a text that is no part of a name; null when it names none, or more than one. */
+function ownYear(text: string): string | null {
+  const [year, another] = wordsIn(text).filter((word) => /^(?:19|20)\d{2}$/.test(word));
+  if (year === undefined || another !== undefined || endsWithYear(text, year)) return null;
+  const at = text.lastIndexOf(year);
+  const last = text.slice(0, at).trimEnd().split(' ').at(-1) ?? '';
+  // "Trial 2020 Health Holdings" goes on behind it, and "Quarterly report 2026 Trial Cedar" does not.
+  const isInside =
+    /^\p{Lu}[\p{L}\d]*$/u.test(last) &&
+    /^ \p{Lu}/u.test(text.slice(at + year.length)) &&
+    !WHAT_IT_IS.has(headingKey(last));
+  return isInside ? null : year;
+}
+
 /** Whether a year is the last word of a name, as that of a vehicle is: "Sample Beach Co-Invest 2021". */
 function endsWithYear(text: string, year: string): boolean {
-  const before = text.slice(0, text.lastIndexOf(year)).trimEnd();
   const name =
-    before
+    text
+      .slice(0, text.lastIndexOf(year))
       .split(/ - |[|:,;(\u2013\u2014]/)
       .at(-1)
       ?.trim() ?? '';
@@ -540,6 +563,8 @@ function namesIn(line: Line): string[] {
     }
     text = `${before.join(' ')} - ${text.slice(end)}`;
   }
+  const year = ownYear(text);
+  if (year !== null) text = text.replace(year, ' - ');
   return text
     .split(/ [-\u2013\u2014] |[|;:\n]|\s-$|^-\s/)
     .map((part) => trimmed(part))
@@ -618,6 +643,8 @@ interface Finding {
   file: Fact[];
   note: Fact[];
   years: Fact[];
+  /** A year where a day is needed, in the words of the title. */
+  year: Fact | null;
   /** Days whose year stands somewhere else, if anywhere. */
   parts: { yearless: string; text: string; from: string; place: DayPlace }[];
 }
@@ -669,6 +696,7 @@ export function factsAround(
     file: [],
     note: [],
     years: [],
+    year: null,
     parts: [],
   };
   const labelled = new Map<string, LabelledFact>();
@@ -701,7 +729,7 @@ export function factsAround(
     if (isBare || labelsDay(kind, label, heading)) {
       if (datesIn(text).dates.length > 0 || dayIn(wordsIn(text)) !== null) {
         // "Date" alone can be the day somebody wrote the sheet, so it is taken as any day in a title.
-        readDays(line, isBare ? '' : 'as of', found);
+        readDays(line, kind, isBare ? '' : 'as of', found);
         continue;
       }
       if (isBare || field === null || DAY_FIELDS.has(field)) {
@@ -717,11 +745,12 @@ export function factsAround(
   const names: Fact[] = [];
   for (const line of lines) {
     measure(measureIn(line.text), line.from);
-    readDays(line, '', found);
+    readDays(line, kind, '', found);
     if (line.where !== 'note')
       for (const value of namesIn(line)) names.push({ value, from: line.from });
   }
   joinParts(found, unread);
+  if (found.year !== null) unread.day ??= found.year;
   const { start, open, otherDays, years } = found;
   // One place that says it is enough.
   if (unit !== null) delete unread.unit;

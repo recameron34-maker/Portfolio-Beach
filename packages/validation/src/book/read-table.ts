@@ -42,6 +42,7 @@ import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
+import { trustOf } from './sheet-facts.js';
 import { IN_THE_HEADINGS, cellAt, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
@@ -1252,9 +1253,8 @@ class TableReader {
     const asked = this.needs.some(
       ({ field }) => bookField(this.input.kind, field)?.required === true,
     );
-    const near = [...this.taken.values()].some(({ from }) =>
-      /^the name of the (?:sheet|file)$/.test(from),
-    );
+    // A tab and a file are named in a hurry.
+    const near = [...this.taken.values()].some((fact) => trustOf(fact) > 0);
     return recognition.loose.length > 0 || asked || near ? 'likely' : 'sure';
   }
 }

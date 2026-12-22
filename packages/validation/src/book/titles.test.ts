@@ -209,3 +209,91 @@ describe('a value of a list over the table', () => {
     expect([first(answered, 'sector'), needs(answered)]).toEqual(['sector.industrials', {}]);
   });
 });
+
+describe('a year in a title', () => {
+  const list = (title: string): BookFileReading =>
+    readSheets(
+      drawnSheet(
+        'Schedule',
+        `
+${title}
+Investment | Cost | Fair value
+Trial Cedar Holdings | 12500000 | 14000000
+`,
+      ),
+    );
+
+  it('is no day of a schedule, and no part of the name beside it', () => {
+    for (const title of [
+      'Sample Beach Co-Invest I - 2026',
+      'Sample Beach Co-Invest I, 2026',
+      'Sample Beach Co-Invest I 2026',
+      'Sample Beach Co-Invest I (2026)',
+      '2026 Sample Beach Co-Invest I',
+      '2026 holdings of Sample Beach Co-Invest I',
+    ]) {
+      const reading = list(title);
+      expect(first(reading, 'vehicle'), title).toBe('Sample Beach Co-Invest I');
+      expect(needs(reading), title).toEqual({
+        asOf: 'Nothing in the file says which day the figures are of. The title in A1 says "2026" and gives no full date.',
+      });
+    }
+  });
+
+  it('gives a quarter in the name of the tab its year, and what is so put together is to be checked', () => {
+    const tab = drawnSheet(
+      'Holdings Q3',
+      `
+Investment | Vehicle | Cost | Fair value
+Trial Cedar Holdings | Sample Beach Co-Invest I | 12500000 | 14000000
+`,
+    );
+    const sheet = sheetOf(readSheets(tab, [], 'Portfolio 2026.xlsx'));
+    expect(sheet.fixed).toContainEqual({
+      field: 'asOf',
+      value: '2026-09-30',
+      from: 'the name of the sheet (its year is from the name of the file)',
+    });
+    expect(sheet.confidence).toBe('likely');
+  });
+
+  it('is part of a name that has no number of its own, or that goes on behind it', () => {
+    expect(first(list('Sample Beach Co-Invest 2021'), 'vehicle')).toBe(
+      'Sample Beach Co-Invest 2021',
+    );
+    const company = readSheets(
+      drawnSheet(
+        'Figures',
+        `
+Trial 2020 Health Holdings
+Quarter | LTM Revenue | LTM EBITDA
+Q1 2026 | 104000000 | 21000000
+`,
+      ),
+    );
+    expect(first(company, 'company')).toBe('Trial 2020 Health Holdings');
+  });
+
+  it('that is a fiscal one is the end of it for a company, and is asked over a schedule', () => {
+    for (const [title, said] of [
+      ['FY26 holdings of Sample Beach Co-Invest I', 'FY26'],
+      ['Sample Beach Co-Invest I, fiscal year 2026', 'fiscal year 2026'],
+    ] as const)
+      expect(needs(list(title)), title).toEqual({
+        asOf: `Nothing in the file says which day the figures are of. The title in A1 says "${said}" and gives no full date.`,
+      });
+    const ended = list('Sample Beach Co-Invest I, year ended 2025');
+    expect([first(ended, 'asOf'), needs(ended)]).toEqual(['2025-12-31', {}]);
+    const companies = readSheets(
+      drawnSheet(
+        'Figures',
+        `
+FY25 figures
+Company | LTM Revenue | LTM EBITDA
+Trial Cedar Holdings | 104000000 | 21000000
+`,
+      ),
+    );
+    expect([first(companies, 'periodEnd'), needs(companies)]).toEqual(['2025-12-31', {}]);
+  });
+});

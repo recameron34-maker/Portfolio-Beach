@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BookFileReading } from './reading.js';
-import { columnLines, drawnSheet, readSheets, saidLines, sheetOf } from './fixtures.js';
+import { columnLines, drawnSheet, gridOf, readSheets, saidLines, sheetOf } from './fixtures.js';
 
 /*
  * A heading over a group of columns that is not merged over them (decision 0041, D7). A person
@@ -155,6 +155,74 @@ describe('a figure given once beside figures for each date', () => {
     expect(lines(reading, 'asOf', 'committed', 'paidIn', 'value')).toEqual([
       '2026-06-30 10000000.00 4000000.00 4200000.00',
       '2026-09-30 10000000.00 5000000.00 5100000.00',
+    ]);
+  });
+
+  it('is of the latest date where it is a multiple or a return', () => {
+    const reading = readSheets(
+      sheet(
+        'Investment | Vehicle | Jun-26 NAV | Sep-26 NAV | IRR | MOIC',
+        `${WHO} | 12000000 | 14000000 | 15.0% | 1.4x`,
+      ),
+    );
+    expect(lines(reading, 'asOf', 'value', 'statedIrr', 'statedMultiple')).toEqual([
+      '2026-06-30 12000000.00 none none',
+      '2026-09-30 14000000.00 0.15 1.4',
+    ]);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'note F1: Column F, "MOIC", names no date, and is read as of the latest one, Sep 30, 2026.',
+    );
+  });
+
+  it('stands beside a history of three dates or more, and each value of it is read', () => {
+    const history = (heads: string): BookFileReading =>
+      readSheets(
+        sheet(
+          `Investment | Vehicle | Cost | ${heads}`,
+          `${WHO} | 10000000 | 12000000 | 13000000 | 14000000`,
+        ),
+      );
+    for (const heads of [
+      'Q1 2026 NAV | Q2 2026 NAV | Q3 2026 NAV',
+      'NAV Mar-26 | NAV Jun-26 | NAV Sep-26',
+    ])
+      expect(lines(history(heads), 'asOf', 'cost', 'value'), heads).toEqual([
+        '2026-03-31 none 12000000.00',
+        '2026-06-30 none 13000000.00',
+        '2026-09-30 10000000.00 14000000.00',
+      ]);
+  });
+
+  it('beside the value of the quarter before leaves that one out, unless a person takes it', () => {
+    const two = [
+      'Investment | Vehicle | Cost | Q2 2026 NAV | Q3 2026 NAV',
+      `${WHO} | 10000000 | 13000000 | 14000000`,
+    ];
+    const reading = readSheets(sheet(...two));
+    expect(lines(reading, 'asOf', 'cost', 'value')).toEqual(['2026-09-30 10000000.00 14000000.00']);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'note D1: Column D, "Q2 2026 NAV", is not read: it is of an earlier date than column E.',
+    );
+    const taken = readSheets(sheet(...two), [
+      { sheet: 'Data', use: true, columns: { D: 'value' } },
+    ]);
+    expect(lines(taken, 'asOf', 'cost', 'value')).toEqual([
+      '2026-06-30 none 13000000.00',
+      '2026-09-30 10000000.00 14000000.00',
+    ]);
+  });
+
+  it('says that the figures by date are another one, whatever the tab is called', () => {
+    const reading = readSheets(
+      gridOf('Cost and value', [
+        ['Investment', 'Vehicle', 'Cost', 'Q2 2026', 'Q3 2026'],
+        ['Trial Cedar Holdings', 'Sample Beach Co-Invest I', '10000000', '13000000', '14000000'],
+      ]),
+    );
+    expect(sheetOf(reading).needs.map(({ field }) => field)).toEqual(['figure']);
+    expect(lines(reading, 'asOf', 'cost', 'value')).toEqual([
+      '2026-06-30 none 13000000.00',
+      '2026-09-30 10000000.00 14000000.00',
     ]);
   });
 

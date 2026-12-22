@@ -141,6 +141,8 @@ export interface DateAmong {
 export function datesAmong(words: readonly string[]): DateAmong[] {
   const found: DateAmong[] = [];
   for (let at = 0; at < words.length; at += 1) {
+    // The dash before a date is no part of it.
+    if (!/[\p{L}\d]/u.test(words[at] ?? '')) continue;
     for (let length = Math.min(LONGEST_PERIOD, words.length - at); length > 0; length -= 1) {
       const text = words.slice(at, at + length).join(' ');
       if (!/\d/.test(text)) break;
