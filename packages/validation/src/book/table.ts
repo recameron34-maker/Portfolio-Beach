@@ -1036,7 +1036,8 @@ export function plainTable(grid: BookGrid, row: number): GridTable {
 
 /**
  * The table of a sheet whose rows begin on one (zero-based) and have one column of amounts. Words
- * right over the amounts and nothing beside them are their heading; else no row is a heading.
+ * right over the amounts and nothing beside them are their heading; else no row is a heading. Only
+ * how long the amounts run can stand higher, with the name of whose they are under it.
  */
 export function tableFrom(grid: BookGrid, first: number, amounts: number): GridTable {
   const sheet = new Sheet(grid);
@@ -1050,7 +1051,12 @@ export function tableFrom(grid: BookGrid, first: number, amounts: number): GridT
   if (isOver(row)) {
     header = { ...plainHeader(sheet, row), bottom: first - 1 };
     if (row > 0 && isOver(row - 1)) header = joined(sheet, row - 1, header);
-  }
+  } else
+    for (let over = row - 1; over >= 0 && header.columns.length === 0; over -= 1) {
+      const { columns } = plainHeader(sheet, over);
+      if (isOver(over) && columns.every(({ heading }) => coversOf(heading)?.isSure === true))
+        header = { ...header, columns };
+    }
   return tableOf(sheet, header, 0, grid.rows.length, new Set());
 }
 

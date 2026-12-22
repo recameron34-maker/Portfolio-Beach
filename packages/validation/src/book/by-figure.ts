@@ -1,6 +1,7 @@
 import { isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
 import { cellReference } from '@pb/xlsx';
+import { withDifferences } from './by-group.js';
 import { placeOf } from './columns.js';
 import { isFundLike, isOurs, isVehicleLike, mostAre } from './contents.js';
 import { coversOf } from './covers.js';
@@ -96,6 +97,8 @@ class ByFigure {
   private readonly isDated: boolean;
   /** Why some rows are not read whose figure is known: by row, zero-based. */
   private readonly rowReasons = new Map<number, string>();
+  /** The rows a person left out that give one figure of a record, and not the row it stands on. */
+  readonly linesLeftOut = new Set<number>();
   private readonly notes: BookFinding[] = [];
 
   constructor(
@@ -122,11 +125,11 @@ class ByFigure {
       return this.isDated ? { recognition: movedByPeriod(table, moved.what), turned: null } : null;
     }
     const columns = [names, ...kept.values(), day, ...figures].filter((column) => column !== null);
-    const found = recognize(side.tableOf(columns, side.units), {
-      ...context,
-      dates: true,
-      ofFunds: this.areOfFunds(),
-    });
+    const together = side.tableOf(columns, side.units);
+    const found = withDifferences(
+      together,
+      recognize(together, { ...context, dates: true, ofFunds: this.areOfFunds() }),
+    );
     const { kind, use } = found;
     if (kind === null || DAY_OF[kind] === undefined) return null;
     if (!use) {
@@ -181,6 +184,8 @@ class ByFigure {
     );
     this.sayLayout(kind, nameField);
     this.sayTimes();
+    this.notes.push(...this.rows.findings, ...(found.notes ?? []));
+    this.sayTwice(uses);
     this.sayRows(kind, uses);
     this.sayColumns(uses, reasons);
     const asked = months.ask?.(units);
@@ -419,6 +424,7 @@ class ByFigure {
         else {
           places.delete(index);
           this.rowReasons.set(at.row, REASONS.leftOut);
+          if (!isWhole) this.linesLeftOut.add(at.row);
         }
       }
       if (cells.some((at) => isValue(this.cellOf(at)))) return [{ ...unit, places }];
@@ -508,6 +514,21 @@ class ByFigure {
         ),
       );
     }
+  }
+
+  /** A figure that two rows give, each another amount: one of them is not the figure. */
+  private sayTwice(uses: ReadonlyMap<number, ColumnUse>): void {
+    for (const { column, reason, differs, field } of uses.values())
+      if (field === null && differs !== undefined && this.side.rowsOf.has(column.index))
+        this.notes.push(
+          say(
+            'column_differs',
+            'warning',
+            `${upper(placeOf(column))} ("${column.heading.text}") is not read: ${reason ?? ''}. The two are not the same. Take out the one that is wrong.`,
+            null,
+            column.cell,
+          ),
+        );
   }
 
   /** Rows whose figure no field of the kind is for are lost, and said to be. */
@@ -727,5 +748,21 @@ export function recognizeByFigure(
   const { kind, given = {} } = context;
   if (kind !== undefined && DAY_OF[kind] === undefined && kind !== 'cash_flow') return null;
   const rows = figureRows({ table, given, names });
-  return rows === null ? null : new ByFigure(table, context, names, rows).run();
+  if (rows === null) return null;
+  const all = new ByFigure(table, context, names, rows);
+  const read = all.run();
+  const left = all.linesLeftOut;
+  if (left.size === 0) return read;
+  // Another line can give what the one that is left out did.
+  const skipped = [...left].map((row) => ({
+    row: row + 1,
+    reason: REASONS.leftOut,
+    text: rowText(table.grid.rows[row] ?? []),
+  }));
+  const others = {
+    ...rows,
+    lines: rows.lines.filter(({ row }) => !left.has(row)),
+    skipped: [...rows.skipped, ...skipped],
+  };
+  return new ByFigure(table, context, names, others).run();
 }

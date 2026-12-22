@@ -1,5 +1,7 @@
-import type { BookSheet } from '@pb/contracts';
+import type { BookFinding, BookSheet } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
+import { innerBalances, withBalances } from './balances.js';
+import { OF_A_PERIOD } from './columns.js';
 import {
   contentsOf,
   isCompanyLike,
@@ -74,6 +76,8 @@ export interface Line {
   group: Group;
   /** What the name over the row, or a line of units under that, says of its amounts. */
   over: OverRows | null;
+  /** The day of the account it is in, where the closing balance names it. */
+  day: { period: string; at: Place } | null;
 }
 
 /** Why a column is not read, and whether something is lost with it. */
@@ -99,6 +103,8 @@ export interface FigureRows {
   title: Place | null;
   /** The rows that give no figure, with a name over a group last said by its reason. */
   skipped: BookSheet['skipped'];
+  /** What there is to say of how a row was read. */
+  findings: readonly BookFinding[];
 }
 
 export interface FigureRowsInput {
@@ -130,6 +136,8 @@ const PARTS = keysOf(
     'memo|liquidity|debt|metrics|figures|overview|profitability|statistics|consolidated|pro forma|per ' +
     'share|capital account|roll forward|activity|position|last twelve months|quarterly|annual',
 );
+const IS_OF_PARTS =
+  /\b(?:summary|schedule|breakdown|analysis|reconciliation|calculation|details?|statement|components?) (?:of|for)\b/i;
 const PART_ENDS =
   /\b(?:case|scenario|basis|plan|budget|forecast|items?|data|information|section|reconciliation|summary|roll-? ?forward|activity|details?|overview|metrics)$/i;
 /** Headings over amounts that say nothing more. */
@@ -183,13 +191,6 @@ const isOfCompany = (heading: Heading): boolean =>
     return strength === 'strong' || OVER_A_YEAR.has(field);
   });
 
-/** What a statement gives for a period, as a ledger does line by line. */
-const OF_A_PERIOD = new Set([
-  'contributionsInPeriod',
-  'distributionsInPeriod',
-  'feesInPeriod',
-  'gainInPeriod',
-]);
 /** Whether a heading names what something is worth or adds up to on a day, which no line of a ledger is. */
 const isBalance = (heading: Heading): boolean =>
   figureOf(heading)?.is === 'figure' &&
@@ -320,11 +321,38 @@ class Finder {
     const others = rest.filter(
       (column) => column !== day && column !== unit && !who.includes(column),
     );
-    const { lines, title } = this.lines({ label, unit, values, who });
+    const { lines: all, title } = this.lines({ label, unit, values, who });
+    const lines = ofCompany ? all : this.withoutInner(all, label);
     if (lines.length === 0) return null;
     const isTimed = values.some(({ time }) => time !== null);
     if (!this.isDated && !ofCompany && !isTimed && this.isLedger(lines, day)) return null;
-    return { label, values, who, day, unit, others, unread, lines, title, skipped: this.skipped };
+    const isOfDays = this.isDated || day !== undefined || ofCompany;
+    const read = isOfDays
+      ? { lines, findings: [] }
+      : withBalances(lines, {
+          column: label.index,
+          amountsOf: (row) => values.map(({ column }) => this.textOf(row, column.index)).join('|'),
+        });
+    const { skipped } = this;
+    return { label, values, who, day, unit, others, unread, title, skipped, ...read };
+  }
+
+  /** The lines of an account without those of another balance that is worked out in the middle of it. */
+  private withoutInner(lines: readonly Line[], label: TableColumn): readonly Line[] {
+    const headings = new Set(
+      this.skipped.flatMap(({ row, reason }) => (reason === OVER_ROWS ? [row - 1] : [])),
+    );
+    const { rows } = this.input.table.grid;
+    const inner = innerBalances(lines, (row) => {
+      let over = row - 1;
+      while (over > 0 && !(rows[over] ?? []).some(isFilled)) over -= 1;
+      return headings.has(over) ? over : null;
+    });
+    for (const [{ row }, over] of inner) {
+      const text = this.textOf(over, label.index);
+      this.skip(row, `It is of row ${over + 1} ("${text}"), a balance beside the account's own.`);
+    }
+    return lines.filter((line) => !inner.has(line));
   }
 
   /** Whether some lines are things that happened, a line for each, rather than several figures of one day. */
@@ -552,7 +580,7 @@ class Finder {
         else if (moved !== null && 'reason' in moved) this.skip(row, sentence(moved.reason));
         else {
           const says = part.ltm ? this.read(`LTM ${heading.text}`) : (moved?.heading ?? heading);
-          lines.push({ row, heading: { ...says, text: heading.text }, group, over });
+          lines.push({ row, heading: { ...says, text: heading.text }, group, over, day: null });
         }
       }
     }
@@ -732,6 +760,7 @@ class Finder {
       PARTS.has(heading.key) ||
       heading.flags.size > 0 ||
       PART_ENDS.test(text) ||
+      IS_OF_PARTS.test(text) ||
       (covers?.isSure === true && covers.name === '') ||
       isLine(heading)
     );

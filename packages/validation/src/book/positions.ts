@@ -1,5 +1,6 @@
 import { D } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
+import { parseCellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
 import { isMoney } from './columns.js';
 import type { BookField } from './kinds.js';
@@ -96,16 +97,19 @@ function groupsOf<Line extends PositionLine>(kind: BookKind, lines: readonly Lin
   return groups.map((group) => group.lines);
 }
 
-/** Cells of one column in rows under each other as a range, and any others by name. */
-function cellsOf(cells: readonly string[]): string {
-  const at = cells.map((cell) => /^([A-Z]+)(\d+)$/.exec(cell));
-  const [first] = at;
-  const isRun = at.every(
-    (cell, i) =>
-      cell !== null && cell[1] === first?.[1] && Number(cell[2]) === Number(first?.[2]) + i,
-  );
-  const last = cells.at(-1);
-  return isRun && cells.length > 1 ? `${cells[0] ?? ''}:${last ?? ''}` : cells.join(', ');
+/** Cells that stand under or beside each other as a range, and any others by name. */
+export function cellsOf(cells: readonly string[]): string {
+  const at = cells.map(parseCellReference);
+  const [first = null] = at;
+  const isRun = (down: number): boolean =>
+    at.every(
+      (cell, i) =>
+        cell !== null &&
+        cell.row === (first?.row ?? 0) + i * down &&
+        cell.column === (first?.column ?? 0) + i * (1 - down),
+    );
+  const isRange = cells.length > 1 && (isRun(1) || isRun(0));
+  return isRange ? `${cells[0] ?? ''}:${cells.at(-1) ?? ''}` : cells.join(', ');
 }
 
 const rowsOf = (lines: readonly PositionLine[]): string => {
