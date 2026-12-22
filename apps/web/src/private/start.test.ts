@@ -1,6 +1,8 @@
 import { MutationObserver, onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearCredential } from '../app/session.js';
+import { useActionLog } from '../lib/workflow.js';
 import type { BookDesk } from './desk.js';
 import { PortalStart } from './start.js';
 import { API, SmallEngine } from './test-portal.js';
@@ -11,15 +13,15 @@ const ID = 'aaaaaaaa-0000-4000-8000-000000000001';
 /** The private area with what was saved last: things by name, each version made by a colleague. */
 async function opened(names: string[]) {
   let version = 1;
+  const things = () => JSON.stringify(names.map((name) => ({ id: ID, name, of: null, version })));
   const book = () => ({
     version,
     base: version - 1,
     at: 1,
     by: 'Robin Sample',
     note: '',
-    bytes: 1,
+    bytes: things().length,
   });
-  const things = () => names.map((name) => ({ id: ID, name, of: null, version }));
   /** Takes a save made from the newest version, and answers any other with that version. */
   const save = (base: number): Response => {
     const takes = base === version;
@@ -40,7 +42,7 @@ async function opened(names: string[]) {
           })
         : init?.method === 'POST'
           ? save(Number(new Headers(init.headers).get('x-pb-base')))
-          : new Response(JSON.stringify(things()), {
+          : new Response(things(), {
               headers: { 'x-pb-book': encodeURIComponent(JSON.stringify(book())) },
             }),
     ),
@@ -122,5 +124,23 @@ describe('the portal, once it is open', () => {
     // Drawn from nothing, the page would lose what is typed on it.
     expect(shown).toMatchObject({ name: 'mine' });
     leave();
+  });
+
+  it.each([
+    { title: 'goes on saying what was done when it was kept', path: API, method: 'POST', lost: 0 },
+    {
+      title: 'says no longer that something was done when it was not kept',
+      path: `${API}/${ID}`,
+      method: 'PUT',
+      lost: 1,
+    },
+  ])('$title', async ({ path, method, lost }) => {
+    const { desk, colleagueSaves } = await opened(['worth 100']);
+    const { result: log } = renderHook(() => useActionLog());
+    await ask(path, { method, body: '{"name":"worth 112"}' })();
+    act(() => log.current.record('good', 'Done.'));
+    await act(() => colleagueSaves('worth 125'));
+    expect(desk.view.news?.lost).toHaveLength(lost);
+    expect(log.current.entries).toHaveLength(1 - lost);
   });
 });

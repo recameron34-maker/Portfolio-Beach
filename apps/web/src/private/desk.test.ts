@@ -1,12 +1,13 @@
 import { ROUTES } from '@pb/contracts';
+import type { BookChange } from '@pb/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookDesk, CHECK_MS, LONGEST_WAIT_MS, PAUSE_MS, SEEN_MS } from './desk.js';
 import type { Engine, EngineRequest, EngineResponse } from './engine.js';
 import { jsonOf, withNewIds } from './replay.js';
 import { RefusedError, UnreachableError } from './server.js';
 import type { PrivateServer } from './server.js';
-import { API, names, SmallEngine, SmallStore } from './test-portal.js';
-import { noteOf, OTHER_SUBJECT, subjectOf, subjectWithRecord } from './what.js';
+import { API, FORMS, names, SmallEngine, SmallStore } from './test-portal.js';
+import { changesOf, noteOf, OTHER_SUBJECT, subjectOf, subjectWithRecord } from './what.js';
 
 const ID = (n: number): string => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -115,6 +116,19 @@ describe('saving', () => {
     expect(desk.view.unsaved).toBe(0);
   });
 
+  it('takes a file that is only looked at for no change: nothing to save, copy or do again', async () => {
+    const { desk, engines, store } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'one' }]);
+    });
+    await desk.request(ask('POST', '/api/v1/book/readings', { trial: true }));
+    expect(desk.view.unsaved).toBe(0);
+    store.saveAs('Robin Sample', [{ id: ID(1), name: 'one, corrected' }]);
+    await desk.check();
+    expect(desk.view.news).toMatchObject({ kept: 0, lost: [] });
+    expect(engines[0]!.requests).toHaveLength(1);
+    expect(engines[0]!.copies).toBe(0);
+  });
+
   it('counts a change the engine still works on, and waits for it when asked to save', async () => {
     const { desk, store, engines } = await opened();
     let carryOn = (): void => undefined;
@@ -214,7 +228,7 @@ describe('two people at once', () => {
       kept: 1,
       lost: [
         { what: 'Valuations (my first)', why: 'Someone changed the record first.' },
-        { what: 'Valuations (my second)', why: 'It followed a change that no longer applies.' },
+        { what: 'Valuations (my second)', why: 'It followed a change that was not kept.' },
       ],
     });
     expect(saved(store)).toEqual(['their word', 'my other']);
@@ -384,6 +398,145 @@ describe('two people at once', () => {
     expect(onNewBook).toHaveBeenCalledTimes(1);
     await desk.check();
     expect(onNewBook).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('two people with a form about one record', () => {
+  const FACTS = {
+    asOf: '2026-09-30',
+    currency: 'USD',
+    cost: '100.25',
+    value: '110.50',
+    sector: 'sector.software',
+  };
+  const holding = (facts: Record<string, string> = {}) => ({
+    id: ID(1),
+    name: 'Trial Cedar Holdings',
+    facts: { ...FACTS, ...facts },
+  });
+  const enter = (
+    desk: BookDesk,
+    values: Record<string, string>,
+    recordId?: string,
+  ): Promise<EngineResponse> =>
+    desk.request(
+      ask('POST', FORMS, {
+        kind: 'holding',
+        ...(recordId === undefined ? {} : { recordId }),
+        values,
+      }),
+    );
+  const factsIn = (store: SmallStore): unknown[] =>
+    (JSON.parse(new TextDecoder().decode(store.kept.at(-1)!.bytes)) as { facts?: unknown }[]).map(
+      (thing) => thing.facts,
+    );
+  const onHolding = (): Promise<Portal> =>
+    opened((kept) => {
+      kept.saveAs('Robin Sample', [holding()]);
+    });
+
+  it('leaves the figure someone else entered first, and says what this person had entered', async () => {
+    const { desk, store, engines } = await onHolding();
+    await add(desk, 'before it');
+    await enter(desk, { value: '112.25' }, ID(1));
+    await add(desk, 'after it', ID(1));
+    store.saveAs('Robin Sample', [holding({ value: '125.75' })]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(factsIn(store)[0]).toEqual(holding({ value: '125.75' }).facts);
+    expect(names(engines[0]!)).toEqual(['Trial Cedar Holdings', 'before it', 'after it']);
+    expect(desk.view).toMatchObject({
+      unsaved: 0,
+      news: {
+        kept: 2,
+        lost: [
+          {
+            what: 'Files and records (Trial Cedar Holdings)',
+            why: 'Someone changed the record first. You had changed Value at Sep 30, 2026 from $110.50 to $112.25.',
+          },
+        ],
+      },
+    });
+  });
+
+  it('never puts a figure meant for one quarter over the next one', async () => {
+    const { desk, store } = await onHolding();
+    await enter(desk, { value: '113.25' }, ID(1));
+    store.saveAs('Robin Sample', [holding({ asOf: '2026-12-31', value: '140.50' })]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(factsIn(store)).toEqual([holding({ asOf: '2026-12-31', value: '140.50' }).facts]);
+    expect(desk.view.news?.lost.map(({ why }) => why)).toEqual([
+      'Someone changed the record first. You had changed Value at Sep 30, 2026 from $110.50 to $113.25.',
+    ]);
+  });
+
+  it('keeps both when they changed different facts, or the same one alike', async () => {
+    const { desk, store } = await onHolding();
+    await enter(desk, { sector: 'sector.healthcare' }, ID(1));
+    await enter(desk, { cost: '101.50' }, ID(1));
+    store.saveAs('Robin Sample', [holding({ value: '125.75', cost: '101.50' })]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(factsIn(store)).toEqual([
+      holding({ value: '125.75', cost: '101.50', sector: 'sector.healthcare' }).facts,
+    ]);
+    expect(desk.view.news).toMatchObject({ kept: 2, lost: [] });
+  });
+
+  it('leaves what followed a figure that is not there, and keeps what did not', async () => {
+    const { desk, store } = await onHolding();
+    await enter(desk, { value: '112.25' }, ID(1));
+    await enter(desk, { value: '113.25' }, ID(1));
+    await enter(desk, { cost: '101.50' }, ID(1));
+    store.saveAs('Robin Sample', [holding({ value: '125.75' })]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(factsIn(store)).toEqual([holding({ value: '125.75', cost: '101.50' }).facts]);
+    expect(desk.view.news).toMatchObject({ kept: 1, lost: [{}, {}] });
+  });
+
+  it('adds nothing over a record that someone else added first with another figure', async () => {
+    const { desk, store } = await opened();
+    const NEW = { company: 'Sample Orchard Foods', asOf: '2026-09-30', currency: 'USD' };
+    await enter(desk, { ...NEW, cost: '106.25', value: '110.50' });
+    store.saveAs('Robin Sample', [
+      { id: ID(3), name: NEW.company, facts: { asOf: NEW.asOf, currency: 'USD', cost: '105.75' } },
+    ]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(factsIn(store)).toEqual([{ asOf: NEW.asOf, currency: 'USD', cost: '105.75' }]);
+    expect(desk.view.news?.lost).toEqual([
+      {
+        what: 'Files and records (Sample Orchard Foods)',
+        why: 'Someone added the same record first. Yours would change Cost at Sep 30, 2026 from $105.75 to $106.25 and Value at Sep 30, 2026 from no value to $110.50.',
+      },
+    ]);
+  });
+
+  it('puts what only fills a gap on a record that someone else added first', async () => {
+    const { desk, store } = await opened();
+    await enter(desk, { company: 'Sample Orchard Foods', cost: '105.75', value: '110.50' });
+    store.saveAs('Robin Sample', [
+      { id: ID(3), name: 'Sample Orchard Foods', facts: { cost: '105.75' } },
+    ]);
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(factsIn(store)).toEqual([{ cost: '105.75', value: '110.50' }]);
+    expect(desk.view.news).toMatchObject({ kept: 1, lost: [] });
+  });
+
+  it('puts a form back after the engine stopped, as it was entered', async () => {
+    const { desk, store, engines } = await onHolding();
+    await enter(desk, { value: '112.25' }, ID(1));
+    engines[0]!.dead = true;
+    await expect(desk.request(ask('GET', API))).rejects.toThrow('starts again by itself');
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(factsIn(store)).toEqual([holding({ value: '112.25' }).facts]);
+    expect(desk.view).toMatchObject({ unsaved: 0, news: null });
+  });
+
+  it('corrects no record before the page shows the newer version, and adds one at any time', async () => {
+    const { desk, store, onNewBook } = await onHolding();
+    onNewBook.mockReturnValue(new Promise<void>(() => undefined));
+    store.saveAs('Robin Sample', [holding({ value: '125.75' })]);
+    await desk.check();
+    await expect(enter(desk, { value: '112.25' }, ID(1))).rejects.toThrow('this was not done');
+    expect(statusOf(await enter(desk, { company: 'Sample Orchard Foods' }))).toBe(201);
   });
 });
 
@@ -937,5 +1090,25 @@ describe('the words for a change', () => {
     );
     expect(named({ results: [{ id: ID(1) }], name: null })).toBe('Valuations');
     expect(named(undefined)).toBe('Valuations');
+  });
+
+  it('say what a form changed, figure by figure as the pages show them', () => {
+    const change = (field: string, before: string | null, after: string | null): BookChange => ({
+      label: field.toUpperCase(),
+      field,
+      before,
+      after,
+    });
+    const said = (currency: string | null, ...changes: BookChange[]): string =>
+      changesOf({ kind: 'holding', values: { currency }, changes });
+    const cost = change('cost', '100.25', '1101.5');
+    expect(said('USD', cost)).toBe('COST from $100.25 to $1,101.50');
+    expect(said('EUR', cost)).toBe('COST from EUR 100.25 to EUR 1,101.50');
+    expect(said(null, cost)).toBe('COST from 100.25 to 1,101.50');
+    const date = change('exitDate', null, '2026-09-30');
+    expect(said('USD', date, change('sector', 'sector.software', null))).toBe(
+      'EXITDATE from no value to Sep 30, 2026 and SECTOR from Software to no value',
+    );
+    expect(said('USD', cost, cost, cost, cost, cost, cost)).toMatch(/\$1,101\.50 and 2 more$/);
   });
 });

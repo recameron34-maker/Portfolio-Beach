@@ -1,5 +1,6 @@
+import { API_PREFIX } from '@pb/contracts';
 import type { Engine, EngineRequest, EngineResponse, Seat } from './engine.js';
-import { decidesOn, jsonOf, putOnTop, requestNow, withNewIds, worked } from './replay.js';
+import { decidesOn, jsonOf, putOnTop, replaces, requestNow, withNewIds, worked } from './replay.js';
 import type { Change, Ids, LostChange, Records } from './replay.js';
 import { RefusedError, SignedOutError, UnreachableError } from './server.js';
 import type { PortalState, PrivateServer, SavedBook } from './server.js';
@@ -63,10 +64,10 @@ export interface DeskOptions {
   /** Makes an engine that is not started yet; again when the first one stopped. */
   makeEngine: () => Promise<Engine>;
   /**
-   * Another version is open: the page reads everything again, with the ids that changed. Resolves
-   * when it shows what it read.
+   * Another version is open, without the changes in `lost`: the page reads everything again, with
+   * the ids that changed. Resolves when it shows what it read.
    */
-  onNewBook: (ids: Ids) => Promise<void> | void;
+  onNewBook: (ids: Ids, lost: readonly LostChange[]) => Promise<void> | void;
 }
 
 /** The pause after the last change before it is saved, and the longest a change waits for it. */
@@ -93,8 +94,10 @@ const NOT_SAVED_YET = 'Your last changes are not saved yet. Try again when they 
 const NOT_SEEN_YET =
   'A newer version was opened a moment ago, so this was not done. Look at it and do it again.';
 
-const isWrite = (request: EngineRequest): boolean =>
-  request.method !== 'GET' && request.method !== 'HEAD';
+/** A file is sent there to be read and compared, again for every answer about it. Nothing is written. */
+const READINGS = `${API_PREFIX}/book/readings`;
+const isWrite = ({ method, path }: EngineRequest): boolean =>
+  method !== 'GET' && method !== 'HEAD' && path !== READINGS;
 
 function sameBytes(a: Uint8Array | null, b: Uint8Array): boolean {
   return a !== null && a.length === b.length && a.every((byte, index) => byte === b[index]);
@@ -270,7 +273,7 @@ export class BookDesk {
       return await this.alone(async () => {
         // The page did not show this version yet: the person decided about figures that may be
         // other ones.
-        if (shown !== this.turns && decidesOn(input).length > 0) throw new Error(NOT_SEEN_YET);
+        if (shown !== this.turns && replaces(input)) throw new Error(NOT_SEEN_YET);
         const request = requestNow(input, this.ids);
         const answer = await this.asked((engine) => engine.request(request), NOT_DONE);
         if (worked(answer) && this.maySave) {
@@ -497,8 +500,7 @@ export class BookDesk {
     const version = opened?.book.version ?? 0;
     // The same version again: only the engine is another one.
     const same = version === this.version;
-    const ids: Ids = new Map();
-    const open = async (): Promise<{ kept: Change[]; lost: LostChange[] }> => {
+    const open = async (): Promise<{ kept: Change[]; lost: LostChange[]; ids: Ids }> => {
       const decided = new Map(
         this.changes.flatMap(({ request }) =>
           decidesOn(request).map((address) => [address, request.headers] as const),
@@ -506,20 +508,22 @@ export class BookDesk {
       );
       const then: Records =
         same || decided.size === 0 ? new Map() : await this.openWith(this.standing, decided);
-      const now = await this.openWith(opened?.bytes ?? null, decided);
-      const result = await putOnTop(this.changes, { then, now }, ids, (request) =>
-        this.ask((engine) => engine.request(request)),
+      const result = await putOnTop(
+        this.changes,
+        then,
+        () => this.openWith(opened?.bytes ?? null, decided),
+        (request) => this.ask((engine) => engine.request(request)),
       );
       // Only now: had the engine stopped on the way, every change would still be waiting.
       this.sent = null;
       this.standing = opened?.bytes ?? null;
       this.changes = result.kept;
-      for (const [old, id] of this.ids) this.ids.set(old, withNewIds(id, ids));
-      for (const [old, id] of ids) this.ids.set(old, id);
+      for (const [old, id] of this.ids) this.ids.set(old, withNewIds(id, result.ids));
+      for (const [old, id] of result.ids) this.ids.set(old, id);
       if (!same) this.turns += 1;
       return result;
     };
-    const { kept, lost } = await this.unseen(() => this.alone(open));
+    const { kept, lost, ids } = await this.unseen(() => this.alone(open));
     const { news, trouble } = this.state;
     const book = opened?.book ?? null;
     this.patch({
@@ -535,7 +539,7 @@ export class BookDesk {
             },
     });
     const { turns } = this;
-    void Promise.resolve(this.options.onNewBook(ids)).then(() => {
+    void Promise.resolve(this.options.onNewBook(ids, lost)).then(() => {
       setTimeout(() => {
         this.shown = turns;
       }, SEEN_MS);

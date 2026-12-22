@@ -2,7 +2,7 @@ import { ROUTES, staleRowVersionDetail } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
 import type { EngineRequest, EngineResponse } from './engine.js';
 import { decidesOn, noteIds, putOnTop, withNewIds } from './replay.js';
-import type { Change, Ids } from './replay.js';
+import type { Change, Ids, Records } from './replay.js';
 
 const ID = (letter: string): string => `${letter.repeat(8)}-0000-4000-8000-000000000000`;
 const [A, B, C, D, E, F] = ['a', 'b', 'c', 'd', 'e', 'f'].map(ID) as [
@@ -164,7 +164,8 @@ describe('the records a request decides about', () => {
 });
 
 describe('what no longer applies', () => {
-  const NONE = { then: new Map(), now: new Map() };
+  const NONE = new Map<string, unknown>();
+  const nothing = (): Promise<Records> => Promise.resolve(NONE);
   const answer = (status: number, body: unknown): EngineResponse => ({
     status,
     headers: {},
@@ -187,7 +188,7 @@ describe('what no longer applies', () => {
     const { lost } = await putOnTop(
       [change(request('POST', `/api/v1/valuations/${A}/commands`))],
       NONE,
-      new Map(),
+      nothing,
       () => Promise.resolve(said),
     );
     return lost[0]?.why;
@@ -209,9 +210,13 @@ describe('what no longer applies', () => {
     const address = `/api/v1/opportunities/${A}`;
     const deal = { id: A, rowVersion: 3, stage: 'IC Approved', tasks: [{ id: B, title: 'Call' }] };
     const holds = async (made: EngineRequest, now: unknown): Promise<boolean> => {
-      const records = { then: new Map([[address, deal]]), now: new Map([[address, now]]) };
-      const ask = (): Promise<EngineResponse> => Promise.resolve(answer(200, {}));
-      return (await putOnTop([change(made)], records, new Map(), ask)).kept.length === 1;
+      const { kept } = await putOnTop(
+        [change(made)],
+        new Map([[address, deal]]),
+        () => Promise.resolve(new Map([[address, now]])),
+        () => Promise.resolve(answer(200, {})),
+      );
+      return kept.length === 1;
     };
     const decided = request('POST', `${address}/commands`);
     const corrected = request('PATCH', address, {}, { 'if-match': '"3"' });
@@ -221,6 +226,36 @@ describe('what no longer applies', () => {
     // Made for a row version, it is about the record's own values.
     expect(await holds(corrected, { ...deal, tasks: [] })).toBe(true);
     expect(await holds(corrected, { ...deal, stage: 'Diligence' })).toBe(false);
+  });
+
+  it('is a decision about what this person made, when it reads otherwise made again', async () => {
+    const files = '/api/v1/book/files';
+    const file = (id: string, before: string) => ({
+      id,
+      status: 'validated',
+      rows: [{ id: `${id.slice(0, 35)}1`, changes: [{ field: 'value', before, after: '112.00' }] }],
+    });
+    const taken = change(request('POST', files, { fileName: 'Sample.xlsx' }), file(A, '110.00'));
+    const approved = change(request('POST', `${files}/${A}/commands`, { command: 'approve' }));
+    const again = async (before: string) => {
+      const asked: string[] = [];
+      const { kept, lost } = await putOnTop([taken, approved], NONE, nothing, ({ path }) => {
+        asked.push(path);
+        return Promise.resolve(answer(200, file(B, before)));
+      });
+      return { asked, kept: kept.length, why: lost.map((one) => one.why) };
+    };
+    expect(await again('110.00')).toEqual({
+      asked: [files, `${files}/${B}/commands`],
+      kept: 2,
+      why: [],
+    });
+    // Someone changed the value meanwhile: the file waits, compared with what is on record now.
+    expect(await again('125.00')).toEqual({
+      asked: [files],
+      kept: 1,
+      why: ['Someone changed the record first.'],
+    });
   });
 
   it('takes what followed it along: the same record, and what it would have made', async () => {
@@ -236,15 +271,15 @@ describe('what no longer applies', () => {
         change(request('POST', '/api/v1/change-requests', { targetId: A }), { id: D }),
       ],
       NONE,
-      new Map(),
+      nothing,
       ({ path }) =>
         Promise.resolve(path.endsWith(`${A}/commands`) ? problem(422, 'no') : answer(200, {})),
     );
     expect(lost.map((one) => one.why)).toEqual([
       'Blocked by a rule. No',
-      'It followed a change that no longer applies.',
-      'It followed a change that no longer applies.',
-      'It followed a change that no longer applies.',
+      'It followed a change that was not kept.',
+      'It followed a change that was not kept.',
+      'It followed a change that was not kept.',
     ]);
     expect(kept.map((one) => one.request.body)).toEqual([JSON.stringify({ targetId: A })]);
   });

@@ -358,6 +358,10 @@ describe('while the portal is open', () => {
     expect(within(news).getByRole('listitem')).toHaveTextContent(
       'Valuations (one): Someone changed the record first.',
     );
+    // Not "make them again": that would put them over what the colleague saved, unread.
+    expect(news).toHaveTextContent(
+      'These changes of yours were not kept. Look at the records, and make them again if they are still right:',
+    );
     await userEvent.click(within(news).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByTestId('private-news')).toBeNull();
   });

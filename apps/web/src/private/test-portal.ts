@@ -1,4 +1,6 @@
 import { staleRowVersionDetail } from '@pb/contracts';
+import type { BookChange, BookEntryBody, BookFile } from '@pb/contracts';
+import { formatDate } from '../lib/format.js';
 import type { Engine, EngineRequest, EngineResponse, EngineStart } from './engine.js';
 import { SignedOutError, UnreachableError } from './server.js';
 import type { PortalState, SavedBook, SaveAnswer, VersionList } from './server.js';
@@ -15,9 +17,12 @@ interface Thing {
   /** Another thing this one belongs to. */
   of: string | null;
   version: number;
+  /** What forms say of it, by field. */
+  facts?: Record<string, string | null>;
 }
 
 export const API = '/api/v1/valuations';
+export const FORMS = '/api/v1/book/entries';
 const encode = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
 const decode = (bytes: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(bytes));
 
@@ -71,6 +76,10 @@ export class SmallEngine implements Engine {
       if (id === '') return answer(200, { items: this.things });
       return thing === undefined ? refuse(404, 'Not found') : answer(200, thing);
     }
+    if (input.path === FORMS) {
+      const file = this.enter(JSON.parse(input.body ?? '{}') as BookEntryBody);
+      return file === null ? refuse(404, 'Record not found') : answer(201, file);
+    }
     const body = JSON.parse(input.body ?? '{}') as {
       name?: string;
       of?: string;
@@ -97,6 +106,54 @@ export class SmallEngine implements Engine {
     thing.name = body.name ?? thing.name;
     thing.version += 1;
     return answer(200, thing);
+  }
+  /** One form, held against what is there now, written, and answered figure by figure. */
+  private enter({ kind, recordId, values }: BookEntryBody): BookFile | null {
+    const { company = '', ...given } = values;
+    const found = this.things.find((thing) =>
+      recordId === undefined ? thing.name === company : thing.id === recordId,
+    );
+    if (found === undefined && recordId !== undefined) return null;
+    const thing = found ?? { id: newId(), name: company ?? '', of: null, version: 1 };
+    if (found === undefined) this.things.push(thing);
+    const held = thing.facts ?? {};
+    thing.facts = { ...held, ...given };
+    const at = formatDate(thing.facts.asOf);
+    const changes = Object.entries(given).flatMap(([field, after]): BookChange[] => {
+      const before = held[field] ?? null;
+      const label = { value: `Value at ${at}`, cost: `Cost at ${at}`, sector: 'Sector' }[field];
+      return found === undefined || label === undefined || before === after
+        ? []
+        : [{ label, field, before, after }];
+    });
+    const effect = found === undefined ? 'new' : changes.length > 0 ? 'changed' : 'unchanged';
+    return {
+      id: newId(),
+      source: 'entry',
+      fileName: 'Holding form',
+      receivedAt: '2026-12-22T10:00:00.000Z',
+      receivedBy: 'Alex Example',
+      status: 'promoted',
+      rows: [
+        {
+          id: newId(),
+          sheet: 'Holding form',
+          row: 1,
+          kind,
+          title: thing.name,
+          values: { company: thing.name, ...thing.facts },
+          links: [],
+          effect,
+          changes,
+          findings: [],
+          status: 'promoted',
+        },
+      ],
+      sheets: [],
+      counts: { new: 0, changed: 0, unchanged: 0, problem: 0, [effect]: 1 },
+      findings: [],
+      duplicate: false,
+    };
   }
   async book(): Promise<Uint8Array> {
     await this.alive();
