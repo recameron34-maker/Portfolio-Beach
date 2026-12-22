@@ -54,6 +54,9 @@
 }
 
 @media (max-width: 760px) {
+  .pb-sponsors-held tr > :first-child {
+    min-width: 140px;
+  }
   .pb-banner-actions:has(> .pb-sponsors-search) {
     justify-self: stretch;
   }
