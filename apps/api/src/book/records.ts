@@ -48,11 +48,15 @@ export interface Asked {
 export type Ask = (list: { sort: SQL; id: PgColumn; names: readonly (PgColumn | SQL)[] }) => Asked;
 export type RecordsOf = (tx: Tx, ask: Ask) => Promise<RecordRow[]>;
 
-const RECORDS: Partial<Record<BookKind, RecordsOf>> = {
-  ...PARTY_RECORDS,
-  ...POSITION_RECORDS,
-  ...FIGURE_RECORDS,
-};
+const RECORDS: ReadonlyMap<string, RecordsOf> = new Map(
+  Object.entries({ ...PARTY_RECORDS, ...POSITION_RECORDS, ...FIGURE_RECORDS }),
+);
+
+/** The records of a kind that answer what is asked; none for a kind no part of the book lists. */
+async function rowsOf(tx: Tx, kind: BookKind, ask: Ask): Promise<RecordRow[]> {
+  const read = RECORDS.get(kind);
+  return typeof read === 'function' ? read(tx, ask) : [];
+}
 
 const CURSOR = /^([^\n]*)\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
@@ -91,7 +95,7 @@ export async function loadRecords(
   page: RecordPage,
   lists: BookLists,
 ): Promise<BookRecordList> {
-  const rows = (await RECORDS[kind]?.(tx, asked(page))) ?? [];
+  const rows = await rowsOf(tx, kind, asked(page));
   const shown = rows.slice(0, page.limit);
   const last = shown.at(-1);
   return {
@@ -109,7 +113,7 @@ export async function loadRecordOf(
   id: string,
   lists: BookLists,
 ): Promise<BookRecord | null> {
-  const rows = (await RECORDS[kind]?.(tx, asked({ limit: 1 }, id))) ?? [];
+  const rows = await rowsOf(tx, kind, asked({ limit: 1 }, id));
   return (await toRecords(tx, kind, rows, lists))[0] ?? null;
 }
 

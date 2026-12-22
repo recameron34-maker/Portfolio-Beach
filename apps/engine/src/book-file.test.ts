@@ -279,7 +279,8 @@ describe('a book that cannot be opened', () => {
     terms.copy = terms.copy.slice(0, terms.copy.lastIndexOf('\n', terms.copy.length - 2) + 1);
     const ended = structuredClone(envelope);
     const flags = ended.tables.find((t) => t.name === 'feature_flag')!;
-    flags.copy = flags.copy.replace('\n', '\n\\.\n');
+    const secondLine = flags.copy.indexOf('\n') + 1;
+    flags.copy = `${flags.copy.slice(0, secondLine)}\\.\n${flags.copy.slice(secondLine)}`;
     flags.rows += 1;
     const strange = structuredClone(envelope);
     strange.tables[0]!.name = 'no_such_table';

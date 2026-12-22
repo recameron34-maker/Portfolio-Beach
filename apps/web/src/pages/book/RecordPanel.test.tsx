@@ -37,7 +37,7 @@ const press = (name: string): Promise<void> =>
   userEvent.click(screen.getByRole('button', { name }));
 /** The control a label is of. The list under a name is labelled with it as well, and is left out. */
 const input = (label: string): HTMLElement =>
-  screen.getByLabelText(new RegExp(`^${label.replace(/[().]/g, '\\$&')}\\*?$`), {
+  screen.getByLabelText(new RegExp(`^${label.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\*?$`), {
     selector: 'input, button, textarea',
   });
 /** The words under a field: its message when something is wrong, its hint, or both. */
