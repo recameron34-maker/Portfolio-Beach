@@ -553,4 +553,14 @@ describe('the list of everything taken in', () => {
     expect(first?.counts.promoted).toBe(smallBook.length);
     expect(effectsOf((await ops.read(smallBook)).rows)).not.toContain('new');
   });
+
+  it('leaves a file of the book to the routes of the book', async () => {
+    const staged = await ops.take([cost('2024-12-31', '4900000.00')]);
+    const path = `/api/v1/intake/files/${staged.id}`;
+    const auth = h.as('ops.one');
+    await h.http().get(path).set('authorization', auth).expect(404);
+    const approve = { command: 'approve' };
+    await h.http().post(`${path}/commands`).set('authorization', auth).send(approve).expect(404);
+    expect((await ops.file(staged.id)).rows[0]?.status).toBe('validated');
+  });
 });
