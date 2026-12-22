@@ -96,7 +96,7 @@ function clearance(lead: number, ahead: number, behind: number, other: Side): nu
 /**
  * Where the lead changes its sign from one of the rates above to the next. Rates at which it is
  * certain to have the sign of the look before are passed over: what is found is what a look at
- * every one of them finds, in some twenty looks where that takes 3,393.
+ * every one of them finds, in a few dozen looks as a rule where that takes 3,393.
  */
 export function crossings(inflows: Side, outflows: Side, basis: number): Crossing[] {
   const found: Crossing[] = [];

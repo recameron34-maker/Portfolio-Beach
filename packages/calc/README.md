@@ -10,7 +10,8 @@ Financial calculations for Portfolio Beach, specified in `docs/08_CALCULATIONS_S
 | File | Covers |
 |---|---|
 | `decimal.ts` | The private Decimal (34 digits, half up), input checks and `toDecimalString`, the contract decimal string |
-| `irr.ts` | XIRR: Newton-Raphson with bisection fallback, multiple-root detection, short-period flag |
+| `irr.ts` | XIRR: the flows of a day added up, Newton's steps in decimals with bisection fallback, the reasons there is no rate, short-period flag |
+| `irr-search.ts` | Where an IRR lies, in floating point: every change of sign of NPV in the range, and the place the decimals start from; not exported from the package |
 | `multiples.ts` | Paid-in, DPI, RVPI, TVPI, MOIC, gain, unfunded, holding period, value change |
 | `operating.ts` | EV/EBITDA, net debt/EBITDA, margin, YoY, growth since entry, multiple delta |
 | `periods.ts` | Same quarter prior year, latest approved period, entry snapshot |
@@ -40,7 +41,9 @@ pnpm --filter @pb/calc cross-check   # random cases recomputed by apps/worker-py
 ```
 
 ## Key decisions
-- The IRR bracket scan (locating sign changes of NPV before solving) runs in floating point for speed; every returned rate is solved in exact decimals inside the bracket found.
+- The search for an IRR runs in floating point, for speed; every returned rate is solved in decimals inside the bracket found. The search sets what comes in against what goes out by the logarithm of one over the other. Its slope is the days between their mean dates and can only bend by so much, so each look tells how far the sign must hold: a few dozen looks, or some hundred where money goes out and back day after day, find what a look at each of the 3,393 rates of the range finds.
+- With days as whole numbers NPV is a sum of amount x q^day, so an IRR is solved for the factor of a day `q`, by multiplications alone, and only the answer is turned into a yearly rate. The work is done in 48 digits: over ten thousand days the rounding of every multiplication together stays beyond the 43rd, and an answer holds 34. The slope of Newton's steps comes from the search, because it decides how fast they close in and never on what; where they stop is read from the steps themselves.
+- `test-kit/` holds what the tests alone may import: the IRR solver as it was before issue 91, which the present one is held against.
 - Period selection is date-based with a configurable tolerance; it never falls back to the nearest period.
 - The parts of our gain by driver are held to the ten places a result travels with, and the remainder takes what is left, so the parts a reader receives sum to the gain exactly and a roll-up over travelling rows loses nothing.
 - A suggested mark is rounded once: the quotient is worked out in arithmetic wide enough to be exact for any figures the record can hold, then rounded half up to the cent, so the Python cross-check agrees on it to the letter. The variance flag is one function (`atOrAboveVarianceFlag`), which the valuation board calls too.
