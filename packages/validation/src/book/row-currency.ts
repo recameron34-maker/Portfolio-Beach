@@ -162,6 +162,8 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
       if (other !== undefined) add(formatted, title.named);
     }
     const said = surest([...own, ...rest]);
+    // All that say it count as its sources, or which one is named would hang on the order of the columns.
+    if (said !== undefined) for (const { source } of own) sources.add(source);
     if (said !== undefined) return take(said);
     return blank(column, take, hold);
   });
