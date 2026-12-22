@@ -474,8 +474,10 @@ describe('a wall around investments', () => {
       'quarter',
       'notice',
       'company',
+      'fund_holding',
     ];
     await takeAndApprove(inside, [
+      { kind: 'fund_holding', values: { fund: FUND_FOUR, company: CEDAR } },
       {
         kind: 'cash_flow',
         values: { investmentNumber: 'SB-001', date: '2025-01-31', contribution: '5.00' },
