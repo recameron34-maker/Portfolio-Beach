@@ -37,8 +37,10 @@ import {
   valueText,
   wordsOnPaper,
 } from './book.js';
+import { useRowKeys } from './row-keys.js';
 import { saidOnce, waitsFor } from './row-views.js';
 import type { RowView, SaidOnce } from './row-views.js';
+import { RowKeysHint } from './RowKeysHint.js';
 import { SidePanel } from './SidePanel.js';
 import './book.css';
 
@@ -180,16 +182,19 @@ interface LineProps {
   numbered: boolean;
   by: By;
   selected: boolean;
+  /** Tab stops at this row: the arrow keys go to the others. */
+  stop: boolean;
   onOpen: (key: string) => void;
 }
 
 /** A row's name, which opens everything it holds. */
-function RowName({ entry, onOpen }: Pick<LineProps, 'entry' | 'onOpen'>): ReactNode {
+function RowName({ entry, stop, onOpen }: Pick<LineProps, 'entry' | 'stop' | 'onOpen'>): ReactNode {
   return (
     <button
       type="button"
       className="pb-book-row-name"
       aria-haspopup="dialog"
+      tabIndex={stop ? 0 : -1}
       onClick={() => onOpen(entry.key)}
     >
       {entry.row.title}
@@ -204,6 +209,7 @@ const TableLine = memo(function TableLine({
   numbered,
   by,
   selected,
+  stop,
   onOpen,
 }: LineProps): ReactNode {
   const { row } = entry;
@@ -211,7 +217,7 @@ const TableLine = memo(function TableLine({
     <tr className={selected ? 'is-selected' : undefined}>
       {numbered ? <td className="num pb-book-row-number">{row.row}</td> : null}
       <td className="pb-book-row-what">
-        <RowName entry={entry} onOpen={onOpen} />
+        <RowName entry={entry} stop={stop} onOpen={onOpen} />
         <UnderName row={row} columns={columns} said={said} />
       </td>
       {columns.map((field) => (
@@ -232,6 +238,7 @@ const CardLine = memo(function CardLine({
   said,
   numbered,
   by,
+  stop,
   onOpen,
 }: LineProps): ReactNode {
   const { row } = entry;
@@ -242,7 +249,7 @@ const CardLine = memo(function CardLine({
         <span className="pb-meta">{numbered ? `Row ${row.row}` : paperWord(row.kind)}</span>
         <RowState row={row} by={by} />
       </span>
-      <RowName entry={entry} onOpen={onOpen} />
+      <RowName entry={entry} stop={stop} onOpen={onOpen} />
       {told.length === 0 ? null : (
         <dl className="pb-book-row-facts">
           {told.map((field) => (
@@ -324,6 +331,7 @@ function GroupRows({
   const { rows, columns, said, numbered } = group;
   const { shown, grow, end } = useGrowing(rows.length, narrow ? CARD_STEPS : TABLE_STEPS);
   const visible = rows.slice(0, shown);
+  const { list, onFocus, onKeyDown, stop, goOn } = useRowKeys(visible.map((entry) => entry.key));
   const label = `${group.sheet}: ${lowerFirst(BOOK_KIND_SPECS[group.kind].plural)}`;
   const line = (entry: NamedRow): LineProps => ({
     entry,
@@ -332,10 +340,11 @@ function GroupRows({
     numbered,
     by,
     selected: entry.key === open,
+    stop: entry.key === stop,
     onOpen,
   });
   return (
-    <div className="pb-book-group">
+    <div className="pb-book-group" ref={list} onFocus={onFocus} onKeyDown={onKeyDown}>
       {heading ? (
         <h3 className="pb-subhead">
           {group.sheet}{' '}
@@ -386,12 +395,20 @@ function GroupRows({
           {shown < rows.length ? <div key={shown} ref={end} aria-hidden="true" /> : null}
         </TableWrap>
       )}
+      {rows.length > 1 ? <RowKeysHint /> : null}
       {shown < rows.length ? (
         <p className="pb-note pb-actions">
           <span>
             {count(shown)} of {count(rows.length)} rows are shown.
           </span>
-          <button type="button" className="pb-btn-quiet" onClick={grow}>
+          <button
+            type="button"
+            className="pb-btn-quiet"
+            onClick={() => {
+              goOn();
+              grow();
+            }}
+          >
             Show more
           </button>
         </p>

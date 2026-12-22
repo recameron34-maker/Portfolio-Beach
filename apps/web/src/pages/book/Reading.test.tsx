@@ -225,6 +225,34 @@ describe('What was read', () => {
     expect(same).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('goes from row to row with the arrow keys, and gives Tab one row to stop at', async () => {
+    await open(STAND_IN_FILES.large);
+    const names = within(card('rows')).getAllByRole('button', { name: /^Trial Parcel/ });
+    // What stands under two thousand rows is one press away, and not two thousand.
+    const stops = (): HTMLElement[] => names.filter((name) => name.tabIndex === 0);
+    expect(stops()).toEqual([names[0]]);
+    act(() => names[0]?.focus());
+    await userEvent.keyboard('{ArrowUp}');
+    expect(names[0]).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}');
+    expect(names[1]).toHaveFocus();
+    await userEvent.keyboard('{End}{ArrowDown}');
+    expect(names.at(-1)).toHaveFocus();
+    // The row that was left is the one that is come back to.
+    expect(stops()).toEqual([names.at(-1)]);
+    await userEvent.keyboard('{Home}');
+    expect(names[0]).toHaveFocus();
+  });
+
+  it('goes on from the last row that was shown when more are asked for', async () => {
+    await open(STAND_IN_FILES.large);
+    const rows = card('rows');
+    await userEvent.click(within(rows).getByRole('button', { name: 'Show more' }));
+    const names = within(rows).getAllByRole('button', { name: /^Trial Parcel/ });
+    expect(names).toHaveLength(300);
+    expect(names[100]).toHaveFocus();
+  });
+
   it('counts thousands of rows as every other count is written', async () => {
     await open(STAND_IN_FILES.large);
     const views = within(card('rows')).getByRole('group', { name: 'Which rows' });
