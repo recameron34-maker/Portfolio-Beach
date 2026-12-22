@@ -1,4 +1,4 @@
-import type { Check, Machine, TransitionContext } from './machine.js';
+import type { Check, Machine, Transition, TransitionContext } from './machine.js';
 import { all, flag, notAmong, notSameAs, requireReason } from './machine.js';
 import { disclosureClashRefusal } from './controls-disclosure.js';
 import {
@@ -240,7 +240,9 @@ export type CapitalNoticeCommand =
   | 'approveTicket'
   | 'wireChanged'
   | 'confirmFunding'
-  | 'reconcile';
+  | 'reconcile'
+  | 'settle'
+  | 'reopen';
 
 /**
  * What a notice says is read from its document. One from the team's own file or a form names no
@@ -251,6 +253,28 @@ const noticeIsRead: Check = (ctx) =>
   ctx.record.documentIndexed === true || ctx.record.rowApproved === true
     ? null
     : 'the notice document must be indexed first';
+
+/**
+ * The payment left through somebody else's bank or administrator, and the record of it is what says
+ * so (decision 0041, D14; which cash flow answers a notice is controls-settlement.ts). It is asked
+ * before the ticket is approved: from there on our own release is under way, and settling a notice
+ * releases nothing (SEC-12.2 and SEC-12.3 stand as they are).
+ */
+const PAYMENT_ON_RECORD = flag(
+  'paymentOnRecord',
+  true,
+  'no payment on record answers this notice: it takes an approved cash flow of the same investment or commitment, the same way, for the whole amount',
+);
+const settles = (
+  from: CapitalNoticeState,
+): Transition<CapitalNoticeState, CapitalNoticeCommand> => ({
+  from,
+  to: 'Reconciled',
+  command: 'settle',
+  roles: ['service', 'operations'],
+  precondition: PAYMENT_ON_RECORD,
+  note: 'Its payment is on record. A drafted ticket is withdrawn, and no money is released.',
+});
 
 export const capitalNoticeMachine: Machine<CapitalNoticeState, CapitalNoticeCommand> = {
   name: 'capital_notice',
@@ -271,9 +295,11 @@ export const capitalNoticeMachine: Machine<CapitalNoticeState, CapitalNoticeComm
     'wireChanged',
     'confirmFunding',
     'reconcile',
+    'settle',
+    'reopen',
   ],
   initial: 'Received',
-  terminal: ['Reconciled'],
+  terminal: [],
   transitions: [
     {
       from: 'Received',
@@ -341,6 +367,27 @@ export const capitalNoticeMachine: Machine<CapitalNoticeState, CapitalNoticeComm
       command: 'reconcile',
       roles: ['service', 'operations'],
       note: 'Cash Flow row promoted; unfunded recalculated.',
+    },
+    settles('Received'),
+    settles('Extracted'),
+    settles('Reviewed'),
+    settles('TicketDrafted'),
+    {
+      // One of the two records was wrong, so a person looks at the notice again: it goes back to
+      // before its review, wherever it was settled from, and its own form can still put it right.
+      from: 'Reconciled',
+      to: 'Extracted',
+      command: 'reopen',
+      roles: ['service', 'operations'],
+      precondition: all(
+        flag(
+          'fundedHere',
+          false,
+          'this notice was funded through its trade ticket, so it stays reconciled',
+        ),
+        requireReason,
+      ),
+      note: 'Its payment was corrected and answers it no more, or was not its payment. It is reviewed again.',
     },
   ],
 };
