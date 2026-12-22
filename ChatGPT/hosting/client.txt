@@ -1,27 +1,283 @@
-import { readHoldings, rehearsePowerApps } from './protocol.js';
+import {
+  readHoldings,
+  rehearsePowerApps,
+  checkConnection,
+  query,
+  units,
+  amount,
+  totals,
+  reconcile,
+} from './protocol.js';
 import { validateExtract, dayLabel } from '/secret/workflow.js';
-export async function connect(desk, refreshRole) {
-  const base = '/secret/pe-portal';
-  const el = (id) => document.getElementById(id);
-  const configResponse = await fetch(base + '/config', { cache: 'no-store' });
-  if (!configResponse.ok) throw Error('Unlock the Lab again.');
-  const { company, sample } = await configResponse.json();
-  el('template').textContent = JSON.stringify(
-    {
-      tenant: '<directory ID>',
-      client: '<application ID>',
-      origin: 'https://example.crm.dynamics.com',
-      ...sample,
-    },
-    null,
-    2,
+
+const base = '/secret/pe-portal';
+const el = (id) => document.getElementById(id);
+const stateKey = 'pb-pe-pkce-v1';
+
+function setup({ company, sample, patterns }, ui) {
+  const labels = {
+    tenant: 'Directory (tenant) ID',
+    client: 'Application (client) ID',
+    origin: 'Environment URL',
+    table: 'Holdings table',
+    id: 'Holding ID',
+    name: 'Holding name',
+    vehicle: 'Vehicle',
+    cost: 'Cost',
+    fairValue: 'Fair value',
+    currency: 'Currency code',
+    asOf: 'Reporting date',
+  };
+  const open = () => {
+    if (location.hash === '#setup') {
+      el('setup').open = true;
+      el('setup').scrollIntoView({ block: 'start' });
+    }
+  };
+  document.querySelectorAll('a[href="#setup"]').forEach(
+    (link) =>
+      (link.onclick = () => {
+        el('setup').open = true;
+      }),
   );
-  const stateKey = 'pb-pe-pkce-v1';
+  window.addEventListener('hashchange', open);
+  if (company) {
+    el('mapping').append(
+      ui.info(
+        ...Object.entries(labels).map(([key, label]) => [
+          label,
+          company[key] ?? company.columns[key],
+        ]),
+      ),
+    );
+    open();
+    return () => {};
+  }
+
+  const guid = new RegExp(patterns.guid, 'i');
+  const identifier = new RegExp(patterns.identifier, 'i');
+  const environment = new RegExp(patterns.environment);
+  const field = (key) => el('map-' + key);
+  const keys = Object.keys(labels);
+  for (const key of keys) {
+    const placeholder =
+      (key === 'origin'
+        ? 'https://example.crm.dynamics.com'
+        : key === 'table'
+          ? sample.table
+          : sample.columns[key]) ?? 'Microsoft Entra ID (GUID)';
+    const input = ui.el('input', {
+      id: 'map-' + key,
+      placeholder,
+      maxlength: 120,
+      autocomplete: 'off',
+      spellcheck: 'false',
+      autocapitalize: 'none',
+    });
+    el('mapping').append(ui.field(labels[key], input));
+  }
+  el('draft').hidden = false;
+  const reset = () => {
+    el('prepared').hidden = true;
+    el('template').textContent = '';
+    el('map-status').textContent = '';
+    keys.forEach((key) => field(key).removeAttribute('aria-invalid'));
+  };
+  el('mapping').oninput = reset;
+  el('reset-map').onclick = () => {
+    reset();
+    keys.forEach((key) => (field(key).value = ''));
+  };
+  el('prepare').onclick = () => {
+    reset();
+    const values = { columns: {} };
+    const used = new Set();
+    for (const key of keys) {
+      const value = field(key).value.trim();
+      const column = Object.hasOwn(sample.columns, key);
+      let issue;
+      if (['tenant', 'client'].includes(key)) {
+        if (!guid.test(value)) issue = 'Enter the full Microsoft ID with hyphens.';
+      } else if (key === 'origin') {
+        if (!environment.test(value))
+          issue = 'Use an HTTPS Dataverse URL without a path or trailing slash.';
+      } else if (!identifier.test(value))
+        issue =
+          'Use a logical name beginning with a letter, with only letters, digits and underscores.';
+      else if (column && used.has(value.toLowerCase()))
+        issue = 'Choose a different column for each field.';
+      if (issue) {
+        field(key).setAttribute('aria-invalid', 'true');
+        field(key).focus();
+        el('map-status').textContent = labels[key] + ' · ' + issue;
+        return;
+      }
+      if (column) used.add(value.toLowerCase());
+      (column ? values.columns : values)[key] = value;
+    }
+    el('template').textContent = JSON.stringify(values, null, 2);
+    el('map-status').textContent =
+      'Format valid. The connection test checks access after deployment.';
+    el('prepared').hidden = false;
+  };
+  el('copy-map').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(el('template').textContent);
+      el('map-status').textContent = 'Settings copied. Paste only in the private Worker secret.';
+    } catch {
+      el('map-status').textContent = 'Select the JSON below and copy it manually.';
+    }
+  };
+  open();
+  return el('reset-map').onclick;
+}
+
+function reviewTable(rows, ui, live) {
+  const all = totals(rows);
+  const currency = ui.choice(
+    'currency',
+    'Review currency',
+    all.map((g) => [g.currency, g.currency]),
+    all[0].currency,
+  );
+  const vehicles = ui.el('select', { id: 'vehicle', 'aria-label': 'Review vehicle' });
+  function render() {
+    const matching = rows.filter(
+      (row) =>
+        row.currency === currency.value && (!vehicles.value || row.vehicle === vehicles.value),
+    );
+    const group = totals(matching)[0];
+    el('totals').replaceChildren(
+      ui.figures([
+        ['Holdings', String(group.count), vehicles.value || 'All vehicles'],
+        ['Cost', amount(group.cost), group.currency],
+        ['Fair value', amount(group.fairValue), group.currency],
+        ['Change from cost', amount(group.fairValue - group.cost), group.currency],
+      ]),
+    );
+    el('results').replaceChildren(
+      ui.grid(
+        ['Holding', 'Holding ID', 'Vehicle', 'Cost', 'Fair value', 'Currency'],
+        matching.map((r) => [
+          r.name,
+          r.id,
+          r.vehicle,
+          amount(units(r.cost)),
+          amount(units(r.fairValue)),
+          r.currency,
+        ]),
+        [3, 4],
+      ),
+    );
+  }
+  currency.onchange = () => {
+    const names = new Set(
+      rows.filter((row) => row.currency === currency.value).map((r) => r.vehicle),
+    );
+    vehicles.replaceChildren(
+      new Option('All vehicles', ''),
+      ...[...names].sort().map((name) => new Option(name, name)),
+    );
+    render();
+  };
+  vehicles.onchange = render;
+  el('filters').hidden = false;
+  el('filters').append(currency, vehicles);
+  currency.onchange();
+  const controls = ui.el(
+    'details',
+    { open: live },
+    ui.el('summary', {}, 'Compare source totals'),
+    ui.hint(
+      'Enter full source totals for each currency. Vehicle filters do not change this check.',
+    ),
+  );
+  for (const group of all) {
+    const response = ui.el('p', { role: 'status', class: 'foot' });
+    const inputs = {};
+    function compare() {
+      const expected = Object.fromEntries(
+        Object.entries(inputs).map(([key, input]) => [key, input.value]),
+      );
+      const result = reconcile(group, expected);
+      response.replaceChildren(
+        ui.status(group.currency, result === 'All three totals match.' ? 'good' : 'watch'),
+        ' ',
+        result,
+      );
+    }
+    const fields = [
+      ['count', 'Holdings'],
+      ['cost', 'Cost'],
+      ['fairValue', 'Fair value'],
+    ].map(([key, label]) => {
+      const input = ui.el('input', {
+        id: 'source-' + group.currency + '-' + key,
+        inputmode: key === 'count' ? 'numeric' : 'decimal',
+        autocomplete: 'off',
+        maxlength: 28,
+        spellcheck: 'false',
+        oninput: compare,
+      });
+      inputs[key] = input;
+      return ui.field(group.currency + ' · ' + label, input);
+    });
+    controls.append(
+      ui.div('source-fields', fields),
+      ui.small(
+        'Lab · ' +
+          group.currency +
+          ' · ' +
+          group.count +
+          (group.count === 1 ? ' holding' : ' holdings') +
+          ' · cost ' +
+          amount(group.cost) +
+          ' · fair value ' +
+          amount(group.fairValue),
+      ),
+      response,
+    );
+    compare();
+  }
+  el('controls').append(controls);
+}
+
+export async function connect(desk, refreshRole, ui, lockChannel) {
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const returning = fragment.has('code') || fragment.has('error');
+  if (returning) history.replaceState(null, '', base);
+  let saved = sessionStorage.getItem(stateKey);
+  sessionStorage.removeItem(stateKey);
+  async function settings() {
+    const response = await fetch(base + '/config', {
+      signal: AbortSignal.timeout(10000),
+      cache: 'no-store',
+      redirect: 'error',
+    });
+    if (!response.ok) throw Error('Unlock the Lab again.');
+    return response.json();
+  }
+  const start = Date.now();
+  const config = await settings();
+  const { company, sample } = config;
+  const resetDraft = setup(config, ui);
+  const source = company && new URL(company.origin).hostname + ' · ' + company.table;
+  if (company) el('connection').textContent = source;
   let token,
+    expires,
+    timer,
+    pending,
+    checked = false,
     busy = false;
   const redirect = location.origin + base;
   const authority =
     company && 'https://login.microsoftonline.com/' + company.tenant + '/oauth2/v2.0/';
+  const identity = async () =>
+    encode(
+      new Uint8Array(
+        await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(company))),
+      ),
+    );
   const bytes = (n) => crypto.getRandomValues(new Uint8Array(n));
   const encode = (value) =>
     btoa(String.fromCharCode(...value))
@@ -61,91 +317,163 @@ export async function connect(desk, refreshRole) {
       status(e.message);
     }
   };
+  let closePortfolio;
+  function offerPortfolio(rows) {
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.textContent = 'Open PE portfolio';
+    open.onclick = async () => {
+      open.disabled = true;
+      try {
+        const { openPortfolio } = await import('./portfolio.js');
+        if (!open.isConnected || !token) return;
+        if (Date.now() >= expires) return expire();
+        const dialog = document.createElement('dialog');
+        dialog.className = 'book-dialog';
+        dialog.setAttribute('aria-label', 'Dataverse portfolio');
+        const exit = document.createElement('button');
+        exit.type = 'button';
+        exit.textContent = 'Back to connection';
+        exit.className = 'link';
+        const root = document.createElement('div');
+        dialog.append(exit, root);
+        document.body.append(dialog);
+        let destroy;
+        closePortfolio = () => {
+          destroy?.();
+          dialog.close();
+          dialog.remove();
+          closePortfolio = undefined;
+        };
+        exit.onclick = closePortfolio;
+        dialog.addEventListener('cancel', (e) => {
+          e.preventDefault();
+          closePortfolio?.();
+        });
+        dialog.showModal();
+        destroy = openPortfolio(root, rows);
+      } catch {
+        closePortfolio?.();
+        if (open.isConnected)
+          status('Could not open this portfolio. Check your session and the schedule.');
+      } finally {
+        open.disabled = false;
+      }
+    };
+    el('controls').append(open);
+  }
   function clear() {
+    closePortfolio?.();
     sampleReady = false;
-    el('results').replaceChildren();
+    for (const id of ['filters', 'totals', 'results', 'controls']) el(id).replaceChildren();
+    el('filters').hidden = true;
     el('sample-actions').hidden = true;
     el('discover').hidden = false;
     el('handoff').hidden = true;
     el('handoff-status').textContent =
       'Check whether the assistance tool is available for these sample holdings.';
   }
-  function disconnect() {
-    token = undefined;
-    clear();
-    sessionStorage.removeItem(stateKey);
-    el('live-actions').hidden = true;
-    el('signin').disabled = !company;
-    if (company)
-      el('connection').textContent =
-        'Configured. Sign in with your approved company account to read holdings.';
-    status('Disconnected. Holdings cleared.');
+  function sync() {
+    document.body.classList.toggle('company-trial', Boolean(token));
+    el('live-actions').hidden = el('live-read').hidden = !token;
+    el('rehearsal').hidden = el('signin-actions').hidden = Boolean(token);
+    el('signin').disabled = busy || !company || Boolean(token);
+    el('check').disabled = busy || !token;
+    el('check').textContent = checked ? 'Test again' : 'Test connection';
+    el('check').className = checked ? 'quiet' : '';
+    el('asof').disabled = busy || !checked;
+    el('read').disabled = busy || !checked || !el('asof').value || !el('asof').validity.valid;
+    for (const id of ['demo', 'demo-check', 'scenario', 'stage-pe', 'discover', 'handoff'])
+      el(id).disabled = busy || Boolean(token);
+    if (company) {
+      el('trial-state').textContent = checked
+        ? 'Tool verified'
+        : token
+          ? 'Signed in'
+          : 'Configured';
+      el('trial-state').className = 'status ' + (checked ? 'good' : token ? 'watch' : '');
+    }
   }
-  el('disconnect').onclick = disconnect;
-  window.addEventListener('pagehide', () => {
-    token = undefined;
+  function disconnect(message = 'Disconnected. Holdings cleared.', leaving = false) {
+    pending?.abort();
+    pending = undefined;
+    clearTimeout(timer);
+    token = expires = undefined;
+    checked = busy = false;
     clear();
-  });
-  window.addEventListener('pageshow', (e) => {
-    if (e.persisted) location.reload();
+    resetDraft();
+    if (!leaving) sessionStorage.removeItem(stateKey);
+    el('asof').value = '';
+    el('query').textContent = '';
+    el('test-status').textContent = '';
+    sync();
+    status(message);
+  }
+  if (lockChannel)
+    lockChannel.onmessage = ({ data }) => {
+      if (data === 'locked') {
+        disconnect('Lab locked in another tab. Holdings cleared.');
+        el('signin').disabled = el('demo').disabled = el('demo-check').disabled = true;
+      }
+    };
+  el('disconnect').onclick = () => disconnect();
+  window.addEventListener('pagehide', () => disconnect('Holdings cleared.', true));
+  document.querySelector('.bar form').addEventListener('submit', () => disconnect());
+  const expire = () => disconnect('Session expired. Sign in again to read holdings.');
+  document.addEventListener('visibilitychange', () => {
+    if (token && Date.now() >= expires) expire();
   });
   async function action(operation) {
     if (busy) return;
+    const controller = new AbortController();
+    pending = controller;
     busy = true;
-    const controls = [
-      'demo',
-      'signin',
-      'read',
-      'disconnect',
-      'discover',
-      'handoff',
-      'scenario',
-      'stage-pe',
-      'asof',
-    ];
-    controls.forEach((id) => {
-      el(id).disabled = true;
-    });
+    sync();
     try {
-      await operation();
+      await operation(controller.signal);
     } catch (error) {
+      if (controller.signal.aborted) return;
       clear();
-      status(
-        error instanceof TypeError
-          ? 'Connection unavailable. Check network access and the approved Microsoft endpoint.'
-          : error.name === 'TimeoutError'
-            ? 'The MCP service timed out. You can retry the read.'
-            : error.message,
-      );
+      const problem =
+        error.name === 'TimeoutError'
+          ? 'The connection timed out. Retry the test.'
+          : error instanceof TypeError
+            ? 'Connection unavailable. Check network access and the Dataverse CORS policy for this site.'
+            : error instanceof SyntaxError
+              ? 'The service returned an unreadable response.'
+              : error.message;
+      if (token) {
+        checked = false;
+        el('test-status').textContent = 'Test access again before reading.';
+      }
+      status(problem);
     } finally {
-      busy = false;
-      controls.forEach((id) => {
-        el(id).disabled = false;
-      });
-      el('signin').disabled = !company || Boolean(token);
+      if (pending === controller) {
+        pending = undefined;
+        busy = false;
+        sync();
+      }
     }
   }
   el('signin').onclick = () =>
-    action(async () => {
+    action(async (signal) => {
+      clear();
+      status('Opening Microsoft sign-in…');
       const verifier = encode(bytes(48)),
         state = encode(bytes(32));
       const challenge = encode(
         new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))),
       );
+      const mapping = await identity();
+      signal.throwIfAborted();
       sessionStorage.setItem(
         stateKey,
-        JSON.stringify({
-          state,
-          verifier,
-          time: Date.now(),
-          client: company.client,
-          tenant: company.tenant,
-          origin: company.origin,
-        }),
+        JSON.stringify({ state, verifier, time: Date.now(), mapping }),
       );
       const params = new URLSearchParams({
         client_id: company.client,
         response_type: 'code',
+        prompt: 'select_account',
         redirect_uri: redirect,
         scope: company.origin + '/mcp.tools',
         state,
@@ -155,33 +483,35 @@ export async function connect(desk, refreshRole) {
       });
       location.assign(authority + 'authorize?' + params);
     });
-  async function callback(params) {
-    const saved = JSON.parse(sessionStorage.getItem(stateKey) || 'null');
-    sessionStorage.removeItem(stateKey);
+  async function callback(signal) {
+    const tx = JSON.parse(saved || 'null');
     if (
-      !saved ||
       !company ||
-      params.get('state') !== saved.state ||
-      Date.now() - saved.time > 600000 ||
-      company.client !== saved.client ||
-      company.tenant !== saved.tenant ||
-      company.origin !== saved.origin
+      !tx ||
+      !tx.state ||
+      !tx.verifier ||
+      !Number.isFinite(tx.time) ||
+      fragment.getAll('state').length !== 1 ||
+      fragment.get('state') !== tx.state ||
+      Date.now() < tx.time ||
+      Date.now() - tx.time > 600000 ||
+      tx.mapping !== (await identity())
     )
       throw Error('Sign-in expired or could not be verified. Start sign-in again.');
-    if (!params.get('code') || params.has('error'))
+    if (!fragment.get('code') || fragment.has('error') || fragment.getAll('code').length !== 1)
       throw Error('Microsoft sign-in was declined or cancelled.');
     const r = await fetch(authority + 'token', {
       method: 'POST',
       credentials: 'omit',
       redirect: 'error',
       cache: 'no-store',
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
       body: new URLSearchParams({
         client_id: company.client,
         grant_type: 'authorization_code',
-        code: params.get('code'),
+        code: fragment.get('code'),
         redirect_uri: redirect,
-        code_verifier: saved.verifier,
+        code_verifier: tx.verifier,
       }),
     });
     if (!r.ok)
@@ -189,61 +519,120 @@ export async function connect(desk, refreshRole) {
         'Microsoft could not complete sign-in. Check app consent and the SPA redirect URI.',
       );
     const value = await r.json();
+    signal.throwIfAborted();
+    const lifetime = Number(value.expires_in);
     if (
       value.token_type?.toLowerCase() !== 'bearer' ||
       typeof value.access_token !== 'string' ||
-      !value.access_token
+      !value.access_token.trim() ||
+      !Number.isFinite(lifetime) ||
+      lifetime <= 0
     )
-      throw Error('Microsoft returned no delegated access token.');
+      throw Error('Microsoft returned no usable delegated access token.');
     token = value.access_token;
-    el('live-actions').hidden = false;
-    el('connection').textContent = 'Signed in to the configured Dataverse environment.';
-    status('Choose a reporting date to read company holdings.');
+    const duration = Math.min(
+      lifetime * 1000,
+      30 * 60 * 1000,
+      config.remaining - (Date.now() - start),
+    );
+    if (duration <= 0) return expire();
+    expires = Date.now() + duration;
+    timer = setTimeout(expire, duration);
+    el('test-status').textContent = 'Test tool access without reading any rows.';
+    status('Signed in. Test the connection before choosing a date.');
+    el('query').textContent = 'Choose a date to inspect the exact SELECT.';
   }
-  const fragment = new URLSearchParams(location.hash.slice(1));
-  if (fragment.has('code') || fragment.has('error')) {
-    history.replaceState(null, '', base);
-    await action(() => callback(fragment));
+  if (returning) await action(callback);
+  saved = null;
+  fragment.delete('state');
+  fragment.delete('code');
+
+  async function destination(signal) {
+    if (!token || Date.now() >= expires) {
+      expire();
+      signal.throwIfAborted();
+    }
+    const current = await settings().catch(() => null);
+    signal.throwIfAborted();
+    if (JSON.stringify(current?.company) !== JSON.stringify(company)) {
+      disconnect('Lab access or configuration changed. Reload this page and sign in again.');
+      signal.throwIfAborted();
+    }
+    return { endpoint: company.origin + '/api/mcp', mapping: company, token, signal };
   }
-  function display(rows, source, day) {
+  el('check').onclick = () =>
+    action(async (signal) => {
+      clear();
+      checked = false;
+      sync();
+      el('test-status').textContent = 'Checking MCP tool access…';
+      status('Testing read_query availability. No holdings requested.');
+      const test = await checkConnection(await destination(signal));
+      signal.throwIfAborted();
+      checked = true;
+      el('test-status').textContent =
+        'MCP ' +
+        test.version +
+        ' · read_query available. A dated read checks the table and columns.';
+      status('Connection test passed. Choose a reporting date.');
+    });
+  el('asof').oninput = () => {
     clear();
-    status(source + ' · ' + dayLabel(day) + ' · ' + rows.length + ' holdings returned.');
-    if (!rows.length) return;
-    const amount = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 });
-    const table = document.createElement('table'),
-      head = table.createTHead().insertRow(),
-      body = table.createTBody();
-    for (const label of ['Holding', 'Holding ID', 'Vehicle', 'Cost', 'Fair value', 'Currency']) {
-      const th = document.createElement('th');
-      th.scope = 'col';
-      th.textContent = label;
-      head.append(th);
-    }
-    for (const holding of rows) {
-      const tr = body.insertRow();
-      for (const key of ['name', 'id', 'vehicle', 'cost', 'fairValue', 'currency'])
-        tr.insertCell().textContent = ['cost', 'fairValue'].includes(key)
-          ? amount.format(holding[key])
-          : String(holding[key]);
-    }
-    el('results').append(table);
+    const date = el('asof');
+    el('query').textContent =
+      date.value && date.validity.valid
+        ? query(company, date.value)
+        : 'Choose a date to inspect the exact SELECT.';
+    status('Read holdings to review this reporting date.');
+    sync();
+  };
+
+  function rehearsal(signal) {
+    return {
+      endpoint: base + '/rehearsal?scenario=' + el('scenario').value,
+      mapping: sample,
+      signal,
+    };
   }
+  el('demo-check').onclick = () =>
+    action(async (signal) => {
+      clear();
+      status('Testing the simulated MCP service…');
+      const test = await checkConnection(rehearsal(signal));
+      signal.throwIfAborted();
+      status(
+        'Sample connection passed · MCP ' +
+          test.version +
+          ' · read_query available. No rows requested. Run the sample read to check row access.',
+      );
+    });
   function review(live) {
-    return action(async () => {
+    return action(async (signal) => {
       clear();
       status('Discovering the read tool and checking the extract…');
-      if (live && !token) throw Error('Sign in with Microsoft first.');
+      if (live && !checked) throw Error('Test the Microsoft connection first.');
       const day = live ? el('asof').value : '2026-09-30';
-      const rows = await readHoldings({
-        endpoint: live
-          ? company.origin + '/api/mcp'
-          : base + '/rehearsal?scenario=' + el('scenario').value,
-        token: live ? token : null,
-        mapping: live ? company : sample,
-        day,
-      });
-      display(rows, live ? 'Company Dataverse' : 'Synthetic rehearsal', day);
-      if (!live && rows.length) {
+      const options = live ? await destination(signal) : rehearsal(signal);
+      const rows = await readHoldings({ ...options, day });
+      signal.throwIfAborted();
+      if (live && Date.now() >= expires) return expire();
+      const count = rows.length;
+      const label =
+        (live ? 'Company Dataverse' : 'Synthetic rehearsal') + ' · ' + dayLabel(day) + ' · ';
+      if (!count)
+        return status(label + 'No holdings returned. Check the date and row permissions.');
+      const groups = totals(rows);
+      status(
+        label +
+          count +
+          (count === 1 ? ' holding' : ' holdings') +
+          ' · ' +
+          groups.map((g) => g.currency).join(', ') +
+          (groups.length > 1 ? ' · Review each currency separately.' : ''),
+      );
+      reviewTable(rows, ui, live);
+      if (live) offerPortfolio(rows);
+      else {
         validateExtract(desk.fixture, rows);
         sampleReady = true;
         refreshStage();
@@ -251,10 +640,6 @@ export async function connect(desk, refreshRole) {
       }
     });
   }
-  el('asof').onchange = () => {
-    clear();
-    status('Read holdings to review this reporting date.');
-  };
   el('demo').onclick = () => review(false);
   el('read').onclick = () => review(true);
 
@@ -273,7 +658,6 @@ export async function connect(desk, refreshRole) {
   el('discover').onclick = () => assistance(false);
   el('handoff').onclick = () => assistance(true);
 
-  el('demo').disabled = false;
-  el('signin').disabled = !company || Boolean(token);
+  sync();
   return refreshStage;
 }

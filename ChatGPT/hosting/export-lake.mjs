@@ -14,6 +14,27 @@ const stamp = index.match(/href="(data:image\/svg\+xml,[^"]+)"/)?.[1];
 if (!stamp) throw Error('Missing app icon');
 await writeFile(output('stamp.txt'), stamp + '\n');
 
+// Use the same local face as the public wordmark, with its license intact.
+// Older design checkouts can still use the existing bundled copy.
+const font = new URL('src/app/fonts/', web);
+const latin = await readFile(new URL('CormorantGaramond-SemiBold-Latin.woff2', font)).catch(
+  (error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  },
+);
+if (latin) {
+  const license = await readFile(new URL('LICENSE-CormorantGaramond.txt', font), 'utf8');
+  await writeFile(
+    output('display.txt'),
+    '/* Latin 600, bundled unmodified from apps/web/src/app/fonts.\n' +
+      license +
+      '\n*/\n@font-face{font-family:"Cormorant Garamond";font-style:normal;font-weight:600;font-display:swap;src:url(data:font/woff2;base64,' +
+      latin.toString('base64') +
+      ') format("woff2")}\n',
+  );
+}
+
 const scene = await build({
   stdin: {
     resolveDir: fileURLToPath(web),

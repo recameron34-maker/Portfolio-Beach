@@ -1183,7 +1183,10 @@ try {
   }
   portals = teamPortals(desk, ui);
   identity();
+  const lockChannel =
+    typeof BroadcastChannel === 'function' ? new BroadcastChannel('pb-lab-lock') : null;
   $('.bar form').onsubmit = () => {
+    lockChannel?.postMessage('locked');
     desk.reset();
     sessionStorage.removeItem('pb-lab-outlook-v1');
     sessionStorage.removeItem('pb-pe-pkce-v1');
@@ -1194,7 +1197,7 @@ try {
   if (connector) {
     highlight('pe');
     const { connect } = await import('/secret/pe-portal/client.js');
-    refreshStage = await connect(desk, identity);
+    refreshStage = await connect(desk, identity, ui, lockChannel);
     new MutationObserver(fitTables).observe($('#results'), { childList: true });
   } else {
     render();

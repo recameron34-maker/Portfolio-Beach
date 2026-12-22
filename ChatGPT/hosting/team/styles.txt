@@ -1,0 +1,118 @@
+#team-home .team-stage:not(:empty) {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+#team-home .team-body {
+  padding-top: 20px;
+}
+#team-home .team-note:not(:empty) {
+  margin: 12px 0;
+  font-weight: 500;
+  color: var(--link-ink);
+}
+#team-home .team-roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 16px;
+  border-block: 1px solid var(--border);
+  padding: 16px 0;
+  margin: 20px 0;
+}
+#team-home .team-role p {
+  margin: 4px 0 0;
+}
+#team-home .team-portfolio h1 {
+  font-size: 16px;
+  line-height: 24px;
+}
+#team-home .team-portfolio .actions:empty {
+  display: none;
+}
+#team-home .team-body .book-field input {
+  min-width: 0;
+}
+#team-home .team-body .book-field {
+  min-width: 0;
+  max-width: 100%;
+}
+#team-home .book-modal:has(.scroll) {
+  max-width: min(900px, 95vw);
+}
+#team-home .team-stage .actions {
+  margin: 0;
+}
+#team-home .team-stage .team-caption {
+  flex: 1 1 240px;
+}
+#team-home .team-stage .row {
+  align-items: center;
+  gap: 12px;
+}
+#team-home .team-portfolio .book-tabs {
+  margin-top: 16px;
+}
+#team-home .team-portfolio .figures {
+  margin-top: 16px;
+}
+#team-home .book-modal .scroll + .book-field {
+  margin-top: 16px;
+}
+#team-home .team-body details {
+  margin-top: 40px;
+}
+#team-home .team-body details input {
+  min-width: 0;
+}
+@media (max-width: 759px) {
+  #team-home > nav.book-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 20px;
+  }
+}
+
+#team-workbook {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+#team-home > details {
+  margin-top: 14px;
+}
+#team-home > details[open] {
+  padding: 14px 0;
+  border-block: 1px solid var(--border);
+}
+#team-home > details summary {
+  font-weight: 600;
+}
+#team-home > details .intro,
+#issue-pass > .book-field,
+#issue-status:not(:empty) {
+  margin-top: 10px;
+}
+#issue-pass .book-field {
+  width: min(400px, 100%);
+}
+#issue-pass input {
+  min-width: 0;
+}
+#team-home > details .book-field input {
+  width: 100%;
+}
+#team-home .team-stage.needs-save {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  background: var(--bg);
+  border-top: 2px solid var(--watch);
+}
+#team-home .team-stage.needs-save .intro {
+  font-weight: 500;
+}
+#team-home .team-portal {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-weight: 500;
+}

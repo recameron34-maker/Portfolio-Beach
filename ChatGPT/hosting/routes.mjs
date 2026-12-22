@@ -1,13 +1,25 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- plain JavaScript shared by Workers and Node tests, with JSDoc contracts */
-import { configuration, sample } from './config.mjs';
-import { authorized, unlock, clearCookie } from './session.mjs';
-import { gate, connector, workspace } from './pages.mjs';
+import { team, serveTeam } from './team/routes.mjs';
+import { configuration, patterns, sample } from './config.mjs';
+import {
+  authorized,
+  signedOwner,
+  sessionRemaining,
+  unlock,
+  clearCookie,
+  sessionCookie,
+  endQuickSession,
+} from './session.mjs';
+import { prepare, quickLogin, forget } from './quick.mjs';
+import { gate, connector, workspace, privatePortfolio } from './pages.mjs';
 const start = '/secret',
   pe = start + '/pe-portal',
+  portfolio = pe + '/portfolio',
   guide = start + '/walkthrough',
   onboard = start + '/onboarding';
 const origin = 'https://cameroncastle.com';
-const allowedReturn = (path) => ([pe, onboard, guide].includes(path) ? path : start);
+const allowedReturn = (path) =>
+  [team, pe, portfolio, onboard, guide].includes(path) ? path : start;
 async function smallBody(req, limit) {
   let length = 0,
     body = '';
@@ -116,16 +128,25 @@ function fixtureReply(input, fixture, mode) {
 }
 /**
  * @param {(request: Request, env: object, ctx?: object) => Promise<Response>} publicFetch
- * @param {{book: string, onboarding: string, client: string, protocol: string, verifier: string, fixture: object, close: object, workflow: string, workspaceScript: string, styles: string, lake: string, stamp: string, series: string, portals: string, comparison: string}} files
+ * @param {{book: string, onboarding: string, client: string, portfolio: string, protocol: string, verifier: string, fixture: object, close: object, workflow: string, workspaceScript: string, styles: string, palette: object, displayFace: string, lake: string, stamp: string, series: string, portals: string, comparison: string}} files
  */
 export function createHandler(publicFetch, files) {
   const theme = files.book.match(/<style>([\s\S]*?:root\{[^}]+\})/)?.[1] ?? '';
   const fontLicense =
     files.book.match(/<script type="text\/plain" id="font-license">[\s\S]*?<\/script>/)?.[0] ?? '';
+  // The offline walkthrough contains an older snapshot. Hosted views follow the repo theme.
+  const colors = files.palette;
+  const tokens = Object.entries({ ...colors.brand, ...colors.ui, ...colors.status })
+    .map(([key, value]) => '--' + key + ':' + value)
+    .join(';');
   const brand =
     '<style>' +
     theme +
-    ':root{--series:' +
+    ':root{' +
+    tokens +
+    ';--display-face:' +
+    (files.displayFace || 'Georgia,serif') +
+    ';--series:' +
     files.series +
     ';--comparison:' +
     files.comparison +
@@ -151,7 +172,7 @@ export function createHandler(publicFetch, files) {
         'X-Frame-Options': 'DENY',
         'Strict-Transport-Security': 'max-age=15552000',
         'Cross-Origin-Resource-Policy': 'same-origin',
-        'Content-Security-Policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'unsafe-inline'; font-src data:; img-src data: 'self'; connect-src 'self' https://login.microsoftonline.com ${company?.origin ?? ''}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+        'Content-Security-Policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; font-src data:; img-src data: 'self'; connect-src 'self'${p === pe ? ' https://login.microsoftonline.com ' + (company?.origin ?? '') : ''}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
         ...extra,
       };
       if (
@@ -175,7 +196,15 @@ export function createHandler(publicFetch, files) {
     if (req.method === 'POST' && req.headers.get('origin') !== origin)
       return text('Origin rejected.', 403);
     const verifier = env.PE_OWNER_PUBLIC_KEY ?? files.verifier;
-    if (req.method === 'POST' && p === start + '/unlock') {
+    const header = req.headers.get('cookie');
+    if (p === team || p.startsWith(team + '/'))
+      return serveTeam(req, env, verifier, files, { reply, text, json, nonce, smallBody });
+    if (req.method === 'POST' && p === start + '/quick/forget') {
+      if (!(await signedOwner(header, verifier))) return text('Full owner sign-in required.', 403);
+      const result = await forget(env, verifier);
+      return result?.ok ? json(result) : text('Unable to remove temporary access.', 503);
+    }
+    if (req.method === 'POST' && (p === start + '/unlock' || p === start + '/quick/setup')) {
       if (req.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded')
         return text('Form required.', 415);
       let values;
@@ -186,20 +215,34 @@ export function createHandler(publicFetch, files) {
       }
       const key = values.get('code'),
         next = allowedReturn(values.get('next'));
-      const session = await unlock(key, verifier);
-      if (!session) return reply(gate(next, true, nonce), 401);
+      if (p === start + '/quick/setup') {
+        if (!(await signedOwner(header, verifier)))
+          return text('Full owner sign-in required.', 403);
+        const result = await prepare(env, verifier, key);
+        return result ? json(result) : text('Unable to create quick access.', 400);
+      }
+      const direct = await unlock(key, verifier);
+      const quick = !direct && (await quickLogin(env, verifier, key));
+      if (quick?.retry)
+        return reply(gate(next, true, nonce, true), 429, 'text/html; charset=utf-8', {
+          'Retry-After': String(quick.retry),
+        });
+      if (!direct && !quick) return reply(gate(next, true, nonce), 401);
       return reply(null, 303, 'text/plain', {
         location: next,
-        'set-cookie': session,
+        'set-cookie': direct || sessionCookie(quick.session, quick.remaining),
       });
     }
-    if (req.method === 'POST' && p === start + '/logout')
+    if (req.method === 'POST' && p === start + '/logout') {
+      await endQuickSession(header, verifier, env);
       return reply(null, 303, 'text/plain', {
         location: start,
         'set-cookie': clearCookie,
       });
-    if (!(await authorized(req.headers.get('cookie'), verifier))) {
-      return [start, start + '/', pe, onboard, guide].includes(p) && req.method !== 'POST'
+    }
+    if (!(await authorized(header, verifier, env))) {
+      return [start, start + '/', pe, portfolio, onboard, guide].includes(p) &&
+        req.method !== 'POST'
         ? reply(gate(allowedReturn(p), false, nonce), 401)
         : text('Unlock the Lab first.', 401);
     }
@@ -248,7 +291,18 @@ export function createHandler(publicFetch, files) {
         200,
         'text/javascript; charset=utf-8',
       );
-    if (p === pe + '/config') return json({ sample, company });
+    if (p === portfolio) return reply(privatePortfolio());
+    if (p === pe + '/portfolio.js')
+      return reply(files.portfolio, 200, 'text/javascript; charset=utf-8');
+    if (p === pe + '/session')
+      return json({ remaining: sessionRemaining(req.headers.get('cookie')) });
+    if (p === pe + '/config')
+      return json({
+        sample,
+        company,
+        patterns,
+        remaining: sessionRemaining(req.headers.get('cookie')),
+      });
     if (p === pe) return reply(connector(company ? true : misconfigured ? false : null));
     if (p === onboard)
       return reply(

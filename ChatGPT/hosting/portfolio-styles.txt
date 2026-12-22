@@ -1,0 +1,266 @@
+.book-bar {
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.book-bar .actions {
+  margin: 0;
+  gap: 16px;
+  min-height: 40px;
+}
+.pe-book {
+  max-width: 1320px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.pe-book .book-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.pe-book .book-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 218px), 1fr));
+  gap: 12px 16px;
+  margin: 16px 0;
+}
+.pe-book :is(.book-prompt, .book-checks, .book-sheet):not(:empty) {
+  margin-top: 20px;
+}
+.pe-book .actions {
+  margin-top: 12px;
+  align-items: end;
+}
+.pe-book .row {
+  align-items: end;
+}
+.pe-book .row > *,
+.pe-book .actions > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.pe-book .book-name {
+  min-width: 112px;
+}
+.pe-book h1:focus {
+  outline: none;
+}
+.pe-book .book-note {
+  min-width: 152px;
+  max-width: 340px;
+  white-space: pre-line;
+}
+.pe-book .book-tabs {
+  display: flex;
+  gap: 0 24px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.pe-book .book-tabs button {
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--secondary);
+  padding: 8px 0;
+}
+.pe-book .book-tabs [aria-current] {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.pe-book .scroll .link {
+  text-align: left;
+  min-height: 20px;
+  overflow-wrap: anywhere;
+}
+.pe-book .book-weight {
+  display: grid;
+  justify-content: end;
+  justify-items: end;
+}
+.pe-book meter {
+  width: 84px;
+  height: 8px;
+}
+.pe-book meter::-webkit-meter-optimum-value {
+  background: var(--series);
+}
+.pe-book textarea {
+  max-width: 640px;
+  background: var(--bg);
+  border: 1px solid var(--strong);
+  border-radius: 4px;
+  font: inherit;
+  color: var(--text);
+  padding: 8px;
+  resize: vertical;
+}
+.pe-book .figures + p,
+.pe-book h2 + .book-field {
+  margin-top: 12px;
+}
+.pe-book .figures dd:not(.hint) {
+  font-size: clamp(16px, 1.65vw, 22px);
+  line-height: 1.35;
+}
+.pe-book .figures > div {
+  min-width: 0;
+}
+.pe-book :is(h2, .actions) + .intro,
+.pe-book .scroll + .intro {
+  margin-top: 8px;
+}
+.pe-book [role='alert'] {
+  color: var(--watch-ink);
+  font-weight: 600;
+}
+.book-dialog {
+  background: var(--bg);
+  color: var(--text);
+  border: 0;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: 16px var(--gutter) 40px;
+}
+.book-dialog > .link {
+  margin-bottom: 16px;
+}
+body:has(.book-dialog[open]) {
+  overflow: hidden;
+}
+@media (max-width: 759px) {
+  .book-bar .actions {
+    gap: 12px;
+  }
+  .pe-book .book-tabs {
+    column-gap: 16px;
+  }
+  .pe-book .scroll table {
+    min-width: 560px;
+  }
+  .pe-book .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pe-book .scroll :is(th, td) {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.pe-book .scroll th {
+  white-space: nowrap;
+}
+.pe-book .scroll td:not(.num) {
+  min-width: 92px;
+  max-width: 380px;
+  overflow-wrap: break-word;
+}
+.pe-book .scroll .link {
+  overflow-wrap: break-word;
+}
+.pe-book .scroll table:has(.book-name) tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 18%;
+  border-right: 1px solid var(--line);
+}
+@media (max-width: 759px) {
+  .pe-book .book-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0 8px;
+  }
+  .pe-book .book-tabs button {
+    white-space: nowrap;
+    text-align: center;
+  }
+  .pe-book .scroll table:has(.book-name) tr > :first-child {
+    max-width: 130px;
+  }
+  .pe-book .scroll .book-name {
+    min-width: 96px;
+  }
+  .pe-book .scroll td:not(.num) {
+    max-width: 184px;
+  }
+  .pe-book .scroll::after {
+    content: '';
+    display: block;
+  }
+}
+
+.pe-book .book-modal {
+  width: min(780px, calc(100vw - 24px));
+  max-height: 90dvh;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+.pe-book .book-modal:not(:has(.book-fields)) {
+  max-width: 460px;
+}
+.pe-book .book-modal::backdrop {
+  background: color-mix(in srgb, var(--primary) 42%, transparent);
+}
+.pe-book .book-modal .book-field {
+  margin-top: 12px;
+}
+.pe-book .book-modal .book-fields .book-field {
+  margin: 0;
+}
+.pe-book .book-modal [role='alert']:not(:empty) {
+  margin: 12px 0;
+}
+.pe-book .book-modal :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+.pe-book .book-saving {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+.pe-book .book-saving p {
+  margin: 0;
+}
+@media (max-width: 759px) {
+  .pe-book .book-modal {
+    padding: 16px;
+  }
+  .pe-book .book-modal .actions {
+    position: sticky;
+    bottom: -16px;
+    background: var(--bg);
+    padding-block: 12px;
+    border-top: 1px solid var(--line);
+  }
+}
+.book-expiry {
+  color: var(--watch-ink);
+  padding: 8px var(--gutter);
+  max-width: 1320px;
+  margin: auto;
+}
+.pe-book .scroll + .book-field {
+  margin-top: 12px;
+}
+.pe-book .book-modal .book-fields {
+  align-items: start;
+}
+.pe-book .book-modal .book-field:has(textarea) {
+  grid-column: span 2;
+}
+@media (max-width: 559px) {
+  .pe-book .book-modal .book-field:has(textarea) {
+    grid-column: auto;
+  }
+}

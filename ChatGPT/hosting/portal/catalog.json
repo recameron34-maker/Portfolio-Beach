@@ -1,0 +1,1666 @@
+{
+  "investment": {
+    "area": "Portfolio",
+    "title": "Investment details",
+    "source": "core.investment",
+    "fields": [
+      ["investment_number", "text", true, "holdings", null],
+      ["vehicle_id", "text", true, "vehicle", null],
+      ["portfolio_company_id", "text", true, "portfolioCompany", null],
+      ["sponsor_fund_id", "text", false, "sponsorFund", null],
+      ["sponsor_id", "text", true, "sponsor", null],
+      ["deal_type", "text", true, "", null],
+      ["entry_date", "date", true, "", null],
+      ["exit_date", "date", false, "", null],
+      ["is_active", "boolean", false, "", null],
+      ["currency", "currency", true, "", null]
+    ]
+  },
+  "portfolioCompany": {
+    "area": "Portfolio",
+    "title": "Companies",
+    "source": "core.portfolio_company",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["name", "text", true, "", null],
+      ["canonical_name", "text", true, "", null],
+      ["sector", "text", false, "", null],
+      ["geography", "text", false, "", null],
+      ["description", "text", false, "", null],
+      ["hq_city", "text", false, "", null],
+      ["hq_country", "text", false, "", null],
+      ["hq_latitude", "decimal", false, "", null],
+      ["hq_longitude", "decimal", false, "", null]
+    ]
+  },
+  "companyAlias": {
+    "area": "Portfolio",
+    "title": "Company aliases",
+    "source": "core.company_alias",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["portfolio_company_id", "text", true, "portfolioCompany", null],
+      ["alias", "text", true, "", null]
+    ]
+  },
+  "vehicle": {
+    "area": "Portfolio",
+    "title": "Vehicles",
+    "source": "core.vehicle",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["name", "text", true, "", null],
+      ["vehicle_type", "text", true, "", null],
+      ["vintage", "integer", false, "", null],
+      ["currency", "currency", true, "", null],
+      ["closing_count", "integer", false, "", null],
+      ["final_close_date", "date", false, "", null]
+    ]
+  },
+  "fundHolding": {
+    "area": "Portfolio",
+    "title": "Fund holdings",
+    "source": "core.fund_holding",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["sponsor_fund_id", "text", true, "sponsorFund", null],
+      ["portfolio_company_id", "text", true, "portfolioCompany", null]
+    ]
+  },
+  "quarterlyPerformance": {
+    "area": "Portfolio",
+    "title": "Quarterly financials",
+    "source": "mon.quarterly_performance",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["period_end", "date", true, "", null],
+      ["revenue_ltm", "decimal", false, "", null],
+      ["ebitda_ltm", "decimal", false, "", null],
+      ["ev", "decimal", false, "", null],
+      ["net_debt", "decimal", false, "", null],
+      ["cash", "decimal", false, "", null],
+      ["total_equity", "decimal", false, "", null],
+      ["currency", "currency", true, "", null],
+      ["highlights", "json", false, "", null],
+      ["commentary", "text", false, "", null],
+      ["is_entry_snapshot", "boolean", false, "", null],
+      ["status", "text", false, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["extraction_run_id", "text", false, "extractionRun", null],
+      ["approved_by", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["approval_reason", "text", false, "", null]
+    ]
+  },
+  "realizationOutlook": {
+    "area": "Portfolio",
+    "title": "Realization outlook",
+    "source": "mon.realization_outlook",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["horizon_months", "integer", false, "", null],
+      ["outlook", "text", true, "", null],
+      ["note", "text", false, "", null],
+      ["set_by", "text", false, "", null],
+      ["set_at", "timestamp", false, "", null]
+    ]
+  },
+  "task": {
+    "area": "Portfolio",
+    "title": "Tasks",
+    "source": "ops.task",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["regarding_entity", "text", true, "", null],
+      ["regarding_id", "text", false, "", null],
+      ["title", "text", true, "", null],
+      ["owner_id", "text", false, "", null],
+      ["due_date", "date", false, "", null],
+      ["state", "text", false, "", null],
+      ["priority", "text", false, "", null]
+    ]
+  },
+  "opportunity": {
+    "area": "Pipeline",
+    "title": "Opportunities",
+    "source": "deal.opportunity",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["name", "text", true, "", null],
+      ["company_name", "text", true, "", null],
+      ["portfolio_company_id", "text", false, "portfolioCompany", null],
+      ["sponsor_id", "text", true, "sponsor", null],
+      ["sponsor_fund_id", "text", false, "sponsorFund", null],
+      ["deal_type", "text", true, "", null],
+      ["sector", "text", false, "", null],
+      ["geography", "text", false, "", null],
+      [
+        "stage",
+        "text",
+        false,
+        "",
+        [
+          "Sourced",
+          "Screening",
+          "Prescreen",
+          "Diligence",
+          "IC",
+          "Approved",
+          "Closing",
+          "Closed",
+          "Passed"
+        ]
+      ],
+      ["owner_id", "text", false, "", null],
+      ["received_date", "date", true, "", null],
+      ["target_commitment", "decimal", false, "", null],
+      ["currency", "currency", true, "", null],
+      ["source", "text", false, "", null],
+      ["pass_reason_code", "text", false, "", null],
+      ["pass_note", "text", false, "", null],
+      ["investment_id", "text", false, "holdings", null]
+    ]
+  },
+  "opportunityStageHistory": {
+    "area": "Pipeline",
+    "title": "Stage history",
+    "source": "deal.opportunity_stage_history",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["opportunity_id", "text", true, "opportunity", null],
+      [
+        "from_stage",
+        "text",
+        false,
+        "",
+        [
+          "Sourced",
+          "Screening",
+          "Prescreen",
+          "Diligence",
+          "IC",
+          "Approved",
+          "Closing",
+          "Closed",
+          "Passed"
+        ]
+      ],
+      [
+        "to_stage",
+        "text",
+        true,
+        "",
+        [
+          "Sourced",
+          "Screening",
+          "Prescreen",
+          "Diligence",
+          "IC",
+          "Approved",
+          "Closing",
+          "Closed",
+          "Passed"
+        ]
+      ],
+      ["command", "text", true, "", null],
+      ["reason", "text", false, "", null],
+      ["changed_by", "text", true, "", null],
+      ["changed_at", "timestamp", false, "", null]
+    ]
+  },
+  "diligenceTask": {
+    "area": "Pipeline",
+    "title": "Diligence",
+    "source": "deal.diligence_task",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["opportunity_id", "text", true, "opportunity", null],
+      ["workstream", "text", true, "", null],
+      ["title", "text", true, "", null],
+      ["owner_id", "text", false, "", null],
+      ["due_date", "date", false, "", null],
+      ["status", "text", false, "", null],
+      ["required_for_ic", "boolean", false, "", null],
+      ["evidence_document_id", "text", false, "document", null],
+      ["waived_reason", "text", false, "", null]
+    ]
+  },
+  "icDecision": {
+    "area": "Pipeline",
+    "title": "IC decisions",
+    "source": "deal.ic_decision",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["opportunity_id", "text", true, "opportunity", null],
+      ["decision_date", "date", true, "", null],
+      ["decision", "text", true, "", null],
+      ["amount", "decimal", false, "", null],
+      ["currency", "currency", true, "", null],
+      ["conditions", "json", false, "", null],
+      ["memo_document_id", "text", false, "document", null],
+      ["recorded_by", "text", true, "", null]
+    ]
+  },
+  "allocation": {
+    "area": "Pipeline",
+    "title": "Allocations",
+    "source": "deal.allocation",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["opportunity_id", "text", false, "opportunity", null],
+      ["investment_id", "text", false, "holdings", null],
+      ["vehicle_id", "text", true, "vehicle", null],
+      ["client_id", "text", false, "client", null],
+      ["requested", "decimal", true, "", null],
+      ["received", "decimal", false, "", null],
+      ["currency", "currency", true, "", null]
+    ]
+  },
+  "closing": {
+    "area": "Pipeline",
+    "title": "Closings",
+    "source": "deal.closing",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["opportunity_id", "text", false, "opportunity", null],
+      ["investment_id", "text", false, "holdings", null],
+      ["close_date", "date", true, "", null],
+      ["commitment_amount", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["state", "text", false, "", ["Open", "OpsConfirmed"]],
+      ["ops_confirmed_by", "text", false, "", null],
+      ["ops_confirmed_at", "timestamp", false, "", null],
+      ["reopen_reason", "text", false, "", null]
+    ]
+  },
+  "closingItem": {
+    "area": "Pipeline",
+    "title": "Closing items",
+    "source": "deal.closing_item",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["closing_id", "text", true, "closing", null],
+      ["item_code", "text", true, "", null],
+      ["label", "text", true, "", null],
+      ["required", "boolean", true, "", null],
+      ["document_id", "text", false, "document", null],
+      ["status", "text", false, "", null],
+      ["waived_reason", "text", false, "", null]
+    ]
+  },
+  "legalTerm": {
+    "area": "Pipeline",
+    "title": "Legal terms",
+    "source": "deal.legal_term",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["closing_id", "text", true, "closing", null],
+      ["investment_id", "text", false, "holdings", null],
+      ["term_type", "text", true, "", null],
+      ["value", "json", true, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["status", "text", false, "", null],
+      ["confirmed_by", "text", false, "", null],
+      ["confirmed_at", "timestamp", false, "", null]
+    ]
+  },
+  "sponsor": {
+    "area": "Sponsors",
+    "title": "Sponsors",
+    "source": "core.sponsor",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["name", "text", true, "", null],
+      ["canonical_name", "text", true, "", null],
+      ["tier", "text", true, "", null],
+      ["hq_geography", "text", false, "", null],
+      ["description", "text", false, "", null]
+    ]
+  },
+  "sponsorFund": {
+    "area": "Sponsors",
+    "title": "Sponsor funds",
+    "source": "core.sponsor_fund",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["sponsor_id", "text", true, "sponsor", null],
+      ["name", "text", true, "", null],
+      ["canonical_name", "text", true, "", null],
+      ["vintage", "integer", false, "", null],
+      ["strategy", "text", false, "", null],
+      ["size_target", "decimal", false, "", null],
+      ["size_hard_cap", "decimal", false, "", null],
+      ["size_final", "decimal", false, "", null],
+      ["currency", "currency", true, "", null]
+    ]
+  },
+  "fundAlias": {
+    "area": "Sponsors",
+    "title": "Fund aliases",
+    "source": "core.fund_alias",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["sponsor_fund_id", "text", true, "sponsorFund", null],
+      ["alias", "text", true, "", null]
+    ]
+  },
+  "contact": {
+    "area": "Sponsors",
+    "title": "Contacts",
+    "source": "rel.contact",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["sponsor_id", "text", true, "sponsor", null],
+      ["full_name", "text", true, "", null],
+      ["title", "text", false, "", null]
+    ]
+  },
+  "interaction": {
+    "area": "Sponsors",
+    "title": "Interactions",
+    "source": "rel.interaction",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["sponsor_id", "text", true, "sponsor", null],
+      ["type", "text", true, "", null],
+      ["occurred_at", "timestamp", true, "", null],
+      ["captured_by", "text", true, "", null],
+      ["removed_at", "timestamp", false, "", null]
+    ]
+  },
+  "interactionAttendee": {
+    "area": "Sponsors",
+    "title": "Attendees",
+    "source": "rel.interaction_attendee",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["interaction_id", "text", true, "interaction", null],
+      ["sponsor_id", "text", true, "sponsor", null],
+      ["contact_id", "text", false, "contact", null],
+      ["user_id", "text", false, "", null]
+    ]
+  },
+  "document": {
+    "area": "Documents",
+    "title": "Document register",
+    "source": "doc.document",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["source_system", "text", true, "", null],
+      ["source_item_id", "text", true, "", null],
+      ["file_name", "text", true, "", null],
+      ["folder", "text", true, "", null],
+      ["title", "text", true, "", null],
+      ["doc_type", "text", false, "", null],
+      ["sponsor_id", "text", false, "sponsor", null],
+      ["sponsor_fund_id", "text", false, "sponsorFund", null],
+      ["investment_id", "text", false, "holdings", null],
+      ["period_end", "date", false, "", null],
+      ["confidentiality", "text", false, "", null],
+      ["size_bytes", "integer", true, "", null],
+      ["page_count", "integer", false, "", null],
+      ["received_at", "timestamp", true, "", null],
+      ["indexed_at", "timestamp", false, "", null],
+      ["review_status", "text", false, "", null],
+      ["classification_confidence", "decimal", false, "", null],
+      ["classified_by", "text", false, "", null],
+      ["classified_at", "timestamp", false, "", null],
+      ["duplicate_of_id", "text", false, "document", null]
+    ]
+  },
+  "expectedDocument": {
+    "area": "Documents",
+    "title": "Expected documents",
+    "source": "doc.expected_document",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", false, "holdings", null],
+      ["sponsor_fund_id", "text", false, "sponsorFund", null],
+      ["period_end", "date", true, "", null],
+      ["doc_type", "text", true, "", null],
+      ["due_date", "date", true, "", null],
+      ["received_document_id", "text", false, "document", null]
+    ]
+  },
+  "extractionRun": {
+    "area": "Documents",
+    "title": "Extraction runs",
+    "source": "doc.extraction_run",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["document_id", "text", true, "document", null],
+      ["investment_id", "text", false, "holdings", null],
+      ["period_end", "date", false, "", null],
+      ["schema_id", "text", true, "", null],
+      ["state", "text", false, "", null],
+      ["batch_id", "text", false, "", null],
+      ["started_at", "timestamp", false, "", null],
+      ["finished_at", "timestamp", false, "", null],
+      ["error_code", "text", false, "", null],
+      ["error_kind", "text", false, "", null],
+      ["requested_by", "text", false, "", null],
+      ["approved_by", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["promoted_record_id", "text", false, "", null]
+    ]
+  },
+  "extractedValue": {
+    "area": "Documents",
+    "title": "Extracted values",
+    "source": "stg.extracted_value",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["run_id", "text", true, "extractionRun", null],
+      ["investment_id", "text", false, "holdings", null],
+      ["field", "text", true, "", null],
+      ["value", "text", false, "", null],
+      ["unit", "text", false, "", null],
+      ["page", "integer", false, "", null],
+      ["quote", "text", false, "", null],
+      ["confidence", "decimal", false, "", null],
+      ["validation_state", "text", false, "", null],
+      ["findings", "json", false, "", null],
+      ["reviewer_id", "text", false, "", null],
+      ["decision", "text", false, "", null],
+      ["edited_value", "text", false, "", null],
+      ["edited_unit", "text", false, "", null],
+      ["decided_at", "timestamp", false, "", null]
+    ]
+  },
+  "valuation": {
+    "area": "Valuations",
+    "title": "Valuations",
+    "source": "mon.valuation",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["period_end", "date", true, "", null],
+      ["version", "integer", true, "", null],
+      ["method", "text", true, "", null],
+      ["inputs", "json", false, "", null],
+      ["fair_value", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      [
+        "state",
+        "text",
+        false,
+        "",
+        ["Draft", "OpsPrepared", "DealTeamApproved", "Locked", "Reopened"]
+      ],
+      ["prepared_by", "text", false, "", null],
+      ["deal_team_approved_by", "text", false, "", null],
+      ["approved_by", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["reopen_reason", "text", false, "", null]
+    ]
+  },
+  "valuationApproval": {
+    "area": "Valuations",
+    "title": "Decision history",
+    "source": "mon.valuation_approval",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["valuation_id", "text", true, "valuation", null],
+      ["approver_id", "text", true, "", null],
+      ["step", "text", true, "", null],
+      ["decision", "text", true, "", null],
+      ["comment", "text", false, "", null],
+      ["at", "timestamp", false, "", null]
+    ]
+  },
+  "valuationSuggestion": {
+    "area": "Valuations",
+    "title": "Suggested marks",
+    "source": "mon.valuation_suggestion",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["period_end", "date", true, "", null],
+      ["basis", "text", true, "", null],
+      ["method", "text", true, "", null],
+      ["suggested_value", "decimal", false, "", null],
+      ["reason_code", "text", false, "", null],
+      ["workings", "json", false, "", null],
+      ["source_document_id", "text", true, "document", null],
+      ["extraction_run_id", "text", true, "extractionRun", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["source_reviewer_ids", "text", false, "", null],
+      ["state", "text", false, "", ["Open", "Accepted", "Dismissed", "Superseded"]],
+      ["decided_by", "text", false, "", null],
+      ["decided_at", "timestamp", false, "", null],
+      ["decision_reason", "text", false, "", null],
+      ["valuation_id", "text", false, "valuation", null],
+      ["superseded_reason", "text", false, "", null],
+      ["superseded_by_id", "text", false, "", null]
+    ]
+  },
+  "dealChangeRequest": {
+    "area": "Valuations",
+    "title": "Change requests",
+    "source": "mon.deal_change_request",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["change_type", "text", true, "", null],
+      ["effective_date", "date", true, "", null],
+      ["details", "json", false, "", null],
+      ["summary", "text", true, "", null],
+      ["owner_id", "text", false, "", null],
+      ["submitted_by", "text", true, "", null],
+      ["state", "text", false, "", ["Submitted", "Routed", "InProgress", "Applied", "Rejected"]],
+      ["applied_period", "date", false, "", null],
+      ["applied_by", "text", false, "", null],
+      ["applied_at", "timestamp", false, "", null],
+      ["rejection_reason", "text", false, "", null]
+    ]
+  },
+  "stagedValuation": {
+    "area": "Valuations",
+    "title": "Weekly values",
+    "source": "stg.valuation",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["row_no", "integer", true, "", null],
+      ["report_date", "date", false, "", null],
+      ["investment_number", "text", false, "holdings", null],
+      ["company_name", "text", false, "", null],
+      ["investment_id", "text", false, "holdings", null],
+      ["reported_value", "decimal", false, "", null],
+      ["prior_value", "decimal", false, "", null],
+      ["prior_source", "text", false, "", null],
+      ["prior_date", "date", false, "", null],
+      ["variance_pct", "decimal", false, "", null],
+      ["flag", "text", false, "", null],
+      ["match_status", "text", false, "", null],
+      ["link", "json", false, "", null],
+      ["findings", "json", false, "", null],
+      ["raw", "json", false, "", null],
+      [
+        "status",
+        "text",
+        false,
+        "",
+        ["new", "validated", "flagged", "approved", "rejected", "promoted"]
+      ],
+      ["reviewer_id", "text", false, "", null],
+      ["decision", "text", false, "", null],
+      ["decided_at", "timestamp", false, "", null],
+      ["promoted_at", "timestamp", false, "", null],
+      ["valuation_id", "text", false, "valuation", null]
+    ]
+  },
+  "commitment": {
+    "area": "Capital activity",
+    "title": "Commitments",
+    "source": "core.commitment",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["vehicle_id", "text", true, "vehicle", null],
+      ["sponsor_fund_id", "text", true, "sponsorFund", null],
+      ["client_id", "text", false, "client", null],
+      ["amount", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["commitment_date", "date", true, "", null],
+      ["side_letter_flags", "json", false, "", null],
+      ["position_id", "text", false, "holdings", null]
+    ]
+  },
+  "lpCommitment": {
+    "area": "Capital activity",
+    "title": "LP commitments",
+    "source": "core.lp_commitment",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["client_id", "text", true, "client", null],
+      ["vehicle_id", "text", true, "vehicle", null],
+      ["amount", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["commitment_date", "date", true, "", null],
+      ["closing_number", "integer", false, "", null],
+      ["ownership_pct", "decimal", false, "", null],
+      ["side_letter_flags", "json", false, "", null]
+    ]
+  },
+  "cashFlow": {
+    "area": "Capital activity",
+    "title": "Cash flows",
+    "source": "mon.cash_flow",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", false, "holdings", null],
+      ["commitment_id", "text", false, "commitment", null],
+      ["flow_date", "date", true, "", null],
+      ["flow_type", "text", true, "", null],
+      ["amount", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["source_notice_id", "text", false, "capitalNotice", null],
+      ["status", "text", false, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["extraction_run_id", "text", false, "extractionRun", null],
+      ["approved_by", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["approval_reason", "text", false, "", null]
+    ]
+  },
+  "capitalNotice": {
+    "area": "Capital activity",
+    "title": "Capital notices",
+    "source": "mon.capital_notice",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["notice_type", "text", true, "", null],
+      ["vehicle_id", "text", true, "vehicle", null],
+      ["investment_id", "text", false, "holdings", null],
+      ["commitment_id", "text", false, "commitment", null],
+      ["issue_date", "date", true, "", null],
+      ["due_date", "date", true, "", null],
+      ["amount", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["split", "json", false, "", null],
+      ["ilpa_fields", "json", false, "", null],
+      ["preferred_funding_date", "date", false, "", null],
+      [
+        "state",
+        "text",
+        false,
+        "",
+        [
+          "Received",
+          "Extracted",
+          "Reviewed",
+          "TicketDrafted",
+          "TicketApproved",
+          "Funded",
+          "Reconciled"
+        ]
+      ],
+      ["source_document_id", "text", false, "document", null],
+      ["urgency_flag", "boolean", false, "", null],
+      ["wire_change_flag", "boolean", false, "", null],
+      ["funded_at", "timestamp", false, "", null],
+      ["funded_by", "text", false, "", null]
+    ]
+  },
+  "tradeTicket": {
+    "area": "Capital activity",
+    "title": "Trade tickets",
+    "source": "mon.trade_ticket",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["capital_notice_id", "text", true, "capitalNotice", null],
+      ["wire_instruction_id", "text", false, "wireInstruction", null],
+      ["amount", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["funding_date", "date", true, "", null],
+      ["prepared_by", "text", true, "", null],
+      ["prepared_at", "timestamp", false, "", null],
+      ["approved_by", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["state", "text", false, "", ["Drafted", "Approved", "Funded", "Withdrawn"]],
+      ["withdrawn_reason", "text", false, "", null]
+    ]
+  },
+  "wireInstruction": {
+    "area": "Capital activity",
+    "title": "Wire register",
+    "source": "mon.wire_instruction",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["sponsor_fund_id", "text", false, "sponsorFund", null],
+      ["investment_id", "text", false, "holdings", null],
+      ["counterparty_name", "text", true, "", null],
+      ["version", "integer", true, "", null],
+      ["state", "text", false, "", ["Proposed", "Verified", "Rejected", "Superseded"]],
+      ["proposed_by", "text", true, "", null],
+      ["proposed_at", "timestamp", false, "", null],
+      ["source_note", "text", false, "", null],
+      ["callback_by", "text", false, "", null],
+      ["callback_at", "timestamp", false, "", null],
+      ["callback_result", "text", false, "", null],
+      ["verified_at", "timestamp", false, "", null],
+      ["rejection_reason", "text", false, "", null],
+      ["active", "boolean", false, "", null]
+    ]
+  },
+  "client": {
+    "area": "Reporting",
+    "title": "Clients",
+    "source": "core.client",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["name", "text", true, "", null],
+      ["reporting_bases", "json", false, "", null],
+      ["reporting_cadence", "text", false, "", null]
+    ]
+  },
+  "reportingPackage": {
+    "area": "Reporting",
+    "title": "Reporting packages",
+    "source": "rpt.package",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["client_id", "text", true, "client", null],
+      ["period_end", "date", true, "", null],
+      ["as_of", "date", true, "", null],
+      ["basis", "text", true, "", ["gross", "net"]],
+      ["label", "text", true, "", ["preliminary", "final"]],
+      ["version", "integer", false, "", null],
+      [
+        "state",
+        "text",
+        false,
+        "",
+        ["Draft", "Generated", "QAFailed", "QAPassed", "InReview", "Approved", "Released"]
+      ],
+      ["prepared_by", "text", true, "", null],
+      ["submitted_by", "text", false, "", null],
+      ["reviewer_id", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["released_at", "timestamp", false, "", null],
+      ["released_by", "text", false, "", null],
+      ["correction_reason", "text", false, "", null],
+      ["change_log", "json", false, "", null],
+      ["send_backs", "json", false, "", null],
+      ["tie_out_explanations", "json", false, "", null]
+    ]
+  },
+  "weeklyIssue": {
+    "area": "Reporting",
+    "title": "Weekly issues",
+    "source": "rpt.weekly_issue",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["as_of", "date", true, "", null],
+      ["period_end", "date", true, "", null],
+      ["version", "integer", true, "", null],
+      ["positions_held", "integer", true, "", null],
+      ["positions_on_record", "integer", false, "", null],
+      ["issued_by", "text", true, "", null],
+      ["issued_at", "timestamp", true, "", null]
+    ]
+  },
+  "disclosure": {
+    "area": "Reporting",
+    "title": "Disclosures",
+    "source": "rpt.disclosure",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["code", "text", true, "", null],
+      ["version", "integer", true, "", null],
+      ["text", "text", true, "", null],
+      ["effective_from", "date", true, "", null],
+      ["effective_to", "date", false, "", null],
+      ["applies_to", "json", true, "", null],
+      ["state", "text", false, "", ["Draft", "Approved", "Retired"]],
+      ["origin", "text", false, "", null],
+      ["written_by", "text", false, "", null],
+      ["approved_by", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null]
+    ]
+  },
+  "approvedStatistic": {
+    "area": "Reporting",
+    "title": "Statistics",
+    "source": "rpt.approved_statistic",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["name", "text", true, "", null],
+      ["query_code", "text", true, "", null],
+      ["value", "decimal", true, "", null],
+      ["unit", "text", true, "", null],
+      ["as_of", "date", true, "", null],
+      ["expires_at", "date", true, "", null],
+      ["state", "text", false, "", ["Proposed", "Approved", "Withdrawn"]],
+      ["proposed_by", "text", true, "", null],
+      ["proposed_at", "timestamp", true, "", null],
+      ["approver_id", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["withdrawn_by", "text", false, "", null],
+      ["withdrawn_at", "timestamp", false, "", null],
+      ["withdraw_reason", "text", false, "", null]
+    ]
+  },
+  "qaResult": {
+    "area": "Reporting",
+    "title": "QA results",
+    "source": "rpt.qa_result",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["package_id", "text", true, "reportingPackage", null],
+      ["run_no", "integer", true, "", null],
+      ["rule", "text", true, "", null],
+      ["entity_ref", "text", true, "", null],
+      ["expected", "text", false, "", null],
+      ["actual", "text", false, "", null],
+      ["passed", "boolean", true, "", null],
+      ["detail", "text", true, "", null],
+      ["override_reason", "text", false, "", null],
+      ["approver_id", "text", false, "", null],
+      ["overridden_at", "timestamp", false, "", null]
+    ]
+  },
+  "reportOverride": {
+    "area": "Reporting",
+    "title": "Report overrides",
+    "source": "rpt.override",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["package_id", "text", true, "reportingPackage", null],
+      ["element_id", "text", true, "", null],
+      ["value", "text", true, "", null],
+      ["reason", "text", true, "", null],
+      ["set_by", "text", true, "", null],
+      ["set_at", "timestamp", false, "", null],
+      ["withdrawn_by", "text", false, "", null],
+      ["withdrawn_at", "timestamp", false, "", null],
+      ["withdraw_reason", "text", false, "", null]
+    ]
+  },
+  "reportFile": {
+    "area": "Reporting",
+    "title": "File register",
+    "source": "rpt.report_file",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["package_id", "text", false, "reportingPackage", null],
+      ["weekly_issue_id", "text", false, "weeklyIssue", null],
+      ["code", "text", true, "", null],
+      ["template_version", "integer", true, "", null],
+      ["format", "text", true, "", null],
+      ["vehicle_ref", "text", false, "", null],
+      ["file_name", "text", true, "", null],
+      ["media_type", "text", true, "", null],
+      ["byte_size", "integer", true, "", null],
+      ["sha256", "text", true, "", null],
+      ["locked_at", "timestamp", true, "", null]
+    ]
+  },
+  "creditTerms": {
+    "area": "Analytics",
+    "title": "Credit terms",
+    "source": "mon.credit_terms",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["facility_type", "text", true, "", null],
+      ["seniority_rank", "integer", false, "", null],
+      ["commitment_amount", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["base_rate", "text", true, "", null],
+      ["floor", "decimal", false, "", null],
+      ["spread", "decimal", true, "", null],
+      ["cash_coupon", "decimal", false, "", null],
+      ["pik_coupon", "decimal", false, "", null],
+      ["oid", "decimal", false, "", null],
+      ["upfront_fee", "decimal", false, "", null],
+      ["maturity_date", "date", true, "", null],
+      ["payment_frequency", "text", false, "", null],
+      ["amortization", "json", false, "", null],
+      ["call_protection", "json", false, "", null],
+      ["covenants", "json", false, "", null],
+      ["effective_date", "date", true, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["status", "text", false, "", null],
+      ["approved_by", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["approval_reason", "text", false, "", null]
+    ]
+  },
+  "creditPerformance": {
+    "area": "Analytics",
+    "title": "Credit performance",
+    "source": "mon.credit_performance",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["period_end", "date", true, "", null],
+      ["par_value", "decimal", false, "", null],
+      ["cost_basis", "decimal", false, "", null],
+      ["fair_value", "decimal", false, "", null],
+      ["accrued_interest", "decimal", false, "", null],
+      ["cash_interest_ltm", "decimal", false, "", null],
+      ["pik_capitalized_ltm", "decimal", false, "", null],
+      ["principal_repaid_ltm", "decimal", false, "", null],
+      ["funded_amount", "decimal", false, "", null],
+      ["ebitda_ltm", "decimal", false, "", null],
+      ["cash_interest_expense_ltm", "decimal", false, "", null],
+      ["net_debt_through_tranche", "decimal", false, "", null],
+      ["ev", "decimal", false, "", null],
+      ["dscr_inputs", "json", false, "", null],
+      ["currency", "currency", true, "", null],
+      ["covenant_status", "text", false, "", null],
+      ["payment_status", "text", false, "", null],
+      ["highlights", "json", false, "", null],
+      ["commentary", "text", false, "", null],
+      ["is_entry_snapshot", "boolean", false, "", null],
+      ["status", "text", false, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["extraction_run_id", "text", false, "extractionRun", null],
+      ["approved_by", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["approval_reason", "text", false, "", null]
+    ]
+  },
+  "underwritingCase": {
+    "area": "Analytics",
+    "title": "Underwriting",
+    "source": "mon.underwriting_case",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["version", "integer", true, "", null],
+      ["form", "text", true, "", null],
+      ["state", "text", false, "", ["Draft", "Confirmed", "Superseded", "Withdrawn"]],
+      ["case_date", "date", true, "", null],
+      ["planned_exit_date", "date", true, "", null],
+      ["exit_multiple", "decimal", false, "", null],
+      ["gross_moic", "decimal", true, "", null],
+      ["gross_irr", "decimal", true, "", null],
+      ["underwritten_yield", "decimal", false, "", null],
+      ["annual_loss_rate", "decimal", false, "", null],
+      ["currency", "currency", true, "", null],
+      ["note", "text", false, "", null],
+      ["revision_reason", "text", false, "", null],
+      ["withdrawn_reason", "text", false, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["source_note", "text", false, "", null],
+      ["entered_by", "text", true, "", null],
+      ["entered_at", "timestamp", false, "", null],
+      ["confirmed_by", "text", false, "", null],
+      ["confirmed_at", "timestamp", false, "", null]
+    ]
+  },
+  "underwritingCasePoint": {
+    "area": "Analytics",
+    "title": "Case points",
+    "source": "mon.underwriting_case_point",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["case_id", "text", true, "underwritingCase", null],
+      ["period_end", "date", true, "", null],
+      ["revenue_ltm", "decimal", false, "", null],
+      ["ebitda_ltm", "decimal", false, "", null],
+      ["net_debt", "decimal", false, "", null]
+    ]
+  },
+  "taxonomyTerm": {
+    "area": "Data",
+    "title": "Taxonomy",
+    "source": "core.taxonomy_term",
+    "fields": [
+      ["domain", "text", true, "", null],
+      ["code", "text", true, "", null],
+      ["label", "text", true, "", null],
+      ["parent_code", "text", false, "taxonomyTerm", null],
+      ["active", "boolean", false, "", null],
+      ["sort_order", "integer", false, "", null]
+    ]
+  },
+  "dataException": {
+    "area": "Data",
+    "title": "Exceptions",
+    "source": "ops.data_exception",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["source", "text", true, "", null],
+      ["entity", "text", true, "", null],
+      ["entity_id", "text", false, "", null],
+      ["rule_id", "text", true, "", null],
+      ["expected", "text", false, "", null],
+      ["actual", "text", false, "", null],
+      ["severity", "text", true, "", null],
+      ["owner_id", "text", false, "", null],
+      ["state", "text", false, "", null],
+      ["external_ticket", "text", false, "", null],
+      ["candidates", "json", false, "", null]
+    ]
+  },
+  "matchGuard": {
+    "area": "Data",
+    "title": "Match exclusions",
+    "source": "core.match_guard",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["name_a", "text", true, "", null],
+      ["name_b", "text", true, "", null],
+      ["reason", "text", true, "", null]
+    ]
+  },
+  "systemsIssue": {
+    "area": "Data",
+    "title": "Systems issues",
+    "source": "ops.systems_issue",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["code", "text", true, "", null],
+      ["problem", "text", true, "", null],
+      ["area", "text", true, "", null],
+      ["severity", "text", true, "", null],
+      ["lane", "text", false, "", null],
+      ["decision_log", "json", false, "", null]
+    ]
+  },
+  "pacing": {
+    "area": "Analytics",
+    "title": "Pacing plans",
+    "source": "config.pacing.plans",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["vehicle_id", "text", true, "vehicle", null],
+      ["vintage", "integer", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["amount", "decimal", true, "", null]
+    ]
+  },
+  "exposure": {
+    "area": "Analytics",
+    "title": "Exposure targets",
+    "source": "config.pacing.exposure",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["domain", "text", true, "", null],
+      ["code", "text", true, "", null],
+      ["low", "decimal", false, "", null],
+      ["high", "decimal", false, "", null]
+    ]
+  },
+  "lookthrough": {
+    "area": "Analytics",
+    "title": "Look-through",
+    "source": "lookthrough.extract",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["as_of", "date", true, "", null],
+      ["company_name", "text", true, "", null],
+      ["sector", "text", true, "", null],
+      ["geography", "text", true, "", null],
+      ["cost", "decimal", true, "", null],
+      ["fair_value", "decimal", true, "", null],
+      ["currency", "currency", true, "", null]
+    ]
+  },
+  "consentRequest": {
+    "area": "Pipeline",
+    "title": "Client consents",
+    "source": "deal.consent_request",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["vehicle_id", "text", true, "vehicle", null],
+      ["client_id", "text", true, "client", null],
+      ["status", "text", true, "", null],
+      ["signed_document_id", "text", false, "document", null],
+      ["requested_on", "date", false, "", null],
+      ["decision_date", "date", false, "", null]
+    ]
+  },
+  "backgroundCheck": {
+    "area": "Pipeline",
+    "title": "Diligence checks",
+    "source": "deal.background_check",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["opportunity_id", "text", true, "opportunity", null],
+      ["subject_alias", "text", true, "", null],
+      ["provider_alias", "text", false, "", null],
+      ["status", "text", true, "", null],
+      ["requested_on", "date", false, "", null],
+      ["completed_on", "date", false, "", null],
+      ["result_document_id", "text", false, "document", null]
+    ]
+  },
+  "coverage": {
+    "area": "Sponsors",
+    "title": "GP coverage",
+    "source": "rel.coverage",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["sponsor_id", "text", true, "sponsor", null],
+      ["primary_user_alias", "text", true, "", null],
+      ["secondary_user_alias", "text", false, "", null],
+      ["delegate_alias", "text", false, "", null],
+      ["effective_from", "date", true, "", null],
+      ["effective_to", "date", false, "", null]
+    ]
+  },
+  "agmEvent": {
+    "area": "Sponsors",
+    "title": "Annual meetings",
+    "source": "rel.agm_event",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["sponsor_id", "text", true, "sponsor", null],
+      ["date", "date", true, "", null],
+      ["location", "text", false, "", null],
+      ["rsvp", "text", false, "", null],
+      ["attendee_aliases", "json", false, "", null],
+      ["travel_by", "date", false, "", null],
+      ["notes_state", "text", false, "", null],
+      ["materials_document_id", "text", false, "document", null],
+      ["notes_document_id", "text", false, "document", null]
+    ]
+  },
+  "advisorySeat": {
+    "area": "Sponsors",
+    "title": "Advisory seats",
+    "source": "mon.advisory_seat",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["sponsor_fund_id", "text", true, "sponsorFund", null],
+      ["holder_alias", "text", true, "", null],
+      ["seat_type", "text", true, "", null],
+      ["start", "date", true, "", null],
+      ["end", "date", false, "", null]
+    ]
+  },
+  "fundTerms": {
+    "area": "Sponsors",
+    "title": "Fund terms",
+    "source": "core.sponsor_fund terms",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["sponsor_fund_id", "text", true, "sponsorFund", null],
+      ["effective_from", "date", true, "", null],
+      ["credit_strategy", "text", false, "", null],
+      ["structure", "text", false, "", null],
+      ["investment_period_end", "date", false, "", null],
+      ["term_end", "date", false, "", null],
+      ["borrowing_limit", "decimal", false, "", null],
+      ["borrowing_limit_basis", "text", false, "", null],
+      ["close_date", "date", false, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["source_note", "text", false, "", null]
+    ]
+  },
+  "fundReport": {
+    "area": "Analytics",
+    "title": "Fund reports",
+    "source": "mon.fund_report",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["sponsor_fund_id", "text", true, "sponsorFund", null],
+      ["period_end", "date", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["status", "text", true, "", null],
+      ["performance_scope", "text", false, "", null],
+      ["recallables_basis", "text", false, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["extraction_run_id", "text", false, "extractionRun", null],
+      ["approved_by_alias", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["restates_id", "text", false, "fundReport", null],
+      ["restatement_reason", "text", false, "", null]
+    ]
+  },
+  "fundReportFigure": {
+    "area": "Analytics",
+    "title": "Fund figures",
+    "source": "mon.fund_report_figure",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["fund_report_id", "text", true, "fundReport", null],
+      ["figure_code", "text", true, "", null],
+      ["value", "decimal", true, "", null],
+      ["unit", "text", true, "", null],
+      ["basis", "text", false, "", null],
+      ["definition_text", "text", false, "", null],
+      ["source_page", "integer", false, "", null],
+      ["source_quote", "text", false, "", null],
+      ["edited", "boolean", false, "", null]
+    ]
+  },
+  "fundReportLine": {
+    "area": "Analytics",
+    "title": "Fund breakdowns",
+    "source": "mon.fund_report_line",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["fund_report_id", "text", true, "fundReport", null],
+      ["dimension", "text", true, "", null],
+      ["ordinal", "integer", true, "", null],
+      ["label_reported", "text", true, "", null],
+      ["share_pct", "decimal", false, "", null],
+      ["amount", "decimal", false, "", null],
+      ["limit_amount", "decimal", false, "", null],
+      ["source_page", "integer", false, "", null],
+      ["edited", "boolean", false, "", null]
+    ]
+  },
+  "sublineFacility": {
+    "area": "Capital activity",
+    "title": "Subscription lines",
+    "source": "mon.subline_facility",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["vehicle_id", "text", true, "vehicle", null],
+      ["lender_alias", "text", true, "", null],
+      ["cap", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["rate", "decimal", true, "", null],
+      ["maturity", "date", true, "", null],
+      ["source_document_id", "text", false, "document", null]
+    ]
+  },
+  "sublineActivity": {
+    "area": "Capital activity",
+    "title": "Line activity",
+    "source": "mon.subline_activity",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["facility_id", "text", true, "sublineFacility", null],
+      ["date", "date", true, "", null],
+      ["type", "text", true, "", null],
+      ["amount", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["source", "text", true, "", null],
+      ["source_document_id", "text", false, "document", null]
+    ]
+  },
+  "distributionPart": {
+    "area": "Capital activity",
+    "title": "Distribution parts",
+    "source": "mon.capital_notice split",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["capital_notice_id", "text", true, "capitalNotice", null],
+      ["character", "text", true, "", null],
+      ["amount", "decimal", true, "", null],
+      ["recallable_amount", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["cash_flow_id", "text", false, "cashFlow", null],
+      ["parts_set_by_alias", "text", false, "", null],
+      ["parts_set_at", "timestamp", false, "", null]
+    ]
+  },
+  "delivery": {
+    "area": "Reporting",
+    "title": "Delivery history",
+    "source": "rpt.distribution_log",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["package_id", "text", true, "reportingPackage", null],
+      ["file_id", "text", true, "reportFile", null],
+      ["version", "integer", true, "", null],
+      ["file_sha256", "text", true, "", null],
+      ["recipient_alias", "text", true, "", null],
+      ["sent_on", "date", true, "", null],
+      ["note", "text", false, "", null],
+      ["recorded_by_alias", "text", true, "", null],
+      ["recorded_at", "timestamp", true, "", null]
+    ]
+  },
+  "construction": {
+    "area": "Analytics",
+    "title": "Portfolio targets",
+    "source": "mon.pacing_plan",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["vehicle_id", "text", true, "vehicle", null],
+      ["year", "integer", true, "", null],
+      ["gp_count_min", "integer", false, "", null],
+      ["gp_count_max", "integer", false, "", null],
+      ["exposure_targets", "json", false, "", null]
+    ]
+  },
+  "benchmark": {
+    "area": "Analytics",
+    "title": "Peer benchmarks",
+    "source": "docs/08 section 8",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["series_name", "text", true, "", null],
+      ["as_of", "date", true, "", null],
+      ["vintage", "integer", true, "", null],
+      ["strategy", "text", true, "", null],
+      ["metric", "text", true, "", null],
+      ["unit", "text", true, "", null],
+      ["first_quartile", "decimal", false, "", null],
+      ["median", "decimal", false, "", null],
+      ["third_quartile", "decimal", false, "", null],
+      ["peer_count", "integer", false, "", null],
+      ["source", "text", true, "", null]
+    ]
+  },
+  "marketIndex": {
+    "area": "Analytics",
+    "title": "Index levels",
+    "source": "docs/08 section 8",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["index_code", "text", true, "", null],
+      ["observation_date", "date", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["level", "decimal", true, "", null],
+      ["total_return", "boolean", true, "", null],
+      ["source", "text", true, "", null]
+    ]
+  },
+  "liquidity": {
+    "area": "Analytics",
+    "title": "Liquidity assumptions",
+    "source": "docs/08 section 8",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["strategy", "text", true, "", null],
+      ["scenario", "text", true, "", null],
+      ["as_of", "date", true, "", null],
+      ["commitment", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["rate_of_contribution", "json", true, "", null],
+      ["life_years", "integer", true, "", null],
+      ["bow", "decimal", true, "", null],
+      ["growth", "decimal", true, "", null],
+      ["yield", "decimal", true, "", null],
+      ["years", "integer", true, "", null],
+      ["vehicle_id", "text", false, "vehicle", null],
+      ["commitment_id", "text", false, "commitment", null]
+    ]
+  },
+  "securityClass": {
+    "area": "Portfolio",
+    "title": "Security classes",
+    "source": "mon.security_class",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["portfolio_company_id", "text", true, "portfolioCompany", null],
+      ["short_name", "text", true, "", null],
+      ["security_type", "text", true, "", null]
+    ]
+  },
+  "securityClassVersion": {
+    "area": "Portfolio",
+    "title": "Class terms",
+    "source": "mon.security_class_version",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["portfolio_company_id", "text", true, "portfolioCompany", null],
+      ["class_id", "text", true, "securityClass", null],
+      ["version", "integer", true, "", null],
+      ["state", "text", true, "", null],
+      ["revision_reason", "text", false, "", null],
+      ["withdrawn_reason", "text", false, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["source_note", "text", false, "", null],
+      ["extraction_run_id", "text", false, "extractionRun", null],
+      ["entered_by_alias", "text", false, "", null],
+      ["changed_by_aliases", "json", false, "", null],
+      ["approved_by_alias", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["effective_from", "date", true, "", null],
+      ["name_in_documents", "text", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["votes_per_share", "decimal", false, "", null],
+      ["votes_as_converted", "boolean", false, "", null],
+      ["par_value", "decimal", false, "", null],
+      ["original_issue_price", "decimal", false, "", null],
+      ["underlying_class_id", "text", false, "securityClass", null],
+      ["seniority_rank", "integer", false, "", null],
+      ["preference_multiple", "decimal", false, "", null],
+      ["preference_base", "text", false, "", null],
+      ["preference_stated_amount", "decimal", false, "", null],
+      ["participation", "text", false, "", null],
+      ["participation_cap_multiple", "decimal", false, "", null],
+      ["participation_cap_basis", "text", false, "", null],
+      ["minimum_multiple", "decimal", false, "", null],
+      ["minimum_return_rate", "decimal", false, "", null],
+      ["dividend_rate", "decimal", false, "", null],
+      ["dividend_cumulative", "boolean", false, "", null],
+      ["dividend_form", "text", false, "", null],
+      ["dividend_election_default", "text", false, "", null],
+      ["compounding", "text", false, "", null],
+      ["day_count", "text", false, "", null],
+      ["accrual_start_date", "date", false, "", null],
+      ["first_compounding_date", "date", false, "", null],
+      ["accrued_in_preference", "boolean", false, "", null],
+      ["pik_issue_price", "decimal", false, "", null],
+      ["fractional_share_rule", "text", false, "", null],
+      ["fractional_places", "integer", false, "", null],
+      ["convertible", "boolean", false, "", null],
+      ["conversion_price", "decimal", false, "", null],
+      ["conversion_ratio_stated", "decimal", false, "", null],
+      ["conversion_numerator", "text", false, "", null],
+      ["accrued_on_conversion", "text", false, "", null],
+      ["conversion_price_places", "integer", false, "", null],
+      ["anti_dilution", "text", false, "", null],
+      ["anti_dilution_counts_preferred", "boolean", false, "", null],
+      ["anti_dilution_counts_options", "boolean", false, "", null],
+      ["anti_dilution_counts_pool", "boolean", false, "", null],
+      ["anti_dilution_counts_warrants", "boolean", false, "", null],
+      ["exercise_price", "decimal", false, "", null],
+      ["expiry_date", "date", false, "", null],
+      ["participation_threshold", "decimal", false, "", null],
+      ["maturity_date", "date", false, "", null],
+      ["sale_repayment_multiple", "decimal", false, "", null],
+      ["sale_conversion_price", "decimal", false, "", null],
+      ["valuation_cap", "decimal", false, "", null],
+      ["discount_rate", "decimal", false, "", null]
+    ]
+  },
+  "securityRight": {
+    "area": "Portfolio",
+    "title": "Class rights",
+    "source": "mon.security_right",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["portfolio_company_id", "text", true, "portfolioCompany", null],
+      ["class_version_id", "text", true, "securityClassVersion", null],
+      ["right_type", "text", true, "", null],
+      ["summary", "text", true, "", null],
+      ["affects_waterfall", "boolean", true, "", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["sort_order", "integer", false, "", null]
+    ]
+  },
+  "capitalTable": {
+    "area": "Portfolio",
+    "title": "Capitalization tables",
+    "source": "mon.capital_table",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["portfolio_company_id", "text", true, "portfolioCompany", null],
+      ["record_key", "text", true, "", null],
+      ["version", "integer", true, "", null],
+      ["state", "text", true, "", null],
+      ["revision_reason", "text", false, "", null],
+      ["withdrawn_reason", "text", false, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["source_note", "text", false, "", null],
+      ["extraction_run_id", "text", false, "extractionRun", null],
+      ["entered_by_alias", "text", false, "", null],
+      ["changed_by_aliases", "json", false, "", null],
+      ["approved_by_alias", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["as_of_date", "date", true, "", null],
+      ["is_complete", "boolean", true, "", null],
+      ["reserved_unissued_options", "decimal", false, "", null]
+    ]
+  },
+  "capitalTableLine": {
+    "area": "Portfolio",
+    "title": "Class balances",
+    "source": "mon.capital_table_line",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["portfolio_company_id", "text", true, "portfolioCompany", null],
+      ["capital_table_id", "text", true, "capitalTable", null],
+      ["security_class_id", "text", true, "securityClass", null],
+      ["outstanding", "decimal", true, "", null],
+      ["held_by_sponsor", "decimal", false, "", null],
+      ["held_by_management", "decimal", false, "", null],
+      ["held_by_co_investors", "decimal", false, "", null],
+      ["held_by_others", "decimal", false, "", null]
+    ]
+  },
+  "capitalEvent": {
+    "area": "Portfolio",
+    "title": "Capital events",
+    "source": "mon.capital_event",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["portfolio_company_id", "text", true, "portfolioCompany", null],
+      ["record_key", "text", true, "", null],
+      ["version", "integer", true, "", null],
+      ["state", "text", true, "", null],
+      ["revision_reason", "text", false, "", null],
+      ["withdrawn_reason", "text", false, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["source_note", "text", false, "", null],
+      ["extraction_run_id", "text", false, "extractionRun", null],
+      ["entered_by_alias", "text", false, "", null],
+      ["changed_by_aliases", "json", false, "", null],
+      ["approved_by_alias", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["event_date", "date", true, "", null],
+      ["sequence", "integer", false, "", null],
+      ["event_kind", "text", true, "", null],
+      ["security_class_id", "text", false, "securityClass", null],
+      ["counter_class_id", "text", false, "securityClass", null],
+      ["shares", "decimal", false, "", null],
+      ["counter_shares", "decimal", false, "", null],
+      ["price_per_share", "decimal", false, "", null],
+      ["split_from", "decimal", false, "", null],
+      ["split_to", "decimal", false, "", null],
+      ["new_conversion_price", "decimal", false, "", null],
+      ["triggering_event_key", "text", false, "", null],
+      ["dividend_per_share", "decimal", false, "", null],
+      ["election", "text", false, "", null],
+      ["pool_after", "decimal", false, "", null],
+      ["currency", "currency", false, "", null],
+      ["reason", "text", false, "", null]
+    ]
+  },
+  "holdingMovement": {
+    "area": "Portfolio",
+    "title": "Holding movements",
+    "source": "mon.holding_movement",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["portfolio_company_id", "text", true, "portfolioCompany", null],
+      ["record_key", "text", true, "", null],
+      ["version", "integer", true, "", null],
+      ["state", "text", true, "", null],
+      ["revision_reason", "text", false, "", null],
+      ["withdrawn_reason", "text", false, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["source_note", "text", false, "", null],
+      ["extraction_run_id", "text", false, "extractionRun", null],
+      ["entered_by_alias", "text", false, "", null],
+      ["changed_by_aliases", "json", false, "", null],
+      ["approved_by_alias", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["security_class_id", "text", true, "securityClass", null],
+      ["movement_date", "date", true, "", null],
+      ["movement_kind", "text", true, "", null],
+      ["held_via", "text", true, "", null],
+      ["shares", "decimal", true, "", null],
+      ["cost", "decimal", true, "", null],
+      ["currency", "currency", true, "", null],
+      ["cash_flow_id", "text", false, "cashFlow", null],
+      ["capital_event_key", "text", false, "", null]
+    ]
+  },
+  "vehicleInterest": {
+    "area": "Portfolio",
+    "title": "Vehicle interests",
+    "source": "mon.vehicle_interest",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["investment_id", "text", true, "holdings", null],
+      ["portfolio_company_id", "text", true, "portfolioCompany", null],
+      ["record_key", "text", true, "", null],
+      ["version", "integer", true, "", null],
+      ["state", "text", true, "", null],
+      ["revision_reason", "text", false, "", null],
+      ["withdrawn_reason", "text", false, "", null],
+      ["source_document_id", "text", false, "document", null],
+      ["source_page", "integer", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["source_note", "text", false, "", null],
+      ["extraction_run_id", "text", false, "extractionRun", null],
+      ["entered_by_alias", "text", false, "", null],
+      ["changed_by_aliases", "json", false, "", null],
+      ["approved_by_alias", "text", false, "", null],
+      ["approved_at", "timestamp", false, "", null],
+      ["as_of_date", "date", true, "", null],
+      ["share_of_vehicle", "decimal", true, "", null]
+    ]
+  },
+  "intakeSource": {
+    "area": "Data",
+    "title": "Import sources",
+    "source": "stg.intake_file",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["source", "text", true, "", null],
+      ["file_name", "text", true, "", null],
+      ["content_hash", "text", false, "", null],
+      ["template_signature", "text", false, "", null],
+      ["as_of", "date", false, "", null],
+      ["received_at", "timestamp", true, "", null],
+      ["received_by_alias", "text", false, "", null],
+      ["row_count", "integer", true, "", null],
+      ["status", "text", true, "", null],
+      ["findings", "json", false, "", null]
+    ]
+  },
+  "intakeLink": {
+    "area": "Data",
+    "title": "Import lineage",
+    "source": "stg.intake_row",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["intake_file_id", "text", true, "intakeSource", null],
+      ["row_no", "integer", true, "", null],
+      ["natural_key", "text", true, "", null],
+      ["target_entity", "text", true, "", null],
+      ["target_id", "text", false, "", null],
+      ["sheet_name", "text", false, "", null],
+      ["source_locator", "text", false, "", null],
+      ["validation", "json", false, "", null],
+      ["status", "text", true, "", null],
+      ["reviewer_alias", "text", false, "", null],
+      ["decision", "text", false, "", null],
+      ["decided_at", "timestamp", false, "", null]
+    ]
+  },
+  "taxonomyExplanation": {
+    "area": "Data",
+    "title": "Term definitions",
+    "source": "core.taxonomy_term plain words",
+    "fields": [
+      ["id", "text", true, "", null],
+      ["code", "text", true, "taxonomyTerm", null],
+      ["plain_words", "text", true, "", null]
+    ]
+  }
+}
