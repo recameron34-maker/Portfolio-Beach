@@ -27,10 +27,10 @@ import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/fo
 import { noMarkTitle } from '../../lib/labels.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { useActionLog } from '../../lib/workflow.js';
-import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import { distinctNames, isOverCalled, unfundedCaveats, unfundedChart } from './notices.js';
 import './capital.css';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { balanceTiles } from '../../lib/tiles.js';
 
 /** Unfunded, with the over-called word on the figure's line when called beyond the commitment. */
