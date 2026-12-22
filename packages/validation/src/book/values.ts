@@ -28,7 +28,7 @@ import type { Term, TermLists } from './terms.js';
  */
 
 /** What an amount is multiplied by to be whole. */
-export type Unit = '1' | '1000' | '1000000' | '1000000000';
+export type Unit = '1' | '1000' | '100000' | '1000000' | '10000000' | '1000000000';
 
 /** What a column says of every cell in it. */
 export interface ColumnStyle {
@@ -150,6 +150,13 @@ const UNIT_WORDS: Readonly<Record<string, Unit>> = {
   billion: '1000000000',
   billions: '1000000000',
   mrd: '1000000000',
+  // A hundred thousand and ten million, as amounts in rupees are written.
+  lakh: '100000',
+  lakhs: '100000',
+  lac: '100000',
+  lacs: '100000',
+  crore: '10000000',
+  crores: '10000000',
 };
 /** "thousands" with a point after it. */
 const LONGEST_UNIT = 10;

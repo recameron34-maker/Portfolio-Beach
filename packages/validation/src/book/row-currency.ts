@@ -1,6 +1,6 @@
 import type { BookFinding } from '@pb/contracts';
 import { bookCurrencyOf, isDollar } from './currencies.js';
-import { counted, listed, say } from './say.js';
+import { counted, listed, say, upper } from './say.js';
 import type { Fact } from './sheet-facts.js';
 
 /*
@@ -18,6 +18,8 @@ export interface AmountSaid {
   typed: string | null;
   /** The currency its heading names, and where that stands. */
   heading: { named: string; cell: string } | null;
+  /** What its heading says instead when it names none, or more than one: "Cost (local currency)". */
+  open?: Fact | undefined;
   /** The sign its number format shows. */
   shown: string | null;
 }
@@ -25,8 +27,11 @@ export interface AmountSaid {
 export interface RowSaid {
   row: number;
   amounts: readonly AmountSaid[];
-  /** What the row's currency column holds: a code, or null when it is blank. Left out without a column. */
-  column?: { code: string | null; cell: string } | undefined;
+  /**
+   * What the row's currency column holds: a code, or null when it is blank or names no currency,
+   * which the cell itself is told. Left out without a column.
+   */
+  column?: { code: string | null; cell: string; unread?: boolean } | undefined;
   /** What another sheet says the investment is in, which its amounts here need not be. */
   beside?: { code: string; sheet: string; cell: string } | undefined;
 }
@@ -36,6 +41,8 @@ export interface CurrencyInput {
   bookCurrency: string;
   /** The currency a title, a note or a name states. */
   sheet: Fact | null;
+  /** What one of them says of it and names none, or more than one. */
+  open?: Fact | undefined;
   /** The column gives the currency a fund reports in, which the amounts need not be in. */
   local: boolean;
 }
@@ -52,6 +59,8 @@ export interface CurrenciesSettled {
 
 /** Where an amount's currency is said. */
 type Source = 'typed' | 'heading' | 'shown' | 'column' | 'sheet' | 'others' | 'beside' | 'book';
+/** The ones that speak for one row. */
+const OF_THE_ROW: ReadonlySet<Source> = new Set(['typed', 'shown', 'column'] as const);
 interface Statement {
   named: string;
   /** "cell E5", for the middle of a sentence. */
@@ -63,8 +72,33 @@ export const BOOK_CURRENCY = 'the currency of the book, because the file names n
 
 const agree = (a: string, b: string): boolean =>
   a === b || (a === '$' && isDollar(b)) || (b === '$' && isDollar(a));
-const upper = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+/** What a cell shows until someone changes it: no sign, or a dollar's. Any other was chosen. */
+const isPlain = (shown: string | null): boolean => shown === null || shown === '$';
 const says = ({ named, where }: Statement): string => `${where} says ${named}`;
+const namesNone = ({ value, from }: Fact): string =>
+  `${from} says "${value}", and that names no one currency`;
+/** A row that waits for a person, and whether for the same reason as every row like it. */
+interface Held {
+  row: number;
+  why: string;
+  ofAll: boolean;
+}
+/**
+ * The question for the whole sheet, or null when there is none. An answer stands above everything
+ * in the file, so where the rows that say it themselves are in two currencies no one answer can be
+ * right, and where they are in one the question says so.
+ */
+function questionOf(held: readonly Held[], stated: ReadonlyMap<string, number>): string | null {
+  const first = held.find(({ ofAll }) => ofAll) ?? held[0];
+  if (first === undefined || stated.size > 1) return null;
+  const others = held.length - 1;
+  const same = others === 0 ? '' : ` The same is so in ${counted(others, 'more row')}.`;
+  const why = first.ofAll ? `${upper(first.why)}.` : `In row ${first.row} ${first.why}.${same}`;
+  const [[code, count] = []] = stated;
+  if (code === undefined || count === undefined) return why;
+  const rest = count === 1 ? 'The other row is' : `The other ${counted(count, 'row')} are`;
+  return `${why} ${rest} in ${code}, and an answer here is for every row.`;
+}
 /** The two of some statements that cannot both be true, or null. A bare sign gives way to a name. */
 function disagreement(all: readonly Statement[]): [Statement, Statement] | null {
   const first = surest(all);
@@ -103,19 +137,15 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
   };
   const sources = new Set<Source>();
   const codes = new Set<string>();
-  const held: { row: number; why: string }[] = [];
+  const held: Held[] = [];
+  /** What the rows say themselves, by currency: how many rows. */
+  const stated = new Map<string, number>();
 
   const settled = rows.map(({ row, amounts, column, beside }) => {
-    const hold = (why: string): CurrenciesSettled['rows'][number] => {
-      held.push({ row, why });
-      const finding = say(
-        'currency_unsure',
-        'error',
-        `${upper(why)}. Say which it is.`,
-        'currency',
-        column?.cell ?? null,
-      );
-      return { code: null, finding };
+    const hold = (why: string, ofAll = false): CurrenciesSettled['rows'][number] => {
+      held.push({ row, why, ofAll });
+      const cell = column?.cell ?? null;
+      return { code: null, finding: say('currency_unsure', 'error', why, 'currency', cell) };
     };
     const take = (
       { named, source }: Statement,
@@ -124,6 +154,7 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
       sources.add(source);
       const code = bookCurrencyOf(named, bookCurrency);
       codes.add(code);
+      if (OF_THE_ROW.has(source)) add(stated, code);
       return { code, finding };
     };
 
@@ -142,14 +173,23 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
         ? []
         : [{ named: column.code, where: `cell ${column.cell}`, source: 'column' }];
 
-    const stated = disagreement([...columnSays, ...own]);
-    if (stated !== null) return hold(`${says(stated[0])} and ${says(stated[1])}`);
+    const two = disagreement([...columnSays, ...own]);
+    if (two !== null) return hold(`${says(two[0])} and ${says(two[1])}`);
     const [byColumn] = columnSays;
     if (byColumn !== undefined) {
       if (sheetSays.some(({ named }) => !agree(named, byColumn.named)))
         add(overruled, byColumn.named);
       if (shown.some(({ named }) => !agree(named, byColumn.named))) add(formatted, byColumn.named);
       return take(byColumn);
+    }
+    if (own.length < amounts.length) {
+      if (column?.unread === true) return { code: null, finding: null };
+      // A heading that says the amounts are in some other currency stands above the title.
+      const local = amounts.find(
+        ({ typed, heading, shown, open }) =>
+          open !== undefined && typed === null && heading === null && isPlain(shown),
+      );
+      if (local?.open !== undefined) return hold(namesNone(local.open), true);
     }
     // Amounts without a sign of their own are in what the sheet says, or in what they are shown as.
     const rest = own.length === amounts.length ? [] : sheetSays.length > 0 ? sheetSays : shown;
@@ -158,24 +198,26 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
     const [title] = sheetSays;
     if (title !== undefined && rest === sheetSays) {
       const other = shown.find(({ named }) => !agree(named, title.named));
-      // A dollar sign is what a cell shows until someone changes it; any other sign was chosen.
-      if (other !== undefined && other.named !== '$')
+      if (other !== undefined && !isPlain(other.named))
         return hold(`${says(title)} and ${says(other)}`);
       if (other !== undefined) add(formatted, title.named);
     }
     const said = surest([...own, ...rest]);
     // All that say it count as its sources, or which one is named would hang on the order of the columns.
     if (said !== undefined) for (const { source } of own) sources.add(source);
-    if (said !== undefined) return take(said);
+    // Under "in local currency" a dollar sign nobody chose is no answer.
+    const isUnsaid = input.open !== undefined && said?.source === 'shown' && isPlain(said.named);
+    if (said !== undefined && !isUnsaid) return take(said);
     return blank({ column, beside }, take, hold);
   });
 
-  /** A row that says nothing of its currency, on a sheet that says nothing of it either. */
+  /** A row that says nothing of its currency, on a sheet that names none for it either. */
   function blank(
     { column, beside }: Pick<RowSaid, 'column' | 'beside'>,
     take: (said: Statement, finding?: BookFinding) => CurrenciesSettled['rows'][number],
-    hold: (why: string) => CurrenciesSettled['rows'][number],
+    hold: (why: string, ofAll?: boolean) => CurrenciesSettled['rows'][number],
   ): CurrenciesSettled['rows'][number] {
+    if (input.open !== undefined) return hold(namesNone(input.open), true);
     const others =
       column === undefined ? elsewhere : columnCodes.length > 0 ? columnCodes : elsewhere;
     const [only] = others;
@@ -209,7 +251,9 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
 
   const [code] = codes;
   const one = codes.size === 1 && held.length === 0 && !sources.has('column') ? code : undefined;
-  const [first] = held;
+  const question = questionOf(held, stated);
+  const next =
+    question === null ? 'Write it in the file, and add the file again.' : 'Say which it is.';
   const findings: BookFinding[] = [];
   if (sources.has('book'))
     findings.push(
@@ -249,12 +293,15 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
     );
   findings.push(...ownCurrencies(rows, settled));
   return {
-    rows: settled,
+    rows: settled.map(({ code: own, finding }) => ({
+      code: own,
+      finding:
+        finding?.code === 'currency_unsure'
+          ? { ...finding, message: `${upper(finding.message)}. ${next}` }
+          : finding,
+    })),
     fixed: one === undefined ? null : { value: one, from: fromWhere(input, sources) },
-    question:
-      first === undefined
-        ? null
-        : `In row ${first.row} ${first.why}.${held.length === 1 ? '' : ` The same is so in ${counted(held.length - 1, 'more row')}.`}`,
+    question,
     findings,
   };
 }

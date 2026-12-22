@@ -2,20 +2,24 @@ import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { cellReference } from '@pb/xlsx';
 import { isVehicleLike } from './contents.js';
+import { currencyNamed } from './currencies.js';
 import {
   datesAmong,
   fieldsOfHeading,
   headingKey,
   kindOfSheetName,
   knownHeading,
+  namesTwo,
   oneDay,
   piecesOf,
   readHeading,
 } from './headings.js';
 import type { DateAmong, Heading } from './headings.js';
+import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import { bookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import type { GridTable } from './table.js';
+import { isGap } from './values.js';
 import type { Unit } from './values.js';
 
 /*
@@ -56,6 +60,11 @@ export interface SheetFacts {
   unit: { unit: Unit; from: string } | null;
   /** As `currencyNamed` gives it. */
   currency: Fact | null;
+  /**
+   * What is said of the unit, the currency or the day and cannot be read, in the file's own words:
+   * "in local currency", "as of the last close". A record must not go in as if nothing was said.
+   */
+  unread: { unit?: Fact; currency?: Fact; day?: Fact };
   /** Facts with a label, by the field of the kind the label names. */
   labelled: ReadonlyMap<string, LabelledFact>;
   /** What is left of the titles, the tab and the file once all else is taken out: names, most often. */
@@ -70,6 +79,7 @@ export const NO_FACTS: SheetFacts = {
   otherDays: [],
   unit: null,
   currency: null,
+  unread: {},
   labelled: new Map(),
   names: [],
 };
@@ -97,17 +107,14 @@ const isMonthEnd = (iso: string): boolean => {
 
 /* ---- Labels ---- */
 
-/** Labels of facts that are no field of any kind. */
-const UNIT_LABEL =
-  /^(?:units?|scale|denominations?|(?:currency )?(?:units?|denominations?) of (?:currency|measure)|(?:all )?(?:amounts?|figures?|values?)(?: (?:are |shown |stated |expressed )?in)?)$/i;
-/** Labels of when and by whom a file was made: true, and of no figure. */
-const MADE_LABEL =
-  /^(?:printed|prepared|created|updated|last updated|generated|exported|run|report run|run date|print date|date (?:printed|prepared|created|updated|exported|run|generated)|(?:printed|prepared|created|updated|reviewed|approved|exported) (?:by|on|at)|author|version|draft|source|status|page|contact|file|file name)$/i;
-
+/** The labels of a unit that ask for one: "Figures: unaudited" says nothing of it. */
+const NAMES_UNIT = /\b(?:units?|scale|denominations?|in)$/i;
 /** Labels of what is a note on the whole and names nothing. */
 const NOTE_LABEL = /^(?:notes?|footnotes?|n\.?b\.?|remarks?|basis)$/i;
 
 const asText = (text: string): BookCell => ({ text, kind: 'text', percent: false });
+/** Whether what stands beside a label is an answer to it: "see the notes", "1:1000", and no "n/a". */
+const saysSomething = (text: string): boolean => /[a-z:]/i.test(text) && !isGap(text);
 
 /** A text without some marks at its ends. */
 function unmarked(text: string, marks: string): string {
@@ -218,38 +225,81 @@ export function titlesOf(table: GridTable): string[] {
 /* ---- Units and currencies ---- */
 
 /** Words around a unit that add nothing to it. */
-const AROUND_UNIT = new Set(
-  headingKey(
+const AROUND_UNIT = new Set([
+  ...headingKey(
     'all amounts figures values numbers are is unless otherwise noted stated indicated specified except ' +
-      'per share data shown expressed presented reported rounded nearest currency unaudited currencies ' +
-      'note notes the to in of and or as units unit local base total totals dollar',
+      'per share data shown expressed presented reported reporting functional rounded nearest currency ' +
+      'unaudited currencies note notes as units unit local base total totals dollar omitted',
   ).split(' '),
-);
+  ...'the to in of and or'.split(' '),
+]);
+/** Where a unit ends and what it does not hold for begins: "USD in thousands except per share data". */
+const EXCEPTIONS = /\b(?:except|excluding|unless|other than)\b/i;
+/** "Rounded to the nearest thousand" says how exact the amounts are, and not what they are written in. */
+const ROUNDED = /\bnearest\b/i;
+/** Units amounts are hardly ever written in, and that the reader does not apply. */
+const ODD_UNIT = /\b(?:tens?|hundreds?) of (?:thousands|millions)\b|\bhundreds\b/i;
+/** What says that amounts are in several currencies, or in one that it does not name. A fund can be called so. */
+const NO_ONE_CURRENCY =
+  /\b(?:local|own|original|native|respective|various|different|several|multiple|mixed|foreign|transaction|investment|deal|fund|reporting|base|functional|home) (?:currency|currencies|ccy)\b(?! (?:bond|credit|debt|emerging|fund|income))|\bcurrency of (?:the|each|every)\b/i;
+/** A rate between two currencies, which is what no amount is in. */
+const OF_A_RATE = /\b(?:fx|exchange|conversion|translation|spot) rates?\b|\brates? of exchange\b/i;
+
+/** Whether a cell is nothing but two currencies, with or without a rate: "EUR/USD 1.10". */
+function isPairOfCurrencies(text: string): boolean {
+  if (!/[/=]/.test(text)) return false;
+  const words = text.split(/[^\p{L}$\u20ac\u00a3]+/u).filter((word) => word !== '');
+  return words.length === 2 && words.every((word) => currencyNamed(word) !== null);
+}
 
 interface Measure {
   unit: Unit | null;
   currency: string | null;
+  /** The words of a unit or a currency that is none of those known, or more than one. */
+  oddUnit: string | null;
+  noCurrency: string | null;
 }
+const NO_MEASURE: Measure = { unit: null, currency: null, oddUnit: null, noCurrency: null };
+/** Whether words name a currency, by its code or its sign. */
+const NAMES_MONEY = /\b[A-Z]{3}\b|[$\u20ac\u00a3\u00a5]/;
 
 /** A phrase that is a unit, a currency or both, and nothing else; null when it says anything more. */
 function measureOf(phrase: string): Measure | null {
-  const { unit, currency, core } = readHeading(unmarked(phrase, ' .,;:'));
-  if (unit === null && currency === null) return null;
+  const text = unmarked(phrase.split(EXCEPTIONS)[0] ?? '', ' .,;:');
+  const isOdd = ODD_UNIT.test(text);
+  const { unit, currency, core, flags } = readHeading(text.replace(ODD_UNIT, ' '));
+  // "USD / EUR" and "local currency" are both of no one currency.
+  const isOpen =
+    currency === null && flags.has('local') && (/\bcurrenc/i.test(text) || NAMES_MONEY.test(text));
+  if (unit === null && currency === null && !isOdd && !isOpen) return null;
   const rest = core.split(' ').filter((word) => word !== '' && !AROUND_UNIT.has(word));
-  return rest.length === 0 ? { unit, currency } : null;
+  if (rest.length > 0) return null;
+  return {
+    unit: ROUNDED.test(text) || isOdd ? null : unit,
+    currency,
+    oddUnit: isOdd ? text : null,
+    noCurrency: isOpen ? text : null,
+  };
 }
 
-/** The parts of a line that could be a unit: what stands in brackets, after "in", or between marks. */
+const BRACKETED = /[([]([^()[\]]*)[)\]]/g;
+/** The parts of a line, what stands in brackets first. */
+function partsOf(text: string): string[] {
+  const inside = [...text.matchAll(BRACKETED)].flatMap((found) => (found[1] ?? '').split(/[;,]/));
+  return [...inside, ...text.replace(BRACKETED, ' | ').split(/ - |[|;,_\u2013\u2014]/)].filter(
+    (part) => part.trim() !== '' && !OF_A_RATE.test(part),
+  );
+}
+
+/** The parts of a line that could be a unit: each part, what follows an "in", and words of both in one. */
 function* phrasesOf(text: string): Generator<string> {
-  for (const found of text.matchAll(/[([]([^()[\]]*)[)\]]/g)) yield found[1] ?? '';
-  const bare = text.replace(/[([][^()[\]]*[)\]]/g, ' | ');
-  for (const part of bare.split(/ - |[|;,_\u2013\u2014]/)) {
+  for (const part of partsOf(text)) {
     yield part;
     const at = part.search(/\bin\s/i);
     if (at >= 0) yield part.slice(at + 3);
   }
   // "$000s" and "USDm" are a currency and a unit in one word, and can be nothing else.
-  for (const word of bare.split(/\s+/)) {
+  for (const word of text.replace(BRACKETED, ' ').split(/\s+/)) {
     const { unit, currency } = readHeading(word);
     if (unit !== null && currency !== null) yield word;
   }
@@ -257,12 +307,27 @@ function* phrasesOf(text: string): Generator<string> {
 
 /** The unit and the currency a line states. */
 function measureIn(text: string): Measure {
-  const measure: Measure = { unit: null, currency: null };
+  if (isPairOfCurrencies(text)) return NO_MEASURE;
+  const measure = { ...NO_MEASURE };
+  const named = new Set<string>();
+  let several = false;
   for (const phrase of phrasesOf(text)) {
     const said = measureOf(phrase);
-    measure.unit ??= said?.unit ?? null;
-    measure.currency ??= said?.currency ?? null;
+    if (said === null) continue;
+    measure.unit ??= said.unit;
+    measure.oddUnit ??= said.oddUnit;
+    measure.noCurrency ??= said.noCurrency;
+    if (said.currency !== null) named.add(said.currency);
+    else if (said.noCurrency !== null && NAMES_MONEY.test(said.noCurrency)) several = true;
   }
+  // "USD ($)" is the one dollar it names.
+  const currency = [...named].find((one) => one !== '$') ?? [...named][0] ?? null;
+  // "USD, EUR and GBP" is said by the parts of a line together.
+  if (namesTwo(named) || (several && currency !== null)) measure.noCurrency = text.trim();
+  else measure.currency = currency;
+  const open = partsOf(text).find((part) => NO_ONE_CURRENCY.test(part));
+  if (measure.currency === null && open !== undefined)
+    measure.noCurrency ??= unmarked(open, ' .,;:');
   return measure;
 }
 
@@ -391,6 +456,9 @@ function namesIn(line: Line): string[] {
         // A title that names somebody has a capital in it; a tab or a file may do without.
         (line.where !== 'title' || /\p{Lu}|\p{Lo}/u.test(part)) &&
         !MADE.test(part) &&
+        !OF_A_RATE.test(part) &&
+        !NO_ONE_CURRENCY.test(part) &&
+        !isPairOfCurrencies(part) &&
         part.length <= LONGEST_NAME &&
         part.split(/\s+/).length <= MOST_WORDS &&
         measureOf(part) === null &&
@@ -460,6 +528,10 @@ interface Finding {
 
 /** The fields of a kind that are the day its figures are of. */
 const DAY_FIELDS = new Set(['asOf', 'periodEnd']);
+/** A label that says "Date" and not of what. */
+const DATE_KEY = headingKey('date');
+/** The records that are themselves of a day. Over a list of any others a date is of the list. */
+const OF_A_DAY: ReadonlySet<BookKind> = new Set(['cash_flow', 'notice'] as const);
 
 /** The field of a kind a label is for; null when it is for none. */
 function fieldOfLabel(kind: BookKind, heading: Heading, value: string): string | null {
@@ -504,9 +576,12 @@ export function factsAround(
   const labelled = new Map<string, LabelledFact>();
   let unit: SheetFacts['unit'] = null;
   let currency: Fact | null = null;
+  const unread: SheetFacts['unread'] = {};
   const measure = (said: Measure, from: string): void => {
     if (said.unit !== null) unit ??= { unit: said.unit, from };
     if (said.currency !== null) currency ??= { value: said.currency, from };
+    if (said.oddUnit !== null) unread.unit ??= { value: said.oddUnit, from };
+    if (said.noCurrency !== null) unread.currency ??= { value: said.noCurrency, from };
   };
 
   for (const { label, value, from, cell } of pairs) {
@@ -514,13 +589,27 @@ export function factsAround(
     const heading = readHeading(label);
     const line: Line = { text: value.text, from, cell, where: 'title' };
     const field = fieldOfLabel(kind, heading, value.text);
-    if (UNIT_LABEL.test(label) || field === 'currency' || /\bcurrency\b/.test(heading.key)) {
-      measure(measureIn(value.text), from);
+    const isCurrency = field === 'currency' || /\bcurrency\b/.test(heading.key);
+    const text = value.text.trim();
+    if (UNIT_LABEL.test(label) || isCurrency) {
+      const said = measureIn(text);
+      measure(said, from);
+      const isSaid = Object.values(said).some((one) => one !== null);
+      if (!isSaid && saysSomething(text) && (isCurrency || NAMES_UNIT.test(label)))
+        unread[isCurrency ? 'currency' : 'unit'] ??= { value: text, from };
       continue;
     }
-    if (datesIn(value.text).dates.length > 0 && labelsDay(kind, label, heading)) {
-      readDays(line, 'as of', found);
-      continue;
+    const isBare = heading.key === DATE_KEY && !OF_A_DAY.has(kind);
+    if (isBare || labelsDay(kind, label, heading)) {
+      if (datesIn(text).dates.length > 0) {
+        // "Date" alone can be the day somebody wrote the sheet, so it is taken as any day in a title.
+        readDays(line, isBare ? '' : 'as of', found);
+        continue;
+      }
+      if (isBare || field === null || DAY_FIELDS.has(field)) {
+        if (value.kind === 'text' && saysSomething(text)) unread.day ??= { value: text, from };
+        continue;
+      }
     }
     // "Cost ($000)" beside a figure says what the figure is, not what the rows are.
     if (field === null || DAY_FIELDS.has(field) || labelled.has(field)) continue;
@@ -535,6 +624,9 @@ export function factsAround(
       for (const value of namesIn(line)) names.push({ value, from: line.from });
   }
   const { stated, bare, sheet, file, note, start, open, otherDays } = found;
+  // One place that says it is enough.
+  if (unit !== null) delete unread.unit;
+  if (currency !== null) delete unread.currency;
   return {
     days: [...stated, ...bare, ...sheet, ...file, ...note],
     start,
@@ -542,6 +634,7 @@ export function factsAround(
     otherDays,
     unit,
     currency,
+    unread,
     labelled,
     names,
   };

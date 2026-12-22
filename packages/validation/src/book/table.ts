@@ -1,4 +1,5 @@
 import { cellReference, columnLetters, parseCellReference } from '@pb/xlsx';
+import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import { headingUnder, knownHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import type { BookCell, BookGrid } from './reading.js';
@@ -269,6 +270,15 @@ function isFacts(look: RowLook, row: readonly BookCell[]): boolean {
   const { cells } = look;
   if (cells.length < 2 || look.periods > 1) return false;
   if (cells.some(({ column }) => row[column]?.text.trim().endsWith(':'))) return true;
+  const [first, second, ...more] = cells;
+  // "Units" and "Prepared by" are over no column of any kind.
+  const label = row[first?.column ?? 0]?.text.trim() ?? '';
+  if (
+    more.length === 0 &&
+    second?.known === null &&
+    (UNIT_LABEL.test(label) || MADE_LABEL.test(label))
+  )
+    return true;
   // "At entry" says when, of the columns under it, and labels nothing.
   if (cells.some(({ heading }) => heading.core === '' && heading.flags.size > 0)) return false;
   // Every cell is a word that is known, or the value right after one.

@@ -176,6 +176,9 @@ class Taker {
       return `${upper(open.from)} says ${quoted(open.text)}, which could be ${either}.`;
     }
     const none = `Nothing in the file says which ${type === 'quarter_end' ? 'quarter' : 'day'} the figures are of.`;
+    const { day } = facts.unread;
+    if (day !== undefined)
+      return `${none} ${upper(day.from)} says ${quoted(day.value)} and gives no full date.`;
     const column = this.undatedColumn();
     if (column !== null) return `${none} ${upper(column)} holds dates, and nothing says of what.`;
     const [other] = facts.otherDays;
@@ -208,12 +211,14 @@ class Taker {
   /* ---- Labels and names ---- */
 
   private takeLabelled(): void {
-    const { facts, file } = this.input;
+    const { facts, file, table } = this.input;
     for (const field of this.open) {
       const labelled = facts.labelled.get(field.key);
       if (labelled === undefined || field.type === 'currency') continue;
       const { value, problem } = readCell(field, labelled.cell, PLAIN_STYLE, file);
       if (value !== null) this.out.taken.set(field.key, { value, from: labelled.from });
+      else if (problem?.code === 'unknown_term')
+        file.unlisted.meet(field, labelled.value, table.name, labelled.from);
       else if (problem !== undefined)
         this.out.findings.push(
           say('label_unread', 'warning', `${upper(labelled.from)}: ${problem.message}`, field.key),

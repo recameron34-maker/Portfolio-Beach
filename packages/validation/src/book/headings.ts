@@ -1,6 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import { editDistance, foldAccents } from '../linking.js';
-import { currencyNamed } from './currencies.js';
+import { currencyNamed, isDollar } from './currencies.js';
 import {
   BY_KIND,
   FLAG_REASONS,
@@ -172,7 +172,10 @@ interface Beside {
 }
 
 const THOUSANDS = /^'?(?:1,?)?000'?s?$/;
-const LONG_UNITS = /^(?:k|m|mm|mn|mln|mio|bn|bln|mrd|tsd|thousands?|millions?|billions?)\.?$/i;
+const LONG_UNITS =
+  /^(?:k|m|mm|mn|mln|mio|bn|bln|mrd|tsd|thousands?|millions?|billions?|lakhs?|lacs?|crores?)\.?$/i;
+/** Crores, beside rupees. Anywhere else "Cr" is a credit. */
+const CRORES = /^crs?\.?$/i;
 
 /** The unit a word states when it is run together with a currency: "$000s", "USDm", "T\u20ac". */
 const attachedUnit = (word: string): Unit | null =>
@@ -242,7 +245,7 @@ const FLAG_WORDS: readonly (readonly [HeadingFlag, RegExp])[] = [
   ['part year', /\b(?:year to date|ytd|quarterly|monthly|annualized|annualised|run rate)\b/g],
   [
     'local',
-    /\b(?:local|fund|deal|foreign|original|native) (?:currency|ccy|curr)\b|\b(?:local|lc|native)\b/g,
+    /\b(?:local|fund|deal|foreign|original|native|own|respective|various|multiple|mixed) (?:currency|currencies|ccy|curr)\b|\b(?:local|lc|native)\b/g,
   ],
 ];
 
@@ -302,6 +305,13 @@ function periodIn(
   return null;
 }
 
+/** Whether some words name two currencies. A bare dollar sign is the dollar beside it. */
+export function namesTwo(named: Iterable<string>): boolean {
+  const all = new Set(named);
+  if ([...all].some(isDollar)) all.delete('$');
+  return all.size > 1;
+}
+
 /** Takes a heading apart. */
 export function readHeading(source: string): Heading {
   const text = source.trim().replace(/\s+/g, ' ');
@@ -309,7 +319,11 @@ export function readHeading(source: string): Heading {
   const beside: Beside = {};
   let left: string[] = [];
   const ledUp: string[] = [];
-  const said = pieces.map(({ word }) => besideHeading(word));
+  const own = pieces.map(({ word }) => besideHeading(word));
+  const inRupees = own.some((says) => says?.currency === 'INR');
+  const said = own.map((says, i): Beside | null =>
+    inRupees && CRORES.test(pieces[i]?.word ?? '') ? { unit: '10000000' } : says,
+  );
   const bare = (word: string): string => word.toLowerCase().replace(/\.$/, '');
   pieces.forEach(({ word, inside }, i) => {
     const says = said[i] ?? null;
@@ -332,6 +346,11 @@ export function readHeading(source: string): Heading {
   // "Amount (USD)" is an amount; only beside another word does it lead up to the unit.
   if (left.length === 0) left = ledUp.filter((word) => /^(?:amount|figure)/.test(word));
   const flags = new Set<HeadingFlag>();
+  // "USD / EUR" names no one currency, so it says as much as "local currency".
+  if (namesTwo(said.flatMap((says) => says?.currency ?? []))) {
+    delete beside.currency;
+    flags.add('local');
+  }
   let period: string | null = null;
   const found = periodIn(left);
   if (found !== null) {

@@ -435,6 +435,15 @@ export const IGNORABLE = new Set(
 );
 export const IGNORABLE_ON_STATEMENTS = new Set('amount name reported figure curr'.split(' '));
 
+/* ---- Labels around a table ---- */
+
+/** Labels of facts that are no field of any kind. */
+export const UNIT_LABEL =
+  /^(?:units?|scale|denominations?|(?:currency )?(?:units?|denominations?) of (?:currency|measure)|(?:all )?(?:amounts?|figures?|values?)(?: (?:are |shown |stated |expressed )?in)?)$/i;
+/** Labels of when and by whom a file was made: true, and of no figure. */
+export const MADE_LABEL =
+  /^(?:printed|prepared|created|updated|last updated|generated|exported|run|report run|run date|print date|date (?:printed|prepared|created|updated|exported|run|generated)|(?:printed|prepared|created|updated|reviewed|approved|exported) (?:by|on|at)|author|version|draft|source|status|page|contact|file|file name)$/i;
+
 /* ---- What a sheet is called ---- */
 
 export const SHEET_NAMES: Readonly<Record<BookKind, string>> = {

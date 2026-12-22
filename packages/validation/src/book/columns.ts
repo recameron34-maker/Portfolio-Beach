@@ -5,6 +5,7 @@ import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
 import { moneyWords, say, upper } from './say.js';
+import type { Fact } from './sheet-facts.js';
 import type { GridTable, TableColumn } from './table.js';
 import {
   dateEvidence,
@@ -144,23 +145,46 @@ const FEWEST = 6;
 /** And at the most: more digits than this once a stated unit is applied, and the unit is doubted. */
 const MOST_DIGITS: Partial<Record<BookKind, number>> = { quarter: 12, fund: 12 };
 const MOST = 9;
-const ZEROS: Readonly<Record<Unit, number>> = { '1': 0, '1000': 3, '1000000': 6, '1000000000': 9 };
+const zerosOf = (unit: Unit): number => unit.length - 1;
+/** How many more digits an amount has in a currency of small units. */
+const MORE_DIGITS: Readonly<Record<string, number>> = {
+  JPY: 2,
+  INR: 2,
+  ISK: 2,
+  HUF: 2,
+  KRW: 3,
+  CLP: 3,
+  COP: 3,
+  IDR: 4,
+  VND: 4,
+};
 
 /** Whether the sizes of some amounts bear out the unit they are said to be in, or null when there are none. */
-function unitDoubt(kind: BookKind, sizes: number[], unit: Unit | null): 'small' | 'large' | null {
+function unitDoubt(
+  kind: BookKind,
+  sizes: number[],
+  unit: Unit | null,
+  currency: string | null,
+): 'small' | 'large' | null {
   const size = middle(sizes);
   if (size === null) return null;
   if (unit === null) return size < (FEWEST_DIGITS[kind] ?? FEWEST) ? 'small' : null;
   if (unit === '1') return null;
-  return size + ZEROS[unit] > (MOST_DIGITS[kind] ?? MOST) ? 'large' : null;
+  const most = (MOST_DIGITS[kind] ?? MOST) + (MORE_DIGITS[currency ?? ''] ?? 0);
+  return size + zerosOf(unit) > most ? 'large' : null;
 }
 
 export const UNIT_WORDS: Readonly<Record<Unit, string>> = {
   '1': 'whole amounts',
   '1000': 'thousands',
+  '100000': 'lakhs',
   '1000000': 'millions',
+  '10000000': 'crores',
   '1000000000': 'billions',
 };
+/** The units the page has a word for. An amount in another is read the same, and said to be in it. */
+export const isPageScale = (unit: string): unit is BookScale =>
+  unit === '1' || unit === '1000' || unit === '1000000';
 
 /* ---- All of it ---- */
 
@@ -172,6 +196,10 @@ export interface ColumnsInput {
   scale: BookScale | null;
   /** The unit a title or the sheet's name states. */
   stated: Unit | null;
+  /** What a title says of the unit that is none the reader knows. */
+  unread?: Fact | undefined;
+  /** The currency a title states. */
+  currency?: string | null;
   answers: WritingAnswers;
   /** How the rest of the file is written. */
   file: Writing;
@@ -257,7 +285,7 @@ function settle<T extends string>(
 
 /** Works out how every column that is read is written. */
 export function readColumns(input: ColumnsInput): ColumnsRead {
-  const { table, kind, scale, stated, answers, file } = input;
+  const { table, kind, scale, stated, unread, answers, file } = input;
   const findings: BookFinding[] = [];
   const sheet = writingOf(table, kind, input.columns);
   const sizes: number[] = [];
@@ -310,7 +338,8 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     if (isMoney(field)) {
       const here = [...cells()].flatMap((cell) => sizeOf(cell) ?? []);
       if (unit === null) sizes.push(...here);
-      else if (unitDoubt(kind, here, unit) === 'large') large ??= { column, unit };
+      else if (unitDoubt(kind, here, unit, heading.currency ?? input.currency ?? null) === 'large')
+        large ??= { column, unit };
     }
     const style: ColumnStyle = {
       mark: mark.found,
@@ -323,12 +352,13 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     columns.push({ use, index, letter, field, style, unit: isMoney(field) ? heading.unit : null });
   }
 
-  const doubt = scale !== null ? null : doubtOf(kind, large, sizes);
+  const doubt = scale !== null ? null : doubtOf(kind, large, sizes, unread);
   // Until it is settled every amount is shown as the file writes it.
   if (doubt !== null) for (const { style } of columns) style.unit = '1';
-  // The page has no word for billions, so a column of them is said to be one.
-  for (const { use, field, style, unit } of columns) {
-    if (unit !== '1000000000' || style.unit !== unit) continue;
+  // The page has no word for billions, lakhs or crores, so a column of them is said to be one.
+  for (const { use, field, style } of columns) {
+    const { unit } = style;
+    if (!isMoney(field) || isPageScale(unit)) continue;
     const said = [...cellsUnder(table, use.column)].find((cell) => sizeOf(cell) !== null);
     if (said === undefined) continue;
     const { point = null, comma = null } = numberParts(said.text) ?? {};
@@ -336,9 +366,9 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     const example = `${said.text.trim()} is read as ${moneyWords(D(number).times(unit).toFixed(2))}`;
     findings.push(
       about(
-        'in_billions',
+        `in_${UNIT_WORDS[unit]}`,
         field.key,
-        `${upper(columnWords(use.column))} is in billions, so ${example}.`,
+        `${upper(columnWords(use.column))} is in ${UNIT_WORDS[unit]}, so ${example}.`,
       ),
     );
   }
@@ -350,6 +380,7 @@ function doubtOf(
   kind: BookKind,
   large: { column: TableColumn; unit: Unit } | null,
   sizes: number[],
+  unread: Fact | undefined,
 ): string | null {
   if (large !== null) {
     const { column, unit } = large;
@@ -357,6 +388,9 @@ function doubtOf(
     const says = heading.unit === unit ? `The heading of column ${letter}` : 'The sheet';
     return `Are the amounts whole, or in ${UNIT_WORDS[unit]}? ${says} says ${UNIT_WORDS[unit]}, and the figures look whole already.`;
   }
-  if (unitDoubt(kind, sizes, null) !== 'small') return null;
+  // What the sheet says and cannot be read holds for the amounts whose heading states no unit.
+  if (unread !== undefined && sizes.length > 0)
+    return `${upper(unread.from)} says "${unread.value}", and that is no unit this portal reads. Are the amounts whole, in thousands or in millions?`;
+  if (unitDoubt(kind, sizes, null, null) !== 'small') return null;
   return 'Are the amounts whole, in thousands or in millions? Nothing on the sheet says, and most of them are small for whole amounts.';
 }

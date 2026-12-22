@@ -9,7 +9,15 @@ import type {
   BookSheetChoice,
 } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
-import { cellsUnder, columnWords, isMoney, placeOf, readColumns, UNIT_WORDS } from './columns.js';
+import {
+  cellsUnder,
+  columnWords,
+  isMoney,
+  isPageScale,
+  placeOf,
+  readColumns,
+  UNIT_WORDS,
+} from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { isFundLike } from './contents.js';
 import { OF_THE_FIGURES } from './details.js';
@@ -71,8 +79,8 @@ function sampleOf({ text, kind, percent }: BookCell): string {
   return line.length > LONGEST_SAMPLE ? `${line.slice(0, LONGEST_SAMPLE - 3)}...` : line;
 }
 
-/** The scales the page knows. Billions are read as such, and shown as whole amounts. */
-const pageScale = (unit: string): BookScale => (unit === '1000' || unit === '1000000' ? unit : '1');
+/** The scales the page knows. An amount in another is read as such, and shown as a whole one. */
+const pageScale = (unit: string): BookScale => (isPageScale(unit) ? unit : '1');
 
 /** One column as the page shows it. */
 export function columnOf(table: GridTable, column: TableColumn, read?: ReadColumn): BookColumn {
@@ -253,6 +261,8 @@ class TableReader {
       columns: recognition.columns,
       scale: scaleOf(choice),
       stated: facts.unit?.unit ?? null,
+      unread: facts.unread.unit,
+      currency: facts.currency?.value ?? null,
       answers,
       file: file.writing,
     });
@@ -582,7 +592,7 @@ class TableReader {
       else part ??= this.securityBehind(field, text)?.security ?? null;
       if (reading !== undefined) this.judge(reading, column, { at, text, row }, findings);
       if (field.type === 'currency' && this.fields.has(field.key))
-        currency = { code: value, cell: own };
+        currency = { code: value, cell: own, unread: reading?.problem !== undefined };
       if (value !== null && isMoney(field)) {
         amounts.push(this.saidOf(column, record.index, at, reading));
         unsettledUnit ||= this.read.doubt !== null;
@@ -727,6 +737,10 @@ class TableReader {
       cell,
       typed: typed ? named : null,
       heading: heading.currency === null ? null : { named: heading.currency, cell: at },
+      open:
+        heading.currency === null && heading.flags.has('local')
+          ? { value: heading.text, from: `the heading in ${at}` }
+          : undefined,
       shown: typed ? null : named,
     };
   }
@@ -871,6 +885,7 @@ class TableReader {
       rows: inMoney.map(({ said }) => said),
       bookCurrency: this.input.file.bookCurrency,
       sheet: this.input.facts.currency,
+      open: this.input.facts.unread.currency,
       local: beside !== null || (column?.flags.has('local') ?? false),
     });
     if (beside !== null) this.sayLocal(beside, inMoney, rows);

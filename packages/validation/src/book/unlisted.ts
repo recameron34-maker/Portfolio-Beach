@@ -1,6 +1,6 @@
 import type { BookSheet, BookSheetChoice } from '@pb/contracts';
 import type { BookField } from './kinds.js';
-import { counted, inSentence, listed } from './say.js';
+import { counted, inSentence, listed, upper } from './say.js';
 import { askedOfList, listQuestion, questionOfOthers, termOf, wordsOfList } from './terms.js';
 import type { Term, TermLists } from './terms.js';
 import { isGap } from './values.js';
@@ -26,6 +26,8 @@ interface Met {
   text: string;
   sheets: Set<string>;
   rows: Set<string>;
+  /** Where a title says it, of all the rows under it. */
+  title: string | null;
 }
 type Need = BookSheet['needs'][number];
 
@@ -54,18 +56,32 @@ export class Unlisted {
     this.answers = answers;
   }
 
-  /** Remembers a row that has a value its list does not have. */
-  meet({ domain = '', label }: BookField, text: string, sheet: string, row: number): void {
+  /** Remembers a value its list does not have: in a row, or where a title says it. */
+  meet(
+    { domain = '', label }: BookField,
+    text: string,
+    sheet: string,
+    where: number | string,
+  ): void {
     const question = listQuestion(domain, text);
     if (question === null || (this.lists.lists.get(domain) ?? []).length === 0) return;
     let met = this.met.get(question);
     if (met === undefined) {
       const line = text.trim().replace(/\s+/g, ' ');
-      met = { question, domain, label, text: line, sheets: new Set(), rows: new Set() };
+      met = {
+        question,
+        domain,
+        label,
+        text: line,
+        sheets: new Set(),
+        rows: new Set(),
+        title: null,
+      };
       this.met.set(question, met);
     }
     met.sheets.add(sheet);
-    met.rows.add(`${sheet}|${row}`);
+    if (typeof where === 'string') met.title ??= where;
+    else met.rows.add(`${sheet}|${where}`);
   }
 
   /** Whether what a row gives for a coded field is asked about. */
@@ -98,8 +114,10 @@ export class Unlisted {
     });
   }
 
-  private needOf({ question, domain, label, text, rows }: Met): Need {
-    const say = `${counted(rows.size, 'row')} ${rows.size === 1 ? 'says' : 'say'} "${text}" for the ${inSentence(label)}`;
+  private needOf({ question, domain, label, text, rows, title }: Met): Need {
+    const inRows = `${counted(rows.size, 'row')} ${rows.size === 1 ? 'says' : 'say'}`;
+    const who = title === null || rows.size > 0 ? inRows : `${upper(title)} says`;
+    const say = `${who} "${text}" for the ${inSentence(label)}`;
     const refused = this.refusedWords(question);
     const known = refused === '' ? `${say}, and the list has no such value.` : `${refused}${say}.`;
     return {
