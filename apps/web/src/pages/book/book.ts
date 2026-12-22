@@ -925,9 +925,9 @@ export const openAnyway = (reading: BookReading, choices: BookChoices): number =
 export const changesLocked = (row: Pick<BookRow, 'effect' | 'findings'>): boolean =>
   row.effect === 'changed' && row.findings.some((finding) => finding.code.includes('locked'));
 
-/** What a changed value was, in words and not by its place alone. */
+/** What a changed value was, said after what it becomes. */
 export const wasWords = (before: string): string =>
-  `was ${before === MISSING ? 'not given' : before}`;
+  before === MISSING ? 'not on record before' : `was ${before}`;
 
 /** As many locked values as a question names one by one; the rows behind it show the rest. */
 const MOST_NAMED = 3;
