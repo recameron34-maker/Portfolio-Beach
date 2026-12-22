@@ -121,8 +121,9 @@ describe('the engine as the page has it', () => {
     const book = await client.book();
     expect(book).toBeInstanceOf(Uint8Array);
     await client.reopen(book);
-    // The page keeps the book it handed over: it may have to save or compare it.
+    // The page keeps the book it handed over, and tells by the bytes that nothing has changed.
     expect(book.byteLength).toBeGreaterThan(1000);
+    expect(Buffer.compare(await client.book(), book)).toBe(0);
     await client.reopen(null);
     expect((await client.request(me)).status).toBe(200);
   });

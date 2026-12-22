@@ -68,7 +68,10 @@ export class EngineClient {
     return this.#ask<'request'>({ ask: 'request', input });
   }
 
-  /** The whole book, compressed: everything that was asked before it is in it. */
+  /**
+   * The whole book, compressed: everything that was asked before it is in it. The same book gives
+   * the same bytes in the same browser.
+   */
   book(): Promise<Uint8Array> {
     return this.#ask<'book'>({ ask: 'book' });
   }

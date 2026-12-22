@@ -190,7 +190,10 @@ try {
   const saved = await timed('the book saved', book);
   say(`the book: ${size(saved.length)}`);
   await timed('the book opened again', () => reopen(saved));
-  deepStrictEqual(contentOf(await book()), contentOf(saved));
+  const again = await book();
+  deepStrictEqual(contentOf(again), contentOf(saved));
+  // The page tells by the bytes that nothing has changed (EngineClient.book).
+  strictEqual(Buffer.compare(again, saved), 0);
   const { id } = written.json();
   const kept = await ask(send, 'seat', 'GET', `/api/v1/opportunities/${id}`, 200);
   strictEqual(kept.json().name, opportunity.name);
