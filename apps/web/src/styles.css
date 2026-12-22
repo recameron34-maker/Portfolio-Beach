@@ -42,7 +42,7 @@
   --pb-text-md-lh: 20px;
   --pb-text-lg: 14px; /* section titles */
   --pb-text-lg-lh: 20px;
-  --pb-text-xl: 16px; /* dialog titles */
+  --pb-text-xl: 16px; /* dialog titles; on a touch screen, what is typed in a field */
   --pb-text-xl-lh: 24px;
   --pb-text-title: 20px; /* page titles */
   --pb-text-title-lh: 28px;
@@ -3143,7 +3143,7 @@ p:last-child {
      field is as tall as the buttons beside it; one in a table keeps its row's line. */
   :is(input, textarea, select):not([type='checkbox'], [type='radio'], [type='file']),
   .fui-Dropdown > .fui-Dropdown__button {
-    font-size: 16px;
+    font-size: var(--pb-text-xl);
   }
   .fui-Input,
   .fui-Combobox,

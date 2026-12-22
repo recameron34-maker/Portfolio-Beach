@@ -17,6 +17,7 @@ import { loadMadeUp } from './made-up.js';
 import { privateModule, ROUTES_OFF } from './off-here.js';
 import { createPageApp } from './page-app.js';
 import type { PageApp } from './page-app.js';
+import { lookAtTables } from './planner.js';
 import type { EngineRequest, EngineResponse, EngineStart, Seat } from './protocol.js';
 import { checkedSeat, seatIdentity, takeSeat } from './seats.js';
 
@@ -71,6 +72,7 @@ export class Engine {
         return await whileRunning(db, async () => {
           await prepare?.(db);
           await takeSeat(db, seat);
+          await lookAtTables(db);
           return { db, app: await appOver(db, seat, { ...parts, files, logger }) };
         });
       } catch (error) {
@@ -90,7 +92,15 @@ export class Engine {
   request(input: EngineRequest): Promise<EngineResponse> {
     return this.#lane.together(() => {
       const { app, db } = this.#opened;
-      return whileRunning(db, () => app.handle(input));
+      return whileRunning(db, async () => {
+        const answer = await app.handle(input);
+        // What a request wrote stands whether or not the database then looks at its tables.
+        if (input.method !== 'GET')
+          await lookAtTables(db).catch((error: unknown) => {
+            this.#logger.warn({ err: error }, 'the tables were not looked at after a write');
+          });
+        return answer;
+      });
     });
   }
 
