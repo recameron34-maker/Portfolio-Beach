@@ -671,6 +671,28 @@ describe('a wall around a sponsor', () => {
     silent(seen);
   });
 
+  it('stands around every row of an investment the file opens, also when its own row has a problem', async () => {
+    const REEF = { company: 'Sample Reef Dental', vehicle: CO_INVEST };
+    const rows = (cost: string): GivenRow[] => [
+      { kind: 'holding', values: { ...REEF, sponsor: 'Placeholder Capital', cost } },
+      { kind: 'cash_flow', values: { ...REEF, date: '2024-01-31', contribution: '4000000.00' } },
+      mark({ ...REEF, asOf: '2025-03-31', value: '5000000.00' }),
+      quarter({ company: REEF.company, periodEnd: '2025-03-31', revenueLtm: '1000000.00' }),
+      // Another investment the same vehicle is given has nothing to do with it.
+      {
+        kind: 'holding',
+        values: { company: 'Sample Shell Foods', vehicle: CO_INVEST, cost: '1.00' },
+      },
+    ];
+    for (const cost of ['4000000.00', '-4000000.00']) {
+      const { id } = await inside.take(rows(cost));
+      expect((await inside.file(id)).rows).toHaveLength(5);
+      const seen = await outside.file(id);
+      expect(seen.rows.map((row) => row.title)).toEqual([`Sample Shell Foods in ${CO_INVEST}`]);
+      expect(JSON.stringify(seen)).not.toContain(REEF.company);
+    }
+  });
+
   it('is not given away by the address of a person at a sponsor behind it', async () => {
     const other = 'Example Growth Partners';
     await takeAndApprove(outside, [

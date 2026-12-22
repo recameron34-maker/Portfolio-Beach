@@ -76,8 +76,9 @@ export function finishRows(plan: Plan): Planned {
   beginnings(plan, rows, counts);
   waitForOthers(rows, counts, taking);
   completeNew(plan, rows, counts);
+  for (const row of rows) gatherWalls(plan, row);
+  shareWalls(rows);
   const planned = rows.map((row): PlannedRow => {
-    gatherWalls(plan, row);
     row.title = titleOf(row, record.lists);
     return Object.assign(row, { effect: effectOf(row), needsApprover: changesLocked(row) });
   });
@@ -461,4 +462,19 @@ function gatherWalls(plan: Plan, row: DraftRow): void {
     const found = link.recordId === null ? undefined : plan.parties.find(link.recordId);
     if (found !== undefined) about(found);
   }
+}
+
+/**
+ * Who a new investment or commitment is held with is said by the row that opens it, also by one
+ * with a problem: every other row about it stands behind the same walls.
+ */
+function shareWalls(rows: readonly DraftRow[]): void {
+  const walls = new Map<Entity, DraftRow['about']>();
+  for (const row of rows)
+    for (const entity of row.opens)
+      if (isHolder(entity))
+        walls.set(entity, new Map([...(walls.get(entity) ?? []), ...row.about]));
+  for (const row of rows)
+    for (const entity of [...row.opens, ...row.needs])
+      for (const [id, what] of walls.get(entity) ?? []) row.about.set(id, what);
 }
