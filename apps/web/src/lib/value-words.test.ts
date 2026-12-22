@@ -331,7 +331,9 @@ describe('why each figure of a row is open', () => {
 
   it('says nothing over a figure that is there', () => {
     expect(openReasons(whole)).toEqual(nothing);
-    expect(openTotals({ count: 40, coverage: null, irrFlag: null })).toEqual(nothing);
+    expect(openTotals({ count: 40, coverage: null, invested: '1', irrFlag: null })).toEqual(
+      nothing,
+    );
   });
 
   it('names what a position lacks, and for its multiple the first thing that keeps it from one', () => {
@@ -345,8 +347,8 @@ describe('why each figure of a row is open', () => {
     });
     // Nothing paid in yet is not a payment that is missing.
     expect(openReasons({ ...open, nav: null, irrFlag: 'no_valuation' })).toMatchObject({
-      invested: 'No payment on record',
-      grossMoic: 'No payment on record',
+      invested: 'No contribution on record',
+      grossMoic: 'No contribution on record',
       nav: 'No Locked valuation',
     });
     expect(
@@ -373,7 +375,8 @@ describe('why each figure of a row is open', () => {
       multiplesOver: null,
       irrOver: null,
     };
-    expect(openTotals({ count: 40, coverage, irrFlag: 'no_valuation' })).toEqual({
+    const pool = { coverage, invested: null, irrFlag: 'no_valuation' } as const;
+    expect(openTotals({ count: 40, ...pool })).toEqual({
       invested: 'Not calculable: 1 of 40 positions has payments missing from the record',
       distributions:
         'Not calculable: 1 of 40 positions has payments missing from the record and 3 have no figure for what was received',
@@ -382,9 +385,19 @@ describe('why each figure of a row is open', () => {
         'Not calculable: 2 of 40 positions have no Locked valuation, 1 has payments missing from the record and 3 have no figure for what was received',
       grossIrr: 'Not calculable: a position has no Locked valuation',
     });
-    expect(openTotals({ count: 1, coverage, irrFlag: 'no_valuation' }).invested).toBe(
+    expect(openTotals({ count: 1, ...pool }).invested).toBe(
       'Not calculable: the one position has payments missing from the record',
     );
+    // Signed, and nothing paid in yet: that is said, and not that a payment is missing.
+    const signed = { ...coverage, withoutPayments: 0, withoutDistributions: 0 };
+    const unpaid = 'Not calculable: 2 of 2 positions have no contribution on record';
+    expect(openTotals({ count: 2, ...pool, coverage: signed })).toMatchObject({
+      invested: unpaid,
+      distributions: unpaid,
+      nav: 'Not calculable: 2 of 2 positions have no Locked valuation',
+      grossMoic:
+        'Not calculable: 2 of 2 positions have no Locked valuation and 2 have no contribution on record',
+    });
   });
 });
 
@@ -445,16 +458,36 @@ describe('what a pool leaves open and what the rest comes to (docs/08 section 18
     const multiples = { dpi: null, rvpi: null, tvpi: null, grossMoic: null };
     const nothing = { count: 1, invested: null, distributions: null, nav: '0', ...multiples };
     expect(notes(6, { withoutPayments: 5, multiplesOver: nothing })).toEqual([
-      '5 of 6 positions have payments missing from the record. The other one has no payment on record.',
+      '5 of 6 positions have payments missing from the record. The other one has no contribution on record.',
     ]);
     expect(notes(7, { withoutPayments: 5, multiplesOver: { ...nothing, count: 2 } })).toEqual([
-      '5 of 7 positions have payments missing from the record. The other 2 have no payment on record.',
+      '5 of 7 positions have payments missing from the record. The other 2 have no contribution on record.',
     ]);
     // Bought, and nothing paid in yet: there is no multiple, and the rest is known.
     const unpaid = { ...nothing, invested: '0', distributions: '0' };
     expect(notes(6, { withoutPayments: 5, multiplesOver: unpaid })).toEqual([
       '5 of 6 positions have payments missing from the record. The other one: $0.0M invested, $0.0M distributed and NAV of $0.0M.',
     ]);
+  });
+
+  it('says once of a set nobody has paid into yet that no contribution is on record', () => {
+    const signed = { ...none, withoutValue: 5 };
+    expect(coverageNotes({ count: 5, coverage: signed, invested: null })).toEqual([
+      '5 of 5 positions have no Locked valuation and 5 have no contribution on record.',
+    ]);
+    // One of them is sold and so has a value, of nothing.
+    const multiples = { dpi: null, rvpi: null, tvpi: null, grossMoic: null };
+    const sold = { count: 1, invested: null, distributions: null, nav: '0', ...multiples };
+    const coverage = { ...none, withoutValue: 4, multiplesOver: sold };
+    expect(coverageNotes({ count: 5, coverage, invested: null })).toEqual([
+      '4 of 5 positions have no Locked valuation and 5 have no contribution on record.',
+    ]);
+    expect(coverageNotes({ count: 1, coverage: null, invested: null })).toEqual([
+      'The one position has no contribution on record.',
+    ]);
+    // Of no position there is nothing to say, nor where nobody says what was paid in.
+    expect(coverageNotes({ count: 0, coverage: null, invested: null })).toEqual([]);
+    expect(coverageNotes({ count: 2, coverage: null })).toEqual([]);
   });
 
   it('says why no IRR covers positions whose payments have no dates, and what it is over the rest', () => {

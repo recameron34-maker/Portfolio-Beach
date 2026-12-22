@@ -236,8 +236,8 @@ export function noMoicReason({
   return payments === 'missing' ? PAYMENTS_MISSING : null;
 }
 
-/** Under a figure that needs payments, of a position that has none yet. */
-const NO_PAYMENT = 'No payment on record';
+/** Why there is no figure where nothing was paid in yet: a fee may be on record all the same. */
+export const NO_CONTRIBUTION = 'No contribution on record';
 
 /**
  * Why each figure of a position is open, for the cell that shows the placeholder in its place
@@ -250,7 +250,7 @@ export function openReasons(
     'payments' | 'invested' | 'distributions' | 'nav' | 'grossMoic' | 'irrFlag'
   >,
 ): Record<'invested' | 'distributions' | 'nav' | 'grossMoic' | 'grossIrr', string | undefined> {
-  const unpaid = p.payments === 'missing' ? PAYMENTS_MISSING : NO_PAYMENT;
+  const unpaid = p.payments === 'missing' ? PAYMENTS_MISSING : NO_CONTRIBUTION;
   const invested = p.invested === null ? unpaid : undefined;
   const received = invested ?? RECEIVED_NOT_ON_RECORD;
   const distributions = p.distributions === null ? received : undefined;
@@ -353,35 +353,48 @@ export function leftOutNote(
   return notes.length === 0 ? null : notes.join(' ');
 }
 
+/** A set of positions as the words on what it leaves open need it. */
+type OpenSet = Pick<PooledMetrics, 'count' | 'coverage'> & Partial<Pick<PooledMetrics, 'invested'>>;
+
 /**
  * Why each total of a set of positions is open, for its cell: how many positions leave it so. The
  * line under the set's figures says what the others come to. Undefined where nothing is open.
  */
-export function openTotals({
-  count,
-  coverage,
-  irrFlag,
-}: Pick<PooledMetrics, 'count' | 'coverage' | 'irrFlag'>): ReturnType<typeof openReasons> {
-  const { value, payments, received } = lacks(coverage);
+export function openTotals(
+  set: Pick<PooledMetrics, 'count' | 'coverage' | 'invested' | 'irrFlag'>,
+): ReturnType<typeof openReasons> {
+  const { value, payments, paid, received } = lacks(set);
   const why = (...of: { n: number; what: string }[]): string | undefined =>
-    notCalculable(openNote(count, of));
+    notCalculable(openNote(set.count, of));
   return {
-    invested: why(payments),
-    distributions: why(payments, received),
+    invested: why(payments, paid),
+    distributions: why(payments, paid, received),
     nav: why(value),
-    grossMoic: why(value, payments, received),
-    grossIrr: irrFlagHint(irrFlag),
+    grossMoic: why(value, payments, paid, received),
+    grossIrr: irrFlagHint(set.irrFlag),
   };
 }
 
-/** What positions of a set lack, by kind, with how many of them do. */
-const lacks = (
-  coverage: PoolCoverage | null,
-): Record<'value' | 'payments' | 'received', { n: number; what: string }> => ({
-  value: { n: coverage?.withoutValue ?? 0, what: 'no Locked valuation' },
-  payments: { n: coverage?.withoutPayments ?? 0, what: 'payments missing from the record' },
-  received: { n: coverage?.withoutDistributions ?? 0, what: NOTHING_SAID_RECEIVED },
-});
+/**
+ * What positions of a set lack, by kind, with how many of them do. No figure for what was paid in,
+ * and no payment missing, means that nothing was paid into any of them yet.
+ */
+function lacks({
+  count,
+  coverage,
+  invested,
+}: OpenSet): Record<'value' | 'payments' | 'paid' | 'received', { n: number; what: string }> {
+  const withoutPayments = coverage?.withoutPayments ?? 0;
+  return {
+    value: { n: coverage?.withoutValue ?? 0, what: 'no Locked valuation' },
+    payments: { n: withoutPayments, what: 'payments missing from the record' },
+    paid: {
+      n: invested === null && withoutPayments === 0 ? count : 0,
+      what: lowerFirst(NO_CONTRIBUTION),
+    },
+    received: { n: coverage?.withoutDistributions ?? 0, what: NOTHING_SAID_RECEIVED },
+  };
+}
 
 /** The IRR of the others in words, when they have one that means something. */
 function rateOf(over: PoolCoverage['irrOver']): string | null {
@@ -395,7 +408,8 @@ const numberOrOne = (n: number): string => (n === 1 ? 'one' : String(n));
 /** What the positions that have all of it come to: each figure there is, or that nothing was paid. */
 function othersCome(over: NonNullable<PoolCoverage['multiplesOver']>, rate: string | null): string {
   const others = `The other ${numberOrOne(over.count)}`;
-  if (over.invested === null) return `${others} ${hasOrHave(over.count)} no payment on record.`;
+  if (over.invested === null)
+    return `${others} ${hasOrHave(over.count)} ${lowerFirst(NO_CONTRIBUTION)}.`;
   return `${others}: ${joinList([
     `${formatMoneyM(over.invested)} invested`,
     `${formatMoneyM(over.distributions)} distributed`,
@@ -411,19 +425,21 @@ function othersCome(over: NonNullable<PoolCoverage['multiplesOver']>, rate: stri
  * the placeholder, and this says which positions keep it from one and what the others come to.
  * Nothing when every position has all of it, and nothing of the IRR where the page shows none.
  */
-export function coverageNotes(
-  { count, coverage }: Pick<PooledMetrics, 'count' | 'coverage'>,
-  irr = true,
-): string[] {
-  if (coverage === null) return [];
+export function coverageNotes(set: OpenSet, irr = true): string[] {
+  const { count, coverage } = set;
+  const { value, payments, paid, received } = lacks(set);
+  const missing = openNote(count, [value, payments, paid, received]);
+  if (coverage === null) return missing === null ? [] : [`${missing}.`];
   const { multiplesOver, irrOver } = coverage;
   const rate = irr ? rateOf(irrOver) : null;
   const notes: string[] = [];
-  const { value, payments, received } = lacks(coverage);
-  const missing = openNote(count, [value, payments, received]);
   if (missing !== null) {
     const same = irrOver?.count === multiplesOver?.count;
-    const rest = multiplesOver === null ? '' : ` ${othersCome(multiplesOver, same ? rate : null)}`;
+    // Where nobody has paid in yet, the others come to nothing either.
+    const rest =
+      multiplesOver === null || paid.n > 0
+        ? ''
+        : ` ${othersCome(multiplesOver, same ? rate : null)}`;
     notes.push(`${missing}.${rest}`);
   }
   if (!irr) return notes;

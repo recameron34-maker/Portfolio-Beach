@@ -180,6 +180,13 @@ export function moneyNote(printed: string): MoneyNote | null {
   return null;
 }
 
+/** A text and the note it makes of its unit, apart: "Commitment (in thousands)". */
+export function withoutNote(text: string): { rest: string; note: MoneyNote | null } {
+  const note = moneyNote(text);
+  if (note === null) return { rest: text, note };
+  return { rest: `${text.slice(0, note.from)} ${text.slice(note.end)}`, note };
+}
+
 /** How far apart two mentions stand, in characters: "millions of US dollars" is four. */
 const distance = (a: Mention, b: Mention): number =>
   Math.max(0, a.from > b.from ? a.from - b.end : b.from - a.end);

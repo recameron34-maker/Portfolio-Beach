@@ -24,6 +24,7 @@ import {
   leftOutNote,
   NAV_BASIS,
   NO_LOCKED_VALUATION,
+  NO_CONTRIBUTION,
   PAYMENTS_MISSING,
   salesInNav,
 } from '../../lib/value-words.js';
@@ -55,7 +56,7 @@ function BucketTable({ buckets, label }: { buckets: ExposureBucket[]; label: str
               <td className="num">{b.count}</td>
               <ReasonCell
                 text={formatMoneyM(b.invested)}
-                why={b.withoutPayments > 0 ? PAYMENTS_MISSING : undefined}
+                why={b.withoutPayments > 0 ? PAYMENTS_MISSING : NO_CONTRIBUTION}
                 sub={sumOver(b.count, b.withoutPayments)}
               />
               <ReasonCell

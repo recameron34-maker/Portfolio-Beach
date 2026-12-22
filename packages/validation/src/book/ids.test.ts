@@ -228,7 +228,7 @@ describe('a sheet with more about the investments another sheet has the figures 
 
   it('fills the gaps of their rows, and says where the two disagree', () => {
     const reading = readSheets([figures, DETAILS]);
-    expect(rowLines(reading)).toEqual([
+    expect(rowLines(reading, 'Positions')).toEqual([
       '2 holding: company Trial Cedar Holdings A2, vehicle Sample Beach Co-Invest I B2, sector sector.software Deal Facts!E2, asOf 2026-09-30 D2, cost 10000000.00 E2, value 15000000.00 F2, dealType deal_type.co_invest_equity Deal Facts!C2, entryDate 2022-03-31 Deal Facts!D2, sponsor Example Growth Partners Deal Facts!F2, currency USD',
       '3 holding: company Trial Oak Group A3, vehicle Sample Beach Co-Invest I B3, sector sector.consumer C3, asOf 2026-09-30 D3, cost 20000000.00 E3, value 18000000.00 F3, dealType deal_type.co_invest_equity Deal Facts!C3, entryDate 2023-01-15 Deal Facts!D3, sponsor Example Harbor Capital Deal Facts!F3, currency USD',
     ]);
@@ -238,21 +238,13 @@ describe('a sheet with more about the investments another sheet has the figures 
     ]);
   });
 
-  it('lists the investments no other sheet has figures for', () => {
-    const facts = sheetOf(readSheets([figures, DETAILS]), 'Deal Facts');
-    expect(facts).toMatchObject({ use: true, kind: 'holding', confidence: 'sure', rowCount: 2 });
-    expect(skippedLines(facts)).toEqual([
-      '4: No sheet of this file gives figures for this investment.',
-    ]);
-    expect(facts.needs).toEqual([]);
-  });
-
-  it('is left out when no sheet has the figures, and says what to do', () => {
-    const reading = readSheets(DETAILS);
-    expect(reading.rows).toEqual([]);
-    expect(sheetOf(reading)).toMatchObject({ use: false, confidence: 'sure' });
-    expect(saidLines(sheetOf(reading))).toEqual([
-      'warning: It says more about investments and gives no cost, value or commitment for them, so nothing on it is read. Put the schedule with those figures in the same file, and the two are read together.',
+  it('is a row of its own for an investment no other sheet has figures for', () => {
+    const reading = readSheets([figures, DETAILS]);
+    const facts = sheetOf(reading, 'Deal Facts');
+    expect(facts).toMatchObject({ use: true, kind: 'holding', confidence: 'sure', rowCount: 3 });
+    expect([facts.skipped, facts.needs]).toEqual([[], []]);
+    expect(rowLines(reading, 'Deal Facts')).toEqual([
+      expect.stringMatching(/^4 holding: company Trial Fir Labs A4, .*entryDate 2024-01-15 D4/),
     ]);
   });
 
@@ -266,7 +258,8 @@ describe('a sheet with more about the investments another sheet has the figures 
       DETAILS,
     ]);
     expect(sheetOf(reading, 'Positions').needs).toEqual([]);
-    expect(reading.rows.map(({ values }) => values.vehicle)).toEqual([
+    const held = reading.rows.filter(({ sheet }) => sheet === 'Positions');
+    expect(held.map(({ values }) => values.vehicle)).toEqual([
       'Sample Beach Co-Invest I',
       'Sample Beach Co-Invest I',
     ]);

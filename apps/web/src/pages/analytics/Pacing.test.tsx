@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
+import { exposureAgainstRanges } from '@pb/calc';
 import { pacingView } from '@pb/contracts';
 import { ANALYTICS_TABS } from '../../app/nav.js';
-import { MISSING } from '../../lib/format.js';
+import { labelOf, MISSING } from '../../lib/format.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import { renderWithQuery } from '../../test/render.js';
 import { PacingTab } from './PacingTab.js';
@@ -189,6 +190,81 @@ describe('the Pacing and targets tab (M17, decision 0033)', () => {
       'Every geography with a range is inside it.',
     );
     expect(screen.queryByText(/not shown to you/)).not.toBeInTheDocument();
+  });
+
+  it('gives a range no verdict that positions with no sector on record could change', async () => {
+    /** One cut as the API answers it: the rule's own lines, each with its label. */
+    const cut = (
+      dimension: 'sector' | 'geography',
+      amounts: Parameters<typeof exposureAgainstRanges>[0],
+      ranges: Parameters<typeof exposureAgainstRanges>[1],
+    ) => {
+      const { lines, outOfRange } = exposureAgainstRanges(amounts, ranges);
+      return {
+        dimension,
+        outOfRange,
+        unplaced: lines.find((line) => line.key === 'unknown')?.share ?? null,
+        lines: lines.map((line) => ({
+          ...line,
+          label: line.key === 'unknown' ? 'Not recorded' : labelOf(line.key),
+        })),
+      };
+    };
+    const show = async (dimensions: ReturnType<typeof cut>[]): Promise<void> => {
+      cleanup();
+      const { exposure } = pacingFixture();
+      mockApi({ [PACING]: ok(pacingFixture({ exposure: { ...exposure, dimensions } })) });
+      renderWithQuery(<PacingTab />);
+      await screen.findByText(/Actuals against plan/);
+    };
+    const unknown = { key: 'unknown', amount: '30000000.00', unplaced: true };
+    const ranges = {
+      'sector.software': { low: '0.1', high: '0.3' },
+      'sector.healthcare': { low: '0.05', high: '0.25' },
+      'sector.consumer': { low: null, high: '0.4' },
+    };
+    await show([
+      cut(
+        'sector',
+        [
+          unknown,
+          { key: 'sector.consumer', amount: '50000000.00' },
+          { key: 'sector.software', amount: '20000000.00' },
+        ],
+        ranges,
+      ),
+      cut('geography', [unknown, { key: 'geography.europe', amount: '30000000.00' }], {
+        'geography.europe': { low: '0.2', high: null },
+        'geography.other': { low: null, high: '0.1' },
+      }),
+    ]);
+    const table = screen.getByRole('table', { name: 'Sector against target ranges' });
+    const verdict = (label: string): string | undefined => cellsOf(rowOf(table, label)).at(-1);
+    expect(cellsOf(rowOf(table, 'Healthcare'))).toEqual([
+      '$0.0M',
+      '0.0%',
+      '5.0% to 25.0%',
+      'Not known',
+    ]);
+    // 20% of held NAV, and 50% with what has no sector on record; consumer is over its 40% as it is.
+    expect(verdict('Software')).toBe('Not known');
+    expect(verdict('Consumer')).toBe('Above range');
+    expect(screen.getByTestId('pacing-sector-outside')).toHaveTextContent(
+      '1 of 3 sectors with a range is outside it. For 2 of them it is not known: 30.0% of held NAV is in positions with no sector on record. Add their sector to see where each stands.',
+    );
+    expect(screen.getByTestId('pacing-geography-outside')).toHaveTextContent(
+      '1 of 2 geographies with a range is inside it. For 1 of them it is not known: 50.0% of held NAV is in positions with no geography on record. Add their geography to see where each stands.',
+    );
+
+    // A first book that names no sector at all: nothing is below a floor on its account.
+    await show([cut('sector', [unknown], ranges)]);
+    expect(screen.queryByText('Below range')).not.toBeInTheDocument();
+    expect(screen.getByTestId('pacing-sector-outside')).toHaveTextContent(
+      'It is not known which sectors are inside their range: 100.0% of held NAV is in positions with no sector on record. Add their sector to see where each stands.',
+    );
+    expect(screen.getByTestId('pacing-sector')).not.toHaveTextContent(
+      'Every share with a range is inside it',
+    );
   });
 
   it('tells every reader alike that the figures count only what that reader may read, and marks nothing as left out (SEC-5.3)', async () => {

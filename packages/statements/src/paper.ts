@@ -41,6 +41,8 @@ export interface Paper {
   sideways?: number[];
   /** Pages that are pictures with the words a machine recognized in them: a digit may be wrong. */
   recognized?: number[];
+  /** Pages with letters or digits that the file does not name. */
+  lost?: number[];
 }
 
 /** A gap wider than this many font sizes parts two cells; a space inside a sentence is about a quarter. */
@@ -57,12 +59,15 @@ export function paperOfPdf(pdf: PdfDocument): Paper {
   const blankPages: number[] = [];
   const sideways: number[] = [];
   const recognized: number[] = [];
+  const lost: number[] = [];
   for (const page of pdf.pages) {
     const drawn = groupRuns(page.runs);
     const read = linesOfPage(page, drawn);
     if (read.length === 0) blankPages.push(page.number);
     else if (page.recognized) recognized.push(page.number);
     if (drawn.some((line) => line.some(isAcrossAmount))) sideways.push(page.number);
+    if (read.some(({ cells }) => cells.some(({ text }) => text.includes(LOST))))
+      lost.push(page.number);
     lines.push(...read);
   }
   return {
@@ -71,6 +76,7 @@ export function paperOfPdf(pdf: PdfDocument): Paper {
     blankPages,
     ...(sideways.length > 0 ? { sideways } : {}),
     ...(recognized.length > 0 ? { recognized } : {}),
+    ...(lost.length > 0 ? { lost } : {}),
   };
 }
 
@@ -79,8 +85,46 @@ const isAcross = ({ turn }: PdfRun): boolean => turn !== undefined;
 const isAcrossAmount = (run: PdfRun): boolean =>
   isAcross(run) && run.text.split(' ').some(isStrongAmount);
 
+/** Holds the place of a word with letters or digits that the file does not name. */
+const LOST = '\uFFFD';
+/** A sign drawn on its own is no wider than this many font sizes, with the space behind it. */
+const SIGN_WIDTH = 1.2;
+
+const touches = (run: PdfRun, next: PdfRun | undefined): boolean =>
+  next !== undefined && next.x - (run.x + widthOf(run)) <= run.size * GAP_FRACTION;
+
+/**
+ * The runs of a page as they are read. A file may show letters without saying which they are, and
+ * a figure must not close up over them: "2,450,000" without its 4 is not 2,50,000. Bullets, ticks
+ * and arrows come from fonts of their own, one at a time, and are left out like other decoration.
+ */
+function readable(groups: readonly (readonly PdfRun[])[]): PdfRun[][] {
+  const lines = groups.map((runs) => runs.filter((run) => !isAcross(run)));
+  const text = lines.flatMap((runs) =>
+    runs.filter(
+      (run, at) =>
+        run.undecodable !== true ||
+        run.width > run.size * SIGN_WIDTH ||
+        (touches(run, runs[at + 1]) && runs[at + 1]?.font === run.font),
+    ),
+  );
+  if (text.every(({ undecodable }) => undecodable)) return lines.map(() => []);
+  const fonts = new Set(text.map(({ font }) => font));
+  const isFigured = (words: string | undefined): boolean => /\d/.test(words ?? '');
+  return lines.map((runs) =>
+    runs.flatMap((run, at): PdfRun[] => {
+      if (run.undecodable !== true) return [run];
+      const [before, next] = [runs[at - 1], runs[at + 1]];
+      const isGlued =
+        (touches(run, next) && isFigured(next?.text)) ||
+        (before !== undefined && touches(before, run) && isFigured(before.text));
+      return fonts.has(run.font) || isGlued ? [{ ...run, text: LOST }] : [];
+    }),
+  );
+}
+
 function linesOfPage(page: PdfPage, groups: readonly (readonly PdfRun[])[]): PaperLine[] {
-  const drawn = groups.map((runs) => runs.filter((run) => !run.undecodable && !isAcross(run)));
+  const drawn = readable(groups);
   const { marks, reach } = marksOf(drawn);
   const words = drawn.map((runs) =>
     wordsOf(
@@ -94,9 +138,11 @@ function linesOfPage(page: PdfPage, groups: readonly (readonly PdfRun[])[]): Pap
     const cells = cellsOf(
       line.flatMap((word) => withoutTouch(word, edges)),
       edges,
+      [words[index - 1], words[index + 1]].some((other) => isSetWith(line, other)),
     );
     if (first === undefined || cells.length === 0) return [];
-    const text = page.lines[index]?.text ?? cells.map((cell) => cell.text).join(' ');
+    const said = cells.map((cell) => cell.text).join(' ');
+    const text = said.includes(LOST) ? said : (page.lines[index]?.text ?? said);
     return [{ line: index + 1, text, cells, up: first.up, size: first.size }];
   });
   return withWrapped(lines).map(({ line, text, cells }) => ({
@@ -188,7 +234,7 @@ function isMiddle(own: readonly PaperCell[], over: PaperCell, under: PaperCell):
 }
 
 const ORDINAL = /^(?:st|nd|rd|th)$/i;
-const MARK = /^(?:\d{1,2}|[*†‡§#]{1,3}|[([]?[a-z][)\]]?|[([]\d{1,2}[)\]])$/i;
+const MARK = /^(?:\d{1,2}|[*†‡§#\uFFFD]{1,3}|[([]?[a-z][)\]]?|[([]\d{1,2}[)\]])$/i;
 /** Letters that say how large a figure is are never taken for marks. */
 const SCALE_LETTER = /^[kmbx]$/i;
 const isMark = (text: string): boolean =>
@@ -339,8 +385,16 @@ function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
     const last = words[words.length - 1];
     if (last !== undefined && growing) last.reach = end;
   }
-  return words;
+  return words.map((word) => (word.text.includes(LOST) ? lostWord(word) : word));
 }
+
+/** A word is lost as a whole: what is left of "2,450,000" without its 4 is no figure of the paper. */
+const lostWord = (word: Word): Word => ({
+  ...word,
+  text: LOST,
+  letters: [{ left: word.left, right: word.right }],
+  joints: [],
+});
 
 /** Words of one cell never overlap: a sheet prints a label too long for its cell under the figure beside it. */
 const LAP = 0.3;
@@ -457,12 +511,63 @@ function columnEnds(lines: readonly (readonly Word[])[]): ReadonlySet<number> {
   );
 }
 
-function cellsOf(words: readonly Word[], edges: ReadonlySet<number>): PaperCell[] {
+/** Small words that hold a sentence together: no heading and no label stands on one alone. */
+const JOINING: ReadonlySet<string> = new Set(
+  (
+    'a an and are as at be been by for from has have in is it its not of on or our that the ' +
+    'their this to was we were which will with you your'
+  ).split(' '),
+);
+/** The gaps of one line may differ by this many font sizes and be the same: letters are set closer in pairs. */
+const EVEN = 0.1;
+
+/**
+ * A letter set to both margins spreads the words of a line, each as far as the next, and in a narrow
+ * column that is wider than what parts two cells. The words that go on in a line so spread: it has
+ * a small word in it, or stands with a line that has one.
+ */
+function spreadWords(words: readonly Word[], isInText: boolean): ReadonlySet<Word> {
+  const gaps = words.map((word, at) => (word.left - (words[at - 1]?.reach ?? 0)) / word.size);
+  const spread = new Set<Word>();
+  let from = 0;
+  words.forEach((_, at) => {
+    const next = gaps[at + 1];
+    if (at > from && next !== undefined && Math.abs(next - (gaps[at] ?? 0)) <= EVEN) return;
+    const even = words.slice(from, at + 1);
+    const isText = isRunning(even) || (isInText && even.length === words.length);
+    if (even.length > 2 && isText) for (const word of even.slice(1)) spread.add(word);
+    if (at > from) from = at;
+  });
+  return spread;
+}
+
+const isRunning = (words: readonly Word[]): boolean => words.some(({ text }) => JOINING.has(text));
+
+/** Whether a line stands right over or under a line of text and fills the same width. */
+function isSetWith(line: readonly Word[], other: readonly Word[] = []): boolean {
+  const [first, last] = [line[0], line.at(-1)];
+  const [start, end] = [other[0], other.at(-1)];
+  if (first === undefined || last === undefined || start === undefined || end === undefined)
+    return false;
+  return (
+    isRunning(other) &&
+    Math.abs(first.left - start.left) <= 1 &&
+    Math.abs(last.right - end.right) <= 1 &&
+    Math.abs(first.up - start.up) <= first.size * LINE_PITCH
+  );
+}
+
+function cellsOf(
+  words: readonly Word[],
+  edges: ReadonlySet<number>,
+  isInText: boolean,
+): PaperCell[] {
   const cells: PaperCell[] = [];
   let open = false;
   let end = 0;
   const touching = closeHeadings(words, edges);
-  for (const word of words) {
+  const spread = spreadWords(words, isInText);
+  words.forEach((word, at) => {
     const gap = word.left - end;
     const edge = touching.has(word);
     end = word.reach;
@@ -475,10 +580,10 @@ function cellsOf(words: readonly Word[], edges: ReadonlySet<number>): PaperCell[
         !open ||
         index > 0 ||
         word.apart ||
-        gap > word.size * CELL_GAP ||
+        (gap > word.size * CELL_GAP && !spread.has(word)) ||
         edge ||
         typed ||
-        beginsColumn(last, piece.text);
+        beginsColumn(last, piece.text, words[at + 1]?.text ?? '');
       if (apart || last === undefined) cells.push({ ...piece });
       else {
         last.text += ` ${piece.text}`;
@@ -487,13 +592,22 @@ function cellsOf(words: readonly Word[], edges: ReadonlySet<number>): PaperCell[
       open = true;
     });
     if (!word.text.endsWith(pieces[pieces.length - 1]?.text ?? ' ')) open = false;
-  }
+  });
   return cells;
 }
 
+/** "$1,000,000 (2.5% of $40,000,000)": what goes on in words is said of the amount before it. */
+const isAside = (word: string, next: string): boolean =>
+  /^\([^)]*$/.test(word) && /^\p{Ll}/u.test(next);
+
 /** Two amounts with only a space between them are two columns set close, never one figure. */
-function beginsColumn(last: PaperCell | undefined, next: string): boolean {
-  return last !== undefined && isStrongAmount(last.text) && opensAmount(next, last.text);
+function beginsColumn(last: PaperCell | undefined, text: string, next: string): boolean {
+  return (
+    last !== undefined &&
+    isStrongAmount(last.text) &&
+    opensAmount(text, last.text) &&
+    !isAside(text, next)
+  );
 }
 
 /** A sheet's columns stand this far apart, and a cell fills its column but for a gap. */

@@ -23,7 +23,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Every active investment resolves Investment > Vehicle > Sponsor Fund > Sponsor; orphan count is 0 on the seed data or each orphan has an exception row.
 - Client look-through totals equal the vehicle totals for every vehicle whose ownership sums to 100% (test).
 - A near-miss name pair from the match-guard config is never linked automatically (test).
-- What is missing is worked out by the functions the figures use, never by a rule of its own: a book with one position of each gap gives every count and what each gap knows (API test). A position behind a wall is in no count and no gap of a reader outside it (API test). The workbook of the gaps changes nothing when it is added again as it was downloaded, and closes them once it is filled in (reader and API tests).
+- What is missing is worked out by the functions the figures use, never by a rule of its own: a book with one position of each gap gives every count and what each gap knows (API test). A book of thirteen investments and two funds with every mix of gaps agrees with a list made by hand, and the other way round no figure stays open on a page for want of a record that no gap names (API test). A position behind a wall is in no count and no gap of a reader outside it (API test). The workbook of the gaps changes nothing when it is added again as it was downloaded, and closes them once it is filled in (reader and API tests).
 - Each role reads exactly what its matrix allows: positive and negative tests per role (`docs/12`).
 
 ## M2. Data Intake, Validation and Integration
@@ -256,7 +256,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 
 ## M17. Commitments, Primary Program and Portfolio Construction
 **Features:** commitment record (target, hard cap, final size updates, close date, vehicle split); LP commitments to firm vehicles with closing number and ownership percentage after each close (equalization handled in M16); monthly new commitment report with approval; GP track record by vintage (read from the reported record of each fund, `mon.fund_report`, not from a table of its own: decision 0027); fund terms; pacing plan and exposure targets (config); advisory seats; market reference data on peer programs.
-**Prototype scope:** built so far for pacing and exposure targets (decision 0033): the "Pacing and targets" tab of Analytics, with commitments by fund vintage against the plan of each vehicle and held NAV by sector and geography against target ranges, both from `config/pacing.json` and `docs/08` section 14, and each line outside its plan or range flagged. It is actuals against plan, not a forecast.
+**Prototype scope:** built so far for pacing and exposure targets (decision 0033): the "Pacing and targets" tab of Analytics, with commitments by fund vintage against the plan of each vehicle and held NAV by sector and geography against target ranges, both from `config/pacing.json` and `docs/08` section 14, and each line outside its plan or range flagged; a range that positions with no sector or geography on record could change is said to be not known. It is actuals against plan, not a forecast.
 **Depends on:** M1. **AC:** pacing view flags targets out of range from config; a vehicle whose LP ownership percentages do not sum to 100% after final close appears on the exceptions list.
 
 ## M18. GP Coverage, Annual Meetings and Notes

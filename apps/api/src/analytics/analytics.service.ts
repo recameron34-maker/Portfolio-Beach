@@ -194,7 +194,7 @@ function exposures(
 }
 
 /** The bucket of the positions whose value in a cut nobody recorded. */
-const NOT_RECORDED = { key: 'unknown', label: 'Not recorded' } as const;
+export const NOT_RECORDED = { key: 'unknown', label: 'Not recorded' } as const;
 
 /** The bucket of a taxonomy code with its label; a code nobody recorded is its own bucket. */
 const taxonomyBucket =

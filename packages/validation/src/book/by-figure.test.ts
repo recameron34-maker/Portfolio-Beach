@@ -338,7 +338,7 @@ describe('figures by row, in the ways they come', () => {
     expect(skippedLines(sheetOf(reading))).toEqual([
       '2: It is the heading of the rows under it, and gives their company.',
       '5: It is the heading of the rows under it, and gives their company.',
-      '8: It is the heading of the rows under it, and gives their company.',
+      '8: It is a heading over the rows under it.',
       '9: It is a total of other rows, and is not compared with them here.',
     ]);
   });

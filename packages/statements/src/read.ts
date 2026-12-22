@@ -81,7 +81,7 @@ function accountsOf(
 function withPages(paper: Paper, reading: PaperReading, others: readonly string[]): PaperReading {
   const { kind, notes } = reading;
   if (kind === null) return { ...reading, notes: [...blankNotes(paper), ...notes] };
-  return withScans(paper, {
+  return withDoubts(paper, {
     ...reading,
     notes: [...blankNotes(paper), ...scanNotes(paper), ...others, ...notes],
   });
@@ -156,8 +156,8 @@ function unread(notes: readonly string[]): PaperReading {
   };
 }
 
-/** What a page has that was not read: a picture, or amounts turned another way than the rest. */
-export function blankNotes({ blankPages, sideways = [], lines }: Paper): string[] {
+/** What a page has that was not read: a picture, amounts turned another way than the rest, or signs nobody can tell. */
+export function blankNotes({ blankPages, sideways = [], lost = [], lines }: Paper): string[] {
   if (lines.length === 0) return [];
   return [
     ...ofPages(
@@ -169,6 +169,11 @@ export function blankNotes({ blankPages, sideways = [], lines }: Paper): string[
       sideways,
       'has amounts printed another way round than the rest of it, and they were not read. Look at them yourself.',
       'have amounts printed another way round than the rest of them, and they were not read. Look at them yourself.',
+    ),
+    ...ofPages(
+      lost,
+      'has letters or digits that the file does not name, and the words and figures they stand in were left out. Look at them yourself.',
+      'have letters or digits that the file does not name, and the words and figures they stand in were left out. Look at them yourself.',
     ),
   ];
 }
@@ -186,12 +191,21 @@ const scanNotes = ({ recognized = [] }: Paper): string[] =>
   );
 const RECOGNIZED =
   'The page is a picture, and a machine recognized its words: a digit may be wrong. Compare it with the page.';
+const LETTERS_LOST =
+  'The file does not say what some of the letters or digits on this page are, so the figure may be another one\u2019s. Compare it with the page.';
 
-/** Nothing on a scan is sure, whatever its label: the digits themselves are a machine's reading. */
-function withScans({ recognized = [] }: Paper, reading: PaperReading): PaperReading {
-  if (recognized.length === 0) return reading;
-  const look = (figure: ReadFigure): ReadFigure =>
-    figure.page !== null && recognized.includes(figure.page) ? doubted(figure, RECOGNIZED) : figure;
+/**
+ * Nothing on a scan is sure, whatever its label: the digits themselves are a machine's reading.
+ * Nor is it beside what cannot be read: the figure under our own name may be the one that is lost.
+ */
+function withDoubts({ recognized = [], lost = [] }: Paper, reading: PaperReading): PaperReading {
+  if (recognized.length + lost.length === 0) return reading;
+  const look = (figure: ReadFigure): ReadFigure => {
+    const { page } = figure;
+    if (page === null) return figure;
+    if (recognized.includes(page)) return doubted(figure, RECOGNIZED);
+    return lost.includes(page) ? doubted(figure, LETTERS_LOST) : figure;
+  };
   const { fund, investor, manager, company, figures, holdings } = reading;
   return {
     ...reading,

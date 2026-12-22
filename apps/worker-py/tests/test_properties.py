@@ -1,3 +1,4 @@
+import random
 from datetime import date, timedelta
 from decimal import Decimal, localcontext
 from fractions import Fraction
@@ -5,7 +6,7 @@ from itertools import pairwise
 from typing import Any, cast
 
 import pytest
-from hypothesis import assume, given, settings
+from hypothesis import assume, example, given, settings
 from hypothesis import strategies as st
 
 from calc_check import (
@@ -2671,7 +2672,11 @@ def pacing_commitments(draw: st.DrawFn) -> list[dict[str, Any]]:
 def exposure_lines(draw: st.DrawFn) -> list[dict[str, Any]]:
     amounts = draw(st.lists(st.one_of(st.none(), cents(0, 900_000_000)), max_size=9))
     return [
-        {"key": f"bucket.{n}", "amount": None if amount is None else str(amount)}
+        {
+            "key": f"bucket.{n}",
+            "amount": None if amount is None else str(amount),
+            "unplaced": draw(st.sampled_from([False, False, False, True])),
+        }
         for n, amount in enumerate(amounts)
     ]
 
@@ -2744,6 +2749,12 @@ def test_pacing_does_not_depend_on_the_order_it_is_given_in(
 
 
 @given(exposure_lines(), exposure_ranges(), st.randoms(use_true_random=False))
+# A ceiling of zero is a ceiling: all that is held there is above it.
+@example(
+    [{"key": "bucket.0", "amount": "0.01", "unplaced": False}],
+    {"bucket.0": {"low": "0", "high": "0"}},
+    random.Random(0),  # noqa: S311 (an order to shuffle by, not a secret)
+)
 def test_shares_of_one_base_sum_to_one_whatever_the_order(
     lines: list[dict[str, Any]], ranges: dict[str, dict[str, str | None]], rng: Any
 ) -> None:
@@ -2759,15 +2770,28 @@ def test_shares_of_one_base_sum_to_one_whatever_the_order(
         return
     # Each share is rounded half up to ten places, so each is at most half a place out.
     assert abs(sum(shares, Fraction(0)) - 1) <= Fraction(5, 10**11) * len(shares)
+    # A share is anything from none of what has no bucket on record to all of it, and a status
+    # says what holds from one end to the other.
+    apart = {line["key"] for line in lines if line["unplaced"]}
+    free = sum((Fraction(line["amount"] or 0) for line in lines if line["unplaced"]), Fraction(0))
+    whole = Fraction(answer["base"])
     outside = 0
     for line in answer["lines"]:
         if line["status"] is None:
+            assert line["reason"] is not None
             continue
-        share = Fraction(line["share"])
-        below = line["low"] is not None and share < Fraction(line["low"])
-        above = line["high"] is not None and share > Fraction(line["high"])
-        assert line["status"] == ("below" if below else "above" if above else "within")
-        outside += below or above
+        least = Fraction(line["share"])
+        most = least if line["key"] in apart else (Fraction(line["amount"]) + free) / whole
+        slack = Fraction(5, 10**11)
+        low = Fraction(line["low"] or 0)
+        high = Fraction(1) if line["high"] is None else Fraction(line["high"])
+        if line["status"] == "below":
+            assert most < low + slack
+        elif line["status"] == "above":
+            assert least > high
+        else:
+            assert low <= least and most <= high + slack
+        outside += line["status"] != "within"
     assert answer["outOfRange"] == outside
 
 

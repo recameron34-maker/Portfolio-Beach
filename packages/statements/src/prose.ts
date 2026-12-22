@@ -15,16 +15,19 @@ import { shortened } from './quotes.js';
 import type { Found } from './reading.js';
 import { NO_SECTION } from './tables.js';
 import type { Concept } from './vocabulary.js';
+import { joint } from './words.js';
 
 /*
  * What a letter says in sentences: its amounts, each with the words around it that `meaning.ts`
  * reads, and the day it says money moves.
  */
 
-/** Running text joined over its lines. */
+/** Running text joined over its lines, with a word that the end of a line parts put together again. */
 export interface Paragraph {
   page: number;
   text: string;
+  /** Where such words were parted, and what stands there on the page. */
+  parted: { at: number; by: string }[];
   /** Where the lines are that it was joined from. */
   first: number;
   last: number;
@@ -46,14 +49,26 @@ export function paragraphsOf(lines: readonly ReadLine[]): Paragraph[] {
       last.at === line.at - 1 &&
       before?.page === page &&
       !endsHere(last, line, edges.get(page) ?? 0);
+    const own = text.replace(/\s+/g, ' ');
     if (goesOn && before !== undefined) {
-      before.text = `${before.text} ${text}`;
+      const { upTo, by } = joint(before.text, own);
+      if (by !== '') before.parted.push({ at: upTo.length, by });
+      before.text = upTo + own;
       before.last = line.at;
-    } else out.push({ page, text, first: line.at, last: line.at });
+    } else out.push({ page, text: own, parted: [], first: line.at, last: line.at });
     last = line;
   }
-  return out.map((one) => ({ ...one, text: one.text.replace(/\s+/g, ' ') }));
+  return out;
 }
+
+/** A piece of a paragraph as its page has it: what is quoted is found again there. */
+export const printed = ({ text, parted }: Paragraph, from: number, end: number): string =>
+  parted
+    .filter(({ at }) => at > from && at < end)
+    .reduceRight(
+      (words, { at, by }) => words.slice(0, at - from) + by + words.slice(at - from),
+      text.slice(from, end),
+    );
 
 /** A line at the head of a letter: what it is about, whom it is to, when it was written. */
 const OPENS =
@@ -162,9 +177,11 @@ function clauseOf(
  * The words of a figure and as many behind it as say what it is, without the comma or the bracket
  * that parts them from the ones before, and never those that say where to pay.
  */
-function quoted(text: string, start: number, { from, end }: Place, until: number): string {
-  const words = text.slice(start, saysWhere(text.slice(end, until)) ? end : until);
-  return shortened(words.slice(pastBank(words, from - start)).replace(/^[\s,;:.)]+/, ''));
+function quoted(paragraph: Paragraph, start: number, { from, end }: Place, until: number): string {
+  const { text } = paragraph;
+  const last = saysWhere(text.slice(end, until)) ? end : until;
+  const first = start + pastBank(text.slice(start, last), from - start);
+  return shortened(printed(paragraph, first, last).replace(/^[\s,;:.)]+/, ''));
 }
 
 /** The amounts of a letter's sentences, as facts like those of its tables. */
@@ -175,7 +192,8 @@ export function proseFacts(
 ): Fact[] {
   const reader = { label, payment, investor: investor === null ? null : small(investor) };
   const facts: Fact[] = [];
-  for (const { text, page, first } of paragraphsOf(lines)) {
+  for (const paragraph of paragraphsOf(lines)) {
+    const { text, page, first } = paragraph;
     const said = amountsIn(text, datesIn(text, manner.order), manner);
     const [words, starts] = [small(text), startsOf(text)];
     let edge = 0;
@@ -198,7 +216,7 @@ export function proseFacts(
       const { concept } = read;
       given ||= concept === 'amount' && read.scope === 'ours';
       if (concept === null) return;
-      const quote = quoted(text, clause.start, one, clause.until(read.quoted));
+      const quote = quoted(paragraph, clause.start, one, clause.until(read.quoted));
       facts.push(
         factOf({ ...read, concept }, one.amount, {
           found: { page, quote },
@@ -287,7 +305,8 @@ export function dueInProse(
   lines: readonly ReadLine[],
   manner: Manner,
 ): { date: FoundDate; found: Found }[] {
-  return paragraphsOf(lines).flatMap(({ text, page }) => {
+  return paragraphsOf(lines).flatMap((paragraph) => {
+    const { text, page } = paragraph;
     const [words, starts, dates] = [small(text), startsOf(text), datesIn(text, manner.order)];
     let edge = 0;
     return dates.flatMap((date, index) => {
@@ -300,7 +319,7 @@ export function dueInProse(
       const behind = words.slice(date.end, Math.min(limit, dates[index + 1]?.from ?? limit));
       const more = leadsToDue(before) ? 0 : dueBehind(before, behind);
       if (more === null) return [];
-      return [{ date, found: { page, quote: quoted(text, start, date, date.end + more) } }];
+      return [{ date, found: { page, quote: quoted(paragraph, start, date, date.end + more) } }];
     });
   });
 }

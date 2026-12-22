@@ -7,6 +7,8 @@ import type { BookField, BookFieldType } from './kinds.js';
 import { fieldOfLabel } from './labels.js';
 import type { LineOver } from './line-over.js';
 import { canBePlanned, planOf } from './plan-words.js';
+import type { BookQuestion } from './questions.js';
+import { listed, spans } from './say.js';
 import { termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
 
@@ -38,6 +40,33 @@ export interface SectionInput {
   /** What a person said such headings name: a field, 'none', or null. */
   answer: string | null;
   context: TermLists;
+}
+
+/** A name alone over a group of rows, by its row from 1. */
+export interface NamedRow {
+  row: number;
+  text: string;
+}
+
+/** How many names a question quotes. */
+const NAMES_SAID = 3;
+/** The question about names over groups of rows that could be of anything, asked once for them all. */
+export function askNames(names: readonly NamedRow[]): {
+  question: BookQuestion;
+  label: string;
+  reason: string;
+} {
+  const quoted = listed(names.slice(0, NAMES_SAID).map(({ text }) => `"${text}"`));
+  const rows = spans(names.map(({ row }) => row));
+  const which =
+    names.length === 1
+      ? `Row ${rows} (${quoted}) stands`
+      : `Rows ${rows} (${quoted}${names.length > NAMES_SAID ? ' and more' : ''}) stand`;
+  return {
+    question: 'sections',
+    label: 'The headings over the rows name',
+    reason: `${which} over a group of rows, and nothing says what a name there is of.`,
+  };
 }
 
 /** How far the investments or the deals of a group are, which is said of them elsewhere. */

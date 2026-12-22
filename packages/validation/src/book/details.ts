@@ -1,10 +1,14 @@
+import type { BookFinding } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
+import { opensAlone } from './kinds.js';
 import type { BookReadRow } from './reading.js';
+import { say } from './say.js';
 
 /*
  * A sheet that lists investments with facts about them and no figure, beside the schedule that has
  * the figures (decision 0041, D7). Its facts are not records of their own: each fills the gaps of
- * the rows of the same investment, and the cell it came from is named with its sheet.
+ * the rows of the same investment, and the cell it came from is named with its sheet. An investment
+ * without a row in any schedule, as one that was sold years ago, is a row of its own (D8).
  */
 
 /** What tells an investment: its number, or its company and the vehicle that holds it. */
@@ -22,7 +26,27 @@ export interface Detail {
   row: BookReadRow;
 }
 
-const NO_FIGURES = 'No sheet of this file gives figures for this investment.';
+const has = ({ values }: BookReadRow, field: string): boolean => (values[field] ?? null) !== null;
+
+/** Whether a row says enough of an investment to open it without a figure, once its names are given. */
+const canOpen = (row: BookReadRow): boolean =>
+  opensAlone(
+    'holding',
+    (key) => has(row, key) || row.findings.some((f) => f.severity === 'error' && f.field === key),
+  );
+
+/** Of rows that are taken for their investment alone, since no figure is given for it. */
+export const WITHOUT_FIGURES = 'without_figures';
+export function withoutFigures(rows: number): BookFinding[] {
+  if (rows === 0) return [];
+  const each =
+    rows === 1 ? '1 row states no figure and is' : `${rows} rows state no figure and are each`;
+  const message = `${each} taken for the investment alone. What was paid in and what it is worth come from other rows, or later.`;
+  return [say(WITHOUT_FIGURES, 'note', message)];
+}
+
+const NO_FIGURES =
+  'No sheet of this file gives figures for this investment. With its vehicle and its investment date it goes in without them.';
 const UNCLEAR =
   'More than one row here could be of the figures for it, so none is used. Give its vehicle or its ID beside the figures.';
 
@@ -72,6 +96,23 @@ export class Details {
       if (this.met.has(row)) return [];
       return { row, reason: this.unclear.has(row) ? UNCLEAR : NO_FIGURES };
     });
+  }
+
+  /**
+   * The rows a sheet gives itself: of the investments that no schedule has figures for. In a file
+   * without any it is the list of the investments, and a row that says too little says so.
+   */
+  own(sheet: string, hasFigures: boolean): BookReadRow[] {
+    const rows = this.rowsOf(sheet);
+    if (!hasFigures) return rows.some(canOpen) ? rows : [];
+    return rows.filter(
+      (row) =>
+        !this.met.has(row) &&
+        !this.unclear.has(row) &&
+        has(row, 'company') &&
+        has(row, 'vehicle') &&
+        canOpen(row),
+    );
   }
 
   /** The rows of one sheet. */

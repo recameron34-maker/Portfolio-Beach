@@ -69,7 +69,7 @@ describe('the rows that close the gaps', () => {
     ]);
   });
 
-  it('ask on the row of an investment for the value it lacks too, since that row needs one', () => {
+  it('ask on the row of an investment for the value it lacks too, since that row has a place for it', () => {
     // Nothing else of the value is asked for: the two would be the same figure.
     expect(linesOf('value', 'entry_date')).toEqual([
       'holding MI-002: entryDate',

@@ -25,7 +25,7 @@ import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
 import type { MoneyNote } from './scale.js';
 import type { Name } from './vocabulary.js';
-import { goesOn, plainWords, unfinished } from './words.js';
+import { goesOn, plainWords, together, unfinished } from './words.js';
 
 /*
  * The tables of a paper, from nothing but where things stand. Figures that stand over one another
@@ -1000,7 +1000,7 @@ const isAside = (words: string, label: LabelReader): boolean =>
   words === '' || (label(words).name === null && !saysWhere(words));
 
 const textOf = (pieces: readonly { text: string }[]): string =>
-  pieces.map((piece) => piece.text).join(' ');
+  together(pieces.map((piece) => piece.text));
 
 /** Whether small words under a label belong to it, and do not start a list of its parts: "of which:". */
 const addsTo = (rest: string, text: string): boolean =>

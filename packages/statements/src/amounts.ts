@@ -484,7 +484,8 @@ export function opensAmount(word: string, before: string): boolean {
   if (joined !== null) return false;
   const sign = currencyAt(word, 0);
   const rest = word.slice(sign?.end ?? 0);
-  return sign !== null || isDigit(rest[0]) || /^[(.[]/.test(rest) || isDash(rest[0]);
+  const isWord = isLetter(rest[1]) && currencyAt(rest, 1) === null;
+  return sign !== null || isDigit(rest[0]) || (/^[(.[]/.test(rest) && !isWord) || isDash(rest[0]);
 }
 
 /**

@@ -204,7 +204,7 @@ export function RecordForm({
   onSubmit: () => void;
 }): ReactNode {
   const asked = record === null ? groupsAsked(kind, fixed) : [];
-  const needed = fieldsNeeded(kind, fixed, record);
+  const needed = fieldsNeeded(kind, fixed, record, typed);
   const form = useRef<HTMLFormElement>(null);
   // As it was when the form opened: a phone that is turned moves nobody out of the field they are in.
   const [onPhone] = useState(useNarrowScreen());

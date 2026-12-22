@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { feesOf, headingsOver, ownerIn, readHeading, scopeOf } from './headings.js';
+import { feesOf, headingsOver, nameIn, ownerIn, readHeading, scopeOf } from './headings.js';
 import type { Heading, Place, Placed } from './headings.js';
 import { labelReader } from './lines.js';
 import { ACCOUNT_WORDS, COMPANY_WORDS } from './vocabulary.js';
@@ -431,6 +431,28 @@ describe('readHeading', () => {
     'Sample Growth Fund',
   ])('takes the name "%s" for no plan and no growth', (text) => {
     expect(readHeading(text, label).basis).toBeNull();
+  });
+
+  it.each([
+    ['Total Fund (USD)', 'fund, in USD'],
+    ['Investor (EUR)', 'ours, in EUR'],
+    ['Your share in US$', 'ours, in USD'],
+    ['Limited Partners ($000)', 'partners, in thousands'],
+    ['USD, Total Fund', 'fund, in USD'],
+    ['Partnership, net (in millions)', 'fund, in millions, net'],
+    ['2026 (USD)', '2026, in USD'],
+    ['In EUR', 'in EUR'],
+  ])('reads "%s" for all it says beside its unit', (text, expected) => {
+    expect(brief(readHeading(text, label))).toBe(expected);
+  });
+
+  it('reads the name of an account beside the unit of its figures', () => {
+    const named = (text: string): string | null => nameIn(readHeading(text, label));
+    expect(named('Sample Beach Co-Invest I, L.P. (USD)')).toBe('Sample Beach Co-Invest I, L.P.');
+    expect(named('Sample Beach Co-Invest I in EUR')).toBe('Sample Beach Co-Invest I');
+    expect(named('Class A (USD)')).toBeNull();
+    expect(named('Amounts in USD')).toBeNull();
+    expect(named('(in thousands)')).toBeNull();
   });
 
   it('leaves a change that is a figure of the statement alone', () => {
