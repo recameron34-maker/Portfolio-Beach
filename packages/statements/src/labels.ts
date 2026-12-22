@@ -2,7 +2,7 @@ import type { IsoDate } from '@pb/calc';
 import { CURRENCY_CODES } from './amounts.js';
 import { datesIn, periodIn, placesOf, withoutDates } from './dates.js';
 import type { DayOrder } from './dates.js';
-import { moneyNote } from './scale.js';
+import { withoutNote } from './scale.js';
 import type { MoneyNote } from './scale.js';
 import type { Concept, Name, Vocabulary } from './vocabulary.js';
 import { plainWords } from './words.js';
@@ -221,6 +221,9 @@ say({ when: 'to_date' }, [
   'since commencement',
   'since commencement of operations',
   'si',
+  'so far',
+  'total so far',
+  'until now',
 ]);
 say({ when: 'ltm' }, [
   'ltm',
@@ -366,9 +369,17 @@ say(
     'current capital call',
     'current distribution',
     'current drawdown',
+    ...['with', 'by', 'under', 'in'].flatMap((word) =>
+      ['this call', 'this capital call', 'this notice', 'this distribution'].map(
+        (event) => `${word} ${event}`,
+      ),
+    ),
+    'hereby',
   ],
   'after',
 );
+say({ call: 'this' }, ['now']);
+say({ call: 'before' }, ['already'], 'before');
 say({ percent: true }, ['%', 'percent', 'in %'], 'after');
 say(
   { carry: 'net' },
@@ -675,8 +686,7 @@ const TO_A_DAY = /\b(?:by|on or (?:before|about|around)|(?:no|not) later than)[ 
 
 /** A label taken apart: its name, and what its other words say about it. */
 export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder | null): Label {
-  const note = moneyNote(text);
-  const plain = note === null ? text : `${text.slice(0, note.from)} ${text.slice(note.end)}`;
+  const { rest: plain, note } = withoutNote(text);
   const dates = datesIn(plain, order);
   const period = dates.length === 0 ? null : periodIn(plain, order);
   const places = placesOf(dates, period).map(({ from, end }) => {

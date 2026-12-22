@@ -195,8 +195,11 @@ function movedBy(
   const impact =
     totalOf(stated, 'impact') ?? (payment ? null : totalOf(stated, 'inside_commitment'));
   const effect = sizeOf(impact);
-  if (impact !== null && effect !== null)
-    return { value: effect, facts: [impact], words: payment ? 'given back' : 'taken off it' };
+  const called = payment ? null : sizeOf(amount);
+  if (impact !== null && effect !== null) {
+    const words = payment ? 'given back' : called?.eq(effect) === true ? 'called' : 'taken off it';
+    return { value: effect, facts: [impact], words };
+  }
   if (again.facts.length > 0 && again.value === null) return null;
   const back = again.value ?? ZERO;
   if (payment) {
@@ -209,7 +212,6 @@ function movedBy(
       words: back.isZero() && !taken.isZero() ? 'called' : words,
     };
   }
-  const called = sizeOf(amount);
   if (amount === null || called === null) return null;
   const outside = totalOf(stated, 'outside_commitment');
   const beside = sizeOf(outside);

@@ -2,7 +2,7 @@ import { ZERO } from '@pb/calc';
 import { roomFor, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { groupedBy } from './groups.js';
-import { isPart } from './headings.js';
+import { isPart, wordsOver } from './headings.js';
 
 /*
  * One account held in parts: "Class A | Class B | Total" over its columns or down its rows, or a
@@ -18,7 +18,7 @@ interface Way {
 }
 const WAYS: readonly Way[] = [
   {
-    name: ({ across, heading }) => (across ? null : heading.text),
+    name: ({ across, heading }) => (across ? null : wordsOver(heading)),
     total: ({ across, heading }) => !across && heading.total,
     line: ({ row }) => row,
   },

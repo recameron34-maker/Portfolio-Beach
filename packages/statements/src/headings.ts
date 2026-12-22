@@ -2,6 +2,7 @@ import type { IsoDate } from '@pb/calc';
 import { datesIn } from './dates.js';
 import type { LabelReader } from './lines.js';
 import type { Label, When } from './labels.js';
+import { moneyNote, withoutNote } from './scale.js';
 import type { MoneyNote } from './scale.js';
 import type { Name } from './vocabulary.js';
 import { plainWords, withPlainQuotes } from './words.js';
@@ -39,14 +40,14 @@ export interface Heading {
   note: MoneyNote | null;
   percent: boolean;
   total: boolean;
-  /** The column holds something else than what was: a budget, a change, the day of the investment. */
+  /** The column holds something else than what was: a budget, a change, the day of the investment, a rate per unit. */
   basis: Basis | null;
   /** Returns before the fund's fees and carried interest, or after them: "Gross | Net". */
   fees: Fees | null;
   /** The name on the other side of the figure, where either may be its own. */
   rival: string | null;
 }
-export type Basis = 'plan' | 'change' | 'entry';
+export type Basis = 'plan' | 'change' | 'entry' | 'rate';
 export type Fees = 'net' | 'gross';
 
 export const NO_HEADING: Heading = {
@@ -204,6 +205,10 @@ const BASES: readonly (readonly [RegExp, Basis])[] = [
     /^(?:at|on) (?:clos(?:ing|e)|investment|entry|acquisition)\b|^(?:entry|acquisition)$/gi,
     'entry',
   ],
+  [
+    /\bper (?:(?:lp|limited partner(?:ship)?|class [a-z]|fund|partnership|common|ordinary) )?(?:unit|share|interest)\b/gi,
+    'rate',
+  ],
 ];
 const ACTUAL = /\bactuals?\b/gi;
 /** "2025A", "Q2-26E": a letter behind the year says whether it was or is hoped for. */
@@ -257,7 +262,38 @@ const REMARK =
   /^(?:(?:vs\.?|versus|up|down|from|against|of) )?(?:[~+\-\u2212(]{0,2}(?!100%)\d[\d.,]*(?:%|x\b)|\+[$\u20ac\u00a3]?\d[\d.,]*)\)? ?[^\s)]/i;
 export const isRemark = (text: string): boolean => REMARK.test(text);
 
+/** A currency alone, with its scale or without: "USD", "US$ m", "\u20ac'000". */
+const UNIT = /^(?:[A-Z]{3}|[A-Z]{0,2}[$\u20ac\u00a3])(?: ?(?:'?000'?s?|[Mm]{1,2}|mn|bn|k))?$/;
+const tidy = (text: string): string =>
+  text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[,:] ?/, '')
+    .replace(/ ?[,:]$/, '');
+
+/** What a heading says and the unit beside it: "Total Fund (USD)", "Investor, US$", "\u20ac m Investor". */
+function unitIn(text: string): { rest: string; note: MoneyNote | null } {
+  const { rest, note } = withoutNote(text);
+  if (note !== null) return { rest: tidy(rest), note };
+  const words = text.trim().split(/\s+/);
+  for (const count of [2, 1])
+    for (const [unit, others] of [
+      [words.slice(-count), words.slice(0, -count)],
+      [words.slice(0, count), words.slice(count)],
+    ] as const) {
+      const printed = tidy(unit.join(' '));
+      const own = others.length > 0 && UNIT.test(printed) ? moneyNote(printed) : null;
+      if (own !== null) return { rest: tidy(others.join(' ')), note: own };
+    }
+  return { rest: text, note };
+}
+
 export function readHeading(text: string, label: LabelReader): Heading {
+  const { rest, note } = unitIn(text);
+  return note === null ? readSaid(text, label) : { ...readSaid(rest, label), text, note };
+}
+
+function readSaid(text: string, label: LabelReader): Heading {
   if (isRemark(text)) return { ...NO_HEADING, text };
   const whole = readWords(text, label);
   if (whole.name !== null) return whole;
@@ -596,10 +632,13 @@ const NOBODY = new Set(
   ).split(' '),
 );
 
+/** All that stands over a column but the unit of its figures. */
+export const wordsOver = ({ text }: Heading): string => unitIn(text).rest.trim();
+
 /** The name over a column that says nothing else: "Sample Beach Co-Invest I". */
 export function nameIn(heading: Heading): string | null {
-  const text = heading.text.trim();
-  if (kindsOf(heading).length > 0) return null;
+  if (kindsOf(heading).some((kind) => kind !== 'note')) return null;
+  const text = wordsOver(heading);
   const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
   if (words.length === 0 || words.every((word) => NOBODY.has(word))) return null;
   return isPart(text) ? null : text;

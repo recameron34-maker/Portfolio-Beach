@@ -193,6 +193,16 @@ const COMMITMENT = {
     'remaining uncalled',
     'remaining to be called',
     'remaining to be drawn',
+    'remaining to call',
+    'remaining to draw',
+    'left to be called',
+    'left to be drawn',
+    'left to call',
+    'left to draw',
+    'still to be called',
+    'still to be drawn',
+    'balance to be called',
+    'balance to be drawn',
     'undrawn commitment',
     'undrawn capital commitment',
     'undrawn capital',
@@ -1370,7 +1380,15 @@ const repaid = (debts: readonly string[]): string[] =>
     `pay down ${debt}`,
   ]);
 
+/** What an investor of a later closing pays for the time before it: "Catch-up management fees". */
+const caughtUp = (names: readonly string[]): string[] =>
+  ['catch-up', 'true-up', 'equalization'].flatMap((word) =>
+    names.flatMap((name) => [`${word} ${name}`, `${word} contributions for ${name}`]),
+  );
+
 const CALL = {
+  /** Under what was committed and what was called of it. */
+  unfunded: ['remaining', 'remaining balance', 'balance remaining'],
   /** Before what is taken off: a step on the way to the amount, and never the amount. */
   gross: [
     'gross capital call',
@@ -1495,6 +1513,7 @@ const CALL = {
     'investment funding',
     'funding of investments',
     'acquisition costs',
+    ...caughtUp(['investments']),
   ],
   management_fees: [
     'management fees',
@@ -1511,6 +1530,7 @@ const CALL = {
     'advisory fees',
     'priority profit share',
     'general partner share',
+    ...caughtUp(['management fees']),
   ],
   partnership_expenses: [
     'partnership expenses',
@@ -1536,6 +1556,7 @@ const CALL = {
     'legal and audit fees',
     'administrative expenses',
     'general and administrative expenses',
+    ...caughtUp(['partnership expenses', 'fund expenses', 'expenses']),
   ],
   fees_and_expenses: [
     'fees and expenses',
