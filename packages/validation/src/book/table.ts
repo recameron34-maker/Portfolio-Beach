@@ -11,6 +11,7 @@ import {
   readHeading,
 } from './headings.js';
 import type { Heading } from './headings.js';
+import { isActual, isPlanned } from './plan-words.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { numberParts } from './values.js';
 
@@ -54,6 +55,8 @@ export interface GridTable {
   end: number;
   /** Rows that repeat the headings, zero-based. */
   repeats: ReadonlySet<number>;
+  /** One word by itself is all its headings, and can as well be a line over some rows: "Leverage". */
+  isLonely?: true;
   /** Where its rows and cells stand on the sheet, for a table put together from one laid out another way. */
   origin?: Origin | undefined;
 }
@@ -731,9 +734,10 @@ const hasDaysOf = ({ cells: upper }: RowLook, { cells: lower }: RowLook): boolea
  */
 function isOverRows({ columns }: Header, { cells: [only, another] }: RowLook): boolean {
   if (only === undefined || another !== undefined) return false;
-  const { flags, unit, currency } = only.heading;
+  const { text, flags, unit, currency } = only.heading;
   const isFirst = only.column <= (columns[0]?.column ?? 0);
-  return isFirst && flags.size > 0 && (unit ?? currency) === null;
+  const saysWhich = flags.size > 0 || isPlanned(text) || isActual(text);
+  return isFirst && saysWhich && (unit ?? currency) === null;
 }
 
 /** The headings that stand on or around one row, at their fullest. */
@@ -881,22 +885,33 @@ function repeatsFirst(sheet: Sheet, row: number, header: Header | undefined): bo
 
 /** The rows looked through for a list whose one heading is all there is to go by. */
 const ROWS_OF_A_LIST_HEAD = 30;
+/** How many lines can stand between the title of such a list and its heading: a day, a count. */
+const LINES_UNDER_A_TITLE = 3;
 
 /** The heading of a list of one known column ("Client name"), past the list's own title. */
 function lonelyHeader(sheet: Sheet): Header | null {
   let header: Header | null = null;
+  let under = 0;
   const count = Math.min(sheet.grid.rows.length, ROWS_OF_A_LIST_HEAD);
-  for (let row = 0; row < count; row += 1) {
+  for (let row = 0; row < count && under <= LINES_UNDER_A_TITLE; row += 1) {
     if (sheet.filled(row).length === 0) continue;
     const look = sheet.look(row);
     const known = look?.cells.some((cell) => cell.known === 'certain') === true;
-    if (look === null || !known || isFacts(look, sheet.row(row))) {
-      if (header !== null) return header;
-      continue;
-    }
-    header = headerAt(sheet, row, look);
+    if (look !== null && known && !isFacts(look, sheet.row(row))) {
+      header = headerAt(sheet, row, look);
+      under = 0;
+    } else if (header !== null) under += 1;
   }
-  return null;
+  return under > 0 ? header : null;
+}
+
+/** Whether the one word of such a heading stands over a label that has a figure beside it. */
+function isOverLabels(sheet: Sheet, { bottom, columns: [only, another] }: Header): boolean {
+  if (only === undefined || another !== undefined) return false;
+  let row = bottom + 1;
+  while (row < sheet.grid.rows.length && sheet.filled(row).length === 0) row += 1;
+  const cells = sheet.row(row);
+  return cells[only.column]?.kind === 'text' && cells.some(isFigure);
 }
 
 /** Whether two rows of headings are the same, with what is said of all under them. */
@@ -989,11 +1004,12 @@ function tableOf(
 /** The tables of a sheet, top to bottom; none when no row of headings is found on it. */
 export function tablesOf(grid: BookGrid): GridTable[] {
   const sheet = new Sheet(grid);
-  let headers = headersOf(sheet);
+  const headers = headersOf(sheet);
   if (headers.length === 0) {
     const lonely = lonelyHeader(sheet);
     if (lonely === null) return [];
-    headers = [lonely];
+    const table = tableOf(sheet, lonely, 0, grid.rows.length, new Set());
+    return [isOverLabels(sheet, lonely) ? { ...table, isLonely: true } : table];
   }
   const tables: { header: Header; top: number; repeats: Set<number> }[] = [];
   for (const header of headers) {

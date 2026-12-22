@@ -320,6 +320,49 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  describe('in the title of a notice', () => {
+    const FUND = 'Example Growth Partners III, L.P.';
+    const OURS = 'Sample Beach Co-Invest I, L.P.';
+    /** The fund and the investor of a notice whose letterhead is the fund's own. */
+    const titled = async (...lines: string[]): Promise<string[]> =>
+      (
+        await names((p) => {
+          for (const line of lines) p.text(line);
+          p.stops([left(72), right(500)]);
+          p.row('Amount due', '$1,000,000');
+        }, 'capital_call')
+      ).map((name) => name.split(' (')[0] ?? '');
+
+    it('takes whom a notice is to for the investor, and not for the fund', async () => {
+      for (const lead of ['', 'Re: '])
+        expect(await titled(FUND, `${lead}Capital Call Notice No. 7 to ${OURS}`)).toEqual([
+          `fund: ${FUND}`,
+          `investor: ${OURS}`,
+        ]);
+    });
+
+    it('leaves the number of a notice out of the name behind it', async () => {
+      for (const title of [
+        `Capital Call Notice No. 7 - ${FUND}`,
+        `Capital Call Notice No. 7 of ${FUND}`,
+        `Drawdown Notice 7 in ${FUND}`,
+        `Capital Call Notice to the Limited Partners of ${FUND}`,
+      ])
+        expect(await titled(title, `To: ${OURS}`)).toEqual([`fund: ${FUND}`, `investor: ${OURS}`]);
+    });
+
+    it('is not sure whether a notice "for" somebody names the fund or the investor', async () => {
+      expect(await titled(`Capital Call Notice No. 7 for ${FUND}`, `To: ${OURS}`)).toEqual([
+        `fund: ${FUND}`,
+        `investor: ${OURS}`,
+      ]);
+      expect(await titled(FUND, `Capital Call Notice No. 7 for ${OURS}`)).toEqual([
+        `fund?: ${FUND}`,
+        `investor?: ${OURS}`,
+      ]);
+    });
+  });
+
   it('takes the name over our own column for the investor', async () => {
     expect(
       await names((p) => {

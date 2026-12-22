@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   codesOf,
   columnLines,
+  drawnSheet,
   gridOf,
   readSheets,
   rowLines,
@@ -422,6 +423,73 @@ describe('figures by row, in the ways they come', () => {
     expect(reading.rows.map(({ row }) => row)).toEqual([2, 3]);
     expect(skippedLines(sheetOf(reading))).toEqual([
       '4: It gives a value at a date, which is no cash flow.',
+    ]);
+  });
+});
+
+describe('one word alone over some of the figures', () => {
+  const OVER = ['Trial Cedar Holdings', 'USD in thousands'];
+  const ONE = ['Revenue LTM | 100000', 'EBITDA LTM | 20000', 'Net debt | 40000'];
+  const read = (lines: string[]): BookFileReading =>
+    readSheets(drawnSheet('Figures', `\n${lines.join('\n')}\n`));
+  const FIGURES =
+    'periodEnd 2026-09-30 B3, revenueLtm 100000000.00 B4, ebitdaLtm 20000000.00 B5, netDebt 40000000.00';
+
+  // Each is the heading of a column on some other sheet.
+  it.each(['Leverage', 'Valuation', 'Cash flow', 'Margins', 'Growth', 'Company', 'Investment'])(
+    'does not head the sheet, wherever it stands: "%s"',
+    (word) => {
+      const [revenue = '', ebitda = '', debt = ''] = ONE;
+      const inside = read([...OVER, ' | Q3 2026', revenue, ebitda, word, debt]);
+      expect(rowLines(inside)).toEqual([
+        `4 quarter: ${FIGURES} B7, company Trial Cedar Holdings, currency USD`,
+      ]);
+      expect(skippedLines(sheetOf(inside)).slice(-1)).toEqual([
+        '6: It is a heading over the rows under it.',
+      ]);
+
+      const first = read([...OVER, ' | Q3 2026', word, ...ONE]);
+      expect(first.rows.map(({ values }) => [values.company, values.netDebt])).toEqual([
+        ['Trial Cedar Holdings', '40000000.00'],
+      ]);
+
+      // Without a heading over the amounts, the day stands in the title.
+      const [name = '', unit = ''] = OVER;
+      const plain = read([name, `${unit}, September 30, 2026`, revenue, ebitda, word, debt]);
+      expect(plain.rows.map(({ values }) => [values.company, values.periodEnd])).toEqual([
+        ['Trial Cedar Holdings', '2026-09-30'],
+      ]);
+      expect(plain.rows[0]?.values).toMatchObject({ netDebt: '40000000.00' });
+    },
+  );
+
+  it('is of the figures under it alone, and of no company, beside two dates too', () => {
+    const reading = read([
+      ...OVER,
+      ' | Q3 2026 | Q2 2026',
+      'Company',
+      'Revenue LTM | 100000 | 95000',
+      'Leverage',
+      'Net debt | 40000 | 41000',
+    ]);
+    expect(reading.rows.map(({ values }) => [values.company, values.netDebt])).toEqual([
+      ['Trial Cedar Holdings', '40000000.00'],
+      ['Trial Cedar Holdings', '41000000.00'],
+    ]);
+  });
+
+  it('still heads a list of names, with a line of facts over it', () => {
+    const reading = read([
+      'Clients',
+      'Number of clients | 2',
+      '',
+      'Client name',
+      'Sample One',
+      'Sample Two',
+    ]);
+    expect(rowLines(reading)).toEqual([
+      '5 client: client Sample One A5',
+      '6 client: client Sample Two A6',
     ]);
   });
 });

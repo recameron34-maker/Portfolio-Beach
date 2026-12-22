@@ -71,23 +71,52 @@ const PROSE_CHARACTERS = 90;
 const PROSE_WORDS = 12;
 
 export function readLines(paper: Paper, manner: Manner, label: LabelReader): ReadLine[] {
-  const lines: ReadLine[] = [];
-  paper.lines.forEach((line, at) => {
+  const lines = paper.lines.map((line, at): ReadLine => {
     const pieces = placed(line.text, piecesOf(line.cells, manner, label));
-    const [only, second] = pieces;
-    // "To fund a new investment, a follow-on investment and ...": a sentence, though it names a part.
-    const tells =
-      second === undefined &&
-      only !== undefined &&
-      only.text.length >= PROSE_CHARACTERS &&
-      label(only.text).about !== null;
-    const prose =
-      tells ||
-      pieces.some((piece) => piece.amount === null && isProse(piece.text, label)) ||
-      goesOn(lines[at - 1], line);
-    lines.push({ at, line, pieces, prose, figures: !prose && carriesFigures(pieces, label) });
+    return { at, line, pieces, prose: isRunning(pieces, label), figures: false };
   });
+  for (const lot of passagesIn(lines))
+    if (isSentence(lot)) for (const line of lot) line.prose = true;
+  for (const line of lines) line.figures = !line.prose && carriesFigures(line.pieces, label);
   return lines;
+}
+
+/** Whether a line is running text by its own words. */
+function isRunning(pieces: readonly Piece[], label: LabelReader): boolean {
+  const [only, second] = pieces;
+  // "To fund a new investment, a follow-on investment and ...": a sentence, though it names a part.
+  const tells =
+    second === undefined &&
+    only !== undefined &&
+    only.text.length >= PROSE_CHARACTERS &&
+    label(only.text).about !== null;
+  return tells || pieces.some(({ amount, text }) => amount === null && isProse(text, label));
+}
+
+/** The lines of a paper, those together whose words go on from one to the next. */
+function passagesIn(lines: readonly ReadLine[]): ReadLine[][] {
+  const out: ReadLine[][] = [];
+  for (const line of lines) {
+    const lot = out.at(-1);
+    const above = lot?.at(-1);
+    if (lot !== undefined && above !== undefined && goesOn(above, line)) lot.push(line);
+    else out.push([line]);
+  }
+  return out;
+}
+
+/** Words that make a sentence, which the label of a figure hardly ever has. */
+const SENTENCE =
+  /\b(?:is|are|was|were|will|shall|has|have|had|you|we|please|comprises|consists|represents|equals)\b/i;
+const FULL_STOP = /(?:\p{Ll}{4}|[\d)%])\.$/u;
+/** Whether lines that go on in one another are running text: one of them is, or together they make a sentence. */
+function isSentence(lines: readonly ReadLine[]): boolean {
+  if (lines.some(({ prose }) => prose)) return true;
+  const texts = lines.map(({ line }) => line.text);
+  return (
+    texts.length > 1 &&
+    (texts.some((text) => SENTENCE.test(text)) || FULL_STOP.test(texts.at(-1) ?? ''))
+  );
 }
 
 /** The end of a line whose sentence goes on in the next one. */
@@ -102,15 +131,21 @@ export const runsOn = (text: string, next: string): boolean =>
   OPEN.test(text) || (DAY_ALONE.test(text) && MONTH_FIRST.test(next));
 /** How far the lines of one paragraph may start apart: the first one may be set in. */
 const SET_IN = 40;
+/** "($1,650,000), management fees" and "$1,000,000 is your share": a figure that words follow. */
+const FIGURE_FIRST = /^[("]?\W?[\d.,]+\)?,? \p{Ll}/u;
+/** "Your unfunded commitment: $12,500,000": a label with its figure, complete in itself. */
+const FIELD = /: ?\S{0,5}[\d.,]+\)?$/;
 
-/** Whether a line only ends the sentence of the running text over it: "below shows the amount called." */
-function goesOn(above: ReadLine | undefined, { page, cells, text }: PaperLine): boolean {
+/** Whether a line of words goes on in the next: "in the amount of" over "$1,000,000 by October 15". */
+function goesOn(above: ReadLine, { line: { page, cells, text } }: ReadLine): boolean {
   const [first, second] = cells;
-  if (above?.prose !== true || above.line.page !== page || first === undefined) return false;
-  const left = above.pieces[0]?.left ?? first.left;
-  if (second !== undefined || Math.abs(first.left - left) > SET_IN) return false;
-  if (/[.:;!?]["\u201d)]?$/.test(above.line.text)) return false;
-  return /^["\u201c(]?\p{Ll}/u.test(text) || runsOn(above.line.text, text);
+  const [start, more] = above.line.cells;
+  if (first === undefined || second !== undefined || above.line.page !== page) return false;
+  if (start === undefined || (more !== undefined && !above.prose)) return false;
+  if (Math.abs(first.left - start.left) > SET_IN) return false;
+  if (/[.:;!?]["\u201d)]?$/.test(above.line.text) || FIELD.test(above.line.text)) return false;
+  const begins = /^["\u201c(]?\p{Ll}/u.test(text);
+  return begins || FIGURE_FIRST.test(text) || runsOn(above.line.text, text);
 }
 
 /** Whether pieces hold a figure. Years alone are the heading of a table, unless a known label is beside them. */
@@ -139,7 +174,7 @@ function placed(text: string, pieces: readonly Bare[]): Piece[] {
 
 /** "... 2026. Your share of": one sentence ends on the line and another begins, which no label does. */
 const NEXT_SENTENCE =
-  /\b(?!(?:incl|excl|approx|resp|misc)\.)(?:\p{Ll}{3,}|\d{4})\. \p{Lu}\p{Ll}* (?:\S+ ){3}/u;
+  /\b(?!(?:incl|excl|approx|resp|misc)\.)(?:\p{Ll}{3,}|\d[\d.,]{2,}\d)\. \p{Lu}\p{Ll}* (?:\S+ ){3}/u;
 
 /** "$120,229.00 is for management fees, $29,021.00 is for": what is said of a figure is a sentence. */
 const SAID_OF_IT = /\d (?:is|are|was|were|will be) \p{Ll}/u;

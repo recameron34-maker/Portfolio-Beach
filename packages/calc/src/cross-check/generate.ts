@@ -2378,12 +2378,62 @@ function run(seed: number, perKind: number): Case[] {
         ]),
       };
     };
+    /**
+     * A statement that nothing was paid in, and what comes around and after it: a value of its own
+     * day or a later one, a first call or a first receipt, and another statement that knows of money
+     * received and is silent on what was paid in, or one that says what was. Chance alone hardly
+     * ever leaves a record empty up to such a statement.
+     */
+    const statedBeforeAnyCall = (): Omit<PositionOnDateInput, 'asOf'> => {
+      const began = addDays(quarterEnd, pick([0, -92, -183]));
+      const since = (kind: FlowKind, share: number): TypedCashFlow[] =>
+        rnd() < share
+          ? [flowOf(addDays(began, int(-20, 200)), kind, amount(1_000_000, 9_000_000))]
+          : [];
+      const said = (
+        days: number,
+        paidIn: string | null,
+        distributions: string | null,
+      ): StatedTotals => ({
+        asOf: addDays(began, days),
+        source: pick(STATEMENT_SOURCES),
+        paidIn,
+        cost: null,
+        distributions,
+        recallable: null,
+        unfunded: rnd() < 0.5 ? null : amount(1_000_000, 30_000_000),
+      });
+      return {
+        isActive: rnd() < 0.9,
+        flows: shuffled([
+          ...since('contribution', 0.6),
+          ...since('distribution', 0.3),
+          ...since('fee', 0.2),
+        ]),
+        marks: [began, addDays(began, int(1, 91)), quarterEnd]
+          .filter(() => rnd() < 0.5)
+          .map((periodEnd) => ({
+            periodEnd,
+            state: 'Locked',
+            fairValue: rnd() < 0.1 ? '0.00' : amount(1_000_000, 9_000_000),
+          })),
+        statements: shuffled([
+          said(0, '0.00', pick(['0.00', '0.00', null])),
+          ...(rnd() < 0.4 ? [said(int(1, 150), null, amount(100_000, 3_000_000))] : []),
+          ...(rnd() < 0.2 ? [said(int(60, 250), amount(1_000_000, 9_000_000), '0.00')] : []),
+        ]),
+      };
+    };
     const positions: Record<string, Omit<PositionOnDateInput, 'asOf'>> = {};
     const names = Array.from({ length: int(1, 4) }, (_, n) => `p${n + 1}`);
     for (const name of names) {
       const drawn = rnd();
       if (drawn < 0.72) {
         positions[name] = drawn < 0.42 ? statedEachQuarter() : statedAfterTheValue();
+        continue;
+      }
+      if (drawn < 0.86) {
+        positions[name] = statedBeforeAnyCall();
         continue;
       }
       const position = positionAround(quarterEnd);

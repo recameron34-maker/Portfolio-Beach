@@ -97,11 +97,12 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
   const names = namesOf({ sheet: sheet(), strips: stripsOf(sheet()), title, kind, bank });
   const ofAll = OF_ALL.test(title?.text ?? '');
   const draft = draftFor(kind, sheets, names);
+  if (TAKEN_BACK.test(title?.text ?? '')) doubt(draft, Object.keys(draft.figures), IS_TAKEN_BACK);
   if (kind === 'capital_account' && !names.investor.sure && (ofAll || title === null))
     doubt(draft, amountsIn(draft), ofAll ? OF_ALL_PARTNERS : UNTITLED);
   doubtScale(draft, kind);
   doubtFullAmounts(draft, kind, sheet().facts);
-  const { currency, notes } = currencyOf(draft, sheet().facts);
+  const { currency, notes } = currencyOf(draft, [...sheet().facts, ...draft.said]);
   return {
     kind,
     evidence,
@@ -119,6 +120,10 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
   };
 }
 
+/** "Cancellation of Capital Call Notice No. 7". */
+const TAKEN_BACK =
+  /\b(?:cancel(?:s|l?ed|l?ing|lation)?|void(?:ed)?|withdraw(?:n|al)|resci(?:nded|ssion)|revoked|superseded)\b/i;
+const IS_TAKEN_BACK = 'The title says that the paper is taken back.';
 /** "Statement of Changes in Partners' Capital": the account of all of them together. */
 const OF_ALL =
   /\b(?:partners|members|shareholders|investors)['\u2019] (?:capital|equity)\b|\bnet assets\b/i;

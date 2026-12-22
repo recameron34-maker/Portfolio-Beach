@@ -416,6 +416,35 @@ describe('valuation version screen', () => {
     );
   });
 
+  it('names what a file of the book wrote beside a value as the page names things, and leaves a given name as given', async () => {
+    mockApi(
+      routes(['viewer'], {
+        [detailPath(VAL_ID.locked)]: ok(
+          valuationDetailFixture({
+            inputs: {
+              source: 'Sample holdings.xlsx, row 3 of Holdings',
+              note: 'From the quarterly report',
+              'exit multiple': 11.5,
+            },
+          }),
+        ),
+      }),
+    );
+    renderWithQuery(<ValuationDetailPage />);
+    const table = within(await screen.findByTestId('valuation-inputs')).getByRole('table', {
+      name: 'Method inputs',
+    });
+    expect(
+      within(table)
+        .getAllByRole('row')
+        .map((r) => r.textContent),
+    ).toEqual([
+      'exit multiple11.5',
+      'NoteFrom the quarterly report',
+      'SourceSample holdings.xlsx, row 3 of Holdings',
+    ]);
+  });
+
   it('names who signed a Locked version that holds no decision rows, from the version itself (WEB-5)', async () => {
     // A seeded Locked version: the people and the lock time are on the row, the trail is empty.
     mockApi(

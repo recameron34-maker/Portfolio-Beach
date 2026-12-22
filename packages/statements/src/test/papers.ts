@@ -148,3 +148,14 @@ export function gridOf(name: string, rows: readonly (readonly string[])[]): Book
   };
   return { name, rows: rows.map((row) => row.map(cell)) };
 }
+
+/** A text over lines of at most `wide` letters. */
+export function wrapped(text: string, wide: number): string[] {
+  const lines = [''];
+  for (const word of text.split(' ')) {
+    const last = lines.pop() ?? '';
+    const longer = last === '' ? word : `${last} ${word}`;
+    lines.push(...(last !== '' && longer.length > wide ? [last, word] : [longer]));
+  }
+  return lines;
+}

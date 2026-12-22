@@ -1,23 +1,24 @@
 import { amountAt, currencyAt } from './amounts.js';
 import type { Amount } from './amounts.js';
-import { pastBank } from './bank.js';
+import { pastBank, saysWhere } from './bank.js';
 import { datesIn } from './dates.js';
 import type { FoundDate } from './dates.js';
+import { dueBehind, leadsToDue } from './due.js';
 import type { Fact } from './facts.js';
 import { NO_HEADING } from './headings.js';
 import type { Label } from './labels.js';
 import { runsOn } from './lines.js';
-import type { LabelReader, Manner, ReadLine } from './lines.js';
+import type { Manner, ReadLine } from './lines.js';
+import { COMMITTED, isPart, meaningOf } from './meaning.js';
+import type { Around, Meaning, Reader } from './meaning.js';
 import { shortened } from './quotes.js';
 import type { Found } from './reading.js';
 import { NO_SECTION } from './tables.js';
-import type { Concept, Name } from './vocabulary.js';
+import type { Concept } from './vocabulary.js';
 
 /*
- * What a letter says in sentences. "Your portion of the call is $1,750,000. After this notice your
- * unfunded commitment will be $30,000,000": the words just before an amount, back to the amount
- * or the sentence before it, say what it is, whose, and whether this call is in it. The words
- * right behind it count only for the parts of a sum ("of which $200,000 for management fees").
+ * What a letter says in sentences: its amounts, each with the words around it that `meaning.ts`
+ * reads, and the day it says money moves.
  */
 
 /** Running text joined over its lines. */
@@ -54,7 +55,9 @@ export function paragraphsOf(lines: readonly ReadLine[]): Paragraph[] {
   return out.map((one) => ({ ...one, text: one.text.replace(/\s+/g, ' ') }));
 }
 
-const OPENS = /^(?:re|ref|subject|dear|to|from|attn|attention)\b ?[:.]|^dear\b/i;
+/** A line at the head of a letter: what it is about, whom it is to, when it was written. */
+const OPENS =
+  /^(?:re|ref)\b ?[:.]|^(?:reference|subject|to|from|cc|via|date|attn|attention|investor|limited partner|partner|fund|partnership)\b ?:|^dear\b/i;
 const CLOSES =
   /^(?:dear\b.*|(?:yours |very |best |kind |with )*(?:sincerely|faithfully|truly|regards|truly yours)),?$/i;
 
@@ -65,8 +68,10 @@ const RAGGED = 0.1;
 function endsHere(line: ReadLine, next: ReadLine, edge: number): boolean {
   const { text } = line.line;
   if (OPENS.test(next.line.text) || CLOSES.test(text)) return true;
-  if (!/^["\u201c(]?\p{Lu}/u.test(next.line.text)) return false;
   if (runsOn(text, next.line.text)) return false;
+  // "To: Sample Beach Co-Invest I, L.P." says nothing of the figure that opens the line under it.
+  if (OPENS.test(text) && !/^["\u201c(]?\p{Ll}/u.test(next.line.text)) return true;
+  if (!/^["\u201c(]?\p{Lu}/u.test(next.line.text)) return false;
   const [first, last] = [line.pieces[0], line.pieces.at(-1)];
   if (first === undefined || last === undefined) return true;
   const letter = (last.right - first.left) / Math.max(text.length, 1);
@@ -74,215 +79,141 @@ function endsHere(line: ReadLine, next: ReadLine, edge: number): boolean {
   return last.right + word * letter < edge - RAGGED * (edge - first.left);
 }
 
-/** Something in a text with the words that lead to it. */
-interface Clause {
-  /** From the end of the sentence or the figure before it, in small letters. */
-  before: string;
-  /** Of "5% of your commitment, or", all but what stands before it: whose it is, and not what. */
-  share: string;
-  /** Where those words start. */
-  start: number;
-  after: string;
-  /** It goes on with the sentence the figure before it stood in. */
-  goesOn: boolean;
-}
-
 /** A sentence ends at a point before a capital letter, unless the point ends a short form. */
 const END = /[.;!?] (?=["\u201c(]?[A-Z])/g;
 const SHORT = /(?:\b(?:l\.p|s\.a|u\.s|no|nos|inc|ltd|co|corp|mr|mrs|ms|dr|st|vs|approx)|\b[a-z])$/i;
-/** "We are pleased to inform you that ...": what follows is not yet about you. */
-const TELLING = /\b(?:inform|advise|notify|tell|remind|write to) you (?:that|of)\b/g;
+/** Where the sentences of a text start. */
+const startsOf = (text: string): number[] => [
+  0,
+  ...[...text.matchAll(END)].flatMap(({ index }) =>
+    SHORT.test(text.slice(Math.max(index - 12, 0), index)) ? [] : [index + 2],
+  ),
+];
 /** Words further back than this say nothing of a figure. */
 const REACH = 220;
 
-function clauseAt(text: string, from: number, end: number, last: number): Clause {
-  const edge = Math.max(last, from - REACH);
-  const ends = [...text.slice(edge, from).matchAll(END)].filter(
-    ({ index }) => !SHORT.test(text.slice(0, edge + index).slice(-12)),
-  );
-  const stop = ends[ends.length - 1];
-  const start = stop === undefined ? edge : edge + stop.index + 2;
-  return {
-    before: text.slice(start, from).toLowerCase().replace(TELLING, ' '),
-    share: '',
-    start,
-    after: text.slice(end, end + 90),
-    goesOn: stop === undefined && last > 0 && edge === last,
-  };
-}
+/** A text in small letters, each of them where it stands in the text. */
+const small = (text: string): string => text.replace(/\u0130/g, 'I').toLowerCase();
 
 /** "6.25% of commitments, or $50,000,000": the figure is that share of them, given in money. */
 const SAME_AS_SHARE =
-  /^(?: of [^,;.()]{1,60})?,? ?\(?(?:or|i\.e\.?,?|that is,?|being|equal to|equivalent to|amounting to|which (?:is|equals|amounts to))\b[^,;.()]{0,30}$/i;
+  /^(?: of [^,;.()]{1,60})?(?: \(|,? ?\(?(?:i\.e\.?,? |namely |(?:or|that is|being|equal to|equivalent to|amounting to|which (?:in your case )?(?:is|equals|amounts to|comes to))\b)[^;.()]{0,30})$/;
+/** "Your 5.0% share of this comes to $1,000,000": the number stands inside the words that count. */
+const OWN_PERCENT =
+  /^ (?:(?:pro rata|proportionate) )?(?:share|portion|part|allocation|interest)\b/;
+/** "$15,500,000 of your $25,000,000 commitment will have been called": the end is said of the first. */
+const OF_COMMITMENT = /^ (?:of|out of) (?:your|the|its)(?: (?:total|capital|aggregate))* $/;
 
-/** The words of a figure behind a percentage: those behind it, or those before it where the two are one. */
+interface Place {
+  from: number;
+  end: number;
+}
+/** An amount with the words around it and where they stand. */
+interface Clause {
+  around: Around;
+  /** Where the words before it start. */
+  start: number;
+  /** Where in the text a number of the letters behind it end. */
+  until: (letters: number) => number;
+  /** It is a part of the commitment printed next, whose words speak of both. */
+  ofNext: boolean;
+}
+
 function clauseOf(
   text: string,
-  { from, end }: { from: number; end: number },
-  edge: number,
-  percent: { from: number; end: number } | null,
+  { from, end }: Place,
+  {
+    starts,
+    edge,
+    percent,
+    next,
+  }: { starts: readonly number[]; edge: number; percent: Place | null; next: readonly Place[] },
 ): Clause {
-  if (percent === null) return clauseAt(text, from, end, edge);
-  const share = text.slice(percent.end, from);
-  if (!SAME_AS_SHARE.test(share)) return clauseAt(text, from, end, percent.end);
-  const { after } = clauseAt(text, from, end, edge);
-  return { ...clauseAt(text, percent.from, end, edge), share: share.toLowerCase(), after };
+  const sentence = starts.findLast((start) => start <= from) ?? 0;
+  const limit = (starts.find((start) => start > from) ?? text.length + 2) - 2;
+  const goesOn = edge > sentence && from - edge <= REACH;
+  const share = percent === null ? '' : text.slice(percent.end, from);
+  // Behind a percentage the words start anew, unless the two are one: then those before both count.
+  const isSame = share !== '' && SAME_AS_SHARE.test(share);
+  const isOwn = !isSame && OWN_PERCENT.test(share);
+  const start = Math.max(sentence, edge, from - REACH, isSame || isOwn ? 0 : (percent?.end ?? 0));
+  const lead = text.slice(start, isSame || isOwn ? (percent?.from ?? from) : from);
+  const [one, two] = next;
+  const gap = text.slice(end, Math.min(one?.from ?? limit, limit));
+  const rest = one === undefined ? '' : text.slice(one.end, Math.min(two?.from ?? limit, limit));
+  const ofNext = OF_COMMITMENT.test(gap) && COMMITTED.test(rest);
+  const near = ofNext ? gap.trimEnd() : gap;
+  const skipped = ofNext ? (one?.end ?? end) - end - near.length : 0;
+  return {
+    around: {
+      before: isOwn ? lead + share.trimStart() : lead,
+      share: isSame ? share : '',
+      behind: ofNext ? near + rest : near,
+      goesOn,
+      leads: one !== undefined && one.from < limit,
+    },
+    start,
+    until: (letters) => end + letters + (letters > near.length ? skipped : 0),
+    ofNext,
+  };
 }
-
-/** What an amount in a sentence is. */
-interface Meaning {
-  concept: Concept;
-  scope: Fact['scope'];
-  call: Label['call'];
-  span: Fact['span'];
-}
-
-const OURS =
-  /\b(?:you|your|yours|please|the (?:investor|limited partner|undersigned)(?:'s|\u2019s)?)\b/;
-const WHOLE =
-  /\b(?:the (?:fund|partnership|general partner|company|vehicle)|aggregate|all (?:partners|investors|limited partners)|its (?:partners|investors)|total commitments|in total)\b/;
-/** "$400,000 (4% of your commitment)" and "$10,000,000 from all partners": the words right behind it. */
-const OURS_BEHIND =
-  /^,? ?\(?(?:(?:or|being|representing|equal to|equivalent to|which (?:is|equals|represents)) )?(?:[\d.]{1,8} ?% )?(?:of|from|to|by) (?:you\b(?! and\b)|your [a-z]+(?: commitment)?)/i;
-const WHOLE_BEHIND =
-  /^,? ?(?:in (?:the )?aggregate |in total )?(?:of|from|to|by) (?:all|its|the) (?:of (?:its|the) )?(?:limited )?(?:partners|investors)\b/i;
-const AFTER = /\b(?:after|following|including|will (?:be|have)|would (?:be|have)|as a result)\b/;
-const BEFORE = /\b(?:before|prior to|excluding|immediately prior)\b/;
-const OPEN = /\b(?:unfunded|undrawn|unpaid|uncalled|remaining)\b/;
-const RECALL = /\b(?:recall(?:able|ed)?|recycl(?:ed|able)|reinvest(?:ed|ment)?)\b/;
-const PAID_IN =
-  /\b(?:have contributed|have funded|have paid in|contributions? to date|(?:cumulative|aggregate|total) (?:capital )?contributions?|called to date|contributed (?:capital )?to date)\b/;
-const PAID_OUT =
-  /\b(?:have received|have been distributed|distributions? to date|(?:cumulative|aggregate|total) distributions?|distributed to date)\b/;
-const CALLED =
-  /\b(?:call(?:s|ed|ing)?|draw(?:s|n|ing|down)?|contribut(?:e|es|ion|ions|ing)|wire|remit|fund|pay|payment|payable|due|portion|share|require[sd]?|request(?:s|ed|ing)?)\b/;
-const PAID =
-  /\b(?:distribut(?:e|es|ed|ion|ions|ing)|receive|proceeds|payment|payable|pay|paid|wired?|portion|share|amount)\b/;
-
-/** Whose an amount is by the words before it, or by those right behind it, which are quoted then. */
-function whoseOf({ before, share, after }: Clause): { scope: Fact['scope']; words: string } {
-  const [ours, whole] = [OURS_BEHIND.exec(after)?.[0], WHOLE_BEHIND.exec(after)?.[0]];
-  if (OURS.test(before + share)) return { scope: 'ours', words: '' };
-  if (ours !== undefined) return { scope: 'ours', words: ours };
-  if (WHOLE.test(before + share)) return { scope: 'fund', words: '' };
-  return whole === undefined ? { scope: null, words: '' } : { scope: 'fund', words: whole };
-}
-
-/** What the words before an amount say it is. */
-function meant(clause: Clause, last: Meaning | null, payment: boolean): Meaning | null {
-  const { before, after, goesOn } = clause;
-  const scope = whoseOf(clause).scope ?? (goesOn ? (last?.scope ?? null) : null);
-  const call = AFTER.test(before) ? 'after' : BEFORE.test(before) ? 'before' : null;
-  const as = (concept: Concept, span: Fact['span'] = null): Meaning => ({
-    concept,
-    scope,
-    call,
-    span,
-  });
-  const behind = after.slice(0, 60).toLowerCase().split(/[.;]/)[0] ?? '';
-  if (RECALL.test(before) || (goesOn && RECALL.test(behind))) return as('recallable', 'to_date');
-  // The nearest of the words counts: "your contribution of ... leaves an unfunded commitment of".
-  const committed = [...before.matchAll(/\bcommitments?\b/g)].at(-1);
-  if (committed !== undefined) {
-    const tail = before.slice(committed.index + committed[0].length);
-    const lead = before.slice(0, committed.index).split(/[,;]/).at(-1) ?? '';
-    if (OPEN.test(lead)) return as('unfunded');
-    if (!CALLED.test(tail)) return as('commitment');
-  }
-  // "... and after the contribution is paid will be ...": still of what the figure before was.
-  if (goesOn && last?.concept === 'unfunded' && call !== null && !OURS.test(before))
-    return { ...last, call };
-  if (PAID_OUT.test(before)) return as('distributions', 'to_date');
-  if (PAID_IN.test(before)) return as('contributions', 'to_date');
-  return (payment ? PAID : CALLED).test(before) ? as('amount') : null;
-}
-
-/** What a part of the figure before it is for: "$200,000 for management fees", "$50,000 is income". */
-const PART =
-  /^ ?(?:is |are |as |of which |represents |representing |constitutes |relates to |relating to )*(?:for |to fund |in respect of |towards? |a |an |the )*(?=[A-Za-z])/;
-const PART_END = /[^A-Za-z' -]| (?:and|for|from|in|that|which|to|will)\b/;
-
-function partOf(after: string, label: LabelReader): { name: Name; end: number } | null {
-  const lead = PART.exec(after)?.[0].length;
-  if (lead === undefined) return null;
-  const rest = after.slice(lead);
-  const stop = PART_END.exec(rest)?.index ?? rest.length;
-  const { name } = label(rest.slice(0, stop));
-  return name === null || !PARTS.has(name.concept) ? null : { name, end: lead + stop };
-}
-const PARTS: ReadonlySet<Concept> = new Set<Concept>([
-  'investments',
-  'management_fees',
-  'partnership_expenses',
-  'fees_and_expenses',
-  'return_of_capital',
-  'realized_gain',
-  'income',
-  'withheld',
-  'carried_interest',
-  'other',
-]);
 
 /**
- * The words of a figure at `figure`, without the comma or the bracket that parts them from the
- * ones before, and never those that say where to pay.
+ * The words of a figure and as many behind it as say what it is, without the comma or the bracket
+ * that parts them from the ones before, and never those that say where to pay.
  */
-function quoted(text: string, start: number, figure: number, end: number): string {
-  const words = text.slice(start, end);
-  return shortened(words.slice(pastBank(words, figure - start)).replace(/^[\s,;:.)]+/, ''));
+function quoted(text: string, start: number, { from, end }: Place, until: number): string {
+  const words = text.slice(start, saysWhere(text.slice(end, until)) ? end : until);
+  return shortened(words.slice(pastBank(words, from - start)).replace(/^[\s,;:.)]+/, ''));
 }
 
 /** The amounts of a letter's sentences, as facts like those of its tables. */
 export function proseFacts(
   lines: readonly ReadLine[],
   manner: Manner,
-  { label, payment }: { label: LabelReader; payment: boolean },
+  { label, payment, investor = null }: Pick<Reader, 'label' | 'payment'> & Partial<Reader>,
 ): Fact[] {
+  const reader = { label, payment, investor: investor === null ? null : small(investor) };
   const facts: Fact[] = [];
-  for (const paragraph of paragraphsOf(lines)) {
-    const { text } = paragraph;
-    const dates = datesIn(text, manner.order);
+  for (const { text, page, first } of paragraphsOf(lines)) {
+    const said = amountsIn(text, datesIn(text, manner.order), manner);
+    const [words, starts] = [small(text), startsOf(text)];
     let edge = 0;
+    let beside: Meaning | null = null;
     let last: Meaning | null = null;
-    let percent: { from: number; end: number } | null = null;
-    for (const { amount, from, end } of amountsIn(text, dates, manner)) {
-      if (amount.kind !== 'plain') {
-        percent = { from, end };
-        continue;
+    let given = false;
+    let percent: Place | null = null;
+    said.forEach((one, index) => {
+      if (one.amount.kind !== 'plain') {
+        percent = one;
+        return;
       }
-      const clause = clauseOf(text, { from, end }, edge, percent);
+      const next = said.slice(index + 1).filter(({ amount }) => amount.kind === 'plain');
+      const clause = clauseOf(words, one, { starts, edge, percent, next });
+      const read = meaningOf(clause.around, { beside, last, given }, reader);
       percent = null;
-      edge = end;
-      const part = last === null ? null : partOf(clause.after, label);
-      let read: Meaning | null;
-      if (part === null) {
-        read = meant(clause, last, payment);
-        last = read ?? last;
-      } else {
-        read = { concept: part.name.concept, scope: last?.scope ?? null, call: null, span: null };
-        edge = end + part.end;
-      }
-      if (read === null) continue;
-      if (read.concept === 'recallable' && !RECALL.test(clause.before)) {
-        const behind = RECALL.exec(clause.after.toLowerCase());
-        edge = end + (behind === null ? 0 : behind.index + behind[0].length);
-      }
-      const until = Math.max(edge, end + whoseOf(clause).words.length);
+      edge = clause.ofNext ? one.end : clause.until(read.used);
+      beside = read;
+      if (!isPart(read)) last = read;
+      const { concept } = read;
+      given ||= concept === 'amount' && read.scope === 'ours';
+      if (concept === null) return;
+      const quote = quoted(text, clause.start, one, clause.until(read.quoted));
       facts.push(
-        factOf(read, amount, {
-          found: { page: paragraph.page, quote: quoted(text, clause.start, from, until) },
-          at: paragraph.first,
+        factOf({ ...read, concept }, one.amount, {
+          found: { page, quote },
+          at: first,
           dollar: manner.dollar,
           label: label(''),
         }),
       );
-    }
+    });
   }
   return facts;
 }
 
 function factOf(
-  { concept, scope, call, span }: Meaning,
+  { concept, scope, call, span }: Meaning & { concept: Concept },
   amount: Amount,
   place: { found: Found; at: number; dollar: string; label: Label },
 ): Fact {
@@ -351,28 +282,25 @@ function amountsIn(
 const isDigit = (char: string | undefined): boolean => char !== undefined && /\d/.test(char);
 const isWord = (char: string | undefined): boolean => char !== undefined && /[\w.,-]/.test(char);
 
-/** Words that lead to the day money moves: "due on or before", "will be wired on". */
-const DUE =
-  /\b(?:due|payable|paid|pay|payment|received?|funded|fund|wired?|remit(?:ted)?|contributed?|contribution|distribut(?:e|ed|ion)|credited|settle[sd]?|made|call(?:ed|ing)?)\b/;
-const LEADS_TO_DAY =
-  /(?:\b(?:on|by|before|than|about|around|until|is|be|of)|[:,)]|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day,?|\b(?:time|noon|a\.?m\.?|p\.?m\.?),?) ?(?:on |the )?$/;
-const NOT_DUE =
-  /\b(?:dated|agreement|as of|as at|ended|ending|closing (?:date|of)|since|inception|notice (?:is )?dated)\b/;
-
 /** The day a letter says money is due or will be paid. */
 export function dueInProse(
   lines: readonly ReadLine[],
   manner: Manner,
 ): { date: FoundDate; found: Found }[] {
   return paragraphsOf(lines).flatMap(({ text, page }) => {
+    const [words, starts, dates] = [small(text), startsOf(text), datesIn(text, manner.order)];
     let edge = 0;
-    return datesIn(text, manner.order).flatMap((date) => {
-      const { before, start } = clauseAt(text, date.from, date.end, edge);
+    return dates.flatMap((date, index) => {
+      const sentence = starts.findLast((start) => start <= date.from) ?? 0;
+      const limit = starts.find((start) => start > date.from) ?? text.length;
+      const start = Math.max(sentence, edge, date.from - REACH);
       edge = date.end;
-      const near = before.slice(-120);
-      const due = DUE.test(near) && LEADS_TO_DAY.test(near) && !NOT_DUE.test(near.slice(-40));
-      if (!due || !date.exact) return [];
-      return [{ date, found: { page, quote: quoted(text, start, date.from, date.end) } }];
+      if (!date.exact) return [];
+      const before = words.slice(start, date.from);
+      const behind = words.slice(date.end, Math.min(limit, dates[index + 1]?.from ?? limit));
+      const more = leadsToDue(before) ? 0 : dueBehind(before, behind);
+      if (more === null) return [];
+      return [{ date, found: { page, quote: quoted(text, start, date, date.end + more) } }];
     });
   });
 }

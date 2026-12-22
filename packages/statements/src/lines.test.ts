@@ -242,4 +242,48 @@ describe('readLines', () => {
       [false, true],
     ]);
   });
+
+  it('knows a sentence over all of its lines, the ones before it is told as well', async () => {
+    const read = await lines(
+      (p) => {
+        p.text('Your contribution of $1,800,000 comprises an');
+        p.text('investment in Trial Cedar Holdings');
+        p.text('($1,650,000), management fees ($100,000)');
+        p.text('and partnership expenses ($50,000).');
+        p.skip(8);
+        p.text('The General Partner is calling $40,000,000, of which $1,000,000');
+        p.text('is your share.');
+      },
+      {},
+      CALL_WORDS,
+    );
+    expect(read.map((line) => [line.prose, line.figures])).toEqual(
+      Array.from({ length: 6 }, () => [true, false]),
+    );
+  });
+
+  it('leaves the rows of a table their figures, though a label goes on in small letters', async () => {
+    const read = await lines(
+      (p) => {
+        p.text('Your capital call $1,000,000');
+        p.text('of which management fees $100,000');
+        p.text('of which expenses $50,000');
+        p.text('Contributions for investments and');
+        p.row('expenses since inception', '12,500,000');
+        p.text('Your unfunded commitment: $12,500,000');
+        p.text('after this notice');
+      },
+      {},
+      CALL_WORDS,
+    );
+    expect(read.map((line) => [line.prose, line.figures])).toEqual([
+      [false, true],
+      [false, true],
+      [false, true],
+      [false, false],
+      [false, true],
+      [false, true],
+      [false, false],
+    ]);
+  });
 });

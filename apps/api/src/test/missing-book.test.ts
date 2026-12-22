@@ -33,7 +33,7 @@ import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 /*
- * What is missing, held against a list made by hand (docs/04 M1, decision 0041 D17): twelve
+ * What is missing, held against a list made by hand (docs/04 M1, decision 0041 D17): thirteen
  * investments with every mix of gaps, what each lacks and what that holds back, and two funds.
  * Then the other way round: a figure that a page leaves open for want of a record is named by some
  * gap, so "Nothing is missing" is never said over a dash.
@@ -191,6 +191,13 @@ const book: readonly GivenRow[] = [
     entry: { ...FIGURES, ev: null },
     latest: { ...FIGURES, revenueLtm: null },
   }),
+  // Nothing was paid in by September, as its schedule says. The value of March rests on a payment
+  // since that is not on record, and the small one after it is not that.
+  ...investment('BK-13', 'Trial Maple Dental', {
+    facts: { asOf: '2024-09-30', paidIn: '0.00', distributions: '0.00', value: null },
+    paid: [['2025-04-30', IN, '1000000.00']],
+    more: [{ kind: 'mark', values: { investmentNumber: 'BK-13', asOf: Q1, value: '14000000.00' } }],
+  }),
   // A fund of which a schedule leaves out what came back, and one that says all of it.
   {
     kind: 'commitment',
@@ -227,8 +234,8 @@ const book: readonly GivenRow[] = [
     },
   },
 ];
-/** Those with a confirmed base case. The last has a draft. */
-const WITH_CASE = [1, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `BK-${String(n).padStart(2, '0')}`);
+/** Those with a confirmed base case. One more has a draft. */
+const WITH_CASE = [1, 3, 4, 5, 6, 7, 8, 9, 10, 13].map((n) => `BK-${String(n).padStart(2, '0')}`);
 const DRAFTED = 'BK-12';
 
 /* ---- What each lacks, by hand ---- */
@@ -351,6 +358,13 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
     base_case: ['A draft of it waits for a second person to confirm it.', ['plan'], null],
     company: ['The geography is not on record.', ['geography'], 'company: geography'],
   },
+  'Trial Maple Dental': {
+    payments: [
+      'No payment is on record on or before the Locked valuation for Mar 31, 2025.',
+      ['paid_in', 'received', 'multiple', 'irr'],
+      PAYMENT_IN,
+    ],
+  },
   [FUND_FOUR]: {
     payments: [
       'What was paid in is known as a total only, from the schedule of Mar 31, 2025.',
@@ -371,18 +385,18 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
   [FUND_THREE]: {},
 };
 
-/** How many of the fourteen need each. */
+/** How many of the fifteen need each. */
 const NEED_IT: Partial<Record<BookNeed, number>> = {
-  value: 14,
-  payments: 14,
-  // Not of the two whose payments are missing, nor of the one a statement contradicts: what is
+  value: 15,
+  payments: 15,
+  // Not of the three whose payments are missing, nor of the one a statement contradicts: what is
   // asked of those is the payment.
   received: 11,
-  entry_date: 12,
-  quarter: 12,
-  entry_quarter: 12,
-  base_case: 12,
-  company: 12,
+  entry_date: 13,
+  quarter: 13,
+  entry_quarter: 13,
+  base_case: 13,
+  company: 13,
   commitment_amount: 2,
   commitment_date: 2,
 };
@@ -434,6 +448,7 @@ const FILLED_IN: Record<string, Partial<Record<BookNeed, readonly BookValues[]>>
     entry_quarter: [{ ev: FIGURES.ev }],
     company: [{ geography: 'geography.north_america' }],
   },
+  'Trial Maple Dental': { payments: [{ date: '2024-10-31', amount: '10000000.00' }] },
   [FUND_FOUR]: {
     payments: [{ date: '2023-02-28', amount: '5000000.00' }],
     received: [{ distributions: '0.00' }],
@@ -564,7 +579,7 @@ afterAll(async () => {
   await h.close();
 });
 
-describe('twelve investments and two funds with every mix of gaps', () => {
+describe('thirteen investments and two funds with every mix of gaps', () => {
   it('lacks what a list made by hand says each lacks, and nothing else', () => {
     const found: typeof BY_HAND = Object.fromEntries(
       Object.keys(BY_HAND).map((name) => [name, {}]),
@@ -602,7 +617,7 @@ describe('for somebody outside a wall', () => {
   }
   const byNeed = (all: MissingData): object[] =>
     BOOK_NEEDS.flatMap((need) => itemsOf(all).filter((one) => one.need === need));
-  const COMPANY = { entry_date: 11, quarter: 11, entry_quarter: 11, base_case: 11, company: 11 };
+  const COMPANY = { entry_date: 12, quarter: 12, entry_quarter: 12, base_case: 12, company: 12 };
   const FUND = { commitment_amount: 1, commitment_date: 1 };
 
   it.each([
@@ -611,7 +626,7 @@ describe('for somebody outside a wall', () => {
       entity: 'investment' as const,
       sql: `select id from core.investment where investment_number = 'BK-07'`,
       hidden: ['Trial Grove Packaging'],
-      needIt: { ...NEED_IT, ...COMPANY, value: 13, payments: 13, received: 10 },
+      needIt: { ...NEED_IT, ...COMPANY, value: 14, payments: 14, received: 10 },
     },
     {
       what: 'our position in a fund',
@@ -619,14 +634,14 @@ describe('for somebody outside a wall', () => {
       sql: `select c.position_id as id from core.commitment c
             join core.sponsor_fund f on f.id = c.sponsor_fund_id where f.name = '${FUND_FOUR}'`,
       hidden: [FUND_FOUR],
-      needIt: { ...NEED_IT, ...FUND, value: 13, payments: 13, received: 10 },
+      needIt: { ...NEED_IT, ...FUND, value: 14, payments: 14, received: 10 },
     },
     {
       what: 'a manager, with an investment and a fund of its',
       entity: 'sponsor' as const,
       sql: `select id from core.sponsor where name = '${OTHER_MANAGER}'`,
       hidden: ['Trial Birch Clinics', FUND_THREE],
-      needIt: { ...NEED_IT, ...COMPANY, ...FUND, value: 12, payments: 12, received: 10 },
+      needIt: { ...NEED_IT, ...COMPANY, ...FUND, value: 13, payments: 13, received: 10 },
     },
   ])('has no word of $what, in no count and no gap', async ({ entity, sql, hidden, needIt }) => {
     const [{ id }] = (await h.runtime.db.query<{ id: string }>(sql)) as [{ id: string }];

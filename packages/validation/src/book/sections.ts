@@ -6,6 +6,7 @@ import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { fieldOfLabel } from './labels.js';
 import type { LineOver } from './line-over.js';
+import { canBePlanned, planOf } from './plan-words.js';
 import { termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
 
@@ -95,6 +96,9 @@ export type SectionGives =
   | { is: 'figure' }
   | { is: 'nobody' }
   | { is: 'how far' }
+  /** It says that what is under it is planned, or that it came true. */
+  | { is: 'planned' }
+  | { is: 'actual' }
   | { is: 'unknown' };
 
 const FIGURES: ReadonlySet<BookFieldType> = new Set([
@@ -128,6 +132,10 @@ export function whatSectionsGive(
   const terms = [...open.values()].filter(({ type }) => type === 'term');
   const families = rows.map(({ line }) => family(line.name));
   const unidentified = !IDENTITY[kind].some(gives);
+  const canPlan = canBePlanned(kind);
+  // "Estimated" is planned beside "Actual", and over payments. Over values it is how they were made.
+  const isLoose =
+    kind === 'cash_flow' || rows.some(({ line }) => planOf(line, kind, false) === 'actual');
   const parted = sisters(rows);
   const give = (field: string, text: string): SectionGives =>
     open.has(field) ? { is: 'given', field, text } : { is: 'in column', field };
@@ -169,6 +177,9 @@ export function whatSectionsGive(
   };
   return rows.map(({ line, inColumn }, i): SectionGives => {
     const { name, label, isNobody } = line;
+    const plan = canPlan ? planOf(line, kind, isLoose) : null;
+    const isListed = PARTIES.some((party) => party !== inColumn && listed(party, line) !== null);
+    if (plan !== null && !isListed) return { is: plan };
     if (label !== null && !isNobody) return byLabel(line, label);
     const names = PARTIES.flatMap((party) => {
       const own = bookField(kind, party) === undefined ? null : listed(party, line);
