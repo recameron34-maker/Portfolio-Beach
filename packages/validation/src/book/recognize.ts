@@ -4,6 +4,8 @@ import { placeOf } from './columns.js';
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre } from './contents.js';
 import type { Contents } from './contents.js';
+import { NOT_KEPT_YET } from './entry-workbook.js';
+import type { EntrySheet } from './entry-workbook.js';
 import { DATED_KINDS } from './figures.js';
 import {
   COUNTS_ROWS,
@@ -86,6 +88,8 @@ export interface Recognition {
   finding: BookFinding | null;
   /** The rows say more of the investments another sheet has the figures of, and hold none themselves. */
   details?: true;
+  /** Every row is a record and a blank cell is blank: a sheet of the portal's own workbook. */
+  plain?: true;
   /** What to say of how the sheet is laid out. */
   notes?: readonly BookFinding[];
   asked?: readonly Asked[];
@@ -102,6 +106,8 @@ export interface SheetContext extends TermLists {
   kind?: BookKind | undefined;
   /** The columns a person gave, by letter. */
   given?: Readonly<Record<string, string | null>> | undefined;
+  /** What the headings of the portal's own workbook say of its columns, by letter. */
+  entry?: EntrySheet['columns'] | undefined;
   /** All a person said of the sheet. */
   choice?: BookSheetChoice | undefined;
   /** The table gives figures at several dates, and the date of each is known. */
@@ -298,6 +304,12 @@ class Trial {
           strength: 'given',
           reason: known ? null : 'you left it out',
         });
+        return;
+      }
+      const entry = this.context.entry?.[use.column.letter];
+      if (entry !== undefined) {
+        Object.assign(use, { field: entry, strength: 'given' });
+        if (entry === null) Object.assign(use, { unknown: true, reason: NOT_KEPT_YET });
         return;
       }
       const { heading } = use.column;

@@ -50,6 +50,7 @@ const sorted = (
     known: (party, name) => party === 'vehicle' && (options.vehicles ?? []).includes(name),
     answer: null,
     context,
+    plain: false,
     exactOf: (row, column) => {
       const cell = grid.rows[row]?.[column.index];
       return cell === undefined

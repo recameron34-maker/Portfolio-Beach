@@ -69,6 +69,8 @@ export interface SortInput {
   context: TermLists;
   /** An amount before it is rounded, or null when the cell holds none. */
   exactOf: (row: number, column: ReadColumn) => string | null;
+  /** Every row is a record but a plain total, and a blank cell is blank. */
+  plain: boolean;
 }
 
 export const REASONS = {
@@ -235,6 +237,10 @@ class Sorter {
     const label = filled.find((column) => this.cell(row, column)?.kind === 'text');
     if (label === undefined) return { is: 'record' };
     const text = this.textOf(row, label);
+    if (this.input.plain)
+      return TOTAL.test(text) && restOfTotal(text) === ''
+        ? { is: 'total', label: text, rest: '', sure: true }
+        : { is: 'record' };
     const total = this.totalOf(row, label, text) ?? this.totalInside(row, label);
     if (total !== null) return total;
     return filled.length === 1 && !this.underMerge.has(row)
@@ -312,7 +318,7 @@ class Sorter {
         continue;
       }
       opened = false;
-      if (this.isSilentTotal(row, since)) {
+      if (!this.input.plain && this.isSilentTotal(row, since)) {
         this.skip(row, REASONS.silentTotal);
         this.out.totals.push({ index: row, label: '', covers: this.silentCover(row, since) });
         since = this.out.records.length;
@@ -531,6 +537,7 @@ class Sorter {
       ),
     );
     this.carryMerged(records, put);
+    if (this.input.plain) return carried;
 
     const names = this.input.columns.filter(
       ({ field }) => field.type === 'name' || field.required === true,

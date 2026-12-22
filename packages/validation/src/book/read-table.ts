@@ -246,6 +246,7 @@ class TableReader {
       answer: answerTo(choice, 'sections'),
       context: file,
       exactOf: this.exactOf,
+      plain: recognition.plain === true,
     });
     this.takeAround(sorted);
     const drafts = sorted.records.flatMap((record, i) => this.draftsOf(record, i));
@@ -331,10 +332,11 @@ class TableReader {
     const { table, recognition } = this.input;
     const contents = contentsOf(table);
     for (const use of recognition.columns) {
+      const filled = contents.get(use.column.index)?.filled ?? 0;
+      // An empty column of the portal's own workbook goes without saying.
+      if (use.field === null && filled === 0 && recognition.plain === true) continue;
       const finding =
-        use.field === null
-          ? whyLeftOut(use, contents.get(use.column.index)?.filled ?? 0)
-          : this.looselyRead(use, use.field);
+        use.field === null ? whyLeftOut(use, filled) : this.looselyRead(use, use.field);
       if (finding !== null) this.findings.push(finding);
     }
     this.findings.push(...this.read.findings);
