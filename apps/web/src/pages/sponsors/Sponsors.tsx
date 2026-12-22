@@ -44,6 +44,7 @@ import {
   tierTone,
 } from './sponsor-ui.js';
 import { SponsorRelationships } from './Relationships.js';
+import { SponsorComingBackCard, SponsorOffersCard } from './SponsorOffers.js';
 import './sponsors.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -532,9 +533,11 @@ export function SponsorDetailPage(): ReactNode {
       ) : null}
       <SponsorTiles sponsor={s} />
       <FundsCard sponsor={s} />
+      <SponsorComingBackCard id={s.id} />
       <PositionsCard sponsor={s} />
       {s.positions.length > 0 ? <ExposureCard sponsor={s} /> : null}
       <CommitmentsCard sponsor={s} />
+      <SponsorOffersCard id={s.id} name={s.name} />
       <SponsorRelationships sponsor={s} />
       <p className="pb-note" data-testid="sponsor-calc-version">
         Figures use calculation rules version {s.calcVersion}.

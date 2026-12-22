@@ -22,10 +22,8 @@ import {
   conditionsFromText,
   daysInStageLabel,
   fitFlagText,
-  PASS_LOG_EMPTY,
-  passLogOptions,
-  passLogSearch,
   dealTypeOptions,
+  decisionSearch,
   filterOpportunities,
   gateLines,
   groupByStage,
@@ -40,6 +38,7 @@ import {
   mayUse,
   missingReceivedLines,
   nextStage,
+  NO_DECISION_FILTERS,
   orderedByVehicle,
   ownerOptions,
   PIPELINE_ROLES,
@@ -129,38 +128,26 @@ describe('the fund-fit flag in words', () => {
   });
 });
 
-describe('the pass log search', () => {
+describe('the search of the decisions', () => {
   it('sends only what is set: trimmed text, and a date once it is a whole day', () => {
-    expect(passLogSearch(PASS_LOG_EMPTY)).toEqual({});
+    expect(decisionSearch(NO_DECISION_FILTERS)).toEqual({});
     expect(
-      passLogSearch({
+      decisionSearch({
+        ...NO_DECISION_FILTERS,
         q: '  dusk ',
         sponsorId: 's',
+        decision: 'passed',
         reason: 'pass_reason.other',
-        from: '',
-        to: '',
       }),
-    ).toEqual({ q: 'dusk', sponsorId: 's', passReasonCode: 'pass_reason.other' });
-    expect(
-      passLogSearch({ ...PASS_LOG_EMPTY, q: '   ', from: '2025-0', to: '2025-04-30' }),
     ).toEqual({
-      enteredTo: '2025-04-30',
+      q: 'dusk',
+      sponsorId: 's',
+      decision: 'passed',
+      passReasonCode: 'pass_reason.other',
     });
-  });
-
-  it('offers the sponsors and reasons on record among the passed deals, once each', () => {
-    const rows = opportunityRows();
-    const twice = [...rows, { ...rows.find((r) => r.stage === 'Passed')!, id: 'again' }];
-    expect(passLogOptions(twice)).toEqual({
-      passed: 2,
-      sponsors: [{ id: twice[0]!.sponsor.id, name: 'Kelpwood Capital Partners' }],
-      reasons: ['pass_reason.valuation'],
-    });
-    expect(passLogOptions(rows.filter((r) => r.stage !== 'Passed'))).toEqual({
-      passed: 0,
-      sponsors: [],
-      reasons: [],
-    });
+    expect(
+      decisionSearch({ ...NO_DECISION_FILTERS, q: '   ', from: '2025-0', to: '2025-04-30' }),
+    ).toEqual({ to: '2025-04-30' });
   });
 });
 
@@ -200,56 +187,63 @@ describe('board grouping and filters', () => {
 describe('gates', () => {
   const blocked = {
     diligence: { requiredOpen: 2, ok: false, carriedOver: 0 },
+    conflict: { required: true, ok: false, result: null },
     icDecision: { ok: false },
     closing: { checklistComplete: false, allocationTiedOut: false, confirmed: false, ok: false },
     fundCommitment: null,
   };
   const clear = {
     diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+    conflict: { required: true, ok: true, result: 'none' as const },
     icDecision: { ok: true },
     closing: { checklistComplete: true, allocationTiedOut: true, confirmed: true, ok: true },
     fundCommitment: null,
   };
 
   it('says what each gate waits for in a sentence, and that the closing gates wait for a record', () => {
-    const lines = gateLines(blocked, false);
+    const lines = gateLines(blocked, false, 'Diligence');
     expect(lines.map((l) => l.key)).toEqual([
       'diligence',
+      'conflict',
       'ic',
       'checklist',
       'tieOut',
       'confirmed',
     ]);
-    expect(lines.map((l) => l.ok)).toEqual([false, false, false, false, false]);
+    expect(lines.map((l) => l.ok)).toEqual([false, false, false, false, false, false]);
     expect(lines[0]!.text).toBe(
       '2 diligence tasks required for IC are still open; the advance to IC waits for them (an approver may override with a reason).',
     );
-    expect(lines[1]!.text).toBe(
+    expect(lines[2]!.text).toBe(
       'No approved IC decision is recorded since the deal last entered IC; the advance from IC waits for one.',
     );
-    expect(lines[2]!.text).toMatch(/^No closing record yet/);
-    expect(lines[3]!.text).toMatch(/starts once the closing record exists/);
-    expect(lines[4]!.text).toBe('Operations confirm the closing once the closing record exists.');
+    expect(lines[3]!.text).toMatch(/^No closing record yet/);
+    expect(lines[4]!.text).toMatch(/starts once the closing record exists/);
+    expect(lines[5]!.text).toBe('Operations confirm the closing once the closing record exists.');
     const one = gateLines(
       { ...blocked, diligence: { requiredOpen: 1, ok: false, carriedOver: 0 } },
       true,
+      'Diligence',
     );
     expect(one[0]!.text).toMatch(/^1 diligence task required for IC is still open/);
-    expect(one[2]!.text).toBe('A required closing item is still open.');
-    expect(one[3]!.text).toBe('The received amounts do not tie to the closing commitment.');
-    expect(one[4]!.text).toBe(
+    expect(one[3]!.text).toBe('A required closing item is still open.');
+    expect(one[4]!.text).toBe('The received amounts do not tie to the closing commitment.');
+    expect(one[5]!.text).toBe(
       'Operations have not confirmed the closing; the advance to Closed waits for the confirmation.',
     );
-    const ok = gateLines(clear, true);
-    expect(ok.map((l) => l.ok)).toEqual([true, true, true, true, true]);
+    const ok = gateLines(clear, true, 'Diligence');
+    expect(ok.map((l) => l.ok)).toEqual([true, true, true, true, true, true]);
     expect(ok.map((l) => l.text)).toEqual([
       'Every diligence task required for IC is done or waived.',
+      'Somebody other than the deal lead found no conflict.',
       'An IC decision is recorded.',
       'Every required closing item is received or waived.',
       'The received amounts tie to the closing commitment.',
       'Operations confirmed the closing.',
     ]);
     for (const l of [...lines, ...one, ...ok]) expect(l.text).not.toContain(EM_DASH);
+    expect(gateLines(blocked, true, 'Closing').map((l) => l.key)).not.toContain('conflict');
+    expect(gateLines(clear, true, 'Closed').map((l) => l.key)).toContain('conflict');
   });
 
   it('says how many tasks were done before the deal was reopened, where the diligence gate is shown', () => {
@@ -259,6 +253,7 @@ describe('gates', () => {
     const reopened = gateLines(
       { ...clear, diligence: { requiredOpen: 0, ok: true, carriedOver: 4 } },
       true,
+      'Diligence',
     );
     expect(reopened[0]!.text).toBe(
       'Every diligence task required for IC is done or waived; 4 were done or waived before the deal was reopened.',
@@ -266,6 +261,7 @@ describe('gates', () => {
     const stillOpen = gateLines(
       { ...blocked, diligence: { requiredOpen: 1, ok: false, carriedOver: 1 } },
       true,
+      'Diligence',
     );
     expect(stillOpen[0]!.text).toBe(
       '1 diligence task required for IC is still open; the advance to IC waits for them (an approver may override with a reason). 1 was done or waived before the deal was reopened.',
@@ -274,10 +270,21 @@ describe('gates', () => {
   });
 
   it('names the rule that blocks an advance, letting an approver past the diligence gate', () => {
+    // An approver goes past open tasks with a reason, and nobody past the look for a conflict.
+    const looks = 'Somebody other than the deal lead says first whether there is a conflict';
     expect(advanceBlocker('Diligence', blocked, ['deal_team'])).toBe(
+      `2 diligence tasks required for IC still open; an approver may override with a reason. ${looks}`,
+    );
+    expect(advanceBlocker('Diligence', blocked, ['approver'])).toBe(looks);
+    const refused = { required: true, ok: false, result: 'not_cleared' as const };
+    expect(advanceBlocker('Diligence', { ...blocked, conflict: refused }, ['approver'])).toBe(
+      'A conflict was found and is not cleared',
+    );
+    const looked = { ...blocked, conflict: clear.conflict };
+    expect(advanceBlocker('Diligence', looked, ['deal_team'])).toBe(
       '2 diligence tasks required for IC still open; an approver may override with a reason',
     );
-    expect(advanceBlocker('Diligence', blocked, ['approver'])).toBeNull();
+    expect(advanceBlocker('Diligence', looked, ['approver'])).toBeNull();
     expect(advanceBlocker('IC', blocked, ['approver'])).toBe('An IC decision record is required');
     expect(advanceBlocker('Closing', blocked, ['operations'])).toBe(
       'The closing checklist is incomplete; allocations do not tie to the closing commitment; the closing is not confirmed by operations',
@@ -325,6 +332,7 @@ describe('gates', () => {
 describe('the gate of a deal into a fund', () => {
   const gates = (fundCommitment: { ok: boolean; reason: string | null } | null) => ({
     diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+    conflict: { required: true, ok: true, result: 'none' as const },
     icDecision: { ok: true },
     closing: { checklistComplete: false, allocationTiedOut: false, confirmed: false, ok: false },
     fundCommitment,
@@ -333,13 +341,13 @@ describe('the gate of a deal into a fund', () => {
     'Alder Fund already has a commitment to this fund. Raise the amount of that commitment instead, and leave the vehicle out of this deal.';
 
   it('is listed with the others where the API answers one, in its own words when it waits', () => {
-    expect(gateLines(gates(null), false).map((l) => l.key)).not.toContain('fund');
-    expect(gateLines(gates({ ok: true, reason: null }), false).at(-1)).toEqual({
+    expect(gateLines(gates(null), false, 'Diligence').map((l) => l.key)).not.toContain('fund');
+    expect(gateLines(gates({ ok: true, reason: null }), false, 'Diligence').at(-1)).toEqual({
       key: 'fund',
       ok: true,
       text: 'Each vehicle on the deal can take on its commitment to the fund.',
     });
-    expect(gateLines(gates({ ok: false, reason }), false).at(-1)).toEqual({
+    expect(gateLines(gates({ ok: false, reason }), false, 'Diligence').at(-1)).toEqual({
       key: 'fund',
       ok: false,
       text: reason,

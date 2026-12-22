@@ -28,6 +28,14 @@ export const VALUATION_TABS = [
   { to: '/valuations/changes', label: 'Change requests' },
 ];
 
+/** Pipeline group tabs (docs/04 M5 and M8): the board, every decision, the funds that come back, the closings of a month. */
+export const PIPELINE_TABS = [
+  { to: '/pipeline', label: 'Board', exact: true },
+  { to: '/pipeline/decisions', label: 'Decisions' },
+  { to: '/pipeline/coming-back', label: 'Coming back' },
+  { to: '/pipeline/closings', label: 'Closings by month' },
+];
+
 export const PORTFOLIO_TABS = [
   { to: '/portfolio', label: 'Positions', exact: true },
   { to: '/portfolio/vehicles', label: 'Vehicles' },
@@ -65,6 +73,8 @@ export const ANALYTICS_TABS = [
   { to: '/analytics/map', label: 'Map' },
   { to: '/analytics/credit', label: 'Credit book' },
   { to: '/analytics/realizations', label: 'Realizations' },
+  // What each manager offered and what we answered (docs/04 M5).
+  { to: '/analytics/offers', label: 'Offers' },
   { to: '/analytics/clients', label: 'Clients' },
 ];
 export const ADMIN_TABS = [

@@ -11,6 +11,7 @@ import {
   isWaiting,
   openAnyway,
   rowsText,
+  whyForApprover,
 } from './book.js';
 
 /*
@@ -120,14 +121,16 @@ export async function takeIn({
 /** Which rows "Add" would leave behind, said beside the button; null when it leaves none. */
 export function whatIsLeft(reading: BookReading, roles: readonly string[]): string | null {
   const { forApprover, toSettle } = addable(reading.rows, roles);
+  const { locked, ofKind } = whyForApprover(forApprover);
   const words = [
-    forApprover.length === 0
+    locked.length === 0
       ? ''
-      : `${rowsText(forApprover.length)} ${
-          forApprover.length === 1
-            ? 'changes a locked value and is'
-            : 'change locked values and are'
+      : `${rowsText(locked.length)} ${
+          locked.length === 1 ? 'changes a locked value and is' : 'change locked values and are'
         } left for an approver.`,
+    ...ofKind.map(
+      ({ n, words: which }) => `${which} ${n === 1 ? 'is' : 'are'} left for an approver.`,
+    ),
     toSettle.length === 0
       ? ''
       : `${rowsText(toSettle.length)} to settle ${toSettle.length === 1 ? 'is' : 'are'} left waiting.`,

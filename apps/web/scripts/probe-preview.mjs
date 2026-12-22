@@ -2162,6 +2162,86 @@ for (const body of [
   );
 }
 
+// ---- What stands beside a deal, and what is learned from all of them (decision 0041, D33) ------
+
+const probePath = `/api/v1/opportunities/${dealId}`;
+const advanceProbe = (credential = 'deal.one') =>
+  api(credential, 'POST', `${probePath}/commands`, { command: 'advance' });
+await advanceProbe();
+const inDiligence = (await advanceProbe()).json;
+for (const task of (inDiligence?.diligenceTasks ?? []).filter((t) => t.requiredForIc))
+  await api('deal.one', 'POST', `${probePath}/diligence-tasks/${task.id}/commands`, {
+    command: 'complete',
+  });
+const beforeTheLook = await advanceProbe();
+expectStatus(
+  'deals: with its tasks in, a deal waits for the look for a conflict (422)',
+  beforeTheLook,
+  422,
+  inDiligence?.stage === 'Diligence' &&
+    /somebody other than the deal lead/.test(beforeTheLook.json?.detail ?? ''),
+);
+expectStatus(
+  'deals: the look is for an approver (403 for the deal team)',
+  await api('deal.one', 'POST', `${probePath}/conflict-checks`, { result: 'none' }),
+  403,
+);
+const looked = await api('head.one', 'POST', `${probePath}/conflict-checks`, { result: 'none' });
+expectStatus(
+  'deals: head.one finds no conflict (201, simulated), and what was said stands with the deal',
+  looked,
+  201,
+  looked.simulated && looked.json?.conflicts?.checks?.[0]?.result === 'none',
+);
+const atCommittee = await advanceProbe();
+expectStatus(
+  'deals: the deal goes to the committee (200)',
+  atCommittee,
+  200,
+  atCommittee.json?.stage === 'IC',
+);
+{
+  // The lists over every deal: the same ones a reader finds on the board, and no walled one.
+  const walledDealName = d.opportunities.find(
+    (o) => o.id === d.scenarios.walled_opportunity[0],
+  ).name;
+  const lists = ['/api/v1/deals/offers', '/api/v1/deals/decisions', '/api/v1/closings'];
+  const readBy = async (credential) => {
+    const answers = [];
+    for (const path of lists) answers.push(await api(credential, 'GET', path));
+    return answers;
+  };
+  const outside = await readBy('viewer.one');
+  const inside = await readBy('deal.three');
+  const board = (await api('viewer.one', 'GET', '/api/v1/opportunities?limit=200')).json?.items;
+  check(
+    'deals: the log of offers holds every deal a viewer finds on the board',
+    outside.every((answer) => answer.status === 200) &&
+      board?.length > 0 &&
+      outside[0].json?.total?.offers === board?.length,
+    `${outside[0].json?.total?.offers} offers for ${board?.length} deals`,
+  );
+  check(
+    'deals: a walled deal is in no list of a reader outside its wall, and in the log of one inside',
+    outside.every((answer) => !JSON.stringify(answer.json).includes(walledDealName)) &&
+      JSON.stringify(inside[0].json).includes(walledDealName),
+    walledDealName,
+  );
+  const passed = board?.filter((o) => o.stage === 'Passed') ?? [];
+  const decided = outside[1].json?.items ?? [];
+  check(
+    'deals: every pass a viewer may read is among the decisions, with its reason',
+    passed.length > 0 &&
+      passed.every((o) =>
+        decided.some(
+          (row) =>
+            row.opportunityId === o.id && row.decision === 'passed' && row.passReasonCode !== null,
+        ),
+      ),
+    `${passed.length} passed, ${decided.length} decisions`,
+  );
+}
+
 // ---- Intake journey in the UI: the defects sample through operations, the wall member and a viewer
 
 check(

@@ -3,7 +3,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
 import type { Principal } from '@pb/contracts';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
+import { BOOK_KIND_SPECS } from '@pb/validation';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { setCredential } from '../../app/session.js';
@@ -12,6 +12,7 @@ import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { kindsRead } from './book.js';
 import { RecordsPage } from './Records.js';
 
 vi.mock('@tanstack/react-router', async () =>
@@ -31,7 +32,9 @@ const SLOW = { timeout: 4_000 };
 /** The list under a name is labelled with it as well. */
 const INPUT = { selector: 'input' };
 
-const plural = (kind: (typeof BOOK_KIND_ORDER)[number]): string => BOOK_KIND_SPECS[kind].plural;
+/** What operations read: every kind but the one kept by approvers. */
+const KINDS = kindsRead(['operations']);
+const plural = (kind: (typeof KINDS)[number]): string => BOOK_KIND_SPECS[kind].plural;
 const line = async (name: string): Promise<HTMLElement> => {
   const row = (await screen.findByRole('link', { name })).closest('tr');
   if (row === null) throw new Error(`${name} has a line`);
@@ -66,13 +69,13 @@ describe('Records', () => {
       within(table)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(BOOK_KIND_ORDER.map(plural));
+    ).toEqual(KINDS.map(plural));
     expect(screen.getByRole('link', { name: 'Holdings' })).toHaveAttribute(
       'href',
       '/data/records/holding',
     );
     expect(await line('Holdings')).toHaveTextContent(BOOK_KIND_SPECS.holding.says);
-    for (const kind of BOOK_KIND_ORDER)
+    for (const kind of KINDS)
       await waitFor(async () =>
         expect(await onRecord(plural(kind))).toBe(String(api.records(kind).length)),
       );
@@ -131,6 +134,19 @@ describe('Records', () => {
     ).toBeInTheDocument();
   });
 
+  it('lists the restricted names for an approver and an auditor, and for nobody else', async () => {
+    const table = async (): Promise<string> =>
+      (await screen.findByRole('table', { name: 'Kinds of record' })).textContent;
+    show(['operations', 'deal_team']);
+    expect(await table()).not.toMatch(/restricted/i);
+    for (const role of ['approver', 'auditor'] as const) {
+      cleanup();
+      vi.restoreAllMocks();
+      show([role]);
+      await waitFor(async () => expect(await onRecord('Restricted names')).toBe('0'));
+    }
+  });
+
   it('tells a role that does not read them who does, and asks for none of them', async () => {
     show(['investor_relations']);
     expect(await screen.findByText(/Records are kept by operations/)).toBeInTheDocument();
@@ -155,14 +171,35 @@ describe('Download everything as Excel', () => {
     });
     // A line over the headings, the headings, then a row for each record.
     expect(sheets.map(({ name, rows }) => [name, rows.length - 2])).toEqual(
-      BOOK_KIND_ORDER.map((kind) => [plural(kind), api.records(kind).length]),
+      KINDS.map((kind) => [plural(kind), api.records(kind).length]),
     );
-    const all = BOOK_KIND_ORDER.reduce((sum, kind) => sum + api.records(kind).length, 0);
+    const all = KINDS.reduce((sum, kind) => sum + api.records(kind).length, 0);
     await waitFor(() =>
       expect(status()).toHaveTextContent(
         `Download started: ${file?.name ?? ''}, ${String(all)} records.`,
       ),
     );
+  });
+
+  it('gives a kind only to who reads it, and says nothing of it to anybody else', async () => {
+    const api = mockBookApi({ roles: ['approver'] });
+    api.add('restricted_name', { name: 'Trial Harbour Mills', reason: 'We hold its bonds' });
+    for (const [role, given] of [
+      ['deal_team', false],
+      ['approver', true],
+    ] as const) {
+      cleanup();
+      downloads.length = 0;
+      api.signIn([role]);
+      renderWithQuery(<RecordsPage />);
+      await press();
+      await waitFor(() => expect(downloads).toHaveLength(1));
+      const { sheets } = await readWorkbook(downloads[0]?.bytes ?? new Uint8Array(), {
+        inflateRaw: nodeInflateRaw,
+      });
+      expect(sheets.some((sheet) => sheet.name === 'Restricted names')).toBe(given);
+      expect(JSON.stringify(sheets).includes('Trial Harbour Mills')).toBe(given);
+    }
   });
 
   it('reads a long list whole with one request', async () => {

@@ -67,6 +67,14 @@ const GIVEN: Record<BookField['type'], { typed: string; sent: string }> = {
   email: { typed: 'sample.person@example.com', sent: 'sample.person@example.com' },
 };
 
+/** Opens every part of the form that is folded, as a person does who fills all of it in. */
+async function openParts(dialog: HTMLElement): Promise<void> {
+  for (const part of dialog.querySelectorAll<HTMLDetailsElement>('details'))
+    if (!part.open) await userEvent.click(part.querySelector('summary') ?? part);
+  for (const part of dialog.querySelectorAll('details'))
+    await waitFor(() => expect(part).toHaveAttribute('open'));
+}
+
 async function give(field: BookField): Promise<string> {
   const control = input(field.label);
   if (field.type === 'term') {
@@ -117,6 +125,7 @@ describe('the form for a new record', () => {
       const shown = fieldsShown(kind, {}, null);
       const needed = fieldsNeeded(kind, {}, null);
       const sent: Record<string, string> = {};
+      await openParts(dialog);
       for (const field of shown) {
         const control = input(field.label);
         if (needed.has(field.key)) expect(control).toBeRequired();
@@ -139,6 +148,53 @@ describe('the form for a new record', () => {
     },
     20_000,
   );
+
+  it('folds the parts of a long record until somebody wants one, and never over something wrong', async () => {
+    const dialog = await open({ kind: 'deal' });
+    const part = (title: string): HTMLDetailsElement => {
+      const summary = within(dialog).getByText(title, { selector: 'summary' });
+      return summary.parentElement as HTMLDetailsElement;
+    };
+    const titles = [...dialog.querySelectorAll('summary')].map((one) => one.textContent);
+    expect(titles).toEqual(['What comes next', 'What is offered', 'How it ended']);
+    for (const title of titles) expect(part(title)).not.toHaveAttribute('open');
+    // A deal that is over has more to say than one that is not: nobody is asked for it unasked.
+    await userEvent.click(within(dialog).getByText('What is offered'));
+    await waitFor(() => expect(part('What is offered')).toHaveAttribute('open'));
+    fireEvent.change(input('Fee offered'), { target: { value: 'low' } });
+    await userEvent.click(within(dialog).getByText('What is offered'));
+    await waitFor(() => expect(part('What is offered')).not.toHaveAttribute('open'));
+    await press('Add deal');
+    // What cannot be read is shown, however the part was left.
+    await waitFor(() => expect(part('What is offered')).toHaveAttribute('open'));
+    expect(part('What comes next')).not.toHaveAttribute('open');
+    expect(entries()).toEqual([]);
+  });
+
+  it('begins with the part open that already holds something', async () => {
+    api.add('deal', {
+      name: 'Project Example',
+      sponsor: 'Example Growth Partners',
+      nextStep: 'Call the lender',
+    });
+    const deal = api.records('deal').find((one) => one.values.name === 'Project Example');
+    const dialog = await open({ kind: 'deal', record: deal });
+    const opened = [...dialog.querySelectorAll('details[open] > summary')];
+    expect(opened.map((one) => one.textContent)).toEqual(['What comes next']);
+    expect(input('Next step')).toHaveValue('Call the lender');
+  });
+
+  it('offers the people of the team for who leads a deal, and takes no name for a new one', async () => {
+    const people = [{ id: '00000000-0000-4000-8000-00000000b001', name: 'Morgan Example' }];
+    api = mockBookApi({ others: { '/api/v1/deals/team': { items: people } } });
+    const dialog = await open({ kind: 'deal' });
+    await userEvent.click(within(dialog).getByText('What comes next'));
+    const lead = input('Deal lead');
+    await userEvent.type(lead, 'morgan');
+    await userEvent.click(await screen.findByRole('option', { name: 'Morgan Example' }));
+    expect(lead).toHaveValue('Morgan Example');
+    expect(under('Deal lead')).not.toContain('Not on record yet');
+  });
 
   it('sends nothing until what is needed is given, and goes to the first of it', async () => {
     await open({ kind: 'holding' });

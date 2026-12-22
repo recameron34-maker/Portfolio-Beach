@@ -33,6 +33,7 @@ export function bookTaxonomy(): Taxonomy {
       ]),
       list('notice_type', ['Capital call', 'Distribution', 'Fee notice']),
       list('valuation_method', ['Sponsor mark', 'Market multiple', 'Cost']),
+      list('deal_outcome', ['Taken', 'Passed']),
     ],
   };
 }

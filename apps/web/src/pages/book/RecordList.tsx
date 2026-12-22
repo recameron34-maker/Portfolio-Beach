@@ -28,6 +28,8 @@ import {
   isBookKind,
   isFigure,
   lowerFirst,
+  readsKind,
+  saysOf,
   toldColumns,
   valueText,
 } from './book.js';
@@ -149,7 +151,8 @@ function howMany(kind: BookKind, n: number, sought: string, more: boolean): stri
 }
 
 function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] }): ReactNode {
-  const { label, plural, says } = BOOK_KIND_SPECS[kind];
+  const { label, plural } = BOOK_KIND_SPECS[kind];
+  const says = saysOf(kind);
   const log = useActionLog();
   const [typed, setTyped] = useState('');
   const paused = usePaused(typed.trim(), PAUSE_MS);
@@ -284,6 +287,16 @@ function KindInAddress(): ReactNode {
       </>
     );
   const { roles } = me.data;
+  if (canUse(roles, 'records') && !readsKind(kind, roles))
+    return (
+      <>
+        <PageHeader crumbs={RECORDS_CRUMB} title={BOOK_KIND_SPECS[kind].plural} />
+        <EmptyLine
+          title={`Approvers and auditors read the ${lowerFirst(BOOK_KIND_SPECS[kind].plural)}`}
+          detail="An approver adds to them here, and takes in the rows of a file that holds them."
+        />
+      </>
+    );
   if (canUse(roles, 'records')) return <RecordList key={kind} kind={kind} roles={roles} />;
   return (
     <>

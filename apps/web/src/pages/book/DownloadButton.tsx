@@ -5,13 +5,21 @@ import { ArrowDownload16Regular } from '@fluentui/react-icons';
 import { describeActionError } from '../../app/mutations.js';
 import { lowerFirst } from './book.js';
 
-/** A workbook made in the page when somebody asks for it. What came of it is said by the page. */
+/** A file made when somebody asks for it. What came of it is said by the page. */
 export function DownloadButton({
   label,
+  about,
+  making = 'Making the workbook',
+  isSmall = false,
   make,
   onSaid,
 }: {
   label: string;
+  /** What it is a file of, where the page has several under one label. */
+  about?: string;
+  /** The label while it is made. */
+  making?: string;
+  isSmall?: boolean;
   /** Makes it, hands it to the browser and says so. */
   make: () => Promise<string>;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
@@ -27,10 +35,12 @@ export function DownloadButton({
   return (
     <Button
       icon={<ArrowDownload16Regular />}
+      size={isSmall ? 'small' : 'medium'}
+      {...(about === undefined ? {} : { 'aria-label': `${label}, ${about}` })}
       disabledFocusable={download.isPending}
       onClick={() => download.mutate()}
     >
-      {download.isPending ? 'Making the workbook' : label}
+      {download.isPending ? making : label}
     </Button>
   );
 }

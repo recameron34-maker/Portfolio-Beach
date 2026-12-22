@@ -130,7 +130,9 @@ function whyBlocked(
   const { rows, forApprover, toSettle } = addable(reading.rows, roles);
   if (rows.length > 0) return null;
   if (forApprover.length > 0)
-    return 'It only changes values that are locked. Send it for review: an approver adds it.';
+    return forApprover.every(changesLocked)
+      ? 'It only changes values that are locked. Send it for review: an approver adds it.'
+      : 'What it holds is for an approver to add. Send it for review.';
   if (thingsToSettle(reading, file.choices) > 0 || toSettle.length > 0)
     return 'Settle what is below first.';
   return reading.rows.length === 0

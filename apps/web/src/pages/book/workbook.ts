@@ -1,5 +1,5 @@
 import type { BookKind, BookRecord } from '@pb/contracts';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, CAME_LATER } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { decimalProblem, writeStyledWorkbook } from '@pb/xlsx';
 import type { StyledCell, StyledSheetInput } from '@pb/xlsx';
@@ -48,7 +48,7 @@ function cellOf(field: BookField, value: string | null): StyledCell {
 }
 
 /**
- * Headings of that workbook that no field takes yet. They stay at the end of their sheet, with
+ * Headings of that workbook that no field takes yet. They keep their place in their sheet, with
  * nothing under them, so its columns are the same ones.
  */
 const LATER: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
@@ -81,53 +81,76 @@ function widthOf(field: BookField): number {
   return Math.max(holds, headingWidth(field.label));
 }
 
+/** A column: the field it holds, or the heading alone where no field takes it yet. */
+type Column = BookField | string;
+const headingOf = (column: Column): string => (typeof column === 'string' ? column : column.label);
+const fieldsIn = (columns: readonly Column[]): BookField[] =>
+  columns.filter((column) => typeof column !== 'string');
+
 /** The field under its heading: "Vehicle" over the names of vehicles, where the form says "Name". */
 const headed = (kind: BookKind, field: BookField): BookField =>
   isOwnName(kind, field.party) ? { ...field, label: BOOK_KIND_SPECS[kind].label } : field;
+
+/** The columns teams were given, in their order, and behind them the fields that came later. */
+function columnsOf(kind: BookKind, records: readonly Pick<BookRecord, 'values'>[]): Column[] {
+  const fields = fieldsUsed(kind, records).map((field) => headed(kind, field));
+  const cameLater = ({ key }: BookField): boolean => CAME_LATER[kind]?.includes(key) === true;
+  return [
+    ...fields.filter((field) => !cameLater(field)),
+    ...(LATER[kind] ?? []),
+    ...fields.filter(cameLater),
+  ];
+}
+
+/** A record on its row: a cell for each column. */
+const rowOf = (
+  columns: readonly Column[],
+  values: BookRecord['values'],
+  cell: (field: BookField, value: string | null) => StyledCell,
+): StyledCell[] =>
+  columns.map((column) =>
+    typeof column === 'string' ? { t: 'empty' } : cell(column, values[column.key] ?? null),
+  );
 
 /** That line and the headings stay in view. */
 const FROZEN_ROWS = 2;
 
 /** A sheet of records of a kind: one line that says what a row holds, the headings, then the rows. */
-function sheetOf(
+const sheetOf = (
   kind: BookKind,
-  columns: readonly BookField[],
+  columns: readonly Column[],
   over: string,
   lines: readonly StyledCell[][],
-): StyledSheetInput {
-  const later = LATER[kind] ?? [];
-  return {
-    name: BOOK_KIND_SPECS[kind].plural,
-    columnWidths: [...columns.map(widthOf), ...later.map(headingWidth)],
-    frozenRows: FROZEN_ROWS,
-    rows: [
-      [{ t: 'text', v: over, style: 'note' }],
-      [...columns.map(({ label }) => label), ...later].map((v) => ({
-        t: 'text',
-        v,
-        style: 'header',
-      })),
-      ...lines,
-    ],
-  };
-}
-const columnsOf = (kind: BookKind, records: readonly Pick<BookRecord, 'values'>[]): BookField[] =>
-  fieldsUsed(kind, records).map((field) => headed(kind, field));
+): StyledSheetInput => ({
+  name: BOOK_KIND_SPECS[kind].plural,
+  columnWidths: columns.map((column) =>
+    typeof column === 'string' ? headingWidth(column) : widthOf(column),
+  ),
+  frozenRows: FROZEN_ROWS,
+  rows: [
+    [{ t: 'text', v: over, style: 'note' }],
+    columns.map((column) => ({ t: 'text', v: headingOf(column), style: 'header' })),
+    ...lines,
+  ],
+});
 
-export const bookSheets = (onRecord: OnRecord): StyledSheetInput[] =>
-  BOOK_KIND_ORDER.map((kind) => {
+export const bookSheets = (
+  onRecord: OnRecord,
+  kinds: readonly BookKind[] = BOOK_KIND_ORDER,
+): StyledSheetInput[] =>
+  kinds.map((kind) => {
     const records = onRecord[kind] ?? [];
     const columns = columnsOf(kind, records);
     return sheetOf(
       kind,
       columns,
-      `${BOOK_KIND_SPECS[kind].says} Needed: ${neededWords(kind, columns)}.`,
-      records.map(({ values }) => columns.map((field) => cellOf(field, values[field.key] ?? null))),
+      `${BOOK_KIND_SPECS[kind].says} Needed: ${neededWords(kind, fieldsIn(columns))}.`,
+      records.map(({ values }) => rowOf(columns, values, cellOf)),
     );
   });
 
-export const bookWorkbook = (records: OnRecord): Uint8Array =>
-  writeStyledWorkbook({ sheets: bookSheets(records) });
+export const bookWorkbook = (records: OnRecord, kinds?: readonly BookKind[]): Uint8Array =>
+  writeStyledWorkbook({ sheets: bookSheets(records, kinds) });
 
 /* ---- What is missing (decision 0041, D17) ---- */
 
@@ -146,16 +169,15 @@ export const gapSheets = (rows: readonly GapRow[]): StyledSheetInput[] =>
     const own = rows.filter((row) => row.kind === kind);
     if (own.length === 0) return [];
     const columns = columnsOf(kind, own);
-    const open = columns.filter(({ key }) => own.some((row) => row.open.includes(key)));
+    const open = fieldsIn(columns).filter(({ key }) => own.some((row) => row.open.includes(key)));
     return sheetOf(
       kind,
       columns,
       `${BOOK_KIND_SPECS[kind].says} Fill in the empty cells under ${fieldWords(open.map(({ label }) => label))}.${MORE_ROWS[kind] ?? ''} The rest is what is on record, and a cell that stays empty changes nothing.`,
       own.map(({ values }) =>
-        columns.map((field): StyledCell => {
-          const value = values[field.key] ?? null;
-          return value === null ? { t: 'empty' } : cellOf(field, value);
-        }),
+        rowOf(columns, values, (field, value) =>
+          value === null ? { t: 'empty' } : cellOf(field, value),
+        ),
       ),
     );
   });

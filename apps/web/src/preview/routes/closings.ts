@@ -71,10 +71,12 @@ const ITEM_CODE = /^[a-z0-9_]{1,64}$/;
 
 /** The status moves an item command makes; a command from any other status is a 409. */
 const ITEM_MOVES: Record<
-  'receive' | 'waive' | 'reopen',
+  'receive' | 'sign' | 'waive' | 'reopen',
   { from: readonly string[]; to: ClosingItem['status'] }
 > = {
   receive: { from: ['open', 'waived'], to: 'received' },
+  // Who signed a paper that is in, said later or put right.
+  sign: { from: ['received'], to: 'received' },
   waive: { from: ['open'], to: 'waived' },
   reopen: { from: ['received', 'waived'], to: 'open' },
 };
@@ -218,7 +220,8 @@ export const closingRoute = defineSimRoute({
 
 /**
  * POST /api/v1/closings/{id}/items/{itemCode}/commands: receive (with a visible hub document),
- * waive (with a reason) or reopen one item; refused while the closing is confirmed.
+ * waive (with a reason) or reopen one item; refused while the closing is confirmed. sign says who
+ * signed a paper that is in and when, which changes nothing operations confirmed.
  */
 export const closingItemCommandRoute = defineSimRoute({
   method: 'POST',
@@ -234,8 +237,9 @@ export const closingItemCommandRoute = defineSimRoute({
     const item = ITEM_CODE.test(code) ? closing.items.find((i) => i.itemCode === code) : undefined;
     if (item === undefined)
       return problem(404, 'not-found', ITEM_NOT_FOUND, { instance, simulated: true });
-    if (closing.state === 'OpsConfirmed') return closingConfirmed(instance);
     const body = req.body;
+    if (closing.state === 'OpsConfirmed' && body.command !== 'sign')
+      return closingConfirmed(instance);
     const move = ITEM_MOVES[body.command];
     if (!move.from.includes(item.status))
       return problem(
@@ -252,8 +256,12 @@ export const closingItemCommandRoute = defineSimRoute({
         { instance, simulated: true },
       );
     const before = item.status;
+    const isSigned = body.command === 'receive' || body.command === 'sign';
     item.status = move.to;
-    item.documentId = body.command === 'receive' ? body.documentId : null;
+    item.signedBy = isSigned ? (body.signedBy ?? null) : null;
+    item.signedOn = isSigned ? (body.signedOn ?? null) : null;
+    if (body.command !== 'sign')
+      item.documentId = body.command === 'receive' ? body.documentId : null;
     item.waivedReason = body.command === 'waive' ? body.reason : null;
     closing.changed = true;
     recordActivity(ctx, req.actor, {

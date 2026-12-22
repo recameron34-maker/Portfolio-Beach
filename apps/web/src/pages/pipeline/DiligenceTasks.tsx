@@ -26,6 +26,8 @@ import { humanizeState } from '../../lib/states.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { useCreateDiligenceTask, useDiligenceTaskCommand } from './api.js';
+import { teamQuery } from './deal-api.js';
+import { ChoiceField, TextField } from './DealForm.js';
 import { DocumentField } from '../documents/DocumentField.js';
 import type { ChosenDocument } from '../documents/DocumentField.js';
 import {
@@ -39,7 +41,10 @@ import {
 } from './pipeline.js';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
 
-type Pending = { kind: 'complete'; task: DiligenceTask } | { kind: 'waive'; task: DiligenceTask };
+interface Pending {
+  kind: 'complete' | 'waive' | 'assign';
+  task: DiligenceTask;
+}
 
 /** Completing a task may name the document that shows it. */
 function EvidenceDialog({
@@ -86,6 +91,73 @@ function EvidenceDialog({
               </Button>
               <Button appearance="primary" type="submit">
                 Complete
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </form>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+/** Who sees to a task and until when: both as they are to stand. */
+function AssignDialog({
+  task,
+  onCancel,
+  onSubmit,
+}: {
+  task: DiligenceTask;
+  onCancel: () => void;
+  onSubmit: (ownerId: string | null, dueDate: string | null) => void;
+}): ReactNode {
+  const team = useQuery(teamQuery);
+  const [ownerId, setOwnerId] = useState(task.owner?.id ?? '');
+  const [dueDate, setDueDate] = useState(task.dueDate ?? '');
+  const motion = dialogSurfaceMotion(useReducedMotion());
+  const people = team.data?.items ?? [];
+  // Whoever has it now stays among the choices, also once they left the team.
+  const choices =
+    task.owner === null || people.some((p) => p.id === task.owner?.id)
+      ? people
+      : [task.owner, ...people];
+  const ready = dueDate === '' || isIsoDate(dueDate);
+  return (
+    <Dialog
+      surfaceMotion={motion}
+      open
+      onOpenChange={(_e, d) => {
+        if (!d.open) onCancel();
+      }}
+    >
+      <DialogSurface className="pb-dialog" backdrop={{ className: 'pb-dialog-backdrop' }}>
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ready) onSubmit(ownerId === '' ? null : ownerId, dueDate === '' ? null : dueDate);
+          }}
+        >
+          <DialogBody>
+            <DialogTitle>Who and when</DialogTitle>
+            <DialogContent className="pb-dialog-content">
+              <p className="pb-meta">{task.title}</p>
+              <ChoiceField
+                label="Owner"
+                value={ownerId}
+                onChange={setOwnerId}
+                options={[
+                  { value: '', text: 'Nobody yet' },
+                  ...choices.map((p) => ({ value: p.id, text: p.name })),
+                ]}
+              />
+              <TextField type="date" label="Due" value={dueDate} onChange={setDueDate} />
+            </DialogContent>
+            <DialogActions>
+              <Button appearance="secondary" onClick={onCancel}>
+                Cancel
+              </Button>
+              <Button appearance="primary" type="submit" disabled={!ready}>
+                Save
               </Button>
             </DialogActions>
           </DialogBody>
@@ -230,6 +302,7 @@ function TaskActions({
         <>
           {button('Complete', () => onStart({ kind: 'complete', task }))}
           {button('Waive', () => onStart({ kind: 'waive', task }))}
+          {button('Who and when', () => onStart({ kind: 'assign', task }), 'subtle')}
         </>
       ) : (
         button('Reopen', () => onReopen(task), 'subtle')
@@ -273,23 +346,26 @@ export function DiligenceTasksCard({
       {
         onSuccess: (updated) => {
           const now = updated.diligenceTasks.find((t) => t.id === task.id);
+          const due = now?.dueDate ?? null;
           changed.mark(task.id);
           log?.record(
             'good',
-            `${task.title} is now ${humanizeState(now?.status ?? body.command)} ${resultSuffix()}`,
+            body.command === 'assign'
+              ? `${task.title}: ${now?.owner?.name ?? 'nobody yet'}, ${due === null ? 'no due date' : `due ${formatDate(due)}`} ${resultSuffix()}`
+              : `${task.title} is now ${humanizeState(now?.status ?? body.command)} ${resultSuffix()}`,
           );
         },
         onError: (error) =>
           log?.record(
             'bad',
-            `${humanizeState(body.command)} ${task.title}: ${describeActionError(error)}`,
+            `${body.command === 'assign' ? 'Who and when' : humanizeState(body.command)} ${task.title}: ${describeActionError(error)}`,
           ),
       },
     );
   };
   const close = (): void => setPending(null);
   return (
-    <Card testId="diligence-tasks">
+    <Card testId="diligence-tasks" id="diligence-tasks">
       <SectionHeader
         aside={
           tasks.length === 0
@@ -347,13 +423,17 @@ export function DiligenceTasksCard({
                   </td>
                   {readOnly ? null : (
                     <td className="pb-col-fit">
-                      <TaskActions
-                        task={t}
-                        roles={roles}
-                        busy={command.isPending}
-                        onStart={setPending}
-                        onReopen={(task) => issue(task, { command: 'reopen' })}
-                      />
+                      {t.isBackgroundCheck ? (
+                        <span className="pb-meta">Follows its background check</span>
+                      ) : (
+                        <TaskActions
+                          task={t}
+                          roles={roles}
+                          busy={command.isPending}
+                          onStart={setPending}
+                          onReopen={(task) => issue(task, { command: 'reopen' })}
+                        />
+                      )}
                     </td>
                   )}
                 </tr>
@@ -385,6 +465,16 @@ export function DiligenceTasksCard({
           onCancel={close}
           onSubmit={(reason) => {
             issue(pending.task, { command: 'waive', reason });
+            close();
+          }}
+        />
+      ) : null}
+      {pending?.kind === 'assign' ? (
+        <AssignDialog
+          task={pending.task}
+          onCancel={close}
+          onSubmit={(ownerId, dueDate) => {
+            issue(pending.task, { command: 'assign', ownerId, dueDate });
             close();
           }}
         />

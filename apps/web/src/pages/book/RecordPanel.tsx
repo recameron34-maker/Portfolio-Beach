@@ -8,7 +8,7 @@ import { ApiError } from '../../api/client.js';
 import { formatDate } from '../../lib/format.js';
 import { isReason, MIN_REASON_LENGTH } from '../../lib/workflow.js';
 import { oneRecordQuery, useEnterRecord } from './api.js';
-import { lowerFirst, nameKey } from './book.js';
+import { lowerFirst, nameKey, saysOf } from './book.js';
 import { useIsHere } from './is-here.js';
 import { usePanelClose } from './panel-close.js';
 import {
@@ -250,7 +250,7 @@ export function RecordPanel({
       title={title}
       meta={
         record === null ? (
-          (about ?? spec.says)
+          (about ?? saysOf(kind))
         ) : (
           <>
             <AboutRecord kind={kind} record={record} />

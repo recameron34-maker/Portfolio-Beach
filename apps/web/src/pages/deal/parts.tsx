@@ -59,14 +59,16 @@ export function HubLink({
 }
 
 /**
- * A row of links to the sections of a long tab ("On this tab"). The router owns the address's
+ * A row of links to the sections of a long tab, or of a page. The router owns the address's
  * fragment (the preview routes by it), so a link scrolls its section into view and moves focus
  * to it without touching the address, as "Skip to content" does. Never a smooth scroll.
  */
 export function JumpLinks({
   items,
+  label = 'On this tab',
 }: {
   items: readonly { id: string; label: string }[];
+  label?: string;
 }): ReactNode {
   const jump = (event: MouseEvent<HTMLAnchorElement>, id: string): void => {
     event.preventDefault();
@@ -77,9 +79,9 @@ export function JumpLinks({
     target.focus({ preventScroll: true });
   };
   return (
-    <nav className="pb-deal-jump" aria-label="On this tab">
+    <nav className="pb-deal-jump" aria-label={label}>
       <span className="pb-deal-jump-label" aria-hidden="true">
-        On this tab
+        {label}
       </span>
       <ul>
         {items.map((item) => (

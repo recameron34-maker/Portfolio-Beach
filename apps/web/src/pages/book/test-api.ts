@@ -751,6 +751,7 @@ const SAME_BY: Readonly<Record<BookKind, readonly string[]>> = {
   contact: ['email'],
   deal: ['name'],
   fund_holding: cells('fund|company'),
+  restricted_name: ['name'],
 };
 
 const GUESSES: Readonly<Record<string, string>> = {
@@ -851,6 +852,10 @@ const DATE_OF: Partial<Record<BookKind, string>> = {
 /** A record of these shows its position at the latest date there are figures of. */
 const isPosition = (kind: BookKind): boolean => kind === 'holding' || kind === 'commitment';
 
+/** Whether somebody with these roles is given the records of a kind. */
+const readsKind = (kind: BookKind, roles: readonly string[]): boolean =>
+  BOOK_KIND_SPECS[kind].readBy?.some((role) => roles.includes(role)) ?? true;
+
 const listNames = (names: readonly string[]): string =>
   names.length < 2
     ? (names[0] ?? '')
@@ -872,7 +877,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
   const titleOf = (kind: BookKind, values: BookValues): string => {
     const vehicle = kind === 'vehicle' ? null : (values.vehicle ?? null);
     const what =
-      (kind === 'deal' ? values.name : null) ??
+      (kind === 'deal' || kind === 'restricted_name' ? values.name : null) ??
       values.company ??
       values.fund ??
       values.fullName ??
@@ -1660,12 +1665,17 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       return {
         status: 200,
         body: {
-          kinds: BOOK_KIND_ORDER.map((kind) => ({ kind, count: of(kind).length })),
+          kinds: BOOK_KIND_ORDER.filter((kind) => readsKind(kind, roles)).map((kind) => ({
+            kind,
+            count: of(kind).length,
+          })),
         } satisfies BookRecordCounts,
       };
     const kind = /^\/book\/records\/([a-z_]+)$/.exec(path)?.[1];
     if (method === 'GET' && kind !== undefined && kind in BOOK_KIND_SPECS)
-      return listOf(kind as BookKind, searchParams);
+      return readsKind(kind as BookKind, roles)
+        ? listOf(kind as BookKind, searchParams)
+        : problem(403, 'Only an approver or an auditor reads the restricted names');
     return null;
   };
 

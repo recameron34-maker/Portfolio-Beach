@@ -451,6 +451,26 @@ export async function fetchDocumentFile(
   };
 }
 
+/** The name a file is sent under (RFC 6266): the full one where a plain one could not hold it. */
+function nameOfFile(disposition: string | null): string | null {
+  const full = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? '')?.[1];
+  if (full !== undefined) return decodeURIComponent(full);
+  return /filename="([^"]+)"/i.exec(disposition ?? '')?.[1] ?? null;
+}
+
+/** A file the API makes when it is asked for, under the name the API gives it. */
+export async function fetchNamedFile(
+  path: string,
+  fallbackName: string,
+): Promise<{ bytes: Uint8Array; mediaType: string; fileName: string }> {
+  const res = await fetchRaw(path, '*/*');
+  return {
+    bytes: reportFileBytes.parse(new Uint8Array(await res.arrayBuffer())),
+    mediaType: res.headers.get('content-type') ?? UNKNOWN_MEDIA_TYPE,
+    fileName: nameOfFile(res.headers.get('content-disposition')) ?? fallbackName,
+  };
+}
+
 /* Phase 2 (docs/04 M3, M9): the documents of one position and its realization outlook. */
 
 /** The documents linked to one position, newest first (SEC-8.5: only what the caller may see). */

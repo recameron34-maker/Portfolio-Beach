@@ -7,7 +7,6 @@ import type {
   ClosingCommandBody,
   ClosingDetail,
   ClosingItemCommandBody,
-  DealStage,
   DiligenceTaskCommandBody,
   DiligenceTaskCreateBody,
   IcDecisionBody,
@@ -17,7 +16,6 @@ import type {
   OpportunityCreateBody,
   OpportunityDetail,
 } from '@pb/contracts';
-import type { OpportunitySearch } from '@pb/workflows';
 import { api } from '../../api/client.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
@@ -28,33 +26,12 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
  * app/mutations.ts are not edited by every Phase 3 agent at once; the shapes follow theirs.
  */
 
-export interface OpportunityFilters extends OpportunitySearch {
-  stage?: DealStage | undefined;
-  ownerId?: string | undefined;
-}
-
-/** The search of the pass log, in the order the route's query lists it. */
-const SEARCH_KEYS = ['q', 'sponsorId', 'passReasonCode', 'enteredFrom', 'enteredTo'] as const;
-
-/**
- * Opportunities for the board, one page (the board groups them by stage client side), or the
- * passed ones searched for the pass log: the search travels in the query, never over a loaded page.
- */
-export function opportunitiesQuery(filters: OpportunityFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  if (filters.stage) params.set('stage', filters.stage);
-  if (filters.ownerId) params.set('ownerId', filters.ownerId);
-  for (const key of SEARCH_KEYS) {
-    const value = filters[key];
-    if (value) params.set(key, value);
-  }
-  return queryOptions({
-    queryKey: ['opportunities', filters],
-    queryFn: () => api(`/api/v1/opportunities?${params.toString()}`, opportunityPage),
-    retry: retryUnlessUnavailable,
-  });
-}
+/** Every deal the caller may see, one page: the board groups them by stage client side. */
+export const opportunitiesQuery = queryOptions({
+  queryKey: ['opportunities'],
+  queryFn: () => api(`/api/v1/opportunities?limit=${LIST_LIMIT}`, opportunityPage),
+  retry: retryUnlessUnavailable,
+});
 
 const opportunityPath = (id: string): string => `/api/v1/opportunities/${encodeURIComponent(id)}`;
 const closingPath = (id: string): string => `/api/v1/closings/${encodeURIComponent(id)}`;
@@ -99,12 +76,15 @@ function send<T>(
 }
 
 /**
- * The reads a pipeline write can change: the board and the detail, the closing the detail
- * summarizes, and the audit trail every command writes to.
+ * The reads a pipeline write can change: the board and the detail, what stands beside the deal and
+ * the lists made of all of them, the closing the detail summarizes, and the audit trail every
+ * command writes to.
  */
 const PIPELINE_KEYS: QueryKey[] = [
   ['opportunities'],
   ['opportunity'],
+  ['opportunity-dossier'],
+  ['deal-lists'],
   ['opportunity-fit'],
   ['closing'],
   ['audit'],

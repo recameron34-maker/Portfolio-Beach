@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BookKind } from '@pb/contracts';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
+import { BOOK_KIND_SPECS } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { EmptyLine, PageHeader, TableWrap } from '../../components/ui.js';
@@ -11,7 +11,7 @@ import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { recordCountsQuery } from './api.js';
-import { canUse, count } from './book.js';
+import { canUse, count, kindsRead } from './book.js';
 import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
 import { DownloadButton } from './DownloadButton.js';
 import { downloadEverything } from './downloads.js';
@@ -69,7 +69,7 @@ function KindLine({
   );
 }
 
-function Kinds({ log }: { log: ActionLog }): ReactNode {
+function Kinds({ roles, log }: { roles: readonly string[]; log: ActionLog }): ReactNode {
   const queryClient = useQueryClient();
   const counts = useQuery(recordCountsQuery);
   const onRecord = new Map(counts.data?.kinds.map((kind) => [kind.kind, kind.count]));
@@ -84,7 +84,7 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
           isEmpty ? undefined : (
             <DownloadButton
               label="Download everything as Excel"
-              make={() => downloadEverything(queryClient)}
+              make={() => downloadEverything(queryClient, kindsRead(roles))}
               onSaid={log.record}
             />
           )
@@ -114,7 +114,7 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
             </tr>
           </thead>
           <tbody>
-            {BOOK_KIND_ORDER.map((kind) => (
+            {kindsRead(roles).map((kind) => (
               <KindLine
                 key={kind}
                 kind={kind}
@@ -134,7 +134,7 @@ function Records(): ReactNode {
   const me = useQuery(meQuery);
   const log = useActionLog();
   if (me.data === undefined) return <UntilKnown me={me} rows={8} />;
-  if (canUse(me.data.roles, 'records')) return <Kinds log={log} />;
+  if (canUse(me.data.roles, 'records')) return <Kinds roles={me.data.roles} log={log} />;
   return (
     <>
       <PageHeader title="Records" />

@@ -1,5 +1,7 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
+import { useQuery } from '@tanstack/react-query';
 import {
   Button,
   Dropdown,
@@ -9,14 +11,16 @@ import {
   Textarea,
 } from '@fluentui/react-components';
 import { icDecisionOutcome } from '@pb/contracts';
-import type { DealStage, IcDecision } from '@pb/contracts';
+import type { DealDossier, DealStage, IcConditionInput, IcDecision } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { Badge, Card, EmptyState, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
 import { formatDate, formatMoneyM, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { DownloadButton } from '../book/DownloadButton.js';
 import { useRecordIcDecision } from './api.js';
+import { saveMinute, teamQuery } from './deal-api.js';
 import {
   conditionsFromText,
   decisionTone,
@@ -36,14 +40,80 @@ function isOutcome(value: string): value is Outcome {
 
 const NOT_AT_IC = 'IC decisions are recorded while the deal is at IC';
 
+/** Who sees to a condition and until when: '' for the deal lead, and for no day. */
+interface Charge {
+  ownerId: string;
+  dueDate: string;
+}
+const NOBODY: Charge = { ownerId: '', dueDate: '' };
+
+/** Each condition as typed, with who sees to it and by when. */
+function ConditionCharges({
+  conditions,
+  charges,
+  onChange,
+}: {
+  conditions: readonly string[];
+  charges: readonly Charge[];
+  onChange: (at: number, charge: Charge) => void;
+}): ReactNode {
+  const team = useQuery(teamQuery);
+  const people = team.data?.items ?? [];
+  return (
+    <ul className="pb-pipe-span-2 pb-pipe-charges" data-testid="ic-condition-charges">
+      {conditions.map((condition, i) => {
+        const charge = charges[i] ?? NOBODY;
+        return (
+          <li key={i}>
+            <span>{condition}</span>
+            <Dropdown
+              className="pb-pipe-control"
+              aria-label={`Who sees to condition ${i + 1}`}
+              value={people.find((p) => p.id === charge.ownerId)?.name ?? 'The deal lead'}
+              selectedOptions={[charge.ownerId]}
+              onOptionSelect={(_e, d) => onChange(i, { ...charge, ownerId: d.optionValue ?? '' })}
+            >
+              <Option value="">The deal lead</Option>
+              {people.map((p) => (
+                <Option key={p.id} value={p.id} text={p.name}>
+                  {p.name}
+                </Option>
+              ))}
+            </Dropdown>
+            <Input
+              type="date"
+              className="pb-pipe-control is-short"
+              aria-label={`Condition ${i + 1} is due on`}
+              value={charge.dueDate}
+              onChange={(_e, d) => onChange(i, { ...charge, dueDate: d.value })}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const conditionInput = (text: string, { ownerId, dueDate }: Charge = NOBODY): IcConditionInput =>
+  ownerId === '' && !isIsoDate(dueDate)
+    ? text
+    : {
+        text,
+        ...(ownerId === '' ? {} : { ownerId }),
+        ...(isIsoDate(dueDate) ? { dueDate } : {}),
+      };
+
 function DecisionForm({
   opportunityId,
   stage,
+  tally,
   roles,
   log,
 }: {
   opportunityId: string;
   stage: DealStage;
+  /** Where the committee's votes stand; null for a team without one, or while none is asked for. */
+  tally: DealDossier['votes']['tally'];
   roles: readonly string[];
   log: ActionLog;
 }): ReactNode {
@@ -52,11 +122,18 @@ function DecisionForm({
   const [decision, setDecision] = useState<Outcome | ''>('');
   const [amount, setAmount] = useState('');
   const [conditions, setConditions] = useState('');
+  const [charges, setCharges] = useState<readonly Charge[]>([]);
   const [touched, setTouched] = useState(false);
   const reasonId = useId();
   const amountText = amount.trim();
   const amountOk = amountText === '' || isPositiveAmount(amountText);
-  const ready = isIsoDate(decisionDate) && amountOk;
+  // What the votes do not carry is not sent: the reason stands under the field.
+  const notCarried =
+    tally !== null && decision !== '' && decision !== 'deferred' && decision !== tally.carries
+      ? tally.says
+      : null;
+  const typed = conditionsFromText(conditions);
+  const ready = isIsoDate(decisionDate) && amountOk && notCarried === null;
   const roleBlocked = blockedTitle({
     allowed: mayUse(roles, PIPELINE_ROLES.icDecision),
     roles: PIPELINE_ROLES.icDecision,
@@ -72,7 +149,7 @@ function DecisionForm({
           decisionDate,
           decision,
           ...(amountText === '' ? {} : { amount: amountText }),
-          conditions: conditionsFromText(conditions),
+          conditions: typed.map((text, i) => conditionInput(text, charges[i])),
         },
       },
       {
@@ -82,6 +159,7 @@ function DecisionForm({
             `IC decision recorded: ${humanizeState(decision)} on ${formatDate(decisionDate)} ${resultSuffix()}`,
           );
           setConditions('');
+          setCharges([]);
           setAmount('');
           setDecision('');
           setDecisionDate('');
@@ -142,7 +220,17 @@ function DecisionForm({
       >
         <Input type="date" value={decisionDate} onChange={(_e, d) => setDecisionDate(d.value)} />
       </FluentField>
-      <FluentField label="Decision" required>
+      <FluentField
+        label="Decision"
+        required
+        {...(notCarried !== null
+          ? { validationState: 'error' as const, validationMessage: notCarried }
+          : touched && decision === ''
+            ? { validationState: 'error' as const, validationMessage: 'Choose the decision.' }
+            : tally === null
+              ? {}
+              : { hint: tally.says })}
+      >
         <Dropdown
           placeholder="Choose"
           value={decision === '' ? '' : humanizeState(decision)}
@@ -186,6 +274,15 @@ function DecisionForm({
           onChange={(_e, d) => setConditions(d.value)}
         />
       </FluentField>
+      {typed.length === 0 ? null : (
+        <ConditionCharges
+          conditions={typed}
+          charges={charges}
+          onChange={(at, charge) =>
+            setCharges((all) => typed.map((_text, i) => (i === at ? charge : (all[i] ?? NOBODY))))
+          }
+        />
+      )}
       <div className="pb-actions pb-pipe-form-end">
         {button}
         {reason}
@@ -196,12 +293,14 @@ function DecisionForm({
 
 /**
  * IC decisions (docs/18 section 4): a new row supersedes; the latest approved one clears the gate
- * from IC to Approved. Approvers record them while the deal sits at IC.
+ * from IC to Approved. Approvers record them while the deal sits at IC: for a team with a committee
+ * the one its votes carry (section 4.2). Each has its minute as a Word file.
  */
 export function IcDecisionsCard({
   opportunityId,
   stage,
   decisions,
+  dossier = null,
   roles,
   log,
   readOnly = false,
@@ -209,6 +308,8 @@ export function IcDecisionsCard({
   opportunityId: string;
   stage: DealStage;
   decisions: readonly IcDecision[];
+  /** What stands beside the deal, once it is read: whether a committee votes, and how it stands. */
+  dossier?: DealDossier | null;
   roles: readonly string[];
   log: ActionLog | null;
   readOnly?: boolean;
@@ -237,6 +338,7 @@ export function IcDecisionsCard({
                 <th className="num">Amount</th>
                 <th>Conditions</th>
                 <th>Recorded by</th>
+                {log === null ? null : <th className="pb-col-fit">Minute</th>}
               </tr>
             </thead>
             <tbody>
@@ -259,6 +361,18 @@ export function IcDecisionsCard({
                     )}
                   </td>
                   <td>{d.recordedBy.name}</td>
+                  {log === null ? null : (
+                    <td className="pb-col-fit">
+                      <DownloadButton
+                        isSmall
+                        label="Download"
+                        about={`minute of ${formatDate(d.decisionDate)}`}
+                        making="Making the minute"
+                        make={() => saveMinute(opportunityId, d.id)}
+                        onSaid={log.record}
+                      />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -266,7 +380,20 @@ export function IcDecisionsCard({
         </TableWrap>
       )}
       {readOnly || log === null ? null : (
-        <DecisionForm opportunityId={opportunityId} stage={stage} roles={roles} log={log} />
+        <DecisionForm
+          opportunityId={opportunityId}
+          stage={stage}
+          tally={dossier?.votes.tally ?? null}
+          roles={roles}
+          log={log}
+        />
+      )}
+      {dossier === null || dossier.committee.members.length > 0 ? null : (
+        <p className="pb-note" data-testid="no-committee">
+          No committee is set, so one recorded decision is enough. If several of you decide
+          together, an approver names who votes under{' '}
+          <Link to="/pipeline/decisions">Decisions</Link>.
+        </p>
       )}
     </Card>
   );

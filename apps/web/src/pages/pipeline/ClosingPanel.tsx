@@ -51,6 +51,7 @@ import {
   useActionLog,
 } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { DownloadButton } from '../book/DownloadButton.js';
 import { DocumentField } from '../documents/DocumentField.js';
 import type { ChosenDocument } from '../documents/DocumentField.js';
 import { AllocationLinesTable } from './AllocationLines.js';
@@ -61,6 +62,7 @@ import {
   useCreateLegalTerm,
   useLegalTermCommand,
 } from './api.js';
+import { saveClosingMemo } from './deal-api.js';
 import {
   closingBlockers,
   closingLock,
@@ -168,19 +170,64 @@ function CloseDateDialog({
 /** What every paper of a closing is filed as, when it is added here. */
 const CLOSING_PAPER = 'doc_type.closing_set';
 
-/** Marks an item received with the document that shows it. */
-function ReceiveDialog({
+/** Who signed a paper and on which day, as typed. */
+interface Signature {
+  signedBy: string;
+  signedOn: string;
+}
+
+function SignatureFields({
+  value,
+  isRequired,
+  onChange,
+}: {
+  value: Signature;
+  isRequired: boolean;
+  onChange: (value: Signature) => void;
+}): ReactNode {
+  return (
+    <>
+      <FluentField
+        label="Signed by"
+        required={isRequired}
+        hint={
+          isRequired
+            ? 'Everyone who signed it for us and for the other side.'
+            : 'When it is signed. It can also be said later, after the confirmation too.'
+        }
+      >
+        <Input
+          value={value.signedBy}
+          maxLength={200}
+          onChange={(_e, d) => onChange({ ...value, signedBy: d.value })}
+        />
+      </FluentField>
+      <FluentField label="Signed on" required={isRequired}>
+        <Input
+          type="date"
+          value={value.signedOn}
+          onChange={(_e, d) => onChange({ ...value, signedOn: d.value })}
+        />
+      </FluentField>
+    </>
+  );
+}
+
+/** Says who signed a paper that is in, or puts it right. */
+function SignDialog({
   item,
-  investmentId,
   onCancel,
   onSubmit,
 }: {
   item: ClosingItem;
-  investmentId: string | null;
   onCancel: () => void;
-  onSubmit: (documentId: string) => void;
+  onSubmit: (signedBy: string, signedOn: string) => void;
 }): ReactNode {
-  const [document, setDocument] = useState<ChosenDocument | null>(null);
+  const [signature, setSignature] = useState<Signature>({
+    signedBy: item.signedBy ?? '',
+    signedOn: item.signedOn ?? '',
+  });
+  const isReady = signature.signedBy.trim() !== '' && isIsoDate(signature.signedOn);
   const motion = dialogSurfaceMotion(useReducedMotion());
   return (
     <Dialog
@@ -195,7 +242,64 @@ function ReceiveDialog({
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            if (document !== null) onSubmit(document.id);
+            if (isReady) onSubmit(signature.signedBy.trim(), signature.signedOn);
+          }}
+        >
+          <DialogBody>
+            <DialogTitle>Who signed it</DialogTitle>
+            <DialogContent className="pb-dialog-content">
+              <p className="pb-meta">{item.label}</p>
+              <SignatureFields value={signature} isRequired onChange={setSignature} />
+            </DialogContent>
+            <DialogActions>
+              <Button appearance="secondary" onClick={onCancel}>
+                Cancel
+              </Button>
+              <Button appearance="primary" type="submit" disabled={!isReady}>
+                Save
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </form>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+/** Marks an item received with the document that shows it, and who signed it when that is known. */
+function ReceiveDialog({
+  item,
+  investmentId,
+  onCancel,
+  onSubmit,
+}: {
+  item: ClosingItem;
+  investmentId: string | null;
+  onCancel: () => void;
+  onSubmit: (documentId: string, signature: Partial<Signature>) => void;
+}): ReactNode {
+  const [document, setDocument] = useState<ChosenDocument | null>(null);
+  const [signature, setSignature] = useState<Signature>({ signedBy: '', signedOn: '' });
+  const motion = dialogSurfaceMotion(useReducedMotion());
+  return (
+    <Dialog
+      surfaceMotion={motion}
+      open
+      onOpenChange={(_e, d) => {
+        if (!d.open) onCancel();
+      }}
+    >
+      <DialogSurface className="pb-dialog" backdrop={{ className: 'pb-dialog-backdrop' }}>
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (document === null) return;
+            const signedBy = signature.signedBy.trim();
+            onSubmit(document.id, {
+              ...(signedBy === '' ? {} : { signedBy }),
+              ...(isIsoDate(signature.signedOn) ? { signedOn: signature.signedOn } : {}),
+            });
           }}
         >
           <DialogBody>
@@ -210,6 +314,7 @@ function ReceiveDialog({
                 investmentId={investmentId}
                 fileType={CLOSING_PAPER}
               />
+              <SignatureFields value={signature} isRequired={false} onChange={setSignature} />
             </DialogContent>
             <DialogActions>
               <Button appearance="secondary" onClick={onCancel}>
@@ -226,7 +331,10 @@ function ReceiveDialog({
   );
 }
 
-type ItemPending = { kind: 'receive'; item: ClosingItem } | { kind: 'waive'; item: ClosingItem };
+interface ItemPending {
+  kind: 'receive' | 'sign' | 'waive';
+  item: ClosingItem;
+}
 
 function ItemActions({
   item,
@@ -245,17 +353,17 @@ function ItemActions({
   onReopen: (item: ClosingItem) => void;
 }): ReactNode {
   // The role first, as the API answers; then what operations confirmed stays as confirmed.
-  const blocked =
-    blockedTitle({
-      allowed: mayUse(roles, PIPELINE_ROLES.closingItem),
-      roles: PIPELINE_ROLES.closingItem,
-    }) ?? lock;
+  const roleBlocked = blockedTitle({
+    allowed: mayUse(roles, PIPELINE_ROLES.closingItem),
+    roles: PIPELINE_ROLES.closingItem,
+  });
   // A step back (Reopen) is drawn quiet, as it is on the valuation board, so the commands that move
   // the item on read first.
   const button = (
     label: string,
     onClick: () => void,
     appearance: 'outline' | 'subtle' = 'outline',
+    blocked: string | null = roleBlocked ?? lock,
   ): ReactNode => (
     <Button
       size="small"
@@ -276,10 +384,29 @@ function ItemActions({
           {button('Waive', () => onStart({ kind: 'waive', item }))}
         </>
       ) : (
-        button('Reopen', () => onReopen(item), 'subtle')
+        <>
+          {/* The signed pages often come after the confirmation, and change nothing it rests on. */}
+          {item.status === 'received'
+            ? button(
+                item.signedBy === null ? 'Who signed' : 'Change who signed',
+                () => onStart({ kind: 'sign', item }),
+                'outline',
+                roleBlocked,
+              )
+            : null}
+          {button('Reopen', () => onReopen(item), 'subtle')}
+        </>
       )}
     </span>
   );
+}
+
+/** "A. Sample and B. Trial, Mar 3, 2027", or the placeholder where nobody said it. */
+function signedText({ signedBy, signedOn }: ClosingItem): string {
+  if (signedBy === null && signedOn === null) return MISSING;
+  return [signedBy, signedOn === null ? null : formatDate(signedOn)]
+    .filter((part) => part !== null)
+    .join(', ');
 }
 
 function ItemsCard({
@@ -304,7 +431,9 @@ function ItemsCard({
           changed.mark(item.itemCode);
           log.record(
             'good',
-            `${item.label} is now ${humanizeState(now?.status ?? body.command)} ${resultSuffix()}`,
+            body.command === 'sign'
+              ? `${item.label}: signed by ${body.signedBy} on ${formatDate(body.signedOn)} ${resultSuffix()}`
+              : `${item.label} is now ${humanizeState(now?.status ?? body.command)} ${resultSuffix()}`,
           );
         },
         onError: (error) =>
@@ -334,6 +463,7 @@ function ItemsCard({
                 <th className="pb-col-fit">Required</th>
                 <th className="pb-col-fit">Status</th>
                 <th className="pb-col-fit">Document</th>
+                <th className="pb-col-text">Signed by and on</th>
                 <th className="pb-col-fit">Actions</th>
               </tr>
             </thead>
@@ -363,6 +493,7 @@ function ItemsCard({
                       </Link>
                     )}
                   </td>
+                  <td className="pb-col-text">{signedText(item)}</td>
                   <td className="pb-col-fit">
                     <ItemActions
                       item={item}
@@ -394,8 +525,18 @@ function ItemsCard({
           item={pending.item}
           investmentId={closing.investmentId}
           onCancel={close}
-          onSubmit={(documentId) => {
-            issue(pending.item, { command: 'receive', documentId });
+          onSubmit={(documentId, signature) => {
+            issue(pending.item, { command: 'receive', documentId, ...signature });
+            close();
+          }}
+        />
+      ) : null}
+      {pending?.kind === 'sign' ? (
+        <SignDialog
+          item={pending.item}
+          onCancel={close}
+          onSubmit={(signedBy, signedOn) => {
+            issue(pending.item, { command: 'sign', signedBy, signedOn });
             close();
           }}
         />
@@ -545,7 +686,17 @@ function RecordCard({
           </Button>
         )}
         {changeButton}
+        <DownloadButton
+          label="Closing memo"
+          making="Making the memo"
+          make={() => saveClosingMemo(closing.id)}
+          onSaid={log.record}
+        />
       </div>
+      <p className="pb-note">
+        The closing memo is a Word file made from the record when you download it: what closed, the
+        shares, who signed each paper, the terms, and an index of the documents.
+      </p>
       {closing.state === 'Open' ? null : (
         <p className="pb-note">
           {moveLock === null

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { DealStage, OpportunityDetail } from '@pb/contracts';
+import type { DealDossier, DealStage, OpportunityDetail } from '@pb/contracts';
+import { isLiveStage } from '@pb/workflows';
 import { ApiError } from '../../api/client.js';
 import { meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -32,13 +33,25 @@ import {
 import { humanizeState } from '../../lib/states.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { useActionLog } from '../../lib/workflow.js';
+import type { ActionLog } from '../../lib/workflow.js';
 import { EditRecordButton } from '../book/RecordButton.js';
+import { JumpLinks } from '../deal/parts.js';
 import { AllocationsEditor } from './AllocationsEditor.js';
 import { opportunityQuery } from './api.js';
+import { dossierQuery } from './deal-api.js';
+import { BackgroundCard } from './DealBackground.js';
+import { ConflictCard } from './DealConflict.js';
 import { DealFitCard } from './DealFit.js';
+import { WaitingCard } from './DealForm.js';
+import { EarlierFundsCard, MemoryCard } from './DealMemory.js';
+import { DueLine, EndedCard, NextCard, OfferCard } from './DealNext.js';
+import { PapersCard } from './DealPapers.js';
 import { DealPositionsCard } from './DealPositions.js';
+import { SplitCard } from './DealSplit.js';
+import { VotesCard } from './DealVotes.js';
 import { DiligenceTasksCard } from './DiligenceTasks.js';
 import { IcDecisionsCard } from './IcDecisions.js';
+import { isOffered, isWritten } from './deal-words.js';
 import {
   agingHint,
   allocationsLock,
@@ -97,7 +110,7 @@ export function StageWord({
  */
 function GatesCard({ detail }: { detail: OpportunityDetail }): ReactNode {
   return (
-    <Card testId="opportunity-gates">
+    <Card testId="opportunity-gates" id="opportunity-gates">
       <SectionHeader>Gates</SectionHeader>
       {detail.stage === 'Passed' ? (
         <KeyValueTable
@@ -110,7 +123,7 @@ function GatesCard({ detail }: { detail: OpportunityDetail }): ReactNode {
         />
       ) : null}
       <ul className="pb-pipe-gates">
-        {gateLines(detail.gates, detail.closing !== null).map((g) => (
+        {gateLines(detail.gates, detail.closing !== null, detail.stage).map((g) => (
           <li key={g.key}>
             <Badge tone={g.ok ? 'good' : 'watch'}>{g.ok ? 'Clear' : 'Waiting'}</Badge>
             <span>{g.text}</span>
@@ -167,7 +180,7 @@ function HistoryCard({ detail }: { detail: OpportunityDetail }): ReactNode {
 function ClosingSummaryCard({ detail }: { detail: OpportunityDetail }): ReactNode {
   const c = detail.closing;
   return (
-    <Card testId="opportunity-closing">
+    <Card testId="opportunity-closing" id="opportunity-closing">
       <SectionHeader>Closing</SectionHeader>
       {c === null ? (
         <EmptyState
@@ -225,16 +238,127 @@ function contextItems(detail: OpportunityDetail): string[] {
   ];
 }
 
+/**
+ * Which cards stand beside a deal. On a live one all of them, each with what is to be done next; on
+ * one that is over only those that kept something, since nothing can be added to them any more.
+ */
+interface Beside {
+  conflict: boolean;
+  background: boolean;
+  papers: boolean;
+  votes: boolean;
+  split: boolean;
+}
+function besideOf(stage: DealStage, dossier: DealDossier): Beside {
+  const isLive = isLiveStage(stage);
+  const { conflicts, background, papers, votes, split } = dossier;
+  return {
+    conflict: isLive || conflicts.checks.length > 0,
+    background: background !== null && (isLive || background.checks.length > 0),
+    papers: isLive || papers.versions.length > 0 || papers.parts.some(isWritten),
+    votes: isLive || votes.votes.length > 0,
+    split: isLive || split.versions.length > 0,
+  };
+}
+
+/** The parts of the page one can jump to, in the order they stand; some only once the rest is read. */
+const partsOf = (beside: Beside | null): { id: string; label: string }[] =>
+  [
+    { id: 'opportunity-gates', label: 'Gates', isThere: true },
+    { id: 'deal-conflict', label: 'Conflict', isThere: beside?.conflict === true },
+    { id: 'diligence-tasks', label: 'Diligence', isThere: true },
+    { id: 'deal-papers', label: 'Papers', isThere: beside?.papers === true },
+    { id: 'deal-decision', label: 'Decision', isThere: true },
+    { id: 'deal-split', label: 'Shares', isThere: beside?.split === true },
+    { id: 'deal-memory', label: 'From before', isThere: beside !== null },
+    { id: 'opportunity-closing', label: 'Closing', isThere: true },
+  ].filter((part) => part.isThere);
+
+interface PartsProps {
+  detail: OpportunityDetail;
+  /** What stands beside the deal; null while it is read. */
+  dossier: DealDossier | null;
+  roles: readonly string[];
+  userId: string | null;
+  log: ActionLog;
+}
+
+/** What comes next and what is offered on a live deal; how it ended on one that is over. */
+function AtHand({ detail, dossier, roles, log }: Omit<PartsProps, 'userId'>): ReactNode {
+  const isLive = isLiveStage(detail.stage);
+  if (dossier === null)
+    return isLive ? (
+      <div className="pb-two-col">
+        <NextCard detail={detail} />
+        <WaitingCard title="What we are offered" />
+      </div>
+    ) : null;
+  return (
+    <>
+      {isLive ? (
+        <div className="pb-two-col">
+          <NextCard detail={detail} />
+          <OfferCard detail={detail} dossier={dossier} />
+        </div>
+      ) : (
+        <>
+          <EndedCard detail={detail} dossier={dossier} roles={roles} log={log} />
+          {isOffered(dossier.offer) ? <OfferCard detail={detail} dossier={dossier} /> : null}
+        </>
+      )}
+    </>
+  );
+}
+
+/** Whether there is a conflict, and that the background was looked at: both stand before the committee. */
+function BeforeCommittee({
+  detail,
+  dossier,
+  beside,
+  roles,
+  userId,
+  log,
+}: PartsProps & { beside: Beside | null }): ReactNode {
+  if (dossier === null || beside === null)
+    return isLiveStage(detail.stage) ? (
+      <WaitingCard title="Is there a conflict?" id="deal-conflict" />
+    ) : null;
+  return (
+    <>
+      {beside.conflict ? (
+        <ConflictCard detail={detail} dossier={dossier} roles={roles} userId={userId} log={log} />
+      ) : null}
+      {dossier.background === null || !beside.background ? null : (
+        <BackgroundCard
+          detail={detail}
+          background={dossier.background}
+          roles={roles}
+          userId={userId}
+          log={log}
+        />
+      )}
+    </>
+  );
+}
+
 function Body({
   detail,
   roles,
+  userId,
 }: {
   detail: OpportunityDetail;
   roles: readonly string[];
+  userId: string | null;
 }): ReactNode {
   const log = useActionLog();
+  const read = useQuery(dossierQuery(detail.id));
+  const dossier = read.data ?? null;
+  const beside = dossier === null ? null : besideOf(detail.stage, dossier);
   const requiredOpen = detail.gates.diligence.requiredOpen;
   const agingNote = agingHint(detail.stage, detail.daysInStage);
+  const parts = { detail, dossier, roles, userId, log };
+  // Brought in with its answer, a deal is still put right by editing it: it never moved here.
+  const isHistory = !isLiveStage(detail.stage) && detail.outcome === null;
   return (
     <div data-testid="opportunity-detail">
       <PageHeader
@@ -251,9 +375,10 @@ function Body({
         actions={
           <span className="pb-pipe-head-actions">
             <StageWord stage={detail.stage} daysInStage={detail.daysInStage} />
+            <DueLine due={detail.due} />
             <StageActions detail={detail} roles={roles} log={log} />
             {/* A closed deal lives on in its positions, and one that was passed is history. */}
-            {detail.stage === 'Closed' || detail.stage === 'Passed' ? null : (
+            {isHistory ? null : (
               <EditRecordButton kind="deal" id={detail.id} name={detail.name} onSaid={log.record} />
             )}
             <SimulatedBadge />
@@ -297,8 +422,21 @@ function Body({
           }
         />
       </div>
+      <JumpLinks items={partsOf(beside)} label="On this page" />
+      {read.isError ? (
+        <UnavailableState
+          card
+          error={read.error}
+          subject="What stands beside this deal"
+          errorTitle="What stands beside this deal could not be read"
+          testId="dossier-unavailable"
+        />
+      ) : (
+        <AtHand detail={detail} dossier={dossier} roles={roles} log={log} />
+      )}
       <DealPositionsCard detail={detail} onSaid={log.record} />
       <GatesCard detail={detail} />
+      {read.isError ? null : <BeforeCommittee {...parts} beside={beside} />}
       <DiligenceTasksCard
         opportunityId={detail.id}
         tasks={detail.diligenceTasks}
@@ -306,26 +444,46 @@ function Body({
         roles={roles}
         log={log}
       />
-      <div className="pb-two-col">
+      {dossier === null ? (
+        read.isError || !isLiveStage(detail.stage) ? null : (
+          <WaitingCard title="Papers" id="deal-papers" />
+        )
+      ) : beside?.papers === true ? (
+        <PapersCard detail={detail} dossier={dossier} roles={roles} log={log} />
+      ) : null}
+      <div id="deal-decision">
+        {dossier === null || beside?.votes !== true ? null : (
+          <VotesCard detail={detail} dossier={dossier} userId={userId} log={log} />
+        )}
         <IcDecisionsCard
           opportunityId={detail.id}
           stage={detail.stage}
           decisions={detail.icDecisions}
+          dossier={dossier}
           roles={roles}
           log={log}
-        />
-        <AllocationsEditor
-          opportunityId={detail.id}
-          name={detail.name}
-          rows={detail.allocations}
-          totals={detail.allocationTotals}
-          targetCommitment={detail.targetCommitment}
-          closing={detail.closing}
-          roles={roles}
-          log={log}
-          lock={allocationsLock(detail.stage, detail.closing)}
         />
       </div>
+      {dossier === null || beside?.split !== true ? null : (
+        <SplitCard detail={detail} dossier={dossier} roles={roles} userId={userId} log={log} />
+      )}
+      <AllocationsEditor
+        opportunityId={detail.id}
+        name={detail.name}
+        rows={detail.allocations}
+        totals={detail.allocationTotals}
+        targetCommitment={detail.targetCommitment}
+        closing={detail.closing}
+        roles={roles}
+        log={log}
+        lock={allocationsLock(detail.stage, detail.closing)}
+      />
+      {dossier === null ? null : (
+        <>
+          <MemoryCard detail={detail} dossier={dossier} />
+          <EarlierFundsCard detail={detail} dossier={dossier} />
+        </>
+      )}
       <DealFitCard detail={detail} />
       <HistoryCard detail={detail} />
       <ClosingSummaryCard detail={detail} />
@@ -335,11 +493,10 @@ function Body({
 }
 
 /**
- * One opportunity (docs/04 M5): the stage and its commands of docs/18 section 4 in the header, the
- * stage strip and figures, the positions a closed deal became, the gates the commands check (the
- * operations confirmation of the closing among them), the diligence tasks, IC decisions beside the allocations (read only while
- * the closing is confirmed), the portfolio fit, stage history and the closing summary with the
- * way to the closing page.
+ * One deal (docs/04 M5), in the order of the work: the stage and its commands in the header, what
+ * comes next and what is offered, the positions a closed deal became, the gates the commands
+ * check, what the committee needs first, the tasks, the papers, the votes and the decision, the
+ * shares and the allocations, then what is known from before, the fit, the history and the closing.
  */
 export function OpportunityPage(): ReactNode {
   const { id } = useParams({ from: '/app/pipeline/$id' });
@@ -369,5 +526,5 @@ export function OpportunityPage(): ReactNode {
       </>
     );
   }
-  return <Body detail={q.data} roles={me.data?.roles ?? []} />;
+  return <Body detail={q.data} roles={me.data?.roles ?? []} userId={me.data?.userId ?? null} />;
 }

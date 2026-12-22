@@ -175,7 +175,7 @@ describe('reads', () => {
     expect(flagsOf(await rows(USERS.viewer.externalId), IDS.opportunity.sourced)).toBeNull();
   });
 
-  it('searches the list as the pass log asks, by the shared rule: name, sponsor, pass reason and the day the stage was entered', async () => {
+  it('searches the list as the route asks, by the shared rule: name, sponsor, pass reason and the day the stage was entered', async () => {
     const { f } = setup();
     const all = opportunityPage.parse(
       (await send(f, USERS.viewer.externalId, 'GET', LIST)).json,
@@ -276,6 +276,7 @@ describe('reads', () => {
     expect(closing.closing).toMatchObject({ state: 'Open', itemsRequiredOpen: 1, itemsOpen: 3 });
     expect(closing.gates).toEqual({
       diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+      conflict: { required: true, ok: true, result: 'none' },
       icDecision: { ok: true },
       closing: {
         checklistComplete: false,
@@ -523,6 +524,15 @@ describe('journey 6: Sourced to Closed through the gates', () => {
       waivedReason: null,
     });
     expect(reopened.gates.diligence).toEqual({ requiredOpen: 0, ok: true, carriedOver: 0 });
+
+    // The tasks are done, and somebody other than the deal lead says there is no conflict.
+    const unlooked = await run(USERS.deal.externalId, { command: 'advance' });
+    expect(unlooked.status).toBe(422);
+    expect(problemOf(unlooked).detail).toMatch(/somebody other than the deal lead/);
+    const look = (who: string): Promise<Answer> =>
+      send(f, who, 'POST', `${path(id)}/conflict-checks`, { result: 'none' });
+    expect((await look(USERS.deal.externalId)).status).toBe(403);
+    expect((await look(USERS.head.externalId)).status).toBe(201);
 
     // Diligence > IC, then the decision gate (approver only).
     expect(detailOf(await run(USERS.deal.externalId, { command: 'advance' })).stage).toBe('IC');
@@ -1104,6 +1114,26 @@ describe('pass, reopen and the refusals', () => {
       requiredForIc: true,
     });
     expect(detail.gates.diligence.requiredOpen).toBe(before + 1);
+    const task = detail.diligenceTasks.find((t) => t.title === body.title);
+    const command = (b: object): Promise<Answer> =>
+      send(
+        f,
+        USERS.deal.externalId,
+        'POST',
+        `${path(id)}/diligence-tasks/${task?.id ?? ''}/commands`,
+        b,
+      );
+    expect((await command({ command: 'assign', ownerId: NO_SUCH_ID, dueDate: null })).status).toBe(
+      400,
+    );
+    const given = detailOf(
+      await command({ command: 'assign', ownerId: USERS.deal.userId, dueDate: null }),
+    );
+    expect(given.diligenceTasks.find((t) => t.id === task?.id)).toMatchObject({
+      owner: { id: USERS.deal.userId, name: USERS.deal.displayName },
+      dueDate: null,
+      status: 'open',
+    });
     // The board row of a changed deal keeps its shape.
     const row: OpportunityRow | undefined = opportunityPage
       .parse((await send(f, USERS.viewer.externalId, 'GET', LIST)).json)
@@ -1177,12 +1207,18 @@ function walker(f: typeof fetch) {
         ).status,
       ).toBe(200);
   };
+  /** The approver, who does not lead the deal, looked for a conflict and found none. */
+  const noConflict = async (id: string, cast: Cast): Promise<void> => {
+    const answer = await post(cast.approver, `${path(id)}/conflict-checks`, { result: 'none' });
+    expect(answer.status, answer.text).toBe(201);
+  };
   /** Sourced to IC: the template tasks required for IC are completed on the way. */
   const toIc = async (id: string, cast: Cast = CAST): Promise<OpportunityDetail> => {
     await advance(cast.team, id);
     await advance(cast.team, id);
     expect((await advance(cast.team, id)).stage).toBe('Diligence');
     await completeRequired(id, cast);
+    await noConflict(id, cast);
     const ic = await advance(cast.team, id);
     expect(ic.stage).toBe('IC');
     return ic;
@@ -1279,6 +1315,9 @@ function walker(f: typeof fetch) {
     expect(reopened.stage).toBe('Screening');
     await advance(cast.team, id);
     await advance(cast.team, id);
+    // What was said of a conflict before the pass no longer counts.
+    expect((await command(cast.team, id, { command: 'advance' })).status).toBe(422);
+    await noConflict(id, cast);
     const ic = await advance(cast.team, id);
     expect(ic.stage).toBe('IC');
     return ic;
@@ -1291,6 +1330,7 @@ function walker(f: typeof fetch) {
     create,
     decide,
     completeRequired,
+    noConflict,
     toApproved,
     openClosing,
     closing,
@@ -1312,6 +1352,7 @@ describe('a deal that was passed and reopened (docs/18 section 4)', () => {
     expect(recorded.icDecisions.map((d) => d.decision)).toEqual(['approved']);
     expect(recorded.gates).toEqual({
       diligence: { requiredOpen: 0, ok: true, carriedOver: 4 },
+      conflict: { required: true, ok: true, result: 'none' },
       icDecision: { ok: false },
       closing: {
         checklistComplete: false,
@@ -1517,6 +1558,8 @@ describe('a walled deal that converts (SEC-5.3)', () => {
     // A member of the wall who holds every role walks the walled deal from Diligence to Closed.
     const member: Cast = { team: USERS.all, approver: USERS.all, ops: USERS.all };
     await w.completeRequired(id, member);
+    // Somebody else leads it, so this member may say whether there is a conflict.
+    await w.noConflict(id, member);
     expect((await w.advance(USERS.all, id)).stage).toBe('IC');
     expect((await w.decide(USERS.all, id, AS_OF)).status).toBe(201);
     await w.advance(USERS.all, id);

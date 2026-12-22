@@ -27,7 +27,7 @@ describe('a workflow as a table of steps', () => {
     const step = (from: string, to: string) => rows.find((r) => r.from[0] === from && r.to === to);
     expect(step('IC', 'Approved')?.rule).toBe('An IC decision record is required.');
     expect(step('Diligence', 'IC')?.rule).toBe(
-      'Required diligence tasks are open; an Approver may override with a reason.',
+      'Required diligence tasks are open; an Approver may override with a reason. Somebody other than the deal lead records first that there is no conflict, or one that is cleared.',
     );
     expect(step('Passed', 'Screening')?.rule).toBe('A reason is required.');
     expect(step('Sourced', 'Screening')?.rule).toBeNull();

@@ -27,6 +27,7 @@ import {
   countsOf,
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
+import { privateMode } from '../../app/env.js';
 import type { Tone } from '../../components/ui.js';
 import {
   formatDate,
@@ -81,6 +82,27 @@ export const BOOK_ROLES = {
 
 export const canUse = (roles: readonly string[], what: keyof typeof BOOK_ROLES): boolean =>
   mayUse(roles, BOOK_ROLES[what]);
+
+/** Whether these roles read the records of a kind: everyone who reads the records, unless it says who. */
+export const readsKind = (kind: BookKind, roles: readonly string[]): boolean => {
+  const { readBy } = BOOK_KIND_SPECS[kind];
+  return readBy === undefined || readBy.some((role) => roles.includes(role));
+};
+
+/** The kinds these roles read, in the order a book is filled. */
+export const kindsRead = (roles: readonly string[]): BookKind[] =>
+  BOOK_KIND_ORDER.filter((kind) => readsKind(kind, roles));
+
+/**
+ * What a kind is for. The private portal opens the whole book in each member's browser (decision
+ * 0041), so a list only some of them read says there what may stand in it.
+ */
+export const saysOf = (kind: BookKind): string => {
+  const { says, readBy } = BOOK_KIND_SPECS[kind];
+  return privateMode && readBy !== undefined
+    ? `${says} The browser of every member opens the whole book, so keep here only what each of them may know.`
+    : says;
+};
 
 /* ---- Words ---- */
 
@@ -482,6 +504,7 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   contact: ['title', 'sponsor', 'email'],
   deal: ['sponsor', 'dealType', 'targetCommitment'],
   fund_holding: ['fund', 'sector'],
+  restricted_name: ['reason', 'startsOn', 'endsOn'],
 };
 
 /** The columns of a list of a kind: what the kind is told by, each only where something stands in it. */
@@ -963,7 +986,7 @@ export function lockedSubject(rows: readonly BookRow[]): string {
 export interface Addable {
   /** The rows that would be added now, by someone with these roles. */
   rows: BookRow[];
-  /** Rows left for an approver: they change a locked value. */
+  /** Rows left for an approver: they change a locked value, or are of a kind an approver takes in. */
   forApprover: BookRow[];
   /** Rows on record already: nothing to add, and nothing to wait for. */
   unchanged: BookRow[];
@@ -978,10 +1001,29 @@ export function addable(rows: readonly BookRow[], roles: readonly string[]): Add
   for (const row of rows) {
     if (row.effect === 'problem') out.toSettle.push(row);
     else if (row.effect === 'unchanged') out.unchanged.push(row);
-    else if (changesLocked(row) && !mayUnlock) out.forApprover.push(row);
+    else if ((changesLocked(row) || BOOK_KIND_SPECS[row.kind].readBy !== undefined) && !mayUnlock)
+      out.forApprover.push(row);
     else out.rows.push(row);
   }
   return out;
+}
+
+/**
+ * Rows left for an approver by why: they change a locked value, or they are of a kind only an
+ * approver takes in, counted by that kind ("2 restricted names").
+ */
+export function whyForApprover(rows: readonly BookRow[]): {
+  locked: BookRow[];
+  ofKind: { n: number; words: string }[];
+} {
+  const others = rows.filter((row) => !changesLocked(row));
+  return {
+    locked: rows.filter(changesLocked),
+    ofKind: BOOK_KIND_ORDER.flatMap((kind) => {
+      const n = others.filter((row) => row.kind === kind).length;
+      return n === 0 ? [] : [{ n, words: countOf(kind, n) }];
+    }),
+  };
 }
 
 /** A row of a file taken in that nobody has decided on yet and that can be added as it is. */

@@ -7,6 +7,8 @@ import type {
   ClosingItem,
   ClosingSummary,
   DealStage,
+  DecisionQuery,
+  DecisionWord,
   DiligenceTask,
   FitMeasureKey,
   IcDecision,
@@ -21,13 +23,13 @@ import {
   allocationTotals,
   CLOSING_CONFIRMED_REFUSAL,
   CLOSING_NOT_CONFIRMED_REFUSAL,
+  compareDue,
   dealStageMachine,
   missingReceived,
   missingReceivedRefusal,
   POSITION_EXISTS_REFUSAL,
   tieOut,
 } from '@pb/workflows';
-import type { OpportunitySearch } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { StepStatus } from '../../components/StepStrip.js';
 import type { Tone } from '../../components/ui.js';
@@ -128,70 +130,51 @@ export function filterOpportunities<R extends OpportunityRow>(
   );
 }
 
-/** What the pass log's search holds while it is typed: '' for a filter not set. */
-export interface PassLogFilters {
+/** What the search of the decisions holds while it is typed: '' for a filter not set. */
+export interface DecisionFilters {
   q: string;
   sponsorId: string;
+  decision: DecisionWord | '';
   /** A pass_reason code. */
   reason: string;
-  /** ISO days from the date inputs: the day of the pass, both ends included. */
+  /** ISO days from the date inputs: the day of the decision, both ends included. */
   from: string;
   to: string;
 }
 
-export const PASS_LOG_EMPTY: PassLogFilters = {
+export const NO_DECISION_FILTERS: DecisionFilters = {
   q: '',
   sponsorId: '',
+  decision: '',
   reason: '',
   from: '',
   to: '',
 };
 
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-
 /**
  * The search as the route takes it: only what is set, the text without the spaces around it, and
  * a date only once it is a whole day (a date input may hold a part of one while it is typed).
  */
-export function passLogSearch(f: PassLogFilters): OpportunitySearch {
+export function decisionSearch(f: DecisionFilters): Omit<Partial<DecisionQuery>, 'limit'> {
   const q = f.q.trim();
   return {
     q: q === '' ? undefined : q,
     sponsorId: f.sponsorId === '' ? undefined : f.sponsorId,
+    decision: f.decision === '' ? undefined : f.decision,
     passReasonCode: f.reason === '' ? undefined : f.reason,
-    enteredFrom: ISO_DAY.test(f.from) ? f.from : undefined,
-    enteredTo: ISO_DAY.test(f.to) ? f.to : undefined,
+    from: isIsoDate(f.from) ? f.from : undefined,
+    to: isIsoDate(f.to) ? f.to : undefined,
   };
 }
 
 /**
- * What the pass log offers to search by, from the passed deals it read: how many there are,
- * their sponsors once each by name, and the reason codes on record by label. A sponsor the reader
- * may not read keeps the name the API gave it ("Not visible") and is still a choice by its id.
+ * Rows per stage column, every stage present: what is due first stands first, then the longest in
+ * its stage, and what is set aside for now stands last (docs/18 section 4).
  */
-export function passLogOptions(rows: readonly OpportunityRow[]): {
-  passed: number;
-  sponsors: { id: string; name: string }[];
-  reasons: string[];
-} {
-  const passed = rows.filter((r) => r.stage === 'Passed');
-  const sponsors = new Map(passed.map((r) => [r.sponsor.id, r.sponsor]));
-  const reasons = new Set(
-    passed.flatMap((r) => (r.passReasonCode === null ? [] : [r.passReasonCode])),
-  );
-  return {
-    passed: passed.length,
-    sponsors: [...sponsors.values()].sort((a, b) => a.name.localeCompare(b.name)),
-    reasons: [...reasons].sort((a, b) => labelOf(a).localeCompare(labelOf(b))),
-  };
-}
-
-/** Rows per stage column, every stage present; the longest in its stage first, then by name. */
 export function groupByStage<R extends OpportunityRow>(rows: readonly R[]): Map<DealStage, R[]> {
   const columns = new Map<DealStage, R[]>(STAGES.map((s) => [s, []]));
   for (const r of rows) columns.get(r.stage)?.push(r);
-  for (const list of columns.values())
-    list.sort((a, b) => b.daysInStage - a.daysInStage || a.name.localeCompare(b.name));
+  for (const list of columns.values()) list.sort(compareDue);
   return columns;
 }
 
@@ -230,7 +213,7 @@ export function nextStage(stage: DealStage): DealStage | null {
 }
 
 export interface GateLine {
-  key: 'diligence' | 'ic' | 'checklist' | 'tieOut' | 'confirmed' | 'fund';
+  key: 'diligence' | 'conflict' | 'ic' | 'checklist' | 'tieOut' | 'confirmed' | 'fund';
   ok: boolean;
   text: string;
 }
@@ -245,11 +228,35 @@ export function carriedOverNote(carriedOver: number): string | null {
   return `${carriedOver} ${carriedOver === 1 ? 'was' : 'were'} done or waived before the deal was reopened`;
 }
 
-/** The gates of docs/18 sections 4 and 12 as sentences, each saying whether it is clear and what clears it. */
-export function gateLines(gates: OpportunityGates, hasClosing: boolean): GateLine[] {
+/**
+ * Whether the way to the committee is open by the look for a conflict, in one sentence. It is the
+ * same for every reader, and never says that a restricted name was found (docs/18 section 4.1).
+ */
+function conflictText({ ok, result }: OpportunityGates['conflict']): string {
+  if (result === 'not_cleared')
+    return 'A conflict was found and is not cleared; the advance to IC waits until it is.';
+  if (!ok)
+    return 'Nobody has said yet whether there is a conflict; the advance to IC waits for an approver other than the deal lead to say so.';
+  if (result === null) return 'No look for a conflict is on record, and none is asked for.';
+  return result === 'none'
+    ? 'Somebody other than the deal lead found no conflict.'
+    : 'A conflict was found and is cleared with conditions.';
+}
+
+/**
+ * The gates of docs/18 sections 4 and 12 as sentences, each saying whether it is clear and what
+ * clears it. A deal that is past the committee without a look for a conflict waits for none.
+ */
+export function gateLines(
+  gates: OpportunityGates,
+  hasClosing: boolean,
+  stage: DealStage,
+): GateLine[] {
   const open = gates.diligence.requiredOpen;
   const carried = carriedOverNote(gates.diligence.carriedOver);
   const fund = gates.fundCommitment;
+  const { conflict } = gates;
+  const isPast = STAGES.indexOf(stage) > STAGES.indexOf('Diligence');
   return [
     {
       key: 'diligence',
@@ -258,6 +265,9 @@ export function gateLines(gates: OpportunityGates, hasClosing: boolean): GateLin
         ? `Every diligence task required for IC is done or waived${carried === null ? '' : `; ${carried}`}.`
         : `${plural(open, 'diligence task')} required for IC ${open === 1 ? 'is' : 'are'} still open; the advance to IC waits for them (an approver may override with a reason).${carried === null ? '' : ` ${carried}.`}`,
     },
+    ...(conflict.result === null && isPast
+      ? []
+      : [{ key: 'conflict' as const, ok: conflict.ok, text: conflictText(conflict) }]),
     {
       key: 'ic',
       ok: gates.icDecision.ok,
@@ -319,8 +329,19 @@ export function advanceBlocker(
   if (gates.fundCommitment?.ok === false) return gates.fundCommitment.reason;
   switch (stage) {
     case 'Diligence': {
-      if (gates.diligence.ok || roles.includes('approver')) return null;
-      return `${plural(gates.diligence.requiredOpen, 'diligence task')} required for IC still open; an approver may override with a reason`;
+      const reasons: string[] = [];
+      if (!gates.diligence.ok && !roles.includes('approver'))
+        reasons.push(
+          `${plural(gates.diligence.requiredOpen, 'diligence task')} required for IC still open; an approver may override with a reason`,
+        );
+      // No role goes past a conflict with a reason: an approver can say in a minute what it needs.
+      if (!gates.conflict.ok)
+        reasons.push(
+          gates.conflict.result === 'not_cleared'
+            ? 'A conflict was found and is not cleared'
+            : 'Somebody other than the deal lead says first whether there is a conflict',
+        );
+      return reasons.length === 0 ? null : reasons.join('. ');
     }
     case 'IC':
       return gates.icDecision.ok ? null : 'An IC decision record is required';

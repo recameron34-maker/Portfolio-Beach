@@ -36,6 +36,7 @@ import {
   takenWords,
   turnedDownBy,
   whatAndHowMany,
+  whyForApprover,
 } from './book.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
@@ -224,8 +225,9 @@ function RowCommands({
       <PanelRefusal words={failed === null ? [] : [failed]} />
       {waiting && !ready ? (
         <p className="pb-meta">
-          It changes a value that is locked, so it is added by the {rolesLabel(BOOK_ROLES.unlock)}{' '}
-          role, with a reason.
+          {changesLocked(row)
+            ? `It changes a value that is locked, so it is added by the ${rolesLabel(BOOK_ROLES.unlock)} role, with a reason.`
+            : `A ${lowerFirst(BOOK_KIND_SPECS[row.kind].label)} is added by the ${rolesLabel(BOOK_ROLES.unlock)} role.`}
         </p>
       ) : null}
       <span className="pb-actions">
@@ -309,7 +311,9 @@ function AddedFromAnother({
 /** What still waits in the file and what moves it on, for the person who is reading. */
 function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] }): ReactNode {
   const held = useHeldFiles().find((one) => one.taken?.fileId === file.id && one.status === 'held');
-  const { forApprover } = addable(file.rows.filter(isWaiting), roles);
+  const { locked, ofKind } = whyForApprover(
+    addable(file.rows.filter(isWaiting), roles).forApprover,
+  );
   const toSettle = file.rows.filter((row) => row.status === 'flagged').length;
   const one = toSettle === 1;
   // What is settled is added from the file as it is taken in then: the rows here stay as they were.
@@ -318,15 +322,20 @@ function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] 
   );
   return (
     <>
-      {forApprover.length === 0 ? null : (
+      {locked.length === 0 ? null : (
         <Notice tone="watch" testId="for-approver">
-          {rowsText(forApprover.length)}{' '}
-          {forApprover.length === 1
+          {rowsText(locked.length)}{' '}
+          {locked.length === 1
             ? 'changes a value that is locked. It is'
             : 'change values that are locked. They are'}{' '}
           added by the {rolesLabel(BOOK_ROLES.unlock)} role, with a reason.
         </Notice>
       )}
+      {ofKind.map(({ n, words }) => (
+        <Notice key={words} tone="watch" testId="for-approver-kind">
+          {words} {n === 1 ? 'is' : 'are'} added by the {rolesLabel(BOOK_ROLES.unlock)} role.
+        </Notice>
+      ))}
       {toSettle === 0 ? null : (
         <Notice tone="watch" testId="left-to-settle">
           {rowsText(toSettle)} {one ? 'is' : 'are'} left to settle.{' '}

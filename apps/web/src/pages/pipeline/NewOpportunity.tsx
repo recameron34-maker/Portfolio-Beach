@@ -8,12 +8,29 @@ import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery, sponsorQuery, sponsorsQuery, taxonomyQuery } from '../../app/queries.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
-import { Card, Notice, PageHeader, PageSkeleton, SectionHeader } from '../../components/ui.js';
+import {
+  Card,
+  Notice,
+  PageHeader,
+  PageSkeleton,
+  SectionHeader,
+  Subhead,
+} from '../../components/ui.js';
 import { formatMoneyM, labelOf } from '../../lib/format.js';
 import { offered } from '../../lib/offered.js';
 import { blockedTitle, resultSuffix, useActionLog } from '../../lib/workflow.js';
 import { useCreateOpportunity } from './api.js';
-import { isIsoDate, isPositiveAmount, mayUse, PIPELINE_ROLES, termsOf } from './pipeline.js';
+import { teamQuery } from './deal-api.js';
+import { rateOfText } from './deal-words.js';
+import { ChoiceField, TextField } from './DealForm.js';
+import {
+  isAmount,
+  isIsoDate,
+  isPositiveAmount,
+  mayUse,
+  PIPELINE_ROLES,
+  termsOf,
+} from './pipeline.js';
 import './pipeline.css';
 
 interface Draft {
@@ -27,6 +44,19 @@ interface Draft {
   receivedDate: string;
   targetCommitment: string;
   source: string;
+  answerBy: string;
+  expectedClose: string;
+  nextStep: string;
+  ownerId: string;
+  strategy: string;
+  roundSize: string;
+  offeredAmount: string;
+  /** Typed as percentages. */
+  offeredFee: string;
+  offeredCarry: string;
+  offeredCostShare: string;
+  termsFrom: string;
+  previousFundId: string;
 }
 
 const EMPTY: Draft = {
@@ -40,9 +70,56 @@ const EMPTY: Draft = {
   receivedDate: '',
   targetCommitment: '',
   source: '',
+  answerBy: '',
+  expectedClose: '',
+  nextStep: '',
+  ownerId: '',
+  strategy: '',
+  roundSize: '',
+  offeredAmount: '',
+  offeredFee: '',
+  offeredCarry: '',
+  offeredCostShare: '',
+  termsFrom: '',
+  previousFundId: '',
 };
 
 const isFundDeal = (d: Draft): boolean => d.dealType === FUND_COMMITMENT_DEAL_TYPE;
+
+const DAYS = ['answerBy', 'expectedClose'] as const;
+const AMOUNTS = ['roundSize', 'offeredAmount'] as const;
+const RATES = ['offeredFee', 'offeredCarry', 'offeredCostShare'] as const;
+const WORDS = ['nextStep', 'ownerId', 'strategy', 'termsFrom'] as const;
+
+const dayProblem = (text: string): string | null =>
+  text === '' || isIsoDate(text) ? null : 'Give the whole date.';
+const amountProblem = (text: string): string | null =>
+  text.trim() === '' || isAmount(text) ? null : 'Use digits with an optional decimal point.';
+const rateProblem = (text: string): string | null =>
+  text.trim() === '' || rateOfText(text) !== null
+    ? null
+    : 'Use a percentage from 0 to 100, such as 1.25.';
+
+/** What comes next and what is offered, as the contract takes it; null while one is malformed. */
+function laterOf(d: Draft): Partial<OpportunityCreateBody> | null {
+  if (
+    DAYS.some((key) => dayProblem(d[key]) !== null) ||
+    AMOUNTS.some((key) => amountProblem(d[key]) !== null) ||
+    RATES.some((key) => rateProblem(d[key]) !== null)
+  )
+    return null;
+  const said: Record<string, string> = {};
+  for (const key of [...DAYS, ...AMOUNTS, ...WORDS])
+    if (d[key].trim() !== '') said[key] = d[key].trim();
+  for (const key of RATES) {
+    const rate = rateOfText(d[key]);
+    if (rate !== null) said[key] = rate;
+  }
+  return {
+    ...said,
+    ...(isFundDeal(d) && d.previousFundId !== '' ? { previousFundId: d.previousFundId } : {}),
+  };
+}
 
 /**
  * The body as the contract takes it, or null while a required field is missing or malformed. A
@@ -56,8 +133,11 @@ function bodyOf(d: Draft, fundName: string): OpportunityCreateBody | null {
   if (name === '' || companyName === '' || d.sponsorId === '' || d.dealType === '') return null;
   if (!isIsoDate(d.receivedDate)) return null;
   if (commitment !== '' && !isPositiveAmount(commitment)) return null;
+  const later = laterOf(d);
+  if (later === null) return null;
   const source = d.source.trim();
   return {
+    ...later,
     name,
     companyName,
     sponsorId: d.sponsorId,
@@ -109,6 +189,127 @@ function TermPicker({
         ))}
       </Dropdown>
     </FluentField>
+  );
+}
+
+interface PartProps {
+  draft: Draft;
+  /** True once somebody tried to send the form: only then is a field said to be wrong. */
+  isTried: boolean;
+  set: (patch: Partial<Draft>) => void;
+}
+
+/** By when, what we do next, and who sees to it. */
+function NextPart({ draft, isTried, set }: PartProps): ReactNode {
+  const team = useQuery(teamQuery);
+  const wrong = (text: string | null): string | null => (isTried ? text : null);
+  return (
+    <>
+      <Subhead>What comes next</Subhead>
+      <div className="pb-form-grid pb-pipe-new" data-testid="new-opportunity-next">
+        <TextField
+          type="date"
+          label="Answer by"
+          hint="Optional: the day the sponsor wants our answer. The board puts the deal that is due first on top."
+          wrong={wrong(dayProblem(draft.answerBy))}
+          value={draft.answerBy}
+          onChange={(answerBy) => set({ answerBy })}
+        />
+        <TextField
+          type="date"
+          label="Expected close"
+          hint="Optional."
+          wrong={wrong(dayProblem(draft.expectedClose))}
+          value={draft.expectedClose}
+          onChange={(expectedClose) => set({ expectedClose })}
+        />
+        <TextField
+          label="Next step"
+          hint="Optional: what we do next, in a few words."
+          value={draft.nextStep}
+          onChange={(nextStep) => set({ nextStep })}
+        />
+        <ChoiceField
+          label="Deal lead"
+          hint="You, when nobody is chosen."
+          placeholder={team.isError ? 'The team could not load' : 'You'}
+          options={(team.data?.items ?? []).map((p) => ({ value: p.id, text: p.name }))}
+          value={draft.ownerId}
+          onChange={(ownerId) => set({ ownerId })}
+        />
+      </div>
+    </>
+  );
+}
+
+/** The terms the sponsor offers, folded: they often come a few days after the deal does. */
+function OfferPart({
+  draft,
+  isTried,
+  set,
+  strategies,
+  funds,
+}: PartProps & {
+  strategies: readonly { code: string; label: string }[];
+  /** The other funds of the sponsor, on a deal that is a commitment to one of its funds. */
+  funds: readonly { id: string; name: string }[] | null;
+}): ReactNode {
+  const wrong = (text: string | null): string | null => (isTried ? text : null);
+  const amount = (key: (typeof AMOUNTS)[number], label: string): ReactNode => (
+    <TextField
+      label={`${label} (dollars)`}
+      isDecimal
+      hint={
+        isPositiveAmount(draft[key]) ? `Reads as ${formatMoneyM(draft[key].trim())}.` : 'Optional.'
+      }
+      wrong={wrong(amountProblem(draft[key]))}
+      value={draft[key]}
+      onChange={(value) => set({ [key]: value })}
+    />
+  );
+  const rate = (key: (typeof RATES)[number], label: string): ReactNode => (
+    <TextField
+      label={`${label} (%)`}
+      isDecimal
+      hint="Optional, such as 1.25."
+      wrong={wrong(rateProblem(draft[key]))}
+      value={draft[key]}
+      onChange={(value) => set({ [key]: value })}
+    />
+  );
+  return (
+    <details className="pb-details" data-testid="new-opportunity-offer">
+      <summary>What is offered, when it is known</summary>
+      <div className="pb-form-grid pb-pipe-new">
+        <TermPicker
+          label="Strategy"
+          terms={strategies}
+          value={draft.strategy}
+          onChange={(strategy) => set({ strategy })}
+        />
+        {amount('roundSize', 'Size of the round')}
+        {amount('offeredAmount', 'Offered to us')}
+        {rate('offeredFee', 'Fee offered')}
+        {rate('offeredCarry', 'Carry offered')}
+        {rate('offeredCostShare', 'Our share of costs')}
+        <TextField
+          label="Where the terms were read"
+          hint="Optional: the paper and the page. It stands beside each term."
+          value={draft.termsFrom}
+          onChange={(termsFrom) => set({ termsFrom })}
+        />
+        {funds === null ? null : (
+          <ChoiceField
+            label="The fund before it"
+            hint="Optional: its page sets the record of that fund beside this deal."
+            placeholder={funds.length === 0 ? 'No other fund on record' : 'Choose a fund'}
+            options={funds.map((f) => ({ value: f.id, text: f.name }))}
+            value={draft.previousFundId}
+            onChange={(previousFundId) => set({ previousFundId })}
+          />
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -204,7 +405,9 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
               placeholder={sponsors.isError ? 'Sponsors could not load' : 'Choose a sponsor'}
               value={sponsorName}
               selectedOptions={draft.sponsorId === '' ? [] : [draft.sponsorId]}
-              onOptionSelect={(_e, d) => set({ sponsorId: d.optionValue ?? '', sponsorFundId: '' })}
+              onOptionSelect={(_e, d) =>
+                set({ sponsorId: d.optionValue ?? '', sponsorFundId: '', previousFundId: '' })
+              }
             >
               {(sponsors.data?.items ?? []).map((s) => (
                 <Option key={s.id} value={s.id} text={s.name}>
@@ -293,6 +496,14 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
             <Input value={draft.source} onChange={(_e, d) => set({ source: d.value })} />
           </FluentField>
         </div>
+        <NextPart draft={draft} isTried={touched} set={set} />
+        <OfferPart
+          draft={draft}
+          isTried={touched}
+          set={set}
+          strategies={termsOf(taxonomy.data, 'strategy')}
+          funds={isFund ? funds.filter((f) => f.id !== draft.sponsorFundId) : null}
+        />
         <div className="pb-actions pb-pipe-new-actions">
           <Button
             appearance="primary"

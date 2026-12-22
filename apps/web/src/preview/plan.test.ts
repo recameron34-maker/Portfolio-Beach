@@ -57,6 +57,15 @@ import {
   lookthroughRunQuery,
   lookthroughRunsQuery,
 } from '../pages/lookthrough/lookthrough-queries.js';
+import {
+  closingMonthQuery,
+  comingBackQuery,
+  committeeQuery,
+  decisionsQuery,
+  dossierQuery,
+  offerLogQuery,
+  teamQuery,
+} from '../pages/pipeline/deal-api.js';
 import { reportPackageQuery, reportPackagesQuery } from '../pages/reporting/packages/api.js';
 import { weeklyIssueQuery, weeklyIssuesQuery } from '../pages/reporting/weekly-issues.js';
 import { suggestionQuery, suggestionsQuery } from '../pages/valuations/suggestions-api.js';
@@ -390,6 +399,34 @@ describe('the recording plan', () => {
     // What an issue freezes is recorded for every user: the weekly report as each reads it.
     expect(planned.has(keyOf('/api/v1/reports/weekly'))).toBe(true);
     expect(simulatedGet('/api/v1/reports/weekly')).toBe(false);
+  });
+
+  it('records nothing of what stands beside a deal, nor of the lists of all deals: the shim works them out', async () => {
+    const reads = [
+      dossierQuery(OPP),
+      offerLogQuery(),
+      offerLogQuery({ sponsorId: SPO }),
+      decisionsQuery(),
+      comingBackQuery,
+      teamQuery,
+      committeeQuery,
+      closingMonthQuery(''),
+      closingMonthQuery('2025-06'),
+    ];
+    for (const read of reads) {
+      const path = await pathOf(read);
+      expect(simulatedGet(path), path).toBe(true);
+      expect(planned.has(keyOf(path)), path).toBe(false);
+    }
+    // They are worked out from these, which are recorded for every user.
+    for (const path of [
+      OPPORTUNITIES_PATH,
+      `/api/v1/sponsors/${SPO}`,
+      `/api/v1/sponsors/${SPO}/contacts`,
+      '/api/v1/clients',
+      `/api/v1/closings/${CLOSING}`,
+    ])
+      expect(planned.has(keyOf(path)), path).toBe(true);
   });
 
   it('records the disclosure library for every user: the session seeds from it and the shim answers it', () => {

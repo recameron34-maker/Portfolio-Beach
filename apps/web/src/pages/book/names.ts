@@ -1,5 +1,8 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { BookKind, BookParty, BookRecord } from '@pb/contracts';
+import type { BookField } from '@pb/validation';
+import { teamQuery } from '../pipeline/deal-api.js';
 import { everyRecordQuery } from './api.js';
 
 /** The kind whose records a name stands for. An investment and a commitment have no name of their own. */
@@ -35,3 +38,29 @@ export const isOwnName = (kind: BookKind, party: BookParty | undefined): boolean
 /** The name a record goes by. */
 export const nameOf = (party: BookParty, record: BookRecord): string =>
   record.values[party] ?? record.title;
+
+/** Plain text that nearly always names somebody of the team, or a fund on record. */
+const SUGGESTS: Readonly<Record<string, 'people' | 'fund'>> = {
+  owner: 'people',
+  previousFund: 'fund',
+};
+
+/**
+ * The names a field offers as it is typed in: the records of the sort it names, or what a plain
+ * text field nearly always holds. Undefined for a field that offers nothing.
+ */
+export function useNamesOffered(
+  { key, party }: BookField,
+  records: readonly BookRecord[],
+): readonly string[] | undefined {
+  const suggests = party === undefined ? SUGGESTS[key] : undefined;
+  const team = useQuery({ ...teamQuery, enabled: suggests === 'people' });
+  const funds = useKnownRecords(suggests === 'fund' ? 'fund' : undefined).records;
+  return useMemo(() => {
+    if (party !== undefined) return records.map((one) => nameOf(party, one));
+    if (suggests === undefined) return undefined;
+    return suggests === 'people'
+      ? (team.data?.items ?? []).map((person) => person.name)
+      : funds.map((one) => nameOf('fund', one));
+  }, [party, records, suggests, team.data, funds]);
+}

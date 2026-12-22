@@ -45,14 +45,28 @@ describe('the blank workbook', () => {
     );
   });
 
-  it('opens as the one teams were given: its sheets, their lines and their headings', async () => {
+  it('opens as the one teams were given, and what came later stands behind it', async () => {
     // The sheets it has beyond the kinds of record explain them, or are for later.
     const kinds = new Set(BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural));
     const sent = SENT_SHEETS.filter(({ name }) => kinds.has(name));
-    expect(sent).toHaveLength(BOOK_KIND_ORDER.length);
-    expect((await read({})).map(({ name, rows }) => [name, ...rows])).toEqual(
-      sent.map(({ name, over, headings }) => [name, [over], headings]),
-    );
+    const sheets = await read({});
+    expect(
+      sheets.slice(0, sent.length).map(({ name, rows: [over, headings = []] }, at) => ({
+        name,
+        over,
+        headings: headings.slice(0, sent[at]?.headings.length),
+      })),
+    ).toEqual(sent.map(({ name, over, headings }) => ({ name, over: [over], headings })));
+    // A field that came later is a column at the end of its sheet, a kind that did a sheet at the end.
+    expect(sheets.slice(sent.length).map(({ name }) => name)).toEqual(['Restricted names']);
+    const added = sent.flatMap(({ name, headings }, at) => {
+      const more = sheets[at]?.rows[1]?.slice(headings.length) ?? [];
+      return more.length === 0 ? [] : [[name, more[0], more.at(-1), more.length]];
+    });
+    expect(added).toEqual([
+      ['Sponsor funds', 'Expected to raise next', 'What they wanted to see', 5],
+      ['Deals', 'Answer by', 'Amount received', 18],
+    ]);
   });
 
   /** The field a heading stands for: its label, or the kind's own word over the names it lists. */
@@ -69,9 +83,8 @@ describe('the blank workbook', () => {
         .map(({ key }) => key)
         .filter((key) => kind !== 'cash_flow' || !BY_TYPE.includes(key));
       const stand = headings.map((heading) => fieldOf(kind, heading));
-      expect(stand.slice(0, fields.length)).toEqual(fields.map((key) => [key]));
-      // Behind them stands only what no field takes yet.
-      expect(stand.slice(fields.length).flat()).toEqual([]);
+      // The rest is what no field takes yet.
+      expect(stand.filter((found) => found.length > 0)).toEqual(fields.map((key) => [key]));
       expect(rest).toEqual([]);
     }
   });
@@ -171,6 +184,15 @@ describe('the workbook of everything on record', () => {
       expect(rows.slice(2)).toHaveLength(book.records(kind).length);
     }
     expect(book.records('holding').length).toBeGreaterThan(0);
+  });
+
+  it('puts what came later of a deal under its own headings, past the ones no field takes', async () => {
+    const deal = record({ name: 'Project Example', nextStep: 'Call the lender' }, 'deal');
+    const [, headings = [], row = []] = (await rowsOf({ deal: [deal] })).get('deal') ?? [];
+    expect(row[headings.indexOf('Deal name')]).toBe('Project Example');
+    expect(row[headings.indexOf('Stage')] ?? '').toBe('');
+    expect(row[headings.indexOf('Next step')]).toBe('Call the lender');
+    expect(headings.indexOf('Next step')).toBeGreaterThan(headings.indexOf('Stage'));
   });
 
   it('writes a text that a spreadsheet cannot hold as it is, and still opens', async () => {

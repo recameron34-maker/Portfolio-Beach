@@ -126,6 +126,16 @@
 .pb-pipe-target.is-missing {
   color: var(--pb-muted-strong);
 }
+/* The date a deal is due on wraps in a narrow column, the date whole on its own line. */
+.pb-pipe-card-line > .pb-badge {
+  min-width: 0;
+  white-space: normal;
+  text-wrap: balance;
+}
+.pb-pipe-card-line .pb-badge-dot {
+  align-self: flex-start;
+  margin-top: calc((var(--pb-text-sm-lh) - 6px) / 2);
+}
 .pb-pipe-card-line {
   min-width: 0;
   overflow-wrap: break-word;
@@ -165,6 +175,10 @@
   margin: 0;
   padding-top: 6px;
 }
+/* The day it is due, on the line of the stage beside it: its own line is 4px less high. */
+.pb-pipe-head-actions > .pb-badge {
+  padding-top: 8px;
+}
 .pb-pipe-actions {
   display: flex;
   flex-direction: column;
@@ -188,7 +202,17 @@
   display: grid;
   grid-template-columns: 76px minmax(0, 1fr);
   gap: var(--pb-space-3);
+  align-items: start;
   max-width: 96ch;
+}
+
+/* What a table or a form is about, said before it. */
+.pb-pipe-lead {
+  margin-bottom: var(--pb-space-3);
+}
+/* Where a thing stands, then the sentence that says more of it. */
+.pb-pipe-said > .pb-badge {
+  margin-right: var(--pb-space-1);
 }
 
 /* ---- Forms ----
@@ -262,6 +286,83 @@
   align-items: center;
   gap: var(--pb-space-2) var(--pb-space-3);
   margin: var(--pb-space-3) 0 0;
+}
+
+/* The conditions of a decision as typed, each with who sees to it and until when. */
+.pb-pipe-charges {
+  display: grid;
+  gap: var(--pb-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-pipe-charges > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 200px) minmax(120px, 160px);
+  align-items: center;
+  gap: var(--pb-space-2) var(--pb-space-3);
+}
+.pb-pipe-form > .pb-pipe-charges {
+  grid-column: 1 / -1;
+}
+
+/* Who votes: the people of the team as boxes to tick, in as many columns as fit. */
+.pb-pipe-form > .pb-pipe-members {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pb-pipe-members > legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+/* A sum in each currency that has one, one under the other. */
+.pb-pipe-sum {
+  display: block;
+}
+
+/* The parts of a paper that a person writes: a title with who wrote it, then the words. */
+.pb-pipe-paper-parts {
+  display: grid;
+  gap: var(--pb-space-4);
+  max-width: 96ch;
+  margin: var(--pb-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-pipe-paper-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--pb-space-1) var(--pb-space-3);
+}
+/* The button keeps to the end of its line, on a phone as well, where the line wraps before it. */
+.pb-pipe-paper-head > button {
+  margin-left: auto;
+}
+.pb-pipe-paper-title {
+  font-weight: 600;
+}
+.pb-pipe-paper-text {
+  max-width: 80ch;
+  margin: var(--pb-space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.pb-pipe-paper-words {
+  width: 100%;
+  max-width: 80ch;
+}
+
+/* What we committed to an earlier fund, under the row of that fund. */
+.pb-pipe-fund-line > td {
+  padding-left: var(--pb-space-6);
+  font-size: var(--pb-text-sm);
+  color: var(--pb-muted-strong);
 }
 
 /* Allocation lines by vehicle (D1-06): the vehicle's totals are the primary row; its own line and
@@ -527,7 +628,8 @@
   :is(.pb-pipe-new, .pb-pipe-form, .pb-pipe-term-form) :is(.fui-Input, .fui-Dropdown) {
     min-height: 40px;
   }
-  .pb-pipe-gates > li {
+  .pb-pipe-gates > li,
+  .pb-pipe-charges > li {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }

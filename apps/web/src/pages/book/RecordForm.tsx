@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Field as FluentField } from '@fluentui/react-components';
 import type { BookKind, BookParty, BookRecord } from '@pb/contracts';
@@ -9,7 +9,7 @@ import { AnswerButtons } from './AnswerButtons.js';
 import { partyWord, valueText } from './book.js';
 import { FieldInput } from './FieldInput.js';
 import { LONG_TEXTS, readTyped } from './form-values.js';
-import { isOwnName, nameOf, useKnownRecords } from './names.js';
+import { isOwnName, nameOf, useKnownRecords, useNamesOffered } from './names.js';
 import {
   candidatesIn,
   fieldsNeeded,
@@ -72,10 +72,7 @@ function RecordField({
   const own = isOwnName(kind, party);
   // While a record is given a new name, the names of the others are nothing to choose from.
   const { records, known } = useKnownRecords(own && record !== null ? undefined : party);
-  const names = useMemo(
-    () => (party === undefined ? [] : records.map((one) => nameOf(party, one))),
-    [party, records],
-  );
+  const names = useNamesOffered(field, records);
   const cell = useRef<HTMLDivElement>(null);
   /** What the field was left with: it is judged once the person is done with it, not as they type. */
   const [left, setLeft] = useState<string | null>(null);
@@ -156,6 +153,46 @@ function RecordField({
   );
 }
 
+/** The fields of a long record that belong to a part of it, by part, in the order they are listed. */
+function partsOf(fields: readonly BookField[]): [string, BookField[]][] {
+  const parts = new Map<string, BookField[]>();
+  for (const field of fields)
+    if (field.part !== undefined) parts.set(field.part, [...(parts.get(field.part) ?? []), field]);
+  return [...parts];
+}
+
+/**
+ * A part of a long record. It is folded while it holds nothing, so a form is no longer than what
+ * it is about; it opens where something stands in it, where the form is to begin, and always when
+ * something in it needs another look.
+ */
+function FormPart({
+  title,
+  isWanted,
+  isWrong,
+  children,
+}: {
+  title: string;
+  isWanted: boolean;
+  isWrong: boolean;
+  children: ReactNode;
+}): ReactNode {
+  /** As the person left it, once they opened or folded it. */
+  const [left, setLeft] = useState<boolean | null>(null);
+  // A part that was opened to type in is not folded by what is typed in it.
+  const [began] = useState(isWanted);
+  return (
+    <details
+      className="pb-details pb-book-form-part"
+      open={isWrong || (left ?? began)}
+      onToggle={(event) => setLeft(event.currentTarget.open)}
+    >
+      <summary>{title}</summary>
+      <div className="pb-form-grid pb-book-form">{children}</div>
+    </details>
+  );
+}
+
 /** Moves only what the panel shows of itself: the panel is still sliding in while the form begins. */
 function bringIntoView(field: HTMLElement): void {
   const body = field.closest('.pb-book-panel-body');
@@ -224,6 +261,26 @@ export function RecordForm({
     });
     return () => cancelAnimationFrame(frame);
   }, [onPhone, beginAt]);
+  const shown = fieldsShown(kind, fixed, record);
+  const drawn = (field: BookField): ReactNode => (
+    <RecordField
+      key={field.key}
+      kind={kind}
+      field={field}
+      needed={needed.has(field.key)}
+      record={record}
+      typed={typed[field.key] ?? start[field.key] ?? ''}
+      start={start[field.key] ?? ''}
+      problem={problems[field.key]}
+      refusal={refusals[field.key]}
+      onTyped={(text) => onTyped(field.key, text)}
+      onName={(name, recordId) => onName(field, name, recordId)}
+      onOpen={onOpen}
+    />
+  );
+  const isWanted = ({ key }: BookField): boolean =>
+    key === beginAt || (typed[key] ?? start[key] ?? '') !== '';
+  const isWrong = ({ key }: BookField): boolean => key in problems || key in refusals;
   return (
     <form
       ref={form}
@@ -238,23 +295,18 @@ export function RecordForm({
     >
       {asked.length === 0 ? null : <p className="pb-meta pb-book-form-asks">{asked.join(' ')}</p>}
       <div className="pb-form-grid pb-book-form">
-        {fieldsShown(kind, fixed, record).map((field) => (
-          <RecordField
-            key={field.key}
-            kind={kind}
-            field={field}
-            needed={needed.has(field.key)}
-            record={record}
-            typed={typed[field.key] ?? start[field.key] ?? ''}
-            start={start[field.key] ?? ''}
-            problem={problems[field.key]}
-            refusal={refusals[field.key]}
-            onTyped={(text) => onTyped(field.key, text)}
-            onName={(name, recordId) => onName(field, name, recordId)}
-            onOpen={onOpen}
-          />
-        ))}
+        {shown.filter((field) => field.part === undefined).map(drawn)}
       </div>
+      {partsOf(shown).map(([part, fields]) => (
+        <FormPart
+          key={part}
+          title={part}
+          isWanted={fields.some(isWanted)}
+          isWrong={fields.some(isWrong)}
+        >
+          {fields.map(drawn)}
+        </FormPart>
+      ))}
     </form>
   );
 }

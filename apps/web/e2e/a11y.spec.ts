@@ -455,11 +455,20 @@ const W1_PAGES: Visit[] = [
 /** The sourced deal (its template tasks all open) and the deal at Closing with its open checklist. */
 const sourcedDeal = idOf(d.scenarios.sourced_deal?.[0], 'deal tagged sourced_deal');
 const closingDeal = idOf(d.scenarios.closing_open?.[0], 'deal tagged closing_open');
+/** A deal in Diligence behind a wall the approver is inside of. */
+const diligenceDeal = idOf(d.scenarios.walled_opportunity?.[0], 'deal tagged walled_opportunity');
 const W3_PAGES: Visit[] = [
   // Operations may not create, so the form shows under the notice that says so.
   { path: '/pipeline/new', ready: (p) => p.getByTestId('new-opportunity-form') },
   { path: `/pipeline/${sourcedDeal}`, ready: (p) => p.getByTestId('opportunity-detail') },
   { path: `/pipeline/${closingDeal}/closing`, ready: (p) => p.getByTestId('closing-panel') },
+  // What was decided, the funds that come back and the closings of a month (decision 0041, D33).
+  { path: '/pipeline/decisions', ready: (p) => p.getByRole('table', { name: 'Decisions' }) },
+  {
+    path: '/pipeline/coming-back',
+    ready: (p) => p.getByRole('table', { name: 'Funds coming back' }),
+  },
+  { path: '/pipeline/closings', ready: (p) => p.getByTestId('closing-month').getByRole('table') },
   // The workspace tabs of a position that came through the pipeline (every seeded position has a
   // Closed opportunity and a confirmed closing), waited on the tab's own content, not the banner.
   { path: `/portfolio/${openDeal}/diligence`, ready: (p) => p.getByTestId('diligence-tasks') },
@@ -645,6 +654,21 @@ for (const width of [1280, 390]) {
       test.setTimeout(180_000);
       await signInAs(page, 'ops.one', d);
       await scanPages(page, W3_PAGES);
+    });
+
+    // Decision 0041, D33: only an approver answers whether there is a conflict and votes with every
+    // other role, so the deal's cards are scanned once more with those forms open.
+    test(`an approver: a deal in diligence with its conflict look, shares and papers @a11y`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await signInAs(page, 'head.one', d);
+      await scanPages(page, [
+        {
+          path: `/pipeline/${diligenceDeal}`,
+          ready: (p) => p.getByTestId('conflict-form').getByRole('button', { name: 'Record it' }),
+        },
+      ]);
     });
 
     // Review finding D1-06: the allocation of the deal at Closing (three client lines) as a
