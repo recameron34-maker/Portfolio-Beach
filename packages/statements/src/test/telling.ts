@@ -1,5 +1,5 @@
 import type { PaperReading, ReadFigure } from '../reading.js';
-import { NOT_STATED } from '../reading.js';
+import { NOT_FOUND } from '../reading.js';
 
 /*
  * A reading as lines of text, so a test can hold all of it against what the paper says: every
@@ -29,13 +29,13 @@ export interface Told {
 export function tell(reading: PaperReading): Told {
   const { kind, evidence, currency, figures, checks, notes, holdings } = reading;
   const names = (['fund', 'investor', 'manager', 'company'] as const).flatMap((role) =>
-    reading[role].value === null && reading[role].why === NOT_STATED
+    reading[role].value === null && reading[role].why === NOT_FOUND
       ? []
       : [figure(role, reading[role])],
   );
   const entries = Object.entries(figures);
   const plain = ([, { value, why, quote }]: [string, ReadFigure]): boolean =>
-    value === null && why === NOT_STATED && quote === null;
+    value === null && why === NOT_FOUND && quote === null;
   return {
     kind: `${String(kind)} in ${String(currency)}: ${evidence.join(' | ')}`,
     names,
