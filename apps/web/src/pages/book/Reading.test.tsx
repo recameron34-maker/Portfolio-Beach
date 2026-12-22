@@ -145,17 +145,20 @@ describe('What was read', () => {
   it('asks once for what a sheet does not say, and the rows only name it', async () => {
     await open(STAND_IN_FILES.tracker);
     const asked = card('to-settle');
-    expect(asked).toHaveTextContent('5 left');
+    expect(asked).toHaveTextContent('6 left');
     expect(asked).toHaveTextContent('This sheet names no currency.');
     expect(asked).toHaveTextContent('What are the rows of People?');
-    const row = within(card('rows')).getByRole('row', {
-      name: /Trial Primary Program 2021 to Example Growth Partners III/,
-    });
-    expect(row).toHaveTextContent('Waits for As of and Currency, asked above.');
+    // Six rows wait for the same two things: said over them, and not on each.
+    expect(card('rows')).toHaveTextContent('6 rows wait for As of and Currency, asked above.');
+    expect(
+      within(card('rows')).getByRole('row', {
+        name: /Example Growth Partners III for Trial Primary Program 2021/,
+      }),
+    ).not.toHaveTextContent('asked above');
     fireEvent.change(within(asked).getByLabelText('As of'), { target: { value: '2026-09-30' } });
     await settled();
-    await waitFor(() => expect(asked).toHaveTextContent('4 left'), { timeout: 3000 });
-    expect(row).toHaveTextContent('Waits for Currency, asked above.');
+    await waitFor(() => expect(asked).toHaveTextContent('5 left'), { timeout: 3000 });
+    expect(card('rows')).toHaveTextContent('6 rows wait for Currency, asked above.');
     expect(lastReading().choices?.sheets).toEqual([
       { sheet: 'Commitments', use: true, fixed: { asOf: '2026-09-30' } },
     ]);

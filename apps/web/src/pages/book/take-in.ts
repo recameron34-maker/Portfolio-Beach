@@ -94,7 +94,7 @@ export async function takeIn({
       'The rows below are compared with it as it is now. Look them over, then add them.',
     ]);
   try {
-    const added = await commandBook(staged.id, approveBody(staged.rows, roles, reason));
+    const added = await commandBook(staged.id, approveBody(reason));
     return said(added, 'good', [addedWords(addedSince(staged.rows, added.rows))]);
   } catch (error) {
     return said(staged, 'bad', [

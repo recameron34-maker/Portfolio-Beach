@@ -6,7 +6,8 @@ import type { BookChoices, BookKind, BookReading, BookSheet } from '@pb/contract
 import { BOOK_KIND_SPECS, bookField, bookFieldsOf } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, SectionHeader, TableWrap } from '../../components/ui.js';
-import { columnFinding, count, lowerFirst, rowsText, SCALE_WORDS, sheetFindings } from './book.js';
+import { answersTo } from './answers.js';
+import { columnFindings, count, lowerFirst, rowsText, SCALE_WORDS, sheetFindings } from './book.js';
 import { sayColumn, sayFact, sayHeaderRow, sayScale } from './choices.js';
 import { FieldInput } from './FieldInput.js';
 import { asTyped, readTyped } from './form-values.js';
@@ -14,7 +15,6 @@ import { say } from './held-files.js';
 import type { HeldFile } from './held-files.js';
 import { KindChoice } from './KindChoice.js';
 import { nameOf, useKnownRecords } from './names.js';
-import { WRITING_ANSWERS } from './settle.js';
 import { FindingLine } from './Rows.js';
 import './book.css';
 
@@ -189,7 +189,8 @@ function ColumnsTable({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): React
               kind === null || column.field === null
                 ? undefined
                 : bookField(kind, column.field)?.type;
-            const said = columnFinding(sheet, column.letter);
+            // Why it is left out, or that its heading only comes close to what it is read as.
+            const said = columnFindings(sheet, column.letter);
             return (
               <tr key={column.letter}>
                 <td>
@@ -203,10 +204,15 @@ function ColumnsTable({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): React
                 {kind === null || !sheet.use ? null : (
                   <td className="pb-book-holds">
                     <ColumnChoice sheet={sheet} kind={kind} column={column} onSay={onSay} />
-                    {/* Why the reader left it out, beside the choice that reads it after all. */}
-                    {column.field === null && said !== undefined ? (
-                      <span className="pb-cell-sub">{said.message}</span>
-                    ) : null}
+                    {said.map((finding, at) => (
+                      <span key={at} className="pb-cell-sub">
+                        {column.field !== null && finding.severity !== 'note' ? (
+                          <FindingLine finding={{ ...finding, cell: null }} />
+                        ) : (
+                          finding.message
+                        )}
+                      </span>
+                    ))}
                   </td>
                 )}
                 <td className="pb-book-samples">
@@ -250,7 +256,8 @@ function SheetRead({
   const check = sheet.confidence !== 'sure' || pointed;
   // Folded away when there is nothing to check. Once open it stays, so an answer never folds it.
   const [open, setOpen] = useState(check);
-  const facts = sheet.fixed.filter((fact) => WRITING_ANSWERS[fact.field] === undefined);
+  // How the sheet is written is asked, and answered, under "To settle".
+  const facts = sheet.fixed.filter((fact) => answersTo(fact.field) === undefined);
   const hasMoney =
     sheet.kind !== null &&
     sheet.columns.some((column) => {

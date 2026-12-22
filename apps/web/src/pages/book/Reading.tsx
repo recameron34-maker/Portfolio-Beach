@@ -27,11 +27,13 @@ import {
   canUse,
   changesLocked,
   count,
+  noticeTone,
   openedByParty,
   partyCount,
   readingSentence,
   rowsText,
   totalsApart,
+  whyNoRows,
 } from './book.js';
 import { sayRowLeftOut } from './choices.js';
 import { useFileDrop } from './file-drop.js';
@@ -300,11 +302,15 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
         )}
       </>
     );
-  const notes = reading.findings.map((finding, at) => (
-    <Notice key={at} tone={finding.severity === 'note' ? 'info' : 'watch'}>
-      {finding.message}
-    </Notice>
-  ));
+  // Why there are no rows is said under the title already.
+  const why = whyNoRows(reading);
+  const notes = reading.findings
+    .filter((finding) => finding !== why)
+    .map((finding, at) => (
+      <Notice key={at} tone={noticeTone(finding)}>
+        {finding.message}
+      </Notice>
+    ));
   return (
     <>
       {header}

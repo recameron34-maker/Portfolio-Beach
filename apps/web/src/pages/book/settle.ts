@@ -1,34 +1,20 @@
 import type { BookChoices, BookReading } from '@pb/contracts';
-import { askedBy, hasOwnProblem, isSheetLeftOut } from './book.js';
-import type { SettleItem } from './book.js';
-import { saidColumn, saidFact, saidKind, saidName } from './choices.js';
+import { bookField } from '@pb/validation';
+import { saidAnswer } from './answers.js';
+import { askedBy, hasOwnProblem, isSheetLeftOut, ownProblems } from './book.js';
+import type { NameItem, SettleItem } from './book.js';
+import { saidColumn, saidKind, saidName } from './choices.js';
 
 /*
  * What a file still asks (decision 0041, D7). An answered question keeps its place in the list, so
  * nothing moves under the hand of the person who answers the next one.
  */
 
-/** How a file writes its figures and dates: questions of the reader that are no field of a record. */
-export const WRITING_ANSWERS: Readonly<
-  Record<string, readonly { value: string; words: string }[]>
-> = {
-  dateOrder: [
-    { value: 'day first', words: 'Day first: 31/12/2026' },
-    { value: 'month first', words: 'Month first: 12/31/2026' },
-  ],
-  decimalMark: [
-    { value: 'point', words: 'A point: 1,250.50' },
-    { value: 'comma', words: 'A comma: 1.250,50' },
-  ],
-  percentStyle: [
-    { value: 'points', words: '12.5 means 12.5%' },
-    { value: 'fraction', words: '0.125 means 12.5%' },
-  ],
-};
-
 export interface QuestionNow {
   item: SettleItem;
   answered: boolean;
+  /** Why the answer given does not settle it, in the words of the reading. */
+  notTaken?: string;
 }
 
 function isSaid(item: SettleItem, choices: BookChoices): boolean {
@@ -39,10 +25,25 @@ function isSaid(item: SettleItem, choices: BookChoices): boolean {
       return saidName(choices, item.party, item.name) !== undefined;
     case 'need':
       return (
-        saidFact(choices, item.sheet, item.field) !== null ||
+        saidAnswer(choices, item.sheet, item.field) !== null ||
         saidColumn(choices, item.sheet, item.field) !== null
       );
   }
+}
+
+/** What the reading says of a name that is asked about still. */
+function saidOfName(reading: BookReading, { party, name }: NameItem): string | undefined {
+  for (const { kind, values, findings } of reading.rows) {
+    const about = findings.find(
+      ({ severity, field }) =>
+        severity === 'error' &&
+        field !== null &&
+        values[field] === name &&
+        bookField(kind, field)?.party === party,
+    );
+    if (about !== undefined) return about.message;
+  }
+  return undefined;
 }
 
 /**
@@ -64,10 +65,43 @@ export function questionsNow(
     if (!open.has(item.key) && !said) return [];
     // A sheet left out is settled, whatever the reader still makes of it.
     const leftOut = item.is === 'kind' && isSheetLeftOut(choices, item.sheet);
-    return [{ item, answered: leftOut || (said && !(settled && open.has(item.key))) }];
+    const again = said && settled && open.has(item.key);
+    const notTaken = again && item.is === 'name' ? saidOfName(reading, item) : undefined;
+    return [
+      {
+        item,
+        answered: leftOut || (said && !again),
+        ...(notTaken === undefined ? {} : { notTaken }),
+      },
+    ];
   });
 }
 
 /** Rows that cannot be added for a reason of their own: a cell, or a link only they have. */
 export const rowsWithProblems = (reading: BookReading): number =>
   reading.rows.filter((row) => hasOwnProblem(row, reading.sheets)).length;
+
+export interface ProblemReason {
+  rows: number;
+  /** What is said of the first row it holds. */
+  words: string;
+}
+
+/**
+ * Why rows cannot be added, the reason that holds most of them first. The same thing on two
+ * hundred rows is one reason: it is most often one column or one word, corrected in one place.
+ */
+export function problemReasons(reading: BookReading): ProblemReason[] {
+  const reasons = new Map<string, { words: string; rows: Set<number> }>();
+  reading.rows.forEach((row, at) => {
+    for (const finding of ownProblems(row, reading.sheets)) {
+      const key = `${finding.code}|${finding.field ?? ''}`;
+      const known = reasons.get(key) ?? { words: finding.message, rows: new Set<number>() };
+      known.rows.add(at);
+      reasons.set(key, known);
+    }
+  });
+  return [...reasons.values()]
+    .map(({ words, rows }) => ({ words, rows: rows.size }))
+    .sort((a, b) => b.rows - a.rows);
+}

@@ -50,7 +50,9 @@ describe('the stand-in for the book', () => {
       sheets: [{ sheet: 'Holdings', use: true, leaveOut: [5], columns: { I: null } }],
     });
     expect(settled.counts).toEqual({ new: 39, changed: 2, unchanged: 0, problem: 0 });
-    expect(settled.sheets[0]?.skipped[0]).toMatchObject({ row: 5, reason: 'You left it out' });
+    expect(settled.sheets[0]?.skipped).toContainEqual(
+      expect.objectContaining({ row: 5, reason: 'You left it out.' }),
+    );
     expect(settled.rows.every((row) => row.values.distributions === undefined)).toBe(true);
   });
 
@@ -126,37 +128,81 @@ describe('the stand-in for the book', () => {
     let roles = ['operations'];
     const book = standInBook({ roles: () => roles });
     const file = stage(book, STAND_IN_FILES.values);
-    const approve = (reason?: string): number | undefined =>
+    const approve = (reason?: string, rowIds?: string[]): number | undefined =>
       book.answer('POST', `/api/v1/book/files/${file.id}/commands`, {
         command: 'approve',
         ...(reason === undefined ? {} : { reason }),
+        ...(rowIds === undefined ? {} : { rowIds }),
       })?.status;
     expect(
       file.rows.filter((row) => row.findings.some((f) => f.code === 'value_locked')),
     ).toHaveLength(1);
-    expect(approve()).toBe(403);
+    const lockedId = file.rows.find((row) => row.effect === 'changed')?.id ?? '';
+    const waits = (): number => {
+      const now = book.answer('GET', `/api/v1/book/files/${file.id}`)?.body;
+      return bookFile.parse(now).rows.filter((row) => row.status === 'validated').length;
+    };
+    // Everything that waits for this person is added; naming the locked row is refused.
+    expect(approve(undefined, [lockedId])).toBe(403);
+    expect(approve()).toBe(200);
+    expect(waits()).toBe(1);
     roles = ['approver'];
     expect(approve()).toBe(422);
     expect(approve('The manager restated June')).toBe(200);
+    expect(waits()).toBe(0);
   });
 
   it('answers a form as a file of one row, and says what is missing by field', () => {
     const book = standInBook();
     const refused = book.answer('POST', '/api/v1/book/entries', { kind: 'holding', values: {} });
-    expect(problemDetails.parse(refused?.body).errors?.map((error) => error.path)).toEqual([
-      'values.company',
-      'values.vehicle',
-      'values.asOf',
-      'values.cost',
-    ]);
+    expect(refused?.status).toBe(400);
+    expect(problemDetails.parse(refused?.body)).toMatchObject({
+      detail: 'Some of what was entered needs another look.',
+      errors: [
+        { path: 'values.company', message: 'Company is missing.' },
+        { path: 'values.vehicle' },
+        { path: 'values.asOf' },
+        { path: 'values', message: expect.stringMatching(/^Give one of these: cost, /) },
+      ],
+    });
     const made = bookFile.parse(
       book.answer('POST', '/api/v1/book/entries', {
         kind: 'client',
         values: { client: 'Trial Insurance Pool' },
       })?.body,
     );
+    expect(made).toMatchObject({ source: 'entry', fileName: 'Client form', sheets: [] });
     expect(made.rows[0]?.status).toBe('promoted');
     expect(book.records('client').map((one) => one.title)).toContain('Trial Insurance Pool');
+  });
+
+  it('changes only what a form sends, and asks about a name close to one on record', () => {
+    const book = standInBook();
+    const entry = (body: object) => book.answer('POST', '/api/v1/book/entries', body);
+    const fund = book.records('fund')[0];
+    if (fund === undefined) throw new Error('a fund is on record');
+    expect(entry({ kind: 'fund', recordId: fund.id, values: { vintage: '2022' } })?.status).toBe(
+      201,
+    );
+    expect(book.records('fund').find((one) => one.id === fund.id)).toMatchObject({
+      title: fund.title,
+      values: { ...fund.values, vintage: '2022' },
+      source: 'Entered in the Sponsor fund form',
+    });
+    const near = {
+      kind: 'fund',
+      values: { fund: 'Trial Opportunity Fund', sponsor: 'Example Growth Partnrs' },
+    };
+    const asked = problemDetails.parse(entry(near)?.body);
+    expect(asked.errors).toEqual([
+      {
+        path: 'values.sponsor',
+        message:
+          '"Example Growth Partnrs" is close to Example Growth Partners. Say whether it is the same sponsor or a new one.',
+      },
+    ]);
+    const names = [{ party: 'sponsor', name: 'Example Growth Partnrs', recordId: null }];
+    expect(entry({ ...near, names })?.status).toBe(201);
   });
 
   it('lists every kind page by page and by name, and the files taken in', () => {

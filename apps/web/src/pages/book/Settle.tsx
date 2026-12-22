@@ -1,20 +1,31 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Dropdown, Field as FluentField, Option } from '@fluentui/react-components';
+import { bookScale } from '@pb/contracts';
 import type { BookChoices, BookReading, BookSheet } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, SectionHeader } from '../../components/ui.js';
+import { answersTo, saidAnswer } from './answers.js';
+import type { BookAnswer } from './answers.js';
 import { count, partyWord, rowsText, sheetFindings } from './book.js';
 import type { NameItem, NeedItem } from './book.js';
-import { saidColumn, saidFact, saidName, sayColumn, sayFact, sayName } from './choices.js';
+import {
+  saidColumn,
+  saidFact,
+  saidName,
+  sayColumn,
+  sayFact,
+  sayName,
+  sayScale,
+} from './choices.js';
 import { FieldInput } from './FieldInput.js';
 import { readTyped } from './form-values.js';
 import { say } from './held-files.js';
 import type { HeldFile } from './held-files.js';
 import { KindChoice } from './KindChoice.js';
 import { nameOf, useKnownRecords } from './names.js';
-import { questionsNow, rowsWithProblems, WRITING_ANSWERS } from './settle.js';
+import { problemReasons, questionsNow, rowsWithProblems } from './settle.js';
 import './book.css';
 
 /** Figures are read from a column; one figure for every row of a sheet is hardly ever what is meant. */
@@ -51,6 +62,57 @@ function Answers({
           {answer.words}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** More answers than this are a list to choose from; as many as this stand side by side. */
+const SIDE_BY_SIDE = 3;
+
+/** How a sheet is written: one of the answers the reader takes, in its words. */
+function WrittenAnswer({
+  label,
+  answers,
+  given,
+  onAnswer,
+}: {
+  label: string;
+  answers: readonly BookAnswer[];
+  given: string | null;
+  onAnswer: (value: string) => void;
+}): ReactNode {
+  if (answers.length > SIDE_BY_SIDE)
+    return (
+      <FluentField label={label}>
+        <Dropdown
+          placeholder="Choose from the list"
+          value={answers.find((one) => one.value === given)?.words ?? ''}
+          selectedOptions={given === null ? [] : [given]}
+          onOptionSelect={(_e, data) => {
+            if (data.optionValue !== undefined) onAnswer(data.optionValue);
+          }}
+        >
+          {answers.map((one) => (
+            <Option key={one.value} value={one.value}>
+              {one.words}
+            </Option>
+          ))}
+        </Dropdown>
+      </FluentField>
+    );
+  return (
+    <div>
+      <span className="pb-book-answers-label" aria-hidden="true">
+        {label}
+      </span>
+      <Answers
+        label={label}
+        answers={answers}
+        given={given ?? undefined}
+        onAnswer={(value) => {
+          if (value !== null) onAnswer(value);
+        }}
+      />
     </div>
   );
 }
@@ -221,19 +283,26 @@ function NeedQuestion({
 }): ReactNode {
   const said = saidFact(choices, item.sheet, item.field);
   const column = saidColumn(choices, item.sheet, item.field);
-  const writing = WRITING_ANSWERS[item.field];
+  const written = answersTo(item.field);
   const known = sheet.kind === null ? undefined : bookField(sheet.kind, item.field);
   // A question that is about no field of ours is still asked: its answer goes back as typed.
   const field: BookField = known ?? { key: item.field, label: item.label, type: 'text' };
   const isFigure = FIGURES.has(field.type);
   const hasFreeColumn = sheet.columns.some((one) => one.field === null || one.letter === column);
   const answer =
-    writing !== undefined ? (
-      <Answers
-        label={item.reason}
-        answers={writing}
-        given={said ?? undefined}
-        onAnswer={(value) => onSay((c) => sayFact(c, sheet, item.field, value))}
+    written !== undefined ? (
+      <WrittenAnswer
+        label={item.label}
+        answers={written}
+        given={saidAnswer(choices, item.sheet, item.field)}
+        onAnswer={(value) =>
+          onSay((c) => {
+            const scale = item.field === 'scale' ? bookScale.safeParse(value) : undefined;
+            return scale?.success === true
+              ? sayScale(c, sheet, scale.data)
+              : sayFact(c, sheet, item.field, value);
+          })
+        }
       />
     ) : (
       <>
@@ -282,12 +351,15 @@ const rowsNaming = (reading: BookReading, item: NameItem): number =>
 function NameQuestion({
   item,
   answered,
+  notTaken,
   reading,
   choices,
   onSay,
 }: {
   item: NameItem;
   answered: boolean;
+  /** Why the answer given does not settle it: two names a team keeps apart are never one record. */
+  notTaken: string | undefined;
   reading: BookReading;
   choices: BookChoices;
   onSay: (next: (choices: BookChoices) => BookChoices) => void;
@@ -301,7 +373,7 @@ function NameQuestion({
       value: candidate.id,
       words: known === undefined ? candidate.name : 'The same',
     })),
-    { value: null, words: 'A new one' },
+    { value: null, words: only === undefined ? 'They are two' : 'A new one' },
   ];
   const text =
     known !== undefined ? (
@@ -309,10 +381,8 @@ function NameQuestion({
         Is <strong>{item.name}</strong> the same as <strong>{known.name}</strong>?
       </>
     ) : only === undefined ? (
-      <>
-        <strong>{item.name}</strong> is close to another name in this file. Is it a {words} of its
-        own?
-      </>
+      // Two names of the file itself. There is no record yet that one of them could be.
+      (item.reason ?? `"${item.name}" is close to another name in this file.`)
     ) : (
       <>
         Which {words} is <strong>{item.name}</strong>?
@@ -332,6 +402,59 @@ function NameQuestion({
       }
     >
       {text}
+      {notTaken === undefined ? null : <> {notTaken}</>}
+    </Question>
+  );
+}
+
+/** Reasons said in full; the rows themselves tell the rest. */
+const REASONS_SHOWN = 4;
+
+/** The rows that cannot be added for a reason of their own, with the reasons and the way to them. */
+function ProblemRows({
+  reading,
+  rows,
+  onShow,
+}: {
+  reading: BookReading;
+  rows: number;
+  onShow: () => void;
+}): ReactNode {
+  const reasons = problemReasons(reading);
+  const [first] = reasons;
+  const one = rows === 1;
+  return (
+    <Question
+      answered={false}
+      meta={
+        one
+          ? 'Correct it in the file and add the file again, or leave the row out.'
+          : 'Correct them in the file and add the file again, or leave the rows out.'
+      }
+      answer={
+        <button type="button" className="pb-btn-quiet" onClick={onShow}>
+          Show {one ? 'it' : 'them'}
+        </button>
+      }
+    >
+      {rowsText(rows)} cannot be added as {one ? 'it is' : 'they are'}
+      {reasons.length === 1 && first !== undefined ? (
+        `: ${first.words}`
+      ) : (
+        <>
+          .
+          <span className="pb-book-reasons">
+            {reasons.slice(0, REASONS_SHOWN).map((reason) => (
+              <span key={reason.words}>
+                {rowsText(reason.rows)}: {reason.words}
+              </span>
+            ))}
+            {reasons.length > REASONS_SHOWN ? (
+              <span>And {count(reasons.length - REASONS_SHOWN)} more reasons.</span>
+            ) : null}
+          </span>
+        </>
+      )}
     </Question>
   );
 }
@@ -368,13 +491,14 @@ export function SettleSection({
         To settle
       </SectionHeader>
       <ul className="pb-item-list" aria-label="To settle">
-        {shown.map(({ item, answered }) => {
+        {shown.map(({ item, answered, notTaken }) => {
           if (item.is === 'name')
             return (
               <NameQuestion
                 key={item.key}
                 item={item}
                 answered={answered}
+                notTaken={notTaken}
                 reading={reading}
                 choices={file.choices}
                 onSay={onSay}
@@ -403,21 +527,7 @@ export function SettleSection({
           );
         })}
         {problems === 0 ? null : (
-          <Question
-            answered={false}
-            meta={
-              problems === 1
-                ? 'Correct it in the file and add the file again, or leave the row out.'
-                : 'Correct them in the file and add the file again, or leave the rows out.'
-            }
-            answer={
-              <button type="button" className="pb-btn-quiet" onClick={onShowProblems}>
-                Show {problems === 1 ? 'it' : 'them'}
-              </button>
-            }
-          >
-            {rowsText(problems)} cannot be added as {problems === 1 ? 'it is' : 'they are'}.
-          </Question>
+          <ProblemRows reading={reading} rows={problems} onShow={onShowProblems} />
         )}
       </ul>
       {shown.length < questions.length ? (

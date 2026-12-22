@@ -61,7 +61,10 @@ export interface StandInOptions {
 export const STAND_IN_FILES = {
   /** Read without a doubt: 42 rows, 38 new, 3 changed, 1 with a name close to one on record. */
   holdings: 'holdings-q3.xlsx',
-  /** Five sheets: one that needs a date and a currency, one unsure, two left out, a total that disagrees. */
+  /**
+   * Five sheets: one that needs a date and a currency and has two new names that are close, one
+   * unsure, two left out, a total that disagrees.
+   */
   tracker: 'fund-tracker.xlsx',
   /** Two hundred rows, two of which cannot be read. */
   flows: 'cash-flows.csv',
@@ -148,9 +151,28 @@ const note = (message: string, severity: BookFinding['severity'] = 'note'): Book
   cell: null,
 });
 
+const TOTAL_ROW = 'It is a total of other rows.';
+const EMPTY_ROW = 'It is empty.';
+
+/** What a line of a sheet says, its cells one after another. */
+const textOf = (line: readonly string[]): string => line.filter((cell) => cell !== '').join(' ');
+
 const costOf = (i: number): number => 5_000_000 + i * 750_000;
 
-function holdingsSheet(count: number, named: (i: number) => string): StandInSheet {
+/** Heading F of the schedule: the words under it are in the list of deal types, or they are not. */
+const TYPE_NOT_KNOWN: BookFinding = {
+  code: 'column_unknown',
+  severity: 'warning',
+  message: 'Column F ("Type") is not read: its words are in no list. It holds 2,000 cells.',
+  field: null,
+  cell: 'F4',
+};
+
+function holdingsSheet(
+  count: number,
+  named: (i: number) => string,
+  { typed = true }: { typed?: boolean } = {},
+): StandInSheet {
   const rows: string[][] = [
     ['Holdings schedule'],
     ['As of September 30, 2026, in USD'],
@@ -193,16 +215,17 @@ function holdingsSheet(count: number, named: (i: number) => string): StandInShee
     headerRow: 4,
     rows,
     fields: [
-      ...cells(
-        'investmentNumber|company|vehicle|sponsor|fund|dealType|entryDate|cost|distributions|value|ownership|statedMultiple',
-      ),
+      ...cells('investmentNumber|company|vehicle|sponsor|fund'),
+      typed ? 'dealType' : null,
+      ...cells('entryDate|cost|distributions|value|ownership|statedMultiple'),
       null,
     ],
+    ...(typed ? {} : { findings: [TYPE_NOT_KNOWN] }),
     fixed: [
       { field: 'asOf', value: '2026-09-30', from: 'the title in A2' },
       { field: 'currency', value: 'USD', from: 'the title in A2' },
     ],
-    notRows: { [last + 1]: 'A total', [last + 2]: 'A note under the table' },
+    notRows: { [last + 1]: TOTAL_ROW, [last + 2]: 'It is a note, not a row.' },
     totals: [{ row: last + 1, letter: 'H' }],
   };
 }
@@ -221,8 +244,9 @@ const commitmentsSheet: StandInSheet = {
       const committed = 20_000_000 + i * 5_000_000;
       return [
         VEHICLES[i < 3 ? 2 : 1] ?? VEHICLES[2],
-        i === 5 ? 'Example Lagoon Fund I' : via.fund,
-        i === 5 ? 'Example Lagoon Advisers' : via.sponsor,
+        // Two new names that are close to each other, and to nothing on record.
+        i === 5 ? 'Example Lagoon Fund I' : i === 4 ? 'Example Lagon Fund I' : via.fund,
+        i >= 4 ? 'Example Lagoon Advisers' : via.sponsor,
         grouped(committed),
         grouped(committed * 0.6),
         grouped(committed * 0.2),
@@ -246,7 +270,7 @@ const commitmentsSheet: StandInSheet = {
     },
     { field: 'currency', label: 'Currency', reason: 'This sheet names no currency.' },
   ],
-  notRows: { 10: 'A total' },
+  notRows: { 10: TOTAL_ROW },
   totals: [{ row: 10, letter: 'D' }],
 };
 
@@ -379,7 +403,9 @@ const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
     notRead('Notes', 'This sheet holds text and no table.'),
   ],
   [STAND_IN_FILES.large]: () => [
-    holdingsSheet(2_000, (i) => `Trial Parcel ${String(i + 1).padStart(4, '0')} Storage`),
+    holdingsSheet(2_000, (i) => `Trial Parcel ${String(i + 1).padStart(4, '0')} Storage`, {
+      typed: false,
+    }),
   ],
 };
 
@@ -508,7 +534,11 @@ const given = (values: BookValues): [string, string][] =>
 const GATES: readonly { method: string; path: RegExp; roles: readonly string[] }[] = [
   { method: 'POST', path: /^\/book\/readings$/, roles: ['operations', 'deal_team'] },
   { method: 'POST', path: /^\/book\/files$/, roles: ['operations'] },
-  { method: 'GET', path: /^\/book\/files\/[^/]+$/, roles: ['operations', 'deal_team'] },
+  {
+    method: 'GET',
+    path: /^\/book\/files\/[^/]+$/,
+    roles: ['operations', 'deal_team', 'approver', 'auditor'],
+  },
   {
     method: 'POST',
     path: /^\/book\/files\/[^/]+\/commands$/,
@@ -522,6 +552,9 @@ const GATES: readonly { method: string; path: RegExp; roles: readonly string[] }
   },
 ];
 
+/** The moment everything of the stand-in was written: it has no clock. */
+const TODAY = '2026-12-21T09:30:00.000Z';
+
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 
 /** A date in words, as the titles of records give it; any other text as it is. */
@@ -529,6 +562,20 @@ const dayWords = (text: string): string => {
   const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text) ?? [];
   return year === undefined ? text : `${MONTHS[Number(month) - 1] ?? ''} ${Number(day)}, ${year}`;
 };
+
+/** The date a figure is about, by the field that gives it. */
+const DATE_OF: Partial<Record<BookKind, string>> = {
+  cash_flow: 'date',
+  mark: 'asOf',
+  statement: 'asOf',
+  quarter: 'periodEnd',
+  notice: 'dueDate',
+};
+
+const listNames = (names: readonly string[]): string =>
+  names.length < 2
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
 
 export function standInBook(options: StandInOptions = {}): StandInBook {
   let next = 0x1000;
@@ -544,36 +591,27 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
   };
 
   const titleOf = (kind: BookKind, values: BookValues): string => {
-    const what = values.company ?? values.fund ?? values.investmentNumber ?? '';
-    /** The rest of a title, when the row gives what it says. */
-    const and = (words: string, value: string | null | undefined): string =>
-      value === null || value === undefined ? '' : `${words}${dayWords(value)}`;
-    switch (kind) {
-      case 'holding':
-        return `${what}${and(' in ', values.vehicle)}`;
-      case 'commitment':
-        return `${values.vehicle ?? ''}${and(' to ', values.fund)}`;
-      case 'client_commitment':
-        return `${values.client ?? ''}${and(' to ', values.vehicle)}`;
-      case 'cash_flow':
-        return `${what}${and(', ', values.date)}`;
-      case 'mark':
-      case 'statement':
-        return `${what}${and(', ', values.asOf)}`;
-      case 'quarter':
-        return `${what}${and(', quarter to ', values.periodEnd)}`;
-      case 'notice':
-        return `${what}${and(', due ', values.dueDate)}`;
-      case 'vehicle':
-      case 'sponsor':
-      case 'fund':
-      case 'company':
-      case 'client':
-      case 'contact':
-      case 'deal':
-      case 'fund_holding':
-        return values[kind === 'contact' ? 'fullName' : (SAME_BY[kind][0] ?? '')] ?? '';
-    }
+    const vehicle = kind === 'vehicle' ? null : (values.vehicle ?? null);
+    const what =
+      (kind === 'deal' ? values.name : null) ??
+      values.company ??
+      values.fund ??
+      values.fullName ??
+      values.sponsor ??
+      values.client ??
+      values.investmentNumber ??
+      values.vehicle ??
+      'No name';
+    const about =
+      kind === 'fund_holding'
+        ? `${what} held by ${values.fund ?? 'a fund'}`
+        : kind === 'commitment'
+          ? `${values.fund ?? 'A fund'} for ${values.vehicle ?? 'a vehicle'}`
+          : vehicle === null || vehicle === what
+            ? what
+            : `${what} in ${vehicle}`;
+    const date = values[DATE_OF[kind] ?? ''] ?? null;
+    return date === null ? about : `${about}, ${dayWords(date)}`;
   };
 
   const onRecord = (kind: BookKind, values: BookValues): BookRecord | undefined =>
@@ -588,7 +626,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     if (known !== undefined) {
       Object.assign(known.values, Object.fromEntries(given(values)));
       known.source = source;
-      known.updatedAt = '2026-12-21T09:30:00.000Z';
+      known.updatedAt = TODAY;
       return known;
     }
     const made: BookRecord = {
@@ -596,7 +634,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       title: titleOf(kind, values),
       values: { ...values },
       source,
-      updatedAt: '2026-12-21T09:30:00.000Z',
+      updatedAt: TODAY,
     };
     of(kind).push(made);
     return made;
@@ -685,17 +723,25 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         all.push({
           code: 'near_name',
           severity: 'error',
-          message: `${link.name} is close to ${link.candidates.map((c) => c.name).join(' and ')}. Say whether it is the same.`,
+          message: `"${link.name}" is close to ${listNames(link.candidates.map((c) => c.name))}. Say whether it is the same ${link.party} or a new one.`,
           field: bookFieldsOf(row.kind).find((f) => f.party === link.party)?.key ?? null,
           cell: null,
         });
     const before = onRecord(row.kind, values);
+    if (row.kind === 'holding' && before === undefined && values.dealType === undefined)
+      all.push({
+        code: 'deal_type_assumed',
+        severity: 'warning',
+        message: 'No deal type is given: Co-invest equity is used, from the type of the vehicle.',
+        field: 'dealType',
+        cell: null,
+      });
     const changes = before === undefined ? [] : changesOf(row.kind, values, before);
     if (before !== undefined && locked.has(before.id) && changes.some((c) => c.field === 'value'))
       all.push({
         code: 'value_locked',
         severity: 'warning',
-        message: 'This value is locked. Changing it takes an approver and a reason.',
+        message: 'This value is locked. An approver changes it, with a reason.',
         field: 'value',
         cell: null,
       });
@@ -752,7 +798,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     for (const [field, value] of Object.entries(said?.fixed ?? {})) {
       const at = fixed.findIndex((fact) => fact.field === field);
       if (at >= 0) fixed.splice(at, 1);
-      fixed.push({ field, value, from: 'what you said' });
+      fixed.push({ field, value, from: 'your answer' });
     }
     const known = new Set([...has, ...fixed.map((fact) => fact.field)]);
     const asked: BookSheet['needs'] = [
@@ -772,11 +818,20 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         !known.has(need.field) && asked.findIndex((other) => other.field === need.field) === at,
     );
     if (use && headerRow !== null) {
+      sheet.rows.slice(0, headerRow - 1).forEach((line, at) => {
+        const text = textOf(line);
+        const reason = text === '' ? EMPTY_ROW : 'It stands over the table.';
+        skipped.push({ row: at + 1, reason, text });
+      });
       sheet.rows.slice(headerRow).forEach((line, offset) => {
         const at = headerRow + 1 + offset;
-        const text = line.filter((cell) => cell !== '').join(' ');
-        if (text === '') return;
-        const why = said?.leaveOut?.includes(at) === true ? 'You left it out' : sheet.notRows?.[at];
+        const text = textOf(line);
+        if (text === '') {
+          skipped.push({ row: at, reason: EMPTY_ROW, text });
+          return;
+        }
+        const why =
+          said?.leaveOut?.includes(at) === true ? 'You left it out.' : sheet.notRows?.[at];
         if (why !== undefined) {
           skipped.push({ row: at, reason: why, text });
           return;
@@ -793,7 +848,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
             findings.push({
               code: 'not_read',
               severity: 'error',
-              message: `${read.problem} Correct it in the file, or leave the row out.`,
+              message: read.problem,
               field: key,
               cell: where,
             });
@@ -830,7 +885,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         {
           row: total.row,
           field: field.key,
-          label: field.label,
+          label: sheet.rows[total.row - 1]?.[0] ?? '',
           stated: figure,
           added,
           agrees: D(figure).eq(added),
@@ -855,6 +910,27 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         rowCount: rows.length,
       },
     };
+  };
+
+  /** Warns of two new names of the file that are close. Funds and sponsors only: enough to show it. */
+  const closeInFile = (rows: readonly BookRow[], names: readonly BookNameChoice[]): void => {
+    const opened: { party: BookParty; name: string; row: number }[] = [];
+    for (const row of rows)
+      for (const { party, name, state } of row.links) {
+        if (state !== 'new' || (party !== 'fund' && party !== 'sponsor')) continue;
+        if (opened.some((one) => one.party === party && one.name === name)) continue;
+        const near = opened.find((one) => one.party === party && isNearMiss(one.name, name));
+        opened.push({ party, name, row: row.row });
+        if (near === undefined || names.some((said) => said.party === party && said.name === name))
+          continue;
+        row.findings.push({
+          code: 'near_in_file',
+          severity: 'warning',
+          message: `"${name}" is close to "${near.name}" in row ${near.row}. They are opened as two ${party} records. If they are one, write the same name in both rows.`,
+          field: party,
+          cell: null,
+        });
+      }
   };
 
   const countsOf = (rows: readonly BookRow[]): BookReading['counts'] => {
@@ -884,6 +960,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       ),
     );
     const rows = read.flatMap((one) => one.rows);
+    closeInFile(rows, choices.names ?? []);
     const opens: BookReading['opens'] = [];
     const seen = new Set<string>();
     const open = (party: BookParty, name: string): void => {
@@ -978,70 +1055,85 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
   const isLockedChange = (row: BookRow): boolean =>
     row.findings.some((finding) => finding.code === 'value_locked');
 
+  /** A locked value is changed by an approver, who says why. */
+  const heldByLock = (row: BookRow, from: string, reason?: string): StandInAnswer | null => {
+    if (!isLockedChange(row)) return null;
+    const what = `Row ${row.row} of ${from} changes a value that is locked.`;
+    if (!mayUnlock()) return problem(403, `${what} An approver does that, with a reason.`);
+    return reason === undefined
+      ? problem(422, `${what} Say why it changes.`, [
+          { path: 'reason', message: 'Say why the locked value changes.' },
+        ])
+      : null;
+  };
+
   const command = (file: BookFile, body: BookCommandBody): StandInAnswer => {
-    const chosen = file.rows.filter((row) =>
-      body.rowIds === undefined
-        ? row.status === 'validated' || (body.command === 'reject' && row.status === 'flagged')
-        : body.rowIds.includes(row.id ?? ''),
-    );
-    if (body.command === 'reject') {
-      if (body.reason === undefined)
+    const { command: what, rowIds, reason } = body;
+    const chosen = file.rows.filter((row) => {
+      if (rowIds !== undefined) return rowIds.includes(row.id ?? '');
+      if (what === 'reject') return row.status === 'validated' || row.status === 'flagged';
+      // "All" is every row that waits for this person.
+      return row.status === 'validated' && (mayUnlock() || !isLockedChange(row));
+    });
+    if (what === 'reject') {
+      if (reason === undefined)
         return problem(422, 'Say why these rows are turned down.', [
           { path: 'reason', message: 'A reason is needed' },
         ]);
       for (const row of chosen) row.status = 'rejected';
       return { status: 200, body: refresh(file) };
     }
-    if (chosen.some(isLockedChange)) {
-      if (!mayUnlock())
-        return problem(403, 'staging: approve requires one of: approver (a locked value changes)');
-      if (body.reason === undefined)
-        return problem(422, 'Say why the locked value changes.', [
-          { path: 'reason', message: 'A reason is needed' },
-        ]);
+    for (const row of chosen) {
+      const held = heldByLock(row, row.sheet, reason);
+      if (held !== null) return held;
     }
     for (const row of chosen)
       if (row.status === 'validated')
-        promote(row, `${file.fileName}, ${row.sheet}, row ${row.row}`);
+        promote(row, `${file.fileName}, row ${row.row} of ${row.sheet}`);
     return { status: 200, body: refresh(file) };
   };
 
+  /** What is wrong with a form, each beside its field. Nothing of it is kept. */
+  const toCorrect = (errors: { path: string; message: string }[]): StandInAnswer =>
+    problem(
+      400,
+      errors.length === 1
+        ? (errors[0]?.message ?? '')
+        : 'Some of what was entered needs another look.',
+      errors,
+    );
+
   const enter = (body: BookEntryBody): StandInAnswer => {
     const spec = BOOK_KIND_SPECS[body.kind];
+    const known = of(body.kind).find((one) => one.id === body.recordId);
+    if (body.recordId !== undefined && known === undefined) return problem(404, 'Record not found');
+    // What a form leaves out stays as the record has it.
+    const values: BookValues = { ...known?.values, ...body.values };
+    const lacks = (key: string): boolean => (values[key] ?? null) === null;
     const errors = spec.fields
-      .filter((field) => field.required === true && (body.values[field.key] ?? null) === null)
-      .map((field) => ({ path: `values.${field.key}`, message: `${field.label} is needed` }));
+      .filter((field) => field.required === true && lacks(field.key))
+      .map((field) => ({ path: `values.${field.key}`, message: `${field.label} is missing.` }));
     for (const group of spec.oneOf ?? [])
-      if (group.every((key) => (body.values[key] ?? null) === null))
-        errors.push({ path: `values.${group[0] ?? ''}`, message: 'One of these is needed' });
-    if (errors.length > 0) return problem(422, 'Some facts are missing.', errors);
-    const judged = judge(
-      { sheet: 'Form', row: 1, kind: body.kind, values: body.values },
-      body.names ?? [],
-      [],
-    );
-    const near = judged.findings.filter((finding) => finding.severity === 'error');
-    if (near.length > 0)
-      return problem(
-        422,
-        near[0]?.message ?? '',
-        near.map((finding) => ({
-          path: `values.${finding.field ?? ''}`,
-          message: finding.message,
+      if (group.every(lacks)) {
+        const labels = group.map((key) => bookField(body.kind, key)?.label.toLowerCase() ?? key);
+        errors.push({ path: 'values', message: `Give one of these: ${labels.join(', ')}.` });
+      }
+    if (errors.length > 0) return toCorrect(errors);
+    const form = `${spec.label} form`;
+    const judged = judge({ sheet: form, row: 1, kind: body.kind, values }, body.names ?? [], []);
+    const wrong = judged.findings.filter((finding) => finding.severity === 'error');
+    if (wrong.length > 0)
+      return toCorrect(
+        wrong.map(({ field, message }) => ({
+          path: field === null ? 'values' : `values.${field}`,
+          message,
         })),
       );
-    if (isLockedChange(judged)) {
-      if (!mayUnlock()) return problem(403, 'A locked value is changed by an approver.');
-      if (body.reason === undefined)
-        return problem(422, 'Say why the locked value changes.', [
-          { path: 'reason', message: 'A reason is needed' },
-        ]);
-    }
-    const known = of(body.kind).find((one) => one.id === body.recordId);
-    if (body.recordId !== undefined && known === undefined) return problem(404, 'Not found');
+    const held = heldByLock(judged, form, body.reason);
+    if (held !== null) return held;
     const file = stage(
       {
-        fileName: `${spec.label}: ${judged.title}`,
+        fileName: form,
         contentHash: `form-${next}`,
         fileId: null,
         sheets: [],
@@ -1055,20 +1147,38 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     );
     const row = file.rows[0];
     if (known !== undefined && row !== undefined) {
-      known.values = { ...body.values };
-      known.title = titleOf(body.kind, body.values);
-      known.source = 'a form';
+      const now = resolved(body.kind, values, judged.links);
+      openNames(body.kind, now, `Entered in the ${form}`);
+      Object.assign(known, {
+        values: now,
+        title: titleOf(body.kind, now),
+        source: `Entered in the ${form}`,
+        updatedAt: TODAY,
+      });
       row.status = 'promoted';
-    } else if (row !== undefined) promote(row, 'a form');
-    return { status: 200, body: refresh(file) };
+    } else if (row !== undefined) promote(row, `Entered in the ${form}`);
+    return { status: 201, body: refresh(file) };
   };
 
   const listOf = (kind: BookKind, params: URLSearchParams): StandInAnswer => {
-    const q = normalizeName(params.get('q') ?? '');
+    const words = (params.get('q') ?? '').toLowerCase().split(/\s+/);
     const limit = Number(params.get('limit') ?? '100');
     const from = Number(params.get('cursor') ?? '0');
-    const found = of(kind).filter((one) => q === '' || normalizeName(one.title).includes(q));
-    const items = found.slice(from, from + limit);
+    /** The names a record can be found by. */
+    const names = ({ title, values }: BookRecord): string =>
+      [title, ...bookFieldsOf(kind).map(({ key, type }) => (type === 'name' ? values[key] : ''))]
+        .join(' ')
+        .toLowerCase();
+    const found = of(kind)
+      .filter((one) => words.every((word) => names(one).includes(word)))
+      .sort((a, b) => a.title.localeCompare(b.title));
+    // Every field of the kind, a gap where nothing is on record.
+    const items = found.slice(from, from + limit).map((one): BookRecord => ({
+      ...one,
+      values: Object.fromEntries(
+        bookFieldsOf(kind).map(({ key }) => [key, one.values[key] ?? null]),
+      ),
+    }));
     return {
       status: 200,
       body: { kind, items, nextCursor: from + limit < found.length ? String(from + limit) : null },
@@ -1129,7 +1239,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       const reading = read(upload);
       return 'status' in reading
         ? reading
-        : { status: 200, body: stage(reading, JSON.stringify(upload.choices ?? {})) };
+        : { status: 201, body: stage(reading, JSON.stringify(upload.choices ?? {})) };
     }
     if (method === 'POST' && path === '/book/entries') return enter(body as BookEntryBody);
     const one = /^\/book\/files\/([0-9a-f-]+)(\/commands)?$/.exec(path);
@@ -1147,19 +1257,21 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
   };
 
   if (options.empty !== true) {
-    const lastQuarter = 'holdings-q2.xlsx, Holdings';
-    for (const name of VEHICLES) record('vehicle', { vehicle: name, currency: 'USD' }, 'a form');
+    const lastQuarter = (row: number): string =>
+      `${STAND_IN_FILES.takenIn}, row ${row} of Holdings`;
+    for (const name of VEHICLES)
+      record('vehicle', { vehicle: name, currency: 'USD' }, 'Entered in the Vehicle form');
     for (const { sponsor, fund } of FUNDS) {
-      record('sponsor', { sponsor }, 'a form');
-      record('fund', { fund, sponsor }, 'a form');
+      record('sponsor', { sponsor }, 'Entered in the Sponsor form');
+      record('fund', { fund, sponsor }, 'Entered in the Sponsor fund form');
     }
     for (const name of ['Example Pension Reserve', 'Sample Endowment'])
-      record('client', { client: name }, 'a form');
+      record('client', { client: name }, 'Entered in the Client form');
     const taken = stage(
       read({ fileName: STAND_IN_FILES.takenIn, contentBase64: 'AAAA' }) as BookReading,
       '{}',
     );
-    for (const row of taken.rows) promote(row, `${lastQuarter}, row ${row.row}`);
+    for (const row of taken.rows) promote(row, lastQuarter(row.row));
     refresh(taken);
     // Two values of June, locked: the second is what the September file would change.
     [0, 1].forEach((i) => {
@@ -1172,14 +1284,14 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
           value: String(6_150_000 + i * 1_100_000),
           currency: 'USD',
         },
-        `${lastQuarter}, row ${5 + i}`,
+        lastQuarter(5 + i),
       );
       locked.add(made.id);
     });
     // Twelve of the two hundred cash flows are on record already.
     const flows = read({ fileName: STAND_IN_FILES.flows, contentBase64: 'AAAA' }) as BookReading;
     for (const row of flows.rows.slice(0, 12))
-      record('cash_flow', row.values, `a file of January, row ${row.row}`);
+      record('cash_flow', row.values, `flows-january.csv, row ${row.row} of flows-january`);
   }
 
   return { answer, records: of };

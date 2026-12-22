@@ -29,6 +29,7 @@ import {
   MISSING,
 } from '../../lib/format.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
+import { answersTo } from './answers.js';
 
 /*
  * What the pages of the team's own files and records say, worked out from the answers of the API
@@ -49,7 +50,7 @@ export const BOOK_ROLES = {
   /** Take a file in. */
   take: rolesOf('POST', '/book/files', ['operations']),
   /** Open a file taken in. */
-  open: rolesOf('GET', '/book/files/{id}', ['operations', 'deal_team']),
+  open: rolesOf('GET', '/book/files/{id}', ['operations', 'deal_team', 'approver', 'auditor']),
   /** See which files were taken in. */
   list: rolesOf('GET', '/intake/files', ['operations', 'deal_team', 'approver', 'auditor']),
   /** Add the rows of a file taken in to the book, or turn them down. */
@@ -206,12 +207,25 @@ export function whatItIs(sheets: readonly BookSheet[]): string {
     : joinList([...named.slice(0, 2), `${named.length - 2} more kinds`]);
 }
 
+/** Why a file gave no row at all, when the reading says so: the page's own sentence then. */
+export const whyNoRows = (
+  reading: Pick<BookReading, 'rows' | 'findings'>,
+): BookFinding | undefined =>
+  reading.rows.length > 0
+    ? undefined
+    : reading.findings.find((finding) => finding.severity === 'error');
+
 /** "Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle." */
-export function readingSentence(reading: Pick<BookReading, 'sheets' | 'rows' | 'counts'>): string {
-  if (reading.rows.length === 0)
-    return reading.sheets.some(isUnknown)
+export function readingSentence(
+  reading: Pick<BookReading, 'sheets' | 'rows' | 'counts' | 'findings'>,
+): string {
+  if (reading.rows.length === 0) {
+    const why = whyNoRows(reading);
+    // A sheet that waits for its answer gives rows yet; a file with too many of them does not.
+    return why?.code !== 'too_many_rows' && reading.sheets.some(isUnknown)
       ? 'Say what its rows are, and they are read.'
-      : 'No row of this file could be read as a record.';
+      : (why?.message ?? 'No row of this file could be read as a record.');
+  }
   const { counts } = reading;
   const rows = rowsText(reading.rows.length);
   if (counts.unchanged === reading.rows.length)
@@ -231,7 +245,9 @@ export function addedSince(
   return added(after) - added(before);
 }
 
-export const addedWords = (n: number): string => `${rowsText(n)} added to the book.`;
+/** What adding did, from how many rows are in the book for it. */
+export const addedWords = (n: number): string =>
+  n === 0 ? 'Nothing was added.' : `${rowsText(n)} added to the book.`;
 
 /** What became of the rows of a file taken in: "41 added, 1 to settle". */
 export function takenWords(rows: readonly Pick<BookRow, 'status' | 'effect'>[]): string {
@@ -421,29 +437,66 @@ export function fixedFrom(sheet: BookSheet | undefined, field: string): string |
   return from === undefined ? null : from.charAt(0).toUpperCase() + from.slice(1);
 }
 
-/** What the reader says of a column: a finding on the cell of its heading ("H4"), not on a figure under it. */
-export const columnFinding = (sheet: BookSheet, letter: string): BookFinding | undefined =>
-  sheet.findings.find(({ cell }) => {
+/** What the reader says of a column: findings on the cell of its heading ("H4"), not on a figure under it. */
+export const columnFindings = (sheet: BookSheet, letter: string): BookFinding[] =>
+  sheet.findings.filter(({ cell }) => {
     const row = cell?.startsWith(letter) === true ? cell.slice(letter.length) : '';
     return /^\d+$/.test(row) && Number(row) <= (sheet.headerRow ?? 0);
   });
 
-/** What the reader says of a sheet that is not about one of its columns. */
-export const sheetFindings = (sheet: BookSheet): BookFinding[] =>
-  sheet.findings.filter(
-    (finding) => !sheet.columns.some((column) => columnFinding(sheet, column.letter) === finding),
+type StatedTotal = BookSheet['totals'][number];
+
+/** What the reader says of a total: that rounding explains the difference, or that nothing does. */
+export const totalFinding = (sheet: BookSheet, total: StatedTotal): BookFinding | undefined =>
+  sheet.findings.find(
+    ({ code, field, cell }) =>
+      code.startsWith('total_') &&
+      field === total.field &&
+      cell?.replace(/^[A-Z]+/, '') === String(total.row),
   );
+
+/** What the reader says of a sheet that is not about one of its columns or totals. */
+export const sheetFindings = (sheet: BookSheet): BookFinding[] => {
+  const elsewhere = new Set([
+    ...sheet.columns.flatMap((column) => columnFindings(sheet, column.letter)),
+    ...sheet.totals.map((total) => totalFinding(sheet, total)),
+  ]);
+  return sheet.findings.filter((finding) => !elsewhere.has(finding));
+};
 
 /** The currency every amount of a sheet is in, when the sheet has one for all of them. */
 export const sheetCurrency = (sheet: BookSheet): string | null =>
   sheet.fixed.find((fact) => fact.field === 'currency')?.value ?? null;
 
+/** A total its rows do not add up to, when nothing the reader found explains it. */
+export const isApart = (sheet: BookSheet, total: StatedTotal): boolean =>
+  !total.agrees && totalFinding(sheet, total)?.severity !== 'note';
+
 /** Totals a file states that its rows do not add up to: a row was missed, or the file is wrong. */
 export const totalsApart = (sheets: readonly BookSheet[]): number =>
   sheets
     .filter((sheet) => sheet.use)
-    .flatMap((sheet) => sheet.totals)
-    .filter((total) => !total.agrees).length;
+    .flatMap((sheet) => sheet.totals.filter((total) => isApart(sheet, total))).length;
+
+/** Stretches of rows named one by one before the rest are only counted. */
+const MOST_SPANS = 6;
+
+/** Row numbers as a person says them: "row 4", "rows 4, 7 to 12 and 20", "rows 3, 5, 7, 9, 11, 13 and 40 more". */
+export function rowsNamed(rows: readonly number[]): string {
+  const runs: [number, number][] = [];
+  for (const row of [...rows].sort((a, b) => a - b)) {
+    const run = runs[runs.length - 1];
+    if (run !== undefined && row <= run[1] + 1) run[1] = row;
+    else runs.push([row, row]);
+  }
+  const shown = runs.length > MOST_SPANS + 1 ? runs.slice(0, MOST_SPANS) : runs;
+  const words = shown.flatMap(([from, to]) =>
+    to - from < 2 ? [...new Set([from, to])].map(count) : [`${count(from)} to ${count(to)}`],
+  );
+  const named = shown.reduce((sum, [from, to]) => sum + to - from + 1, 0);
+  const more = rows.length - named;
+  return `${rows.length === 1 ? 'row' : 'rows'} ${joinList(more > 0 ? [...words, `${count(more)} more`] : words)}`;
+}
 
 /* ---- What is asked of the person ---- */
 
@@ -461,7 +514,10 @@ export interface NameItem {
   key: string;
   party: BookParty;
   name: string;
+  /** The records it is close to; none when it is close to another new name of the same file. */
   candidates: BookLink['candidates'];
+  /** What the reading says of two new names that are close. */
+  reason?: string;
 }
 
 /** What the rows of a sheet are, when its headings do not tell: nothing of it is read until then. */
@@ -479,6 +535,10 @@ const isUnknown = (sheet: Pick<BookSheet, 'use' | 'confidence'>): boolean =>
 const needKey = (sheet: string, field: string): string => `need|${sheet}|${field}`;
 export const nameKey = (party: BookParty, name: string): string => `name|${party}|${name}`;
 
+/** Two new names of one file that are close to each other: their rows are added as they are, if nobody looks. */
+export const isNearInFile = ({ code }: Pick<BookFinding, 'code'>): boolean =>
+  code === 'near_in_file';
+
 /**
  * What a reading asks: what the rows of a sheet are and each fact a sheet needs, sheet by sheet,
  * then each name that is close to another, once.
@@ -486,6 +546,11 @@ export const nameKey = (party: BookParty, name: string): string => `name|${party
 export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleItem[] {
   const items: SettleItem[] = [];
   const seen = new Set<string>();
+  const ask = (item: Omit<NameItem, 'is' | 'key'>): void => {
+    const key = nameKey(item.party, item.name);
+    if (!seen.has(key)) items.push({ is: 'name', key, ...item });
+    seen.add(key);
+  };
   for (const sheet of reading.sheets)
     if (isUnknown(sheet)) items.push({ is: 'kind', key: `kind|${sheet.name}`, sheet: sheet.name });
     else if (sheet.use)
@@ -496,20 +561,17 @@ export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleIt
           sheet: sheet.name,
           ...need,
         });
-  for (const row of reading.rows)
-    for (const link of row.links) {
-      if (link.state !== 'near') continue;
-      const key = nameKey(link.party, link.name);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      items.push({
-        is: 'name',
-        key,
-        party: link.party,
-        name: link.name,
-        candidates: link.candidates,
-      });
+  for (const row of reading.rows) {
+    for (const { state, party, name, candidates } of row.links)
+      if (state === 'near') ask({ party, name, candidates });
+    for (const finding of row.findings) {
+      if (!isNearInFile(finding) || finding.field === null) continue;
+      const party = bookField(row.kind, finding.field)?.party;
+      const name = row.values[finding.field] ?? null;
+      if (party !== undefined && name !== null)
+        ask({ party, name, candidates: [], reason: finding.message });
     }
+  }
   return items;
 }
 
@@ -523,20 +585,35 @@ const isAboutNearName = (finding: BookFinding, row: BookRow): boolean => {
 };
 
 /**
- * A row that cannot be added for a reason of its own, a cell or a link only it has, rather than
- * for a question asked once above: a fact the sheet needs, or a name that is close to another.
+ * Whether a finding is behind a question asked once over the rows: a fact its sheet needs, or how
+ * the sheet writes its dates and figures, which the reading puts on every cell it holds.
  */
-export function hasOwnProblem(row: BookRow, sheets: readonly BookSheet[]): boolean {
-  if (row.effect !== 'problem') return false;
-  const needs = (sheetOf(sheets, row)?.needs ?? []).map((need) => need.field);
-  const asked = needs.length > 0 || row.links.some((link) => link.state === 'near');
-  const own = row.findings.some(
+export const isAskedAbove = (finding: BookFinding, needs: BookSheet['needs']): boolean =>
+  needs.some((need) => need.field === finding.field) ||
+  (finding.code === 'asked' && needs.some((need) => answersTo(need.field) !== undefined));
+
+/**
+ * What holds a row for a reason of its own, a cell or a link only it has, rather than for a
+ * question asked once above: a fact the sheet needs, or a name that is close to another.
+ */
+export function ownProblems(row: BookRow, sheets: readonly BookSheet[]): BookFinding[] {
+  if (row.effect !== 'problem') return [];
+  const needs = sheetOf(sheets, row)?.needs ?? [];
+  return row.findings.filter(
     (finding) =>
       finding.severity === 'error' &&
-      !needs.includes(finding.field ?? '') &&
+      !isAskedAbove(finding, needs) &&
       !isAboutNearName(finding, row),
   );
-  return own || !asked;
+}
+
+/** Whether a row cannot be added for a reason of its own, or for one that nothing above asks about. */
+export function hasOwnProblem(row: BookRow, sheets: readonly BookSheet[]): boolean {
+  if (row.effect !== 'problem') return false;
+  const asked =
+    (sheetOf(sheets, row)?.needs ?? []).length > 0 ||
+    row.links.some((link) => link.state === 'near');
+  return ownProblems(row, sheets).length > 0 || !asked;
 }
 
 /** Whether the person left a sheet out themselves: then nothing is asked about it any more. */
@@ -589,26 +666,15 @@ export function addable(rows: readonly BookRow[], roles: readonly string[]): Add
 export const isWaiting = (row: Pick<BookRow, 'status'>): boolean =>
   row.status === 'new' || row.status === 'validated';
 
-const idsOf = (rows: readonly BookRow[]): string[] =>
-  rows.flatMap((row) => (row.id === null ? [] : [row.id]));
-
 /**
- * What adds every waiting row of a file taken in that this person may add. The rows are named only
- * when some must stay for an approver; one that is on record already is closed with the others.
+ * What adds every waiting row of a file taken in that this person may add. The rows are not named:
+ * the API leaves one that changes a locked value for an approver, and closes one that is on record
+ * already with the others.
  */
-export function approveBody(
-  rows: readonly BookRow[],
-  roles: readonly string[],
-  reason?: string,
-): BookCommandBody {
-  const { rows: ready, unchanged, forApprover } = addable(rows.filter(isWaiting), roles);
-  const named = new Set([...ready, ...unchanged]);
-  return {
-    command: 'approve',
-    ...(forApprover.length === 0 ? {} : { rowIds: idsOf(rows.filter((row) => named.has(row))) }),
-    ...(reason === undefined ? {} : { reason }),
-  };
-}
+export const approveBody = (reason?: string): BookCommandBody => ({
+  command: 'approve',
+  ...(reason === undefined ? {} : { reason }),
+});
 
 /** The open rows of a file taken in that this person may turn down: a row to settle, only operations. */
 export const turnedDownBy = (rows: readonly BookRow[], roles: readonly string[]): BookRow[] =>
@@ -659,6 +725,12 @@ export function findingsInOrder(row: Pick<BookRow, 'findings'>): BookFinding[] {
 
 export const findingTone = (severity: BookFinding['severity']): Tone =>
   severity === 'error' ? 'bad' : severity === 'warning' ? 'watch' : 'neutral';
+
+/** The band a finding about the whole file stands in. */
+export const noticeTone = ({
+  severity,
+}: Pick<BookFinding, 'severity'>): 'bad' | 'watch' | 'info' =>
+  severity === 'error' ? 'bad' : severity === 'warning' ? 'watch' : 'info';
 
 /* ---- Kinds and their fields, as the forms and the workbooks list them ---- */
 

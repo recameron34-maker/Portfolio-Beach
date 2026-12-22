@@ -122,7 +122,7 @@ function lineOf(file: HeldFile, { reading, problem }: ReadingNow, roles: readonl
   const { fileId } = reading;
   const things = thingsToSettle(reading, file.choices);
   if (reading.rows.length === 0 && things === 0)
-    return line('bad', 'Nothing to read', words, { open: 'See why', fileId });
+    return line('bad', 'No rows read', words, { open: 'See how it was read', fileId });
   const { rows, forApprover } = addable(reading.rows, roles);
   const open =
     things + rows.length + forApprover.length === 0

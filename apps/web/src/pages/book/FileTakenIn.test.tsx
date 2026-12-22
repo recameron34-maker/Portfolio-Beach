@@ -111,17 +111,50 @@ describe('A file taken in', () => {
   });
 
   it('leaves a change of a locked value for an approver and says which role that is', async () => {
-    const file = await open(STAND_IN_FILES.values);
+    await open(STAND_IN_FILES.values);
     expect(buttons()).toEqual(['Add 2 rows', 'Turn down 3 rows']);
     expect(screen.getByTestId('for-approver')).toHaveTextContent(
       '1 row changes a value that is locked. It is added by the approver role, with a reason.',
     );
     await userEvent.click(screen.getByRole('button', { name: 'Add 2 rows' }));
     await screen.findByText('2 rows added to the book.');
-    const locked = file.rows.find((row) => row.effect === 'changed');
-    const [sent] = commands() as { rowIds: string[] }[];
-    expect(sent?.rowIds).toHaveLength(3);
-    expect(sent?.rowIds).not.toContain(locked?.id);
+    expect(commands()).toEqual([{ command: 'approve' }]);
+    expect(screen.getByTestId('for-approver')).toBeInTheDocument();
+  });
+
+  it('asks for the reason when the refusal is the first to say that a value is locked', async () => {
+    const file = await open(STAND_IN_FILES.holdings, { as: ['approver', 'deal_team'] });
+    api.once(/\/commands$/, () => ({
+      status: 422,
+      body: {
+        type: 'about:blank',
+        title: 'Not accepted',
+        status: 422,
+        detail: 'Row 5 of Holdings changes a value that is locked.',
+        request_id: 'test',
+        errors: [{ path: 'reason', message: 'Say why the locked value changes.' }],
+      },
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('A value that is locked would change.');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'The audited statement arrived');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add 41 rows' }));
+    expect(await screen.findByText('41 rows added to the book.')).toBeInTheDocument();
+    expect(commands()).toEqual([
+      { command: 'approve' },
+      { command: 'approve', reason: 'The audited statement arrived' },
+    ]);
+    expect(file.rows).toHaveLength(42);
+  });
+
+  it('says so when nothing was added, since what waits is for someone else', async () => {
+    const file = await open(STAND_IN_FILES.holdings);
+    api.once(/\/commands$/, () => ({ status: 200, body: file }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
+    expect(
+      await screen.findByText('Nothing was added: what still waits here is added by someone else.'),
+    ).toBeInTheDocument();
   });
 
   it('asks an approver for the reason a locked value changes', async () => {
@@ -183,7 +216,7 @@ describe('A file taken in', () => {
     expect(await screen.findByTestId('no-file')).toHaveTextContent('There is no file here');
     expect(screen.getByRole('link', { name: 'Go to Add files' })).toBeInTheDocument();
     cleanup();
-    api.signIn(['approver']);
+    api.signIn(['investor_relations']);
     renderWithQuery(<FileTakenInPage />);
     expect(await screen.findByText('You cannot open this file')).toBeInTheDocument();
   });

@@ -3,15 +3,20 @@ import type { ReactNode } from 'react';
 import { Button } from '@fluentui/react-components';
 import type { BookChoices, BookSheet } from '@pb/contracts';
 import { D } from '@pb/calc';
+import { bookField } from '@pb/validation';
 import { Badge, Card, EmptyLine, SectionHeader, Subhead } from '../../components/ui.js';
 import {
   amountText,
-  columnFinding,
+  columnFindings,
   count,
+  isApart,
   isSheetLeftOut,
+  lowerFirst,
+  rowsNamed,
   sentence,
   sheetCurrency,
   sheetFindings,
+  totalFinding,
 } from './book.js';
 import { isRowLeftOut, sayRowLeftOut } from './choices.js';
 import './book.css';
@@ -47,31 +52,67 @@ function LongList({ label, lines }: { label: string; lines: readonly ReactNode[]
   );
 }
 
+/** What a total is of: the words of its own row and the column it stands in. */
+function totalOf(sheet: BookSheet, { label, field }: BookSheet['totals'][number]): string {
+  const column = (sheet.kind === null ? undefined : bookField(sheet.kind, field)?.label) ?? field;
+  const words = label.trim();
+  return words === '' || words === column ? column : `${words}, ${lowerFirst(column)}`;
+}
+
 /** A stated total beside what its rows add up to, and by how much the two differ. */
 function TotalLine({
   where,
-  currency,
+  sheet,
   total,
 }: {
   where: string;
-  currency: string | null;
+  sheet: BookSheet;
   total: BookSheet['totals'][number];
 }): ReactNode {
+  const currency = sheetCurrency(sheet);
   const [stated, added] = [total.stated, total.added].map((value) => amountText(value, currency));
   const apart = amountText(D(total.stated).minus(total.added).abs().toFixed(), currency);
+  const mixed = totalFinding(sheet, total)?.code === 'total_mixed';
   return (
     <li className="pb-book-left">
       <span className="pb-book-left-where">{where}</span>
       <span>
-        {total.label}: the file says {stated}, the rows read from it add up to {added}.
+        {totalOf(sheet, total)}: the file says {stated}, the rows read from it add up to {added}.
       </span>
       {total.agrees ? (
         <Badge tone="good">They agree</Badge>
-      ) : (
+      ) : isApart(sheet, total) ? (
         <Badge tone="watch">{apart} apart</Badge>
+      ) : (
+        <Badge tone="neutral">
+          {mixed ? 'Its rows are in more than one currency' : `${apart} apart, by rounding`}
+        </Badge>
       )}
     </li>
   );
+}
+
+type Skipped = BookSheet['skipped'][number];
+
+/** Rows with nothing in them are named together; every other row has its own words to be known by. */
+function skippedTogether(
+  skipped: readonly Skipped[],
+  isAlone: (row: Skipped) => boolean,
+): Skipped[][] {
+  const together = new Map<string, Skipped[]>();
+  const lines: Skipped[][] = [];
+  for (const row of skipped) {
+    const empty = row.text.trim() === '' && !isAlone(row);
+    const known = empty ? together.get(row.reason) : undefined;
+    if (known !== undefined) {
+      known.push(row);
+      continue;
+    }
+    const line = [row];
+    lines.push(line);
+    if (empty) together.set(row.reason, line);
+  }
+  return lines;
 }
 
 /**
@@ -113,28 +154,44 @@ export function LeftOutSection({
         .map((column) => ({
           key: `column|${sheet.name}|${column.letter}`,
           where: at(sheet, `column ${column.letter}`),
-          why: columnFinding(sheet, column.letter)?.message ?? 'It matches no field.',
+          why:
+            columnFindings(sheet, column.letter)
+              .map((finding) => finding.message)
+              .join(' ') || 'It matches no field.',
           what: [column.heading.trim(), ...column.samples].filter((text) => text !== '').join(', '),
         })),
     ),
     ...read.flatMap((sheet) =>
-      sheet.skipped.map((skipped) => ({
-        key: `row|${sheet.name}|${skipped.row}`,
-        where: at(sheet, `row ${count(skipped.row)}`),
-        why: sentence(skipped.reason),
-        what: skipped.text,
-        action:
-          onSay !== undefined && isRowLeftOut(choices, sheet.name, skipped.row) ? (
-            <Button
-              size="small"
-              appearance="outline"
-              aria-label={`Read row ${skipped.row} again`}
-              onClick={() => onSay((c) => sayRowLeftOut(c, sheet, skipped.row, false))}
-            >
-              Read it again
-            </Button>
-          ) : undefined,
-      })),
+      // A row the person left out can be read again, so it has a line of its own.
+      skippedTogether(sheet.skipped, ({ row }) => isRowLeftOut(choices, sheet.name, row)).flatMap(
+        (rows): Left[] => {
+          const [first] = rows;
+          if (first === undefined) return [];
+          const left = {
+            key: `row|${sheet.name}|${first.row}`,
+            where: at(sheet, rowsNamed(rows.map((one) => one.row))),
+            why: sentence(first.reason),
+            what: first.text,
+          };
+          return onSay === undefined || !isRowLeftOut(choices, sheet.name, first.row)
+            ? [left]
+            : [
+                {
+                  ...left,
+                  action: (
+                    <Button
+                      size="small"
+                      appearance="outline"
+                      aria-label={`Read row ${first.row} again`}
+                      onClick={() => onSay((c) => sayRowLeftOut(c, sheet, first.row, false))}
+                    >
+                      Read it again
+                    </Button>
+                  ),
+                },
+              ];
+        },
+      ),
     ),
   ];
   const totals = read.flatMap((sheet) =>
@@ -142,7 +199,7 @@ export function LeftOutSection({
       <TotalLine
         key={`${sheet.name}|${total.row}|${total.field}`}
         where={at(sheet, `row ${count(total.row)}`)}
-        currency={sheetCurrency(sheet)}
+        sheet={sheet}
         total={total}
       />
     )),

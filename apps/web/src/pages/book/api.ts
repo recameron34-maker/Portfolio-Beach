@@ -16,7 +16,7 @@ import type {
   BookRecord,
   BookUploadBody,
 } from '@pb/contracts';
-import { api } from '../../api/client.js';
+import { api, ApiError } from '../../api/client.js';
 import { post } from '../../app/mutations.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
@@ -129,6 +129,10 @@ export function useBookWrite<V, R>(
 
 export const useEnterRecord = (): UseMutationResult<BookFile, Error, BookEntryBody> =>
   useBookWrite(enterRecord);
+
+/** Whether a write was refused only because it did not say why: a value that is locked would change. */
+export const wantsReason = (error: unknown): boolean =>
+  error instanceof ApiError && (error.problem?.errors ?? []).some((one) => one.path === 'reason');
 
 export interface FileCommand {
   id: string;

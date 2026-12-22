@@ -62,12 +62,13 @@ describe('Add files', () => {
     expect(holdings).toHaveTextContent(
       'Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle.',
     );
-    // What a sheet holds, a date, a currency, a name close to one on record and the rows that cannot be read.
+    // What a sheet holds, a date, a currency, a name close to one on record, two new names close
+    // to each other and the rows that cannot be read.
     await waitFor(async () =>
-      expect(await line(STAND_IN_FILES.tracker)).toHaveTextContent('5 things to settle'),
+      expect(await line(STAND_IN_FILES.tracker)).toHaveTextContent('6 things to settle'),
     );
     await waitFor(async () =>
-      expect(await line(STAND_IN_FILES.charts)).toHaveTextContent('Nothing to read'),
+      expect(await line(STAND_IN_FILES.charts)).toHaveTextContent('No rows read'),
     );
     const damaged = await line(STAND_IN_FILES.damaged);
     await waitFor(() => expect(damaged).toHaveTextContent('Cannot be read'));
@@ -185,9 +186,8 @@ describe('Add files', () => {
     const table = await screen.findByRole('table', { name: 'Taken in before' });
     expect(screen.queryByRole('button', { name: /Choose/ })).toBeNull();
     expect(screen.getByText(/Files are added by operations/)).toBeInTheDocument();
-    // The file itself is not theirs to open, so its name is not a link that leads nowhere.
-    expect(within(table).queryByRole('link')).toBeNull();
-    expect(table).toHaveTextContent(STAND_IN_FILES.takenIn);
+    // What was added to the book, and from where, is theirs to check.
+    expect(within(table).getByRole('link', { name: STAND_IN_FILES.takenIn })).toBeInTheDocument();
   });
 
   it('tells a role that sees none of it who does, and asks the API for nothing it would refuse', async () => {

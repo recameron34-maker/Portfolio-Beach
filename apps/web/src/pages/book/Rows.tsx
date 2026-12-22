@@ -6,7 +6,7 @@ import type { BookFinding, BookKind, BookLink, BookRow, BookSheet } from '@pb/co
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, EmptyLine, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
-import { groupThousands, joinList, MISSING, plural } from '../../lib/format.js';
+import { groupThousands, MISSING, plural } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import {
   cellOf,
@@ -17,6 +17,8 @@ import {
   findingsInOrder,
   findingTone,
   fixedFrom,
+  isAskedAbove,
+  isNearInFile,
   lowerFirst,
   matchesText,
   partyWord,
@@ -27,7 +29,8 @@ import {
   TOLD_BY,
   valueText,
 } from './book.js';
-import type { RowView } from './row-views.js';
+import { saidOnce, waitsFor } from './row-views.js';
+import type { RowView, SaidOnce } from './row-views.js';
 import { SidePanel } from './SidePanel.js';
 import './book.css';
 
@@ -112,33 +115,41 @@ function FactCell({ row, field }: { row: BookRow; field: BookField }): ReactNode
 type Needs = BookSheet['needs'];
 const NO_NEEDS: Needs = [];
 
+/** What a sheet's rows are read with: what it needs, and what is said once over all of them. */
+interface Said {
+  needs: Needs;
+  once: readonly SaidOnce[];
+}
+
 /**
  * What is said under a row's name: changes that have no column, and what is wrong or worth a look.
- * A fact its whole sheet lacks is asked once over the rows, so here the row only names it.
+ * What is asked once over the rows, or said there of many of them, is not said again here.
  */
 function UnderName({
   row,
   columns,
-  needs,
+  said,
 }: {
   row: BookRow;
   columns: readonly BookField[];
-  needs: Needs;
+  said: Said;
 }): ReactNode {
+  const { needs, once } = said;
   const changes = row.changes.filter(
     (change) => !columns.some((column) => column.key === change.field),
   );
-  const said = findingsInOrder(row).filter(
+  const findings = findingsInOrder(row).filter(
     (finding) =>
       finding.severity !== 'note' &&
       // A lock is behind it once the row is added.
-      !(row.status === 'promoted' && finding.code.includes('locked')),
+      !(row.status === 'promoted' && finding.code.includes('locked')) &&
+      !(finding.severity === 'warning' && once.some((one) => one.about === finding.code)) &&
+      !(finding.severity === 'error' && isAskedAbove(finding, needs)) &&
+      !(row.status === 'new' && isNearInFile(finding)),
   );
-  const waits = needs.filter((need) =>
-    said.some((finding) => finding.severity === 'error' && finding.field === need.field),
-  );
-  const findings = said.filter((finding) => !waits.some((need) => need.field === finding.field));
-  if (changes.length + waits.length + findings.length === 0) return null;
+  const wait = waitsFor(row, needs);
+  const waits = once.some((one) => one.about === wait) ? null : wait;
+  if (changes.length + findings.length === 0 && waits === null) return null;
   return (
     <span className="pb-book-under">
       {changes.map((change) => (
@@ -146,9 +157,9 @@ function UnderName({
           {change.label}: <Change {...changeText(change, row)} />
         </span>
       ))}
-      {waits.length === 0 ? null : (
+      {waits === null ? null : (
         <span className="pb-book-finding" data-tone="bad">
-          Waits for {joinList(waits.map((need) => need.label))}, asked above.
+          Waits for {waits}, asked above.
         </span>
       )}
       {findings.map((finding, at) => (
@@ -161,7 +172,7 @@ function UnderName({
 interface LineProps {
   entry: NamedRow;
   columns: readonly BookField[];
-  needs: Needs;
+  said: Said;
   by: By;
   selected: boolean;
   onOpen: (key: string) => void;
@@ -184,7 +195,7 @@ function RowName({ entry, onOpen }: Pick<LineProps, 'entry' | 'onOpen'>): ReactN
 const TableLine = memo(function TableLine({
   entry,
   columns,
-  needs,
+  said,
   by,
   selected,
   onOpen,
@@ -195,7 +206,7 @@ const TableLine = memo(function TableLine({
       <td className="num pb-book-row-number">{row.row}</td>
       <td className="pb-book-row-what">
         <RowName entry={entry} onOpen={onOpen} />
-        <UnderName row={row} columns={columns} needs={needs} />
+        <UnderName row={row} columns={columns} said={said} />
       </td>
       {columns.map((field) => (
         <td key={field.key} className={isFigure(field) ? 'num' : 'pb-nowrap'}>
@@ -212,7 +223,7 @@ const TableLine = memo(function TableLine({
 const CardLine = memo(function CardLine({
   entry,
   columns,
-  needs,
+  said,
   by,
   onOpen,
 }: LineProps): ReactNode {
@@ -237,7 +248,7 @@ const CardLine = memo(function CardLine({
           ))}
         </dl>
       )}
-      <UnderName row={row} columns={columns} needs={needs} />
+      <UnderName row={row} columns={columns} said={said} />
     </li>
   );
 });
@@ -283,8 +294,7 @@ interface Group {
   sheet: string;
   kind: BookKind;
   columns: BookField[];
-  /** What its sheet needs, where the page asks for it over the rows. */
-  needs: Needs;
+  said: Said;
   rows: NamedRow[];
 }
 
@@ -303,14 +313,14 @@ function GroupRows({
   onOpen: (key: string) => void;
 }): ReactNode {
   const narrow = useNarrowScreen();
-  const { rows, columns, needs } = group;
+  const { rows, columns, said } = group;
   const { shown, grow, end } = useGrowing(rows.length, narrow ? CARD_STEPS : TABLE_STEPS);
   const visible = rows.slice(0, shown);
   const label = `${group.sheet}: ${lowerFirst(BOOK_KIND_SPECS[group.kind].plural)}`;
   const line = (entry: NamedRow): LineProps => ({
     entry,
     columns,
-    needs,
+    said,
     by,
     selected: entry.key === open,
     onOpen,
@@ -322,6 +332,13 @@ function GroupRows({
           {group.sheet} <span className="pb-meta">{plural(rows.length, 'row')}</span>
         </h3>
       ) : null}
+      {said.once.map((one) => (
+        <p key={one.about} className="pb-book-said">
+          <span className="pb-book-finding" data-tone={one.tone}>
+            {one.words}
+          </span>
+        </p>
+      ))}
       {narrow ? (
         <ul className="pb-item-list" aria-label={label}>
           {visible.map((entry) => (
@@ -506,21 +523,12 @@ export function RowsSection({
     }
     return [...bySheet].flatMap(([key, entries]): Group[] => {
       const first = entries[0];
-      return first === undefined
-        ? []
-        : [
-            {
-              key,
-              sheet: first.row.sheet,
-              kind: first.row.kind,
-              columns: columnsFor(
-                first.row.kind,
-                entries.map((entry) => entry.row),
-              ),
-              needs: by === 'effect' ? (sheetOf(sheets, first.row)?.needs ?? NO_NEEDS) : NO_NEEDS,
-              rows: entries,
-            },
-          ];
+      if (first === undefined) return [];
+      const { sheet, kind } = first.row;
+      const own = entries.map((entry) => entry.row);
+      const needs = by === 'effect' ? (sheetOf(sheets, first.row)?.needs ?? NO_NEEDS) : NO_NEEDS;
+      const said = { needs, once: saidOnce(own, needs) };
+      return [{ key, sheet, kind, columns: columnsFor(kind, own), said, rows: entries }];
     });
   }, [all, by, sheets]);
   const counted = useMemo(

@@ -84,13 +84,11 @@ describe('taking a file in', () => {
     expect(api.records('holding').length).toBe(3);
   });
 
-  it('leaves a change of a locked value for an approver, by naming the other rows', async () => {
+  it('leaves a change of a locked value for an approver, and closes a row on record with the rest', async () => {
     const taken = await take(STAND_IN_FILES.values);
     expect(taken.arrival.words).toBe('2 rows added to the book.');
     expect(taken.words).toBe('2 added, 1 already on record, 1 waiting');
-    const [body] = commands() as { rowIds?: string[] }[];
-    // Every row but the locked one: a row on record already is closed with the rest.
-    expect(body?.rowIds?.length).toBe(3);
+    expect(commands()).toEqual([{ command: 'approve' }]);
   });
 
   it('changes a locked value for an approver who gives the reason', async () => {
@@ -118,9 +116,9 @@ describe('taking a file in', () => {
         const answer = api.answer('POST', '/api/v1/book/entries', {
           kind: 'holding',
           recordId: known.id,
-          values: { ...known.values, cost: '4600000.00' },
+          values: { cost: '4600000.00' },
         });
-        expect(answer?.status).toBe(200);
+        expect(answer?.status).toBe(201);
       },
     });
     expect(taken.arrival).toMatchObject({

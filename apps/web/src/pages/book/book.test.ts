@@ -11,7 +11,7 @@ import {
   canUse,
   cellOf,
   changesLocked,
-  columnFinding,
+  columnFindings,
   changeText,
   countOf,
   countsWords,
@@ -23,12 +23,14 @@ import {
   oneOfWords,
   openedByParty,
   readingSentence,
+  rowsNamed,
   sentence,
   sheetFindings,
   leftWords,
   takenWords,
   thingsToSettle,
   toldBy,
+  totalsApart,
   turnedDownBy,
   valueText,
   whatItIs,
@@ -129,6 +131,7 @@ describe('the sentence over a file', () => {
         sheets: [sheet({ rowCount: 42 })],
         rows,
         counts: { new: 38, changed: 3, unchanged: 0, problem: 1 },
+        findings: [],
       }),
     ).toBe('Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle.');
   });
@@ -139,15 +142,31 @@ describe('the sentence over a file', () => {
         sheets: [sheet()],
         rows: [row({ effect: 'unchanged' })],
         counts: { new: 0, changed: 0, unchanged: 1, problem: 0 },
+        findings: [],
       }),
     ).toBe('Holdings schedule, 1 row: it is on record already.');
-    expect(
-      readingSentence({
-        sheets: [],
-        rows: [],
-        counts: { new: 0, changed: 0, unchanged: 0, problem: 0 },
-      }),
-    ).toBe('No row of this file could be read as a record.');
+    expect(readingSentence(nothing())).toBe('No row of this file could be read as a record.');
+  });
+
+  /** A reading without a row, and what it says of that. */
+  const nothing = (code?: string, message = ''): Parameters<typeof readingSentence>[0] => ({
+    sheets: [],
+    rows: [],
+    counts: { new: 0, changed: 0, unchanged: 0, problem: 0 },
+    findings:
+      code === undefined ? [] : [{ code, severity: 'error', message, field: null, cell: null }],
+  });
+
+  it('gives the reason of the reading when a file gave no row', () => {
+    const many = 'The file has 12000 rows to take in, and one file can have 10000.';
+    const unknown = [sheet({ use: false, kind: null, confidence: 'unsure', rowCount: 0 })];
+    expect(readingSentence(nothing('no_rows', 'No row was read.'))).toBe('No row was read.');
+    expect(readingSentence(nothing('too_many_rows', many))).toBe(many);
+    // A sheet that waits for its answer may give rows yet; one file with too many of them does not.
+    expect(readingSentence({ ...nothing('no_rows', 'No row was read.'), sheets: unknown })).toBe(
+      'Say what its rows are, and they are read.',
+    );
+    expect(readingSentence({ ...nothing('too_many_rows', many), sheets: unknown })).toBe(many);
   });
 
   it('names every kind of a workbook of several, up to three', () => {
@@ -421,16 +440,12 @@ describe('what a person can do with a file taken in', () => {
   ];
   const numbers = (list: readonly BookRow[]): number[] => list.map((one) => one.row);
 
-  it('names the rows to add only when some must stay for an approver, and closes those on record too', () => {
-    expect(approveBody(rows, ['operations'])).toEqual({
-      command: 'approve',
-      rowIds: [rows[0]?.id, rows[1]?.id],
-    });
-    expect(approveBody(rows, ['approver', 'deal_team'], 'A restated mark')).toEqual({
+  it('asks for every row that waits, and leaves the choice of who adds which to the API', () => {
+    expect(approveBody()).toEqual({ command: 'approve' });
+    expect(approveBody('A restated mark')).toEqual({
       command: 'approve',
       reason: 'A restated mark',
     });
-    expect(approveBody(rows.slice(0, 3), ['operations'])).toEqual({ command: 'approve' });
   });
 
   it('turns down what waits, and what is to be settled only for operations', () => {
@@ -508,13 +523,53 @@ describe('what is said of a column', () => {
         note('F47', 'Of a figure under the heading.'),
       ],
     });
-    expect(columnFinding(of, 'B')?.message).toBe('A holding has no place for it.');
-    expect(columnFinding(of, 'F')).toBeUndefined();
+    expect(columnFindings(of, 'B').map((finding) => finding.message)).toEqual([
+      'A holding has no place for it.',
+    ]);
+    expect(columnFindings(of, 'F')).toEqual([]);
     expect(sheetFindings(of).map((finding) => finding.message)).toEqual([
       'About the sheet.',
       'Of another column.',
       'Of a figure under the heading.',
     ]);
+  });
+
+  it('leaves what is said of a total to the total, and tells rounding from a missing row', () => {
+    const total = (row: number, agrees = false) => ({
+      row,
+      field: 'cost',
+      label: 'Total',
+      stated: '100.00',
+      added: '99.00',
+      agrees,
+    });
+    const said = (code: string, row: number, severity: 'note' | 'warning') => ({
+      ...note(`F${row}`, code, 'cost'),
+      code,
+      severity,
+    });
+    const of = sheet({
+      totals: [total(47), total(48), total(49), total(50, true)],
+      findings: [
+        said('total_rounded', 47, 'note'),
+        said('total_disagrees', 48, 'warning'),
+        said('hidden_rows', 49, 'note'),
+      ],
+    });
+    // Row 48 by what is said of it, row 49 because nothing explains it.
+    expect(totalsApart([of])).toBe(2);
+    expect(sheetFindings(of).map((finding) => finding.code)).toEqual(['hidden_rows']);
+    expect(totalsApart([{ ...of, use: false }])).toBe(0);
+  });
+
+  it('names rows by their stretches, and counts them once there are many', () => {
+    expect(rowsNamed([4])).toBe('row 4');
+    expect(rowsNamed([12, 7, 8, 9, 4])).toBe('rows 4, 7 to 9 and 12');
+    expect(rowsNamed([4, 5])).toBe('rows 4 and 5');
+    expect(rowsNamed([3, 5, 7, 9, 11, 13, 15])).toBe('rows 3, 5, 7, 9, 11, 13 and 15');
+    expect(rowsNamed([3, 5, 7, 9, 11, 13, 15, 17, 1_204])).toBe(
+      'rows 3, 5, 7, 9, 11, 13 and 3 more',
+    );
   });
 
   it('ends a sentence once', () => {

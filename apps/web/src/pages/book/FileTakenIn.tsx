@@ -15,7 +15,7 @@ import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js'
 import { rolesLabel } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { dayOf } from '../intake/intake.js';
-import { bookFileQuery, useFileCommand } from './api.js';
+import { bookFileQuery, useFileCommand, wantsReason } from './api.js';
 import { useArrival } from './arrival.js';
 import {
   addable,
@@ -26,6 +26,7 @@ import {
   canUse,
   changesLocked,
   isWaiting,
+  noticeTone,
   rowsText,
   takenWords,
   turnedDownBy,
@@ -45,39 +46,55 @@ const STATUS_ID = 'book-file-status';
 /** Said over the reason a locked value changes for: what it is for, and how many it is about. */
 const lockedSubject = (rows: readonly BookRow[]): string => {
   const n = rows.filter(changesLocked).length;
-  return `${rowsText(n)} ${n === 1 ? 'changes a value that is locked' : 'change values that are locked'}. Your reason is kept with the change.`;
+  const what =
+    n === 0
+      ? 'A value that is locked would change'
+      : `${rowsText(n)} ${n === 1 ? 'changes a value that is locked' : 'change values that are locked'}`;
+  return `${what}. Your reason is kept with the change.`;
 };
 
 /** What a command did, from the answer: counted from the rows, never from what was asked. */
 function resultWords(before: readonly BookRow[], after: BookFile, body: BookCommandBody): string {
-  if (body.command === 'approve') return addedWords(addedSince(before, after.rows));
+  if (body.command === 'approve') {
+    const added = addedSince(before, after.rows);
+    const waits = after.rows.some((row) => isWaiting(row) && row.effect !== 'unchanged');
+    return added === 0 && waits
+      ? 'Nothing was added: what still waits here is added by someone else.'
+      : addedWords(added);
+  }
   const down = (rows: readonly BookRow[]): number =>
     rows.filter((row) => row.status === 'rejected').length;
   return `${rowsText(down(after.rows) - down(before))} turned down.`;
 }
 
+interface Outcome {
+  done: (words: string) => void;
+  failed: (words: string) => void;
+  /** A value that is locked would change, and the command did not say why. */
+  ask: () => void;
+}
+
 /** Issues commands on one file and says what each did. */
 function useCommands(file: BookFile): {
   pending: boolean;
-  issue: (
-    body: BookCommandBody,
-    done: (words: string) => void,
-    failed: (words: string) => void,
-  ) => void;
+  issue: (body: BookCommandBody, outcome: Outcome) => void;
 } {
   const command = useFileCommand();
   return {
     pending: command.isPending,
-    issue: (body, done, failed) => {
+    issue: (body, { done, failed, ask }) => {
       const before = file.rows;
       command.mutate(
         { id: file.id, body },
         {
           onSuccess: (after) => done(resultWords(before, after, body)),
-          onError: (error) =>
-            failed(
-              `${body.command === 'approve' ? 'Nothing was added.' : 'Nothing was turned down.'} ${describeActionError(error)}`,
-            ),
+          onError: (error) => {
+            if (body.reason === undefined && wantsReason(error)) ask();
+            else
+              failed(
+                `${body.command === 'approve' ? 'Nothing was added.' : 'Nothing was turned down.'} ${describeActionError(error)}`,
+              );
+          },
         },
       );
     },
@@ -116,8 +133,8 @@ function FileCommands({
   if (!mayAdd && down.length === 0) return null;
   const addWords = `Add ${rowsText(rows.length)}`;
   const downWords = `Turn down ${rowsText(down.length)}`;
-  const add = (reason?: string): void =>
-    issue(approveBody(file.rows, roles, reason), onDone, onFailed);
+  const outcome: Outcome = { done: onDone, failed: onFailed, ask: () => setAsking('add') };
+  const add = (reason?: string): void => issue(approveBody(reason), outcome);
   return (
     <div className="pb-book-bar" data-testid="file-commands">
       <span className="pb-actions">
@@ -165,8 +182,7 @@ function FileCommands({
                   rowIds: down.flatMap((row) => (row.id === null ? [] : [row.id])),
                   reason,
                 },
-                onDone,
-                onFailed,
+                outcome,
               );
           }}
         />
@@ -205,7 +221,7 @@ function RowCommands({
       onDone(words);
       close();
     };
-    issue({ ...body, rowIds: [id] }, done, setFailed);
+    issue({ ...body, rowIds: [id] }, { done, failed: setFailed, ask: () => setAsking('add') });
   };
   return (
     <>
@@ -342,7 +358,7 @@ function TakenInFile({ file, roles }: { file: BookFile; roles: readonly string[]
       <ActionStatus latest={log.latest} testId={STATUS_ID} id={STATUS_ID} />
       <WhatIsLeft file={file} roles={roles} />
       {file.findings.map((finding, at) => (
-        <Notice key={at} tone={finding.severity === 'note' ? 'info' : 'watch'}>
+        <Notice key={at} tone={noticeTone(finding)}>
           {finding.message}
         </Notice>
       ))}
