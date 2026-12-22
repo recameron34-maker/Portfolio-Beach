@@ -26,7 +26,7 @@ import type { SubjectKind } from './subject.js';
  * CaptureService.remove, as for one that was captured.
  */
 
-const { contact, interaction, interactionAttendee, task } = schema;
+const { appUser, contact, interaction, interactionAttendee, task } = schema;
 const NOT_FOUND = 'Note not found';
 
 /** The day is all a person gives: noon in UTC is that day wherever it is read. */
@@ -130,15 +130,19 @@ export class NotesService {
       if (held === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
       const was = await thereOn(tx, id);
       const there = await contactsOf(tx, held.sponsorId, body.contactIds);
+      const [gone, come] = [without(was, there), without(there, was)];
       const changes = {
         type: { before: held.type, after: body.type },
         occurredOn: { before: dayOf(held.occurredAt), after: body.occurredOn },
         note: { before: held.note, after: body.note },
-        contacts: { before: named(was), after: named(there) },
       };
-      const put = Object.entries(changes).filter(([, { before, after }]) => before !== after);
-      if (put.length > 0) {
-        const [gone, come] = [without(was, there), without(there, was)];
+      const put: Record<string, { before: string | null; after: string | null }> =
+        Object.fromEntries(
+          Object.entries(changes).filter(([, { before, after }]) => before !== after),
+        );
+      // Told by who they are: two people can have one name.
+      if (gone.length + come.length > 0) put.contacts = { before: named(was), after: named(there) };
+      if (Object.keys(put).length > 0) {
         if (gone.length > 0)
           await tx.delete(interactionAttendee).where(
             and(
@@ -164,7 +168,7 @@ export class NotesService {
           action: 'note.correct',
           entity: NOTE_ENTITY,
           entityId: id,
-          details: Object.fromEntries(put),
+          details: put,
         });
       }
       if (body.nextStep !== undefined) await settleStep(tx, audit, principal, held, body.nextStep);
@@ -272,6 +276,16 @@ async function addThere(
       .values(people.map(({ id }) => ({ interactionId, sponsorId, contactId: id })));
 }
 
+/** The name of a person on record, also of one who can be given nothing any more. */
+async function nameOf(tx: Tx, userId: string | null): Promise<string | null> {
+  if (userId === null) return null;
+  const [person] = await tx
+    .select({ name: appUser.displayName })
+    .from(appUser)
+    .where(eq(appUser.id, userId));
+  return person?.name ?? null;
+}
+
 /** The person a step is given to, or a 400: one who could not open it would never see it. */
 function requirePerson(people: readonly Person[], id: string): Person {
   const person = people.find((one) => one.id === id);
@@ -359,14 +373,7 @@ async function settleStep(
   const changes = {
     nextStep: { before: open.title, after: step.title },
     dueDate: { before: open.dueDate, after: step.dueDate },
-    ...(to === null
-      ? {}
-      : {
-          owner: {
-            before: people.find(({ id }) => id === open.ownerId)?.name ?? null,
-            after: to.name,
-          },
-        }),
+    ...(to === null ? {} : { owner: { before: await nameOf(tx, open.ownerId), after: to.name } }),
   };
   const put = Object.entries(changes).filter(([, { before, after }]) => before !== after);
   if (put.length === 0) return;

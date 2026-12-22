@@ -359,6 +359,30 @@ describe('what a person writes down about a call or a meeting (decision 0041, D2
     ).toHaveLength(2);
   });
 
+  it('has one person who was there put right by another of the same name', async () => {
+    const [ada] = contactsOf(sponsorId);
+    const [namesake] = await query<{ id: string }>(
+      `insert into rel.contact (sponsor_id, full_name, email)
+       values ($1, $2, 'namesake@example.com') returning id`,
+      [sponsorId, ada!.fullName],
+    );
+    const body = words('Which of the two was it?', { contactIds: [ada!.id] });
+    const note = await write('deal.one', `sponsors/${sponsorId}`, body);
+    const corrected = sponsorInteraction.parse(
+      await read(
+        ask('deal.one', 'patch', `interactions/${note.id}`, {
+          ...body,
+          contactIds: [namesake!.id],
+        }),
+      ),
+    );
+    expect(corrected.contacts).toEqual([{ id: namesake!.id, fullName: ada!.fullName }]);
+    expect((await trail('auditor', note.id)).map(({ action }) => action)).toEqual([
+      'note.correct',
+      'note.add',
+    ]);
+  });
+
   it('never gives words to a captured interaction, and takes one back only from its own mailbox', async () => {
     const captured = (h.dataset.interactions ?? []).find((i) => i.capturedBy === idOf('deal.one'));
     if (captured === undefined) throw new Error('the made-up book captured nothing for deal.one');
@@ -500,6 +524,19 @@ describe('what a person writes down about a call or a meeting (decision 0041, D2
         { field: 'dueDate', before: addDays(today, 7), after: addDays(today, 9) },
       ]),
     );
+    // Taken from somebody who can be given none any more, the trail still says who had it.
+    const active = (is: boolean) =>
+      query('update core.app_user set is_active = $1 where id = $2', [is, idOf('deal.two')]);
+    await active(false);
+    await put({ nextStep: give('Call in the morning', 'deal.one', 9) });
+    await active(true);
+    expect((await trail('auditor', note.id))[0]?.changes).toEqual([
+      {
+        field: 'owner',
+        before: personOf('deal.two').displayName,
+        after: personOf('deal.one').displayName,
+      },
+    ]);
     expect((await put({ nextStep: null })).nextStep?.state).toBe('cancelled');
     // One that was dropped is over: the next is another one.
     const another = (await put({ nextStep: give('Ask for the deck', 'deal.one', 3) })).nextStep;
