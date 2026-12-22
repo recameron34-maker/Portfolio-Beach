@@ -167,6 +167,28 @@ describe('a field that holds one of a list', () => {
     ]);
   });
 
+  it('says under a value of a list what it means, where the list says so', async () => {
+    renderWithQuery(<Alone kind="security" field="participation" />);
+    const input = screen.getByRole('combobox', { name: 'Participation' });
+    await userEvent.click(input);
+    // It is found and read by its name, and its meaning is read after it.
+    const capped = await screen.findByRole('option', { name: 'Capped participation' });
+    expect(capped).toHaveAccessibleDescription(
+      'After its preference the class shares what is left with common, up to a cap.',
+    );
+    expect(capped).toHaveTextContent('shares what is left with common, up to a cap.');
+    await userEvent.click(capped);
+    expect(input).toHaveTextContent('Capped participation');
+    expect(input).not.toHaveTextContent('up to a cap');
+    expect(held()).toBe('{"value":"participation.capped"}');
+    cleanup();
+    // Another list is as it was.
+    renderWithQuery(<Alone kind="holding" field="dealType" />);
+    await userEvent.click(screen.getByRole('combobox'));
+    const [, first] = await screen.findAllByRole('option');
+    expect(first).not.toHaveAccessibleDescription();
+  });
+
   it('offers the usual currencies by code and name, and takes any other code', async () => {
     const user = userEvent.setup();
     renderWithQuery(<Alone kind="holding" field="currency" />);

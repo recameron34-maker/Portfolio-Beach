@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Field as FluentField } from '@fluentui/react-components';
 import type { BookKind, BookParty, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS, normalizeName } from '@pb/validation';
 import type { BookField } from '@pb/validation';
+import { taxonomyQuery } from '../../app/queries.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { termsOf } from '../pipeline/pipeline.js';
 import { AnswerButtons } from './AnswerButtons.js';
 import { partyWord, valueText } from './book.js';
 import { FieldInput } from './FieldInput.js';
@@ -17,7 +20,7 @@ import {
   groupsAsked,
   isDateOfFigures,
 } from './record-entry.js';
-import type { Facts, Typed } from './record-entry.js';
+import type { Asks, Facts, Typed } from './record-entry.js';
 import './book.css';
 
 /** What a record is told apart by when two of them go by one name: a fund by its sponsor. */
@@ -39,6 +42,8 @@ interface RecordFieldProps {
   kind: BookKind;
   field: BookField;
   needed: boolean;
+  /** What the page it opens from says of it, in the place of what the kind says. */
+  says: string | undefined;
   /** The record the form changes, as it stands for the date typed; null for a new one. */
   record: BookRecord | null;
   typed: string;
@@ -59,6 +64,7 @@ function RecordField({
   kind,
   field,
   needed,
+  says,
   record,
   typed,
   start,
@@ -90,6 +96,11 @@ function RecordField({
   const unread = isLeft && typed !== start && 'problem' in read ? read.problem : undefined;
   const message = refusal ?? problem ?? unread;
 
+  const isListed = field.type === 'term';
+  const lists = useQuery({ ...taxonomyQuery, enabled: isListed });
+  const means = isListed
+    ? termsOf(lists.data, field.domain ?? '').find(({ code }) => code === typed)?.plainWords
+    : undefined;
   const hint = ((): string | undefined => {
     if (record !== null && typed !== start) {
       if (start === '') return 'Nothing was on record.';
@@ -103,7 +114,7 @@ function RecordField({
       if (!own && same === undefined)
         return `Not on record yet: a new ${partyWord(party)} is opened.`;
     }
-    return helpOf(kind, field);
+    return means ?? says ?? helpOf(kind, field);
   })();
 
   const candidates =
@@ -235,6 +246,7 @@ export function RecordForm({
   kind,
   record,
   fixed,
+  asks,
   typed,
   start,
   problems,
@@ -250,6 +262,7 @@ export function RecordForm({
   kind: BookKind;
   record: BookRecord | null;
   fixed: Facts;
+  asks?: Asks | undefined;
   /** Only the fields that somebody typed in; the others hold what they start with. */
   typed: Typed;
   start: Typed;
@@ -265,7 +278,7 @@ export function RecordForm({
   onSubmit: () => void;
 }): ReactNode {
   const asked = record === null ? groupsAsked(kind, fixed) : [];
-  const needed = fieldsNeeded(kind, fixed, record, typed);
+  const needed = fieldsNeeded(kind, fixed, record, typed, asks);
   const form = useRef<HTMLFormElement>(null);
   // As it was when the form opened: a phone that is turned moves nobody out of the field they are in.
   const [onPhone] = useState(useNarrowScreen());
@@ -293,13 +306,18 @@ export function RecordForm({
   const type = typeField === undefined ? '' : (fixed[typeField] ?? holds(typeField));
   /** Whether a field is one to fill in here: the type has it, something stands in it, or it was asked for. */
   const isAsked = ({ key, forTypes }: BookField): boolean =>
-    forTypes === undefined || forTypes.includes(type) || holds(key) !== '' || key === beginAt;
+    forTypes === undefined ||
+    forTypes.includes(type) ||
+    holds(key) !== '' ||
+    key === beginAt ||
+    needed.has(key);
   const asField = (field: BookField): ReactNode => (
     <RecordField
       key={field.key}
       kind={kind}
       field={field}
       needed={needed.has(field.key)}
+      says={asks?.[field.key]}
       record={record}
       typed={holds(field.key)}
       start={start[field.key] ?? ''}

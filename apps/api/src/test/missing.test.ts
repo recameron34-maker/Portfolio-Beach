@@ -377,11 +377,11 @@ describe('a book with one position of each gap', () => {
       'client_share',
       'company',
       'commitment_date',
-      // Only useful, however many lack them: three funds here, and two positions.
+      // Only useful, so they come last however many lack them: twelve positions here, three funds
+      // and two positions.
+      'securities',
       'fund_terms',
       'base_case',
-      // Useful and not needed, so it is last however many lack it.
-      'securities',
     ]);
     expect(itemsOf(data, 'payments').map(({ name }) => name)).toEqual([
       CLIENT_FUND,

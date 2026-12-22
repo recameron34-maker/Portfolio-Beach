@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appRole, commitmentList, investmentPage, missingData } from '@pb/contracts';
+import { USEFUL_NEEDS, appRole, commitmentList, investmentPage, missingData } from '@pb/contracts';
 import type { AppRole, BookNeed, MissingData, MissingItem } from '@pb/contracts';
 import {
   CLIENT,
@@ -528,9 +528,11 @@ describe('the classes of a company', () => {
       },
     });
     const after = await missing();
-    expect(countsOf(after).securities).toBe('1 of 5');
+    // Six of the nine are held still: the other three were sold.
+    expect(countsOf(after).securities).toBe('1 of 6');
     expect(itemOf(after, 'securities', SHORT)).toBeUndefined();
-    expect(after.gaps.at(-1)?.need).toBe('securities');
+    // What is only useful comes after everything that is needed.
+    expect(new Set(after.gaps.slice(-3).map(({ need }) => need))).toEqual(USEFUL_NEEDS);
   });
 });
 

@@ -64,8 +64,6 @@ export interface BookField {
   party?: BookParty;
   /** What a 'quantity' counts when it is not shares: what one share costs, or shares for one share ("2:1"). */
   counts?: 'price' | 'ratio';
-  /** The places after the point the record keeps of a 'quantity', where they are not the usual ones. */
-  places?: number;
   /** The workbook given out on 2026-12-22 has no column for it: in a workbook it stands behind the ones that has. */
   added?: true;
   /** The types of its record it says something of (BookKindSpec.typeField); left out, it does of all of them. */
@@ -897,7 +895,6 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         key: 'votesPerShare',
         label: 'Votes per share',
         type: 'quantity',
-        places: 6,
         help: '0 when it does not vote.',
         forTypes: VOTING_TYPES,
       },

@@ -27,7 +27,6 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
-import { lowerFirst } from './book.js';
 import { DownloadButton } from './DownloadButton.js';
 import { downloadGaps } from './downloads.js';
 import { gapRows, keyOf } from './gaps.js';

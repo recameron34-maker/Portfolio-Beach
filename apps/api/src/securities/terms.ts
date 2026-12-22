@@ -249,14 +249,18 @@ export function settled(
     say('participationThreshold', terms.exercisePrice, 'threshold_as_exercise_price');
   }
   if (NOTE_TYPES.includes(kind)) {
-    const { preferenceMultiple: multiple, preferenceBase: base } = terms;
+    const { preferenceMultiple: multiple, preferenceBase: base, dividendRate: rate } = terms;
     // What a note is owed is its face amount and its interest, so a multiple on both is what it is
-    // repaid; a multiple on the face alone is the same only when it is one.
+    // repaid. One on the face amount, or on nobody said what, is the same when it is one or when
+    // there is no interest. A note repaid nought times is none: that says nothing.
+    const isSame =
+      multiple !== null &&
+      (base === null || base === ISSUE_PRICE) &&
+      (D(multiple).eq(1) || (rate !== null && D(rate).isZero()));
     if (
       multiple !== null &&
-      (base === null ||
-        base === ISSUE_PRICE_AND_ACCRUED ||
-        (base === ISSUE_PRICE && D(multiple).eq(1)))
+      !D(multiple).isZero() &&
+      (base === ISSUE_PRICE_AND_ACCRUED || isSame)
     ) {
       say('saleRepaymentMultiple', multiple, 'note_repaid_at_its_preference');
     }
@@ -333,6 +337,16 @@ export function noteLacks(kind: string, terms: SecurityTerms): SecuritiesTerm[] 
   if (terms.originalIssuePrice === null) lacks.push('originalIssuePrice');
   if (interestConverts(kind, terms) === null) lacks.push('accruedOnConversion');
   return lacks;
+}
+
+/**
+ * Whether the record says what a note is repaid in a sale, and says what no rule works out: a multiple
+ * of its face amount alone with its interest on top, or of an amount of its own.
+ */
+export function repaidByNoRule(kind: string, terms: SecurityTerms): boolean {
+  const { preferenceMultiple: multiple, preferenceBase: base } = terms;
+  if (!NOTE_TYPES.includes(kind) || terms.saleRepaymentMultiple !== null) return false;
+  return multiple !== null && !D(multiple).isZero() && base !== null;
 }
 
 /**

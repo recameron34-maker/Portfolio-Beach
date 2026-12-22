@@ -656,13 +656,13 @@ export function isIsoDate(text: string): boolean {
 export function termsOf(
   taxonomy: Taxonomy | undefined,
   domain: string,
-): { code: string; label: string }[] {
+): { code: string; label: string; plainWords?: string | undefined }[] {
   const found = taxonomy?.domains.find((d) => d.domain === domain);
   if (found === undefined) return [];
   return found.terms
     .filter((t) => t.active)
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map((t) => ({ code: t.code, label: t.label }));
+    .map(({ code, label, plainWords }) => ({ code, label, plainWords }));
 }
 
 /** Roles a route admits, read from the contract's route table so the list lives in one place. */

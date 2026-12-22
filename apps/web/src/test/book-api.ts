@@ -8,6 +8,22 @@ import type { StandInAnswer, StandInBook } from '../pages/book/test-api.js';
 import { taxonomyFixture } from './fixtures-pipeline.js';
 import { rolePrincipal } from './fixtures-valuations.js';
 
+/** What some values mean, as the taxonomy says it of the lists of a class's terms (migration 0060). */
+const MEANS: ReadonlyMap<string, string> = new Map([
+  [
+    'security_type.common',
+    'Ordinary shares with no preference: paid after every other class in a sale, and usually the shares that vote.',
+  ],
+  [
+    'security_type.warrant',
+    'A right to buy shares of a class at a fixed price until an expiry date.',
+  ],
+  [
+    'participation.capped',
+    'After its preference the class shares what is left with common, up to a cap.',
+  ],
+]);
+
 /** The lists of the taxonomy fixture, and those only the forms of the book choose from. */
 export function bookTaxonomy(): Taxonomy {
   const list = (domain: string, labels: readonly string[]): Taxonomy['domains'][number] => ({
@@ -44,6 +60,7 @@ export function bookTaxonomy(): Taxonomy {
       domain,
       terms: terms.map((term, at) => ({
         ...term,
+        ...(MEANS.has(term.code) ? { plainWords: MEANS.get(term.code) } : {}),
         parentCode: null,
         active: true,
         sortOrder: at + 1,

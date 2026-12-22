@@ -598,10 +598,10 @@ const COUNTED: Readonly<Record<Counted, readonly [what: string, how: string]>> =
 const SHARE_PLACES = 8;
 const PRICE_PLACES = 10;
 const QUANTITY_DIGITS = 24;
-type Quantity = Pick<BookField, 'counts' | 'places'>;
+type Quantity = Pick<BookField, 'counts'>;
 /** The places a quantity is kept to. */
-export const placesOfQuantity = ({ counts, places }: Quantity): number =>
-  places ?? (counts === undefined ? SHARE_PLACES : PRICE_PLACES);
+export const placesOfQuantity = ({ counts }: Quantity): number =>
+  counts === undefined ? SHARE_PLACES : PRICE_PLACES;
 /** The least number of its sort that is too large for the record. */
 export const tooManyFor = ({ counts }: Quantity): string =>
   `1e${QUANTITY_DIGITS - (counts === undefined ? SHARE_PLACES : PRICE_PLACES)}`;

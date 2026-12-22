@@ -150,6 +150,20 @@ describe('the terms of a class', () => {
     expect(labels(note)).not.toContain('Votes per share');
   });
 
+  it('do not ask what a preference is on where it is the same whatever it is on', () => {
+    const missing = (cls: SecurityHolding): boolean =>
+      rowsOf(cls).some((row) => row.field === 'preferenceBase' && row.isMissing);
+    expect(missing(preferred({ preferenceMultiple: '1.000000' }))).toBe(true);
+    expect(missing(preferred({ preferenceMultiple: '0.000000' }))).toBe(false);
+    const note = (terms: Partial<SecurityTerms>): SecurityHolding =>
+      classOf({ securityType: SECURITY_TYPE.loanNote, terms });
+    expect(missing(note({}))).toBe(false);
+    expect(missing(note({ preferenceMultiple: '0.000000' }))).toBe(false);
+    expect(missing(note({ preferenceMultiple: '1.500000' }))).toBe(true);
+    const settled = { preferenceMultiple: '1.000000', saleRepaymentMultiple: '1.000000' };
+    expect(missing(note(settled))).toBe(false);
+  });
+
   it('that the record settles say why they are known', () => {
     const only = {
       ...preferred({ seniorityRank: 1, convertible: true }),
@@ -194,8 +208,12 @@ describe('the field a missing term is given in', () => {
     expect(fieldOfTerm('participationThreshold', cls)).toBe('exercisePrice');
     // What a note is repaid in a sale is its preference, and what that is on.
     expect(fieldOfTerm('saleRepaymentMultiple', cls)).toBe('preferenceMultiple');
-    expect(fieldOfTerm('saleRepaymentMultiple', preferred({ preferenceMultiple: '1' }))).toBe(
+    expect(fieldOfTerm('saleRepaymentMultiple', preferred({ preferenceMultiple: '1.5' }))).toBe(
       'preferenceBase',
+    );
+    // A note repaid nought times is none: the figure is what is missing.
+    expect(fieldOfTerm('saleRepaymentMultiple', preferred({ preferenceMultiple: '0' }))).toBe(
+      'preferenceMultiple',
     );
     // A term of a company event is given in no form of a class.
     expect(fieldOfTerm('firstIssue', cls)).toBeUndefined();

@@ -582,7 +582,7 @@ export const securityClassVersion = mon.table('security_class_version', {
   nameInDocuments: text('name_in_documents').notNull(),
   currency: char('currency', { length: 3 }).notNull().default('USD'),
   /** Zero is non-voting; null when votes follow the conversion ratio. */
-  votesPerShare: multiple('votes_per_share'),
+  votesPerShare: shareCount('votes_per_share'),
   votesAsConverted: boolean('votes_as_converted'),
   parValue: perShare('par_value'),
   originalIssuePrice: perShare('original_issue_price'),

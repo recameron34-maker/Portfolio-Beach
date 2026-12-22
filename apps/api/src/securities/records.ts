@@ -23,7 +23,7 @@ import { SECURITIES_READ_ROLES } from '@pb/contracts';
 import type { ClassHeld } from '@pb/contracts';
 import type { CapitalTableRecord, PositionSecurityRecords, SecurityRightRow } from '@pb/db';
 import { NOTE_TYPES } from '@pb/validation';
-import { interestConverts, noteLacks, onOrBefore, termsOnDate } from './terms.js';
+import { interestConverts, noteLacks, onOrBefore, repaidByNoRule, termsOnDate } from './terms.js';
 import type { ClassTerms } from './terms.js';
 
 /*
@@ -42,7 +42,11 @@ import type { ClassTerms } from './terms.js';
 
 type Table = WaterfallStackInput['tables'][number];
 
+const ON_ISSUE_PRICE = 'preference_base.issue_price';
+const SHARES_IN_FULL = 'participation.full';
+
 const given = <T>(value: T | null | undefined): value is T => value !== null && value !== undefined;
+const isNought = (value: string | null): boolean => value !== null && D(value).isZero();
 
 /** Whether a person reads classes at all: another role is told nothing of them, not that there are none. */
 export const readsClasses = ({ roles }: Pick<Principal, 'roles'>): boolean =>
@@ -244,6 +248,15 @@ export function stackOn(
           ...terms,
           // Where the ratio gave the price, the rules read the price: they take one or the other.
           ...(given(terms.conversionPrice) ? { conversionRatioStated: null } : {}),
+          // A preference of nought is nought of anything, and the rules ask what it is on.
+          ...(isNought(terms.preferenceMultiple) && terms.preferenceBase === null
+            ? { preferenceBase: ON_ISSUE_PRICE }
+            : {}),
+          // A note repaid in a way no rule works out is given to them as one that shares in what is
+          // left, which is a note they do not model either.
+          ...(repaidByNoRule(securityType, terms)
+            ? { saleRepaymentMultiple: terms.preferenceMultiple, participation: SHARES_IN_FULL }
+            : {}),
           // A note that lacks what no rule asks for gives no figure: it is given up here on terms
           // the rules do ask for, and `lacking` names what is missing.
           ...(lacks.has(id) ? { saleRepaymentMultiple: null, convertible: null } : {}),
@@ -307,10 +320,12 @@ export function stackOn(
     lacking: (missing) =>
       missing.map((row) => {
         const own = row.record === 'class' ? lacks.get(row.key) : undefined;
-        const terms = classes.find((cls) => cls.id === row.key)?.now?.terms;
+        const cls = classes.find(({ id }) => id === row.key);
+        const terms = cls?.now?.terms;
         if (own === undefined || terms === undefined) return row;
         const givenUp = (term: SecuritiesTerm): boolean =>
-          (term === 'saleRepaymentMultiple' || term === 'convertible') && given(terms[term]);
+          ((term === 'saleRepaymentMultiple' || term === 'convertible') && given(terms[term])) ||
+          (term === 'saleRepaymentMultiple' && repaidByNoRule(cls?.securityType ?? '', terms));
         const named = [...row.terms.filter((term) => !givenUp(term)), ...own];
         return { ...row, terms: SECURITIES_TERMS.filter((term) => named.includes(term)) };
       }),

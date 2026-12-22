@@ -14,7 +14,7 @@ import { groupThousands } from '../../lib/format.js';
 /** A field's value as it travels, null for a gap; or what is wrong with what was typed. */
 export type TypedValue = { value: string | null } | { problem: string };
 
-type FieldType = Pick<BookField, 'type' | 'counts' | 'places'>;
+type FieldType = Pick<BookField, 'type' | 'counts'>;
 
 /** Texts that take more than a line, by field. */
 export const LONG_TEXTS: ReadonlySet<string> = new Set([

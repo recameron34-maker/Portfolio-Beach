@@ -35,6 +35,7 @@ import {
   isNothing,
   isSomething,
   ON_ELECTION,
+  ON_STATED_AMOUNT,
 } from './terms.js';
 
 /*
@@ -156,12 +157,12 @@ function preferenceWords({ terms }: SecurityHolding, gaps: string[]): string {
   const of =
     base === null
       ? ''
-      : base === 'preference_base.stated_amount'
+      : base === ON_STATED_AMOUNT
         ? ` of the stated amount${amount === null ? '' : ` of ${formatPerShare(amount)} a share`}`
         : base === 'preference_base.issue_price_and_accrued'
           ? ' of the issue price and unpaid dividends'
           : ' of the issue price';
-  if (base === 'preference_base.stated_amount' && amount === null) gaps.push('the stated amount');
+  if (base === ON_STATED_AMOUNT && amount === null) gaps.push('the stated amount');
   const accrues =
     terms?.accruedInPreference === true &&
     isSomething(terms.dividendRate) &&
@@ -210,14 +211,37 @@ function preferredSale(cls: SecurityHolding, all: readonly SecurityHolding[]): S
   return { text: `In a sale they ${place}${restWords(cls, all, gaps)}.`, gaps };
 }
 
+/** What a note is repaid ahead of the shares, as its record has it: also where no rule works it out. */
+function repaidWords(cls: SecurityHolding, gaps: string[]): string {
+  const { terms } = cls;
+  const inAll = terms?.saleRepaymentMultiple ?? null;
+  if (inAll !== null) {
+    const interest = isSomething(terms?.dividendRate) ? ' and unpaid interest' : '';
+    return `, ${formatPreference(inAll)} of its face amount${interest}`;
+  }
+  const times = terms?.preferenceMultiple;
+  if (!isSomething(times)) {
+    gaps.push('what it is repaid in a sale');
+    return '';
+  }
+  const base = terms?.preferenceBase ?? null;
+  if (base === null) {
+    gaps.push('what the preference is on');
+    return `, ${formatPreference(times)}`;
+  }
+  if (base !== ON_STATED_AMOUNT)
+    return `, ${formatPreference(times)} of its face amount, with unpaid interest on top`;
+  const amount = terms?.preferenceStatedAmount ?? null;
+  if (amount === null) gaps.push('the stated amount');
+  const each = isByAmount(cls) ? 'a dollar of face value' : 'a note';
+  return `, ${formatPreference(times)} of ${amount === null ? 'its stated amount' : `the stated amount of ${formatPerShare(amount)} ${each}`}`;
+}
+
 function noteSale(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
   const gaps: string[] = [];
   const { terms } = cls;
   if ((terms?.seniorityRank ?? null) === null) gaps.push('its rank');
-  const times = terms?.saleRepaymentMultiple ?? null;
-  if (times === null) gaps.push('what it is repaid in a sale');
-  const interest = isSomething(terms?.dividendRate) ? ' and unpaid interest' : '';
-  const amount = times === null ? '' : `, ${formatPreference(times)} of its face amount${interest}`;
+  const amount = repaidWords(cls, gaps);
   let converts = '';
   if (CONVERTING_TYPES.includes(cls.securityType)) {
     const price = terms?.saleConversionPrice ?? null;
@@ -327,6 +351,12 @@ function earnsOf(cls: SecurityHolding, asOf: string): Said {
 /** Of a class whose first terms start after the day looked at. */
 export const notYetWords = (asOf: string): string =>
   `Its terms start after ${formatDate(asOf)}, so none of them counts yet.`;
+
+/** What the date of later terms is, beside the day of the ones that stand on the page. */
+export const changedOnWords = ({ terms }: Pick<SecurityHolding, 'terms'>): string =>
+  terms === null
+    ? 'The day they changed.'
+    : `The day they changed. Those shown here are from ${formatDate(terms.effectiveFrom)}.`;
 
 /** What we hold of a class and what it gives us, sentence by sentence; what is not on record last. */
 export function leadOf(
@@ -546,8 +576,16 @@ function preferenceCell(cls: SecurityHolding): Cell {
     return CLAIM_TYPES.includes(cls.securityType) ? unsaid('preferenceMultiple') : NONE;
   const base = terms?.preferenceBase ?? null;
   const text = formatPreference(multiple);
-  if (isNote(cls)) return { text, sub: 'of the face amount' };
+  if (isNote(cls) && (base !== null || (terms?.saleRepaymentMultiple ?? null) !== null))
+    return { text, sub: `of the ${noteBaseWords(terms)}` };
   return base === null ? { text } : { text, sub: `of the ${lowerFirst(labelOf(base))}` };
+}
+
+/** What a note is repaid a multiple of, in the words of a note. */
+function noteBaseWords(terms: SecurityHolding['terms']): string {
+  if ((terms?.saleRepaymentMultiple ?? null) !== null)
+    return isSomething(terms?.dividendRate) ? 'face amount and interest' : 'face amount';
+  return terms?.preferenceBase === ON_STATED_AMOUNT ? 'stated amount' : 'face amount';
 }
 
 function dividendCell({ terms, securityType }: SecurityHolding): Cell {
