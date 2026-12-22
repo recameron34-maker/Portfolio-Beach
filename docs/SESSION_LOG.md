@@ -2955,3 +2955,14 @@ The owner asked for the full portal to work on data they give it, from workbooks
 **Verified.** Each pull request on the head that was merged: `ci`, `e2e`, `security` and the guard on GitHub, and a merged tree equal to the tested one; after each merge `main`'s own checks and the live site from outside, without signing in. The calculation library with the sales part: 454 tests, 48 Python tests, 111 properties, and the cross-check of 1,240 cases for each of the seeds 42, 7, 11 and 2026 with 0 mismatches. One property test failed once on the clock (one example took 261 ms where the tool allows 200): the file has no such limit any more.
 
 **Open.** What each review left is in decision 0041 beside its part. Not matched yet: a payment made in parts, one payment for two notices, a net payment. A duplicate notice cannot be withdrawn. A first instalment of a tenth or more of the last value is read as the whole price of a sale. A company that reports twice a year is flagged for the quarters it skips. The parts still to be built are in `docs/handoff/plan-86`.
+
+### Session 59 (2026-12-22): issue 86, the fourth release (pull request 116; decision 0041 D8, D10, D17; decisions 0018 and 0033)
+
+The second reviews of the parts that were live ended while the sales part was being checked. What they found went out together with one thing a made-up book of four sales showed. Made-up data only.
+
+- **An investment whose figures stand on other sheets.** A sold investment often has its payments and its values elsewhere, and its row of Holdings gives nothing but the vehicle, the company and two dates. That row was refused for want of a date of figures, and all the rest of the investment waited for it. It opens the investment now, in a schedule, in a list of all investments and in the form (0041 D8).
+- **Names over some figures of a report** are asked about once where nothing settles whether they are the next company or a part of this one. **A 0 paid in beside a value** is asked about before it is approved.
+- **Papers.** What a page does not show is not read; a letter or digit without a name in its file is said and never closed up; in a list of partners our row is found by our own name; a letter set to both margins reads as one text.
+- **Figures.** A target range and a deal's room in its sector have no verdict while positions without a sector could change it (`docs/08` section 8 and rule 14.2). The largest positions say how many positions are in no share.
+
+**Open.** A list of names alone is still refused, because a name alone may be the heading of a group.
