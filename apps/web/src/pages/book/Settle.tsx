@@ -4,16 +4,23 @@ import { useQuery } from '@tanstack/react-query';
 import { Dropdown, Field as FluentField, Option } from '@fluentui/react-components';
 import { Link } from '@tanstack/react-router';
 import { bookScale } from '@pb/contracts';
-import type { BookChoices, BookReading, BookSheet } from '@pb/contracts';
+import type { BookChoices, BookReading, BookRow, BookSheet } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
 import { Badge, Card, SectionHeader } from '../../components/ui.js';
 import { termsOf } from '../pipeline/pipeline.js';
-import { AnswerButtons } from './AnswerButtons.js';
+import { AnswerButtons, AnswerChoice } from './AnswerButtons.js';
 import { answersOfList, answersTo, listAsked, mayBeEmpty, saidAnswer } from './answers.js';
-import type { BookAnswer } from './answers.js';
-import { count, isPaper, partyWord, rowsText, sheetFindings, valueText } from './book.js';
+import {
+  count,
+  INVESTMENT_NUMBER,
+  isPaper,
+  partyWord,
+  rowsText,
+  sheetFindings,
+  valueText,
+} from './book.js';
 import type { NameItem, NeedItem } from './book.js';
 import {
   saidColumn,
@@ -34,6 +41,8 @@ import { useMay } from './may.js';
 import { nameOf, useKnownRecords } from './names.js';
 import { problemReasons, questionsNow, rowsWithProblems } from './settle.js';
 import type { ProblemReason } from './settle.js';
+import { SubjectAnswer } from './SubjectAnswer.js';
+import type { OnSaid } from './SubjectAnswer.js';
 import './book.css';
 
 /** Figures are read from a column; one figure for every row of a sheet is hardly ever what is meant. */
@@ -44,57 +53,6 @@ const FIGURES: ReadonlySet<BookField['type']> = new Set([
   'multiple',
   'count',
 ]);
-
-/** More answers than this are a list to choose from; as many as this stand side by side. */
-const SIDE_BY_SIDE = 3;
-
-/** How a sheet is written: one of the answers the reader takes, in its words. */
-function WrittenAnswer({
-  label,
-  answers,
-  given,
-  onAnswer,
-}: {
-  label: string;
-  answers: readonly BookAnswer[];
-  given: string | null;
-  onAnswer: (value: string) => void;
-}): ReactNode {
-  if (answers.length > SIDE_BY_SIDE)
-    return (
-      <FluentField label={label}>
-        <Dropdown
-          placeholder="Choose from the list"
-          value={answers.find((one) => one.value === given)?.words ?? ''}
-          selectedOptions={given === null ? [] : [given]}
-          onOptionSelect={(_e, data) => {
-            if (data.optionValue !== undefined) onAnswer(data.optionValue);
-          }}
-        >
-          {answers.map((one) => (
-            <Option key={one.value} value={one.value}>
-              {one.words}
-            </Option>
-          ))}
-        </Dropdown>
-      </FluentField>
-    );
-  return (
-    <div>
-      <span className="pb-book-answers-label" aria-hidden="true">
-        {label}
-      </span>
-      <AnswerButtons
-        label={label}
-        answers={answers}
-        given={given ?? undefined}
-        onAnswer={(value) => {
-          if (value !== null) onAnswer(value);
-        }}
-      />
-    </div>
-  );
-}
 
 /** One question: its words at the left, its answer at the right, and a word once it is settled. */
 function Question({
@@ -298,19 +256,24 @@ function NeedQuestion({
   item,
   answered,
   sheet,
+  subject,
   paper,
   sheetNamed,
   choices,
   onSay,
+  onSaid,
 }: {
   item: NeedItem;
   answered: boolean;
   sheet: BookSheet;
+  /** The paper itself, when the question is what it is about. */
+  subject: BookRow | undefined;
   paper: boolean;
   /** The file has more than one sheet that is read, so the question says which it is about. */
   sheetNamed: boolean;
   choices: BookChoices;
   onSay: (next: (choices: BookChoices) => BookChoices) => void;
+  onSaid: OnSaid;
 }): ReactNode {
   const said = saidFact(choices, item.sheet, item.field);
   const column = saidColumn(choices, item.sheet, item.field);
@@ -326,7 +289,14 @@ function NeedQuestion({
   const hasFreeColumn = sheet.columns.some((one) => one.field === null || one.letter === column);
   const misread = sheet.columns.find((one) => one.letter === item.column);
   const answer =
-    misread !== undefined && sheet.kind !== null ? (
+    subject !== undefined ? (
+      <SubjectAnswer
+        row={subject}
+        said={said}
+        onSay={(number) => onSay((c) => sayFact(c, sheet, item.field, number))}
+        onSaid={onSaid}
+      />
+    ) : misread !== undefined && sheet.kind !== null ? (
       <div>
         <span className="pb-book-answers-label" aria-hidden="true">
           Column {misread.letter} holds
@@ -340,7 +310,7 @@ function NeedQuestion({
         />
       </div>
     ) : written !== undefined ? (
-      <WrittenAnswer
+      <AnswerChoice
         label={item.label}
         answers={written}
         given={saidAnswer(choices, item.sheet, item.field)}
@@ -394,7 +364,7 @@ function NeedQuestion({
   return (
     <Question answered={answered} meta={about === '' ? undefined : about} answer={answer}>
       {/* "The paper does not state it" needs its subject. */}
-      {paper && known !== undefined ? (
+      {paper && known !== undefined && subject === undefined ? (
         <>
           <strong>{item.label}</strong>.{' '}
         </>
@@ -479,14 +449,14 @@ function whatToDo(reasons: readonly ProblemReason[], one: boolean, paper: boolea
   const helps = new Set(reasons.map((reason) => reason.help));
   const only = helps.size === 1;
   const records = <Link to="/data/records">Records</Link>;
-  // A paper is what its sender printed: nothing in it is there to be corrected.
-  if (helps.has('record') && (only || paper))
+  if (helps.has('record') && only)
     return (
       <>
-        This file waits here while you add {one && only ? 'it' : 'what is missing'} under {records},
-        and is read again when you come back.
+        This file waits here while you add {one ? 'it' : 'what is missing'} under {records}, and is
+        read again when you come back.
       </>
     );
+  // A paper is what its sender printed: nothing in it is there to be corrected.
   if (paper) return 'This file waits here until you remove it or close the tab.';
   if (helps.has('record'))
     return (
@@ -563,11 +533,13 @@ export function SettleSection({
   reading,
   settled,
   onShowProblems,
+  onSaid,
 }: {
   file: HeldFile;
   reading: BookReading;
   settled: boolean;
   onShowProblems: () => void;
+  onSaid: OnSaid;
 }): ReactNode {
   const [all, setAll] = useState(false);
   const questions = questionsNow(file.asked, file.choices, reading, settled);
@@ -614,10 +586,16 @@ export function SettleSection({
               item={item}
               answered={answered}
               sheet={sheet}
+              subject={
+                paper && item.field === INVESTMENT_NUMBER
+                  ? reading.rows.find((row) => row.sheet === item.sheet)
+                  : undefined
+              }
               paper={paper}
               sheetNamed={sheetNamed}
               choices={file.choices}
               onSay={onSay}
+              onSaid={onSaid}
             />
           );
         })}
