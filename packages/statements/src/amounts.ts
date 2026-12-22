@@ -445,6 +445,38 @@ export function isStrongAmount(text: string): boolean {
   return (amountOf(text, '.') ?? amountOf(text, ','))?.strong === true;
 }
 
+/**
+ * Where amounts that touch are parted: "$1,300.00$1,158.00" before a sign that leads its amount,
+ * "1.300,00€1.158,00€" behind one that ends it, "(1,234)(5,678)" between the brackets. Nowhere
+ * unless every part is an amount.
+ */
+export function seamsOf(word: string): number[] {
+  const steps: { at: number; as: 'digit' | 'sign' | 'opens' | 'closes' | 'other' }[] = [];
+  for (let at = 0; at < word.length;) {
+    const char = word[at] ?? '';
+    const sign = currencyAt(word, at);
+    if (sign !== null) steps.push({ at, as: 'sign' });
+    else if (isDigit(char)) steps.push({ at, as: 'digit' });
+    else if (char === '(') steps.push({ at, as: 'opens' });
+    else if (/[)%x]/.test(char)) steps.push({ at, as: 'closes' });
+    else if (!/[.,'\u2019]/.test(char)) steps.push({ at, as: 'other' });
+    at = sign?.end ?? at + 1;
+  }
+  const leads = steps[steps.length - 1]?.as !== 'sign';
+  const seams = steps.flatMap(({ at, as }, index) => {
+    const before = steps[index - 1]?.as;
+    const begins = as === 'opens' || as === 'digit' || (as === 'sign' && leads);
+    const ended =
+      before === 'closes' ||
+      (before === 'digit' && as !== 'digit') ||
+      (before === 'sign' && !leads);
+    return begins && ended ? [at] : [];
+  });
+  const parts = [0, ...seams].map((from, index) => word.slice(from, seams[index]));
+  const all = parts.every((part) => isStrongAmount(part) && !NOTE.test(part));
+  return all ? seams : [];
+}
+
 /** Whether a word begins a new figure beside the figure before it, rather than ending that one. */
 export function opensAmount(word: string, before: string): boolean {
   if (NOTE.test(word)) return false;

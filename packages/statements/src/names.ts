@@ -163,9 +163,14 @@ export function namesOf(input: NamesInput): PaperNames {
     ...inTitle(input),
   ])
     put(role, named(name, found, null));
-  // The rows of a fund's report are its companies, and nobody the report is made for.
+  // The rows of a fund's report are its companies or its manager's funds, and nobody it is made for.
   const about =
-    input.kind === 'fund_report' ? strips.filter(({ owner }) => owner === 'ours') : strips;
+    input.kind === 'fund_report'
+      ? strips.filter(
+          ({ owner, facts }) =>
+            owner === 'ours' && facts.some(({ across, scope }) => !across || scope === 'ours'),
+        )
+      : strips;
   const account = accountOf(about);
   if (account !== null) put('investor', account);
   const company = isNotice(input) ? movedBy(lines, input) : null;

@@ -381,11 +381,18 @@ function ofThisFund(strips: readonly Strip[], fund: string | null): Strip[] {
   };
   return strips.flatMap((strip): Strip[] => {
     if (!lists.has(strip.table)) return [strip];
-    const own = strips.filter((other) => other.table === strip.table && isOwn(other));
-    const [only] = own;
-    return own.length === 1 && only === strip ? [{ ...strip, account: null, owner: 'whole' }] : [];
+    const list = strips.filter(({ table }) => table === strip.table);
+    const own = list.filter(isOwn);
+    if (new Set(own.map(placeOf)).size !== 1) return [];
+    if (own.includes(strip)) return [{ ...strip, account: null, owner: 'whole' }];
+    // Lines under a list of nothing but this fund are this fund's as well.
+    const lone = list.every((other) => own.includes(other) || !(other.total || other.account));
+    return lone ? [strip] : [];
   });
 }
+/** The row or the column a strip stands in: "Fund size" and "NAV" of one row may be two strips. */
+const placeOf = ({ facts: [first] }: Strip): string =>
+  first?.across === true ? `row ${String(first.row)}` : `column ${String(first?.column)}`;
 const NUMERAL = /^(?:[ivx]{1,5}|\d{1,3})$/;
 
 /** What the fund is worth at the end of the period: all partners' before the limited partners' alone. */

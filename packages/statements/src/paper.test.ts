@@ -211,6 +211,20 @@ describe('paperOfPdf', () => {
     ]);
   });
 
+  it('parts amounts so wide that they touch, each at its own place', async () => {
+    const amounts = ['$1,300,000,000.00', '$1,158,734,096.00', '$101,024,678.00'];
+    const widths = amounts.map((text) => measureText(text, 'Helvetica', 10));
+    const starts = [100, 100 + widths[0]!, 102 + widths[0]! + widths[1]!];
+    const paper = paperOfPdf(
+      await pdfOf(page((p) => amounts.forEach((text, index) => p.put(starts[index]!, 700, text)))),
+    );
+    expect(texts(paper)).toEqual([amounts]);
+    paper.lines[0]!.cells.forEach(({ left: from, right: to }, index) => {
+      expect(from).toBeCloseTo(starts[index]!, 1);
+      expect(to).toBeCloseTo(starts[index]! + widths[index]!, 1);
+    });
+  });
+
   it('reads columns a typist made with spaces', async () => {
     const paper = paperOfPdf(
       await pdfOf(

@@ -194,7 +194,7 @@ describe('a quarterly report on a fund', () => {
       kind: 'fund_report in USD: Quarterly Report to Limited Partners | Capital commitments | Unfunded capital commitments | Net IRR since inception',
       names: ['fund = SAMPLE OAK BUYOUT FUND IV, L.P., p1 "SAMPLE OAK BUYOUT FUND IV, L.P."'],
       figures: [
-        'period_end = 2026-06-30 DATE, p1 "Partners\u2019 capital, June 30, 2026"',
+        'period_end = 2026-06-30 DATE, p1 "June 30, 2026"',
         'net_asset_value = 439600000 USD, p1 "Partners\u2019 capital, June 30, 2026 439,600,000"',
         'total_commitments = 600000000 USD, p1 "Capital commitments $ 600,000,000"',
         'unfunded = 165000000 USD, p1 "Unfunded capital commitments 165,000,000"',
@@ -293,6 +293,38 @@ describe('a quarterly report on a fund', () => {
       ],
       notes: [],
     });
+  });
+
+  it.each([
+    ['Example Growth Partners III', 'Fund', []],
+    ['Example Growth Partners III, L.P.', 'Fund name', []],
+    ['Growth Partners III', 'Fund', ['Sample Harbor Fund IV', '$250,000,000', '$290,504,812']],
+    ['Example Growth Partners III, L.P.', '', ['Total', '$1,500,000,000', '$1,581,009,624']],
+  ])('reads the row of %s in a list under "%s"', async (name, head, other) => {
+    const { figures, names } = await told([
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Quarterly Report');
+        p.text('June 30, 2026 (amounts in USD)');
+        p.skip(8);
+        const stops = [left(72), right(330), right(490)];
+        const from = head === '' ? 1 : 0;
+        p.rowAt(stops.slice(from), [head, 'Fund size', 'NAV'].slice(from));
+        p.rowAt(stops, [name, '$1,250,000,000', '$1,290,504,812']);
+        if (other.length > 0) p.rowAt(stops, other);
+        // Under the list of this fund alone a return is its own; under a list of several it is nobody's.
+        p.rowAt(stops, ['Net IRR', '18.1%']);
+      }),
+    ]);
+    expect(names).toEqual([
+      'fund = Example Growth Partners III, L.P., p1 "Example Growth Partners III, L.P."',
+    ]);
+    expect(figures).toEqual([
+      'period_end = 2026-06-30 DATE, p1 "June 30, 2026"',
+      `net_asset_value = 1290504812 USD, p1 "${name} $1,250,000,000 $1,290,504,812"`,
+      `total_commitments = 1250000000 USD, p1 "${name} $1,250,000,000"`,
+      ...(other.length > 0 ? [] : ['net_irr = 0.181 PCT, p1 "Net IRR 18.1%"']),
+    ]);
   });
 
   it('says that a schedule was seen when its rows do not make its total', async () => {

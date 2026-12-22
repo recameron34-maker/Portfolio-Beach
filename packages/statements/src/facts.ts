@@ -13,6 +13,7 @@ import type { Found } from './reading.js';
 import { moneyNote } from './scale.js';
 import type { MoneyNote } from './scale.js';
 import type { Figure, Row, Section, Table } from './tables.js';
+import { canBe } from './vocabulary.js';
 import type { Concept, Name } from './vocabulary.js';
 
 /*
@@ -199,16 +200,19 @@ interface Named {
 }
 
 /** The name of a figure: its row's own, its column's, or the one over its group of rows. */
-function nameOf(row: Row, { heading }: Figure, across: boolean): Named | null {
+function nameOf(row: Row, { heading, amount }: Figure, across: boolean): Named | null {
   const { label, section } = row;
   const own = label.name;
   const over = heading.name;
   // "LP amount (current notice)" beside "Contributions" and "Distributions" is the amount of each.
   const each = own?.concept === 'amount' && over !== null && !isAmount(over);
+  // "Net IRR 18.1%" in the column of "Fund size" is none of its amounts.
+  const misfit =
+    own !== null && over !== null && canBe(own.concept, amount) && !canBe(over.concept, amount);
   if (
     own !== null &&
     !each &&
-    (over === null || !across || over.concept === own.concept || isAmount(over))
+    (over === null || !across || misfit || over.concept === own.concept || isAmount(over))
   ) {
     const under = section.name?.concept === own.concept ? null : section.name;
     return { name: own, under, across: false, part: false, account: section.account };

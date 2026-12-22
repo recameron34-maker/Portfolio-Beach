@@ -55,12 +55,19 @@ export function readReturns(strips: readonly Strip[], draft: Draft, ofWhole = fa
   );
   if (gross !== null && 'gross_irr' in figures) figures.gross_irr = gross.figure;
   const chosen = MULTIPLES.map((key) => {
-    const answer = choose(candidates(key, ['multiple', 'plain']), 'multiple');
+    const answer = choose(
+      candidates(key, ['multiple', 'plain']).filter(({ fact }) => isMultiple(fact)),
+      'multiple',
+    );
     if (answer !== null) figures[key] = answer.figure;
     return answer?.fact ?? null;
   });
   checkMultiples(chosen, draft);
 }
+
+/** A hundred times what was paid in and more is an amount that stands under another's name. */
+const isMultiple = ({ kind, value }: Fact): boolean =>
+  kind === 'multiple' || !/^-?\d{3}/.test(value ?? '');
 
 /** What was paid out and what is left, each over what was paid in, make the whole multiple. */
 function checkMultiples([tvpi, dpi, rvpi]: readonly (Fact | null)[], draft: Draft): void {

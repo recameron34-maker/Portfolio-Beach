@@ -2,7 +2,7 @@ import { D } from '@pb/calc';
 import { GAP_FRACTION, groupRuns } from '@pb/pdf';
 import type { PdfDocument, PdfPage, PdfRun } from '@pb/pdf';
 import type { BookCell, BookGrid } from '@pb/validation';
-import { isStrongAmount, opensAmount } from './amounts.js';
+import { isStrongAmount, opensAmount, seamsOf } from './amounts.js';
 
 /*
  * A paper as the reader works on it (decision 0041, D10): lines of cells in reading order, each
@@ -270,8 +270,10 @@ interface Word {
   spaces: number;
   /** It was drawn over the end of the words before it, and so is none of them. */
   apart: boolean;
+  /** Where each of its letters stands. */
+  letters: { left: number; right: number }[];
   /** Where a printer went on inside it with a capital behind a small letter: "ended" and "Twelve". */
-  joints: { at: number; right: number }[];
+  joints: number[];
 }
 
 /** The words of a line, joined from its runs by position. The runs come left to right. */
@@ -306,8 +308,9 @@ function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
         const last = words[words.length - 1];
         if (growing && last !== undefined) {
           if (at === 0 && /\p{Lu}/u.test(char) && /\p{Ll}$/u.test(last.text))
-            last.joints.push({ at: last.text.length, right: last.right });
+            last.joints.push(last.text.length);
           last.text += char;
+          last.letters.push({ left: x, right });
           last.right = right;
           last.reach = right;
           last.size = Math.max(last.size, run.size);
@@ -321,6 +324,7 @@ function wordsOf(runs: readonly PdfRun[], reach: Marks['reach']): Word[] {
             size: run.size,
             spaces,
             apart: apart && at === 0,
+            letters: [{ left: x, right }],
             joints: [],
           });
           growing = true;
@@ -407,16 +411,30 @@ function closeHeadings(words: readonly Word[], edges: ReadonlySet<number>): Read
   return new Set(typed && placed ? untyped.map(({ word }) => word) : []);
 }
 
-/** "Twelve months endedTwelve months ended": two headings that touch where a column of figures ends. */
+/**
+ * "Twelve months endedTwelve months ended": two headings that touch where a column of figures
+ * ends. And "$1,300.00$1,158.00": amounts too wide for their columns.
+ */
 function withoutTouch(word: Word, edges: ReadonlySet<number>): Word[] {
-  const joint = word.joints.find(({ right }) => isEdge(right, edges));
-  if (joint === undefined) return [word];
-  const { at, right } = joint;
-  const [first, second] = [word.text.slice(0, at), word.text.slice(at)];
-  return [
-    { ...word, text: first, right, reach: right, joints: [] },
-    { ...word, text: second, left: right, spaces: 0, apart: true, joints: [] },
-  ];
+  const { text, letters } = word;
+  const joint = word.joints.find((at) => isEdge(letters[at - 1]?.right ?? 0, edges));
+  const seams = joint === undefined ? seamsOf(text) : [joint];
+  if (seams.length === 0) return [word];
+  return [0, ...seams].map((from, index) => {
+    const end = seams[index] ?? text.length;
+    const right = letters[end - 1]?.right ?? word.right;
+    return {
+      ...word,
+      text: text.slice(from, end),
+      left: letters[from]?.left ?? word.left,
+      right,
+      reach: end === text.length ? word.reach : right,
+      spaces: from === 0 ? word.spaces : 0,
+      apart: from === 0 ? word.apart : true,
+      letters: letters.slice(from, end),
+      joints: [],
+    };
+  });
 }
 
 const isEdge = (place: number, edges: ReadonlySet<number>): boolean =>
