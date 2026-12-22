@@ -932,6 +932,7 @@ const CAPITAL = {
     'partnership percentage',
     'partner percentage',
     'investor percentage',
+    'your percentage',
     'lp percentage',
     'partnership interest',
     'share of commitments',

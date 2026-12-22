@@ -689,6 +689,44 @@ describe('a statement whose lines name no time', () => {
     ]);
   });
 
+  it('is not sure of an amount that another line is exactly our share of', async () => {
+    const hidden = await told(
+      summary([
+        ['Net asset value', '$82,500,000'],
+        ['Ownership percentage', '4.00%'],
+        ['Worth of the holding', '$3,300,000'],
+      ]),
+    );
+    expect(hidden.figures.slice(1)).toEqual([
+      'ending_capital_balance ?= 82500000 USD, p1 "Net asset value $82,500,000". Another line, "Worth of the holding $3,300,000", is our share of it: it may be the amount of all investors.',
+      'investor_share_pct: none. The paper prints a share, "Ownership percentage 4.00%", beside balances that are taken as our own.',
+    ]);
+    const pledged = await told(
+      summary([
+        ['Total commitments', '$500,000,000'],
+        ['Pledge', '$20,000,000'],
+        ['Your net asset value', '$3,300,000'],
+        ['Ownership percentage', '4.00%'],
+      ]),
+    );
+    expect(pledged.figures.slice(1, 3)).toEqual([
+      'total_commitment ?= 500000000 USD, p1 "Total commitments $500,000,000". Another line, "Pledge $20,000,000", is our share of it: it may be the amount of all investors.',
+      'ending_capital_balance = 3300000 USD, p1 "Your net asset value $3,300,000"',
+    ]);
+  });
+
+  it('is not sure of a total balance beside our share', async () => {
+    const { figures } = await told(
+      summary([
+        ['Total net asset value', '$82,500,000'],
+        ['Ownership percentage', '4.00%'],
+      ]),
+    );
+    expect(figures.slice(1, 2)).toEqual([
+      'ending_capital_balance ?= 82500000 USD, p1 "Total net asset value $82,500,000". It is a total, and the paper gives our share, "Ownership percentage 4.00%": it may be the amount of all investors.',
+    ]);
+  });
+
   it('knows that paid-in capital is since inception by its name', async () => {
     const { figures } = await told(
       summary([

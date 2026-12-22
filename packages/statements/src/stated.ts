@@ -36,6 +36,8 @@ export interface Stated {
   stage: 'before' | 'after' | null;
   /** It stands in a sentence. */
   written: boolean;
+  /** Why it may not be ours, or not the amount. */
+  doubt?: string;
 }
 
 /** Over a list of names: what the money is for, where a list of investors has "Investor". */
@@ -152,6 +154,7 @@ export function ranked(
       // What says that it is ours is quoted before what only stands beside it.
       order: (one.written ? 2 : 0) + (owned && one.fact.scope !== 'ours' ? 1 : 0),
       adds: wholeUnits(one.fact)?.abs(),
+      doubt: one.doubt ?? null,
     }));
 }
 

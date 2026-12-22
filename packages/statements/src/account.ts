@@ -13,7 +13,15 @@ import { said } from './say.js';
 import type { Sheet } from './sheet.js';
 import { stripsOf } from './strips.js';
 import type { Strip } from './strips.js';
-import { withOwners } from './whose.js';
+import {
+  MAY_BE_ALL,
+  isFine,
+  isOurShare,
+  percentProofs,
+  strangersBeside,
+  totalBeside,
+  withOwners,
+} from './whose.js';
 
 const LINES = commitmentLines({
   commitment: 'total_commitment',
@@ -40,6 +48,7 @@ export function readAccount(
   readRecallable(strips, draft);
   readReturns(strips, draft);
   doubtSize(draft);
+  doubtShare(sheet, draft);
   return draft;
 }
 
@@ -92,6 +101,43 @@ function doubtSize(draft: Draft): void {
     doubt(draft, [key], `It is ${times} times the commitment, so one of the two may not be ours.`);
   }
 }
+
+/**
+ * An amount no word calls ours, on a paper that gives our share of the fund. It is not sure when a
+ * line of an unknown name is exactly that share of it, or when it calls itself a total.
+ */
+function doubtShare(sheet: Sheet, draft: Draft): void {
+  const { figures } = draft;
+  const shares = sheet.facts.filter(isOurShare);
+  const [share] = shares;
+  if (share === undefined || (figures.investor_share_pct?.value ?? null) !== null) return;
+  const proofs = percentProofs(shares.filter(isFine));
+  const factOf = (key: string): Fact | undefined => {
+    const { page = null, quote = null } = figures[key] ?? {};
+    return sheet.facts.find(
+      ({ scope, found }) => scope === null && found.page === page && found.quote === quote,
+    );
+  };
+  for (const key of ['total_commitment', ...OF_AN_ACCOUNT]) {
+    const fact = factOf(key);
+    const whole = fact?.value ? D(fact.value).abs() : null;
+    if (fact === undefined || whole === null || whole.isZero()) continue;
+    const part = strangersBeside(fact, sheet).find(({ value }) =>
+      proofs.some((proves) => proves(value, whole)),
+    );
+    if (part !== undefined)
+      doubt(
+        draft,
+        [key],
+        `Another line, "${part.found.quote}", is our share of it: ${MAY_BE_ALL}.`,
+      );
+  }
+  // "Total net asset value" of a summary. A total of our own classes has its parts beside it.
+  const closing = figures.beginning_capital_balance?.amount ? undefined : factOf(CLOSING);
+  if (closing?.label.total === true && sheet.parts.length === 0)
+    doubt(draft, [CLOSING], totalBeside(share));
+}
+const CLOSING = 'ending_capital_balance';
 
 /** What was paid out and may be called again, since inception where the paper says so. */
 function readRecallable(strips: readonly Strip[], draft: Draft): void {

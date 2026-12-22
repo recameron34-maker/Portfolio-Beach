@@ -109,6 +109,34 @@ describe('what a letter says in sentences', () => {
     ]);
   });
 
+  it('knows whose an amount is by the words behind it', async () => {
+    const call = await letter(
+      false,
+      'The General Partner hereby calls $400,000 of your commitment.',
+      'The Fund is drawing down $400,000 (4.00% of your commitment) for a new investment.',
+      'The Partnership is calling $400,000, representing 4.00% of your commitment.',
+      'We are calling $10,000,000 in the aggregate from all Limited Partners.',
+      'We hereby call $10,000,000, of which your share is $400,000.',
+    );
+    expect(call.says).toEqual([
+      'amount 400000 ours "The General Partner hereby calls $400,000 of your commitment"',
+      'amount 400000 ours "The Fund is drawing down $400,000 (4.00% of your commitment"',
+      'amount 400000 ours "The Partnership is calling $400,000, representing 4.00% of your commitment"',
+      'amount 10000000 fund "We are calling $10,000,000 in the aggregate from all Limited Partners"',
+      'amount 10000000 ? "We hereby call $10,000,000"',
+      'amount 400000 ours "of which your share is $400,000"',
+    ]);
+    const payment = await letter(
+      true,
+      'The Partnership will distribute $400,000 to you on July 15, 2026.',
+      'The Partnership will distribute $10,000,000 to you and the other partners.',
+    );
+    expect(payment.says).toEqual([
+      'amount 400000 ours "The Partnership will distribute $400,000 to you"',
+      'amount 10000000 fund "The Partnership will distribute $10,000,000"',
+    ]);
+  });
+
   it('reads a letter about a distribution', async () => {
     const { says, due } = await letter(
       true,
