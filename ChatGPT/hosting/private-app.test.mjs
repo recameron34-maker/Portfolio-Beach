@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHandler } from './routes.mjs';
 import { timeCode } from './team/auth.mjs';
 import { TeamBook } from './team/store.mjs';
+import { APP_POLICY } from '../../apps/site/src/private/portal-routes.ts';
 // The page's own half, as the browser runs it.
 import { PrivateServer, RefusedError, SignedOutError } from '../../apps/web/src/private/server.ts';
 
@@ -164,12 +165,16 @@ test('the full portal opens after sign-in, and its files and data stay behind it
   const page = await at.ask('GET', '/secret/team/app/', { cookie });
   assert.equal(page.status, 200);
   assert.equal(await page.text(), '<title>The app</title>');
-  assert.match(page.headers.get('content-security-policy'), /worker-src 'self'/);
-  assert.doesNotMatch(page.headers.get('content-security-policy'), /https?:/);
+  // The app's own policy and no other: a browser obeys two at once, and the one of the pages
+  // around the app allows neither the database (WebAssembly) nor a PDF.
+  assert.equal(page.headers.get('content-security-policy'), APP_POLICY);
+  assert.doesNotMatch(APP_POLICY, /https?:/);
   assert.equal(page.headers.get('cache-control'), 'private, no-store');
   assert.match(page.headers.get('x-robots-tag'), /noindex/);
   const script = await at.ask('GET', '/secret/team/app/assets/index-abcdefgh.js', { cookie });
   assert.equal(await script.text(), 'app()');
+  assert.equal(script.headers.get('content-security-policy'), APP_POLICY);
+  assert.equal(script.headers.get('cache-control'), 'private, max-age=31536000, immutable');
   assert.equal((await at.ask('GET', '/secret/team/app/other.js', { cookie })).status, 404);
 
   // Signing out ends it for the page, the files and the data at once.
