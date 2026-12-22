@@ -2734,7 +2734,7 @@ check(
   'value creation tab: the export follows the filter (the recorded file narrowed to the rows the view shows)',
   vcFilteredCsv.length === vcVehicleRows.length + 1 &&
     vcFilteredCsv[0] === vcCsv.split('\n')[0] &&
-    vcVehicleRows.every((p) => vcFilteredCsv.some((line) => line.endsWith(`,${p.id}`))) &&
+    vcVehicleRows.every((p) => vcFilteredCsv.some((line) => line.includes(`,${p.id},`))) &&
     vcFilteredCsv.slice(1).every((line) => vcCsv.split('\n').includes(line)) &&
     (await misses()).length === missesBeforeFilter,
   `${vcFilteredCsv.length - 1} lines`,

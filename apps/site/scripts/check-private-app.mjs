@@ -168,7 +168,11 @@ async function sit(office, size, cookie) {
   const open = new Set();
   page.on('request', (request) => open.add(request));
   page.on('requestfinished', (request) => open.delete(request));
-  page.on('pageerror', (error) => complaints.push(`an error: ${error.message}`));
+  const fits = [];
+  page.on('pageerror', (error) => {
+    if (error.message === STILL_FITTING) fits.push(error.message);
+    else complaints.push(`an error: ${error.message}`);
+  });
   // Only Firefox writes to the console that the page's policy stopped something it can go without.
   await page.addInitScript(() => {
     globalThis.addEventListener('securitypolicyviolation', ({ violatedDirective, blockedURI }) =>
@@ -188,10 +192,17 @@ async function sit(office, size, cookie) {
     if (response.status() >= 400)
       complaints.push(`${String(response.status())}: ${called(response.request())}`);
   });
-  const person = { page, complaints, open, context, main: page.getByRole('main') };
+  const person = { page, complaints, fits, open, context, main: page.getByRole('main') };
   people.push(person);
   return person;
 }
+/**
+ * What a browser says when a chart or a table fitted itself to its new width, which gave the page
+ * another height, so that it looks once more in the next frame. WebKit alone hands it over as an
+ * error. A page that says it again and again has two parts that keep changing each other's size.
+ */
+const STILL_FITTING = 'ResizeObserver loop completed with undelivered notifications.';
+const MOST_FITS = 5;
 const called = (request) => `${request.method()} ${request.url()}`;
 const NEVER_CAME = 'it was not there after a minute';
 
@@ -238,7 +249,7 @@ async function go(person, address) {
 
 /** Looks at the page that is open: what anyone at it would call broken goes among the faults. */
 async function look(person, where) {
-  const { page, complaints } = person;
+  const { page, complaints, fits } = person;
   await settled(person);
   const seen = await page.evaluate(() => {
     const root = globalThis.document.documentElement;
@@ -263,6 +274,8 @@ async function look(person, where) {
     };
   });
   const wrong = complaints.splice(0);
+  const fitted = fits.splice(0).length;
+  if (fitted > MOST_FITS) wrong.push(`its parts changed size ${String(fitted)} times over`);
   if (!seen.headed) wrong.push('it has no heading');
   if (seen.sideways > 0) wrong.push(`${String(seen.sideways)} px wider than the screen`);
   if (seen.unnamed > 0) wrong.push(`fields without a name: ${String(seen.unnamed)}`);

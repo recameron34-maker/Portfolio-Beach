@@ -1,3 +1,4 @@
+import '../../../apps/web/src/app/no-eval.ts';
 import { useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FluentProvider } from '@fluentui/react-components';
