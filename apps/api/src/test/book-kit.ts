@@ -41,14 +41,8 @@ interface GivenFile {
 const FIRST_ROW = 2;
 
 export const rowsReader: BookFileReader = {
-  grids: ({ bytes }) => [
-    {
-      name: 'rows',
-      rows: [[{ text: Buffer.from(bytes).toString('utf8'), kind: 'text', percent: false }]],
-    },
-  ],
-  read: ({ grids }): BookFileReading => {
-    const given = JSON.parse(grids[0]?.rows[0]?.[0]?.text ?? '{"rows":[]}') as GivenFile;
+  read: ({ bytes }): Promise<BookFileReading> => {
+    const given = JSON.parse(Buffer.from(bytes).toString('utf8')) as GivenFile;
     const next = new Map<string, number>();
     const rows = given.rows.map((row) => {
       const sheet = row.sheet ?? 'Sheet 1';
@@ -64,7 +58,7 @@ export const rowsReader: BookFileReader = {
       };
     });
     const names = [...new Set(rows.map((row) => row.sheet))];
-    return {
+    return Promise.resolve({
       rows,
       sheets: names.map((name): BookSheet => {
         const kind = rows.find((row) => row.sheet === name)?.kind ?? null;
@@ -87,7 +81,7 @@ export const rowsReader: BookFileReader = {
         };
       }),
       findings: given.findings ?? [],
-    };
+    });
   },
 };
 

@@ -24,6 +24,7 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
     roles: ['operations', 'deal_team'],
     auth: true,
     body: b.bookUploadBody(),
+    carriesFile: true,
     response: b.bookReading,
   },
   {
@@ -35,6 +36,7 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
     roles: ['operations'],
     auth: true,
     body: b.bookUploadBody(),
+    carriesFile: true,
     response: b.bookFile,
     responseStatus: 201,
   },

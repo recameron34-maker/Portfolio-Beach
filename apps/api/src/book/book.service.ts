@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
-import { canonicalJson } from '@pb/contracts';
+import { base64Chars, canonicalJson } from '@pb/contracts';
 import type {
   BookCommandBody,
   BookEntryBody,
@@ -26,6 +26,7 @@ import { ADAPTERS, BOOK_READER, DEFINITIONS } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
+import { documentSettingsOf } from '../documents/settings.js';
 import {
   NOT_FOUND,
   contentHashOf,
@@ -102,9 +103,9 @@ export class BookService {
     private readonly suggestions: SuggestionDerivationService,
   ) {}
 
-  /** The largest file one request may carry, as the body's schema takes it. */
+  /** The largest file one request may carry, as the body's schema takes it: that of a document. */
   maxFileBase64Chars(): number {
-    return this.settings().maxBase64Chars;
+    return base64Chars(documentSettingsOf(this.definitions).maxFileBytes);
   }
 
   private settings(): BookSettings {
@@ -128,15 +129,15 @@ export class BookService {
   /** The file as rows, each value checked again. A file that cannot be read is refused in a sentence. */
   private async readFile(body: BookUploadBody, bytes: Uint8Array, known: Known): Promise<ReadFile> {
     const { currency, maxRows } = this.settings();
+    const { maxPdfBytes, maxPages } = documentSettingsOf(this.definitions);
     try {
-      const grids = await this.reader.grids({ fileName: body.fileName, bytes });
-      const reading = this.reader.read({
+      const reading = await this.reader.read({
         fileName: body.fileName,
-        grids,
+        bytes,
         choices: body.choices,
         lists: known.lists,
         bookCurrency: currency,
-        limits: { maxRows },
+        limits: { maxRows, maxPdfBytes, maxPages },
       });
       const rows = reading.rows.map((row, i): RowInput => {
         const checked = checkValues(row.kind, row.values, known.lists, row.cells);

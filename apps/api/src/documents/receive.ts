@@ -34,9 +34,13 @@ const UTF_16 = [
 const startsWith = (bytes: Uint8Array, signature: readonly number[]): boolean =>
   signature.every((byte, at) => bytes[at] === byte);
 
+/** Whether a file is a PDF by what it holds. */
+export const looksLikePdf = (bytes: Uint8Array): boolean =>
+  Buffer.from(bytes.subarray(0, PDF_HEADER_WINDOW)).includes('%PDF-', 0, 'latin1');
+
 /** Whether the content is what the ending of the name says. */
 const isWhatItSays: Record<DocumentFileEnding, (bytes: Uint8Array) => boolean> = {
-  pdf: (bytes) => Buffer.from(bytes.subarray(0, PDF_HEADER_WINDOW)).includes('%PDF-', 0, 'latin1'),
+  pdf: looksLikePdf,
   xlsx: (bytes) => startsWith(bytes, ZIP),
   docx: (bytes) => startsWith(bytes, ZIP),
   pptx: (bytes) => startsWith(bytes, ZIP),

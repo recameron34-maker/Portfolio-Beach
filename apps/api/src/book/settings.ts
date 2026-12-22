@@ -5,8 +5,6 @@ export interface BookSettings {
   /** The one currency the book holds until a later slice: a row in another is a problem that says so. */
   currency: string;
   maxRows: number;
-  /** The largest file one request may carry, as base64 text. */
-  maxBase64Chars: number;
   /** How far a date may sit from a quarter end and still report for that quarter: the tolerance the pages use. */
   quarterTolerance: number;
   /** How many days apart two flows of one amount may be and still read like one flow with a slip in it. */
@@ -25,7 +23,6 @@ export function bookSettingsOf(definitions: BookDefinitions): BookSettings {
   return {
     currency,
     maxRows: configInteger(book.maxRowsPerFile, 'book.maxRowsPerFile'),
-    maxBase64Chars: configInteger(book.maxFileBase64Chars, 'book.maxFileBase64Chars'),
     sameFlowDays: configInteger(book.sameFlowDays, 'book.sameFlowDays'),
     quarterTolerance: configInteger(
       definitions.priorYearPeriodEndToleranceDays,
