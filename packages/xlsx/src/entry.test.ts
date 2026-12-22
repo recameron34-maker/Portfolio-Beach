@@ -45,6 +45,7 @@ describe('the main entry', () => {
       'parseCellReference',
       'readLayout',
       'readWorkbook',
+      'readWorkbookAndLayout',
       'resolvePartPath',
       'sheetNameProblem',
       'templateKey',

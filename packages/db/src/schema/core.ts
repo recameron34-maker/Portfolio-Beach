@@ -88,6 +88,19 @@ export const companyAlias = core.table('company_alias', {
   ...standardColumns,
 });
 
+/**
+ * Another name of a vehicle, a sponsor or a client (exactly one of the three, migration 0055);
+ * companies and funds keep their own tables. Matched exactly, never fuzzily.
+ */
+export const recordAlias = core.table('record_alias', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  vehicleId: uuid('vehicle_id'),
+  sponsorId: uuid('sponsor_id'),
+  clientId: uuid('client_id'),
+  alias: text('alias').notNull(),
+  ...standardColumns,
+});
+
 export const fundHolding = core.table('fund_holding', {
   id: uuid('id').primaryKey().defaultRandom(),
   sponsorFundId: uuid('sponsor_fund_id').notNull(),
@@ -115,6 +128,8 @@ export const investment = core.table('investment', {
   sponsorId: uuid('sponsor_id').notNull(),
   dealType: text('deal_type').notNull(),
   entryDate: date('entry_date').notNull(),
+  /** 'stated', or 'first_on_record' when no one gave the date (migration 0055). */
+  entryDateBasis: text('entry_date_basis').notNull().default('stated'),
   exitDate: date('exit_date'),
   isActive: boolean('is_active').notNull().default(true),
   currency: char('currency', { length: 3 }).notNull().default('USD'),
@@ -137,6 +152,8 @@ export const commitment = core.table('commitment', {
   amount: numeric('amount', { precision: 20, scale: 2 }).notNull(),
   currency: char('currency', { length: 3 }).notNull().default('USD'),
   commitmentDate: date('commitment_date').notNull(),
+  /** 'stated', or 'first_on_record' when no one gave the date (migration 0055). */
+  dateBasis: text('date_basis').notNull().default('stated'),
   sideLetterFlags: jsonb('side_letter_flags').notNull().default({}),
   /** The position that carries the mark of a pooled commitment (migration 0025); null when it has none. One commitment at most names a position. */
   positionId: uuid('position_id').unique(),

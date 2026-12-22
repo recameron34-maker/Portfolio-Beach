@@ -113,6 +113,42 @@ describe('synthetic generator', () => {
     expect(rows.length).toBeGreaterThan(2);
   });
 
+  it('leaves one position two quarters behind with the figures of its company, its marks on record (figures_behind)', () => {
+    const newest = (rows: readonly { investmentId: string; periodEnd: string }[], id: string) =>
+      rows
+        .filter((r) => r.investmentId === id)
+        .map((r) => r.periodEnd)
+        .sort()
+        .at(-1);
+    for (const d of [small, generateDataset({ profile: 'default', seed: 42 })]) {
+      const [behindId, ...others] = d.scenarios.figures_behind ?? [];
+      expect(others).toEqual([]);
+      const behind = d.investments.find((i) => i.id === behindId)!;
+      expect(behind.isActive).toBe(true);
+      const figures = [
+        ...d.quarterlyPerformance.filter((q) => !q.isEntrySnapshot),
+        ...d.creditPerformance,
+      ];
+      const marks = d.valuations.filter((v) => v.state === 'Locked');
+      // On Jun 30, 2025 the quarter that is due is March's (docs/04 M9), and its figures stop at
+      // December: late on the book's own as-of date. It had some before, so it is behind, not a
+      // position nothing was ever recorded for.
+      expect(newest(figures, behind.id)).toBe('2024-12-31');
+      expect(figures.filter((q) => q.investmentId === behind.id).length).toBeGreaterThan(2);
+      // Everybody else's are on record for March, to the few days a sponsor may close its books
+      // early, and so is every position's value, this one's included.
+      for (const i of d.investments.filter((x) => x.isActive)) {
+        if (i.id !== behind.id)
+          expect(newest(figures, i.id)! >= '2025-03-24', i.investmentNumber).toBe(true);
+        expect(newest(marks, i.id)! >= '2025-03-24', i.investmentNumber).toBe(true);
+      }
+      // June's value is missing for the position made for that, and for no other: it is late from
+      // the day June's quarter is due.
+      const noJune = d.investments.filter((i) => i.isActive && newest(marks, i.id)! < '2025-06-23');
+      expect(noJune.map((i) => i.id)).toEqual(d.scenarios.stale_valuation);
+    }
+  });
+
   it('loads into the database, resolves every link, and hides the walled deal from non-members', async () => {
     const handle = await createTestDb();
     try {

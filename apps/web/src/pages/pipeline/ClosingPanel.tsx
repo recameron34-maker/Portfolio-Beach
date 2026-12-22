@@ -1,7 +1,7 @@
 import { Fragment, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   Button,
   Dialog,
@@ -15,11 +15,10 @@ import {
   Input,
   Option,
 } from '@fluentui/react-components';
-import { uuid } from '@pb/contracts';
 import type { ClosingDetail, ClosingItem, ClosingItemCommandBody, LegalTerm } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { describeActionError } from '../../app/mutations.js';
-import { documentsOfInvestmentQuery, documentsQuery, taxonomyQuery } from '../../app/queries.js';
+import { taxonomyQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -52,6 +51,8 @@ import {
   useActionLog,
 } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { DocumentField } from '../documents/DocumentField.js';
+import type { ChosenDocument } from '../documents/DocumentField.js';
 import { AllocationLinesTable } from './AllocationLines.js';
 import {
   closingQuery,
@@ -164,10 +165,10 @@ function CloseDateDialog({
   );
 }
 
-/**
- * Marks an item received with its document: the position's documents when the closing already
- * names one, otherwise the hub's first page; an id can also be typed from the hub.
- */
+/** What every paper of a closing is filed as, when it is added here. */
+const CLOSING_PAPER = 'doc_type.closing_set';
+
+/** Marks an item received with the document that shows it. */
 function ReceiveDialog({
   item,
   investmentId,
@@ -179,17 +180,7 @@ function ReceiveDialog({
   onCancel: () => void;
   onSubmit: (documentId: string) => void;
 }): ReactNode {
-  const ofInvestment = useQuery({
-    ...documentsOfInvestmentQuery(investmentId ?? ''),
-    enabled: investmentId !== null,
-  });
-  const hub = useInfiniteQuery({ ...documentsQuery({}), enabled: investmentId === null });
-  const documents =
-    investmentId === null ? (hub.data?.pages[0]?.items ?? []) : (ofInvestment.data?.items ?? []);
-  const [documentId, setDocumentId] = useState('');
-  const id = documentId.trim();
-  const ok = uuid.safeParse(id).success;
-  const chosen = documents.find((d) => d.id === id);
+  const [document, setDocument] = useState<ChosenDocument | null>(null);
   const motion = dialogSurfaceMotion(useReducedMotion());
   return (
     <Dialog
@@ -204,58 +195,27 @@ function ReceiveDialog({
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            if (ok) onSubmit(id);
+            if (document !== null) onSubmit(document.id);
           }}
         >
           <DialogBody>
             <DialogTitle>Receive item</DialogTitle>
             <DialogContent className="pb-dialog-content">
               <p className="pb-meta">{item.label}</p>
-              <FluentField
+              <DocumentField
                 label="Document"
-                hint={
-                  documents.length === 0
-                    ? 'No documents listed; type the document id from the hub below.'
-                    : investmentId === null
-                      ? 'The hub, newest first.'
-                      : "The position's documents, newest first."
-                }
-              >
-                <Dropdown
-                  placeholder="Choose a document"
-                  value={chosen?.title ?? ''}
-                  selectedOptions={chosen === undefined ? [] : [chosen.id]}
-                  onOptionSelect={(_e, d) => setDocumentId(d.optionValue ?? '')}
-                >
-                  {documents.map((d) => (
-                    <Option key={d.id} value={d.id} text={d.title}>
-                      {d.title}
-                    </Option>
-                  ))}
-                </Dropdown>
-              </FluentField>
-              <FluentField
-                label="Document id"
                 required
-                {...(id !== '' && !ok
-                  ? {
-                      validationState: 'error' as const,
-                      validationMessage: 'That is not a document id from the document hub.',
-                    }
-                  : { hint: 'The hub document that evidences the item (visible to you).' })}
-              >
-                <Input
-                  className="pb-pipe-id"
-                  value={documentId}
-                  onChange={(_e, d) => setDocumentId(d.value)}
-                />
-              </FluentField>
+                value={document}
+                onChange={setDocument}
+                investmentId={investmentId}
+                fileType={CLOSING_PAPER}
+              />
             </DialogContent>
             <DialogActions>
               <Button appearance="secondary" onClick={onCancel}>
                 Cancel
               </Button>
-              <Button appearance="primary" type="submit" disabled={!ok}>
+              <Button appearance="primary" type="submit" disabled={document === null}>
                 Receive
               </Button>
             </DialogActions>
@@ -731,12 +691,10 @@ function LegalTermForm({
   const create = useCreateLegalTerm();
   const [termType, setTermType] = useState('');
   const [fields, setFields] = useState<TermField[]>([{ ...EMPTY_FIELD }]);
-  const [sourceDocumentId, setSourceDocumentId] = useState('');
+  const [source, setSource] = useState<ChosenDocument | null>(null);
   const types = termsOf(taxonomy.data, 'legal_term_type');
   const value = termValueOf(fields);
-  const sourceId = sourceDocumentId.trim();
-  const sourceOk = sourceId === '' || uuid.safeParse(sourceId).success;
-  const ready = termType !== '' && Object.keys(value).length > 0 && sourceOk;
+  const ready = termType !== '' && Object.keys(value).length > 0;
   const blocked = blockedTitle({
     allowed: mayUse(roles, PIPELINE_ROLES.legalTerm),
     roles: PIPELINE_ROLES.legalTerm,
@@ -749,14 +707,14 @@ function LegalTermForm({
     create.mutate(
       {
         id: closing.id,
-        body: { termType, value, ...(sourceId === '' ? {} : { sourceDocumentId: sourceId }) },
+        body: { termType, value, ...(source === null ? {} : { sourceDocumentId: source.id }) },
       },
       {
         onSuccess: () => {
           log.record('good', `Legal term added in draft: ${labelOf(termType)} ${resultSuffix()}`);
           setTermType('');
           setFields([{ ...EMPTY_FIELD }]);
-          setSourceDocumentId('');
+          setSource(null);
         },
         onError: (error) => log.record('bad', `Add legal term: ${describeActionError(error)}`),
       },
@@ -787,24 +745,13 @@ function LegalTermForm({
           ))}
         </Dropdown>
       </FluentField>
-      <FluentField
+      <DocumentField
         label="Source document (optional)"
-        {...(sourceOk
-          ? {
-              // The document page shows no id; its web address ends in it.
-              hint: "The id of the hub document the term is read from: the last part of its page's web address.",
-            }
-          : {
-              validationState: 'error' as const,
-              validationMessage: 'That is not a document id from the document hub.',
-            })}
-      >
-        <Input
-          className="pb-pipe-id"
-          value={sourceDocumentId}
-          onChange={(_e, d) => setSourceDocumentId(d.value)}
-        />
-      </FluentField>
+        hint="The document the term is read from."
+        value={source}
+        onChange={setSource}
+        investmentId={closing.investmentId}
+      />
       {fields.map((f, i) => (
         <Fragment key={i}>
           <Input

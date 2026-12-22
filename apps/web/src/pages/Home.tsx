@@ -11,10 +11,12 @@ import {
   watchlistQuery,
 } from '../app/queries.js';
 import { HorizontalBars, knownRuns, Sparkline } from '../components/charts/index.js';
+import { CoverageNote } from '../components/CoverageNote.js';
 import { NavTrendCard } from '../components/NavTrendCard.js';
 import { roleWords } from '../components/people.js';
 import { PreviewGuide } from '../components/PreviewGuide.js';
 import { UnavailableState } from '../components/UnavailableState.js';
+import { WatchLimits } from '../components/WatchLimits.js';
 import {
   Badge,
   Card,
@@ -37,12 +39,19 @@ import {
   plural,
 } from '../lib/format.js';
 import { irrFlagHint, watchFlagLabel } from '../lib/labels.js';
+import { leftOutNote, NAV_BASIS, POOLED_IRR_BASIS } from '../lib/value-words.js';
 import { usePreviewGuide } from '../lib/preview-guide.js';
 import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
 import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
+import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
+import { StartHere } from './book/StartHere.js';
 import { dataCheckRows } from './data-display.js';
 import { humanizeState, noticeTone } from '../lib/states.js';
 import { balanceTiles } from '../lib/tiles.js';
+import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../lib/watch-words.js';
+
+/** What gives Home something to show: with none of it the page leads with how to fill the portal. */
+const SHOWS_FROM = [...POSITIONS, 'notice'] as const;
 
 /** Rows the dashboard shows before pointing at the full list. */
 const ATTENTION_ROWS = 8;
@@ -61,48 +70,55 @@ function Tiles({ summary }: { summary: AnalyticsSummary }): ReactNode {
   // Seven cells: one row from about 1100px, four and three below that, two on a phone. Each hint
   // names the figure's basis; how the figure is worked out is under the pointer.
   return (
-    <div ref={balanceTiles} className="pb-tiles pb-home-figures" data-testid="home-tiles">
-      <StatTile label="Active positions" value={String(summary.activeInvestments)} />
-      <StatTile label="Invested capital" value={formatMoneyM(a.invested)} hint="Active positions" />
-      <StatTile
-        label="Current NAV"
-        value={formatMoneyM(a.nav)}
-        hint="Locked marks"
-        title="Latest Locked valuations"
-        figure={
-          navPoints.length >= 2 ? (
-            <Sparkline
-              values={navPoints}
-              label={`NAV trend over the last ${navPoints.length} quarters`}
-            />
-          ) : undefined
-        }
-      />
-      <StatTile
-        label="Gross MOIC"
-        value={formatMoic(a.grossMoic)}
-        hint="Pooled"
-        title="(distributions + NAV) / invested"
-      />
-      <StatTile
-        label="DPI"
-        value={formatMoic(a.dpi)}
-        hint="Pooled"
-        title="Distributions / invested"
-      />
-      <StatTile
-        label="TVPI"
-        value={formatMoic(a.tvpi)}
-        hint="Pooled"
-        title="Total value / invested"
-      />
-      <StatTile
-        label="Gross IRR"
-        value={irrDisplay(a)}
-        hint={irrFlagHint(a.irrFlag) ?? 'Pooled, XIRR'}
-        title="Pooled cash flows, XIRR"
-      />
-    </div>
+    <>
+      <div ref={balanceTiles} className="pb-tiles pb-home-figures" data-testid="home-tiles">
+        <StatTile label="Active positions" value={String(summary.activeInvestments)} />
+        <StatTile
+          label="Invested capital"
+          value={formatMoneyM(a.invested)}
+          hint="Active positions"
+        />
+        <StatTile
+          label="Current NAV"
+          value={formatMoneyM(a.nav)}
+          hint="Locked marks"
+          title={NAV_BASIS}
+          figure={
+            navPoints.length >= 2 ? (
+              <Sparkline
+                values={navPoints}
+                label={`NAV trend over the last ${navPoints.length} quarters`}
+              />
+            ) : undefined
+          }
+        />
+        <StatTile
+          label="Gross MOIC"
+          value={formatMoic(a.grossMoic)}
+          hint="Pooled"
+          title="(distributions + NAV) / invested"
+        />
+        <StatTile
+          label="DPI"
+          value={formatMoic(a.dpi)}
+          hint="Pooled"
+          title="Distributions / invested"
+        />
+        <StatTile
+          label="TVPI"
+          value={formatMoic(a.tvpi)}
+          hint="Pooled"
+          title="Total value / invested"
+        />
+        <StatTile
+          label="Gross IRR"
+          value={irrDisplay(a)}
+          hint={irrFlagHint(a.irrFlag) ?? 'Pooled, XIRR'}
+          title={POOLED_IRR_BASIS}
+        />
+      </div>
+      <CoverageNote metrics={a} />
+    </>
   );
 }
 
@@ -128,51 +144,77 @@ function AttentionRow({ item }: { item: WatchlistItem }): ReactNode {
   );
 }
 
-/** The watchlist's counts in one line of dots for the section's aside. */
-function AttentionCounts({ counts }: { counts: Watchlist['counts'] }): ReactNode {
+/**
+ * The watchlist's counts in one line of dots for the section's aside. A clean list has no zeros
+ * before its count: they would be read as something to look into. A position without figures is
+ * counted apart, for nobody knows whether it is clear.
+ */
+function AttentionCounts({ list }: { list: Watchlist }): ReactNode {
+  const { bad, watch, clear, unknown } = list.counts;
+  const flagged = list.items.length > 0;
   return (
     <span className="pb-count-dots">
-      <Badge tone={counts.bad > 0 ? 'bad' : 'neutral'}>
-        {counts.bad} {counts.bad === 1 ? 'needs' : 'need'} action
-      </Badge>
-      <Badge tone={counts.watch > 0 ? 'watch' : 'neutral'}>{counts.watch} watch</Badge>
-      <Badge tone="good">{counts.clear} clear</Badge>
+      {flagged ? (
+        <>
+          <Badge tone={bad > 0 ? 'bad' : 'neutral'}>
+            {bad} {bad === 1 ? 'needs' : 'need'} action
+          </Badge>
+          <Badge tone={watch > 0 ? 'watch' : 'neutral'}>{watch} watch</Badge>
+        </>
+      ) : null}
+      {flagged || clear > 0 ? (
+        <Badge tone={clear > 0 ? 'good' : 'neutral'}>
+          {flagged || unknown > 0 ? clear : plural(clear, 'position')} clear
+        </Badge>
+      ) : null}
+      {unknown > 0 ? <Badge>{unknown} without figures</Badge> : null}
     </span>
   );
 }
 
+/**
+ * The flagged positions, or that there are none: then how many were checked and against which
+ * limits, so a clean book is told from one nobody looked at.
+ */
 function AttentionBody({ data }: { data: Watchlist }): ReactNode {
   const shown = data.items.slice(0, ATTENTION_ROWS);
+  const checked = checkedCount(data);
+  const link = <Link to="/portfolio/watchlist">Open the watchlist</Link>;
+  if (shown.length === 0)
+    return (
+      <>
+        <EmptyState title={cleanTitle(data)} detail={cleanWords(data, true)} />
+        {checked === 0 ? null : <WatchLimits list={data} columns={1} />}
+        <p className="pb-meta">
+          {checked === 0 ? '' : `${WHERE_ON_RECORD} `}
+          {link} for everything that raises a flag
+          {data.counts.unknown === 0 ? '' : ' and the positions without figures'}.
+        </p>
+      </>
+    );
   return (
     <>
-      {shown.length === 0 ? (
-        <EmptyState
-          title="Nothing flagged"
-          detail="No active position breaches a monitoring threshold."
-        />
-      ) : (
-        <TableWrap label="Flagged positions">
-          <table className="pb-table" aria-label="Flagged positions">
-            <thead>
-              <tr>
-                <th>Company</th>
-                <th>Flags</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((item) => (
-                <AttentionRow key={item.investmentId} item={item} />
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
-      )}
+      <TableWrap label="Flagged positions">
+        <table className="pb-table" aria-label="Flagged positions">
+          <thead>
+            <tr>
+              <th>Company</th>
+              <th>Flags</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((item) => (
+              <AttentionRow key={item.investmentId} item={item} />
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
       <p className="pb-meta">
-        <Link to="/portfolio/watchlist">Open the watchlist</Link>
+        {data.items.length} of {plural(checked, 'position')} flagged as of {formatDate(data.asOf)}.{' '}
+        {link}
         {data.items.length > shown.length
-          ? ` for all ${data.items.length} flagged positions.`
-          : ' for the thresholds and every flag.'}{' '}
-        Flags as of {formatDate(data.asOf)}.
+          ? ` for all ${data.items.length} of them.`
+          : ' for the limits and every flag.'}
       </p>
     </>
   );
@@ -182,9 +224,7 @@ function AttentionCard(): ReactNode {
   const q = useQuery({ ...watchlistQuery, placeholderData: keepPreviousData });
   return (
     <Card testId="home-attention">
-      <SectionHeader
-        aside={q.data !== undefined ? <AttentionCounts counts={q.data.counts} /> : undefined}
-      >
+      <SectionHeader aside={q.data !== undefined ? <AttentionCounts list={q.data} /> : undefined}>
         Attention
       </SectionHeader>
       {q.isPending ? <RowsSkeleton rows={4} label="Loading the watchlist" /> : null}
@@ -290,6 +330,7 @@ function ChartsRow({ summary }: { summary: AnalyticsSummary }): ReactNode {
     display: formatMoneyM(b.nav),
   }));
   const largest = vehicles[0];
+  const leftOut = leftOutNote(summary.exposures.vehicle, false);
   // Each chart's title is its section's heading: no second heading over it.
   return (
     <div className="pb-two-col">
@@ -303,16 +344,23 @@ function ChartsRow({ summary }: { summary: AnalyticsSummary }): ReactNode {
             />
           </>
         ) : (
-          <HorizontalBars
-            title="Exposure by vehicle"
-            heading
-            subtitle="Locked marks only"
-            data={vehicles}
-            kind="money"
-            valueColumn="NAV"
-            summary={`NAV by vehicle across ${plural(vehicles.length, 'vehicle')}; the largest is ${largest.label} at ${largest.display}.`}
-            testId="home-exposure"
-          />
+          <>
+            <HorizontalBars
+              title="Exposure by vehicle"
+              heading
+              subtitle={NAV_BASIS}
+              data={vehicles}
+              kind="money"
+              valueColumn="NAV"
+              summary={`NAV by vehicle across ${plural(vehicles.length, 'vehicle')}; the largest is ${largest.label} at ${largest.display}.`}
+              testId="home-exposure"
+            />
+            {leftOut !== null ? (
+              <p className="pb-meta" data-testid="home-exposure-left-out">
+                {leftOut}
+              </p>
+            ) : null}
+          </>
         )}
       </Card>
       <NavTrendCard points={summary.navSeries} testId="home-nav-series" />
@@ -392,7 +440,7 @@ const START_HERE: readonly WorkLink[] = [
   {
     to: '/data/health',
     label: 'Data health',
-    what: 'Orphans, open exceptions and stale positions',
+    what: 'Orphans, open exceptions and late figures',
   },
   {
     to: '/data/dictionary',
@@ -413,17 +461,30 @@ function StartHereCard(): ReactNode {
 /**
  * The page a person opens every morning. It leads with the work of their role, then shows the
  * sections that role uses, in its order: pooled figures, what needs attention, capital activity,
- * exposure and trend, data health.
+ * exposure and trend, data health. A portal with nothing on record leads with how to fill it.
  */
 export function HomePage(): ReactNode {
   const me = useQuery(meQuery);
   const analytics = useQuery({ ...analyticsQuery, placeholderData: keepPreviousData });
   const guide = usePreviewGuide();
-  if (me.isPending || analytics.isPending) return <PageSkeleton tiles={7} rows={3} />;
   const summary = analytics.data;
+  const start = useNoneOnRecord(
+    SHOWS_FROM,
+    summary !== undefined && summary.activeInvestments + summary.realizedInvestments === 0,
+  );
+  if (me.isPending || analytics.isPending || start.isPending)
+    return <PageSkeleton tiles={7} rows={3} />;
   const name = me.data?.displayName;
-  const roles = me.data === undefined ? '' : roleWords(me.data.roles);
   const focus = focusOf(me.data?.roles);
+  // Whoever works every desk is of the team as a whole: a list of every role would say less.
+  const roles =
+    me.data === undefined
+      ? ''
+      : focus?.role === 'everyDesk'
+        ? focus.area.toLowerCase()
+        : roleWords(me.data.roles);
+  // With nothing on record there are no figures, and the way to fill the portal stands in their place.
+  const sections = (focus?.home ?? DEFAULT_HOME).filter((key) => !start.isNone || key === 'work');
   const section = (key: HomeSection): ReactNode => {
     switch (key) {
       case 'work':
@@ -452,7 +513,7 @@ export function HomePage(): ReactNode {
           <>
             {summary !== undefined ? `As of ${formatDate(summary.asOf)}. ` : ''}
             {name === undefined ? '' : `${name}${roles === '' ? '' : `, ${roles}`}. `}
-            Figures cover the positions visible to you.
+            {start.isNone ? null : 'Figures cover the positions visible to you.'}
           </>
         }
         actions={
@@ -468,7 +529,8 @@ export function HomePage(): ReactNode {
           ) : undefined
         }
       />
-      {homeRows(focus?.home ?? DEFAULT_HOME).map((row) =>
+      {start.isNone ? <StartHere /> : null}
+      {homeRows(sections).map((row) =>
         row.length === 2 ? (
           <div className="pb-two-col" key={row.join('+')}>
             {row.map(section)}

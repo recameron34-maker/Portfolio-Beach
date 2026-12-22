@@ -14,6 +14,11 @@ describe('labels', () => {
   it('names every watch flag and falls back to the code for an unknown one', () => {
     expect(watchFlagLabel('leverage_above_max')).toBe('Leverage above limit');
     expect(watchFlagLabel('no_locked_valuation')).toBe('No Locked valuation');
+    expect(watchFlagLabel('value_used_up')).toBe('No value left');
+    expect(watchFlagLabel('payments_missing')).toBe('Payments missing');
+    // A late value and late figures of a company are two things, each with a name of its own.
+    expect(watchFlagLabel('stale_valuation')).toBe('Stale valuation');
+    expect(watchFlagLabel('late_financials')).toBe('Quarterly figures late');
     expect(watchFlagLabel('something_new')).toBe('Something new');
   });
 
@@ -43,8 +48,9 @@ describe('labels', () => {
 
   it('says why a commitment shows no value, and nothing when it has one', () => {
     expect(noMarkTitle('no_position')).toBe('This commitment has no position yet.');
+    // A client's own commitment is no position of ours: its value is the one its statements state.
     expect(noMarkTitle('client_directed')).toBe(
-      'No mark is kept for a client-directed commitment yet.',
+      'No statement of this client-directed commitment gives a value yet.',
     );
     expect(noMarkTitle('no_locked_mark')).toBe('No Locked mark yet.');
     expect(noMarkTitle(null)).toBeNull();
@@ -53,9 +59,15 @@ describe('labels', () => {
   it('explains an IRR flag in plain words', () => {
     expect(irrFlagHint(null)).toBeUndefined();
     expect(irrFlagHint('short_period')).toBe(
-      'Not meaningful: held for less than the minimum period',
+      'Not meaningful: the cash flows cover less than the minimum period',
     );
     expect(irrFlagHint('no_root')).toBe('Not calculable: no rate fits the cash flows');
+    expect(irrFlagHint('payments_missing')).toBe(
+      'Not calculable: payments are missing from the record',
+    );
+    expect(irrFlagHint('undated_flows')).toBe(
+      'Not calculable: what was paid in is known only as a total, without dates',
+    );
     expect(irrFlagHint('other_flag')).toBe('Not calculable: other flag');
   });
 });

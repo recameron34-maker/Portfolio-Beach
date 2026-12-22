@@ -9,7 +9,6 @@ import { commitmentsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
-  Badge,
   Card,
   EmptyLine,
   EmptyState,
@@ -23,50 +22,15 @@ import {
   TabNav,
   Toolbar,
 } from '../../components/ui.js';
-import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
-import { noMarkTitle } from '../../lib/labels.js';
+import { formatDate, formatMoneyM, joinList, labelOf, MISSING, plural } from '../../lib/format.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
-import { distinctNames, isOverCalled, unfundedCaveats, unfundedChart } from './notices.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import { COMMITMENT_RETURNS, CommitmentFigures, CommitmentHeads } from './commitment-figures.js';
+import { distinctNames, unfundedCaveats, unfundedChart } from './notices.js';
 import './capital.css';
 import { balanceTiles } from '../../lib/tiles.js';
-
-/** Unfunded, with the over-called word on the figure's line when called beyond the commitment. */
-function UnfundedCell({ row }: { row: FundCommitmentRow }): ReactNode {
-  if (!isOverCalled(row)) return <NumCell>{formatMoneyM(row.unfunded)}</NumCell>;
-  return (
-    <td className="num">
-      <span className="pb-cap-overcalled" title="Called beyond the commitment amount">
-        <Badge tone="watch">Over-called</Badge>
-      </span>
-      {formatMoneyM(row.unfunded)}
-    </td>
-  );
-}
-
-/**
- * The value of a commitment: the latest Locked mark of its position, with the date the mark is
- * for under it. A commitment with no value shows the missing placeholder, never a zero, and says
- * why to a pointer and to a screen reader: it has no position, its position has no Locked mark,
- * or it is client-directed and no mark is kept for it.
- */
-function NavCell({ row }: { row: FundCommitmentRow }): ReactNode {
-  const why = row.nav === null ? (noMarkTitle(row.markReason) ?? 'No value on record.') : null;
-  if (why !== null)
-    return (
-      <td className="num is-missing">
-        <span title={why}>
-          <span aria-hidden="true">{MISSING}</span>
-          <span className="pb-visually-hidden">{why}</span>
-        </span>
-      </td>
-    );
-  return (
-    <td className="num">
-      {formatMoneyM(row.nav)}
-      <span className="pb-cell-sub">Locked {formatDate(row.navDate)}</span>
-    </td>
-  );
-}
 
 /**
  * What identifies a sponsor fund under its name: the sponsor, the vintage and the strategy. A
@@ -92,7 +56,10 @@ function UnfundedCard({ list, noted }: { list: CommitmentList; noted: number }):
   const caveats = unfundedCaveats(chart);
   // The note under the tiles names the commitments with no recorded cash flow: when they are the
   // ones the chart leaves out, the visible caveats do not say so again. The summary keeps it all.
-  const shown = chart.omitted === noted ? unfundedCaveats({ ...chart, omitted: 0 }) : caveats;
+  const shown =
+    chart.omitted + chart.missing === noted
+      ? unfundedCaveats({ ...chart, omitted: 0, missing: 0 })
+      : caveats;
   const largest = chart.bars[0];
   return (
     <Card testId="unfunded-card">
@@ -102,13 +69,13 @@ function UnfundedCard({ list, noted }: { list: CommitmentList; noted: number }):
       {largest === undefined ? (
         <EmptyLine
           title="No unfunded figures yet"
-          detail="Unfunded is known once a commitment has a recorded cash flow; none has one yet."
+          detail="Unfunded is known once a cash flow or a capital account statement of a commitment is on record; none is yet."
         />
       ) : (
         <>
           <HorizontalBars
             title="Unfunded by sponsor fund"
-            subtitle="Commitments with recorded cash flows"
+            subtitle="Commitments whose calls are on record or stated"
             data={chart.bars}
             kind="money"
             valueColumn="Unfunded"
@@ -131,8 +98,9 @@ function UnfundedCard({ list, noted }: { list: CommitmentList; noted: number }):
 
 /**
  * One row a commitment, folded to its figures: the sponsor fund with what identifies it under its
- * name, the vehicle with the client a separate account is for, then the figures, its NAV and the
- * date it was committed. The total row is the API's, and it totals no NAV.
+ * name, the vehicle with the client a separate account is for, then what was committed and when,
+ * what was called and came back, the value and the return. The total row is the API's, and it
+ * totals no NAV and no return.
  */
 function CommitmentsTable({
   rows,
@@ -151,13 +119,7 @@ function CommitmentsTable({
           <tr>
             <th>Sponsor fund</th>
             <th>Vehicle</th>
-            <th className="num">Committed</th>
-            <th className="num">Called</th>
-            <th className="num">Distributed</th>
-            <th className="num">Recallable</th>
-            <th className="num">Unfunded</th>
-            <th className="num">NAV</th>
-            <th>Committed on</th>
+            <CommitmentHeads />
           </tr>
         </thead>
         <tbody>
@@ -177,13 +139,7 @@ function CommitmentsTable({
                 {r.vehicleName}
                 {r.clientName === null ? null : <span className="pb-cell-sub">{r.clientName}</span>}
               </td>
-              <NumCell>{formatMoneyM(r.amount)}</NumCell>
-              <NumCell>{formatMoneyM(r.called)}</NumCell>
-              <NumCell>{formatMoneyM(r.distributed)}</NumCell>
-              <NumCell>{formatMoneyM(r.recallable)}</NumCell>
-              <UnfundedCell row={r} />
-              <NavCell row={r} />
-              <td className="pb-nowrap">{formatDate(r.commitmentDate)}</td>
+              <CommitmentFigures row={r} />
             </tr>
           ))}
         </tbody>
@@ -195,9 +151,9 @@ function CommitmentsTable({
               <NumCell>{formatMoneyM(t.amount)}</NumCell>
               <NumCell>{formatMoneyM(t.called)}</NumCell>
               <NumCell>{formatMoneyM(t.distributed)}</NumCell>
-              <td />
               <NumCell>{formatMoneyM(t.unfunded)}</NumCell>
-              {/* The API totals no NAV, and the page never sums money. */}
+              {/* The API totals no NAV and no return, and the page never works one out. */}
+              <td />
               <td />
               <td />
             </tr>
@@ -209,9 +165,34 @@ function CommitmentsTable({
 }
 
 /**
+ * The commitments whose calls are not known, in words: those with no cash flow yet, and those with
+ * payments missing from the record. They count in what was committed and in nothing else.
+ */
+function countOutside(rows: readonly FundCommitmentRow[]): { count: number; words: string } {
+  const outside = rows.filter(
+    (r) => r.called === null && r.distributed === null && r.unfunded === null,
+  );
+  const missing = outside.filter((r) => r.payments === 'missing').length;
+  const none = outside.length - missing;
+  const have = (n: number): string => (n === 1 ? 'has' : 'have');
+  const parts = [
+    ...(none === 0 ? [] : [{ n: none, what: 'no recorded cash flow' }]),
+    ...(missing === 0 ? [] : [{ n: missing, what: 'payments missing from the record' }]),
+  ];
+  return {
+    count: outside.length,
+    words: joinList(
+      parts.map(({ n, what }, i) =>
+        i === 0 ? `${plural(n, 'commitment')} ${have(n)} ${what}` : `${n} ${have(n)} ${what}`,
+      ),
+    ),
+  };
+}
+
+/**
  * Commitments and unfunded (docs/04 M17): what each vehicle committed to each sponsor fund, what
- * the approved cash flows say was called, distributed and recalled, and what stays unfunded.
- * Totals come from the API (docs/08); the page never sums money.
+ * the approved cash flows, or the totals of a statement, say was called, distributed and recalled,
+ * and what stays unfunded. Totals come from the API (docs/08); the page never sums money.
  */
 export function CommitmentsPage(): ReactNode {
   const [vehicle, setVehicle] = useState('');
@@ -220,6 +201,7 @@ export function CommitmentsPage(): ReactNode {
     placeholderData: keepPreviousData,
     retry: retryUnlessUnavailable,
   });
+  const log = useActionLog();
   if (q.isPending) return <PageSkeleton tiles={4} rows={8} />;
   if (q.isError) {
     return (
@@ -248,13 +230,36 @@ export function CommitmentsPage(): ReactNode {
     const known = list.items.filter((r) => r[field] !== null).length;
     return known === all ? hint : `${hint}, ${known} of ${plural(all, 'commitment')}`;
   };
-  const noFlow = list.items.filter(
-    (r) => r.called === null && r.distributed === null && r.unfunded === null,
-  ).length;
+  const left = countOutside(list.items);
+  const header = (
+    <>
+      <PageHeader
+        title="Commitments and unfunded"
+        meta={`As of ${formatDate(list.asOf)}`}
+        actions={
+          <RecordButton kind="commitment" label="Add commitment" primary onSaid={log.record} />
+        }
+      />
+      <TabNav label="Capital activity" items={CAPITAL_TABS} />
+      <RecordResult log={log} />
+    </>
+  );
+  if (all === 0)
+    return (
+      <>
+        {header}
+        <Card testId="commitments-card">
+          <EmptyState
+            title="No commitments to show"
+            detail="No commitment to a sponsor fund that you may see is on record."
+          />
+          <AddFilesLine />
+        </Card>
+      </>
+    );
   return (
     <>
-      <PageHeader title="Commitments and unfunded" meta={`As of ${formatDate(list.asOf)}`} />
-      <TabNav label="Capital activity" items={CAPITAL_TABS} />
+      {header}
       <div ref={balanceTiles} className="pb-tiles" data-testid="commitment-tiles">
         <StatTile
           label="Committed"
@@ -277,14 +282,13 @@ export function CommitmentsPage(): ReactNode {
           hint={basis('Committed less called, plus recallable', 'unfunded')}
         />
       </div>
-      {noFlow === 0 ? null : (
+      {left.count === 0 ? null : (
         <p className="pb-meta pb-tiles-note" data-testid="commitment-tiles-basis">
-          {plural(noFlow, 'commitment')} {noFlow === 1 ? 'has' : 'have'} no recorded cash flow:{' '}
-          {noFlow === 1 ? 'it counts' : 'they count'} in Committed, not in Called, Distributed or
-          Unfunded.
+          {left.words}: {left.count === 1 ? 'it counts' : 'they count'} in Committed, not in Called,
+          Distributed or Unfunded.
         </p>
       )}
-      <UnfundedCard list={list} noted={noFlow} />
+      <UnfundedCard list={list} noted={left.count} />
       <Card testId="commitments-card">
         <SectionHeader
           aside={
@@ -330,7 +334,7 @@ export function CommitmentsPage(): ReactNode {
         )}
         <p className="pb-meta" data-testid="commitments-note">
           Totals add the commitments whose figures are known; one with no recorded cash flow shows{' '}
-          {MISSING}. Figures use calculation rules version {list.calcVersion}.
+          {MISSING}. {COMMITMENT_RETURNS} Figures use calculation rules version {list.calcVersion}.
         </p>
       </Card>
     </>

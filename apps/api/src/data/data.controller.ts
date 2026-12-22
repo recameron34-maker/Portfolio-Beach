@@ -2,16 +2,18 @@ import { Controller, Get, Inject, Query, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import type { DataHealth } from '@pb/contracts';
-import { latestQuarterMarks } from '@pb/workflows';
+import { dueQuarter, latestQuarterMarks } from '@pb/workflows';
+import { figuresStanding, loadQuarterly } from '../analytics/analytics.service.js';
 import { CurrentPrincipal } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
 import { configInteger } from '../common/definitions.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
+import { asOfOrToday } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
-import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
+import { heldOn, loadInvestmentRows } from '../portfolio/loaders.js';
 
 interface Definitions {
-  watchlist?: { missingFinancialsDays?: number };
+  watchlist?: { missingFinancialsDays?: unknown };
   priorYearPeriodEndToleranceDays?: unknown;
 }
 
@@ -26,15 +28,18 @@ export class DataController {
 
   @Get('data-health')
   async health(
-    @Query('asOf') asOfQuery: string | undefined,
+    @Query() query: unknown,
     @CurrentPrincipal() principal: Principal,
     @Req() req: RequestWithPrincipal,
   ): Promise<DataHealth> {
-    const asOf =
-      asOfQuery !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(asOfQuery)
-        ? asOfQuery
-        : this.adapters.clock.today();
-    const staleAfterDays = this.definitions.watchlist?.missingFinancialsDays ?? 75;
+    const asOf = asOfOrToday(query, this.adapters.clock);
+    const financialsDue = dueQuarter(
+      asOf,
+      configInteger(
+        this.definitions.watchlist?.missingFinancialsDays,
+        'watchlist.missingFinancialsDays',
+      ),
+    );
     // The tolerance of every quarter match (docs/08 section 5), as the valuation board reads it.
     const tolerance = configInteger(
       this.definitions.priorYearPeriodEndToleranceDays,
@@ -52,20 +57,12 @@ export class DataController {
       const openExceptions = await one<number>(
         sql`select count(*)::int as n from ops.data_exception where state in ('open', 'acknowledged')`,
       );
-      const activeInvestments = await one<number>(
-        sql`select count(*)::int as n from core.investment where is_active`,
-      );
-      // A fund position has no quarterly figures of a company or a loan to go stale: what its
-      // manager reports is tracked on its own, so it is not counted here (decision 0027).
-      const staleInvestments = await one<number>(sql`
-        select count(*)::int as n from core.investment i
-        where i.is_active and i.deal_type <> ${FUND_COMMITMENT_DEAL_TYPE} and not exists (
-          select 1 from mon.quarterly_performance q where q.investment_id = i.id and not q.is_entry_snapshot
-            and q.status = 'record_status.approved' and q.period_end >= (${asOf}::date - make_interval(days => ${staleAfterDays}))
-        ) and not exists (
-          select 1 from mon.credit_performance c where c.investment_id = i.id and c.status = 'record_status.approved'
-            and c.period_end >= (${asOf}::date - make_interval(days => ${staleAfterDays}))
-        )`);
+      // The late ones of the watchlist, by its own rule, and those with no figures on record at all.
+      const held = await loadInvestmentRows(tx, { where: heldOn(asOf) });
+      const quarterly = await loadQuarterly(tx, held);
+      const staleInvestments = [...quarterly.values()].filter((input) =>
+        ['late', 'none_on_record'].includes(figuresStanding(input, asOf, financialsDue, tolerance)),
+      ).length;
       const gaps = await tx.execute<{ vehicleName: string; ownershipTotal: string }>(sql`
         select v.name as "vehicleName", coalesce(sum(l.ownership_pct), 0)::text as "ownershipTotal"
         from core.vehicle v left join core.lp_commitment l on l.vehicle_id = v.id
@@ -91,11 +88,11 @@ export class DataController {
         orphanInvestments,
         openExceptions,
         staleInvestments,
-        staleAfterDays,
+        financialsDue,
         vehiclesWithOwnershipGap: gaps.rows,
         latestValuationQuarter: marks.quarterEnd,
         lockedValuationsLatestQuarter: marks.locked,
-        activeInvestments,
+        activeInvestments: held.length,
       };
     });
   }

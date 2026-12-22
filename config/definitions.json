@@ -28,6 +28,7 @@
     "ebitdaYoYDeclinePct": 0.15,
     "markdownPct": 0.2,
     "missingFinancialsDays": 75,
+    "missingValuationDays": 75,
     "maturityWithinMonths": 12
   },
   "capitalActivity": {
@@ -130,7 +131,7 @@
     "weeklyMoversCount": 5,
     "capitalActivityWindowDays": 30,
     "pipelineActivityDays": 7,
-    "staleValuationFootnote": "Carried at the latest Locked valuation of {lockedPeriodEnd}; no Locked mark for {periodEnd}.",
+    "staleValuationFootnote": "Carried at the latest Locked valuation of {lockedPeriodEnd}, with the cash paid in and received since; no Locked mark for {periodEnd}.",
     "noValuationFootnote": "No Locked valuation on record; NAV is not calculable this quarter.",
     "packageQuarterChoices": 8,
     "fileMaxBytes": 5000000,
@@ -165,12 +166,19 @@
     "workbookMaxSheets": 16,
     "workbookMaxPartBytes": 16777216
   },
+  "book": {
+    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; how large a file may be is documents.maxFileBytes. sameFlowDays is how many days apart two cash flows of one position, type and amount may be and still be asked about, and how far each of the two dates of a notice may have moved: a ledger that comes back with a date put right would otherwise count the money twice.",
+    "currency": "USD",
+    "sameFlowDays": 7,
+    "maxRowsPerFile": 10000
+  },
   "documents": {
-    "_note": "Document hub (docs/04 M3, decision 0012). expectedDueDaysAfterQuarterEnd is when a quarter's report is due; lateAfterDays and missingAfterDays count from the due date and give the expected-document status (expected, received, late, missing), derived when read and never stored; searchPageSize is the hub's page; maxPdfBytes and maxPages are the limits the PDF reader works to on an indexed item.",
+    "_note": "Document hub (docs/04 M3, decision 0012). expectedDueDaysAfterQuarterEnd is when a quarter's report is due; lateAfterDays and missingAfterDays count from the due date and give the expected-document status (expected, received, late, missing), derived when read and never stored; searchPageSize is the hub's page; maxFileBytes is the largest file a person may add; maxPdfBytes and maxPages are the limits the PDF reader works to.",
     "expectedDueDaysAfterQuarterEnd": 45,
     "lateAfterDays": 15,
     "missingAfterDays": 75,
     "searchPageSize": 50,
+    "maxFileBytes": 20971520,
     "maxPdfBytes": 20971520,
     "maxPages": 200
   },

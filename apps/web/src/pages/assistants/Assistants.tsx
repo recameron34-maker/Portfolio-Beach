@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input, Label } from '@fluentui/react-components';
 import { ChevronRight16Regular, Send20Regular } from '@fluentui/react-icons';
+import { privateMode } from '../../app/env.js';
 import {
   analyticsQuery,
   capitalNoticesQuery,
@@ -33,20 +34,22 @@ interface Asked {
   typed: string | null;
 }
 
-/**
- * Under every answer: who answered, in the reader's words. It never names the configuration key
- * that picks the mock model; a page never names one (docs/06 section 6).
- */
-const MOCK_LINE =
-  'Answered by the mock assistant: built from the recorded figures by a fixed template, not by a model.';
+/** Under every answer: who answered, in the reader's words. */
+const TEMPLATE_LINE = 'Answered by a fixed template from the recorded figures, not by a model.';
 
 /** The off state in one line; the header's dot says Off, and the meta says no model is called. */
 const FLAG_OFF = 'Switched off. A platform admin turns it on under Admin, Flags.';
 
+/** The private portal has no information walls, so it does not offer to say who is behind one. */
+const OFFERED = privateMode ? QUESTIONS.filter((q) => q.id !== 'walls') : QUESTIONS;
+
 /**
- * Ask Portfolio Beach, honest by construction: eight fixed questions answered by templates in
+ * Ask Portfolio Beach, honest by construction: fixed questions answered by templates in
  * src/lib/assistant.ts from the figures the current user's own queries return (SEC-8.5), behind
  * the ai.assistant kill switch (SEC-8.10). Nothing here calls a model.
+ *
+ * The switch is there for the day a model answers. The private portal has none and no page to turn
+ * a switch on: its questions are always open, and an answer carries no "AI draft".
  */
 export function AssistantsPage(): ReactNode {
   const flags = useQuery(flagsQuery);
@@ -62,7 +65,8 @@ export function AssistantsPage(): ReactNode {
   if (flags.isPending) return <PageSkeleton rows={6} />;
   if (flags.isError)
     return <ErrorState title="Assistant unavailable" detail={flags.error.message} />;
-  const enabled = flags.data.flags.find((f) => f.key === 'ai.assistant')?.enabled ?? false;
+  const enabled =
+    privateMode || (flags.data.flags.find((f) => f.key === 'ai.assistant')?.enabled ?? false);
   const gathering = [analytics, watchlist, notices, weekly, walls].some((q) => q.isPending);
   const inputs: AssistantInputs = {
     analytics: analytics.data ?? null,
@@ -81,7 +85,7 @@ export function AssistantsPage(): ReactNode {
     e.preventDefault();
     const question = text.trim();
     if (question === '') return;
-    const match = matchQuestion(question);
+    const match = matchQuestion(question, OFFERED);
     if (match === null) {
       setAsked(null);
       setUnmatched(question);
@@ -94,8 +98,12 @@ export function AssistantsPage(): ReactNode {
     <>
       <PageHeader
         title="Ask Portfolio Beach"
-        meta="Answers are assembled from figures you can already see; nothing is sent to a model in the prototype."
-        actions={<Badge tone={enabled ? 'good' : 'watch'}>{enabled ? 'On' : 'Off'}</Badge>}
+        meta="Answers are assembled from figures you can already see; nothing is sent to a model."
+        actions={
+          privateMode ? undefined : (
+            <Badge tone={enabled ? 'good' : 'watch'}>{enabled ? 'On' : 'Off'}</Badge>
+          )
+        }
       />
       {enabled ? null : (
         <div className="pb-assistant-off">
@@ -105,10 +113,10 @@ export function AssistantsPage(): ReactNode {
       )}
       <div className="pb-assistant">
         <Card>
-          <SectionHeader aside={`${QUESTIONS.length} fixed questions`}>Questions</SectionHeader>
+          <SectionHeader aside={`${OFFERED.length} fixed questions`}>Questions</SectionHeader>
           {/* Readable while the assistant is off: marked unavailable, never greyed out of reach. */}
           <ul className="pb-questions" data-testid="assistant-questions" aria-label="Questions">
-            {QUESTIONS.map((q) => (
+            {OFFERED.map((q) => (
               <li key={q.id}>
                 <button
                   type="button"
@@ -151,14 +159,14 @@ export function AssistantsPage(): ReactNode {
           </p>
           {unmatched !== null ? (
             <p className="pb-notice pb-notice-bad" data-testid="assistant-unmatched">
-              No fixed question matches &quot;{unmatched}&quot;. The mock assistant answers only the
-              questions listed above.
+              No fixed question matches &quot;{unmatched}&quot;. Only the questions listed above
+              have an answer.
             </p>
           ) : null}
         </Card>
         {asked !== null ? (
           <Card testId="assistant-answer">
-            <SectionHeader aside={<AiDraftBadge />}>
+            <SectionHeader aside={privateMode ? undefined : <AiDraftBadge />}>
               {QUESTIONS.find((q) => q.id === asked.id)?.text ?? 'Answer'}
             </SectionHeader>
             {asked.typed !== null ? (
@@ -185,8 +193,8 @@ export function AssistantsPage(): ReactNode {
                 </ul>
               </>
             )}
-            <p className="pb-meta pb-mock-line" data-testid="assistant-mock-line">
-              {MOCK_LINE}
+            <p className="pb-meta pb-mock-line" data-testid="assistant-template-line">
+              {TEMPLATE_LINE}
             </p>
           </Card>
         ) : enabled ? (

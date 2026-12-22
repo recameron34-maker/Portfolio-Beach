@@ -25,6 +25,12 @@ export const fundPositionCount = sql<number>`(select count(*)::int from core.inv
 /** Active positions in the vehicle in the outer select. */
 export const vehicleActiveInvestments = sql<number>`(select count(*)::int from core.investment i where i.vehicle_id = ${OUTER_VEHICLE_ID} and i.is_active)`;
 
+/**
+ * Closings held by the vehicle in the outer select: the number on its own record, or the last one
+ * a client committed in, where the record says fewer. A reader without client data gets its own.
+ */
+export const vehicleClosingCount = sql<number>`greatest(closing_count, coalesce((select max(l.closing_number) from core.lp_commitment l where l.vehicle_id = ${OUTER_VEHICLE_ID}), 0))`;
+
 /** LP commitments to the vehicle in the outer select; none visible yields null, never 0. */
 export const vehicleLpCommitmentTotal = sql<
   string | null

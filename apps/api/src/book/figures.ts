@@ -1,0 +1,288 @@
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
+import type { BookKind } from '@pb/contracts';
+import { asSystemActor, schema } from '@pb/db';
+import type { Tx } from '@pb/db';
+import type {
+  FlowOnRecord,
+  Holder,
+  NoticeOnRecord,
+  QuarterOnRecord,
+  StatementOnRecord,
+  ValueOnRecord,
+} from './model.js';
+import { FIGURE_KINDS, positionOf } from './model.js';
+import type { RowInput } from './plan.js';
+import { plain } from './record.js';
+
+/*
+ * The figures on record of the positions a file is about: flows, statements, values, quarters and
+ * notices, read once for the whole file and only for what its kinds are compared with. As the
+ * system actor, like the record itself (record.ts).
+ */
+
+export interface FiguresOnRecord {
+  /** Approved flows by the id of the investment or commitment that holds them. */
+  flows: ReadonlyMap<string, readonly FlowOnRecord[]>;
+  /** Those that somebody took out of the record. */
+  takenOut: ReadonlyMap<string, readonly FlowOnRecord[]>;
+  /** Approved statements, by holder. */
+  statements: ReadonlyMap<string, readonly StatementOnRecord[]>;
+  /** Every version of every value, by investment, oldest version first. */
+  values: ReadonlyMap<string, readonly ValueOnRecord[]>;
+  quarters: ReadonlyMap<string, readonly QuarterOnRecord[]>;
+  notices: ReadonlyMap<string, readonly NoticeOnRecord[]>;
+}
+
+export const NO_FIGURES: FiguresOnRecord = {
+  flows: new Map(),
+  takenOut: new Map(),
+  statements: new Map(),
+  values: new Map(),
+  quarters: new Map(),
+  notices: new Map(),
+};
+
+const APPROVED = 'record_status.approved';
+const TAKEN_OUT = 'record_status.superseded';
+
+function grouped<R, T>(
+  rows: readonly R[],
+  keyOf: (row: R) => string | null,
+  of: (row: R) => T,
+): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    if (key === null) continue;
+    const list = out.get(key);
+    if (list === undefined) out.set(key, [of(row)]);
+    else list.push(of(row));
+  }
+  return out;
+}
+
+/** The kinds that are compared with each sort of figure. */
+const COMPARED: Readonly<Record<Exclude<keyof FiguresOnRecord, 'takenOut'>, readonly BookKind[]>> =
+  {
+    flows: ['cash_flow'],
+    // A flow that is corrected may have been the first date known, and then the next one is.
+    statements: ['holding', 'commitment', 'statement', 'cash_flow'],
+    values: ['holding', 'commitment', 'mark', 'statement', 'cash_flow'],
+    quarters: ['quarter'],
+    notices: ['notice'],
+  };
+
+/**
+ * Where each figure that a form changes stands: the id of its investment or commitment, by the
+ * figure's own id. The figure itself is read with every other one of that position.
+ */
+export async function loadFigureHolders(
+  tx: Tx,
+  rows: readonly RowInput[],
+  clientIds: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const holders = new Map<string, string>();
+  const forms = rows.flatMap(({ kind, recordId = null }) =>
+    recordId !== null && FIGURE_KINDS.has(kind) ? [{ kind, recordId }] : [],
+  );
+  if (forms.length === 0) return holders;
+  await asSystemActor(
+    tx,
+    async (stx) => {
+      for (const { kind, recordId } of forms) {
+        const holder = await holderIn(stx, kind, recordId);
+        if (holder !== null) holders.set(recordId, holder);
+      }
+    },
+    { clientIds },
+  );
+  return holders;
+}
+
+async function holderIn(tx: Tx, kind: BookKind, id: string): Promise<string | null> {
+  if (kind === 'mark' || kind === 'quarter') {
+    const t = kind === 'mark' ? schema.valuation : schema.quarterlyPerformance;
+    const [found] = await tx.select({ id: t.investmentId }).from(t).where(eq(t.id, id));
+    return found?.id ?? null;
+  }
+  const t =
+    kind === 'cash_flow'
+      ? schema.cashFlow
+      : kind === 'statement'
+        ? schema.positionStatement
+        : schema.capitalNotice;
+  const [found] = await tx
+    .select({ investmentId: t.investmentId, commitmentId: t.commitmentId })
+    .from(t)
+    .where(eq(t.id, id));
+  return found?.commitmentId ?? found?.investmentId ?? null;
+}
+
+export function loadFigures(
+  tx: Tx,
+  kinds: ReadonlySet<BookKind>,
+  holders: ReadonlySet<Holder>,
+  clientIds: readonly string[],
+): Promise<FiguresOnRecord> {
+  const wanted = (what: keyof typeof COMPARED): boolean =>
+    COMPARED[what].some((kind) => kinds.has(kind));
+  const investments = new Set<string>();
+  const commitments = new Set<string>();
+  for (const holder of holders) {
+    const position = positionOf(holder);
+    if (position?.onRecord === true) investments.add(position.id);
+    if (holder.kind === 'commitment' && holder.onRecord) commitments.add(holder.id);
+  }
+  /** Rows of a table that belongs to an investment or a commitment. Null when none can. */
+  const ofHolders = (investment: PgColumn, commitment: PgColumn): SQL | undefined | null => {
+    const either: SQL[] = [];
+    if (investments.size > 0) either.push(inArray(investment, [...investments]));
+    if (commitments.size > 0) either.push(inArray(commitment, [...commitments]));
+    return either.length === 0 ? null : or(...either);
+  };
+  return asSystemActor(
+    tx,
+    async (stx) => {
+      const figures = { ...NO_FIGURES };
+      const f = schema.cashFlow;
+      const flowsOf = wanted('flows') ? ofHolders(f.investmentId, f.commitmentId) : null;
+      if (flowsOf !== null) {
+        const flows = await stx
+          .select({
+            id: f.id,
+            investmentId: f.investmentId,
+            commitmentId: f.commitmentId,
+            date: f.flowDate,
+            type: f.flowType,
+            amount: f.amount,
+            noticeId: f.sourceNoticeId,
+            status: f.status,
+          })
+          .from(f)
+          .where(and(inArray(f.status, [APPROVED, TAKEN_OUT]), flowsOf))
+          .orderBy(asc(f.flowDate), asc(f.id));
+        const those = (status: string): Map<string, FlowOnRecord[]> =>
+          grouped(
+            flows.filter((r) => r.status === status),
+            (r) => r.commitmentId ?? r.investmentId,
+            ({ id, date, type, amount, noticeId }) => ({ id, date, type, amount, noticeId }),
+          );
+        figures.flows = those(APPROVED);
+        figures.takenOut = those(TAKEN_OUT);
+      }
+      const s = schema.positionStatement;
+      const statementsOf = wanted('statements') ? ofHolders(s.investmentId, s.commitmentId) : null;
+      if (statementsOf !== null)
+        figures.statements = grouped(
+          await stx
+            .select()
+            .from(s)
+            .where(and(eq(s.status, APPROVED), statementsOf))
+            .orderBy(asc(s.asOf), asc(s.id)),
+          (r) => r.commitmentId ?? r.investmentId,
+          (r): StatementOnRecord => ({
+            id: r.id,
+            kind: r.sourceKind === 'schedule' ? 'schedule' : 'capital_account',
+            asOf: r.asOf,
+            figures: {
+              periodStart: r.periodStart,
+              note: r.note,
+              committed: r.committed,
+              cost: r.cost,
+              paidIn: r.paidIn,
+              distributions: r.distributions,
+              recallable: r.recallable,
+              unfunded: r.unfunded,
+              opening: r.opening,
+              contributionsInPeriod: r.contributionsInPeriod,
+              distributionsInPeriod: r.distributionsInPeriod,
+              feesInPeriod: r.feesInPeriod,
+              gainInPeriod: r.gainInPeriod,
+              value: r.value,
+              ownership: plain(r.ownership),
+              statedMultiple: plain(r.statedMultiple),
+              statedIrr: plain(r.statedIrr),
+            },
+          }),
+        );
+      if (investments.size > 0 && wanted('values')) {
+        const v = schema.valuation;
+        figures.values = grouped(
+          await stx
+            .select({
+              id: v.id,
+              investmentId: v.investmentId,
+              asOf: v.periodEnd,
+              value: v.fairValue,
+              version: v.version,
+              method: v.method,
+              state: v.state,
+              note: sql<string | null>`${v.inputs} ->> 'note'`,
+            })
+            .from(v)
+            .where(inArray(v.investmentId, [...investments]))
+            .orderBy(asc(v.periodEnd), asc(v.version)),
+          (r) => r.investmentId,
+          ({ investmentId: _investmentId, ...value }) => value,
+        );
+      }
+      if (investments.size > 0 && wanted('quarters')) {
+        const q = schema.quarterlyPerformance;
+        figures.quarters = grouped(
+          await stx
+            .select({
+              id: q.id,
+              investmentId: q.investmentId,
+              periodEnd: q.periodEnd,
+              revenueLtm: q.revenueLtm,
+              ebitdaLtm: q.ebitdaLtm,
+              ev: q.ev,
+              netDebt: q.netDebt,
+              cash: q.cash,
+              totalEquity: q.totalEquity,
+              commentary: q.commentary,
+              status: q.status,
+              isEntrySnapshot: q.isEntrySnapshot,
+            })
+            .from(q)
+            .where(inArray(q.investmentId, [...investments]))
+            .orderBy(asc(q.periodEnd)),
+          (r) => r.investmentId,
+          ({ id, investmentId: _of, periodEnd, status, isEntrySnapshot, ...figures }) => ({
+            id,
+            periodEnd,
+            status,
+            isEntrySnapshot,
+            figures,
+          }),
+        );
+      }
+      const n = schema.capitalNotice;
+      const noticesOf = wanted('notices') ? ofHolders(n.investmentId, n.commitmentId) : null;
+      if (noticesOf !== null)
+        figures.notices = grouped(
+          await stx
+            .select({
+              id: n.id,
+              investmentId: n.investmentId,
+              commitmentId: n.commitmentId,
+              noticeType: n.noticeType,
+              issueDate: n.issueDate,
+              dueDate: n.dueDate,
+              amount: n.amount,
+              state: n.state,
+              inParts: sql<boolean>`${n.split} <> '{}'::jsonb`,
+            })
+            .from(n)
+            .where(noticesOf)
+            .orderBy(asc(n.issueDate), asc(n.id)),
+          (r) => r.commitmentId ?? r.investmentId,
+          ({ investmentId: _investment, commitmentId: _commitment, ...on }) => on,
+        );
+      return figures;
+    },
+    { clientIds },
+  );
+}

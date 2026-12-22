@@ -6,9 +6,10 @@ import {
   CALC_VERSION,
   addDays,
   daysBetween,
-  valueChange,
+  latestLocked,
   latestQuarterEndOnOrBefore,
   lockedNear,
+  valueChange,
 } from '@pb/calc';
 import {
   canonicalJson,
@@ -72,8 +73,14 @@ import {
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import { NOT_VISIBLE, instantOf, loadOpportunities, stageOf } from '../pipeline/rows.js';
-import { heldOn, loadInvestmentRows, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
-import { latestLockedValuation, pooledPositionMetrics, str } from '../portfolio/metrics.js';
+import {
+  figuresInput,
+  heldOn,
+  loadInvestmentRows,
+  loadInvestmentsWithMetrics,
+} from '../portfolio/loaders.js';
+import type { LoadedPosition } from '../portfolio/loaders.js';
+import { pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import { compareDecimalDesc, compareText } from '../common/order.js';
 import { fmtMoneyM, fmtMoic, fmtPct, fmtSignedPct, plural, joinList } from '../common/format.js';
 import { weeklyIssueNotes } from '../disclosures/library.js';
@@ -93,7 +100,7 @@ interface Definitions {
   [key: string]: unknown;
 }
 
-type Position = Awaited<ReturnType<typeof loadInvestmentsWithMetrics>>[number];
+type Position = LoadedPosition;
 type Mover = WeeklyReport['movers'][number];
 type Stale = WeeklyReport['staleValuations'][number];
 type VehicleRow = WeeklyReport['byVehicle'][number];
@@ -113,14 +120,114 @@ function liveStageAging(value: unknown): Record<string, number> {
 }
 
 const IRR_FLAG_LABEL: Record<NonNullable<PooledMetrics['irrFlag']>, string> = {
-  short_period: 'held under one year',
+  short_period: 'cash flows over less than one year',
   multiple_irr: 'more than one IRR root',
   no_root: 'no IRR root',
   same_sign: 'cash flows of one sign only',
   insufficient_flows: 'too few cash flows',
   no_convergence: 'IRR did not converge',
   no_valuation: 'a position still held has no Locked valuation',
+  payments_missing: 'a payment into a position is not on record',
+  undated_flows: 'payments are known only as totals, without their dates',
 };
+
+/** Money as the report's cells show it, or null when they would show it as nothing. */
+const shownMoney = (value: string): string | null =>
+  fmtMoneyM(value) === fmtMoneyM('0') ? null : fmtMoneyM(value);
+
+/**
+ * The report's footnotes on the values that cash has moved since they were reported, and on the
+ * date its IRRs run to (docs/08 section 2, "Value on a date"), so a reader who holds a line
+ * against the manager's last report sees why the two differ.
+ */
+function valueNotes(positions: readonly Position[], asOf: string): string[] {
+  const notes = positions.flatMap(({ row, summary }) => {
+    const { reported } = summary;
+    if (reported === null) return [];
+    const name = `${row.investmentNumber} ${row.companyName}`;
+    const mark = `Locked valuation of ${fmtMoneyM(reported.amount)} for ${fmtDate(reported.date)}`;
+    const paidIn = shownMoney(reported.paidInSince);
+    const received = shownMoney(reported.receivedSince);
+    if (reported.usedUp)
+      return [
+        `${name}: ${fmtMoneyM(reported.receivedSince)} was received since the ${mark}, more than it holds, so NAV is zero.`,
+      ];
+    const moved = [
+      ...(paidIn === null ? [] : [`${paidIn} paid in`]),
+      ...(received === null ? [] : [`${received} received`]),
+    ];
+    return moved.length === 0
+      ? []
+      : [`${name}: NAV is the ${mark}, with ${joinList(moved)} since.`];
+  });
+  // Said of a rate the report shows, so not where payments are known only as totals. The rate of
+  // a position the cash used up counts that cash alone, so it runs to no valuation.
+  if (
+    positions.some(
+      ({ summary: { grossIrr, reported } }) =>
+        grossIrr !== null && reported !== null && !reported.usedUp && reported.countedFrom < asOf,
+    )
+  )
+    notes.push(
+      `An IRR runs to the date of the latest Locked valuation behind it, not to ${fmtDate(asOf)}.`,
+    );
+  return notes;
+}
+
+/**
+ * The report's footnotes on payments that are not all on record (docs/08 section 18): whose
+ * figures are totals somebody states, whose are not known, and, where one of them leaves the
+ * portfolio's own figure open, what the rest of the portfolio comes to.
+ */
+function paymentNotes(
+  positions: readonly Position[],
+  coverage: PooledMetrics['coverage'],
+): string[] {
+  const numbers = (which: (figures: Position['summary']) => boolean): string[] =>
+    positions.filter((p) => which(p.summary)).map((p) => p.row.investmentNumber);
+  const notes: string[] = [];
+  const stated = numbers((m) => m.payments === 'stated' && m.distributions !== null);
+  if (stated.length > 0)
+    notes.push(
+      `Invested and distributions of ${joinList(stated)} are the totals of the latest schedule or capital account statement, with the payments recorded since.`,
+    );
+  // A schedule that names a cost alone says nothing of what came back.
+  const costAlone = numbers((m) => m.payments === 'stated' && m.distributions === null);
+  if (costAlone.length > 0) {
+    const [is, it, its] = costAlone.length === 1 ? ['is', 'it', 'its'] : ['are', 'them', 'their'];
+    notes.push(
+      `What was invested in ${joinList(costAlone)} ${is} the total of the latest schedule or capital account statement, with the payments recorded since. What was received from ${it} is not on record, so ${its} distributions and ${its} gross MOIC are not calculable this quarter.`,
+    );
+  }
+  const missing = numbers((m) => m.payments === 'missing');
+  if (missing.length > 0) {
+    const [it, its] = missing.length === 1 ? ['it', 'its'] : ['them', 'their'];
+    notes.push(
+      `A payment into ${joinList(missing)} is not on record, so what was invested in ${it}, ${its} distributions and ${its} gross MOIC are not calculable this quarter.`,
+    );
+  }
+  const rest = coverage?.multiplesOver ?? null;
+  if (rest !== null) {
+    const without = numbers(
+      (m) => m.nav === null || m.invested === null || m.distributions === null,
+    );
+    const shown = [
+      ...(rest.invested === null ? [] : [`${fmtMoneyM(rest.invested)} invested`]),
+      ...(rest.distributions === null ? [] : [`${fmtMoneyM(rest.distributions)} distributed`]),
+      ...(rest.nav === null ? [] : [`NAV of ${fmtMoneyM(rest.nav)}`]),
+      ...(rest.grossMoic === null ? [] : [`a gross MOIC of ${fmtMoic(rest.grossMoic)}`]),
+    ];
+    notes.push(
+      `Without ${joinList(without)} the portfolio is ${plural(rest.count, 'position')} with ${joinList(shown)}.`,
+    );
+  }
+  const rate = coverage?.irrOver ?? null;
+  if (rate !== null && rate.grossIrr !== null && rate.irrFlag === null)
+    notes.push(
+      `The gross IRR of the ${plural(rate.count, 'position')} with a Locked valuation and every payment on record is ${fmtPct(rate.grossIrr)}.`,
+    );
+  return notes;
+}
 
 const issue = schema.weeklyIssue;
 const file = schema.reportFile;
@@ -240,12 +347,11 @@ export class ReportsService {
     const priorPeriodEnd = latestQuarterEndOnOrBefore(addDays(periodEnd, -1));
     {
       const positions = await loadInvestmentsWithMetrics(tx, asOf, heldOn(asOf));
-      const asInputs = (set: readonly Position[]): Parameters<typeof pooledPositionMetrics>[0] =>
-        set.map((p) => ({ flows: p.flows, valuations: p.valuations, isActive: p.row.isActive }));
-      const pooled = pooledPositionMetrics(asInputs(positions), asOf);
+      // An issue keeps the summary as it is, so what it leaves open is said in the footnotes.
+      const { coverage, ...pooled } = pooledPositionMetrics(positions.map(figuresInput), asOf);
       const summary = { ...pooled, activeInvestments: positions.length };
 
-      const byVehicle = await this.vehicleRows(tx, positions, asOf, asInputs);
+      const byVehicle = await this.vehicleRows(tx, positions, asOf);
       const movers = this.movers(
         positions,
         asOf,
@@ -312,6 +418,7 @@ export class ReportsService {
           word: shortPeriodAs,
         }),
       );
+      footnotes.push(...paymentNotes(positions, coverage), ...valueNotes(positions, asOf));
       footnotes.push('Figures are gross, before fees and carry.');
 
       return {
@@ -792,7 +899,6 @@ export class ReportsService {
     tx: Tx,
     positions: readonly Position[],
     asOf: string,
-    asInputs: (set: readonly Position[]) => Parameters<typeof pooledPositionMetrics>[0],
   ): Promise<VehicleRow[]> {
     const groups = new Map<string, Position[]>();
     for (const p of positions) {
@@ -813,7 +919,7 @@ export class ReportsService {
     for (const v of vehicles) {
       const set = groups.get(v.id);
       if (set === undefined) continue;
-      const m = pooledPositionMetrics(asInputs(set), asOf);
+      const m = pooledPositionMetrics(set.map(figuresInput), asOf);
       rows.push({
         vehicleId: v.id,
         vehicleName: v.name,
@@ -943,7 +1049,7 @@ export class ReportsService {
   ): Stale[] {
     const out: Stale[] = [];
     for (const p of positions) {
-      const latest = latestLockedValuation(p.valuations, asOf);
+      const latest = latestLocked(p.valuations, asOf);
       if (latest !== null && daysBetween(latest.periodEnd, periodEnd) <= tolerance) continue;
       out.push({
         investmentId: p.row.id,
@@ -1000,7 +1106,9 @@ export class ReportsService {
     const first = [`${opening}${figures}${moic}`];
     if (s.distributions !== null)
       first.push(`Distributions to date total ${fmtMoneyM(s.distributions)}.`);
-    if (s.grossIrr !== null) first.push(`The pooled gross IRR is ${fmtPct(s.grossIrr)}.`);
+    // A flagged rate reads as a word in the tile, with its reason in a footnote: never a figure here.
+    if (s.grossIrr !== null && s.irrFlag === null)
+      first.push(`The pooled gross IRR is ${fmtPct(s.grossIrr)}.`);
 
     const vehicles =
       input.byVehicle.length === 0

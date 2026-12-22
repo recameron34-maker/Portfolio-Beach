@@ -1,0 +1,546 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { BookKind, BookRecord } from '@pb/contracts';
+import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
+import type { BookField } from '@pb/validation';
+import { setCredential } from '../../app/session.js';
+import { mockBookApi } from '../../test/book-api.js';
+import type { BookApi } from '../../test/book-api.js';
+import { sentPosts } from '../../test/fixtures-valuations.js';
+import { renderWithQuery } from '../../test/render.js';
+import { fieldsNeeded, fieldsShown } from './record-entry.js';
+import { RecordButton } from './RecordButton.js';
+import { RecordPanel } from './RecordPanel.js';
+
+let api: BookApi;
+const onSaid = vi.fn<(tone: 'good' | 'bad', words: string) => void>();
+const onClosed = vi.fn();
+
+type Given = Omit<Parameters<typeof RecordPanel>[0], 'onSaid' | 'onClosed'>;
+
+/** Opens the panel, and waits until the form has the focus at its first field. */
+async function open(given: Given): Promise<HTMLElement> {
+  renderWithQuery(<RecordPanel {...given} onSaid={onSaid} onClosed={onClosed} />);
+  const dialog = await screen.findByRole('dialog');
+  await waitFor(() =>
+    expect(within(dialog).getByRole('form').querySelector('input, button')).toHaveFocus(),
+  );
+  return dialog;
+}
+const entries = (): unknown[] =>
+  sentPosts()
+    .filter(([path]) => path === '/api/v1/book/entries')
+    .map(([, body]) => body);
+/** Leaves the field the person is in. The panel's own hold on the focus needs a layout to tab in. */
+const leave = (): Promise<void> => userEvent.click(screen.getByRole('heading', { level: 2 }));
+const press = (name: string): Promise<void> =>
+  userEvent.click(screen.getByRole('button', { name }));
+/** The control a label is of. The list under a name is labelled with it as well, and is left out. */
+const input = (label: string): HTMLElement =>
+  screen.getByLabelText(new RegExp(`^${label.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\*?$`), {
+    selector: 'input, button, textarea',
+  });
+/** The words under a field: its message when something is wrong, its hint, or both. */
+const under = (label: string): string => input(label).closest('.fui-Field')?.textContent ?? '';
+const sponsorNamed = (name: string): BookRecord => {
+  const found = api.records('sponsor').find((one) => one.title === name);
+  if (found === undefined) throw new Error(`no sponsor named ${name}`);
+  return found;
+};
+
+/** One value of each type as a person gives it, and as it travels. */
+const GIVEN: Record<BookField['type'], { typed: string; sent: string }> = {
+  text: { typed: 'Sample words', sent: 'Sample words' },
+  name: { typed: 'Trial Example Name', sent: 'Trial Example Name' },
+  amount: { typed: '12500000', sent: '12500000' },
+  signed: { typed: '(1,250.50)', sent: '-1250.5' },
+  percent: { typed: '12.5', sent: '0.125' },
+  multiple: { typed: '1.8x', sent: '1.8' },
+  count: { typed: '2', sent: '2' },
+  year: { typed: '2024', sent: '2024' },
+  date: { typed: '2026-09-30', sent: '2026-09-30' },
+  quarter_end: { typed: '2026-09-30', sent: '2026-09-30' },
+  currency: { typed: 'usd', sent: 'USD' },
+  flag: { typed: 'Yes', sent: 'true' },
+  term: { typed: '', sent: '' },
+  email: { typed: 'sample.person@example.com', sent: 'sample.person@example.com' },
+};
+
+async function give(field: BookField): Promise<string> {
+  const control = input(field.label);
+  if (field.type === 'term') {
+    await userEvent.click(control);
+    const [, first] = await screen.findAllByRole('option');
+    if (first === undefined) throw new Error(`nothing to choose for ${field.key}`);
+    await userEvent.click(first);
+    return 'any';
+  }
+  const { typed, sent } = GIVEN[field.type];
+  fireEvent.change(control, { target: { value: typed } });
+  fireEvent.blur(control);
+  return sent;
+}
+
+beforeEach(() => {
+  setCredential('ops.one');
+  api = mockBookApi();
+  onSaid.mockReset();
+  onClosed.mockReset();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.sessionStorage.clear();
+});
+
+describe('the form for a new record', () => {
+  it.each(BOOK_KIND_ORDER.map((kind) => [kind]))(
+    'takes every field of a %s and sends what was given',
+    async (kind) => {
+      const { label } = BOOK_KIND_SPECS[kind];
+      const name = GIVEN.name.sent;
+      // A statement is of a commitment, which is on record first.
+      if (kind === 'statement')
+        api.add('commitment', { fund: name, vehicle: name, committed: '1000000', currency: 'USD' });
+      const dialog = await open({ kind });
+      expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent(
+        `Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`,
+      );
+      const shown = fieldsShown(kind, {}, null);
+      const needed = fieldsNeeded(kind, {}, null);
+      const sent: Record<string, string> = {};
+      for (const field of shown) {
+        const control = input(field.label);
+        if (needed.has(field.key)) expect(control).toBeRequired();
+        else expect(control).not.toBeRequired();
+        sent[field.key] = await give(field);
+      }
+      await press(`Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`);
+      await waitFor(() => expect(entries()).toHaveLength(1));
+      const [body] = entries() as { kind: BookKind; values: Record<string, string> }[];
+      expect(body?.kind).toBe(kind);
+      expect(Object.keys(body?.values ?? {})).toEqual(shown.map((field) => field.key));
+      for (const field of shown)
+        if (field.type === 'term')
+          expect(body?.values[field.key]).toMatch(new RegExp(`^${field.domain ?? ''}\\.`));
+        else expect(body?.values[field.key]).toBe(sent[field.key]);
+      await waitFor(() => expect(onClosed).toHaveBeenCalled());
+      expect(onSaid).toHaveBeenCalledTimes(1);
+      expect(onSaid.mock.calls[0]?.[0]).toBe('good');
+      expect(onSaid.mock.calls[0]?.[1]).toMatch(new RegExp(`^${label} added: `));
+    },
+    20_000,
+  );
+
+  it('sends nothing until what is needed is given, and goes to the first of it', async () => {
+    await open({ kind: 'holding' });
+    expect(
+      screen.getByText('Give at least one of Cost, Paid in to date, Value or Commitment.'),
+    ).toBeInTheDocument();
+    await press('Add holding');
+    expect(entries()).toEqual([]);
+    expect(under('Company')).toContain('This is needed.');
+    expect(under('Cost')).toContain('Give at least one of Cost');
+    expect(input('Company')).toHaveFocus();
+    expect(screen.getByTestId('panel-refusal')).toHaveTextContent(
+      'Nothing was saved: 4 fields need another look.',
+    );
+    // What was put right is not held against the person any longer.
+    fireEvent.change(input('Company'), { target: { value: 'Trial Cedar Holdings' } });
+    expect(under('Company')).not.toContain('This is needed.');
+  });
+
+  it('says what cannot be read once the person has left the field, and not while they type', async () => {
+    await open({ kind: 'commitment' });
+    const amount = input('Commitment');
+    await userEvent.type(amount, '1.250.000');
+    expect(under('Commitment')).not.toContain('Type the whole amount');
+    await leave();
+    expect(under('Commitment')).toContain('Type the whole amount in digits, such as 12,500,000.');
+  });
+
+  it.each([
+    ['holding', 'Your own number or code for it. One is given when you have none.'],
+    ['notice', 'The number of an investment that is on record.'],
+    ['mark', 'The number of an investment that is on record.'],
+  ] as const)('says under the investment number of a %s what it is', async (kind, words) => {
+    await open({ kind });
+    expect(under('Investment number')).toBe(`Investment number${words}`);
+  });
+
+  it('says that a name is not on record yet, and nothing about one that is', async () => {
+    await open({ kind: 'fund' });
+    const sponsor = input('Sponsor');
+    await waitFor(() => expect(api.records('sponsor').length).toBeGreaterThan(0));
+    await userEvent.type(sponsor, 'Trial Dune Capital');
+    await leave();
+    await waitFor(() =>
+      expect(under('Sponsor')).toContain('Not on record yet: a new sponsor is opened.'),
+    );
+    await userEvent.clear(sponsor);
+    await userEvent.type(sponsor, 'example growth partners');
+    await leave();
+    expect(under('Sponsor')).toContain('The manager (GP) behind it.');
+  });
+
+  it('opens a record that is on record already in place of a second one', async () => {
+    await open({ kind: 'sponsor' });
+    await userEvent.type(input('Name'), 'Example Growth Partners');
+    await leave();
+    await waitFor(() => expect(under('Name')).toContain('On record already.'));
+    fireEvent.change(input('Description'), { target: { value: 'A made-up manager.' } });
+    await press('Open it to change it');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Example Growth Partners');
+    // What was typed so far is kept over what is on record.
+    expect(input('Description')).toHaveValue('A made-up manager.');
+    await press('Save changes');
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    expect(entries()[0]).toEqual({
+      kind: 'sponsor',
+      recordId: sponsorNamed('Example Growth Partners').id,
+      values: { description: 'A made-up manager.' },
+      shown: { description: null },
+    });
+  });
+
+  it('does not ask for what the page it opens from has settled', async () => {
+    const fixed = { company: 'Trial Cedar Holdings', vehicle: 'Sample Beach Co-Invest I' };
+    await open({ kind: 'mark', fixed, about: 'Trial Cedar Holdings' });
+    expect(screen.queryByLabelText('Company')).toBeNull();
+    expect(screen.queryByText(/Give at least one of/)).toBeNull();
+    fireEvent.change(input('As of'), { target: { value: '2026-12-31' } });
+    fireEvent.change(input('Value'), { target: { value: '6,400,000' } });
+    await press('Add value');
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    expect(entries()[0]).toEqual({
+      kind: 'mark',
+      values: { ...fixed, asOf: '2026-12-31', value: '6400000' },
+    });
+  });
+});
+
+describe('a name that is close to one on record', () => {
+  const near = 'Example Growth Prtners';
+  const tryIt = async (): Promise<void> => {
+    await open({ kind: 'fund' });
+    fireEvent.change(input('Name'), { target: { value: 'Trial Dune Fund I' } });
+    fireEvent.change(input('Sponsor'), { target: { value: near } });
+    await press('Add sponsor fund');
+    await waitFor(() => expect(under('Sponsor')).toContain('is close to Example Growth Partners'));
+    expect(input('Sponsor')).toHaveFocus();
+  };
+
+  it('is asked beside its field, and taken for the one on record', async () => {
+    await tryIt();
+    await press('The same');
+    expect(input('Sponsor')).toHaveValue('Example Growth Partners');
+    expect(input('Sponsor')).toHaveFocus();
+    expect(under('Sponsor')).not.toContain('is close to');
+    await press('Add sponsor fund');
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    const { id } = sponsorNamed('Example Growth Partners');
+    expect(entries()[1]).toEqual({
+      kind: 'fund',
+      values: { fund: 'Trial Dune Fund I', sponsor: 'Example Growth Partners' },
+      names: [{ party: 'sponsor', name: 'Example Growth Partners', recordId: id }],
+    });
+  });
+
+  it('is opened as a new one when the person says so', async () => {
+    await tryIt();
+    await press('A new one');
+    await press('Add sponsor fund');
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(entries()[1]).toEqual({
+      kind: 'fund',
+      values: { fund: 'Trial Dune Fund I', sponsor: near },
+      names: [{ party: 'sponsor', name: near, recordId: null }],
+    });
+    expect(sponsorNamed(near)).toBeDefined();
+  });
+
+  it('is asked again when it is written in another way', async () => {
+    await tryIt();
+    await press('A new one');
+    fireEvent.change(input('Sponsor'), { target: { value: 'Example Growth Partner' } });
+    await press('Add sponsor fund');
+    await waitFor(() => expect(entries()).toHaveLength(2));
+    expect(entries()[1]).not.toHaveProperty('names');
+    await waitFor(() => expect(under('Sponsor')).toContain('is close to'));
+  });
+});
+
+describe('the form for a change', () => {
+  const holding = (): BookRecord => {
+    const found = api.records('holding')[0];
+    if (found === undefined) throw new Error('no holding on record');
+    return found;
+  };
+
+  it('shows what is on record, says what a field was, and sends only what changed', async () => {
+    const record = structuredClone(holding());
+    await open({ kind: 'holding', record });
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(record.title);
+    const before = (input('Value') as HTMLInputElement).value;
+    expect(before).toMatch(/^[\d,]+$/);
+    fireEvent.change(input('Value'), { target: { value: '9,000,000' } });
+    expect(under('Value')).toContain(`Was $${before}.`);
+    await press('Save changes');
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(entries()).toEqual([
+      {
+        kind: 'holding',
+        recordId: record.id,
+        values: { value: '9000000' },
+        shown: { value: record.values.value },
+      },
+    ]);
+    expect(onSaid.mock.calls[0]?.[1]).toBe(
+      `Holding changed: ${record.title}. Value at Jun 30, 2026 from $${before} to $9,000,000.`,
+    );
+  });
+
+  it('empties a field that is emptied', async () => {
+    const record = sponsorNamed('Example Growth Partners');
+    Object.assign(record.values, { description: 'A made-up manager.' });
+    await open({ kind: 'sponsor', record });
+    await userEvent.clear(input('Description'));
+    await press('Save changes');
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    expect(entries()[0]).toMatchObject({ values: { description: null } });
+  });
+
+  it('starts the figures of another date from none, and brings them back with the date', async () => {
+    const record = structuredClone(holding());
+    await open({ kind: 'holding', record });
+    const shown = (): string[] =>
+      ['Cost', 'Value'].map((label) => (input(label) as HTMLInputElement).value);
+    const date = (value: string): void => {
+      fireEvent.change(input('As of'), { target: { value } });
+    };
+    const before = shown();
+    expect(before).not.toContain('');
+    date('2026-12-31');
+    expect(shown()).toEqual(['', '']);
+    expect(under('As of')).toContain('stay on record. Give the ones at this date.');
+    expect(under('Cost')).not.toContain('Was');
+    // What the holding is stays in the form: only its figures are of a date.
+    expect(input('Company')).toHaveValue(record.values.company);
+    date(record.values.asOf ?? '');
+    expect(shown()).toEqual(before);
+
+    date('2026-12-31');
+    fireEvent.change(input('Value'), { target: { value: '9,000,000' } });
+    await press('Save changes');
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(entries()).toEqual([
+      {
+        kind: 'holding',
+        recordId: record.id,
+        values: { asOf: '2026-12-31', value: '9000000' },
+        // The value at the date it was opened at is another one.
+        shown: { asOf: record.values.asOf },
+      },
+    ]);
+    expect(onSaid.mock.calls[0]?.[1]).toBe(
+      `Holding changed: ${record.title}. Value at Dec 31, 2026 from no value to $9,000,000.`,
+    );
+  });
+
+  it('shows what someone else made of it meanwhile, before it writes over that', async () => {
+    const record = holding();
+    await open({ kind: 'holding', record: structuredClone(record) });
+    fireEvent.change(input('Value'), { target: { value: '9,000,000' } });
+    Object.assign(record.values, { value: '8500000.00' });
+    const message = 'Someone changed this after the form was opened. Look at what it is now.';
+    api.once(/entries$/, () => ({
+      status: 412,
+      body: {
+        type: 'about:blank',
+        title: 'Precondition failed',
+        status: 412,
+        code: 'stale-row-version',
+        request_id: 'req-1',
+        errors: [{ path: 'values.value', message }],
+      },
+    }));
+    await press('Save changes');
+    await waitFor(() => expect(under('Value')).toContain(message));
+    expect(under('Value')).toContain('Was $8,500,000.');
+    expect(input('Value')).toHaveValue('9,000,000');
+    await press('Save changes');
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(entries()[1]).toMatchObject({
+      values: { value: '9000000' },
+      shown: { value: '8500000.00' },
+    });
+  });
+
+  it('says that nothing is changed yet, and sends nothing', async () => {
+    await open({ kind: 'holding', record: holding() });
+    await press('Save changes');
+    expect(screen.getByTestId('panel-refusal')).toHaveTextContent('Nothing is changed yet.');
+    expect(entries()).toEqual([]);
+  });
+
+  it('asks why a locked value changes, once the API says that it is locked', async () => {
+    api.signIn(['approver']);
+    const locked = structuredClone(api.records('mark')[1]);
+    if (locked === undefined) throw new Error('no value on record');
+    await open({ kind: 'mark', record: locked });
+    fireEvent.change(input('Value'), { target: { value: '7,500,000' } });
+    expect(screen.queryByLabelText(/^Reason/)).toBeNull();
+    await press('Save changes');
+    const reason = await screen.findByLabelText(/^Reason/);
+    expect(reason).toHaveFocus();
+    expect(reason.closest('.fui-Field')).toHaveTextContent('Say why the locked value changes.');
+    await press('Save changes');
+    expect(entries()).toHaveLength(1);
+    await userEvent.type(reason, 'The audited statement arrived');
+    await press('Save changes');
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(entries()[1]).toEqual({
+      kind: 'mark',
+      recordId: locked.id,
+      values: { value: '7500000' },
+      shown: { value: locked.values.value },
+      reason: 'The audited statement arrived',
+    });
+  });
+
+  it('says who may change a locked value to someone who may not, and keeps what was typed', async () => {
+    const locked = api.records('mark')[1];
+    if (locked === undefined) throw new Error('no value on record');
+    await open({ kind: 'mark', record: locked });
+    fireEvent.change(input('Value'), { target: { value: '7,500,000' } });
+    await press('Save changes');
+    await waitFor(() =>
+      expect(screen.getByTestId('panel-refusal')).toHaveTextContent(
+        'An approver does that, with a reason.',
+      ),
+    );
+    expect(input('Value')).toHaveValue('7,500,000');
+    expect(onSaid).not.toHaveBeenCalled();
+    expect(onClosed).not.toHaveBeenCalled();
+  });
+});
+
+describe('what becomes of what was typed', () => {
+  const typeName = (): void => {
+    fireEvent.change(input('Name'), { target: { value: 'Trial Dune Capital' } });
+  };
+
+  it('closes at once when nothing was typed', async () => {
+    await open({ kind: 'client' });
+    await press('Cancel');
+    await waitFor(() => expect(onClosed).toHaveBeenCalled());
+  });
+
+  it('asks before it is lost, and goes on where the person was', async () => {
+    await open({ kind: 'client' });
+    typeName();
+    act(() => input('Name').focus());
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByTestId('panel-refusal')).toHaveTextContent('What you typed is not saved.');
+    expect(screen.getByRole('button', { name: 'Keep typing' })).toHaveFocus();
+    await press('Keep typing');
+    expect(input('Name')).toHaveFocus();
+    expect(input('Name')).toHaveValue('Trial Dune Capital');
+    expect(onClosed).not.toHaveBeenCalled();
+    await press('Close');
+    await press('Close without saving');
+    await waitFor(() => expect(onClosed).toHaveBeenCalled());
+    expect(entries()).toEqual([]);
+  });
+
+  it('keeps it when no answer comes back, and does not say that nothing was saved', async () => {
+    const UNKNOWN =
+      'No answer came back, so it is not known whether that was done. Try again when the portal answers: nothing is added twice.';
+    const before = api.records('client').length;
+    api.lose(/\/book\/entries$/);
+    await open({ kind: 'client' });
+    typeName();
+    await press('Add client');
+    await waitFor(() => expect(screen.getByTestId('panel-refusal')).toHaveTextContent(UNKNOWN));
+    expect(input('Name')).toHaveValue('Trial Dune Capital');
+    // It was saved, only nobody heard of it: sent again it is the same record.
+    expect(api.records('client')).toHaveLength(before + 1);
+    await press('Add client');
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(api.records('client')).toHaveLength(before + 1);
+    // Under the same key, so the portal answers what the first one did.
+    const keys = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.filter(([url]) => url === '/api/v1/book/entries')
+      .map(([, init]) => new Headers(init?.headers).get('idempotency-key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('says so on the page when the form is closed by then', async () => {
+    const answer = api.hold(/\/book\/entries$/);
+    api.lose(/\/book\/entries$/);
+    renderWithQuery(<RecordButton kind="client" onSaid={onSaid} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add client' }));
+    const form = within(await screen.findByRole('dialog'));
+    typeName();
+    await userEvent.click(form.getByRole('button', { name: 'Add client' }));
+    await press('Cancel');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onSaid).not.toHaveBeenCalled();
+    await act(answer);
+    expect(onSaid.mock.calls).toEqual([
+      [
+        'bad',
+        'Add client. No answer came back, so it is not known whether that was done. Try again when the portal answers: nothing is added twice.',
+      ],
+    ]);
+  });
+
+  it('says on the page what came of it when the panel was closed before the answer', async () => {
+    let refuse: () => void = () => undefined;
+    api.once(
+      /\/book\/entries$/,
+      () =>
+        new Promise((resolve) => {
+          refuse = () =>
+            resolve({
+              status: 409,
+              body: {
+                type: 'about:blank',
+                title: 'Conflict',
+                status: 409,
+                detail: 'Someone else changed this record first.',
+                request_id: 'test',
+              },
+            });
+        }),
+    );
+    await open({ kind: 'client' });
+    typeName();
+    await press('Add client');
+    await press('Close');
+    await waitFor(() => expect(onClosed).toHaveBeenCalled());
+    cleanup();
+    act(() => refuse());
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(onSaid.mock.calls[0]?.[0]).toBe('bad');
+    expect(onSaid.mock.calls[0]?.[1]).toContain('Someone else changed this record first.');
+  });
+
+  it('does not say that it is on record while it waits for someone who may see it', async () => {
+    api.once(/\/book\/entries$/, () => {
+      const answer = api.answer('POST', '/api/v1/book/entries', {
+        kind: 'client',
+        values: { client: 'Trial Dune Capital' },
+      });
+      return { status: 201, body: { ...(answer?.body as object), rows: [] } };
+    });
+    await open({ kind: 'client' });
+    typeName();
+    await press('Add client');
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(onSaid.mock.calls[0]?.[1]).toContain('not on record yet');
+  });
+});

@@ -24,6 +24,9 @@ import {
 } from '../../components/ui.js';
 import { formatDate, labelOf, plural } from '../../lib/format.js';
 import { dueLabel, dueTone, humanizeState, noticeTone } from '../../lib/states.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
+import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   byDueDate,
   distinctNames,
@@ -333,6 +336,7 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
  */
 export function CapitalActivityPage(): ReactNode {
   const q = useQuery({ ...capitalNoticesQuery({}), placeholderData: keepPreviousData });
+  const log = useActionLog();
   if (q.isPending) return <PageSkeleton tiles={4} rows={8} />;
   if (q.isError) {
     return (
@@ -355,11 +359,25 @@ export function CapitalActivityPage(): ReactNode {
       <PageHeader
         title="Capital activity"
         meta={`As of ${formatDate(page.asOf)}. Alerts at ${plural(page.alertDaysBeforeDue, 'day')} before the due date.`}
+        actions={<RecordButton kind="notice" label="Add notice" primary onSaid={log.record} />}
       />
       <TabNav label="Capital activity" items={CAPITAL_TABS} />
-      <Tiles page={page} />
-      <AttentionCard page={page} />
-      <NoticesCard page={page} />
+      <RecordResult log={log} />
+      {page.items.length === 0 ? (
+        <Card testId="notice-board">
+          <EmptyState
+            title="No notices to show"
+            detail="No capital call, distribution or payment notice that you may see is on record."
+          />
+          <AddFilesLine />
+        </Card>
+      ) : (
+        <>
+          <Tiles page={page} />
+          <AttentionCard page={page} />
+          <NoticesCard page={page} />
+        </>
+      )}
     </>
   );
 }

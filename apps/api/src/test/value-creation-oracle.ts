@@ -53,6 +53,8 @@ export interface ExpectedPosition {
   invested: Decimal | null;
   distributions: Decimal | null;
   nav: Decimal | null;
+  /** The Locked mark behind the NAV: its date and what it says; null once realized or unmarked. */
+  mark: { date: string; amount: Decimal } | null;
   moic: Decimal | null;
   gain: Decimal | null;
   /** Invested capital over the company's equity value at entry. */
@@ -129,7 +131,19 @@ export function expectedPosition(
   const mark = dataset.valuations
     .filter((v) => v.investmentId === investment.id && v.state === 'Locked' && v.periodEnd <= asOf)
     .sort((a, b) => (a.periodEnd < b.periodEnd ? 1 : -1))[0];
-  const nav = !isActive ? ZERO : mark === undefined ? null : D(mark.fairValue);
+  // The value on the date: the mark, with what was paid in and without what came back after it
+  // (docs/08 section 2). Every seeded position was paid for before its first mark.
+  const after = (pick: (flowType: string) => boolean): Decimal =>
+    flows
+      .filter((f) => f.flowDate > mark!.periodEnd && pick(f.flowType))
+      .reduce((acc, f) => acc.plus(D(f.amount).abs()), ZERO);
+  const nav = !isActive
+    ? ZERO
+    : mark === undefined
+      ? null
+      : D(mark.fairValue)
+          .plus(after((t) => t === 'flow_type.contribution'))
+          .minus(after((t) => INFLOWS.has(t)));
   const calculable = invested !== null && distributions !== null && nav !== null;
   const entryEv = entry?.ev ?? null;
   const entryNetDebt = entry?.netDebt ?? null;
@@ -157,6 +171,8 @@ export function expectedPosition(
     invested,
     distributions,
     nav,
+    mark:
+      isActive && mark !== undefined ? { date: mark.periodEnd, amount: D(mark.fairValue) } : null,
     moic: calculable ? moic(distributions, nav, invested) : null,
     gain,
     stake: entryStake(
@@ -235,20 +251,22 @@ export function expectedSeries(
           alignedQuarterEnd(v.periodEnd, toleranceDays) === quarterEnd,
       )
       .sort((a, b) => (a.periodEnd < b.periodEnd ? 1 : -1))[0];
-    const investedByThen = dataset.cashFlows
+    // What the mark counts: every seeded position was paid for before its first mark.
+    const paidByMark = dataset.cashFlows
       .filter(
         (f) =>
           f.investmentId === investment.id &&
           f.status === 'record_status.approved' &&
           f.flowType === 'flow_type.contribution' &&
-          f.flowDate <= q.periodEnd,
+          mark !== undefined &&
+          f.flowDate <= mark.periodEnd,
       )
       .reduce((acc, f) => acc.plus(D(f.amount).abs()), ZERO);
     points.push({
       periodEnd: q.periodEnd,
       isEntry: false,
       ...company(q),
-      markIndex: toDecimalString(indexedLevel(mark?.fairValue ?? null, investedByThen.toString())),
+      markIndex: toDecimalString(indexedLevel(mark?.fairValue ?? null, paidByMark.toString())),
     });
   }
   return points;
@@ -269,7 +287,8 @@ export interface ExpectedPool {
 /**
  * A cohort pooled by the rule every pooled view follows (docs/08 sections 2 and 3): flows pooled,
  * NAV summed (not calculable while a held position has no Locked mark), MOIC over the sums and
- * the IRR over the pooled flows ending in the summed NAV on the as-of date.
+ * the IRR over each held position's flows up to its mark with the mark itself last, and every
+ * flow of a realized one.
  */
 export function expectedPool(
   dataset: SyntheticDataset,
@@ -298,11 +317,16 @@ export function expectedPool(
     positions.length === 0 || unmarked
       ? null
       : positions.reduce((acc, p) => acc.plus(p.nav ?? ZERO), ZERO);
-  const signed = flows.map((f) => ({
-    date: f.flowDate,
-    amount: INFLOWS.has(f.flowType) ? D(f.amount).abs() : D(f.amount).abs().neg(),
-  }));
-  if (nav !== null && !nav.isZero()) signed.push({ date: asOf, amount: D(nav.toFixed(2)) });
+  const signed = positions.flatMap((p) => [
+    ...flows
+      .filter((f) => f.investmentId === p.investment.id)
+      .filter((f) => p.mark === null || f.flowDate <= p.mark.date)
+      .map((f) => ({
+        date: f.flowDate,
+        amount: INFLOWS.has(f.flowType) ? D(f.amount).abs() : D(f.amount).abs().neg(),
+      })),
+    ...(p.mark === null ? [] : [{ date: p.mark.date, amount: p.mark.amount }]),
+  ]);
   const irr = nav === null || signed.length < 2 ? null : xirr(signed);
   // The cohort weighs the growth as the row carries it (ten places), which is what a page that
   // rolls a filtered set up has to weigh too.

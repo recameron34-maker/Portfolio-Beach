@@ -41,6 +41,11 @@ export const titleOn = (own: Paper, paper: Paper, title: Title): Title => {
 interface Who {
   investor: string | null;
   fund: string | null;
+  /**
+   * The company a report is on: its name stands at the head as a rule, and nothing says so. A
+   * fund's report is on many companies, and is one paper with all of them.
+   */
+  company: string | null;
   /** The day a statement closes on. */
   closes: string | null;
   /** The day a notice was written, and the day its money is due. */
@@ -56,6 +61,7 @@ interface Who {
 const NOBODY: Who = {
   investor: null,
   fund: null,
+  company: null,
   closes: null,
   written: null,
   due: null,
@@ -66,15 +72,16 @@ const NOBODY: Who = {
 
 const sureOf = (figure: ReadFigure | undefined): string | null =>
   figure?.sure === true ? figure.value : null;
-const whoOf = ({ investor, fund, figures }: PaperReading): Who => ({
+const whoOf = ({ kind, investor, fund, company, figures }: PaperReading): Who => ({
   investor: sureOf(investor),
   fund: sureOf(fund),
+  company: kind === 'company_report' ? company.value : null,
   closes: sureOf(figures.period_end),
   written: sureOf(figures.notice_date),
   due: sureOf(figures.due_date),
   named: investor.value,
   comes: sureOf(figures.ending_capital_balance ?? figures.amount),
-  asks: Object.values(figures).some(({ amount }) => amount !== null),
+  asks: kind !== 'fund_report' && Object.values(figures).some(({ amount }) => amount !== null),
 });
 
 /** Whether two pages say two different things. "Example Growth Partners III" goes on as "III, L.P.". */
@@ -87,7 +94,7 @@ const wordsOf = (text: string): string =>
   (text.toLowerCase().match(/[\p{L}\d]+/gu) ?? []).map((word) => `${word} `).join('');
 
 /** What parts two papers by itself. */
-const APART = ['investor', 'fund', 'closes', 'written', 'due'] as const;
+const APART = ['investor', 'fund', 'company', 'closes', 'written', 'due'] as const;
 
 /** A name nothing explains is another account's only where the money is another as well. */
 const isAnother = (one: Who, other: Who): boolean =>
@@ -100,6 +107,7 @@ const isAnother = (one: Who, other: Who): boolean =>
 const together = (one: Who, other: Who): Who => ({
   investor: one.investor ?? other.investor,
   fund: one.fund ?? other.fund,
+  company: one.company ?? other.company,
   closes: one.closes ?? other.closes,
   written: one.written ?? other.written,
   due: one.due ?? other.due,
@@ -117,8 +125,9 @@ export interface Account {
 
 /**
  * The statements or notices of one kind, one after another. A page with a title of its own begins
- * another paper only when it names another investor, fund or day than the page before: a long
- * statement repeats its title on every page. A report is one paper however often it is titled.
+ * another paper only when it names another investor, fund, company or day than the page before: a
+ * long statement repeats its title on every page. A fund's report is one paper however often it is
+ * titled; the reports of several companies behind one another are one each.
  */
 export function accountsIn(
   own: Paper,
@@ -128,7 +137,7 @@ export function accountsIn(
   const titled = titlesOf(own).filter((title) => title.kind === kind);
   const heads = [...new Set(titled.map(({ page }) => page))];
   const single = [{ paper: own, from: heads[0] ?? 1, who: NOBODY }];
-  if (kind === 'report' || heads.length < 2) return single;
+  if (heads.length < 2) return single;
   const accounts: Omit<Account, 'paper'>[] = [];
   for (const [index, from] of heads.entries()) {
     const next = heads[index + 1] ?? Infinity;
@@ -164,6 +173,7 @@ export const otherKinds = (parts: readonly PaperPart[], kind: TitleKind): string
 /** What may tell one paper of a file from another, each in words. */
 const TOLD: readonly ((who: Who) => string | null)[] = [
   ({ named }) => (named === null ? null : `for ${named}`),
+  ({ company }) => (company === null ? null : `on ${company}`),
   ({ fund }) => (fund === null ? null : `in ${fund}`),
   ({ closes, written, due }) => {
     const day = closes ?? written;

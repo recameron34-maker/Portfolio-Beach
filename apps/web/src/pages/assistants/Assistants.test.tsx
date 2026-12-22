@@ -68,8 +68,8 @@ describe('Ask Portfolio Beach (mock assistant)', () => {
     expect(answer).toHaveTextContent('PB-0015 Tidewater Foods');
     expect(within(answer).getByText('AI draft')).toBeVisible();
     // Who answered, in words, with no configuration file or key.
-    expect(within(answer).getByTestId('assistant-mock-line')).toHaveTextContent(
-      'Answered by the mock assistant: built from the recorded figures by a fixed template, not by a model.',
+    expect(within(answer).getByTestId('assistant-template-line')).toHaveTextContent(
+      'Answered by a fixed template from the recorded figures, not by a model.',
     );
     expect(answer).not.toHaveTextContent('config/');
     expect(answer).not.toHaveTextContent('agentModels');

@@ -29,7 +29,7 @@ const ledgerRow = (section: HTMLElement, label: string): HTMLElement =>
 
 const params = vi.hoisted(() => ({ id: '' }));
 
-vi.mock('../../app/env.js', () => ({ previewMode: true }));
+vi.mock('../../app/env.js', () => ({ previewMode: true, privateMode: false }));
 vi.mock('@tanstack/react-router', async () => ({
   ...(await import('../../test/router-mock.js')).routerMock(),
   useParams: () => ({ id: params.id }),
@@ -216,15 +216,17 @@ describe('closing page', () => {
     await userEvent.click(button('Receive, Wire confirmation'));
     let dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('button', { name: 'Receive' })).toBeDisabled();
-    await userEvent.click(within(dialog).getByRole('combobox', { name: /Document$/ }));
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /^Document/ }));
     await userEvent.click(
       await screen.findByRole(
         'option',
-        { name: 'Meridian Data Partners quarterly report Q2 2025' },
+        { name: /^Meridian Data Partners quarterly report Q2 2025/ },
         TIMEOUT,
       ),
     );
-    expect(within(dialog).getByLabelText(/Document id/)).toHaveValue(DEAL_DOCUMENT_ID.report);
+    expect(within(dialog).getByRole('combobox')).toHaveValue(
+      'Meridian Data Partners quarterly report Q2 2025',
+    );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Receive' }));
     await dialogClosed();
     expect(await screen.findByTestId('closing-action-status')).toHaveTextContent(
@@ -589,21 +591,12 @@ describe('closing page', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Add field' }));
     await userEvent.type(within(form).getByLabelText('Field name 2'), 'suspension');
     await userEvent.type(within(form).getByLabelText('Field value 2'), 'investment period');
-    // The hint says where the id really is: the document page shows none, its address ends in it.
-    expect(
-      within(form).getByText(
-        "The id of the hub document the term is read from: the last part of its page's web address.",
-      ),
-    ).toBeInTheDocument();
-    await userEvent.type(within(form).getByLabelText(/Source document \(optional\)/), 'nope');
-    expect(add).toBeDisabled();
-    expect(
-      within(form).getByText('That is not a document id from the document hub.'),
-    ).toBeInTheDocument();
-    await userEvent.clear(within(form).getByLabelText(/Source document \(optional\)/));
-    await userEvent.type(
-      within(form).getByLabelText(/Source document \(optional\)/),
-      PIPE_ID.document,
+    expect(within(form).getByText('The document the term is read from.')).toBeInTheDocument();
+    await userEvent.click(
+      within(form).getByRole('combobox', { name: 'Source document (optional)' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('option', { name: /^Meridian Data Partners quarterly/ }, TIMEOUT),
     );
     await userEvent.click(add);
     expect(await screen.findByTestId('closing-action-status')).toHaveTextContent(
@@ -616,7 +609,7 @@ describe('closing page', () => {
         {
           termType: 'legal_term_type.key_person',
           value: { persons: '2 of 3 partners', suspension: 'investment period' },
-          sourceDocumentId: PIPE_ID.document,
+          sourceDocumentId: DEAL_DOCUMENT_ID.report,
         },
       ],
     ]);

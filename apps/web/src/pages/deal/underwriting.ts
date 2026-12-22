@@ -91,11 +91,17 @@ export const PROGRESS_REASON_TEXT: Readonly<
   missing_plan_figure: METRIC_REASON_TEXT.missing_plan_figure,
 };
 
+/** Said of our own payments, by the path and by the IRR alike (docs/08 section 18). */
+const PAYMENTS_MISSING = 'Payments are missing from the record.';
+const UNDATED_FLOWS = 'What was paid in is known only as a total, without dates.';
+
 /** Why a held position has no MOIC on the underwritten path. */
 export const PATH_REASON_TEXT: Readonly<
   Record<NonNullable<PlanReturns['pathNotCalculable']>, string>
 > = {
   past_plan_end: METRIC_REASON_TEXT.past_plan_end,
+  payments_missing: PAYMENTS_MISSING,
+  undated_flows: UNDATED_FLOWS,
   no_invested_capital: 'Nothing invested by this date.',
 };
 
@@ -105,9 +111,21 @@ const NO_SINGLE_IRR = 'The cash flows give no single IRR.';
 
 /** Why the gross IRR is not judged against the underwritten one. */
 export function irrReasonText(flag: PlanReturns['irrFlag']): string {
-  if (flag === 'short_period') return 'Held under a year, so the IRR is not judged.';
+  if (flag === 'short_period')
+    return 'The cash flows cover under a year, so the IRR is not judged.';
   if (flag === 'no_valuation') return 'No locked valuation yet.';
+  if (flag === 'payments_missing') return PAYMENTS_MISSING;
+  if (flag === 'undated_flows') return UNDATED_FLOWS;
   return NO_SINGLE_IRR;
+}
+
+/**
+ * Why our own MOIC is missing: the flag of the IRR names a value or a payment that is not there.
+ * Totals without dates give a MOIC, unless they leave out what was received.
+ */
+function noMoicReason(flag: PlanReturns['irrFlag']): string {
+  if (flag === 'no_valuation' || flag === 'payments_missing') return irrReasonText(flag);
+  return flag === 'undated_flows' ? 'What was received is not on record.' : NOT_CALCULABLE;
 }
 
 /** A percent with its sign: "+0.8%", "-7.2%"; one that rounds to zero has none; null is the placeholder. */
@@ -198,11 +216,14 @@ export function moicTile(
   const atExit = `${formatMoic(underwrittenMoic)} at ${end}`;
   const value = formatMoic(returns.grossMoic);
   // A MOIC that is missing says why before anything else: a held position with no Locked
-  // valuation has none. Nothing invested is the reason the path gives itself.
+  // valuation has none. Nothing invested, or a payment not on record, is the reason the path
+  // gives itself.
   const why =
-    returns.grossMoic !== null || returns.pathNotCalculable === 'no_invested_capital'
+    returns.grossMoic !== null ||
+    returns.pathNotCalculable === 'no_invested_capital' ||
+    returns.pathNotCalculable === 'payments_missing'
       ? ''
-      : `${returns.irrFlag === 'no_valuation' ? irrReasonText('no_valuation') : NOT_CALCULABLE} `;
+      : `${noMoicReason(returns.irrFlag)} `;
   if (returns.pathNotCalculable !== null)
     return {
       label,

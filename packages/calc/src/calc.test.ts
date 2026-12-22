@@ -216,8 +216,8 @@ describe('xirr properties', () => {
     expect(r.reason).toBe('no_root');
     expect(r.shortPeriod).toBe(true);
   });
-  it('falls back to bisection when Newton leaves the bracket', () => {
-    // From a guess of 99 the Newton step on a 50x return jumps below -99.99%, so bisection takes over.
+  it('finds the same rate from a guess far away from it', () => {
+    // 50x in a year from a guess of 9,900%, where a Newton's step on NPV itself jumps below -99.99%.
     const flows = [
       { date: '2020-01-01', amount: '-100' },
       { date: '2021-01-01', amount: '5000' },
@@ -610,14 +610,27 @@ describe('fund commitments (docs/08 section 13)', () => {
           marks: null,
           exitDate: null,
         });
-        const five = total([
+        const parts = [
           account.incomeToDate,
           account.returnOfCapitalToDate,
           account.realisedGainToDate,
           account.otherToDate,
           account.notSplitToDate,
-        ]);
-        expect(five.eq(D(account.distributed ?? 'NaN'))).toBe(true);
+        ];
+        // Money received with no call on record before it: some payments into it are missing, and
+        // with them every figure they give, never the part that is known (docs/08 section 18).
+        const firstOf = (kinds: readonly string[]): string | undefined =>
+          flows
+            .filter((f) => kinds.includes(f.kind))
+            .map((f) => f.date)
+            .sort()[0];
+        const received = firstOf(['distribution', 'recallable']);
+        const called = firstOf(['contribution']);
+        const missing = received !== undefined && (called === undefined || called > received);
+        expect(account.payments).toBe(missing ? 'missing' : 'dated');
+        if (account.payments === 'missing')
+          expect([...parts, account.distributed, account.paidIn]).toEqual(Array(7).fill(null));
+        else expect(total(parts).eq(D(account.distributed ?? 'NaN'))).toBe(true);
         expect(account.markReason).toBe('no_position');
         expect(account.irrFlag).toBe('no_valuation');
       }),
@@ -751,8 +764,16 @@ describe('fund commitments (docs/08 section 13)', () => {
       rvpi: '1.15',
       tvpi: '1.15',
     });
-    // Held (no exit on record): the mark stands as it always did.
-    expect(at('2023-03-31', null).nav).toBe('1150000');
+    // Held (no exit on record): more came back than the mark held, so nothing is left of it and
+    // the account says so; never the mark beside the cash that has already come back.
+    expect(at('2023-03-31', null)).toMatchObject({
+      nav: '0',
+      navDate: '2022-12-31',
+      markReason: null,
+      reported: { amount: '1150000', receivedSince: '1210000', usedUp: true },
+      tvpi: '1.21',
+      irr: '0.1',
+    });
     // A realized position with no mark at all still holds nothing, with no reason to give.
     expect(at('2023-03-31', '2023-01-01', [])).toMatchObject({ nav: '0', markReason: null });
     // A commitment with no position has no value whatever the date says.

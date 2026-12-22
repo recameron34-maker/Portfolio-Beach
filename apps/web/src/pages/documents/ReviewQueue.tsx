@@ -12,7 +12,7 @@ import {
   TabNav,
 } from '../../components/ui.js';
 import { plural } from '../../lib/format.js';
-import { REVIEW_QUEUE_META } from './documents.js';
+import { REVIEW_QUEUE_EMPTY, REVIEW_QUEUE_META } from './documents.js';
 import { DocumentsTable } from './DocumentsTable.js';
 import './documents.css';
 
@@ -50,7 +50,7 @@ export function ReviewQueuePage(): ReactNode {
         ) : q.data.items.length === 0 ? (
           <EmptyState
             title="Nothing waits for review"
-            detail="Every indexed document was classified above the confidence threshold. A document the classifier is unsure about appears here until a person classifies it."
+            detail={REVIEW_QUEUE_EMPTY}
             testId="review-queue-empty"
           />
         ) : (

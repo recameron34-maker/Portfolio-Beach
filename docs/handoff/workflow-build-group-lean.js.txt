@@ -1,0 +1,214 @@
+export const meta = {
+  name: 'build-group-lean',
+  description: 'Build one group of slices in its own worktree at lower effort, review it once with one reviewer, fix, verify once, then write the record and the pull request text',
+  phases: [
+    { title: 'Build', detail: 'builders one after another in one worktree, one commit per slice' },
+    { title: 'Review', detail: 'one adversarial reviewer covering every lens chosen for the group' },
+    { title: 'Fix', detail: 'every confirmed finding fixed with a test that fails first' },
+    { title: 'Verify', detail: 'every gate once on the final code, and each fix checked' },
+    { title: 'Record', detail: 'session log, handoff, roadmap and the pull request text' },
+  ],
+}
+
+const A = args
+const REPO = A.repo
+const BRANCH = A.branch
+const SCRATCH = `${A.scratch}/build-${A.key}`
+const PW = 'PW_CHROMIUM_PATH=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome'
+
+const RULES = `
+You are working on the Portfolio Beach prototype in the git worktree ${REPO}, on the branch ${BRANCH}. The shell does not keep its directory between commands: begin every shell command with "cd ${REPO} &&". Work only in this worktree: every other checkout on this machine (/home/user/Portfolio-Beach and the other /home/user/pb-* folders) belongs to other work, and another build is running in one of them right now. ${REPO}/CLAUDE.md applies in full; where a CLAUDE.md you were shown at start differs from it, that file wins. Several agents work on this feature one after another in this worktree; nobody else edits it while you work.
+
+THE FEATURE: ${A.title}
+THE SPEC: ${A.spec}. Read it in full first (if it is long, read it in parts, all of it). Build what it says. Where the code contradicts it (a file moved, a helper has another name, a sentence was reworded since), follow the code and say so in your report. Numbers a specification claims for migrations, decision records, golden fixtures and document sections were free when it was written: list again before you create one (packages/db/migrations, docs/decisions, the headings of docs/08 and docs/18, the golden fixtures of packages/calc); if a number is taken, use the next free one and say which you used. What the spec leaves to the owner is built with the closed default it names.
+
+THIS RUN: ${A.scope}
+
+${A.notes}
+
+Rules of the road, learned in this repository:
+- Tests first for anything in docs/08: the text in docs/08, the golden fixture, the property tests and the Python cross-check case exist before the function is used anywhere. "pnpm test:calc" runs the calc tests, the Python worker's tests and the cross-check.
+- "pnpm typecheck" is "tsc -b". It also rebuilds the package outputs that the API tests and the scripts read, so run it after changing packages/contracts, packages/db, packages/workflows, packages/calc or packages/report-engine and before API tests.
+- Tests: "pnpm exec vitest run --project <name>" (the projects are listed in vitest.config.ts); add a file path to run one file. The whole suite is "pnpm exec vitest run --maxWorkers=2" (about 7,000 tests; fifteen to thirty minutes while another build shares this machine's four cores; run it once per slice at most, single projects or files in between). A test that times out while the machine is busy is run once more alone before you conclude anything from it.
+- "pnpm lint" (eslint with security rules, then prettier --check). Format with "pnpm exec prettier --write <files>" (Markdown is not formatted by the repository: leave .md files to the style of their neighbours). TypeScript is strict with exactOptionalPropertyTypes; no "any" without a comment saying why.
+- "bash scripts/check-style.sh" (no em dashes or en dashes anywhere, banned phrases) and "pnpm check:employer-data". Both read tracked files, so "git add" first. Synthetic data only. No file names a model, and no file names the owner's employer or any real firm, person or deal.
+- After a migration or schema change: "pnpm --filter @pb/db build && pnpm check:classification"; "pnpm test:rls" (the access matrix in packages/db/src/rls/matrix.ts and its fixture.ts must cover the new tables); docs/03 updated. Migrations follow the existing ones (pb.add_standard_columns_trigger, audit.add_history, policies with pb.has_role, pb.has_any_role, pb.sees_all_clients, pb.entitled_client, information walls as the neighbouring mon tables do them).
+- A new route: the contract's route lists in packages/contracts; "pnpm openapi:generate"; the conformance tests that list routes must learn it: apps/api/src/test/row-version.test.ts, packages/contracts/src/openapi.test.ts, apps/web/src/preview/routes/common.test.ts, the API parity test, and the dated-parameter count in the contracts tests. Every contract route must also be answered by the static preview (recorded at build time through apps/web/scripts/preview-plan.mjs, or simulated under apps/web/src/preview/routes): the preview's tests fail otherwise.
+- A state change goes through a machine in packages/workflows, with rejection tests for the forbidden transitions; the API calls attempt(machine, from, command, ctx) as the other services do.
+- Web: page copy never cites the build guide (no document paths, SEC ids, module or phase numbers, config keys or file paths); apps/web/src/lib/copy-guard.test.ts enforces it. The API keeps its citations in refusals and the page strips them (apps/web/src/lib/references.ts). A missing value shows the MISSING constant, never zero. Follow docs/06, section 6 included. Reuse components/ui.tsx, components/WorkflowActions.tsx and the charts in components/charts.
+- Browser tests (apps/web/e2e): build the API first ("pnpm --filter @pb/api build"), then from apps/web run: ${PW} PB_E2E_API_PORT=${A.ports.api} PB_E2E_WEB_PORT=${A.ports.web} PB_E2E_DIR=${SCRATCH}/e2e pnpm exec playwright test e2e/<spec file> --trace off --reporter=line (these two ports are this worktree's own; any other server you start takes a free port that is not 3101, 5174, 3141, 5184, 3142, 5185, 3143 or 5186).
+- Static preview: "pnpm --filter @pb/web build:preview", then from the folder apps/web (it fails from anywhere else): ${PW} node scripts/probe-preview.mjs
+- Never run "pnpm --filter @pb/site build" (it records media again). Never run docker, az, terraform, curl or wget. Never read .env files. No network use beyond the package registry and "git push".
+- Git: one commit per slice (more if a slice is large), made as soon as the slice's gates are green, then "git push origin ${BRANCH}" (retry up to four times, a few seconds apart, on a network error), so a restart of the machine loses little. Never force-push, never switch branch, never amend, rebase or reset commits, never push to main, never create or merge a pull request (the orchestrating session does that). Each commit message: a plain summary line; a body saying what, why and what was verified; and these two last lines exactly:
+${A.trailer}
+- Scratch files go under ${SCRATCH} (create it), never in the repository and never loose in /tmp.
+- Keep your context small, it is what this run pays for: send every long command's output to a log file under ${SCRATCH}/logs and print only its exit code and last lines (for example: cmd > ${SCRATCH}/logs/name.log 2>&1; echo exit=$?; tail -n 30 ${SCRATCH}/logs/name.log), then grep the log for what you need; read files by line ranges and search them with grep rather than printing whole files; never print a whole test run, lockfile, snapshot or generated file. Wait for a long command in as few turns as you can: run it in the foreground with a long timeout (up to ten minutes a call) rather than checking a background job every minute.
+- Never skip, delete or weaken a test to get green. If a gate fails for a reason outside your work, prove it (read the failure, run it on the commit before yours) and say so in the report.
+- If something in the spec cannot be built as written, build the nearest thing that keeps every CLAUDE.md rule and report the difference. If you run out of room, stop at a slice boundary with the tree clean and everything committed and pushed.
+`
+
+const REPORT = `
+YOUR REPORT (your final message; plain text, at most 400 words). Its first line is exactly one of: "STATUS: DONE" (all your slices are committed, pushed and their gates are green), "STATUS: PARTIAL" (then say which slice is the next one to build), or "STATUS: BLOCKED" (then say why). After it: the slices finished with their commit hashes; the numbers you used (migration, decision record, fixtures, sections); the exact gate commands you ran with their pass counts; every deviation from the spec and why; what the next agent must know.`
+
+const withModel = (opts, model) => (model ? { ...opts, model } : opts)
+const MECH = A.mechModel || null
+const EFF = Object.assign({ build: 'high', review: 'high', fix: 'high', verify: 'medium', record: 'medium' }, A.effort || {})
+const withEffort = (opts, e) => (e ? { ...opts, effort: e } : opts)
+const status = (r) => (typeof r === 'string' ? (r.match(/STATUS:\s*(DONE|PARTIAL|BLOCKED)/) || [])[1] || 'UNKNOWN' : 'FAILED')
+const prior = (list) => list.map((b) => `--- ${b.label}\n${b.report}`).join('\n')
+
+phase('Build')
+const builds = []
+let stopped = null
+for (const g of A.groups) {
+  const brief = `${RULES}\nYOUR PART: ${g.slices} of the spec's ${A.slicesSection}. First see what is already built: "git log --oneline -30", "git status", and read the code the earlier slices added. If the tree is not clean, an agent before you was cut off: read what is uncommitted ("git diff", "git status --short"), judge it against the spec and the tests, then finish it or discard it deliberately, and say which in your report. Do not redo finished work. Build your slices in order.${builds.length ? `\n\nWHAT THE AGENTS BEFORE YOU REPORTED:\n${prior(builds)}` : ''}\n${REPORT}`
+  let report = await agent(brief, withEffort(withModel({ label: `build:${g.label}`, phase: 'Build' }, g.model), g.effort || EFF.build))
+  let st = status(report)
+  if (st === 'PARTIAL' || st === 'UNKNOWN' || st === 'FAILED') {
+    builds.push({ label: `${g.label} (first pass)`, report: report || '(the agent ended without a report)' })
+    report = await agent(
+      `${RULES}\nYOUR PART: finish ${g.slices} of the spec's ${A.slicesSection}. The agent before you stopped part way or ended without a clear report; what it said is below. Check "git log --oneline -30" and "git status" (if the tree is not clean, look at what is uncommitted, finish or discard it deliberately, and say which). Continue from the next unbuilt slice; if everything is in fact built, run its gates and say so.\n\nWHAT THE AGENTS BEFORE YOU REPORTED:\n${prior(builds)}\n${REPORT}`,
+      withEffort(withModel({ label: `build:${g.label}:continue`, phase: 'Build' }, g.model), g.effort || EFF.build),
+    )
+    st = status(report)
+  }
+  builds.push({ label: g.label, report: report || '(no report)' })
+  log(`${g.label}: ${st}`)
+  if (st !== 'DONE') {
+    stopped = { at: g.label, status: st }
+    break
+  }
+}
+if (stopped) {
+  return { key: A.key, stopped, builds }
+}
+
+phase('Review')
+const FINDINGS = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string' },
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          severity: { type: 'string', enum: ['blocker', 'major', 'minor'] },
+          file: { type: 'string' },
+          evidence: { type: 'string' },
+          fix: { type: 'string' },
+        },
+        required: ['title', 'severity', 'evidence', 'fix'],
+      },
+    },
+  },
+  required: ['summary', 'findings'],
+}
+const REVIEW = `
+You are one of the reviewers in the one adversarial review of work other agents just built in the git worktree ${REPO} (branch ${BRANCH}). Begin every shell command with "cd ${REPO} &&". ${REPO}/CLAUDE.md applies. THE FEATURE: ${A.title}. THE SPEC: ${A.spec}. WHAT IS UNDER REVIEW: ${A.scope} Its commits are "git log --oneline ${A.base}..HEAD"; its change is "git diff ${A.base}..HEAD" (read it by file; --stat first).
+
+${A.notes}
+
+You do NOT fix anything and you do NOT edit, commit, stash or reset tracked files. Scratch files go under ${SCRATCH}/review. Another build shares this machine: do not run the whole test suite, the preview build or browsers unless your lens says so; you may run single vitest files, "pnpm test:calc", "pnpm test:rls" or a short script to prove a finding. Your job is to find what is wrong, not to confirm that it works. Report only what you verified yourself with evidence (a failing command and its output, a file and line, a recomputed figure). Real defects only, the worst first, at most fifteen; say "minor" for polish. Do not report as a defect something the spec leaves to the owner, something it lists as considered and not taken, or a slice this run was not asked to build. Do report anything a built slice needs that is missing, and anything built now that would make a later slice wrong.
+What the builders reported:
+${prior(builds)}
+`
+const lensText = A.lenses.map((l, i) => `LENS ${i + 1} (${l.label}): ${l.lens}`).join('\n\n')
+const verdicts = [
+  await agent(
+    `${REVIEW}\nYou are the only reviewer of this run, so cover every lens below, giving each its share of your time; report at most fifteen findings in all, the worst first.\n\n${lensText}`,
+    withEffort({ label: 'review:all-lenses', phase: 'Review', schema: FINDINGS }, EFF.review),
+  ),
+].filter(Boolean)
+
+const seen = new Set()
+const findings = []
+for (const v of verdicts)
+  for (const f of v.findings || []) {
+    const k = `${(f.file || '').toLowerCase()}|${f.title.toLowerCase().slice(0, 60)}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    findings.push(f)
+  }
+const order = { blocker: 0, major: 1, minor: 2 }
+findings.sort((a, b) => order[a.severity] - order[b.severity])
+log(`the reviewer ${verdicts.length ? 'reported' : 'did not report'}; ${findings.length} findings: ${findings.filter((f) => f.severity === 'blocker').length} blockers, ${findings.filter((f) => f.severity === 'major').length} major`)
+
+let fix = 'No findings: nothing to fix.'
+if (findings.length > 0) {
+  phase('Fix')
+  fix = await agent(
+    `${RULES}\nYOUR PART: the one adversarial review of what this run built (its commits are "git log --oneline ${A.base}..HEAD") made the findings below, most serious first. For each one: check it yourself first (a reviewer can be wrong); if it is real, fix it, with a test that fails before the fix wherever a test can show it; if it is not real, or the spec deliberately decided otherwise, leave the code and say why in one line of evidence. Fix every blocker and major finding; fix the minor ones that are plainly right and cheap. Commit in small commits and push. When done, run ${A.fixGates} A final verifier runs every gate after you, so do not repeat the long ones more than once.\n\nFINDINGS:\n${JSON.stringify(findings, null, 1)}\n\nYOUR REPORT (final message, plain text, at most 500 words). First line exactly "STATUS: DONE", "STATUS: PARTIAL" or "STATUS: BLOCKED". Then, for every finding by its title: fixed (commit hash), or not taken (why). Then the gate commands you ran with their pass counts, and anything still open.`,
+    withEffort({ label: 'fix:findings', phase: 'Fix' }, EFF.fix),
+  )
+}
+
+phase('Verify')
+const VERDICT = {
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: ['pass', 'fail'] },
+    head: { type: 'string' },
+    gates: { type: 'array', items: { type: 'object', properties: { command: { type: 'string' }, result: { type: 'string' } }, required: ['command', 'result'] } },
+    fixes: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, state: { type: 'string', enum: ['fixed', 'not fixed', 'not taken, accepted', 'not taken, disputed'] }, note: { type: 'string' } }, required: ['title', 'state'] } },
+    failures: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, severity: { type: 'string', enum: ['blocker', 'major', 'minor'] }, evidence: { type: 'string' }, fix: { type: 'string' } }, required: ['title', 'severity', 'evidence', 'fix'] } },
+    summary: { type: 'string' },
+  },
+  required: ['verdict', 'gates', 'failures', 'summary'],
+}
+const verifyBrief = (extra) => `
+You are the one final verification of work other agents built, reviewed and fixed in the git worktree ${REPO} (branch ${BRANCH}). Begin every shell command with "cd ${REPO} &&". ${REPO}/CLAUDE.md applies. THE FEATURE: ${A.title}. THE SPEC: ${A.spec}. WHAT WAS BUILT: ${A.scope} Its commits are "git log --oneline ${A.base}..HEAD".
+
+${A.notes}
+
+You do NOT fix anything and you do NOT edit, commit, stash or reset tracked files (a gate that rewrites a generated file must leave "git status --short" clean: if it does not, that is a failure to report, then restore the file with "git checkout -- <file>"). Scratch files go under ${SCRATCH}/verify. You are the only agent of this run that runs the long gates.
+1. Start from a clean tree at the branch head ("git status --short" empty; say the head's hash). Run every gate below once, in order, and report each with its result line and counts. A test that times out while the machine is busy (another build shares its four cores) is run once more alone before you call it a failure; say so when you did.
+GATES: ${A.gates}
+2. For every finding of the review, check what the fixer says against the code: a fix that is in the code and tested is "fixed"; a finding left with a sound reason is "not taken, accepted"; one whose reason does not hold, or whose fix is missing or wrong, is "not fixed" or "not taken, disputed", and also a failure below.
+3. Read the final change once more as a whole ("git diff ${A.base}..HEAD --stat", then the files that matter most) for anything the review missed that would be wrong on main: a rule of CLAUDE.md section 3 broken, a number invented where an input is missing, a test weakened, something half built that a built slice needs.
+A failing gate is a blocker. verdict is "pass" only when every gate passed and no blocker or major failure remains.${extra}
+
+WHAT THE BUILDERS REPORTED:
+${prior(builds)}
+
+FINDINGS OF THE REVIEW (${findings.length}):
+${JSON.stringify(findings.map((f) => ({ title: f.title, severity: f.severity, file: f.file })), null, 1)}
+
+WHAT THE FIXER REPORTED:
+${fix}
+`
+let verify = await agent(verifyBrief(''), withEffort(withModel({ label: 'verify:final', phase: 'Verify', schema: VERDICT }, MECH), EFF.verify))
+let fix2 = null
+const serious = (v) => !v || v.verdict !== 'pass' || (v.failures || []).some((f) => f.severity !== 'minor')
+if (serious(verify)) {
+  log(`final verification: ${verify ? verify.verdict : 'no verdict'}; ${verify ? (verify.failures || []).length : 0} failures; one more fix pass`)
+  fix2 = await agent(
+    `${RULES}\nYOUR PART: the final verification of this run found the failures below (or ended without a verdict: then run the gates yourself and fix what fails). Check each against the code, fix every real blocker and major one with a test that fails first wherever a test can show it, commit and push. Then run again exactly the gates that failed and the ones your change touches, and report their result lines.\n\nGATES AS THE VERIFIER RAN THEM:\n${JSON.stringify(verify ? verify.gates : [], null, 1)}\n\nFAILURES:\n${JSON.stringify(verify ? verify.failures : [], null, 1)}\n\nTHE GATES OF THIS RUN: ${A.gates}\n\nYOUR REPORT (final message, plain text, at most 400 words). First line exactly "STATUS: DONE", "STATUS: PARTIAL" or "STATUS: BLOCKED". Then each failure by title: fixed (commit hash) or not taken (why); then the gates you ran with their result lines.`,
+    withEffort({ label: 'fix:after-verify', phase: 'Verify' }, EFF.fix),
+  )
+  verify = await agent(
+    verifyBrief(`\n\nThis is the second and last verification pass: a first pass failed, and a fixer then reported:\n${fix2}\nRun every gate again on the new head, and check each earlier failure.`),
+    withEffort(withModel({ label: 'verify:recheck', phase: 'Verify', schema: VERDICT }, MECH), EFF.verify),
+  )
+}
+log(`final verification: ${verify ? verify.verdict : 'no verdict'}`)
+
+phase('Record')
+const record = await agent(
+  `${RULES}\nYOUR PART: THE RECORD. The build, the review, the fixes and the final verification of this run are done; you write no product code. Read "git log --oneline ${A.base}..HEAD" and the reports below, and check each claim you repeat against the repository (a commit hash exists, a file is there, a count is what a report says).\n1. docs/SESSION_LOG.md: append one entry at the foot, in the form of the entries before it, headed "${A.sessionHeading}" (what changed, how it was reviewed and what was found and done, what was verified with the commands and counts, open items). Say plainly what is built and what is not. ${A.recordNotes}\n2. docs/handoff/README.md: make true what it says of this work: the state table of section 1 and its branches line, the files table of section 9, section 10 (what of this feature is built, which group or step is next and how to run it), the next free numbers, and the last runs named in section 6 if this run ran them. Remove nothing that is still true; keep the edits small.\n3. docs/09 and docs/11: the lines this run changes, if the slices did not already write them. docs/03 if a migration landed and it is not yet described.\n4. Write the pull request's description to ${SCRATCH}/pr-body.md, following the headings and checkboxes of .github/pull_request_template.md, at most about 70 lines: what and why (with "Refs #<issue>" for ${A.issues}); the SEC ids touched; the review's findings and what was done; the gates with their result lines; what is left. In its "Built by" section write exactly "- [x] Claude Code session   - [ ] Human". It names no model. It ends with exactly these lines:\n\n${A.prFooter}\n\nAlso write a one-line pull request title to ${SCRATCH}/pr-title.txt.\n5. Run "bash scripts/check-style.sh" and "pnpm check:employer-data" (both read tracked files, so "git add" first), commit ("docs: ..."), and push with "git push origin ${BRANCH}". Make sure nothing is left uncommitted and that the branch is level with origin.\n\nWHAT THE BUILDERS REPORTED:\n${prior(builds)}\n\nFINDINGS OF THE REVIEW (${findings.length}):\n${JSON.stringify(findings.map((f) => ({ title: f.title, severity: f.severity })), null, 1)}\n\nWHAT THE FIXER REPORTED:\n${fix}\n\nTHE FINAL VERIFICATION:\n${JSON.stringify(verify || { verdict: 'none' }, null, 1)}${fix2 ? `\n\nTHE FIX PASS AFTER THE FIRST VERIFICATION:\n${fix2}` : ''}\n\nYOUR REPORT (final message, plain text, at most 250 words). First line exactly "STATUS: DONE", "STATUS: PARTIAL" or "STATUS: BLOCKED". Then the commit hashes you made, the head of the branch, whether it is pushed and level with origin, the paths of the two pull request files, and anything you found in the reports that the repository does not bear out.`,
+  withEffort(withModel({ label: 'record', phase: 'Record' }, MECH), EFF.record),
+)
+
+return {
+  key: A.key,
+  stopped: null,
+  builds,
+  reviewers: verdicts.length,
+  summaries: verdicts.map((v) => v.summary),
+  findings,
+  fix,
+  fix2,
+  verify,
+  record,
+}

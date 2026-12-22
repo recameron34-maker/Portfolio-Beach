@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- plain JavaScript shared by Workers and Node tests, with JSDoc contracts */
 import { team, serveTeam } from './team/routes.mjs';
+import { namesPrivateFolder } from '../../apps/site/src/private/portal-routes.ts';
 import { configuration, patterns, sample } from './config.mjs';
 import {
   authorized,
@@ -157,13 +158,21 @@ export function createHandler(publicFetch, files) {
   return async function handle(req, env, ctx) {
     const u = new URL(req.url),
       p = u.pathname;
-    if (u.protocol !== 'https:' || (p !== start && !p.startsWith(start + '/')))
-      return publicFetch(req, env, ctx);
+    // Plain http is sent on to the same address on https, this one like every other.
+    if (u.protocol !== 'https:') return publicFetch(req, env, ctx);
+    if (p !== start && !p.startsWith(start + '/'))
+      // The full portal's files are in the site's folder. Asked for from outside, they are not
+      // there: the answer is the site's own for an address that names no page.
+      return publicFetch(
+        namesPrivateFolder(p) ? new Request(new URL('/no-such-page', u), req) : req,
+        env,
+        ctx,
+      );
     const nonce = crypto.randomUUID().replaceAll('-', '');
     let company = null,
       misconfigured = false;
     function reply(body, status = 200, type = 'text/html; charset=utf-8', extra = {}) {
-      const headers = {
+      const headers = new Headers({
         'Content-Type': type,
         'Cache-Control': 'private, no-store',
         'X-Robots-Tag': 'noindex, nofollow, noarchive',
@@ -173,8 +182,10 @@ export function createHandler(publicFetch, files) {
         'Strict-Transport-Security': 'max-age=15552000',
         'Cross-Origin-Resource-Policy': 'same-origin',
         'Content-Security-Policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; font-src data:; img-src data: 'self'; connect-src 'self'${p === pe ? ' https://login.microsoftonline.com ' + (company?.origin ?? '') : ''}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
-        ...extra,
-      };
+      });
+      // Set, so that one takes the place of the header above it. Listed beside it in other letters
+      // it would be added to it, and a browser obeys both of two policies.
+      for (const [name, value] of Object.entries(extra)) headers.set(name, value);
       if (
         typeof body === 'string' &&
         type.startsWith('text/html') &&
@@ -192,8 +203,11 @@ export function createHandler(publicFetch, files) {
     const json = (value, status = 200) => reply(JSON.stringify(value), status, 'application/json');
     const text = (message, status) => reply(message, status, 'text/plain; charset=utf-8');
     if (u.origin !== origin) return text('Unavailable on this host.', 404);
-    if (!['GET', 'HEAD', 'POST'].includes(req.method)) return text('Method unavailable.', 405);
-    if (req.method === 'POST' && req.headers.get('origin') !== origin)
+    // PUT is an uploaded file of the full portal; every other address refuses it below.
+    const upload = req.method === 'PUT' && p.startsWith(team + '/files/');
+    if (!['GET', 'HEAD', 'POST'].includes(req.method) && !upload)
+      return text('Method unavailable.', 405);
+    if ((req.method === 'POST' || upload) && req.headers.get('origin') !== origin)
       return text('Origin rejected.', 403);
     const verifier = env.PE_OWNER_PUBLIC_KEY ?? files.verifier;
     const header = req.headers.get('cookie');

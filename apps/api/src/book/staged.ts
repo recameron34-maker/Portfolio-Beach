@@ -1,0 +1,407 @@
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq, ne } from 'drizzle-orm';
+import {
+  bookChange,
+  bookEffect,
+  bookFinding,
+  bookKind,
+  bookLink,
+  bookNameChoice,
+  bookSheet,
+  bookValues,
+} from '@pb/contracts';
+import type {
+  BookChange,
+  BookCounts,
+  BookFile,
+  BookFinding,
+  BookKind,
+  BookNameChoice,
+  BookRow,
+  BookSheet,
+  IntakeFinding,
+  StagingState,
+} from '@pb/contracts';
+import { asSystemActor, schema } from '@pb/db';
+import type { Tx } from '@pb/db';
+import { BOOK_KIND_SPECS, normalizeName } from '@pb/validation';
+import { z } from 'zod';
+import { plural } from '../common/format.js';
+import { loadHeader } from '../intake/stage.js';
+import type { FileHeader } from '../intake/stage.js';
+import { FIGURE_KINDS } from './model.js';
+import type { PlannedRow, Text, Walled } from './model.js';
+import { pageOf } from './paper.js';
+
+/*
+ * A row of the book in the staging tables: what it says, what it is linked to and what it would
+ * change, as the person was shown it, and back again. The records behind walls a row is about are
+ * on it (payload.about), and the row's own policy keeps it from whoever may not read one of them
+ * (migration 0055).
+ */
+
+/** The two sources of the book in stg.intake_file. */
+export const BOOK_SOURCES = ['book', 'entry'] as const;
+export type BookSource = (typeof BOOK_SOURCES)[number];
+
+/** The table a row of each kind writes first (stg.intake_row.target_entity). */
+export const TARGET_ENTITY: Readonly<Record<BookKind, string>> = {
+  vehicle: 'core.vehicle',
+  client: 'core.client',
+  sponsor: 'core.sponsor',
+  fund: 'core.sponsor_fund',
+  company: 'core.portfolio_company',
+  client_commitment: 'core.lp_commitment',
+  commitment: 'core.commitment',
+  holding: 'core.investment',
+  fund_holding: 'core.fund_holding',
+  cash_flow: 'mon.cash_flow',
+  mark: 'mon.valuation',
+  statement: 'mon.position_statement',
+  quarter: 'mon.quarterly_performance',
+  notice: 'mon.capital_notice',
+  contact: 'rel.contact',
+  deal: 'deal.opportunity',
+};
+
+const payloadShape = z.object({
+  kind: bookKind,
+  sheet: z.string(),
+  row: z.number().int(),
+  recordId: z.uuid().nullable(),
+  given: z.array(z.string()),
+  title: z.string(),
+  values: bookValues,
+  cells: z.record(z.string(), z.string()),
+  links: z.array(bookLink),
+  effect: bookEffect,
+  needsApprover: z.boolean(),
+  /** What the person said about the names this row uses. */
+  names: z.array(bookNameChoice),
+  /** What was said of the row before it was linked; the rest is worked out again at approval. */
+  read: z.array(bookFinding),
+  about: z.array(
+    z.object({ entity: z.enum(['investment', 'sponsor', 'opportunity']), id: z.uuid() }),
+  ),
+});
+type StagedPayload = z.infer<typeof payloadShape>;
+
+const diffShape = z.object({ changes: z.array(bookChange) });
+
+export interface StagedBookRow {
+  id: string;
+  no: number;
+  status: StagingState;
+  payload: StagedPayload;
+  /** The record it is about; for one it opens, once it is approved. */
+  targetId: string | null;
+  changes: BookChange[];
+  findings: BookFinding[];
+}
+
+/** The place in its file a row was read from. */
+export interface FilePlace {
+  /** A text file has no sheets. */
+  sheet: string | null;
+  row: string | number;
+  /** The page of a paper: what a person looks for there, not a row. */
+  page: number | null;
+}
+
+export const placeOf = ({
+  kind,
+  sheet,
+  row,
+  cells,
+}: Pick<PlannedRow, 'kind' | 'sheet' | 'row' | 'cells'>): FilePlace => ({
+  sheet,
+  row,
+  page: pageOf(kind, cells),
+});
+
+/** Where a record or a figure came from, in the words its page shows. */
+export function cameFrom(
+  file: { source: string; fileName: string },
+  { sheet, row, page }: FilePlace,
+): string {
+  if (file.source === 'entry') return `Entered in the ${file.fileName}`;
+  if (page !== null) return `${file.fileName}, page ${page}`;
+  return `${file.fileName}, row ${row}${sheet === null ? '' : ` of ${sheet}`}`;
+}
+
+/**
+ * The row of a file a figure came from, as the lineage column of its table keeps it
+ * (source_locator): one row of a ledger may hold several flows.
+ */
+export const locatorOf = (fileId: string, rowNo: number): string =>
+  `intake_file:${fileId}/row:${rowNo}`;
+export const LOCATOR = /^intake_file:([0-9a-f-]{36})\/row:(\d+)$/;
+
+/** A row that reads well waits for approval; one with a problem waits for whoever settles it. */
+export const statusOf = (row: Pick<PlannedRow, 'effect'>): 'validated' | 'flagged' =>
+  row.effect === 'problem' ? 'flagged' : 'validated';
+
+/** What the person said about names, by the name, to put beside the rows that use it. */
+function choicesByName(names: readonly BookNameChoice[]): Map<string, BookNameChoice[]> {
+  const out = new Map<string, BookNameChoice[]>();
+  for (const choice of names) {
+    const key = normalizeName(choice.name);
+    out.set(key, [...(out.get(key) ?? []), choice]);
+  }
+  return out;
+}
+
+/** A fund listed among the holdings is written as the commitment it is. */
+const targetOf = ({ kind, subject }: PlannedRow): string =>
+  TARGET_ENTITY[kind === 'holding' && subject?.kind === 'commitment' ? 'commitment' : kind];
+
+/** The record on file a row is about, while it waits: for a figure that is the figure, never its investment. */
+const recordAbout = ({ kind, figure, subject }: PlannedRow): Text =>
+  FIGURE_KINDS.has(kind) ? figure : subject?.onRecord === true ? subject.id : null;
+
+/** The records whose walls are a row's, as its policy reads them (pb.intake_row_visible). */
+export const aboutOf = (records: Iterable<readonly [string, Walled]>): StagedPayload['about'] =>
+  [...records].map(([id, entity]) => ({ entity, id }));
+
+/** The staged rows as stg.intake_row keeps them, each with the id it is given here. */
+export function stagedRows(
+  fileId: string,
+  rows: readonly PlannedRow[],
+  names: readonly BookNameChoice[],
+): (typeof schema.intakeRow.$inferInsert & { id: string })[] {
+  const said = choicesByName(names);
+  return rows.map((row) => {
+    const payload: StagedPayload = {
+      kind: row.kind,
+      sheet: row.sheet,
+      row: row.row,
+      recordId: row.recordId,
+      given: [...row.given],
+      title: row.title,
+      values: row.values,
+      cells: { ...row.cells },
+      links: row.links,
+      effect: row.effect,
+      needsApprover: row.needsApprover,
+      names:
+        said.size === 0
+          ? []
+          : [
+              ...new Set(
+                Object.values(row.values).flatMap((v) =>
+                  v === null ? [] : (said.get(normalizeName(v)) ?? []),
+                ),
+              ),
+            ],
+      read: [...row.read],
+      about: aboutOf(row.about),
+    };
+    return {
+      id: randomUUID(),
+      intakeFileId: fileId,
+      rowNo: row.no,
+      naturalKey: `${row.kind}: ${row.title}`,
+      targetEntity: targetOf(row),
+      targetId: recordAbout(row),
+      payload,
+      diff: { changes: row.changes },
+      validation: row.findings,
+      status: statusOf(row),
+    };
+  });
+}
+
+const parseRow = (r: {
+  id: string;
+  no: number;
+  status: StagingState;
+  targetId: string | null;
+  payload: unknown;
+  diff: unknown;
+  validation: unknown;
+}): StagedBookRow => ({
+  id: r.id,
+  no: r.no,
+  status: r.status,
+  targetId: r.targetId,
+  payload: payloadShape.parse(r.payload),
+  changes: diffShape.parse(r.diff).changes,
+  findings: z.array(bookFinding).parse(r.validation),
+});
+
+/** The rows of a file under whichever identity is in force: its policy leaves out what may not be read. */
+export async function loadStagedRows(tx: Tx, fileId: string): Promise<StagedBookRow[]> {
+  const r = schema.intakeRow;
+  const rows = await tx
+    .select({
+      id: r.id,
+      no: r.rowNo,
+      status: r.status,
+      targetId: r.targetId,
+      payload: r.payload,
+      diff: r.diff,
+      validation: r.validation,
+    })
+    .from(r)
+    .where(eq(r.intakeFileId, fileId))
+    .orderBy(asc(r.rowNo));
+  return rows.map(parseRow);
+}
+
+/** Every row of the file, the ones the caller may not read included: for the plan alone, never answered. */
+export const loadEveryRow = (tx: Tx, fileId: string): Promise<StagedBookRow[]> =>
+  asSystemActor(tx, (stx) => loadStagedRows(stx, fileId));
+
+/* ---- The file as it is answered ---- */
+
+const readingShape = z.object({
+  fileHash: z.string().optional(),
+  sheets: z.array(bookSheet),
+  findings: z.array(bookFinding),
+});
+export type StoredReading = z.infer<typeof readingShape>;
+
+export interface LoadedBookFile {
+  header: FileHeader;
+  source: BookSource;
+  /** SHA-256 of the file as it was sent; null for a form. */
+  fileHash: Text;
+  /** The rows the caller may read. */
+  rows: StagedBookRow[];
+  book: BookFile;
+}
+
+export const countEffects = (effects: readonly BookRow['effect'][]): BookCounts => {
+  const counts: BookCounts = { new: 0, changed: 0, unchanged: 0, problem: 0 };
+  for (const effect of effects) counts[effect] += 1;
+  return counts;
+};
+
+/** Said when rows are left out of an answer. It names nothing and is the same for every reason. */
+export const rowsNotShown = (hidden: number): BookFinding[] =>
+  hidden === 0
+    ? []
+    : [
+        {
+          code: 'rows_not_shown',
+          severity: 'note',
+          message: `${plural(hidden, 'row')} of this file ${hidden === 1 ? 'is' : 'are'} not shown to you. Someone who may see ${hidden === 1 ? 'it' : 'them'} reviews ${hidden === 1 ? 'it' : 'them'}.`,
+          field: null,
+          cell: null,
+        },
+      ];
+
+export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFile | null> {
+  const header = await loadHeader(tx, fileId, BOOK_SOURCES);
+  if (header === null) return null;
+  const stored = (
+    await tx
+      .select({ reading: schema.intakeFile.reading })
+      .from(schema.intakeFile)
+      .where(eq(schema.intakeFile.id, fileId))
+  )[0];
+  const rows = await loadStagedRows(tx, fileId);
+  const hidden = header.total - rows.length;
+  const kept = readingShape.parse(stored?.reading ?? { sheets: [], findings: [] });
+  // A wall may have gone up after the file was read: its cells are then not for this reader, nor is
+  // the name of a sheet they may read nothing of, which is often the name of what it is about.
+  const seen = new Set(rows.map((row) => row.payload.sheet));
+  const reading =
+    hidden > 0
+      ? withoutCells({ ...kept, sheets: kept.sheets.filter(({ name }) => seen.has(name)) })
+      : kept;
+  const source: BookSource = header.file.source === 'entry' ? 'entry' : 'book';
+  const fileHash = kept.fileHash ?? null;
+  const documentId = await documentKeeping(tx, fileHash);
+  return {
+    header,
+    source,
+    fileHash,
+    rows,
+    book: {
+      id: header.file.id,
+      source,
+      fileName: header.file.fileName,
+      receivedAt: header.file.receivedAt,
+      receivedBy: header.file.receivedBy,
+      status: header.file.status,
+      rows: rows.map(({ id, status, targetId, payload, changes, findings }) => ({
+        id,
+        sheet: payload.sheet,
+        row: payload.row,
+        kind: payload.kind,
+        recordId: targetId,
+        title: payload.title,
+        values: payload.values,
+        links: payload.links,
+        effect: payload.effect,
+        changes,
+        findings,
+        status,
+      })),
+      sheets: reading.sheets,
+      counts: countEffects(rows.map((r) => r.payload.effect)),
+      findings: [...reading.findings, ...rowsNotShown(hidden)],
+      duplicate: false,
+      ...(documentId === null ? {} : { documentId }),
+    },
+  };
+}
+
+/** The document that keeps a file, for a reader who may open it: the same content is the same document. */
+async function documentKeeping(tx: Tx, fileHash: Text): Promise<Text> {
+  if (fileHash === null) return null;
+  const d = schema.document;
+  const [found] = await tx
+    .select({ id: d.id })
+    .from(d)
+    .where(and(eq(d.contentHash, fileHash), ne(d.reviewStatus, 'Duplicate')))
+    .orderBy(asc(d.indexedAt), asc(d.id))
+    .limit(1);
+  return found?.id ?? null;
+}
+
+/** A finding of the book as the list of every intake keeps one: a note has no place there. */
+export const intakeFindingsOf = (findings: readonly BookFinding[]): IntakeFinding[] =>
+  findings.flatMap((f) =>
+    f.severity === 'note'
+      ? []
+      : [
+          {
+            ruleId: f.code,
+            severity: f.severity,
+            message: f.message,
+            field: f.field,
+            expected: null,
+            actual: null,
+          },
+        ],
+  );
+
+/** What a reading says of its sheets without one cell of them: a value that stands for the whole sheet is one too. */
+const withoutCells = <T extends StoredReading>(reading: T): T => ({
+  ...reading,
+  findings: reading.findings.filter((f) => f.cell === null),
+  sheets: reading.sheets.map((sheet) => ({
+    ...sheet,
+    columns: sheet.columns.map((column) => ({ ...column, samples: [] })),
+    fixed: [],
+    skipped: sheet.skipped.map((row) => ({ ...row, text: '' })),
+    totals: [],
+    findings: sheet.findings.filter((f) => f.cell === null),
+  })),
+});
+
+/** What is kept of a reading: once a row is about a record behind a wall, nothing a cell holds. */
+export function readingToKeep(
+  fileHash: string,
+  sheets: readonly BookSheet[],
+  findings: readonly BookFinding[],
+  walled: boolean,
+): StoredReading {
+  const reading = { fileHash, sheets: [...sheets], findings: [...findings] };
+  return walled ? withoutCells(reading) : reading;
+}
+
+/** "Holding form": what a form's file is called. */
+export const formName = (kind: BookKind): string => `${BOOK_KIND_SPECS[kind].label} form`;

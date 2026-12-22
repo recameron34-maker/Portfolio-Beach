@@ -12,6 +12,7 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, formatDateTime } from '../../lib/format.js';
 import { blockedTitle, useActionLog } from '../../lib/workflow.js';
 import { FILE_FORMAT_WORDS } from './packages/packages.js';
+import { WayToCite } from './WayToCite.js';
 import {
   heldSentence,
   positionsCell,
@@ -54,6 +55,7 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
   return (
     <div className="pb-no-print" data-testid="weekly-issues">
       <ActionStatus latest={log.latest} testId="issue-status" />
+      <WayToCite latest={log.latest} then="issue the report again" />
       <Card>
         <SectionHeader
           aside="Each is kept as its issuer read it and never changes"

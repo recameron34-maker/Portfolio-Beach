@@ -735,6 +735,39 @@ describe('a command the API refuses', () => {
     );
   });
 
+  it('leads a generation refused for a missing statistic to the page where it is settled', async () => {
+    const answers: MockResponse[] = [
+      refusal(
+        422,
+        'Co-investments completed: no Approved statistic is as of Jun 30, 2025 or an earlier day, so the package cannot cite it. Investor relations propose one and another person approves it first.',
+      ),
+      refusal(422, 'This package is not in Draft'),
+    ];
+    const detail = draft();
+    params.id = detail.id;
+    mockApi({
+      [ME]: ok(rolePrincipal(['investor_relations'])),
+      [detailPath(detail.id)]: ok(detail),
+      [commandPath(detail.id)]: () => answers.shift() ?? refusal(409, 'no answer left'),
+    });
+    renderWithQuery(<PackageDetailPage />);
+    await waitFor(() => expect(button('Generate')).toBeEnabled());
+    expect(screen.queryByTestId('way-to-cite')).toBeNull();
+    await userEvent.click(button('Generate'));
+    const way = await screen.findByTestId('way-to-cite');
+    expect(way).toHaveTextContent(
+      'Settle it under Disclosures and statistics, then generate the package again.',
+    );
+    expect(within(way).getByRole('link', { name: 'Disclosures and statistics' })).toHaveAttribute(
+      'href',
+      '/reporting/disclosures',
+    );
+    // Another refusal is settled elsewhere: the way there is gone with the sentence it was for.
+    await userEvent.click(button('Generate'));
+    await within(status()).findByText(/not in Draft/);
+    expect(screen.queryByTestId('way-to-cite')).toBeNull();
+  });
+
   it('says that somebody moved the package first, reads it again and offers what stands now', async () => {
     const world = open(['investor_relations'], passed(), { status: 412, body: STALE });
     await waitFor(() => expect(button('Submit')).toBeEnabled());

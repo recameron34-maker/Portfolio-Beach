@@ -27,6 +27,7 @@ import type {
   ValuationState,
   ValuationSuggestionRow,
 } from '@pb/contracts';
+import { latestQuarterEndOnOrBefore } from '@pb/calc';
 import { valuationMachine } from '@pb/workflows';
 import { previewMode } from '../../app/env.js';
 import {
@@ -87,7 +88,6 @@ import {
   isValuationState,
   lastMethodOf,
   latestFirst,
-  methodCodes,
   missingMarks,
   periodCounts,
   startablePositions,
@@ -106,6 +106,7 @@ import {
 } from '../../components/WorkflowActions.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import './valuations.css';
 import { balanceTiles } from '../../lib/tiles.js';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
@@ -743,16 +744,23 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
 
   const isOps = roles.includes('operations');
   const plans = batchPlans(roles);
-  const periods = latestFirst([...page.periods, ...page.items.map((r) => r.quarterEnd)]);
+  const activeItems = active.data?.items ?? [];
+  // A quarter has no version until its first valuation is started, and it is started here: the
+  // last quarter that ended is offered from its first day on, the board opens on what is there.
+  const onRecord = latestFirst([...page.periods, ...page.items.map((r) => r.quarterEnd)]);
+  const ended = latestQuarterEndOnOrBefore(page.asOf);
+  const periods =
+    onRecord.length > 0 || activeItems.length > 0 ? latestFirst([...onRecord, ended]) : [];
   const period =
-    periodChoice !== null && periods.includes(periodChoice) ? periodChoice : periods[0];
+    periodChoice !== null && periods.includes(periodChoice)
+      ? periodChoice
+      : (onRecord[0] ?? periods[0]);
   // The open suggestions of the quarter shown and of no other, so the one page read holds that
   // quarter's alone.
   const suggestions = useQuery({
     ...suggestionsQuery({ periodEnd: period }),
     enabled: reader && period !== undefined,
   });
-  const activeItems = active.data?.items ?? [];
   // The form offers the positions a version may start for; with only the first page of versions
   // loaded that cannot be told, so every active position is offered and the write decides.
   const positions =
@@ -824,6 +832,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
             title="No valuations yet"
             detail="Valuation versions appear here once operations starts a Draft for a position and period."
           />
+          <AddFilesLine />
         </Card>
       </>
     );
@@ -868,6 +877,14 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
         />
         {marksTile(marks, period)}
       </div>
+      {isOps && period !== ended && !onRecord.includes(ended) ? (
+        <p className="pb-notice" data-testid="valuation-quarter-ended">
+          The quarter ended {formatDate(ended)} has no valuation on record yet.{' '}
+          <Button size="small" onClick={() => setPeriodChoice(ended)}>
+            Open it
+          </Button>
+        </p>
+      ) : null}
       <Card testId="valuation-board">
         <SectionHeader
           aside={`${rows.length} of ${plural(forPeriod, 'version')} for ${formatDate(period)}`}
@@ -1018,7 +1035,6 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
         <NewValuationDialog
           positions={positions}
           period={period}
-          methods={methodCodes(page.items)}
           methodFor={(id) => lastMethodOf(page.items, id)}
           initialInvestmentId={newFor.investmentId}
           onCancel={() => setNewFor(null)}

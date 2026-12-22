@@ -11,7 +11,7 @@ import { CapitalNoticePage } from './CapitalActivity.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
 
-vi.mock('../../app/env.js', () => ({ previewMode: true }));
+vi.mock('../../app/env.js', () => ({ previewMode: true, privateMode: false }));
 vi.mock('@tanstack/react-router', async () => ({
   ...(await import('../../test/router-mock.js')).routerMock(),
   useParams: () => ({ id: params.id }),

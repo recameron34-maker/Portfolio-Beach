@@ -24,6 +24,16 @@ export const VC_ID = {
 
 export const VC_AS_OF = '2025-06-30';
 
+/** A mark Locked for the as-of date itself: the value, with no cash since. */
+const marked = (amount: string): ValueCreationPosition['reported'] => ({
+  amount,
+  date: VC_AS_OF,
+  countedFrom: VC_AS_OF,
+  paidInSince: '0',
+  receivedSince: '0',
+  usedUp: false,
+});
+
 const NO_GROWTH: ValueCreationPosition['growth'] = {
   ebitdaGrowth: null,
   evGrowth: null,
@@ -100,7 +110,9 @@ export function saltmarsh(overrides: Partial<ValueCreationPosition> = {}): Value
     },
     notCalculable: null,
     invested: '10000000',
+    payments: 'dated',
     nav: '22500000',
+    reported: marked('22500000'),
     distributions: '2000000',
     grossMoic: '2.45',
     grossIrr: '0.2509067289',
@@ -190,6 +202,7 @@ export function kelp(overrides: Partial<ValueCreationPosition> = {}): ValueCreat
     },
     invested: '20000000',
     nav: '21000000',
+    reported: marked('21000000'),
     distributions: '0',
     grossMoic: '1.05',
     grossIrr: '0.0122637832',
@@ -226,6 +239,7 @@ export function tidepool(): ValueCreationPosition {
     notCalculable: 'entry_snapshot_forward_dated',
     invested: '5000000',
     nav: '6000000',
+    reported: marked('6000000'),
     distributions: '0',
     grossMoic: '1.2',
     grossIrr: '0.0625996458',
@@ -289,6 +303,7 @@ export function dune(): ValueCreationPosition {
     notCalculable: 'non_positive_ebitda',
     invested: '8000000',
     nav: '0',
+    reported: null,
     distributions: '6000000',
     grossMoic: '0.75',
     grossIrr: '-0.04535988',
@@ -319,7 +334,7 @@ export function valueCreationFixture(overrides: Partial<ValueCreation> = {}): Va
   return {
     asOf: VC_AS_OF,
     positions,
-    ...valueCreationRollup(positions, BANDS, VC_AS_OF),
+    ...valueCreationRollup(positions, BANDS),
     leftOut: [{ dealType: 'deal_type.private_credit', label: 'Direct loan', count: 2 }],
     calcVersion: '0.1.0',
     ...overrides,

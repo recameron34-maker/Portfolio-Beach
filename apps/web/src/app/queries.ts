@@ -42,6 +42,7 @@ import {
   watchlist,
   weeklyReport,
   PDF_MEDIA_TYPE,
+  UNKNOWN_MEDIA_TYPE,
   DECK_MEDIA_TYPE,
   DOCUMENT_MEDIA_TYPE,
   WORKBOOK_MEDIA_TYPE,
@@ -249,14 +250,23 @@ export function capitalNoticeQuery(id: string) {
 
 export interface AuditFilters {
   entityId?: string | undefined;
+  /** changes: without what was only opened. */
+  show?: 'changes' | undefined;
 }
+/** The audit trail newest first, a page at a time on the API's cursor (GET /audit/events). */
 export function auditQuery(filters: AuditFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', '100');
-  if (filters.entityId) params.set('entityId', filters.entityId);
-  return queryOptions({
+  return infiniteQueryOptions({
     queryKey: ['audit', filters],
-    queryFn: () => api(`/api/v1/audit/events?${params.toString()}`, auditPage),
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams();
+      params.set('limit', '100');
+      if (filters.entityId) params.set('entityId', filters.entityId);
+      if (filters.show) params.set('show', filters.show);
+      if (pageParam !== null) params.set('cursor', pageParam);
+      return api(`/api/v1/audit/events?${params.toString()}`, auditPage);
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
     retry: false,
   });
 }
@@ -415,6 +425,21 @@ export async function fetchWeeklyIssueFile(
   return reportFileBytes.parse(new Uint8Array(await res.arrayBuffer()));
 }
 
+/**
+ * GET /api/v1/documents/{id}/file: a document as it was kept, byte for byte, and the kind of file
+ * the API says it is. 404 for a document that is not the reader's; 503 when the place it is kept
+ * in does not answer.
+ */
+export async function fetchDocumentFile(
+  id: string,
+): Promise<{ bytes: Uint8Array; mediaType: string }> {
+  const res = await fetchRaw(`/api/v1/documents/${encodeURIComponent(id)}/file`, '*/*');
+  return {
+    bytes: reportFileBytes.parse(new Uint8Array(await res.arrayBuffer())),
+    mediaType: res.headers.get('content-type') ?? UNKNOWN_MEDIA_TYPE,
+  };
+}
+
 /* Phase 2 (docs/04 M3, M9): the documents of one position and its realization outlook. */
 
 /** The documents linked to one position, newest first (SEC-8.5: only what the caller may see). */
@@ -449,7 +474,7 @@ export const healthReadyQuery = queryOptions({
 /* Documents (docs/04 M3, decision 0012): the hub, one document, its pages, the review queue and the expected-document tracker. */
 
 export interface DocumentFilters {
-  /** Full-text query over title, file name and text excerpt (plainto_tsquery on the API). */
+  /** Words of the title, the file name and the text's beginning, each by how it begins. */
   q?: string | undefined;
   docType?: string | undefined;
   reviewStatus?: DocumentReviewStatus | undefined;

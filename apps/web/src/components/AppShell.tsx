@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useContext, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { Link, Outlet, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,20 +21,24 @@ import {
   ChartMultiple16Regular,
   DataLine16Regular,
   Dismiss20Regular,
+  DocumentAdd16Regular,
   DocumentTable16Regular,
   Eye16Regular,
   Flowchart16Regular,
   Folder16Regular,
   Handshake16Regular,
+  History16Regular,
   Home16Regular,
   Navigation20Regular,
   Scales16Regular,
   Settings16Regular,
   SignOut20Regular,
   Sparkle16Regular,
+  TableEdit16Regular,
   TagMultiple16Regular,
   Warning16Regular,
 } from '@fluentui/react-icons';
+import { privateMode } from '../app/env.js';
 import { meQuery, mockUsersQuery } from '../app/queries.js';
 import { clearCredential, setCredential } from '../app/session.js';
 import { ApiError } from '../api/client.js';
@@ -45,10 +49,26 @@ import { focusOf, navFor } from '../lib/role-focus.js';
 import type { NavLink } from '../lib/role-focus.js';
 import { RoleFocusContext } from '../lib/role-focus-context.js';
 import { userLabel } from '../lib/roles.js';
+import { DeskContext } from '../private/desk-context.js';
+import { TEAM_LINK } from '../private/nav.js';
 import { DrawerSlide, useReducedMotion } from './motion.js';
 import { byRole, initialsOf, roleWords } from './people.js';
 import { PageSkeleton } from './ui.js';
 import { Wordmark } from './Wordmark.js';
+
+/** The private portal's parts of the frame (decision 0041); no other build has them. */
+const PRIVATE = privateMode
+  ? {
+      Bar: lazy(async () => ({ default: (await import('../private/PrivateBar.js')).PrivateBar })),
+      SeatSwitch: lazy(async () => ({
+        default: (await import('../private/PrivateBar.js')).SeatSwitch,
+      })),
+      Notices: lazy(async () => ({
+        default: (await import('../private/PrivateBar.js')).PrivateNotices,
+      })),
+      leave: async () => (await import('../private/leave.js')).leavePortal,
+    }
+  : null;
 
 /** Icons keyed by route so nav.ts (the docs/06 list) stays data only. */
 const NAV_ICONS: Record<string, ReactNode> = {
@@ -63,6 +83,8 @@ const NAV_ICONS: Record<string, ReactNode> = {
   '/analytics': <ChartMultiple16Regular />,
   '/assistants': <Sparkle16Regular />,
   '/admin/flags': <Settings16Regular />,
+  '/data/add': <DocumentAdd16Regular />,
+  '/data/records': <TableEdit16Regular />,
   '/data/health': <DataLine16Regular />,
   '/data/dictionary': <BookOpen16Regular />,
   '/data/taxonomy': <TagMultiple16Regular />,
@@ -70,6 +92,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
   '/data/weekly': <CalendarWorkWeek16Regular />,
   '/data/lookthrough': <Eye16Regular />,
   '/data/exceptions': <Warning16Regular />,
+  [TEAM_LINK.to]: <History16Regular />,
 };
 
 function NavItem({
@@ -216,6 +239,7 @@ export function AppShell(): ReactNode {
   const me = useQuery(meQuery);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const desk = useContext(DeskContext);
   const narrow = useNarrowScreen();
   const reduced = useReducedMotion();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -234,6 +258,10 @@ export function AppShell(): ReactNode {
   // closed drawer, and the request keeps the timing it had when the switcher sat in the header.
   useQuery({ ...mockUsersQuery, enabled: mock });
   const signOut = (): void => {
+    if (PRIVATE !== null && desk !== null) {
+      void PRIVATE.leave().then((leave) => leave(desk));
+      return;
+    }
     clearCredential();
     queryClient.clear();
     void navigate({ to: '/sign-in' });
@@ -259,6 +287,14 @@ export function AppShell(): ReactNode {
       <NavGroup id="pb-nav-focus" label={nav.area} links={nav.focus} onNavigate={onNavigate} />
       <NavGroup id="pb-nav-more" label="More" links={nav.more} onNavigate={onNavigate} />
       <NavGroup id="pb-nav-data" label="Data" links={nav.data} onNavigate={onNavigate} />
+      {PRIVATE === null ? null : (
+        <NavGroup
+          id="pb-nav-private"
+          label="Private portal"
+          links={[TEAM_LINK]}
+          onNavigate={onNavigate}
+        />
+      )}
     </nav>
   );
   return (
@@ -296,15 +332,30 @@ export function AppShell(): ReactNode {
           </>
         ) : null}
         {mock ? <PrototypeStatus compact={narrow} /> : null}
+        {PRIVATE === null ? null : (
+          <Suspense fallback={null}>
+            <PRIVATE.Bar compact={narrow} />
+          </Suspense>
+        )}
         <span className="pb-topbar-spacer" />
-        {me.data !== undefined ? (
+        {/* The name is read again when the owner changes seats: the button that was pressed stays. */}
+        {me.data !== undefined || PRIVATE !== null ? (
           <>
             <div className="pb-topbar-identity">
-              {narrow ? null : <Initials name={me.data.displayName} />}
-              <span className="pb-topbar-user" data-testid="current-user">
-                {me.data.displayName}
-              </span>
-              {narrow ? null : <RoleSwitcher />}
+              {me.data === undefined ? null : (
+                <>
+                  {narrow ? null : <Initials name={me.data.displayName} />}
+                  <span className="pb-topbar-user" data-testid="current-user">
+                    {me.data.displayName}
+                  </span>
+                  {narrow ? null : <RoleSwitcher />}
+                </>
+              )}
+              {narrow || PRIVATE === null ? null : (
+                <Suspense fallback={null}>
+                  <PRIVATE.SeatSwitch />
+                </Suspense>
+              )}
             </div>
             {narrow ? (
               <Button
@@ -363,17 +414,31 @@ export function AppShell(): ReactNode {
           <DrawerBody className="pb-drawer-body">
             {mock ? <p className="pb-drawer-note">{PROTOTYPE_SENTENCE}</p> : null}
             {navigation(closeDrawer)}
-            {me.data !== undefined ? (
+            {me.data !== undefined || PRIVATE !== null ? (
               <div className="pb-drawer-identity">
-                <Initials name={me.data.displayName} />
-                <span className="pb-drawer-user">{me.data.displayName}</span>
-                <RoleSwitcher />
+                {me.data === undefined ? null : (
+                  <>
+                    <Initials name={me.data.displayName} />
+                    <span className="pb-drawer-user">{me.data.displayName}</span>
+                    <RoleSwitcher />
+                  </>
+                )}
+                {PRIVATE === null ? null : (
+                  <Suspense fallback={null}>
+                    <PRIVATE.SeatSwitch />
+                  </Suspense>
+                )}
               </div>
             ) : null}
           </DrawerBody>
         </OverlayDrawer>
       ) : null}
       <main id="main" className="pb-main" tabIndex={-1}>
+        {PRIVATE === null ? null : (
+          <Suspense fallback={null}>
+            <PRIVATE.Notices />
+          </Suspense>
+        )}
         <RoleFocusContext.Provider value={focus}>
           {labelsReady ? <Outlet /> : <PageSkeleton />}
         </RoleFocusContext.Provider>

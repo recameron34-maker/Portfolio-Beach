@@ -32,11 +32,13 @@ import { verifyDataset } from './verify.js';
 /**
  * The SHA-256 of the dataset as it was generated before the base cases existed (seed 42), taken
  * on the commit before they were added. A change to the generator that is meant to move a seeded
- * value changes these on purpose; the base cases themselves must never be the reason.
+ * value changes these on purpose; the base cases themselves must never be the reason. The
+ * `figures_behind` scenario did so: it takes the last two quarters of figures of one position,
+ * adds its own tag and moves nothing else (the digests of the cases below stayed as they were).
  */
 const BEFORE_BASE_CASES = {
-  small: '3a25fe22d770fa084dd1354fec2f1ebafe28c163868235b1e0b15db72111ea85',
-  default: '5310a10134a9738e04cd89566a2925dc54fe00343029439a7b50e9769ab9f06d',
+  small: '8d8c899905af420f88c89477d149c1ba711eaee4a0c17cce26d703f5fb6c8e65',
+  default: '50602d38cafd6d6b68560938281bf2f6e392b0ef4bfd2a688bcd0aa3b47f222e',
 } as const;
 
 /**

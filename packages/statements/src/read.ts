@@ -1,6 +1,6 @@
 import { D } from '@pb/calc';
 import { readAccount } from './account.js';
-import { doubted } from './answers.js';
+import { doubted, mayBeInFull } from './answers.js';
 import { bankLines } from './bank.js';
 import { BALANCE_KEYS } from './balances.js';
 import { doubt } from './draft.js';
@@ -152,7 +152,7 @@ function unread(notes: readonly string[]): PaperReading {
 }
 
 /** What a page has that was not read: a picture, or amounts turned another way than the rest. */
-function blankNotes({ blankPages, sideways = [], lines }: Paper): string[] {
+export function blankNotes({ blankPages, sideways = [], lines }: Paper): string[] {
   if (lines.length === 0) return [];
   return [
     ...ofPages(
@@ -218,7 +218,7 @@ function doubtScale(draft: Draft, kind: PaperKind): void {
   doubt(
     draft,
     scaled.map(({ key }) => key),
-    `The unit the paper names would make one of its amounts ${grouped(beyond.amount.toFixed())}: they may be printed in full.`,
+    mayBeInFull(grouped(beyond.amount.toFixed())),
   );
 }
 

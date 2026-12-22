@@ -1,0 +1,420 @@
+import type {
+  BookChange,
+  BookEffect,
+  BookFinding,
+  BookKind,
+  BookLink,
+  BookValues,
+} from '@pb/contracts';
+import { bookField, normalizeName } from '@pb/validation';
+
+/*
+ * The book as the staging works on it (decision 0041): what is on record, with what the rows of a
+ * file add laid over it. A record a row would open has its id from the start, so the next row
+ * finds it and points at it as if it were there; nothing is written until a person approves.
+ */
+
+export type Text = string | null;
+export type PartyKind = 'vehicle' | 'sponsor' | 'fund' | 'company' | 'client';
+
+/** The kinds that say a figure of a position: a row of one is about that figure, not about the position. */
+export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([
+  'cash_flow',
+  'mark',
+  'statement',
+  'quarter',
+  'notice',
+]);
+/** The fields that say where a figure belongs. */
+export const NAMING = ['investmentNumber', 'company', 'fund', 'vehicle', 'client'] as const;
+
+/** The sponsor a position or a fund is kept under when nobody has said who manages it: a gap, not a name. */
+export const NOT_STATED = 'Not stated';
+export const isNotStated = (name: string): boolean =>
+  normalizeName(name) === normalizeName(NOT_STATED);
+export const namedSponsor = (name: Text): Text =>
+  name !== null && isNotStated(name) ? null : name;
+
+/** Facts by the field keys of the kind that holds them (packages/validation/src/book/kinds.ts). */
+export type Facts = Record<string, Text>;
+
+/** What a row said of a fact, kept so that a later row that says otherwise can be held against it. */
+export interface Said {
+  value: Text;
+  row: DraftRow;
+}
+
+interface Kept {
+  readonly id: string;
+  /** False for one a row of this file would open. */
+  readonly onRecord: boolean;
+  /** What is on record; for a new one, what the rows have said of it. */
+  facts: Facts;
+  /** The row that spoke of each fact first, by field. */
+  readonly said: Map<string, Said>;
+}
+
+export interface Party extends Kept {
+  readonly kind: PartyKind;
+  name: string;
+  /** A fund's sponsor. Null only while a fund being opened has none named. */
+  sponsor: Party | null;
+  /** A company that only stands for a fund in a fund position (docs/03): never offered, never matched as a company. */
+  readonly standsForFund: boolean;
+}
+
+/** An investment of one of our vehicles. */
+export interface Position extends Kept {
+  readonly kind: 'investment';
+  /** Null while a new one has no number of its own: one is given when it is opened. */
+  number: Text;
+  vehicle: Party;
+  company: Party;
+  fund: Party | null;
+  sponsor: Party | null;
+  /** The pooled commitment this position carries the value of (core.commitment.position_id). */
+  commitment: Commitment | null;
+}
+
+/** What a vehicle, or one client through it, committed to a fund. */
+export interface Commitment extends Kept {
+  readonly kind: 'commitment';
+  readonly vehicle: Party;
+  readonly fund: Party;
+  readonly client: Party | null;
+  /** Null for a client's own commitment, and until a pooled one is given its position. */
+  position: Position | null;
+}
+
+export interface ClientCommitment extends Kept {
+  readonly kind: 'client_commitment';
+  readonly client: Party;
+  readonly vehicle: Party;
+}
+
+export interface FundHolding extends Kept {
+  readonly kind: 'fund_holding';
+  readonly fund: Party;
+  readonly company: Party;
+}
+
+export interface Contact extends Kept {
+  readonly kind: 'contact';
+  readonly sponsor: Party;
+}
+
+export interface Deal extends Kept {
+  readonly kind: 'deal';
+  sponsor: Party;
+  fund: Party | null;
+  /** Its stage: a deal that is closed or passed is not opened again by a file. */
+  readonly stage: Text;
+}
+
+/** Where money flows, a statement or a value belongs. */
+export type Holder = Position | Commitment;
+export type Entity =
+  Party | Position | Commitment | ClientCommitment | FundHolding | Contact | Deal;
+
+/* ---- What a row would write ---- */
+
+/** One fact of a record: the value it has and the value it would have. */
+export interface FactWrite {
+  what: 'fact';
+  entity: Entity;
+  field: string;
+  before: Text;
+  after: Text;
+  /** The record a name field now points at. */
+  points?: Party | null;
+}
+
+export interface AliasWrite {
+  what: 'alias';
+  party: Party;
+  name: string;
+}
+
+export interface FlowWrite {
+  what: 'flow';
+  holder: Holder;
+  date: string;
+  type: string;
+  /** Signed as mon.cash_flow keeps it: money out is negative. A flow corrected to zero is taken out. */
+  amount: string;
+  /** The flow on record it corrects, from its own form. */
+  corrects: FlowOnRecord | null;
+  /** Where that flow stands on record, when it moves to another investment or fund. */
+  movedFrom: Holder | null;
+}
+
+export type StatementKind = 'schedule' | 'capital_account';
+export interface StatementWrite {
+  what: 'statement';
+  holder: Holder;
+  kind: StatementKind;
+  asOf: string;
+  /** What the row gives and nothing else, by field key, its note and the start of its period among them. */
+  figures: Facts;
+  /** The approved statement it restates. */
+  replaces: StatementOnRecord | null;
+}
+
+export interface ValueWrite {
+  what: 'value';
+  holder: Holder;
+  asOf: string;
+  value: string;
+  /** Null when the row names none: the value is then what the sponsor says it is. */
+  method: Text;
+  note: Text;
+  /** The locked value it takes the place of. */
+  replaces: ValueOnRecord | null;
+}
+
+export interface QuarterWrite {
+  what: 'quarter';
+  position: Position;
+  /** The last day of the quarter. */
+  periodEnd: string;
+  /** What the record does not hold yet, by field key, the commentary among them. */
+  figures: Facts;
+  existing: QuarterOnRecord | null;
+}
+
+export interface NoticeWrite {
+  what: 'notice';
+  holder: Holder;
+  noticeType: string;
+  issueDate: string;
+  dueDate: string;
+  /** Without a sign: the type says which way the money goes. */
+  amount: string;
+  /** The notice on record its form puts right. */
+  corrects: NoticeOnRecord | null;
+  /** Where it stood, when the form moves it. */
+  movedFrom: Holder | null;
+}
+
+export type Write =
+  FactWrite | AliasWrite | FlowWrite | StatementWrite | ValueWrite | QuarterWrite | NoticeWrite;
+
+/* ---- The figures on record that rows are compared with ---- */
+
+export interface FlowOnRecord {
+  id: string;
+  date: string;
+  type: string;
+  amount: string;
+  /** The capital notice that booked it. */
+  noticeId: Text;
+}
+
+export interface StatementOnRecord {
+  id: string;
+  kind: StatementKind;
+  asOf: string;
+  /** Every figure by field key, with the note and the start of the period. */
+  figures: Facts;
+}
+
+export interface ValueOnRecord {
+  id: string;
+  /** The note kept beside it (mon.valuation.inputs). */
+  note: Text;
+  asOf: string;
+  value: string;
+  version: number;
+  method: string;
+  state: string;
+}
+
+export interface QuarterOnRecord {
+  id: string;
+  periodEnd: string;
+  /** Every figure by field key, with the commentary. */
+  figures: Facts;
+  status: string;
+  isEntrySnapshot: boolean;
+}
+
+export interface NoticeOnRecord {
+  id: string;
+  noticeType: string;
+  issueDate: string;
+  dueDate: string;
+  amount: string;
+  /** How far its workflow has taken it (docs/18 section 3). */
+  state: string;
+  /** Its amount is split into parts, which add up to it. */
+  inParts: boolean;
+}
+
+/* ---- A row on its way ---- */
+
+export interface DraftRow {
+  /** Its number over the whole file, from 1 (stg.intake_row.row_no). */
+  readonly no: number;
+  readonly sheet: string;
+  readonly row: number;
+  readonly kind: BookKind;
+  /** The record a form changes; null for a new one and for every row of a file. */
+  readonly recordId: string | null;
+  /** The fields the form or the file gives at all: what a form leaves out it does not touch. */
+  readonly given: ReadonlySet<string>;
+  readonly values: BookValues;
+  readonly cells: Readonly<Record<string, string>>;
+  /** Taken in before: it only keeps what is its own from being matched by another row. */
+  readonly done: boolean;
+  readonly findings: BookFinding[];
+  /** What was said of the row before it was linked: kept apart, because the rest is worked out again at approval. */
+  readonly read: readonly BookFinding[];
+  readonly links: BookLink[];
+  /** The record each name of the row was linked to, by the field that gives it. */
+  readonly named: Map<string, Party>;
+  title: string;
+  /** What the row is about; null when it could not be linked. */
+  subject: Entity | null;
+  /** Where the row's figures belong: one investment or commitment, or every one that holds a company. */
+  readonly holders: Holder[];
+  /** A figure the row gives is not on record yet, or is. Null while the row is not about a figure. */
+  figureIsNew: boolean | null;
+  /** The figure on record it is about: the one its form changes, or the one it says again. */
+  figure: Text;
+  /** As the person sees them. A derived one is never held against the approval. */
+  readonly changes: BookChange[];
+  /** The change that shows each fact the row changes, by record and field: a later row may take it back. */
+  readonly shown: Map<string, BookChange>;
+  readonly writes: Write[];
+  /** New records the row names: taking it in opens the ones not open yet. */
+  readonly opens: Set<Entity>;
+  /** New records the row needs and cannot open itself: another row of the file does. */
+  readonly needs: Set<Entity>;
+  /** Other records its questions and notes name: whoever reads the row reads their names. */
+  readonly mentions: Set<Entity>;
+  /** The records that may stand behind a wall and that the row is about (stg.intake_row payload.about). */
+  readonly about: Map<string, Walled>;
+  /** Those that are not on record yet: the row is about them once it is taken in. */
+  readonly aboutNew: Map<string, Walled>;
+}
+
+/** What a wall is put around (core.walled_record). */
+export type Walled = 'investment' | 'sponsor' | 'opportunity';
+
+/** Said beside a question that names records: the row is about them too, so their walls are the row's (SEC-5.3). */
+export function mention(row: DraftRow, ...records: Entity[]): void {
+  for (const record of records) row.mentions.add(record);
+}
+
+/** A row compared with the record: what taking it in would do. */
+export interface PlannedRow extends DraftRow {
+  effect: BookEffect;
+  /** Taking it in changes a figure that is locked: an approver does that, with a reason. */
+  needsApprover: boolean;
+}
+
+export const isParty = (entity: Entity): entity is Party =>
+  entity.kind === 'vehicle' ||
+  entity.kind === 'sponsor' ||
+  entity.kind === 'fund' ||
+  entity.kind === 'company' ||
+  entity.kind === 'client';
+
+export const isHolder = (entity: Entity): entity is Holder =>
+  entity.kind === 'investment' || entity.kind === 'commitment';
+
+/** When a position began: the field that holds the date, and the one that says whether anyone stated it. */
+export const beginning = (holder: Holder): { field: string; basis: string; label: string } =>
+  holder.kind === 'commitment'
+    ? { field: 'commitmentDate', basis: 'dateBasis', label: 'Commitment date' }
+    : { field: 'entryDate', basis: 'entryDateBasis', label: 'Investment date' };
+export const FIRST_ON_RECORD = 'first_on_record';
+export const STATED = 'stated';
+
+/** What the rows of the file say of a fact, else what is on record. */
+export function factNow(entity: Entity, field: string): Text {
+  const said = entity.said.get(field);
+  return said !== undefined && !hasError(said.row) ? said.value : (entity.facts[field] ?? null);
+}
+
+/** The date a position began as somebody stated it; null while it is only the first date known. */
+export function statedBeginning(holder: Holder): Text {
+  const { field, basis } = beginning(holder);
+  return factNow(holder, basis) === FIRST_ON_RECORD ? null : factNow(holder, field);
+}
+
+/** The columns that key a figure to its holder: what belongs to a commitment is kept by the commitment alone (docs/03). */
+export const keyOf = (holder: Holder): { investmentId: Text; commitmentId: Text } => ({
+  investmentId: holder.kind === 'investment' ? holder.id : null,
+  commitmentId: holder.kind === 'commitment' ? holder.id : null,
+});
+
+/** The position whose wall decides who may read a holder: a commitment's own, when it has one. */
+export const positionOf = (holder: Holder): Position | null =>
+  holder.kind === 'investment' ? holder : holder.position;
+
+export function holderName(holder: Holder): string {
+  if (holder.kind === 'commitment')
+    return `${holder.fund.name} for ${holder.vehicle.name}${holder.client === null ? '' : `, ${holder.client.name}`}`;
+  return `${holder.company.name} in ${holder.vehicle.name}`;
+}
+
+/** The words that name any record in a finding or a list. */
+export function entityName(entity: Entity): string {
+  switch (entity.kind) {
+    case 'investment':
+    case 'commitment':
+      return holderName(entity);
+    case 'client_commitment':
+      return `${entity.client.name} in ${entity.vehicle.name}`;
+    case 'fund_holding':
+      return `${entity.company.name} held by ${entity.fund.name}`;
+    case 'contact':
+      return entity.facts.fullName ?? entity.sponsor.name;
+    case 'deal':
+      return entity.facts.name ?? entity.sponsor.name;
+    case 'vehicle':
+    case 'sponsor':
+    case 'fund':
+    case 'company':
+    case 'client':
+      return entity.name;
+  }
+}
+
+/** The record a name field of another record points at. */
+export function pointedAt(entity: Entity, field: string): Party | null {
+  if (entity.kind === 'fund' && field === 'sponsor') return entity.sponsor;
+  if (entity.kind === 'deal') return field === 'sponsor' || field === 'fund' ? entity[field] : null;
+  if (entity.kind !== 'investment') return null;
+  if (field === 'company' || field === 'vehicle') return entity[field];
+  return field === 'sponsor' || field === 'fund' ? entity[field] : null;
+}
+
+export function finding(
+  row: DraftRow,
+  severity: BookFinding['severity'],
+  code: string,
+  message: string,
+  field: string | null = null,
+): void {
+  if (row.findings.some((f) => f.code === code && f.message === message)) return;
+  row.findings.push({
+    code,
+    severity,
+    message,
+    field,
+    cell: field === null ? null : (row.cells[field] ?? null),
+  });
+}
+
+export const hasError = (row: DraftRow): boolean =>
+  row.findings.some((f) => f.severity === 'error');
+
+/** What a field of the row is called on its form. */
+export const labelOf = (row: DraftRow, field: string): string =>
+  bookField(row.kind, field)?.label ?? field;
+
+/** "Row 14", or "Row 14 of Holdings" when it is on another sheet. */
+export const rowWords = (row: DraftRow, from: DraftRow): string =>
+  row.sheet === from.sheet ? `Row ${row.row}` : `Row ${row.row} of ${row.sheet}`;

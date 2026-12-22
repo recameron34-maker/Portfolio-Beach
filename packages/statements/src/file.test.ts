@@ -144,6 +144,19 @@ describe('a file with a statement for each of several', () => {
     );
   });
 
+  it('parts the reports of several companies, and names each', async () => {
+    const paper = await paperOf([...REPORTS.company(), ...REPORTS.companyQuarter()]);
+    expect(held(paper).map((one) => one.split(':')[0])).toEqual([
+      'company_report p1',
+      'company_report p3',
+    ]);
+    expect(readPaper(paper).notes.filter((note) => note.startsWith('The file holds'))).toEqual([
+      expect.stringMatching(
+        /^The file holds 2 reports: on .+ on page 1 and on .+ on page 3\. Only the first is read here\.$/,
+      ),
+    ]);
+  });
+
   it('names no more than the first few of many', async () => {
     const many = await paperOf(
       [1, 2, 3, 4, 5, 6].map((opening) =>

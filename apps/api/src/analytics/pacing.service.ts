@@ -149,6 +149,7 @@ export class PacingService {
           base: this.config.exposure.base,
           heldNav: held.heldNav,
           activePositions: held.activePositions,
+          withoutValue: held.withoutValue,
           dimensions,
         },
         calcVersion: CALC_VERSION,

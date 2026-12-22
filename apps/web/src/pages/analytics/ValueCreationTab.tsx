@@ -15,6 +15,7 @@ import {
   NumCell,
   PageContext,
   PageSkeleton,
+  ReasonCell,
   SectionHeader,
   StatTile,
   TableWrap,
@@ -33,12 +34,14 @@ import {
 } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
+import { openReasons } from '../../lib/value-words.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { csvRowCount, downloadText, exportResult } from '../monitoring/monitoring.js';
 import { fetchValueCreationExport, valueCreationQuery } from './value-creation-queries.js';
 import { hasFilters } from './value-creation-filters.js';
 import { shownView } from './value-creation-view.js';
 import type { ShownView } from './value-creation-view.js';
+import { AddFilesLine } from '../book/AddFilesLine.js';
 import { useValueCreationFilters } from './useValueCreationFilters.js';
 import { ValueCreationFilterBar } from './ValueCreationFilterBar.js';
 import {
@@ -46,6 +49,7 @@ import {
   DEFAULT_SORT,
   exportFileName,
   formatSignedMoneyM,
+  gainReason,
   GROWTH_MEASURES,
   growthMeasure,
   growthPoints,
@@ -54,7 +58,6 @@ import {
   nextSort,
   portfolioBridgeSteps,
   positionsText,
-  REASON_TEXT,
   sortPositions,
 } from './value-creation.js';
 import type { GrowthMeasure, SortKey, SortState } from './value-creation.js';
@@ -122,8 +125,7 @@ function NotCalculableNote({
       <ul className="pb-list">
         {left.map((p) => (
           <li key={p.id}>
-            {p.companyName} ({p.investmentNumber}):{' '}
-            {p.gainNotCalculable === null ? null : REASON_TEXT[p.gainNotCalculable]}
+            {p.companyName} ({p.investmentNumber}): {gainReason(p)}
           </li>
         ))}
       </ul>
@@ -480,6 +482,7 @@ function IdentityHeader({
 
 function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean }): ReactNode {
   const g = p.gainByDriver;
+  const why = openReasons(p);
   return (
     <tr>
       {narrow ? null : (
@@ -503,14 +506,14 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
       </NumCell>
       <NumCell>{formatMultiple(p.current?.netDebtToEbitda ?? null)}</NumCell>
       <NumCell className="is-group-start">{formatPct(p.growth.ebitdaGrowth)}</NumCell>
-      <NumCell>{formatPct(p.valuationGrowth)}</NumCell>
+      <ReasonCell text={formatPct(p.valuationGrowth)} why={why.grossMoic} />
       <NumCell>{formatPct(p.stake)}</NumCell>
-      <NumCell>{formatMoneyM(p.gain)}</NumCell>
+      <ReasonCell text={formatMoneyM(p.gain)} why={why.grossMoic} />
       {g === null ? (
         // The four parts share one cell: the placeholder, and beside it the reason in words.
         <td colSpan={4} className="is-missing pb-analytics-reason is-group-start">
           {MISSING}
-          {p.gainNotCalculable === null ? null : ` ${REASON_TEXT[p.gainNotCalculable]}`}
+          {p.gainNotCalculable === null ? null : ` ${gainReason(p) ?? ''}`}
         </td>
       ) : (
         <>
@@ -520,8 +523,8 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
           <NumCell>{formatSignedMoneyM(g.other)}</NumCell>
         </>
       )}
-      <NumCell>{formatMoic(p.grossMoic)}</NumCell>
-      <NumCell>{irrDisplay(p)}</NumCell>
+      <ReasonCell text={formatMoic(p.grossMoic)} why={why.grossMoic} />
+      <ReasonCell text={irrDisplay(p)} why={why.grossIrr} />
     </tr>
   );
 }
@@ -649,6 +652,7 @@ export function ValueCreationTab(): ReactNode {
           title="No equity or continuation vehicle positions"
           detail={`Value creation is measured for equity co-investments and continuation vehicles visible to you, as of ${formatDate(view.asOf)}.${left === null ? '' : ` ${left}`}`}
         />
+        <AddFilesLine without={['holding']} />
       </Card>
     );
   }

@@ -17,7 +17,11 @@ export interface CellPosition {
 }
 
 const CODE_A = 0x41;
+const CODE_0 = 0x30;
 const LETTERS = 26;
+/** The most letters and digits a reference has: XFD1048576. */
+const COLUMN_LETTERS = 3;
+const ROW_DIGITS = 7;
 
 /** `A` gives 0, `Z` 25, `AA` 26, `XFD` 16383; letters must be upper case. */
 export function columnIndex(letters: string): number | null {
@@ -45,14 +49,28 @@ export function columnLetters(index: number): string {
   return out;
 }
 
-/** `C7` gives row 6, column 2; null for anything that is not a reference inside Excel's grid. */
+/**
+ * `C7` gives row 6, column 2; null for anything that is not a reference inside Excel's grid. Every
+ * cell of a sheet is placed by it, so it walks the letters and digits once and makes nothing else.
+ */
 export function parseCellReference(reference: string): CellPosition | null {
-  const match = /^([A-Z]{1,3})([1-9][0-9]{0,6})$/.exec(reference);
-  if (!match) return null;
-  const column = columnIndex(match[1] ?? '');
-  const row = Number.parseInt(match[2] ?? '', 10) - 1;
-  if (column === null || row >= MAX_ROWS) return null;
-  return { row, column };
+  let column = 0;
+  let at = 0;
+  for (; at < COLUMN_LETTERS; at += 1) {
+    const letter = reference.charCodeAt(at) - CODE_A;
+    if (!(letter >= 0 && letter < LETTERS)) break;
+    column = column * LETTERS + letter + 1;
+  }
+  const digits = reference.length - at;
+  if (at === 0 || digits < 1 || digits > ROW_DIGITS || reference.charCodeAt(at) === CODE_0)
+    return null;
+  let row = 0;
+  for (; at < reference.length; at += 1) {
+    const digit = reference.charCodeAt(at) - CODE_0;
+    if (digit < 0 || digit > 9) return null;
+    row = row * 10 + digit;
+  }
+  return column > MAX_COLUMNS || row > MAX_ROWS ? null : { row: row - 1, column: column - 1 };
 }
 
 /** Row 6, column 2 gives `C7`. */

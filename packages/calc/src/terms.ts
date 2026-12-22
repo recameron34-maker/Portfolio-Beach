@@ -86,10 +86,17 @@ export type PlanProgressReason = (typeof PLAN_PROGRESS_REASONS)[number];
 
 /**
  * Why a held position has no MOIC on the underwritten path: the as-of date is after the planned
- * exit, or nothing was invested by the as-of date. A realized position has no path and no reason:
- * its gap is against the underwritten MOIC at exit.
+ * exit; payments behind its value are not on record, or are stated as totals without their dates,
+ * and the path compounds each from its own (docs/08 section 18); or nothing was invested by the
+ * as-of date. A realized position has no path and no reason: its gap is against the underwritten
+ * MOIC at exit.
  */
-export const PLAN_PATH_REASONS = ['past_plan_end', 'no_invested_capital'] as const;
+export const PLAN_PATH_REASONS = [
+  'past_plan_end',
+  'payments_missing',
+  'undated_flows',
+  'no_invested_capital',
+] as const;
 export type PlanPathReason = (typeof PLAN_PATH_REASONS)[number];
 
 /*
@@ -124,12 +131,12 @@ export const SUGGESTION_METHODS = {
  * Why a source gives no value, in the order the reasons are decided: when several apply, the
  * first listed is the reason. The first three are a statement's (rule 12.1): no ending balance,
  * one at or below zero, a share of the vehicle not above 0 or above 1. The next eight are a
- * report's (rules 12.2 and 12.3): no Locked mark of an earlier quarter; an approved cash flow
- * since that mark; no approved enterprise value or net debt for that mark's quarter; an equity
- * value at or below zero there; an EBITDA missing in either quarter, or at or below zero in
- * either (the multiple held only); no net debt for the new quarter; an equity value at or below
- * zero in it. The last is any rule's: the value works out at zero or less to the cent (a balance
- * under half a cent, a Locked mark of zero), and a mark is above zero.
+ * report's (rules 12.2 and 12.3): no Locked mark of an earlier quarter; cash that moved since that
+ * mark; no approved enterprise value or net debt for that mark's quarter; an equity value at or
+ * below zero there; an EBITDA missing in either quarter, or at or below zero in either (the
+ * multiple held only); no net debt for the new quarter; an equity value at or below zero in it.
+ * The last is any rule's: the value works out at zero or less to the cent (a balance under half a
+ * cent, a Locked mark of zero), and a mark is above zero.
  */
 export const SUGGESTION_REASONS = [
   'no_ending_balance',

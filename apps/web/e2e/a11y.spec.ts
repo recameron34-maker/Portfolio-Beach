@@ -1,6 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { latestQuarterEndOnOrBefore } from '@pb/calc';
@@ -12,7 +11,7 @@ import {
   latestQuarter,
   listRuns,
   loadDataset,
-  settled,
+  seriousViolations,
   signInAs,
   startExtractionBatch,
   switchTo,
@@ -41,17 +40,6 @@ test.beforeAll(() => {
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, `${cleanExtract.asOf}.json`), cleanExtract.json);
 });
-
-/** The rule ids and node counts axe reports as serious or critical on the page as it stands. */
-async function seriousViolations(page: Page): Promise<string[]> {
-  await settled(page);
-  const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-    .analyze();
-  return results.violations
-    .filter((v) => v.impact === 'critical' || v.impact === 'serious')
-    .map((v) => `${v.id}: ${v.help} (${v.nodes.length})`);
-}
 
 async function expectNoSeriousViolations(page: Page): Promise<void> {
   expect(await seriousViolations(page)).toEqual([]);

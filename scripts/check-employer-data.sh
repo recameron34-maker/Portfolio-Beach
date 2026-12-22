@@ -50,8 +50,10 @@ emails=$(grep -rIhoE "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}" "${TEXT_FI
 phones=$(grep -rIhoE "\(?\b[2-9][0-9]{2}\)?[-. ][0-9]{3}[-. ][0-9]{4}\b" "${TEXT_FILES[@]}" 2>/dev/null | grep -vE "555[-. ]01[0-9]{2}" | sort -u || true)
 [[ -n "$phones" ]] && report "phone numbers (use 555-01xx in synthetic data): $(echo "$phones" | tr '\n' ' ')"
 
-# 2c) Bank routing / SWIFT-like identifiers next to banking words.
-bank=$(grep -rIniE "\b(aba|routing|swift|iban|account (number|no))\b[^a-z0-9]{0,15}[0-9A-Z]{8,}" "${TEXT_FILES[@]}" 2>/dev/null | grep -viE "example|placeholder|xxxx|0000000" || true)
+# 2c) Bank routing / SWIFT-like identifiers next to banking words: eight or more letters and digits
+#     that are all in capitals or have a digit among them. An ordinary word is neither, so a list of
+#     field names on one line of a built file is not taken for one.
+bank=$(grep -rInP "(?i:\b(?:aba|routing|swift|iban|account (?:number|no))\b)[^a-zA-Z0-9]{0,15}(?:[0-9A-Z]{8,}|(?i:(?=[a-z]*[0-9])[0-9a-z]{8,}))" "${TEXT_FILES[@]}" 2>/dev/null | grep -viE "example|placeholder|xxxx|0000000" || true)
 [[ -n "$bank" ]] && report "possible bank details: $(echo "$bank" | cut -c1-120 | tr '\n' ' ')"
 
 # 2d) Secrets that slipped past secret scanning.

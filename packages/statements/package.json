@@ -23,6 +23,7 @@
   "dependencies": {
     "@pb/ai": "workspace:*",
     "@pb/calc": "workspace:*",
+    "@pb/contracts": "workspace:*",
     "@pb/pdf": "workspace:*",
     "@pb/validation": "workspace:*"
   },

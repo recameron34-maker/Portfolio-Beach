@@ -3,6 +3,7 @@ import type { InvestmentDetail } from '@pb/contracts';
 import {
   Badge,
   Card,
+  EmptyState,
   KeyValueTable,
   NumCell,
   PageSkeleton,
@@ -19,6 +20,7 @@ import {
 } from '../lib/format.js';
 import { creditStatusTone, isFundPosition } from '../lib/labels.js';
 import { humanizeState, valuationTone } from '../lib/states.js';
+import { CashFlowTable } from './deal/CashFlowTable.js';
 import { useDealDetail } from './deal/data.js';
 
 function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
@@ -45,30 +47,37 @@ function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
     ],
   ];
   return (
-    <TableWrap label="Financial performance">
-      <table className="pb-table pb-table-short" aria-label="Financial performance">
-        <thead>
-          <tr>
-            <th>Metric</th>
-            <th className="num">LTM / Current ({formatDate(o.periodEnd)})</th>
-            <th className="num">
-              Prior year ({p === null ? 'not on record' : formatDate(p.periodEnd)})
-            </th>
-            <th className="num">YoY</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([metric, current, prior, yoy]) => (
-            <tr key={metric}>
-              <td className="pb-nowrap">{metric}</td>
-              <NumCell>{current}</NumCell>
-              <NumCell>{prior}</NumCell>
-              <NumCell>{yoy}</NumCell>
+    <>
+      <TableWrap label="Financial performance">
+        <table className="pb-table pb-table-short" aria-label="Financial performance">
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th className="num">LTM / Current ({formatDate(o.periodEnd)})</th>
+              <th className="num">
+                Prior year ({p === null ? 'not on record' : formatDate(p.periodEnd)})
+              </th>
+              <th className="num">YoY</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableWrap>
+          </thead>
+          <tbody>
+            {rows.map(([metric, current, prior, yoy]) => (
+              <tr key={metric}>
+                <td className="pb-nowrap">{metric}</td>
+                <NumCell>{current}</NumCell>
+                <NumCell>{prior}</NumCell>
+                <NumCell>{yoy}</NumCell>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      {p === null ? (
+        <p className="pb-meta">
+          Year on year growth is not calculable: the same quarter a year earlier is not on record.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -170,58 +179,46 @@ export function InvestmentDetailPage(): ReactNode {
         <SectionHeader aside={d.valuations.length > 8 ? 'latest 8' : undefined}>
           Valuations
         </SectionHeader>
-        <TableWrap label="Valuations">
-          <table className="pb-table" aria-label="Valuations">
-            <thead>
-              <tr>
-                <th>Period end</th>
-                <th>Version</th>
-                <th>State</th>
-                <th>Method</th>
-                <th className="num">Fair value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...d.valuations]
-                .reverse()
-                .slice(0, 8)
-                .map((v) => (
-                  <tr key={`${v.periodEnd}-${v.version}`}>
-                    <td className="pb-nowrap">{formatDate(v.periodEnd)}</td>
-                    <td>{v.version}</td>
-                    <td>
-                      <Badge tone={valuationTone(v.state)}>{humanizeState(v.state)}</Badge>
-                    </td>
-                    <td>{labelOf(v.method)}</td>
-                    <NumCell>{formatMoneyM(v.fairValue)}</NumCell>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </TableWrap>
+        {d.valuations.length === 0 ? (
+          <EmptyState
+            title="No valuation on record"
+            detail="Versions appear here once operations prepare a valuation for this position."
+          />
+        ) : (
+          <TableWrap label="Valuations">
+            <table className="pb-table" aria-label="Valuations">
+              <thead>
+                <tr>
+                  <th>Period end</th>
+                  <th>Version</th>
+                  <th>State</th>
+                  <th>Method</th>
+                  <th className="num">Fair value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...d.valuations]
+                  .reverse()
+                  .slice(0, 8)
+                  .map((v) => (
+                    <tr key={`${v.periodEnd}-${v.version}`}>
+                      <td className="pb-nowrap">{formatDate(v.periodEnd)}</td>
+                      <td>{v.version}</td>
+                      <td>
+                        <Badge tone={valuationTone(v.state)}>{humanizeState(v.state)}</Badge>
+                      </td>
+                      <td>{labelOf(v.method)}</td>
+                      <NumCell>{formatMoneyM(v.fairValue)}</NumCell>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
       </Card>
       <Card>
         <SectionHeader>Cash flows</SectionHeader>
-        <TableWrap label="Cash flows">
-          <table className="pb-table" aria-label="Cash flows">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Type</th>
-                <th className="num">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.cashFlows.map((f, i) => (
-                <tr key={`${f.date}-${i}`}>
-                  <td className="pb-nowrap">{formatDate(f.date)}</td>
-                  <td>{labelOf(f.flowType)}</td>
-                  <NumCell>{formatMoneyM(f.amount)}</NumCell>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableWrap>
+        <CashFlowTable flows={d.cashFlows} />
       </Card>
     </>
   );

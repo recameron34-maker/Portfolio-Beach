@@ -202,11 +202,13 @@ describe('gates', () => {
     diligence: { requiredOpen: 2, ok: false, carriedOver: 0 },
     icDecision: { ok: false },
     closing: { checklistComplete: false, allocationTiedOut: false, confirmed: false, ok: false },
+    fundCommitment: null,
   };
   const clear = {
     diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
     icDecision: { ok: true },
     closing: { checklistComplete: true, allocationTiedOut: true, confirmed: true, ok: true },
+    fundCommitment: null,
   };
 
   it('says what each gate waits for in a sentence, and that the closing gates wait for a record', () => {
@@ -317,6 +319,37 @@ describe('gates', () => {
     expect(advanceBlocker('Approved', blocked, ['deal_team'])).toBeNull();
     expect(advanceBlocker('Sourced', blocked, ['deal_team'])).toBeNull();
     for (const stage of STAGES) expect(advanceBlocker(stage, clear, [])).toBeNull();
+  });
+});
+
+describe('the gate of a deal into a fund', () => {
+  const gates = (fundCommitment: { ok: boolean; reason: string | null } | null) => ({
+    diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+    icDecision: { ok: true },
+    closing: { checklistComplete: false, allocationTiedOut: false, confirmed: false, ok: false },
+    fundCommitment,
+  });
+  const reason =
+    'Alder Fund already has a commitment to this fund. Raise the amount of that commitment instead, and leave the vehicle out of this deal.';
+
+  it('is listed with the others where the API answers one, in its own words when it waits', () => {
+    expect(gateLines(gates(null), false).map((l) => l.key)).not.toContain('fund');
+    expect(gateLines(gates({ ok: true, reason: null }), false).at(-1)).toEqual({
+      key: 'fund',
+      ok: true,
+      text: 'Each vehicle on the deal can take on its commitment to the fund.',
+    });
+    expect(gateLines(gates({ ok: false, reason }), false).at(-1)).toEqual({
+      key: 'fund',
+      ok: false,
+      text: reason,
+    });
+  });
+
+  it('holds the opening of the closing and the close, before anything else that waits', () => {
+    expect(advanceBlocker('Approved', gates({ ok: true, reason: null }), ['deal_team'])).toBeNull();
+    for (const stage of ['Approved', 'Closing'] as const)
+      expect(advanceBlocker(stage, gates({ ok: false, reason }), ['operations'])).toBe(reason);
   });
 });
 

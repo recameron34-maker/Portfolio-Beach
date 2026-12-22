@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import {
   Breadcrumbs,
@@ -13,6 +14,7 @@ import {
   NumCell,
   PageHeader,
   PageSkeleton,
+  ReasonCell,
   RowsSkeleton,
   SectionHeader,
   StatTile,
@@ -276,6 +278,44 @@ describe('sections and cells a page names', () => {
     );
     expect(screen.getByTestId('quarterly')).toHaveAttribute('id', 'quarterly');
     expect(screen.getByRole('cell')).toHaveClass('num', 'is-missing', 'pb-deal-group-start');
+  });
+});
+
+describe('ReasonCell', () => {
+  afterEach(cleanup);
+  const cells = (...children: ReactNode[]): HTMLElement[] => {
+    render(
+      <table>
+        <tbody>
+          <tr>{children}</tr>
+        </tbody>
+      </table>,
+    );
+    return screen.getAllByRole('cell');
+  };
+
+  it('puts the reason on a figure that is missing, for a pointer and a screen reader', () => {
+    const [missing, notMeaningful] = cells(
+      <ReasonCell key="a" why="No Locked mark yet." />,
+      <ReasonCell key="b" text="NM" why="Not meaningful: a short period" />,
+    );
+    expect(missing).toHaveClass('num', 'is-missing');
+    expect(missing).toHaveAttribute('title', 'No Locked mark yet.');
+    expect(missing).toHaveTextContent(/^- No Locked mark yet\.$/);
+    expect(within(missing!).getByText('No Locked mark yet.')).toHaveClass('pb-visually-hidden');
+    expect(notMeaningful).toHaveTextContent(/^NM Not meaningful: a short period$/);
+  });
+
+  it('shows a figure that is there with its second line, and no reason', () => {
+    const [figure, plain] = cells(
+      <ReasonCell key="a" text="$31.5M" why="never shown" sub="Stated for Mar 31, 2025" />,
+      <ReasonCell key="b" text="$31.5M" />,
+    );
+    expect(figure).toHaveTextContent(/^\$31\.5MStated for Mar 31, 2025$/);
+    expect(figure).not.toHaveAttribute('title');
+    expect(within(figure!).getByText('Stated for Mar 31, 2025')).toHaveClass('pb-cell-sub');
+    expect(plain).toHaveTextContent(/^\$31\.5M$/);
+    expect(plain!.querySelector('.pb-cell-sub')).toBeNull();
   });
 });
 

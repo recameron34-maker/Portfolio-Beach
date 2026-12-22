@@ -2523,8 +2523,7 @@ check(
   vcMember.positions.every(rowTies) && vcMember.positions.some((p) => p.gainByDriver !== null),
 );
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const rolledFor = (view, rows = view.positions) =>
-  valueCreationRollup(rows, view.cohorts, view.asOf);
+const rolledFor = (view, rows = view.positions) => valueCreationRollup(rows, view.cohorts);
 check(
   'value creation: the roll-up of the recorded rows is the recorded portfolio and cohorts, field for field (the one rule a page filters by)',
   [vcViewer, vcMember].every(

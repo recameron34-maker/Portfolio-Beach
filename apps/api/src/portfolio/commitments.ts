@@ -1,11 +1,15 @@
 import { and, asc, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { commitmentAccount, flowKindOf, summarizeFlows, unfunded } from '@pb/calc';
-import type { FundMark, TypedCashFlow } from '@pb/calc';
+import { commitmentAccount } from '@pb/calc';
+import type { FundMark } from '@pb/calc';
 import type { FundCommitmentRow } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { str } from './metrics.js';
+import { loadPositionFlows, loadPositionStatements } from './loaders.js';
+import { typedFlows } from './metrics.js';
+import type { FlowRow } from './metrics.js';
+import { loadStatements } from './statements.js';
+import type { StatementRow } from './statements.js';
 import { compareText } from '../common/order.js';
 
 /** Pooled rows (no client) sort ahead of client-directed rows of the same vehicle and fund. */
@@ -16,16 +20,16 @@ const compareClientName = (a: string | null, b: string | null): number => {
 };
 
 /**
- * Approved, commitment-keyed cash flows (investment_id is null) on or before the as-of date for a
- * set of commitments, oldest first, in one query. Row-level security on mon.cash_flow follows the
- * commitment's visibility.
+ * Approved, commitment-keyed cash flows (investment_id is null) for a set of commitments that name
+ * no position, oldest first, in one query: those after the as-of date too, as a position's are
+ * read (loadPositionFlows), since they show whether a later statement's totals are all on record
+ * (docs/08 rule 18.4). Row-level security on mon.cash_flow follows the commitment's visibility.
  */
 async function loadCommitmentFlows(
   tx: Tx,
   ids: readonly string[],
-  asOf: string,
-): Promise<Map<string, TypedCashFlow[]>> {
-  const out = new Map<string, TypedCashFlow[]>();
+): Promise<Map<string, FlowRow[]>> {
+  const out = new Map<string, FlowRow[]>();
   if (ids.length === 0) return out;
   const rows = await tx
     .select({
@@ -40,23 +44,43 @@ async function loadCommitmentFlows(
         inArray(schema.cashFlow.commitmentId, [...ids]),
         isNull(schema.cashFlow.investmentId),
         eq(schema.cashFlow.status, 'record_status.approved'),
-        lte(schema.cashFlow.flowDate, asOf),
       ),
     )
     .orderBy(asc(schema.cashFlow.flowDate), asc(schema.cashFlow.id));
-  for (const f of rows) {
-    if (f.commitmentId === null) continue;
-    const flow: TypedCashFlow = {
-      date: f.flowDate,
-      kind: flowKindOf(f.flowType),
-      amount: f.amount,
-    };
-    const list = out.get(f.commitmentId);
-    if (list === undefined) out.set(f.commitmentId, [flow]);
+  for (const { commitmentId, ...flow } of rows) {
+    if (commitmentId === null) continue;
+    const list = out.get(commitmentId);
+    if (list === undefined) out.set(commitmentId, [flow]);
     else list.push(flow);
   }
   return out;
 }
+
+/** The approved statements of a set of commitments that name no position, by commitment. */
+async function loadCommitmentStatements(
+  tx: Tx,
+  ids: readonly string[],
+): Promise<Map<string, StatementRow[]>> {
+  const out = new Map<string, StatementRow[]>();
+  const rows = await loadStatements(tx, { investments: [], commitments: ids });
+  for (const { commitmentId, investmentId: _i, ...statement } of rows) {
+    if (commitmentId === null) continue;
+    const list = out.get(commitmentId);
+    if (list === undefined) out.set(commitmentId, [statement]);
+    else list.push(statement);
+  }
+  return out;
+}
+
+/**
+ * The values the statements of a client's own account close on, as marks: the account has no
+ * position, so no valuation of ours is Locked for it, and what its approved statements say is
+ * what is known of its value.
+ */
+const statedMarks = (statements: readonly StatementRow[]): FundMark[] =>
+  statements.flatMap(({ asOf, value }) =>
+    value === null ? [] : [{ periodEnd: asOf, state: 'Locked', fairValue: value }],
+  );
 
 /** Every valuation version of a set of positions, by position: the marks rule 13.2 reads the latest Locked one from. */
 async function loadPositionMarks(
@@ -88,21 +112,28 @@ async function loadPositionMarks(
  * every authenticated user, client-directed rows for callers entitled to that client, SEC-5.2; a
  * commitment that names a position only for whoever may see that position, SEC-5.3), narrowed by
  * an optional condition over the commitment, its vehicle, sponsor fund or sponsor, with what the
- * approved commitment-keyed cash flows on or before the as-of date say was called, distributed
- * and recalled, and the unfunded balance from @pb/calc (docs/08 section 2). The one loader behind
+ * approved cash flows on or before the as-of date say was called, distributed and recalled, or
+ * what a statement says where they do not hold it (docs/08 section 18), and the unfunded balance
+ * from @pb/calc (docs/08 section 2). A commitment that names a position reads that position's
+ * flows and statements (loadPositionFlows, loadPositionStatements), so its row and the position's
+ * page never tell two stories; one that names none reads those keyed by it. The one loader behind
  * the vehicle detail, the commitments board and the sponsor 360.
  *
- * A commitment without an approved flow on or before the as-of date is not calculable: its four
- * figures are null, never 0 (docs/06 section 3), the same rule as a position's invested capital.
+ * A commitment without an approved flow or statement on or before the as-of date is not
+ * calculable: its four figures are null, never 0 (docs/06 section 3), the same rule as a
+ * position's invested capital.
  * The numbers are shown as recorded: a commitment called beyond its amount (the equalization
  * scenario books its call to a primary commitment) reads as over-called. Ordered by vehicle,
  * sponsor, fund and client name (pooled rows first), then id, so a response is byte-stable.
  *
  * Our value in the fund (decision 0027: D3) is the latest Locked mark of the commitment's
- * position on or before the as-of date, by rule 13.2 of docs/08 (commitmentAccount), and 0 once
- * that position is realized. Where there is none the row says why: the commitment has no position yet, it is a client's separate account
- * (no mark is kept for one yet, D4: the one reason the rule does not know, since it is a fact of
- * the record and not of the arithmetic), or its position has no Locked mark by the date.
+ * position on or before the as-of date with the cash that moved since, by rule 13.2 of docs/08
+ * (commitmentAccount), and 0 once that position is realized. A client's separate account has no
+ * position and no mark of ours (D4): its value is the one its latest approved statement closes
+ * on, brought to the date by the same rule. Where there is none the row says why: the commitment
+ * has no position yet, it is a client's separate account nobody stated a value of by the date
+ * (the one reason the rule does not know, since it is a fact of the record and not of the
+ * arithmetic), or its position has no Locked mark by the date.
  */
 export async function loadCommitmentRows(
   tx: Tx,
@@ -137,15 +168,13 @@ export async function loadCommitmentRows(
     .leftJoin(schema.client, eq(schema.client.id, c.clientId))
     .leftJoin(schema.investment, eq(schema.investment.id, c.positionId))
     .where(and(lte(c.commitmentDate, asOf), where));
-  const flows = await loadCommitmentFlows(
-    tx,
-    rows.map((r) => r.id),
-    asOf,
-  );
-  const marks = await loadPositionMarks(
-    tx,
-    rows.flatMap((r) => (r.positionId === null ? [] : [r.positionId])),
-  );
+  const positions = rows.flatMap((r) => (r.positionId === null ? [] : [r.positionId]));
+  const held = await loadPositionFlows(tx, positions);
+  const marks = await loadPositionMarks(tx, positions);
+  const heldAsStated = await loadPositionStatements(tx, positions);
+  const alone = rows.flatMap((r) => (r.positionId === null ? [r.id] : []));
+  const own = await loadCommitmentFlows(tx, alone);
+  const ownAsStated = await loadCommitmentStatements(tx, alone);
   return rows
     .sort(
       (a, b) =>
@@ -156,42 +185,42 @@ export async function loadCommitmentRows(
         compareText(a.id, b.id),
     )
     .map(({ clientId, positionExitDate, ...r }) => {
-      const typed = flows.get(r.id);
-      // The value and why there is none are rule 13.2's; the flows play no part in either. A
-      // position realized by the date holds nothing, as its own page and every pooled NAV say.
+      const flows = r.positionId === null ? own.get(r.id) : held.get(r.positionId);
+      const statements =
+        (r.positionId === null ? ownAsStated.get(r.id) : heldAsStated.get(r.positionId)) ?? [];
+      const clientsOwn = clientId !== null && r.positionId === null;
       const account = commitmentAccount({
         commitment: r.amount,
-        flows: [],
+        // No flow on record carries a character yet (rule 13.1): each is taken as not split.
+        flows: typedFlows(flows ?? []).map((f) => ({ ...f, character: null })),
+        statements,
         asOf,
-        marks: r.positionId === null ? null : (marks.get(r.positionId) ?? []),
+        marks: clientsOwn
+          ? statedMarks(statements)
+          : r.positionId === null
+            ? null
+            : (marks.get(r.positionId) ?? []),
         exitDate: positionExitDate ?? null,
       });
-      const marked = {
-        nav: account.nav,
-        navDate: account.navDate,
-        markReason:
-          clientId !== null && r.positionId === null
-            ? ('client_directed' as const)
-            : account.markReason,
-      };
-      if (typed === undefined) {
-        return {
-          ...r,
-          called: null,
-          distributed: null,
-          recallable: null,
-          unfunded: null,
-          ...marked,
-        };
-      }
-      const summary = summarizeFlows(typed);
       return {
         ...r,
-        called: str(summary.contributions),
-        distributed: str(summary.distributions),
-        recallable: str(summary.recallable),
-        unfunded: str(unfunded(r.amount, summary.contributions, summary.recallable)),
-        ...marked,
+        called: account.paidIn,
+        distributed: account.distributed,
+        recallable: account.recallable,
+        unfunded: account.unfunded,
+        payments: account.payments,
+        stated: account.stated,
+        nav: account.nav,
+        navDate: account.navDate,
+        reported: account.reported,
+        markReason:
+          clientsOwn && account.markReason !== null
+            ? ('client_directed' as const)
+            : account.markReason,
+        dpi: account.dpi,
+        tvpi: account.tvpi,
+        irr: account.irr,
+        irrFlag: account.irrFlag,
       };
     });
 }

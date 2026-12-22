@@ -1,6 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Req } from '@nestjs/common';
+import type { StreamableFile } from '@nestjs/common';
 import type { Principal } from '@pb/adapters';
 import {
+  base64Chars,
+  documentAddBody,
   documentCommandBody,
   documentListQuery,
   expectedDocumentGenerateBody,
@@ -8,6 +11,7 @@ import {
   pageQuery,
 } from '@pb/contracts';
 import type {
+  DocumentAddResult,
   DocumentDetail,
   DocumentIndexResult,
   DocumentPage,
@@ -17,9 +21,12 @@ import type {
 } from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
+import { attachment } from '../common/attachment.js';
+import { DEFINITIONS } from '../common/tokens.js';
 import { parseOrProblem } from '../common/validate.js';
 import { DocumentsService } from './documents.service.js';
 import { ExpectedDocumentsService } from './expected.service.js';
+import { documentSettingsOf } from './settings.js';
 
 /**
  * The document hub and the expected-document tracker (docs/04 M3). The role guard mirrors the
@@ -31,6 +38,7 @@ export class DocumentsController {
   constructor(
     private readonly documents: DocumentsService,
     private readonly expected: ExpectedDocumentsService,
+    @Inject(DEFINITIONS) private readonly definitions: unknown,
   ) {}
 
   @Get('documents')
@@ -51,6 +59,19 @@ export class DocumentsController {
   ): Promise<DocumentPage> {
     const q = parseOrProblem(pageQuery, query, 'query');
     return this.documents.reviewQueue(principal, req.id ?? 'unknown', q);
+  }
+
+  @Post('documents')
+  @Roles('deal_team', 'operations')
+  @HttpCode(201)
+  add(
+    @Body() body: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<DocumentAddResult> {
+    const { maxFileBytes } = documentSettingsOf(this.definitions);
+    const parsed = parseOrProblem(documentAddBody(base64Chars(maxFileBytes)), body, 'document');
+    return this.documents.add(principal, req.id ?? 'unknown', parsed);
   }
 
   @Post('documents/index')
@@ -79,6 +100,16 @@ export class DocumentsController {
     @Req() req: RequestWithPrincipal,
   ): Promise<DocumentPages> {
     return this.documents.pages(principal, req.id ?? 'unknown', id);
+  }
+
+  /** The document as it was kept, as an attachment. Every answer of the API is no-store (app.ts). */
+  @Get('documents/:id/file')
+  async file(
+    @Param('id') id: string,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<StreamableFile> {
+    return attachment(await this.documents.file(principal, req.id ?? 'unknown', id));
   }
 
   @Post('documents/:id/commands')

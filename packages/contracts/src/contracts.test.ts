@@ -117,6 +117,8 @@ describe('contracts', () => {
     });
     expect(ok.success).toBe(true);
     expect(investmentSummary.safeParse({ ...ok.data, invested: 1000 }).success).toBe(false);
+    // An answer recorded before the mark behind a value travelled reads as one with none named.
+    expect(ok.data?.reported).toBeNull();
   });
 
   it('carries a head office whole or as null, on the globe, with a two-letter country', () => {
@@ -229,11 +231,11 @@ describe('contracts', () => {
       .flatMap((p) => Object.values(p) as { parameters: { name: string; schema: unknown }[] }[])
       .flatMap((op) => op.parameters)
       .filter((p) => ['asOf', 'periodEnd', 'dueFrom', 'dueTo'].includes(p.name));
-    // asOf on twenty-two routes (the expected documents, the board and its export, the three
-    // value creation routes, the pacing view, the deal fit and the base case of a position among
-    // them), periodEnd on six (valuations, valuation suggestions, documents, expected documents,
-    // the board and its export), dueFrom and dueTo on one.
-    expect(dateParams.length).toBe(30);
+    // asOf on twenty-three routes (data health, the expected documents, the board and its export,
+    // the three value creation routes, the pacing view, the deal fit and the base case of a
+    // position among them), periodEnd on six (valuations, valuation suggestions, documents,
+    // expected documents, the board and its export), dueFrom and dueTo on one.
+    expect(dateParams.length).toBe(31);
     for (const p of dateParams) {
       expect(p.schema, p.name).toEqual({
         type: 'string',

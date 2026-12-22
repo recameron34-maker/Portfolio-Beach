@@ -205,9 +205,10 @@ test('a viewer reads the document hub and the tracker without the write buttons'
   await signInAs(page, 'viewer.one', d);
   await page.goto('/documents');
   await expect(page.getByTestId('documents-read-only')).toHaveText(
-    'Operations indexes documents; your role reads the hub.',
+    'The deal team and operations add documents; your role reads them.',
   );
   await expect(page.getByRole('button', { name: 'Index documents' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add documents' })).toHaveCount(0);
   await page.goto('/documents/expected');
   await expect(page.getByTestId('expected-read-only')).toHaveText(
     'Operations generates expected documents; your role reads the tracker.',

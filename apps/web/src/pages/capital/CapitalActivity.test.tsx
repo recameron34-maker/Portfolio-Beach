@@ -109,8 +109,9 @@ describe('capital activity board', () => {
     expect(screen.getByText('No notices match these filters')).toBeInTheDocument();
     expect(screen.getByTestId('notice-count')).toHaveTextContent('0 notices shown');
 
+    // The whole list, and who is signed in, whose role says what the header offers: nothing else.
     const urls = sentRequests().map(([url]) => url);
-    expect([...new Set(urls)]).toEqual([NOTICES]);
+    expect([...new Set(urls)].sort()).toEqual(['/api/v1/auth/me', NOTICES]);
   });
 
   it('pages a long register 25 notices at a time and starts again when a filter changes', async () => {
@@ -238,11 +239,19 @@ describe('commitments and unfunded', () => {
       'Committed',
       'Called',
       'Distributed',
-      'Recallable',
       'Unfunded',
       'NAV',
-      'Committed on',
+      'TVPI',
+      'IRR',
     ]);
+    // What may be called again reads under what came back, and the date under the commitment.
+    const oysterbed = within(table).getByText('Oysterbed Credit Fund I').closest('tr')!;
+    const cell = (i: number): HTMLElement => within(oysterbed).getAllByRole('cell')[i]!;
+    expect(cell(2)).toHaveTextContent(/^\$31\.0MMar 31, 2016$/);
+    expect(cell(4)).toHaveTextContent(/^\$1\.0M\$1\.0M recallable$/);
+    expect(
+      within(within(table).getByText('Skerry Fund I').closest('tr')!).getAllByRole('cell')[4],
+    ).toHaveTextContent(/^\$0\.0M$/);
     const kelpwood = within(table).getByText('Kelpwood Fund I').closest('td')!;
     expect(kelpwood).toHaveTextContent(/^Kelpwood Fund I.+2015Buyout$/);
     const client = within(table).getByText('Client Gamma Insurance').closest('tr')!;
@@ -258,7 +267,7 @@ describe('commitments and unfunded', () => {
     expect(within(total).getByText('$120.0M')).toBeInTheDocument();
     expect(within(total).getByText('$6.1M')).toBeInTheDocument();
     expect(screen.getByTestId('commitments-note')).toHaveTextContent(
-      'Totals add the commitments whose figures are known; one with no recorded cash flow shows -. Figures use calculation rules version 0.1.0.',
+      "Totals add the commitments whose figures are known; one with no recorded cash flow shows -. TVPI and IRR are our own account in each fund, after its manager's fees and carry. Figures use calculation rules version 0.1.0.",
     );
   });
 
@@ -272,8 +281,8 @@ describe('commitments and unfunded', () => {
         .map((cell) => cell.closest('tr')!)
         .filter((row) => vehicle === undefined || row.textContent.includes(vehicle));
       expect(rows).toHaveLength(1);
-      // Sponsor fund, vehicle, committed, called, distributed, recallable, unfunded, then NAV.
-      return within(rows[0]!).getAllByRole('cell')[7]!;
+      // Sponsor fund, vehicle, committed, called, distributed, unfunded, then NAV.
+      return within(rows[0]!).getAllByRole('cell')[6]!;
     };
     // The latest Locked mark of the commitment's position, with the date it is for under it.
     const marked = navCell('Oysterbed Credit Fund I');
@@ -287,20 +296,148 @@ describe('commitments and unfunded', () => {
       [navCell('Seagrass Growth Fund II', 'Beach Primary Program'), 'No Locked mark yet.'],
       [
         navCell('Seagrass Growth Fund II', 'Client Gamma Separate Account'),
-        'No mark is kept for a client-directed commitment yet.',
+        'No statement of this client-directed commitment gives a value yet.',
       ],
     ] as const) {
       const hidden = within(cell).getByText(why);
       expect(hidden).toHaveClass('pb-visually-hidden');
-      expect(hidden.parentElement).toHaveAttribute('title', why);
-      expect(hidden.previousElementSibling).toHaveTextContent(/^-$/);
-      expect(hidden.previousElementSibling).toHaveAttribute('aria-hidden', 'true');
-      expect(cell).toHaveClass('num');
+      expect(cell).toHaveAttribute('title', why);
+      expect(cell.textContent).toBe(`- ${why}`);
+      expect(cell).toHaveClass('num', 'is-missing');
     }
     // The API totals no NAV, and the page never sums money: the total row leaves the cell empty.
     const total = within(table).getByRole('rowheader', { name: 'Total' }).closest('tr')!;
-    expect(within(total).getAllByRole('cell')[6]).toBeEmptyDOMElement();
+    expect(within(total).getAllByRole('cell')[5]).toBeEmptyDOMElement();
     expect(total).not.toHaveTextContent('$30.1M');
+  });
+
+  it('says under the NAV what was Locked and what was called and received since', async () => {
+    const list = commitmentListFixture();
+    list.items = list.items.map((row) =>
+      row.sponsorFundName === 'Oysterbed Credit Fund I'
+        ? {
+            ...row,
+            nav: '33300000',
+            reported: {
+              amount: '30100000',
+              date: '2025-03-31',
+              countedFrom: '2025-03-31',
+              paidInSince: '5000000',
+              receivedSince: '1800000',
+              usedUp: false,
+            },
+          }
+        : row,
+    );
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const row = within(table).getByText('Oysterbed Credit Fund I').closest('tr')!;
+    expect(within(row).getAllByRole('cell')[6]).toHaveTextContent(
+      /^\$33\.3M\$30\.1M Locked Mar 31, 2025, plus \$5\.0M paid in and less \$1\.8M received since$/,
+    );
+  });
+
+  it('says that a commitment whose position is realized holds nothing, not that a valuation is missing', async () => {
+    // As the API answers one: 0, with no mark behind it and no reason for a missing one.
+    const list = commitmentListFixture();
+    list.items = list.items.map((row) =>
+      row.sponsorFundName === 'Oysterbed Credit Fund I'
+        ? { ...row, nav: '0', navDate: null, reported: null, markReason: null }
+        : row,
+    );
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const row = within(table).getByText('Oysterbed Credit Fund I').closest('tr')!;
+    expect(within(row).getAllByRole('cell')[6]).toHaveTextContent(/^\$0\.0MRealized$/);
+  });
+
+  it('shows what each commitment has returned: the multiple with what came back under it, and the IRR', async () => {
+    const list = commitmentListFixture();
+    list.items = list.items.map((row) =>
+      row.sponsorFundName === 'Oysterbed Credit Fund I'
+        ? { ...row, dpi: '0.0308384988', tvpi: '0.9590772', irr: '-0.0081', irrFlag: null }
+        : row,
+    );
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const cells = (fund: string): HTMLElement[] =>
+      within(within(table).getByText(fund).closest('tr')!).getAllByRole('cell');
+    const [tvpi, irr] = cells('Oysterbed Credit Fund I').slice(7);
+    expect(tvpi).toHaveTextContent(/^0\.96x0\.03x DPI$/);
+    expect(irr).toHaveTextContent(/^-0\.8%$/);
+    // No value: no multiple and no IRR, for the reason the NAV gives.
+    const [noTvpi, noIrr] = cells('Kelpwood Fund I').slice(7);
+    expect(noTvpi).toHaveTextContent(/^- This commitment has no position yet\.$/);
+    expect(noIrr).toHaveTextContent(/^- This commitment has no position yet\.$/);
+    // Net of the manager, and before the vehicle's own costs: the note says what the two are.
+    expect(screen.getByTestId('commitments-note')).toHaveTextContent(
+      "TVPI and IRR are our own account in each fund, after its manager's fees and carry.",
+    );
+  });
+
+  it('says what a statement states of the calls, and that no IRR comes of totals without dates', async () => {
+    const list = commitmentListFixture();
+    list.items = list.items.map((row) =>
+      row.sponsorFundName === 'Oysterbed Credit Fund I'
+        ? {
+            ...row,
+            payments: 'stated' as const,
+            stated: {
+              asOf: '2025-03-31',
+              source: 'capital_account' as const,
+              paidIn: '32427000',
+              distributions: '1000000',
+            },
+            dpi: '0.0308384988',
+            tvpi: '0.9590772',
+            irrFlag: 'undated_flows' as const,
+          }
+        : row.sponsorFundName === 'Skerry Fund I'
+          ? {
+              ...row,
+              payments: 'missing' as const,
+              called: null,
+              distributed: null,
+              recallable: null,
+              unfunded: null,
+              nav: '40000000',
+              navDate: '2025-03-31',
+              reported: {
+                amount: '40000000',
+                date: '2025-03-31',
+                countedFrom: '2025-03-31',
+                paidInSince: '0',
+                receivedSince: '0',
+                usedUp: false,
+              },
+              markReason: null,
+              irrFlag: 'payments_missing' as const,
+            }
+          : row,
+    );
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const cells = (fund: string): HTMLElement[] =>
+      within(within(table).getByText(fund).closest('tr')!).getAllByRole('cell');
+    const stated = cells('Oysterbed Credit Fund I');
+    expect(stated[3]).toHaveTextContent(/^\$32\.4MStated for Mar 31, 2025$/);
+    expect(stated[7]).toHaveTextContent(/^0\.96x/);
+    expect(stated[8]).toHaveTextContent(
+      /^- Not calculable: what was paid in is known only as a total, without dates$/,
+    );
+    const missing = cells('Skerry Fund I');
+    for (const i of [3, 4, 5, 7])
+      expect(missing[i]).toHaveTextContent(/^- Payments missing from the record$/);
+    expect(missing[6]).toHaveTextContent('$40.0M');
+    expect(missing[8]).toHaveTextContent('Not calculable: payments are missing from the record');
+    // Under the tiles, apart from the commitment nothing was called on yet.
+    expect(screen.getByTestId('commitment-tiles-basis')).toHaveTextContent(
+      '1 commitment has no recorded cash flow and 1 has payments missing from the record: they count in Committed, not in Called, Distributed or Unfunded.',
+    );
   });
 
   it('shows the missing placeholder for a vintage or strategy the record lacks, and no client line for a pooled vehicle', async () => {

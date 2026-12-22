@@ -27,6 +27,8 @@ export * from './bridge.js';
 export * from './terms.js';
 export * from './cohorts.js';
 export * from './pooled.js';
+export * from './payments.js';
+export * from './value.js';
 export * from './rollup.js';
 export * from './liquidity.js';
 export * from './credit.js';

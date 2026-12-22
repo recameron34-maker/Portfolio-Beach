@@ -190,7 +190,13 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
         nav: C.nav,
         navDate: asOf,
         markReason: null,
+        // Worked example 2 of docs/08 section 13, and the multiple and IRR the position shows.
+        dpi: '0.1410638298',
+        tvpi: '1.084893617',
+        irr: '0.1022458099',
+        irrFlag: null,
       });
+      expect([row!.tvpi, row!.irr]).toEqual([position.grossMoic, position.grossIrr]);
     });
 
     it("says why a commitment shows no value: no position yet, a client's separate account, no Locked mark by the date", async () => {
@@ -206,6 +212,9 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
         expect(row.nav).toBeNull();
         expect(row.navDate).toBeNull();
         expect(row.markReason).toBe(row.clientName === null ? 'no_position' : 'client_directed');
+        // Without a value nothing but what came back is known of its return.
+        expect([row.tvpi, row.irr, row.irrFlag]).toEqual([null, null, 'no_valuation']);
+        expect(row.dpi === null).toBe(row.called === null);
       }
       expect(today.some((c) => c.markReason === 'client_directed')).toBe(true);
       expect(today.some((c) => c.markReason === 'no_position')).toBe(true);
@@ -218,9 +227,15 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
         markReason: 'no_locked_mark',
         called: '6000000',
       });
-      // A quarter with no mark of its own carries the latest Locked one before it.
+      // A quarter with no mark of its own carries the latest Locked one before it, with the
+      // 5,000,000.00 called and without the 1,760,000.00 received since (docs/08 section 2).
       const carried = (await rows('2024-12-31')).find((c) => c.id === fund.commitmentId);
-      expect(carried).toMatchObject({ nav: '13720000', navDate: '2024-06-30', markReason: null });
+      expect(carried).toMatchObject({
+        nav: '16960000',
+        navDate: '2024-06-30',
+        reported: { amount: '13720000', paidInSince: '5000000', receivedSince: '1760000' },
+        markReason: null,
+      });
     });
   });
 
@@ -299,13 +314,15 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
         positionId: fund.positionId,
       });
       // Each quarter end carries the position at its latest Locked mark for that quarter or an
-      // earlier one; the quarter it was held with no mark yet has no NAV, never a partial sum.
+      // earlier one, brought to the quarter end by the cash since: 5,000,000.00 called and
+      // 310,000.00 received in September 2024, 1,450,000.00 received in December. The quarter it
+      // was held with no mark yet has no NAV, never a partial sum.
       const carried: Record<string, string | null> = {
         '2023-12-31': '0',
         '2024-03-31': null,
         '2024-06-30': '13720000',
-        '2024-09-30': '13720000',
-        '2024-12-31': '13720000',
+        '2024-09-30': '18410000',
+        '2024-12-31': '16960000',
         '2025-03-31': '22420000',
         '2025-06-30': C.nav,
       };
@@ -494,7 +511,8 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
     });
 
     it('the watchlist', async () => {
-      // Clear today; a quarter end with no mark of its own raises the stale mark flag on it.
+      // Clear today. On Dec 31, 2024 the September quarter was the one due, and its newest mark
+      // was for June: a fund commitment owes a value every quarter, and no figures of a company.
       expect(after.watchClear).toBe(before.watchClear + 1);
       const stale = watchlist.parse(
         (await get('deal.three', '/api/v1/monitoring/watchlist?asOf=2024-12-31').expect(200)).body,
@@ -664,6 +682,8 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
           invested: C.paidIn,
           nav: C.nav,
           navShare: toDecimalString(D(C.nav).div(after.analytics.active.nav!)),
+          withoutValue: 0,
+          withoutPayments: 0,
         });
         // Every other bucket holds what it held; only its share of the larger total moved.
         expect(bucketOf(is, 'unknown')).toEqual(bucketOf(was, 'unknown'));
@@ -689,6 +709,11 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
       expect(position.invested).toBe('23750000');
       expect(position.cashFlows).toHaveLength(C.flows.length + 1);
       expect(position.cashFlows.filter((f) => f.date === '2025-06-20')).toHaveLength(1);
+      // The commitment's own row reads the flows of its position, so the two never disagree.
+      const row = commitmentList
+        .parse((await get('deal.three', `/api/v1/commitments?asOf=${asOf}`).expect(200)).body)
+        .items.find((c) => c.id === fund.commitmentId);
+      expect(row).toMatchObject({ called: '23750000', nav: position.nav });
       // A position no commitment names still reads its own flows and no other.
       const loan = h.dataset.investments.find((i) => i.dealType === 'deal_type.private_credit')!;
       const own = h.dataset.cashFlows.filter(
@@ -716,7 +741,7 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
       );
       const is = { fund: await page(fund.positionId), company: await page(company.id) };
       // The row is keyed by the company's position: it is that position's, as the read policy
-      // and the commitment's own row already take it, and the fund position does not count it.
+      // takes it, and neither the fund position nor the commitment's own row counts it.
       movedBy(was.company.invested, is.company.invested, '125000');
       expect(is.company.cashFlows).toHaveLength(was.company.cashFlows.length + 1);
       expect(is.fund.invested).toBe(was.fund.invested);

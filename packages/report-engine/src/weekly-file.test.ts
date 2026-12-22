@@ -104,7 +104,7 @@ describe('the workbook of a weekly issue', () => {
 
   it('a pooled IRR that is not meaningful reads the word the report own note names, never the placeholder', async () => {
     const word = CHANGED_ISSUE.words.irrNotMeaningful;
-    const note = `The portfolio gross IRR is shown as ${word} (held under one year).`;
+    const note = `The portfolio gross IRR is shown as ${word} (cash flows over less than one year).`;
     const flagged = (irrFlag: string, grossIrr: string | null): FixtureContent => ({
       ...CHANGED_ISSUE,
       report: {
