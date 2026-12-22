@@ -367,7 +367,7 @@ describe('one book over three quarters', () => {
     const reading = await ops.read(third);
     expect(problemsOf(reading.rows)).toEqual([]);
     expect(said(reading, 'left_out_of_sheet')).toEqual([
-      `Sample Brook Dairies in ${CO_INVEST}, Distribution, Feb 28, 2025: The record has a flow of Sample Brook Dairies in ${CO_INVEST} that this sheet does not give: distribution, 100,000, Mar 29, 2024. It still counts. If the ledger was corrected, correct it in its form, or set its amount to zero to take it out.`,
+      `Sample Brook Dairies in ${CO_INVEST}, Distribution, Feb 28, 2025: The record has a flow of Sample Brook Dairies in ${CO_INVEST} that this sheet does not give: distribution, 100,000, Mar 29, 2024. It still counts, which is right if this sheet only adds what was missing. If the ledger was corrected, correct it in its form, or set its amount to zero to take it out.`,
     ]);
     await correct('TQ-02', '2024-03-29', { amount: '0.00' });
     const staged = await ops.take(third, undefined, 'Book Q1 2025.xlsx');

@@ -20,7 +20,7 @@ const FIGURES: Readonly<Record<Apart['figure'], string>> = {
   received: 'received',
 };
 
-function apartWords({ figure, by, onRecord }: Apart, heldOn: string | null): string {
+function apartWords({ figure, by, onRecord, heldOn }: Apart): string {
   const amount = formatMoneyM(by);
   const what = FIGURES[figure];
   if (onRecord === 'more') return `${amount} more is on record as ${what} than it states.`;
@@ -37,7 +37,7 @@ function apartWords({ figure, by, onRecord }: Apart, heldOn: string | null): str
  */
 export function besideWords(said: StatementBeside): string[] {
   return [
-    ...said.apart.map((apart) => apartWords(apart, said.heldOn)),
+    ...said.apart.map(apartWords),
     ...(said.payments === 'stated' && said.ours.multiple !== null
       ? ['The multiple of our record counts what is stated, not only the payments on record.']
       : []),

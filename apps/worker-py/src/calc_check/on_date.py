@@ -148,6 +148,27 @@ def _told_next(inp: Row, known: Row) -> Row | None:
     return payments.told_next(everything, statements, known, inp["asOf"])
 
 
+def _short_of(inp: Row, known: Row, told: Row | None, early: Row) -> Row:
+    """Who says that more went in, and that more came back, than we have on record: the day of each.
+
+    Somebody whose word leaves the sum open is heard before the statement that counts, which only
+    says it in our place. So is a value that counts money still to be paid (`early`, its day).
+    """
+    everything, statements = _that_moved(inp["flows"]), inp.get("statements") or []
+    counts = known["statement"]
+    more_in = payments.more_left_at_cost(everything, statements, known, inp["asOf"])
+    more_in = more_in or early["paidIn"]
+    more_back = known["moreBack"] or early["received"]
+    if counts is not None:
+        lacks_in, lacks_back = payments.short_of(counts, _paid_by(everything, inp["asOf"]))
+        more_in = more_in or (counts["asOf"] if lacks_in else None)
+        more_back = more_back or (counts["asOf"] if lacks_back else None)
+    if told is not None:
+        more_in = told["asOf"] if told["paidIn"] else more_in
+        more_back = told["asOf"] if told["received"] else more_back
+    return {"paidIn": more_in, "received": more_back}
+
+
 def _gap(inp: Row, known: Row, told: Row | None) -> Row | None:
     """What shows that some payment is neither on record nor stated, and its day; None with none.
 
@@ -226,18 +247,24 @@ def position_on_date(inp: Row) -> Row:
     known = payments.totals(everything, statements, inp["asOf"])
     told = _told_next(inp, known)
     gap = _gap(inp, known, told)
-    if gap is None and called_early and reported is not None:
+    valued_on = None if reported is None else reported["date"]
+    early = {
+        "paidIn": valued_on if called_early else None,
+        "received": valued_on if returned_early else None,
+    }
+    if gap is None and early["paidIn"] is not None:
         # The value counts a call that nothing else does yet: no ratio of the two is right.
-        gap = {"shownBy": "statement", "date": reported["date"]}
+        gap = {"shownBy": "statement", "date": early["paidIn"]}
     # Somebody else says that more came back: how much did, nobody can say then.
     more_back = known["moreBack"] is not None or (told is not None and told["received"])
-    more_back = more_back or returned_early > 0
+    more_back = more_back or early["received"] is not None
     told_all = gap is None and not more_back
     whole = told_all and known["basis"] == "dated" and has_an_end
     paid_on = [f["date"] for f in flows if f["kind"] in PAID_IN]
     return {
         "payments": "missing" if gap is not None else ("dated" if whole else "stated"),
         "missing": gap,
+        "shortOf": _short_of(inp, known, told, early),
         "paidIn": known["paidIn"] if gap is None else None,
         "received": known["received"] if told_all else None,
         "recallable": known["recallable"] if told_all else None,
@@ -331,6 +358,7 @@ def answers(inp: Row, stated: bool = False) -> Row:
         if stated:
             answer["payments"] = p["payments"]
             answer["missing"] = p["missing"]
+            answer["shortOf"] = p["shortOf"]
             answer["firstContributionDate"] = p["firstPaidOn"]
             answer["stated"] = stated_as_it_travels(p["stated"])
         return answer

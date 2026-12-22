@@ -447,7 +447,7 @@ describe('commitments and unfunded', () => {
     expect(stated[3]).toHaveTextContent(/^\$32\.4MStated for Mar 31, 2025$/);
     expect(stated[7]).toHaveTextContent(/^0\.96x/);
     expect(stated[8]).toHaveTextContent(
-      /^- Not calculable: what was paid in is known only as a total, without dates$/,
+      /^- Not calculable: payments are known only as totals, without their dates$/,
     );
     const missing = cells('Skerry Fund I');
     for (const i of [3, 4, 5, 7])

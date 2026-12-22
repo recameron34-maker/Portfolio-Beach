@@ -44,6 +44,11 @@
           "what": "Add or change one record by hand, and download everything as Excel"
         },
         {
+          "to": "/data/missing",
+          "label": "What is missing",
+          "what": "What the record still lacks, for which positions, and the form that adds it"
+        },
+        {
           "to": "/portfolio/monitoring",
           "label": "Monitoring board",
           "what": "See which quarterly reports are in, read and approved for each position"

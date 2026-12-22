@@ -27,6 +27,14 @@ const money = (value: string | null, why: string): ReturnType<Figure['ours']> =>
   why,
 });
 
+/** Why the record gives no multiple on the date. */
+function noMultiple({ ours, payments }: StatementBeside): string {
+  if (payments === 'missing') return PAYMENTS_MISSING;
+  if (ours.value === null) return NO_VALUE;
+  // With every payment on record it is open only while nothing was paid in.
+  return payments === 'dated' ? NO_PAYMENT : 'What was received is not on record';
+}
+
 const FIGURES: readonly Figure[] = [
   {
     head: 'Paid in',
@@ -50,15 +58,10 @@ const FIGURES: readonly Figure[] = [
     head: 'Multiple',
     stated: ({ stated }) => stated.multiple,
     show: formatMoic,
-    ours: ({ ours, payments }) => ({
-      value: ours.multiple,
-      text: formatMoic(ours.multiple),
-      why:
-        payments === 'missing'
-          ? PAYMENTS_MISSING
-          : ours.value === null
-            ? NO_VALUE
-            : 'What was received is not on record',
+    ours: (said) => ({
+      value: said.ours.multiple,
+      text: formatMoic(said.ours.multiple),
+      why: noMultiple(said),
     }),
   },
   {

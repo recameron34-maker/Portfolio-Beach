@@ -72,7 +72,7 @@ const IRR_FLAG_REASONS: Record<string, string> = {
   no_convergence: 'the calculation did not converge',
   no_valuation: 'a position still held has no Locked valuation',
   payments_missing: 'payments are missing from the record',
-  undated_flows: 'what was paid in is known only as a total, without dates',
+  undated_flows: 'payments are known only as totals, without their dates',
 };
 
 export function irrFlagHint(flag: string | null): string | undefined {

@@ -123,6 +123,15 @@ const book: readonly GivenRow[] = [
   }),
   called('AS-006', '2022-11-02', '10000000.00'),
   flow('distribution', '2025-05-15', '21000000.00', { investmentNumber: 'AS-006' }),
+  // The call it counted ahead is on record, and what it says came back is not.
+  holding('AS-008', 'Trial Hazel Bakeries', {
+    asOf: '2023-09-30',
+    paidIn: '10000000.00',
+    distributions: '3000000.00',
+    value: '12000000.00',
+  }),
+  called('AS-008', '2022-11-02', '9000000.00'),
+  called('AS-008', '2023-10-05', '1000000.00'),
   // Given a value and nothing else: a Locked mark, and no statement.
   holding('AS-007', 'Trial Grove Packaging', { asOf: Q1, value: '11000000.00' }),
   called('AS-007', '2022-11-02', '10000000.00'),
@@ -258,8 +267,7 @@ describe('what a source states of a position, beside what is on record', () => {
         irrFlag: 'undated_flows',
       },
       payments: 'stated',
-      heldOn: null,
-      apart: [{ figure: 'paid_in', by: '2000000', onRecord: 'less' }],
+      apart: [{ figure: 'paid_in', by: '2000000', onRecord: 'less', heldOn: null }],
       note: 'Made up for a test',
     });
     // On the day before, the record holds it: ours is what the page showed on that day.
@@ -275,7 +283,6 @@ describe('what a source states of a position, beside what is on record', () => {
         irr: then.grossIrr,
       },
       payments: 'dated',
-      heldOn: Q4,
       apart: [],
       note: null,
     });
@@ -292,13 +299,22 @@ describe('what a source states of a position, beside what is on record', () => {
     expect(said).toMatchObject({
       stated: { paidIn: '10000000' },
       ours: { paidIn: '9000000', value: '14000000' },
-      heldOn: '2023-10-10',
-      apart: [{ figure: 'paid_in', by: '1000000', onRecord: 'later' }],
+      apart: [{ figure: 'paid_in', by: '1000000', onRecord: 'later', heldOn: '2023-10-10' }],
     });
     // Asked before that payment was made, nothing makes up for it yet.
     expect((await statedOf('AS-002', '2023-10-09'))[0]).toMatchObject({
-      heldOn: null,
-      apart: [{ figure: 'paid_in', by: '1000000', onRecord: 'less' }],
+      apart: [{ figure: 'paid_in', by: '1000000', onRecord: 'less', heldOn: null }],
+    });
+  });
+
+  it('says so of the one total that is held, where the other is not on record', async () => {
+    expect((await statedOf('AS-008'))[0]).toMatchObject({
+      ours: { paidIn: '9000000', distributions: null },
+      payments: 'stated',
+      apart: [
+        { figure: 'paid_in', by: '1000000', onRecord: 'later', heldOn: '2023-10-05' },
+        { figure: 'received', by: '3000000', onRecord: 'less', heldOn: null },
+      ],
     });
   });
 
@@ -314,8 +330,7 @@ describe('what a source states of a position, beside what is on record', () => {
     expect((await statedOf('AS-004'))[0]).toMatchObject({
       stated: { paidIn: '10500000' },
       ours: { paidIn: '10000000' },
-      heldOn: Q1,
-      apart: [{ figure: 'paid_in', by: '500000', onRecord: 'as_fees' }],
+      apart: [{ figure: 'paid_in', by: '500000', onRecord: 'as_fees', heldOn: Q1 }],
     });
   });
 

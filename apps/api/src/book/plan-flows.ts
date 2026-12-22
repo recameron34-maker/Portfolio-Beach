@@ -568,7 +568,8 @@ const LISTED = 5;
 /**
  * What a corrected ledger no longer gives is still on record, and still counts. So every flow on
  * record within the days of a sheet, of a type the sheet gives, that no row gives and nobody was
- * asked about is said beside a row of its investment.
+ * asked about is said beside a row of its investment. A sheet that only adds payments, as the one
+ * from "What is missing" does, reads the same, so the words say when there is nothing to do.
  */
 function leftOut(plan: Plan, sheets: ReadonlyMap<string, Sheet>, asked: ReadonlySet<string>): void {
   for (const { from, to, types, of } of sheets.values())
@@ -596,7 +597,7 @@ function leftOut(plan: Plan, sheets: ReadonlyMap<string, Sheet>, asked: Readonly
         row,
         'warning',
         'left_out_of_sheet',
-        `The record has ${one ? 'a flow' : plural(left.length, 'flow')} of ${holderName(holder)} that this sheet does not give: ${list}${more}. ${one ? 'It still counts' : 'They still count'}. If the ledger was corrected, correct ${one ? 'it in its form, or set its amount to zero to take it out' : 'them in their form, or set their amount to zero to take them out'}.`,
+        `The record has ${one ? 'a flow' : plural(left.length, 'flow')} of ${holderName(holder)} that this sheet does not give: ${list}${more}. ${one ? 'It still counts' : 'They still count'}, which is right if this sheet only adds what was missing. If the ledger was corrected, correct ${one ? 'it in its form, or set its amount to zero to take it out' : 'them in their form, or set their amount to zero to take them out'}.`,
       );
     }
 }

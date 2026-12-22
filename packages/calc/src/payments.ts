@@ -296,6 +296,25 @@ function totalHeldOn(
   return daysAhead(said, flows).find((day) => reachedAt(side, day)) ?? null;
 }
 
+/** For each of the two totals, a day; null where there is none. */
+export interface DayOfEach {
+  paidIn: IsoDate | null;
+  received: IsoDate | null;
+}
+
+/** That day for each of the two totals: one the statement does not give is held on its own date. */
+export function totalsHeldOn(
+  { asOf, paidIn, distributions }: Pick<StatedTotals, 'asOf' | 'paidIn' | 'distributions'>,
+  flows: readonly TypedCashFlow[],
+): DayOfEach {
+  const said = { asOf, paidIn: read(paidIn), distributions: read(distributions) };
+  const sides = sidesOf(said, flows);
+  return {
+    paidIn: totalHeldOn(sides.paidIn, said, flows),
+    received: totalHeldOn(sides.received, said, flows),
+  };
+}
+
 /**
  * The day after which the payments on record are added to each stated total: the statement's own,
  * or that of a payment within 30 days after it that brings the record to the total. The statement

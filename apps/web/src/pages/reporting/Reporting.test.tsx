@@ -42,7 +42,7 @@ describe('weekly report page', () => {
     render(withQueries(<WeeklyReportPage />));
     const tiles = await screen.findByTestId('weekly-tiles');
     expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
-      'Not calculable: what was paid in is known only as a total, without dates',
+      'Not calculable: payments are known only as totals, without their dates',
     );
   });
 

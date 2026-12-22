@@ -418,7 +418,7 @@ describe('deal workspace', () => {
     );
     expect(within(tiles).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent('1.14x');
     expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
-      'Gross IRR-Not calculable: what was paid in is known only as a total, without dates',
+      'Gross IRR-Not calculable: payments are known only as totals, without their dates',
     );
     unmount();
     // A call recorded after the statement is added to what it said.

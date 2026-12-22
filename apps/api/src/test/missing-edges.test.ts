@@ -107,7 +107,7 @@ const book: readonly GivenRow[] = [
   // Paid for, with a valuation that is opened below and not Locked.
   holding('ED-003', OPEN_MARK, { committed: '12000000.00' }),
   payment({ investmentNumber: 'ED-003' }),
-  // Two of the three payments that its schedule counts are on record.
+  // What its schedule says was paid in is on record, and what it says came back is not.
   holding('ED-004', SHORT, {
     paidIn: '10000000.00',
     distributions: '2000000.00',
@@ -267,25 +267,29 @@ describe('what a position needs that is new, sold or half known', () => {
     });
   });
 
-  it('asks which way a payment went where the record cannot tell', async () => {
-    const asked = { missing: ['date', 'flowType', 'amount'], values: { flowType: null } };
-    for (const name of [SHORT, SILENT])
-      expect(itemOf(data, 'payments', name), name).toMatchObject({
-        why: 'What was paid in is known as a total only, from the schedule of Mar 31, 2025.',
-        holdsBack: ['irr'],
-        record: asked,
-      });
-    // Before the day of the schedule, it shows that something is missing and not what.
+  it('asks for a payment of the one total that some is missing of', async () => {
+    const asked = (flowType: string) => ({ missing: ['date', 'amount'], values: { flowType } });
+    expect(itemOf(data, 'payments', SHORT)).toMatchObject({
+      why: 'What was received is known as a total only, from the schedule of Mar 31, 2025.',
+      holdsBack: ['irr'],
+      record: asked('flow_type.distribution'),
+    });
+    expect(itemOf(data, 'payments', SILENT)).toMatchObject({
+      why: 'What was paid in is known as a total only, from the schedule of Mar 31, 2025.',
+      holdsBack: ['irr'],
+      record: asked('flow_type.contribution'),
+    });
+    // Before the day of the schedule its word shows the same, and leaves the figures open.
     const before = await missing('ops.one', '2025-01-31');
     expect(itemOf(before, 'payments', SHORT)).toMatchObject({
-      why: 'The statement of Mar 31, 2025 says that more was paid in than is on record.',
-      record: asked,
+      why: 'The statement of Mar 31, 2025 says that more was received than is on record.',
+      record: asked('flow_type.distribution'),
     });
     // Something was paid in before the first value, whatever is on record since.
     expect(itemOf(data, 'payments', LATE_CALL)).toMatchObject({
       why: 'No payment is on record on or before the Locked valuation for Jun 30, 2023.',
       holdsBack: ['paid_in', 'received', 'multiple', 'irr'],
-      record: { missing: ['date', 'amount'], values: { flowType: 'flow_type.contribution' } },
+      record: asked('flow_type.contribution'),
     });
   });
 

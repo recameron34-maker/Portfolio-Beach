@@ -192,7 +192,7 @@ function WhatToAdd({ asOf, gaps }: Pick<MissingData, 'asOf' | 'gaps'>): ReactNod
       {gaps.length === 0 ? (
         <EmptyLine
           title="Nothing is missing"
-          detail={`All of the above is on record for each position, commitment and client share that needs it, as of ${formatDate(asOf)}.`}
+          detail={`Every position, commitment and client share you can see has all it needs of the above, as of ${formatDate(asOf)}.`}
           testId="nothing-missing"
         />
       ) : (
