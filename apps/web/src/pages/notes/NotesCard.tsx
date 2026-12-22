@@ -10,9 +10,7 @@ import { AddNote } from './AddNote.js';
 import { useReadsNotes, useWriter } from './api.js';
 import type { NoteAbout } from './api.js';
 import { InteractionList } from './Interactions.js';
-
-/** What the card, and the list of a sponsor in the private portal, are called. */
-export const NOTES_TITLE = 'Calls, meetings and notes';
+import { NOTES_TITLE } from './notes.js';
 
 /** What is written down about one deal, newest first. Roles that read none of it see no card. */
 export function NotesCard({ about, testId }: { about: NoteAbout; testId: string }): ReactNode {

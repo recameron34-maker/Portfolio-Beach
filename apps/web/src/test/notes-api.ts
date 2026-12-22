@@ -13,7 +13,7 @@ import type { MockResponse, StandIn } from './api-mock.js';
 import { ID } from './fixtures.js';
 
 /*
- * A stand-in for the routes of notes and next steps (docs/18 section 26). It keeps what is sent
+ * A stand-in for the routes of notes and next steps (docs/18 section 27). It keeps what is sent
  * to it as the API does, so a page is tested from its form to its list. Everything is made up.
  */
 
@@ -175,9 +175,10 @@ export function standInNotes(
       const { command } = body as { command: 'complete' | 'cancel' | 'reopen' };
       const state = ({ complete: 'done', cancel: 'cancelled', reopen: 'open' } as const)[command];
       const held = items.find(({ nextStep: step }) => step?.id === id);
-      if (held?.nextStep == null) return gone;
-      const moved: NextStep = { ...held.nextStep, state };
-      items = items.map((item) => (item === held ? { ...held, nextStep: moved } : item));
+      const step = held?.nextStep ?? null;
+      if (step === null) return gone;
+      const moved: NextStep = { ...step, state };
+      items = items.map((item) => (item === held ? { ...item, nextStep: moved } : item));
       return ok(moved);
     }
     if (what === 'interactions') {

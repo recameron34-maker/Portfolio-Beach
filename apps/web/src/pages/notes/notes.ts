@@ -8,8 +8,11 @@ import { readDate } from '../book/form-values.js';
 
 /*
  * What the form for a call, a meeting or a note holds, what is missing from it and what is sent
- * (docs/18 section 26, decision 0041 D24). NotePanel.tsx shows it; this says what it means.
+ * (docs/18 section 27, decision 0041 D24). NotePanel.tsx shows it; this says what it means.
  */
+
+/** What a list of them is called: on a deal, and on a sponsor in the private portal. */
+export const NOTES_TITLE = 'Calls, meetings and notes';
 
 export const KIND_WORDS: Readonly<Record<SponsorInteraction['type'], string>> = {
   email: 'Email',

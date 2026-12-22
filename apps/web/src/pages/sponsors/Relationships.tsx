@@ -26,7 +26,7 @@ import { useWriter } from '../notes/api.js';
 import type { NoteAbout } from '../notes/api.js';
 import { InteractionList } from '../notes/Interactions.js';
 import { dayOf } from '../notes/notes.js';
-import { NOTES_TITLE } from '../notes/NotesCard.js';
+import { RELATIONSHIP_WORDS as WORDS } from './sponsor-ui.js';
 import './sponsors.css';
 
 /*
@@ -43,38 +43,6 @@ export const RELATIONSHIPS_LATER =
 
 /** How many interactions the deal's Sponsor tab shows before it points to the sponsor page. */
 const BRIEF_INTERACTIONS = 3;
-
-const WORDS = privateMode
-  ? {
-      both: 'Contacts and notes',
-      readers: 'They hold personal data, so the owner, editors and reviewers read them.',
-      noContacts:
-        'The people at a sponsor are added here, under Records or with a sheet of contacts.',
-      list: NOTES_TITLE,
-      latest: 'Latest notes',
-      one: 'note',
-      none: {
-        title: 'Nothing written down yet',
-        detail: 'Who was there, what was said and what comes next stands here once it is added.',
-      },
-    }
-  : {
-      both: 'Contacts and interactions',
-      readers:
-        'They hold personal data, so the deal team, approvers, operations and the auditor read them.',
-      noContacts: 'Operations and the deal team record the people at a sponsor.',
-      list: 'Interactions',
-      latest: 'Latest interactions',
-      one: 'interaction',
-      none: {
-        title: 'No interactions on record',
-        detail:
-          'A call, a meeting or a note appears here once somebody writes it down, and a message with one of the contacts once a colleague who opted in captures it.',
-      },
-    };
-
-/** What each sponsor's page has beside the figures, as the directory says it. */
-export const RELATIONSHIPS = WORDS.both;
 
 const forbidden = (error: unknown): boolean => error instanceof ApiError && error.status === 403;
 

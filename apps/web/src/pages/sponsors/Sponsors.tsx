@@ -39,10 +39,11 @@ import {
   filterSponsors,
   fundSizeLabel,
   navByPosition,
+  RELATIONSHIP_WORDS,
   sponsorCountLabel,
   tierTone,
 } from './sponsor-ui.js';
-import { RELATIONSHIPS, SponsorRelationships } from './Relationships.js';
+import { SponsorRelationships } from './Relationships.js';
 import './sponsors.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -114,7 +115,7 @@ export function SponsorsPage(): ReactNode {
               </span>
             ) : null}
             <span>Funds, positions and commitments by sponsor</span>
-            <span>{RELATIONSHIPS} on each sponsor&apos;s page</span>
+            <span>{RELATIONSHIP_WORDS.both} on each sponsor&apos;s page</span>
           </span>
         }
         actions={
