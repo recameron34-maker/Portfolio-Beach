@@ -13,9 +13,21 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, cast
 
-from calc_check import CTX, credit, fit, fund, marks, multiples, pacing, pme, rollup, securities
+from calc_check import (
+    CTX,
+    credit,
+    fit,
+    fund,
+    marks,
+    multiples,
+    pacing,
+    pme,
+    rollup,
+    securities,
+)
 from calc_check import attribution as attr
 from calc_check import bridge as vc
+from calc_check import on_date as od
 from calc_check import suggestion as sg
 from calc_check import underwriting as uw
 from calc_check.irr import xirr
@@ -125,7 +137,7 @@ def check_case(case: dict[str, Any]) -> list[str]:
                 ("byEntryLeverage", [Decimal(e) for e in inp["edges"]["leverage"]]),
             )
         }
-        rolled = rollup.rollup(inp["positions"], bands, inp["asOf"])
+        rolled = rollup.rollup(inp["positions"], bands)
         problems.extend(rollup.differences(rolled, ts, tol))
         # The parts as they travel are the gain exactly: no tolerance (docs/08 section 8).
         book = ts["portfolio"]
@@ -179,6 +191,8 @@ def check_case(case: dict[str, Any]) -> list[str]:
     elif kind == "distribution_parts":
         booked = fund.distribution_parts(inp["noticeAmount"], inp["fundedAmount"], inp["parts"])
         problems.extend(uw.differences(booked, ts, "flows"))
+    elif kind == "position_on_date":
+        problems.extend(uw.differences(od.answers(inp), ts, "on date"))
     elif kind == "fund_account":
         # The IRR travels at ten places like every other figure and is compared to the last one.
         problems.extend(uw.differences(fund.commitment_account(inp), ts["account"], "account"))

@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
 from calc_check import marks as mk
-from calc_check.irr import xirr
+from calc_check import on_date
+from calc_check.irr import Flow, xirr
 from calc_check.suggestion import cents, travels
 
 Row = dict[str, Any]
@@ -29,9 +29,6 @@ _SUM_KEYS = {
     "realized_gain": "realisedGainToDate",
     "other": "otherToDate",
 }
-# What a flow of each kind is to us: paid out, received, or neither a call nor a receipt.
-_OUTFLOWS = ("contribution", "fee", "expense")
-_RECEIVED = ("distribution", "recallable", "interest", "principal")
 RETURNED_CAPITAL = "agrees_net_of_returned_capital"
 
 
@@ -110,53 +107,27 @@ def distribution_parts(notice_amount: str, funded_amount: str, parts: list[Row] 
 # ---- 13.2 ----
 
 
-def _latest_locked(marks: list[Row], as_of: str) -> Row | None:
-    """The latest Locked mark dated on or before a day; of two with one date, the first listed."""
-    limit = date.fromisoformat(as_of)
-    best: Row | None = None
-    for mark in marks:
-        if mark["state"] != "Locked" or date.fromisoformat(mark["periodEnd"]) > limit:
-            continue
-        if best is None or date.fromisoformat(mark["periodEnd"]) > date.fromisoformat(
-            best["periodEnd"]
-        ):
-            best = mark
-    return best
-
-
-def _irr(
-    flows: list[Row], nav: Fraction | None, as_of: str, held: bool
-) -> tuple[Fraction | None, str | None]:
-    """The IRR over the flows, with the mark as the last one while the position is held, and its
-    flag (docs/08 section 3). A realized position ended with its cash: no mark is added."""
-    if nav is None:
+def _irr(flows: list[Flow], valued: bool) -> tuple[Fraction | None, str | None]:
+    """The IRR over the flows and its flag (docs/08 section 3); none without a value."""
+    if not valued:
         return None, "no_valuation"
-    signed = [
-        (f["date"], Decimal(f["amount"]).copy_abs() * (-1 if f["kind"] in _OUTFLOWS else 1))
-        for f in flows
-    ]
-    if held:
-        signed.append((as_of, Decimal(nav.numerator) / Decimal(nav.denominator)))
-    if len(signed) < 2:
-        return None, "insufficient_flows"
-    found = xirr(signed)
+    found = xirr(flows)
     if found.value is None:
         return None, found.reason
     return Fraction(found.value), "short_period" if found.short_period else None
 
 
 def commitment_account(inp: Row) -> Row:
-    """Rule 13.2: our figures on a commitment at a date, from its flows and its position's mark."""
+    """Rule 13.2: our figures on a commitment at a date, from its flows and its position's marks."""
     _known_characters(inp["flows"])
-    as_of = inp["asOf"]
-    limit = date.fromisoformat(as_of)
+    limit = date.fromisoformat(inp["asOf"])
     # A position realized on or before the day holds nothing: 0, never its last mark.
     gone = inp["exitDate"]
     realized = inp["marks"] is not None and gone is not None and date.fromisoformat(gone) <= limit
-    mark = None if inp["marks"] is None or realized else _latest_locked(inp["marks"], as_of)
-    nav = Fraction(0) if realized else (None if mark is None else Fraction(mark["fairValue"]))
     flows = [f for f in inp["flows"] if date.fromisoformat(f["date"]) <= limit]
-    rate, flag = _irr(flows, nav, as_of, held=mark is not None)
+    ours = on_date.position_on_date({**inp, "marks": inp["marks"] or [], "isActive": not realized})
+    nav, reported = ours["nav"], ours["reported"]
+    rate, flag = _irr(ours["returnFlows"], nav is not None)
     out: Row = {
         "paidIn": None,
         "distributed": None,
@@ -168,10 +139,11 @@ def commitment_account(inp: Row) -> Row:
         "otherToDate": None,
         "notSplitToDate": None,
         "nav": travels(nav),
-        "navDate": None if mark is None else mark["periodEnd"],
+        "navDate": None if reported is None else reported["date"],
         "markReason": "no_position"
         if inp["marks"] is None
-        else ("no_locked_mark" if mark is None and not realized else None),
+        else ("no_locked_mark" if nav is None else None),
+        "reported": on_date.reported_as_it_travels(reported),
         "dpi": None,
         "rvpi": None,
         "tvpi": None,
@@ -181,7 +153,7 @@ def commitment_account(inp: Row) -> Row:
     if not flows:
         return out
     paid_in = sum((_size(f["amount"]) for f in flows if f["kind"] == "contribution"), Fraction(0))
-    received = [f for f in flows if f["kind"] in _RECEIVED]
+    received = [f for f in flows if f["kind"] in on_date.RECEIVED]
     distributed = sum((_size(f["amount"]) for f in received), Fraction(0))
     again = sum((_size(f["amount"]) for f in flows if f["kind"] == "recallable"), Fraction(0))
     out["paidIn"] = travels(paid_in)
@@ -253,7 +225,7 @@ def income_yield(inp: Row, window_quarters: int, tolerance_days: int) -> Row:
     inside = [
         f
         for f in inp["flows"]
-        if f["kind"] in _RECEIVED and first < date.fromisoformat(f["date"]) <= last
+        if f["kind"] in on_date.RECEIVED and first < date.fromisoformat(f["date"]) <= last
     ]
     if any(f["character"] is None for f in inside):
         out["reason"] = "parts_missing"

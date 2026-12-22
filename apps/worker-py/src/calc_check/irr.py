@@ -127,6 +127,9 @@ def xirr(
     flows = _sorted(flows)
     if len(flows) < 2:
         return IrrResult(None, "insufficient_flows", False)
+    # On one date every rate discounts alike: it fits none of the flows or it fits them all.
+    if flows[0][0] == flows[-1][0]:
+        return IrrResult(None, "insufficient_flows", False)
     short = days_between(flows[0][0], flows[-1][0]) < 365
     amounts = [a for _, a in flows]
     if not any(a < 0 for a in amounts) or not any(a > 0 for a in amounts):

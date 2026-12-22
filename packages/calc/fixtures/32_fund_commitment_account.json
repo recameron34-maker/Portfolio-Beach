@@ -1,7 +1,7 @@
 {
   "id": "32_fund_commitment_account",
   "function": "fund_commitment_account",
-  "note": "Our account on a fund commitment, by hand (docs/08 section 13, worked examples 1 to 4, 7 and 9): the parts of a distribution (rule 13.1), our figures (13.2), our income yield (13.3), the manager's figure beside ours (13.4), a change in a reported figure (13.7) and a markdown net of cash (13.9). One commitment of 40,000,000.00 runs through the examples: calls of 6,000,000.00, 8,000,000.00, 5,000,000.00 and 4,500,000.00; distributions of 310,000.00 income, a notice of 1,450,000.00 (income 420,000.00, return of capital 1,030,000.00 of which 800,000.00 recallable), 455,000.00 income, and a notice of 1,100,000.00 (income 480,000.00, realised gain 120,000.00, return of capital 500,000.00); Locked marks of 13,720,000.00, 22,420,000.00 and 22,180,000.00. Flows carry the sign they are stored with. Every reason is here in the order it is decided. A character is one of the four codes the record holds (income, return_of_capital, realized_gain, other); what each implementation must refuse is listed under refused. A position realized on or before the date holds nothing. A mark counts for the quarter end it is within seven days of; the yield looks back four quarters; a multiple differs at 0.02 and an IRR at 0.01. Each answer is the figure as it travels, to the letter; the IRR was worked out apart from both implementations, by bisection.",
+  "note": "Our account on a fund commitment, by hand (docs/08 section 13, worked examples 1 to 4, 7 and 9): the parts of a distribution (rule 13.1), our figures (13.2), our income yield (13.3), the manager's figure beside ours (13.4), a change in a reported figure (13.7) and a markdown net of cash (13.9). One commitment of 40,000,000.00 runs through the examples: calls of 6,000,000.00, 8,000,000.00, 5,000,000.00 and 4,500,000.00; distributions of 310,000.00 income, a notice of 1,450,000.00 (income 420,000.00, return of capital 1,030,000.00 of which 800,000.00 recallable), 455,000.00 income, and a notice of 1,100,000.00 (income 480,000.00, realised gain 120,000.00, return of capital 500,000.00); Locked marks of 13,720,000.00, 22,420,000.00 and 22,180,000.00. Flows carry the sign they are stored with. Every reason is here in the order it is decided. A character is one of the four codes the record holds (income, return_of_capital, realized_gain, other); what each implementation must refuse is listed under refused. A position realized on or before the date holds nothing. A mark counts for the quarter end it is within seven days of; the yield looks back four quarters; a multiple differs at 0.02 and an IRR at 0.01. Each answer is the figure as it travels, to the letter; the IRR was worked out apart from both implementations, by bisection. Two accounts have cash after their last mark: on 2024-12-31 the commitment stands at its June mark of 13,720,000.00 plus the 5,000,000.00 called and less the 1,760,000.00 distributed since, 16,960,000.00, a TVPI of 18,720,000 / 19,000,000 = 0.9852631579 (the June mark set against that cash read 0.8147368421), and its IRR is the one at the June mark (-6,000,000.00, -8,000,000.00 at 91 days, 13,720,000.00 at 94 days, by bisection); and an account that distributed 1,210,000.00 against a mark of 1,150,000.00 holds 0, the mark used up, with (1 + r)^2 = 1.21 over 730 days, 10%, over the cash alone.",
   "tolerance": "0",
   "input": {
     "settings": {
@@ -479,7 +479,7 @@
         "exitDate": null
       },
       {
-        "note": "The example as of 2024-12-31: flows to that date only, and the latest Locked mark on or before it, which is the one for 2024-06-30. Paid-in 19,000,000.00; distributed 310,000.00 + 1,450,000.00 = 1,760,000.00; unfunded 40,000,000.00 - 19,000,000.00 + 800,000.00 = 21,800,000.00; the mark is the last flow, on the as-of date; under a year from the first flow, so the IRR is flagged short_period.",
+        "note": "The example as of 2024-12-31: flows to that date only, and the latest Locked mark on or before it, which is the one for 2024-06-30, brought to the date by the cash since (section 2): 13,720,000.00 + 5,000,000.00 called - 1,760,000.00 distributed = 16,960,000.00. Paid-in 19,000,000.00; distributed 310,000.00 + 1,450,000.00 = 1,760,000.00; unfunded 40,000,000.00 - 19,000,000.00 + 800,000.00 = 21,800,000.00; the June mark is the last flow of the IRR, on its own date; under a year from the first flow, so the IRR is flagged short_period.",
         "commitment": "40000000.00",
         "asOf": "2024-12-31",
         "flows": [
@@ -763,6 +763,39 @@
           }
         ],
         "exitDate": "2023-01-01"
+      },
+      {
+        "note": "More distributed than the last mark held: 1,000,000.00 called on 2023-01-01, a mark of 1,150,000.00 at 2024-09-30 and 1,210,000.00 back on 2024-12-31, 730 days after the call, with no exit on record. The mark is used up: the NAV is 0 and never below, RVPI 0, DPI and TVPI 1.21, and the IRR is over the cash alone, 1.21^(365/730) - 1 = 10% exactly.",
+        "commitment": "1000000.00",
+        "asOf": "2025-03-31",
+        "flows": [
+          {
+            "date": "2023-01-01",
+            "kind": "contribution",
+            "amount": "-1000000.00",
+            "character": null
+          },
+          {
+            "date": "2024-12-31",
+            "kind": "distribution",
+            "amount": "1000000.00",
+            "character": "return_of_capital"
+          },
+          {
+            "date": "2024-12-31",
+            "kind": "distribution",
+            "amount": "210000.00",
+            "character": "realized_gain"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2024-09-30",
+            "state": "Locked",
+            "fairValue": "1150000.00"
+          }
+        ],
+        "exitDate": null
       }
     ],
     "yields": [
@@ -2101,6 +2134,14 @@
         "nav": "22180000",
         "navDate": "2025-06-30",
         "markReason": null,
+        "reported": {
+          "amount": "22180000",
+          "date": "2025-06-30",
+          "countedFrom": "2025-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
         "dpi": "0.1410638298",
         "rvpi": "0.9438297872",
         "tvpi": "1.084893617",
@@ -2120,6 +2161,7 @@
         "nav": null,
         "navDate": null,
         "markReason": "no_position",
+        "reported": null,
         "dpi": "0.0308384988",
         "rvpi": null,
         "tvpi": null,
@@ -2139,6 +2181,7 @@
         "nav": null,
         "navDate": null,
         "markReason": "no_locked_mark",
+        "reported": null,
         "dpi": "0.1410638298",
         "rvpi": null,
         "tvpi": null,
@@ -2158,6 +2201,14 @@
         "nav": "250000",
         "navDate": "2025-03-31",
         "markReason": null,
+        "reported": {
+          "amount": "250000",
+          "date": "2025-03-31",
+          "countedFrom": "2025-03-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
         "dpi": null,
         "rvpi": null,
         "tvpi": null,
@@ -2177,6 +2228,7 @@
         "nav": null,
         "navDate": null,
         "markReason": "no_position",
+        "reported": null,
         "dpi": null,
         "rvpi": null,
         "tvpi": null,
@@ -2193,13 +2245,21 @@
         "realisedGainToDate": "0",
         "otherToDate": "0",
         "notSplitToDate": "0",
-        "nav": "13720000",
+        "nav": "16960000",
         "navDate": "2024-06-30",
         "markReason": null,
+        "reported": {
+          "amount": "13720000",
+          "date": "2024-06-30",
+          "countedFrom": "2024-06-30",
+          "paidInSince": "5000000",
+          "receivedSince": "1760000",
+          "usedUp": false
+        },
         "dpi": "0.0926315789",
-        "rvpi": "0.7221052632",
-        "tvpi": "0.8147368421",
-        "irr": "-0.329579646",
+        "rvpi": "0.8926315789",
+        "tvpi": "0.9852631579",
+        "irr": "-0.1627680964",
         "irrFlag": "short_period"
       },
       {
@@ -2215,6 +2275,14 @@
         "nav": "22180000",
         "navDate": "2025-06-30",
         "markReason": null,
+        "reported": {
+          "amount": "22180000",
+          "date": "2025-06-30",
+          "countedFrom": "2025-06-30",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
         "dpi": "0.1410638298",
         "rvpi": "0.9438297872",
         "tvpi": "1.084893617",
@@ -2234,6 +2302,14 @@
         "nav": "1020000",
         "navDate": "2024-12-31",
         "markReason": null,
+        "reported": {
+          "amount": "1020000",
+          "date": "2024-12-31",
+          "countedFrom": "2024-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
         "dpi": "0.05",
         "rvpi": "1.02",
         "tvpi": "1.07",
@@ -2253,6 +2329,7 @@
         "nav": "0",
         "navDate": null,
         "markReason": null,
+        "reported": null,
         "dpi": "1.21",
         "rvpi": "0",
         "tvpi": "1.21",
@@ -2272,10 +2349,45 @@
         "nav": "1150000",
         "navDate": "2022-12-31",
         "markReason": null,
+        "reported": {
+          "amount": "1150000",
+          "date": "2022-12-31",
+          "countedFrom": "2022-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
         "dpi": "0",
         "rvpi": "1.15",
         "tvpi": "1.15",
         "irr": "0.0724833314",
+        "irrFlag": null
+      },
+      {
+        "paidIn": "1000000",
+        "distributed": "1210000",
+        "recallable": "0",
+        "unfunded": "0",
+        "incomeToDate": "0",
+        "returnOfCapitalToDate": "1000000",
+        "realisedGainToDate": "210000",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": "0",
+        "navDate": "2024-09-30",
+        "markReason": null,
+        "reported": {
+          "amount": "1150000",
+          "date": "2024-09-30",
+          "countedFrom": "2024-09-30",
+          "paidInSince": "0",
+          "receivedSince": "1210000",
+          "usedUp": true
+        },
+        "dpi": "1.21",
+        "rvpi": "0",
+        "tvpi": "1.21",
+        "irr": "0.1",
         "irrFlag": null
       }
     ],

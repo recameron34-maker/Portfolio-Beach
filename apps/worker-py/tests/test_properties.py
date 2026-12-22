@@ -16,6 +16,7 @@ from calc_check import (
     fund,
     marks,
     multiples,
+    on_date,
     pacing,
     rollup,
     securities,
@@ -278,6 +279,7 @@ def rollup_row(draw: st.DrawFn) -> dict[str, Any]:
         "isActive": True,
         "invested": str(invested),
         "nav": None if nav is None else str(nav),
+        "valued": None if nav is None else {"date": "2024-06-30", "amount": str(nav)},
         "distributions": str(distributions),
         "gain": None if gain is None else str(gain),
         "gainByDriver": split,
@@ -312,6 +314,21 @@ def test_rollup_parts_are_the_gain_and_add_over_any_split_of_the_rows(
         assert total(everything, key) == total(one, key) + total(other, key)
     for key in rollup.PARTS:
         assert part(everything, key) == part(one, key) + part(other, key)
+
+
+@settings(max_examples=40, deadline=None)
+@given(st.lists(rollup_row(), min_size=1, max_size=4))
+def test_a_cohort_pools_what_the_irr_of_each_row_runs_over(rows: list[dict[str, Any]]) -> None:
+    band = {"key": "band_0", "label": "Below 8.0x", "lower": None, "upper": "8"}
+    answer = rollup.cohort(band, rows)
+    if any(r["nav"] is None for r in rows):
+        assert answer["irrFlag"] == "no_valuation" and answer["grossIrr"] is None
+        return
+    # A row's own mark ends its flows, on the mark's own day; nothing is added on any other day.
+    pooled: list[Flow] = [(f["date"], Decimal(f["amount"])) for r in rows for f in r["flows"]]
+    pooled += [(r["valued"]["date"], Decimal(r["valued"]["amount"])) for r in rows]
+    alone = xirr(pooled)
+    assert (answer["grossIrr"], answer["irrFlag"]) == (alone.value, alone.reason)
 
 
 RANK = {"behind": 0, "on_plan": 1, "ahead": 2}
@@ -424,6 +441,7 @@ def returns_of(
     moic = (Fraction(position["distributions"]) + Fraction(nav)) / Fraction(position["invested"])
     inp = {
         **position,
+        "valued": {"date": position["asOf"], "paidInSince": "0", "receivedSince": "0"},
         "isActive": True,
         "grossMoic": str(uw.travels(moic)),
         "grossIrr": None if irr is None else str(irr),
@@ -472,8 +490,58 @@ def test_a_higher_nav_never_lowers_the_moic_gap_nor_a_higher_irr_its_status(
     # After the planned repayment there is no path to stand on, whatever the mark.
     late = {**position, "asOf": (date.fromisoformat(position["asOf"]) + timedelta(1)).isoformat()}
     case = loan_against(position, rate)
-    inp = {**late, "isActive": True, "grossMoic": "1.2", "grossIrr": None, "irrFlag": None}
+    unread = {"grossMoic": "1.2", "grossIrr": None, "irrFlag": None, "valued": None}
+    inp = {**late, "isActive": True, **unread}
     assert uw.returns(case, inp, Fraction(2, 100))["pathNotCalculable"] == "past_plan_end"
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    held_position(),
+    st.integers(-3000, 6000),
+    st.lists(st.tuples(st.integers(1, 200), st.booleans(), cents(1, 900_000)), max_size=4),
+)
+def test_cash_after_a_mark_on_the_path_leaves_both_gaps_closed(
+    position: dict[str, Any], bp: int, later: list[tuple[int, bool, Decimal]]
+) -> None:
+    rate = Decimal(bp) / Decimal(10000)
+    mark = uw.path_value(position["flows"], rate, position["asOf"])
+    paid_in = sum((amount for _, called, amount in later if called), Decimal(0))
+    received = sum((amount for _, called, amount in later if not called), Decimal(0))
+    left = mark + paid_in - received
+    assume(left >= 0)
+    moved = [
+        {
+            "date": shifted(position["asOf"], day),
+            "amount": str(-amount if called else amount),
+        }
+        for day, called, amount in later
+    ]
+    after: dict[str, Any] = {
+        "asOf": shifted(position["asOf"], 200),
+        "flows": [*position["flows"], *moved],
+        "invested": str(Decimal(position["invested"]) + paid_in),
+        "distributions": str(Decimal(position["distributions"]) + received),
+    }
+    moic = (Fraction(after["distributions"]) + Fraction(left)) / Fraction(after["invested"])
+    answer = uw.returns(
+        loan_against(after, rate),
+        {
+            **after,
+            "isActive": True,
+            # Our IRR ends in the mark on its own day, so the path is read there too.
+            "valued": {
+                "date": position["asOf"],
+                "paidInSince": str(paid_in),
+                "receivedSince": str(received),
+            },
+            "grossMoic": str(uw.travels(moic)),
+            "grossIrr": str(rate),
+            "irrFlag": None,
+        },
+        Fraction(2, 100),
+    )
+    assert (answer["irrGap"], answer["moicGap"]) == (0, 0)
 
 
 @settings(max_examples=150, deadline=None)
@@ -891,6 +959,110 @@ def test_quarters_count_back_one_at_a_time(quarter_end: str, steps: int) -> None
     assert marks.quarters_between(quarter_end, earlier) == -steps
 
 
+# ---- A value and its cash on one date (docs/08 section 2) ----
+
+MARKED_ON = "2023-09-30"
+READ_ON = "2023-12-22"
+
+
+@st.composite
+def dated_flows(draw: st.DrawFn, earliest: int, latest: int) -> list[dict[str, str]]:
+    """Flows of every kind, a number of days from the day of the mark."""
+    kinds = [*on_date.PAID_IN, *on_date.BESIDE, *on_date.RECEIVED]
+    items = st.tuples(st.integers(earliest, latest), st.sampled_from(kinds), cents(1, 3_000_000))
+    return [
+        {
+            "date": shifted(MARKED_ON, day),
+            "kind": kind,
+            "amount": str(size if kind in on_date.RECEIVED else -size),
+        }
+        for day, kind, size in draw(st.lists(items, max_size=5))
+    ]
+
+
+def read(
+    flows: list[dict[str, str]], mark: Decimal, as_of: str = READ_ON, **facts: Any
+) -> dict[str, Any]:
+    """A held position with one Locked mark, on a day."""
+    marks = [{"periodEnd": MARKED_ON, "state": "Locked", "fairValue": str(mark)}]
+    return on_date.position_on_date(
+        {"isActive": True, "flows": flows, "marks": marks, "asOf": as_of, **facts}
+    )
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    cents(1_000_000, 40_000_000), dated_flows(-1200, 0), dated_flows(1, 83), cents(0, 60_000_000)
+)
+def test_cash_after_the_mark_is_no_gain_no_loss_and_no_other_irr(
+    first: Decimal, before: list[dict[str, str]], after: list[dict[str, str]], mark: Decimal
+) -> None:
+    funded = {"date": "2020-01-15", "kind": "contribution", "amount": str(-first)}
+    then = read([funded, *before], mark, MARKED_ON)
+    now = read([funded, *before, *after], mark)
+    left = Fraction(mark) + now["reported"]["paidInSince"] - now["reported"]["receivedSince"]
+    # Never below zero, and used up exactly when more came back than the mark could hold.
+    assert now["nav"] == max(left, Fraction(0))
+    assert now["reported"]["usedUp"] == (left < 0)
+    if left < 0:
+        assert len(now["returnFlows"]) == len([funded, *before, *after])
+        return
+
+    def gain(p: dict[str, Any]) -> Fraction:
+        return cast(Fraction, p["received"] + p["nav"] - p["paidIn"])
+
+    assert gain(now) == gain(then)
+    assert now["returnFlows"] == then["returnFlows"]
+    assert xirr(now["returnFlows"]) == xirr(then["returnFlows"])
+
+
+@settings(max_examples=40, deadline=None)
+@given(
+    st.integers(-30, 60),
+    st.lists(
+        st.tuples(cents(1_000_000, 40_000_000), st.sampled_from([730, 1095]), cents(0, 90_000)),
+        min_size=2,
+        max_size=4,
+    ),
+)
+def test_positions_that_each_return_a_rate_return_it_together(
+    pct: int, rows: list[tuple[Decimal, int, Decimal]]
+) -> None:
+    rate = Fraction(pct, 100)
+    positions = []
+    for paid, days, back in rows:
+        # Whole years of 365 days, so each mark is exactly what the rate makes of the payment.
+        marked_on = shifted("2021-03-31", days)
+        worth = Fraction(paid) * (1 + rate) ** (days // 365)
+        positions.append(
+            on_date.position_on_date(
+                {
+                    "isActive": True,
+                    "asOf": "2024-06-30",
+                    "flows": [
+                        {"date": "2021-03-31", "kind": "contribution", "amount": str(-paid)},
+                        {
+                            "date": shifted(marked_on, 20),
+                            "kind": "distribution",
+                            "amount": str(back),
+                        },
+                    ],
+                    "marks": [{"periodEnd": marked_on, "state": "Locked", "fairValue": str(worth)}],
+                }
+            )
+        )
+    assume(not any(p["reported"]["usedUp"] for p in positions))
+    pool = on_date.pooled_figures(positions)
+    assert abs(Fraction(pool["grossIrr"]) - rate) <= Fraction(1, 10**9)
+    assert pool["nav"] == uw.travels(sum((p["nav"] for p in positions), Fraction(0)))
+
+
+def test_every_flow_on_one_date_has_no_rate() -> None:
+    for amounts in (("-100", "100"), ("-100", "120"), ("-100", "-20"), ("0", "0")):
+        found = xirr([(MARKED_ON, Decimal(a)) for a in amounts])
+        assert (found.value, found.reason) == (None, "insufficient_flows")
+
+
 # ---- Fund commitments (docs/08 section 13) ----
 
 CHARACTERS = ["income", "return_of_capital", "realized_gain", "other"]
@@ -1006,8 +1178,13 @@ def test_a_position_realized_by_the_date_holds_nothing(
         if account["tvpi"] is not None:
             assert account["tvpi"] == account["dpi"] and Fraction(account["rvpi"]) == 0
     else:
-        assert Fraction(account["nav"]) == Fraction(last_mark)
+        # Held: the mark, whatever was called or came back since, and never below zero.
         assert account["navDate"] == "2018-03-31"
+        assert Fraction(account["reported"]["amount"]) == Fraction(last_mark)
+        since = Fraction(account["reported"]["paidInSince"]) - Fraction(
+            account["reported"]["receivedSince"]
+        )
+        assert Fraction(account["nav"]) == max(Fraction(last_mark) + since, Fraction(0))
 
 
 @settings(max_examples=150, deadline=None)

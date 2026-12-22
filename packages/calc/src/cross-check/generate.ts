@@ -31,6 +31,9 @@ import { bandIndexOf, entryCohortBands, turnBands, weightedAverage } from '../co
 import { dealFit, median } from '../fit.js';
 import type { FitInputs, FitThresholds } from '../fit.js';
 import { valueCreationRollup } from '../rollup.js';
+import { pooledFigures } from '../pooled.js';
+import { pooledOnDate, positionOnDate, reportedAsItTravels } from '../value.js';
+import type { PositionOnDateInput, ValuedMark } from '../value.js';
 import { planHeadline, planMetrics, underwritingComparison } from '../underwriting.js';
 import type {
   PlanFigures,
@@ -405,7 +408,6 @@ function run(seed: number, perKind: number): Case[] {
   }
 
   // The roll-up of the value creation views over rows as they travel, last for the same reason.
-  const asOf = '2025-06-30';
   const edges = { multiple: ['8', '10', '12'], leverage: ['4', '6'] };
   const bands = {
     byEntryMultiple: entryCohortBands(edges.multiple),
@@ -432,13 +434,21 @@ function run(seed: number, perKind: number): Case[] {
       const flows = [{ date: contributed, amount: wire(invested.neg()) }];
       if (rnd() < 0.3) flows.push({ date: contributed, amount: `-${amount(1, 90_000)}` });
       let distributions = D('0');
+      const receivedOn = addDays(contributed, int(30, 1300));
       if (rnd() < 0.6) {
         distributions = D(amount(1, 70_000_000));
-        flows.push({ date: addDays(contributed, int(30, 1300)), amount: wire(distributions) });
+        flows.push({ date: receivedOn, amount: wire(distributions) });
       }
       const isActive = rnd() < 0.7;
       const mark = rnd() < 0.1 ? null : D(amount(0, 90_000_000));
-      const nav = isActive ? mark : D('0');
+      // A held row's value is its mark less what came back since; one that was used up is 0, and
+      // its IRR, like a realized row's, runs over the cash alone.
+      const countedFrom = addDays(contributed, int(0, 1400));
+      const left = mark === null || receivedOn <= countedFrom ? mark : mark.minus(distributions);
+      const usedUp = left?.lt(0) ?? false;
+      const nav = isActive && !usedUp ? left : D('0');
+      const valued =
+        isActive && mark !== null && !usedUp ? { date: countedFrom, amount: wire(mark) } : null;
       const gain = nav === null ? null : distributions.plus(nav).minus(invested);
       const split = gain !== null && rnd() < 0.8 ? [part(), part(), part()] : null;
       const [ebitda, multiple, debt] = split ?? [];
@@ -447,6 +457,7 @@ function run(seed: number, perKind: number): Case[] {
         isActive,
         invested: wire(invested),
         nav: nav === null ? null : wire(nav),
+        valued,
         distributions: wire(distributions),
         gain: gain === null ? null : wire(gain),
         gainByDriver:
@@ -485,8 +496,8 @@ function run(seed: number, perKind: number): Case[] {
       id: id++,
       kind: 'rollup',
       tolerance: '1e-9',
-      input: { asOf, edges, positions },
-      result: valueCreationRollup(positions, bands, asOf),
+      input: { edges, positions },
+      result: valueCreationRollup(positions, bands),
     });
   }
 
@@ -696,9 +707,18 @@ function run(seed: number, perKind: number): Case[] {
       }
     }
     const flagged = rnd() < 0.12;
+    const asOf = addDays(entryDate, horizon);
+    const isActive = rnd() < 0.8;
+    // Most held positions have a mark their IRR ends in, dated anywhere up to the as-of date.
+    const countedFrom = addDays(asOf, -int(0, pick([0, 90, horizon])));
+    const since = (positive: boolean): Decimal =>
+      flows.reduce((sum, f) => {
+        const moved = D(f.amount);
+        return f.date > countedFrom && moved.gt(0) === positive ? sum.plus(moved.abs()) : sum;
+      }, D('0'));
     const inputs: UnderwritingInputs = {
-      asOf: addDays(entryDate, horizon),
-      isActive: rnd() < 0.8,
+      asOf,
+      isActive,
       entry,
       current,
       quarters,
@@ -707,6 +727,10 @@ function run(seed: number, perKind: number): Case[] {
       flows,
       invested: flows.length === 0 ? null : wire(invested),
       distributions: flows.length === 0 ? null : wire(distributions),
+      valued:
+        isActive && rnd() < 0.85
+          ? { date: countedFrom, paidInSince: wire(since(false)), receivedSince: wire(since(true)) }
+          : null,
       grossMoic: rnd() < 0.1 ? null : rate(0, 45_000),
       grossIrr: flagged ? null : rate(-6_000, 9_000),
       irrFlag: flagged
@@ -2023,6 +2047,86 @@ function run(seed: number, perKind: number): Case[] {
         ),
         curveOnDate: figuresAsTheyTravel(onDate),
         mark: figuresAsTheyTravel(markOnDate({ ...record, ...marked })),
+      },
+    });
+  }
+
+  // A position's value and its cash on one date (docs/08 section 2), and pools of positions, last
+  // again: flows of every kind before, on and after the date a mark is counted from; marks in every
+  // state, of zero, given before the first payment, two on one date; cash back that uses a mark up;
+  // positions realized, unmarked and with nothing paid in; and dates before, on and after them all.
+  const allKinds: readonly FlowKind[] = [
+    'contribution',
+    'distribution',
+    'interest',
+    'principal',
+    'recallable',
+    'fee',
+    'expense',
+  ];
+  const paidOut: readonly FlowKind[] = ['contribution', 'fee', 'expense'];
+  for (let i = 0; i < perKind; i++) {
+    const quarterEnd = containingQuarterEnd(
+      `${int(2021, 2026)}-${pick(['02', '05', '08', '11'])}-15`,
+    );
+    const positions: Record<string, Omit<PositionOnDateInput, 'asOf'>> = {};
+    const names = Array.from({ length: int(1, 4) }, (_, n) => `p${n + 1}`);
+    for (const name of names) {
+      // Mostly funded well before the quarter end; now and then around it, or not at all.
+      const first = addDays(quarterEnd, pick([-1, -1, -1, 1]) * int(0, pick([5, 900, 1800])));
+      const funded = first > addDays(quarterEnd, 60) ? addDays(quarterEnd, int(1, 60)) : first;
+      const flows: PositionOnDateInput['flows'][number][] = [];
+      if (rnd() > 0.05) {
+        flows.push({
+          date: funded,
+          kind: 'contribution',
+          amount: `-${amount(1_000_000, 30_000_000)}`,
+        });
+        for (let n = int(0, 7); n > 0; n--) {
+          const kind = pick(allKinds);
+          const size = amount(1_000, pick([900_000, 9_000_000, 40_000_000]));
+          flows.push({
+            // Half of them near the quarter end, where a day decides on which side of a mark they are.
+            date:
+              rnd() < 0.5
+                ? addDays(quarterEnd, pick([-2, -1, 0, 0, 1, 2, 15, 40]))
+                : addDays(funded, int(0, daysBetween(funded, addDays(quarterEnd, 90)))),
+            kind,
+            amount: paidOut.includes(kind) ? `-${size}` : size,
+          });
+        }
+      }
+      const marks = Array.from({ length: int(0, 4) }, (_, n): ValuedMark => ({
+        periodEnd: n === 0 ? quarterEnd : addDays(quarterEnd, pick([0, -1, 1, -92, -184, 30])),
+        state: rnd() < 0.8 ? 'Locked' : pick(states),
+        fairValue: rnd() < 0.1 ? '0.00' : amount(100_000, 40_000_000),
+      }));
+      positions[name] = { isActive: rnd() < 0.85, flows: shuffled(flows), marks: shuffled(marks) };
+    }
+    const on = (name: string, asOf: string): ReturnType<typeof positionOnDate> => {
+      const position = positions[name];
+      if (position === undefined) throw new Error('unreachable: every name has its position');
+      return positionOnDate({ ...position, asOf });
+    };
+    const dates = [quarterEnd, addDays(quarterEnd, int(1, 90)), addDays(quarterEnd, -int(1, 200))];
+    const asked = names.flatMap((position) => dates.map((asOf) => ({ position, asOf })));
+    const pools = dates.map((asOf) => ({ positions: names, asOf }));
+    cases.push({
+      id: id++,
+      kind: 'position_on_date',
+      tolerance: '0',
+      input: { positions, cases: asked, pools },
+      result: {
+        cases: asked.map(({ position, asOf }) => {
+          const held = on(position, asOf);
+          return {
+            ...pooledFigures(pooledOnDate([held])),
+            reported: reportedAsItTravels(held.reported),
+          };
+        }),
+        pools: pools.map((pool) =>
+          pooledFigures(pooledOnDate(pool.positions.map((name) => on(name, pool.asOf)))),
+        ),
       },
     });
   }

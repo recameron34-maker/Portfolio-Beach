@@ -1,4 +1,3 @@
-import type { CashFlow } from './cashflows.js';
 import type { CohortBand } from './cohorts.js';
 import { weightedAverage } from './cohorts.js';
 import type { IsoDate } from './dates.js';
@@ -8,6 +7,7 @@ import type { PooledFigures } from './pooled.js';
 import { pooledFigures, pooledReturns } from './pooled.js';
 import type { ValueCreationReason } from './terms.js';
 import { VALUE_CREATION_REASONS } from './terms.js';
+import { returnFlows } from './value.js';
 
 /*
  * The roll-up of the value creation views (docs/08 section 8): our gain by driver summed over a
@@ -33,8 +33,13 @@ export interface RollupPosition {
   /** Held on the as-of date; a realized position holds no NAV. */
   isActive: boolean;
   invested: string | null;
-  /** The latest Locked mark of a held position (null while it has none); "0" once realized. */
+  /** The value of a held position on the as-of date (null while it has no Locked mark); "0" once realized. */
   nav: string | null;
+  /**
+   * The value its IRR ends in, on the date that is counted from (docs/08 section 2); null once
+   * realized, while unmarked, and where the cash used the last mark up.
+   */
+  valued: { date: IsoDate; amount: string } | null;
   distributions: string | null;
   gain: string | null;
   gainByDriver: RollupGainParts | null;
@@ -131,19 +136,16 @@ function portfolioOf(positions: readonly RollupPosition[]): RollupPortfolio {
 /**
  * The positions of one band pooled by the one pooled rule (docs/08 sections 2 and 3). The rows
  * carry what the pool sums: invested capital (contributions), the signed flows (what was received
- * is every positive one) and the NAV of the positions still held, which is not calculable while
- * one of them has no Locked mark.
+ * is every positive one, and an IRR runs over those up to the value it ends in) and the NAV of the
+ * positions still held, which is not calculable while one of them has no Locked mark.
  */
-function cohortOf(
-  band: CohortBand,
-  members: readonly RollupPosition[],
-  asOf: IsoDate,
-): RollupCohort {
-  const flows: CashFlow[] = members.flatMap((p) => [...p.flows]);
-  const received = flows.reduce((acc, f) => {
-    const amount = D(f.amount);
-    return amount.gt(0) ? acc.plus(amount) : acc;
-  }, ZERO);
+function cohortOf(band: CohortBand, members: readonly RollupPosition[]): RollupCohort {
+  const received = members
+    .flatMap((p) => p.flows)
+    .reduce((acc, f) => {
+      const amount = D(f.amount);
+      return amount.gt(0) ? acc.plus(amount) : acc;
+    }, ZERO);
   const held = members.filter((p) => p.isActive);
   const weighted = members.flatMap((p) =>
     p.invested === null || p.growth.ebitdaGrowth === null
@@ -161,8 +163,7 @@ function cohortOf(
         contributions: sumOf(members, (p) => p.invested),
         distributions: received,
         nav: held.some((p) => p.nav === null) ? null : sumOf(held, (p) => p.nav),
-        flows,
-        asOf,
+        flows: members.flatMap((p) => returnFlows(p.flows, p.valued)),
       }),
     ),
     ebitdaGrowth: str(weightedAverage(weighted)),
@@ -179,7 +180,6 @@ function cohortOf(
 export function valueCreationRollup(
   positions: readonly RollupPosition[],
   bands: { byEntryMultiple: readonly CohortBand[]; byEntryLeverage: readonly CohortBand[] },
-  asOf: IsoDate,
 ): ValueCreationRollup {
   const cohorts = (
     list: readonly CohortBand[],
@@ -189,7 +189,6 @@ export function valueCreationRollup(
       cohortOf(
         band,
         positions.filter((p) => keyOf(p) === band.key),
-        asOf,
       ),
     );
   return {

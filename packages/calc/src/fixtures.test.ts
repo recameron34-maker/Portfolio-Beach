@@ -59,8 +59,12 @@ import {
   pikShareDividend,
   planHeadline,
   planMetrics,
+  pooledFigures,
+  pooledOnDate,
+  positionOnDate,
   previousQuarterEnd,
   quartersBetween,
+  reportedAsItTravels,
   reportedBesideOurs,
   reportedChange,
   reportedCompanyValue,
@@ -123,6 +127,8 @@ import type {
   PeriodRow,
   PikShareInput,
   PlanFigures,
+  PositionOnDate,
+  PositionOnDateInput,
   PreferenceTerms,
   ReportedFigure,
   ReportedReturns,
@@ -596,10 +602,33 @@ describe('golden fixtures', () => {
             const rows = input.positions.filter((p) => ids.includes(p.id));
             expect(rows.length).toBe(ids.length);
             // The figures as they travel: the golden strings, to the letter.
-            expect(valueCreationRollup(rows, bands, input.asOf), `case ${i + 1}`).toEqual(
-              results[i],
-            );
+            expect(valueCreationRollup(rows, bands), `case ${i + 1}`).toEqual(results[i]);
           });
+          break;
+        }
+        case 'position_on_date': {
+          const input = fx.input as {
+            positions: Record<string, Omit<PositionOnDateInput, 'asOf'>>;
+            cases: { position: string; asOf: string }[];
+            pools: { positions: string[]; asOf: string }[];
+          };
+          const on = (name: string, asOf: string): PositionOnDate =>
+            positionOnDate({ ...input.positions[name]!, asOf });
+          // Each answer as it travels: the golden strings, to the letter.
+          expect(
+            input.cases.map(({ position, asOf }) => {
+              const held = on(position, asOf);
+              return {
+                ...pooledFigures(pooledOnDate([held])),
+                reported: reportedAsItTravels(held.reported),
+              };
+            }),
+          ).toEqual(fx.expected.cases);
+          expect(
+            input.pools.map(({ positions, asOf }) =>
+              pooledFigures(pooledOnDate(positions.map((name) => on(name, asOf)))),
+            ),
+          ).toEqual(fx.expected.pools);
           break;
         }
         case 'entry_bands': {

@@ -165,6 +165,17 @@ def path_value(flows: list[dict[str, str]], rate: Decimal, as_of: str) -> Decima
     return Decimal(0) if rounded == 0 else rounded
 
 
+def _path_on_date(inp: dict[str, Any], rate: Decimal) -> Fraction:
+    """The path where our own IRR is read: on the day our last mark is counted from, then moved by
+    the cash since as that mark is; on the as-of date when our IRR runs over the cash alone."""
+    ends = inp["valued"]
+    if ends is None:
+        return Fraction(path_value(inp["flows"], rate, inp["asOf"]))
+    before = [f for f in inp["flows"] if days_between(f["date"], ends["date"]) >= 0]
+    worth = Fraction(path_value(before, rate, ends["date"]))
+    return worth + Fraction(ends["paidInSince"]) - Fraction(ends["receivedSince"])
+
+
 def returns(case: dict[str, Any], inp: dict[str, Any], irr_tolerance: Fraction) -> Row:
     """Our IRR against the underwritten one, and our MOIC against the path or the exit target."""
     rate, target, _ = _checked(case)
@@ -183,7 +194,7 @@ def returns(case: dict[str, Any], inp: dict[str, Any], irr_tolerance: Fraction) 
     elif inp["invested"] is None or inp["distributions"] is None or Fraction(inp["invested"]) == 0:
         reason = "no_invested_capital"
     else:
-        worth = Fraction(path_value(inp["flows"], rate, inp["asOf"]))
+        worth = _path_on_date(inp, rate)
         on_path = _held((Fraction(inp["distributions"]) + worth) / abs(Fraction(inp["invested"])))
         against = on_path
     return {

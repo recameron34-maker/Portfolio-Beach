@@ -751,8 +751,16 @@ describe('fund commitments (docs/08 section 13)', () => {
       rvpi: '1.15',
       tvpi: '1.15',
     });
-    // Held (no exit on record): the mark stands as it always did.
-    expect(at('2023-03-31', null).nav).toBe('1150000');
+    // Held (no exit on record): more came back than the mark held, so nothing is left of it and
+    // the account says so; never the mark beside the cash that has already come back.
+    expect(at('2023-03-31', null)).toMatchObject({
+      nav: '0',
+      navDate: '2022-12-31',
+      markReason: null,
+      reported: { amount: '1150000', receivedSince: '1210000', usedUp: true },
+      tvpi: '1.21',
+      irr: '0.1',
+    });
     // A realized position with no mark at all still holds nothing, with no reason to give.
     expect(at('2023-03-31', '2023-01-01', [])).toMatchObject({ nav: '0', markReason: null });
     // A commitment with no position has no value whatever the date says.

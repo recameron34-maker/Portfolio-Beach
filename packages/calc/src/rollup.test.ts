@@ -23,7 +23,6 @@ import type { CohortBand, Decimal, RollupPosition, ValueCreationReason } from '.
  * holds for any set of rows, which is what makes a filtered view exact.
  */
 
-const AS_OF = '2025-06-30';
 const BANDS = {
   byEntryMultiple: entryCohortBands(['8', '10', '12']),
   byEntryLeverage: entryCohortBands(['4', '6']),
@@ -63,13 +62,21 @@ const position: fc.Arbitrary<RollupPosition> = fc
     ),
     contributed: day(0, 2000),
     received: day(2001, 3800),
+    /** The date a held position's last mark is counted from: before or after what was received. */
+    markedOn: day(2001, 3800),
     multipleBand: fc.constantFrom(...keysOf(BANDS.byEntryMultiple)),
     leverageBand: fc.constantFrom(...keysOf(BANDS.byEntryLeverage)),
   })
   .map((r): RollupPosition => {
-    // A realized position holds nothing; a held one has its mark, or none yet.
-    const nav = r.isActive ? r.mark : ZERO;
+    // A realized position holds nothing; a held one has its mark less what came back since, never
+    // below zero, or no mark yet. A mark the cash used up is no value for the IRR to end in.
     const distributions = r.distributed ?? ZERO;
+    const since = r.received > r.markedOn ? distributions : ZERO;
+    const left = r.mark === null ? null : r.mark.minus(since);
+    const usedUp = left?.lt(0) ?? false;
+    const nav = r.isActive && !usedUp ? left : ZERO;
+    const valued =
+      r.isActive && r.mark !== null && !usedUp ? { date: r.markedOn, amount: s(r.mark) } : null;
     const gain = nav === null ? null : distributions.plus(nav).minus(r.invested);
     const split = gain === null ? null : r.parts;
     const flows = [{ date: r.contributed, amount: s(r.invested.neg()) }];
@@ -79,6 +86,7 @@ const position: fc.Arbitrary<RollupPosition> = fc
       isActive: r.isActive,
       invested: s(r.invested),
       nav: nav === null ? null : s(nav),
+      valued,
       distributions: s(distributions),
       gain: gain === null ? null : s(gain),
       gainByDriver:
@@ -111,7 +119,7 @@ describe('valueCreationRollup: the portfolio (docs/08 section 8)', () => {
   it('sums the parts over the positions that are split, and the parts are the gain exactly', () => {
     fc.assert(
       fc.property(positions, (rows) => {
-        const { portfolio } = valueCreationRollup(rows, BANDS, AS_OF);
+        const { portfolio } = valueCreationRollup(rows, BANDS);
         const included = rows.filter((p) => p.gainByDriver !== null);
         expect(portfolio.positions).toBe(included.length);
         if (included.length === 0) {
@@ -150,7 +158,7 @@ describe('valueCreationRollup: the portfolio (docs/08 section 8)', () => {
   it('counts every position once: split, or not split with its reason, in the listed order', () => {
     fc.assert(
       fc.property(positions, (rows) => {
-        const { portfolio } = valueCreationRollup(rows, BANDS, AS_OF);
+        const { portfolio } = valueCreationRollup(rows, BANDS);
         const counted = portfolio.notCalculable.reduce((n, r) => n + r.count, 0);
         expect(portfolio.positions + counted).toBe(rows.length);
         for (const { reason, count } of portfolio.notCalculable)
@@ -169,16 +177,14 @@ describe('valueCreationRollup: the portfolio (docs/08 section 8)', () => {
         positions,
         fc.array(fc.boolean(), { minLength: 9, maxLength: 9 }),
         (rows, side) => {
-          const whole = valueCreationRollup(rows, BANDS, AS_OF).portfolio;
+          const whole = valueCreationRollup(rows, BANDS).portfolio;
           const a = valueCreationRollup(
             rows.filter((_p, i) => side[i]),
             BANDS,
-            AS_OF,
           ).portfolio;
           const b = valueCreationRollup(
             rows.filter((_p, i) => !side[i]),
             BANDS,
-            AS_OF,
           ).portfolio;
           expect(whole.positions).toBe(a.positions + b.positions);
           for (const key of ['invested', 'nav', 'distributions', 'totalValue', 'gain'] as const)
@@ -201,7 +207,7 @@ describe('valueCreationRollup: the cohorts (docs/08 section 8)', () => {
   it('puts every position in exactly one cohort of each entry metric, and lists every band', () => {
     fc.assert(
       fc.property(positions, (rows) => {
-        const { cohorts } = valueCreationRollup(rows, BANDS, AS_OF);
+        const { cohorts } = valueCreationRollup(rows, BANDS);
         for (const [list, bands, keyOf] of [
           [
             cohorts.byEntryMultiple,
@@ -252,15 +258,17 @@ describe('valueCreationRollup: the cohorts (docs/08 section 8)', () => {
     );
   });
 
-  it('pools the IRR over the flows of the cohort, ending in its NAV on the as-of date', () => {
+  it('pools the IRR over the flows of each row up to its last mark, ending in that mark on its own date', () => {
     fc.assert(
       fc.property(fc.array(position, { minLength: 1, maxLength: 4 }), (rows) => {
         fc.pre(rows.every((p) => !p.isActive || p.nav !== null));
         const same = rows.map((p) => ({ ...p, entryMultipleBand: 'band_1' }));
-        const cohort = valueCreationRollup(same, BANDS, AS_OF).cohorts.byEntryMultiple[1]!;
-        const flows = same.flatMap((p) => [...p.flows]);
-        const nav = sum(same, (p) => p.nav);
-        if (!nav.isZero()) flows.push({ date: AS_OF, amount: nav.toFixed(2) });
+        const cohort = valueCreationRollup(same, BANDS).cohorts.byEntryMultiple[1]!;
+        const flows = same.flatMap((p) =>
+          p.valued === null
+            ? [...p.flows]
+            : [...p.flows.filter((f) => f.date <= p.valued!.date), p.valued],
+        );
         const irr = xirr(flows);
         expect(cohort.grossIrr).toBe(toDecimalString(irr.value));
         if (irr.value === null) expect(cohort.irrFlag).toBe(irr.reason);
@@ -275,6 +283,7 @@ describe('valueCreationRollup: the cohorts (docs/08 section 8)', () => {
       isActive: false,
       invested,
       nav: '0',
+      valued: null,
       distributions: '0',
       gain: null,
       gainByDriver: null,
@@ -287,7 +296,6 @@ describe('valueCreationRollup: the cohorts (docs/08 section 8)', () => {
     const { cohorts } = valueCreationRollup(
       [row('10', '0.25', 'band_0'), row('30', '-0.05', 'band_0'), row('60', null, 'band_0')],
       BANDS,
-      AS_OF,
     );
     // (10 x 0.25 + 30 x -0.05) / 40 = 0.025; the position with no growth is not weighed in.
     expect(cohorts.byEntryMultiple[0]!.ebitdaGrowth).toBe('0.025');
@@ -323,8 +331,9 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
   ];
   const pool = { count: 2, contributions: '2000000', distributions: '200000', flows };
 
-  it('pools the multiples over the sums and the IRR over the flows ending in the NAV', () => {
-    const r = pooledReturns({ ...pool, nav: '2220000', asOf: '2023-06-30' });
+  it('pools the multiples over the sums and the IRR over the flows it is handed, their value among them', () => {
+    const ended = [...flows, { date: '2023-06-30', amount: '2220000' }];
+    const r = pooledReturns({ ...pool, nav: '2220000', flows: ended });
     expect(r.grossMoic?.toString()).toBe('1.21');
     expect(r.dpi?.toString()).toBe('0.1');
     expect(r.rvpi?.toString()).toBe('1.11');
@@ -335,7 +344,7 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
   });
 
   it('has no NAV, MOIC or IRR while the NAV is not calculable, and no figure for an empty pool', () => {
-    const unmarked = pooledReturns({ ...pool, nav: null, asOf: '2023-06-30' });
+    const unmarked = pooledReturns({ ...pool, nav: null });
     expect(unmarked.invested?.toString()).toBe('2000000');
     expect(unmarked.dpi?.toString()).toBe('0.1');
     expect([unmarked.nav, unmarked.rvpi, unmarked.tvpi, unmarked.grossMoic]).toEqual([
@@ -353,7 +362,6 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
         distributions: '0',
         nav: '0',
         flows: [],
-        asOf: '2023-06-30',
       }),
     ).toEqual({
       count: 0,
@@ -369,7 +377,7 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
     });
   });
 
-  it('adds no terminal flow for a NAV of zero, flags a short period and names why an IRR is missing', () => {
+  it('adds no flow of its own, flags a short period and names why an IRR is missing', () => {
     const realized = pooledReturns({
       count: 1,
       contributions: '500000',
@@ -379,7 +387,6 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
         { date: '2020-06-30', amount: '-500000' },
         { date: '2022-06-30', amount: '720000' },
       ],
-      asOf: '2025-06-30',
     });
     expect(toDecimalString(realized.grossIrr)).toBe('0.2');
     const short = pooledReturns({
@@ -387,8 +394,10 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
       contributions: '100',
       distributions: '0',
       nav: '110',
-      flows: [{ date: '2025-01-01', amount: '-100' }],
-      asOf: '2025-06-30',
+      flows: [
+        { date: '2025-01-01', amount: '-100' },
+        { date: '2025-06-30', amount: '110' },
+      ],
     });
     expect(short.grossIrr).not.toBeNull();
     expect(short.irrFlag).toBe('short_period');
@@ -397,8 +406,7 @@ describe('pooledReturns (docs/08 sections 2 and 3)', () => {
       contributions: '0',
       distributions: '0',
       nav: '50',
-      flows: [],
-      asOf: '2025-06-30',
+      flows: [{ date: '2025-06-30', amount: '50' }],
     });
     expect(nothingPaid.invested).toBeNull();
     expect(nothingPaid.distributions).toBeNull();
