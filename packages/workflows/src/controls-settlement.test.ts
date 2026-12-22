@@ -642,6 +642,16 @@ describe('money on record in another amount', () => {
     ]);
   });
 
+  it('of a distribution counts one that can be called again as well', () => {
+    const notice = (type: string): NoticeToAnswer =>
+      call('n', DUE, '1800000.00', { noticeType: `notice_type.${type}` });
+    const short = (type: string): PaymentFlow => received('short', DUE, '1799975.00', type);
+    for (const kind of ['distribution', 'equalization'])
+      for (const type of ['distribution', 'recallable'])
+        expect(beside(notice(kind), short(type))).toEqual(['short at 0: -25.00']);
+    expect(beside(notice('distribution'), short('interest'))).toEqual([]);
+  });
+
   it('leaves out what cannot be a payment of the notice, and a day that has its whole amount', () => {
     const other = '1799975.00';
     expect(

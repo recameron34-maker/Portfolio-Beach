@@ -247,6 +247,10 @@ export function paymentsFor(
     }));
 }
 
+/** The kind a cash flow is of: a distribution that can be called again is one as well. */
+const kindOf = (flowType: string): string =>
+  flowType === 'flow_type.recallable' ? 'flow_type.distribution' : flowType;
+
 /** The nearest to the amount of the notice first, and of two as near the earlier. */
 const byDifference = (a: OtherAmount, b: OtherAmount): number =>
   D(a.difference).abs().comparedTo(D(b.difference).abs()) ||
@@ -278,7 +282,7 @@ export function otherAmountsFor(
       addTo(days, flow.date, flow);
   const nearestOf = ([date, day]: [string, PaymentFlow[]]): OtherAmount[] =>
     [...day.map((flow) => [flow]), ...waysOf(day)]
-      .filter((way) => way.some(({ flowType }) => flowType === kind.flowType))
+      .filter((way) => way.some(({ flowType }) => kindOf(flowType) === kindOf(kind.flowType)))
       .map((way) => ({
         ...asPaymentOf(notice, { flowIds: way.map(({ id }) => id), date }),
         difference: sumOf(way).times(kind.sign).minus(D(notice.amount)).toFixed(2),
