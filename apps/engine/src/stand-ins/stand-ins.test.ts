@@ -153,6 +153,14 @@ describe('crypto', () => {
     expect(hexOf(mine.digest())).toBe(node.digest('hex'));
   });
 
+  it('hashes a text for what it says in its encoding, as Node does', () => {
+    for (const encoding of ['utf8', 'latin1', 'hex', 'base64'] as const)
+      for (const value of ['', '616263', 'YWJj', 'caf\u00e9'])
+        expect(crypto.createHash('sha256').update(value, encoding).digest('hex')).toBe(
+          nodeCrypto.createHash('sha256').update(value, encoding).digest('hex'),
+        );
+  });
+
   it('knows no other hash, and seals nothing', () => {
     expect(() => crypto.createHash('md5')).toThrow('sha256');
     for (const call of [crypto.createCipheriv, crypto.createDecipheriv, crypto.createHmac])

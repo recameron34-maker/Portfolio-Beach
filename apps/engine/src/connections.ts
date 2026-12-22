@@ -61,7 +61,8 @@ function wordsFor(status: number, asked: Asked): string {
 
 /**
  * How long one file may take. A save of the book waits for every request before it, so a store
- * that never answers would hold back all of them.
+ * that never answers would hold back all of them. Asking again by itself comes to every
+ * connection at once, where they are put together (docs/17 section 5).
  */
 const LONGEST_WAIT_MS = 120_000;
 
