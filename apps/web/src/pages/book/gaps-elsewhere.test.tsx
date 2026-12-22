@@ -91,13 +91,13 @@ describe('Home, for a book with gaps', () => {
   });
 
   it('leaves out what is useful and not needed, and says nothing when that alone is left', async () => {
-    await home({ missing: missingFixture(['base_case', 'securities']) });
+    await home({ missing: missingFixture(['value', 'base_case', 'fund_terms', 'securities']) });
     const card = await screen.findByTestId('next-to-add');
     await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(1));
-    expect(card).toHaveTextContent('Base case');
+    expect(card).toHaveTextContent('Value');
     cleanup();
     vi.restoreAllMocks();
-    await home({ missing: missingFixture(['securities']) });
+    await home({ missing: missingFixture(['base_case', 'fund_terms', 'securities']) });
     await waitFor(() => expect(asked()).toBe(1));
     await waitFor(() => expect(screen.queryByTestId('next-to-add')).toBeNull());
   });
