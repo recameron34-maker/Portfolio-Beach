@@ -644,6 +644,53 @@ describe('rows of one file about the same thing', () => {
     expect(n?.n).toBe(1);
   });
 
+  it('say so when they give a figure twice: two investments of one amount would be kept as one', async () => {
+    const twin: BookValues = {
+      company: 'Trial Twin Dairies',
+      vehicle: CO_INVEST,
+      sponsor: 'Placeholder Capital',
+      asOf: '2025-06-30',
+    };
+    const twice = 'counts_once';
+    const { rows } = await ops.read([
+      holding({ ...twin, cost: '5000000.00' }),
+      holding({ ...twin, value: '6000000.00' }),
+      holding({ ...twin, cost: '5000000.00' }),
+      // Another date of the same investment repeats nothing.
+      holding({ ...twin, asOf: '2025-03-31', cost: '5000000.00' }),
+    ]);
+    expect(rows.map((row) => codesOf(row).filter((code) => code === twice))).toEqual([
+      [],
+      [],
+      [twice],
+      [],
+    ]);
+    expect(rowAt({ rows }, 2).findings.find((f) => f.code === twice)).toMatchObject({
+      severity: 'warning',
+      message: `Row 2 gives the same cost for Trial Twin Dairies in ${CO_INVEST}: the two are kept as one, and counted once. If they are two investments, give each its own investment number.`,
+    });
+
+    const committed = { vehicle: PROGRAM, fund: 'Trial Twin Fund I', committed: '5000000.00' };
+    const dated = commitment({ ...committed, commitmentDate: '2024-01-31' });
+    const [, again] = (await ops.read([dated, dated])).rows;
+    expect(again?.findings.find((f) => f.code === twice)?.message).toBe(
+      `Row 2 gives the same commitment for Trial Twin Fund I for ${PROGRAM}: the two are kept as one, and counted once. If they are two commitments, give the total in one row.`,
+    );
+    const client: GivenRow = {
+      kind: 'client_commitment',
+      values: {
+        client: 'Example Pension Plan',
+        vehicle: CO_INVEST,
+        committed: '5000000.00',
+        commitmentDate: '2024-01-31',
+      },
+    };
+    const [, second] = (await ops.read([client, client])).rows;
+    expect(second?.findings.find((f) => f.code === twice)?.message).toBe(
+      `Row 2 gives the same commitment for Example Pension Plan in ${CO_INVEST}: the two are kept as one, and counted once. If they are two commitments, give the total in one row.`,
+    );
+  });
+
   it('leave the day something began to the later one, and the earlier one shows none', async () => {
     const sponsor = 'Sample Willow Partners';
     const marine: BookValues = { company: 'Trial Willow Marine', vehicle: CO_INVEST, sponsor };
@@ -710,6 +757,50 @@ describe('rows of one file about the same thing', () => {
   });
 });
 
+describe('an investment that has ended', () => {
+  const gull = { company: 'Trial Gull Foods', vehicle: CO_INVEST };
+  const says = 'Jun 30, 2025 is after the exit date, Apr 30, 2025. Check the two dates.';
+  const said = (row: BookRow | undefined): string | undefined =>
+    row?.findings.find((f) => f.code === 'after_it_ended')?.message;
+
+  it('is worth nothing after that day, and nothing is paid in: a row that says so is asked about', async () => {
+    await takeAndApprove(ops, [
+      holding({
+        ...gull,
+        investmentNumber: 'SB-080',
+        sponsor: 'Placeholder Capital',
+        entryDate: '2022-01-31',
+        exitDate: '2025-04-30',
+        asOf: '2025-03-31',
+        cost: '100.00',
+      }),
+    ]);
+    const flow = (values: BookValues): GivenRow => ({
+      kind: 'cash_flow',
+      values: { ...gull, date: '2025-06-30', ...values },
+    });
+    const { rows } = await ops.read([
+      holding({ ...gull, asOf: '2025-06-30', value: '5.00' }),
+      { kind: 'mark', values: { investmentNumber: 'SB-080', asOf: '2025-06-30', value: '5.00' } },
+      {
+        kind: 'statement',
+        values: { investmentNumber: 'SB-080', asOf: '2025-06-30', value: '5.00' },
+      },
+      flow({ contribution: '5.00' }),
+      { kind: 'quarter', values: { ...gull, periodEnd: '2025-06-30', revenueLtm: '5.00' } },
+    ]);
+    expect(rows.map(said)).toEqual([says, says, says, says, says]);
+    expect(problemsOf(rows)).toEqual([]);
+    // Money still comes back after an exit, and a list of what was sold gives it a value of zero.
+    const after = await ops.read([
+      flow({ distribution: '5.00' }),
+      flow({ fee: '1.00' }),
+      holding({ ...gull, asOf: '2025-06-30', distributions: '105.00', value: '0.00' }),
+    ]);
+    expect(after.rows.map(said)).toEqual([undefined, undefined, undefined]);
+  });
+});
+
 describe('what stops a holding', () => {
   const problem = async (values: BookValues): Promise<string[]> =>
     problemsOf((await ops.read([holding(values)])).rows);
@@ -738,6 +829,13 @@ describe('what stops a holding', () => {
       cost: '10000000.00',
     });
     expect(onRecord).toContain('before the investment date');
+  });
+
+  it('is a share that is more than all of it, or less than none', async () => {
+    const said = 'Sheet 1 2: The ownership must be between 0 and 1, where 1 is all of it.';
+    expect(await problem({ ...base, ownership: '12.5' })).toEqual([said]);
+    expect(await problem({ ...base, ownership: '-0.1' })).toEqual([said]);
+    expect(await problem({ ...base, ownership: '1' })).toEqual([]);
   });
 
   it('is a fund of another sponsor', async () => {
@@ -850,6 +948,35 @@ describe('what vehicles committed to funds', () => {
       reason: 'Upsized at the second close',
       details: { committed: { before: '15000000.00', after: '16000000.00' } },
     });
+  });
+
+  it('are asked about when only the client tells one from another: both count', async () => {
+    const to = (values: BookValues): GivenRow =>
+      commitment({ vehicle: PROGRAM, commitmentDate: '2023-02-28', ...values });
+    const pooled = to({ fund: 'Placeholder Capital II', committed: '5000000.00' });
+    const own = to({ fund: 'Placeholder Capital III', client: pension, committed: '7000000.00' });
+    const lone = 'Sample Willow Fund I';
+    const without = to({ fund: lone, committed: '300.00' });
+    const { rows } = await ops.read([pooled, own, without]);
+    expect(rows.map((row) => row.effect)).toEqual(['changed', 'new', 'new']);
+    const said = (row: BookRow | undefined): string | undefined =>
+      row?.findings.find((f) => f.code === 'other_account')?.message;
+    expect(rows.map(said)).toEqual([
+      undefined,
+      `Placeholder Capital III for ${PROGRAM} is on record too: the vehicle itself, 7,000,000. Both are counted. If this row is about the same money, leave the client out.`,
+      `${lone} for ${PROGRAM} is on record too: Client Example Pension, 300. Both are counted. If this row is about the same money, name the client.`,
+    ]);
+    // A list that gives both means both.
+    const both = await ops.read([
+      own,
+      commitment({
+        vehicle: PROGRAM,
+        fund: 'Placeholder Capital III',
+        committed: '7000000.00',
+        commitmentDate: '2025-05-15',
+      }),
+    ]);
+    expect(both.rows.map(said)).toEqual([undefined, undefined]);
   });
 
   it('need a date for their balances', async () => {

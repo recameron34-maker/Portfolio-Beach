@@ -8,7 +8,7 @@ import type { Part } from './flows.js';
 import { linkFigure } from './holders.js';
 import { finding, hasError, holderName, isHolder, mention, rowWords } from './model.js';
 import type { DraftRow, FlowOnRecord, FlowWrite, Facts, Holder, NAMING, Text } from './model.js';
-import { beforeItBegan } from './plan-positions.js';
+import { afterItEnded, beforeItBegan } from './plan-positions.js';
 import type { KindPlanner, Plan } from './plan.js';
 import { isWalled } from './record.js';
 
@@ -239,6 +239,7 @@ function compareFlow(plan: Plan, row: DraftRow): void {
   const added = row.writes.filter((write) => write.what === 'flow');
   row.figureIsNew = added.length > 0;
   if (added.length > 0) beforeItBegan(row, holder, date, 'date');
+  if (added.some(({ type }) => sortOf(type) === 'paid')) afterItEnded(row, holder, date, 'date');
   if (added.length > 0 && added.length < parts.length)
     finding(
       row,
@@ -304,6 +305,7 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): v
     );
   else {
     beforeItBegan(row, holder, date, 'date');
+    if (sortOf(type) === 'paid') afterItEnded(row, holder, date, 'date');
     const equal = plan.figures.flows
       .get(holder.id)
       ?.some((f) => f.id !== flow.id && f.date === date && f.type === type && f.amount === amount);

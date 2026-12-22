@@ -111,6 +111,19 @@ describe('an investment number nobody has used', () => {
     });
   });
 
+  it('is asked about too when both look like numbers the book gives: the team may have given either', async () => {
+    const reef = { company: 'Trial Reef Dairies', vehicle: CO_INVEST, sponsor: 'Example Reef' };
+    const held = { ...reef, asOf: '2025-03-31', cost: '100.00' };
+    await takeAndApprove(ops, [holding({ ...held, investmentNumber: 'INV-0912' })]);
+    const asked = await first(holding({ ...held, investmentNumber: 'INV-0940', cost: '200.00' }));
+    expect(problemsOf([asked])).toEqual([
+      `Sheet 1 2: Investment number INV-0940 is not on record, and Trial Reef Dairies in ${CO_INVEST} is there as INV-0912. Say whether it is that investment or a second one.`,
+    ]);
+    // One in the team's own way of writing takes its place, as before.
+    const named = await first(holding({ ...held, investmentNumber: 'SB-912' }));
+    expect(changesOf(named)).toEqual(['Investment number: INV-0912 to SB-912']);
+  });
+
   it('is said to be unknown on a row that gives a figure, with what to give instead', async () => {
     const number = 'SB-900';
     const company = 'Trial Cedar Holdings';

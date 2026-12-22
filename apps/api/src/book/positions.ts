@@ -100,6 +100,13 @@ export class PositionLinks {
     return (this.byFund.get(fund.id) ?? []).filter((c) => c.vehicle === vehicle);
   }
 
+  /** The accounts on record that only a client named, or not named, tells from this one. */
+  beside({ fund, vehicle, client }: Commitment): readonly Commitment[] {
+    return this.accounts(fund, vehicle).filter(
+      (c) => c.onRecord && (c.client === null) !== (client === null) && this.namedAccount(c),
+    );
+  }
+
   /** Whether anything is committed to the fund, by this vehicle when one is named. */
   hasAccount(fund: Party, vehicle: Party | null): boolean {
     return vehicle === null ? this.byFund.has(fund.id) : this.accounts(fund, vehicle).length > 0;
@@ -497,7 +504,8 @@ export class PositionLinks {
   /**
    * A number nobody has used, for a company the vehicle may already hold. The team's own number
    * takes the place of one the book gave, or of none; a second number in one file is a second
-   * investment; anything else is asked.
+   * investment; anything else is asked, also a number like the book's own, which the team may
+   * have given both.
    */
   private numberIsNew(
     row: DraftRow,
@@ -515,7 +523,8 @@ export class PositionLinks {
     const chosen =
       answer !== undefined
         ? free.find((p) => p.id === answer.recordId)
-        : only !== undefined && (only.number === null || isGiven(only.number))
+        : only !== undefined &&
+            (only.number === null || (isGiven(only.number) && !isGiven(numberKey(number))))
           ? only
           : undefined;
     if (chosen !== undefined) {

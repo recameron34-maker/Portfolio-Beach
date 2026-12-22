@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { normalizeName } from '@pb/validation';
 import { joinList } from '../common/format.js';
@@ -239,15 +238,8 @@ function linkClientCommitment(plan: Plan, row: DraftRow): void {
   for (const field of ['committed', 'commitmentDate', 'closingNumber', 'ownership'])
     if (plan.speaks(row, field) && ((row.values[field] ?? null) !== null || field === 'ownership'))
       plan.fact(row, commitment, field, { firm: true });
-  const share = row.values.ownership ?? null;
-  if (share !== null && (D(share).isNegative() || D(share).gt(1)))
-    finding(
-      row,
-      'error',
-      'share',
-      'The share of the vehicle must be between 0 and 1, where 1 is all of it.',
-      'ownership',
-    );
+  plan.share(row, 'ownership');
+  plan.countsOnce(row, commitment, null, ['committed']);
   if (!commitment.onRecord && (row.values.commitmentDate ?? null) === null)
     finding(
       row,

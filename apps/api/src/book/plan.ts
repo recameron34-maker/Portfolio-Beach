@@ -1,3 +1,4 @@
+import { D } from '@pb/calc';
 import type { TieTolerances } from '@pb/calc';
 import type { BookFinding, BookKind, BookNameChoice, BookValues } from '@pb/contracts';
 import { BOOK_KIND_ORDER } from '@pb/validation';
@@ -319,6 +320,43 @@ export class Plan {
       `${given === null ? `${vehicle?.name ?? 'The vehicle'} is kept in ${currency}` : `This is in ${currency}`}. The book holds ${this.input.currency} only for now, so the row cannot be taken in yet.`,
       'currency',
     );
+  }
+
+  /** A share is some part of the whole: 12.5 for 12.5% would be kept as twelve times all of it. */
+  share(row: DraftRow, field: string): void {
+    const share = row.values[field] ?? null;
+    if (share !== null && (D(share).isNegative() || D(share).gt(1)))
+      finding(
+        row,
+        'error',
+        'share',
+        `The ${labelOf(row, field).toLowerCase()} must be between 0 and 1, where 1 is all of it.`,
+        field,
+      );
+  }
+
+  /**
+   * One sheet that gives a figure of one thing twice may well list two things of one amount, such
+   * as two tranches. They are kept as one, and the later row says so.
+   */
+  countsOnce(row: DraftRow, entity: Entity, at: Text, fields: Iterable<string>): void {
+    for (const field of fields) {
+      if ((row.values[field] ?? null) === null) continue;
+      const twin = this.twinOf(row, ['once', row.sheet, entity.id, at, field].join('|'));
+      if (twin === null || hasError(row) || row.findings.some((f) => f.code === 'counts_once'))
+        continue;
+      finding(
+        row,
+        'warning',
+        'counts_once',
+        `${rowWords(twin, row)} gives the same ${labelOf(row, field).toLowerCase()} for ${entityName(entity)}: the two are kept as one, and counted once. ${
+          entity.kind === 'investment'
+            ? 'If they are two investments, give each its own investment number.'
+            : 'If they are two commitments, give the total in one row.'
+        }`,
+        field,
+      );
+    }
   }
 
   /** A date that has not come yet is pointed out: it is more often a slip than a plan. */
