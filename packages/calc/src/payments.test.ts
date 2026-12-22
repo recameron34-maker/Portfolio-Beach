@@ -1353,9 +1353,16 @@ describe('a value with no payment behind it (docs/08 section 18)', () => {
     const unfunded = at({});
     expect(unfunded.payments).toBe('dated');
     expect(unfunded.totals.contributions!.isZero()).toBe(true);
+    const worthNothing = at({ marks: [locked('0.00')] });
+    expect(worthNothing.payments).toBe('dated');
+    expect(pooledOnDate([worthNothing])).toMatchObject({
+      invested: null,
+      irrFlag: 'insufficient_flows',
+    });
+    // One that was sold had been paid for (rule 18.4 (f)).
     const over = at({ exitDate: '2023-03-31' });
-    expect(over.payments).toBe('dated');
-    expect(pooledOnDate([over])).toMatchObject({ invested: null, irrFlag: 'insufficient_flows' });
+    expect(over.missing).toEqual({ shownBy: 'exit', date: '2023-03-31' });
+    expect(pooledOnDate([over])).toMatchObject({ invested: null, irrFlag: 'payments_missing' });
   });
 
   it('a mark was given for a first payment only when the two are of one size', () => {

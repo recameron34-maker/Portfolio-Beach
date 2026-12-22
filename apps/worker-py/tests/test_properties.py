@@ -2069,6 +2069,37 @@ def test_an_exit_date_alone_makes_no_gain_and_no_loss(
     assert settled["received"] == held["received"]
 
 
+@settings(max_examples=150, deadline=None)
+@given(
+    dated_flows(-900, 400),
+    st.lists(st.tuples(st.integers(-900, 400), cents(0, 60_000_000)), max_size=3),
+    cents(1_000_000, 40_000_000),
+    st.integers(-200, 200),
+    st.integers(0, 900),
+)
+def test_a_sale_that_nobody_is_seen_to_have_paid_for_leaves_what_was_paid_in_open(
+    flows: list[dict[str, str]],
+    values: list[tuple[int, Decimal]],
+    first: Decimal,
+    sold: int,
+    later: int,
+) -> None:
+    exit_date, as_of = shifted(MARKED_ON, sold), shifted(MARKED_ON, sold + later)
+    others = [f for f in flows if f["kind"] not in payments.PAID_IN or f["date"] > exit_date]
+    marks = [(shifted(MARKED_ON, day), value) for day, value in values]
+    bare = sold_on(exit_date, others, marks, as_of)
+    assert (bare["payments"], bare["paidIn"]) == ("missing", None)
+    assert bare["missing"]["date"] <= as_of
+    # Once a payment into it before anything else is there, only the price can be missing.
+    paid = {"date": "2020-01-15", "kind": "contribution", "amount": str(-first)}
+    known = sold_on(exit_date, [paid, *others], marks, as_of)
+    assert known["paidIn"] is not None
+    assert known["missing"] is None or known["missing"]["shownBy"] == "sale"
+    # Totals of the day of the sale that say nothing went in say that it was never paid for.
+    never = sold_on(exit_date, [], [], as_of, statements=[said(exit_date, 0, 0)])
+    assert (never["paidIn"], never["received"], never["missing"]) == (0, 0, None)
+
+
 @settings(max_examples=120, deadline=None)
 @given(
     cents(1_000_000, 40_000_000),

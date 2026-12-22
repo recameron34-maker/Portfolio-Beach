@@ -6,6 +6,7 @@ import {
   addDays,
   latestLocked,
   movedBetween,
+  poolCoverage,
   pooledFigures,
   pooledOnDate,
   positionOnDate,
@@ -448,6 +449,106 @@ describe('a position after its sale (docs/08 section 2, After a sale)', () => {
     const noCall = at([interest], [locked('1200000.00')], { asOf: '2024-06-30', exitDate: SOLD });
     expect(noCall.missing).toEqual({ shownBy: 'receipt', date: '2023-10-20' });
     expect(noCall.totals.contributions).toBeNull();
+  });
+
+  it('leaves what was paid in open as well where nothing is on record by the day of the sale', () => {
+    const shown = (asOf: string, extra: Partial<PositionOnDateInput> = {}) => {
+      const p = at(extra.flows ?? [], extra.marks ?? [], { asOf, exitDate: SOLD, ...extra });
+      const { contributions, distributions } = p.totals;
+      const sums = [contributions, distributions, p.nav].map((sum) => sum?.toString() ?? null);
+      return [p.payments, p.missing, ...sums];
+    };
+    const byTheSale = { shownBy: 'exit', date: SOLD };
+    // Until then it is as any position that nobody has paid for yet.
+    expect(shown(addDays(SOLD, -1))).toEqual(['dated', null, '0', '0', null]);
+    // Nobody sells what was never paid for. Nor can anybody say that the price came: the value
+    // waits for it 90 days, as it does beside a payment.
+    for (const day of [0, 90])
+      expect(shown(addDays(SOLD, day))).toEqual(['missing', byTheSale, null, null, null]);
+    expect(shown(addDays(SOLD, 91))).toEqual(['missing', byTheSale, null, null, '0']);
+    // A value of zero says that nothing is owed, and a payment after the sale what that one was.
+    expect(shown(AS_OF, { marks: [locked('0.00', '2023-11-30')] })).toEqual([
+      'missing',
+      byTheSale,
+      null,
+      null,
+      '0',
+    ]);
+    const late: TypedCashFlow = { date: addDays(SOLD, 20), kind: 'contribution', amount: '-50.00' };
+    expect(shown(AS_OF, { flows: [late] })).toEqual(['missing', byTheSale, null, null, null]);
+    // Money received by the day is named before it, and a statement that says more by either name.
+    const back: TypedCashFlow = { date: addDays(SOLD, 20), kind: 'distribution', amount: '900.00' };
+    expect(shown(AS_OF, { flows: [back] })[1]).toEqual({ shownBy: 'receipt', date: back.date });
+    expect(shown(AS_OF, { statements: [said('2024-03-31', '0.00')] })[1]).toEqual({
+      shownBy: 'statement',
+      date: '2024-03-31',
+    });
+  });
+
+  it('leaves what was paid for it open from its day on, whatever else is on record', () => {
+    const marks = fc.array(
+      fc
+        .tuple(
+          fc.integer({ min: -900, max: 400 }),
+          fc.constantFrom('Locked', 'Draft'),
+          cents(0, 60_000_000),
+        )
+        .map(([day, state, fairValue]) => ({ periodEnd: addDays(MARK, day), state, fairValue })),
+      { maxLength: 3 },
+    );
+    fc.assert(
+      fc.property(
+        fc.array(flow(-900, 400), { maxLength: 6 }),
+        marks,
+        first,
+        fc.integer({ min: 0, max: 900 }),
+        (flows, values, paid, days) => {
+          const on = { asOf: addDays(SOLD, days), exitDate: SOLD };
+          const others = flows.filter((f) => f.kind !== 'contribution' || f.date > SOLD);
+          const bare = at(others, values, on);
+          expect([bare.payments, bare.totals.contributions]).toEqual(['missing', null]);
+          expect(bare.missing!.date <= on.asOf).toBe(true);
+          // Once a payment into it before anything else is there, only the price can be missing.
+          const known = at([paid, ...others], values, on);
+          expect(known.totals.contributions).not.toBeNull();
+          expect([undefined, 'sale']).toContain(known.missing?.shownBy);
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  it('takes the word of a statement of the day of a sale or later that nothing was paid in', () => {
+    const nothing = (day: string): StatedTotals => ({ ...said(day, '0.00'), paidIn: '0.00' });
+    const shown = (day: string) => {
+      const p = at([], [], { asOf: AS_OF, exitDate: SOLD, statements: [nothing(day)] });
+      return [p.missing, p.totals.contributions?.toString() ?? null, p.nav?.toString() ?? null];
+    };
+    expect(shown(SOLD)).toEqual([null, '0', '0']);
+    // One given before it stands behind nothing that comes later.
+    expect(shown(addDays(SOLD, -1))).toEqual([{ shownBy: 'exit', date: SOLD }, null, null]);
+  });
+
+  it('is in no multiple of a pool while nothing says what was paid for it', () => {
+    const whole = at(
+      [
+        { date: '2020-06-30', kind: 'contribution', amount: '-2000000.00' },
+        { date: '2023-06-30', kind: 'distribution', amount: '5000000.00' },
+      ],
+      [],
+      { exitDate: '2023-06-30' },
+    );
+    const bare = at([], [], { exitDate: '2022-12-31' });
+    expect(pooledOnDate([whole, bare])).toMatchObject({
+      count: 2,
+      grossMoic: null,
+      grossIrr: null,
+      irrFlag: 'payments_missing',
+    });
+    const over = poolCoverage([whole, bare])!;
+    expect(over).toMatchObject({ withoutValue: 0, withoutPayments: 1, withoutDistributions: 0 });
+    expect(over.multiplesOver).toMatchObject({ count: 1, grossMoic: '2.5' });
+    expect(over.irrOver).toMatchObject({ count: 1 });
   });
 
   it('stands past the 90 days while something later shows that the sale was still open', () => {

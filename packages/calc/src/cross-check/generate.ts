@@ -2651,9 +2651,45 @@ function run(seed: number, perKind: number): Case[] {
         statements: shuffled(STATEMENT_SOURCES.flatMap(saidBy)),
       };
     };
+    /**
+     * A sale with no contribution on record by its day, as a list of investments that gives their
+     * two dates alone has it: now and then with money since, a value, or a source that says that
+     * nothing was paid in, says something else, or is silent on it.
+     */
+    const soldWithNothingPaidIn = (): Omit<PositionOnDateInput, 'asOf'> => {
+      const since = pick(['contribution', 'distribution', 'distribution'] as const);
+      const sums = (): string | null => pick([null, '0.00', '0.00', amount(1_000_000, 9_000_000)]);
+      return {
+        exitDate: sale,
+        flows: rnd() < 0.7 ? [] : [flowOf(addDays(sale, int(1, 120)), since, amount(1_000, 9e6))],
+        marks:
+          rnd() < 0.7
+            ? []
+            : [
+                {
+                  periodEnd: addDays(sale, pick([0, int(-90, -1), int(1, 120)])),
+                  state: 'Locked',
+                  fairValue: rnd() < 0.7 ? '0.00' : amount(1_000_000, 9_000_000),
+                },
+              ],
+        statements: STATEMENT_SOURCES.filter(() => rnd() < 0.3).map((source) => ({
+          asOf: addDays(sale, pick([-1, 0, 1, int(-120, 120)])),
+          source,
+          paidIn: sums(),
+          cost: pick([null, null, '0.00']),
+          distributions: sums(),
+          recallable: null,
+          unfunded: null,
+        })),
+      };
+    };
     const positions: Record<string, Omit<PositionOnDateInput, 'asOf'>> = {};
     const names = Array.from({ length: int(1, 3) }, (_, n) => `p${n + 1}`);
-    for (const name of names) positions[name] = rnd() < 0.4 ? statedByTwo() : soldAround();
+    for (const name of names) {
+      const kind = rnd();
+      if (kind < 0.12) positions[name] = soldWithNothingPaidIn();
+      else positions[name] = kind < 0.45 ? statedByTwo() : soldAround();
+    }
     const called = (name: string): Omit<PositionOnDateInput, 'asOf'> => {
       const position = positions[name];
       if (position === undefined) throw new Error('unreachable: every name has its position');

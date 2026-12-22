@@ -320,11 +320,11 @@ export interface PositionOnDate {
 /** What shows that payments into a position are missing, and its day. */
 export interface MissingPayments {
   /**
-   * `receipt`, money was received, or `mark`, a Locked mark above zero given, that no payment on
-   * record came before; `statement`, one says that more was paid in or received than is on record;
-   * `sale`, it was sold and what the sale brought is not on record.
+   * `receipt`, money was received, `mark`, a Locked mark above zero given, or `exit`, it was sold,
+   * that no payment on record came before; `statement`, one says that more was paid in or received
+   * than is on record; `sale`, it was sold and what the sale brought is not on record.
    */
-  shownBy: 'receipt' | 'mark' | 'statement' | 'sale';
+  shownBy: 'receipt' | 'mark' | 'statement' | 'exit' | 'sale';
   date: IsoDate;
 }
 
@@ -369,6 +369,20 @@ export function statesInvestment(
   const { mostReceived, upTo } = movedSince(periodEnd, after, paymentsOnDate(record), sold);
   const ofTheDay = mostReceived.minus(receivedOnRecord(record.flows, periodEnd, upTo.received));
   return ofTheDay.lte(amount.times(SAME_DAY_RATIO));
+}
+
+/**
+ * Whether a sale shows that payments are missing: nobody sells what was never paid for, and no
+ * contribution is on record by its day. Only a statement in force of that day or later answers for
+ * it, and one that has something paid in.
+ */
+function isSoldUnpaidFor(
+  sold: IsoDate,
+  { statement }: PaymentsOnDate,
+  flows: readonly TypedCashFlow[],
+): boolean {
+  if (statement !== null && (statement.asOf >= sold || !statement.paidIn.isZero())) return false;
+  return summarizeFlows(flows.filter((f) => f.date <= sold)).contributions.isZero();
 }
 
 /**
@@ -435,9 +449,13 @@ function valueAfterSale(
   const backTo = held?.since.upTo.received ?? holds.received;
   const fromSale = receivedOnRecord(flows, addDays(sold, -1), backTo);
   const left = atStake.minus(back.minus(fromSale));
+  // Where nobody knows what was at stake, it takes some money to say that the price came.
+  const isUnknown = last === null && isSoldUnpaidFor(sold, payments, flows);
   const isPaidWith = (more: Decimal): boolean =>
-    back.plus(more).gte(atStake.times(MOST_OF_IT_BACK)) ||
-    fromSale.plus(more).gte(left.times(PRICE_OF_A_SALE));
+    isUnknown
+      ? back.plus(more).gt(ZERO)
+      : back.plus(more).gte(atStake.times(MOST_OF_IT_BACK)) ||
+        fromSale.plus(more).gte(left.times(PRICE_OF_A_SALE));
   const timeIsUp = addDays(sold, PAID_OUT_WITHIN_DAYS);
   /** The totals that say what was received, and what each has more than is known on the date. */
   const totals = statements.flatMap(({ asOf: day, distributions }) =>
@@ -485,11 +503,12 @@ function valueAfterSale(
  * more left at cost, can show it: more received leaves that figure open then, and no other. That is
  * while it says that something was paid in, which is there for whatever comes after it. One that
  * says that nothing was answers up to its own day alone: the first receipt and the first mark after
- * it decide as with no statement. `next` is what the next statement tells, where it is asked, and
- * `left` the day of the one that has more left at cost.
+ * it decide as with no statement, and last a sale with nothing paid in before it. `next` is what
+ * the next statement tells, where it is asked, and `left` the day of the one that has more left at
+ * cost.
  */
 function missingPayments(
-  { flows: all, marks, statements = [], asOf }: PositionOnDateInput,
+  { flows: all, marks, statements = [], asOf, exitDate }: PositionOnDateInput,
   payments: PaymentsOnDate,
   next: MoreTold | null,
   left: IsoDate | null,
@@ -525,9 +544,10 @@ function missingPayments(
   const isTold =
     moreReceived !== null &&
     (statement === null || (moreReceived > statement.asOf && nothingPaidBy(moreReceived)));
-  if (!isTold) return moreLeft;
   // Where the next one says so too, it is the one named, as in `shortOf`.
-  return byStatement(next?.received === true ? next.date : moreReceived);
+  const told = isTold ? byStatement(next?.received === true ? next.date : moreReceived) : moreLeft;
+  if (told !== null || exitDate === null || exitDate > asOf) return told;
+  return isSoldUnpaidFor(exitDate, payments, flows) ? { shownBy: 'exit', date: exitDate } : null;
 }
 
 /**

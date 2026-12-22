@@ -223,6 +223,17 @@ def of_the_position(
     return since.most_received - later <= OF_ONE_SIZE * worth
 
 
+def _bought_by_nobody_knows_what(sold: str, flows: list[Row], counts: Row | None) -> bool:
+    """Whether something was sold that we know of no payment for: there must have been one.
+
+    Totals of the day of the sale or a later one that say nothing went in are believed: the deal
+    was never paid for. Totals of an earlier day say nothing of what went in after them.
+    """
+    if counts is not None and (counts["paidIn"] != 0 or _day(counts["asOf"]) >= _day(sold)):
+        return False
+    return payments.account(flows, _day(sold)).paid_in == 0
+
+
 def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], paid: Row) -> Worth:
     """What a sold position is still worth: a claim on whoever bought it.
 
@@ -263,8 +274,12 @@ def _claim_on_the_buyer(inp: Row, flows: list[Row], statements: list[Row], paid:
         back, back_to = since.most_received, since.up_to[1]
     # Some of it may be of a later day, when the totals had counted it.
     price = payments.account(flows, back_to, after=the_day_before).received
+    in_the_dark = last is None and _bought_by_nobody_knows_what(sold, flows, paid["statement"])
 
     def paid_with(more: Fraction) -> bool:
+        if in_the_dark:
+            # No share of what nobody knows: any money at all is a price, and none is not.
+            return back + more > 0
         in_parts = back + more >= MOST_OF_IT * whole_of_it
         return in_parts or price + more >= A_PRICE * (whole_of_it - (back - price))
 
@@ -361,6 +376,8 @@ def _gap(inp: Row, known: Row, told: Row | None) -> Row | None:
     With totals stated by the day it takes more paid in, or more left at cost: when only more came
     back, that alone is open. Totals of nothing paid in stand behind nothing that comes later: the
     first money back and the first value after their own day are asked as before.
+
+    When none of them has anything to say, a sale still does: somebody had paid for what was sold.
     """
     everything, statements = _that_moved(inp["flows"]), inp.get("statements") or []
 
@@ -407,7 +424,11 @@ def _gap(inp: Row, known: Row, told: Row | None) -> Row | None:
         told_back = told_back if on >= begins and unpaid(on) else None
         if told_back is not None and told is not None and told["received"]:
             told_back = told["asOf"]
-    return shown("statement", told_back) or at_cost
+    by_word = shown("statement", told_back) or at_cost
+    sold = inp["exitDate"]
+    if by_word is None and sold is not None and _day(sold) <= until:
+        return shown("exit", sold if _bought_by_nobody_knows_what(sold, flows, counts) else None)
+    return by_word
 
 
 def position_on_date(inp: Row) -> Row:

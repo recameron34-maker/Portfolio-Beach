@@ -364,6 +364,7 @@ const PAYMENTS_MISSING: Record<MissingPayments['shownBy'], (date: string, more: 
     mark: (date) => `No payment is on record on or before the Locked valuation for ${date}`,
     statement: (date, more) =>
       `The statement of ${date} says that more was ${more} than is on record`,
+    exit: (date) => `No payment is on record on or before the sale on ${date}`,
     sale: (date) => `What was received for the sale on ${date} is not on record`,
   };
 

@@ -431,6 +431,32 @@ describe('a position that was sold', () => {
     for (const need of ['value', 'payments', 'received'] as const)
       expect(itemOf(now, need, UNPAID), need).toBeUndefined();
   });
+
+  it('lacks what was paid for it where nothing is on record by its day, and is no part of a multiple', async () => {
+    // A list of old investments gives the two dates of each, and no figure.
+    const OLD = 'Trial Rowan Works';
+    await takeAndApprove(ops, [
+      holding('ED-011', OLD, { entryDate: '2019-05-06', exitDate: '2024-05-31', asOf: null }),
+    ]);
+    const page = investmentPage.parse(await read('/investments')).items;
+    expect(page.find(({ companyName }) => companyName === OLD)).toMatchObject({
+      invested: null,
+      distributions: null,
+      nav: '0',
+      grossMoic: null,
+      irrFlag: 'payments_missing',
+      payments: 'missing',
+    });
+    expect(itemOf(await missing(), 'payments', OLD)).toMatchObject({
+      why: 'No payment is on record on or before the sale on May 31, 2024.',
+      holdsBack: ['paid_in', 'received', 'multiple', 'irr'],
+      record: {
+        kind: 'cash_flow',
+        values: { investmentNumber: 'ED-011', flowType: 'flow_type.contribution', amount: null },
+        missing: ['date', 'amount'],
+      },
+    });
+  });
 });
 
 describe('something nobody dated', () => {
