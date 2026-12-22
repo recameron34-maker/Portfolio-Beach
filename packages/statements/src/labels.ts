@@ -516,6 +516,13 @@ function saidOnly(words: readonly string[]): Partial<Said> | null {
   return null;
 }
 
+/** "Investment in Trial Cedar Holdings": what a call is for, named with the company it goes to. */
+const IN_A_COMPANY = /^(?:new |follow[- ]on |add[- ]on |bridge )?investments? in(?:to)? \S/i;
+const investmentIn = (text: string, vocabulary: Vocabulary): Name | null => {
+  const name = IN_A_COMPANY.test(text.trim()) ? vocabulary.get('investment') : undefined;
+  return name?.concept === 'investments' ? name : null;
+};
+
 /** A label taken apart: its name, and what its other words say about it. */
 export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder | null): Label {
   const note = moneyNote(text);
@@ -529,7 +536,7 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
     ...SILENT,
     ...effect,
     text,
-    name: found?.name ?? null,
+    name: found?.name ?? investmentIn(text, vocabulary),
     asOf: period?.end ?? null,
     start: period?.start ?? null,
     note,

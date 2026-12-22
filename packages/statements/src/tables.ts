@@ -218,16 +218,25 @@ function grow(columns: readonly Place[], figures: readonly Piece[]): Place[] | n
   return out.toSorted((a, b) => a.left - b.left);
 }
 
-const regionOf = (columns: readonly Place[]): Place => ({
+interface Region extends Place {
+  columns: readonly Place[];
+}
+const regionOf = (columns: readonly Place[]): Region => ({
   left: Math.min(...columns.map((column) => column.left)),
   right: Math.max(...columns.map((column) => column.right)),
+  columns,
 });
 
 /** How far outside the columns the middle of a heading may stand. */
 const REGION_SLACK = 12;
-const standsOver = (piece: Piece, region: Place): boolean => {
+/** A heading set to the right ends where the figures under it do, however far to the left it starts. */
+const FLUSH = 2;
+const standsOver = (piece: Piece, region: Region): boolean => {
   const middle = (piece.left + piece.right) / 2;
-  return middle > region.left - REGION_SLACK && middle < region.right + REGION_SLACK;
+  return (
+    (middle > region.left - REGION_SLACK && middle < region.right + REGION_SLACK) ||
+    region.columns.some((column) => Math.abs(column.right - piece.right) <= FLUSH)
+  );
 };
 
 /** Words that have a date or a year for their answer: "Vintage 2021" is no heading of a column. */
@@ -235,7 +244,7 @@ const ASKS_A_DATE =
   /:$|\b(?:date|as of|as at|period|vintage|year|inception|clos(?:e|ing)|due|dated|formed|formation|since|term|matur|expir)/i;
 
 /** Whether a line without figures stands over the columns and says something about them. */
-function isHeadingLine(line: ReadLine, region: Place, label: LabelReader): boolean {
+function isHeadingLine(line: ReadLine, region: Region, label: LabelReader): boolean {
   const over = line.pieces.filter((piece) => standsOver(piece, region));
   const said = over
     .map((piece) => kindsOf(readHeading(piece.text, label)))
@@ -335,7 +344,7 @@ function answers(pieces: readonly Piece[]): boolean {
   return second === undefined ? /^[^:]{2,40}: \S/.test(text) : ASKS_A_DATE.test(first.text);
 }
 
-const NO_SECTION: Section = {
+export const NO_SECTION: Section = {
   texts: [],
   name: null,
   when: null,
