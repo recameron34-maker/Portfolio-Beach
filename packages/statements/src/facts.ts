@@ -1,12 +1,14 @@
-import { D, ZERO, addDays, addYears, parseIso, toDollars } from '@pb/calc';
+import { D, ZERO, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
-import { dayBefore, periodIn } from './dates.js';
+import { dayBefore, isMonthEnd, periodIn } from './dates.js';
 import { feesNamed, feesOf, isPart, kindsOf, scopeOf } from './headings.js';
 import type { Basis, Fees, Heading, Scope } from './headings.js';
 import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
 import type { Manner, ReadLine } from './lines.js';
+import { ownYearOf } from './own-year.js';
+import type { OwnYear } from './own-year.js';
 import type { Paper } from './paper.js';
 import { foundAt } from './reading.js';
 import type { Found } from './reading.js';
@@ -50,6 +52,8 @@ export interface Fact {
   months: number | null;
   /** Of an earlier period or year than the paper's own, or of a later day. */
   prior: 'period' | 'year' | 'later' | null;
+  /** The year or quarter of the company's own that its time is read from. */
+  ownYear: OwnYear | null;
   basis: Basis | null;
   scope: Scope | null;
   /** A return before the fund's costs or after them, when its name leaves that to the words around it. */
@@ -97,6 +101,8 @@ export function roomFor(facts: readonly Fact[]): DecimalValue {
 export interface Clock {
   start: IsoDate | null;
   end: IsoDate | null;
+  /** The month a year such as "FY26" ends in, where the paper says or shows another than December. */
+  lastMonth?: number | null;
 }
 
 /** What a row is that its own words do not name: "Total" under the parts of a call, for one. */
@@ -118,54 +124,62 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
       table.headings.flatMap(({ name }) => (name === null ? [] : [name.concept])),
     );
     const listed = table.rows.filter((row) => isDay(row.label));
-    const periods = listed.length > 0 && listed.every((row) => isMonthEnd(row.label.asOf));
+    const periods =
+      listed.length > 0 &&
+      listed.every(({ label }) => label.asOf !== null && isMonthEnd(label.asOf));
     const timed = table.headings.filter((heading) => kindsOf(heading).includes('time')).length > 1;
-    return table.rows.flatMap((row, place) =>
-      row.figures.flatMap((figure): Fact[] => {
-        const named = nameOf(row, figure, across.size > 1) ?? byKind(row, unnamed);
-        if (named === null || (timed && isSilent(figure.heading))) return [];
-        const { name, under, part, account, across: beside } = named;
-        const { amount, column } = figure;
-        const heading = withYear(figure.heading, clock);
-        const day = isDay(row.label);
-        const single = part || (day ? !periods : isPayment(row.label, name.concept, clock));
-        const time = timeOf(row, heading, name.concept, clock, { listed: day && periods, single });
-        const { value, kind } = valueOf(amount, name, row.label.percent || heading.percent);
-        const unit = units.of(index, figure, row);
-        return [
-          {
-            name,
-            under,
-            across: beside,
-            value,
-            kind,
-            places: amount.places,
-            scale: kind === 'plain' ? unit.scale : null,
-            assumed: kind === 'plain' ? unit.assumed : null,
-            currency: kind === 'plain' ? unit.currency : null,
-            ...time,
-            basis: heading.basis,
-            scope: whoseOf(row, heading, name.concept),
-            fees:
-              feesOf(row.label.text) ??
-              feesNamed(heading.named) ??
-              heading.fees ??
-              row.section.fees,
-            account,
-            total: row.label.total || heading.total,
+    return table.rows
+      .map((row) => rowInYear(row, clock))
+      .flatMap((row, place) =>
+        row.figures.flatMap((figure): Fact[] => {
+          const named = nameOf(row, figure, across.size > 1) ?? byKind(row, unnamed);
+          if (named === null || (timed && isSilent(figure.heading))) return [];
+          const { name, under, part, account, across: beside } = named;
+          const { amount, column } = figure;
+          const heading = withYear(figure.heading, clock);
+          const day = isDay(row.label);
+          const single = part || (day ? !periods : isPayment(row.label, name.concept, clock));
+          const time = timeOf(row, heading, name.concept, clock, {
+            listed: day && periods,
             single,
-            label: row.label,
-            heading,
-            section: row.section,
-            table: index,
-            row: place,
-            column,
-            at: row.at,
-            found: foundAt(paper.lines, row.parts, row.at, figure),
-          },
-        ];
-      }),
-    );
+          });
+          const { value, kind } = valueOf(amount, name, row.label.percent || heading.percent);
+          const unit = units.of(index, figure, row);
+          return [
+            {
+              name,
+              under,
+              across: beside,
+              value,
+              kind,
+              places: amount.places,
+              scale: kind === 'plain' ? unit.scale : null,
+              assumed: kind === 'plain' ? unit.assumed : null,
+              currency: kind === 'plain' ? unit.currency : null,
+              ...time,
+              ownYear: row.ownYear ?? ownYearOf(figure.heading, clock.lastMonth ?? null),
+              basis: heading.basis,
+              scope: whoseOf(row, heading, name.concept),
+              fees:
+                feesOf(row.label.text) ??
+                feesNamed(heading.named) ??
+                heading.fees ??
+                row.section.fees,
+              account,
+              total: row.label.total || heading.total,
+              single,
+              label: row.label,
+              heading,
+              section: row.section,
+              table: index,
+              row: place,
+              column,
+              at: row.at,
+              found: foundAt(paper.lines, row.parts, row.at, figure),
+            },
+          ];
+        }),
+      );
   });
 }
 
@@ -315,9 +329,6 @@ function monthsOf(start: IsoDate, end: IsoDate): number | null {
   return (to.year - from.year) * 12 + to.month - from.month + 1;
 }
 
-const isMonthEnd = (iso: IsoDate | null): boolean =>
-  iso !== null && parseIso(addDays(iso, 1)).day === 1;
-
 /** Which stretch of time some words name, by their own word or by the days they print. */
 function spanOf(said: Timed): Pick<Fact, 'span' | 'months'> {
   const { when, asOf, start } = said;
@@ -353,8 +364,23 @@ function priorOf(said: Timed, end: IsoDate | null): Fact['prior'] {
   return year === own ? null : year < own ? 'year' : 'later';
 }
 
+/** A row whose label, or the words over its group, name a year of the company's own, by that year. */
+function rowInYear(row: Row, { lastMonth = null }: Clock): Row & { ownYear: OwnYear | null } {
+  const { label, section } = row;
+  const own = ownYearOf(label, lastMonth);
+  const over = ownYearOf({ ...section, text: section.texts.join(' ') }, lastMonth);
+  return {
+    ...row,
+    label: own === null ? label : { ...label, start: own.start, asOf: own.end },
+    section: over === null ? section : { ...section, start: over.start, asOf: over.end },
+    ownYear: own ?? over,
+  };
+}
+
 /** "June 30" or "Q1" over a column, and no year anywhere: the last one that is not after the paper's own time. */
-function withYear(heading: Heading, { end }: Clock): Heading {
+function withYear(heading: Heading, { end, lastMonth = null }: Clock): Heading {
+  const own = ownYearOf(heading, lastMonth);
+  if (own !== null) return { ...heading, start: own.start, asOf: own.end, year: null };
   if (heading.open === null || heading.asOf !== null || end === null) return heading;
   const { year } = parseIso(end);
   for (const one of [year, year - 1]) {

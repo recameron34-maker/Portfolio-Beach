@@ -187,7 +187,8 @@ export function isProse(text: string, label: LabelReader): boolean {
   return text.length >= PROSE_CHARACTERS || text.split(' ').length >= PROSE_WORDS;
 }
 
-const isYear = (text: string): boolean => /^(?:19|20)\d{2}$/.test(text.trim());
+/** "2026", and "2026B" for the budget of that year, which is no amount in billions. */
+const isYear = (text: string): boolean => /^(?:19|20)\d{2} ?B?$/.test(text.trim());
 
 /** The words and the figures of a line, left to right. */
 function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReader): Bare[] {

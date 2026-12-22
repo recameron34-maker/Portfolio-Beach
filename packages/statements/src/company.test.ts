@@ -337,6 +337,27 @@ describe('a year alone over a column', () => {
     expect(await years('December 31, 2025', '2023', '2024', '2025')).toEqual(read);
   });
 
+  it.each([['2026B'], ['2026 B']])(
+    'is told from the plan "%s", which is no amount',
+    async (plan) => {
+      const stops = [left(72), right(300), right(380), right(460)];
+      const sheet = page((p) => {
+        p.text('Portfolio company: Trial Cedar Holdings, Inc.');
+        p.text('Quarterly Report', { size: 11 });
+        p.text('December 31, 2026 (USD in thousands)');
+        p.rowAt(stops, ['', '2025', '2026', plan]);
+        p.rowAt(stops, ['Net revenue', '160,100', '184,200', '190,000']);
+        p.rowAt(stops, ['Adjusted EBITDA', '30,200', '36,900', '38,000']);
+      });
+      expect(tell(readPaper(paperOfPdf(await pdfOf(sheet)))).figures.slice(1)).toEqual([
+        'revenue_ltm = 184200 USD_K, p1 "Net revenue 160,100 184,200"',
+        'ebitda_ltm = 36900 USD_K, p1 "Adjusted EBITDA 30,200 36,900"',
+        'revenue_ltm_prior_year = 160100 USD_K, p1 "Net revenue 160,100"',
+        'ebitda_ltm_prior_year = 30200 USD_K, p1 "Adjusted EBITDA 30,200"',
+      ]);
+    },
+  );
+
   it('is not the twelve months a year ago when it does not', async () => {
     expect(await years('September 30, 2026', '2024A', '2025A', 'LTM Sep 2026')).toEqual([
       'revenue_ltm = 1212741 USD_K, p1 "Sales 1,067,212 1,206,151 1,212,741"',
@@ -360,6 +381,120 @@ describe('twelve months over the last of several narrow columns', () => {
     expect(said).toEqual([
       'revenue_ltm = 56.52 USD_M, p1 "Revenue 14.69 15.21 14.69 15.21 56.52"',
       'ebitda_ltm = 8.77 USD_M, p1 "Adj. EBITDA 2.04 2.19 2.04 2.19 8.77"',
+    ]);
+  });
+});
+
+describe('a company that closes its year in another month than December', () => {
+  /** What a report of a day says of sales and net debt under some columns. */
+  const under = async (
+    day: string,
+    columns: string,
+    sales: string,
+    debt: string,
+  ): Promise<string[]> => {
+    const names = columns.split(' | ');
+    const at = [left(72), ...names.map((_, index) => right(260 + index * 80))];
+    const sheet = page((p) => {
+      p.text('Portfolio company: Trial Birch Foods, LLC');
+      p.text('Quarterly Report', { size: 11 });
+      for (const line of day.split(' | ')) p.text(line);
+      p.text('(USD in thousands)');
+      p.rowAt(at, ['', ...names]);
+      p.rowAt(at, ['Net revenue', ...sales.split(' ')]);
+      p.rowAt(at, ['Net debt', ...debt.split(' ')]);
+    });
+    return tell(readPaper(paperOfPdf(await pdfOf(sheet)))).figures.slice(1);
+  };
+  const OTHER_YEAR =
+    'The paper gives revenue for twelve months that end on another day than its own.';
+  const OTHER_DAY = 'The paper gives it for another day than its own.';
+  const ownYear = (name: string, day: string): string =>
+    `The company counts in years of its own: "${name}" is taken to end on ${day}.`;
+
+  it('has no twelve months in a year that ended before the quarter', async () => {
+    const day = 'December 31, 2026';
+    const quarter = ownYear('Q2 FY27', 'Dec 31, 2026');
+    expect(
+      await under(day, 'FY25 | FY26 | Q2 FY27', '70,000 80,000 23,000', '39,000 36,500 34,000'),
+    ).toEqual([
+      `revenue_ltm: none, p1 "Net revenue 70,000 80,000". ${OTHER_YEAR}`,
+      `net_debt ?= 34000 USD_K, p1 "Net debt 39,000 36,500 34,000". ${quarter}`,
+    ]);
+    expect(
+      await under(
+        day,
+        'FY25 | FY26 | Q2 FY27 | LTM Dec-26',
+        '70,000 80,000 23,000 86,000',
+        '39,000 36,500 34,000 34,000',
+      ),
+    ).toEqual([
+      'revenue_ltm = 86000 USD_K, p1 "Net revenue 70,000 80,000 23,000 86,000"',
+      'net_debt = 34000 USD_K, p1 "Net debt 39,000 36,500 34,000 34,000"',
+    ]);
+  });
+
+  it.each([
+    ['The fiscal year of the company ends June 30.', 'FY2025 | FY2026'],
+    ['Fiscal year end: 30 June', '2025A | 2026A'],
+    ['FYE June', 'Fiscal 2025 | Fiscal 2026'],
+  ])('is taken at its own word for its last month: %s', async (word, columns) => {
+    expect(
+      await under(`December 31, 2026 | ${word}`, columns, '70,000 80,000', '39,000 36,500'),
+    ).toEqual([
+      `revenue_ltm: none, p1 "Net revenue 70,000 80,000". ${OTHER_YEAR}`,
+      `net_debt: none, p1 "Net debt 39,000 36,500". ${OTHER_DAY}`,
+    ]);
+  });
+
+  it('has them in the year that ends with the quarter, and that is looked at', async () => {
+    expect(
+      await under(
+        'June 30, 2026',
+        'FY25 | FY26 | Q4 FY26',
+        '80,000 90,000 23,000',
+        '39,000 36,500 36,500',
+      ),
+    ).toEqual([
+      `revenue_ltm ?= 90000 USD_K, p1 "Net revenue 80,000 90,000". ${ownYear('FY26', 'Jun 30, 2026')}`,
+      `revenue_ltm_prior_year ?= 80000 USD_K, p1 "Net revenue 80,000". ${ownYear('FY25', 'Jun 30, 2025')}`,
+      `net_debt ?= 36500 USD_K, p1 "Net debt 39,000 36,500". ${ownYear('FY26', 'Jun 30, 2026')}`,
+    ]);
+  });
+
+  it('may have a year of another figure than the twelve months it is asked for', async () => {
+    expect(
+      await under(
+        'December 31, 2026',
+        'FY25 | FY26 | LTM Dec-26',
+        '70,000 80,000 86,000',
+        '39,000 34,000 34,000',
+      ),
+    ).toEqual([
+      'revenue_ltm ?= 86000 USD_K, p1 "Net revenue 70,000 80,000 86,000". The paper also has "Net revenue 70,000 80,000".',
+      'net_debt = 34000 USD_K, p1 "Net debt 39,000 34,000"',
+    ]);
+  });
+
+  it('is told from one whose year ends in December', async () => {
+    expect(
+      await under(
+        'December 31, 2026',
+        'FY25 | FY26 | Q4 FY26 | FY27B',
+        '70,000 80,000 21,000 85,000',
+        '39,000 34,000 34,000 30,000',
+      ),
+    ).toEqual([
+      'revenue_ltm = 80000 USD_K, p1 "Net revenue 70,000 80,000"',
+      'revenue_ltm_prior_year = 70000 USD_K, p1 "Net revenue 70,000"',
+      'net_debt = 34000 USD_K, p1 "Net debt 39,000 34,000"',
+    ]);
+  });
+
+  it('says that figures are there when nothing tells which day they are of', async () => {
+    expect(await under('June 30, 2026', 'FY25 | FY26', '80,000 90,000', '39,000 36,500')).toEqual([
+      `revenue_ltm: none, p1 "Net revenue 80,000 90,000". ${OTHER_YEAR}`,
+      `net_debt: none, p1 "Net debt 39,000 36,500". ${OTHER_DAY}`,
     ]);
   });
 });

@@ -172,7 +172,7 @@ export function namesOf(input: NamesInput): PaperNames {
             owner === 'ours' && facts.some(({ across, scope }) => !across || scope === 'ours'),
         )
       : strips;
-  const account = accountOf(about);
+  const account = accountOf(about, input.sheet);
   if (account !== null) put('investor', account);
   const company = isNotice(input) ? movedBy(lines, input) : null;
   if (company !== null) put('company', company);
@@ -265,7 +265,7 @@ const HEADING_WORDS = new Set([
     'appendix disclaimer confidential strictly private presentation quarterly monthly annual ' +
     'letter month asset liability profit loss revenue sale earning margin ebitda bridge financing ' +
     'recent event development activity note other additional supplemental schedule comparison ' +
-    'budget actual plan variance historical condensed main our your to'
+    'budget actual plan variance historical condensed main our your to profile fact tear'
   ).split(' '),
 ]);
 /** "For Capital Calls to Finance Purchases": what money is for, in capitals or not. */
@@ -742,7 +742,7 @@ function inTitle(input: NamesInput): NameFound[] {
 // Said by a column or a group of rows.
 
 /** The one name over our own column, or over the only account the paper lists; of several, none. */
-function accountOf(strips: readonly Strip[]): ReadFigure | null {
+function accountOf(strips: readonly Strip[], sheet: Sheet): ReadFigure | null {
   const named = strips.flatMap(({ owner, account, facts, total }) => {
     const [first] = facts;
     if (first === undefined || total || (owner !== 'ours' && owner !== 'unknown')) return [];
@@ -754,7 +754,7 @@ function accountOf(strips: readonly Strip[]): ReadFigure | null {
   const ours = named.filter(({ owner }) => owner === 'ours');
   const names = [...new Set((ours.length > 0 ? ours : named).map(({ name }) => name))];
   const [only] = ours.length > 0 ? ours : named;
-  if (only === undefined || !names.every((name) => /\p{Lu}/u.test(name))) return null;
+  if (only === undefined || names.some((name) => nameIn(name, sheet) === null)) return null;
   return names.length === 1 ? nameFigure(only.name, only.page) : severalNames(names);
 }
 function severalNames(names: readonly string[]): ReadFigure {
