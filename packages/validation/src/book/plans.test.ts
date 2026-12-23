@@ -182,6 +182,78 @@ describe('a sheet with more cases than the base case', () => {
   });
 });
 
+describe('another case that no column names', () => {
+  const PLAIN =
+    'Investment number | Company | Vehicle | Case date | Planned exit | Exit multiple | Gross multiple | Gross IRR | Currency | Note';
+  const plain = (number: string, figures: string, note = ''): string =>
+    `TR-00${number} | Trial Group ${number} | Sample Beach Co-Invest I | 2021-05-14 | 2026-05-31 | ${figures} | USD | ${note}`;
+  const FREE = 'Investment | Fund | IC date | Underwritten exit | Exit EV/EBITDA | MOIC | IRR';
+  const free = (number: string, figures: string): string =>
+    `Trial Group ${number} | Sample Beach Co-Invest I | 2021-05-14 | 2026-05-31 | ${figures}`;
+  const kept = ({ rows }: BookFileReading): string[] =>
+    rows.map(({ values }) => `${values.company ?? ''}: ${values.moic ?? ''}`);
+
+  it('is left out under a line that names it, on the sheet of the entry workbook too', () => {
+    const reading = read(
+      'Base cases',
+      PLAIN,
+      plain('1', '12.5 | 2.4 | 0.19'),
+      'Downside case',
+      plain('1', '9.5 | 1.4 | 0.07'),
+      plain('2', '9.0 | 1.2 | 0.04'),
+      'Base case',
+      plain('2', '11.0 | 2.1 | 0.17'),
+    );
+    expect(kept(reading)).toEqual(['Trial Group 1: 2.4', 'Trial Group 2: 2.1']);
+    expect(skippedLines(sheetOf(reading))).toEqual([
+      '3: It is a heading over the rows under it, and says that they are of another case than the base case.',
+      '4: It is of another case, and only the base case is kept.',
+      '5: It is of another case, and only the base case is kept.',
+      '6: It is a heading over the rows under it, and says what they are, not whose.',
+    ]);
+  });
+
+  it('is left out under such a line on a sheet of their own', () => {
+    const reading = read(
+      'Underwriting',
+      FREE,
+      'Base case',
+      free('1', '12.5x | 2.4x | 19%'),
+      free('2', '11.0x | 2.1x | 17%'),
+      'Downside case',
+      free('1', '9.5x | 1.4x | 7%'),
+      free('2', '9.0x | 1.2x | 4%'),
+    );
+    expect(kept(reading)).toEqual(['Trial Group 1: 2.4', 'Trial Group 2: 2.1']);
+    expect(sheetOf(reading).needs).toEqual([]);
+  });
+
+  it('is asked about where only the note of a row names it', () => {
+    const reading = read(
+      'Base cases',
+      PLAIN,
+      plain('1', '12.5 | 2.4 | 0.19', 'IC memo, base case; the downside case is on page 12'),
+      plain('2', '9.0 | 1.2 | 0.04', 'Downside case, IC memo'),
+      plain('3', '11.0 | 2.1 | 0.17', 'IC memo'),
+    );
+    expect(kept(reading)).toHaveLength(3);
+    expect(reading.rows.map(({ findings }) => findings)).toEqual([
+      [],
+      [
+        {
+          code: 'other_case',
+          severity: 'warning',
+          message:
+            'The note says "Downside case, IC memo". Only the base case is kept: leave this row out if its figures are of another case.',
+          field: 'note',
+          cell: 'J3',
+        },
+      ],
+      [],
+    ]);
+  });
+});
+
 describe('a sheet of the years of a base case', () => {
   it('gives what was planned by each date, of the case its date names', () => {
     const reading = read(

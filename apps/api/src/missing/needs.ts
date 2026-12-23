@@ -1,4 +1,4 @@
-import { positionOnDate, summarizeFlows } from '@pb/calc';
+import { latestQuarterEndOnOrBefore, positionOnDate, summarizeFlows } from '@pb/calc';
 import type { DayOfEach, PositionOnDate, StatementInForce, TypedCashFlow } from '@pb/calc';
 import { BOOK_NEEDS, entryCaseOf } from '@pb/contracts';
 import type {
@@ -465,6 +465,16 @@ function quarterGaps(p: PositionFacts, held: Held, asOf: string): Partial<Record
   return gaps;
 }
 
+/**
+ * No quarter ended while a company was held that was bought since the last one did, so there is none
+ * to add. The day has to be known: the first date on record says only that it was held by then.
+ */
+const isTooNew = ({ summary, quarters, row }: PositionFacts, asOf: string): boolean =>
+  summary.entryDateKnown &&
+  summary.entryDate !== null &&
+  summary.entryDate > latestQuarterEndOnOrBefore(asOf) &&
+  entryAndCurrent(quarters, asOf, row.exitDate).current === null;
+
 const CASE_TERMS = ['caseDate', 'plannedExit', 'exitMultiple', 'moic', 'irr'] as const;
 
 function baseCaseGap(p: PositionFacts, held: Held): Gap | null {
@@ -619,7 +629,11 @@ export function judgeNeeds(facts: BookFacts): NeedJudged[] {
   const direct = held.filter(({ p }) => p.row.commitmentId === null);
   const companies = held.filter(({ p }) => p.row.dealType !== FUND_COMMITMENT_DEAL_TYPE);
   const reporting = held.filter(({ p }) => coversDealType(p.row.dealType));
-  const quarters = reporting.map((one) => quarterGaps(one.p, one.held, asOf));
+  const quarters = reporting.map((one) => ({
+    ...quarterGaps(one.p, one.held, asOf),
+    isTooNew: isTooNew(one.p, asOf),
+  }));
+  const reported = quarters.filter((one) => !one.isTooNew);
   const planned = held.filter(({ p }) => underwritingFormOf(p.row.dealType) !== null);
   const asked = shares.filter((share) => isAsked(share, asOf));
   // Of a company that was sold nobody asks any more what a sale would bring.
@@ -633,7 +647,7 @@ export function judgeNeeds(facts: BookFacts): NeedJudged[] {
     payments: { of: all.length, gaps: all.map(paymentsGap) },
     received: { of: told.length, gaps: told.map(receivedGap) },
     entry_date: { of: direct.length, gaps: direct.map((one) => entryDateGap(one.p, one.held)) },
-    quarter: { of: reporting.length, gaps: quarters.map((gaps) => gaps.quarter) },
+    quarter: { of: reported.length, gaps: reported.map((gaps) => gaps.quarter) },
     entry_quarter: { of: reporting.length, gaps: quarters.map((gaps) => gaps.entry_quarter) },
     company: { of: companies.length, gaps: companies.map((one) => companyGap(one.p, one.held)) },
     commitment_amount: { of: commitments.length, gaps: [] },

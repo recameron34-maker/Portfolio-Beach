@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
 import { ArrowDownload16Regular } from '@fluentui/react-icons';
 import type { MonitoringBoard, MonitoringBoardRow } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { PORTFOLIO_TABS } from '../../app/nav.js';
 import {
+  everyInvestmentQuery,
   fetchMonitoringExport,
-  investmentsQuery,
   LIST_LIMIT,
   monitoringBoardQuery,
 } from '../../app/queries.js';
@@ -35,7 +35,6 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import { expectedStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
 import { balanceTiles } from '../../lib/tiles.js';
-import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
@@ -49,7 +48,6 @@ import {
   documentStatusWord,
   downloadText,
   DUE_DAYS_AFTER_QUARTER_END,
-  everyPage,
   exportFileName,
   exportResult,
   flagsText,
@@ -290,17 +288,7 @@ export function MonitoringPage(): ReactNode {
   // day. The board answers for every position held on a quarter end, those since exited included,
   // so the picker reads the whole list the reader may see, paged to its end: one page ordered by
   // investment number need not hold the earliest entry (docs/17 section 3).
-  const client = useQueryClient();
-  const positions = useQuery({
-    queryKey: ['investments', 'every-page'],
-    queryFn: () =>
-      everyPage((cursor) =>
-        client.fetchQuery(
-          investmentsQuery({ limit: LIST_LIMIT, ...(cursor === undefined ? {} : { cursor }) }),
-        ),
-      ),
-    retry: retryUnlessUnavailable,
-  });
+  const positions = useQuery(everyInvestmentQuery({ limit: LIST_LIMIT }));
   const log = useActionLog();
   const exporter = useMutation({
     mutationFn: (f: MonitoringBoardFilters) => fetchMonitoringExport(f),
@@ -373,7 +361,7 @@ export function MonitoringPage(): ReactNode {
                 }}
               >
                 {periodOptions(
-                  positions.data?.map((i) => i.entryDate) ?? [],
+                  positions.data?.items.map((i) => i.entryDate) ?? [],
                   filters.asOf ?? data.asOf,
                   data.periodEnd,
                 ).map((end) => (

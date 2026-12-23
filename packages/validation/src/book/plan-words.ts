@@ -133,13 +133,21 @@ export function isActual(text: string): boolean {
 /** What a label over some rows is called whose value says which figures they are: "Scenario: Budget". */
 const OF_FIGURES = /^(?:scenario|case|version|basis|status|type|figures?|data)$/i;
 
-/** What a line alone over some rows says of whether they came true; null when it says nothing of it. */
+/** "Base case", "Base": a line over the rows of the base case. A company can have the word in its name. */
+const THE_BASE = /^(?:the )?base(?:[- ](?:case|scenario))?s?$/i;
+
+/**
+ * What a line alone over some rows says of whether they came true; null when it says nothing of
+ * it. Over the rows of a plan the base case is what is on record, and another case is not.
+ */
 export function planOf(
   { whole, label }: LineOver,
   kind: BookKind,
   isLoose: boolean,
 ): 'planned' | 'actual' | null {
   if (label !== null && !OF_FIGURES.test(label.trim())) return null;
+  if (isOfPlans(kind))
+    return THE_BASE.test(whole.trim()) ? 'actual' : isOtherCase(whole) ? 'planned' : null;
   if (isActual(whole)) return 'actual';
   return isPlanned(whole, isLoose || label !== null, kind) ? 'planned' : null;
 }

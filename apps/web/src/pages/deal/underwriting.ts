@@ -357,6 +357,16 @@ export interface DriverRow {
   progress: string;
 }
 
+/** Ten times the plan: a share beyond it says only that the planned part is small. */
+const FAR = 10;
+const isFar = (share: string | null): boolean => Math.abs(Number(share ?? 0)) > FAR;
+
+/** "62.5%", and no more than that it is over ten times the plan where it is. */
+function shareText(share: string | null): string {
+  if (!isFar(share)) return formatPct(share);
+  return Number(share) > 0 ? `Over ${formatPct(`${FAR}`, 0)}` : `Under ${formatPct(`-${FAR}`, 0)}`;
+}
+
 /** The planned bridge, the one earned so far and the share earned, driver by driver and in total. */
 export function driverRows(progress: PlanProgress): DriverRow[] {
   return DRIVERS.map(([key, label]) => ({
@@ -364,14 +374,14 @@ export function driverRows(progress: PlanProgress): DriverRow[] {
     label,
     planned: formatSignedMoneyM(progress.planned?.[key] ?? null),
     earned: formatSignedMoneyM(progress.actual?.[key] ?? null),
-    progress: formatPct(progress.progress?.[key] ?? null),
+    progress: shareText(progress.progress?.[key] ?? null),
   }));
 }
 
 /**
  * What stands under the drivers table, as sentences: how much of the planned time has passed,
- * why there is no progress at all, and which drivers have none because their planned figure is
- * zero or less. Empty when there is nothing to say.
+ * why there is no progress at all, which drivers have none because their planned figure is zero
+ * or less, and which have one that says little. Empty when there is nothing to say.
  */
 export function progressNotes(progress: PlanProgress): string[] {
   const notes: string[] = [];
@@ -384,6 +394,9 @@ export function progressNotes(progress: PlanProgress): string[] {
     const without = DRIVERS.filter(([key]) => shares[key] === null).map(([, , words]) => words);
     if (without.length > 0)
       notes.push(`No progress for ${joinList(without)}: ${METRIC_REASON_TEXT.non_positive_plan}`);
+    const far = DRIVERS.filter(([key]) => isFar(shares[key])).map(([, , words]) => words);
+    if (far.length > 0)
+      notes.push(`Little was planned for ${joinList(far)}, so the share earned says little.`);
   }
   return notes;
 }

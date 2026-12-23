@@ -1,4 +1,5 @@
 import { D } from '@pb/calc';
+import type { Decimal } from '@pb/calc';
 import type { BookFinding, BookKind, BookScale } from '@pb/contracts';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
@@ -281,6 +282,28 @@ function isWrittenNegative(cells: Iterable<BookCell>): boolean {
   return negative;
 }
 
+/**
+ * Whether the amounts of some row say that more was paid in than was committed, less what came back
+ * and can be called again. Then less than nothing is left to call, and its minus means what it says.
+ */
+function isCalledBeyond(table: GridTable, uses: readonly ColumnUse[]): boolean {
+  const amountOf = (row: number, field: string): Decimal | null => {
+    const at = uses.find((use) => use.field === field)?.column.index;
+    const cell = at === undefined ? undefined : table.grid.rows[row]?.[at];
+    if (cell === undefined || table.repeats.has(row)) return null;
+    if (cell.kind === 'number') return D(cell.text).abs();
+    const parts = cell.kind === 'text' ? numberParts(cell.text) : null;
+    const number = parts?.point ?? parts?.comma ?? null;
+    return number === null ? null : D(number).abs();
+  };
+  for (let row = table.header + 1; row < table.end; row += 1) {
+    const [committed, paidIn] = [amountOf(row, 'committed'), amountOf(row, 'paidIn')];
+    if (committed === null || paidIn === null) continue;
+    if (paidIn.minus(amountOf(row, 'recallable') ?? '0').gt(committed)) return true;
+  }
+  return false;
+}
+
 /** Whether two names of a column differ only by a mark at their end: then the mark is part of the name. */
 function marksTellApart(cells: Iterable<BookCell>): boolean {
   const marks = new Map<string, string>();
@@ -368,7 +391,12 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
         ),
       );
     }
-    const flip = field.type === 'amount' && isWrittenNegative(cells());
+    // What is left of a commitment is seldom below zero, so a minus down the whole column is a habit.
+    const isLeft = field.key === 'unfunded';
+    const flip =
+      (field.type === 'amount' || isLeft) &&
+      isWrittenNegative(cells()) &&
+      !(isLeft && isCalledBeyond(table, input.columns));
     if (flip) {
       findings.push(
         about(

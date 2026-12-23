@@ -287,6 +287,32 @@ const q1: BookValues = {
 };
 
 describe('a capital account statement', () => {
+  it('may leave less than nothing to call, which is asked about unless more was called', async () => {
+    const left = (asOf: string, more: BookValues): GivenRow =>
+      statement({ ...ACCOUNT, asOf, value: '8000000.00', ...more });
+    const reading = await ops.read([
+      left('2025-06-30', {
+        paidIn: '21500000.00',
+        recallable: '500000.00',
+        unfunded: '-1000000.00',
+      }),
+      left('2025-09-30', {
+        paidIn: '8000000.00',
+        recallable: '500000.00',
+        unfunded: '-12500000.00',
+      }),
+      left('2025-12-31', { unfunded: '-12500000.00' }),
+      left('2025-12-31', { paidIn: '20000000.00', unfunded: '0.00' }),
+    ]);
+    expect(reading.rows.map((row) => saysOf(row, 'unfunded_below_zero'))).toEqual([
+      undefined,
+      'What is left to call is below zero, as it is once more was called than was committed. Here 8,000,000 of 20,000,000 was paid in. Check its sign.',
+      'What is left to call is below zero, as it is once more was called than was committed. Check its sign.',
+      undefined,
+    ]);
+    expect(reading.rows[0]?.values.unfunded).toBe('-1000000.00');
+  });
+
   it('is kept as it is stated, and its closing balance is the value of the date', async () => {
     const reading = await ops.read([statement(q1)]);
     expect(problemsOf(reading.rows)).toEqual([]);
