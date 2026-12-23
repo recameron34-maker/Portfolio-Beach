@@ -155,9 +155,12 @@ const PARTS: readonly Part[] = [
         name: 'A sale',
         does: (
           <>
-            On the page of the investment choose <b>Edit</b> and give its exit date, then add the
-            payment when it comes. Until then, for up to 90 days, its last value stands for what is
-            still owed. After that its figures stay open until the payment is on record.
+            On the page of the investment choose <b>Record a sale</b>, for all of it, for a part of
+            it, or to write it off to zero. Say what was received and what is still to come, with
+            its day: the payment, the notice of the rest and the value of what is owed are recorded
+            in one step. <Link to="/analytics/realizations">Realizations</Link> shows what each sale
+            made. From a file, an exit date is enough: its last value then stands for what is owed
+            for up to 90 days, and after that its figures stay open until a payment is on record.
           </>
         ),
       },

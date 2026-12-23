@@ -234,6 +234,9 @@ const FORM: Record<string, BookKind> = {
   'deal.opportunity': 'deal',
 };
 
+/** A schedule states of a position what the form of its holding asks, beside a capital account's figures. */
+const OR_FORM: Record<string, BookKind> = { 'mon.position_statement': 'holding' };
+
 /** The form of a line of a record that holds figures for several dates. */
 const LINE_FORM: Record<string, BookKind> = { 'mon.underwriting_case': 'base_case_year' };
 
@@ -281,9 +284,11 @@ export function changeLines({
     )
     .map(({ field: name, on, before, after }) => {
       const key = name.replace(ITS_OWN, '');
-      const kind = (on === undefined ? FORM : LINE_FORM)[entity];
+      const asked = (kind: BookKind | undefined): BookField | undefined =>
+        kind === undefined ? undefined : bookField(kind, ON_FORM[key] ?? key);
       const field =
-        (kind === undefined ? undefined : bookField(kind, ON_FORM[key] ?? key)) ??
+        asked((on === undefined ? FORM : LINE_FORM)[entity]) ??
+        asked(OR_FORM[entity]) ??
         NOT_ASKED[key] ??
         (before === 'true' || before === 'false'
           ? { type: 'flag' as const, label: null }

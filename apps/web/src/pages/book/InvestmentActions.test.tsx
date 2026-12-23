@@ -92,7 +92,7 @@ afterEach(() => {
 });
 
 describe('what an investment page offers to those who keep its records', () => {
-  it('is its record to change and three figures to add, in one row of buttons', async () => {
+  it('is its record to change, three figures to add and its sale, in one row of buttons', async () => {
     show(held());
     await screen.findByRole('button', { name: 'Edit' });
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
@@ -100,6 +100,7 @@ describe('what an investment page offers to those who keep its records', () => {
       'Add value',
       'Add cash flow',
       'Add quarter',
+      'Record a sale',
     ]);
   });
 

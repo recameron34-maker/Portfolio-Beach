@@ -28,6 +28,7 @@ import {
   mockUserList,
   monitoringBoard,
   pacingView,
+  partsSoldView,
   principal,
   problemDetails,
   realizationOutlookDetail,
@@ -181,6 +182,11 @@ export const missingQuery = queryOptions({
 export const analyticsQuery = queryOptions({
   queryKey: ['analytics-summary'],
   queryFn: () => api('/api/v1/analytics/summary', analyticsSummary),
+});
+/** The parts that were sold of what is still held, and what they come to together. */
+export const partsSoldQuery = queryOptions({
+  queryKey: ['parts-sold'],
+  queryFn: () => api('/api/v1/analytics/parts-sold', partsSoldView),
 });
 export const watchlistQuery = queryOptions({
   queryKey: ['watchlist'],

@@ -119,8 +119,8 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
       {
         name: 'Gain',
         also: ['Our gain'],
-        is: 'Distributions plus NAV, less what was invested',
-        open: 'One of the three is open',
+        is: 'Distributions plus NAV, less what was invested. The gain of a part that was sold is what it brought and still brings, less what it had cost',
+        open: 'One of the three is open, or no money of the part is on record',
       },
     ],
   },
@@ -148,8 +148,8 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
       {
         name: 'Gross MOIC',
         also: ['MOIC', 'Multiple'],
-        is: 'The same ratio as TVPI under its other name, for one investment or for all together. Gross is before the fees and the carry of our own vehicles',
-        open: 'Distributions, NAV or what was invested is open, or nothing was paid in',
+        is: 'The same ratio as TVPI under its other name, for one investment or for all together. Gross is before the fees and the carry of our own vehicles. The multiple of a part that was sold is what it brought and still brings / what it had cost',
+        open: 'Distributions, NAV or what was invested is open, or nothing was paid in. For a part: it had cost nothing, or no money of it is on record',
       },
       {
         name: 'Gross IRR',
@@ -162,6 +162,35 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         also: [],
         is: 'Years of 365 days from the first contribution to the exit, for an investment that was sold. Where payments are not all on record, from the investment date somebody gave',
         open: 'Nothing was paid in, or payments are not all on record and nobody gave an investment date',
+      },
+    ],
+  },
+  {
+    title: 'A part that was sold',
+    figures: [
+      {
+        name: 'Part sold',
+        also: [],
+        is: 'The share that went, of what was held just before the sale',
+        open: null,
+      },
+      {
+        name: 'Cost of the part',
+        also: [],
+        is: 'What the part had cost: in proportion to the share that went, unless our records say otherwise',
+        open: null,
+      },
+      {
+        name: 'Still to come',
+        also: [],
+        is: 'What a buyer holds back or pays later for the part, until its payment is on record',
+        open: null,
+      },
+      {
+        name: 'Cost left',
+        also: ['Still at cost'],
+        is: 'What is still invested once a part was sold: the last cost on record, and what was paid in since',
+        open: 'What was invested is not on record',
       },
     ],
   },

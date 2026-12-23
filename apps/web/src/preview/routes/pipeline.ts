@@ -622,6 +622,10 @@ function convert(
       statements: [],
       // The preview takes no class of shares in, so it does not say whether there are any.
       heldAs: null,
+      // As the API answers it: nothing is paid in yet, and a commitment to a fund has no cost of its own.
+      stillAtCost:
+        sim.row.dealType === FUND_COMMITMENT_DEAL_TYPE ? null : { amount: '0', statedOn: null },
+      partsSold: [],
     };
     ctx.state.investments.set(detail.id, {
       detail,

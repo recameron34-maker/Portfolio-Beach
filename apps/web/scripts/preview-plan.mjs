@@ -152,6 +152,8 @@ export function buildPlan(dataset, { dealTypes }) {
           // recording per filter.
           '/api/v1/analytics/value-creation',
           '/api/v1/analytics/value-creation/export',
+          // Parts sold (docs/08 rule 27.2), below the realized positions.
+          '/api/v1/analytics/parts-sold',
           '/api/v1/monitoring/watchlist',
           '/api/v1/reports/weekly',
           '/api/v1/commitments',

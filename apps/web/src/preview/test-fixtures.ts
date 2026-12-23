@@ -575,6 +575,8 @@ export function investmentFixture(
     operating: null,
     statements: [],
     heldAs: null,
+    stillAtCost: null,
+    partsSold: [],
     ...overrides,
   };
 }

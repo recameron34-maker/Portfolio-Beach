@@ -1,10 +1,16 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { InvestmentPage, InvestmentSummary, PooledMetrics } from '@pb/contracts';
-import { analyticsQuery, everyInvestmentQuery } from '../../app/queries.js';
+import type {
+  InvestmentPage,
+  InvestmentSummary,
+  PartsSoldView,
+  PooledMetrics,
+} from '@pb/contracts';
+import { analyticsQuery, everyInvestmentQuery, partsSoldQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { EntryCell } from '../../components/FigureCells.js';
+import { PartCells, PartHeads, PartMoneyCells } from '../../components/PartCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
@@ -12,6 +18,7 @@ import {
   PageContext,
   PageSkeleton,
   ReasonCell,
+  SectionHeader,
   StatTile,
   TableWrap,
 } from '../../components/ui.js';
@@ -142,6 +149,84 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
   );
 }
 
+const COST_OPEN = 'What was invested is not on record';
+const VALUE_OPEN = 'No Locked valuation, or a payment is missing';
+
+/**
+ * The parts sold of what is still held (docs/08 rule 27.2). An investment that was sold as a whole
+ * since stands above with everything it brought, its parts among it, and not here a second time.
+ */
+function PartsTable({ parts: { items, together } }: { parts: PartsSoldView }): ReactNode {
+  const isAll = together.withProceeds === together.count;
+  return (
+    <TableWrap label="Parts sold">
+      <table className="pb-table pb-analytics-dense" aria-label="Parts sold">
+        <thead>
+          <tr>
+            <th>Inv #</th>
+            <th>Company</th>
+            <th>Vehicle</th>
+            <th>Sold on</th>
+            <PartHeads />
+            <th className="num">Still at cost</th>
+            <th className="num">NAV</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((part) => (
+            <tr key={part.id}>
+              <td>
+                <span className="pb-key">{part.investmentNumber}</span>
+              </td>
+              <td className="pb-col-text">
+                <Link to="/portfolio/$id" params={{ id: part.investmentId }}>
+                  {part.companyName}
+                </Link>
+              </td>
+              <td className="pb-col-text">{part.vehicleName}</td>
+              <td className="pb-nowrap">{formatDate(part.soldOn)}</td>
+              <PartCells part={part} />
+              <ReasonCell text={formatMoneyM(part.stillAtCost)} why={COST_OPEN} />
+              <ReasonCell text={formatMoneyM(part.nav)} why={VALUE_OPEN} />
+            </tr>
+          ))}
+        </tbody>
+        {together.withProceeds === 0 ? null : (
+          <tfoot>
+            <tr>
+              <th scope="row" colSpan={5}>
+                {isAll
+                  ? 'Together'
+                  : `Together, the ${together.withProceeds} of ${together.count} whose money is on record`}
+              </th>
+              <PartMoneyCells of={together} />
+              <td colSpan={2} />
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </TableWrap>
+  );
+}
+
+/** Below what was sold as a whole; nothing while no part of what is held was sold. */
+function PartsSold(): ReactNode {
+  const parts = useQuery({ ...partsSoldQuery, placeholderData: keepPreviousData });
+  if (parts.isPending || parts.data?.items.length === 0) return null;
+  return (
+    <Card testId="parts-sold">
+      <SectionHeader aside="Investments still held, the latest sale first">
+        Parts sold
+      </SectionHeader>
+      {parts.isError ? (
+        <UnavailableState inline error={parts.error} subject="Parts sold" />
+      ) : (
+        <PartsTable parts={parts.data} />
+      )}
+    </Card>
+  );
+}
+
 export function RealizationsTab(): ReactNode {
   const analytics = useQuery({ ...analyticsQuery, placeholderData: keepPreviousData });
   const realized = useQuery({
@@ -175,6 +260,7 @@ export function RealizationsTab(): ReactNode {
           <RealizedTable page={realized.data} />
         )}
       </Card>
+      <PartsSold />
     </>
   );
 }

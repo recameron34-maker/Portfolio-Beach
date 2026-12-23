@@ -784,6 +784,18 @@
   display: flex;
   min-height: 40px;
 }
+/* The answers of a sale: what was sold, then the money of it, each beside its day. */
+.pb-book-sale {
+  display: grid;
+  gap: var(--pb-space-4);
+}
+.pb-book-sale p {
+  margin: 0;
+}
+.pb-book-sale .pb-book-answers + .pb-meta,
+.pb-book-sale > div > .pb-meta {
+  margin-top: var(--pb-space-2);
+}
 /* What is asked about a field stands under its words, not beside the next field. */
 .pb-book-form .pb-book-answers,
 .pb-book-form .pb-btn-quiet {

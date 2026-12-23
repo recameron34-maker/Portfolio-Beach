@@ -167,7 +167,7 @@ export interface ReadForm {
   problems: Record<string, string>;
 }
 
-const NEEDED = 'This is needed.';
+export const NEEDED = 'This is needed.';
 
 export function readForm({ kind, record: opened, fixed, asks, typed }: FormNow): ReadForm {
   const record = standingAt(kind, opened, typed);
@@ -332,7 +332,7 @@ export function notEnteredWords(
 /** As many changes as one line can say; the record itself shows the rest. */
 export const MOST_CHANGES = 4;
 
-const WAITS =
+export const WAITS =
   'What you entered is kept, and waits for someone who may approve it. It is not on record yet.';
 
 /** Whether what was entered is on record now, and not kept for someone else to approve. */

@@ -12,6 +12,7 @@ import {
   bookReading,
   bookRecordCounts,
   bookRecordList,
+  bookSaleStart,
   intakeFile,
 } from '@pb/contracts';
 import type {
@@ -21,6 +22,7 @@ import type {
   BookKind,
   BookReading,
   BookRecord,
+  BookSaleBody,
   BookTotalsBody,
   BookUploadBody,
 } from '@pb/contracts';
@@ -246,6 +248,27 @@ export const useEnterRecord = (): UseMutationResult<BookFile, Error, BookEntryBo
   useBookWrite(async (body: BookEntryBody) => {
     try {
       return await enterRecord(body);
+    } catch (error) {
+      throw isRefused(error) ? error : new OutcomeUnknownError();
+    }
+  });
+
+/** How an investment stands on record on a day it may have been sold; on the day of its exit, or today, with none given. */
+export function saleStartQuery(investmentId: string, soldOn: string | null) {
+  const params = new URLSearchParams({ investmentId, ...(soldOn === null ? {} : { soldOn }) });
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-sale-start', investmentId, soldOn],
+    queryFn: () => api(`/api/v1/book/sales/start?${params.toString()}`, bookSaleStart),
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** Keeps a sale from its form: all of its rows, or none. */
+export const useRecordSale = (): UseMutationResult<BookFile, Error, BookSaleBody> =>
+  useBookWrite(async (body: BookSaleBody) => {
+    try {
+      return await post('/api/v1/book/sales', bookFile, body);
     } catch (error) {
       throw isRefused(error) ? error : new OutcomeUnknownError();
     }

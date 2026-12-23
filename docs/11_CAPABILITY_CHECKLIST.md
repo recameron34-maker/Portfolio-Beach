@@ -42,6 +42,7 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 | C7 | Deal economics received (e.g., shared monitoring fees, fee offsets) | M11 | N |
 | C8 | Interest, principal and PIK notices on credit positions create the right cash flows and par changes | M16 | N |
 | C9 | **New (decision 0027):** calls and distributions on a fund commitment: registered, parts of a distribution (income, return of capital, recallable), unfunded with recalls | M16 | P (specified in decision 0027 with `docs/08` rule 13.1 and `docs/18` section 3; calls and distributions of a commitment are entered by form, from a workbook or from the notice itself, settled by their payment, and the unfunded counts what may be called again, decision 0041; the income and return of capital in a distribution are not split) |
+| C10 | **New (decision 0041, D27):** a sale recorded in one step: all of an investment, a part of it, or a write-off to zero, with what was received, what is still to come and what the part had cost | M16, M9 | Y ("Record a sale" on the page of a position writes the exit date or the part sold, the payment, the notice of the rest and the value of what is owed, together, each with its own event; files can state a part sold too, two columns of the sheet Holdings; `docs/08` section 27, `docs/18` section 1) |
 
 ## D. Commitments and primary program (New)
 | # | Capability | Module | Status |
@@ -129,7 +130,7 @@ Fund-accounting general ledger, investor onboarding / KYC, fixing the look-throu
 | I3 | Look-through exposures on our taxonomy | M20 | P (exposure buckets by sector, geography, deal type, vehicle, sponsor and vintage; client look-through by ownership) |
 | I4 | Benchmarking, PME, quartiles | M20 | N |
 | I5 | Liquidity and cash flow forecasting | M20 | N |
-| I6 | Value creation attribution; exit analytics | M20 | P (value creation by EBITDA growth, multiple expansion, debt paydown and a mark-and-timing remainder at our entry stake, per deal and for the portfolio with exact filters; valuation growth against EBITDA growth; performance by entry multiple and entry leverage band; decision 0014. Exit analytics pending) |
+| I6 | Value creation attribution; exit analytics | M20 | P (value creation by EBITDA growth, multiple expansion, debt paydown and a mark-and-timing remainder at our entry stake, per deal and for the portfolio with exact filters; valuation growth against EBITDA growth; performance by entry multiple and entry leverage band; decision 0014. Exits: Analytics, Realizations lists what was realized with its holding period and returns, and the parts sold of what is still held with what each had cost, brought and made, decision 0041 D27; the return on each part over time and exits by route or buyer pending) |
 | I7 | Excel add-in with live approved data | M21 | N |
 | I8 | Read API and daily feed to the enterprise data warehouse | M21 | N |
 | I9 | Legal terms and allocation tracker (replaces the legal tracker updates) | M22 | P (legal terms captured in draft on the closing with a type from the taxonomy and a source document, confirmed once; allocations tie out against the closing commitment; AI-assisted extraction of terms is out of the prototype) |

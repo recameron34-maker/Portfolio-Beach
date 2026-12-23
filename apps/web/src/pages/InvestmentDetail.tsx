@@ -24,6 +24,7 @@ import { creditStatusTone, isFundPosition } from '../lib/labels.js';
 import { humanizeState, valuationTone } from '../lib/states.js';
 import { PositionGaps } from './book/PositionGaps.js';
 import { AsStatedCard } from './deal/AsStatedCard.js';
+import { PartsSoldCard } from './deal/PartsSoldCard.js';
 import { CashFlowTable } from './deal/CashFlowTable.js';
 import { useDealDetail } from './deal/data.js';
 import { heldAs } from './securities/words.js';
@@ -200,6 +201,7 @@ export function InvestmentDetailPage(): ReactNode {
         </Card>
       )}
       <AsStatedCard statements={d.statements} />
+      <PartsSoldCard detail={d} />
       <Card>
         <SectionHeader aside={d.valuations.length > 8 ? 'latest 8' : undefined}>
           Valuations

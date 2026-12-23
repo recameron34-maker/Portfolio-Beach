@@ -3,10 +3,13 @@ import type { InvestmentDetail } from '@pb/contracts';
 import { isFundPosition } from '../../lib/labels.js';
 import { ofInvestment } from './of-investment.js';
 import { EditRecordButton, RecordButton } from './RecordButton.js';
+import { SaleButton } from './SalePanel.js';
 
 /**
  * What an investment's page offers to those who keep its records (decision 0041): its record to
- * change, and a value, a cash flow or a quarter to add, for this investment without being asked.
+ * change, a value, a cash flow or a quarter to add, for this investment without being asked, and
+ * its sale. A commitment to a fund has no sale of its own here: what the fund sells comes back as
+ * its distributions.
  */
 export function InvestmentActions({
   detail: d,
@@ -44,6 +47,7 @@ export function InvestmentActions({
           onSaid={onSaid}
         />
       )}
+      {isFund ? null : <SaleButton detail={d} onSaid={onSaid} />}
     </>
   );
 }

@@ -127,6 +127,24 @@ describe('what an audit event says of a change', () => {
     ]);
   });
 
+  it('says what a schedule stated of a part that was sold, and leaves out what paid for it', () => {
+    expect(
+      changeLines({
+        entity: 'mon.position_statement',
+        changes: [
+          { field: 'cost', before: '5000000.00', after: '6000000.00' },
+          { field: 'shareSold', before: '0.50000000', after: '0.4' },
+          { field: 'costSold', before: '5000000.00', after: '4000000.00' },
+          { field: 'saleFlowId', before: '10000000-0000-4000-8000-000000000031', after: null },
+        ],
+      }),
+    ).toEqual([
+      'Cost: $6,000,000, was $5,000,000',
+      'Part sold: 40.0%, was 50.0%',
+      'Cost of the part sold: $4,000,000, was $5,000,000',
+    ]);
+  });
+
   it('says what a vehicle had planned for the year', () => {
     expect(
       changeLines({

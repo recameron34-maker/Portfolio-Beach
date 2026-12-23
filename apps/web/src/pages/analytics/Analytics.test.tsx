@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { InvestmentSummary } from '@pb/contracts';
+import type { InvestmentSummary, PartsSoldView } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import {
   analyticsFixture,
@@ -18,6 +18,7 @@ import {
   performanceFixture,
   reasonsIn,
 } from '../../test/fixtures.js';
+import { sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import {
   ClientAnalyticsTab,
@@ -34,6 +35,7 @@ vi.mock('@tanstack/react-router', async () =>
 const ANALYTICS = '/api/v1/analytics/summary';
 const CREDIT = '/api/v1/investments?limit=100&dealType=deal_type.private_credit';
 const REALIZED = '/api/v1/investments?limit=100&active=false';
+const PARTS = '/api/v1/analytics/parts-sold';
 
 const creditInvestment = () =>
   investmentFixture({
@@ -785,6 +787,120 @@ describe('analytics tabs', () => {
     expect(row).toHaveTextContent('Sep 1, 2018');
     expect(row).toHaveTextContent('NM');
     expect(row).toHaveTextContent('0.99x');
+  });
+
+  it('realizations: the parts sold of what is still held, added up over those whose money is known', async () => {
+    const part: PartsSoldView['items'][number] = {
+      id: ID.inv4,
+      soldOn: '2025-06-16',
+      shareSold: '0.5',
+      costSold: '5000000',
+      costLeft: '5000000',
+      received: '7000000',
+      toCome: '1000000',
+      proceeds: '8000000',
+      gain: '3000000',
+      multiple: '1.6',
+      noMultiple: null,
+      investmentId: ID.inv1,
+      investmentNumber: 'INV-0003',
+      companyName: 'Trial Lagoon Holdings',
+      vehicleName: 'Beach Co-Invest I',
+      stillAtCost: '5000000',
+      nav: '9000000',
+    };
+    const unpaid = {
+      ...part,
+      id: '00000000-0000-4000-8000-000000000005',
+      investmentNumber: 'INV-0004',
+      soldOn: '2025-05-02',
+      received: null,
+      toCome: '0',
+      proceeds: null,
+      gain: null,
+      multiple: null,
+      noMultiple: 'no_proceeds' as const,
+      nav: null,
+    };
+    const together = {
+      count: 2,
+      withProceeds: 1,
+      costSold: '5000000',
+      received: '7000000',
+      toCome: '1000000',
+      proceeds: '8000000',
+      gain: '3000000',
+      multiple: '1.6',
+    };
+    const page = (parts: PartsSoldView) => ({
+      [ANALYTICS]: ok(analyticsFixture({ realizedInvestments: 0 })),
+      [REALIZED]: ok(investmentPageFixture([])),
+      [PARTS]: ok(parts),
+    });
+    const rows = (): (string | null)[][] =>
+      Array.from(screen.getByRole<HTMLTableElement>('table', { name: 'Parts sold' }).rows, (row) =>
+        Array.from(row.cells, (cell) => cell.textContent),
+      );
+    mockApi(page({ asOf: '2025-06-30', items: [part, unpaid], together }));
+    renderWithQuery(<RealizationsTab />);
+    // They are listed though nothing was sold as a whole yet.
+    expect(await screen.findByText('No realized positions')).toBeInTheDocument();
+    await screen.findByRole('table', { name: 'Parts sold' });
+    const [heads, first, second, total] = rows();
+    expect(heads?.slice(4)).toEqual([
+      'Part sold',
+      'Cost of the part',
+      'Received',
+      'Still to come',
+      'Gain',
+      'Multiple',
+      'Still at cost',
+      'NAV',
+    ]);
+    expect(first?.slice(3)).toEqual([
+      'Jun 16, 2025',
+      '50.0%',
+      '$5.0M',
+      '$7.0M',
+      '$1.0M',
+      '$3.0M',
+      '1.60x',
+      '$5.0M',
+      '$9.0M',
+    ]);
+    expect(second?.[11]).toBe('- No Locked valuation, or a payment is missing');
+    expect(total).toEqual([
+      'Together, the 1 of 2 whose money is on record',
+      '$5.0M',
+      '$7.0M',
+      '$1.0M',
+      '$3.0M',
+      '1.60x',
+      '',
+    ]);
+
+    // With none of them there is nothing to show, and nothing is said of it.
+    cleanup();
+    mockApi(
+      page({
+        asOf: '2025-06-30',
+        items: [],
+        together: {
+          count: 0,
+          withProceeds: 0,
+          costSold: '0',
+          received: '0',
+          toCome: '0',
+          proceeds: '0',
+          gain: '0',
+          multiple: null,
+        },
+      }),
+    );
+    renderWithQuery(<RealizationsTab />);
+    expect(await screen.findByText('No realized positions')).toBeInTheDocument();
+    await waitFor(() => expect(sentRequests().map(([path]) => path)).toContain(PARTS));
+    expect(screen.queryByText('Parts sold')).toBeNull();
   });
 
   it('realizations: degrades each half on its own when a read is not visible to the role', async () => {
