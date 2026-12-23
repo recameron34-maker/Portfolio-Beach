@@ -14,6 +14,7 @@ import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { FileNames } from './names.js';
+import { isOfPlans } from './plan-words.js';
 import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
 import { columnOf, readTable, tableNotes } from './read-table.js';
@@ -601,7 +602,13 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     else if (schedule && kind === 'company' && !template)
       recognizeDraft(draft, { ...contextOf(draft), schedule }, names);
     const table = tableOf(draft);
-    if (table === null || draft.recognition === null || draft.entry !== undefined) continue;
+    if (table === null || draft.recognition === null) continue;
+    if (draft.entry !== undefined) {
+      // Read as it was made, but for a column somebody added that says which case each row is.
+      if (kind !== null && isOfPlans(kind))
+        draft.recognition = withPlanned(table, draft.recognition);
+      continue;
+    }
     if (isLeftAsPlanned(draft)) continue;
     // A person who says what the rows are has the first group of several read, and is told of the rest.
     const byGroup =
