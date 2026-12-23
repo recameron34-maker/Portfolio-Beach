@@ -175,6 +175,8 @@ const book: readonly GivenRow[] = [
   ...position('MI-012', 'Trial Linden Labs', { facts: { sector: null } }),
   // A fund with everything, one whose date nobody gives, and two accounts of a client's own.
   { kind: 'fund', values: { fund: FUND_FOUR, sponsor: MANAGER, termEnd: '2033-01-15' } },
+  // The days to pay a call say nothing of what a fund charges: it is asked for its terms all the same.
+  { kind: 'fund', values: { fund: FUND_FIVE, sponsor: MANAGER, noticeDays: '10' } },
   {
     kind: 'commitment',
     values: {
@@ -593,6 +595,7 @@ describe('a book with one position of each gap', () => {
           'preferredReturn',
           'investmentPeriodEnd',
           'termEnd',
+          'noticeDays',
         ],
       },
     });
@@ -846,6 +849,7 @@ describe('the records it hands out', () => {
     preferredReturn: '0.08',
     investmentPeriodEnd: '2029-02-15',
     termEnd: '2034-02-15',
+    noticeDays: '10',
     securityClass: 'Common',
     securityType: 'security_type.common',
     sharesHeld: '1000000',

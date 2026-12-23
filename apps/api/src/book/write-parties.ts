@@ -54,6 +54,7 @@ const FUND: To<typeof schema.sponsorFund> = {
   preferredReturn: (v) => ({ preferredReturn: v }),
   investmentPeriodEnd: (v) => ({ investmentPeriodEnd: v }),
   termEnd: (v) => ({ termEnd: v }),
+  noticeDays: (v) => ({ noticeDays: year(v) }),
 };
 const COMPANY: To<typeof schema.portfolioCompany> = {
   company: (v) => named(v),

@@ -50,6 +50,7 @@ const FACTS: Readonly<Record<PartyKind, readonly string[]>> = {
     ...CHARGES,
     'investmentPeriodEnd',
     'termEnd',
+    'noticeDays',
   ],
   company: ['sector', 'geography', 'description', 'headOfficeCity', 'headOfficeCountry'],
   client: [],
@@ -116,7 +117,10 @@ function linkParty(plan: Plan, row: DraftRow, kind: PartyKind): void {
   const sponsor = kind === 'fund' ? plan.party(row, 'sponsor') : null;
   if (party === null) return;
   facts(plan, row, party, FACTS[kind]);
-  if (kind === 'fund') charges(plan, row);
+  if (kind === 'fund') {
+    charges(plan, row);
+    daysToPay(row);
+  }
   endsInOrder(plan, row, party);
   if (sponsor !== null) fundSponsor(plan, row, party, sponsor, row.recordId !== null);
   if (kind === 'company') {
@@ -183,6 +187,21 @@ function charges(plan: Plan, row: DraftRow): void {
       field,
     );
   }
+}
+
+/** The most business days an agreement can give for a call: about a year of them (migration 0104). */
+const MOST_NOTICE_DAYS = 250;
+
+/** A number of days no agreement gives is a figure of something else. */
+function daysToPay(row: DraftRow): void {
+  if (Number(row.values.noticeDays ?? '1') <= MOST_NOTICE_DAYS) return;
+  finding(
+    row,
+    'error',
+    'notice_days',
+    `${labelOf(row, 'noticeDays')} is ${row.values.noticeDays ?? ''}. Give the business days its agreement allows, from 1 to ${String(MOST_NOTICE_DAYS)}.`,
+    'noticeDays',
+  );
 }
 
 /** What ends, by the field that says when. */

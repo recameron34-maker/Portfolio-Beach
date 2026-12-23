@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NO_FUND_TERMS } from '@pb/contracts';
-import { chargesWords, endWords, fundEnds } from './terms.js';
+import { chargesWords, endWords, fundDays, fundEnds } from './terms.js';
 
 describe('endWords', () => {
   const term = (end: string, asOf: string): string => endWords('Term', end, asOf);
@@ -49,5 +49,17 @@ describe('the terms of a fund in words', () => {
       ),
     ).toEqual(['Investment period ended Dec 31, 2025', 'Term ends Jan 15, 2027, in 2 months']);
     expect(fundEnds(NO_FUND_TERMS, '2026-10-31')).toEqual([]);
+  });
+
+  it('gives the days to pay a call before what ends', () => {
+    const terms = { ...NO_FUND_TERMS, termEnd: '2031-03-31' };
+    expect(fundDays({ ...terms, noticeDays: 10 }, '2026-10-31')).toEqual([
+      '10 business days to pay a call',
+      'Term ends Mar 31, 2031',
+    ]);
+    expect(fundDays({ ...NO_FUND_TERMS, noticeDays: 1 }, '2026-10-31')).toEqual([
+      '1 business day to pay a call',
+    ]);
+    expect(fundDays(terms, '2026-10-31')).toEqual(['Term ends Mar 31, 2031']);
   });
 });

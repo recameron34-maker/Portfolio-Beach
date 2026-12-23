@@ -427,6 +427,10 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     preferredReturn: [
       'preferred return|pref|preferred return rate|preferred rate of return|hurdle|hurdle rate|preferred',
     ],
+    noticeDays: [
+      'days to pay a call|days to pay|notice days|call notice days|capital call notice days|call notice period|capital call notice period|drawdown notice period|notice period for calls|business days notice',
+      'notice period|call notice|capital call notice|drawdown notice|days notice',
+    ],
   },
   company: {
     company: [`name|${COMPANY}|legal name`, 'target name'],

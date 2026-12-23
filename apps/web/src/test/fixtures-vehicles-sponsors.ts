@@ -316,6 +316,7 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
           preferredReturn: '0.08',
           investmentPeriodEnd: '2020-03-31',
           termEnd: '2025-11-30',
+          noticeDays: 10,
         },
         aliases: ['KF I', 'Kelpwood I'],
         holdings: 3,

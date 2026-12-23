@@ -61,6 +61,7 @@ describe('the terms of a vehicle and of a fund', () => {
         preferredReturn: '0.08',
         investmentPeriodEnd: '2025-12-31',
         termEnd: '2030-12-31',
+        noticeDays: '10',
       }),
       {
         kind: 'commitment',
@@ -86,25 +87,26 @@ describe('the terms of a vehicle and of a fund', () => {
       investmentPeriodEnd: '2025-12-31',
       termEnd: '2030-12-31',
     };
-    expect(fund?.values).toMatchObject(terms);
+    expect(fund?.values).toMatchObject({ ...terms, noticeDays: '10' });
+    const shown = { ...terms, noticeDays: 10 };
 
     const vehiclePage = vehicleDetail.parse(await page(`vehicles/${vehicle?.id ?? ''}`));
     expect(vehiclePage).toMatchObject({
       investmentPeriodEnd: '2026-03-31',
       termEnd: '2031-03-31',
     });
-    expect(vehiclePage.fundCommitments.map((c) => c.terms)).toEqual([terms]);
+    expect(vehiclePage.fundCommitments.map((c) => c.terms)).toEqual([shown]);
     const [sponsor] = (await ops.records('sponsor')).items;
     const sponsorPage = sponsorDetail.parse(await page(`sponsors/${sponsor?.id ?? ''}`));
-    expect(sponsorPage.funds.map((f) => f.terms)).toEqual([terms]);
+    expect(sponsorPage.funds.map((f) => f.terms)).toEqual([shown]);
     const commitments = commitmentList.parse(await page('commitments'));
-    expect(commitments.items.map((c) => c.terms)).toEqual([terms]);
+    expect(commitments.items.map((c) => c.terms)).toEqual([shown]);
   });
 
   it('say the same again without changing anything', async () => {
     const reading = await ops.read([
       vehicleRow({ termEnd: '2031-03-31' }),
-      fundRow({ managementFee: '0.0175', carriedInterest: '0.2' }),
+      fundRow({ managementFee: '0.0175', carriedInterest: '0.2', noticeDays: '10' }),
     ]);
     expect(reading.rows.map((row) => row.effect)).toEqual(['unchanged', 'unchanged']);
   });
@@ -145,11 +147,21 @@ describe('the terms of a vehicle and of a fund', () => {
     const staged = await ops.enter({
       kind: 'fund',
       recordId: fund?.id ?? '',
-      values: { fund: FUND, sponsor: SPONSOR, managementFee: '0.015', carriedInterest: null },
+      values: {
+        fund: FUND,
+        sponsor: SPONSOR,
+        managementFee: '0.015',
+        carriedInterest: null,
+        noticeDays: null,
+      },
     });
     await ops.command(staged.id, { command: 'approve' });
     const [after] = (await ops.records('fund')).items;
-    expect(after?.values).toMatchObject({ managementFee: '0.015', carriedInterest: null });
+    expect(after?.values).toMatchObject({
+      managementFee: '0.015',
+      carriedInterest: null,
+      noticeDays: null,
+    });
   });
 });
 
@@ -208,6 +220,19 @@ describe('terms that cannot be right', () => {
       "A management fee of 20% is far above the usual. Check it against the fund's documents.",
     ]);
     expect(said(rows[2], 'warning')).toEqual([]);
+  });
+
+  it('refuses a number of days that no agreement gives', async () => {
+    const asked = async (noticeDays: string): Promise<string[]> =>
+      problemsOf((await ops.read([fundRow({ noticeDays })])).rows);
+    expect(await asked('251')).toEqual([
+      'Sheet 1 2: Days to pay a call is 251. Give the business days its agreement allows, from 1 to 250.',
+    ]);
+    for (const none of ['0', '2026'])
+      expect(await asked(none)).toEqual([
+        'Sheet 1 2: Days to pay a call: Write a whole number from 1 to 1000.',
+      ]);
+    expect(await asked('250')).toEqual([]);
   });
 
   it('points out a share a hundred times too small, as 0.015 is in a column of 2, 1.5 and 1.75', async () => {

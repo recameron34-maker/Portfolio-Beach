@@ -285,7 +285,7 @@ const TERMS: Partial<Record<BookNeed, Lacks>> = {
   fund_terms: [
     null,
     ['fund_terms'],
-    'fund: managementFee, carriedInterest, preferredReturn, investmentPeriodEnd, termEnd',
+    'fund: managementFee, carriedInterest, preferredReturn, investmentPeriodEnd, termEnd, noticeDays',
   ],
 };
 const NO_CASE: Partial<Record<BookNeed, Lacks>> = {
@@ -537,6 +537,7 @@ const USEFUL: Partial<Record<BookNeed, readonly BookValues[]>> = {
       preferredReturn: '0.08',
       investmentPeriodEnd: '2027-12-31',
       termEnd: '2032-12-31',
+      noticeDays: '10',
     },
   ],
   securities: [

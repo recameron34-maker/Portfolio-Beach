@@ -495,6 +495,7 @@ function baseCaseGap(p: PositionFacts, held: Held): Gap | null {
 /**
  * Each fund with a commitment that has none of its terms on record. One of them is enough: what
  * else a fund charges, or whether it has a preferred return at all, its documents may not say.
+ * The days it gives to pay a call are asked for with them, and say nothing of the rest.
  */
 function fundTerms(commitments: readonly LoadedCommitment[]): { of: number; gaps: Gap[] } {
   const funds = new Map<string, FundCommitmentRow[]>();
@@ -502,7 +503,7 @@ function fundTerms(commitments: readonly LoadedCommitment[]): { of: number; gaps
     funds.set(row.sponsorFundId, [...(funds.get(row.sponsorFundId) ?? []), row]);
   const gaps = [...funds].flatMap(([id, rows]): Gap[] => {
     const [{ terms, sponsorFundName: name }] = rows as [FundCommitmentRow];
-    if (Object.values(terms).some((term) => term !== null)) return [];
+    if (Object.values({ ...terms, noticeDays: null }).some((term) => term !== null)) return [];
     return [
       {
         about: {

@@ -39,6 +39,14 @@ export function fundEnds(
   ];
 }
 
+/** What a fund gives to pay a call, of what is on record, and when it stops investing and ends. */
+export const fundDays = (terms: FundTerms, asOf: string): string[] => [
+  ...(terms.noticeDays === null
+    ? []
+    : [`${plural(terms.noticeDays, 'business day')} to pay a call`]),
+  ...fundEnds(terms, asOf),
+];
+
 /** A share with every decimal it was given: a fee of 1.75% is not one of 1.8%. */
 const share = (value: string): string => `${D(value).mul('100').toFixed()}%`;
 

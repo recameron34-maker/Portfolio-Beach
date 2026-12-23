@@ -26,7 +26,7 @@ import {
 } from '../../components/ui.js';
 import { formatMoic, formatMoneyM, irrDisplay, labelOf, MISSING } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
-import { chargesWords, fundEnds } from '../../lib/terms.js';
+import { chargesWords, fundDays } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { EditRecordButton, RecordButton, RecordResult } from '../book/RecordButton.js';
@@ -289,17 +289,17 @@ function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
   );
 }
 
-/** What a fund charges, with when it stops investing and ends under it. */
+/** What a fund charges, with its days to pay a call and when it ends under it. */
 function TermsCell({ terms, asOf }: { terms: FundTerms; asOf: string }): ReactNode {
   const charges = chargesWords(terms);
-  const ends = fundEnds(terms, asOf);
-  if (charges === null && ends.length === 0) return <td className="is-missing">{MISSING}</td>;
+  const days = fundDays(terms, asOf);
+  if (charges === null && days.length === 0) return <td className="is-missing">{MISSING}</td>;
   return (
     <td className="pb-nowrap">
       {charges}
-      {ends.map((end) => (
-        <span key={end} className="pb-sponsors-sub">
-          {end}
+      {days.map((line) => (
+        <span key={line} className="pb-sponsors-sub">
+          {line}
         </span>
       ))}
     </td>

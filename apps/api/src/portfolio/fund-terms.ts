@@ -11,6 +11,7 @@ export const FUND_TERMS = {
   preferredReturn: f.preferredReturn,
   investmentPeriodEnd: f.investmentPeriodEnd,
   termEnd: f.termEnd,
+  noticeDays: f.noticeDays,
 } as const;
 
 const share = (value: string | null): string | null => (value === null ? null : D(value).toFixed());
@@ -22,4 +23,5 @@ export const fundTermsOf = (row: FundTerms): FundTerms => ({
   preferredReturn: share(row.preferredReturn),
   investmentPeriodEnd: row.investmentPeriodEnd,
   termEnd: row.termEnd,
+  noticeDays: row.noticeDays,
 });

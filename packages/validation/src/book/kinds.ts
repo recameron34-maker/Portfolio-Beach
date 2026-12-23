@@ -463,6 +463,13 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       },
       investmentPeriodEnd,
       termEnd,
+      {
+        key: 'noticeDays',
+        label: 'Days to pay a call',
+        type: 'count',
+        help: 'The business days its agreement gives from the notice of a call to its due date.',
+        added: true,
+      },
     ],
   },
   company: {

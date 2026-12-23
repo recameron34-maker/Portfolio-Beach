@@ -239,6 +239,7 @@ async function loadParties(
         vintage: year(vintage),
         ...facts,
         ...fundTermsOf(facts),
+        noticeDays: year(facts.noticeDays),
       },
       { sponsor },
     );

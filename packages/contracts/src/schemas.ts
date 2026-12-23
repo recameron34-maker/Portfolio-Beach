@@ -787,6 +787,8 @@ export const fundTerms = z.object({
   investmentPeriodEnd: isoDate.nullable(),
   /** The day it ends, without extensions. */
   termEnd: isoDate.nullable(),
+  /** The business days its agreement gives between the notice of a call and its due date. */
+  noticeDays: z.number().int().nullable(),
 });
 export type FundTerms = z.infer<typeof fundTerms>;
 /** A fund nobody has given the terms of. */
@@ -796,6 +798,7 @@ export const NO_FUND_TERMS: FundTerms = {
   preferredReturn: null,
   investmentPeriodEnd: null,
   termEnd: null,
+  noticeDays: null,
 };
 
 export const fundCommitmentRow = z.object({

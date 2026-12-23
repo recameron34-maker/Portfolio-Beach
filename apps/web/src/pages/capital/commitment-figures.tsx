@@ -4,7 +4,7 @@ import { Badge, ReasonCell } from '../../components/ui.js';
 import { formatDate, formatMoic, formatMoneyM, irrDisplay } from '../../lib/format.js';
 import { irrFlagHint, noMarkTitle } from '../../lib/labels.js';
 import { statedValueBasis } from '../../lib/stated-words.js';
-import { chargesWords, fundEnds } from '../../lib/terms.js';
+import { chargesWords, fundDays } from '../../lib/terms.js';
 import {
   NO_COMMITMENT_DATE,
   noMoicReason,
@@ -29,10 +29,10 @@ export function CommitmentHeads(): ReactNode {
   ));
 }
 
-/** What a fund charges and when it stops investing and ends, under its name: nothing where none is on record. */
+/** What a fund charges, its days to pay a call and when it ends, under its name: nothing where none is on record. */
 export function FundTermsLines({ terms, asOf }: { terms: FundTerms; asOf: string }): ReactNode {
   const charges = chargesWords(terms);
-  const lines = [...(charges === null ? [] : [charges]), ...fundEnds(terms, asOf)];
+  const lines = [...(charges === null ? [] : [charges]), ...fundDays(terms, asOf)];
   return lines.map((line) => (
     <span key={line} className="pb-cell-sub">
       {line}

@@ -109,6 +109,7 @@ export const PARTY_RECORDS = {
       rowOf(row, (g) => ({
         ...g,
         ...fundTermsOf(g),
+        noticeDays: year(g.noticeDays),
         sponsor: namedSponsor(g.sponsor),
         vintage: year(g.vintage),
       })),

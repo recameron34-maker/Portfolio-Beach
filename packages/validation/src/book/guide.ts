@@ -43,6 +43,10 @@ export const FIELD_TEXTS: Readonly<Partial<Record<BookKind, FieldTexts>>> = {
     sizeTarget: ['The size it set out to raise.', '2500000000'],
     sizeHardCap: ['The most it may raise.', '3000000000'],
     sizeFinal: ['The size at its final close.', '2850000000'],
+    noticeDays: [
+      'The business days its agreement gives from the notice of a call to its due date.',
+      '10',
+    ],
     currency: ['The currency of the three sizes.', 'USD'],
   },
   company: {
