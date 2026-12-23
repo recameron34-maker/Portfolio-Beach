@@ -716,6 +716,12 @@ async function asReader(reader, office, code) {
   await main.getByText(TASK).first().waitFor();
   await go(reader, '/schedule?who=mine');
   await main.getByRole('button', { name: VISIT }).waitFor();
+  // A week with nothing of theirs on it leads on to it.
+  const earlier = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await go(reader, `/schedule?who=mine&week=${earlier}`);
+  await main.getByRole('button', { name: `Next for you: ${VISIT}` }).click();
+  await page.getByTestId('schedule-empty').waitFor({ state: 'detached' });
+  await main.getByRole('button', { name: VISIT }).waitFor();
   // One page more than the menu leads them to: a form, by its address.
   const addresses = [...(await menuOf(page)), '/pipeline/new'];
   const count = await everyPage(reader, addresses, async (address) => {

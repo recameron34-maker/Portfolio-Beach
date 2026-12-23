@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PERSON } from '../../test/fixtures-valuations.js';
+import { POSITION } from '../work/fixtures.js';
 import { calendarEntry } from './fixtures.js';
 import {
   firstOf,
@@ -8,6 +9,8 @@ import {
   lateWords,
   listedDays,
   longDay,
+  nearestTo,
+  nextWords,
   ofKinds,
   ofPerson,
   onEachDay,
@@ -91,6 +94,40 @@ describe('the days things stand on', () => {
       '2025-07-05',
       '2025-07-10',
     ]);
+  });
+});
+
+describe('what is nearest to days with nothing on them', () => {
+  const WEEK = { from: '2025-07-21', to: '2025-07-27' };
+  const before = (on: string, more: object = {}) => calendarEntry({ key: on, on, ...more });
+  it('is the first entry after them, and what of the twelve weeks before is still open', () => {
+    const old = before('2025-04-27');
+    const first = before('2025-04-28');
+    const long = before('2025-06-01', { until: '2025-07-20' });
+    const done = before('2025-07-01', { done: true });
+    const [next, later] = [before('2025-07-28'), before('2025-07-29')];
+    expect(nearestTo([old, first, long, done, next, later], WEEK)).toEqual({
+      next,
+      open: [first, long],
+    });
+    expect(nearestTo([old, done], WEEK)).toEqual({ next: null, open: [] });
+  });
+
+  it('is said with its record or whom it is for, and its day', () => {
+    expect(nextWords(calendarEntry({ on: '2025-07-05' }), [], null)).toBe(
+      `Capital call of $2.5M, ${POSITION.name}, Saturday, Jul 5, 2025`,
+    );
+    const away = calendarEntry({
+      kind: 'team',
+      what: 'away',
+      on: '2025-07-08',
+      about: null,
+      people: [PERSON.deal.id],
+    });
+    expect(nextWords(away, [PERSON.deal], null)).toBe(
+      `Away, ${PERSON.deal.name}, Tuesday, Jul 8, 2025`,
+    );
+    expect(nextWords(trip, [], null)).toBe('Visit in Trialville, Sunday, Jun 29, 2025');
   });
 });
 
