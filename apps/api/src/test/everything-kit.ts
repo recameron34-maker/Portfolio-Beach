@@ -1,6 +1,8 @@
 import { expect } from 'vitest';
 import { everything } from '@pb/contracts';
 import type { Everything } from '@pb/contracts';
+import { aboutSheet, rowsSheet } from '@pb/report-engine';
+import { writeTableWorkbook } from '@pb/xlsx';
 import { RECORDS } from '../exports/everything.js';
 import type { Harness } from './harness.js';
 
@@ -36,3 +38,19 @@ export function rowsOf(file: Everything, name: string): SheetRow[] {
 /** The names of the sheets that are worked out, which stand before those of the records. */
 export const workedOutIn = (file: Everything): string[] =>
   file.sheets.slice(0, -RECORDS.length).map(({ name }) => name);
+
+/** The workbook as the page writes it (apps/web/src/lib/everything-file.ts). */
+export const workbookOf = ({ made, sheets }: Everything): Uint8Array =>
+  writeTableWorkbook({
+    sheets: [
+      aboutSheet({ title: 'Everything', what: 'A test.', rows: 0, made }),
+      ...sheets.map(({ name, columns, lines }) =>
+        rowsSheet(name, {
+          columns: columns.map((column) => [column.name, column.kind]),
+          lines: lines.map((line) =>
+            columns.map(({ kind }, i) => ({ kind, value: line[i] ?? null })),
+          ),
+        }),
+      ),
+    ],
+  });

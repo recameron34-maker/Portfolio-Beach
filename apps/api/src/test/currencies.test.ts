@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import {
   analyticsSummary,
   auditPage,
+  bookReading,
   clientList,
   commitmentList,
   investmentDetail,
@@ -35,6 +36,7 @@ import type {
 } from '@pb/contracts';
 import { WEEKLY_COLUMNS } from '@pb/validation';
 import { isNamed, KEEPS_AMOUNTS } from '../audit/records.js';
+import { bookFileReader } from '../book/file-reader.js';
 import { valuationLockHash } from '../common/lock.js';
 import { bookAs, problemsOf, rowsReader, takeAndApprove } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
@@ -57,7 +59,7 @@ import {
   rate,
   recordsInAnotherCurrency,
 } from './currency-book.js';
-import { rowsOf, takeEverything, workedOutIn } from './everything-kit.js';
+import { rowsOf, takeEverything, workbookOf, workedOutIn } from './everything-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -75,7 +77,14 @@ let h: Harness;
 let ops: BookAs;
 
 beforeAll(async () => {
-  h = await startHarness({ emptyBook: true, bookReader: rowsReader });
+  h = await startHarness({
+    emptyBook: true,
+    // The book is handed in as rows; a workbook is read as the app reads it.
+    bookReader: {
+      read: (file) =>
+        (file.bytes[0] === 'P'.charCodeAt(0) ? bookFileReader : rowsReader).read(file),
+    },
+  });
   ops = bookAs(h, 'ops.one');
   await takeAndApprove(ops, currencyBook);
 });
@@ -774,6 +783,31 @@ describe('once the rates that were asked for are filled in and loaded', () => {
     const file = await takeEverything(h, 'ops.one', AS_OF);
     for (const sheet of workedOutIn(file))
       expect(rowsOf(file, sheet).flatMap((row) => row['Not converted because'] ?? [])).toEqual([]);
+  });
+
+  it('reads that file back as the book it was made of, each record in its own currency', async () => {
+    const { rows } = bookReading.parse(
+      (
+        await ops
+          .post('readings', {
+            fileName: 'portfolio-beach-data.xlsx',
+            contentBase64: Buffer.from(
+              workbookOf(await takeEverything(h, 'ops.one', AS_OF)),
+            ).toString('base64'),
+          })
+          .expect(200)
+      ).body,
+    );
+    // Nothing is added a second time, nothing is taken for US dollars, and nothing is asked.
+    expect(
+      rows
+        .filter(({ effect, findings }) => effect !== 'unchanged' || findings.length > 0)
+        .map(({ kind, effect, values, findings }) => ({ kind, effect, values, findings })),
+    ).toEqual([]);
+    expect(rows.filter(({ kind }) => kind === 'exchange_rate')).toHaveLength(8);
+    expect(
+      rows.flatMap(({ kind, values }) => (kind === 'cash_flow' ? [values.currency] : [])).sort(),
+    ).toEqual(['EUR', 'EUR', 'EUR', 'GBP', 'USD']);
   });
 
   it('gives a value on the board in the currency of its position, and locks it with its currency', async () => {

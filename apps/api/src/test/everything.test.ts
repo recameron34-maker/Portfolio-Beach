@@ -14,11 +14,10 @@ import {
   vehicleDetail,
 } from '@pb/contracts';
 import type { BookKind, Everything, PooledMetrics } from '@pb/contracts';
-import { aboutSheet, rowsSheet } from '@pb/report-engine';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
-import { sheetNameProblem, writeTableWorkbook } from '@pb/xlsx';
+import { sheetNameProblem } from '@pb/xlsx';
 import { EVERYTHING_VERSION, RECORDS, SHEETS } from '../exports/everything.js';
-import { rowsOf, takeEverything } from './everything-kit.js';
+import { rowsOf, takeEverything, workbookOf } from './everything-kit.js';
 import type { SheetRow } from './everything-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
@@ -318,22 +317,6 @@ describe('what stands in the data workbook', () => {
 });
 
 describe('the data workbook as a file to take in', () => {
-  /** As the page writes it (apps/web/src/lib/everything-file.ts). */
-  const workbookOf = ({ made, sheets }: Everything): Uint8Array =>
-    writeTableWorkbook({
-      sheets: [
-        aboutSheet({ title: 'Everything', what: 'A test.', rows: 0, made }),
-        ...sheets.map(({ name, columns, lines }) =>
-          rowsSheet(name, {
-            columns: columns.map((column) => [column.name, column.kind]),
-            lines: lines.map((line) =>
-              columns.map(({ kind }, i) => ({ kind, value: line[i] ?? null })),
-            ),
-          }),
-        ),
-      ],
-    });
-
   it('gives back every record as it is, and nothing that is worked out unless somebody says what it is', async () => {
     const file = await fileOf('ops.one');
     const { sheets, rows } = bookReading.parse(
