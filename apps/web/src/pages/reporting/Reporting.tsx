@@ -230,7 +230,11 @@ function StaleValuations({ report }: { report: ShownReport }): ReactNode {
       >
         Stale valuations
       </SectionHeader>
-      {items.length === 0 ? (
+      {report.summary.activeInvestments === 0 ? (
+        <p className="pb-meta" data-testid="stale-none">
+          No active position is on record.
+        </p>
+      ) : items.length === 0 ? (
         <p className="pb-chips">
           <Badge tone="good">All current</Badge>
           <span className="pb-meta">

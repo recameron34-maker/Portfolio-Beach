@@ -183,6 +183,22 @@ describe('weekly report page', () => {
     expect(screen.queryByTestId('commentary-source')).toBeNull();
   });
 
+  it('does not call the values of an empty portfolio current', async () => {
+    const full = weeklyReportFixture();
+    mockApi({
+      '/api/v1/reports/weekly': {
+        body: weeklyReportFixture({
+          summary: { ...full.summary, activeInvestments: 0 },
+          staleValuations: [],
+        }),
+      },
+    });
+    render(withQueries(<WeeklyReportPage />));
+    expect(await screen.findByTestId('stale-none')).toHaveTextContent('No active position');
+    expect(screen.queryByText('All current')).toBeNull();
+    expect(screen.queryByText(/Every active position/)).toBeNull();
+  });
+
   it('says how far past due an open notice is, under its date, until the money moves', async () => {
     mockApi({
       '/api/v1/reports/weekly': {

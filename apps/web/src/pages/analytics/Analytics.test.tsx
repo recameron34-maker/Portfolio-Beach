@@ -461,6 +461,13 @@ describe('analytics tabs', () => {
     expect(screen.queryByTestId('largest-left-out')).toBeNull();
   });
 
+  it('performance: says nothing of a top none of an empty portfolio', async () => {
+    mockApi({ [ANALYTICS]: ok(analyticsFixture({ topPositions: [] })) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    expect(await screen.findByText('No active positions')).toBeVisible();
+    expect(screen.queryByText(/^Top 0/)).toBeNull();
+  });
+
   it('performance: on a phone the largest positions hold the company, with its number under it', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(max-width: 760px)',
