@@ -6,6 +6,7 @@ import {
   CO_INVEST,
   FUND_THREE,
   bookAs,
+  effectsOf,
   eventsOf,
   rowsReader,
   smallBook,
@@ -19,6 +20,7 @@ import {
   outcomeInList,
   takeBackAs,
   takeItBack,
+  trailOf,
   wholeBook,
 } from './take-back-kit.js';
 import type { TakeBackAs } from './take-back-kit.js';
@@ -37,6 +39,8 @@ let head: TakeBackAs;
 
 const INSIDER = 'ops.inside';
 const INSIDER_ID = randomUUID();
+const HEAD_INSIDE = 'head.inside';
+const HEAD_INSIDE_ID = randomUUID();
 
 beforeAll(async () => {
   h = await startHarness({
@@ -49,6 +53,14 @@ beforeAll(async () => {
         displayName: 'Test inside',
         email: 'inside@portfolio-beach.example',
         roles: ['operations' as const, 'deal_team' as const],
+        clientIds: [],
+      },
+      {
+        id: HEAD_INSIDE_ID,
+        externalId: HEAD_INSIDE,
+        displayName: 'Test head inside',
+        email: 'head.inside@portfolio-beach.example',
+        roles: ['approver' as const, 'deal_team' as const],
         clientIds: [],
       },
     ],
@@ -76,10 +88,8 @@ const paid = (values: BookValues): GivenRow => ({
 const company = (values: BookValues): GivenRow => ({ kind: 'company', values });
 const quarter = (values: BookValues): GivenRow => ({ kind: 'quarter', values });
 
-const refusal = async (
-  test: ReturnType<TakeBackAs['send']>,
-  status: number,
-): Promise<string> => problemDetails.parse((await test.expect(status)).body).detail ?? '';
+const refusal = async (test: ReturnType<TakeBackAs['send']>, status: number): Promise<string> =>
+  problemDetails.parse((await test.expect(status)).body).detail ?? '';
 /** What stays, in short: why, for which file, and how many of what. */
 const staysOf = ({ stays }: TakeBack): (string | null)[][] =>
   stays.map(({ because, fileId, rows }) => [
@@ -174,9 +184,7 @@ describe('a later file', () => {
       company({ company: 'Sample Alder Tools', headOfficeCity: 'Bergen' }),
     ]);
     const shown = await back.show(added.id);
-    expect(shown.leaves).toEqual([
-      { called: 'company', count: 1, titles: ['Sample Birch Tools'] },
-    ]);
+    expect(shown.leaves).toEqual([{ called: 'company', count: 1, titles: ['Sample Birch Tools'] }]);
     expect(staysOf(shown)).toEqual([['file', later.id, '1 company']]);
     expect(
       await refusal(
@@ -203,9 +211,63 @@ describe('a later file', () => {
     expect((await back.show(added.id)).stops).toBe(RESTED);
     await takeItBack(h, later.id);
     const [rest, first] = (await takeItBack(h, added.id)).earlier;
-    expect([rest?.result?.left, first?.restOnly]).toEqual([[{ called: 'company', count: 1 }], true]);
+    expect([rest?.result?.left, first?.restOnly]).toEqual([
+      [{ called: 'company', count: 1 }],
+      true,
+    ]);
     expect(differences(before, await wholeBook(h))).toEqual([]);
     expect((await ops.file(added.id)).takenBack).toMatchObject({ isPart: false });
+  });
+});
+
+describe('a file that waits', () => {
+  it('is compared once more when what it is about was taken back, and says what it would do now', async () => {
+    const added = await takeAndApprove(ops, [
+      company({ company: 'Sample Linden Tools' }),
+      {
+        kind: 'holding',
+        values: {
+          investmentNumber: 'SB-690',
+          company: 'Sample Linden Tools',
+          vehicle: CO_INVEST,
+          sponsor: 'Example Growth Partners',
+          dealType: 'deal_type.co_invest_equity',
+          asOf: '2025-03-31',
+          cost: '3000000.00',
+        },
+      },
+    ]);
+    const waiting = await ops.take([
+      company({ company: 'Sample Linden Tools', headOfficeCity: 'Bergen' }),
+      {
+        kind: 'cash_flow',
+        values: {
+          company: 'Sample Linden Tools',
+          vehicle: CO_INVEST,
+          date: '2025-02-28',
+          flowType: 'flow_type.contribution',
+          amount: '3000000.00',
+        },
+      },
+    ]);
+    expect(effectsOf(waiting.rows)).toEqual(['changed', 'new']);
+    // What only waits is not in the book, and holds on to nothing.
+    expect((await back.show(added.id)).stays).toEqual([]);
+    await takeItBack(h, added.id);
+
+    // Approving writes what was shown or nothing: a company of its own was not shown. The page has it
+    // then, and the next approval says what the payment is without.
+    const approve = async (): Promise<unknown> => {
+      const answer = await ops.post(`files/${waiting.id}/commands`, { command: 'approve' });
+      expect(answer.status).toBe(422);
+      return (answer.body as { detail: string }).detail;
+    };
+    expect(await approve()).toMatch(/^Row 2 .* the record has changed since the file was read/);
+    expect(effectsOf((await ops.file(waiting.id)).rows)[0]).toBe('new');
+    expect(await approve()).toMatch(/^Row 3 .*investment/);
+    expect((await ops.records('company', '?q=Linden')).items).toEqual([]);
+    expect((await ops.records('cash_flow', '?q=Linden')).items).toEqual([]);
+    await ops.command(waiting.id, { command: 'reject', reason: 'A test file' });
   });
 });
 
@@ -297,7 +359,8 @@ describe('who asks and who decides', () => {
 
   it('is not decided by whoever asked, nor by somebody who approves nothing', async () => {
     const { digest, open } = await back.show(fileId);
-    const [own, other] = open?.isOwn === true ? [back, INSIDER] : [takeBackAs(h, INSIDER), 'ops.one'];
+    const [own, other] =
+      open?.isOwn === true ? [back, INSIDER] : [takeBackAs(h, INSIDER), 'ops.one'];
     await own.send(fileId, say('approve', digest)).expect(403);
     await takeBackAs(h, other).send(fileId, say('approve', digest)).expect(403);
     await takeBackAs(h, 'audit.one').send(fileId, say('approve', digest)).expect(403);
@@ -366,7 +429,8 @@ describe('a wall', () => {
     const id = randomUUID();
     const { query } = h.runtime.db;
     await query('insert into core.wall (id, name) values ($1, $2)', [id, name]);
-    await query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [id, INSIDER_ID]);
+    for (const one of [INSIDER_ID, HEAD_INSIDE_ID])
+      await query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [id, one]);
     for (const one of ids)
       await query(
         'insert into core.walled_record (wall_id, entity, entity_id) values ($1, $2, $3)',
@@ -427,5 +491,44 @@ describe('a wall', () => {
     expect(outside.stops).toBe(RESTED);
     expect(JSON.stringify(outside)).not.toContain(hidden.id);
     expect(staysOf(await inside().show(file.id))).toEqual([['file', hidden.id, '1 company']]);
+  });
+
+  it('stands around what was taken back too: nobody outside is told what left, or why', async () => {
+    const file = await takeAndApprove(ops, [
+      holding('SB-704', 'Sample Marina Dental'),
+      holding('SB-705', 'Sample Marina Foods'),
+    ]);
+    await wall('Project Beacon', 'investment', [await idOf('SB-704')]);
+    const reason = 'Marina Dental was never ours';
+    await inside().ask(file.id, { reason });
+    // Who may not see all of it is not told what was written about it, and does not decide.
+    expect((await back.waiting()).map(({ fileId }) => fileId)).not.toContain(file.id);
+    expect(await head.show(file.id)).toMatchObject({ open: null, earlier: [], leaves: [] });
+    for (const command of ['approve', 'refuse'] as const)
+      expect(
+        await refusal(head.send(file.id, { command, reason: 'No', digest: 'any' }), 422),
+      ).toMatch(/not shown to you/);
+    await takeBackAs(h, HEAD_INSIDE).approve(file.id);
+
+    const outside = await ops.file(file.id);
+    expect(outside.takenBack).toMatchObject({ reason: null, isPart: false });
+    expect(JSON.stringify([outside, await back.show(file.id)])).not.toContain('Marina Dental');
+    expect((await bookAs(h, INSIDER).file(file.id)).takenBack?.reason).toBe(reason);
+
+    const left = (events: Awaited<ReturnType<typeof trailOf>>) =>
+      events.filter(({ entity }) => entity === 'core.investment').slice(0, 2);
+    const named = left(await trailOf(h, 'record.take_out', INSIDER));
+    expect(named.map(({ record }) => record?.name).sort()).toEqual([
+      'SB-704 Sample Marina Dental',
+      'SB-705 Sample Marina Foods',
+    ]);
+    expect(named.map((event) => event.reason)).toEqual([reason, reason]);
+    const seen = left(await trailOf(h, 'record.take_out', 'audit.one'));
+    expect(seen.map(({ record, reason: why }) => [record?.name ?? null, why])).toEqual(
+      expect.arrayContaining([
+        ['SB-705 Sample Marina Foods', reason],
+        [null, null],
+      ]),
+    );
   });
 });

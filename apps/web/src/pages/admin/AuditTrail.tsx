@@ -25,13 +25,17 @@ export function OpenedSwitch({ opened, setOpened }: Trail): ReactNode {
 function RecordCell({ event }: { event: AuditEventRow }): ReactNode {
   const { record, entityId } = event;
   if (record !== null) {
-    const address = recordAddress(event);
+    // What was taken out of the book has no page any more.
+    const address = record.takenOut === true ? null : recordAddress(event);
     return (
       <>
         {address === null ? record.name : <Link to={address}>{record.name}</Link>}
         {record.date === null ? null : (
           <span className="pb-cell-sub">{formatDate(record.date)}</span>
         )}
+        {record.takenOut === true ? (
+          <span className="pb-cell-sub">Not in the book any more</span>
+        ) : null}
       </>
     );
   }
@@ -83,7 +87,7 @@ export function AuditEvents({
                   )}
                 </td>
                 <td title={`${e.action}, request ${e.requestId ?? 'none'}`}>
-                  {whatWasDone(e.action)}
+                  {whatWasDone(e.action, e.entity)}
                   {changeLines(e).map((line) => (
                     <span key={line} className="pb-cell-sub">
                       {line}

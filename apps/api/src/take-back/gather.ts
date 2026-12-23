@@ -94,11 +94,7 @@ const imageOf = (alias: string): SQL =>
   sql`jsonb_strip_nulls(to_jsonb(${named(alias)}) - array['search_text', 'text_excerpt', 'classifier_evidence'])`;
 
 /** Rows of one table that are in the book, by their ids. */
-export async function rowsOf(
-  tx: Tx,
-  table: OutTableName,
-  ids: readonly string[],
-): Promise<Row[]> {
+export async function rowsOf(tx: Tx, table: OutTableName, ids: readonly string[]): Promise<Row[]> {
   if (ids.length === 0) return [];
   const found = await tx.execute<{ id: string; image: Image }>(sql`
     select t.id::text as id, ${imageOf('t')} as image from ${named(table)} t

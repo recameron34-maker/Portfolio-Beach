@@ -71,7 +71,9 @@ export async function namesOf(tx: Tx, ids: ReadonlySet<string>): Promise<NamesBy
       left join core.client l on l.id = k.client_id
       left join core.vehicle v on v.id = k.vehicle_id
      where k.id in (select id from asked)`);
-  return new Map(found.rows.flatMap(({ id, name }) => (name === null ? [] : [[id, name] as const])));
+  return new Map(
+    found.rows.flatMap(({ id, name }) => (name === null ? [] : [[id, name] as const])),
+  );
 }
 
 const DAYS = [
@@ -99,7 +101,11 @@ export function titleOfRow(row: Row, names: NamesById): string | null {
       ? [nameOf('client_id'), nameOf('vehicle_id')].filter(Boolean).join(' in ')
       : company !== undefined && fund !== undefined
         ? `${company} held by ${fund}`
-        : (company ?? fund ?? nameOf('vehicle_id') ?? nameOf('sponsor_id') ?? nameOf('opportunity_id')));
+        : (company ??
+          fund ??
+          nameOf('vehicle_id') ??
+          nameOf('sponsor_id') ??
+          nameOf('opportunity_id')));
   const day = DAYS.flatMap((column) => textIn(row, column) ?? [])[0];
   const { year } = row.image;
   const when = day === undefined ? (typeof year === 'number' ? String(year) : null) : fmtDate(day);

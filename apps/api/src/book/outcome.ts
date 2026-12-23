@@ -4,6 +4,7 @@ import { takeBackResult } from '@pb/contracts';
 import type { BookFile, BookRow } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { filesHeldBack } from '../intake/stage.js';
 import type { Text } from './model.js';
 import type { StagedBookRow } from './staged.js';
 
@@ -40,7 +41,7 @@ async function takenBackOf(tx: Tx, fileId: string): Promise<BookFile['takenBack'
   return {
     at: last.at.toISOString(),
     by: last.by,
-    reason: last.reason,
+    reason: (await filesHeldBack(tx, [fileId])).has(fileId) ? null : last.reason,
     isPart: takeBackResult.parse(last.result).stayed.length > 0,
   };
 }

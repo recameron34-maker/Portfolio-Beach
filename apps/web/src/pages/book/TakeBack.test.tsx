@@ -156,8 +156,9 @@ describe('Taking a file back', () => {
     ).toBeVisible();
     expect(commands()).toEqual([{ command: 'refuse', reason: 'It is the right one' }]);
     await press('Take this file back');
-    expect((await within(section()).findByRole('list', { name: 'Asked for before' })).textContent)
-      .toContain('Refused on Dec 21, 2026 by Head One: "It is the right one"');
+    expect(
+      (await within(section()).findByRole('list', { name: 'Asked for before' })).textContent,
+    ).toContain('Refused on Dec 21, 2026 by Head One: "It is the right one"');
   });
 
   it('is withdrawn by whoever asked for it', async () => {
@@ -282,7 +283,9 @@ describe('A file that was added again', () => {
   it('says that a newer reading took its place, and leads to it', async () => {
     await like({
       setAside: { at: '2026-12-21T09:45:00.000Z', by: 'Operations One', replacedBy: NEWER },
-      sameAs: [{ id: NEWER, fileName: 'Holdings schedule.xlsx', receivedAt: '2026-12-21T09:45:00.000Z' }],
+      sameAs: [
+        { id: NEWER, fileName: 'Holdings schedule.xlsx', receivedAt: '2026-12-21T09:45:00.000Z' },
+      ],
     });
     expect(screen.getByTestId('set-aside')).toHaveTextContent(
       'This file was set aside on Dec 21, 2026: Operations One added it again, and that reading took its place. Open the newer one',
@@ -317,7 +320,9 @@ describe('A file that was added again', () => {
       body: { ...file, rows: [row, ...others] },
     }));
     await open(file);
-    await userEvent.click(within(screen.getByTestId('rows')).getByRole('button', { name: first.title }));
+    await userEvent.click(
+      within(screen.getByTestId('rows')).getByRole('button', { name: first.title }),
+    );
     expect(await screen.findByTestId('row-became')).toHaveTextContent(
       'Turned down on Dec 21, 2026 by Head One: A copy of the first.',
     );
@@ -325,14 +330,22 @@ describe('A file that was added again', () => {
 });
 
 describe('A record added by hand', () => {
-  const vehicle = { vehicle: 'Sample Beach Co-Invest IX', vehicleType: 'vehicle_type.co_invest_fund' };
+  const vehicle = {
+    vehicle: 'Sample Beach Co-Invest IX',
+    vehicleType: 'vehicle_type.co_invest_fund',
+  };
 
   async function openPanel(kind: BookKind, name: string, mayClose = true): Promise<HTMLElement> {
     const record = api.records(kind).find(({ title }) => title === name);
     if (record === undefined) throw new Error(`no ${kind} named ${name}`);
     vi.spyOn(window, 'confirm').mockReturnValue(mayClose);
     renderWithQuery(
-      <RecordPanel kind={kind} record={record} onSaid={() => undefined} onClosed={() => undefined} />,
+      <RecordPanel
+        kind={kind}
+        record={record}
+        onSaid={() => undefined}
+        onClosed={() => undefined}
+      />,
     );
     return screen.findByTestId('origins');
   }
@@ -340,8 +353,14 @@ describe('A record added by hand', () => {
   it('says where it came from, and leads to where it is taken back', async () => {
     const form = entered('vehicle', vehicle);
     const origins = await openPanel('vehicle', vehicle.vehicle);
-    expect(within(origins).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      expect.stringMatching(/^Added in the Vehicle form, Dec 21, 2026 by Operations OneTake it back$/),
+    expect(
+      within(origins)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      expect.stringMatching(
+        /^Added in the Vehicle form, Dec 21, 2026 by Operations OneTake it back$/,
+      ),
     ]);
     expect(within(origins).getByRole('link', { name: 'Take it back' })).toHaveAttribute(
       'href',
@@ -358,10 +377,9 @@ describe('A record added by hand', () => {
     const origins = await openPanel('holding', known.title);
     const [change, load] = within(origins).getAllByRole('listitem');
     expect(change).toHaveTextContent(/^Changed in the Investment form, .*Take back this change$/);
-    expect(within(change ?? origins).getByRole('link', { name: 'Take back this change' })).toHaveAttribute(
-      'href',
-      `/data/files/${form.id}?takeBack=true`,
-    );
+    expect(
+      within(change ?? origins).getByRole('link', { name: 'Take back this change' }),
+    ).toHaveAttribute('href', `/data/files/${form.id}?takeBack=true`);
     expect(load).toHaveTextContent(
       new RegExp(`^Added with ${file.fileName}, a file of 42 rows, .*Take the file back$`),
     );

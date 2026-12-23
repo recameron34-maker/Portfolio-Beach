@@ -1,13 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bookFile, documentAddResult, problemDetails } from '@pb/contracts';
-import type {
-  BookChoices,
-  BookFile,
-  BookKind,
-  BookSheetChoice,
-  BookValues,
-} from '@pb/contracts';
+import type { BookChoices, BookFile, BookKind, BookSheetChoice, BookValues } from '@pb/contracts';
 import { writePdf } from '@pb/pdf';
 import { bookFileReader } from '../book/file-reader.js';
 import type { BookFileReader } from '../book/reader.js';
@@ -27,13 +21,7 @@ import {
 import type { BookAs, GivenRow } from './book-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
-import {
-  differences,
-  outcomeInList,
-  takeBackAs,
-  takeItBack,
-  wholeBook,
-} from './take-back-kit.js';
+import { differences, outcomeInList, takeBackAs, takeItBack, wholeBook } from './take-back-kit.js';
 import type { TakeBackAs } from './take-back-kit.js';
 
 /*
@@ -103,26 +91,29 @@ describe('a record added by hand', () => {
     ],
   ];
 
-  it.each(FORMS)('a %s is taken back from its own page, with all it brought', async (kind, values) => {
-    const before = await wholeBook(h);
-    const entered = await ops.enter({ kind, values });
-    const id = entered.rows[0]?.recordId ?? '';
-    // The page of the record knows the form it came from.
-    const { items } = await back.origins(kind, id);
-    expect(items).toEqual([
-      expect.objectContaining({ fileId: entered.id, source: 'entry', added: true, rows: 1 }),
-    ]);
-    const shown = await back.show(entered.id);
-    expect(shown).toMatchObject({ source: 'entry', stays: [], stops: null });
-    expect(shown.leaves.length).toBeGreaterThan(0);
-    await takeItBack(h, entered.id);
-    expect(differences(before, await wholeBook(h))).toEqual([]);
-    expect((await back.origins(kind, id)).items).toEqual([]);
-    // The same form filled in again is a new record.
-    const again = await ops.enter({ kind, values });
-    expect(again.rows[0]?.effect).toBe('new');
-    await takeItBack(h, again.id);
-  });
+  it.each(FORMS)(
+    'a %s is taken back from its own page, with all it brought',
+    async (kind, values) => {
+      const before = await wholeBook(h);
+      const entered = await ops.enter({ kind, values });
+      const id = entered.rows[0]?.recordId ?? '';
+      // The page of the record knows the form it came from.
+      const { items } = await back.origins(kind, id);
+      expect(items).toEqual([
+        expect.objectContaining({ fileId: entered.id, source: 'entry', added: true, rows: 1 }),
+      ]);
+      const shown = await back.show(entered.id);
+      expect(shown).toMatchObject({ source: 'entry', stays: [], stops: null });
+      expect(shown.leaves.length).toBeGreaterThan(0);
+      await takeItBack(h, entered.id);
+      expect(differences(before, await wholeBook(h))).toEqual([]);
+      expect((await back.origins(kind, id)).items).toEqual([]);
+      // The same form filled in again is a new record.
+      const again = await ops.enter({ kind, values });
+      expect(again.rows[0]?.effect).toBe('new');
+      await takeItBack(h, again.id);
+    },
+  );
 
   it('stays while something rests on it, and says what', async () => {
     const vehicle = await ops.enter({
@@ -163,9 +154,9 @@ describe('a record added by hand', () => {
       recordId: found?.id,
       values: { company: 'Trial Cedar Homes', headOfficeCity: 'Oslo' },
     });
-    expect((await back.origins('company', found?.id ?? '')).items.map(({ added }) => added)).toEqual(
-      [false, true],
-    );
+    expect(
+      (await back.origins('company', found?.id ?? '')).items.map(({ added }) => added),
+    ).toEqual([false, true]);
     const shown = await back.show(changed.id);
     expect(shown.goesBack[0]).toMatchObject({
       title: 'Company: Trial Cedar Homes',
@@ -246,7 +237,9 @@ describe('the same file added again', () => {
     expect(copy.sameAs).toEqual([
       { id: first.id, fileName: 'holdings.xlsx', receivedAt: first.receivedAt },
     ]);
-    expect((await ops.file(first.id)).sameAs?.map(({ fileName }) => fileName)).toEqual(['copy.xlsx']);
+    expect((await ops.file(first.id)).sameAs?.map(({ fileName }) => fileName)).toEqual([
+      'copy.xlsx',
+    ]);
     await ops.command(copy.id, { command: 'reject', reason: 'A copy' });
     await takeItBack(h, first.id);
   });
@@ -335,7 +328,8 @@ describe('a paper', () => {
   const contentBase64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
   const take = async (fileName: string, bytes: Uint8Array): Promise<BookFile> =>
     bookFile.parse(
-      (await post('book/files', { fileName, contentBase64: contentBase64(bytes) }).expect(201)).body,
+      (await post('book/files', { fileName, contentBase64: contentBase64(bytes) }).expect(201))
+        .body,
     );
 
   it('leaves the documents with the statement read from it, and is kept again when it comes back', async () => {

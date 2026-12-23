@@ -97,7 +97,11 @@ export const takeBack = z.object({
   digest: z.string(),
   /** Why there is nothing to ask for, in one sentence. Null when it can be asked for. */
   stops: z.string().nullable(),
-  /** The request that waits for a decision; what it would do has changed since when `changed`. */
+  /**
+   * The request that waits for a decision; what it would do has changed since when `changed`. Of a
+   * file with rows that are not shown to the reader only their own requests are given: what was
+   * written about it may be about those rows.
+   */
   open: takeBackRequest.extend({ changed: z.boolean() }).nullable(),
   /** The ones that were decided, the newest first. */
   earlier: z.array(takeBackRequest),
@@ -118,7 +122,10 @@ export const takeBackCommandBody = z
   .strict();
 export type TakeBackCommandBody = z.infer<typeof takeBackCommandBody>;
 
-/** What was asked to be taken back and waits for a decision, the oldest first. */
+/**
+ * What was asked to be taken back and waits for a decision, the oldest first: for a reader who may
+ * see all of the file, or who asked for it.
+ */
 export const takeBackWaiting = z.object({
   fileId: uuid,
   source: z.enum(['book', 'entry']),

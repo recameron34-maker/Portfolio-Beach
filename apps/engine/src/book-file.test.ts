@@ -59,6 +59,9 @@ async function contentOf(db: DbHandle): Promise<Map<string, string>> {
   return content;
 }
 
+/** Where a book keeps its records. */
+const SCHEMAS = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
+
 /**
  * What the tables of these schemas hold, by the columns they have in `db`: a later version may have
  * given them more. The lists are not among them, since a version may add a term to one, and neither
@@ -83,6 +86,48 @@ async function byColumnsOf(
       held.set(name, await book.query(`select ${list} from ${name} order by ${list}`));
     return held;
   };
+}
+
+/** The steps that gave older tables a column, and which: what is taken back is marked in them (0092). */
+const LATER = ['0092'];
+const THEIR_COLUMNS = ['taken_out_by', 'set_aside_at', 'set_aside_by', 'replaced_by_file_id'];
+
+interface Lent {
+  table: string;
+  column: string;
+  type: string;
+}
+
+/**
+ * A book with these rows as a version saved it that had none of the steps `without`, and none of
+ * the later ones either. The loader writes the columns of today, so the tables have those of the
+ * missing steps while it runs: `lent` names the ones of `without`.
+ */
+async function earlierBook(
+  without: readonly string[],
+  rows: Parameters<typeof loadSyntheticDataset>[1],
+  lent: readonly Lent[] = [],
+): Promise<DbHandle> {
+  const db = keep(await createDb({ kind: 'pglite' }));
+  await migrate(
+    db,
+    all.filter((m) => !without.includes(m.id) && !LATER.includes(m.id)),
+  );
+  const later = await keep(await fresh()).query<{ table: string; column: string; type: string }>(
+    `select format('%I.%I', table_schema, table_name) as "table", column_name as "column",
+            data_type as type
+       from information_schema.columns where column_name = any($1) order by 1, 2`,
+    [THEIR_COLUMNS],
+  );
+  const tables = new Set((await contentOf(db)).keys());
+  const columns = [...later.filter(({ table }) => tables.has(table)), ...lent];
+  expect(columns.length).toBeGreaterThan(20);
+  const each = (change: (of: Lent) => string): Promise<void> =>
+    db.exec(columns.map((of) => `alter table ${of.table} ${change(of)};`).join('\n'));
+  await each(({ column, type }) => `add column ${column} ${type}`);
+  await loadSyntheticDataset(db, rows);
+  await each(({ column }) => `drop column ${column}`);
+  return db;
 }
 
 const one = async <T extends object>(db: DbHandle, sql: string, params?: unknown[]): Promise<T> =>
@@ -316,12 +361,6 @@ describe('a saved book', () => {
   });
 
   it('opens one saved before the securities (0060 to 0062) with every row as it was, and their tables empty', async () => {
-    const securities = ['0060', '0061', '0062'];
-    const db = keep(await createDb({ kind: 'pglite' }));
-    await migrate(
-      db,
-      all.filter((m) => !securities.includes(m.id)),
-    );
     // The made-up book as it was then: no company with its classes.
     const {
       intakeFiles: _files,
@@ -329,18 +368,19 @@ describe('a saved book', () => {
       classListStatements: _statements,
       ...earlier
     } = generateDataset({ profile: 'small', seed: 42 });
-    await loadSyntheticDataset(db, earlier);
-    const before = await contentOf(db);
+    const db = await earlierBook(['0060', '0061', '0062'], earlier);
+    const heldBy = await byColumnsOf(db, SCHEMAS);
+    const before = await heldBy(db);
+    const tables = await contentOf(db);
     const opened = keep(await openBook(await writeBook(db), ready));
+    expect(await heldBy(opened)).toEqual(before);
     const after = await contentOf(opened);
 
-    // Their steps are on record, and the lists of a form have the words they need.
-    const added = ['core.taxonomy_term', 'ops.schema_migration', 'the sequences'];
-    for (const [table, rows] of before) {
-      if (!added.includes(table)) expect(after.get(table), table).toBe(rows);
-    }
-    const made = [...after.keys()].filter((table) => !before.has(table));
+    // With the table that a later step added, for what is taken back.
+    const made = [...after.keys()].filter((table) => !tables.has(table));
     expect(made).toEqual([
+      'core.book_correction',
+      'core.book_correction_history',
       'mon.capital_event',
       'mon.capital_event_history',
       'mon.capital_table',
@@ -361,6 +401,7 @@ describe('a saved book', () => {
       'mon.vehicle_interest_history',
     ]);
     for (const table of made) expect(after.get(table), table).toBe('');
+    // Their steps are on record, and the lists of a form have the words they need.
     const types = `select count(*)::int as n from core.taxonomy_term where domain = 'security_type'`;
     expect(await one(opened, types)).toEqual({ n: 9 });
     // And it is saved again as this version saves it.
@@ -368,19 +409,12 @@ describe('a saved book', () => {
   });
 
   it('opens one saved before the papers of a deal and the notes by hand (0064) with nothing of it changed', async () => {
-    const db = keep(await createDb({ kind: 'pglite' }));
-    await migrate(
-      db,
-      all.filter((m) => m.id !== '0064'),
-    );
-    // The loader writes the columns of today, so the two tables have them while it runs.
-    await db.exec(`alter table doc.document add column opportunity_id uuid;
-      alter table rel.interaction add column note text, add column opportunity_id uuid,
-        add column investment_id uuid;`);
-    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
-    await db.exec(`alter table doc.document drop column opportunity_id;
-      alter table rel.interaction drop column note, drop column opportunity_id,
-        drop column investment_id;`);
+    const db = await earlierBook(['0064'], generateDataset({ profile: 'small', seed: 42 }), [
+      { table: 'doc.document', column: 'opportunity_id', type: 'uuid' },
+      { table: 'rel.interaction', column: 'note', type: 'text' },
+      { table: 'rel.interaction', column: 'opportunity_id', type: 'uuid' },
+      { table: 'rel.interaction', column: 'investment_id', type: 'uuid' },
+    ]);
     // A paper of a position, one of a fund, and one about nothing on record.
     await db.exec(`insert into doc.document (source_system, source_item_id, file_name, folder, title,
         doc_type, investment_id, sponsor_fund_id, content_hash, size_bytes, received_at)
@@ -392,8 +426,7 @@ describe('a saved book', () => {
         from generate_series(1, 3) n;
       insert into doc.extraction_run (document_id, investment_id, schema_id, prompt_id, prompt_version)
       select id, investment_id, 'trial', 'trial', '1' from doc.document;`);
-    const schemas = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
-    const heldBy = await byColumnsOf(db, schemas);
+    const heldBy = await byColumnsOf(db, SCHEMAS);
     const before = await heldBy(db);
     // The two tables that change have rows to lose: documents, and what a mailbox gave.
     expect(before.get('doc.document')).toHaveLength(3);
@@ -416,13 +449,7 @@ describe('a saved book', () => {
 
   it('opens one with walls that was saved before they were asked once for a query (migration 0068)', async () => {
     const book = generateDataset({ profile: 'small', seed: 42 });
-    const db = keep(await createDb({ kind: 'pglite' }));
-    // Every other step, as a book has them that was saved by a version without this one.
-    await migrate(
-      db,
-      all.filter((m) => m.id !== '0068'),
-    );
-    await loadSyntheticDataset(db, book);
+    const db = await earlierBook(['0068'], book);
     const [wall] = book.walls;
     const kept = wall?.records.find((r) => r.entity === 'investment')?.entityId ?? '';
     /** What each of them reads of the position behind the wall, and of everything. */

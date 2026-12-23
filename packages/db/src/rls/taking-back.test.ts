@@ -104,12 +104,7 @@ describe('what was taken out of the book (migration 0092)', () => {
         await refused(name, /leaves the book only by a correction/, mark(APPROVED));
       // The settings alone give a person nothing.
       for (const name of ['deal_team', 'operations'] as const)
-        await refused(
-          name,
-          /leaves the book only by a correction/,
-          step(APPROVED),
-          mark(APPROVED),
-        );
+        await refused(name, /leaves the book only by a correction/, step(APPROVED), mark(APPROVED));
     });
 
     it('not one that only waits, and not one nobody asked for', async () => {
@@ -160,6 +155,28 @@ describe('what was taken out of the book (migration 0092)', () => {
         /what it was before, and nothing else/,
         step(APPROVED),
         `update mon.valuation set fair_value = 1 where id = '${ids.valuationLocked}'`,
+      );
+    });
+
+    it('each value from its own time, though the row never held the two together', async () => {
+      const set = (to: string): string =>
+        `update core.sponsor set ${to} where id = '${ids.sponsor}'`;
+      await handle.exec(`${set(`tier = 'sponsor_tier.core', description = null`)};
+        ${set(`tier = 'sponsor_tier.new'`)}; ${set(`description = 'Written later.'`)};
+        ${set(`description = 'Written last.', tier = 'sponsor_tier.core'`)}`);
+      const both = `tier = 'sponsor_tier.new', description = null`;
+      const never = await handle.query<{ n: number }>(
+        `select count(*)::int as n from core.sponsor_history where row_id = '${ids.sponsor}'
+          and row_image ->> 'tier' = 'sponsor_tier.new' and row_image ->> 'description' = 'Written last.'`,
+      );
+      expect(never[0]?.n).toBe(0);
+      await allowed('service', step(APPROVED), set(`tier = 'sponsor_tier.new'`));
+      await allowed('service', step(APPROVED), set(both));
+      await refused(
+        'service',
+        /what it was before, and nothing else/,
+        step(APPROVED),
+        set(`${both}, name = 'Another Sponsor'`),
       );
     });
 
@@ -219,6 +236,37 @@ describe('what was taken out of the book (migration 0092)', () => {
       }
     });
 
+    it('tells the audit trail what a record was called, as far as its reader could read it in the book', async () => {
+      const asked = `select set_config('app.what_left', 'on', true)`;
+      for (const [table, id] of [
+        ['core.investment', ids.investment1],
+        ['core.investment', ids.investmentWalled],
+        ['core.vehicle', ids.vehicle],
+        ['core.sponsor', ids.sponsor],
+        ['core.sponsor', ids.sponsorWalled],
+        ['core.client', ids.clientB],
+        ['mon.valuation', ids.valuationLocked],
+        ['rel.contact', ids.contactOpen],
+        ['deal.opportunity', ids.opportunityOpen],
+      ] as const) {
+        const row = `${table} where id = '${id}'`;
+        const inBook = await readAfter([], row);
+        const out = takeOut(table, `id = '${id}'`);
+        expect(await readAfter(out, row, ACTOR_NAMES, asked), table).toEqual(inBook);
+        if (id === ids.investmentWalled)
+          expect(inBook).toMatchObject({ deal_team: 0, auditor: 0, 'wall_member(deal_team)': 1 });
+      }
+      // What hangs on a record that left is read by whoever could read that record.
+      const values = `mon.valuation where investment_id = '${ids.investment1}'`;
+      const whole = [
+        ...takeOut('mon.valuation', `investment_id = '${ids.investment1}'`),
+        ...takeOut('core.investment', `id = '${ids.investment1}'`),
+      ];
+      expect(await readAfter(whole, values, ACTOR_NAMES, asked)).toEqual(
+        await readAfter([], values),
+      );
+    });
+
     it('reads the histories, the audit trail and every client only in that step', async () => {
       for (const table of [
         'core.sponsor_history',
@@ -252,11 +300,7 @@ describe('what was taken out of the book (migration 0092)', () => {
       ] as const;
       const before = await readAfter([], visible, readers);
       expect(
-        await readAfter(
-          takeOut('core.investment', `id = '${ids.investment1}'`),
-          visible,
-          readers,
-        ),
+        await readAfter(takeOut('core.investment', `id = '${ids.investment1}'`), visible, readers),
       ).toEqual(before);
       expect(before).toMatchObject({ operations: 1, viewer: 0 });
       expect(
@@ -277,7 +321,13 @@ describe('what was taken out of the book (migration 0092)', () => {
 
     it('answers a preparer about the positions that are in the book', async () => {
       const ir = as('investor_relations(A)');
-      const before = await positionAnswersAs(handle, ir, '2024-06-30', [ids.clientA], [0, 1, 2, 3, 4, 5]);
+      const before = await positionAnswersAs(
+        handle,
+        ir,
+        '2024-06-30',
+        [ids.clientA],
+        [0, 1, 2, 3, 4, 5],
+      );
       const read = await handle.query<{ n: number }>(
         `select count(*)::int as n from core.investment i where i.entry_date <= '2024-06-30' and i.vehicle_id in (select vehicle_id from core.lp_commitment where client_id = '${ids.clientA}')`,
       );
@@ -344,7 +394,9 @@ describe('what was taken out of the book (migration 0092)', () => {
       await handle.exec('rollback');
       for (const name of ACTOR_NAMES) {
         const own = ask(as(name).userId);
-        const may = ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'].includes(name);
+        const may = ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'].includes(
+          name,
+        );
         const statements = [
           `select set_config('app.roles', 'service', true)`,
           free,
@@ -354,7 +406,11 @@ describe('what was taken out of the book (migration 0092)', () => {
         if (may) await allowed(name, ...statements);
         else await refused(name, /row-level security/, ...statements);
       }
-      await refused('operations', /row-level security|starts as asked for/, ask(ids.users.dealTeam));
+      await refused(
+        'operations',
+        /row-level security|starts as asked for/,
+        ask(ids.users.dealTeam),
+      );
       await refused(
         'operations',
         /row-level security|starts as asked for/,

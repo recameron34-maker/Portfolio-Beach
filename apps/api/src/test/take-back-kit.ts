@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Test } from 'supertest';
-import { bookOrigins, takeBack, takeBacksWaiting } from '@pb/contracts';
+import { auditPage, bookOrigins, takeBack, takeBacksWaiting } from '@pb/contracts';
 import type {
+  AuditEventRow,
   BookKind,
   BookOrigins,
   TakeBack,
@@ -67,6 +68,16 @@ export async function outcomeInList(h: Harness, fileId: string): Promise<unknown
     .expect(200);
   const { items } = body as { items: { id: string; outcome?: unknown }[] };
   return items.find(({ id }) => id === fileId)?.outcome;
+}
+
+/** What the audit trail tells somebody, of one action. */
+export async function trailOf(h: Harness, action: string, who: string): Promise<AuditEventRow[]> {
+  const { body } = await h
+    .http()
+    .get(`/api/v1/audit/events?limit=200&action=${action}`)
+    .set('authorization', h.as(who))
+    .expect(200);
+  return auditPage.parse(body).items;
 }
 
 /** Asked for by one person and approved by another. */

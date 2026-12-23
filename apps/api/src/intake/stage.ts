@@ -382,6 +382,30 @@ export async function countsByFile(
 }
 
 /**
+ * The files of which some rows are not shown to the person who asks (SEC-5.3): what was said about
+ * such a file as a whole may be about those rows, and is not told to them.
+ */
+export async function filesHeldBack(
+  tx: Tx,
+  fileIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (fileIds.length === 0) return new Set();
+  const all = await countsByFile(tx, fileIds);
+  const read = await tx
+    .select({ fileId: row.intakeFileId, n: sql<number>`count(*)::int` })
+    .from(row)
+    .where(inArray(row.intakeFileId, [...fileIds]))
+    .groupBy(row.intakeFileId);
+  const shown = new Map(read.map(({ fileId, n }) => [fileId, n]));
+  return new Set(
+    fileIds.filter((id) => {
+      const total = Object.values(all.get(id) ?? {}).reduce((sum, n) => sum + n, 0);
+      return total > (shown.get(id) ?? 0);
+    }),
+  );
+}
+
+/**
  * Data exceptions opened about the rows of each file, in stg.intake_row or stg.valuation and
  * whichever intake opened them, counted as the system actor like the status counts, so the
  * header reads the same for every reviewer: a row past the reader's wall is hidden from them,
@@ -421,7 +445,9 @@ export const fileColumns = {
   findings: file.findings,
   templateSignature: file.templateSignature,
   rowVersion: file.rowVersion,
-  outcome: sql<IntakeFile['outcome'] | null>`case when ${file.takenOutBy} is not null then 'taken_back'
+  outcome: sql<
+    IntakeFile['outcome'] | null
+  >`case when ${file.takenOutBy} is not null then 'taken_back'
     when exists (select 1 from core.book_correction asked
       where asked.intake_file_id = ${file.id} and asked.state = 'Asked') then 'take_back_asked'
     when ${file.setAsideAt} is not null then 'set_aside' end`,

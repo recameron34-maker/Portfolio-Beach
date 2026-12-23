@@ -86,7 +86,13 @@ export const STANDS: Readonly<Record<TakeBackCommandBody['command'], string>> = 
 };
 
 /** Who asked, when and why, and what a request asks for. */
-export const askedWords = ({ askedBy, isOwn, askedAt, reason, restOnly }: TakeBackRequest): string =>
+export const askedWords = ({
+  askedBy,
+  isOwn,
+  askedAt,
+  reason,
+  restOnly,
+}: TakeBackRequest): string =>
   `${isOwn ? 'You' : (askedBy ?? 'Someone')} asked on ${dayOf(askedAt)} to take ${restOnly ? 'back only what nothing rests on' : 'it back'}: "${reason}"`;
 
 /** What became of a request that was decided. */
@@ -104,14 +110,15 @@ export function decidedWords(request: TakeBackRequest): string {
   }
 }
 
-/** Over the rows of a file that was taken back. */
+/** Over the rows of a file that was taken back. The reason is not given to who may not see all of it. */
 export function takenBackWords(
   { at, by, reason, isPart }: NonNullable<BookFile['takenBack']>,
   source: Source,
 ): string {
   const what = source === 'entry' ? 'What this form wrote' : 'What this file wrote';
   const asked = by === null ? '' : `, as ${by} had asked`;
-  return `${what} was taken back on ${dayOf(at)}${asked}: "${reason}". ${
+  const why = reason === null ? '' : `: "${reason}"`;
+  return `${what} was taken back on ${dayOf(at)}${asked}${why}. ${
     isPart
       ? 'What later work rests on stayed in the book.'
       : 'Nothing of it is in the book any more.'
@@ -119,11 +126,7 @@ export function takenBackWords(
 }
 
 /** Over the rows of a file whose place a newer reading of it took. */
-export const setAsideWords = ({
-  at,
-  by,
-  replacedBy,
-}: NonNullable<BookFile['setAside']>): string =>
+export const setAsideWords = ({ at, by, replacedBy }: NonNullable<BookFile['setAside']>): string =>
   `This file was set aside on ${dayOf(at)}: ${by ?? 'someone'} added it again${
     replacedBy === null ? '' : ', and that reading took its place'
   }.`;
@@ -137,7 +140,10 @@ export function originWords({ source, fileName, at, by, added, rows }: BookOrigi
 }
 
 /** What taking back is called beside it: the record, a change to it, or the whole of a file. */
-export function originTakeBackWords({ source, added }: Pick<BookOrigin, 'source' | 'added'>): string {
+export function originTakeBackWords({
+  source,
+  added,
+}: Pick<BookOrigin, 'source' | 'added'>): string {
   if (source === 'book') return 'Take the file back';
   return added ? 'Take it back' : 'Take back this change';
 }

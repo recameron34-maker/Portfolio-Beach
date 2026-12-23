@@ -7,8 +7,8 @@ import { loadMigrations, migrate } from './migrate.js';
 const onOneLine = (rule: string | undefined): string => (rule ?? '').replace(/\s+/g, ' ').trim();
 
 /**
- * What migration 0092 put beside the rules of every table an approval of the book writes: its own
- * test below holds each of them to the same words, so the tests of the tables leave them out.
+ * What migration 0092 put beside the rules of every table where records are kept: its own test
+ * below holds each of them to the same words, so the tests of the tables leave them out.
  */
 const TAKING_BACK = ['in_the_book', 'read_in_correction', 'corrected', 'put_back'];
 
@@ -720,7 +720,8 @@ describe('migrations', () => {
     ]);
     // No policy changed: who reads, prepares and moves a package is what migration 0019 said.
     const policies = await handle.query<{ policyname: string }>(
-      "select policyname from pg_policies where schemaname = 'rpt' and tablename = 'package' order by 1",
+      "select policyname from pg_policies where schemaname = 'rpt' and tablename = 'package' and policyname <> all($1) order by 1",
+      [TAKING_BACK],
     );
     expect(policies.map((p) => p.policyname)).toEqual([
       'move_package',
@@ -1038,7 +1039,8 @@ describe('migrations', () => {
         table,
       ).toEqual([
         `corrected permissive UPDATE ${corrects} ${corrects}`,
-        `in_the_book restrictive SELECT ((taken_out_by IS NULL) OR ${step}) `,
+        // What left is named on the audit trail: every other rule of its table asks as before.
+        `in_the_book restrictive SELECT ((taken_out_by IS NULL) OR ( SELECT (pb.in_correction() OR pb.reads_what_left()))) `,
         ...(table === 'mon.underwriting_case_point'
           ? [`put_back permissive INSERT  ${corrects}`]
           : []),
@@ -1050,6 +1052,41 @@ describe('migrations', () => {
       ).toEqual(history ? [reads] : []);
     }
     expect(policies.filter((p) => p.table === 'audit.event').map((p) => p.rule)).toEqual([reads]);
+    // What rests on a record is looked for in every table where records are kept, also where no row
+    // leaves: one the system actor did not read would be passed over without a word. The tables left
+    // hold people, walls, and what only passes through; apps/api/src/take-back/catalog.ts asks none
+    // of them. A table of a later migration calls pb.read_while_correcting() or joins this list.
+    const kept = await handle.query<{ table: string }>(`
+      select n.nspname || '.' || c.relname as "table"
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where c.relkind = 'r' and c.relname not like '%\\_history'
+        and n.nspname in ('core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt') order by 1`);
+    const read = new Set(policies.filter((p) => p.rule === reads).map((p) => p.table));
+    expect(kept.map((t) => t.table).filter((table) => !read.has(table))).toEqual([
+      'core.app_user',
+      'core.book_correction',
+      'core.wall',
+      'core.wall_member',
+      'core.walled_record',
+      'ops.feature_flag',
+      'ops.idempotency_key',
+      'ops.job',
+      'ops.outbox',
+      'ops.schema_migration',
+      'ops.systems_issue',
+    ]);
+    // A restrictive rule narrows that one too. Each of these asks for a record the system actor reads
+    // in such a step, whatever wall it stands behind.
+    const narrowed = await handle.query<{ rule: string }>(`
+      select schemaname || '.' || tablename || ' ' || policyname as rule from pg_policies
+      where permissive = 'RESTRICTIVE' and cmd in ('SELECT', 'ALL') and policyname <> 'in_the_book'
+        and schemaname in ('core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt') order by 1`);
+    expect(narrowed.map((p) => p.rule)).toEqual([
+      'doc.document deal_wall',
+      'doc.extraction_run follows_document',
+      'ops.task note_wall',
+      'rel.interaction about_wall',
+    ]);
     // The guards on the mark, and on what a correction may write where a history says what was so.
     const triggers = await handle.query<{ table: string; name: string }>(
       `select n.nspname || '.' || c.relname as "table", t.tgname as name
@@ -1069,9 +1106,7 @@ describe('migrations', () => {
       from pg_index x join pg_class i on i.oid = x.indexrelid
       join pg_attribute a on a.attrelid = x.indrelid and a.attname = 'taken_out_by'
       where x.indisunique and not x.indisprimary order by 1`);
-    expect(
-      keys.filter((k) => !k.def.includes('taken_out_by IS NULL')).map((k) => k.name),
-    ).toEqual([
+    expect(keys.filter((k) => !k.def.includes('taken_out_by IS NULL')).map((k) => k.name)).toEqual([
       'capital_table_intake_row_id_key',
       'capital_table_line_capital_table_id_security_class_id_key',
       'contact_id_sponsor_id_key',

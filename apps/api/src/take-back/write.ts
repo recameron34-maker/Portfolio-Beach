@@ -3,15 +3,16 @@ import type { Principal } from '@pb/adapters';
 import type { TakeBackResult } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { updateEach } from '../common/batch.js';
+import { inChunks, updateEach } from '../common/batch.js';
 import { correctionStep } from '../common/correction-step.js';
 import { ProblemError } from '../common/problem.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import { asArray, named, namingOf } from './catalog.js';
 import type { Row } from './gather.js';
 import type { Plan, Return } from './plan.js';
-import { keyOf } from './tables.js';
+import { BOOKKEEPING, keyOf } from './tables.js';
 import type { OutTableName, RowKey } from './tables.js';
+import { saysNothing } from './titles.js';
 import { resultOf } from './view.js';
 import { turnDownWaiting } from './waiting.js';
 
@@ -44,25 +45,36 @@ export const changedMeanwhile = (): ProblemError =>
 
 const idList = (ids: Iterable<string>) => sql`(select unnest(${asArray(ids)}::uuid[]))`;
 
-function byTable<T extends { table: OutTableName }>(rows: Iterable<T>): Map<OutTableName, T[]> {
+function byTable<T>(
+  items: Iterable<T>,
+  tableOf: (item: T) => OutTableName,
+): Map<OutTableName, T[]> {
   const out = new Map<OutTableName, T[]>();
-  for (const row of rows) out.set(row.table, [...(out.get(row.table) ?? []), row]);
+  for (const item of items) {
+    const known = out.get(tableOf(item));
+    if (known === undefined) out.set(tableOf(item), [item]);
+    else known.push(item);
+  }
   return out;
 }
 
-async function takeOut(tx: Tx, correctionId: string, rows: Iterable<Row>): Promise<void> {
-  for (const [table, of] of byTable(rows)) {
-    const written = await updateEach(
-      tx,
-      (list) => sql`
+/** The figures of each row that leaves, as the text they are: their old value on the audit trail. */
+type Figures = ReadonlyMap<RowKey, Readonly<Record<string, string>>>;
+
+async function takeOut(tx: Tx, correctionId: string, rows: Iterable<Row>): Promise<Figures> {
+  const figures = new Map<RowKey, Readonly<Record<string, string>>>();
+  for (const [table, of] of byTable(rows, (row) => row.table))
+    for (const batch of inChunks(of)) {
+      const left = await tx.execute<{ id: string; figures: Record<string, string> | null }>(sql`
         update ${named(table)} t set taken_out_by = ${correctionId}::uuid
-          from jsonb_to_recordset(${list}) as x(id uuid)
-         where t.id = x.id and t.taken_out_by is null
-        returning t.id`,
-      of.map(({ id }) => ({ id })),
-    );
-    if (written !== of.length) throw changedMeanwhile();
-  }
+         where t.id in ${idList(batch.map(({ id }) => id))} and t.taken_out_by is null
+        returning t.id::text as id, (
+          select jsonb_object_agg(fact.key, fact.value #>> '{}')
+            from jsonb_each(to_jsonb(t)) as fact where jsonb_typeof(fact.value) = 'number') as figures`);
+      if (left.rows.length !== batch.length) throw changedMeanwhile();
+      for (const row of left.rows) figures.set(keyOf(table, row.id), row.figures ?? {});
+    }
+  return figures;
 }
 
 type Returning = { row: Row; columns: ReadonlyMap<string, Return> };
@@ -72,9 +84,7 @@ const patchOf = (columns: ReadonlyMap<string, Return>): string =>
   `{${[...columns].map(([column, { to }]) => `${JSON.stringify(column)}:${to}`).join(',')}}`;
 
 async function putBack(tx: Tx, returns: Iterable<Returning>): Promise<void> {
-  const of = new Map<OutTableName, Returning[]>();
-  for (const one of returns) of.set(one.row.table, [...(of.get(one.row.table) ?? []), one]);
-  for (const [table, rows] of of) {
+  for (const [table, rows] of byTable(returns, ({ row }) => row.table)) {
     const columns = [...new Set(rows.flatMap((one) => [...one.columns.keys()]))];
     const written = await updateEach(
       tx,
@@ -168,7 +178,10 @@ async function documents(tx: Tx, audit: AuditWriter, plan: Plan, from: object): 
       details: {
         before,
         after: Object.fromEntries(
-          Object.entries(before).map(([link, of]) => [link, of !== null && left.has(of) ? null : of]),
+          Object.entries(before).map(([link, of]) => [
+            link,
+            of !== null && left.has(of) ? null : of,
+          ]),
         ),
         ...from,
       },
@@ -194,11 +207,35 @@ async function file(
 }
 
 /** A value for the audit trail: a figure as the text it is. */
-const said = (json: string): unknown =>
-  /^-?\d/.test(json) ? json : (JSON.parse(json) as unknown);
+const said = (json: string): unknown => (/^-?\d/.test(json) ? json : (JSON.parse(json) as unknown));
 
-/** One event for each record, with what each column said before and says now. */
-function eventsFor({ plan, reason, fileId, id }: Correction): AuditEntry[] {
+/** A column that says something of the record, or whether it counts: what the trail gives both values of. */
+const onTrail = (column: string): boolean =>
+  ['state', 'status'].includes(column) ||
+  !(saysNothing(column) || (BOOKKEEPING as readonly string[]).includes(column));
+
+/** Facts for the trail with both of their values, under the names the other events use. */
+const facts = (
+  of: Iterable<readonly [column: string, before: unknown, after: unknown]>,
+): Record<string, { before: unknown; after: unknown }> =>
+  Object.fromEntries(
+    [...of].flatMap(([column, before, after]) =>
+      onTrail(column)
+        ? [
+            [
+              column.replaceAll(/_(\w)/g, (_, letter: string) => letter.toUpperCase()),
+              { before, after },
+            ],
+          ]
+        : [],
+    ),
+  );
+
+/**
+ * One event for each record: the figures that left with it, or what each of its values was and is
+ * (CLAUDE.md rule 6). A person's name and address are never on the trail (SEC-9.3).
+ */
+function eventsFor({ plan, reason, fileId, id }: Correction, figures: Figures): AuditEntry[] {
   const from = { intakeFileId: fileId, correctionId: id };
   return [
     ...[...plan.leaves.values()].map((row) => ({
@@ -206,7 +243,10 @@ function eventsFor({ plan, reason, fileId, id }: Correction): AuditEntry[] {
       entity: row.table,
       entityId: row.id,
       reason,
-      details: from,
+      details: {
+        ...from,
+        ...facts(Object.entries(figures.get(row.key) ?? {}).map(([c, was]) => [c, was, null])),
+      },
     })),
     ...[...plan.returns.values()].map(({ row, columns }) => ({
       action: 'record.put_back',
@@ -216,13 +256,9 @@ function eventsFor({ plan, reason, fileId, id }: Correction): AuditEntry[] {
       details: {
         ...from,
         fields: [...columns.keys()],
-        // A person's name and address are never on the trail (SEC-9.3).
         ...(row.table === 'rel.contact'
           ? {}
-          : {
-              before: Object.fromEntries([...columns].map(([c, { from: was }]) => [c, said(was)])),
-              after: Object.fromEntries([...columns].map(([c, { to }]) => [c, said(to)])),
-            }),
+          : facts([...columns].map(([c, { from: was, to }]) => [c, said(was), said(to)]))),
       },
     })),
     ...plan.restored.map(({ table, id: rowId }) => ({
@@ -258,28 +294,29 @@ export async function carryOut(
 ): Promise<TakeBackResult> {
   const { id, plan, fileId } = correction;
   const result = resultOf(plan);
-  await correctionStep(
+  const figures = await correctionStep(
     tx,
     async () => {
       // What left makes room first: the version before it is in force again, under its name.
-      await takeOut(tx, id, plan.leaves.values());
+      const left = await takeOut(tx, id, plan.leaves.values());
       await putBack(tx, plan.returns.values());
       await restore(tx, plan);
       await documents(tx, audit, plan, { intakeFileId: fileId, correctionId: id });
       await file(tx, principal, correction, at);
-      const left = await namingOf(
+      const [naming] = await namingOf(
         tx,
         [...plan.leaves.values()].map((row) => row.id),
       );
-      if (left.length > 0)
-        throw new Error(`a row of ${left[0]?.table ?? ''} still names one that was taken out`);
+      if (naming !== undefined)
+        throw new Error(`a row of ${naming.table} still names one that was taken out`);
       await tx
         .update(schema.bookCorrection)
         .set({ state: 'Done', result })
         .where(sql`${schema.bookCorrection.id} = ${id}::uuid`);
+      return left;
     },
     id,
   );
-  await audit(eventsFor(correction));
+  await audit(eventsFor(correction, figures));
   return result;
 }

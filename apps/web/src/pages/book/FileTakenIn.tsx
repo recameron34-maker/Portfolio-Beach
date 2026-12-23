@@ -377,13 +377,7 @@ function SameFile({ file }: { file: BookFile }): ReactNode {
 }
 
 /** That it was taken back or set aside since it was taken in, by whom and why. */
-function WhatBecameOfIt({
-  file,
-  roles,
-}: {
-  file: BookFile;
-  roles: readonly string[];
-}): ReactNode {
+function WhatBecameOfIt({ file, roles }: { file: BookFile; roles: readonly string[] }): ReactNode {
   const { takenBack, setAside } = file;
   return (
     <>

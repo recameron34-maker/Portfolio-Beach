@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BookKind, BookValues } from '@pb/contracts';
+import { NOT_ASKED } from '../take-back/catalog.js';
+import { OUT_TABLE_NAMES } from '../take-back/tables.js';
 import { bookAs, confirmCases, rowsReader } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
 import { startHarness } from './harness.js';
@@ -104,8 +106,31 @@ const kindsOf = (rows: readonly { kind: string }[]): string[] =>
   [...new Set(rows.map(({ kind }) => kind))].sort();
 
 describe('a file of every kind of record', () => {
+  it('writes no table that the pages of taking back do not know', async () => {
+    const marked = await h.runtime.db.query<{ table: string }>(`
+      select n.nspname || '.' || c.relname as "table"
+        from pg_attribute a join pg_class c on c.oid = a.attrelid
+        join pg_namespace n on n.oid = c.relnamespace
+       where a.attname = 'taken_out_by' and c.relkind = 'r' and n.nspname <> 'stg'`);
+    expect(marked.map(({ table }) => table).sort()).toEqual([...OUT_TABLE_NAMES].sort());
+  });
+
+  it('asks no table for what rests on a record that the step of a correction could not read', async () => {
+    const kept = await h.runtime.db.query<{ table: string; read: boolean }>(`
+      select n.nspname || '.' || c.relname as "table", exists (
+          select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'read_in_correction') as read
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where c.relkind = 'r' and c.relname not like '%\\_history'
+         and n.nspname in ('core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt')`);
+    expect(kept.filter(({ read }) => !read).map(({ table }) => table)).toEqual(
+      expect.arrayContaining([...NOT_ASKED]),
+    );
+    expect(kept.filter(({ table, read }) => !read && !NOT_ASKED.has(table))).toEqual([]);
+  });
+
   it('leaves an empty book empty, and goes in again as new', async () => {
     expect(kindsOf(given).length).toBeGreaterThan(18);
+    expect(given.length).toBeGreaterThan(300);
     const before = await wholeBook(h);
     const taken = await book.take(given);
     await book.command(taken.id, { command: 'approve' });

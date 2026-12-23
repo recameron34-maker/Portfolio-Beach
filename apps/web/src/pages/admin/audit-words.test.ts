@@ -55,6 +55,25 @@ describe('what an audit event says was done', () => {
     }
   });
 
+  // A file taken back leaves one event for each record it wrote, of every table there is.
+  it('says of every record of the book what it is, when it leaves or goes back', () => {
+    const tables = sources.flatMap((text) =>
+      text.includes('export const OUT_TABLES')
+        ? [...text.matchAll(/^ {2}'([a-z]+\.[a-z_]+)': \{/gm)].map((found) => found[1] ?? '')
+        : [],
+    );
+    expect(tables).toHaveLength(38);
+    const said = tables.map((table) => whatWasDone('record.take_out', table));
+    for (const [i, words] of said.entries()) {
+      expect(words, tables[i]).toMatch(/^[A-Z][A-Za-z ,-]+ taken out of the book$/);
+      expect(words, tables[i]).not.toMatch(/^Record /);
+    }
+    expect(whatWasDone('record.take_out', 'mon.cash_flow')).toBe('Cash flow taken out of the book');
+    expect(whatWasDone('record.put_back', 'core.sponsor_fund')).toBe(
+      'Sponsor fund given back what it said before',
+    );
+  });
+
   it('spells out an action nobody has worded yet', () => {
     expect(whatWasDone('side_letter.setAside')).toBe('Side letter: set aside');
     expect(whatWasDone('seed')).toBe('Seed');
@@ -88,6 +107,23 @@ describe('what an audit event says of a change', () => {
         ],
       }),
     ).toEqual(['Due date: none, was Mar 15, 2024', 'Applied period: 2024-Q2, was 2024-Q1']);
+  });
+
+  it('says what a figure was that left the book, and which state a value has again', () => {
+    expect(
+      changeLines({
+        entity: 'mon.valuation',
+        changes: [{ field: 'fairValue', before: '12000000.00', after: null }],
+      }),
+    ).toEqual(['Value: none, was $12,000,000']);
+    expect(
+      changeLines({
+        entity: 'mon.position_statement',
+        changes: [
+          { field: 'status', before: 'record_status.superseded', after: 'record_status.approved' },
+        ],
+      }),
+    ).toEqual(['State: Approved, was Superseded']);
   });
 
   it('says what changed in a base case by the names of its form, and in its plan on which date', () => {

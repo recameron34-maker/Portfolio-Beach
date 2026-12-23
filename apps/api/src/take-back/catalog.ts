@@ -20,7 +20,7 @@ export interface Naming {
 }
 
 /** What names records without resting on them: walls, who did what, and what only passes through. */
-const NOT_ASKED: ReadonlySet<string> = new Set([
+export const NOT_ASKED: ReadonlySet<string> = new Set([
   'core.app_user',
   'core.book_correction',
   'core.wall',
@@ -69,9 +69,7 @@ const text = (identifier: string): SQL => sql.raw(`'${identifier}'`);
 
 const NAMES_NO_RECORD = (column: string): boolean =>
   column === 'id' || column === 'taken_out_by' || column.endsWith('_by');
-const A_UUID = sql.raw(
-  "'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'",
-);
+const A_UUID = sql.raw("'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'");
 
 /** Every row in the book that names one of these records, once for each column that does. */
 export async function namingOf(tx: Tx, ids: readonly string[]): Promise<Naming[]> {

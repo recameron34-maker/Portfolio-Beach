@@ -32,6 +32,14 @@ const NAMES: Readonly<Record<string, SQL>> = {
   'core.sponsor': sql`select id, name, null from core.sponsor`,
   'core.sponsor_fund': sql`select id, name, null from core.sponsor_fund`,
   'core.portfolio_company': sql`select id, name, null from core.portfolio_company`,
+  'core.company_alias': sql`select a.id, a.alias || ' for ' || c.name, null
+    from core.company_alias a join core.portfolio_company c on c.id = a.portfolio_company_id`,
+  'core.fund_alias': sql`select a.id, a.alias || ' for ' || f.name, null
+    from core.fund_alias a join core.sponsor_fund f on f.id = a.sponsor_fund_id`,
+  'core.record_alias': sql`select a.id, a.alias || ' for ' || r.name, null
+    from core.record_alias a join (
+      select id, name from core.vehicle union all select id, name from core.sponsor
+      union all select id, name from core.client) r on r.id in (a.vehicle_id, a.sponsor_id, a.client_id)`,
   'core.client': sql`select id, name, null from core.client`,
   'core.lp_commitment': sql`select l.id, c.name || ' in ' || v.name, l.commitment_date
     from core.lp_commitment l join core.client c on c.id = l.client_id join core.vehicle v on v.id = l.vehicle_id`,
@@ -49,12 +57,23 @@ const NAMES: Readonly<Record<string, SQL>> = {
     from mon.position_statement x join place p on p.id = coalesce(x.commitment_id, x.investment_id)`,
   'mon.capital_notice': sql`select x.id, p.name || ' in ' || p.vehicle, x.due_date
     from mon.capital_notice x join place p on p.id = coalesce(x.commitment_id, x.investment_id)`,
+  'mon.trade_ticket': sql`select x.id, p.name || ' in ' || p.vehicle, n.due_date
+    from mon.trade_ticket x join mon.capital_notice n on n.id = x.capital_notice_id
+    join place p on p.id = coalesce(n.commitment_id, n.investment_id)`,
   'mon.valuation': sql`select x.id, p.name || ' in ' || p.vehicle, x.period_end
     from mon.valuation x join place p on p.id = x.investment_id`,
+  'mon.valuation_approval': sql`select x.id, p.name || ' in ' || p.vehicle, v.period_end
+    from mon.valuation_approval x
+    join mon.valuation v on v.id = x.valuation_id join place p on p.id = v.investment_id`,
+  'mon.valuation_suggestion': sql`select x.id, p.name || ' in ' || p.vehicle, x.period_end
+    from mon.valuation_suggestion x join place p on p.id = x.investment_id`,
   'mon.quarterly_performance': sql`select x.id, p.name || ' in ' || p.vehicle, x.period_end
     from mon.quarterly_performance x join place p on p.id = x.investment_id`,
   'mon.underwriting_case': sql`select x.id, p.name || ' in ' || p.vehicle, x.case_date
     from mon.underwriting_case x join place p on p.id = x.investment_id`,
+  'mon.underwriting_case_point': sql`select x.id, p.name || ' in ' || p.vehicle, x.period_end
+    from mon.underwriting_case_point x
+    join mon.underwriting_case u on u.id = x.case_id join place p on p.id = u.investment_id`,
   'mon.pacing_plan': sql`select x.id, v.name || ', ' || x.year, null
     from mon.pacing_plan x join core.vehicle v on v.id = x.vehicle_id`,
   'mon.security_class': sql`select x.id, x.short_name || ' of ' || p.name || ' in ' || p.vehicle, null
@@ -70,13 +89,25 @@ const NAMES: Readonly<Record<string, SQL>> = {
     join mon.security_class c on c.id = x.security_class_id join place p on p.id = x.investment_id`,
   'mon.capital_table': sql`select x.id, p.name || ' in ' || p.vehicle, x.as_of_date
     from mon.capital_table x join place p on p.id = x.investment_id`,
+  'mon.capital_table_line': sql`select x.id, c.short_name || ' of ' || p.name || ' in ' || p.vehicle, t.as_of_date
+    from mon.capital_table_line x join mon.capital_table t on t.id = x.capital_table_id
+    join mon.security_class c on c.id = x.security_class_id join place p on p.id = t.investment_id`,
   'mon.class_list_statement': sql`select x.id, p.name || ' in ' || p.vehicle, null
     from mon.class_list_statement x join place p on p.id = x.investment_id`,
   'deal.opportunity': sql`select id, name, null from deal.opportunity`,
+  'deal.opportunity_stage_history': sql`select x.id, o.name, null
+    from deal.opportunity_stage_history x join deal.opportunity o on o.id = x.opportunity_id`,
+  'deal.diligence_task': sql`select x.id, x.title || ', ' || o.name, x.due_date
+    from deal.diligence_task x join deal.opportunity o on o.id = x.opportunity_id`,
   'rel.contact': sql`select id, full_name, null from rel.contact`,
   'rel.interaction': sql`select x.id, initcap(x.type) || ' with ' || s.name, (x.occurred_at at time zone 'UTC')::date
     from rel.interaction x join core.sponsor s on s.id = x.sponsor_id`,
   'doc.document': sql`select id, file_name, null from doc.document`,
+  'doc.expected_document': sql`select x.id, w.name, x.period_end
+    from doc.expected_document x join (
+      select id, name || ' in ' || vehicle as name from place
+      union all select id, name from core.sponsor_fund) w on w.id in (x.investment_id, x.sponsor_fund_id)`,
+  'ops.task': sql`select id, title, due_date from ops.task`,
   'stg.intake_file': sql`select id, file_name, null from stg.intake_file`,
   'rpt.package': sql`select p.id, c.name, p.period_end from rpt.package p join core.client c on c.id = p.client_id`,
   weekly_issue: sql`select id, 'Weekly report', as_of from rpt.weekly_issue`,
@@ -87,17 +118,33 @@ const RECORDS = sql`record as not materialized (${sql.join(Object.values(NAMES),
 /** Whether an event about this entity can be said to be of a record by its name. */
 export const isNamed = (entity: string): boolean => Object.hasOwn(NAMES, entity);
 
-export async function recordsOf(
-  tx: Tx,
-  ids: readonly string[],
-): Promise<Map<string, NonNullable<AuditEventRow['record']>>> {
-  const named = new Map<string, NonNullable<AuditEventRow['record']>>();
-  if (ids.length === 0) return named;
+type Named = Map<string, NonNullable<AuditEventRow['record']>>;
+
+async function namesNow(tx: Tx, ids: readonly string[]): Promise<Named> {
+  if (ids.length === 0) return new Map();
   const id = sql`record.id`;
   const { rows } = await tx.execute<{ id: string; name: string; day: string | null }>(
     sql`with ${PLACES}, ${RECORDS} select id::text, name, day::text from record where ${inArray(id, [...ids])}`,
   );
-  for (const { id: of, name, day } of rows) named.set(of, { name, date: day });
+  return new Map(rows.map(({ id: of, name, day }) => [of, { name, date: day }]));
+}
+
+/**
+ * The records of these ids as the reader may read them. One that an approved correction took out of
+ * the book is named too, and marked: the trail is the one place that says what it was (decision 0041
+ * D39). It is told to whoever could read it while it was in the book, since every other rule of its
+ * table still asks (pb.reads_what_left, migration 0092).
+ */
+export async function recordsOf(tx: Tx, ids: readonly string[]): Promise<Named> {
+  const named = await namesNow(tx, ids);
+  const unnamed = ids.filter((id) => !named.has(id));
+  if (unnamed.length === 0) return named;
+  const ask = (setting: 'on' | ''): Promise<unknown> =>
+    tx.execute(sql`select set_config('app.what_left', ${setting}, true)`);
+  await ask('on');
+  const left = await namesNow(tx, unnamed);
+  await ask('');
+  for (const [id, record] of left) named.set(id, { ...record, takenOut: true });
   return named;
 }
 

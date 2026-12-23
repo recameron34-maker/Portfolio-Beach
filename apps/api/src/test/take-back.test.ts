@@ -13,7 +13,7 @@ import {
 import type { BookAs, GivenRow } from './book-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
-import { differences, takeBackAs, takeItBack, wholeBook } from './take-back-kit.js';
+import { differences, takeBackAs, takeItBack, trailOf, wholeBook } from './take-back-kit.js';
 import type { Book, TakeBackAs } from './take-back-kit.js';
 
 /*
@@ -92,6 +92,27 @@ describe('the first file of an empty book', () => {
     });
   });
 
+  it('is named on the audit trail record by record, with the figures that left', async () => {
+    const left = await trailOf(h, 'record.take_out', 'audit.one');
+    expect(left.length).toBeGreaterThan(30);
+    // Whatever left is called what it was called in the book, and has no page any more.
+    expect(left.filter(({ record }) => record?.takenOut !== true)).toEqual([]);
+    expect(new Set(left.map(({ reason }) => reason))).toEqual(
+      new Set(['The wrong file was loaded']),
+    );
+    const said = (entity: string): string[] =>
+      left.flatMap((event) => (event.entity === entity ? [event.record?.name ?? ''] : []));
+    expect(said('core.vehicle')).toContain(CO_INVEST);
+    expect(said('core.investment')).toContain('SB-001 Trial Cedar Holdings');
+    const value = left.find(({ entity }) => entity === 'mon.valuation');
+    expect(value?.record).toEqual({
+      name: `Sample Harbor Foods in ${CO_INVEST}`,
+      date: '2025-03-31',
+      takenOut: true,
+    });
+    expect(value?.changes).toEqual([{ field: 'fairValue', before: '4000000.00', after: null }]);
+  });
+
   it('is taken in again as new, and so is the right one', async () => {
     const again = await ops.take(smallBook);
     expect(again.duplicate).toBe(false);
@@ -139,5 +160,15 @@ describe('a file that changed what was on record', () => {
     });
     await takeItBack(h, id);
     expect(differences(before, await wholeBook(h))).toEqual([]);
+    // The trail says what each value was and is again, of a record that is still in the book.
+    const [again] = (await trailOf(h, 'record.put_back', 'audit.one')).filter(
+      ({ entity }) => entity === 'core.investment',
+    );
+    expect(again?.record).toEqual({ name: 'SB-001 Trial Cedar Holdings', date: null });
+    expect(again?.changes).toContainEqual({
+      field: 'entryDate',
+      before: '2022-06-15',
+      after: '2022-05-31',
+    });
   });
 });

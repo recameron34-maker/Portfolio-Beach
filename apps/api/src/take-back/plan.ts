@@ -184,7 +184,10 @@ export async function planOf(tx: Tx, fileId: string): Promise<Plan> {
     canonicalJson({
       leaves: [...leaves.keys()].sort(),
       returns: [...returns.entries()]
-        .map(([key, { columns }]) => [key, ...[...columns].map(([c, { to }]) => `${c}=${to}`).sort()])
+        .map(([key, { columns }]) => [
+          key,
+          ...[...columns].map(([c, { to }]) => `${c}=${to}`).sort(),
+        ])
         .sort(([a = ''], [b = '']) => (a < b ? -1 : 1)),
       restored: restored.map(({ id }) => id).sort(),
       stays: [...stays.keys()].sort(),

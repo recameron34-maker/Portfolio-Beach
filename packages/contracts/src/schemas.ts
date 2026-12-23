@@ -1639,8 +1639,15 @@ export const auditEventRow = z.object({
   /**
    * What the record is called, and its day where records share a name. Read as the person who
    * asks: null for a record past a wall (SEC-5.3), for one that is gone, and for no one record.
+   * `takenOut`: an approved correction took it out of the book, so it has no page any more.
    */
-  record: z.object({ name: z.string(), date: isoDate.nullable() }).nullable(),
+  record: z
+    .object({
+      name: z.string(),
+      date: isoDate.nullable(),
+      takenOut: z.literal(true).optional(),
+    })
+    .nullable(),
   /** Old value and new, where the event keeps them; none without the record. */
   changes: z.array(auditChange),
   reason: z.string().nullable(),

@@ -170,8 +170,6 @@ const WHOLE: Record<string, string> = {
   'intake.take_back_withdraw': 'Request to take something back withdrawn',
   'intake.totals': 'Totals of a file given, to hold it against',
   'position_statement.supersede': 'Statement taken out',
-  'record.put_back': 'Given back what it said before',
-  'record.take_out': 'Taken out of the book',
   'relationships.capture': 'Relationship activity taken in',
   'relationships.opt_in': 'Capture of relationship activity switched on',
   'relationships.opt_out': 'Capture of relationship activity switched off',
@@ -187,7 +185,34 @@ const spelled = (name: string): string =>
     .toLowerCase();
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-export function whatWasDone(action: string): string {
+/** What was done to a record of any table: the record says what it is, not the action. */
+const TO_ANY: Record<string, string> = {
+  'record.put_back': 'given back what it said before',
+  'record.take_out': 'taken out of the book',
+};
+
+/** What a record is called whose table has another name than its actions. */
+const RECORD: Record<string, string> = {
+  company_alias: 'Other name of a company',
+  expected_document: 'Expected document',
+  fund_alias: 'Other name of a fund',
+  opportunity_stage_history: 'Stage of a deal',
+  portfolio_company: 'Company',
+  record_alias: 'Other name',
+  security_class_version: 'Terms of a class',
+  sponsor_fund: 'Sponsor fund',
+  task: 'Task',
+  underwriting_case_point: 'Year of a base case',
+  valuation_approval: 'Approval of a valuation',
+};
+
+/** `entity` names the table of the record, for the actions that say no more than what was done to it. */
+export function whatWasDone(action: string, entity = ''): string {
+  const toAny = TO_ANY[action];
+  if (toAny !== undefined) {
+    const table = entity.slice(entity.indexOf('.') + 1);
+    return `${RECORD[table] ?? ABOUT[table] ?? 'Record'} ${toAny}`;
+  }
   const whole = WHOLE[action];
   if (whole !== undefined) return whole;
   const cut = action.lastIndexOf('.');
@@ -258,6 +283,7 @@ const NOT_ASKED: Readonly<Record<string, Worded>> = {
   movementKind: { label: 'What happened', type: 'term' },
   sharesAdded: { label: 'Shares added', type: 'quantity' },
   costAdded: { label: 'Cost added', type: 'amount' },
+  status: { label: 'State', type: 'term' },
 };
 
 /**

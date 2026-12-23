@@ -12,16 +12,21 @@
 -- (pb.guard_put_back()).
 --
 -- A table that an approval of the book writes joins with pb.may_be_taken_out(table): the column,
--- the rule that leaves such rows out for every reader, and the two guards. A later migration calls
--- it for a table of its own. The unique keys of such a table are made again over the rows that are
--- in the book, under the names they had, so that the right file may write the same names, numbers
--- and versions.
+-- the rule that leaves such rows out for every reader, and the two guards. Any other table where
+-- records are kept joins with pb.read_while_correcting(table), so that what it says of a record is
+-- found before the record leaves. A later migration calls one of the two for a table of its own.
+-- The unique keys of a table that rows leave are made again over the rows that are in the book, under
+-- the names they had, so that the right file may write the same names, numbers and versions.
 --
--- Access. No person reads one row more than before, and nobody can read a row that was taken out.
--- The system actor reads the rows, their histories and the audit trail whole while a correction is
--- worked out or carried out (pb.in_correction()), the records of clients among them: what a file
--- wrote is found by the time it was written, and a row that is not seen would be left behind without
--- a word. The request itself is read by whoever reads staged files.
+-- Access. No person reads one row more than before, and no page is shown a row that was taken out.
+-- The audit trail alone asks what such a record was called (pb.reads_what_left()), and is told what
+-- its reader could read while the record was in the book: every other rule of the table is asked as
+-- before, the walls and the clients among them. The system actor reads every table where records
+-- are kept, the histories and the audit trail whole while a correction is worked out or carried out
+-- (pb.in_correction()), the records of clients among them: what a file wrote is found by the time it
+-- was written and what rests on it by what names it, and a row that is not seen would be left behind
+-- or passed over without a word. What a person is told of it is held against what they read
+-- themselves. The request itself is read by whoever reads staged files.
 --
 -- Made again from their newest form: the rules of stg.intake_row (0068), so that the rows of a file
 -- stay on its page when their position or deal is taken out, each behind the wall it had;
@@ -143,6 +148,13 @@ language sql stable as $$
   end
 $$;
 
+-- pb.reads_what_left: the audit trail asks for the names of records that left the book, so that it
+-- says what was taken out and not an id. It opens the mark alone: every other rule still asks.
+create function pb.reads_what_left() returns boolean
+language sql stable as $$
+  select coalesce(current_setting('app.what_left', true), '') = 'on'
+$$;
+
 create function pb.refuse_mark() returns trigger
 language plpgsql as $$
 begin
@@ -175,6 +187,14 @@ begin
   return new;
 end $$;
 
+-- What rests on a record is looked for in every table where records are kept, also in those that no
+-- row leaves: one that the system actor does not read would be passed over without a word.
+create procedure pb.read_while_correcting(target regclass)
+language plpgsql as $$
+begin
+  execute format('create policy read_in_correction on %s for select to pb_app using ((select pb.in_correction()))', target);
+end $$;
+
 create procedure pb.may_be_taken_out(target regclass)
 language plpgsql as $$
 declare
@@ -183,13 +203,13 @@ begin
   select format('%I.%I', n.nspname, c.relname || '_history') into history
   from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.oid = target;
   execute format('alter table %s add column taken_out_by uuid references core.book_correction (id)', target);
-  execute format('create policy in_the_book on %s as restrictive for select to pb_app using (taken_out_by is null or (select pb.in_correction()))', target);
-  execute format('create policy read_in_correction on %s for select to pb_app using ((select pb.in_correction()))', target);
+  execute format('create policy in_the_book on %s as restrictive for select to pb_app using (taken_out_by is null or (select pb.in_correction() or pb.reads_what_left()))', target);
+  call pb.read_while_correcting(target);
   execute format('create policy corrected on %s for update to pb_app using ((select pb.corrects())) with check ((select pb.corrects()))', target);
   execute format('create trigger mark_never_new before insert on %s for each row when (new.taken_out_by is not null) execute function pb.refuse_mark()', target);
   execute format('create trigger mark_by_a_correction before update of taken_out_by on %s for each row when (new.taken_out_by is distinct from old.taken_out_by and not pb.corrects()) execute function pb.refuse_mark()', target);
   if to_regclass(history) is not null then
-    execute format('create policy read_in_correction on %s for select to pb_app using ((select pb.in_correction()))', history);
+    call pb.read_while_correcting(history::regclass);
     execute format('create trigger put_back_only before update on %s for each row when (pb.corrects()) execute function pb.guard_put_back()', target);
   end if;
 end $$;
@@ -235,6 +255,35 @@ call pb.may_be_taken_out('doc.document');
 call pb.may_be_taken_out('doc.expected_document');
 call pb.may_be_taken_out('ops.task');
 call pb.may_be_taken_out('ops.data_exception');
+
+-- The other tables where records are kept.
+call pb.read_while_correcting('core.match_guard');
+call pb.read_while_correcting('core.taxonomy_term');
+call pb.read_while_correcting('deal.allocation');
+call pb.read_while_correcting('deal.closing');
+call pb.read_while_correcting('deal.closing_item');
+call pb.read_while_correcting('deal.ic_decision');
+call pb.read_while_correcting('deal.legal_term');
+call pb.read_while_correcting('doc.extraction_run');
+call pb.read_while_correcting('mon.capital_event');
+call pb.read_while_correcting('mon.class_list_statement');
+call pb.read_while_correcting('mon.credit_performance');
+call pb.read_while_correcting('mon.credit_terms');
+call pb.read_while_correcting('mon.deal_change_request');
+call pb.read_while_correcting('mon.realization_outlook');
+call pb.read_while_correcting('mon.vehicle_interest');
+call pb.read_while_correcting('mon.wire_instruction');
+call pb.read_while_correcting('rel.capture_optin');
+call pb.read_while_correcting('rel.interaction');
+call pb.read_while_correcting('rel.interaction_attendee');
+call pb.read_while_correcting('rpt.approved_statistic');
+call pb.read_while_correcting('rpt.disclosure');
+call pb.read_while_correcting('rpt.distribution_log');
+call pb.read_while_correcting('rpt.override');
+call pb.read_while_correcting('rpt.package');
+call pb.read_while_correcting('rpt.qa_result');
+call pb.read_while_correcting('rpt.report_file');
+call pb.read_while_correcting('rpt.weekly_issue');
 
 -- Tables of which pb_app may change some columns, or none: the mark is one more.
 grant update (taken_out_by) on deal.opportunity_stage_history, mon.valuation_approval,

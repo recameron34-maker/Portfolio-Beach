@@ -139,7 +139,10 @@ async function recordsNamed(
   const found = await tx.execute<{ name: string; id: string }>(sql`
     select n.name, min(t.id::text) as id from unnest(${asArray(names)}::text[]) as n (name)
       join ${named(table)} t on t.name = n.name and t.taken_out_by is null group by n.name`);
-  return new Map([['null', 'null'], ...found.rows.map(({ name, id }) => [json(name), json(id)] as const)]);
+  return new Map([
+    ['null', 'null'],
+    ...found.rows.map(({ name, id }) => [json(name), json(id)] as const),
+  ]);
 }
 
 /**

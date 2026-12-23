@@ -1,4 +1,6 @@
 import { sql } from 'drizzle-orm';
+import { registeredStatistic } from '@pb/contracts';
+import type { StatisticPosition } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import { asArray, named as identifier, micros, namingOf, withHistory } from './catalog.js';
 import type { Naming } from './catalog.js';
@@ -73,9 +75,11 @@ function letsGo(row: Row, column: string, { added, changed }: Written): boolean 
 async function named(
   tx: Tx,
   written: Written,
-): Promise<{ hard: Naming[] } & Pick<Resting, 'papersNamed' | 'expectedAgain'> & {
-    along: Map<RowKey, Row>;
-  }> {
+): Promise<
+  { hard: Naming[] } & Pick<Resting, 'papersNamed' | 'expectedAgain'> & {
+      along: Map<RowKey, Row>;
+    }
+> {
   const { added, changed } = written;
   const along = new Map<RowKey, Row>();
   const expectedAgain = new Map<string, RowKey>();
@@ -194,7 +198,9 @@ async function preparedValues(
   written: Written,
 ): Promise<Rest[]> {
   const figures = [...about].flatMap(([key, { positionId, day }]) =>
-    FIGURES.has(partsOfKey(key).table) && day !== null ? [{ key, slot: `${positionId}|${day}` }] : [],
+    FIGURES.has(partsOfKey(key).table) && day !== null
+      ? [{ key, slot: `${positionId}|${day}` }]
+      : [],
   );
   if (figures.length === 0) return [];
   const slots = new Set(figures.map(({ slot }) => slot));
@@ -214,31 +220,48 @@ async function preparedValues(
   });
 }
 
-/** Client packages and weekly reports made after the file came in, with a position it is about. */
+/**
+ * Client packages and weekly reports made after the file came in, with a position it is about, and
+ * the packages of a client whose commitment to a vehicle the file gave: what they show follows it.
+ */
 async function reports(
   tx: Tx,
   about: ReadonlyMap<RowKey, About>,
   written: Written,
 ): Promise<Rest[]> {
-  if (about.size === 0) return [];
-  const positions = new Set([...about.values()].map(({ positionId }) => positionId));
+  const shares = [...written.added.values(), ...written.changed.values()].filter(
+    ({ table }) => table === 'core.lp_commitment',
+  );
+  if (about.size + shares.length === 0) return [];
+  const positions = asArray(new Set([...about.values()].map(({ positionId }) => positionId)));
   const first = Math.min(...written.times);
+  // A report names a position by the number it had on that day, so each it ever had is asked for.
   const numbers = await tx.execute<{ id: string; number: string }>(sql`
+    with asked as materialized (select unnest(${positions}::uuid[]) as id)
     select i.id::text as id, i.investment_number as number from core.investment i
-     where i.id in (select unnest(${asArray(positions)}::uuid[]))`);
-  const byNumber = new Map(numbers.rows.map(({ id, number }) => [number, id]));
+     where i.id in (select id from asked)
+    union
+    select h.row_id::text, h.row_image ->> 'investment_number' from core.investment_history h
+     where h.row_id in (select id from asked) and h.row_image ->> 'investment_number' is not null`);
   // A package is made as often as it takes: what it says is of the day it was generated last.
-  const found = await tx.execute<{ table: string; id: string; refs: unknown }>(sql`
+  const found = await tx.execute<{
+    table: string;
+    id: string;
+    client: string | null;
+    refs: unknown;
+  }>(sql`
     with made as (
       select e.entity_id as id, max(e.at) as at from audit.event e
-       where e.action = 'report_package.generate' group by e.entity_id),
+       where e.action in ('report_package.generate', 'report_package.regenerate')
+       group by e.entity_id),
     reports as (
-      select 'rpt.package' as "table", p.id, p.content from rpt.package p join made on made.id = p.id
+      select 'rpt.package' as "table", p.id, p.client_id, p.content
+        from rpt.package p join made on made.id = p.id
        where p.content is not null and ${micros('made.at')} > ${first}
       union all
-      select 'rpt.weekly_issue', w.id, w.content from rpt.weekly_issue w
+      select 'rpt.weekly_issue', w.id, null, w.content from rpt.weekly_issue w
        where ${micros('w.created_at')} > ${first})
-    select r."table", r.id::text as id, (
+    select r."table", r.id::text as id, r.client_id::text as client, (
         select jsonb_agg(distinct line ->> 'ref')
           from jsonb_array_elements(case jsonb_typeof(r.content -> 'lines') when 'array'
             then r.content -> 'lines' else '[]'::jsonb end) as line) as refs
@@ -246,16 +269,60 @@ async function reports(
   const onPosition = new Map<string, RowKey[]>();
   for (const [key, { positionId }] of about)
     onPosition.set(positionId, [...(onPosition.get(positionId) ?? []), key]);
-  return found.rows.flatMap(({ table, id, refs }) =>
-    (Array.isArray(refs) ? refs : []).flatMap((ref: unknown): Rest[] =>
-      (onPosition.get(byNumber.get(String(ref)) ?? '') ?? []).map((on) => ({
-        on,
-        table,
-        id,
-        fileId: null,
-      })),
-    ),
+  const byNumber = new Map<string, RowKey[]>();
+  for (const { id, number } of numbers.rows)
+    byNumber.set(number, [...(byNumber.get(number) ?? []), ...(onPosition.get(id) ?? [])]);
+  return found.rows.flatMap(({ table, id, client, refs }) => {
+    const shown = new Set([
+      ...(Array.isArray(refs) ? refs : []).flatMap((ref) => byNumber.get(String(ref)) ?? []),
+      ...shares.flatMap((row) =>
+        client !== null && textOf(row, 'client_id') === client ? [row.key] : [],
+      ),
+    ]);
+    return [...shown].map((on): Rest => ({ on, table, id, fileId: null }));
+  });
+}
+
+/**
+ * Figures about the firm that were worked out since and would be another number without what the
+ * file wrote (docs/18 section 21), each worked out again over its positions alone. As the register
+ * counts them: a position behind a wall, or of a manager behind one, is in none.
+ */
+async function firmFigures(tx: Tx, { added, changed, times }: Written): Promise<Rest[]> {
+  const written: (Row | ChangedRow)[] = [...added.values(), ...changed.values()].filter(
+    ({ table }) => table === 'core.investment',
   );
+  if (written.length === 0) return [];
+  const table = 'rpt.approved_statistic';
+  const found = await tx.execute<{ id: string; name: string; asOf: string }>(sql`
+    select s.id::text as id, s.name, s.as_of::text as "asOf" from rpt.approved_statistic s
+     where s.state in ('Proposed', 'Approved') and ${micros('s.created_at')} > ${Math.min(...times)}`);
+  if (found.rows.length === 0) return [];
+  const walls = await tx.execute<{ id: string }>(sql`
+    select w.entity_id::text as id from core.walled_record w
+     where w.entity in ('investment', 'sponsor')`);
+  const walled = new Set(walls.rows.map(({ id }) => id));
+  const counted = (row: Row | ChangedRow, before: boolean): StatisticPosition[] => {
+    const said = (column: string): string | null => {
+      const goes = before && 'columns' in row ? row.columns.get(column) : undefined;
+      const value: unknown = goes?.what === 'back' ? JSON.parse(goes.to) : row.image[column];
+      return typeof value === 'string' ? value : null;
+    };
+    const [dealType, entryDate] = [said('deal_type'), said('entry_date')];
+    if ((before && added.has(row.key)) || dealType === null || entryDate === null) return [];
+    return [
+      { dealType, entryDate, walled: walled.has(row.id) || walled.has(said('sponsor_id') ?? '') },
+    ];
+  };
+  return found.rows.flatMap(({ id, name, asOf }) => {
+    const figure = registeredStatistic(name);
+    return written.flatMap((row): Rest[] =>
+      figure === null ||
+      figure.valueAt(counted(row, false), asOf) === figure.valueAt(counted(row, true), asOf)
+        ? []
+        : [{ on: row.key, table, id, fileId: null }],
+    );
+  });
 }
 
 type TakenInRow = {
@@ -298,7 +365,9 @@ async function saidByOthers(tx: Tx, fileId: string, written: Written): Promise<R
          or r.payload ->> 'recordId' in (select id from asked)
          or exists (select 1 from jsonb_array_elements(r.payload -> 'links') as link
                      where link ->> 'recordId' in (select id from asked)))`);
-  const byId = new Map([...added.keys(), ...changed.keys()].map((key) => [partsOfKey(key).id, key]));
+  const byId = new Map(
+    [...added.keys(), ...changed.keys()].map((key) => [partsOfKey(key).id, key]),
+  );
   const own = found.rows.filter(({ file }) => file === fileId);
   // What this file changed of a record on file, by its fields: another row may say the same of it.
   const gave = new Map<string, Map<string, string | null>>();
@@ -408,6 +477,7 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
       ...(await plansSince(tx, written)),
       ...(await preparedValues(tx, about, written)),
       ...(await reports(tx, about, written)),
+      ...(await firmFigures(tx, written)),
     ],
   };
 }

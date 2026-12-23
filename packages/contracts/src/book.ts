@@ -442,9 +442,17 @@ export const bookFile = z.object({
   expected: z.array(bookTotalKept).optional(),
   /** Once rows of it that can move a figure of the vehicles are in the book. */
   figures: bookFigures.optional(),
-  /** What it wrote was taken back, or all of it but what later work rests on (decision 0041 D39). */
+  /**
+   * What it wrote was taken back, or all of it but what later work rests on (decision 0041 D39). The
+   * reason is null for a reader to whom some rows of the file are not shown: it may be about them.
+   */
   takenBack: z
-    .object({ at: z.string(), by: z.string().nullable(), reason: z.string(), isPart: z.boolean() })
+    .object({
+      at: z.string(),
+      by: z.string().nullable(),
+      reason: z.string().nullable(),
+      isPart: z.boolean(),
+    })
     .optional(),
   /** Taking it back was asked for, and waits for somebody else to decide. */
   takeBackAsked: z.boolean().optional(),
@@ -453,9 +461,7 @@ export const bookFile = z.object({
     .object({ at: z.string(), by: z.string().nullable(), replacedBy: uuid.nullable() })
     .optional(),
   /** The same file as it was added at other times or under other names, the first one first. */
-  sameAs: z
-    .array(z.object({ id: uuid, fileName: z.string(), receivedAt: z.string() }))
-    .optional(),
+  sameAs: z.array(z.object({ id: uuid, fileName: z.string(), receivedAt: z.string() })).optional(),
 });
 export type BookFile = z.infer<typeof bookFile>;
 

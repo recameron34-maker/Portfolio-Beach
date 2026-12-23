@@ -126,7 +126,8 @@ export function standInTakeBacks({ files, held, roles, free, problem, now }: Tak
     };
     const then = stood.get(file.id) ?? new Map<BookKind, BookRecord[]>();
     // The lists themselves are kept: the stand-in's other parts hold on to them.
-    for (const [kind, records] of held) records.splice(0, records.length, ...(then.get(kind) ?? []));
+    for (const [kind, records] of held)
+      records.splice(0, records.length, ...(then.get(kind) ?? []));
     for (const row of file.rows)
       if (row.status === 'promoted') row.takenBack = true;
       else row.status = 'rejected';

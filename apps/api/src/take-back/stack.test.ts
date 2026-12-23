@@ -66,6 +66,20 @@ describe('what a value goes back to', () => {
     expect(goesBackTo(steps, of(10), [back(30, 10)])).toEqual({ what: 'nothing' });
   });
 
+  it('is told by the changes alone where a table keeps no values of what was put back', () => {
+    // A gave 2 and B gave 3; B was taken back, and the trail says that it was and not to what.
+    const steps: Step[] = [
+      ...story('1', [10, '2'], [20, '3']),
+      { at: 30, before: 'null', after: null },
+    ];
+    expect(goesBackTo(steps, of(10), [back(30, 20)])).toEqual({
+      what: 'back',
+      from: '2',
+      to: '1',
+    });
+    expect(goesBackTo(steps, of(20), [back(30, 20)])).toEqual({ what: 'nothing' });
+  });
+
   it('still takes back a value that stayed in an earlier correction because something rested on it', () => {
     expect(goesBackTo(story('1', [10, '2']), of(10), [back(30, 10)])).toEqual({
       what: 'back',

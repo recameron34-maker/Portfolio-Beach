@@ -62,13 +62,7 @@ function Groups({ groups, label }: { groups: readonly TakeBackGroup[]; label: st
 }
 
 /** The records that go back, each with what it says again and what it says today. */
-function Returns({
-  returns,
-  all,
-}: {
-  returns: readonly TakeBackReturn[];
-  all: number;
-}): ReactNode {
+function Returns({ returns, all }: { returns: readonly TakeBackReturn[]; all: number }): ReactNode {
   return (
     <>
       <ul className="pb-item-list" aria-label="Goes back">
@@ -217,11 +211,7 @@ function Commands({
           </Notice>
         ) : null}
         <p className="pb-actions">
-          <Button
-            appearance="primary"
-            disabledFocusable={pending}
-            onClick={() => setAsking('ask')}
-          >
+          <Button appearance="primary" disabledFocusable={pending} onClick={() => setAsking('ask')}>
             {askWords}
           </Button>
         </p>
@@ -234,9 +224,11 @@ function Commands({
       {changed ? (
         <Notice tone="watch" testId="take-back-changed">
           What it would do has changed since it was asked for.{' '}
-          {isOwn
-            ? 'Withdraw it, and ask again for what is shown here.'
-            : 'Refuse it, and have it asked for again.'}
+          {stops !== null
+            ? `${stops} ${isOwn ? 'Withdraw' : 'Refuse'} the request.`
+            : isOwn
+              ? 'Withdraw it, and ask again for what is shown here.'
+              : 'Refuse it, and have it asked for again.'}
         </Notice>
       ) : null}
       {isOwn && !changed ? (

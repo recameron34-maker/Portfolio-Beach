@@ -17,7 +17,15 @@ import type { Plan } from './plan.js';
 import type { Rest } from './rests.js';
 import { mayBeTakenOut, partsOfKey, tableOf } from './tables.js';
 import type { RowKey } from './tables.js';
-import { idsNamed, labelOf, labelsIn, namesOf, saysNothing, shownAs, titleOfRow } from './titles.js';
+import {
+  idsNamed,
+  labelOf,
+  labelsIn,
+  namesOf,
+  saysNothing,
+  shownAs,
+  titleOfRow,
+} from './titles.js';
 import type { NamesById } from './titles.js';
 
 /*
@@ -45,6 +53,8 @@ interface OtherFile {
 const REPORTS: Readonly<Record<string, string>> = {
   'rpt.package': 'A client package was made with them since.',
   'rpt.weekly_issue': 'A weekly report was made with them since.',
+  'rpt.approved_statistic':
+    'A figure about the firm counts them. An approver can withdraw it, then these can be taken back.',
 };
 const WORK: Readonly<Record<string, string>> = {
   'mon.valuation': 'A value was prepared from them in the portal since.',
@@ -82,8 +92,7 @@ async function otherFiles(tx: Tx, ids: Iterable<string>): Promise<Map<string, Ot
 /** Which of the things that rest on the file the person may read, by table and id. */
 async function readable(tx: Tx, rests: readonly Rest[]): Promise<ReadonlySet<string>> {
   const byTable = new Map<string, Set<string>>();
-  for (const { table, id } of rests)
-    byTable.set(table, (byTable.get(table) ?? new Set()).add(id));
+  for (const { table, id } of rests) byTable.set(table, (byTable.get(table) ?? new Set()).add(id));
   const out = new Set<string>();
   for (const [table, ids] of byTable) {
     const found = await tx.execute<{ id: string }>(sql`
@@ -114,7 +123,10 @@ function causeOf(
 
 /** The rows by what they are called, each sort counted, the first of them by name. */
 export function groupsOf(rows: Iterable<Row>, names: NamesById): TakeBackGroup[] {
-  const byName = new Map<string, { called: readonly [string, string]; titles: string[]; n: number }>();
+  const byName = new Map<
+    string,
+    { called: readonly [string, string]; titles: string[]; n: number }
+  >();
   for (const row of rows) {
     const { called } = tableOf(row.table);
     if (called === null) continue;
@@ -177,7 +189,10 @@ function changedAgain(plan: Plan, files: ReadonlyMap<string, OtherFile>): Map<Ro
     if (since === undefined) continue;
     const fileId = plan.written.fileAt.get(since) ?? null;
     const file = fileId === null ? undefined : files.get(fileId);
-    const by = file === undefined ? 'They were given another value since' : `${byName(file)} gave them another value since`;
+    const by =
+      file === undefined
+        ? 'They were given another value since'
+        : `${byName(file)} gave them another value since`;
     out.set(key, {
       because: 'later',
       words: `${by}, and that stays.`,
@@ -194,7 +209,8 @@ function returnOf(
   labels: ReadonlyMap<string, string>,
 ): TakeBackReturn {
   const { called } = tableOf(row.table);
-  const what = called === null ? 'A record' : `${called[0].charAt(0).toUpperCase()}${called[0].slice(1)}`;
+  const what =
+    called === null ? 'A record' : `${called[0].charAt(0).toUpperCase()}${called[0].slice(1)}`;
   const title = titleOfRow(row, names);
   return {
     title: title === null ? what : `${what}: ${title}`,
@@ -266,7 +282,9 @@ export function resultOf(plan: Plan): TakeBackResult {
     left: counted(plan.leaves.values()),
     wentBack: [...plan.returns.values()].filter(({ row }) => tableOf(row.table).called !== null)
       .length,
-    stayed: counted([...plan.stays.keys()].flatMap((key) => added.get(key) ?? changed.get(key) ?? [])),
+    stayed: counted(
+      [...plan.stays.keys()].flatMap((key) => added.get(key) ?? changed.get(key) ?? []),
+    ),
   };
 }
 

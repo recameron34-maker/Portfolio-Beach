@@ -25,7 +25,7 @@ import { ADAPTERS } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
-import { NOT_FOUND, countsByFile } from '../intake/stage.js';
+import { NOT_FOUND, countsByFile, filesHeldBack } from '../intake/stage.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { micros, named, writtenAt } from './catalog.js';
 import { planOf } from './plan.js';
@@ -170,6 +170,9 @@ export class TakeBackService {
     const open = await openOf(tx, file.id);
     if (open === null)
       throw new ProblemError(409, 'conflict', 'Nothing waits for a decision here any more.');
+    // Nobody decides about records they are not shown, and what it would do is not worked out for
+    // them; whoever asked may still let it go.
+    const isHidden = file.hidden > 0;
     const decided = attempt(bookCorrectionMachine, 'Asked', command, {
       actorId: principal.userId,
       actorRoles: principal.roles,
@@ -177,12 +180,14 @@ export class TakeBackService {
       record: {
         askedBy: open.askedBy,
         askers: [open.askedBy],
-        asAsked: open.shown === plan?.digest,
-        asShown: digest === plan?.digest,
-        nothingRestsOnIt: plan !== null && (open.restOnly || !isRestedOn(plan)),
+        asAsked: isHidden || open.shown === plan?.digest,
+        asShown: isHidden || digest === plan?.digest,
+        nothingRestsOnIt: isHidden || (plan !== null && (open.restOnly || !isRestedOn(plan))),
       },
     });
     if (!decided.ok) throw workflowProblem(decided);
+    if (isHidden && command !== 'withdraw')
+      throw new ProblemError(422, 'workflow-precondition', HIDDEN);
     await tx
       .update(c)
       .set({
@@ -238,12 +243,18 @@ export class TakeBackService {
         .leftJoin(asker, eq(asker.id, c.askedBy))
         .where(eq(c.state, 'Asked'))
         .orderBy(asc(c.askedAt), asc(c.id));
-      return found.map(({ askerId, askedAt, source, ...one }) => ({
-        ...one,
-        source: source === 'entry' ? ('entry' as const) : ('book' as const),
-        isOwn: askerId === principal.userId,
-        askedAt: askedAt.toISOString(),
-      }));
+      const heldBack = await filesHeldBack(
+        tx,
+        found.map(({ fileId }) => fileId),
+      );
+      return found
+        .map(({ askerId, askedAt, source, ...one }) => ({
+          ...one,
+          source: source === 'entry' ? ('entry' as const) : ('book' as const),
+          isOwn: askerId === principal.userId,
+          askedAt: askedAt.toISOString(),
+        }))
+        .filter(({ fileId, isOwn }) => isOwn || !heldBack.has(fileId));
     });
     return { items };
   }
@@ -268,11 +279,7 @@ const ORIGINS = 20;
  * A record comes from the row that is about it, or along with one: a holding brings its company and
  * its sponsor, and then it is the time it was written at that says which file did.
  */
-async function originsOf(
-  tx: Tx,
-  kind: BookKind,
-  recordId: string,
-): Promise<BookOrigins['items']> {
+async function originsOf(tx: Tx, kind: BookKind, recordId: string): Promise<BookOrigins['items']> {
   const table = TABLE_OF[kind];
   // Read as the person who asks: of a record they may not see, nothing is said.
   const record = await tx.execute<{ at: string }>(sql`
@@ -384,7 +391,11 @@ async function answer(
   { userId }: Principal,
   { file, plan, stops }: Look,
 ): Promise<TakeBack> {
-  const requests = await requestsOf(tx, userId, file.id);
+  // What was written about a file may be about the rows of it that are not shown (SEC-5.3): it is
+  // told to those who read all of it, and to whoever wrote it.
+  const requests = (await requestsOf(tx, userId, file.id)).filter(
+    ({ request }) => file.hidden === 0 || request.isOwn,
+  );
   const open = requests.find(({ request }) => request.state === 'Asked');
   return {
     fileId: file.id,
