@@ -17,6 +17,14 @@ import { loseCopies, noMoreMemory } from './test/failures.js';
 const all = loadMigrations();
 const latest = all.at(-1)!.id;
 
+/**
+ * The steps of a book that was saved before one of them: the others, up to where the later ones
+ * begin to rest on it. What My work reads (0096) follows the papers of a deal and the walls as they
+ * are asked since 0068, so no book has the one without the others.
+ */
+const allBut = (...ids: string[]): Migration[] =>
+  all.filter(({ id }) => id < '0096' && !ids.includes(id));
+
 /** Making a database takes most of a second or two, so the tests open one made once. */
 let ready: OpenBookOptions;
 let fresh: () => Promise<DbHandle>;
@@ -369,10 +377,7 @@ describe('a saved book', () => {
 
   it('opens one saved before the papers of a deal and the notes by hand (0064) with nothing of it changed', async () => {
     const db = keep(await createDb({ kind: 'pglite' }));
-    await migrate(
-      db,
-      all.filter((m) => m.id !== '0064'),
-    );
+    await migrate(db, allBut('0064'));
     // The loader writes the columns of today, so the two tables have them while it runs.
     await db.exec(`alter table doc.document add column opportunity_id uuid;
       alter table rel.interaction add column note text, add column opportunity_id uuid,
@@ -418,10 +423,7 @@ describe('a saved book', () => {
     const book = generateDataset({ profile: 'small', seed: 42 });
     const db = keep(await createDb({ kind: 'pglite' }));
     // Every other step, as a book has them that was saved by a version without this one.
-    await migrate(
-      db,
-      all.filter((m) => m.id !== '0068'),
-    );
+    await migrate(db, allBut('0068'));
     await loadSyntheticDataset(db, book);
     const [wall] = book.walls;
     const kept = wall?.records.find((r) => r.entity === 'investment')?.entityId ?? '';
@@ -457,6 +459,59 @@ describe('a saved book', () => {
     const opened = keep(await openBook(await writeBook(db), ready));
     expect(await read(opened)).toEqual(before);
     expect(await rules(opened)).toEqual(await rules(keep(await fresh())));
+  });
+
+  it('opens one saved before My work (0096) with nothing of it changed', async () => {
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(db, allBut());
+    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    // What such a book can hold of the two tables that change: the next steps of notes, the lines of
+    // a quarter somebody opened by hand, and a task about nothing in the words of the first version.
+    await db.exec(`insert into ops.task (regarding_entity, regarding_id, title, owner_id, due_date, state)
+      select 'rel.interaction', id, 'Trial step', (select id from core.app_user order by id limit 1),
+             '2026-12-31', case when n = 1 then 'open' else 'done' end
+        from (select id, row_number() over (order by id) as n from rel.interaction limit 3) notes;
+      insert into ops.task (regarding_entity, title) values ('general', 'Trial task about nothing');
+      insert into doc.expected_document (investment_id, period_end, doc_type, due_date)
+      select id, '2026-09-30', 'doc_type.quarterly_financials', '2026-11-14' from core.investment;
+      insert into doc.expected_document (sponsor_fund_id, period_end, doc_type, due_date)
+      select id, '2026-09-30', 'doc_type.capital_account_statement', '2026-11-29' from core.sponsor_fund;`);
+    const heldBy = await byColumnsOf(db, [
+      'audit',
+      'core',
+      'deal',
+      'doc',
+      'mon',
+      'ops',
+      'rel',
+      'rpt',
+      'stg',
+    ]);
+    const before = await heldBy(db);
+    expect(before.get('ops.task')).toHaveLength(4);
+    expect(before.get('doc.expected_document')!.length).toBeGreaterThan(10);
+
+    const opened = keep(await openBook(await writeBook(db), ready));
+    const after = await heldBy(opened);
+    for (const [table, rows] of before)
+      if (table !== 'ops.task') expect(after.get(table), table).toEqual(rows);
+    // The one word that changes: a task about no record says so in the same word everywhere.
+    const tasks = `select case regarding_entity when 'general' then 'none' else regarding_entity end as about,
+             regarding_id, title, owner_id, due_date::text, state
+        from ops.task order by title, regarding_id`;
+    expect(await opened.query(tasks)).toEqual(await db.query(tasks));
+    expect(
+      await opened.query(`select title from ops.task where regarding_entity = 'none'`),
+    ).toEqual([{ title: 'Trial task about nothing' }]);
+    expect(
+      await one(
+        opened,
+        `select (select count(*)::int from ops.comment) as said,
+                (select count(*)::int from doc.expected_reminder) as asked,
+                (select count(*)::int from ops.task where closed_at is not null) as closed`,
+      ),
+    ).toEqual({ said: 0, asked: 0, closed: 0 });
+    expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
   });
 
   it('rebuilds only the steps the book was saved under, when a later version adds one before the last', async () => {
