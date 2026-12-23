@@ -314,7 +314,7 @@ function currenciesOf({ changes, record }: Event): { before: string; after: stri
 }
 
 /** Which currency the amounts of a fact are in: "EUR", or "EUR, then GBP". Null for what is no amount. */
-export function amountsIn(event: Event, change: AuditChange): string | null {
+export function currencyOfFact(event: Event, change: AuditChange): string | null {
   const field = fieldOf(event.entity, change);
   if (!isAmount(field) && field?.counts !== 'price') return null;
   const { before, after } = currenciesOf(event);

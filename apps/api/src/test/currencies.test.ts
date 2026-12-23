@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
@@ -297,6 +298,55 @@ describe('before any exchange rate is on record', () => {
       has: 0,
       of: 8,
     });
+  });
+
+  it('tells nobody outside a wall of a position behind it, nor of a rate it alone waits for', async () => {
+    const { db } = h.runtime;
+    const wall = randomUUID();
+    await db.query(`insert into core.wall (id, name) values ($1, 'Test wall')`, [wall]);
+    await db.query(
+      `insert into core.walled_record (wall_id, entity, entity_id)
+       select $1, 'investment', id from core.investment where investment_number = 'FX-001'`,
+      [wall],
+    );
+    try {
+      expect((await ratesAskedFor()).map(({ name, why }) => `${name}: ${why}`)).toEqual([
+        'EUR on Dec 31, 2024: For the value of INV-0001 and the NAV by quarter of INV-0001.',
+        'GBP on Dec 31, 2023: For the value of FX-003 and the NAV by quarter of FX-003.',
+        'EUR on Mar 28, 2024: For a payment of INV-0001.',
+        'GBP on Mar 15, 2021: For a payment of FX-003.',
+        `EUR, the latest rate: For what was committed to or by ${DUNE_FUND}, ${PENSION} and ${TEACHERS}: the last rate on record counts, at most 100 days old.`,
+      ]);
+      const { items } = await read(vehicleList, '/vehicles', null);
+      const told = [
+        ...(await Promise.all(
+          [
+            '/investments',
+            '/commitments',
+            '/clients',
+            '/analytics/summary',
+            '/analytics/value-creation',
+            '/analytics/pacing',
+            '/data/missing',
+            '/monitoring/watchlist',
+            '/reports/weekly',
+            ...items.map(({ id }) => `/vehicles/${id}`),
+          ].map(async (path) => {
+            const { status, text } = await h
+              .http()
+              .get(`/api/v1${path}?asOf=${AS_OF}`)
+              .set('authorization', h.as('ops.one'));
+            expect(status, path).toBe(200);
+            return [path, text] as const;
+          }),
+        )),
+        ['Everything', JSON.stringify(await takeEverything(h, 'ops.one', AS_OF))] as const,
+      ];
+      for (const [path, text] of told) expect(text, path).not.toMatch(/FX-001|Alder|Jun 30, 2022/);
+    } finally {
+      await db.query('delete from core.walled_record where wall_id = $1', [wall]);
+      await db.query('delete from core.wall where id = $1', [wall]);
+    }
   });
 
   it('says in the weekly report what is kept in another currency and what waits for which rate', async () => {

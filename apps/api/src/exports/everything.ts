@@ -445,6 +445,7 @@ const vehicleFigures = (read: Read) => {
     toFunds: committed(read, ({ row: { vehicleId } }) => vehicleId === id),
   });
 };
+
 async function vehiclesOf(read: Read) {
   const v = schema.vehicle;
   const rows = await read.tx

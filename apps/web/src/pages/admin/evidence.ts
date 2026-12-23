@@ -14,7 +14,7 @@ import { plural } from '../../lib/format.js';
 import { filterWords } from '../../lib/table-file.js';
 import type { FilterNames, TableRows } from '../../lib/table-file.js';
 import { handOver } from '../../lib/take-away.js';
-import { amountsIn, whatWasDone } from './audit-words.js';
+import { currencyOfFact, whatWasDone } from './audit-words.js';
 
 /*
  * The audit trail as evidence (SEC-11.1; decision 0041, D31): a row for each fact an event keeps,
@@ -52,7 +52,7 @@ function rowsOf(events: readonly AuditEventRow[]): TableRows {
       const change = event.changes[at];
       return {
         cells: [...cells, whatWasDone(event.action)],
-        currency: change === undefined ? null : amountsIn(event, change),
+        currency: change === undefined ? null : currencyOfFact(event, change),
       };
     }),
   );
