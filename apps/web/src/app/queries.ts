@@ -2,6 +2,8 @@ import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import {
   analyticsSummary,
   auditPage,
+  capitalLeftDetail,
+  capitalLeftList,
   capitalNoticeDetail,
   capitalNoticePage,
   clientList,
@@ -260,6 +262,26 @@ export function vehicleQuery(id: string) {
   return queryOptions({
     queryKey: ['vehicle', id],
     queryFn: () => api(`/api/v1/vehicles/${encodeURIComponent(id)}`, vehicleDetail),
+    retry: false,
+    staleTime: AUDITED_READ_STALE_MS,
+  });
+}
+
+/**
+ * What each vehicle has left to invest (docs/08 rule 27.4), and one vehicle with what it is worked
+ * out from. Both rest on what every client committed: a page asks for them only for a role that
+ * reads every client, and the API answers 403 to any other.
+ */
+export const capitalLeftQuery = queryOptions({
+  queryKey: ['capital-left'],
+  queryFn: () => api('/api/v1/capital-left', capitalLeftList),
+  retry: false,
+  staleTime: AUDITED_READ_STALE_MS,
+});
+export function vehicleCapitalLeftQuery(id: string) {
+  return queryOptions({
+    queryKey: ['capital-left', id],
+    queryFn: () => api(`/api/v1/capital-left/${encodeURIComponent(id)}`, capitalLeftDetail),
     retry: false,
     staleTime: AUDITED_READ_STALE_MS,
   });

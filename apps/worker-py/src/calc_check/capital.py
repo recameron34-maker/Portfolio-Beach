@@ -60,13 +60,14 @@ class Envelope:
         }
 
 
-def _nothing_known(promised: Fraction, counts: bool) -> Row:
+def _sealed(holds: Fraction | None) -> Row:
+    """An envelope nobody has opened: what is written on it counts, and without that it is a gap."""
     return {
         "paidIn": None,
         "fees": travels(NOTHING),
         "cameBack": travels(NOTHING),
-        "promised": travels(promised),
-        "takes": travels(promised) if counts else None,
+        "promised": travels(NOTHING if holds is None else holds),
+        "takes": travels(holds),
     }
 
 
@@ -78,11 +79,12 @@ def _moves(flow: Row) -> Fraction:
 
 
 def _read(known: Row) -> tuple[Envelope, bool]:
-    """The envelope as far as the payments fill it, and whether what came back is known."""
+    """The envelope as far as the payments fill it, and whether all that came back is known."""
     if known["by"] == "totals":
         paid_in = _amount(known["paidIn"])
+        since = _amount(known["backSince"])
         back = known["recallable"]
-        came_back = NOTHING if back is None else _amount(back)
+        came_back = since if back is None else _amount(back)
         return Envelope(paid_in, NOTHING, came_back, paid_in), back is not None
     flows = sorted(known["flows"], key=lambda flow: str(flow["date"]))
     out = set_aside = NOTHING
@@ -99,15 +101,37 @@ def _with(envelope: Envelope, set_aside: Fraction, came_back: Fraction | None = 
     return Envelope(envelope.paid_in, envelope.beside, back, set_aside)
 
 
+def _open(raw: str | None) -> Fraction | None:
+    """What somebody says may still be asked for: nothing once more was paid than was promised."""
+    return None if raw is None else max(Fraction(raw), NOTHING)
+
+
+def _opened(known: Row, promised: Fraction | None, still: Fraction | None) -> Envelope:
+    """The envelope with its payments, and with what must have come back where nobody says it."""
+    envelope, back_is_known = _read(known)
+    if back_is_known or still is None or promised is None:
+        return envelope
+    # More may be asked for than the rest of what was promised only if some of it came back.
+    beyond = envelope.paid_in + still - promised
+    return _with(envelope, envelope.set_aside, max(envelope.came_back, min(beyond, still)))
+
+
 def investment_takes(inp: Row) -> Row:
     """Rule 27.4 for an investment in a company."""
     called = _amount(inp["called"])
-    got = NOTHING if inp["allocated"] is None else _amount(inp["allocated"])
+    promised = None if inp["committed"] is None else _amount(inp["committed"])
     if inp["paid"] is None:
-        return _nothing_known(NOTHING, counts=False)
-    envelope, _ = _read(inp["paid"])
-    asked = envelope.out + called
-    whole = asked if inp["isSold"] else max(envelope.set_aside, got, asked)
+        if inp["isSold"] or promised is None:
+            return _sealed(None)
+        at_cost = NOTHING if inp["atCost"] is None else _amount(inp["atCost"])
+        return _sealed(max(promised, at_cost + called))
+    still = _open(inp["open"])
+    envelope = _opened(inp["paid"], promised, still)
+    if inp["isSold"]:
+        return _with(envelope, envelope.out + called).as_it_travels()
+    if still is not None:
+        return _with(envelope, envelope.out + max(still, called)).as_it_travels()
+    whole = max(envelope.set_aside, promised or NOTHING, envelope.out + called)
     return _with(envelope, whole).as_it_travels()
 
 
@@ -115,14 +139,9 @@ def commitment_takes(inp: Row) -> Row:
     """Rule 27.4 for a commitment to a fund."""
     whole = _amount(inp["amount"])
     if inp["paid"] is None:
-        sold = inp["isSold"]
-        return _nothing_known(NOTHING if sold else whole, counts=not sold)
-    envelope, back_is_known = _read(inp["paid"])
-    still = None if inp["unfunded"] is None else max(Fraction(inp["unfunded"]), NOTHING)
-    if still is not None and not back_is_known:
-        # The fund may ask for more than the rest of the commitment only if some of it came back.
-        beyond = envelope.paid_in + still - whole
-        envelope = _with(envelope, envelope.set_aside, max(beyond, NOTHING))
+        return _sealed(None if inp["isSold"] else whole)
+    still = _open(inp["unfunded"])
+    envelope = _opened(inp["paid"], whole, still)
     if inp["isSold"]:
         return _with(envelope, envelope.out).as_it_travels()
     if still is None:
@@ -147,8 +166,11 @@ def capital_left(inp: Row) -> Row:
     held = [investment_takes(row) for row in inp["investments"]]
     held += [commitment_takes(row) for row in inp["commitments"]]
 
-    def of(part: str) -> Fraction:
-        return sum((Fraction(row[part]) for row in held if row[part] is not None), NOTHING)
+    opened = [row for row in held if row["paidIn"] is not None]
+    sealed = [row for row in held if row["paidIn"] is None]
+
+    def of(part: str, rows: list[Row] = held) -> Fraction:
+        return sum((Fraction(row[part]) for row in rows if row[part] is not None), NOTHING)
 
     deals = sum((_amount(deal) for deal in inp["deals"]), NOTHING)
     kept = None if inp["reserve"] is None else _amount(inp["reserve"])
@@ -163,7 +185,8 @@ def capital_left(inp: Row) -> Row:
         "paidIn": travels(of("paidIn")) if is_known else None,
         "fees": travels(of("fees")),
         "cameBack": travels(of("cameBack")),
-        "promised": travels(of("promised")),
+        "promised": travels(of("promised", opened)),
+        "countedWhole": travels(of("promised", sealed)),
         "deals": travels(deals),
         "reserve": travels(kept),
         "taken": travels(in_envelopes),

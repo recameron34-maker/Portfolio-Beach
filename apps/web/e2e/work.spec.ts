@@ -24,6 +24,8 @@ const company = (id: string): string =>
     (c) => c.id === d.investments.find((i) => i.id === id)?.portfolioCompanyId,
   )?.name ?? '';
 const open = d.investments.find((i) => i.isActive && i.id !== walled.id)!;
+const vehicleOf = ({ vehicleId }: typeof open): string =>
+  d.vehicles.find((v) => v.id === vehicleId)!.name;
 const nameOf = (externalId: string): string =>
   d.users.find((u) => u.externalId === externalId)!.displayName;
 
@@ -78,10 +80,8 @@ test('a task is added about a position, stands on it, and is done with a note', 
   await form.getByLabel(/^What/).fill(title);
   await form.getByLabel('Due').fill('2025-07-02');
   await form.getByRole('combobox', { name: 'About' }).fill(company(open.id));
-  await form
-    .getByRole('option', { name: company(open.id) })
-    .first()
-    .click();
+  // The company of it has a page of its own, and stands above it in the list.
+  await form.getByRole('option', { name: `${company(open.id)}, ${vehicleOf(open)}` }).click();
   expect(await seriousViolations(page)).toEqual([]);
   await form.getByRole('button', { name: 'Add the task' }).click();
   await expect(page.getByTestId('work-status')).toHaveText(

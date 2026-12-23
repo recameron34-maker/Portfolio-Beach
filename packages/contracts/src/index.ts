@@ -38,6 +38,7 @@ export * from './work-roles.js';
 export * from './routes-work.js';
 export * from './ledger.js';
 export * from './companies.js';
+export * from './capital-left.js';
 export * from './routes-ledger.js';
 export {
   CSV_MEDIA_TYPE,

@@ -4145,9 +4145,14 @@ _paid_or_back = st.lists(
 
 
 def _held(flows: list[dict[str, str]], got: Decimal | None, called: str = "0.00") -> dict[str, Any]:
-    allocated = None if got is None else str(got)
-    known = {"by": "payments", "flows": flows}
-    return {"paid": known, "allocated": allocated, "called": called, "isSold": False}
+    return {
+        "paid": {"by": "payments", "flows": flows},
+        "committed": None if got is None else str(got),
+        "open": None,
+        "atCost": None,
+        "called": called,
+        "isSold": False,
+    }
 
 
 @given(_paid_or_back, st.none() | _money, _money, _money)
@@ -4166,17 +4171,30 @@ def test_money_that_came_back_and_was_called_again_is_taken_once(
     assert Fraction(asked["takes"]) == Fraction(before["takes"]) + beyond
 
 
+@given(_paid_or_back, st.none() | _money, st.none() | _money, _money)
+def test_a_call_that_is_paid_moves_from_one_line_to_another(
+    flows: list[dict[str, str]], got: Decimal | None, still: Decimal | None, called: Decimal
+) -> None:
+    asked = {**_held(flows, got, str(called)), "open": None if still is None else str(still)}
+    before = capital.investment_takes(asked)
+    paid = [*flows, {"date": "2026-01-31", "kind": "contribution", "amount": f"-{called}"}]
+    rest = None if still is None else str(still - called)
+    after = capital.investment_takes({**_held(paid, got), "open": rest})
+    assert after["takes"] == before["takes"]
+    assert Fraction(after["paidIn"]) == Fraction(before["paidIn"]) + Fraction(called)
+
+
 @given(
     st.lists(_money, min_size=1, max_size=3),
     st.lists(st.tuples(_paid_or_back, st.none() | _money), max_size=3),
-    st.lists(st.tuples(_money, _paid_or_back), max_size=3),
+    st.lists(st.tuples(_money, st.none() | _paid_or_back), max_size=3),
     st.lists(_money, max_size=2),
     st.none() | _money,
 )
 def test_what_is_left_and_what_is_taken_come_to_what_the_clients_committed(
     clients: list[Decimal],
     investments: list[tuple[list[dict[str, str]], Decimal | None]],
-    funds: list[tuple[Decimal, list[dict[str, str]]]],
+    funds: list[tuple[Decimal, list[dict[str, str]] | None]],
     deals: list[Decimal],
     reserve: Decimal | None,
 ) -> None:
@@ -4188,7 +4206,7 @@ def test_what_is_left_and_what_is_taken_come_to_what_the_clients_committed(
             "commitments": [
                 {
                     "amount": str(amount),
-                    "paid": {"by": "payments", "flows": flows},
+                    "paid": None if flows is None else {"by": "payments", "flows": flows},
                     "unfunded": None,
                     "isSold": False,
                 }
@@ -4200,6 +4218,9 @@ def test_what_is_left_and_what_is_taken_come_to_what_the_clients_committed(
     )
     whole = Fraction(sum(clients, Decimal(0)))
     assert Fraction(answer["left"]) + Fraction(answer["taken"]) == whole
-    parts = ("paidIn", "fees", "promised", "deals")
+    # One nobody knows the payments of counts whole, and stands apart from what is still to be paid.
+    whole_ones = sum((amount for amount, flows in funds if flows is None), Decimal(0))
+    assert Fraction(answer["countedWhole"]) == Fraction(whole_ones)
+    parts = ("paidIn", "fees", "promised", "countedWhole", "deals")
     taken = sum((Fraction(answer[part]) for part in parts), Fraction(reserve or 0))
     assert Fraction(answer["taken"]) == taken - Fraction(answer["cameBack"])

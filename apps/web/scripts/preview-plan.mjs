@@ -145,6 +145,8 @@ export function buildPlan(dataset, { dealTypes }) {
           '/api/v1/vehicles',
           // Every company once, whoever holds it (decision 0041, D27); the page narrows it.
           '/api/v1/companies',
+          // What each vehicle has left to invest: for those who read every client, 403 for others.
+          '/api/v1/capital-left',
           withQuery('/api/v1/sponsors', { limit: LIST_LIMIT }),
           '/api/v1/analytics/summary',
           // Value creation and entry metrics (M13, M20): the two tabs read one answer and filter,
@@ -283,6 +285,10 @@ export function buildPlan(dataset, { dealTypes }) {
       {
         name: 'vehicle detail',
         paths: dataset.vehicles.map((v) => segment('/api/v1/vehicles', v.id)),
+      },
+      {
+        name: 'capital left',
+        paths: dataset.vehicles.map((v) => segment('/api/v1/capital-left', v.id)),
       },
       // Every company, so one that is held only behind a wall replays the API's own 404.
       {

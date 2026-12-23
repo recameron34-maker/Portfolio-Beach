@@ -152,6 +152,17 @@ const PARTS: readonly Part[] = [
         ),
       },
       {
+        name: 'What is left to invest',
+        does: (
+          <>
+            The page of each <Link to="/portfolio/vehicles">vehicle</Link> says what it may still
+            invest, and each line opens to the investments, funds and deals it is made of. It rests
+            on what every client of the vehicle committed. Keep an amount back with{' '}
+            <b>Set a reserve</b>, from a day and with a reason.
+          </>
+        ),
+      },
+      {
         name: 'A sale',
         does: (
           <>

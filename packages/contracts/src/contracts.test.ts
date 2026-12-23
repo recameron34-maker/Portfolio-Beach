@@ -251,13 +251,14 @@ describe('contracts', () => {
       .flatMap((p) => Object.values(p) as { parameters: { name: string; schema: unknown }[] }[])
       .flatMap((op) => op.parameters)
       .filter((p) => ['asOf', 'periodEnd', 'dueFrom', 'dueTo'].includes(p.name));
-    // asOf on thirty routes (data health, the expected documents, the board and its export, the
+    // asOf on thirty-two routes (data health, the expected documents, the board and its export, the
     // three value creation routes, the pacing view, the deal fit, the base case of a position, what
-    // is missing, the parts sold, the companies and one of them, and the securities of a position,
-    // their payoff curve and its company's capital structure among them), periodEnd on seven
-    // (valuations, valuation suggestions, documents, expected documents, the board and its export,
-    // and the waterfall at a position's mark), dueFrom and dueTo on one.
-    expect(dateParams.length).toBe(39);
+    // is missing, the parts sold, the companies and one of them, what the vehicles and one of them
+    // have left, and the securities of a position, their payoff curve and its company's capital
+    // structure among them), periodEnd on seven (valuations, valuation suggestions, documents,
+    // expected documents, the board and its export, and the waterfall at a position's mark), dueFrom
+    // and dueTo on one.
+    expect(dateParams.length).toBe(41);
     for (const p of dateParams) {
       expect(p.schema, p.name).toEqual({
         type: 'string',

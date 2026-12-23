@@ -1,0 +1,65 @@
+/* What a vehicle has left to invest (pages/portfolio/CapitalLeft.tsx). Tokens only; scoped to
+   pb-left-* classes. styles.css loads first, so a page class wins over a shared one. */
+
+/* The steps from what its clients committed to what is left, each a line with its figure at the
+   right edge, and the last one the answer. */
+.pb-left-lines {
+  margin: var(--pb-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-left-lines > li {
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-left-line,
+.pb-details > summary.pb-left-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pb-space-2);
+  padding: var(--pb-space-2) 0;
+}
+/* A line with nothing to open keeps its words under those of the lines that have: the arrow is 6px
+   wide and stands a step before them. */
+div.pb-left-line {
+  padding-left: calc(6px + var(--pb-space-2));
+}
+.pb-left-line.is-result {
+  border-top: 1px solid var(--pb-border-strong);
+  font-weight: 600;
+}
+.pb-left-part {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pb-left-amount {
+  flex: none;
+  color: var(--pb-text);
+  font-variant-numeric: tabular-nums;
+}
+.pb-left-amount.is-missing {
+  color: var(--pb-muted-strong);
+}
+
+/* What a line is made of, under it and within its words. */
+.pb-left-parts {
+  padding: 0 0 var(--pb-space-3) calc(6px + var(--pb-space-2));
+}
+.pb-left-parts > li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pb-space-3);
+}
+
+.pb-left-missing {
+  display: grid;
+  gap: var(--pb-space-2);
+  margin-top: var(--pb-space-3);
+}
+.pb-left-missing > p {
+  margin: 0;
+}
+.pb-left-note {
+  max-width: 88ch;
+  margin-top: var(--pb-space-2);
+}

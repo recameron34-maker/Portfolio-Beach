@@ -399,7 +399,7 @@ function lastMoveBy(moves: readonly PipelineMove[], day: string): number {
  * received after the day: it was not in the pipeline yet.
  */
 export function stageOnDate<S extends string>(
-  record: PipelineRecord<S>,
+  record: Pick<PipelineRecord<S>, 'receivedDate' | 'stage' | 'moves'>,
   day: string,
 ): { stage: S; enteredOn: string } | null {
   if (compareIso(record.receivedDate, day) > 0) return null;

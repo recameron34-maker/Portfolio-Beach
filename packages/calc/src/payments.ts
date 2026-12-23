@@ -146,12 +146,12 @@ const countsBefore = (a: StatedTotals, b: StatedTotals): boolean =>
     : a.asOf > b.asOf;
 
 /** The statement that counts on a date among those that pass: the latest one dated on or before it. */
-export function latestStatement(
-  statements: readonly StatedTotals[],
+export function latestStatement<S extends StatedTotals>(
+  statements: readonly S[],
   asOf: IsoDate,
-  passes: (said: StatedTotals) => boolean,
-): StatedTotals | null {
-  let best: StatedTotals | null = null;
+  passes: (said: S) => boolean,
+): S | null {
+  let best: S | null = null;
   for (const said of statements) {
     if (said.asOf > asOf || !passes(said)) continue;
     if (best === null || countsBefore(said, best)) best = said;

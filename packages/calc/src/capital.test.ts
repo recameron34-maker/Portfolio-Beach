@@ -38,11 +38,12 @@ const sumOf = (flows: readonly TypedCashFlow[], kind: TypedCashFlow['kind']) =>
 const investment = fc
   .record({
     flows: payments,
-    allocated: fc.option(cents(0, 40_000_000), { nil: null }),
+    committed: fc.option(cents(0, 40_000_000), { nil: null }),
+    open: fc.option(cents(-2_000_000, 9_000_000), { nil: null }),
     called: cents(0, 5_000_000),
     isSold: fc.boolean(),
   })
-  .map(({ flows, ...of }) => investmentTakes({ paid: paidBy(flows), ...of }));
+  .map(({ flows, ...of }) => investmentTakes({ paid: paidBy(flows), atCost: null, ...of }));
 
 const commitment = fc
   .record({ amount: cents(0, 60_000_000), flows: payments })
@@ -91,13 +92,37 @@ describe('what one holding takes of what its vehicle has (docs/08 rule 27.4)', (
         payments,
         cents(0, 9_000_000),
         fc.option(cents(0, 40_000_000), { nil: null }),
-        (flows, amount, allocated) => {
-          const of = { allocated, called: '0', isSold: false };
+        (flows, amount, committed) => {
+          const of = { committed, open: null, atCost: null, called: '0', isSold: false };
           const before = investmentTakes({ paid: paidBy(flows), ...of });
           const back = [...flows, { date: '2026-01-31', kind: 'recallable' as const, amount }];
           const again = [...back, { date: '2026-02-28', kind: 'contribution' as const, amount }];
           for (const later of [back, again])
             expect(investmentTakes({ paid: paidBy(later), ...of }).takes).toBe(before.takes);
+        },
+      ),
+    );
+  });
+
+  it('stays as it is when what was called is paid: the amount moves from one line to another', () => {
+    fc.assert(
+      fc.property(
+        payments,
+        fc.option(cents(0, 40_000_000), { nil: null }),
+        fc.option(cents(-2_000_000, 9_000_000), { nil: null }),
+        cents(0, 9_000_000),
+        (flows, committed, open, called) => {
+          const of = { committed, atCost: null, isSold: false };
+          const before = investmentTakes({ paid: paidBy(flows), open, called, ...of });
+          const after = investmentTakes({
+            paid: paidBy([...flows, { date: '2026-01-31', kind: 'contribution', amount: called }]),
+            // Brought to the day of the payment, as rule 18.7 does.
+            open: open === null ? null : D(open).minus(called),
+            called: '0',
+            ...of,
+          });
+          expect(after.takes).toBe(before.takes);
+          expect(D(after.paidIn!).minus(before.paidIn!).eq(called)).toBe(true);
         },
       ),
     );
@@ -114,14 +139,49 @@ describe('what one holding takes of what its vehicle has (docs/08 rule 27.4)', (
 
   it('has nothing left to be called again once it is sold', () => {
     fc.assert(
-      fc.property(payments, cents(0, 40_000_000), (flows, allocated) => {
+      fc.property(payments, cents(0, 40_000_000), (flows, committed) => {
         const sold = investmentTakes({
           paid: paidBy(flows),
-          allocated,
+          committed,
+          open: committed,
+          atCost: null,
           called: '0',
           isSold: true,
         });
         expect(sold.promised).toBe('0');
+      }),
+    );
+  });
+
+  it('goes by the last word on what may still be called, and never below a call that is open', () => {
+    fc.assert(
+      fc.property(
+        payments,
+        cents(-2_000_000, 9_000_000),
+        cents(0, 5_000_000),
+        (flows, open, called) => {
+          const held = {
+            paid: paidBy(flows),
+            committed: '40000000',
+            atCost: null,
+            called,
+            isSold: false,
+          };
+          const { promised } = investmentTakes({ ...held, open });
+          expect(D(promised).eq(D(open).gt(called) ? open : called)).toBe(true);
+        },
+      ),
+    );
+  });
+
+  it('is what was committed while nobody knows what was paid, and what is held at cost where that is more', () => {
+    fc.assert(
+      fc.property(cents(0, 40_000_000), cents(0, 40_000_000), (committed, atCost) => {
+        const held = { paid: null, committed, open: null, atCost, called: '0', isSold: false };
+        const { paidIn, promised, takes } = investmentTakes(held);
+        expect(paidIn).toBeNull();
+        expect(D(takes!).eq(D(committed).gt(atCost) ? committed : atCost)).toBe(true);
+        expect(promised).toBe(takes);
       }),
     );
   });
@@ -154,8 +214,28 @@ describe('what a vehicle has left to invest (docs/08 rule 27.4)', () => {
     );
   });
 
+  it('keeps apart what counts whole for want of its payments, and takes it off all the same', () => {
+    fc.assert(
+      fc.property(vehicle, cents(0, 60_000_000), (of, amount) => {
+        const held = { amount, paid: null, unfunded: null, isSold: false };
+        const before = capitalLeft(of);
+        const after = capitalLeft({ ...of, holdings: [...of.holdings, commitmentTakes(held)] });
+        expect(after).toMatchObject({ paidIn: before.paidIn, promised: before.promised });
+        expect(D(after.countedWhole).minus(before.countedWhole).eq(amount)).toBe(true);
+        expect(D(before.left!).minus(after.left!).eq(amount)).toBe(true);
+      }),
+    );
+  });
+
   it('is not known while a payment or the commitment of a client is missing', () => {
-    const missing = investmentTakes({ paid: null, allocated: null, called: '0', isSold: false });
+    const missing = investmentTakes({
+      paid: null,
+      committed: null,
+      open: null,
+      atCost: '1',
+      called: '0',
+      isSold: false,
+    });
     fc.assert(
       fc.property(vehicle, (of) => {
         expect(capitalLeft({ ...of, holdings: [...of.holdings, missing] })).toMatchObject({

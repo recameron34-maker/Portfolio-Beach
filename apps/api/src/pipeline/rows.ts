@@ -1,4 +1,4 @@
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { D, daysBetween } from '@pb/calc';
@@ -15,6 +15,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { CLOSING_CONFIRMED_REFUSAL } from '@pb/workflows';
 import type { OpportunitySearch, StageMove } from '@pb/workflows';
+import { grouped } from '../common/grouped.js';
 import { ProblemError } from '../common/problem.js';
 
 /*
@@ -312,14 +313,31 @@ export async function loadStageHistory(
 export const instantOf = (column: SQL | AnyColumn): SQL<string> =>
   sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
 
-/** The stage history as the gates read it: every move of the deal with the instant it was made. */
-export async function loadStageMoves(tx: Tx, opportunityId: string): Promise<StageMove[]> {
+/** The stage history of these deals as the gates read it: every move with the instant it was made. */
+export async function loadMovesOf(
+  tx: Tx,
+  opportunityIds: readonly string[],
+): Promise<ReadonlyMap<string, StageMove[]>> {
   const h = schema.opportunityStageHistory;
-  return tx
-    .select({ fromStage: h.fromStage, toStage: h.toStage, at: instantOf(h.changedAt) })
+  if (opportunityIds.length === 0) return new Map();
+  const moves = await tx
+    .select({
+      id: h.opportunityId,
+      fromStage: h.fromStage,
+      toStage: h.toStage,
+      at: instantOf(h.changedAt),
+    })
     .from(h)
-    .where(eq(h.opportunityId, opportunityId));
+    .where(inArray(h.opportunityId, [...opportunityIds]));
+  return grouped(
+    moves,
+    ({ id }) => id,
+    ({ id: _id, ...move }) => move,
+  );
 }
+
+export const loadStageMoves = async (tx: Tx, opportunityId: string): Promise<StageMove[]> =>
+  (await loadMovesOf(tx, [opportunityId])).get(opportunityId) ?? [];
 
 /** The diligence tasks by workstream (the taxonomy's order), then as created, then by title. */
 export async function loadTasks(tx: Tx, opportunityId: string): Promise<DiligenceTask[]> {

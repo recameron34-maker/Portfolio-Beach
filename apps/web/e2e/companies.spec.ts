@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
-import { loadDataset, seriousViolations, signInAs, switchTo, walledDeal } from './fixtures.js';
+import { expectToFit, loadDataset, signInAs, switchTo, walledDeal } from './fixtures.js';
 
 /**
  * Companies over the real API (docs/04 M9; decision 0041, D27): every company once, their values
@@ -14,17 +13,6 @@ const position = d.investments.find((i) => i.investmentNumber === NUMBER);
 const company = d.portfolioCompanies.find((c) => c.id === position?.portfolioCompanyId);
 const NAME = company?.name ?? NUMBER;
 const FUND = 'Marram Fund I';
-
-const wider = (page: Page): Promise<number> =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-
-const fits = async (page: Page, what: string): Promise<void> => {
-  expect(await seriousViolations(page), what).toEqual([]);
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(await seriousViolations(page), `${what}, on a phone`).toEqual([]);
-  expect(await wider(page), `${what} is wider than a 390px screen`).toBeLessThanOrEqual(0);
-  await page.setViewportSize({ width: 1280, height: 720 });
-};
 
 test('a company is found by who holds it, and what a fund states of it gives our estimated part', async ({
   page,
@@ -49,11 +37,11 @@ test('a company is found by who holds it, and what a fund states of it gives our
   await page.getByRole('searchbox', { name: 'Search' }).fill('marram fund i');
   await expect(list.getByRole('row').filter({ hasText: NAME })).toHaveCount(1);
   await expect(page).toHaveURL(/q=marram/);
-  await fits(page, 'the list of companies');
+  await expectToFit(page, 'the list of companies');
   await list.getByRole('link', { name: NAME }).click();
   const funds = page.getByRole('table', { name: 'Funds that hold it' });
   await expect(funds).toContainText('The fund has stated no value of it on or before this day');
-  await fits(page, 'the page of a company');
+  await expectToFit(page, 'the page of a company');
   const direct = page.getByTestId('company-tiles').getByRole('group', { name: 'Held directly' });
   const before = (await direct.textContent()) ?? '';
 

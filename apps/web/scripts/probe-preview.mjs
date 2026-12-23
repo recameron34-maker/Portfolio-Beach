@@ -335,6 +335,48 @@ check('viewer: data dictionary renders', true);
   }
 }
 {
+  // What each vehicle has left to invest (docs/08 rule 27.4): for those who read every client, a
+  // row for each vehicle, the page of each saying the same and its lines adding up; 403 for others.
+  const seesClients = ({ roles }) =>
+    roles.some((role) => ['operations', 'deal_team', 'approver', 'auditor'].includes(role));
+  for (const user of d.users) {
+    const who = user.externalId;
+    const list = recorded(who, '/api/v1/capital-left');
+    if (!seesClients(user)) {
+      check(
+        `capital left: ${who} is not shown what the clients committed`,
+        list.status === 403 &&
+          d.vehicles.every(({ id }) => recorded(who, `/api/v1/capital-left/${id}`).status === 403),
+        `${list.status}`,
+      );
+      continue;
+    }
+    const apart = list.json.items.filter((row) => {
+      const own = recorded(who, `/api/v1/capital-left/${row.vehicle.id}`).json;
+      const { investments, commitments, ...rest } = own;
+      const cents = ({ committed, taken, left }) =>
+        [committed, taken, left].map((amount) => Math.round(Number(amount) * 100));
+      const [committed, taken, left] = cents(own);
+      const takes = [...investments, ...commitments].reduce(
+        (sum, one) => sum + Number(one.takes ?? 0),
+        Number(own.deals) + Number(own.reserve ?? 0),
+      );
+      return (
+        Object.keys(row).some((key) => !isDeepStrictEqual(row[key], rest[key])) ||
+        (own.left !== null && left !== committed - taken) ||
+        (own.taken !== null && Math.abs(takes - Number(own.taken)) > 0.005)
+      );
+    });
+    check(
+      `capital left: ${who} is shown what each of ${list.json.items.length} vehicles has left, and its lines add up`,
+      list.json.items.length === d.vehicles.length &&
+        list.json.items.some(({ left }) => left !== null) &&
+        apart.length === 0,
+      apart.map(({ vehicle }) => vehicle.name).join(', '),
+    );
+  }
+}
+{
   // Companies (decision 0041 D27): what is held directly and the positions in funds are the NAV of
   // Home, every row opens on a page with the same figures, and a company held behind a wall alone
   // is not there for whoever stands outside.

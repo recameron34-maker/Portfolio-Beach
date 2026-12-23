@@ -20,6 +20,7 @@ function amountOf(raw: DecimalInput, what: string): Decimal {
 }
 
 const larger = (a: Decimal, b: Decimal): Decimal => (a.gte(b) ? a : b);
+const smaller = (a: Decimal, b: Decimal): Decimal => (a.lte(b) ? a : b);
 const sum = (parts: readonly Decimal[]): Decimal =>
   parts.reduce((total, part) => total.plus(part), ZERO);
 
@@ -29,7 +30,14 @@ const sum = (parts: readonly Decimal[]): Decimal =>
  */
 export type PaymentsKnown =
   | { by: 'payments'; flows: readonly TypedCashFlow[] }
-  | { by: 'totals'; paidIn: DecimalInput; recallable: DecimalInput | null };
+  | {
+      by: 'totals';
+      paidIn: DecimalInput;
+      /** What may be called again of what came back; null where the statement does not say it. */
+      recallable: DecimalInput | null;
+      /** What came back since and may be called again, on record: at least that did. */
+      backSince: DecimalInput;
+    };
 
 /** What one holding takes of what its vehicle has to invest. */
 export interface Taken {
@@ -39,7 +47,7 @@ export interface Taken {
   fees: string;
   /** Of what came back, what may be called again. */
   cameBack: string;
-  /** Still to be paid for it, what may be called again included. */
+  /** Still to be paid for it, what may be called again included; all it takes while `paidIn` is null. */
   promised: string;
   /** Paid in and fees, less what came back and may be called again, and what is still to be paid. */
   takes: string | null;
@@ -50,12 +58,14 @@ interface Paid {
   fees: Decimal;
   /** Null where only totals are stated and none says how much may be called again. */
   recallable: Decimal | null;
+  /** What of it is on record then. */
+  backSince: Decimal;
 }
 
 function paidOf(known: PaymentsKnown): Paid {
   if (known.by === 'payments') {
     const { contributions, recallable, feesAndExpenses } = summarizeFlows(known.flows);
-    return { paidIn: contributions, fees: feesAndExpenses, recallable };
+    return { paidIn: contributions, fees: feesAndExpenses, recallable, backSince: ZERO };
   }
   // A total may hold the fees already, so none on record is counted beside it.
   return {
@@ -63,8 +73,32 @@ function paidOf(known: PaymentsKnown): Paid {
     fees: ZERO,
     recallable:
       known.recallable === null ? null : amountOf(known.recallable, 'what may be called again'),
+    backSince: amountOf(known.backSince, 'what came back since'),
   };
 }
+
+/**
+ * What came back and may be called again. Where nobody says it, it is what is still open beyond the
+ * rest of what was committed, never more than what is open at all, and at least what is on record.
+ */
+function backOf(
+  { paidIn, recallable, backSince }: Paid,
+  committed: Decimal | null,
+  open: Decimal | null,
+): Decimal {
+  if (recallable !== null) return recallable;
+  if (committed === null || open === null) return backSince;
+  return larger(backSince, smaller(open, paidIn.plus(open).minus(committed)));
+}
+
+/** One of which nobody knows what was paid: it counts whole, or leaves a gap where nothing says what that is. */
+const unpaid = (whole: Decimal | null): Taken => ({
+  paidIn: null,
+  fees: '0',
+  cameBack: '0',
+  promised: travels(whole ?? ZERO),
+  takes: travels(whole),
+});
 
 const taken = (
   { paidIn, fees }: Pick<Paid, 'paidIn' | 'fees'>,
@@ -96,10 +130,14 @@ function mostPaidIn(flows: readonly TypedCashFlow[]): Decimal {
 
 /** An investment of a vehicle in a company. */
 export interface InvestmentHeld {
-  /** Its payments by the day; null where some are missing and no statement says what they come to. */
+  /** Its payments by the day; null where none is known, or some are missing and nobody states what they come to. */
   paid: PaymentsKnown | null;
-  /** What the vehicle got of the deal it came from; null where no deal says it. */
-  allocated: DecimalInput | null;
+  /** What the vehicle committed to it: as a schedule says, or what it got of the deal; null where neither does. */
+  committed: DecimalInput | null;
+  /** What a schedule or a statement says may still be called for it, brought to the day; null where none does. */
+  open: DecimalInput | null;
+  /** What is still invested in it at cost; null where that is not on record. Read while `paid` is null. */
+  atCost: DecimalInput | null;
   /** Called for it and not paid yet. */
   called: DecimalInput;
   isSold: boolean;
@@ -108,17 +146,23 @@ export interface InvestmentHeld {
 /** Rule 27.4 for an investment in a company. */
 export function investmentTakes(held: InvestmentHeld): Taken {
   const called = amountOf(held.called, 'a call');
-  const allocated =
-    held.allocated === null ? ZERO : amountOf(held.allocated, 'what a vehicle got of a deal');
-  if (held.paid === null)
-    return { paidIn: null, fees: '0', cameBack: '0', promised: '0', takes: null };
+  const committed =
+    held.committed === null ? null : amountOf(held.committed, 'what was committed to it');
+  if (held.paid === null) {
+    if (held.isSold || committed === null) return unpaid(null);
+    // A cost may hold expenses beyond what was committed: at least that was paid.
+    const atCost = held.atCost === null ? ZERO : amountOf(held.atCost, 'a cost');
+    return unpaid(larger(committed, atCost.plus(called)));
+  }
   const paid = paidOf(held.paid);
-  const cameBack = paid.recallable ?? ZERO;
-  const net = paid.paidIn.minus(cameBack);
+  const open = held.open === null ? null : larger(D(held.open), ZERO);
+  const cameBack = backOf(paid, committed, open);
   // Once it is sold nothing of it is owed any more but what was called before.
   if (held.isSold) return taken(paid, cameBack, called);
+  if (open !== null) return taken(paid, cameBack, larger(open, called));
+  const net = paid.paidIn.minus(cameBack);
   const most = held.paid.by === 'payments' ? mostPaidIn(held.paid.flows) : paid.paidIn;
-  const whole = larger(larger(most, allocated), net.plus(called));
+  const whole = larger(larger(most, committed ?? ZERO), net.plus(called));
   return taken(paid, cameBack, whole.minus(net));
 }
 
@@ -135,16 +179,10 @@ export interface CommitmentHeld {
 /** Rule 27.4 for a commitment to a fund: the whole of it, or what was called where that is more. */
 export function commitmentTakes(held: CommitmentHeld): Taken {
   const amount = amountOf(held.amount, 'a commitment');
-  if (held.paid === null) {
-    const none = { paidIn: null, fees: '0', cameBack: '0' };
-    if (held.isSold) return { ...none, promised: '0', takes: null };
-    return { ...none, promised: travels(amount), takes: travels(amount) };
-  }
+  if (held.paid === null) return unpaid(held.isSold ? null : amount);
   const paid = paidOf(held.paid);
   const open = held.unfunded === null ? null : larger(D(held.unfunded), ZERO);
-  // Where nobody says what may be called again, what is open beyond the rest of the commitment is that.
-  const cameBack =
-    paid.recallable ?? (open === null ? ZERO : larger(paid.paidIn.plus(open).minus(amount), ZERO));
+  const cameBack = backOf(paid, amount, open);
   if (held.isSold) return taken(paid, cameBack, ZERO);
   const rest = larger(amount.minus(paid.paidIn).plus(cameBack), ZERO);
   return taken(paid, cameBack, open ?? rest);
@@ -182,11 +220,14 @@ export interface CapitalLeft {
   clients: ClientsMissing | null;
   /** What the shares of its clients come to; null unless each of them has one. */
   shares: string | null;
-  /** Null while a payment of one investment is missing. */
+  /** Of the holdings whose payments are known; null while nothing says what one of the others takes. */
   paidIn: string | null;
   fees: string;
   cameBack: string;
+  /** Still to be paid for the holdings whose payments are known. */
   promised: string;
+  /** What the others take: each counts with what was committed to it. */
+  countedWhole: string;
   deals: string;
   reserve: string | null;
   /** Everything that comes off what was committed. */
@@ -216,11 +257,10 @@ export function capitalLeft(vehicle: CapitalOfVehicle): CapitalLeft {
   const missing: ClientsMissing | null = by.length === 0 ? 'none' : isWhole ? null : 'not_whole';
   const committed = missing === null ? onRecord : null;
 
-  const of = (part: 'fees' | 'cameBack' | 'promised'): Decimal =>
-    sum(holdings.map((holding) => D(holding[part])));
+  const of = (part: 'fees' | 'cameBack' | 'promised', from = holdings): Decimal =>
+    sum(from.map((holding) => D(holding[part])));
   const deals = sum(vehicle.deals.map((deal) => amountOf(deal, 'what is taken of a deal')));
   const reserve = vehicle.reserve === null ? null : amountOf(vehicle.reserve, 'a reserve');
-  // A commitment whose payments nobody knows counts whole, so it leaves no gap.
   const isKnown = holdings.every(({ takes }) => takes !== null);
   const paidIn = isKnown ? sum(holdings.map((holding) => D(holding.paidIn ?? ZERO))) : null;
   const all =
@@ -238,7 +278,18 @@ export function capitalLeft(vehicle: CapitalOfVehicle): CapitalLeft {
     paidIn: travels(paidIn),
     fees: travels(of('fees')),
     cameBack: travels(of('cameBack')),
-    promised: travels(of('promised')),
+    promised: travels(
+      of(
+        'promised',
+        holdings.filter((held) => held.paidIn !== null),
+      ),
+    ),
+    countedWhole: travels(
+      of(
+        'promised',
+        holdings.filter((held) => held.paidIn === null),
+      ),
+    ),
     deals: travels(deals),
     reserve: travels(reserve),
     taken: travels(all),

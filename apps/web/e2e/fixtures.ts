@@ -27,9 +27,11 @@ export interface E2eDataset {
     id: string;
     investmentNumber: string;
     portfolioCompanyId: string;
+    vehicleId: string;
     isActive: boolean;
   }[];
   portfolioCompanies: { id: string; name: string }[];
+  vehicles: { id: string; name: string }[];
   scenarios: Record<string, string[]>;
 }
 
@@ -84,6 +86,18 @@ export async function seriousViolations(page: Page): Promise<string[]> {
   return results.violations
     .filter((v) => v.impact === 'critical' || v.impact === 'serious')
     .map((v) => `${v.id}: ${v.help} (${v.nodes.length})`);
+}
+
+/** Nothing serious on the page for a reader with a screen reader, wide and at phone width, where it is no wider than the screen. */
+export async function expectToFit(page: Page, what: string): Promise<void> {
+  expect(await seriousViolations(page), what).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await seriousViolations(page), `${what}, on a phone`).toEqual([]);
+  const wider = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(wider, `${what} is wider than a 390px screen`).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
 }
 
 /** Switches the acting user through the shell's role switcher (the prototype's sign-in). */

@@ -354,6 +354,35 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
     ],
   },
   {
+    title: 'What a vehicle has left',
+    figures: [
+      {
+        name: 'Left to invest',
+        also: [],
+        is: 'What the clients of a vehicle committed, less what is invested and promised, less its reserve',
+        open: 'A commitment of a client is not on record, the shares of the clients are more than half a percent off the whole, or neither what was paid for a holding nor what was committed to it is on record',
+      },
+      {
+        name: 'Invested and promised',
+        also: [],
+        is: 'What the vehicle paid for its holdings with fees and expenses, less what came back and can be called again, plus what is still to be paid for them and for the deals approved and not closed. A holding whose payments are not on record counts with all that was committed to it',
+        open: 'Neither what was paid for a holding nor what was committed to it is on record',
+      },
+      {
+        name: 'Reserve',
+        also: [],
+        is: 'What is kept back and not invested, as it was set for the vehicle on a day and until another takes its place',
+        open: 'Nobody set one. What is left then says that nothing is kept back',
+      },
+      {
+        name: 'New investments until',
+        also: [],
+        is: 'The last day of the investment period of the vehicle',
+        open: 'The vehicle has none on record',
+      },
+    ],
+  },
+  {
     title: 'Deals and plans',
     figures: [
       {

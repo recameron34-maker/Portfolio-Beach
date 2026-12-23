@@ -56,6 +56,7 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 | D6 | Fund-of-funds market reference data (terms, sleeve mix) | M17 | N |
 | D7 | Commitment linking and multi-client dedup | M1 | P (one canonical fund, many commitments; vehicle and client-directed commitments modeled, seeded, entered by form and loaded from a workbook, linked by the names on record, decision 0041; merging two records that are one is not built) |
 | D8 | LP commitments to firm vehicles, ownership after each close, client look-through of every position | M1, M17 | P (table, RLS entitlement, ownership gap check, vehicle detail and client look-through read views under entitlement; entered by form and from a workbook, decision 0041; ownership after each later close pending) |
+| D9 | **New (decision 0041, D27):** what each vehicle has left to invest: committed by its clients, less invested, promised, agreed and kept back, each line with what it is made of | M17 | Y (on the page of a vehicle and under the list of vehicles, for those who read every client; `docs/08` rule 27.4; a reserve is set with a day and a reason, `mon.vehicle_reserve`; what was called from the clients, recycling rights and the vehicle's own fees are on record nowhere, and the page says so) |
 
 ## E. Portfolio monitoring and valuation
 | # | Capability | Module | Status |

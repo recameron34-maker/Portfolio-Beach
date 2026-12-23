@@ -1,8 +1,9 @@
+import { capitalLeftDetail, capitalLeftList } from './capital-left.js';
 import { companyDetail, companyList } from './companies.js';
 import { cashFlowListQuery, cashFlowPage } from './ledger.js';
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
-import { asOfQuery, partsSoldView } from './schemas.js';
+import { ALL_CLIENT_ROLES, asOfQuery, partsSoldView } from './schemas.js';
 
 /** One ledger, sales, companies across vehicles, capital left and limits (decision 0041, D27). */
 export const LEDGER_ROUTES: readonly RouteDefinition[] = [
@@ -49,5 +50,27 @@ export const LEDGER_ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: asOfQuery,
     response: companyDetail,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/capital-left`,
+    summary:
+      'What each vehicle has left to invest on the as-of date: what its clients committed, less what its investments and its commitments to funds take of that, the deals agreed and not closed and the reserve it keeps, or what is missing for a total; for those who read every client (M17)',
+    tags: ['portfolio'],
+    roles: ALL_CLIENT_ROLES,
+    auth: true,
+    query: asOfQuery,
+    response: capitalLeftList,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/capital-left/{id}`,
+    summary:
+      'What one vehicle has left to invest, and what each line of it is made of: its clients, each investment and commitment with what was paid and what is still to be paid, the deals and every reserve on record; 404 for a vehicle that is not on record (M17)',
+    tags: ['portfolio'],
+    roles: ALL_CLIENT_ROLES,
+    auth: true,
+    query: asOfQuery,
+    response: capitalLeftDetail,
   },
 ];

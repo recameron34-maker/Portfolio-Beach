@@ -264,11 +264,12 @@ function openOn(
 /**
  * The same where nothing is known of the payments, or some are missing: the last word on it. What
  * is missing beside a statement in force was paid after that one, by the day of the one that shows
- * it, so an older word no longer says what may still be called, and then nothing does.
+ * it, so an older word no longer says what may still be called, and then nothing does. For an
+ * investment in a company it is the only word there is (rule 27.4).
  */
-function openAsLastStated(
+export function openAsLastStated(
   record: PaymentRecord,
-  { stated, missing }: PositionOnDate,
+  { stated, missing }: Pick<PositionOnDate, 'stated' | 'missing'>,
 ): Decimal | null {
   const said = latestStatement(record.statements, record.asOf, (s) => s.unfunded !== null);
   const open = said?.unfunded ?? null;

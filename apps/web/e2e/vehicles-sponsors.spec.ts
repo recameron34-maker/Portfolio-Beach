@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { generateDataset } from '@pb/synthetic';
-import { loadDataset, settled, signInAs } from './fixtures.js';
+import { expectToFit, loadDataset, settled, signInAs } from './fixtures.js';
 
 /**
  * Vehicles and sponsors (M17, M6): operations reads a vehicle's client commitments, and so does
@@ -31,7 +31,10 @@ function busiestSponsor(): { id: string; name: string } {
 
 async function openVehicleFromList(page: Page, name: string): Promise<void> {
   await page.goto('/portfolio/vehicles');
-  await page.getByRole('table', { name: 'Vehicles' }).getByRole('link', { name }).click();
+  await page
+    .getByRole('table', { name: 'Vehicles' })
+    .getByRole('link', { name, exact: true })
+    .click();
   await expect(page.getByTestId('vehicle-banner')).toContainText(name);
 }
 
@@ -80,6 +83,63 @@ test('a viewer sees who may read client commitments instead of the table', async
   await expect(page.getByTestId('client-commitments-hidden')).toContainText(CLIENT_DATA_VISIBILITY);
   await expect(page.getByRole('table', { name: 'Client commitments' })).toHaveCount(0);
   await expect(page.getByRole('table', { name: 'Schedule of investments' })).toBeVisible();
+});
+
+test('operations reads what a vehicle has left to invest, opens a line of it and keeps a reserve back', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const FUND = 'Beach Co-Invest Fund II';
+  const millions = (text: string | null): number =>
+    Number(/^-?\$([\d,.]+)M/.exec(text ?? '')?.[1]?.replaceAll(',', '') ?? Number.NaN);
+  await signInAs(page, 'ops.one', d);
+  await page.goto('/portfolio/vehicles');
+  const row = page
+    .getByRole('table', { name: 'Left to invest, by vehicle' })
+    .getByRole('row')
+    .filter({ has: page.getByRole('link', { name: FUND, exact: true }) });
+  await expect(row).toContainText('$200.0M');
+  const inList = millions(await row.getByRole('cell').nth(1).textContent());
+  await row.getByRole('link', { name: FUND, exact: true }).click();
+
+  const card = page.getByTestId('vehicle-capital-left');
+  const left = card.getByRole('group', { name: 'Left to invest' }).locator('.pb-stat-value');
+  await expect(left).toHaveText(`$${inList.toFixed(1)}M`);
+  const lines = card.getByRole('list', { name: 'How what is left is worked out' });
+  await lines.locator('summary', { hasText: 'Paid in' }).click();
+  const paid = lines.getByRole('list', { name: 'Paid in' });
+  await expect(paid.getByRole('link').first()).toHaveAttribute(
+    'href',
+    /^\/portfolio\/[\da-f-]{36}$/,
+  );
+  await expectToFit(page, 'the page of a vehicle with a line open');
+
+  await card.getByRole('button', { name: 'Set a reserve' }).click();
+  const panel = page.getByRole('dialog', { name: 'Set a reserve' });
+  await panel.getByLabel('Kept from').fill('2025-01-31');
+  await panel.getByRole('textbox', { name: 'Reserve' }).fill('12,000,000');
+  await panel.getByRole('textbox', { name: 'Reason' }).fill('Follow-on investments');
+  await panel.getByRole('button', { name: 'Set a reserve' }).click();
+  await expect(panel).toHaveCount(0);
+  const reserve = card.getByRole('group', { name: 'Reserve' });
+  await expect(reserve).toContainText('$12.0M');
+  await expect(left).toHaveText(`$${(inList - 12).toFixed(1)}M`);
+
+  // It is put right where it stands, and what is left follows.
+  await lines.locator('summary', { hasText: 'Reserve' }).click();
+  await lines.getByRole('button', { name: 'Edit the reserve from Jan 31, 2025' }).click();
+  const edit = page.getByRole('dialog');
+  await edit.getByRole('textbox', { name: 'Reserve' }).fill('10,000,000');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(reserve).toContainText('$10.0M');
+  await expect(left).toHaveText(`$${(inList - 10).toFixed(1)}M`);
+
+  // A viewer is not told what clients committed, and so not what is left of it.
+  await signInAs(page, 'viewer.one', d);
+  await openVehicleFromList(page, FUND);
+  await expect(page.getByRole('table', { name: 'Schedule of investments' })).toBeVisible();
+  await expect(card).toHaveCount(0);
 });
 
 test("a vehicle's stamp keeps rows 32px and its paper lined up on both pages", async ({ page }) => {

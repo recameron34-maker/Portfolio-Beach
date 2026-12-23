@@ -62,6 +62,7 @@ import {
 } from '../../lib/value-words.js';
 import { RecordComments } from '../work/Comments.js';
 import { RecordTasks } from '../work/Tasks.js';
+import { CapitalLeftByVehicle, VehicleCapitalLeft } from './CapitalLeft.js';
 import {
   activePositionBars,
   CLIENT_DATA_VISIBILITY,
@@ -189,7 +190,10 @@ export function VehiclesPage(): ReactNode {
       {q.isError ? (
         <UnavailableState card error={q.error} subject="Vehicles" testId="vehicles-unavailable" />
       ) : (
-        <VehiclesBody items={q.data.items} />
+        <>
+          <VehiclesBody items={q.data.items} />
+          {q.data.items.length === 0 ? null : <CapitalLeftByVehicle />}
+        </>
       )}
     </>
   );
@@ -555,6 +559,7 @@ export function VehicleDetailPage(): ReactNode {
           emptyTestId="vehicle-nav-empty"
         />
       ) : null}
+      <VehicleCapitalLeft vehicle={v} onSaid={log.record} />
       <ScheduleCard vehicle={v} />
       <FundCommitmentsCard vehicle={v} />
       <ClientCommitmentsCard vehicle={v} />

@@ -2889,9 +2889,10 @@ function run(seed: number, perKind: number): Case[] {
   }
 
   // What a vehicle has left to invest (docs/08 rule 27.4): investments paid once, in parts, back and
-  // called again, on one day or over years, beside what the vehicle got of the deal and a call that
-  // is open; commitments to funds with their payments, with totals alone or with nothing known;
-  // clients with shares that are those of all, a little off or not; and deals and a reserve, or none.
+  // called again, on one day or over years, or with payments nobody knows, beside what was committed
+  // to them, what a schedule says is open and a call that is; commitments to funds with their
+  // payments, with totals alone or with nothing known; clients with shares that are those of all, a
+  // little off or not; and deals and a reserve, or none.
   for (let i = 0; i < perKind; i++) {
     const asOf = pick(['2025-12-31', '2026-06-30']);
     const paidAndBack = (most: number): TypedCashFlow[] => {
@@ -2906,12 +2907,16 @@ function run(seed: number, perKind: number): Case[] {
       if (rnd() < 0.7) return { by: 'payments', flows: paidAndBack(most) };
       const paidIn = amount(0, most * 2);
       const recallable = pick([null, null, '0.00', D(paidIn).times('0.2').toFixed(2)]);
-      return { by: 'totals', paidIn, recallable };
+      const backSince = rnd() < 0.6 ? '0.00' : D(paidIn).times('0.1').toFixed(2);
+      return { by: 'totals', paidIn, recallable, backSince };
     };
     const vehicles = Array.from({ length: 3 }, (): VehicleCase => {
       const investments = Array.from({ length: int(0, 4) }, (): InvestmentHeld => ({
-        paid: known(15_000_000, 0.04),
-        allocated: rnd() < 0.5 ? null : amount(0, 40_000_000),
+        paid: known(15_000_000, 0.1),
+        committed: rnd() < 0.3 ? null : amount(0, 40_000_000),
+        open:
+          rnd() < 0.7 ? null : pick(['0.00', `-${amount(0, 2_000_000)}`, amount(0, 20_000_000)]),
+        atCost: rnd() < 0.3 ? null : amount(0, 40_000_000),
         called: rnd() < 0.8 ? '0.00' : amount(0, 9_000_000),
         isSold: rnd() < 0.2,
       }));
