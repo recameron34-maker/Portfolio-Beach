@@ -37,6 +37,8 @@ import type { BookField } from './kinds.js';
 import { isSameVehicle } from './names.js';
 import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
+import { noteOfOtherCase, oddAmounts, oddShares } from './odd-figures.js';
+import type { ReadFigure } from './odd-figures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { cityAndCountry } from './cities.js';
@@ -399,6 +401,7 @@ class TableReader {
     this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
     for (const draft of drafts) this.sayMissing(draft);
+    this.sayOdd(drafts);
     // Nobody is asked for the day of figures that no row states.
     if (drafts.length > 0 && this.openedAlone === drafts.length) this.forget(DAY_OF[kind]);
     this.sayOnce();
@@ -1146,6 +1149,34 @@ class TableReader {
         return [say('asked', 'error', message, key, filled.cell)];
       }),
     );
+  }
+
+  /** Says on its row what a figure is read as that is written in another way than the rest of its column. */
+  private sayOdd(drafts: readonly Draft[]): void {
+    const { table, kind } = this.input;
+    for (const { field, style, index } of this.read.columns) {
+      const isShare = field.key === 'ownership' && style.share === 'points';
+      if (!isShare && (!isMoney(field) || this.read.doubt !== null)) continue;
+      const rows = new Map<string, Draft>();
+      const figures: ReadFigure[] = [];
+      for (const draft of drafts) {
+        const at = cellAt(table, draft.index, index);
+        const filled = draft.values.get(field.key);
+        const cell = table.grid.rows[draft.index]?.[index];
+        if (cell === undefined || filled?.cell !== at || rows.has(at)) continue;
+        if (filled.value === null) continue;
+        rows.set(at, draft);
+        figures.push({ at, cell, value: filled.value });
+      }
+      const odd = isShare
+        ? oddShares(figures, field.key)
+        : oddAmounts(figures, { kind, field: field.key, unit: style.unit });
+      for (const [at, finding] of odd) rows.get(at)?.findings.push(finding);
+    }
+    for (const { values, findings } of drafts) {
+      const said = noteOfOtherCase(kind, values.get('note'));
+      if (said !== null) findings.push(said);
+    }
   }
 
   /** What an amount says of its own currency. */

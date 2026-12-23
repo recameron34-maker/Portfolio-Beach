@@ -1,12 +1,9 @@
 # What the reading of the live parts left open
 
-Six readers who built none of it read the parts that went live on 2026-12-22 and 23 (sessions 67 and 68). What they found and did not change stands here, so that nobody has to find it again. None of it puts a wrong figure in the book without a word on the page, except where it says so. A line is taken out by the change that settles it.
+Six readers who built none of it read the parts that went live on 2026-12-22 and 23 (sessions 67 and 68). What they found and did not change stands here, so that nobody has to find it again. None of it puts a wrong figure in the book without a word on the page. A line is taken out by the change that settles it.
 
 ## Reading files
 
-- One amount in another unit inside a column ("12,5" among whole amounts) goes in as it stands. Only the control totals show it. **No word on the page.**
-- A downside case named only in the "Note" column, or by a line over the rows of the entry workbook's Base cases sheet, is read as the base case. **No word on the page.**
-- Ownership written 0.125 beside 12.5 is read as 0.125%. **No word on the page.**
 - A base case dated ten years early and a commitment plan for a co-invest or continuation vehicle go in without a question.
 - A sheet with a company in each column and a row of vehicles or sectors under the names is left out with words: it has to be turned in Excel. So are a page of label and value pairs for one company, a column for each vehicle, and a commitment plan with a column for each year.
 - A fund called over its commitment (an unfunded amount below zero) holds its whole row as an error. That happens with recycled capital.

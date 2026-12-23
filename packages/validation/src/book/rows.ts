@@ -18,7 +18,7 @@ import { measureOf, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
-import { NOT_ON_RECORD, isPlanned } from './plan-words.js';
+import { NOT_ON_RECORD, isOfPlans, isPlanned, planOf } from './plan-words.js';
 import { namesInTitle } from './sheet-facts.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
@@ -136,6 +136,9 @@ export const REASONS = {
   notKnown: 'It is a heading over the rows under it, and what it names is not known.',
   plannedOver: 'It is a heading over the rows under it, and says that they are planned.',
   planned: 'It is planned or expected, and not on record.',
+  otherCaseOver:
+    'It is a heading over the rows under it, and says that they are of another case than the base case.',
+  otherCase: 'It is of another case, and only the base case is kept.',
   sumsOver:
     'It is a heading over the rows under it, and says that they add up the others in another way.',
   sums: 'It adds up other rows in another way, as the heading over it says.',
@@ -414,6 +417,8 @@ class Sorter {
   /** The records the last total closed: the next one is often of them too, by another type. */
   private closed = { from: 0, to: 0 };
   private readonly isList: boolean;
+  /** The rows are plans themselves, so a line can say which case the ones under it are of. */
+  private readonly ofPlans: boolean;
   /** Rows that a merged cell above holds something for: what looks blank in them is not. */
   private readonly underMerge: ReadonlySet<number>;
   /** The sums of each amount column over the records so far. */
@@ -463,6 +468,7 @@ class Sorter {
     // The companies of a fund are a list of names until a sheet has figures of them.
     this.isList =
       !BOOK_KIND_SPECS[kind].figures || (kind === 'fund_holding' && this.money.length === 0);
+    this.ofPlans = isOfPlans(kind);
     this.underMerge = new Set(
       mergedRanges(table.grid).flatMap(({ top, bottom }) => range(top + 1, bottom + 1)),
     );
@@ -511,6 +517,11 @@ class Sorter {
     return planned === null ? sort : { is: 'aside', reason: planned, isApart: true };
   }
 
+  /** Whether some words say which case of a plan the rows under them are of. */
+  private namesCase(text: string): boolean {
+    return planOf(lineOver(text), this.input.kind, false) !== null;
+  }
+
   /** Whether a row that is none by itself holds a record: one left out for what it is, or a name alone. */
   private holdsRecord(sort: Sort): boolean {
     return isLeftOut(sort) || (sort.is === 'alone' && this.isNameOfList(sort.at));
@@ -539,6 +550,9 @@ class Sorter {
       const text = label === undefined ? '' : this.textOf(row, label);
       if (filled.length === 1 && (NAMED_NOTE.test(text) || partOfList(text) !== null))
         return { is: 'skip', reason: REASONS.note };
+      // The workbook asks for the base case alone, and a person can set another under a line of its own.
+      if (filled.length === 1 && label !== undefined && this.ofPlans && this.namesCase(text))
+        return { is: 'alone', at: label, text, label: null };
       if (label !== undefined && TOTAL.test(text) && restOfTotal(text) === '')
         return { is: 'total', label: text, at: label, rest: '', sure: true };
       return this.isOpen(row, filled) ? { is: 'skip', reason: REASONS.open } : { is: 'record' };
@@ -975,7 +989,9 @@ class Sorter {
       unit: saidOver(open, ({ unit, oddUnit }) => [unit, oddUnit]),
       names: open.flatMap(({ names }) => names),
       apart: open.some(({ plan }) => plan === 'planned')
-        ? REASONS.planned
+        ? this.ofPlans
+          ? REASONS.otherCase
+          : REASONS.planned
         : open.some((heading) => heading.isOfSums === true)
           ? REASONS.sums
           : null,
@@ -1555,7 +1571,8 @@ class Sorter {
         return { text: name, reason: REASONS.howFar, open: open(null, name) };
       case 'planned':
       case 'actual': {
-        const reason = gives.is === 'planned' ? REASONS.plannedOver : REASONS.nobody;
+        const planned = this.ofPlans ? REASONS.otherCaseOver : REASONS.plannedOver;
+        const reason = gives.is === 'planned' ? planned : REASONS.nobody;
         return { text: name, reason, open: { ...open(null, name), plan: gives.is } };
       }
       case 'sums':

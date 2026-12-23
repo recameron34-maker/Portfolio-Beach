@@ -3118,7 +3118,7 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **What the readers held against something else.** 1,500 made-up tables of shares and 9,000 sales agree with a second, slower method written apart from the code. A book of sixty rows with known sums was damaged in eleven ways, and each was found by the totals or named on the page. Every write was held against the rules as they stood before migration 0068, with the same answer. 128 ways to write a number or a unit around a table are read as they are meant or asked about.
 
-**Left open.** `docs/handoff/plan-86/left.md` has what was found and not changed. Three things there still go in without a word on the page: one amount in another unit inside a column, a downside case that only a note names, and one share of ownership written as a fraction among percentages. They come next.
+**Left open.** `docs/handoff/plan-86/left.md` has what was found and not changed. Three things that went in without a word on the page were closed right after, in a pull request of their own: one amount in another unit inside a column, a downside case that only a line or a note names, and one share of ownership written as a fraction among percentages.
 
 **Asked by the owner this morning (07:09 UTC):** "I would also like the team schedule stuff to be functional as a part of what i can use in the morning". It is read as who does what and when: tasks for people with a day, everything that is due, and the team's own meetings, travel and time away, on one page. Two builders are at work on it (`pb/86-my-work`, `pb/86-team-schedule`).
 
