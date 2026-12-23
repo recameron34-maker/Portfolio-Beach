@@ -1,3 +1,4 @@
+import { D } from '@pb/calc';
 import { ROW_COUNT, readTotal, TOTAL_PARTS } from '@pb/validation';
 import { decimalProblem, writeStyledWorkbook } from '@pb/xlsx';
 import type { StyledCell, StyledSheetInput } from '@pb/xlsx';
@@ -7,6 +8,7 @@ import {
   dateWords,
   figureText,
   givenWords,
+  heldWords,
   measureWords,
   PART_WORDS,
   sheetViews,
@@ -14,7 +16,7 @@ import {
   vehicleWords,
   whyWords,
 } from './totals.js';
-import type { Cut, LineView, SheetView, TotalsNow } from './totals.js';
+import type { Cut, Held, LineView, SheetView, TotalsNow } from './totals.js';
 
 /*
  * The control totals of a file as a workbook (decision 0041, D23): the lines of the card on its
@@ -27,6 +29,7 @@ interface Line extends LineView {
 }
 
 const text = (v: string): StyledCell => (v === '' ? { t: 'empty' } : { t: 'text', v });
+const said = (held: Held): string => `${heldWords(held)}.`;
 
 /** A sum or a count as a number. One of more digits than a spreadsheet keeps is written out. */
 const figure = (place: TotalPlace, value: string): StyledCell =>
@@ -88,14 +91,21 @@ const COLUMNS: readonly TotalColumn[] = [
     cell: ({ line, held }) => {
       if (held === null) return { t: 'empty' };
       const value = readTotal(held.given.given)?.value;
-      return value === undefined ? text(held.given.given) : figure(line.place, value);
+      // A figure in another currency than its line keeps the currency it was given in.
+      return value === undefined || held.compared.givenIn !== undefined
+        ? text(held.given.given)
+        : figure(line.place, value);
     },
   },
   {
     label: 'Difference',
     width: NUMBER,
-    cell: ({ line, held }) =>
-      held === null ? { t: 'empty' } : figure(line.place, held.compared.apart),
+    cell: ({ line, held }) => {
+      if (held === null) return { t: 'empty' };
+      return held.compared.givenIn === undefined
+        ? figure(line.place, held.compared.apart)
+        : text(heldWords(held));
+    },
   },
   {
     label: 'Agrees',
@@ -105,8 +115,12 @@ const COLUMNS: readonly TotalColumn[] = [
   {
     label: 'What could explain it',
     width: 70,
-    cell: ({ held }, { control }) =>
-      text(held === null ? '' : whyWords(control, held, { where: 'file', cut: 'whole' }).join(' ')),
+    cell: ({ held }, { control }) => {
+      if (held === null) return { t: 'empty' };
+      // One that agrees to its last digit only says so beside the difference.
+      if (held.compared.agrees) return text(D(held.compared.apart).isZero() ? '' : said(held));
+      return text(whyWords(control, held, { where: 'file', cut: 'whole' }).join(' '));
+    },
   },
   {
     label: 'Who gave it, and why it was added all the same',
