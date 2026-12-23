@@ -13,11 +13,12 @@ import { unmarked } from './measures.js';
 import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
 import { noAccount } from './no-account.js';
+import { withPlanned } from './planned.js';
 import { sampleOf } from './read-table.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { recognize } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
-import { REASONS, isNote, rowText } from './rows.js';
+import { REASONS, columnsRead, isNote, rowText } from './rows.js';
 import { say, spans } from './say.js';
 import { IDENTITY } from './sections.js';
 import { factsAround, titlesOf, trustOf } from './sheet-facts.js';
@@ -559,16 +560,20 @@ export function recognizePage(
   const { row, table } = page;
   const over = namesOver(page, context.fileName, names, isNamed);
   const named = withNames(row, over);
-  const found = recognize(named.table, {
-    ...context,
-    titles: titlesOf(table),
-    given: { ...context.given, ...named.given },
-    page: true,
-  });
+  const found = withPlanned(
+    named.table,
+    recognize(named.table, {
+      ...context,
+      titles: titlesOf(table),
+      given: { ...context.given, ...named.given },
+      page: true,
+    }),
+  );
   const { kind } = found;
   const isTold = context.kind !== undefined;
   const isOfPage = ({ column }: ColumnUse): boolean => column.index < row.columns.length;
-  const columns = found.columns.filter((use) => isOfPage(use) && use.field !== null);
+  // A status of the page is that of its one record, which it can leave out.
+  const columns = columnsRead(found.columns).filter(isOfPage);
   const refused = (finding: BookFinding): PageRead => ({
     recognition: { ...found, use: false, columns: [], finding },
     turned: null,
@@ -606,7 +611,7 @@ export function recognizePage(
     turned: {
       table: isLeftOut ? { ...row, end: 1 } : row,
       facts: (around) => ({ ...withNamesOf(around, taken), titles: titlesOf(table) }),
-      entry: (sheet) => entryOf(page, sheet, { isLeftOut, isOver }),
+      entry: (sheet) => entryOf(page, withoutStatus(sheet, columns), { isLeftOut, isOver }),
     },
     labels: labelsAmong(kind, [...columns.flatMap(({ field }) => field ?? []), ...said]),
   };
@@ -614,6 +619,15 @@ export function recognizePage(
 
 /** The row of the sheet the record of a page stands on, zero-based: the one of its first label. */
 const rowOf = ({ row }: FactsPage): number => row.origin?.row(1) ?? 0;
+
+/** Why the record of a page is left out is said with its row, and not once more of the label that says so. */
+function withoutStatus(sheet: BookSheet, columns: readonly ColumnUse[]): BookSheet {
+  if (sheet.rowCount > 0) return sheet;
+  const labels = new Set(
+    columns.flatMap(({ field, column }) => (field === null ? column.cell : [])),
+  );
+  return { ...sheet, findings: sheet.findings.filter(({ cell }) => !labels.has(cell ?? '')) };
+}
 
 /** The entry of a page as the file has it: a label in the place of each column, and no headings. */
 function entryOf(

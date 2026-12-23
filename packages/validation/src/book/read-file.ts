@@ -884,6 +884,8 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     }
     // The sheet that lists the sponsors knows them better than the words in their names.
     if (!isEntryWorkbook) leaveOthers(draft, contextOf(draft), names);
+    // One that was looked at again is planned as before.
+    if (!template) leavePlanned(draft, contextOf(draft));
     const table = tableOf(draft);
     if (table === null || draft.recognition === null) continue;
     if (draft.entry !== undefined) {
