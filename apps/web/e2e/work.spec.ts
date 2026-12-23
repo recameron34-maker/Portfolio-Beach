@@ -57,6 +57,8 @@ async function oneBaseCaseWaits(page: Page): Promise<void> {
       grossMoic: '2.5',
       grossIrr: '0.2',
       revisionReason: 'Entered again from the right model',
+      // Without a source it would wait for whoever can name one, and not for the approver.
+      sourceNote: 'The model of the deal team, sheet Returns',
     },
   );
 }
@@ -105,6 +107,8 @@ test('a task is added about a position, stands on it, and is done with a note', 
 });
 
 test('a comment that names a colleague leads them to what was said', async ({ page }) => {
+  // Two people, six pages and a scan.
+  test.setTimeout(120_000);
   const said = 'the closing papers name another date.';
   await signInAs(page, 'ops.one', d);
   await page.goto(`/portfolio/${open.id}`);
