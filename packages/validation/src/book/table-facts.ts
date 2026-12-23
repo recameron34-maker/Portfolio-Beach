@@ -1,4 +1,4 @@
-import { dateWords } from '@pb/calc';
+import { D, dateWords } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
 import { columnWords } from './columns.js';
@@ -8,6 +8,7 @@ import { contentsOf, isFundLike, isNumbered, isOurs, isVehicleLike } from './con
 import { firstWord } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
+import { PAID_IN } from './ledger-lines.js';
 import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
 import { answerTo } from './questions.js';
@@ -85,6 +86,18 @@ const OF_FIGURES: ReadonlySet<BookFieldType> = new Set([
   'multiple',
   'quantity',
 ]);
+
+/**
+ * Words for a type of cash that say in a title what the list is about: "Co-investment cash flows",
+ * "Cash in and out", "Sample Income Fund II".
+ */
+const SUBJECTS: ReadonlySet<string> = new Set(
+  'investment|invested|initial investment|additional investment|acquisition|purchase|cash in|cash out|exit|income|gain|interest|principal|costs'.split(
+    '|',
+  ),
+);
+const whyBothSigns = (from: string, title: string): string =>
+  `${upper(from)} says ${quoted(title)}, and some of the amounts are above zero and some below, so not all of them are one thing. If they are, say which. If the sign tells money paid in from money that came back, choose for the column of a comment what it holds, or put the type of each in a column of its own.`;
 
 /** Longer than this a text says something about an investment, and does not name it. */
 const LONGEST_NAME = 60;
@@ -352,10 +365,12 @@ class Taker {
   }
 
   /** What the notices or the flows are, from what the sheet is called: "Capital calls 2026". */
-  private takeType({ key, domain = '' }: BookField): void {
+  private takeType(field: BookField): void {
+    const { key, domain = '' } = field;
     const { table, facts, file, hasColumn } = this.input;
     if (key === 'flowType' && !hasColumn('amount')) return;
     const words = wordsOfList(file, domain);
+    const own = new Map([...words].filter(([word]) => !SUBJECTS.has(word)));
     const named: Fact[] = [
       ...(facts.titles ?? titlesOf(table)).map((value) => ({
         value,
@@ -364,11 +379,28 @@ class Taker {
       ...tabAndFile(table, file.fileName).map(({ text, from }) => ({ value: text, from })),
     ];
     for (const { value, from } of named) {
-      const term = termIn(value, words);
+      const term = termIn(value, own);
       if (term === null) continue;
-      this.out.taken.set(key, { value: term.code, from });
+      if (key !== 'flowType' || !this.hasBothSigns())
+        this.out.taken.set(key, { value: term.code, from });
+      // Under "Distributions" what went out is below zero. Under "Capital calls" either can be.
+      else if (PAID_IN.includes(term.code)) this.need(field, whyBothSigns(from, value));
       return;
     }
+  }
+
+  /** Whether some of the amounts are above zero and some below, so that the sign says what they are. */
+  private hasBothSigns(): boolean {
+    const { table, recognition, file } = this.input;
+    const { column } = recognition.columns.find((use) => use.field === 'amount') ?? {};
+    const amount = bookField('cash_flow', 'amount');
+    if (column === undefined || amount === undefined) return false;
+    const signs = rowsUnder(table).map((row) => {
+      const cell = table.grid.rows[row]?.[column.index];
+      const value = cell === undefined ? null : readCell(amount, cell, PLAIN_STYLE, file).value;
+      return value === null ? 0 : D(value).cmp(0);
+    });
+    return signs.includes(1) && signs.includes(-1);
   }
 
   /* ---- What is left ---- */

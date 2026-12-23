@@ -3214,3 +3214,21 @@ The second reviews of the parts that were live ended while the sales part was be
 - Every chart's "Show table" button says which chart it is of to someone who uses a screen reader. Performance has five of them, and they all had the same name. The button's words change with what is shown, so it no longer says "pressed" as well: with both, a reader heard "Show chart, pressed" while the table was up.
 
 **Verified.** Each has a test that failed first. The tests of the schedule, of the exceptions, of the charts and of the pages with charts (371) pass, with types, lint, format, style and employer-data checks.
+
+
+### Session 74 (2026-12-23): issue 86, what holds no record puts none on record (decision 0041 D51, first part)
+
+**What was asked.** The owner loads the firm's own files from this morning on. The reader had been tried with the files we thought of. So four people who did not know its rules wrote about 480 made-up sheets the way a team keeps them and said what came out wrong. Three have reported so far: 113 faults. This release has the gravest of them; five builders have the rest.
+
+**What a person sees now that is different.**
+
+- A list of cash flows with plus and minus amounts keeps its signs whatever its title says. With "investment" in the title or the file's name every payment was taken for a contribution, money received too.
+- A page with a label and its value on each row (a tear sheet, the page of a fund, a notice) is read as one record, with every label it has no place for named. Before, its labels became vehicles, sponsors or companies, or it was refused.
+- Lines over a table: a return or a value beside a label is of all the rows together. It was written on each of them.
+- A checklist with an "Owner", a fee schedule and the like are left out with words. Returns by vintage no longer put values on record for investments called 6, 4 and 9.
+- What a label is read as can be changed on the page, by the cell of the label.
+
+**Verified.** Each rule has a test that failed first. The numbers of the last run are in the pull request.
+
+**Left open.** The other faults of the three reports, and the fourth report. Tables with the investments, the vehicles or the years across the top are still left out with words. In the version that is live until this one is published, all of the above is as it was: look at what each sheet "is read as" before adding it.
+
