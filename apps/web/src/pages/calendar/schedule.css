@@ -24,6 +24,10 @@
 .pb-schedule-body[aria-busy='true'] {
   opacity: 0.6;
 }
+/* What is said below them, that days are not shown, stands clear of what they end with. */
+.pb-schedule-body + .pb-meta {
+  margin-top: var(--pb-space-3);
+}
 
 /* ---- The month ---- */
 .pb-month {
@@ -158,6 +162,29 @@
 /* ---- The list ---- */
 .pb-schedule-earlier {
   margin: 0 0 var(--pb-space-3) calc(var(--pb-space-2) * -1);
+}
+/* Days with nothing on them lead on: what comes next, and what before them is still open. While it is
+   looked for its line keeps the place, so that nothing below moves. */
+.pb-schedule-nearest,
+.pb-schedule-looking {
+  margin: var(--pb-space-1) 0;
+}
+.pb-schedule-nearest {
+  display: grid;
+  justify-items: start;
+}
+.pb-schedule-nearest > button {
+  margin-left: calc(var(--pb-space-2) * -1);
+  text-align: left;
+}
+.pb-schedule-nearest > p,
+.pb-schedule-looking {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+}
+.pb-schedule-nearest > p {
+  margin: 0;
 }
 .pb-schedule-lines {
   list-style: none;

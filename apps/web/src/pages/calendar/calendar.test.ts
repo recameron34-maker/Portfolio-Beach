@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aroundOf,
   daysOf,
   duringWords,
   entriesIn,
@@ -220,7 +221,18 @@ describe('what is shown', () => {
     expect(summaryOf(entries)).toBe('3 entries, 2 still open');
     expect(summaryOf(entries.slice(0, 1))).toBe('1 entry, 1 still open');
     expect(summaryOf(entries.slice(1, 2))).toBe('1 entry, none still open');
-    expect(summaryOf([])).toBe('Nothing on record');
+    // Of the days on screen it speaks, never of the record: there can be a lot on other days.
+    expect(summaryOf([])).toBe('Nothing on these days');
+  });
+
+  it('looks around days with nothing on them: twelve weeks back, and the rest of a year on', () => {
+    const { period, year } = {
+      period: periodOf({ week: '2026-12-21' }, 'week', '2026-12-23'),
+      year: periodOf({ months: 12 }, 'list', '2026-12-23'),
+    };
+    expect(aroundOf(period)).toEqual({ month: '2026-09', months: 12 });
+    // With a year on screen there is no room for both: what comes after it is asked for.
+    expect(aroundOf(year)).toEqual({ month: '2027-12', months: 12 });
   });
 
   it('names what the role of the reader does not open', () => {
