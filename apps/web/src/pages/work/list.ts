@@ -75,20 +75,20 @@ export const NOTHING: Readonly<Record<WorkWho, string>> = {
   everyone: 'Nothing waits for anybody',
   nobody: 'Everything that waits has somebody',
 };
-const WHOM: Readonly<Record<WorkWho, string>> = {
-  mine: 'for you',
-  everyone: 'for somebody',
-  nobody: 'for somebody to take them',
+/** What is said of one line and of several. */
+const WAITS: Readonly<Record<WorkWho, readonly [one: string, several: string]>> = {
+  mine: ['waits for you', 'wait for you'],
+  everyone: ['waits for somebody', 'wait for somebody'],
+  nobody: ['is with nobody', 'are with nobody'],
 };
 
 /** "12 items wait for you, 3 overdue": what the page says under its name, of the lines asked for. */
 export function summaryOf({ lines, more }: Pick<WorkPage, 'lines' | 'more'>, who: WorkWho): string {
   const count = lines.length + more;
   if (count === 0) return NOTHING[who];
-  const verb = count === 1 ? 'waits' : 'wait';
-  const whom = WHOM[who];
+  const [one, several] = WAITS[who];
   const overdue = lines.filter((line) => line.when === 'overdue').length;
-  return `${plural(count, 'item')} ${verb} ${whom}${overdue === 0 ? '' : `, ${String(overdue)} overdue`}`;
+  return `${plural(count, 'item')} ${count === 1 ? one : several}${overdue === 0 ? '' : `, ${String(overdue)} overdue`}`;
 }
 
 /** What the reader worked on and somebody else has to look at; null when there is none. */

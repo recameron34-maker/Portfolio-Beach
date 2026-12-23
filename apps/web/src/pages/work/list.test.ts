@@ -130,6 +130,10 @@ describe('what the page says of the list', () => {
     );
     expect(summaryOf({ lines: [late], more: 40 }, 'mine')).toBe('41 items wait for you, 1 overdue');
     expect(summaryOf({ lines: [other], more: 0 }, 'everyone')).toBe('1 item waits for somebody');
+    expect(summaryOf({ lines: [other], more: 0 }, 'nobody')).toBe('1 item is with nobody');
+    expect(summaryOf({ lines: [late, other], more: 0 }, 'nobody')).toBe(
+      '2 items are with nobody, 1 overdue',
+    );
     expect(summaryOf({ lines: [], more: 0 }, 'mine')).toBe('Nothing waits for you');
   });
 
