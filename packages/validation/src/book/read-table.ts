@@ -46,7 +46,7 @@ import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
 import { rowText, sortRows } from './rows.js';
 import type { RecordRow, SortedRows } from './rows.js';
-import { cellsOf, positionsOf } from './positions.js';
+import { cellsOf, positionsOf, takeFromParts } from './positions.js';
 import type { Filled, PositionLine } from './positions.js';
 import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY, askNames } from './sections.js';
@@ -388,6 +388,7 @@ class TableReader {
     this.askYears(sorted.open);
     const drafts = sorted.records.flatMap((record, i) => this.draftsOf(record, i));
     const currencies = this.settleCurrency(drafts, sorted.titles);
+    if (this.isOfPositions) takeFromParts(kind, drafts);
     this.askBlanks(drafts);
     this.askTypes(drafts);
     for (const draft of drafts) this.sayMissing(draft);
@@ -397,7 +398,7 @@ class TableReader {
     this.sayBlank();
     this.sayDifferences();
     this.askSections(sorted);
-    const { lines, added } = this.addedUp(drafts);
+    const { lines, added, within } = this.addedUp(drafts);
     const said = this.saidLeftOut(sorted);
     const { totals, findings } = totalsOf(
       table,
@@ -405,6 +406,7 @@ class TableReader {
       this.read.columns,
       this.exactOf,
       (record) => currencies.get(record) ?? null,
+      within,
     );
     // A column that gives two fields is shown with the first.
     const byColumn = new Map([...this.read.columns].reverse().map((one) => [one.index, one]));
@@ -565,11 +567,26 @@ class TableReader {
     return said;
   }
 
+  /** Whether its rows are positions, of which one can have several lines. */
+  private get isOfPositions(): boolean {
+    const { kind, recognition } = this.input;
+    return OF_POSITIONS.has(kind) && recognition.plain !== true;
+  }
+
   /** The lines of one position as one row, with the rows that are added to another. */
-  private addedUp(drafts: Draft[]): { lines: Draft[]; added: BookSheet['skipped'] } {
-    const { kind, recognition, table } = this.input;
-    if (!OF_POSITIONS.has(kind) || recognition.plain === true) return { lines: drafts, added: [] };
+  private addedUp(drafts: Draft[]): {
+    lines: Draft[];
+    added: BookSheet['skipped'];
+    within: ReadonlyMap<number, number>;
+  } {
+    const { kind, table } = this.input;
+    if (!this.isOfPositions) return { lines: drafts, added: [], within: new Map() };
     const { lines, added } = positionsOf(kind, drafts);
+    const within = new Map(
+      added.flatMap(({ line, lead }) =>
+        lead === undefined ? [] : [[line.record, lead.record] as const],
+      ),
+    );
     // On a sheet over time a row can be added up at one date and stand alone at another.
     const said = new Set(lines.map(({ row }) => row));
     const rows = new Map<number, BookSheet['skipped'][number]>();
@@ -580,7 +597,7 @@ class TableReader {
           reason,
           text: rowText(table.grid.rows[line.index] ?? []),
         });
-    return { lines, added: [...rows.values()] };
+    return { lines, added: [...rows.values()], within };
   }
 
   /* ---- The person's answers ---- */

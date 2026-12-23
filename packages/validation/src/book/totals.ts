@@ -40,6 +40,8 @@ export function totalsOf(
   exactOf: (row: number, column: ReadColumn) => string | null,
   /** The currency of each record, by its place; a sum of two currencies is no sum. */
   currencyOf: (record: number) => string | null,
+  /** The record of the company over each of its securities, which has their amounts already. */
+  within: ReadonlyMap<number, number> = new Map(),
 ): { totals: BookSheet['totals']; findings: BookFinding[] } {
   const compared: BookSheet['totals'] = [];
   const findings: BookFinding[] = [];
@@ -48,7 +50,13 @@ export function totalsOf(
     for (const column of columns) {
       const stated = isMoney(column.field) ? exactOf(index, column) : null;
       if (stated === null) continue;
-      const figures = covers.flatMap((place) => exactOf(records[place]?.index ?? -1, column) ?? []);
+      const figureOf = (place: number): string | null =>
+        exactOf(records[place]?.index ?? -1, column);
+      const counted = covers.filter((place) => {
+        const lead = within.get(place);
+        return lead === undefined || !covers.includes(lead) || figureOf(lead) === null;
+      });
+      const figures = counted.flatMap((place) => figureOf(place) ?? []);
       const sum = figures.reduce((so, figure) => so.plus(figure), D('0'));
       const added = turned ? sum.neg() : sum;
       const agrees = added.eq(stated);
@@ -56,7 +64,7 @@ export function totalsOf(
       compared.push({ row: rowAt(table, index), field: column.field.key, label, ...total, agrees });
       if (agrees) continue;
       const cell = cellAt(table, index, column.index);
-      const what = `Cell ${cell} states ${moneyWords(total.stated)} for the ${inSentence(column.field.label)}, and ${rowsSay(covers.length, moneyWords(total.added))}.`;
+      const what = `Cell ${cell} states ${moneyWords(total.stated)} for the ${inSentence(column.field.label)}, and ${rowsSay(counted.length, moneyWords(total.added))}.`;
       const key = column.field.key;
       if (currencies.size > 1)
         findings.push(
