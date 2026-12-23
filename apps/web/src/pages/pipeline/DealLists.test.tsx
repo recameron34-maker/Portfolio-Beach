@@ -430,6 +430,12 @@ describe('the deals that closed in a month', () => {
     expect(await screen.findByTestId('closing-month-empty')).toHaveTextContent(
       'No deal has closed yet',
     );
+    // No file fills this page: a closing comes from a deal on the board.
+    expect(screen.getByRole('link', { name: 'Open the board' })).toHaveAttribute(
+      'href',
+      '/pipeline',
+    );
+    expect(screen.queryByRole('link', { name: 'Add files' })).toBeNull();
   });
 });
 

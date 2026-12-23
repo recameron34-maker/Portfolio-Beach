@@ -470,10 +470,43 @@ async function takeSeat({ page }, second) {
   await page.getByRole('button', { name: second ? back : go }).waitFor();
 }
 
+const NEXT_STEP = 'Ask for the cost sheet';
 /**
- * Takes the deal of the workbook to a position: the second look moves it on and decides, and the
- * owner's own seat takes in the papers (`title` is that of one on file), allocates, confirms and
- * closes. Gives the position's address.
+ * What the deal of the workbook needs next is written once, in its form: its page, the board and
+ * My work say it. Its first paper is made from the record and kept as it was sent.
+ */
+async function planTheDeal(owner) {
+  const { page, main } = owner;
+  const dialog = page.getByRole('dialog');
+  await go(owner, '/pipeline');
+  await main.getByRole('link', { name: 'Project Example' }).click();
+  await main.getByTestId('deal-next-empty').waitFor();
+  await look(owner, 'A deal with no next step');
+  await main.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  // Who leads it is on record, so the part of the form with what comes next stands open.
+  const soon = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await dialog.getByLabel('Answer by').fill(soon);
+  await dialog.getByLabel('Next step').fill(NEXT_STEP);
+  await look(owner, 'The form of a deal, with what comes next');
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await main.getByTestId('deal-next').getByText(NEXT_STEP).waitFor();
+  await main.getByRole('button', { name: 'Send the first look' }).click();
+  await main.getByRole('table', { name: 'Papers sent' }).getByText('version 1').waitFor();
+  await look(owner, 'A deal with its next step and its first paper');
+  for (const [address, words] of [
+    ['/pipeline', /^Answer by /],
+    ['/work', `Next step: ${NEXT_STEP}`],
+  ]) {
+    await go(owner, address);
+    await main.getByText(words).first().waitFor();
+  }
+}
+
+/**
+ * Takes the deal of the workbook to a position: the second look says that there is no conflict,
+ * moves it on and decides, and the owner's own seat takes in the papers (`title` is that of one on
+ * file), allocates, confirms and closes. Gives the position's address.
  */
 async function closeTheDeal(owner, title) {
   const { page, main } = owner;
@@ -504,6 +537,11 @@ async function closeTheDeal(owner, title) {
   const deal = new URL(page.url()).hash.slice(1);
   // It came in at the stage the workbook gives it, and its page says so.
   await main.getByText(/^Already at Diligence when it was recorded here/).waitFor();
+  // The committee waits for the look for a conflict, and whoever leads the deal cannot answer it.
+  const conflict = main.getByTestId('conflict-form');
+  await choose(conflict.getByRole('combobox', { name: /^Is there a conflict/ }), 'No conflict');
+  await button('Record it', conflict).click();
+  await said(/^Conflict check recorded/).waitFor();
   await onTo('IC');
   const decision = main.getByTestId('ic-decision-form');
   await decision.getByLabel('Decision date').fill('2026-11-20');
@@ -549,6 +587,16 @@ async function closeTheDeal(owner, title) {
     /^\/portfolio\/[0-9a-f-]{36}$/.test(address),
   );
   assert.ok(position !== undefined, 'the closed deal leads to no position');
+  // What became of it stands on the pages that look back.
+  for (const [address, what] of [
+    ['/pipeline/decisions', 'The decisions'],
+    ['/pipeline/closings', 'The closings of a month'],
+    ['/analytics/offers', 'The offers'],
+  ]) {
+    await go(owner, address);
+    await main.getByText('Project Example').first().waitFor();
+    await look(owner, `${what}, with a deal that was closed`);
+  }
   return position;
 }
 
@@ -846,6 +894,9 @@ async function fullPortal() {
     asReader(await sit(office, SCREEN), office, code),
   ]);
   say(`pages looked at: ${looked.join(', ')} (on a screen, on a phone, by a reader)`);
+
+  await planTheDeal(owner);
+  say('the deal has a next step, on the board and in My work, and its first paper is kept');
 
   const position = await closeTheDeal(owner, name.replace(/\.pdf$/, ''));
   say('the deal went from the pipeline through its closing to a position');

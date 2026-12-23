@@ -13,6 +13,7 @@ import type {
 import {
   followsPolicy,
   isLiveStage,
+  NO_VEHICLE_YET,
   proposeSplit,
   roundingWords,
   splitDifference,
@@ -128,27 +129,25 @@ function SplitForm({
     proposal?.ok === true ? proposal.lines.map((l) => [l.vehicleId, l.amount]) : [],
   );
   const shareOf = (l: TypedLine): string => l.share ?? given.get(l.vehicleId) ?? '';
+  const isEmpty = lines.length === 0;
   const hasCapitalLeft = lines.some((l) => l.capitalLeft !== null);
   const typed = lines.map((l) => ({ vehicleId: l.vehicleId, amount: shareOf(l).trim() }));
   const isComplete = isPositiveAmount(amount) && typed.every((l) => isAmount(l.amount));
   const difference = isComplete ? splitDifference(amount.trim(), typed) : null;
-  const isPolicy =
-    proposal !== null &&
-    isComplete &&
-    split.amount !== null &&
-    D(split.amount).eq(D(amount.trim())) &&
-    followsPolicy(proposal, typed);
+  const isShared = proposal !== null && isComplete && followsPolicy(proposal, typed);
+  // The policy shares what is on record: another amount goes to an approver, however it is shared.
+  const isPolicy = isShared && split.amount !== null && D(split.amount).eq(D(amount.trim()));
   const update = (vehicleId: string, patch: Partial<TypedLine>): void =>
     setLines((all) => all.map((l) => (l.vehicleId === vehicleId ? { ...l, ...patch } : l)));
+  /** Whether it is known by now that these are not the policy's shares of what is on record. */
+  const isOwn = !isPolicy && (isComplete || lines.some((l) => l.share !== null));
   const wrong = !isPositiveAmount(amount)
     ? 'Say how much there is to share'
-    : lines.length === 0
-      ? 'Add the vehicles that take part'
-      : !isComplete
-        ? 'Every vehicle needs what it asked for and a share, and 0 is a share'
-        : difference !== null && !difference.isZero()
-          ? `The shares come to ${exact(difference.abs().toFixed(2))} ${difference.isNegative() ? 'less' : 'more'} than the amount`
-          : null;
+    : !isComplete
+      ? 'Every vehicle needs what it asked for and a share, and 0 is a share'
+      : difference !== null && !difference.isZero()
+        ? `The shares come to ${exact(difference.abs().toFixed(2))} ${difference.isNegative() ? 'less' : 'more'} than the amount`
+        : null;
   const send = (): void => {
     setTried(true);
     if (wrong !== null || (!isPolicy && reason.trim() === '')) return;
@@ -173,50 +172,52 @@ function SplitForm({
   };
   return (
     <>
-      <TableWrap label="Shares by vehicle">
-        <table className="pb-table pb-pipe-allocations" aria-label="Shares by vehicle">
-          <thead>
-            <tr>
-              <th>Vehicle</th>
-              <th className="num">Asked for ({currency})</th>
-              {hasCapitalLeft ? <th className="num">Left to invest</th> : null}
-              <th className="num">The policy gives</th>
-              <th className="num">Share</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l) => (
-              <tr key={l.vehicleId}>
-                <th scope="row">{l.name}</th>
-                {l.isOnDeal ? (
-                  <NumCell>{exact(l.asked)}</NumCell>
-                ) : (
+      {isEmpty ? null : (
+        <TableWrap label="Shares by vehicle">
+          <table className="pb-table pb-pipe-allocations" aria-label="Shares by vehicle">
+            <thead>
+              <tr>
+                <th>Vehicle</th>
+                <th className="num">Asked for ({currency})</th>
+                {hasCapitalLeft ? <th className="num">Left to invest</th> : null}
+                <th className="num">The policy gives</th>
+                <th className="num">Share</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l) => (
+                <tr key={l.vehicleId}>
+                  <th scope="row">{l.name}</th>
+                  {l.isOnDeal ? (
+                    <NumCell>{exact(l.asked)}</NumCell>
+                  ) : (
+                    <td className="num">
+                      <Input
+                        className="pb-pipe-control is-short"
+                        aria-label={`Asked for, ${l.name}`}
+                        inputMode="decimal"
+                        value={l.asked}
+                        onChange={(_e, d) => update(l.vehicleId, { asked: d.value })}
+                      />
+                    </td>
+                  )}
+                  {hasCapitalLeft ? <NumCell>{exact(l.capitalLeft)}</NumCell> : null}
+                  <NumCell>{exact(given.get(l.vehicleId) ?? null)}</NumCell>
                   <td className="num">
                     <Input
                       className="pb-pipe-control is-short"
-                      aria-label={`Asked for, ${l.name}`}
+                      aria-label={`Share, ${l.name}`}
                       inputMode="decimal"
-                      value={l.asked}
-                      onChange={(_e, d) => update(l.vehicleId, { asked: d.value })}
+                      value={shareOf(l)}
+                      onChange={(_e, d) => update(l.vehicleId, { share: d.value })}
                     />
                   </td>
-                )}
-                {hasCapitalLeft ? <NumCell>{exact(l.capitalLeft)}</NumCell> : null}
-                <NumCell>{exact(given.get(l.vehicleId) ?? null)}</NumCell>
-                <td className="num">
-                  <Input
-                    className="pb-pipe-control is-short"
-                    aria-label={`Share, ${l.name}`}
-                    inputMode="decimal"
-                    value={shareOf(l)}
-                    onChange={(_e, d) => update(l.vehicleId, { share: d.value })}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableWrap>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
       <div className="pb-pipe-allocation-foot">
         <AddVehicle
           taken={lines.map((l) => l.vehicleId)}
@@ -245,41 +246,47 @@ function SplitForm({
         ) : null}
       </div>
       <p className="pb-note" data-testid="split-policy">
-        {proposal?.ok === false
-          ? proposal.why
-          : `The policy shares by what each vehicle ${proposal?.ok === true && proposal.basis === 'capital_left' ? 'has left to invest' : 'asked for'}. ${roundingWords(split.policy)}`}
+        {isEmpty
+          ? NO_VEHICLE_YET
+          : proposal?.ok === false
+            ? proposal.why
+            : `The policy shares by what each vehicle ${proposal?.ok === true && proposal.basis === 'capital_left' ? 'has left to invest' : 'asked for'}. ${roundingWords(split.policy)}`}
       </p>
-      <DealForm
-        label="Share the deal out"
-        testId="split-form"
-        command={isPolicy ? 'Use these shares' : 'Send for approval'}
-        waits={wrong}
-        isBusy={isBusy}
-        onSend={send}
-      >
-        <TextField
-          label={`Amount to share (${currency})`}
-          isRequired
-          isDecimal
-          hint={
-            split.amount === null || split.amountFrom === null
-              ? 'Neither an offer, a decision nor a target is on record, so say it here.'
-              : `On record: ${exact(split.amount)}, ${AMOUNT_FROM[split.amountFrom]}.`
-          }
-          value={amount}
-          onChange={setAmount}
-        />
-        {isPolicy ? null : (
-          <LongField
-            label="Why it is not what the policy gives"
+      {isEmpty ? null : (
+        <DealForm
+          label="Share the deal out"
+          testId="split-form"
+          command={isPolicy ? 'Use these shares' : 'Send for approval'}
+          waits={wrong}
+          isBusy={isBusy}
+          onSend={send}
+        >
+          <TextField
+            label={`Amount to share (${currency})`}
             isRequired
-            hint="An approver other than you reads it and answers."
-            wrong={isTried && reason.trim() === '' ? 'Give the reason.' : null}
-            value={reason}
-            onChange={setReason}
+            isDecimal
+            hint={
+              split.amount === null || split.amountFrom === null
+                ? 'Neither an offer, a decision nor a target is on record, so say it here.'
+                : `On record: ${exact(split.amount)}, ${AMOUNT_FROM[split.amountFrom]}.`
+            }
+            value={amount}
+            onChange={setAmount}
           />
-        )}
-      </DealForm>
+          {isOwn ? (
+            <LongField
+              label={
+                isShared ? 'Where this amount comes from' : 'Why it is not what the policy gives'
+              }
+              isRequired
+              hint="An approver other than you reads it and answers."
+              wrong={isTried && reason.trim() === '' ? 'Give the reason.' : null}
+              value={reason}
+              onChange={setReason}
+            />
+          ) : null}
+        </DealForm>
+      )}
     </>
   );
 }

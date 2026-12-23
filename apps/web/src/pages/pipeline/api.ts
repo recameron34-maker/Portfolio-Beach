@@ -18,7 +18,7 @@ import type {
 } from '@pb/contracts';
 import { api } from '../../api/client.js';
 import { FIGURE_READS } from '../../app/mutations.js';
-import { LIST_LIMIT, pageOf, wholeList } from '../../app/queries.js';
+import { pageOf, wholeList } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
 /*
@@ -27,14 +27,7 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
  * app/mutations.ts are not edited by every Phase 3 agent at once; the shapes follow theirs.
  */
 
-/** Every deal the caller may see, one page: the board groups them by stage client side. */
-export const opportunitiesQuery = queryOptions({
-  queryKey: ['opportunities'],
-  queryFn: () => api(`/api/v1/opportunities?limit=${LIST_LIMIT}`, opportunityPage),
-  retry: retryUnlessUnavailable,
-});
-
-/** Every deal there is, for a form that offers them. */
+/** Every deal the caller may see: the board groups and counts them, and a form offers them. */
 export const everyOpportunityQuery = queryOptions({
   queryKey: ['opportunities', 'every-page'],
   queryFn: () =>

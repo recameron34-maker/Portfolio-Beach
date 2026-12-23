@@ -284,7 +284,7 @@ describe('pipeline board', () => {
     expect(screen.queryByTestId(`opportunity-card-${OPP_ID.sourced}`)).toBeNull();
   });
 
-  it('says so when nothing matches, when the board is empty, and when more deals exist', async () => {
+  it('says so when nothing matches and when the board is empty, and reads every page there is', async () => {
     mockApi(routes(['viewer'], { [PIPE_PATHS.board]: ok(opportunityPageFixture([])) }));
     renderWithQuery(<PipelinePage />);
     expect(await screen.findByText('No opportunities yet')).toBeInTheDocument();
@@ -301,19 +301,25 @@ describe('pipeline board', () => {
     cleanup();
     vi.restoreAllMocks();
 
+    // The counts are of the pipeline, however many pages it comes in.
+    const rows = opportunityBoardRows();
+    const inPipeline = async (): Promise<string | null> => {
+      renderWithQuery(<PipelinePage />);
+      const tiles = await screen.findByTestId('pipeline-tiles');
+      const tile = within(tiles).getByRole('group', { name: 'In pipeline' });
+      return tile.querySelector('.pb-stat-value')?.textContent ?? null;
+    };
+    mockApi(routes(['viewer'], { [PIPE_PATHS.board]: ok(opportunityPageFixture(rows)) }));
+    const whole = await inPipeline();
+    cleanup();
+    vi.restoreAllMocks();
     mockApi(
       routes(['viewer'], {
-        [PIPE_PATHS.board]: ok(opportunityPageFixture(opportunityBoardRows(), 'next')),
+        [PIPE_PATHS.board]: ok(opportunityPageFixture(rows.slice(0, 2), 'next')),
+        [`${PIPE_PATHS.board}&cursor=next`]: ok(opportunityPageFixture(rows.slice(2))),
       }),
     );
-    renderWithQuery(<PipelinePage />);
-    expect(await screen.findByTestId('pipeline-truncated')).toHaveTextContent(
-      'Showing the first 9 deals; more exist',
-    );
-    // Counts of a partial page would be of the page, not the pipeline: the placeholder instead.
-    expect(
-      within(screen.getByTestId('pipeline-tiles')).getByRole('group', { name: 'In pipeline' }),
-    ).toHaveTextContent('Not calculable: more rows than one page holds');
+    expect(await inPipeline()).toBe(whole);
   });
 
   it('shows the loading skeleton, then who may see the board when the read is refused', async () => {

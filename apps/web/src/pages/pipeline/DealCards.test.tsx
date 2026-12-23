@@ -559,6 +559,33 @@ describe('the shares between our vehicles', () => {
     );
   });
 
+  it('asks a deal with no vehicle for one, and for the rest once it is there', async () => {
+    show(
+      card(split({ vehicles: [], amount: null, amountFrom: null }), ['deal_team'], USER_ID.deal),
+    );
+    expect(screen.getByTestId('split-policy')).toHaveTextContent(
+      'No vehicle is on the deal yet: say which ones take part.',
+    );
+    expect(screen.queryByRole('table', { name: 'Shares by vehicle' })).toBeNull();
+    expect(screen.queryByTestId('split-form')).toBeNull();
+    await choose('Add a vehicle', A.name);
+    const asked = screen.getByRole('textbox', { name: `Asked for, ${A.name}` });
+    const why = (): HTMLElement | null =>
+      screen.queryByLabelText(/Why it is not what the policy gives/);
+    expect(screen.getByTestId('split-form')).toHaveTextContent('Say how much there is to share');
+    type(/^Amount to share/, '4000000.00');
+    expect(screen.getByTestId('split-form')).toHaveTextContent('Every vehicle needs what it asked');
+    // Nothing is on the deal to differ from yet, so nobody is asked why it does.
+    expect(why()).toBeNull();
+    fireEvent.change(asked, { target: { value: '4000000.00' } });
+    // Shared as the policy has it, and still an amount that nothing on record gives.
+    expect(share(A.name)).toHaveValue('4000000.00');
+    expect(why()).toBeNull();
+    expect(screen.getByLabelText(/Where this amount comes from/)).toBeInTheDocument();
+    fireEvent.change(share(A.name), { target: { value: '3000000.00' } });
+    expect(why()).toBeInTheDocument();
+  });
+
   it('says who shares it out to whoever may not', () => {
     show(card(split(), ['approver'], USER_ID.approver));
     expect(screen.getByTestId('split-empty')).toHaveTextContent(

@@ -70,6 +70,9 @@ export function amountToShare(deal: {
   return said('closing') ?? smaller ?? said('target');
 }
 
+/** Said where nobody has named a vehicle yet, whether or not there is an amount to share. */
+export const NO_VEHICLE_YET = 'No vehicle is on the deal yet: say which ones take part.';
+
 /**
  * The shares the policy gives. Each vehicle gets the part of the amount that its figure is of all
  * of them, rounded down to the policy's step. What that leaves is given out one step at a time, to
@@ -83,8 +86,7 @@ export function proposeSplit(
   policy: SplitPolicy,
 ): SplitProposal {
   const total = toCents(D(amount));
-  if (vehicles.length === 0)
-    return { ok: false, why: 'No vehicle is on the deal yet: say which ones take part.' };
+  if (vehicles.length === 0) return { ok: false, why: NO_VEHICLE_YET };
   const basis = policy.order.find((b) => vehicles.every((v) => figure(v, b) !== null));
   if (basis === undefined)
     return {

@@ -27,7 +27,6 @@ import { formatDate, formatMoneyMIn, formatMonthYear, joinList, plural } from '.
 import { closingTone, humanizeState } from '../../lib/states.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
-import { AddFilesLine } from '../book/AddFilesLine.js';
 import { lowerFirst } from '../book/book.js';
 import { DownloadButton } from '../book/DownloadButton.js';
 import { closedTo, closingMonthQuery, saveClosingMemo, useConfirmClosing } from './deal-api.js';
@@ -257,7 +256,9 @@ export function ClosingMonthPage(): ReactNode {
               detail="When a deal reaches its closing, it stands here in the month it closes, for somebody to confirm."
               testId="closing-month-empty"
             />
-            <AddFilesLine />
+            <p className="pb-meta">
+              <Link to="/pipeline">Open the board</Link> to see which deals are on their way.
+            </p>
           </>
         ) : (
           <>

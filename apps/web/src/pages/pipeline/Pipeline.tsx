@@ -4,12 +4,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
 import { Add16Regular } from '@fluentui/react-icons';
-import type {
-  DealStage,
-  OpportunityBoardRow,
-  OpportunityPage,
-  OpportunityRow,
-} from '@pb/contracts';
+import type { DealStage, OpportunityBoardRow, OpportunityRow } from '@pb/contracts';
 import { dealStageMachine } from '@pb/workflows';
 import { PIPELINE_TABS } from '../../app/nav.js';
 import { meQuery } from '../../app/queries.js';
@@ -35,7 +30,7 @@ import { humanizeState } from '../../lib/states.js';
 import { blockedTitle } from '../../lib/workflow.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
-import { opportunitiesQuery } from './api.js';
+import { everyOpportunityQuery } from './api.js';
 import { DueLine } from './DealNext.js';
 import {
   agingHint,
@@ -269,7 +264,13 @@ function counts(rows: readonly OpportunityRow[]): Counts {
   return c;
 }
 
-function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[] }): ReactNode {
+function Board({
+  deals,
+  roles,
+}: {
+  deals: readonly OpportunityBoardRow[];
+  roles: readonly string[];
+}): ReactNode {
   const navigate = useNavigate();
   const [filters, setFilters] = useState<PipelineFilters>({ ownerId: '', dealType: '' });
   const canCreate = mayUse(roles, PIPELINE_ROLES.createOpportunity);
@@ -277,15 +278,14 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
   const newReasonId = useId();
   // The card draws the deals in flight and the closed ones; the passed ones stand under Decisions,
   // so neither the card's count nor its filters read them.
-  const drawn = page.items.filter((r) => r.stage !== 'Passed');
+  const drawn = deals.filter((r) => r.stage !== 'Passed');
   const rows = filterOpportunities(drawn, filters);
   const columns = groupByStage(rows);
   const closed = rows.filter((r) => r.stage === 'Closed');
   const owners = ownerOptions(drawn);
   const dealTypes = dealTypeOptions(drawn);
   const owner = owners.find((o) => o.id === filters.ownerId);
-  const c = counts(page.items);
-  const partial = page.nextCursor !== null;
+  const c = counts(deals);
   return (
     <>
       <PageHeader
@@ -316,31 +316,15 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
       />
       <TabNav label="Pipeline" items={PIPELINE_TABS} />
       <div ref={balanceTiles} className="pb-tiles" data-testid="pipeline-tiles">
-        <CountTile
-          label="In pipeline"
-          count={c.live}
-          hint="Sourced through Closing"
-          partial={partial}
-        />
+        <CountTile label="In pipeline" count={c.live} hint="Sourced through Closing" />
         <CountTile
           label="Aging"
           count={c.aging}
           hint="Longer in a stage than its guide"
           tone={c.aging > 0 ? 'watch' : undefined}
-          partial={partial}
         />
-        <CountTile
-          label="At closing"
-          count={c.closing}
-          hint="Checklist and tie-out in progress"
-          partial={partial}
-        />
-        <CountTile
-          label="Passed"
-          count={c.passed}
-          hint="With their reason under Decisions"
-          partial={partial}
-        />
+        <CountTile label="At closing" count={c.closing} hint="Checklist and tie-out in progress" />
+        <CountTile label="Passed" count={c.passed} hint="With their reason under Decisions" />
       </div>
       <Card testId="pipeline-card">
         <SectionHeader aside={`${rows.length} of ${plural(drawn.length, 'deal')}`}>
@@ -386,7 +370,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
             </Dropdown>
           </Field>
         </Toolbar>
-        {page.items.length === 0 ? (
+        {deals.length === 0 ? (
           <>
             <EmptyState
               title="No opportunities yet"
@@ -422,12 +406,6 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
             {closed.length === 0 ? null : <ClosedTable rows={closed} />}
           </>
         )}
-        {partial ? (
-          <p className="pb-meta pb-pipe-note" data-testid="pipeline-truncated">
-            Showing the first {page.items.length} deals; more exist, so the counts above read{' '}
-            {MISSING}.
-          </p>
-        ) : null}
       </Card>
       <WorkflowSpec
         machine={dealStageMachine}
@@ -448,7 +426,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
  */
 export function PipelinePage(): ReactNode {
   const me = useQuery(meQuery);
-  const board = useQuery(opportunitiesQuery);
+  const board = useQuery(everyOpportunityQuery);
   if (board.isPending) return <PageSkeleton tiles={4} rows={8} />;
   if (board.isError) {
     return (
@@ -464,5 +442,5 @@ export function PipelinePage(): ReactNode {
       </>
     );
   }
-  return <Board page={board.data} roles={me.data?.roles ?? []} />;
+  return <Board deals={board.data.items} roles={me.data?.roles ?? []} />;
 }
