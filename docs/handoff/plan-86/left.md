@@ -6,7 +6,6 @@ Six readers who built none of it read the parts that went live on 2026-12-22 and
 
 - A base case dated ten years early and a commitment plan for a co-invest or continuation vehicle go in without a question.
 - A sheet with a company in each column and a row of vehicles or sectors under the names is left out with words: it has to be turned in Excel. So are a page of label and value pairs for one company, a column for each vehicle, and a commitment plan with a column for each year.
-- A fund called over its commitment (an unfunded amount below zero) holds its whole row as an error. That happens with recycled capital.
 - A table of our own securities with "Amount invested" and few terms is taken for a list of holdings until the person says what it is.
 - Interest or a dividend paid in cash has no line of its own on the Securities sheet. "Accrues from" is set to the last day it was paid up to; interest that was first added and later paid cannot be said at all (part: returns in depth).
 - A second purchase at another price needs a class of its own.
