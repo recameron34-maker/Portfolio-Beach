@@ -24,9 +24,9 @@ import {
   Toolbar,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
-import { plural } from '../../lib/format.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import {
+  countLine,
   dateFilter,
   docTypeLabel,
   docTypeOptions,
@@ -91,7 +91,9 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
 
   return (
     <Card testId="documents-card">
-      <SectionHeader aside={items.length === 0 ? undefined : plural(items.length, 'document')}>
+      <SectionHeader
+        aside={items.length === 0 ? undefined : countLine(items.length, docs.hasNextPage)}
+      >
         Documents
       </SectionHeader>
       <Toolbar

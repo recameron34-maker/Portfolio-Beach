@@ -15,12 +15,12 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
-import { formatDate, plural } from '../../lib/format.js';
+import { formatDate } from '../../lib/format.js';
 import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddDocument } from './AddDocument.js';
-import { dayOf, docTypeLabel, mayAdd, reviewWord } from './documents.js';
+import { countLine, dayOf, docTypeLabel, mayAdd, reviewWord } from './documents.js';
 import './documents.css';
 
 /** The documents of one record. On a position, one that the deal it came from keeps says so. */
@@ -110,11 +110,12 @@ export function DocumentsCard({
   const q = useQuery(documentsOfQuery(home));
   const log = useActionLog();
   const n = q.data?.items.length ?? 0;
+  const more = q.data !== undefined && q.data.nextCursor !== null;
   const adds = !previewMode && mayAdd(me.data?.roles ?? []);
   return (
     <Card testId={testId}>
       <SectionHeader
-        aside={n > 0 ? `${plural(n, 'document')}, newest first` : undefined}
+        aside={n > 0 ? `${countLine(n, more)}, newest first` : undefined}
         actions={
           adds ? (
             <AddDocument
@@ -145,11 +146,11 @@ export function DocumentsCard({
       ) : (
         <>
           <DocumentsOf items={q.data.items} ofPosition={'investmentId' in home} />
-          {q.data.nextCursor === null ? null : (
+          {more ? (
             <p className="pb-note">
               Showing the first {LIST_LIMIT} documents; the document hub lists every document.
             </p>
-          )}
+          ) : null}
         </>
       )}
       <p className="pb-note">

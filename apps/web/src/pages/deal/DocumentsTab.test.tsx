@@ -137,6 +137,7 @@ describe('documents tab', () => {
     });
     renderWithQuery(<DocumentsTab />);
     expect(await screen.findByText(/Showing the first 200 documents/)).toBeInTheDocument();
+    expect(screen.getByText('The first 2 documents, newest first')).toBeInTheDocument();
   });
 
   it('shows the empty state when no document is linked to the position', async () => {
