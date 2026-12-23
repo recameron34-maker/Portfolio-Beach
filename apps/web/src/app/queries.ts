@@ -54,6 +54,7 @@ import type {
   ProblemDetails,
   ReportFile,
   ReportPackageFile,
+  ValuationPage,
 } from '@pb/contracts';
 import { api, ApiError } from '../api/client.js';
 import { everyRow } from '../lib/pages.js';
@@ -261,16 +262,29 @@ export interface ValuationFilters {
   investmentId?: string | undefined;
   vehicleId?: string | undefined;
 }
-export function valuationsQuery(filters: ValuationFilters = {}) {
+/** A page of the valuation versions, newest period first. */
+export function valuationsPage(filters: ValuationFilters, cursor?: string): Promise<ValuationPage> {
   const params = new URLSearchParams();
   params.set('limit', String(LIST_LIMIT));
   if (filters.periodEnd) params.set('periodEnd', filters.periodEnd);
   if (filters.state) params.set('state', filters.state);
   if (filters.investmentId) params.set('investmentId', filters.investmentId);
   if (filters.vehicleId) params.set('vehicleId', filters.vehicleId);
+  if (cursor !== undefined) params.set('cursor', cursor);
+  return api(`/api/v1/valuations?${params.toString()}`, valuationPage);
+}
+export function valuationsQuery(filters: ValuationFilters = {}) {
   return queryOptions({
     queryKey: ['valuations', filters],
-    queryFn: () => api(`/api/v1/valuations?${params.toString()}`, valuationPage),
+    queryFn: () => valuationsPage(filters),
+    retry: retryUnlessUnavailable,
+  });
+}
+/** Every version of one quarter: what counts a quarter, or says what it lacks, reads all of it. */
+export function quarterValuationsQuery(quarterEnd: string) {
+  return queryOptions({
+    queryKey: ['valuations', 'quarter', quarterEnd],
+    queryFn: () => wholeList((cursor) => valuationsPage({ periodEnd: quarterEnd }, cursor)),
     retry: retryUnlessUnavailable,
   });
 }
