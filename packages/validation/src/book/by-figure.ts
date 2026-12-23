@@ -10,8 +10,11 @@ import type { Length } from './covers.js';
 import { GIVES_NAME, figureRows, isSomebody, sentence } from './figure-rows.js';
 import type { FigureRows, OverRows } from './figure-rows.js';
 import { OVER_A_YEAR, figureOf, saysLtm, wordsAround } from './figures.js';
+import type { Words } from './figures.js';
 import { ONE_QUARTER } from './heading-words.js';
 import { isOtherDay, readHeading, wordsBeside } from './headings.js';
+import { shortOfAYear } from './how-long.js';
+import type { Short } from './how-long.js';
 import { bookField } from './kinds.js';
 import { fieldOfLabel } from './labels.js';
 import type { FileNames } from './names.js';
@@ -101,6 +104,8 @@ class ByFigure {
   /** The rows a person left out that give one figure of a record, and not the row it stands on. */
   readonly linesLeftOut = new Set<number>();
   private readonly notes: BookFinding[] = [];
+  /** What says that the figures cover less than twelve months. */
+  private short: Short | null = null;
 
   constructor(
     private readonly table: GridTable,
@@ -165,13 +170,16 @@ class ByFigure {
     this.settleDay(kind, uses);
     this.shareFields(uses);
     const { units: fitting, reasons } = this.atQuarterEnds(kind);
+    const over = [...uses.values()].flatMap(({ field }) =>
+      field !== null && OVER_A_YEAR.has(field) ? [field] : [],
+    );
     const left = (finding: BookFinding): ReadByFigure => ({
       recognition: notRead(this.table, kind, finding),
       turned: null,
     });
-    if (fitting.length === 0) return left(noQuarters());
+    if (fitting.length === 0) return left(this.short?.nothingLeft(over) ?? noQuarters());
     const months = this.settleMonths(uses, fitting);
-    if (months === null) return left(singleQuarters());
+    if (months === null) return left(this.short?.nothingLeft(over) ?? singleQuarters());
 
     const read = [...uses.values()].filter(
       ({ field, column: { index } }) =>
@@ -305,33 +313,48 @@ class ByFigure {
     reasons: ReadonlyMap<TableColumn, string>;
   } {
     const reasons = new Map<TableColumn, string>();
-    if (kind === 'quarter')
-      for (const { column } of this.rows.values)
-        if (column.heading.period !== null && !isQuarterEnd(column.heading.period))
-          reasons.set(column, ENDS_NO_QUARTER);
+    if (kind !== 'quarter') return { units: this.side.units, reasons };
+    const dated = this.rows.values.filter(({ column: { heading } }) => heading.period !== null);
+    this.short = shortOfAYear(this.around(), () => [
+      dated.flatMap(({ column }) => column.heading.period ?? []),
+    ]);
+    // "2026" beside "2025" under "Nine months to September 30": neither of them is a year.
+    const areYears = dated.every(({ column }) => /^\s*\d{4}\s*$/.test(column.heading.text));
+    for (const { column } of dated)
+      if (!isQuarterEnd(column.heading.period ?? '')) reasons.set(column, ENDS_NO_QUARTER);
+      else if (areYears && this.short !== null) reasons.set(column, this.short.reason);
     return { units: this.side.units.filter(({ value }) => !reasons.has(value)), reasons };
   }
 
   /* ---- Twelve months ---- */
+
+  /** The words around the figures, with the ones over their names. */
+  private around(): Words[] {
+    const { table, context, rows } = this;
+    const { text } = rows.label.heading;
+    return [
+      ...wordsAround(table, context.fileName, context.only),
+      { text, from: `the heading in ${rows.label.cell}`, loose: false },
+    ];
+  }
 
   /** Revenue and EBITDA are kept for twelve months: a quarter's own is asked about, or left out. */
   private settleMonths(
     uses: ReadonlyMap<number, ColumnUse>,
     units: readonly Unit[],
   ): { units: readonly Unit[]; ask?: (records: readonly Kept[]) => Asked | undefined } | null {
-    const { table, context, rows } = this;
     const over = [...uses.values()].filter(({ field }) => OVER_A_YEAR.has(field ?? ''));
     for (const use of over) if (use.strength === 'weak') use.strength = 'strong';
-    const around = wordsAround(table, context.fileName, context.only).map(({ text }) => text);
-    if ([...around, rows.label.heading.text].some(saysLtm)) return { units };
+    if (this.around().some(({ text }) => saysLtm(text))) return { units };
     const open = over.filter(({ column }) => !column.heading.key.split(' ').includes('ltm'));
     const isOpen = ({ places, day }: Unit, { column }: ColumnUse): boolean =>
       day?.ofAYear !== true && isValue(this.cellAtPlace(places.get(column.index)));
     if (!units.some((unit) => open.some((use) => isOpen(unit, use)))) return { units };
 
-    const answer = answered(context, 'months');
+    const answer = answered(this.context, 'months');
     if (answer === 'twelve') return { units };
-    if (answer === 'quarter') return this.withoutQuarters(uses, units, open, isOpen);
+    if (answer === 'quarter' || this.short !== null)
+      return this.withoutQuarters(uses, units, open, isOpen);
     return {
       units,
       ask: (records) => {
@@ -388,7 +411,8 @@ class ByFigure {
     const isLeft = ({ places }: Unit): boolean =>
       figures.some((index) => isValue(this.cellAtPlace(places.get(index))));
     if (!kept.some(isLeft)) return null;
-    for (const row of dropped) this.rowReasons.set(row, sentence(ONE_QUARTER));
+    for (const row of dropped)
+      this.rowReasons.set(row, sentence(this.short?.reason ?? ONE_QUARTER));
     const still = [...dropped].filter((row) =>
       kept.some(({ places }) =>
         figures.some((index) => {
@@ -404,7 +428,7 @@ class ByFigure {
         say(
           'one_quarter',
           'note',
-          `${only}: the other figures cover one quarter, as you answered, and the record keeps the last twelve months.`,
+          `${only}: the other figures cover ${this.short === null ? 'one quarter, as you answered' : 'less'}, and the record keeps the last twelve months.`,
         ),
       );
     }

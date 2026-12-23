@@ -13,6 +13,7 @@ import type { EntrySheet } from './entry-workbook.js';
 import { factsPage, labelsAmong, recognizePage, unknownPage } from './facts-page.js';
 import type { FactsPage } from './facts-page.js';
 import { knownHeading, readHeading } from './headings.js';
+import { ofTwelveMonths } from './how-long.js';
 import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
@@ -378,7 +379,10 @@ function recognizeDraft(
   draft.recognition =
     byFigure?.recognition ??
     (across.length > 0 ? notRead(table, null, onItsSide(across)) : null) ??
-    withSecurities(recognizeWide(table, context) ?? recognize(table, context), table);
+    withSecurities(
+      recognizeWide(table, context) ?? ofTwelveMonths(recognize(table, context), table, context),
+      table,
+    );
 }
 
 /**

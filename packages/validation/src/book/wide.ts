@@ -17,6 +17,7 @@ import type { Named, Words } from './figures.js';
 import { ONE_QUARTER } from './heading-words.js';
 import { fieldsOfHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
+import { shortOfAYear } from './how-long.js';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { answerTo } from './questions.js';
@@ -167,6 +168,9 @@ class Wide {
     this.plain = table.columns.filter(({ heading }) => heading.period === null);
     this.once = this.plain.filter(({ heading }) => isAmount(heading));
   }
+
+  private readonly days = (): string[] =>
+    this.kept.flatMap(({ heading: { period } }) => period ?? []);
 
   /** Whether a person said what a column is. */
   private readonly isGiven = ({ letter }: TableColumn): boolean =>
@@ -421,7 +425,8 @@ class Wide {
     if (first === undefined) return null;
     const answer = answered(this.context, 'months');
     if (answer === 'twelve') return null;
-    if (answer === null) {
+    const short = shortOfAYear(this.around, () => [this.days()]);
+    if (short === null && answer === null) {
       const { letter, heading } = first.column;
       const days = new Set(open.flatMap(({ of }) => of ?? []));
       asked.push(
@@ -432,9 +437,10 @@ class Wide {
       );
       return null;
     }
-    for (const use of open) Object.assign(use, unread(use.column, ONE_QUARTER));
+    const fields = open.flatMap(({ field }) => field ?? []);
+    for (const use of open) Object.assign(use, unread(use.column, short?.reason ?? ONE_QUARTER));
     if (columns.some(({ field, of }) => of !== undefined && field !== null)) return null;
-    return notRead(this.table, 'quarter', singleQuarters());
+    return notRead(this.table, 'quarter', short?.nothingLeft(fields) ?? singleQuarters());
   }
 }
 
