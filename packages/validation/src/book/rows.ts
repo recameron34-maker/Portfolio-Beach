@@ -782,7 +782,9 @@ class Sorter {
     for (const { index, field } of this.describing) {
       const text = index === first ? '' : this.textOf(row, index);
       if (text === '' || !TOTAL.test(text) || restOfTotal(text) !== '') continue;
-      // A value of the column's own list sums no rows up: a cap can count the "total".
+      // A value of the column's own list sums no rows up. What a cap counts can be the total in
+      // any words, so those are read as what they are and asked about where the list has none.
+      if (field.domain === 'cap_basis') continue;
       if (field.domain !== undefined && termOf(text, wordsOfList(context, field.domain)) !== null)
         continue;
       return this.totalOf(row, index, text);

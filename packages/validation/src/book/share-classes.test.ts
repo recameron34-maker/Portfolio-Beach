@@ -191,6 +191,24 @@ describe('a list of share classes', () => {
         ['Trial Cedar Holdings', 'Total', 'Preferred', '', '', '', '4,000,000'],
       ]),
     );
+    // Words its list does not have are asked about on the row, which is still a class.
+    const others = readSheets(
+      gridOf('Securities', [
+        heads,
+        row('Series A Preferred', 'On the total'),
+        row('Series B Preferred', 'Grand total'),
+        row('Series C Preferred', 'Participation only'),
+      ]),
+    );
+    expect(skippedLines(sheetOf(others))).toEqual([]);
+    expect(
+      valuesOf(others).map(({ securityClass, capCounts }) => [securityClass, capCounts ?? null]),
+    ).toEqual([
+      ['Series A Preferred', 'cap_basis.total'],
+      ['Series B Preferred', null],
+      ['Series C Preferred', 'cap_basis.participation_only'],
+    ]);
+    expect(others.rows.map((row) => saidLines(row))).toEqual([[], [expect.any(String)], []]);
     expect(
       valuesOf(reading).map(({ securityClass, capCounts }) => [securityClass, capCounts]),
     ).toEqual([
