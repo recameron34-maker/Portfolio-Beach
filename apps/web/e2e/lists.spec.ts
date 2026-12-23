@@ -85,7 +85,7 @@ test('a search says nothing of what stands behind a wall', async ({ page }) => {
 test('the search of a phone leads to the whole list', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signInAs(page, 'viewer.one', d);
-  await page.getByTestId('home-tiles').waitFor();
+  await page.getByRole('heading', { level: 1 }).waitFor();
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await box(page).fill('beach');
   const all = results(page).getByRole('option', { name: /^All \d+ investments$/ });

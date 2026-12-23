@@ -1126,7 +1126,8 @@ test('the packages journey: a failing package is started, overridden with a reas
     'Checks',
     'Positions',
     'Overrides',
-    'Footnotes',
+    // A mark carried from the quarter before has one, and another journey may have locked a newer.
+    ...((approved.content?.footnotes.length ?? 0) === 0 ? [] : ['Footnotes']),
     'Client share',
     'Change log',
     'Overrides set or withdrawn',
