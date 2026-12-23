@@ -24,7 +24,6 @@ import {
   daysInStageLabel,
   daysWords,
   fitFlagText,
-  PASS_LOG_EMPTY,
   passLogOptions,
   passLogSearch,
   dealTypeOptions,
@@ -145,22 +144,14 @@ describe('the fund-fit flag in words', () => {
 });
 
 describe('the pass log search', () => {
-  it('sends only what is set: trimmed text, and a date once it is a whole day', () => {
-    expect(passLogSearch(PASS_LOG_EMPTY)).toEqual({});
-    expect(
-      passLogSearch({
-        q: '  dusk ',
-        sponsorId: 's',
-        reason: 'pass_reason.other',
-        from: '',
-        to: '',
-      }),
-    ).toEqual({ q: 'dusk', sponsorId: 's', passReasonCode: 'pass_reason.other' });
-    expect(
-      passLogSearch({ ...PASS_LOG_EMPTY, q: '   ', from: '2025-0', to: '2025-04-30' }),
-    ).toEqual({
-      enteredTo: '2025-04-30',
+  it('asks for what the address says, under the names of the route', () => {
+    expect(passLogSearch({})).toEqual({});
+    expect(passLogSearch({ passed: 'dusk', sponsor: 's', reason: 'pass_reason.other' })).toEqual({
+      q: 'dusk',
+      sponsorId: 's',
+      passReasonCode: 'pass_reason.other',
     });
+    expect(passLogSearch({ to: '2025-04-30' })).toEqual({ enteredTo: '2025-04-30' });
   });
 
   it('offers the sponsors and reasons on record among the passed deals, once each', () => {
@@ -194,14 +185,12 @@ describe('board grouping and filters', () => {
 
   it('filters by owner and by deal type, and offers each once', () => {
     const rows = opportunityRows();
-    expect(filterOpportunities(rows, { ownerId: '', dealType: '' })).toHaveLength(rows.length);
-    const owned = filterOpportunities(rows, { ownerId: rows[1]!.owner!.id, dealType: '' });
+    expect(filterOpportunities(rows, {})).toHaveLength(rows.length);
+    const owned = filterOpportunities(rows, { lead: rows[1]!.owner!.id });
     expect(owned.every((r) => r.owner !== null)).toBe(true);
     expect(owned).toHaveLength(rows.length - 1);
     expect(
-      filterOpportunities(rows, { ownerId: '', dealType: 'deal_type.private_credit' }).map(
-        (r) => r.id,
-      ),
+      filterOpportunities(rows, { dealType: 'deal_type.private_credit' }).map((r) => r.id),
     ).toEqual([OPP_ID.screening]);
     expect(ownerOptions(rows)).toEqual([rows[1]!.owner]);
     expect(dealTypeOptions(rows)).toEqual([

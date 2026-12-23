@@ -1,3 +1,7 @@
+import { foldAccents } from '@pb/workflows';
+
+export { foldAccents };
+
 /**
  * Linking a staged row to an investment (docs/03 section 5): by investment number first, then an
  * exact canonical name or alias, never a fuzzy match. A near miss is reported with its candidates
@@ -35,35 +39,6 @@ export interface LinkResult {
   by: 'number' | 'name' | null;
   investment: InvestmentDirectoryEntry | null;
   candidates: LinkCandidate[];
-}
-
-/** Letters that carry their mark in themselves, so taking marks away leaves them as they are. */
-const PLAIN_LETTERS: Readonly<Record<string, string>> = {
-  ß: 'ss',
-  æ: 'ae',
-  œ: 'oe',
-  ø: 'o',
-  đ: 'd',
-  ð: 'd',
-  ł: 'l',
-  þ: 'th',
-  ı: 'i',
-  ﬁ: 'fi',
-  ﬂ: 'fl',
-};
-
-/**
- * Lower case text without its accents: an accented letter becomes the plain one, because the same
- * name is written with them in one file and without them in the next.
- */
-export function foldAccents(text: string): string {
-  const lower = text.toLowerCase();
-  // Nearly every name is plain already, and a large file asks this of every one of its rows.
-  if (/^[\u0020-\u007e]*$/.test(lower)) return lower;
-  return lower
-    .normalize('NFD')
-    .replace(/\p{M}+/gu, '')
-    .replace(/[^\p{ASCII}]/gu, (letter) => PLAIN_LETTERS[letter] ?? letter);
 }
 
 /**

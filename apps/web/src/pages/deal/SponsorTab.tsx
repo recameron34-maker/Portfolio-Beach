@@ -5,6 +5,7 @@ import type { InvestmentDetail, SponsorDetail } from '@pb/contracts';
 import { sponsorQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -13,14 +14,17 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatMoic, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { statusWord } from '../../lib/position-file.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { SponsorRelationships } from '../sponsors/Relationships.js';
 import { useDealDetail } from './data.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
 import { pooledNavWords, salesAmong } from '../../lib/value-words.js';
+import { fundSizeLabel } from '../sponsors/sponsor-ui.js';
 
 type SponsorFund = SponsorDetail['funds'][number];
 
@@ -80,14 +84,33 @@ function MetricsCard({ sponsor: s }: { sponsor: SponsorDetail }): ReactNode {
 
 /** Final size when the fund has closed; otherwise the target, marked as such. */
 function SizeCell({ fund }: { fund: SponsorFund }): ReactNode {
-  if (fund.sizeFinal !== null) return <NumCell>{formatMoneyM(fund.sizeFinal)}</NumCell>;
+  if (fund.sizeFinal !== null)
+    return <NumCell>{fundSizeLabel(fund.sizeFinal, fund.currency)}</NumCell>;
   if (fund.sizeTarget === null) return <NumCell>{MISSING}</NumCell>;
   return (
     <td className="num">
-      {formatMoneyM(fund.sizeTarget)} <span className="pb-meta">target</span>
+      {fundSizeLabel(fund.sizeTarget, fund.currency)} <span className="pb-meta">target</span>
     </td>
   );
 }
+
+const FUNDS: readonly FileColumn<SponsorFund>[] = [
+  ['Name', 'text', (f) => f.name],
+  ['Vintage', 'year', (f) => f.vintage],
+  ['Strategy', 'text', (f) => labelOf(f.strategy)],
+  ['Fund currency', 'text', (f) => f.currency],
+  ['Size', 'money', (f) => f.sizeFinal ?? f.sizeTarget],
+  // The target of a fund that has not closed is no size it has.
+  ['Size is', 'text', (f) => (f.sizeFinal !== null ? 'final' : f.sizeTarget && 'target')],
+  ['Our positions', 'count', (f) => f.ourPositions],
+  ['Our commitment', 'money', (f) => f.ourCommitment],
+];
+const OTHER_POSITIONS: readonly FileColumn<SponsorDetail['positions'][number]>[] = [
+  ['Company', 'text', (p) => p.companyName],
+  ['Status', 'text', (p) => statusWord(p.isActive)],
+  ['Vehicle', 'text', (p) => p.vehicleName],
+  ['Deal type', 'text', (p) => labelOf(p.dealType)],
+];
 
 function FundsCard({
   sponsor: s,
@@ -105,7 +128,7 @@ function FundsCard({
           detail="The sponsor's funds appear here with their vintage, strategy and size."
         />
       ) : (
-        <TableWrap label="Sponsor funds">
+        <TableWrap label="Sponsor funds" file={tableFile('deal.sponsor_funds', FUNDS, s.funds)}>
           <table className="pb-table" aria-label="Sponsor funds">
             <thead>
               <tr>
@@ -162,7 +185,10 @@ function OtherPositionsCard({
           detail="This is the only position with this sponsor that you can see."
         />
       ) : (
-        <TableWrap label="Other positions with this sponsor">
+        <TableWrap
+          label="Other positions with this sponsor"
+          file={tableFile('deal.sponsor_positions', OTHER_POSITIONS, others)}
+        >
           <table className="pb-table" aria-label="Other positions with this sponsor">
             <thead>
               <tr>

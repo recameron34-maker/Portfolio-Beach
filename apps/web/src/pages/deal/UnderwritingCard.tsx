@@ -15,6 +15,7 @@ import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
 import { LineChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -26,7 +27,6 @@ import {
   SectionHeader,
   SimulatedBadge,
   StatTile,
-  TableWrap,
   Toolbar,
 } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
@@ -41,6 +41,8 @@ import {
   MISSING,
   moneyLabel,
 } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import {
   byLine,
@@ -196,14 +198,29 @@ function PlanLines({
 }
 
 /** The planned bridge to exit, what has been earned of it and the share, with the time that has passed. */
-function Drivers({ progress }: { progress: PlanProgress }): ReactNode {
+function Drivers({
+  progress,
+  quarter,
+}: {
+  progress: PlanProgress;
+  quarter: string | null;
+}): ReactNode {
   const rows = driverRows(progress);
+  const figures: readonly FileColumn<(typeof rows)[number]>[] = [
+    ['Driver', 'text', (r) => r.label],
+    ['Planned to exit', 'money', (r) => progress.planned?.[r.key]],
+    ['Earned to date', 'money', (r) => progress.actual?.[r.key]],
+    ['Progress', 'percent', (r) => progress.progress?.[r.key]],
+  ];
   const body = rows.filter((r) => r.key !== 'total');
   const total = rows.find((r) => r.key === 'total');
   const notes = progressNotes(progress);
   return (
     <div className="pb-deal-gap" data-testid="deal-underwriting-drivers">
-      <TableWrap label="Value creation against plan">
+      <TableWrap
+        label="Value creation against plan"
+        file={tableFile('deal.plan_progress', figures, rows, { asOf: quarter })}
+      >
         <table className="pb-table pb-deal-totals" aria-label="Value creation against plan">
           <thead>
             <tr>
@@ -326,9 +343,21 @@ function Versions({
   shown: readonly (UnderwritingCaseVersion | undefined)[];
 }): ReactNode {
   if (versions.every((v) => shown.includes(v)) && versions.length < 2) return null;
+  const columns: readonly FileColumn<UnderwritingCaseVersion>[] = [
+    ['Version', 'count', (v) => v.version],
+    ['Case', 'text', (v) => labels.get(v.version)],
+    ['State', 'text', (v) => v.state],
+    ['Case date', 'day', (v) => v.caseDate],
+    ['Entered by', 'text', (v) => byLine(v.enteredBy, v.enteredAt)],
+    ['Confirmed by', 'text', (v) => byLine(v.confirmedBy, v.confirmedAt)],
+    ['Reason', 'text', (v) => v.withdrawnReason ?? v.revisionReason],
+  ];
   return (
     <div className="pb-deal-gap" data-testid="deal-underwriting-versions">
-      <TableWrap label="Versions of the base case">
+      <TableWrap
+        label="Versions of the base case"
+        file={tableFile('deal.cases', columns, versions)}
+      >
         <table className="pb-table" aria-label="Versions of the base case">
           <thead>
             <tr>
@@ -649,7 +678,7 @@ function CaseCard({
             <>
               <PlanLines comparison={comparison} company={company} />
               {comparison.valueCreation === null ? null : (
-                <Drivers progress={comparison.valueCreation} />
+                <Drivers progress={comparison.valueCreation} quarter={quarter} />
               )}
             </>
           )}

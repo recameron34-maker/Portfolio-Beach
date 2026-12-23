@@ -16,17 +16,12 @@ import { RUN_ID } from '../../test/fixtures-lookthrough.js';
 import { POSITION_ID, sentRequests } from '../../test/fixtures-valuations.js';
 import { WEEKLY_FILE_ID } from '../../test/fixtures-weekly.js';
 import { renderWithQuery } from '../../test/render.js';
+import { setSearch } from '../../test/router-mock.js';
 import { ExceptionsPage } from './Exceptions.js';
 
-const route = vi.hoisted(() => {
-  const search: { file?: string; state?: string; source?: string; severity?: string } = {};
-  return { search };
-});
-
-vi.mock('@tanstack/react-router', async () => ({
-  ...(await import('../../test/router-mock.js')).routerMock(),
-  useSearch: () => route.search,
-}));
+vi.mock('@tanstack/react-router', async () =>
+  (await import('../../test/router-mock.js')).routerMock(),
+);
 
 const LIST = '/api/v1/data-exceptions';
 /** Dialog and dropdown journeys drive Fluent popovers; give them room on a loaded test runner. */
@@ -54,7 +49,6 @@ function filtered(): MockRoutes[string] {
 }
 
 function routes(overrides: MockRoutes = {}): MockRoutes {
-  route.search = {};
   return { [LIST]: filtered(), ...overrides };
 }
 
@@ -193,7 +187,7 @@ describe('the exceptions queue', () => {
 
   it('starts from the filters in the address, and asks the API for one run’s exceptions when opened from it', async () => {
     mockApi(routes());
-    route.search = { state: 'open', file: RUN_ID.defects };
+    setSearch({ state: 'open', file: RUN_ID.defects });
     renderWithQuery(<ExceptionsPage />);
     await screen.findByRole('table', { name: 'Data exceptions' });
     // The run's file id travels as intakeFileId; the page filters nothing itself.

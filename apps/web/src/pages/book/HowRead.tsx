@@ -5,7 +5,8 @@ import { bookScale } from '@pb/contracts';
 import type { BookChoices, BookReading, BookSheet } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
-import { Badge, Card, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, SectionHeader } from '../../components/ui.js';
 import { answersTo } from './answers.js';
 import {
   columnFindings,
@@ -167,7 +168,7 @@ function ColumnsTable({
   const { kind } = sheet;
   const label = `${paper ? 'Figures' : 'Columns'} of ${sheet.name}`;
   return (
-    <TableWrap label={label}>
+    <TableWrap label={label} file={{ none: 'a form' }}>
       <table className="pb-table pb-book-columns" aria-label={label}>
         <thead>
           <tr>

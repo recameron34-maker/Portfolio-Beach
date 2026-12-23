@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { addMonths, latestQuarterEndOnOrBefore } from '@pb/calc';
 import { accountingExport, generateDataset } from '@pb/synthetic';
+import { expectFilesOf } from './downloads.js';
 import { loadDataset, signInAs, switchTo, walledDeal } from './fixtures.js';
 
 /**
@@ -92,6 +93,7 @@ test('operations stages the update export, reviews the diff and promotes what it
     'href',
     /\/portfolio\/[0-9a-f-]{36}$/,
   );
+  await expectFilesOf(page, ['Staged rows']);
 
   await page.getByRole('button', { name: 'Approve validated rows' }).click();
   await expect(page.getByTestId('intake-action-status')).toContainText('rows promoted');
@@ -126,6 +128,7 @@ test('operations stages the update export, reviews the diff and promotes what it
   await expect(files.getByRole('row').filter({ hasText: update.fileName })).toContainText(
     'Promoted',
   );
+  await expectFilesOf(page, ['Intake files']);
   await page.getByLabel('Accounting export (CSV)').setInputFiles({
     name: update.fileName,
     mimeType: 'text/csv',

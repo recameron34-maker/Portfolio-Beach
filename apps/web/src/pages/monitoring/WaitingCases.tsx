@@ -14,19 +14,21 @@ import {
 import type { UnderwritingWaitingCase } from '@pb/contracts';
 import { privateMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   KeyValueTable,
   NumCell,
   SectionHeader,
   SimulatedBadge,
-  TableWrap,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, formatMoic, formatMultiple, formatPct } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { tableFile } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import { PlanTable, SourceValue } from '../deal/CaseParts.js';
 import { useConfirmCases, waitingCasesQuery } from '../deal/underwriting-api.js';
@@ -42,6 +44,7 @@ import {
   planLabel,
   plansLabel,
   SECOND_LOOK,
+  WAITING_FILE,
   WAITING_TITLE,
   whatItIs,
 } from './waiting.js';
@@ -50,12 +53,14 @@ const STATUS_ID = 'waiting-cases-status';
 
 /** What the row has no room for: the plan by date, where the figures are from, and why the case was made again. */
 function CaseDetail({ waiting }: { waiting: UnderwritingWaitingCase }): ReactNode {
-  const { companyName, case: draft } = waiting;
+  const { companyName, investmentNumber, case: draft } = waiting;
   const gap = planGapNote(draft.form, draft);
   const note = ownNote(draft);
   return (
     <div className="pb-monitoring-case">
-      <PlanTable version={draft} label={`Plan of ${companyName}`} />
+      <TablesOf id={draft.investmentId} name={`${investmentNumber} ${companyName}`}>
+        <PlanTable version={draft} label={`Plan of ${companyName}`} />
+      </TablesOf>
       {gap === null ? null : <p className="pb-meta">{gap}</p>}
       <KeyValueTable
         label={`Source of the case of ${companyName}`}
@@ -307,7 +312,11 @@ export function WaitingCases(): ReactNode {
         {mayConfirm ? <SimulatedBadge /> : null}
       </div>
       {isShown ? (
-        <TableWrap label={WAITING_TITLE} tall>
+        <TableWrap
+          label={WAITING_TITLE}
+          file={tableFile('cases_waiting', WAITING_FILE, items)}
+          tall
+        >
           <table className="pb-table" aria-label={WAITING_TITLE}>
             <thead>
               <tr>

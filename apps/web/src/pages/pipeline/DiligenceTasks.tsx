@@ -20,7 +20,8 @@ import type { DiligenceTask, DiligenceTaskCommandBody } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
 import { ReasonDialog } from '../../components/WorkflowActions.js';
-import { Badge, Card, EmptyState, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, SectionHeader } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
@@ -39,6 +40,8 @@ import {
   termsOf,
 } from './pipeline.js';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 
 type Pending = { kind: 'complete'; task: DiligenceTask } | { kind: 'waive'; task: DiligenceTask };
 
@@ -244,6 +247,18 @@ function TaskActions({
   );
 }
 
+const TASKS: readonly FileColumn<DiligenceTask>[] = [
+  ['Workstream', 'text', (t) => labelOf(t.workstream)],
+  ['Task', 'text', (t) => t.title],
+  ['Waived because', 'text', (t) => t.waivedReason],
+  ['Owner', 'text', (t) => personName(t.owner)],
+  ['Due', 'day', (t) => t.dueDate],
+  ['Status', 'text', (t) => humanizeState(t.status)],
+  ['For IC', 'text', (t) => (t.requiredForIc ? 'Required' : 'Optional')],
+  ['Evidence', 'text', (t) => (t.evidenceDocumentId === null ? null : 'On record')],
+];
+const COMMENTS: FileColumn<DiligenceTask> = ['Comments', 'count', (t) => t.comments];
+
 /**
  * The diligence tasks of an opportunity (docs/04 M7 skeleton, docs/18 section 4): the template
  * tasks of its deal type plus any added by hand, with the IC gate's required flag. Read only on
@@ -314,7 +329,10 @@ export function DiligenceTasksCard({
           testId="diligence-tasks-empty"
         />
       ) : (
-        <TableWrap label="Diligence tasks">
+        <TableWrap
+          label="Diligence tasks"
+          file={tableFile('opportunity.tasks', said ? [...TASKS, COMMENTS] : TASKS, tasks)}
+        >
           <table className="pb-table" aria-label="Diligence tasks">
             <thead>
               <tr>

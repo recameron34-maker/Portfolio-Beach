@@ -1,11 +1,12 @@
 // Walks the private portal as its people do: in a real browser, over the site's real Worker and
 // store (decision 0041). An owner signs in, takes in a made-up workbook and a made-up statement,
-// holds Home to figures worked out by hand below, takes a second look and signs out. A colleague
+// holds Home to figures worked out by hand below, takes a second look and signs out. The owner also
+// searches, takes a list, everything and the audit trail away as files, and keeps a view. A colleague
 // who may only read signs in, finds the task and the day on the schedule that the owner gave them
-// before they came, and nothing to change. Every page of the menu is looked at on a screen and on a
-// phone, and so are the pages and the rows of the portal that came before. The owner also opens
-// every form and leaves it again, and then looks at every page once more: what one of them keeps
-// may be what the next one stumbles over.
+// before they came, searches and takes a list away too, and finds nothing to change. Every page of
+// the menu is looked at on a screen and on a phone, and so are the pages and the rows of the portal
+// that came before. The owner also opens every form and leaves it again, and then looks at every page
+// once more: what one of them keeps may be what the next one stumbles over.
 //   pnpm --filter @pb/site build:site-only
 //   node apps/site/scripts/check-private-app.mjs [--in=webkit] [the folder of the built site]
 // `--in` names another engine than Chromium: `webkit` is Safari's, `firefox` its own. There the
@@ -17,7 +18,8 @@ import { areas, portfolioTabs } from '../../../ChatGPT/hosting/portal/menu.mjs';
 import { writePdf } from '../../../packages/pdf/dist/index.js';
 import { left, page as paper, right } from '../../../packages/statements/dist/test/papers.js';
 import { SENT_SHEETS } from '../../../packages/validation/dist/book/entry-workbook.sent.js';
-import { writeStyledWorkbook } from '../../../packages/xlsx/dist/index.js';
+import { readWorkbook, writeStyledWorkbook } from '../../../packages/xlsx/dist/index.js';
+import { nodeInflateRaw } from '../../../packages/xlsx/dist/node.js';
 import { ENGINES, launch } from './lib/browser.mjs';
 import { AREA, ORIGIN, startPrivateWorker } from './lib/private-worker.mjs';
 import { wayIn } from './lib/way-in.mjs';
@@ -435,6 +437,95 @@ async function holdHome(person, who) {
   await look(person, `Home, ${who}`);
 }
 
+/** Takes a file by the button that gives it. */
+async function takes({ page, main }, name) {
+  const coming = page.waitForEvent('download');
+  await main.getByRole('button', { name, exact: true }).click();
+  const file = await coming;
+  return { name: file.suggestedFilename(), bytes: new Uint8Array(readFileSync(await file.path())) };
+}
+/** Takes a workbook, and gives its sheets by their names, each as rows of text. */
+async function takesSheets(person, name) {
+  const { bytes } = await takes(person, name);
+  const { sheets } = await readWorkbook(bytes, { inflateRaw: nodeInflateRaw });
+  return new Map(sheets.map((sheet) => [sheet.name, sheet.rows]));
+}
+
+/** The one search, from the keyboard: it finds the company of the workbook and leads to it. */
+async function finds(person, who) {
+  const { page, main } = person;
+  await go(person, '/');
+  await page.keyboard.press('/');
+  const box = page.getByRole('combobox', { name: 'Search', exact: true });
+  await box.fill('ced');
+  await page.getByRole('option', { name: /^Example Cedar Holdings\s*CI-014/ }).waitFor();
+  await look(person, `The search, ${who}`);
+  await box.press('Enter');
+  await main.getByRole('heading', { level: 1, name: 'Example Cedar Holdings' }).waitFor();
+  await look(person, `What was found, ${who}`);
+}
+
+/** The positions as a file: its first sheet says what it is, and the next has a row for each. */
+async function takesPositions(person, who) {
+  await go(person, '/portfolio');
+  const sheets = await takesSheets(person, 'Download: Positions');
+  const [about, positions] = [...sheets.values()];
+  assert.equal([...sheets.keys()][0], 'About this file');
+  assert.ok(
+    about.some(([what, says]) => what === 'Rows' && says === TILES['Active positions']),
+    `${who}: the file of the positions says ${JSON.stringify(about)}`,
+  );
+  assert.equal(positions.length - 1, Number(TILES['Active positions']), `${who}: other rows`);
+  await look(person, `A list that was taken away, ${who}`);
+}
+
+/**
+ * What the owner takes away and keeps: the positions, everything in one file, the trail that says
+ * so, and a view of a list that is there again when the portal opens anew.
+ */
+async function takesAndKeeps(owner) {
+  const { page, main } = owner;
+  await takesPositions(owner, 'the owner');
+
+  await go(owner, '/data/dictionary');
+  const everything = await takesSheets(
+    owner,
+    'Download: Everything, for your own models, workbook',
+  );
+  for (const name of ['Positions', 'Flows with totals', 'Holdings', 'Cash flows'])
+    assert.ok((everything.get(name) ?? []).length > 1, `everything has no rows under ${name}`);
+  const { name, bytes } = await takes(
+    owner,
+    'Download: Everything, for your own models, CSV files for Power BI',
+  );
+  assert.equal(name, 'portfolio-beach-data-csv.zip');
+  assert.equal(String.fromCharCode(...bytes.slice(0, 2)), 'PK', 'the CSV files are no zip');
+  await look(owner, 'Everything, taken away');
+
+  await go(owner, '/admin/audit');
+  await main.getByText('Positions, 3 rows').first().waitFor();
+  const [about] = [...(await takesSheets(owner, 'Download: Audit trail')).values()];
+  assert.ok(
+    about.flat().some((text) => /^[0-9a-f]{64}$/.test(text)),
+    'the trail as a file has no hash',
+  );
+
+  await go(owner, '/portfolio?q=cedar');
+  await main.getByRole('button', { name: 'Keep this view' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name').fill('Cedar alone');
+  await dialog.getByRole('button', { name: 'Keep', exact: true }).click();
+  const views = main.getByRole('navigation', { name: 'Views of this list' });
+  await views.getByRole('link', { name: 'Cedar alone' }).waitFor();
+  await page.getByRole('banner').getByText('Saved', { exact: true }).waitFor();
+  await page.goto(`${AREA}/app/#/portfolio`);
+  await page.reload();
+  await settled(owner);
+  await views.getByRole('link', { name: 'Cedar alone' }).click();
+  await main.getByText('1 of 3 positions shown').waitFor();
+  await look(owner, 'A view that was kept');
+}
+
 /** How a button begins that changes something. */
 const CHANGES =
   /^(?:add|advance|approve|archive|assign|change|choose|close|confirm|correct|delete|edit|extend|generate|go back to|import|invite|issue|leave out|link|lock|log|make|mark|merge|move|new|open a copy|pass|post|prepare|propose|record|reject|release|remove|rename|reopen|request|resolve|restore|retire|return|review|run|save|send|set|settle|sign|start|submit|take|turn down|undo|update|upload|withdraw|write)\b/i;
@@ -729,6 +820,8 @@ async function asReader(reader, office, code) {
     await look(reader, where);
     for (const way of await waysToChange(reader)) wrongHere(where, `it offers "${way}"`);
   });
+  await finds(reader, 'a colleague who may only read');
+  await takesPositions(reader, 'a colleague who may only read');
   const [{ name, value }] = await context.cookies();
   const refused = await office.ask('POST', 'book', {
     cookie: `${name}=${value}`,
@@ -792,7 +885,7 @@ async function fullPortal() {
     await tab.close();
   }
   const saved = page.waitForEvent('download');
-  await main.getByRole('button', { name: 'Download' }).click();
+  await main.getByRole('button', { name: 'Download', exact: true }).click();
   const file = await saved;
   // WebKit as it is built for this check writes an underscore for each space.
   const savedAs = file.suggestedFilename();
@@ -815,6 +908,10 @@ async function fullPortal() {
 
   await holdHome(owner, 'the owner');
   say('Home says what was worked out by hand');
+
+  await finds(owner, 'the owner');
+  await takesAndKeeps(owner);
+  say('the search finds, lists and everything are taken away, and a view is kept');
 
   await go(owner, '/data/add');
   assert.ok((await waysToChange(owner)).length > 0, 'the look for ways to change sees none');

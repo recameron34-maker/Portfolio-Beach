@@ -423,6 +423,27 @@ LTM EBITDA | 31,000,000 | 33,000,000 | 36,500,000
   });
 });
 
+describe('a sheet that says itself that it holds no records', () => {
+  const FRONT = `
+Portfolio report |
+As of | 2026-09-30
+Currency | USD
+Prepared by | Avery Sample
+Version | 3
+`;
+  it.each(['Cover', 'Read me', 'Settings', 'About this file'])(
+    'is no question when it is called "%s", and a page once a person says so',
+    (name) => {
+      const front = sheetOf(readSheets(drawnSheet(name, FRONT)), name);
+      expect(front.findings).toMatchObject([{ code: 'no_records', severity: 'note' }]);
+      const told = readSheets(drawnSheet(name, CEDAR), [
+        { sheet: name, use: true, kind: 'holding' },
+      ]);
+      expect(told.rows).toHaveLength(1);
+    },
+  );
+});
+
 describe('what a person says of a page', () => {
   const read = (
     choice: Omit<BookSheetChoice, 'sheet' | 'use'>,

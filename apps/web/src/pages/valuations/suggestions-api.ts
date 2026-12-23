@@ -7,7 +7,7 @@ import {
   SUGGESTION_CHANGED_REFUSAL,
   SUGGESTIONS_OFF_REFUSAL,
 } from '@pb/workflows';
-import { api, ApiError } from '../../api/client.js';
+import { api, ApiError, withFilters } from '../../api/client.js';
 import { invalidate, VALUATION_KEYS } from '../../app/mutations.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
@@ -37,16 +37,25 @@ export interface SuggestionFilters {
  * go in a fixed order, so each filter set has one request shape. The first page only; the page
  * says when more exist.
  */
+export const suggestionsPage = (
+  { extractionRunId, investmentId, periodEnd, state }: SuggestionFilters,
+  cursor?: string,
+) =>
+  api(
+    withFilters(BASE, {
+      extractionRunId,
+      investmentId,
+      limit: String(LIST_LIMIT),
+      periodEnd,
+      state,
+      cursor,
+    }),
+    valuationSuggestionPage,
+  );
 export function suggestionsQuery(filters: SuggestionFilters = {}) {
-  const params = new URLSearchParams();
-  if (filters.extractionRunId) params.set('extractionRunId', filters.extractionRunId);
-  if (filters.investmentId) params.set('investmentId', filters.investmentId);
-  params.set('limit', String(LIST_LIMIT));
-  if (filters.periodEnd) params.set('periodEnd', filters.periodEnd);
-  if (filters.state) params.set('state', filters.state);
   return queryOptions({
     queryKey: ['valuation-suggestions', filters],
-    queryFn: () => api(`${BASE}?${params.toString()}`, valuationSuggestionPage),
+    queryFn: () => suggestionsPage(filters),
     retry: retryUnlessUnavailable,
   });
 }

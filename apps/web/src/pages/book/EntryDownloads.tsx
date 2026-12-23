@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { DownloadButton } from './DownloadButton.js';
-import { downloadBlank, downloadInstructions } from './downloads.js';
+import { blankWorkbook, entryInstructions } from './downloads.js';
 
 /**
  * The two files for what a team does not keep in one: the workbook to fill in, and the page that
@@ -17,13 +17,13 @@ export function EntryDownloads({
     <>
       <DownloadButton
         label="Download the blank workbook"
-        make={() => downloadBlank(queryClient)}
+        file={blankWorkbook(queryClient)}
         onSaid={onSaid}
       />
       <DownloadButton
         label="Download the AI instructions"
         making="Making the page"
-        make={downloadInstructions}
+        file={entryInstructions}
         onSaid={onSaid}
       />
     </>

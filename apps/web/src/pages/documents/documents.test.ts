@@ -12,7 +12,6 @@ import {
   classifyOffered,
   classifyProblem,
   confidenceText,
-  dateFilter,
   dayOf,
   docTypeLabel,
   docTypeOptions,
@@ -26,9 +25,7 @@ import {
   hashShort,
   INDEX_ROLES,
   indexResultText,
-  isExpectedStatus,
   isPdf,
-  isReviewStatus,
   keywordsText,
   mailLink,
   mayAdd,
@@ -61,13 +58,9 @@ import {
 } from './fixtures.js';
 
 describe('documents helpers', () => {
-  it('reads the statuses from the contract and recognizes them', () => {
+  it('reads the statuses from the contract', () => {
     expect(REVIEW_STATUSES).toEqual(['Received', 'Classified', 'NeedsReview', 'Duplicate']);
     expect(EXPECTED_STATUSES).toEqual(['expected', 'received', 'late', 'missing']);
-    expect(isReviewStatus('NeedsReview')).toBe(true);
-    expect(isReviewStatus('needs_review')).toBe(false);
-    expect(isExpectedStatus('late')).toBe(true);
-    expect(isExpectedStatus('Late')).toBe(false);
   });
 
   it('words each status beside the shared tone of lib/states, never colour alone', () => {
@@ -360,12 +353,6 @@ describe('documents helpers', () => {
     expect(mailLink({ to: null, subject: 'S', body: 'B' })).toBe('mailto:?subject=S&body=B');
     // A text too long for a link is copied: half of it in a mail would be worse than none.
     expect(mailLink({ to: null, subject: 'S', body: 'x'.repeat(2_000) })).toBeNull();
-  });
-
-  it('applies a date filter once it is a whole calendar date', () => {
-    expect(dateFilter('')).toBeUndefined();
-    expect(dateFilter('2025-06')).toBeUndefined();
-    expect(dateFilter('2025-06-30')).toBe('2025-06-30');
   });
 
   it('says the age in words for the cell title', () => {

@@ -7,8 +7,11 @@ import { Add16Regular } from '@fluentui/react-icons';
 import type { ReportPackageRow, ReportPackageState } from '@pb/contracts';
 import { REPORTING_TABS } from '../../../app/nav.js';
 import { meQuery } from '../../../app/queries.js';
+import { FilterField } from '../../../components/FilterFields.js';
+import { ListBar } from '../../../components/ListBar.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
 import { ActionLogCard, ActionStatus } from '../../../components/WorkflowActions.js';
+import { TableWrap } from '../../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -17,12 +20,13 @@ import {
   Field,
   PageHeader,
   PageSkeleton,
-  TableWrap,
   TabNav,
-  Toolbar,
 } from '../../../components/ui.js';
 import { formatQuarter, plural } from '../../../lib/format.js';
+import { useListAddress } from '../../../lib/list-address.js';
 import { humanizeState, packageTone } from '../../../lib/states.js';
+import { tableFile, underFilters } from '../../../lib/table-file.js';
+import type { FileColumn } from '../../../lib/table-file.js';
 import { blockedTitle, useActionLog } from '../../../lib/workflow.js';
 import { reportPackagesQuery } from './api.js';
 import {
@@ -30,7 +34,6 @@ import {
   checksSummary,
   clientChoices,
   filterPackages,
-  isPackageState,
   LABEL_WORDS,
   PACKAGE_STATES,
   START_ROLES,
@@ -49,9 +52,20 @@ export function PackageStateBadge({ state }: { state: ReportPackageState }): Rea
  * what its checks said first, then what it is, its version and who prepared it. Every row links to
  * its package.
  */
+const PACKAGES: readonly FileColumn<ReportPackageRow>[] = [
+  ['Client', 'text', (row) => row.client.name],
+  ['Quarter', 'day', (row) => row.periodEnd],
+  ['State', 'text', (row) => humanizeState(row.state)],
+  ['Checks', 'text', (row) => checksSummary(row.qa)],
+  ['Basis', 'text', (row) => BASIS_WORDS[row.basis]],
+  ['Label', 'text', (row) => LABEL_WORDS[row.label]],
+  ['Version', 'count', (row) => row.version],
+  ['Prepared by', 'text', (row) => row.preparedBy.name],
+];
+
 function PackageTable({ rows }: { rows: readonly ReportPackageRow[] }): ReactNode {
   return (
-    <TableWrap label="Client packages">
+    <TableWrap label="Client packages" file="above">
       <table className="pb-table" aria-label="Client packages">
         <thead>
           <tr>
@@ -106,8 +120,8 @@ export function PackagesPage(): ReactNode {
   const [starting, setStarting] = useState(false);
   // Closed by the person: the form the address asked for does not open a second time.
   const [closed, setClosed] = useState(false);
-  const [clientId, setClientId] = useState('');
-  const [state, setState] = useState<ReportPackageState | ''>('');
+  const [address, narrowBy] = useListAddress('packages');
+  const { client: clientId = '', state = '' } = address;
   const roles = me.data?.roles ?? [];
   const canStart = roles.some((r) => START_ROLES.includes(r));
   // The form of a corrected version, for a reader who may start one; null for anyone else, and
@@ -179,8 +193,23 @@ export function PackagesPage(): ReactNode {
         />
       ) : null}
       <Card testId="packages-card">
-        <Toolbar
-          end={
+        <ListBar
+          views="/reporting/packages"
+          file={
+            rows.length === 0
+              ? null
+              : tableFile(
+                  'packages',
+                  PACKAGES,
+                  rows,
+                  underFilters('packages', address, {
+                    client: () => clientName,
+                    state: humanizeState,
+                  }),
+                )
+          }
+          busy={false}
+          action={
             // While the form is open its own button starts the package: a second one here would
             // only be a disabled twin. A reader who may not start a package reads why beside the
             // button, not only in its title.
@@ -208,23 +237,15 @@ export function PackagesPage(): ReactNode {
             )
           }
         >
-          <Field>
-            <Label htmlFor="package-client">Client</Label>
-            <Dropdown
-              id="package-client"
-              className="pb-pkg-filter is-wide"
-              value={clientName ?? 'All clients'}
-              selectedOptions={[clientId]}
-              onOptionSelect={(_e, d) => setClientId(d.optionValue ?? '')}
-            >
-              <Option value="">All clients</Option>
-              {clients.map((c) => (
-                <Option key={c.id} value={c.id}>
-                  {c.name}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
+          <FilterField
+            id="package-client"
+            className="pb-pkg-filter is-wide"
+            label="Client"
+            all="All clients"
+            options={clients.map((c) => ({ value: c.id, label: c.name }))}
+            value={clientId}
+            onPick={(client) => narrowBy({ client })}
+          />
           <Field>
             <Label htmlFor="package-state">State</Label>
             <Dropdown
@@ -232,10 +253,7 @@ export function PackagesPage(): ReactNode {
               className="pb-pkg-filter"
               value={state === '' ? 'All states' : humanizeState(state)}
               selectedOptions={[state]}
-              onOptionSelect={(_e, d) => {
-                const value = d.optionValue ?? '';
-                setState(isPackageState(value) ? value : '');
-              }}
+              onOptionSelect={(_e, d) => narrowBy({ state: d.optionValue ?? '' })}
             >
               <Option value="">All states</Option>
               {PACKAGE_STATES.map((s) => (
@@ -245,7 +263,7 @@ export function PackagesPage(): ReactNode {
               ))}
             </Dropdown>
           </Field>
-        </Toolbar>
+        </ListBar>
         {items.length === 0 ? (
           <EmptyState
             title="No packages yet"

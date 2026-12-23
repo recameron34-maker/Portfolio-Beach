@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { TableWrap } from './TableWrap.js';
 import {
   Breadcrumbs,
   Card,
@@ -19,7 +20,6 @@ import {
   SectionHeader,
   StatTile,
   Subhead,
-  TableWrap,
   TabNav,
 } from './ui.js';
 
@@ -32,7 +32,7 @@ describe('table frame', () => {
 
   it('is a focusable region named after its table, so keyboard users can scroll it', () => {
     render(
-      <TableWrap label="Cash flows">
+      <TableWrap label="Cash flows" file="above">
         <table aria-label="Cash flows">
           <tbody>
             <tr>
@@ -52,7 +52,7 @@ describe('table frame', () => {
 
   it('says when its rows are being replaced, and holds a long table in a tall region', () => {
     render(
-      <TableWrap label="Trade tickets" tall busy>
+      <TableWrap label="Trade tickets" file="above" tall busy>
         <table aria-label="Trade tickets">
           <tbody>
             <tr>
@@ -84,7 +84,7 @@ describe('table frame', () => {
     vi.stubGlobal('innerHeight', 900);
     try {
       render(
-        <TableWrap label="Positions" tall>
+        <TableWrap label="Positions" file="above" tall>
           <table aria-label="Positions">
             <tbody>
               <tr>
@@ -122,7 +122,7 @@ describe('table frame', () => {
 
   it('never marks a table that is not in a tall region', () => {
     render(
-      <TableWrap label="Cash flows">
+      <TableWrap label="Cash flows" file="above">
         <table aria-label="Cash flows">
           <tbody>
             <tr>

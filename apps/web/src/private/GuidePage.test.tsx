@@ -63,6 +63,7 @@ describe('the guide of the private portal', () => {
       'Fill the portal',
       'As things happen',
       'Each quarter',
+      'Find it and take it with you',
       'Where a figure comes from',
       'Working together',
     ]);
@@ -81,6 +82,12 @@ describe('the guide of the private portal', () => {
       'Values',
       'What changed',
       'Client packages',
+    ]);
+    expect(steps('Find it and take it with you')).toEqual([
+      'Anything by its name',
+      'The same rows again',
+      'A list in Excel',
+      'Your own models',
     ]);
     expect(steps('Working together')).toEqual([
       'Who does what',
@@ -102,6 +109,8 @@ describe('the guide of the private portal', () => {
     ['Who is where', 'Time away needs no reason'],
     ['Values', 'Locked as soon as it is added'],
     ['Client packages', 'an approver accepts it with a reason'],
+    ['Anything by its name', 'the beginning of its text'],
+    ['The same rows again', 'A viewer opens the views the team shares and keeps none'],
     ['No guesses', 'the page of the investment says of which day'],
     ['Its source', 'has no source there'],
     ['Who does what', 'is not shown Records, the clients, their packages or the audit trail'],
@@ -153,6 +162,9 @@ describe('the guide of the private portal', () => {
     ['Add to the schedule', 'pages/calendar/SchedulePage.tsx'],
     ['Paste from Excel', 'pages/calendar/SchedulePage.tsx'],
     ['Start package', 'pages/reporting/packages/Packages.tsx'],
+    ['Search', 'components/SearchBox.tsx'],
+    ['Keep this view', 'components/KeptViews.tsx'],
+    ['Download', 'components/DownloadTable.tsx'],
     ['Invite', 'private/TeamPage.tsx'],
     ['Take a second look', 'private/PrivateBar.tsx'],
     ['Download a copy', 'private/TeamPage.tsx'],

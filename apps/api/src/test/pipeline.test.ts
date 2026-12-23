@@ -156,7 +156,7 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
       expect(one).toBeDefined();
       const p = one!;
       const searches: OpportunitySearch[] = [
-        { q: p.name.slice(1, 7).toUpperCase() },
+        { q: p.name.slice(0, 7).toUpperCase() },
         { q: p.companyName.slice(0, 5).toLowerCase() },
         { sponsorId: p.sponsor.id },
         { passReasonCode: p.passReasonCode ?? '' },

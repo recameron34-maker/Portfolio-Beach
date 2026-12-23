@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { investmentFixture } from '../../test/fixtures.js';
-import { sponsorPageFixture } from '../../test/fixtures-vehicles-sponsors.js';
 import {
   chartedWords,
-  filterSponsors,
   fundSizeLabel,
   navByPosition,
   sponsorCountLabel,
@@ -22,16 +20,6 @@ describe('sponsor page helpers', () => {
     expect(fundSizeLabel('4000000000.00', 'USD')).toBe('$4,000.0M');
     expect(fundSizeLabel('500000000.00', 'EUR')).toBe('EUR 500.0M');
     expect(fundSizeLabel(null, 'EUR')).toBe('-');
-  });
-
-  it('filters by name ignoring case and surrounding spaces', () => {
-    const items = sponsorPageFixture().items;
-    expect(filterSponsors(items, '').map((s) => s.name)).toEqual(items.map((s) => s.name));
-    expect(filterSponsors(items, '  marram ').map((s) => s.name)).toEqual([
-      'Marram Equity Partners',
-    ]);
-    expect(filterSponsors(items, 'partners')).toHaveLength(3);
-    expect(filterSponsors(items, 'nobody')).toEqual([]);
   });
 
   it('counts sponsors, saying how many of them a search shows', () => {

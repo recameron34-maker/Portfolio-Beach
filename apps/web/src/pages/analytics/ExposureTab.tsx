@@ -1,11 +1,12 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Dropdown, Label, Option } from '@fluentui/react-components';
 import type { AnalyticsSummary, ExposureBucket } from '@pb/contracts';
 import { analyticsQuery } from '../../app/queries.js';
+import { KeepView, KeptViews } from '../../components/KeptViews.js';
 import { HorizontalBars, SharedScale, StackedBars } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -14,12 +15,13 @@ import {
   PageSkeleton,
   ReasonCell,
   SectionHeader,
-  TableWrap,
 } from '../../components/ui.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import { formatDate, formatMoneyM, formatPct, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { tableFile } from '../../lib/table-file.js';
 import {
   leftOutNote,
   NAV_BASIS,
@@ -28,6 +30,7 @@ import {
   PAYMENTS_MISSING,
   salesInNav,
 } from '../../lib/value-words.js';
+import { bucketColumns } from './analytics-files.js';
 import { DIMENSION_KEYS, DIMENSION_LABELS, isDimensionKey } from './constants.js';
 import type { DimensionKey } from './constants.js';
 import { bucketBars, largestByNav, vehicleDealTypeStack } from './helpers.js';
@@ -36,10 +39,28 @@ import { bucketBars, largestByNav, vehicleDealTypeStack } from './helpers.js';
 const sumOver = (count: number, without: number): string | undefined =>
   without === 0 ? undefined : `${count - without} of ${plural(count, 'position')}`;
 
-function BucketTable({ buckets, label }: { buckets: ExposureBucket[]; label: string }): ReactNode {
+function BucketTable({
+  buckets,
+  cut,
+  asOf,
+}: {
+  buckets: ExposureBucket[];
+  cut: DimensionKey;
+  asOf: string;
+}): ReactNode {
+  const label = DIMENSION_LABELS[cut];
+  const title = `Exposure by ${label.toLowerCase()}`;
   return (
-    <TableWrap label={`Exposure by ${label.toLowerCase()}`}>
-      <table className="pb-table" aria-label={`Exposure by ${label.toLowerCase()}`}>
+    <TableWrap
+      label={title}
+      file={tableFile('exposure', bucketColumns(label), buckets, {
+        title,
+        filters: { by: cut },
+        narrowed: [['Grouped by', label]],
+        asOf,
+      })}
+    >
+      <table className="pb-table" aria-label={title}>
         <thead>
           <tr>
             <th>{label}</th>
@@ -169,7 +190,7 @@ function GroupBy({
 }
 
 export function ExposureTab(): ReactNode {
-  const [dimension, setDimension] = useState<DimensionKey>('sector');
+  const [{ by: dimension = 'sector' }, narrowBy] = useListAddress('exposure');
   const analytics = useQuery({ ...analyticsQuery, placeholderData: keepPreviousData });
   if (analytics.isPending) return <PageSkeleton rows={6} />;
   if (analytics.isError) {
@@ -191,13 +212,19 @@ export function ExposureTab(): ReactNode {
           plural(summary.activeInvestments, 'active position'),
           NAV_BASIS,
         ]}
-        controls={<GroupBy dimension={dimension} onChange={setDimension} />}
+        controls={
+          <>
+            <KeepView page="/analytics" />
+            <GroupBy dimension={dimension} onChange={(by) => narrowBy({ by })} />
+          </>
+        }
         note={
           sales === null
             ? undefined
             : `NAV includes ${sales}. Positions and invested capital are of the active positions.`
         }
       />
+      <KeptViews page="/analytics" />
       <Card>
         {buckets.length === 0 ? (
           <>
@@ -235,7 +262,7 @@ export function ExposureTab(): ReactNode {
                 {leftOut}
               </p>
             ) : null}
-            <BucketTable buckets={buckets} label={label} />
+            <BucketTable buckets={buckets} cut={dimension} asOf={summary.asOf} />
           </>
         )}
       </Card>
