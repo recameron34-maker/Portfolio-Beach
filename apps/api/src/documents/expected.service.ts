@@ -298,7 +298,7 @@ export class ExpectedDocumentsService {
         docType: x.docType,
         dueDate: x.dueDate,
         receivedDocumentId: x.receivedDocumentId,
-        receivedOn: receivedOnSql(),
+        receivedOn: receivedOnSql(this.adapters.clock.zone),
       })
       .from(x)
       .leftJoin(schema.investment, eq(schema.investment.id, x.investmentId))

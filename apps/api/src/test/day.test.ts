@@ -4,11 +4,16 @@ import { FixedClock } from '@pb/adapters';
 import { addDays, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
   capitalNoticeControlDetail,
+  expectedDocumentPage,
+  monitoringBoard,
+  opportunityDetail,
+  opportunityPage,
   problemDetails,
   reportPackageDetail,
   reportPackageDistribution,
   tradeTicketPage,
   tradeTicketRow,
+  weeklyReport,
   wireInstructionPage,
 } from '@pb/contracts';
 import type { ReportPackageDetail } from '@pb/contracts';
@@ -21,6 +26,10 @@ const PACKAGES = '/api/v1/report-packages';
 const NOTICES = '/api/v1/capital-notices';
 const TICKETS = '/api/v1/trade-tickets';
 const WIRES = '/api/v1/wire-instructions';
+const DEALS = '/api/v1/opportunities';
+const WEEKLY = '/api/v1/reports/weekly';
+const EXPECTED = '/api/v1/expected-documents';
+const BOARD = '/api/v1/monitoring/board';
 const WORKBOOK = 'client_quarterly_workbook';
 const CHICAGO = 'America/Chicago';
 
@@ -122,6 +131,72 @@ describe('the day is the day of the zone the portal is set to', () => {
         'Jun 29, 2025 is before the package was released on Jun 30, 2025: a file is not sent before its package is released.',
       );
     });
+  });
+
+  describe('a deal moved this evening', () => {
+    let deal: string;
+
+    beforeAll(async () => {
+      deal = h.dataset.opportunities!.find((o) => o.scenarioTag === 'sourced_deal')!.id;
+      await h.runtime.db.query(
+        `insert into deal.opportunity_stage_history (opportunity_id, from_stage, to_stage, command, changed_by, changed_at)
+         select id, 'Sourced', 'Screening', 'advance', owner_id, '2025-07-01T01:00:00Z' from deal.opportunity where id = $1`,
+        [deal],
+      );
+      await h.runtime.db.query(`update deal.opportunity set stage = 'Screening' where id = $1`, [
+        deal,
+      ]);
+    });
+
+    it('has been in its stage since today', async () => {
+      const row = opportunityDetail.parse(await read('viewer.one', `${DEALS}/${deal}`));
+      expect(row).toMatchObject({ stage: 'Screening', stageEnteredOn: today, daysInStage: 0 });
+    });
+
+    it('is found by today and not by tomorrow', async () => {
+      const found = async (day: string): Promise<string[]> =>
+        opportunityPage
+          .parse(await read('viewer.one', `${DEALS}?enteredFrom=${day}&enteredTo=${day}&limit=200`))
+          .items.map(({ id }) => id);
+      expect(await found(today)).toContain(deal);
+      expect(await found(addDays(today, 1))).toEqual([]);
+    });
+
+    it('stands in its new stage in the weekly report of today', async () => {
+      const { pipeline } = weeklyReport.parse(await read('viewer.one', `${WEEKLY}?asOf=${today}`));
+      expect(pipeline?.opportunities.find((o) => o.opportunityId === deal)).toMatchObject({
+        stage: 'Screening',
+        stageEnteredOn: today,
+        daysInStage: 0,
+      });
+    });
+  });
+
+  it('counts a document that came in this evening as received today', async () => {
+    const { investmentId, periodEnd } = h.dataset.quarterlyPerformance.find(
+      (q) => q.periodEnd === today && !h.dataset.scenarios.walled_deal!.includes(q.investmentId),
+    )!;
+    await h.runtime.db.query(
+      `with received as (
+         insert into doc.document (source_system, source_item_id, file_name, folder, title, doc_type,
+           investment_id, period_end, content_hash, size_bytes, received_at, review_status)
+         values ('local_folder', 'inbox/evening.pdf', 'evening.pdf', 'inbox', 'evening',
+           'doc_type.quarterly_financials', $1, $2, repeat('e', 64), 1, '2025-07-01T01:00:00Z', 'Classified')
+         returning id)
+       insert into doc.expected_document (investment_id, period_end, doc_type, due_date, received_document_id)
+       select $1, $2, 'doc_type.quarterly_financials', $2, id from received`,
+      [investmentId, periodEnd],
+    );
+    // Due on the last day of the quarter and received on it: no day late.
+    const late = { ageDays: 0 };
+    const { items } = expectedDocumentPage.parse(
+      await read('ops.one', `${EXPECTED}?investmentId=${investmentId}&periodEnd=${periodEnd}`),
+    );
+    expect(items).toEqual([expect.objectContaining(late)]);
+    const board = monitoringBoard.parse(
+      await read('ops.one', `${BOARD}?periodEnd=${periodEnd}&asOf=${today}`),
+    );
+    expect(board.rows.find((r) => r.investmentId === investmentId)).toMatchObject(late);
   });
 
   describe('a change of wire instructions (SEC-12.3)', () => {

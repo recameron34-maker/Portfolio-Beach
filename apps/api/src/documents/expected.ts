@@ -35,7 +35,7 @@ export function dueDateFor(
 export interface ExpectedTiming {
   dueDate: string;
   receivedDocumentId: string | null;
-  /** The calendar day (UTC) the matched document was received; null when none is matched. */
+  /** The day the matched document was received; null when none is matched. */
   receivedOn: string | null;
 }
 

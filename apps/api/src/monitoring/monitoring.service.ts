@@ -191,7 +191,7 @@ export class MonitoringService {
         docType: x.docType,
         dueDate: x.dueDate,
         receivedDocumentId: x.receivedDocumentId,
-        receivedOn: receivedOnSql(),
+        receivedOn: receivedOnSql(this.adapters.clock.zone),
       })
       .from(x)
       .leftJoin(d, eq(d.id, x.receivedDocumentId))
