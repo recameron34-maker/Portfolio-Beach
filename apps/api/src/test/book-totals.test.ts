@@ -234,6 +234,27 @@ describe('an approval while a total differs', () => {
     expect(later?.details).toMatchObject({ totals: { agree: 1, differ: [{ reason }] } });
   });
 
+  it('asks why of a total in another currency, and keeps no difference of the two', async () => {
+    const { id } = await takeWith(ops, values(), [value('EUR 9,500,000')]);
+    expect(await refused(ops, `files/${id}/commands`, { command: 'approve' })).toEqual({
+      status: 422,
+      detail:
+        'Values, Value, USD should be EUR 9,500,000 and is 9,500,000 in this file. Say why it goes into the book as it is.',
+      at: ['reason'],
+    });
+    const reason = 'The source writes its totals in euros';
+    await ops.command(id, { command: 'approve', reason });
+    expect(await kept(id, 'intake.approve')).toMatchObject([
+      {
+        totals: {
+          agree: 0,
+          differ: [{ given: 'EUR 9,500,000', inBook: '9500000.00', givenIn: 'EUR', reason }],
+        },
+      },
+    ]);
+    expect(JSON.stringify(await kept(id, 'intake.approve'))).not.toContain('apart');
+  });
+
   it('asks again once the total is another, or the sum is', async () => {
     const { id, rows: staged } = await takeWith(ops, values(), [value('10,000,000')]);
     const [first, second] = staged.map((row) => row.id ?? '') as [string, string];

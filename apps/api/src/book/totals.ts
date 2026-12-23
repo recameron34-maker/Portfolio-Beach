@@ -151,7 +151,9 @@ type TotalsAtApproval =
       differ: (TotalPlace & {
         given: string;
         inBook: string;
-        apart: string;
+        /** By how much they differ; one given in another currency than its line has that instead. */
+        apart?: string;
+        givenIn?: string;
         reason: string;
       })[];
     };
@@ -195,11 +197,11 @@ export function holdTotals(
     details: {
       totals: {
         agree: held.length - differ.length,
-        differ: differ.map(({ total, compared: { inBook, apart } }) => ({
+        differ: differ.map(({ total, compared: { inBook, apart, givenIn } }) => ({
           ...placeOfTotal(total),
           given: total.given,
           inBook,
-          apart,
+          ...(givenIn === undefined ? { apart } : { givenIn }),
           reason: (answers.get(total) ?? total.reason)?.text ?? '',
         })),
       },
