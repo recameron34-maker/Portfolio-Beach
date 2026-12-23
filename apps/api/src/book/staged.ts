@@ -144,6 +144,13 @@ export function cameFrom(
 }
 
 /**
+ * Whether a column holds what stands in a cell: "F" holds F12. A label on a page of labels, whose
+ * place is its own cell, says what stands beside it.
+ */
+const isOver = (letter: string, cell: string): boolean =>
+  /\d$/.test(letter) || (cell.startsWith(letter) && /^\d+$/.test(cell.slice(letter.length)));
+
+/**
  * Where the values of a row stand in its file, each by its field (decision 0041, D24): the page of
  * a paper with the words on it, or a cell. A value under its column in the row's own line is left
  * out: the columns of the sheet say where it is, and a book has thousands of rows. The words are
@@ -168,12 +175,7 @@ export function cellsIn(
       if (place === `${over[0]?.letter ?? ''}${row}`) continue;
       const page = pageOfPlace(place);
       // Two figures of a paper can be added up to one value; a cell stands under one heading.
-      const from =
-        page === null
-          ? over.filter(
-              ({ letter }) => place.startsWith(letter) && /^\d+$/.test(place.slice(letter.length)),
-            )
-          : over;
+      const from = page === null ? over.filter(({ letter }) => isOver(letter, place)) : over;
       const quoted = page === null ? [] : over.flatMap(({ samples }) => samples.slice(0, 1));
       own[field] = {
         column: from.length === 0 ? null : from.map(({ heading }) => heading).join(' and '),
