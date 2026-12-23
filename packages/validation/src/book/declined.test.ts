@@ -101,6 +101,109 @@ Trial Maple Fund II | Sample Beach Fund of Funds III | 10,000,000 | ${word}`,
   );
 });
 
+describe('what a status says is not made yet', () => {
+  /** A list of commitments, one row for each status. */
+  const withStatus = (heading: string, words: readonly string[]): BookFileReading =>
+    read(
+      'Funds',
+      [
+        `Fund | Vehicle | ${heading} | Commitment`,
+        ...words.map(
+          (word, i) =>
+            `Example ${'ABCDEFGHIJKLMNOP'[i] ?? ''} Partners Fund IV | Sample Beach Fund of Funds III | ${word} | 5,000,000`,
+        ),
+      ].join('\n'),
+    );
+
+  it.each([
+    ['Subject to IC', 'Subject to final IC approval', 'Approved subject to documentation'],
+    ['Awaiting IC', 'IC pending', 'Pending IC approval', 'Approval pending'],
+    ['IC', 'To IC', 'At IC', 'IC scheduled', 'Preliminary IC', 'IC 14 October'],
+    ['Screening', 'In diligence', 'Due diligence', 'Term sheet', 'LOI signed'],
+    ['In documentation', 'Signing', 'Signed, not closed', 'Pending signature', 'Closing Q1 2027'],
+    ['Approved, not signed', 'Approved, pending documentation', 'Approved, yet to be signed'],
+    ['Soft circle', 'Indicative interest', 'Exploring', 'In discussions'],
+    ['Offered', 'Requested', 'Reserved', 'In legal', 'Legal review'],
+    ['Passed', 'Dead', 'Dropped', 'Not pursued'],
+  ])('is no commitment: %s', (...words) => {
+    const others = [...words, ''].map(() => 'Closed');
+    for (const heading of ['Status', 'Stage', 'Deal status']) {
+      const reading = withStatus(heading, [...words, ...others]);
+      expect(sheetOf(reading).kind, heading).toBe('commitment');
+      expect(leftOut(reading), heading).toEqual(
+        words.map((word, i) => `${i + 2}: Its ${heading.toLowerCase()} is "${word}".`),
+      );
+      expect(reading.rows, heading).toHaveLength(others.length);
+    }
+  });
+
+  it('is one where it is made, or where nothing says that it is not', () => {
+    for (const words of [
+      ['Closed', 'Signed', 'Approved', 'IC approved', 'Committed', 'Final close', 'First close'],
+      ['Closed, subject to post-closing adjustments', 'Closed Q1 2026', 'Closed after IC'],
+      ['Active', 'Open', 'Investing', 'Harvesting', 'Fully realized', 'Under review', 'On hold'],
+    ]) {
+      const reading = withStatus('Status', words);
+      expect(leftOut(reading)).toEqual([]);
+      expect(reading.rows).toHaveLength(words.length);
+    }
+  });
+
+  it('is under review or on hold beside others that are not made', () => {
+    const words = ['Closed', 'Closed', 'Closed', 'Under review', 'On hold', 'In diligence'];
+    expect(leftOut(withStatus('Status', words))).toEqual(
+      block(`
+        5: Its status is "Under review".
+        6: Its status is "On hold".
+        7: Its status is "In diligence".
+      `),
+    );
+  });
+
+  it('is no holding for what it would cost, and is one once money has moved', () => {
+    const planned = read(
+      'Investments',
+      `Company | Vehicle | Status | Cost
+Trial Cedar Holdings | Sample Beach Co-Invest I | Closed | 25,000,000
+Trial Larkspur Software | Sample Beach Co-Invest I | Closed | 12,000,000
+Demo Foundry Group | Sample Beach Co-Invest I | In diligence | 9,000,000`,
+    );
+    expect(rowLines(planned)).toHaveLength(2);
+    expect(leftOut(planned)).toEqual(['4: Its status is "In diligence".']);
+    // The stage of its exit, and a company that is lost.
+    const held = read(
+      'Investments',
+      `Company | Vehicle | Status | Cost | Fair value
+Trial Cedar Holdings | Sample Beach Co-Invest I | Active | 25,000,000 | 31,000,000
+Trial Larkspur Software | Sample Beach Co-Invest I | In diligence | 12,000,000 | 14,000,000
+Demo Foundry Group | Sample Beach Co-Invest I | Lost | 9,000,000 | 0`,
+    );
+    expect(leftOut(held)).toEqual([]);
+    expect(rowLines(held)).toHaveLength(3);
+    const exits = read(
+      'Investments',
+      `Company | Vehicle | Status | Cost
+Trial Cedar Holdings | Sample Beach Co-Invest I | Exploring exit | 25,000,000
+Trial Larkspur Software | Sample Beach Co-Invest I | Sale pending closing | 12,000,000`,
+    );
+    expect(leftOut(exits)).toEqual([]);
+  });
+
+  it('is read once a person says that the column has no say', () => {
+    const drawn = drawnSheet(
+      'Funds',
+      `
+Fund | Vehicle | Status | Commitment
+Example Growth Partners IV | Sample Beach Fund of Funds III | Closed | 25,000,000
+Trial Maple Fund II | Sample Beach Fund of Funds III | Subject to IC | 10,000,000
+`,
+    );
+    const choice = { sheet: 'Funds', use: true, columns: { C: null } };
+    expect(rowLines(readSheets(drawn))).toHaveLength(1);
+    expect(rowLines(readSheets(drawn, [choice]))).toHaveLength(2);
+  });
+});
+
 describe('a word like it', () => {
   it.each([
     [

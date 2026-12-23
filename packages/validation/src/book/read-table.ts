@@ -673,6 +673,7 @@ class TableReader {
         if (finding !== null) this.findings.push(finding);
         continue;
       }
+      if (use.isSaid === true) continue;
       const held = cellsHeld(table, use.column);
       // An empty column of the portal's own workbook goes without saying.
       if (held > 0 || recognition.plain !== true) this.findings.push(whyLeftOut(use, held));

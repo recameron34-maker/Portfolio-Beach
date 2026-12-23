@@ -34,8 +34,8 @@ import { areWhich } from './which-figures.js';
 
 export type Party = Extract<BookParty, 'vehicle' | 'client' | 'fund' | 'company'>;
 
-/** What stands across a table: names, or the years of a plan. */
-export type Over = Party | 'year';
+/** What stands across a table: names, the years of a plan, or the days of some payments. */
+export type Over = Party | 'year' | 'day';
 /** What it is called: over a column of its names, and when there are several. */
 export const CALLED: Readonly<Record<Over, { heading: string; many: string }>> = {
   vehicle: { heading: 'Vehicle', many: 'vehicles' },
@@ -43,6 +43,7 @@ export const CALLED: Readonly<Record<Over, { heading: string; many: string }>> =
   fund: { heading: 'Fund', many: 'funds' },
   company: { heading: 'Company', many: 'companies' },
   year: { heading: 'Year', many: 'years' },
+  day: { heading: 'Date', many: 'days' },
 };
 export const PARTIES: readonly Party[] = ['vehicle', 'client', 'fund', 'company'];
 export const isParty = (party: string | undefined): party is Party =>

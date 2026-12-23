@@ -252,25 +252,62 @@ export function plannedPeriods(table: GridTable, column: TableColumn): PlannedRo
   return rows;
 }
 
-/** A recognition whose columns say which rows are planned, where one of them does. */
-export function withPlanned(table: GridTable, recognition: Recognition): Recognition {
+/**
+ * What a column of a table says of its rows. In one that was put together from a sheet the words are
+ * looked for where they stand on it: the rows are in another order there, and each stands once.
+ */
+function plannedIn(
+  table: GridTable,
+  sheet: GridTable,
+  column: TableColumn,
+  rowsOf: (grid: GridTable, column: TableColumn) => PlannedRows | undefined,
+): PlannedRows {
+  const { origin, header, end } = table;
+  if (sheet === table || origin === undefined) return rowsOf(table, column) ?? new Map();
+  const places = Array.from({ length: end - header - 1 }, (_, i) => {
+    const row = header + 1 + i;
+    return { row, at: origin.cell(row, column.index) };
+  });
+  const said = new Map(
+    [...new Set(places.map(({ at }) => at.column))].flatMap((index) => {
+      const own = sheet.columns.find((one) => one.index === index);
+      // The words two rows of headings have over it are of one name, and the lower ones are its own.
+      const rows = own && rowsOf(sheet, { ...own, heading: column.heading });
+      return rows === undefined ? [] : [[index, rows] as const];
+    }),
+  );
+  return new Map(
+    places.flatMap(({ row, at }) => {
+      const why = said.get(at.column)?.get(at.row);
+      return why === undefined ? [] : [[row, why] as const];
+    }),
+  );
+}
+
+/**
+ * A recognition whose columns say which rows are planned, where one of them does. The sheet is given
+ * beside a table that was put together from it.
+ */
+export function withPlanned(
+  table: GridTable,
+  recognition: Recognition,
+  sheet: GridTable = table,
+): Recognition {
   const { kind, use, plain, columns } = recognition;
   if (kind === null || !use) return recognition;
   // The entry workbook asks for no other case, and a person can add a column that says which one it is.
   const isPlan = isOfPlans(kind);
   if (!isPlan && (plain === true || !canBePlanned(kind))) return recognition;
-  // One that a person left out says nothing: its rows are read.
-  const could = columns.filter(({ field, strength }) =>
-    field === null ? strength !== 'given' : bookField(kind, field)?.type === 'text',
-  );
-  const found = plannedBy(
-    table,
-    could.map(({ column }) => column),
-    kind,
-  );
-  for (const { field, column } of columns) {
-    const rows = field === DAY_OF[kind] ? plannedPeriods(table, column) : null;
-    if (rows !== null && rows.size > 0) found.set(column, rows);
+  const found = new Map<TableColumn, PlannedRows>();
+  for (const { field, column, strength } of columns) {
+    // One that a person left out says nothing: its rows are read.
+    const couldSay =
+      field === null ? strength !== 'given' : bookField(kind, field)?.type === 'text';
+    if (!couldSay && field !== DAY_OF[kind]) continue;
+    const rows = plannedIn(table, sheet, column, (grid, one) =>
+      couldSay ? plannedBy(grid, [one], kind).get(one) : plannedPeriods(grid, one),
+    );
+    if (rows.size > 0) found.set(column, rows);
   }
   if (found.size === 0) return recognition;
   return {

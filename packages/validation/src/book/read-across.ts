@@ -1,7 +1,15 @@
 import { D } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
-import { daysDown, namesReturn, sortDays } from './across-days.js';
+import { CALLS_OF_VEHICLES } from './accounts-of-clients.js';
+import {
+  askWorth,
+  daysDown,
+  namesReturn,
+  sayWorth,
+  sortDays,
+  worthAtTheEnd,
+} from './across-days.js';
 import {
   apartFrom,
   cellOf,
@@ -17,14 +25,29 @@ import type { Apart, Figure, Labelled, Left, Named, Row } from './across-parts.j
 import { SAID_OF_ITS_ROWS } from './by-figure.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
 import { clientParts, partsNotRead, readTheWhole } from './client-parts.js';
-import { cellsUnder, isMoney, namedAt } from './columns.js';
+import { cellsUnder, isMoney, namedAt, whyNoRecord } from './columns.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
 import { sayInTheCorner, wordOfNames } from './corner-word.js';
 import type { Corner } from './corner-word.js';
-import { figureAround, figureOf, isOfFigures, isPaid, sharesOut, wordsAround } from './figures.js';
+import {
+  figureAround,
+  figureOf,
+  isOfFigures,
+  isOnlyDay,
+  isPaid,
+  sharesOut,
+  wordsAround,
+} from './figures.js';
 import type { Words } from './figures.js';
-import { knownHeading, namesFigure, oneDay, readHeading, wordsBeside } from './headings.js';
+import {
+  fieldsOfHeading,
+  knownHeading,
+  namesFigure,
+  oneDay,
+  readHeading,
+  wordsBeside,
+} from './headings.js';
 import type { Heading } from './headings.js';
 import { closesMonth } from './history.js';
 import { nameByContents } from './identity.js';
@@ -32,12 +55,13 @@ import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { amountIn } from './ledger-form.js';
 import type { FileNames } from './names.js';
 import { goBothWays } from './payments.js';
+import { withPlanned } from './planned.js';
 import { cellsHeld, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
 import { noRecordsReason, withArticle } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
-import { REASONS, rowText } from './rows.js';
+import { columnsRead, REASONS, rowText } from './rows.js';
 import { entryOfSheet } from './sheet-entry.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
 import { inSentence, listed, say } from './say.js';
@@ -66,7 +90,7 @@ import {
   partyUnder,
 } from './whose.js';
 import type { Over, Party } from './whose.js';
-import { notRead, OF_A_PLAN, unread } from './wide.js';
+import { answered, notRead, OF_A_PLAN, unread } from './wide.js';
 
 /*
  * A table with names across the top (decision 0041, D7): a client on each row and a column for
@@ -75,7 +99,8 @@ import { notRead, OF_A_PLAN, unread } from './wide.js';
  * and read like any other; its entry on the page is of the sheet as the file has it. It is read
  * only where three things are certain: whose the names are, what the figures are, and what the
  * rows are of. Where one of them is not, nothing here is read, and what is said of it is said
- * elsewhere.
+ * elsewhere. A column for each day is the same where payments stand under it (D51): every filled
+ * cell is a payment of its row, on the day over it.
  */
 
 /** What the made-up columns are known by, where those of a sheet are known by their letters. */
@@ -121,6 +146,8 @@ class Across {
   private named: Named[] = [];
   /** They are the years of a plan. */
   private areYears = false;
+  /** They are the days of some payments. */
+  private areDays = false;
   private readonly left: Left[] = [];
   /** The columns that say what a row is of. */
   private readonly own: TableColumn[] = [];
@@ -128,6 +155,8 @@ class Across {
   private corner: Corner | null = null;
   /** The one of them with the day of each row, where it is all that the rows say. */
   private days: TableColumn | null = null;
+  /** The one of them that says only what the figures under some days are, and of nobody: "Net cash flow". */
+  private labels: TableColumn | null = null;
   /** The rows of words under the names. */
   private under: UnderNames[] = [];
   /** What a person should know of the rows. */
@@ -163,6 +192,7 @@ class Across {
     const { table } = this;
     const over = new Set<string>();
     const years: Named[] = [];
+    const days: Named[] = [];
     for (const column of table.columns) {
       const groups = column.heading.groups ?? [];
       const heading =
@@ -183,6 +213,12 @@ class Across {
         years.push({ name: year, at, column, heading });
         continue;
       }
+      const day = isName ? null : dayOver(heading);
+      if (day !== null) {
+        over.add(groups.join('\n'));
+        days.push({ name: day, at, column, heading });
+        continue;
+      }
       // Figures at several dates are of the row, and are read elsewhere.
       if (!isName && (heading.period !== null || heading.yearless !== null)) return false;
       const left = this.leftOut(column, heading, filled);
@@ -198,10 +234,12 @@ class Across {
     if (another !== undefined) return false;
     this.over = words === '' ? [] : words.split('\n');
     if (areYearsOfOne(this.named.map(({ heading }) => heading))) return false;
-    if (years.length > 0) {
-      if (this.named.length > 0) return false;
-      this.named = years;
-      this.areYears = true;
+    const [apart, others] = [years, days].filter((of) => of.length > 0);
+    if (apart !== undefined) {
+      if (this.named.length > 0 || others !== undefined) return false;
+      this.named = apart;
+      this.areYears = apart === years;
+      this.areDays = apart === days;
     }
     return this.named.length > 1;
   }
@@ -262,7 +300,7 @@ class Across {
   /** A column of the rows with the heading it goes by beside the names across. */
   private beside(column: TableColumn, over: Over): TableColumn {
     const own = this.headed(column);
-    if (over === 'year') return own;
+    if (!isParty(over)) return own;
     return {
       ...own,
       heading: besideOthers(own.heading, this.textsOf(column), over, this.file),
@@ -283,6 +321,7 @@ class Across {
     // A vehicle that takes half of every deal is as much as the others together, and has a name.
     const sums = named.filter(
       ({ name, heading, column }) =>
+        !this.areDays &&
         !isKnownName(heading, name, file) &&
         this.isSumOf(
           column,
@@ -387,6 +426,12 @@ class Across {
       );
     const shared = words.find(({ text }) => sharesOut(text));
     if (found === null && shared !== undefined) return read('Commitment', asSaid(shared));
+    if (found === null && this.onOrdinaryDays() && this.goBothWays())
+      return read(
+        'Amount',
+        ': some are above nought and some below, each on a day of its own, as payments are',
+        true,
+      );
     const ofKind = context.kind === undefined ? undefined : FIGURE_OF[context.kind];
     return ofKind === undefined ? this.figureOfSum() : asField(ofKind);
   }
@@ -445,13 +490,17 @@ class Across {
 
   /** Whether most rows are of days on which no account is drawn up. */
   private onOrdinaryDays(): boolean {
-    const days = this.own.flatMap((column) =>
-      [...cellsUnder(this.table, column)].flatMap(({ text }) => {
-        const parts = dateParts(text);
-        return parts === null ? [] : (oneDay(parts) ?? []);
-      }),
-    );
-    return days.length > 0 && days.filter((day) => !closesMonth(day)).length * 2 >= days.length;
+    const said = this.areDays
+      ? this.named.map(({ name }) => name)
+      : this.own.flatMap((column) => [...cellsUnder(this.table, column)].map(({ text }) => text));
+    // "03/04/2025" is in the middle of a month whichever of the two it is.
+    const areOrdinary = said.flatMap((text) => {
+      const parts = dateParts(text);
+      if (parts === null) return [];
+      const { dayFirst, monthFirst, period } = parts;
+      return ![dayFirst, monthFirst, period].some((day) => day !== null && closesMonth(day));
+    });
+    return areOrdinary.length > 0 && areOrdinary.filter(Boolean).length * 2 >= areOrdinary.length;
   }
 
   /** The column that says of each row which payment it is, whichever names it is of. */
@@ -467,6 +516,7 @@ class Across {
   /** Whether a column gives the day of each row. */
   private hasDays(): boolean {
     return (
+      this.areDays ||
       this.days !== null ||
       this.own.some(({ index }) => {
         const { filled = 0, dates = 0 } = this.contents.get(index) ?? {};
@@ -552,7 +602,7 @@ class Across {
     for (const row of leftOut) settled.set(row, { is: 'left', reason: REASONS.leftOut });
     for (const { row, heading } of this.under)
       if (!settled.has(row)) settled.set(row, { is: 'left', reason: saysOfNames(heading) });
-    if (days !== null && over !== 'year') {
+    if (days !== null && isParty(over)) {
       const { areFlows } = figure;
       const isNothing = (cell: BookCell | undefined): boolean => this.isNothing(cell, figure);
       const words = this.words(context.only);
@@ -637,6 +687,77 @@ class Across {
     return { over: 'year', figure, isGuess: false };
   }
 
+  /** What was paid on each of the days across, or null where what stands under them is no payment. */
+  private settleDays(): Settled | null {
+    const { context } = this;
+    // At the ends of months the figures are of what was paid until then, unless a person says otherwise.
+    const isOpen = context.kind === undefined && answered(context, 'figure') === null;
+    if (isOpen ? !this.onOrdinaryDays() : context.kind !== 'cash_flow') return null;
+    const figure = this.figure();
+    return figure?.areFlows === true ? { over: 'day', figure, isGuess: false } : null;
+  }
+
+  /**
+   * Finds the rows under some days that say what moved and not of whom: "Cash flow", under the
+   * title of a company. False where they say several things, as one of them can add another up.
+   */
+  private settleLabels(): boolean {
+    const [column] = this.own;
+    if (column === undefined || this.types() === column) return true;
+    const rowsOf = (is: Row['is']): number[] =>
+      [...this.rows].flatMap(([row, one]) =>
+        one.is === is && this.named.some((day) => amountIn(this.at(row, day.column)) !== null)
+          ? [row]
+          : [],
+      );
+    const records = rowsOf('record');
+    // A net that stands alone is of nothing over it.
+    const rows = records.length > 0 ? records : rowsOf('every');
+    const says = rows.map((row) => readHeading(this.at(row, column)?.text ?? ''));
+    if (!says.some(namesFigure)) return true;
+    const isFlow = (heading: Heading): boolean => {
+      const [first] = fieldsOfHeading('cash_flow', heading);
+      return first?.field === 'amount' && first.strength === 'strong';
+    };
+    if (!says.every((one) => one.key === says[0]?.key && isFlow(one))) return false;
+    for (const row of rows) this.rows.set(row, { is: 'record' });
+    this.labels = column;
+    return true;
+  }
+
+  /** Leaves the last of the days out where it gives what each investment is worth. */
+  private settleLastDay(): BookFinding[] {
+    const { context, left } = this;
+    const rows = [...this.rows].flatMap(([row, { is }]) => (is === 'record' ? [row] : []));
+    const amount = (row: number, { column }: Named): string | null =>
+      amountIn(this.at(row, column));
+    const days = this.named.filter((day) => rows.some((row) => amount(row, day) !== null));
+    const last = days.at(-1);
+    if (last === undefined || context.given?.[last.column.letter] !== undefined) return [];
+    const words = this.words(context.only);
+    const worth = worthAtTheEnd({
+      days: days.map(({ name }) => {
+        const parts = dateParts(name);
+        return parts === null ? null : oneDay(parts);
+      }),
+      series: rows.map((row) => days.map((day) => amount(row, day))),
+      said: words,
+      hasReturn: [
+        ...words.map(({ text }) => text),
+        ...left.map(({ heading }) => heading.text),
+        ...[...this.rows.keys()].map((row) => this.label(row)),
+      ].some(namesReturn),
+      each: 'day',
+    });
+    if (worth === null) return [];
+    const { letter, cell } = last.column;
+    const what = `Column ${letter}, ${last.name}`;
+    if (!worth.isSure)
+      return [askWorth(what, 'investment', { each: 'day', place: 'column', cell })];
+    this.named = this.named.filter((one) => one !== last);
+    return [sayWorth(what, 'investment', worth.why, cell)];
+  }
+
   /** Whether more rows with figures are of one of these names, or give none. */
   private namesAgain(party: Party): boolean {
     const column = this.own.find((one) => this.partyOf(one) === party);
@@ -652,26 +773,37 @@ class Across {
     return false;
   }
 
+  /** Whose what stands across is, and what the figures under it are. */
+  private settle(): Settled | ReadByFigure | null {
+    if (this.areYears) return this.settlePlan();
+    return this.areDays ? this.settleDays() : this.settleNames();
+  }
+
   run(): ReadByFigure | null {
     const { table, context, file } = this;
     if (!this.sortColumns()) return null;
     const second = this.findSecond();
-    this.days = this.areYears ? null : daysDown(table, this.own, this.named);
+    const areNames = !this.areYears && !this.areDays;
+    this.days = areNames ? daysDown(table, this.own, this.named) : null;
     this.under = rowsUnderNames(table, this.own, this.named, file);
     this.total = totalRow(this.labelled());
     this.settleSums();
-    this.corner = this.areYears ? null : this.inTheCorner();
-    const { named, left } = this;
-    const names = named.map(({ name }) => normalizeName(name));
-    if (named.length < 2 || new Set(names).size < names.length) return null;
+    this.corner = areNames ? this.inTheCorner() : null;
+    const { left } = this;
+    const names = this.named.map(({ name }) => normalizeName(name));
+    // Two payments can be of one day.
+    if (names.length < 2 || (!this.areDays && new Set(names).size < names.length)) return null;
     // A person who gives a column of sums a field wants the row as a whole.
     if (left.some(({ column }) => typeof context.given?.[column.letter] === 'string')) return null;
     const unit = this.unitSaid();
     if (unit === undefined) return null;
-    const settled = this.areYears ? this.settlePlan() : this.settleNames();
+    const settled = this.settle();
     if (settled === null || 'recognition' in settled) return settled;
     const { over, figure, isGuess } = settled;
     this.sortRows(figure, over);
+    if (over === 'day' && !this.settleLabels()) return null;
+    const worth = over === 'day' ? this.settleLastDay() : [];
+    const { named } = this;
 
     const columns = this.madeUp(over, figure, unit);
     const { figures } = columns;
@@ -682,7 +814,8 @@ class Across {
       ...(over === 'fund' ? { [NAMES]: over } : {}),
       ...(figure.field === null ? {} : { [FIGURES]: figure.field }),
     };
-    const found = nameByContents(together, recognizeTable(together, { ...context, given }), file);
+    const known = nameByContents(together, recognizeTable(together, { ...context, given }), file);
+    const found = withPlanned(together, known, table);
     const refuse = (finding: BookFinding): ReadByFigure => ({
       recognition: notRead(table, null, finding),
       turned: null,
@@ -701,9 +834,16 @@ class Across {
     const field = found.kind === null ? undefined : bookField(found.kind, read?.field ?? '');
     const isRead = found.use && field !== undefined && isMoney(field);
     const place = found.columns.find(({ column }) => column === columns.names)?.field ?? null;
+    // What is said of the rows, and not of how they are laid out, a list of them is told as well.
+    const isOfRows = over === 'day' || SAID_OF_ITS_ROWS.has(found.finding?.code ?? '');
+    if (over === 'day' && found.use && place !== 'date') {
+      const [whose, another] = this.partiesOfRows();
+      const areOurs = whose === 'vehicle' && another === undefined;
+      return areOurs ? refuse(CALLS_OF_VEHICLES) : null;
+    }
     // Clients commit to vehicles, which can be called like anything.
     const isKind = isRead || (parts !== null && found.kind === 'client_commitment');
-    if (isKind && found.kind !== null && place === null && over !== 'year')
+    if (isKind && found.kind !== null && place === null && isParty(over))
       return refuse(this.noPlace(over, found.kind));
     if (parts !== null && context.kind === undefined) return refuse(partsNotRead(parts, null));
     const readAs = (column: TableColumn): TableColumn | undefined => {
@@ -717,7 +857,7 @@ class Across {
       facts: (around) => ({ ...around, titles: [...this.over, ...titlesOf(table)] }),
       entry: (sheet) => entryOfSheet(sheet, { table, together, left: this.rowsLeft(), readAs }),
     };
-    if (!found.use && !isGuess && SAID_OF_ITS_ROWS.has(found.finding?.code ?? ''))
+    if (!found.use && !isGuess && found.finding !== null && isOfRows)
       return { recognition: found, turned };
     if (!isRead) return null;
     const layout = say(
@@ -737,12 +877,13 @@ class Across {
     return {
       recognition: {
         ...found,
-        columns: found.columns.filter((use) => use.field !== null).map(sureOf),
+        columns: columnsRead(found.columns).map(sureOf),
         notes: [
           layout,
           ...sayInTheCorner(this.corner),
           ...this.columnsNotRead(columns, over, found.columns),
           ...this.sumsApart(over),
+          ...worth,
           ...this.ofRows,
           ...second,
           ...(found.notes ?? []),
@@ -882,13 +1023,18 @@ class Across {
     const arePaid = this.goBothWays() || this.onOrdinaryDays();
     const what = !this.hasDays() ? 'Commitments' : arePaid ? 'Cash flows' : 'Values';
     const said = figureAround(this.words(this.context.only));
+    const none = whyNoRecord(
+      this.table,
+      named.map(({ column }) => column),
+    );
     return say(
       'by_party',
       'warning',
       `It has a column for each ${party} (${this.which()}), and ${
         said?.named.is === 'left out'
           ? `${said.from.from} names figures that are not recorded: ${said.named.reason}.`
-          : `nothing says what the figures under them are, so it is not read. Say what the rows are, or write it in a line over the table, such as "${what} by ${party}".`
+          : (none ??
+            `nothing says what the figures under them are, so it is not read. Say what the rows are, or write it in a line over the table, such as "${what} by ${party}".`)
       }`,
       null,
       named[0]?.column.cell,
@@ -908,6 +1054,8 @@ class Across {
     });
     const ofColumns = table.columns.flatMap((column) => {
       const held = cellsHeld(table, column);
+      if (column === this.labels)
+        return [whyLeftOut(unread(column, 'it says what the figures are'), held)];
       const read = ofRows.get(column);
       const use = uses.find((one) => one.column === read);
       if (use !== undefined) return use.field === null ? [whyLeftOut(use, held)] : [];
@@ -954,12 +1102,16 @@ class Across {
       for (const [row, { is }] of [...this.rows].sort(([a], [b]) => a - b)) {
         const isBlank = this.isNothing(this.at(row, column), figure);
         if (is === 'left' || (is === 'record' && isBlank)) continue;
+        const saying = is === 'record' ? own.filter((one) => one !== this.labels) : own;
         const cells = new Map<number, Placed>(
-          own.map(({ index }) => [index, { at: { row, column: index } }]),
+          saying.map(({ index }) => [index, { at: { row, column: index } }]),
         );
         // A name on a line without a figure would make a record of it.
         if (is === 'record') {
-          cells.set(names.index, { at, cell: { text: name, kind: 'text', percent: false } });
+          const said = this.at(at.row, column);
+          const isAsSaid = this.areDays && said !== undefined && dateParts(said.text) !== null;
+          const cell: BookCell = isAsSaid ? said : { text: name, kind: 'text', percent: false };
+          cells.set(names.index, { at, cell });
           for (const said of words)
             cells.set(said.column.index, { at: { row: said.row, column: column.index } });
         }
@@ -977,6 +1129,13 @@ const saysOfNames = (heading: Heading | null): string =>
     ? 'It says something of each name, and no heading says what.'
     : `It gives the ${inSentence(heading.text)} of each name.`;
 
+/** The day a heading is, and no month or quarter; null where it says something else. */
+function dayOver(heading: Heading): string | null {
+  const parts = dateParts(heading.text);
+  if (parts !== null) return parts.period === null ? heading.text : null;
+  return isOnlyDay(heading) && heading.spans !== true ? heading.period : null;
+}
+
 /** A year with the word that says it is one, where no period is read from it. */
 const NAMED_YEAR = /^(?:(?:fiscal|financial|calendar) year|vintage) ((?:19|20)\d{2})$/i;
 /** The year a heading stands for: "FY 2027", "Commitments 2027", "Vintage 2027". */
@@ -985,7 +1144,9 @@ const yearOf = ({ isYear, period, text }: Heading): string | null =>
 
 const addsUp = (over: Over): string => `it adds up the columns of the ${CALLED[over].many}`;
 const givenOnce = (over: Over): string =>
-  `it is given once for all the ${CALLED[over].many}, and nothing says whose it is`;
+  over === 'day'
+    ? 'it is of the whole row, and of none of the days'
+    : `it is given once for all the ${CALLED[over].many}, and nothing says whose it is`;
 
 /** The name a heading is, without the unit and the currency it says its amounts are in. */
 const nameOver = (heading: Heading): string =>

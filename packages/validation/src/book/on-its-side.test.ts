@@ -332,4 +332,28 @@ Mock Larch Aerospace | 300 | 4
       '3 company: company Mock Larch Aerospace A3',
     ]);
   });
+
+  it('leaves out an investment that a row of it calls planned or declined', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Data',
+        `
+Holdings at September 30, 2026 (USD)
+Company | Trial Cedar Holdings | Mock Birch Group | Demo Quarry Supplies
+Vehicle | Sample Beach Co-Invest I | Sample Beach Co-Invest I | Sample Beach Co-Invest I
+Status | Closed | Declined | Planned
+Cost | 9,000,000 | 2,000,000 | 4,000,000
+Fair value | 9,500,000 | 2,000,000 | 4,000,000
+`,
+      ),
+    );
+    expect(reading.rows.map(({ values }) => values.company)).toEqual(['Trial Cedar Holdings']);
+    expect(skippedLines(sheetOf(reading)).slice(1)).toEqual([
+      '2: Its status is "Declined".',
+      '2: Row 4, "Status", says "Planned", and what is planned or expected is not on record.',
+    ]);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'note A4: Row 4, "Status", is not read: it says which rows are planned, and those are left out.',
+    );
+  });
 });

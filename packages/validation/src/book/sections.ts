@@ -1,6 +1,6 @@
 import type { BookKind, BookParty } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
-import { isFundLike, isNumbered, isVehicleLike } from './contents.js';
+import { isFundLike, isNumbered, isSponsorsFund, isVehicleLike } from './contents.js';
 import { firstWord, headingKey, readHeading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
@@ -238,9 +238,10 @@ export function whatSectionsGive(
     if (isHowFar(name)) return null;
     if (open.has('vehicle')) {
       const kin = families[i];
-      if (isVehicleLike(name)) return 'vehicle';
-      // The funds of one manager are a family too, and a ledger must say what it is of.
+      // A ledger must say what it is of, and nothing but the fund over its lines does.
       const isOfFund = unidentified && open.has('fund') && isFundLike(name);
+      if (isVehicleLike(name) && !(isOfFund && isSponsorsFund(name))) return 'vehicle';
+      // The funds of one manager are a family too.
       const hasKin = kin !== null && families.filter((other) => other === kin).length > 1;
       if (hasKin && !isOfFund) return 'vehicle';
     }

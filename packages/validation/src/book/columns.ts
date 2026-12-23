@@ -67,6 +67,19 @@ export function isFilled(table: GridTable, column: TableColumn): boolean {
   return false;
 }
 
+/** Why some columns hold no record: none of it is an amount, but a part of something, or a result. */
+export function whyNoRecord(table: GridTable, columns: readonly TableColumn[]): string | null {
+  const cells = columns.flatMap((column) => [...cellsUnder(table, column)]);
+  const marks = cells.flatMap(({ percent, text }) => {
+    const parts = percent ? { suffix: 'percent' as const } : numberParts(text);
+    return parts === null ? [] : [parts.suffix];
+  });
+  const [mark] = marks;
+  const what = mark === 'percent' ? 'percentage' : mark === 'multiple' ? 'multiple' : null;
+  if (what === null || marks.some((other) => other !== mark)) return null;
+  return `only ${what}s stand under them. A ${what} by itself is no record, so nothing on it is read. The same table with the amounts would be read.`;
+}
+
 /* ---- How a file writes its figures and dates ---- */
 
 /** What some columns show of how figures and dates are written. */

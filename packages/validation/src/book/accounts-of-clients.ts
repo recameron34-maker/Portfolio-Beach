@@ -26,7 +26,7 @@ import { notRead } from './wide.js';
  */
 
 /** Calls and payments of our own vehicles that do not say what they were for. */
-const CALLS_OF_VEHICLES = say(
+export const CALLS_OF_VEHICLES = say(
   OTHER_LIST,
   'warning',
   'Its amounts are calls or payments of our own vehicles, with no fund and no company beside them, and not what was committed, so nothing is read. A cash flow needs the fund or the company it was with.',

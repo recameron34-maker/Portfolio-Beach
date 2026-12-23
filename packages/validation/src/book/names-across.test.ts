@@ -1,6 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
-import { drawnSheet, readSheets, rowLines, saidLines, sheetOf } from './fixtures.js';
+import { drawnSheet, readSheets, rowLines, saidLines, sheetOf, skippedLines } from './fixtures.js';
 import type { BookFileReading } from './reading.js';
 
 /*
@@ -281,6 +281,48 @@ describe('what a list of the same rows is told', () => {
     );
     expect(rowLines(reading)).toEqual([]);
     expect(said(reading)).toContain('It gives the figures of each vehicle as a whole');
+  });
+
+  it.each([
+    [
+      'Ownership at September 30, 2026',
+      '12.5% | 6.0%',
+      '8.0% | 4.0%',
+      'percentages stand',
+      'A percentage',
+    ],
+    ['Performance', '1.8x | 1.7x', '0.9x | 0.95x', 'multiples stand', 'A multiple'],
+  ])('is told that its rows are no records without an amount: %s', (title, one, two, are, by) => {
+    const reading = readSheets(
+      drawnSheet(
+        'Data',
+        `
+        ${title}
+        Company | ${I} | ${II}
+        ${CEDAR} | ${one}
+        ${BIRCH} | ${two}
+        `,
+      ),
+    );
+    expect(reading.rows).toEqual([]);
+    expect(said(reading)).toContain(
+      `It has a column for each vehicle (B "${I}" and C "${II}"), and only ${are} under them. ${by} by itself is no record, so nothing on it is read. The same table with the amounts would be read.`,
+    );
+  });
+
+  it('is not told so where one of the figures is an amount', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Data',
+        `
+        Performance
+        Company | ${I} | ${II}
+        ${CEDAR} | 1.8x | 1.7x
+        ${BIRCH} | 0.9x | 5,000,000
+        `,
+      ),
+    );
+    expect(said(reading)).toContain('nothing says what the figures under them are');
   });
 
   it('is asked what its rows are, and is read once a person has said it', () => {
@@ -653,5 +695,165 @@ describe('what is allocated to each', () => {
       ),
     );
     expect(rowLines(reading)).toEqual([]);
+  });
+});
+
+describe('rows beside names across that are not on record', () => {
+  const QUARRY = 'Demo Quarry Supplies';
+  const HARBOR = 'Example Harbor Tools';
+  const PLANNED = 'and what is planned or expected is not on record.';
+  /** A row for each word of the column beside the companies, with the figures of two vehicles. */
+  const withStatus = (heading: string, words: readonly string[]): BookFileReading =>
+    readSheets(
+      drawnSheet(
+        'Data',
+        `
+        Commitments at September 30, 2026 (USD)
+        Company | ${heading} | ${I} | ${II} | Total
+        ${words
+          .map(
+            (word, i) =>
+              `Trial Holding ${'ABCDEF'[i] ?? ''} | ${word} | 9000000 | 5000000 | 14000000`,
+          )
+          .join('\n')}
+        `,
+      ),
+    );
+  const read = (reading: BookFileReading): string[] =>
+    reading.rows.map(({ row, values }) => `${row} ${values.vehicle ?? '-'}`);
+
+  it('are left out under every name, with the reason a list gives', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Data',
+        `
+        Commitments at September 30, 2026 (USD)
+        Company | Status | ${I} | ${II} | Total
+        ${CEDAR} | Closed | 9000000 | 5000000 | 14000000
+        ${BIRCH} | Declined | 2000000 | 1000000 | 3000000
+        ${QUARRY} | Planned | 4000000 | 1000000 | 5000000
+        `,
+      ),
+    );
+    expect(records(reading, 'company', 'vehicle', 'committed')).toEqual([
+      `holding | ${CEDAR} | ${I} | 9000000.00`,
+      `holding | ${CEDAR} | ${II} | 5000000.00`,
+    ]);
+    expect(skippedLines(sheetOf(reading))).toEqual([
+      '1: It stands over the table.',
+      '4: Its status is "Declined".',
+      `5: Column B, "Status", says "Planned", ${PLANNED}`,
+    ]);
+    expect(said(reading).match(/Column B, "Status"[^\n]*/g)).toEqual([
+      'Column B, "Status", is not read: it says which rows are planned, and those are left out.',
+    ]);
+  });
+
+  it('are told by a word given once over its rows, wherever those stand on the sheet', () => {
+    const words = ['Closed', '', 'Planned', '', 'Closed', ''];
+    expect(read(withStatus('Status', words))).toEqual(
+      [I, II].flatMap((vehicle) => [3, 4, 7, 8].map((row) => `${row} ${vehicle}`)),
+    );
+    // Over the first rows it says nothing, under the last name no more than under the first.
+    expect(read(withStatus('Status', ['', '', 'Planned']))).toEqual(
+      [I, II].flatMap((vehicle) => [3, 4].map((row) => `${row} ${vehicle}`)),
+    );
+  });
+
+  it('are read once a person leaves out the column that says so', () => {
+    const drawn = drawnSheet(
+      'Data',
+      `
+      Commitments at September 30, 2026 (USD)
+      Company | Status | ${I} | ${II}
+      ${CEDAR} | Closed | 9000000 | 5000000
+      ${QUARRY} | Planned | 4000000 | 1000000
+      `,
+    );
+    const choice = { sheet: 'Data', use: true, columns: { B: null } };
+    expect(readSheets(drawn).rows).toHaveLength(2);
+    expect(readSheets(drawn, [choice]).rows).toHaveLength(4);
+  });
+
+  it('are payments that are still expected', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Data',
+        `
+        Capital calls (USD)
+        Date | Fund | Status | Sample Beach Fund of Funds IV | Sample Beach Fund of Funds V
+        2026-03-14 | Example Ridgeline Fund VI | Paid | 2000000 | 1000000
+        2026-12-18 | Example Ridgeline Fund VI | Expected | 1500000 | 500000
+        `,
+      ),
+    );
+    expect(records(reading, 'date', 'amount')).toEqual([
+      'cash_flow | 2026-03-14 | 2000000.00',
+      'cash_flow | 2026-03-14 | 1000000.00',
+    ]);
+  });
+
+  it('are the budget of a company beside its actual figures', () => {
+    const inWords = readSheets(
+      drawnSheet(
+        'Data',
+        `
+        Revenue, last twelve months (USD)
+        Quarter end | Basis | ${CEDAR} | ${BIRCH}
+        2026-06-30 | Actual | 90000000 | 40000000
+        2026-09-30 | Actual | 92000000 | 41000000
+        2026-12-31 | Budget | 95000000 | 42000000
+        `,
+      ),
+    );
+    const inLetters = readSheets(
+      drawnSheet(
+        'Data',
+        `
+        Revenue, last twelve months (USD)
+        Period | ${CEDAR} | ${BIRCH}
+        Q2 2026A | 90000000 | 40000000
+        Q3 2026A | 92000000 | 41000000
+        Q4 2026F | 95000000 | 42000000
+        `,
+      ),
+    );
+    for (const reading of [inWords, inLetters])
+      expect(records(reading, 'company', 'periodEnd', 'revenueLtm')).toEqual([
+        `quarter | ${CEDAR} | 2026-06-30 | 90000000.00`,
+        `quarter | ${CEDAR} | 2026-09-30 | 92000000.00`,
+        `quarter | ${BIRCH} | 2026-06-30 | 40000000.00`,
+        `quarter | ${BIRCH} | 2026-09-30 | 41000000.00`,
+      ]);
+    expect(skippedLines(sheetOf(inWords)).slice(-1)).toEqual([
+      `5: Column B, "Basis", says "Budget", ${PLANNED}`,
+    ]);
+    expect(skippedLines(sheetOf(inLetters)).slice(-1)).toEqual([
+      `5: Column A, "Period", says "Q4 2026F", ${PLANNED}`,
+    ]);
+  });
+
+  it('are left out where a deal is read from the total of its clients too', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Data',
+        `
+        Cost of the investments of ${I} at September 30, 2026 (USD)
+        Company | Status | ${TEACHERS} | ${MUTUAL} | Total
+        ${CEDAR} | Closed | 6000000 | 3000000 | 9000000
+        ${HARBOR} | Closed | 4000000 | 2000000 | 6000000
+        ${BIRCH} | Declined | 1000000 | 1000000 | 2000000
+        ${QUARRY} | Planned | 3000000 | 1000000 | 4000000
+        `,
+      ),
+    );
+    expect(records(reading, 'company', 'vehicle', 'cost')).toEqual([
+      `holding | ${CEDAR} | ${I} | 9000000.00`,
+      `holding | ${HARBOR} | ${I} | 6000000.00`,
+    ]);
+    expect(skippedLines(sheetOf(reading)).slice(1)).toEqual([
+      '5: Its status is "Declined".',
+      `6: Column B, "Status", says "Planned", ${PLANNED}`,
+    ]);
   });
 });

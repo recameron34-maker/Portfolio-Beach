@@ -33,6 +33,57 @@ describe('a column whose cells say what each line of a ledger is', () => {
       }
   });
 
+  it('gives the type where it stands first and has no heading, and is no list of companies', () => {
+    const flows = [
+      'Contributions | 2025-03-14 | 9000000',
+      'Contributions | 2025-07-02 | 1000000',
+      'Distributions | 2026-02-19 | 4000000',
+    ].join('\n');
+    const { names, rows, asked } = readList(`
+Trial Cedar Holdings: cash flows (USD)
+ | Date | Amount
+${flows}`);
+    expect(names).toEqual(Array(3).fill('Trial Cedar Holdings'));
+    expect(rows).toEqual([
+      '2025-03-14 flowType contribution amount 9000000.00',
+      '2025-07-02 flowType contribution amount 1000000.00',
+      '2026-02-19 flowType distribution amount 4000000.00',
+    ]);
+    expect(asked).toEqual([]);
+  });
+
+  it('leaves the lines to the fund or the company over them', () => {
+    for (const [over, another] of [
+      ['Example Ridgeline Fund VI', 'Mock Tarn Energy Fund II'],
+      ['Example Ridgeline Fund VI, L.P.', 'Trial Growth Partners III'],
+      ['Trial Cedar Holdings', 'Mock Birch Group'],
+    ] as const)
+      for (const heading of ['Type', '']) {
+        const { names, asked } = readList(`
+Cash flows since inception (USD)
+${heading} | Date | Amount
+${over}
+Contributions | 2025-03-14 | 2500000
+Distributions | 2026-02-19 | 750000
+${another}
+Contributions | 2025-03-14 | 1500000
+Distributions | 2026-02-19 | 2000000`);
+        expect(names, `${heading} under ${over}`).toEqual([over, over, another, another]);
+        expect(asked, `${heading} under ${over}`).toEqual([]);
+      }
+  });
+
+  it('asks whose payments they are where our own vehicle stands over them', () => {
+    const { names, asked } = readList(`
+Cash flows since inception (USD)
+Type | Date | Amount
+Sample Beach Co-Invest I
+Contributions | 2025-03-14 | 2500000
+Distributions | 2026-02-19 | 750000`);
+    expect(names).toEqual(Array(2).fill('Sample Beach Co-Invest I'));
+    expect(asked).toEqual(['company']);
+  });
+
   it('stays a remark where the lines say other things', () => {
     const { rows, left } = readList(
       ledger('Comment', ['First closing', 'After the refinancing', 'Sold to a strategic buyer']),

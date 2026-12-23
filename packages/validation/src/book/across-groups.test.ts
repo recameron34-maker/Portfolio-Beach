@@ -635,3 +635,61 @@ describe('a table with several columns under each name', () => {
     }
   });
 });
+
+describe('rows with several columns under each name that are not on record', () => {
+  const PLANNED = 'and what is planned or expected is not on record.';
+
+  it('are left out under every name where a column of the row says so', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Data',
+        `
+        Schedule of investments at September 30, 2026 (USD)
+         | | ${I} | | ${II} |
+        Company | Status | Cost | FMV | Cost | FMV
+        Trial Cedar Holdings | Closed | 9000000 | 9500000 | 5000000 | 5500000
+        Trial Birch Holdings | Declined | 2000000 | 2000000 | 1000000 | 1000000
+        Demo Quarry Supplies | Planned | 4000000 | 4000000 | 1000000 | 1000000
+        `,
+      ),
+    );
+    expect(records(reading, 'company', 'vehicle', 'cost', 'value')).toEqual([
+      `Trial Cedar Holdings | ${I} | 9000000.00 | 9500000.00`,
+      `Trial Cedar Holdings | ${II} | 5000000.00 | 5500000.00`,
+    ]);
+    expect(skippedLines(sheetOf(reading)).slice(2)).toEqual([
+      '5: Its status is "Declined".',
+      `6: Column B, "Status", says "Planned", ${PLANNED}`,
+    ]);
+    expect(
+      saidLines(sheetOf(reading)).filter((line) => line.includes('Column B, "Status"')),
+    ).toHaveLength(1);
+  });
+
+  it('are left out under the one name whose own column says so', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Data',
+        `
+        Commitments at September 30, 2026 (USD)
+         | ${I} | | ${II} |
+        Company | Commitment | Status | Commitment | Status
+        Trial Cedar Holdings | 9000000 | Closed | 5000000 | Closed
+        Trial Birch Holdings | 2000000 | Closed | 1000000 | Declined
+        Demo Quarry Supplies | 4000000 | Planned | 3000000 | Closed
+        `,
+      ),
+    );
+    expect(records(reading, 'company', 'vehicle', 'committed')).toEqual([
+      `Trial Cedar Holdings | ${I} | 9000000.00`,
+      `Trial Birch Holdings | ${I} | 2000000.00`,
+      `Trial Cedar Holdings | ${II} | 5000000.00`,
+      `Demo Quarry Supplies | ${II} | 3000000.00`,
+    ]);
+    // What is left out of a row that is read under another name is said too.
+    expect(skippedLines(sheetOf(reading)).slice(2)).toEqual([
+      '5: Its status is "Declined".',
+      `6: Column C, "Status", says "Planned", ${PLANNED}`,
+    ]);
+  });
+});

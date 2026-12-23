@@ -228,6 +228,33 @@ MOIC | 1.84x | 1.48x | 1.46x
     );
   });
 
+  it('know it with no return beside it where the last day alone has something for each of them', () => {
+    const lines = (last: string): string => `
+Cash flows by deal, USD | | |
+Date | Trial Cedar Holdings | Trial Oak Group | Demo Foundry Inc
+2022-04-14 | -18500000 | |
+2022-11-03 | | -12000000 |
+2023-09-18 | | | -15250000
+2024-08-22 | 3400000 | | 3050000
+${last}
+`;
+    const reading = readSheets(
+      drawnSheet('Flows', lines('2026-09-30 | 29800000 | 21450000 | 16900000')),
+    );
+    expect(reading.rows).toHaveLength(5);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'warning A7: Row 7, 2026-09-30, gives what each company is worth and is no money received: it is the last line, at the end of a quarter, and the only one with an amount above zero for all 3. So it is not read. Add those values on a sheet of their own, with the company, the date and the value.',
+    );
+    // Interest that all of them pay at each quarter end is money.
+    const interest = readSheets(
+      drawnSheet(
+        'Flows',
+        lines('2026-06-30 | 298000 | 214500 | 169000\n2026-09-30 | 298000 | 214500 | 169000'),
+      ),
+    );
+    expect(interest.rows).toHaveLength(11);
+  });
+
   it('are read to the end where nothing says that the last is a value, with a word', () => {
     const sheet = `
 Cash flows by deal, USD | |
@@ -265,11 +292,11 @@ Date | Company | Type | SBCI I | SBCI II | Total
     );
   });
 
-  it('are asked about where the sign says nothing, and read where a person says what they are', () => {
+  it('are asked about where no sign and no word says it, and read where a person does', () => {
     const sheet = `
 Date | Trial Cedar Holdings | Trial Oak Group
-2022-04-14 | -18500000 |
-2022-11-03 | | -12000000
+2022-04-14 | 18500000 |
+2022-11-03 | | 12000000
 2023-06-30 | 925000 |
 `;
     const open = readSheets(drawnSheet('Sheet1', sheet));

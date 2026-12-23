@@ -8,9 +8,11 @@ import type { Heading } from './headings.js';
 import { nameByContents } from './identity.js';
 import { bookField } from './kinds.js';
 import type { FileNames } from './names.js';
+import { withPlanned } from './planned.js';
 import { cellsHeld, whyLeftOut } from './read-table.js';
 import { recognizeTable } from './recognize-table.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
+import { columnsRead } from './rows.js';
 import { inSentence, say } from './say.js';
 import { entryOfSheet } from './sheet-entry.js';
 import { titlesOver } from './table.js';
@@ -190,7 +192,8 @@ export function readTheWhole(
         cells: new Map(own.map(({ index }) => [index, { at: { row, column: index } }])),
       });
   const whole = { ...laidOut(table, own, rows), titles: titlesOver(table) };
-  const found = nameByContents(whole, recognizeTable(whole, { ...context, given }), names);
+  const known = nameByContents(whole, recognizeTable(whole, { ...context, given }), names);
+  const found = withPlanned(whole, known, table);
   const { kind } = found;
   if (kind === null) return null;
   const useOf = ({ index }: TableColumn): ColumnUse | undefined =>
@@ -223,7 +226,7 @@ export function readTheWhole(
   return {
     recognition: {
       ...found,
-      columns: found.columns.filter(({ field }) => field !== null),
+      columns: columnsRead(found.columns),
       notes: [layout, ...said, ...notes, ...(found.notes ?? [])],
     },
     turned: {

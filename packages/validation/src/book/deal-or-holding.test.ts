@@ -91,6 +91,26 @@ Trial Larkspur Ventures III | Trial Larkspur Ventures | Sample Beach Primaries I
     expect(rowLines(reading)).toHaveLength(2);
   });
 
+  it('stays one beside a few that are not made yet, and is none among more of those', () => {
+    const list = (...stages: string[]): BookFileReading =>
+      read(
+        [
+          'Fund | Manager | Vehicle | Status | Commitment ($m)',
+          ...stages.map(
+            (stage, i) =>
+              `Example Growth Partners ${['IV', 'V', 'VI', 'VII', 'VIII'][i] ?? ''} | Example Growth Partners | Sample Beach Primaries III | ${stage} | 25.0`,
+          ),
+        ].join('\n'),
+        'List of names',
+      );
+    const register = list('Closed', 'Closed', 'Closed', 'Diligence', 'IC');
+    expect(sheetOf(register).kind).toBe('commitment');
+    expect(register.rows.map(({ row }) => row)).toEqual([2, 3, 4]);
+    const pipeline = list('Closed', 'Passed', 'Diligence', 'IC', 'Closed');
+    expect(sheetOf(pipeline).kind).toBe('deal');
+    expect(pipeline.rows).toHaveLength(5);
+  });
+
   it('stays one where what the fund has called stands beside it', () => {
     const reading = read(
       `Fund | Vehicle | Commitment ($m) | Paid in ($m) | Unfunded ($m) | Stage | As of

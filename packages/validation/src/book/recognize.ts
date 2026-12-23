@@ -37,6 +37,7 @@ import {
   idsUnder,
   kindOfSheetName,
   knownHeading,
+  namesFigure,
   readHeading,
 } from './headings.js';
 import type { HeadingMatch } from './headings.js';
@@ -80,12 +81,12 @@ import { isSecurity } from './securities.js';
 import { takeSinceTheStart } from './since-the-start.js';
 import type { GridTable, TableColumn } from './table.js';
 import { wordsOfList } from './terms.js';
-import type { TermLists } from './terms.js';
+import type { TermLists, TermWords } from './terms.js';
 import { findSale } from './sold-on.js';
 import { splitOf } from './split-by-vehicle.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
 import { takeWays, whichWay } from './two-ways.js';
-import { typeByCells } from './types-by-cells.js';
+import { typeByCells, typeOfLines } from './types-by-cells.js';
 import { isOfAValue } from './value-date.js';
 import { dateParts } from './values.js';
 import { areWhich, isOfOneByCase } from './which-figures.js';
@@ -148,6 +149,8 @@ export interface ColumnUse {
   twin?: TableColumn | null;
   /** The rows it calls planned, zero-based, with the reason of each. */
   planned?: ReadonlyMap<number, string>;
+  /** Why it is not read is said already, of the columns of the sheet it was put together from. */
+  isSaid?: true;
 }
 
 /** A question the rows of a sheet wait on, that is no field of its kind. */
@@ -674,6 +677,9 @@ class Trial {
     if (texts.size === 0 || numbers + dates > 0 || filled === 0 || areCurrencies(texts)) return [];
     // "Actual", "Budget" and "Prior year" say which figures of one investment a row gives.
     if (areWhich(texts)) return [];
+    // "Cash flow" and "Contributions" say what moved, and of nobody.
+    const areFigures = [...texts].every((text) => namesFigure(readHeading(text)));
+    if (areFigures || (kind === 'cash_flow' && this.givesTypes(column))) return [];
     const [first] = IDENTITY[kind];
     // Sectors and regions are nobody's names, and our own vehicles are no company.
     const by = byCells(this.contentsOf(column), this.context);
@@ -951,9 +957,22 @@ class Trial {
     return isApart && !isTogether ? 'apart' : over;
   }
 
+  /** The words for the types of a payment. */
+  private typesOfFlows(): TermWords {
+    return wordsOfList(this.context, bookField('cash_flow', 'flowType')?.domain ?? '');
+  }
+
+  /** Whether the cells of a column say of each line with an amount what moved. */
+  private givesTypes(column: TableColumn): boolean {
+    const amounts = this.table.columns.flatMap((one) =>
+      this.contentsOf(one).numbers > 0 ? [one.index] : [],
+    );
+    return typeOfLines(this.table, [column], amounts, this.typesOfFlows()) !== null;
+  }
+
   /** The column whose cells say what each line is, whatever stands over it. */
   private takeTypes(uses: ColumnUse[]): void {
-    const words = wordsOfList(this.context, bookField('cash_flow', 'flowType')?.domain ?? '');
+    const words = this.typesOfFlows();
     const says = typeByCells(this.table, uses, ({ column }) => this.contentsOf(column), words);
     if (says === null) return;
     for (const use of uses)
@@ -1136,11 +1155,12 @@ class Trial {
     return { kind, columns, missing, loose, score, possible, whenNamed, notes: [] };
   }
 
-  /** Whether the rows say how far each deal is, with one at least that is not closed yet. */
+  /** Whether the rows say how far each deal is, and no more of them are closed than are not. */
   isInPipeline(columns: readonly ColumnUse[]): boolean {
     const use = columns.find(({ field }) => field === 'stage');
     if (use === undefined) return false;
-    return isInPipeline(this.contentsOf(use.column).texts, this.context, use.strength === 'strong');
+    const texts = [...cellsUnder(this.table, use.column)].flatMap(({ text }) => text.trim() || []);
+    return isInPipeline(texts, this.context, use.strength === 'strong');
   }
 
   /** What the names say of a list of commitments whose heading is only "Investment": funds, or companies. */

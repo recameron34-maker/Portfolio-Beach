@@ -1,10 +1,11 @@
 import { D, dateWords } from '@pb/calc';
 import type { BookFinding, BookKind, BookParty, BookSheet } from '@pb/contracts';
 import { foldAccents, normalizeName } from '../linking.js';
-import { columnWords, isMoney } from './columns.js';
+import { cellsUnder, columnWords, isMoney } from './columns.js';
 import type { ReadColumn } from './columns.js';
 import { currencyNamed } from './currencies.js';
 import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headings.js';
+import { canBeProposed, notMadeBy, saysHowFar } from './in-pipeline.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { FlowSums, isValueNow, ledgerLineOf } from './ledger-lines.js';
@@ -255,7 +256,25 @@ const DECISION = new Set(
 );
 const UNDECIDED =
   /^(?:open|pending|tb[acd]|to be (?:decided|confirmed|discussed)|undecided|not (?:yet )?decided|(?:under|in) review|deferred|postponed|on hold|offen|ausstehend|vertagt|en attente)$/i;
-const PROPOSED: ReadonlySet<BookKind> = new Set(['holding', 'commitment', 'client_commitment']);
+/** What a row has once it is made: money that has moved, or a value. */
+const ONCE_MADE: ReadonlySet<string> = new Set(['paidIn', 'distributions', 'value']);
+/** Whether a column gives the status of each row. One that a person left out says nothing. */
+const isStatus = ({ field, column: { heading }, strength }: ColumnUse): boolean =>
+  field === null && strength !== 'given' && (STATUS.has(heading.key) || saysHowFar(heading));
+const statusIs = ({ heading }: Pick<TableColumn, 'heading'>, status: string): string =>
+  `Its ${inSentence(heading.text.replace(/^(?:our|the) /i, ''))} is "${status}".`;
+/** Whether a column that is not read says of some rows that they are left out: by a status, or as planned. */
+const saysWhichRows = (use: ColumnUse): boolean =>
+  use.field === null && (use.planned !== undefined || isStatus(use));
+/**
+ * The columns of a table that was put together from a sheet: the ones that are read, and the ones
+ * that say which rows are not. Why any other is not read is said of the sheet's own columns.
+ */
+export const columnsRead = (columns: readonly ColumnUse[]): ColumnUse[] =>
+  columns.flatMap((use) => {
+    if (use.field !== null) return [use];
+    return saysWhichRows(use) ? [{ ...use, isSaid: true }] : [];
+  });
 const NOTE =
   /^(?:[*\u2020\u2021]|\(\w{1,2}\)|\[\w{1,2}\]|(?:foot)?notes?\b|n\.b\.|nb\b|source\b|sources\b|disclaimer|confidential|unaudited|prepared\b|printed\b|page \d|as (?:of|at)\b|all (?:amounts|figures|values)\b|(?:amounts|figures|values) (?:are|in)\b|excludes?\b|excluding\b|includes?\b|including\b|see\b)/i;
 /** A line that calls itself a note, where every other line is a record. */
@@ -455,6 +474,8 @@ class Sorter {
   private readonly statuses: readonly TableColumn[];
   /** Whether a row can be something that was only proposed. */
   private readonly isProposed: boolean;
+  /** What says of each row that it is not made yet, with the column it stands in. */
+  private readonly proposals: readonly (readonly [TableColumn, (text: string) => boolean])[];
   /** The column of a ledger that says what each line is, with the words for that. */
   private readonly flowType: number | null;
   private readonly types: TermWords | null;
@@ -503,10 +524,13 @@ class Sorter {
       ({ field: { type, key } }) =>
         type === 'name' || type === 'term' || type === 'email' || NAMES_A_ROW.has(key),
     );
-    this.isProposed = PROPOSED.has(kind);
-    this.statuses = uses.flatMap(({ field, column }) =>
-      kind !== 'deal' && field === null && STATUS.has(column.heading.key) ? [column] : [],
-    );
+    this.isProposed = canBeProposed(kind);
+    this.statuses = uses.flatMap((use) => (kind !== 'deal' && isStatus(use) ? [use.column] : []));
+    this.proposals = this.statuses.flatMap((column) => {
+      const texts = new Set([...cellsUnder(table, column)].map(({ text }) => text.trim()));
+      const isOpen = notMadeBy(column.heading, texts, kind, input.context);
+      return isOpen === null ? [] : [[column, isOpen] as const];
+    });
     this.flowType = columns.find(({ field }) => field.key === 'flowType')?.index ?? null;
     this.types = kind === 'cash_flow' ? wordsOfList(input.context, 'flow_type') : null;
     this.amount =
@@ -561,7 +585,7 @@ class Sorter {
       return isRow(sort)
         ? { is: 'aside', reason: REASONS.leftOut }
         : { is: 'skip', reason: REASONS.leftOut, isRecord: this.holdsRecord(sort) };
-    const planned = sort.is === 'record' ? this.whyPlanned(row) : null;
+    const planned = sort.is === 'record' ? (this.whyPlanned(row) ?? this.whyOpen(row)) : null;
     return planned === null ? sort : { is: 'aside', reason: planned, isApart: true };
   }
 
@@ -586,8 +610,7 @@ class Sorter {
       const status = this.cell(row, index)?.text.trim() ?? '';
       const isOpen = this.isProposed && DECISION.has(heading.key) && UNDECIDED.test(status);
       if (!isOpen && !SET_ASIDE.test(status)) continue;
-      const what = inSentence(heading.text.replace(/^(?:our|the) /i, ''));
-      return { is: 'aside', reason: `Its ${what} is "${status}".` };
+      return { is: 'aside', reason: statusIs({ heading }, status) };
     }
     // One such word alone says it right under the headings, and is a name anywhere else.
     if (
@@ -641,6 +664,20 @@ class Sorter {
       text: name === null ? words : `${name} (${words})`,
       label: null,
     };
+  }
+
+  /** Why a row is a proposal: its status says so, and nothing was paid on it or is worth anything yet. */
+  private whyOpen(row: number): string | null {
+    for (const [column, isOpen] of this.proposals) {
+      const status = this.cell(row, column.index)?.text.trim() ?? '';
+      if (!isOpen(status)) continue;
+      const amounts = this.amountsOf(row);
+      const isMade = this.money.some(
+        ({ field: { key } }, i) => ONCE_MADE.has(key) && amounts[i]?.isZero() === false,
+      );
+      if (!isMade) return statusIs(column, status);
+    }
+    return null;
   }
 
   /** Why a row is planned, by a column that says so or by the words of its type; null when it is not. */

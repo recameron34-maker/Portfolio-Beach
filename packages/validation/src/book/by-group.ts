@@ -1,5 +1,5 @@
 import { D } from '@pb/calc';
-import { givenAlready, isMoney } from './columns.js';
+import { givenAlready, isMoney, whyNoRecord } from './columns.js';
 import { contentsOf } from './contents.js';
 import { knownHeading, readHeading, wordsBeside } from './headings.js';
 import type { Heading } from './headings.js';
@@ -25,17 +25,18 @@ import { notRead } from './wide.js';
 function columnsOfParties(
   table: GridTable,
   isParty: (heading: Heading) => boolean,
-): { letter: string; name: string }[] {
+): { column: TableColumn; name: string }[] {
   const contents = contentsOf(table);
-  return table.columns.flatMap(({ heading, index, letter }) => {
+  return table.columns.flatMap((column) => {
+    const { heading, index } = column;
     const { filled = 0, numbers = 0 } = contents.get(index) ?? {};
     if (heading.text === '' || numbers * 2 <= filled) return [];
     const over = heading.groups?.find((group) => isParty(readHeading(group)));
-    if (over !== undefined) return { letter, name: over };
+    if (over !== undefined) return { column, name: over };
     // A name can stand under a date, and beside one it is part of what the column is called.
     const isOwn = heading.period === null || (heading.groups ?? []).length > 0;
     if (!isOwn || !isParty(heading)) return [];
-    return { letter, name: heading.period === null ? heading.text : wordsBeside(heading) };
+    return { column, name: heading.period === null ? heading.text : wordsBeside(heading) };
   });
 }
 
@@ -49,16 +50,24 @@ export function recognizeByParty(table: GridTable, names: FileNames): Recognitio
     });
     const own = all.filter(({ name }, i) => all.findIndex((one) => one.name === name) === i);
     if (own.length < 2) continue;
-    const shown = own.slice(0, 3).map(({ letter, name }) => `${letter} "${name}"`);
+    const shown = own.slice(0, 3).map(({ column: { letter }, name }) => `${letter} "${name}"`);
     const which = own.length > 3 ? `${shown.join(', ')} and ${own.length - 3} more` : listed(shown);
     const has = own.length === all.length ? 'a column' : 'columns';
+    const none = whyNoRecord(
+      table,
+      all.map(({ column }) => column),
+    );
+    const one = party === 'vehicle' ? 'investment in a vehicle' : 'commitment of a client';
     return notRead(
       table,
       null,
       say(
         'by_party',
         'warning',
-        `It has ${has} for each ${party} (${which}), and is not read yet: this portal takes one row for each ${party === 'vehicle' ? 'investment in a vehicle' : 'commitment of a client'}. Give each ${party} its own rows, with a column that names the ${party}.`,
+        `It has ${has} for each ${party} (${which}), and ${
+          none ??
+          `is not read yet: this portal takes one row for each ${one}. Give each ${party} its own rows, with a column that names the ${party}.`
+        }`,
       ),
     );
   }

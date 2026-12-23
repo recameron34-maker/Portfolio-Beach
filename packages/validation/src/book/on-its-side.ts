@@ -7,6 +7,7 @@ import type { ReadByFigure } from './by-figure.js';
 import { headingUnder, isOverParties, knownHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { withPlanned } from './planned.js';
 import { hiddenIn } from './read-table.js';
 import { recognizeTable } from './recognize-table.js';
 import { noRecordsReason } from './recognize.js';
@@ -215,7 +216,7 @@ class Side {
     const laid = laidOut(table, this.columns(), this.rows());
     const own = this.around();
     const asked = { ...context, titles: titlesOf(own) };
-    const found = recognizeTable(laid, asked);
+    const found = withPlanned(laid, recognizeTable(laid, asked));
     const { kind } = found;
     if (kind === null || !found.use)
       return { recognition: { ...found, use: false, columns: [] }, turned: null };

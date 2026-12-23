@@ -83,6 +83,90 @@ export interface ByDay {
   isNothing: (cell: ReturnType<typeof cellOf>) => boolean;
 }
 
+/** Payments of several names on the same days. */
+export interface PaidByDay {
+  /** The day of each, in the order they stand in; null where a cell names none for certain. */
+  days: readonly (string | null)[];
+  /** What each name paid or received on each of them. */
+  series: readonly (readonly (string | null)[])[];
+  /** What is written around them. */
+  said: readonly Pick<Words, 'text' | 'from'>[];
+  /** A return is worked out beside them. */
+  hasReturn: boolean;
+  /** What stands for each day: "line", or "day" where the days stand over columns. */
+  each: 'line' | 'day';
+}
+
+/**
+ * Whether the last of some payments by day is no payment but what each of them is worth: for
+ * certain, with the end of the sentence that says so, or perhaps. Null when it is one like the others.
+ */
+export function worthAtTheEnd({
+  days,
+  series,
+  said,
+  hasReturn,
+  each,
+}: PaidByDay): { isSure: true; why: string } | { isSure: false } | null {
+  const day = days.at(-1) ?? null;
+  if (days.length < 3 || (day !== null && days.slice(0, -1).some((one) => (one ?? '') >= day)))
+    return null;
+  const names = series.map((amounts) => ({ last: amounts.at(-1), before: amounts.slice(0, -1) }));
+  const isAbove = (amount?: string | null): boolean =>
+    typeof amount === 'string' && D(amount).gt(0);
+  const isBelow = (amount?: string | null): boolean =>
+    typeof amount === 'string' && D(amount).isNegative();
+  if (names.some(({ last }) => isBelow(last))) return null;
+  const from = said.find(({ text }) => LAST_IS_VALUE.test(text))?.from;
+  if (from !== undefined) return { isSure: true, why: `is no money received, as ${from} says` };
+  const paid = names.filter(({ before }) => before.some(isBelow));
+  const worth = paid.filter(({ last }) => isAbove(last));
+  if (worth.length === 0 || day === null || !isQuarterEnd(day)) return null;
+  const isOne = paid.length === 1;
+  // What was sold in full is worth nothing today, and has its money back.
+  const isKnown = paid.every(({ last, before }) => isAbove(last) || before.some(isAbove));
+  if (hasReturn && isKnown) {
+    const forAll =
+      worth.length < paid.length ? ' for all that are still held' : isOne ? '' : ' for them all';
+    return {
+      isSure: true,
+      why: `is no money received: it is the last ${each}, at the end of a quarter, above zero${forAll}, and a return is worked out from it`,
+    };
+  }
+  if (isOne || worth.length < paid.length) return null;
+  // No day has every investment of a book pay at once, unless they do so again and again.
+  const isAlone = !days.slice(0, -1).some((_, i) => paid.every(({ before }) => isAbove(before[i])));
+  return worth.length > 2 && isAlone
+    ? {
+        isSure: true,
+        why: `is no money received: it is the last ${each}, at the end of a quarter, and the only one with an amount above zero for all ${worth.length}`,
+      }
+    : { isSure: false };
+}
+
+/** What to say of such amounts, which are left out. `what` is where they stand, and `of` what they are of. */
+export const sayWorth = (what: string, of: string, but: string, cell: string): BookFinding =>
+  say(
+    'value_at_end',
+    'warning',
+    `${what}, gives what each ${of} is worth and ${but}${but.includes(':') ? '. So it is not read' : ', so it is not read'}. Add those values on a sheet of their own, with the ${of}, the date and the value.`,
+    null,
+    cell,
+  );
+/** The same where they could be money received after all. */
+export const askWorth = (
+  what: string,
+  of: string,
+  { each, place, cell }: { each: PaidByDay['each']; place: 'row' | 'column'; cell: string },
+): BookFinding =>
+  say(
+    'value_at_end',
+    'warning',
+    `${what}, is the last ${each}, at the end of a quarter, and has an amount above zero for every ${of}. If those are values and no money received, leave the ${place} out.`,
+    null,
+    cell,
+  );
+
 class DaySorter {
   private readonly rows = new Map<number, Row>();
   private readonly findings: BookFinding[] = [];
@@ -116,16 +200,8 @@ class DaySorter {
   /** What is lost with a line of values under payments, and how to have it read. */
   private sayWorth(row: number, what: string, but: string): void {
     const { over, table, days } = this.input;
-    const start = `Row ${row + 1}, ${what}, gives what each ${over} is worth and ${but}`;
-    const so = but.includes(':') ? '. So it is not read' : ', so it is not read';
     this.findings.push(
-      say(
-        'value_at_end',
-        'warning',
-        `${start}${so}. Add those values on a sheet of their own, with the ${over}, the date and the value.`,
-        null,
-        cellAt(table, row, days.index),
-      ),
+      sayWorth(`Row ${row + 1}, ${what}`, over, but, cellAt(table, row, days.index)),
     );
   }
 
@@ -153,50 +229,25 @@ class DaySorter {
     const { named, over, words, table, days } = this.input;
     const records = [...this.rows].flatMap(([row, { is }]) => (is === 'record' ? [row] : []));
     const last = records.at(-1);
-    if (last === undefined || records.length < 3) return;
-    const before = records.slice(0, -1);
-    const day = dayOf(this.text(last));
-    if (day !== null && before.some((row) => (dayOf(this.text(row)) ?? '') >= day)) return;
-    const isAbove = (row: number, one: Named): boolean => {
-      const amount = this.amount(row, one);
-      return amount !== null && D(amount).gt(0);
-    };
-    const isBelow = (row: number, one: Named): boolean => {
-      const amount = this.amount(row, one);
-      return amount !== null && D(amount).isNegative();
-    };
-    if (named.some((one) => isBelow(last, one))) return;
-    const paid = named.filter((one) => before.some((row) => isBelow(row, one)));
-    const worth = paid.filter((one) => isAbove(last, one));
-    const isLeft = (reason: string): void => {
-      this.sayWorth(last, day ?? `"${this.text(last)}"`, reason);
+    if (last === undefined) return;
+    const worth = worthAtTheEnd({
+      days: records.map((row) => dayOf(this.text(row))),
+      series: named.map((one) => records.map((row) => this.amount(row, one))),
+      said: [...words, ...this.notes()],
+      hasReturn: this.worksOutReturn(),
+      each: 'line',
+    });
+    if (worth === null) return;
+    const day = dayOf(this.text(last)) ?? `"${this.text(last)}"`;
+    if (worth.isSure) {
+      this.sayWorth(last, day, worth.why);
       this.rows.set(last, { is: 'left', reason: REASONS.valueAtDate });
-    };
-    const said = [...words, ...this.notes()].find(({ text }) => LAST_IS_VALUE.test(text));
-    if (said !== undefined) {
-      isLeft(`is no money received, as ${said.from} says`);
       return;
     }
-    if (worth.length < 2 || day === null || !isQuarterEnd(day)) return;
-    // What was sold in full is worth nothing today, and has its money back.
-    const isDone = (one: Named): boolean => before.some((row) => isAbove(row, one));
-    if (this.worksOutReturn() && paid.every((one) => worth.includes(one) || isDone(one))) {
-      const forAll = worth.length === paid.length ? 'them all' : 'all that are still held';
-      isLeft(
-        `is no money received: it is the last line, at the end of a quarter, above zero for ${forAll}, and a return is worked out from it`,
-      );
-      return;
-    }
-    if (worth.length === paid.length)
-      this.findings.push(
-        say(
-          'value_at_end',
-          'warning',
-          `Row ${last + 1}, ${day}, is the last line, at the end of a quarter, and has an amount above zero for every ${over}. If those are values and no money received, leave the row out.`,
-          null,
-          cellAt(table, last, days.index),
-        ),
-      );
+    const cell = cellAt(table, last, days.index);
+    this.findings.push(
+      askWorth(`Row ${last + 1}, ${day}`, over, { each: 'line', place: 'row', cell }),
+    );
   }
 
   run(): Sorted {

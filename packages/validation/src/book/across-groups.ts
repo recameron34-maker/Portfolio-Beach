@@ -23,12 +23,13 @@ import type { BookField } from './kinds.js';
 import { amountIn } from './ledger-form.js';
 import type { FileNames } from './names.js';
 import { valueAtTheEnd } from './no-payment.js';
+import { withPlanned } from './planned.js';
 import { cellsHeld, columnOf, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
 import { noRecordsReason } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
-import { REASONS, rowText } from './rows.js';
+import { columnsRead, REASONS, rowText } from './rows.js';
 import { counted, listed, say, spans } from './say.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
 import { titlesOver } from './table.js';
@@ -369,7 +370,8 @@ class AcrossGroups {
     const laid = this.lay(put);
     const together = { ...laidOut(table, put.all, laid), titles: titlesOver(table) };
     const asked = { ...context, titles: titlesOf(table), given: this.givenTogether(put) };
-    const found = nameByContents(together, recognizeTable(together, asked), file);
+    const known = nameByContents(together, recognizeTable(together, asked), file);
+    const found = withPlanned(together, known, table);
     const { kind, use, finding } = found;
     this.made = { put, laid, together, found };
     if (!use && SAID_OF_ITS_ROWS.has(finding?.code ?? '')) this.told = this.made;
@@ -654,7 +656,7 @@ class AcrossGroups {
     return {
       recognition: {
         ...found,
-        columns: found.columns.filter((use) => use.field !== null).map(sureOf),
+        columns: columnsRead(found.columns).map(sureOf),
         notes: [
           this.layout(read),
           ...sayInTheCorner(this.corner),
