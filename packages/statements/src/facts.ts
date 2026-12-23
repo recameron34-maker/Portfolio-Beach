@@ -1,7 +1,7 @@
 import { D, ZERO, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
-import { dayBefore, isMonthEnd, periodIn } from './dates.js';
+import { datesIn, dayBefore, isMonthEnd, periodIn, withoutDates } from './dates.js';
 import {
   feesNamed,
   feesOf,
@@ -26,6 +26,7 @@ import type { MoneyNote } from './scale.js';
 import type { Figure, Row, Section, Table } from './tables.js';
 import { canBe } from './vocabulary.js';
 import type { Concept, Name } from './vocabulary.js';
+import { plainWords } from './words.js';
 
 /*
  * Each figure of a paper with all that is known about it. A label may say when ("Contributions to
@@ -146,11 +147,13 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
     const timed = table.headings.filter((heading) => kindsOf(heading).includes('time')).length > 1;
     // "Budget comparison" over "Actual | Budget | Variance": its columns say it of themselves.
     const told = table.headings.some(({ basis, text }) => basis !== null || saysActual(text));
+    const ends = endsOf(table);
     return table.rows
       .map((row) => rowInYear(row, clock))
       .flatMap((row, place) =>
         row.figures.flatMap((figure): Fact[] => {
-          const named = nameOf(row, figure, across.size > 1) ?? byKind(row, unnamed);
+          const named =
+            nameOf(row, figure, across.size > 1) ?? ends(row, figure) ?? byKind(row, unnamed);
           if (named === null || (timed && isSilent(figure.heading))) return [];
           const { name, under, part, account, across: beside } = named;
           const { amount, column } = figure;
@@ -299,6 +302,59 @@ function nameOf(row: Row, { heading, amount }: Figure, across: boolean): Named |
       account: section.account,
     };
   return null;
+}
+
+/** Words that name the balances at the two ends of an account, where its movements stand beside them. */
+const ENDS: ReadonlySet<string> = new Set(
+  [
+    'opening',
+    'beginning',
+    'starting',
+    'brought forward',
+    'b/f',
+    'closing',
+    'ending',
+    'carried forward',
+    'c/f',
+  ].map((words) => plainWords(words).join(' ')),
+);
+const isEnd = (text: string): boolean =>
+  ENDS.has(plainWords(withoutDates(text, datesIn(text, null))).join(' '));
+/** "Investor: Sample Beach Co-Invest I, L.P." over "Beginning": a field of the paper says nothing of the column. */
+function isEndUnderField(text: string): boolean {
+  const words = text.split(' ');
+  return [1, 2].some(
+    (count) =>
+      isEnd(words.slice(-count).join(' ')) && /: ?\S/.test(words.slice(0, -count).join(' ')),
+  );
+}
+const BALANCE: Name = { concept: 'balance', loss: false, bare: true };
+const MOVES: ReadonlySet<Concept> = new Set<Concept>(['contributions', 'distributions', 'gain']);
+
+/** What else opens and closes with contributions between: a commitment, the cost, the units held. */
+const OF_ANOTHER =
+  /\b(?:commit\w*|unfunded|uncalled|undrawn|remaining|(?:re)?call\w*|cost|basis|units|shares|loans?|debt|carry|carried interest|fees?|expenses?|tax|invest(?:ed|ments?))\b/i;
+
+/** Whether some names are of an account: its movements, and no other thing that opens and closes with them. */
+function areOfAccount(named: readonly Pick<Label, 'name' | 'when'>[]): boolean {
+  const others = named.some(
+    ({ name, when }) =>
+      (when === 'opening' || when === 'closing') && name !== null && name.concept !== 'balance',
+  );
+  return !others && named.some(({ name }) => name !== null && MOVES.has(name.concept));
+}
+
+/** "Opening | Contributions | Distributions | Closing", down the page or across it: the balances the lines lead between. */
+function endsOf({ headings, rows }: Table): (row: Row, figure: Figure) => Named | null {
+  const down = areOfAccount(rows.map(({ label }) => label));
+  const over = areOfAccount(headings);
+  return ({ label, section: { account, texts } }, { heading }) => {
+    const { name, text } = heading;
+    const across = over && name === null && (isEnd(text) || isEndUnderField(text));
+    const own = down && label.name === null && isEnd(label.text);
+    if ((!across && !own) || OF_ANOTHER.test([...texts, text].join(' '))) return null;
+    return { name: BALANCE, under: null, across, part: false, account };
+  };
 }
 
 /** A row without a name, where the kind of paper says what such a row is. */

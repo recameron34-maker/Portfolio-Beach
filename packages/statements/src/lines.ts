@@ -273,7 +273,18 @@ function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReade
   const [first, second] = pieces;
   if (first?.amount?.strong === false && second?.amount === null && /^\d{1,2}$/.test(first.text))
     pieces.shift();
+  if (first !== undefined && isNamedByYear(pieces)) first.amount = null;
   return { pieces, signs };
+}
+
+/** "2025 | 12,900,000 | 2,900,000": the year names its row. An amount of its size has a comma, as the others have. */
+function isNamedByYear([first, ...others]: readonly Bare[]): boolean {
+  return (
+    first !== undefined &&
+    isYear(first.text) &&
+    others.every(({ amount, text }) => amount !== null && !isYear(text)) &&
+    others.some(({ amount }) => amount?.strong === true)
+  );
 }
 
 /**

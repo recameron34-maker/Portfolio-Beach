@@ -66,6 +66,21 @@ describe('datedLabels', () => {
     ]);
   });
 
+  it('takes the rows of a table under "Period" for no time of the paper, unless there is one', async () => {
+    const rows = [
+      ['Q1 2026', '16,150,000', '17,250,000'],
+      ['Q2 2026', '17,250,000', '18,400,000'],
+      ['Q3 2026', '18,400,000', '19,750,000'],
+    ];
+    const draw = (count: number): Promise<string[]> =>
+      dates((p) => {
+        p.row('Period', 'Opening', 'Closing');
+        for (const row of rows.slice(-count)) p.row(...row);
+      });
+    expect(await draw(3)).toEqual([]);
+    expect(await draw(1)).toEqual(['period_end 2026-07-01 to 2026-09-30: Q3 2026']);
+  });
+
   it('leaves a date alone when its label is not known, or is of something else', async () => {
     const read = await dates((p) => {
       p.text('Investment Period End Date: June 30, 2029');

@@ -294,13 +294,31 @@ function labelBefore(
   const beside = line.pieces.filter(
     (other) => other !== piece && isDate(other) && [over, undefined].includes(labelOf(other)),
   );
-  return { at: above.at, text: over.text, from: over.from, beside };
+  const listed = timesUnder(lines, index, piece);
+  return { at: above.at, text: over.text, from: over.from, beside: [...beside, ...listed] };
+}
+
+/** "Q2 2026" and "Q3 2026" under the "Q1 2026" that names a row of figures. */
+function timesUnder(lines: readonly ReadLine[], index: number, time: Piece): Piece[] {
+  const out: Piece[] = [];
+  const page = lines[index]?.line.page;
+  for (const { line, figures, pieces } of lines.slice(index)) {
+    const own = pieces.find(
+      (piece) => overlaps(piece, time) && datesIn(piece.text, null).length > 0,
+    );
+    if (own === undefined || !figures || line.page !== page) break;
+    if (own !== time) out.push(own);
+  }
+  return out;
 }
 
 /** Words that ask for a time. "Valuation" before several dates is the name of their table. */
 const ASKS = /\b(?:ended|ending|end|as (?:of|at)|start|date|period|quarter)\b/i;
 
-/** "Quarter ended | June 30, 2026 | March 31, 2026": the paper's own time is the latest of them. */
+/**
+ * "Quarter ended | June 30, 2026 | March 31, 2026": the paper's own time is the latest of them. So
+ * it is of the times down a column under "Period", where the last has another one over it.
+ */
 function isOwnTime(piece: Piece, { text, beside }: Label, order: DayOrder | null): boolean {
   if (beside.length === 0) return true;
   const end = ({ text }: Piece): string => periodIn(text, order)?.end ?? '';

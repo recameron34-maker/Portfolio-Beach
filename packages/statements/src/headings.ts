@@ -1,7 +1,7 @@
 import type { IsoDate } from '@pb/calc';
-import { datesIn, isMonthName, withoutDates } from './dates.js';
+import { datesIn, isMonthName, periodIn, withoutDates } from './dates.js';
 import type { LabelReader } from './lines.js';
-import { readPhrase } from './labels.js';
+import { YEAR_IN, readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
 import { moneyNote, withoutNote } from './scale.js';
 import type { MoneyNote } from './scale.js';
@@ -272,8 +272,6 @@ function basisIn(text: string): { rest: string; basis: Basis | null } {
   return { rest: rest.replace(ACTUAL, ' ').replace(/\s+/g, ' ').trim(), basis };
 }
 
-const YEAR_IN = /(?<![\d.,/-])(?:19|20)\d{2}(?![\d.,/-])/;
-
 /**
  * What a title or the words over a group of rows say their figures are of, where they say nothing
  * else: "2026 Budget", "Actual". "Change in partners' capital" is the name of what stands there.
@@ -375,6 +373,9 @@ function readWords(text: string, label: LabelReader): Heading {
   if (YEAR.test(text.trim())) return { ...NO_HEADING, text, year: Number(text) };
   const open = OPEN_DATES.flatMap((date) => date.exec(text)?.[0] ?? [])[0] ?? null;
   const read = label(open === null ? text : text.slice(0, -open.length));
+  // "2025 Q3": its year stands in front of it.
+  const time =
+    open === null || read.year === null ? null : periodIn(`${open} ${String(read.year)}`, null);
   // "Partners' capital" names a figure, and the partners in it do not say whose column it is;
   // "Your share" over a column says whose, and names no figure.
   const whose = scopeOf(text);
@@ -387,9 +388,9 @@ function readWords(text: string, label: LabelReader): Heading {
     when: summed && read.when === 'to_date' && !SINCE.test(text) ? null : read.when,
     call: read.call,
     prior: read.prior,
-    asOf: read.asOf,
-    start: read.start,
-    open,
+    asOf: time?.end ?? read.asOf,
+    start: time?.start ?? read.start,
+    open: time === null ? open : null,
     scope: name === null ? whose : read.scope,
     owner: whose === 'ours' ? ownerIn(text) : null,
     name,
