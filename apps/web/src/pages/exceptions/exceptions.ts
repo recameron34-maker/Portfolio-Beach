@@ -1,8 +1,10 @@
+import { daysBetween } from '@pb/calc';
 import type { DataException, DataExceptionState } from '@pb/contracts';
 import { ROUTES } from '@pb/contracts';
 import { exceptionMachine } from '@pb/workflows';
 import type { ExceptionCommand, ExceptionState } from '@pb/workflows';
 import type { Tone } from '../../components/ui.js';
+import { dayOf, zoneOfPerson } from '../../lib/day.js';
 import { labelOf } from '../../lib/format.js';
 import { commandLabel, commandOptions, humanizeState, rolesLabel } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
@@ -125,11 +127,12 @@ export function positionText(x: Pick<DataException, 'context'>): string | null {
   return [investmentNumber, companyName].filter((t) => t !== null).join(' ');
 }
 
-const DAY_MS = 86_400_000;
-
-/** "today", "1 day" or "12 days": how long the exception has been open, whole days by the calendar. */
-export function ageLabel(createdAt: string, now: Date): string {
-  const days = Math.max(0, Math.floor((now.getTime() - Date.parse(createdAt)) / DAY_MS));
+/**
+ * "today", "1 day" or "12 days": how long the exception has been open, whole days by the calendar
+ * of where the reader is, as its own page dates it (decision 0041, D47).
+ */
+export function ageLabel(createdAt: string, now: Date, zone = zoneOfPerson()): string {
+  const days = Math.max(0, daysBetween(dayOf(createdAt, zone), dayOf(now.toISOString(), zone)));
   if (days === 0) return 'today';
   return days === 1 ? '1 day' : `${days} days`;
 }

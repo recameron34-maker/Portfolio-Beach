@@ -3192,3 +3192,25 @@ The second reviews of the parts that were live ended while the sales part was be
 **Verified.** The other reader held the clock against the database at 5.3 million moments in 25 zones, the hold at 17,520 moments in five zones, and one saved book opened and written under five zones: the same bytes. One made-up book was opened in a real browser in UTC, Honolulu and Chicago, 69 pages each: the pages differ in the days and times of moments and in nothing else. On the tree with the schedule in it: the database's tests (4,960), the engine's (149), those of the packages (4,751), of the API (2,137) and of the pages (4,233), lint, format and classification; the private portal and the demo built and walked in Chromium (76 forms opened and left again; 324 checks of the demo); both saved books of the live version opened at migration 0098, every list answers.
 
 **Left open.** With a server, two people in different zones can read two days for one moment, each their own. The queue of exceptions counts full 24 hours. A page says the end of a hold as a day in UTC.
+
+
+### Session 72 (2026-12-23): issue 86, two releases merged and not published; branches are not built any more
+
+**What happened.** The team schedule (pull request 114, 12:57 UTC) and the day of the firm (pull request 133, 13:05 UTC) were merged with every gate green on the merged head and the merged tree equal to the tested one. The website did not follow: since 11:47 UTC the host skips every build, `main` too. What is live is still pull request 130 of 09:46 UTC, and it works.
+
+**Why.** The free plan of the host has 3,000 build minutes a month, and seven in eight of the minutes GitHub knows of went to branches, which never publish anything. The numbers and the sources are in decision 0015, amendment of this day. The dashboard, which only the owner sees, has the last word.
+
+**What changed.** `scripts/branch-build.mjs` ends the host's build of any branch but `main` within a second, before anything is installed. Tests first (6); proven with pnpm itself: with a branch named the install stops with exit 1, with `main` it goes through. Whoever releases looks at the check "Workers Builds" of the merge commit: one that failed in the second it started was skipped.
+
+**For the owner.** Either the host's paid plan (from 5 US dollars a month) and "Retry build" on the newest build of `main`, or wait for the day the free minutes are filled again. Either way "Enable Preview Builds" can go off.
+
+
+### Session 73 (2026-12-23): issue 86, three small faults of the pages
+
+**What changed for a person.**
+
+- The list of exceptions counts days by the calendar of where the reader is, as an exception's own page does. One opened at ten in the evening said "today" until ten the next evening.
+- Rows pasted into the team schedule are not said to be added before the schedule was looked at. While it is being read the panel says so. It said "Will be added" of a row that was there already, for as long as the answer took.
+- Every chart's "Show table" button says which chart it is of to someone who uses a screen reader. Performance has five of them, and they all had the same name. The button's words change with what is shown, so it no longer says "pressed" as well: with both, a reader heard "Show chart, pressed" while the table was up.
+
+**Verified.** Each has a test that failed first. The tests of the schedule, of the exceptions, of the charts and of the pages with charts (371) pass, with types, lint, format, style and employer-data checks.
