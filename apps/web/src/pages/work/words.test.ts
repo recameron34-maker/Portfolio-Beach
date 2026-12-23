@@ -30,6 +30,29 @@ describe('the words of a line', () => {
       'Capital call of $2.5M',
       'No payment on record',
     ],
+    [
+      workLine({
+        kind: 'notice',
+        step: 'review_notice',
+        facts: { code: 'notice_type.capital_call', amount: '2500000.00', count: 2 },
+      }),
+      'Capital call of $2.5M',
+      '2 things stand out',
+    ],
+    [
+      workLine({
+        kind: 'notice',
+        step: 'review_notice',
+        facts: {
+          code: 'notice_type.capital_call',
+          amount: '2500000.00',
+          payment: 'to_confirm',
+          count: 1,
+        },
+      }),
+      'Capital call of $2.5M',
+      '1 thing stands out. Payment to confirm',
+    ],
     [workLine(), 'Valuation for Jun 30, 2025, version 1', 'Fair value $31.5M'],
     [
       workLine({

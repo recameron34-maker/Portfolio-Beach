@@ -130,6 +130,7 @@ async function notices(at: At): Promise<(Found | null)[]> {
             keyOf('core.commitment', row.commitmentId) ??
             key('core.vehicle', row.vehicleId),
           payment: noticePayment(row, page),
+          standsOut: page.toCheck.find(({ id }) => id === row.id)?.count ?? 0,
         },
         DESK,
       ),

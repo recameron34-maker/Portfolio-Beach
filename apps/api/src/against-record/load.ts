@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
-import type { CheckedStatement } from '@pb/contracts';
+import type { CapitalNoticeState, CheckedStatement } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { compareText } from '../common/order.js';
@@ -28,6 +28,13 @@ export interface LoadedAccount extends HeldAccount {
     'investmentId' | 'commitmentId' | 'number' | 'name' | 'vehicleName' | 'clientName'
   >;
   statements: readonly StatementRow[];
+  notices: readonly LoadedNotice[];
+}
+/** A notice of an account with what tells it from another, and where it stands. */
+export interface LoadedNotice extends NoticeDue {
+  id: string;
+  issueDate: string;
+  state: CapitalNoticeState;
 }
 
 /** Every account on record by a date, or those of a set of ids, by vehicle and name. */
@@ -126,8 +133,8 @@ async function loadNotices(
   tx: Tx,
   positions: readonly string[],
   commitments: readonly { id: string; positionId: string | null }[],
-): Promise<Map<string, NoticeDue[]>> {
-  const out = new Map<string, NoticeDue[]>();
+): Promise<Map<string, LoadedNotice[]>> {
+  const out = new Map<string, LoadedNotice[]>();
   const n = schema.capitalNotice;
   const keyed = [
     ...(positions.length === 0 ? [] : [inArray(n.investmentId, [...positions])]),
@@ -144,9 +151,12 @@ async function loadNotices(
   const ownerOf = new Map(commitments.map(({ id, positionId }) => [id, positionId ?? id]));
   const rows = await tx
     .select({
+      id: n.id,
+      state: n.state,
       investmentId: n.investmentId,
       commitmentId: n.commitmentId,
       noticeType: n.noticeType,
+      issueDate: n.issueDate,
       dueDate: n.dueDate,
       amount: n.amount,
     })

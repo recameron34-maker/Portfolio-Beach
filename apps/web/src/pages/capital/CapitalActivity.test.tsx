@@ -116,6 +116,18 @@ describe('capital activity board', () => {
     for (const words of said) expect(words).toHaveClass('pb-meta');
   });
 
+  it('says under where a notice stands that something stands out about it, in both lists', async () => {
+    const page = noticePageFixture();
+    const toCheck = [{ id: NOTICE_ID.extracted, count: 2 }];
+    mockApi({ [NOTICES]: ok({ ...page, toCheck }) });
+    renderWithQuery(<CapitalActivityPage />);
+    for (const name of ['Capital notices', 'Notices in flight or due soon']) {
+      const table = await screen.findByRole('table', { name });
+      const words = within(table).getByText('2 things stand out');
+      expect(words.closest('td')).toHaveTextContent('Extracted2 things stand out');
+    }
+  });
+
   it('filters the one unfiltered list in the browser', { timeout: 15_000 }, async () => {
     mockApi({ [NOTICES]: ok(noticePageFixture()) });
     renderWithQuery(<CapitalActivityPage />);

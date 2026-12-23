@@ -114,6 +114,12 @@ export function limitsInWords(definitions: Readonly<Record<string, unknown>>): L
       (days) => `From ${plural(days, 'day')} before its due date`,
     ),
     ...limit(
+      'A notice beside those of your other accounts',
+      [notices.sameCallDays, notices.noticeShareTolerance],
+      (days, apart) =>
+        `Held against the notices of the same fund due within ${plural(days, 'day')} of it. Two shares of a commitment are the same up to ${share(apart).replace(/%$/, ' points')} apart`,
+    ),
+    ...limit(
       'A notice paid',
       [notices.settlementDaysAfterDue, notices.settlementClearDays],
       (after, clear) =>

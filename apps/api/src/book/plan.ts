@@ -9,6 +9,7 @@ import type {
   UnderwritingRevenueBounds,
 } from '@pb/contracts';
 import { BOOK_KIND_ORDER, bookFieldsOf } from '@pb/validation';
+import type { NoticeCheckSettings, SettlementRule } from '@pb/workflows';
 import type { CheckTolerances } from '../against-record/lines.js';
 import { fmtDate } from '../common/dates.js';
 import { fmtPct, fmtShare } from '../common/format.js';
@@ -97,6 +98,10 @@ export interface PlanInput {
   figureHolders: ReadonlyMap<string, string>;
   /** How far apart the balances of a statement may be and still add up. */
   tie: CheckTolerances;
+  /** Which payment on record answers a capital notice. */
+  settlement: SettlementRule;
+  /** From where on a notice stands out beside what is on record of our accounts in its fund. */
+  noticeChecks: NoticeCheckSettings;
   /** From where on the figures of a company cannot be in one unit. */
   sanity: SanityLimits;
   /** From where on a fund's fee, its share of the profit or its preferred return is asked about. */

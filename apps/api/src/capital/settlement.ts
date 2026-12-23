@@ -320,7 +320,10 @@ export async function followChange(
 
 type Taken = Omit<SystemStep, 'place'>;
 
-/** Each notice from the state it was read in to the next; one that moved meanwhile stops them all. */
+/**
+ * Each notice from the state it was read in to the next; one that moved meanwhile stops them all.
+ * One that is opened again is reviewed anew, so what was said of its review goes with it.
+ */
 async function moveNotices(
   tx: Tx,
   moves: readonly { id: string; before: string; after: string }[],
@@ -329,7 +332,10 @@ async function moveNotices(
     tx,
     (list) => sql`
       update mon.capital_notice n
-         set state = x.after::mon.capital_notice_state, funded_by = null
+         set state = x.after::mon.capital_notice_state, funded_by = null,
+             reviewed_by = case when n.state = 'Reconciled' then null else n.reviewed_by end,
+             reviewed_at = case when n.state = 'Reconciled' then null else n.reviewed_at end,
+             review_reason = case when n.state = 'Reconciled' then null else n.review_reason end
         from jsonb_to_recordset(${list}) as x(id uuid, before text, after text)
        where n.id = x.id and n.state::text = x.before
       returning n.id`,

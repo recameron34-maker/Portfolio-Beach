@@ -255,6 +255,15 @@ const noticeIsRead: Check = (ctx) =>
     : 'the notice document must be indexed first';
 
 /**
+ * What the checks find about a notice is no refusal: an account may have joined the fund later, or
+ * pay no fee. Whoever lets it through says why it is right (controls-notice.ts, decision 0041, D41).
+ */
+const standsOutIsAnswered: Check = (ctx) =>
+  ctx.record.standsOut === false || requireReason(ctx) === null
+    ? null
+    : 'something about this notice stands out: a reason is required that says why it is right';
+
+/**
  * The payment left through somebody else's bank or administrator, and the record of it is what says
  * so (decision 0041, D14; which cash flow answers a notice is controls-settlement.ts). It is asked
  * before the ticket is approved: from there on our own release is under way, and settling a notice
@@ -313,10 +322,13 @@ export const capitalNoticeMachine: Machine<CapitalNoticeState, CapitalNoticeComm
       to: 'Reviewed',
       command: 'review',
       roles: ['operations'],
-      precondition: flag(
-        'bankFieldsExtracted',
-        false,
-        'bank fields are never taken from extraction (SEC-12.1)',
+      precondition: all(
+        flag(
+          'bankFieldsExtracted',
+          false,
+          'bank fields are never taken from extraction (SEC-12.1)',
+        ),
+        standsOutIsAnswered,
       ),
     },
     { from: 'Reviewed', to: 'TicketDrafted', command: 'draftTicket', roles: ['operations'] },

@@ -42,7 +42,7 @@ import type {
   ValuationPage,
   ValuationRow,
 } from '@pb/contracts';
-import { latestQuarterMarks } from '@pb/workflows';
+import { isToReview, latestQuarterMarks } from '@pb/workflows';
 import type { z } from 'zod';
 import type { Recordings } from './fixtures.js';
 import { byText } from './routes/common.js';
@@ -243,7 +243,11 @@ export function overlayCapitalNoticePage(
   const otherAmounts = shown.filter(
     (id) => !toConfirm.includes(id) && (beside(id)?.otherAmounts.length ?? 0) > 0,
   );
-  return { ...page, items, attention, toConfirm, otherAmounts };
+  const toReview = new Set(
+    [...items, ...attention].filter(({ state }) => isToReview(state)).map(({ id }) => id),
+  );
+  const toCheck = page.toCheck.filter(({ id }) => toReview.has(id));
+  return { ...page, items, attention, toConfirm, otherAmounts, toCheck };
 }
 
 /**

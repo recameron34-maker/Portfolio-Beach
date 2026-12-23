@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { D } from '@pb/calc';
 import type { StatedTotals, TypedCashFlow } from '@pb/calc';
-import { NOTICE_CHECK_RULES, isToBePaid, noticeChecks, whatStandsOut } from './controls-notice.js';
+import {
+  NOTICE_CHECK_RULES,
+  isToBePaid,
+  isToReview,
+  noticeChecks,
+  whatStandsOut,
+} from './controls-notice.js';
 import type {
   NoticeAccount,
   NoticeCheck,
@@ -171,7 +177,8 @@ describe('the share of the commitment', () => {
       rule: 'same_share',
       answer: 'fits',
       share: '0.1',
-      beside: [{ name: 'Sample Beach II', share: '0.1', dueDate: DUE }],
+      alike: ['Sample Beach II'],
+      apart: [],
       even: null,
     });
   });
@@ -180,20 +187,39 @@ describe('the share of the commitment', () => {
     expect(check(toCheck({ others: [other('800000.00')] }), 'same_share')).toMatchObject({
       answer: 'stands_out',
       share: '0.1',
-      beside: [{ name: 'Sample Beach II', share: '0.08' }],
-      even: '2000000.00',
+      alike: [],
+      apart: [{ name: 'Sample Beach II', share: '0.08', dueDate: DUE }],
+      even: { amount: '2000000.00' },
     });
   });
 
-  it('names those alone that differ', () => {
-    const third = {
-      ...other('300000.00'),
-      name: 'Sample Beach III',
-      committed: '3000000.00',
-    };
-    expect(check(toCheck({ others: [third, other('900000.00')] }), 'same_share')).toMatchObject({
-      answer: 'stands_out',
-      beside: [{ name: 'Sample Beach II', share: '0.09' }],
+  it('is the odd one out that stands out, and not those that were asked for the same', () => {
+    const named = (name: string, amount: string): NoticeAccount => ({ ...other(amount), name });
+    const [two, three] = [named('Beach II', '900000.00'), named('Beach III', '1000000.00')];
+    // Two of the three were asked for 10%: the notice of the third is the one to look at.
+    expect(check(toCheck({ others: [three, two] }), 'same_share')).toMatchObject({
+      answer: 'fits',
+      alike: ['Beach III'],
+      apart: [{ name: 'Beach II', share: '0.09' }],
+      even: null,
+    });
+    const odd = toCheck({ notice: notice({ amount: '2250000.00' }) });
+    expect(
+      check({ ...odd, others: [three, named('Beach IV', '1000000.00')] }, 'same_share'),
+    ).toMatchObject({ answer: 'stands_out', alike: [], even: { amount: '2500000.00' } });
+    // As many the one way as the other: nobody can say which of them is right.
+    expect(
+      check({ ...odd, others: [two, three, named('Beach IV', '1000000.00')] }, 'same_share'),
+    ).toMatchObject({ answer: 'stands_out', alike: ['Beach II'], even: { amount: '2500000.00' } });
+  });
+
+  it('gives the amount at the share most of the others have', () => {
+    const others = ['700000.00', '800000.00', '800000.00'].map((amount, at) => ({
+      ...other(amount),
+      name: `Beach ${String(at + 2)}`,
+    }));
+    expect(check(toCheck({ others }), 'same_share')).toMatchObject({
+      even: { amount: '2000000.00' },
     });
   });
 
@@ -221,8 +247,11 @@ describe('the share of the commitment', () => {
     });
     expect(check(toCheck({ others: [two] }), 'same_share')).toMatchObject({
       answer: 'fits',
-      beside: [{ dueDate: '2026-12-16' }],
+      alike: ['Sample Beach II'],
     });
+    expect(
+      check(toCheck({ notice: notice({ amount: '2000000.00' }), others: [two] }), 'same_share'),
+    ).toMatchObject({ apart: [{ share: '0.1', dueDate: '2026-12-16' }] });
     // Another call, two months before, says nothing of this one.
     const before = other('500000.00', { dueDate: '2026-10-15', issueDate: '2026-10-01' });
     expect(check(toCheck({ others: [before] }), 'same_share')).toBeUndefined();
@@ -233,7 +262,7 @@ describe('the share of the commitment', () => {
     const theirs = other('600000.00', { noticeType: 'notice_type.distribution' });
     expect(check(toCheck({ notice: pays, others: [theirs] }), 'same_share')).toMatchObject({
       answer: 'stands_out',
-      even: '1500000.00',
+      even: { amount: '1500000.00' },
     });
     expect(check(toCheck({ notice: pays, others: [other('600000.00')] }), 'same_share')).toBe(
       undefined,
@@ -324,7 +353,10 @@ describe('what it is made up of', () => {
       rule: 'parts_add_up',
       answer: 'stands_out',
       sum: '2450000.00',
-      by: '50000.00',
+      by: '-50000.00',
+    });
+    expect(check(toCheck({ parts: [...parts, '25000.00'] }), 'parts_add_up')).toMatchObject({
+      by: '25000.00',
     });
   });
 });
@@ -383,6 +415,20 @@ describe('the checks together', () => {
       'TicketDrafted',
       'TicketApproved',
     ]);
+  });
+
+  it('waits for its review until somebody takes that step', () => {
+    for (const state of capitalNoticeMachine.states)
+      expect(isToReview(state), state).toBe(
+        capitalNoticeMachine.transitions.some(
+          ({ from, command }) =>
+            command === 'review' &&
+            (from === state ||
+              capitalNoticeMachine.transitions.some(
+                (step) => step.command === 'extract' && step.from === state && step.to === from,
+              )),
+        ),
+      );
   });
 
   it('answers the same whatever order the accounts and the notices come in', () => {

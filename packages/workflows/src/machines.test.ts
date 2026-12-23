@@ -69,6 +69,7 @@ const happyRecord = {
   edited: true,
   documentIndexed: true,
   bankFieldsExtracted: false,
+  standsOut: false,
   ticketExists: true,
   ticketPreparedBy: OPS,
   wireVerified: true,
@@ -439,6 +440,34 @@ describe('capital notice preconditions (docs/18 section 3, SEC-12)', () => {
         'review',
         ctx(['operations'], { record: { ...happyRecord, bankFieldsExtracted: true } }),
       ).ok,
+    ).toBe(false);
+  });
+  it('a notice that stands out is reviewed with the reason why it is right, and no other needs one', () => {
+    const review = (record: TransitionContext['record'], reason: string | null = null) =>
+      attempt(capitalNoticeMachine, 'Extracted', 'review', ctx(['operations'], { record, reason }));
+    const { standsOut: _known, ...unknown } = happyRecord;
+    // What nobody looked at is no notice that fits.
+    for (const record of [
+      { ...happyRecord, standsOut: true },
+      { ...happyRecord, standsOut: 'no' },
+      unknown,
+    ]) {
+      for (const reason of [null, '', '   '])
+        expect(review(record, reason)).toEqual({
+          ok: false,
+          code: 'precondition',
+          message:
+            'capital_notice: something about this notice stands out: a reason is required that says why it is right',
+        });
+      expect(review(record, 'The other vehicle joined at the second closing.')).toEqual({
+        ok: true,
+        to: 'Reviewed',
+      });
+    }
+    expect(review(happyRecord)).toEqual({ ok: true, to: 'Reviewed' });
+    // The reason opens no other gate.
+    expect(
+      review({ ...happyRecord, standsOut: true, bankFieldsExtracted: true }, 'It is right.').ok,
     ).toBe(false);
   });
   it('a ticket needs a different approver, a verified wire and no recent change', () => {

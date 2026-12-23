@@ -133,6 +133,8 @@ export interface SimNotice {
    * null while that is as recorded. It was on record before, so it is no new money (`cashFlows` is).
    */
   payment: CapitalNoticeDetail['cashFlows'] | null;
+  /** Who reviewed it this session, null once it was opened again; left out while that is as recorded. */
+  review?: CapitalNoticeDetail['review'];
   /** Who confirmed funding, once a simulated confirmFunding did. */
   fundedBy: string | null;
 }

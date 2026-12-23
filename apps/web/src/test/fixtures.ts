@@ -521,6 +521,7 @@ export function capitalNoticePageFixture(attention: CapitalNoticeRow[]): Capital
     attention,
     toConfirm: [],
     otherAmounts: [],
+    toCheck: [],
     alertDaysBeforeDue: 3,
   };
 }

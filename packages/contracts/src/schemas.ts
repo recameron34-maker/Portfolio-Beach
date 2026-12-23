@@ -1262,6 +1262,8 @@ export const capitalNoticePage = z.object({
   toConfirm: z.array(uuid),
   /** Those of the rest with cash flows on record in their time that are not their whole amount. */
   otherAmounts: z.array(uuid),
+  /** Those of both lists that nobody has reviewed and that something stands out about (`checks`): how many things do. */
+  toCheck: z.array(z.object({ id: uuid, count: z.number().int() })),
   alertDaysBeforeDue: z.number().int(),
 });
 export type CapitalNoticePage = z.infer<typeof capitalNoticePage>;
@@ -1376,6 +1378,28 @@ export const capitalNoticeAlert = z.enum([
 ]);
 export type CapitalNoticeAlert = z.infer<typeof capitalNoticeAlert>;
 
+/**
+ * One thing a notice is held against before it is paid (docs/18 section 3, decision 0041 D41): what
+ * may still be called, what our other accounts in the fund were asked for and whether each of them
+ * was, the same money twice, the parts it is made up of, and the days the fund's agreement gives.
+ */
+export const capitalNoticeCheck = z
+  .object({
+    rule: z.enum([
+      'may_be_called',
+      'same_share',
+      'others_have_theirs',
+      'on_record_once',
+      'parts_add_up',
+      'time_to_pay',
+    ]),
+    /** `not_known` where the record cannot say. None of them says that the notice is wrong. */
+    answer: z.enum(['fits', 'stands_out', 'not_known']),
+    says: z.string(),
+  })
+  .strict();
+export type CapitalNoticeCheck = z.infer<typeof capitalNoticeCheck>;
+
 /** One cash flow as a notice shows it: the way the money went is the sign of the amount. */
 const noticeCashFlow = z.object({ id: uuid, flowType: z.string(), amount: decimalString });
 
@@ -1444,6 +1468,13 @@ export const capitalNoticeDetail = capitalNoticeRow.extend({
   activeWireInstruction: wireInstructionRow.nullable(),
   /** The alerts in the contract's order; empty when nothing needs attention. */
   alerts: z.array(capitalNoticeAlert),
+  /** What our record says of it, while its money has not moved; what stands out comes first. */
+  checks: z.array(capitalNoticeCheck),
+  /**
+   * Who reviewed it, when, and why it is right where something stood out. Null while nobody has,
+   * and for one reviewed before the portal kept this.
+   */
+  review: z.object({ by: person, at: z.string(), reason: z.string().nullable() }).nullable(),
 });
 export type CapitalNoticeDetail = z.infer<typeof capitalNoticeDetail>;
 

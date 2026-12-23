@@ -103,7 +103,7 @@ export const workLine = z
         version: z.number().int().nullable(),
         amount: decimalString.nullable(),
         currency: z.string().nullable(),
-        /** Late papers of a manager, rows that wait in a file, checks of a package that failed. */
+        /** Late papers of a manager, rows that wait in a file, checks of a package that failed, what stands out about a notice. */
         count: z.number().int().nullable(),
         /** The day a manager was last asked, a client asked, or a call was held. */
         on: isoDate.nullable(),

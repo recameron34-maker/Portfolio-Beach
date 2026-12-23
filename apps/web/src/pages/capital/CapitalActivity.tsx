@@ -24,7 +24,7 @@ import {
   Toolbar,
 } from '../../components/ui.js';
 import { formatDate, labelOf, plural } from '../../lib/format.js';
-import { isSettled, noticeState, openWords, paymentNote } from '../../lib/notices.js';
+import { checkNote, isSettled, noticeState, openWords, paymentNote } from '../../lib/notices.js';
 import { dueLabel, dueTone } from '../../lib/states.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
@@ -81,9 +81,22 @@ function SubjectLink({ notice }: { notice: CapitalNoticeRow }): ReactNode {
   );
 }
 
-function StateBadge({ state }: { state: CapitalNoticeState }): ReactNode {
+/** Where a notice stands, and that something is to be looked at before anybody reviews it. */
+function StateCell({
+  notice: { id, state },
+  page,
+}: {
+  notice: CapitalNoticeRow;
+  page: CapitalNoticePage;
+}): ReactNode {
   const { word, tone } = noticeState(state);
-  return <Badge tone={tone}>{word}</Badge>;
+  const toCheck = checkNote(id, page);
+  return (
+    <td className="pb-nowrap">
+      <Badge tone={tone}>{word}</Badge>
+      {toCheck === null ? null : <span className="pb-cell-sub">{toCheck}</span>}
+    </td>
+  );
 }
 
 function Tiles({ page }: { page: CapitalNoticePage }): ReactNode {
@@ -161,9 +174,7 @@ function AttentionCard({ page }: { page: CapitalNoticePage }): ReactNode {
                     )}
                   </td>
                   <NumCell>{noticeAmount(n.amount, n.currency)}</NumCell>
-                  <td className="pb-nowrap">
-                    <StateBadge state={n.state} />
-                  </td>
+                  <StateCell notice={n} page={page} />
                 </tr>
               ))}
             </tbody>
@@ -298,9 +309,7 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
                   <td className="pb-nowrap">{formatDate(n.issueDate)}</td>
                   <NumCell>{noticeAmount(n.amount, n.currency)}</NumCell>
                   <NumCell>{noticeAmount(n.settledAmount, n.currency)}</NumCell>
-                  <td className="pb-nowrap">
-                    <StateBadge state={n.state} />
-                  </td>
+                  <StateCell notice={n} page={page} />
                 </tr>
               ))}
             </tbody>

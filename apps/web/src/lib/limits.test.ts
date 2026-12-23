@@ -23,6 +23,7 @@ describe('what the figures are judged by', () => {
       'Watchlist, value due: 75 days after a quarter ends',
       'On plan: Within 5.0% of the base case, or 2.0 points for an IRR',
       'A notice due soon: From 3 days before its due date',
+      'A notice beside those of your other accounts: Held against the notices of the same fund due within 10 days of it. Two shares of a commitment are the same up to 0.05 points apart',
       'A notice paid: By the payment of its whole amount, alone or with others of the same day, from the day of the notice to 45 days after its due date. Where another payment fits and is less than 7 days further from that date, the page of the notice asks which it is',
       'The same payment twice: Pointed out when a payment of the same type and amount of the same investment lies within 7 days',
       'Expected documents: Due 45 days after a quarter ends, late more than 15 days after that, missing more than 75 days after it was due',

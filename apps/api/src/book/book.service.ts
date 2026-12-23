@@ -136,7 +136,7 @@ export class BookService {
 
   /** What every comparison is made with, beside the rows. */
   private against(sees: ReaderSees): Against {
-    // Only what rows are compared with: the settings hold what a file may be and who answers a notice too.
+    // Only what rows are compared with: the settings hold what a file may be too.
     const settings = this.settings();
     return {
       sees,
@@ -144,6 +144,8 @@ export class BookService {
       quarterTolerance: settings.quarterTolerance,
       sameFlowDays: settings.sameFlowDays,
       tie: settings.tie,
+      settlement: settings.settlement,
+      noticeChecks: settings.noticeChecks,
       sanity: settings.sanity,
       unusualTerms: settings.unusualTerms,
       revenueBounds: settings.revenueBounds,

@@ -8,6 +8,7 @@ import type {
   CapitalNoticeCommandBody,
   CapitalNoticeControlDetail,
   CapitalNoticePage,
+  CapitalNoticeRow,
   CapitalNoticeState,
   TradeTicketPage,
   TradeTicketRow,
@@ -16,7 +17,15 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine, holdUntil, isSettled } from '@pb/workflows';
+import {
+  FLOW_OF_NOTICE,
+  attempt,
+  capitalNoticeMachine,
+  holdUntil,
+  isSettled,
+  whatStandsOut,
+} from '@pb/workflows';
+import type { NoticeCheck } from '@pb/workflows';
 import type { z } from 'zod';
 import { lockBook } from '../book/lock.js';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
@@ -33,6 +42,7 @@ import { readStoredDocument, storedDocumentProblem } from '../documents/read.js'
 import { documentSettingsOf } from '../documents/settings.js';
 import { str } from '../portfolio/metrics.js';
 import { noticeAlerts, urgencyLanguageIn } from './alerts.js';
+import { checkNotices, checksShown, noticesToCheck } from './notice-checks.js';
 import { DUE_ORDER, REGISTER_ORDER, buildNoticeRows, noticesOfPosition } from './notices.js';
 import {
   EMPTY_REGISTER,
@@ -99,6 +109,10 @@ import type { LockedTicket } from './tickets.js';
  * approval of the book, and here a person names the payment or says that it is not the one. Either
  * way the notices beside it are looked at again, as a step of the system after the person's.
  *
+ * What our record says of a notice before it is paid (notice-checks.ts, decision 0041 D41) is worked
+ * out for whoever asks and stored nowhere. A review of one that something stands out about needs a
+ * reason: it is kept on the notice with who reviewed it, and both go when it is opened again.
+ *
  * Writes to the notice by an actor whose role the notice's write policy does not admit (an
  * approver approving a ticket) run as the system actor inside the same transaction (systemStep),
  * after the machine authorized the command for that role. Bank details never pass through here:
@@ -143,6 +157,24 @@ const CURSOR =
 /** The ticket cursor is "fundingDate|id" of the last row. */
 const TICKET_CURSOR =
   /^(\d{4}-\d{2}-\d{2})\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/** What a notice says of its review while nobody has taken that step. */
+const NOT_REVIEWED = { reviewedBy: null, reviewedAt: null, reviewReason: null } as const;
+
+/** Who reviewed a notice, when and why; null while nobody has. */
+function reviewOf(on: {
+  reviewerId: string | null;
+  reviewerName: string | null;
+  reviewedAt: Date | null;
+  reviewReason: string | null;
+}): CapitalNoticeControlDetail['review'] {
+  if (on.reviewerId === null || on.reviewerName === null || on.reviewedAt === null) return null;
+  return {
+    by: { id: on.reviewerId, name: on.reviewerName },
+    at: on.reviewedAt.toISOString(),
+    reason: on.reviewReason,
+  };
+}
 
 /** The notice as locked for a command. */
 interface LockedNotice {
@@ -216,6 +248,7 @@ export class CapitalService {
         orderBy: DUE_ORDER,
       });
       const last = page[page.length - 1];
+      const both = [...page, ...attention];
       return {
         items: page,
         nextCursor:
@@ -224,10 +257,8 @@ export class CapitalService {
             : null,
         asOf: opts.asOf,
         attention,
-        ...(await noticesWithPayments(tx, settlementRuleOf(this.definitions), [
-          ...page,
-          ...attention,
-        ])),
+        ...(await noticesWithPayments(tx, settlementRuleOf(this.definitions), both)),
+        toCheck: await noticesToCheck(tx, this.definitions, opts.asOf, both),
         alertDaysBeforeDue: alertDays,
       };
     });
@@ -288,6 +319,7 @@ export class CapitalService {
     ifMatch?: readonly number[],
   ): Promise<{ from: CapitalNoticeState; to: CapitalNoticeState }> {
     const now = new Date(this.adapters.clock.now());
+    const today = this.adapters.clock.today();
     const holdDays = this.holdDays();
     const onPayment = body.command === 'settle' || body.command === 'reopen';
     // One payment answers one notice: whoever says which takes turns with the book.
@@ -345,6 +377,8 @@ export class CapitalService {
     // Where the rule looks again once the person has said which payment it was, or that it was not.
     const beside = onPayment ? [placeOf(locked)] : [];
     const before = await recordAt(tx, beside);
+    const standsOut =
+      body.command === 'review' ? whatStandsOut(await this.checksOf(tx, id, today)) : [];
     const live = ticketBefore !== null && ticketBefore.state !== 'Withdrawn';
     const recent = recentVerifiedChange(register, now.toISOString(), holdDays);
     const record = {
@@ -361,6 +395,7 @@ export class CapitalService {
       ticketApproved: live && ticketBefore.state === 'Approved',
       paymentOnRecord: payment !== null,
       fundedHere: locked.fundedAt !== null || ticketBefore?.state === 'Funded',
+      standsOut: standsOut.length > 0,
     };
     const result = attempt(capitalNoticeMachine, from, body.command, {
       actorId: principal.userId,
@@ -386,8 +421,15 @@ export class CapitalService {
         details.urgencyFlag = { before: locked.urgencyFlag, after: urgencyFlag };
         break;
       }
-      case 'review':
+      case 'review': {
+        patch.reviewedBy = principal.userId;
+        patch.reviewedAt = now;
+        const reason = body.reason?.trim() ?? '';
+        patch.reviewReason = reason === '' ? null : reason;
+        // The rules alone: a sentence may name an account that a reader of the log may not know of.
+        details.standsOut = standsOut.map(({ rule }) => rule);
         break;
+      }
       case 'draftTicket': {
         const values = {
           amount: body.amount ?? locked.amount,
@@ -466,6 +508,7 @@ export class CapitalService {
       case 'reopen': {
         details.payment = { cashFlows: (await unlinkPayments(tx, [id])).get(id) ?? [] };
         patch.fundedBy = principal.userId;
+        Object.assign(patch, NOT_REVIEWED);
         break;
       }
     }
@@ -580,10 +623,15 @@ export class CapitalService {
         wireChangeFlag: notice.wireChangeFlag,
         clientName: schema.client.name,
         positionId: schema.commitment.positionId,
+        reviewerId: schema.appUser.id,
+        reviewerName: schema.appUser.displayName,
+        reviewedAt: notice.reviewedAt,
+        reviewReason: notice.reviewReason,
       })
       .from(notice)
       .leftJoin(schema.commitment, eq(schema.commitment.id, notice.commitmentId))
       .leftJoin(schema.client, eq(schema.client.id, schema.commitment.clientId))
+      .leftJoin(schema.appUser, eq(schema.appUser.id, notice.reviewedBy))
       .where(eq(notice.id, id));
     if (control === undefined) return null;
     // Those dated ahead as well: one of them may be what the notice's state rests on. What is paid
@@ -653,7 +701,20 @@ export class CapitalService {
       // whether a Verified instruction is on file (unverified_instruction).
       activeWireInstruction: readsRegister(principal) ? register.active : null,
       alerts,
+      checks: checksShown(await this.checksOf(tx, id, asOf, row), row),
+      review: reviewOf(control),
     };
+  }
+
+  /** What our record says of one notice; nothing once its money has moved. */
+  private async checksOf(
+    tx: Tx,
+    id: string,
+    asOf: string,
+    known?: CapitalNoticeRow,
+  ): Promise<NoticeCheck[]> {
+    const rows = known === undefined ? await buildNoticeRows(tx, asOf, eq(notice.id, id)) : [known];
+    return (await checkNotices(tx, this.definitions, asOf, rows)).get(id) ?? [];
   }
 
   /**

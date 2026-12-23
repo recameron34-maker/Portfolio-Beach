@@ -86,6 +86,13 @@ export interface NoticeCheckSettings {
   tieTolerance: string;
 }
 
+/** What another account was asked for, as a share of its own commitment. */
+export interface OtherShare {
+  name: string;
+  share: string;
+  dueDate: string;
+}
+
 interface Answered<R extends NoticeCheckRule> {
   rule: R;
   answer: NoticeCheckAnswer;
@@ -102,21 +109,31 @@ export type NoticeCheck =
   | (Answered<'same_share'> & {
       /** Its share of the commitment, as a fraction. */
       share: string;
-      /** The other accounts, those that differ where any does. */
-      beside: { name: string; share: string; dueDate: string }[];
-      /** What it would be at the share of the first that differs. */
-      even: string | null;
+      /** The other accounts that were asked for the same share. */
+      alike: string[];
+      /** Those that were asked for another one. */
+      apart: OtherShare[];
+      /** What it would be at the share most of those have; null where it fits. */
+      even: { share: string; amount: string } | null;
     })
   | (Answered<'others_have_theirs'> & {
       /** The accounts without one, or where all have theirs, those. */
       names: string[];
     })
   | (Answered<'on_record_once'> & { twin: NoticeOfAccount | null })
-  | (Answered<'parts_add_up'> & { sum: string; by: string })
+  | (Answered<'parts_add_up'> & {
+      sum: string;
+      /** The sum less the amount: below zero when they come to less. */
+      by: string;
+    })
   | (Answered<'time_to_pay'> & { days: number; agreed: number | null });
 
 /** While its money has not moved, a notice is checked. */
 export const isToBePaid = (state: CapitalNoticeState): boolean => !isSettled(state);
+
+/** Before anybody has reviewed it. */
+export const isToReview = (state: CapitalNoticeState): boolean =>
+  state === 'Received' || state === 'Extracted';
 
 /** The checks that somebody has to look at. */
 export const whatStandsOut = (checks: readonly NoticeCheck[]): NoticeCheck[] =>
@@ -206,6 +223,10 @@ function ofTheSameCall(
 const isCommitted = ({ committed }: { committed: string | null }): boolean =>
   committed !== null && D(committed).gt(0);
 
+/**
+ * Of accounts that were asked for different shares, the odd one out is what somebody looks at: a
+ * notice stands out unless more of the others were asked for its share than for any other one.
+ */
 const sameShare: Check = (facts, settings) => {
   const { notice, own, others } = facts;
   if (wayOf(notice) === null || own.committed === null || !isCommitted(own)) return null;
@@ -219,21 +240,28 @@ const sameShare: Check = (facts, settings) => {
     ];
   });
   if (theirs.length === 0) return null;
-  const differ = theirs.filter(
-    (one) =>
-      one.share.minus(share).abs().gt(settings.shareTolerance) &&
-      one.share.times(committed).minus(amount).abs().gt(settings.tieTolerance),
-  );
-  const [first] = differ;
+  const isNear = (a: DecimalValue, b: DecimalValue): boolean =>
+    a.minus(b).abs().lte(settings.shareTolerance);
+  const isSame = (one: (typeof theirs)[number]): boolean =>
+    isNear(one.share, share) ||
+    one.share.times(committed).minus(amount).abs().lte(settings.tieTolerance);
+  const alike = theirs.filter(isSame);
+  const apart = theirs.filter((one) => !isSame(one));
+  const asked = apart.map((one) => ({
+    share: one.share,
+    count: apart.filter((other) => isNear(other.share, one.share)).length,
+  }));
+  const most = asked.find(({ count }) => asked.every((one) => one.count <= count));
+  const standsOut = most !== undefined && most.count > alike.length;
   return {
     rule: 'same_share',
-    answer: first === undefined ? 'fits' : 'stands_out',
+    answer: standsOut ? 'stands_out' : 'fits',
     share: decimalStringOf(share),
-    beside: (first === undefined ? theirs : differ).map((one) => ({
-      ...one,
-      share: decimalStringOf(one.share),
-    })),
-    even: first === undefined ? null : cents(first.share.times(committed)),
+    alike: alike.map(({ name }) => name),
+    apart: apart.map((one) => ({ ...one, share: decimalStringOf(one.share) })),
+    even: standsOut
+      ? { share: decimalStringOf(most.share), amount: cents(most.share.times(committed)) }
+      : null,
   };
 };
 
@@ -291,10 +319,10 @@ const onRecordOnce: Check = ({ notice, own }, settings) => {
 const partsAddUp: Check = ({ notice, parts }, { tieTolerance }) => {
   if (parts.length === 0) return null;
   const sum = parts.reduce((total, part) => total.plus(part), ZERO);
-  const by = sum.minus(notice.amount).abs();
+  const by = sum.minus(notice.amount);
   return {
     rule: 'parts_add_up',
-    answer: by.gt(tieTolerance) ? 'stands_out' : 'fits',
+    answer: by.abs().gt(tieTolerance) ? 'stands_out' : 'fits',
     sum: cents(sum),
     by: cents(by),
   };

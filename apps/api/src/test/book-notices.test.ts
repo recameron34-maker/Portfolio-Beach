@@ -364,7 +364,8 @@ describe('the form of a notice', () => {
       .post(`/api/v1/capital-notices/${record?.id ?? ''}/commands`)
       .set('authorization', h.as('ops.one'))
       .set('idempotency-key', randomUUID())
-      .send({ command: 'review' })
+      // Another notice of the same amount is due near its day (notice-checks.test.ts).
+      .send({ command: 'review', reason: 'These are two calls of the same amount.' })
       .expect(200);
     expect(capitalNoticeDetail.parse(reviewed.body).state).toBe('Reviewed');
     expect(await refused(record, { amount: '1300000.00' })).toBe(

@@ -1,4 +1,7 @@
 import { D, flowKindOf } from '@pb/calc';
+import type { CapitalNoticeState } from '@pb/contracts';
+import { isSettled } from '@pb/workflows';
+import type { NoticeOfAccount, PaymentFlow } from '@pb/workflows';
 import type { HeldAccount, StatedLines } from '../against-record/lines.js';
 import { grouped } from '../common/grouped.js';
 import { factNow, hasError, statedBeginning } from './model.js';
@@ -6,6 +9,7 @@ import type {
   FlowOnRecord,
   Holder,
   NoticeOnRecord,
+  NoticeWrite,
   StatementOnRecord,
   StatementWrite,
 } from './model.js';
@@ -52,8 +56,20 @@ function linesOnRecord({
   };
 }
 
+/** A notice of an account, on record or brought by the file. */
+export interface PlannedNotice extends NoticeOfAccount {
+  /** What a row writes of it; null for one that is on record as it is. */
+  write: NoticeWrite | null;
+}
+
+export interface PlannedAccount extends HeldAccount {
+  notices: readonly PlannedNotice[];
+  /** Its payments that are not the answer to a notice yet. */
+  payments: readonly PaymentFlow[];
+}
+
 /** Every account the rows of a file are about. Asked for once every row is compared. */
-export function accountsIn(plan: Plan): (holder: Holder) => HeldAccount {
+export function accountsIn(plan: Plan): (holder: Holder) => PlannedAccount {
   const written = plan.rows.flatMap((row) => (hasError(row) ? [] : row.writes));
   const flows = byHolder(written.filter((write) => write.what === 'flow'));
   const notices = byHolder(written.filter((write) => write.what === 'notice'));
@@ -67,6 +83,7 @@ export function accountsIn(plan: Plan): (holder: Holder) => HeldAccount {
     ].flatMap((record) => (record === null ? [] : [record.id])),
   );
   const { figures } = plan;
+  const { currency } = plan.input;
 
   return (holder) => {
     // The payments of a fund are kept by its commitment, and its value by its position.
@@ -76,11 +93,34 @@ export function accountsIn(plan: Plan): (holder: Holder) => HeldAccount {
       ids.flatMap((id) => of.get(id) ?? []).filter(({ id }) => !replaced.has(id));
     const brought = <T>(of: ReadonlyMap<string, readonly T[]>): T[] =>
       ids.flatMap((id) => of.get(id) ?? []);
+    const held = onRecord(figures.flows);
+    const answered = new Set(held.flatMap(({ noticeId }) => noticeId ?? []));
+    const free = [...held.filter(({ noticeId }) => noticeId === null), ...brought(flows)];
     return {
       committed: holder.kind === 'commitment' ? factNow(holder, 'committed') : null,
       began: statedBeginning((holder.kind === 'commitment' ? holder.position : null) ?? holder),
-      flows: [...onRecord(figures.flows), ...brought(flows)].map(asFlow),
-      notices: [...onRecord(figures.notices), ...brought(notices)].map(asNotice),
+      flows: [...held, ...brought(flows)].map(asFlow),
+      payments: free.map(({ date, type, amount }, i) => ({
+        id: String(i),
+        date,
+        flowType: type,
+        amount,
+        currency,
+      })),
+      notices: [
+        ...onRecord(figures.notices).map((notice) => ({
+          ...asNotice(notice),
+          id: notice.id,
+          isPaid: isSettled(notice.state as CapitalNoticeState) || answered.has(notice.id),
+          write: null,
+        })),
+        ...brought(notices).map((write, i) => ({
+          ...asNotice(write),
+          id: `new ${String(i)}`,
+          isPaid: false,
+          write,
+        })),
+      ],
       statements: [
         ...onRecord(figures.statements).map(linesOnRecord),
         ...brought(statements).map(linesIn),
@@ -107,12 +147,10 @@ const asFlow = ({
   amount: D(amount),
 });
 
-const asNotice = ({
+type NoticeSaid = Pick<NoticeOnRecord, 'noticeType' | 'issueDate' | 'dueDate' | 'amount'>;
+const asNotice = ({ noticeType, issueDate, dueDate, amount }: NoticeSaid): NoticeSaid => ({
   noticeType,
-  dueDate,
-  amount,
-}: Pick<NoticeOnRecord, 'noticeType' | 'dueDate' | 'amount'>): HeldAccount['notices'][number] => ({
-  noticeType,
+  issueDate,
   dueDate,
   amount,
 });

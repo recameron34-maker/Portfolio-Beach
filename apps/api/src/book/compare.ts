@@ -6,6 +6,7 @@ import type {
 } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import { answerTo } from '@pb/validation';
+import type { NoticeCheckSettings, SettlementRule } from '@pb/workflows';
 import type { CheckTolerances } from '../against-record/lines.js';
 import type { Asking } from './asked.js';
 import { declinedBefore } from './declined.js';
@@ -29,6 +30,8 @@ export interface Against {
   quarterTolerance: number;
   sameFlowDays: number;
   tie: CheckTolerances;
+  settlement: SettlementRule;
+  noticeChecks: NoticeCheckSettings;
   sanity: SanityLimits;
   unusualTerms: UnusualTerms;
   revenueBounds: UnderwritingRevenueBounds;

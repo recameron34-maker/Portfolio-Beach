@@ -347,6 +347,7 @@ export function noticePageFixture(
     attention: items.filter((n) => n.state !== 'Reconciled'),
     toConfirm: [],
     otherAmounts: [],
+    toCheck: [],
     alertDaysBeforeDue: 3,
   };
 }
@@ -373,6 +374,8 @@ export function noticeDetailFixture(
     ticket: ticketFixture(),
     activeWireInstruction: wireRowFixture(),
     alerts: ['wire_changed', 'urgency_language', 'due_within_two_business_days'],
+    checks: [],
+    review: null,
     ...overrides,
   };
 }
@@ -401,6 +404,8 @@ export function settledDetailFixture(): CapitalNoticeDetail {
     ticket: ticketRows()[2] ?? null,
     activeWireInstruction: wireRows()[3] ?? null,
     alerts: [],
+    checks: [],
+    review: null,
   };
 }
 

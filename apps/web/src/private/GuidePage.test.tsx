@@ -99,6 +99,7 @@ describe('the guide of the private portal', () => {
     ['Compare the totals', 'Performance'],
     ['A figure it did not find', 'A scan is a picture, and no word on it can be read'],
     ['A paper for several accounts', 'what you ticked is added, and the rest waits'],
+    ['A call or distribution', 'Whoever reviews it says why it is right'],
     ['Its payment', 'whole amount'],
     ['What is due', 'a date that moves later does not move there'],
     ['Statements and reports', 'you do not open it'],

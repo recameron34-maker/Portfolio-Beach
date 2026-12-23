@@ -656,8 +656,17 @@ describe('capital notice bodies', () => {
       ticket,
       activeWireInstruction: wire,
       alerts: ['wire_changed', 'urgency_language', 'due_within_two_business_days'],
+      checks: [{ rule: 'may_be_called', answer: 'fits', says: 'It fits the commitment.' }],
+      review: { by: opsOne, at: AT, reason: null },
     };
     expect(parses(capitalNoticeControlDetail, detail)).toBe(true);
+    expect(parses(capitalNoticeControlDetail, { ...detail, checks: [], review: null })).toBe(true);
+    // A check is one of the rules with one of three answers, and carries nothing else.
+    const [check] = detail.checks;
+    for (const wrong of [{ rule: 'bank_details' }, { answer: 'wrong' }, { accountId: ID }])
+      expect(
+        parses(capitalNoticeControlDetail, { ...detail, checks: [{ ...check, ...wrong }] }),
+      ).not.toBe(true);
     expect(parses(capitalNoticeControlDetail, base)).not.toBe(true);
     expect(
       parses(capitalNoticeControlDetail, { ...detail, alerts: ['look_alike_domain'] }),
@@ -672,7 +681,14 @@ describe('capital notice bodies', () => {
         release: { allowed: false, blockers: ['same_person', 'verifier_within_hold'] },
       }),
     ).toBe(true);
-    for (const left of ['clientName', 'positionId', 'payments', 'otherAmounts'] as const)
+    for (const left of [
+      'clientName',
+      'positionId',
+      'payments',
+      'otherAmounts',
+      'checks',
+      'review',
+    ] as const)
       expect(parses(capitalNoticeControlDetail, { ...detail, [left]: undefined })).not.toBe(true);
     // A payment that could answer the notice names the flows it is made of, one or more, and says
     // whether it came back; one of another amount says by how much.

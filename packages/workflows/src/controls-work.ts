@@ -346,6 +346,8 @@ export function noticeWork<A extends WorkAbout>(
     amount: string;
     currency: string;
     payment: WorkPayment | null;
+    /** How many things stand out about it before anybody has reviewed it (controls-notice.ts). */
+    standsOut: number;
     rowVersion: number;
   },
   desk: WorkDesk,
@@ -371,6 +373,7 @@ export function noticeWork<A extends WorkAbout>(
       amount: notice.amount,
       currency: notice.currency,
       payment: notice.payment,
+      ...(notice.standsOut === 0 ? {} : { count: notice.standsOut }),
     },
     since: notice.issueDate,
     due: notice.dueDate,

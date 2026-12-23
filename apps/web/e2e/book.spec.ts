@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { documentPage } from '@pb/contracts';
+import { capitalNoticeDetail, capitalNoticePage, documentPage } from '@pb/contracts';
 import type { BookFile } from '@pb/contracts';
 import { STAND_IN_FILES as FILES, standInBook } from '../src/pages/book/test-api.js';
 import { oneAccountFixture, STATED, statementsFixture } from '../src/test/fixtures-statements.js';
@@ -521,6 +521,79 @@ for (const width of [1280, 360]) {
       const form = page.getByRole('dialog', { name: 'Add cash flow' });
       await expect(form.getByRole('textbox', { name: /^Amount/ })).toHaveValue('');
       await look(page, 'the payment that may be missing');
+    });
+
+    test('a notice is held against the record, and reviewed with a reason @a11y', async ({
+      page,
+    }) => {
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      const { items } = await apiCall(
+        page,
+        'GET',
+        '/api/v1/capital-notices?limit=200',
+        'ops.one',
+        capitalNoticePage,
+      );
+      const address = `/capital-notices/${items.find(({ scenarioTag }) => scenarioTag === 'wire_change')?.id ?? ''}`;
+      const share =
+        'It is 10% of the commitment. Sample Beach Co-Invest II was asked for 8% (due Jul 9, 2025). At 8% it would be $2,000,000.00.';
+      // What is read of it follows what was said of it.
+      const said: Record<string, unknown> = {
+        state: 'Extracted',
+        ticket: null,
+        checks: [
+          { rule: 'same_share', answer: 'stands_out', says: share },
+          {
+            rule: 'time_to_pay',
+            answer: 'not_known',
+            says: "It gives 2 weekdays from the notice to the due date. What the fund's agreement asks for is not on record: add it to the fund to have this checked.",
+          },
+          {
+            rule: 'may_be_called',
+            answer: 'fits',
+            says: 'It fits the commitment: $12,500,000.00 may still be called on its due date.',
+          },
+        ],
+      };
+      await instead(page, `**/api/v1${address}`, said);
+      await page.goto(`/capital-activity/${address.split('/').at(-1) ?? ''}`);
+      const held = page.getByRole('region', { name: 'Checked before it is paid' });
+      await expect(held.getByRole('listitem')).toHaveCount(3);
+      await expect(held.getByRole('listitem').first()).toContainText('Stands out');
+      await look(page, 'what stands out about a notice');
+
+      // The reason goes with the review, and stands on the page afterwards.
+      const reason = 'The other vehicle joined at the second closing.';
+      const sent: unknown[] = [];
+      await page.route(`**/api/v1${address}/commands`, async (route) => {
+        sent.push(route.request().postDataJSON());
+        const notice = await apiCall(
+          page,
+          'GET',
+          `/api/v1${address}`,
+          'ops.one',
+          capitalNoticeDetail,
+        );
+        const by = { id: NOBODY, name: 'Example Reviewer' };
+        said.state = 'Reviewed';
+        said.review = { by, at: '2025-06-30T14:05:00.000Z', reason };
+        await route.fulfill({ json: { ...notice, ...said } });
+      });
+      await page.getByRole('button', { name: 'Review', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Review' });
+      await expect(dialog).toContainText(share);
+      await look(page, 'why it is right');
+      await dialog.getByLabel(/Reason/).fill(reason);
+      await dialog.getByRole('button', { name: 'Review', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByTestId('notice-action-status')).toContainText('is now Reviewed');
+      expect(sent).toEqual([{ command: 'review', reason }]);
+      await expect(page.getByTestId('notice-review')).toHaveText(
+        `Reviewed by Example Reviewer on Jun 30, 2025: ${reason}`,
+      );
+      await look(page, 'who reviewed it and why');
+      await page.unrouteAll({ behavior: 'wait' });
     });
 
     test('a book with nothing in it leads to the files that fill it @a11y', async ({ page }) => {

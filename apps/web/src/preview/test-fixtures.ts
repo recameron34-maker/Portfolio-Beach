@@ -2016,6 +2016,7 @@ export function buildWorld(
         .filter((r) => maySettle(r.state) && paymentsOf(r).length > 0)
         .map((r) => r.id),
       otherAmounts: [],
+      toCheck: [],
       alertDaysBeforeDue: 3,
     };
     b.add(c, noticeList, noticePage);
@@ -2070,6 +2071,8 @@ export function buildWorld(
           dueSoonBusinessDays: DUE_SOON_BUSINESS_DAYS,
           wireVerified: register.active !== null,
         }),
+        checks: [],
+        review: null,
       };
       b.add(c, path, detail);
     }

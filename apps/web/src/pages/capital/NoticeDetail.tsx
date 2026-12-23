@@ -64,6 +64,7 @@ import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { useMay } from '../book/may.js';
 import { DraftTicketDialog } from './DraftTicketDialog.js';
+import { NoticeChecks } from './NoticeChecks.js';
 import {
   OtherAmounts,
   PaidAlready,
@@ -77,6 +78,7 @@ import {
   isStepHere,
   noticeAmount,
   noticeSubject,
+  thingsStandingOut,
 } from './notices.js';
 import type { NoticeStepCommand } from './notices.js';
 import { noticeCommandLabel, paidBy } from './payments.js';
@@ -440,6 +442,10 @@ function WireCard({
   );
 }
 
+/** What a command is about, as a sentence of its own where others follow it. */
+const inSentences = (about: string, said: readonly string[]): string =>
+  said.length === 0 ? about : [`${about}${about.endsWith('.') ? '' : '.'}`, ...said].join(' ');
+
 /**
  * What there is to do about the notice, directly under the header, with no heading or frame: how
  * it was paid; or the payments on record that could be its own, then the commands, the next thing
@@ -496,8 +502,13 @@ function CommandBlock({
       },
     );
   };
-  // A person recording a wire change says why (the API refuses one without a reason).
-  const asksReason = (o: StepOption): boolean => o.needsReason || o.command === 'wireChanged';
+  // A person recording a wire change says why, and so does whoever reviews a notice that something
+  // stands out about (the API refuses either without a reason).
+  const standsOut = thingsStandingOut(notice);
+  const asksReason = (o: StepOption): boolean =>
+    o.needsReason ||
+    o.command === 'wireChanged' ||
+    (o.command === 'review' && standsOut.length > 0);
   const draftOption = steps.find((o) => o.command === 'draftTicket');
   const notes = steps.filter((o) => o.note !== undefined);
   const record =
@@ -574,11 +585,14 @@ function CommandBlock({
       {reasonFor !== null ? (
         <ReasonDialog
           title={noticeCommandLabel(reasonFor.command)}
-          subject={
+          subject={inSentences(
+            `${labelOf(notice.noticeType)} for ${subject}`,
             reasonFor.command === 'reopen'
-              ? `${labelOf(notice.noticeType)} for ${subject}. The notice opens again, and the cash flow stays on record.`
-              : `${labelOf(notice.noticeType)} for ${subject}`
-          }
+              ? ['The notice opens again, and the cash flow stays on record.']
+              : reasonFor.command === 'review'
+                ? [...standsOut, 'Say why it is right as it is.']
+                : [],
+          )}
           onCancel={() => setReasonFor(null)}
           onSubmit={(reason) => {
             // Of the two that ask for a reason, a notice is only ever offered one.
@@ -677,6 +691,7 @@ function NoticeBody({
         steps={noticeSteps(notice.state, notice.ticket?.state ?? null)}
       />
       <HoldsAndAlerts notice={notice} />
+      <NoticeChecks notice={notice} />
       <div ref={balanceTiles} className="pb-tiles" data-testid="notice-tiles">
         <StatTile
           label="Amount"

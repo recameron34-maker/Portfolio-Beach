@@ -97,6 +97,7 @@ export function runNoticeCommand(
       ticketApproved: live && ticket.state === 'Approved',
       paymentOnRecord: payment !== undefined,
       fundedHere: ticket?.state === 'Funded' || sim.cashFlows.length > 0,
+      standsOut: recorded.checks.some(({ answer }) => answer === 'stands_out'),
     },
   });
   if (!result.ok)
@@ -217,10 +218,14 @@ export function runNoticeCommand(
     }
     case 'reopen': {
       sim.payment = [];
+      sim.review = null;
+      break;
+    }
+    case 'review': {
+      sim.review = { by: personOf(actor), at: now, reason: reason ?? null };
       break;
     }
     case 'extract':
-    case 'review':
       break;
   }
 

@@ -1,7 +1,8 @@
 import type { UnderwritingRevenueBounds } from '@pb/contracts';
 import type { AccountingRuleConfig } from '@pb/validation';
-import type { SettlementRule } from '@pb/workflows';
+import type { NoticeCheckSettings, SettlementRule } from '@pb/workflows';
 import type { CheckTolerances } from '../against-record/lines.js';
+import { noticeCheckSettingsOf } from '../capital/notice-checks.js';
 import { settlementRuleOf } from '../capital/settlement.js';
 import { configDecimal, configError, configInteger, configString } from '../common/definitions.js';
 import { intakeSettingsOf } from '../intake/stage.js';
@@ -37,6 +38,8 @@ export interface BookSettings {
   irrTolerance: string;
   /** Which payment on record answers a capital notice. */
   settlement: SettlementRule;
+  /** From where on a notice stands out beside what is on record of our accounts in its fund. */
+  noticeChecks: NoticeCheckSettings;
 }
 
 export interface BookDefinitions extends UnderwritingDefinitions {
@@ -71,6 +74,7 @@ export function bookSettingsOf(definitions: BookDefinitions): BookSettings {
     revenueBounds: revenueBoundsOf(definitions),
     irrTolerance: tolerancesOf(definitions).irrTolerance.toFixed(),
     settlement: settlementRuleOf(definitions),
+    noticeChecks: noticeCheckSettingsOf(definitions),
     quarterTolerance: configInteger(
       definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',

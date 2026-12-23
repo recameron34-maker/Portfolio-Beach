@@ -2,7 +2,7 @@ import { disclosureCodeWords, statisticLabel } from '@pb/contracts';
 import type { GivenTo, WorkKind, WorkLine, WorkStep } from '@pb/contracts';
 import { SUGGESTIONS_PATH } from '../../app/nav.js';
 import { formatDate, formatMoneyMIn, labelOf, plural } from '../../lib/format.js';
-import { OTHER_AMOUNT, TO_CONFIRM } from '../../lib/notices.js';
+import { OTHER_AMOUNT, standsOutWords, TO_CONFIRM } from '../../lib/notices.js';
 import { recordPath } from '../../lib/record-path.js';
 import { rolesLabel } from '../../lib/states.js';
 import { COMMENTS, commentsOn } from './anchors.js';
@@ -158,8 +158,13 @@ export function noteOf({
 }: Pick<WorkLine, 'kind' | 'step' | 'facts'>): string | null {
   const { text, code, periodEnd, amount, count, on, by, payment } = facts;
   switch (kind) {
-    case 'notice':
-      return payment === null ? null : PAYMENT_NOTES[payment];
+    case 'notice': {
+      const said = [
+        ...(count === null ? [] : [standsOutWords(count)]),
+        ...(payment === null ? [] : [PAYMENT_NOTES[payment]]),
+      ];
+      return said.length === 0 ? null : said.join('. ');
+    }
     case 'valuation':
       return `Fair value ${money(facts)}`;
     case 'suggestion':

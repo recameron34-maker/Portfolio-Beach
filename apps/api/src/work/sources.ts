@@ -50,6 +50,7 @@ import {
   wireWork,
 } from '@pb/workflows';
 import type { NextStepState, WaitingRows, WorkDesk, WorkItem, WorkPerson } from '@pb/workflows';
+import { noticesToCheck } from '../capital/notice-checks.js';
 import { DUE_ORDER, buildNoticeRows, noticesOfPosition } from '../capital/notices.js';
 import { loadInstructionRows } from '../capital/register.js';
 import { noticesWithPayments, settlementRuleOf } from '../capital/settlement.js';
@@ -142,12 +143,15 @@ async function notices(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
   );
   const rows = await buildNoticeRows(tx, at.today, open, { orderBy: DUE_ORDER });
   const beside = await noticesWithPayments(tx, settlementRuleOf(at.definitions), rows);
+  const toCheck = await noticesToCheck(tx, at.definitions, at.today, rows);
+  const standsOut = new Map(toCheck.map(({ id, count }) => [id, count]));
   return rows.map((row) =>
     noticeWork(
       {
         ...row,
         about: aboutNotice(row),
         payment: noticePayment(row, beside),
+        standsOut: standsOut.get(row.id) ?? 0,
       },
       at.desk,
     ),

@@ -1,5 +1,6 @@
 import type {
   CapitalNoticeCommand,
+  CapitalNoticeDetail,
   CapitalNoticeRow,
   CapitalNoticeState,
   FundCommitmentRow,
@@ -204,3 +205,7 @@ export function unfundedCaveats(chart: UnfundedChart): string[] {
   }
   return out;
 }
+
+/** What stands out about a notice (NoticeChecks.tsx): its review says why it is right all the same. */
+export const thingsStandingOut = ({ checks }: Pick<CapitalNoticeDetail, 'checks'>): string[] =>
+  checks.filter(({ answer }) => answer === 'stands_out').map(({ says }) => says);

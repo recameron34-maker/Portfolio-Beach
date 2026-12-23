@@ -4,6 +4,7 @@ import { fmtDate } from '../common/dates.js';
 import { fmtAmount } from '../common/format.js';
 import { linkFigure } from './holders.js';
 import { finding, hasError, holderName, isHolder, mention } from './model.js';
+import { askAboutNotices, askedBeside } from './notice-questions.js';
 import type { DraftRow, Holder, NoticeOnRecord, NoticeWrite } from './model.js';
 import { compareFields, givenTwice, heldBeside } from './plan-flows.js';
 import type { KindPlanner, Plan } from './plan.js';
@@ -19,9 +20,12 @@ import { isWalled } from './record.js';
 export const NOTICE_PLANNERS = {
   notice: {
     link: linkNotice,
-    alsoRead: (plan) => heldBeside(plan, 'notice'),
+    alsoRead: (plan) => [...heldBeside(plan, 'notice'), ...askedBeside(plan)],
     compare: compareNotice,
-    settle: settleNotices,
+    settle: (plan) => {
+      settleNotices(plan);
+      askAboutNotices(plan);
+    },
   },
 } satisfies Partial<Record<BookKind, KindPlanner>>;
 

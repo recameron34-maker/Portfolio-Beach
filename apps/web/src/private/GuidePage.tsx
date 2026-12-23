@@ -140,9 +140,12 @@ const PARTS: readonly Part[] = [
         does: (
           <>
             Add its notice under <Link to="/data/add">Add files</Link>.{' '}
-            <Link to="/capital-activity">Capital activity</Link> shows what is due. For a call,
-            check where to pay with the manager, on a phone number you already have, and pay the way
-            you always do: the portal sends no money.
+            <Link to="/capital-activity">Capital activity</Link> shows what is due, and the page of
+            the notice what stands out about it: more than may still be called, another share than
+            your other vehicle in the fund was asked for, the same notice twice, too few days to
+            pay. Whoever reviews it says why it is right. For a call, check where to pay with the
+            manager, on a phone number you already have, and pay the way you always do: the portal
+            sends no money.
           </>
         ),
       },

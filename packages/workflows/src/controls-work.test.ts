@@ -73,6 +73,7 @@ const notice = (state: CapitalNoticeState, over: object = {}) => ({
   amount: '1250000',
   currency: 'USD',
   payment: null,
+  standsOut: 0,
   rowVersion: 1,
   ...over,
 });
@@ -187,8 +188,13 @@ describe('a capital notice', () => {
       about: COMPANY,
       since: '2025-08-04',
       due: '2025-08-18',
-      facts: { code: 'notice_type.capital_call', amount: '1250000', currency: 'USD' },
+      facts: { code: 'notice_type.capital_call', amount: '1250000', currency: 'USD', count: null },
     });
+  });
+
+  it('says how many things stand out about it, and nothing where none does', () => {
+    expect(noticeWork(notice('Extracted', { standsOut: 2 }), DESK)?.facts.count).toBe(2);
+    expect(noticeWork(notice('Extracted'), DESK)?.facts.count).toBeNull();
   });
 });
 
