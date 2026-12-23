@@ -1,4 +1,5 @@
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
+import { namesAcross, onItsSide } from './across.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { Turned } from './by-figure.js';
@@ -30,7 +31,7 @@ import { withSecurities } from './securities.js';
 import { tablesOn } from './sides.js';
 import { plainTable, tableUnder } from './table.js';
 import type { GridTable } from './table.js';
-import { recognizeWide } from './wide.js';
+import { notRead, recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
 import { joinYears, withYearColumn } from './year-beside.js';
@@ -236,8 +237,10 @@ function recognizeDraft(draft: Draft, context: SheetContext, names: FileNames): 
   }
   const byFigure = recognizeByFigure(table, context, names);
   draft.turned = byFigure?.turned ?? null;
+  const across = byFigure === null ? namesAcross(table.grid, table, true) : [];
   draft.recognition =
     byFigure?.recognition ??
+    (across.length > 0 ? notRead(table, null, onItsSide(across)) : null) ??
     withSecurities(recognizeWide(table, context) ?? recognize(table, context), table);
 }
 
@@ -349,6 +352,8 @@ function withoutTable(draft: Draft): BookSheet {
     );
   const reason = noRecordsReason(name);
   if (reason !== null) return leftOut(draft, say('no_records', 'note', reason));
+  const across = namesAcross(grid, { top: 0, end: grid.rows.length });
+  if (across.length > 0) return leftOut(draft, onItsSide(across));
   if (filledRows(grid) === 1)
     return leftOut(draft, say('no_rows', 'note', 'It has one row and nothing under it.'));
   if (endsInHeadings(grid))
@@ -612,7 +617,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     if (isLeftAsPlanned(draft)) continue;
     // A person who says what the rows are has the first group of several read, and is told of the rest.
     const byGroup =
-      draft.choice?.kind === undefined
+      draft.choice?.kind === undefined && draft.recognition.finding?.code !== 'on_its_side'
         ? (recognizeByParty(table, names) ?? recognizeByGroup(table, draft.recognition))
         : null;
     const named = nameByLists(table, nameByContents(table, draft.recognition, names), names);
