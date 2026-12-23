@@ -1,6 +1,7 @@
 import { cashFlowListQuery, cashFlowPage } from './ledger.js';
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
+import { asOfQuery, partsSoldView } from './schemas.js';
 
 /** One ledger, sales, companies across vehicles, capital left and limits (decision 0041, D27). */
 export const LEDGER_ROUTES: readonly RouteDefinition[] = [
@@ -14,5 +15,16 @@ export const LEDGER_ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: cashFlowListQuery,
     response: cashFlowPage,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/analytics/parts-sold`,
+    summary:
+      'The parts sold of the positions still held on the as-of date, the newest first: what each part cost, what it brought and its multiple, with what is left of the position, and what they come to together (M12)',
+    tags: ['analytics'],
+    roles: [],
+    auth: true,
+    query: asOfQuery,
+    response: partsSoldView,
   },
 ];

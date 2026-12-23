@@ -25,7 +25,7 @@ import type { Commitment, DraftRow, Entity, Holder, Party, Position, Text } from
 import { fundSponsor } from './plan-parties.js';
 import type { FactOptions, KindPlanner, Plan } from './plan.js';
 import { PositionLinks } from './positions.js';
-import { STATED_FIGURES, compareStated, dateOfFigures } from './stated.js';
+import { PART_SOLD, STATED_FIGURES, compareStated, dateOfFigures } from './stated.js';
 
 /*
  * The rows that say what the vehicles hold and what they committed to funds: a schedule of
@@ -312,8 +312,9 @@ function compareHolding(plan: Plan, row: DraftRow): void {
   if (asOf === null) return;
   beforeItBegan(row, holder, asOf, 'asOf');
   afterItEnded(row, holder, { date: asOf, field: 'asOf', what: 'value' });
-  // What a vehicle committed to a fund is a fact of the commitment, whatever the date.
-  const except = holder.kind === 'commitment' ? ['committed'] : [];
+  // What a vehicle committed to a fund is a fact of the commitment, whatever the date, and no part
+  // of one is sold in this record (compareListedFund).
+  const except = holder.kind === 'commitment' ? ['committed', ...PART_SOLD] : [];
   compareStated(plan, row, { holder, kind: 'schedule', asOf, except });
   plan.countsOnce(row, holder, asOf, STATED_FIGURES);
 }
@@ -530,11 +531,13 @@ function compareListedFund(plan: Plan, stating: Stating, commitment: Commitment)
         'company',
       );
   began(plan, stating, commitment, 'entryDate');
-  const left = ['exitDate', 'sector', 'geography'].filter((f) => (row.values[f] ?? null) !== null);
+  const left = ['exitDate', ...PART_SOLD, 'sector', 'geography'].filter(
+    (f) => (row.values[f] ?? null) !== null,
+  );
   if (left.length > 0)
     finding(
       row,
-      left[0] === 'exitDate' ? 'warning' : 'note',
+      ['sector', 'geography'].includes(left[0] ?? '') ? 'note' : 'warning',
       'not_kept_for_fund',
       `Not kept for a fund commitment: ${joinList(left.map((f) => labelOf(row, f).toLowerCase()))}.`,
       left[0],

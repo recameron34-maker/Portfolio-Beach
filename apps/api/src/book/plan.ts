@@ -29,7 +29,17 @@ import {
   pointedAt,
   rowWords,
 } from './model.js';
-import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
+import type {
+  DraftRow,
+  Entity,
+  FactWrite,
+  Facts,
+  Holder,
+  Party,
+  PartyKind,
+  Said,
+  Text,
+} from './model.js';
 import { nameIsKnown } from './paper.js';
 import { PositionLinks } from './positions.js';
 import { BASE_CASE_PLANNERS } from './plan-base-cases.js';
@@ -68,6 +78,10 @@ export interface RowInput {
   cells: Readonly<Record<string, string>>;
   /** The words each value was read from on a paper. */
   words?: Readonly<Record<string, string>> | undefined;
+  /** The id the payment or the notice it adds is given, when another row of the form points at it. */
+  newId?: string;
+  /** What is kept with its figures and no column gives: the payment and the notice of a part sold. */
+  beside?: Facts;
   findings: readonly BookFinding[];
   /**
    * Already taken in: it changes nothing any more, and the flow it stands for is its own, so an
@@ -112,7 +126,7 @@ export interface PlanInput {
    * while a file is read and staged.
    */
   taking?: ReadonlySet<number>;
-  /** The one row is a form somebody filled in: no file says where its figures come from. */
+  /** The rows are a form somebody filled in: no file says where its figures come from. */
   isForm?: true;
 }
 
@@ -485,6 +499,8 @@ function draftOf(input: RowInput): DraftRow {
     values: { ...input.values },
     cells: input.cells,
     words: input.words ?? {},
+    newId: input.newId ?? null,
+    beside: input.beside ?? {},
     done: input.done === true,
     findings: input.findings.map((f) => ({ ...f })),
     // A copy: what an answer says is added to it, and the same rows are read again.

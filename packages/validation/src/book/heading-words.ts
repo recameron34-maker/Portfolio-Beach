@@ -201,6 +201,10 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     exitDate: [
       'exit date|date of exit|date exited|exited|exit|realization date|date realized|realized date|disposition date|sale date|date sold|date of sale|liquidation date|exit closing date|ausstieg|ausstiegsdatum|date de sortie',
     ],
+    shareSold: ['part sold|percent sold|share sold|portion sold|percent of holding sold'],
+    costSold: [
+      'cost of the part sold|cost of part sold|cost of portion sold|cost of the portion sold|cost of shares sold|cost sold|cost relieved',
+    ],
     committed: [COMMITTED, 'approved amount|amount approved|approved investment'],
     note: [
       `${NOTE}|${NEWS}`,

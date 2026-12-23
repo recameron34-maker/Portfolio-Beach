@@ -55,12 +55,15 @@ export interface ValuationRow {
   method: string;
 }
 
+/** What a schedule or a statement says of a position, with the part of it that was sold that day. */
+export type SaidOfPosition = StatedTotals & { shareSold?: string | null };
+
 /** What the figures of a position are worked out from. */
 export interface PositionInput {
   /** Its approved cash flows. */
   flows: readonly FlowRow[];
   /** What schedules and capital account statements say was paid in and received (docs/08 section 18). */
-  statements: readonly StatedTotals[];
+  statements: readonly SaidOfPosition[];
   valuations: readonly ValuationRow[];
   /** The day it was sold; from then on its value is what is still owed (docs/08 section 2). */
   exitDate: string | null;
@@ -375,9 +378,21 @@ export function pooledPositionMetrics(
   return { ...pooledFigures(pooledOnDate(held)), coverage: poolCoverage(held) };
 }
 
-/** A mark of the day of a sale or later is read from the sale on, and not on a day before it. */
-const readsBy = (mark: ValuationRow, exitDate: string | null, day: string): boolean =>
-  exitDate === null || exitDate <= day || mark.periodEnd < exitDate;
+/**
+ * A mark of the day of a sale or later is read from the sale on, and not on a day before it; nor is
+ * the one of a day on which a part was sold, which is what was left of it then (docs/08 rule 27.2).
+ */
+const readsBy = (
+  mark: ValuationRow,
+  { exitDate, partDays }: { exitDate: string | null; partDays: ReadonlySet<string> },
+  day: string,
+): boolean =>
+  mark.periodEnd <= day ||
+  ((exitDate === null || exitDate <= day || mark.periodEnd < exitDate) &&
+    !partDays.has(mark.periodEnd));
+
+const partDaysOf = (statements: readonly SaidOfPosition[]): ReadonlySet<string> =>
+  new Set(statements.filter((said) => (said.shareSold ?? null) !== null).map(({ asOf }) => asOf));
 
 export interface NavSeriesOptions {
   /** How many of the latest points to keep (definitions.analytics.navSeriesQuarters). */
@@ -415,6 +430,7 @@ export function lockedNavSeries(
   const marked = positions.map((p) => ({
     p,
     entryDateKnown: isEntryDateKnown(p, asOf),
+    sold: { exitDate: p.exitDate, partDays: partDaysOf(p.statements) },
     flows: typedFlows(p.flows),
     marks: p.valuations
       .filter((v) => v.state === 'Locked' && v.periodEnd <= asOf)
@@ -429,11 +445,11 @@ export function lockedNavSeries(
   for (let q = containingQuarterEnd(first); q <= last; q = nextQuarterEnd(q)) quarterEnds.push(q);
   return quarterEnds.slice(-options.quarters).map((periodEnd) => {
     let total = ZERO;
-    for (const { p, entryDateKnown, flows, marks } of marked) {
+    for (const { p, entryDateKnown, sold, flows, marks } of marked) {
       const { entryDate, exitDate, statements } = p;
       if (entryDate > periodEnd && entryDateKnown) continue;
       const known = marks
-        .filter(({ v, reportsFor }) => reportsFor <= periodEnd && readsBy(v, exitDate, periodEnd))
+        .filter(({ v, reportsFor }) => reportsFor <= periodEnd && readsBy(v, sold, periodEnd))
         .map(({ v }) => v);
       // A mark given a few days late is read on its own day: it holds the cash up to then.
       const asOf = known.reduce((day, v) => (v.periodEnd > day ? v.periodEnd : day), periodEnd);

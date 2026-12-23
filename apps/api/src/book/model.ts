@@ -480,6 +480,10 @@ export interface DraftRow {
   readonly cells: Readonly<Record<string, string>>;
   /** The words each value was read from on a paper; none for a row of a sheet. */
   readonly words: Readonly<Record<string, string>>;
+  /** The id of the record it opens, given before it is: another row of its form points at it. */
+  readonly newId: Text;
+  /** What is kept with its figures and no column of a file gives (book/sale.ts). */
+  readonly beside: Facts;
   /** Taken in before: it only keeps what is its own from being matched by another row. */
   readonly done: boolean;
   readonly findings: BookFinding[];

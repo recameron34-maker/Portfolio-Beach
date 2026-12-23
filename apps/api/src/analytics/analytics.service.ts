@@ -20,6 +20,7 @@ import type {
   AnalyticsSummary,
   ExposureBucket,
   InvestmentValueCreation,
+  PartsSoldView,
   ValueCreation,
   ValueCreationFilters,
   Watchlist,
@@ -55,6 +56,7 @@ import {
   str,
 } from '../portfolio/metrics.js';
 import type { FlowRow, OperatingRow, OperatingView, ValuationRow } from '../portfolio/metrics.js';
+import { loadPartsSold } from '../portfolio/parts-sold.js';
 import { compareDecimalDesc, compareText, sumCalculable } from '../common/order.js';
 import { fmtDate } from '../common/dates.js';
 import { fmtMoneyM, plural } from '../common/format.js';
@@ -792,6 +794,11 @@ export class AnalyticsService {
         'priorYearPeriodEndToleranceDays',
       ),
     };
+  }
+
+  /** What was sold of the positions still held, part by part (docs/08 rule 27.2). */
+  async partsSold(principal: Principal, requestId: string, asOf: string): Promise<PartsSoldView> {
+    return this.db.run(principal, requestId, (tx) => loadPartsSold(tx, asOf));
   }
 
   /**

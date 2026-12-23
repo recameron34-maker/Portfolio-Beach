@@ -257,7 +257,7 @@ describe('a schedule of holdings into an empty book', () => {
 
   it('shows each record in the forms as the file says it', async () => {
     const found = await heldAs('Trial Cedar');
-    expect(found.values).toEqual({ ...cedar, exitDate: null });
+    expect(found.values).toEqual({ ...cedar, exitDate: null, shareSold: null, costSold: null });
     expect(found.source).toBe('holdings.xlsx, row 2 of Sheet 1');
     const sparse = await heldAs('Harbor Foods');
     expect(sparse.values).toMatchObject({

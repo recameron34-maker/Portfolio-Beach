@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { docTypeCode, fileBase64, isoDate, pooledMetrics } from './schemas.js';
+import {
+  decimalString,
+  docTypeCode,
+  fileBase64,
+  isoDate,
+  partSold,
+  pooledMetrics,
+} from './schemas.js';
 
 /*
  * The book: the team's own records, taken in from the files they keep and from forms (decision
@@ -467,6 +474,78 @@ export const bookEntryBody = z
   })
   .strict();
 export type BookEntryBody = z.infer<typeof bookEntryBody>;
+
+/* ---- A sale: a few answers, from which the rows of the book are made (decision 0041, D27) ---- */
+
+export const BOOK_SALE_SORTS = ['whole', 'part', 'write_off'] as const;
+export const bookSaleSort = z.enum(BOOK_SALE_SORTS);
+export type BookSaleSort = z.infer<typeof bookSaleSort>;
+
+/**
+ * A sale of a position, of all of it or of a part, or its write-off. Its fields are those of
+ * SALE_SPECS in @pb/validation; the rows it leaves are staged and approved together, or none is.
+ */
+export const bookSaleBody = z
+  .object({
+    investmentId: uuid,
+    sort: bookSaleSort,
+    values: bookValues,
+    /** A payment on record that the sale brought, in the place of a new one. */
+    paymentId: uuid.optional(),
+    /** A notice on record of what is still to come, in the place of a new one. */
+    noticeId: uuid.optional(),
+    /** What was held at cost when the form was opened: with another by now, nothing is written. */
+    costShown: decimalString.nullable().optional(),
+    /** Required of a write-off, and to change a value that is locked. */
+    reason: words(500).optional(),
+  })
+  .strict();
+export type BookSaleBody = z.infer<typeof bookSaleBody>;
+
+export const bookSaleStartQuery = z
+  .object({
+    investmentId: uuid,
+    /** The day it was sold, as far as it is known; today when left out. */
+    soldOn: isoDate.optional(),
+  })
+  .strict();
+export type BookSaleStartQuery = z.infer<typeof bookSaleStartQuery>;
+/** What a sale on a day starts from: the position as the record has it on that day. */
+export const bookSaleStart = z
+  .object({
+    investmentId: uuid,
+    investmentNumber: z.string(),
+    companyName: z.string(),
+    vehicleName: z.string(),
+    currency: z.string(),
+    soldOn: isoDate,
+    entryDate: isoDate.nullable(),
+    exitDate: isoDate.nullable(),
+    /** What was held at cost just before; null when the record does not say what was invested. */
+    costHeld: decimalString.nullable(),
+    /** The date of the schedule the cost comes from; null when it comes from the payments. */
+    costStatedOn: isoDate.nullable(),
+    /** The last value dated before the day. */
+    valueBefore: z.object({ asOf: isoDate, amount: decimalString }).strict().nullable(),
+    /** The value locked for the day itself: an approver changes it, with a reason. */
+    valueOnDay: decimalString.nullable(),
+    /** The last value dated after the day, which counts from its own day on. */
+    valueAfter: z.object({ asOf: isoDate, amount: decimalString }).strict().nullable(),
+    /** Money received from the day on: what the sale brought may be on record already. */
+    payments: z.array(
+      z.object({ id: uuid, date: isoDate, flowType: z.string(), amount: decimalString }).strict(),
+    ),
+    /** Notices of money to come that nothing has settled yet. */
+    notices: z.array(
+      z.object({ id: uuid, issueDate: isoDate, dueDate: isoDate, amount: decimalString }).strict(),
+    ),
+    /** The parts sold before, and on the day itself. */
+    partsSold: z.array(partSold),
+    /** It holds classes of shares on record, whose count a sale does not change. */
+    hasClasses: z.boolean(),
+  })
+  .strict();
+export type BookSaleStart = z.infer<typeof bookSaleStart>;
 
 /* ---- What is on record, as the forms show it ---- */
 

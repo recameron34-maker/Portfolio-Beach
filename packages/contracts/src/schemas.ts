@@ -446,6 +446,38 @@ export const classHeld = z
   .strict();
 export type ClassHeld = z.infer<typeof classHeld>;
 
+/**
+ * A part of a position sold on a day (docs/08 rule 27.2, decision 0041 D27): what went, what it had
+ * cost and what it brought. `received` is null while nothing on record is its money, and then there
+ * is no multiple and no gain, only the cost it took with it.
+ */
+export const partSold = z
+  .object({
+    id: uuid,
+    soldOn: isoDate,
+    /** The share that went of what was held just before. */
+    shareSold: decimalString,
+    costSold: decimalString,
+    /** What was left at cost just after. */
+    costLeft: decimalString,
+    received: decimalString.nullable(),
+    toCome: decimalString,
+    /** Received and still to come, together. */
+    proceeds: decimalString.nullable(),
+    gain: decimalString.nullable(),
+    multiple: decimalString.nullable(),
+    /** Why there is no multiple; null when there is one. */
+    noMultiple: z.enum(['no_cost', 'no_proceeds']).nullable(),
+  })
+  .strict();
+export type PartSold = z.infer<typeof partSold>;
+
+/** What is still invested at cost on a day, and the schedule that says so where one does. */
+export const stillAtCost = z
+  .object({ amount: decimalString.nullable(), statedOn: isoDate.nullable() })
+  .strict();
+export type StillAtCost = z.infer<typeof stillAtCost>;
+
 export const investmentDetail = investmentSummary.extend({
   companyId: uuid,
   sponsorFundId: uuid.nullable(),
@@ -522,8 +554,54 @@ export const investmentDetail = investmentSummary.extend({
    * recorded before the field existed still read.
    */
   heldAs: z.array(classHeld).nullable().default(null),
+  /**
+   * What is still at cost on the as-of date, and the parts sold by then, the newest first (docs/08
+   * section 27). A fund position has neither. Both default on parse so answers recorded before the
+   * fields existed still read.
+   */
+  stillAtCost: stillAtCost.nullable().default(null),
+  partsSold: z.array(partSold).default([]),
 });
 export type InvestmentDetail = z.infer<typeof investmentDetail>;
+
+/** One part sold of a position that is still held, with what is left of the position. */
+export const partSoldOf = partSold
+  .extend({
+    investmentId: uuid,
+    investmentNumber: z.string(),
+    companyName: z.string(),
+    vehicleName: z.string(),
+    /** On the as-of date: at cost, and as it is worth. */
+    stillAtCost: decimalString.nullable(),
+    nav: decimalString.nullable(),
+  })
+  .strict();
+export type PartSoldOf = z.infer<typeof partSoldOf>;
+
+/**
+ * Every part sold of the positions still held on the as-of date, the newest first, and what they
+ * come to together. A position sold since is under what was realized, with everything it brought.
+ */
+export const partsSoldView = z
+  .object({
+    asOf: isoDate,
+    items: z.array(partSoldOf),
+    /** The money, the gain and the multiple are over the parts whose money is on record. */
+    together: z
+      .object({
+        count: z.number().int(),
+        withProceeds: z.number().int(),
+        costSold: decimalString,
+        received: decimalString,
+        toCome: decimalString,
+        proceeds: decimalString,
+        gain: decimalString,
+        multiple: decimalString.nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+export type PartsSoldView = z.infer<typeof partsSoldView>;
 
 export const sponsorSummary = z.object({
   id: uuid,

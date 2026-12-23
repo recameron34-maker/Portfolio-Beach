@@ -22,6 +22,7 @@ export * from './holdings/workbook.js';
 export * from './holdings/table.js';
 export * from './book/kinds.js';
 export * from './book/security-terms.js';
+export * from './book/sale.js';
 export {
   ENTRY_EXPLAINS,
   entryHeading,

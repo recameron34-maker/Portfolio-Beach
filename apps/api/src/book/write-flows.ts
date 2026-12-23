@@ -41,7 +41,7 @@ export async function writeFlows(work: Work): Promise<void> {
 
 async function addFlows(work: Work, flows: readonly FlowToWrite[]): Promise<void> {
   const { tx, currency, principal, at, reason } = work.approval;
-  const all = flows.map((flow) => ({ ...flow, id: randomUUID() }));
+  const all = flows.map((flow) => ({ ...flow, id: flow.row.newId ?? randomUUID() }));
   for (const batch of inChunks(all))
     await tx.insert(schema.cashFlow).values(
       batch.map(({ id, write, row }) => ({

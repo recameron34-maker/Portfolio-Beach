@@ -49,6 +49,24 @@ function apartFrom(
 }
 
 /**
+ * The sale of a part that gives no figure of a source is our own record of it (docs/08 rule 27.2),
+ * and stands with the parts sold: there is nothing of ours to set beside it.
+ */
+const isPartAlone = (said: StatementRow): boolean =>
+  said.shareSold !== null &&
+  [
+    said.committed,
+    said.paidIn,
+    said.distributions,
+    said.recallable,
+    said.unfunded,
+    said.value,
+    said.ownership,
+    said.statedMultiple,
+    said.statedIrr,
+  ].every((figure) => figure === null);
+
+/**
  * Each approved statement of a position dated on or before a date, the newest first, with what the
  * record gives on the statement's own date beside it (docs/08 section 18; decision 0041, D17).
  * `commitment` is the amount of the commitment the position is held under, null for a deal.
@@ -66,7 +84,7 @@ export function besideStatements(
   const upTo = (day: string): FlowSummary => summarizeFlows(flows.filter((f) => f.date <= day));
   return (
     position.statements
-      .filter((said) => said.asOf <= asOf)
+      .filter((said) => said.asOf <= asOf && !isPartAlone(said))
       // A stable sort: of one date, the source that counts first stays first (loadStatements).
       .sort((a, b) => compareText(b.asOf, a.asOf))
       .map((said) => {

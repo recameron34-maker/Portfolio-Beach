@@ -346,6 +346,14 @@ export const positionStatement = mon.table('position_statement', {
   ownership: numeric('ownership', { precision: 12, scale: 8 }),
   statedMultiple: numeric('stated_multiple', { precision: 12, scale: 6 }),
   statedIrr: numeric('stated_irr', { precision: 12, scale: 8 }),
+  /**
+   * The share a part sold on this day was of what was held, what it had cost, and the payment and
+   * the notice of its sale where they were recorded together (migration 0103, docs/08 section 27).
+   */
+  shareSold: numeric('share_sold', { precision: 12, scale: 8 }),
+  costSold: money('cost_sold'),
+  saleFlowId: uuid('sale_flow_id'),
+  saleNoticeId: uuid('sale_notice_id'),
   note: text('note'),
   status: text('status').notNull().default('record_status.draft'),
   ...lineageColumns,

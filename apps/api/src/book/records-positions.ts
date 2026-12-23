@@ -35,10 +35,17 @@ const FIGURES = [
   'ownership',
   'statedMultiple',
   'statedIrr',
+  'shareSold',
+  'costSold',
   'note',
 ] as const;
 /** Kept with more places than anyone states: shown without the zeros behind them. */
-const SHARES: ReadonlySet<string> = new Set(['ownership', 'statedMultiple', 'statedIrr']);
+const SHARES: ReadonlySet<string> = new Set([
+  'ownership',
+  'statedMultiple',
+  'statedIrr',
+  'shareSold',
+]);
 
 interface Picture {
   figures: BookValues;
@@ -68,6 +75,8 @@ async function latest(
       ownership: ps.ownership,
       statedMultiple: ps.statedMultiple,
       statedIrr: ps.statedIrr,
+      shareSold: ps.shareSold,
+      costSold: ps.costSold,
       note: ps.note,
     })
     .from(ps)

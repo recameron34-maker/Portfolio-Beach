@@ -9,9 +9,13 @@ import type {
   BookFile,
   BookFinding,
   BookKind,
+  BookNameChoice,
   BookReading,
   BookRecordCounts,
   BookRecordList,
+  BookSaleBody,
+  BookSaleStart,
+  BookSaleStartQuery,
   BookSheet,
   BookTotalsBody,
   BookUploadBody,
@@ -60,6 +64,8 @@ import { loadLists, readsAll, whatReaderSees } from './record.js';
 import type { ReaderSees } from './record.js';
 import { countRecords, loadRecordOf, loadRecords } from './records.js';
 import type { RecordPage } from './records.js';
+import { SALE_FORM, rowsOfSale } from './sale.js';
+import { loadSoldPosition, requireStillToCome, saleStartOf } from './sale-position.js';
 import { bookSettingsOf } from './settings.js';
 import type { BookDefinitions, BookSettings } from './settings.js';
 import {
@@ -575,54 +581,72 @@ export class BookService {
         isForm: true,
         ...against,
       });
-      const row = planned.rows[0];
-      if (row === undefined) throw new Error('the form was not compared');
-      if (held !== null) requireAsShown(body.shown ?? {}, held.values, row.changes);
-      const shown = readsAll(row.about, against.sees);
-      // What a person outside a wall cannot settle is not said to them: the form waits for someone who may.
-      if (shown && row.effect === 'problem') throw toCorrect(row.findings);
-      const staged = await this.stageEntry(tx, principal, row, planned, names, form);
-      const { id, fileName } = staged.file;
-      if (shown && row.effect !== 'problem') {
-        await approveRows(tx, audit, {
-          principal,
-          file: staged.file,
-          every: [staged.row],
-          taking: [staged.row],
-          reason: body.reason ?? importLabel(staged.file),
-          given: body.reason ?? null,
-          at: new Date(this.adapters.clock.now()),
-          suggestions: this.suggestions,
-          settlement: this.settings().settlement,
-          templates: this.templates,
-          planned,
-          against,
-        });
-        await refreshStatus(tx, principal, id);
-      }
-      await audit({
-        action: 'intake.enter',
-        entity: 'stg.intake_file',
-        entityId: id,
-        ...(body.reason === undefined ? {} : { reason: body.reason }),
-        details: { fileName, kind },
-      });
-      return (await mustLoad(tx, id, [staged.row])).book;
+      if (held !== null)
+        requireAsShown(
+          body.shown ?? {},
+          held.values,
+          planned.rows.flatMap(({ changes }) => changes),
+        );
+      const { reason } = body;
+      return this.enter({ tx, audit, principal }, { form, names, planned, against, reason });
     });
   }
 
-  /** The form as a file of one row, received from the person. */
+  /**
+   * What a person entered in a form, once it is compared: staged as a file of its rows and approved
+   * with it, all of it or nothing.
+   */
+  private async enter(
+    { tx, audit, principal }: { tx: Tx; audit: AuditWriter; principal: Principal },
+    { form, names, planned, against, reason, wrongIn = saidOf }: Entered,
+  ): Promise<BookFile> {
+    const rows = inFileOrder(planned.rows);
+    const [first] = rows;
+    if (first === undefined) throw new Error('the form was not compared');
+    const isShown = rows.every((row) => readsAll(row.about, against.sees));
+    const isWrong = rows.some((row) => row.effect === 'problem');
+    // What a person outside a wall cannot settle is not said to them: the form waits for someone who may.
+    if (isShown && isWrong) throw toCorrect(wrongIn(rows));
+    const staged = await this.stageEntry(tx, principal, rows, planned, names, form);
+    const { id, fileName } = staged.file;
+    if (isShown) {
+      await approveRows(tx, audit, {
+        principal,
+        file: staged.file,
+        every: staged.rows,
+        taking: staged.rows,
+        reason: reason ?? importLabel(staged.file),
+        given: reason ?? null,
+        at: new Date(this.adapters.clock.now()),
+        suggestions: this.suggestions,
+        settlement: this.settings().settlement,
+        templates: this.templates,
+        planned,
+        against,
+      });
+      await refreshStatus(tx, principal, id);
+    }
+    await audit({
+      action: 'intake.enter',
+      entity: 'stg.intake_file',
+      entityId: id,
+      ...(reason === undefined ? {} : { reason }),
+      details: { fileName, kind: first.kind, ...(rows.length > 1 ? { rows: rows.length } : {}) },
+    });
+    return (await mustLoad(tx, id, staged.rows)).book;
+  }
+
+  /** The form as a file of its rows, received from the person. */
   private async stageEntry(
     tx: Tx,
     principal: Principal,
-    row: PlannedRow,
+    rows: readonly PlannedRow[],
     planned: Planned,
-    names: BookEntryBody['names'] & object,
+    names: readonly BookNameChoice[],
     fileName: string,
-  ): Promise<{ file: Approval['file']; row: StagedBookRow }> {
+  ): Promise<{ file: Approval['file']; rows: StagedBookRow[] }> {
     const id = randomUUID();
-    const [staged] = stagedRows(id, [row], names);
-    if (staged === undefined) throw new Error('the form was not staged');
+    const staged = stagedRows(id, rows, names);
     await systemStep(tx, principal, async () => {
       await tx.insert(schema.intakeFile).values({
         id,
@@ -631,14 +655,59 @@ export class BookService {
         // Every form is its own: two people may enter the same thing, and both are kept.
         contentHash: contentHashOf(id),
         receivedBy: principal.userId,
-        rowCount: 1,
-        status: statusOf(row),
+        rowCount: staged.length,
+        status: rows.map(statusOf).includes('flagged') ? 'flagged' : 'validated',
         findings: [],
         reading: { sheets: [], findings: planned.findings },
       });
-      await writeStaged(tx, schema.intakeRow, [staged], []);
+      await writeStaged(tx, schema.intakeRow, staged, []);
     });
-    return { file: { id, source: 'entry', fileName, documentId: null }, row: asStaged(staged) };
+    return {
+      file: { id, source: 'entry', fileName, documentId: null },
+      rows: staged.map(asStaged),
+    };
+  }
+
+  /**
+   * A sale of an investment, of all of it or of a part, or its write-off (decision 0041, D27): the
+   * rows a file would have said it in, made from the few answers of its form.
+   */
+  async sell(principal: Principal, requestId: string, body: BookSaleBody): Promise<BookFile> {
+    return this.db.run(principal, requestId, async (tx, audit) => {
+      await lockBook(tx);
+      const lists = await loadLists(tx);
+      const position = await loadSoldPosition(tx, body.investmentId, lists);
+      const against = this.against(await whatReaderSees(tx));
+      const sale = rowsOfSale(body, position, { lists, today: against.today });
+      // Of two vehicles with one name it is the one the investment is in.
+      const { vehicleName, vehicleId } = position.row;
+      const names: BookNameChoice[] = [
+        { party: 'vehicle', name: vehicleName, recordId: vehicleId },
+      ];
+      const planned = await compareRows(tx, { rows: sale.rows, names, isForm: true, ...against });
+      sale.tidy(planned.rows);
+      const { reason } = body;
+      const book = await this.enter(
+        { tx, audit, principal },
+        { form: SALE_FORM, names, planned, against, reason, wrongIn: sale.wrongIn },
+      );
+      if (sale.noticeId !== null) await requireStillToCome(tx, sale.noticeId);
+      return book;
+    });
+  }
+
+  /** What the form of a sale starts from on a day: the day it was sold where that is on record. */
+  async saleStart(
+    principal: Principal,
+    requestId: string,
+    { investmentId, soldOn }: BookSaleStartQuery,
+  ): Promise<BookSaleStart> {
+    return this.db.run(principal, requestId, async (tx) => {
+      const position = await loadSoldPosition(tx, investmentId, await loadLists(tx));
+      const { today, currency } = this.against(await whatReaderSees(tx));
+      const day = soldOn ?? position.row.exitDate ?? today;
+      return saleStartOf(tx, position, { soldOn: day, currency });
+    });
   }
 
   /** How many records of each kind are on record. */
@@ -660,6 +729,21 @@ export class BookService {
 }
 
 const NO_RECORD = 'Record not found';
+
+/** A form compared with the record, before anything of it is written. */
+interface Entered {
+  /** The name it is staged under. */
+  form: string;
+  names: readonly BookNameChoice[];
+  planned: Planned;
+  against: Against;
+  reason?: string | undefined;
+  /** What is wrong with its rows, beside the fields of the form; those of the rows when left out. */
+  wrongIn?: (rows: readonly PlannedRow[]) => BookFinding[];
+}
+
+const saidOf = (rows: readonly PlannedRow[]): BookFinding[] =>
+  rows.flatMap(({ findings }) => findings);
 
 const NO_ROWS: BookFinding = {
   code: 'no_rows',

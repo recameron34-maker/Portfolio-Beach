@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { Test } from 'supertest';
 import { expect } from 'vitest';
-import { bookFile, bookReading, bookRecordCounts, bookRecordList } from '@pb/contracts';
+import {
+  bookFile,
+  bookReading,
+  bookRecordCounts,
+  bookRecordList,
+  bookSaleStart,
+} from '@pb/contracts';
 import type {
   BookChoices,
   BookCommandBody,
@@ -13,6 +19,8 @@ import type {
   BookRecordCounts,
   BookRecordList,
   BookRow,
+  BookSaleBody,
+  BookSaleStart,
   BookSheet,
   BookValues,
 } from '@pb/contracts';
@@ -100,6 +108,9 @@ export interface BookAs {
   take: (given: Given, choices?: BookChoices, fileName?: string) => Promise<BookFile>;
   command: (id: string, body: BookCommandBody) => Promise<BookFile>;
   enter: (body: BookEntryBody) => Promise<BookFile>;
+  sell: (body: BookSaleBody) => Promise<BookFile>;
+  /** What the form of a sale starts from, for a position and a day. */
+  saleStart: (investmentId: string, soldOn?: string) => Promise<BookSaleStart>;
   file: (id: string) => Promise<BookFile>;
   records: (kind: BookKind, query?: string) => Promise<BookRecordList>;
   counts: () => Promise<BookRecordCounts['kinds']>;
@@ -128,6 +139,18 @@ export function bookAs(h: Harness, who: string): BookAs {
     command: async (id, body) =>
       bookFile.parse((await post(`files/${id}/commands`, body).expect(200)).body),
     enter: async (body) => bookFile.parse((await post('entries', body).expect(201)).body),
+    sell: async (body) => bookFile.parse((await post('sales', body).expect(201)).body),
+    saleStart: async (investmentId, soldOn) =>
+      bookSaleStart.parse(
+        (
+          await h
+            .http()
+            .get('/api/v1/book/sales/start')
+            .query({ investmentId, ...(soldOn === undefined ? {} : { soldOn }) })
+            .set('authorization', h.as(who))
+            .expect(200)
+        ).body,
+      ),
     file: async (id) =>
       bookFile.parse(
         (await h.http().get(`/api/v1/book/files/${id}`).set('authorization', h.as(who)).expect(200))

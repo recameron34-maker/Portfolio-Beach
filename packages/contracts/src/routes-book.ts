@@ -88,6 +88,30 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
   },
   {
     method: 'GET',
+    path: `${API_PREFIX}/book/sales/start`,
+    summary:
+      'What the form of a sale starts from on a day: what was held at cost, the last value, and the payments and notices on record that may be its money (operations, deal team, approvers)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team', 'approver'],
+    auth: true,
+    query: b.bookSaleStartQuery,
+    response: b.bookSaleStart,
+  },
+  {
+    method: 'POST',
+    path: `${API_PREFIX}/book/sales`,
+    summary:
+      'Record that a position was sold, all of it or a part, or written off to zero: the exit date or the part and its cost, the payment, the notice of what is still to come and the value, staged and approved together as the rows of a file would be (operations, deal team, approvers)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team', 'approver'],
+    auth: true,
+    body: b.bookSaleBody,
+    response: b.bookFile,
+    responseStatus: 201,
+    idempotent: true,
+  },
+  {
+    method: 'GET',
     path: `${API_PREFIX}/book/records`,
     summary:
       'How many records of each kind are on record, of those the person may see (operations, deal team, approvers and the auditor)',

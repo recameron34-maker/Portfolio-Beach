@@ -71,3 +71,18 @@ export function latestQuarterMarks(
     locked: ofQuarter.filter(({ state }) => state === LOCKED).length,
   };
 }
+
+/**
+ * What a value dated on a day is the one value of (docs/18 section 1): the quarter the day reports
+ * for; or the day alone when the position was sold on it, all of it or a part. That value says what
+ * was owed and what was left from then on, so the quarter keeps its own beside it: a sale of the
+ * third of July is no second value of June. The answer names the period and nothing else: two days
+ * share a value when it is the same.
+ */
+export function periodOfValue(
+  day: string,
+  saleDays: ReadonlySet<string>,
+  toleranceDays: number,
+): string {
+  return saleDays.has(day) ? `sale of ${day}` : alignedQuarterEnd(day, toleranceDays);
+}

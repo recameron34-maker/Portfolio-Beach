@@ -220,6 +220,10 @@ export function loadFigures(
               ownership: plain(r.ownership),
               statedMultiple: plain(r.statedMultiple),
               statedIrr: plain(r.statedIrr),
+              shareSold: plain(r.shareSold),
+              costSold: r.costSold,
+              saleFlowId: r.saleFlowId,
+              saleNoticeId: r.saleNoticeId,
             },
           }),
         );

@@ -4,7 +4,7 @@ import type { SQL } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import type { InvestmentDetail, InvestmentPage } from '@pb/contracts';
 import { loadPositionSecurities, schema } from '@pb/db';
-import { EQUITY_DEAL_TYPES } from '@pb/workflows';
+import { EQUITY_DEAL_TYPES, FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { configInteger } from '../common/definitions.js';
 import { DEFINITIONS } from '../common/tokens.js';
@@ -24,6 +24,7 @@ import {
 } from './loaders.js';
 import { besideStatements } from './as-stated.js';
 import { creditView, operatingView } from './metrics.js';
+import { loadSaleMoney, partsIn, partsSoldBy, stillAtCostOn } from './parts-sold.js';
 import {
   sponsorActiveInvestments,
   sponsorFundCount,
@@ -193,6 +194,11 @@ export class PortfolioService {
                 .where(eq(schema.commitment.id, row.commitmentId))
                 .limit(1)
             )[0];
+      // A commitment to a fund has no cost beside what was paid in, and no part of it is sold here.
+      const isDeal = row.dealType !== FUND_COMMITMENT_DEAL_TYPE;
+      const held = { ...record, exitDate: row.exitDate };
+      const hasParts = partsIn(record.statements).length > 0;
+      const moneyOf = await loadSaleMoney(tx, hasParts ? [row.id] : []);
       const heldAs =
         readsClasses(principal) && EQUITY_DEAL_TYPES.includes(row.dealType)
           ? classesHeld(await loadPositionSecurities(tx, row.id), asOf)
@@ -229,6 +235,8 @@ export class PortfolioService {
           asOf,
         ),
         heldAs,
+        stillAtCost: isDeal ? stillAtCostOn(held, asOf) : null,
+        partsSold: partsSoldBy(held.statements, moneyOf(row.id), asOf).map(({ shown }) => shown),
       };
     });
   }

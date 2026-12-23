@@ -31,6 +31,12 @@ export interface StatementRow extends StatedTotals {
   ownership: string | null;
   statedMultiple: string | null;
   statedIrr: string | null;
+  /** The part of it that was sold that day, and what that part had cost: `cost` is then what is left. */
+  shareSold: string | null;
+  costSold: string | null;
+  /** The payment and the notice on record that are the money of that part. */
+  saleFlowId: string | null;
+  saleNoticeId: string | null;
   note: string | null;
 }
 
@@ -78,6 +84,10 @@ export async function loadStatements(
       ownership: s.ownership,
       statedMultiple: s.statedMultiple,
       statedIrr: s.statedIrr,
+      shareSold: s.shareSold,
+      costSold: s.costSold,
+      saleFlowId: s.saleFlowId,
+      saleNoticeId: s.saleNoticeId,
       note: s.note,
     })
     .from(s)

@@ -121,6 +121,14 @@ export const FIELD_TEXTS: Readonly<Partial<Record<BookKind, FieldTexts>>> = {
     ownership: ['Our share of the company.', '4.2%'],
     statedMultiple: ['The multiple the source states. The portal works out its own.', '1.78'],
     statedIrr: ['The IRR the source states. The portal works out its own.', '17.5%'],
+    shareSold: [
+      'In the row of the day a part was sold: the share that went of what was held just before.',
+      '40%',
+    ],
+    costSold: [
+      'In the same row: what the part sold had cost. Cost is then what is left.',
+      '5600000',
+    ],
     note: ['Where the row comes from: file, sheet, row.', 'Holdings Q3.xlsx, Summary, row 9'],
   },
   fund_holding: {

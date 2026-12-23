@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gte, inArray, lte, max } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, lte, max } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { addDays, alignedQuarterEnd, isQuarterEnd } from '@pb/calc';
 import {
@@ -31,6 +31,7 @@ import {
   keepSuggestionKeys,
   sourceReviewersOf,
   valuationMachine,
+  periodOfValue,
 } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { valuationLockHash } from '../common/lock.js';
@@ -267,7 +268,7 @@ export class ValuationWorkflowService {
           : `valuation: the record knows this investment only from ${fmtDate(position.entryDate)}, and nobody gave its investment date; give that date first if it was held at this period end`,
       );
 
-    const chain = await this.sameQuarter(tx, body.investmentId, quarterEnd, tolerance);
+    const chain = await this.samePeriod(tx, body.investmentId, body.periodEnd, tolerance);
     if (chain.some((v) => v.state === 'Locked'))
       throw precondition(
         'valuation: a Locked version exists for this investment and quarter; reopen it to start a new version',
@@ -560,14 +561,9 @@ export class ValuationWorkflowService {
           break;
         case 'lock': {
           // One Locked version per investment and quarter: the partial unique index of migration
-          // 0004 guards the exact period end, the quarter rule (alignedQuarterEnd) is checked here.
+          // 0004 guards the exact period end, the rule of the quarter (periodOfValue) is checked here.
           const tolerance = this.board.tolerance();
-          const chain = await this.sameQuarter(
-            tx,
-            locked.investmentId,
-            alignedQuarterEnd(locked.periodEnd, tolerance),
-            tolerance,
-          );
+          const chain = await this.samePeriod(tx, locked.investmentId, locked.periodEnd, tolerance);
           if (chain.some((v) => v.state === 'Locked' && v.id !== locked.id))
             throw new ProblemError(
               409,
@@ -834,12 +830,7 @@ export class ValuationWorkflowService {
   private async sourceReviewers(tx: Tx, locked: LockedVersion): Promise<string[]> {
     const tolerance = this.board.tolerance();
     return asSystemActor(tx, async (stx) => {
-      const chain = await this.sameQuarter(
-        stx,
-        locked.investmentId,
-        alignedQuarterEnd(locked.periodEnd, tolerance),
-        tolerance,
-      );
+      const chain = await this.samePeriod(stx, locked.investmentId, locked.periodEnd, tolerance);
       const accepted = await stx
         .select({
           state: schema.valuationSuggestion.state,
@@ -884,13 +875,17 @@ export class ValuationWorkflowService {
     return written;
   }
 
-  /** The versions of an investment that report for a quarter end (alignedQuarterEnd). */
-  private async sameQuarter(
+  /**
+   * The versions of an investment that share one value with a period end (periodOfValue): those that
+   * report for its quarter, and on a day it was sold on, all of it or a part, those of that day.
+   */
+  private async samePeriod(
     tx: Tx,
     investmentId: string,
-    quarterEnd: string,
+    periodEnd: string,
     tolerance: number,
   ): Promise<{ id: string; periodEnd: string; version: number; state: ValuationState }[]> {
+    const quarterEnd = alignedQuarterEnd(periodEnd, tolerance);
     const rows = await tx
       .select({
         id: valuation.id,
@@ -906,7 +901,27 @@ export class ValuationWorkflowService {
           lte(valuation.periodEnd, addDays(quarterEnd, tolerance)),
         ),
       );
-    return rows.filter((v) => alignedQuarterEnd(v.periodEnd, tolerance) === quarterEnd);
+    if (rows.every((v) => v.periodEnd === periodEnd)) return rows;
+    const { investment, positionStatement: said } = schema;
+    const exits = await tx
+      .select({ day: investment.exitDate })
+      .from(investment)
+      .where(eq(investment.id, investmentId));
+    const parts = await tx
+      .select({ day: said.asOf })
+      .from(said)
+      .where(
+        and(
+          eq(said.investmentId, investmentId),
+          eq(said.status, 'record_status.approved'),
+          isNotNull(said.shareSold),
+        ),
+      );
+    const saleDays = new Set(
+      [...exits, ...parts].flatMap(({ day }) => (day === null ? [] : [day])),
+    );
+    const period = periodOfValue(periodEnd, saleDays, tolerance);
+    return rows.filter((v) => periodOfValue(v.periodEnd, saleDays, tolerance) === period);
   }
 
   /** max(version) + 1 for the investment and the exact period end (the unique key of mon.valuation). */

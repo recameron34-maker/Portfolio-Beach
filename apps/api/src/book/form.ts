@@ -33,6 +33,15 @@ const isDated = (kind: BookKind, field: string): boolean =>
     field !== 'committed' &&
     (field === 'note' || STATED_FIGURES.has(field)));
 
+/** The record without its figures of a date, for a form that gives those of a day of its own. */
+export const undated = (kind: BookKind, held: BookValues): BookValues =>
+  Object.fromEntries(
+    Object.entries(held).map(([field, value]) => [
+      field,
+      field === 'asOf' || isDated(kind, field) ? null : value,
+    ]),
+  );
+
 export function rowOfForm(
   { kind, sent, held }: Form,
   lists: BookLists,

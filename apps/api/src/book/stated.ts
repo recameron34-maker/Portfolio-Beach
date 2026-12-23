@@ -1,9 +1,9 @@
-import { D, alignedQuarterEnd } from '@pb/calc';
+import { D } from '@pb/calc';
 import { bookField, bookFieldsOf } from '@pb/validation';
-import { VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
+import { VALUATION_IN_FLIGHT_STATES, periodOfValue } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount, joinList } from '../common/format.js';
-import { factNow, finding, hasError, holderName, positionOf, rowWords } from './model.js';
+import { factNow, finding, hasError, holderName, labelOf, positionOf, rowWords } from './model.js';
 import type {
   DraftRow,
   Facts,
@@ -39,7 +39,11 @@ export const STATED_FIGURES: ReadonlySet<string> = new Set([
   'ownership',
   'statedMultiple',
   'statedIrr',
+  'shareSold',
+  'costSold',
 ]);
+/** What it says of a part of the position that was sold on its day. */
+export const PART_SOLD = ['shareSold', 'costSold'] as const;
 /** What it keeps beside them. */
 const BESIDE = new Set(['periodStart', 'note']);
 /** The method of a value nobody here worked out: what the sponsor says it is worth. */
@@ -111,6 +115,7 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
     );
   if (irr !== null) plan.returnScale(row, 'statedIrr', 'stated IRR');
   askBelowZero(row, holder, given);
+  if (kind === 'schedule') askOfPart(plan, row, at, { ...statement?.figures, ...given });
   if (value === null) {
     if (differs.has('value') && locked !== undefined)
       finding(
@@ -204,6 +209,54 @@ function askBelowZero(
   );
 }
 
+const OF_A_PART = [...PART_SOLD, 'cost'] as const;
+
+/**
+ * A part sold is three figures of one day (docs/08 rule 27.2): the share that went, what it had cost
+ * and what is left at cost. Two of them would leave a sale that nobody can work a multiple from, or
+ * the cost of before it. A cost of a later date counts from its day on, so one that does not know of
+ * the sale is brought up.
+ */
+function askOfPart(plan: Plan, row: DraftRow, { holder, asOf }: StatedAt, figures: Facts): void {
+  if (!OF_A_PART.some((key) => plan.speaks(row, key))) return;
+  const { shareSold: share = null, costSold = null, cost = null } = figures;
+  if (share === null && costSold === null) return;
+  const lacking = OF_A_PART.filter((key) => (figures[key] ?? null) === null);
+  const [first] = lacking;
+  if (first !== undefined) {
+    const [name = '', ...names] = lacking.map((key) => labelOf(row, key));
+    const what = joinList([name, ...names.map((other) => other.toLowerCase())]);
+    return finding(
+      row,
+      'error',
+      'part_incomplete',
+      `A part sold needs three figures of the day: the part, its cost and the cost of what is left. ${what} ${lacking.length === 1 ? 'is' : 'are'} missing.`,
+      first,
+    );
+  }
+  if (D(share ?? '0').lte(0) || D(share ?? '0').gte(1))
+    return finding(
+      row,
+      'error',
+      'part_of_it',
+      'A part is more than nothing and less than all of it. When all of it was sold, give the exit date and leave this empty.',
+      'shareSold',
+    );
+  const later = plan.figures.statements
+    .get(holder.id)
+    ?.find(
+      (s) => s.asOf > asOf && s.kind === 'schedule' && D(s.figures.cost ?? '0').gt(cost ?? '0'),
+    );
+  if (later !== undefined)
+    finding(
+      row,
+      'warning',
+      'later_cost',
+      `The record has a cost of ${fmtAmount(later.figures.cost ?? '0')} at ${fmtDate(later.asOf)}, more than what is left after this sale. From that day on it is the one that counts, so correct it too if it was stated without the sale.`,
+      'cost',
+    );
+}
+
 /** The statement of the date is written when the row gives more than a value, or restates one that is there. */
 function keepStatement(
   plan: Plan,
@@ -223,7 +276,17 @@ function keepStatement(
     // A value alone in a schedule is locked and is no statement, unless there is nothing to lock it on.
     if (!own && position !== null && gives.every((key) => key === 'value')) return;
   }
-  row.writes.push({ what: 'statement', holder, kind, asOf, figures: given, replaces });
+  // With the part goes what it was paid by; the row that records a sale names both (book/sale.ts).
+  const isNoPart = given.shareSold === null;
+  const links = isNoPart ? { saleFlowId: null, saleNoticeId: null } : row.beside;
+  row.writes.push({
+    what: 'statement',
+    holder,
+    kind,
+    asOf,
+    figures: { ...given, ...links },
+    replaces,
+  });
 }
 
 /** Two rows of a file that speak of one record add up to it, and the later one says so. */
@@ -282,9 +345,44 @@ const methodName = (plan: Plan, code: string): string => {
 const lockedAt = (plan: Plan, position: Position, asOf: string): ValueOnRecord | undefined =>
   plan.figures.values.get(position.id)?.find((v) => v.asOf === asOf && v.state === 'Locked');
 
-/** One quarter has one value (docs/18 section 1): not while one is worked on, and not at another of its days. */
+const saidSold = new WeakMap<Plan, ReadonlyMap<string, readonly string[]>>();
+
+/** The days the rows of the file say a position was sold on, by its id: worked out once for all of them. */
+function daysSaidSold(plan: Plan): ReadonlyMap<string, readonly string[]> {
+  const known = saidSold.get(plan);
+  if (known !== undefined) return known;
+  const days = new Map<string, string[]>();
+  for (const { kind, subject, values } of plan.rows) {
+    if (kind !== 'holding' || subject === null) continue;
+    const { exitDate = null, asOf = null, shareSold = null } = values;
+    const of = [exitDate, shareSold === null ? null : asOf].filter((day) => day !== null);
+    if (of.length > 0) days.set(subject.id, [...(days.get(subject.id) ?? []), ...of]);
+  }
+  saidSold.set(plan, days);
+  return days;
+}
+
+/** The days a position was sold on, all of it or a part, by the record and by the file. */
+function saleDaysOf(plan: Plan, position: Position): ReadonlySet<string> {
+  const { exitDate = null } = position.facts;
+  const parts = (plan.figures.statements.get(position.id) ?? []).flatMap((s) =>
+    (s.figures.shareSold ?? null) === null ? [] : [s.asOf],
+  );
+  return new Set([
+    ...(exitDate === null ? [] : [exitDate]),
+    ...parts,
+    ...(daysSaidSold(plan).get(position.id) ?? []),
+  ]);
+}
+
+/**
+ * One quarter has one value (docs/18 section 1): not while one is worked on, and not at another of
+ * its days. The value of a day the position was sold on is that day's own, beside the quarter's.
+ */
 function mayLock(plan: Plan, row: DraftRow, position: Position, asOf: string): boolean {
-  const quarterOf = (date: string): string => alignedQuarterEnd(date, plan.input.quarterTolerance);
+  const saleDays = saleDaysOf(plan, position);
+  const quarterOf = (date: string): string =>
+    periodOfValue(date, saleDays, plan.input.quarterTolerance);
   const quarter = quarterOf(asOf);
   const inFlight = (v: ValueOnRecord): boolean =>
     VALUATION_IN_FLIGHT_STATES.some((state) => state === v.state);
