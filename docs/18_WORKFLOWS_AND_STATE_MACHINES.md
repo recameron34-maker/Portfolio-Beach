@@ -475,3 +475,24 @@ A note shows one next step, the last one given. While it is open its title, day 
 **The note itself has no states.** It is written (`note.add`), put right by its writer (`note.correct`: the kind, the day, the words, who was there, each with what it said before) or taken back by its writer (`note.remove`, which clears the words from the record). What it said before each correction stays in the history of the table and is shown under the note. Its writer, its sponsor and the deal or position it is about never change (`rel.guard_interaction`).
 
 Forbidden, each with a rejection test: a command on a step by a person who neither owns it nor wrote its note, or in a role that writes no note; `complete` or `cancel` of one that is not open, and `reopen` of one that is; a step for a person who is not on the list; a step due before the day of the note; a correction or a removal by anybody but the writer (404); a note with no words, of more than 4,000 characters or of a day that has not come; and in SQL, words on a captured message, a message id on a note, a note in another person's name, and any change of whose it is or what it is about.
+
+## 29. A label that is remembered (`doc.remembered_label.state`, decision 0041 D41)
+What the papers of one manager call a figure: a rule of reading ("Your interest stands at" is read as the closing balance on this manager's statements) and never a figure itself. `rememberedLabelMachine` in `packages/workflows/src/machines.ts`; section 28 is kept for records that are taken back.
+
+| Command | From | To | Who | Preconditions |
+|---|---|---|---|---|
+| `propose` | (none) | proposed | Operations, Deal Team | The figure was given by hand, on a paper that is on record. A label stands beside it that belongs to no other field of the paper. The paper is read by itself with it as it was approved, and so is every other paper of the manager it was tried on |
+| `approve` | proposed | in_use | Approver | It is tried again, because papers were added since: it reads none of them otherwise than it was approved |
+| `turn_down` | proposed | off | Approver, with a reason. Whoever proposed it, without one | |
+| `switch_off` | in_use | off | Operations, Deal Team, Approver | A reason, for whoever would use it again |
+| `switch_on` | off | in_use | Approver | The same as `approve` |
+
+**Being tried** means that the papers of this manager, of this kind, that are on record are read again with the label, the newest first, up to `documents.labelTrials` of them. Each is one of four: read right (a figure that a person had to give is read by itself), as before, without these words, or read otherwise than it was approved. One of the last refuses the command (422) and is named with its page, what it was approved as and what would be read. A figure the label would give where none was approved is no refusal and is said. A paper the person may not open is counted and not named. A paper whose file does not answer stops the command (503): a label is never used on what could not be asked.
+
+**In use** it is read for the papers of this manager alone, once the paper says whose it is or a person has said it. What the reader knows by itself goes before it. Every figure read by it says so and is held against its page by a person like any other, which is why whoever proposes a label may be the approver of it. What was read by a label stays when it is switched off.
+
+One label with the same words is live at a time for a manager and a kind of paper (a partial unique index); its words, its field, its manager and where it was seen never change (column grant), and no row is deleted. It is read by whoever reads the manager. Each command writes `audit.event` (`label.propose`, `label.approve`, `label.turn_down`, `label.switch_off`, `label.switch_on`) with the manager, the kind of paper, the field and how many papers it was tried on, and never the words or a figure.
+
+One that waits is on the list of the approvers (section 26, step `approve_label`).
+
+Forbidden, each with a rejection test: every pair of state and command that is not in the table (409); `propose` by an approver, a viewer, the auditor or a platform admin who adds no papers; `approve` and `switch_on` by anybody but an approver, in the service and in SQL; `turn_down` of somebody else's by one who is no approver (422); `turn_down` by an approver and `switch_off` without a reason (422); `propose`, `approve` or `switch_on` while a paper on record would be read otherwise than it was approved (422, with the paper named); the same words for the same manager twice (409); a figure that is read by itself already, has no words of its own or is of a paper that is not kept (422); a command with the version of a label that has changed since (412); and in SQL, a label in another person's name, a change of its words and deleting one.
