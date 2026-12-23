@@ -108,6 +108,8 @@ import {
 import type { WaterfallClass, WaterfallStackInput, WaterfallTerms } from '../waterfall.js';
 import type { PerformanceScope, RecallablesBasis } from '../terms.js';
 import type { CashFlow, FlowKind, IndexPoint, TypedCashFlow } from '../index.js';
+import { currencyAnswers } from '../test-kit/currency-answers.js';
+import type { PositionInCurrency } from '../test-kit/currency-answers.js';
 import { afterASaleAnswers, statedAnswers } from '../test-kit/stated-answers.js';
 
 /** mulberry32: small, fast, deterministic. Not for anything security related. */
@@ -2740,6 +2742,92 @@ function run(seed: number, perKind: number): Case[] {
       tolerance: '0',
       input,
       result: afterASaleAnswers(input),
+    });
+  }
+
+  // Books in three currencies (docs/08 section 19), last again: positions as above, each in dollars,
+  // euros or pounds, some with a statement of totals that the record does not hold. A currency has a
+  // rate for each day something of the book is dated on, for most of them, or for few: of that day,
+  // of one up to four days before it, or of one just too far back. Each position is asked for in
+  // dollars and in one of the other two, and the pools in both.
+  const foreign = ['EUR', 'GBP'] as const;
+  const aRate = (): string =>
+    D(String(int(1_000_000, 2_000_000_000)))
+      .div(100_000_000)
+      .toFixed(8);
+  for (let i = 0; i < perKind; i++) {
+    const quarterEnd = aQuarterEnd();
+    const positions: Record<string, PositionInCurrency> = {};
+    const names = Array.from({ length: int(1, 4) }, (_, n) => `p${n + 1}`);
+    for (const name of names) {
+      const told: StatedTotals = {
+        asOf: addDays(quarterEnd, pick([0, 0, -92, 20])),
+        source: pick(STATEMENT_SOURCES),
+        paidIn: amount(1_000_000, 60_000_000),
+        cost: null,
+        distributions: rnd() < 0.8 ? amount(0, 20_000_000) : null,
+        recallable: null,
+        unfunded: null,
+      };
+      positions[name] = {
+        currency: pick(['USD', ...foreign, ...foreign]),
+        ...positionAround(quarterEnd),
+        statements: rnd() < 0.25 ? [told] : [],
+      };
+    }
+    const dates = [quarterEnd, addDays(quarterEnd, int(1, 90)), addDays(quarterEnd, -int(1, 200))];
+    const dated = Object.values(positions).flatMap(({ flows, marks }) => [
+      ...flows.map((f) => f.date),
+      ...marks.map((m) => m.periodEnd),
+    ]);
+    const rates = foreign.flatMap((currency) => {
+      const share = pick([1, 1, 0.95, 0.6]);
+      const days = dated
+        .filter(() => rnd() < share)
+        .map((day) => addDays(day, -pick([0, 0, 0, 1, 2, 3, 4, share === 1 ? 4 : 5])));
+      return [...new Set(days)].map((date) => ({ date, currency, dollars: aRate() }));
+    });
+    const asked = names.flatMap((position) =>
+      dates.flatMap((asOf) =>
+        ['USD', pick(foreign)].map((to) => ({ position, asOf, to, daysBack: 4 })),
+      ),
+    );
+    const days = [...dated, ...dates];
+    const point = (): Record<'ebitda' | 'ev' | 'netDebt' | 'revenue', string> => ({
+      ebitda: amount(rnd() < 0.1 ? -5_000_000 : 1_000_000, 40_000_000),
+      ev: amount(60_000_000, 400_000_000),
+      netDebt: amount(-5_000_000, 90_000_000),
+      revenue: amount(rnd() < 0.1 ? -1_000_000 : 1_000_000, 300_000_000),
+    });
+    const input = {
+      rates: shuffled(rates),
+      positions,
+      lookups: days.flatMap((day) =>
+        foreign.map((currency) => ({
+          currency,
+          day: addDays(day, int(-1, 5)),
+          daysBack: pick([0, 4, 100]),
+        })),
+      ),
+      amounts: days.map((day) => ({
+        amount: amount(-9_000_000, 90_000_000),
+        from: pick(['USD', ...foreign]),
+        to: pick(['USD', ...foreign]),
+        day,
+        daysBack: 4,
+      })),
+      cases: asked,
+      pools: dates.flatMap((asOf) =>
+        ['USD', 'EUR'].map((to) => ({ positions: names, asOf, to, daysBack: 4 })),
+      ),
+      gains: asked.map((question) => ({ ...question, entry: point(), current: point() })),
+    };
+    cases.push({
+      id: id++,
+      kind: 'currencies',
+      tolerance: '0',
+      input,
+      result: currencyAnswers(input),
     });
   }
   return cases;

@@ -22,6 +22,7 @@ REASONS = (
     "non_positive_ebitda",
     "non_positive_entry_equity",
     "no_gain",
+    "no_rate",
 )
 PARTS = ("ebitdaGrowth", "multipleExpansion", "debtPaydown", "other")
 

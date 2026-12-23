@@ -8,9 +8,11 @@
  * reasons. The first five say why a company has no EBITDA bridge: no approved entry snapshot, an
  * approved entry snapshot dated after the as-of date, no approved quarter on or before the as-of
  * date (or the exit), an EBITDA, EV or net debt missing at either end, or an EBITDA at or below
- * zero at either end. The last two say why our gain is not set against a bridge that stands: the
+ * zero at either end. The next two say why our gain is not set against a bridge that stands: the
  * company's equity value at entry is not positive (no stake), or our own gain is not calculable
- * (no Locked valuation, or nothing invested).
+ * (no Locked valuation, or nothing invested). The last is of a position in another currency than
+ * the answer: its gain is known in its own, and an exchange rate, or the day of a payment, is
+ * missing to put it into this one (section 19).
  */
 export const VALUE_CREATION_REASONS = [
   'no_entry_snapshot',
@@ -20,6 +22,7 @@ export const VALUE_CREATION_REASONS = [
   'non_positive_ebitda',
   'non_positive_entry_equity',
   'no_gain',
+  'no_rate',
 ] as const;
 export type ValueCreationReason = (typeof VALUE_CREATION_REASONS)[number];
 

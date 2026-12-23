@@ -96,6 +96,8 @@ import {
   xirr,
   yieldToMaturity,
 } from './index.js';
+import { currencyAnswers } from './test-kit/currency-answers.js';
+import type { CurrencyQuestions } from './test-kit/currency-answers.js';
 import { afterASaleAnswers, statedAnswers } from './test-kit/stated-answers.js';
 import type { SaleQuestions, StatedQuestions } from './test-kit/stated-answers.js';
 import type {
@@ -640,6 +642,9 @@ describe('golden fixtures', () => {
           break;
         case 'after_a_sale':
           expect(afterASaleAnswers(fx.input as unknown as SaleQuestions)).toEqual(fx.expected);
+          break;
+        case 'currencies':
+          expect(currencyAnswers(fx.input as unknown as CurrencyQuestions)).toEqual(fx.expected);
           break;
         case 'entry_bands': {
           const sets = fx.input.bandSets as { edges: string[]; values: string[] }[];

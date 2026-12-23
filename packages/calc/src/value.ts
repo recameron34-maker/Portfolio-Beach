@@ -51,6 +51,8 @@ import {
   pooledReturns,
   sumOfAll,
 } from './pooled.js';
+import type { Conversion, RatesMissing } from './rates.js';
+import { ratesMissing } from './rates.js';
 
 /*
  * A position's value and its cash on one date (docs/08 section 2, "Value on a date", decision
@@ -326,6 +328,11 @@ export interface PositionOnDate {
   reported: ReportedValue | null;
   /** Its flows on or before the date, signed: fees and expenses paid out like a contribution. */
   signed: CashFlow[];
+  /**
+   * What it took to put these figures into another currency than the position's (section 19,
+   * currency.ts); left out where they are in its own.
+   */
+  conversion?: Conversion;
 }
 
 /** What shows that payments into a position are missing, and its day. */
@@ -776,12 +783,25 @@ const sumsOf = (
   nav: sumOfAll(positions.map((p) => p.nav)),
 });
 
-/** The pooled returns of a set of positions, each on the same date (docs/08 sections 2 and 3). */
+/** Whether nobody says what a position is worth, in its own currency or in any other. */
+const isUnvalued = (p: PositionOnDate): boolean =>
+  p.nav === null && p.conversion?.open.value !== true;
+/** Whether its value, or its IRR, waits for an exchange rate alone (docs/08 rule 19.6). */
+const waitsForARate = ({ conversion }: PositionOnDate): boolean =>
+  conversion !== undefined && (conversion.open.value || conversion.open.irr);
+
+/**
+ * The pooled returns of a set of positions, each on the same date and in the same currency (docs/08
+ * sections 2, 3 and 19).
+ */
 export function pooledOnDate(positions: readonly PositionOnDate[]): PooledReturns {
   return pooledReturns({
     ...sumsOf(positions),
     flows: positions.flatMap((p) => returnFlows(p.signed, p.reported)),
     payments: leastKnown(positions.map((p) => p.payments)),
+    ...(positions.some(waitsForARate)
+      ? { rateMissing: { isValued: !positions.some(isUnvalued) } }
+      : {}),
   });
 }
 
@@ -806,6 +826,15 @@ export interface PoolCoverage {
   multiplesOver: PooledMultipleFigures | null;
   /** The IRR over the positions with a value and dated payments; null when that is none or every one. */
   irrOver: Pick<PooledFigures, 'count' | 'grossIrr' | 'irrFlag'> | null;
+  /**
+   * Positions with a figure that waits for an exchange rate alone (section 19, rule 19.6). Those
+   * above are of what is open in a position's own currency. Left out at none, as the next two.
+   */
+  withoutRate?: number;
+  /** Positions of another currency whose payments are stated as totals: no day, so no rate (rule 19.5). */
+  withoutDay?: number;
+  /** The rates they wait for, by currency. */
+  ratesMissing?: RatesMissing[];
 }
 
 /**
@@ -817,21 +846,34 @@ export function poolCoverage(positions: readonly PositionOnDate[]): PoolCoverage
   const whole = positions.filter(
     (p) => p.nav !== null && p.totals.contributions !== null && p.totals.distributions !== null,
   );
-  const dated = positions.filter((p) => p.nav !== null && p.payments === 'dated');
+  const dated = positions.filter(
+    (p) => p.nav !== null && p.payments === 'dated' && !waitsForARate(p),
+  );
   if (whole.length === positions.length && dated.length === positions.length) return null;
   const isSome = (part: readonly PositionOnDate[]): boolean =>
     part.length > 0 && part.length < positions.length;
   const rate = isSome(dated) ? pooledFigures(pooledOnDate(dated)) : null;
+  // What the position itself does not know, and not what another currency leaves open.
+  const lacks = (p: PositionOnDate, total: 'contributions' | 'distributions'): boolean =>
+    p.totals[total] === null &&
+    p.conversion?.open[total === 'contributions' ? 'paidIn' : 'received'] !== true;
+  const waiting = count((p) => (p.conversion?.needed.length ?? 0) > 0);
+  const undated = count((p) => p.conversion?.undated === true);
   return {
-    withoutValue: count((p) => p.nav === null),
-    withoutPayments: count((p) => p.totals.contributions === null),
-    withoutDistributions: count(
-      (p) => p.totals.contributions !== null && p.totals.distributions === null,
-    ),
+    withoutValue: count(isUnvalued),
+    withoutPayments: count((p) => lacks(p, 'contributions')),
+    withoutDistributions: count((p) => !lacks(p, 'contributions') && lacks(p, 'distributions')),
     withoutDates: count((p) => p.payments === 'stated'),
     multiplesOver: isSome(whole) ? pooledMultipleFigures(multiplesOnDate(whole)) : null,
     irrOver:
       rate === null ? null : { count: rate.count, grossIrr: rate.grossIrr, irrFlag: rate.irrFlag },
+    ...(waiting === 0
+      ? {}
+      : {
+          withoutRate: waiting,
+          ratesMissing: ratesMissing(positions.flatMap((p) => p.conversion?.needed ?? [])),
+        }),
+    ...(undated === 0 ? {} : { withoutDay: undated }),
   };
 }
 
