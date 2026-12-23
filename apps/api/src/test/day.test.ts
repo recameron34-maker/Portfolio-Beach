@@ -192,8 +192,9 @@ describe('the day is the day of the zone the portal is set to', () => {
        select $1, $2, 'doc_type.quarterly_financials', $2, id from received`,
       [investmentId, periodEnd],
     );
-    // Due on the last day of the quarter and received on it: no day late.
-    const late = { ageDays: 0 };
+    // Due on August 14 (the quarter's end and the days its papers have): 45 days early when it was
+    // received on June 30, 44 when the evening counted as July 1.
+    const late = { dueDate: '2025-08-14', ageDays: -45 };
     const { items } = expectedDocumentPage.parse(
       await read('ops.one', `${EXPECTED}?investmentId=${investmentId}&periodEnd=${periodEnd}`),
     );

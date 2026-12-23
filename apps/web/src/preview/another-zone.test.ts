@@ -115,6 +115,7 @@ describe('the demo for a visitor in Chicago', () => {
           sector: null,
           geography: null,
           sponsorId: IDS.sponsor,
+          sponsorName: 'Evening Partners',
           sponsorFundId: null,
           vehicleId: '5a000000-0000-4000-8000-0000000000f1',
           vehicleName: 'Evening Vehicle',
@@ -164,7 +165,7 @@ describe('the demo for a visitor in Chicago', () => {
       f,
       USERS.ops.externalId,
       'GET',
-      '/api/v1/expected-documents?limit=200',
+      `/api/v1/expected-documents?limit=200&periodEnd=${AS_OF}`,
     );
     expect(expectedDocumentPage.parse(expected.json).items).toMatchObject([
       { dueDate: '2025-08-14', status: 'received', ageDays: -45 },
