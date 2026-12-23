@@ -6,12 +6,18 @@ import type { Page, PageOptions } from './test/papers.js';
 import { tell } from './test/telling.js';
 import type { Told } from './test/telling.js';
 
+interface Options extends PageOptions {
+  /** The time in its title. */
+  time?: string;
+}
+const SEPTEMBER: Options = { time: 'Quarter ended September 30, 2026' };
+
 /** One page of a company's report, below its head. */
-const read = async (draw: (page: Page) => void, options?: PageOptions): Promise<Told> => {
+const read = async (draw: (page: Page) => void, options?: Options): Promise<Told> => {
   const sheet = page((p) => {
     p.text('Portfolio company: Trial Cedar Holdings, Inc.');
     p.text('Quarterly Report', { size: 11 });
-    p.text('Quarter ended March 31, 2026');
+    p.text(options?.time ?? 'Quarter ended March 31, 2026');
     p.skip(8);
     draw(p);
   }, options);
@@ -20,7 +26,7 @@ const read = async (draw: (page: Page) => void, options?: PageOptions): Promise<
   return told;
 };
 /** Its figures without the paper's own time. */
-const figures = async (draw: (page: Page) => void, options?: PageOptions): Promise<string[]> =>
+const figures = async (draw: (page: Page) => void, options?: Options): Promise<string[]> =>
   (await read(draw, options)).figures.slice(1);
 
 const small = { size: 7 };
@@ -232,6 +238,55 @@ describe('two labels with their figures in one row', () => {
       'sponsor_ownership_pct = 0.501 PCT, p1 "Fund ownership 50.1%"',
       'fund_fair_value = 32.55 USD_M, p1 "Unrealized value 32.55"',
       'fund_cost = 31.29 USD_M, p1 "Cost basis 31.29"',
+    ]);
+  });
+});
+
+describe('months counted in figures', () => {
+  const at = [left(72), right(400), right(520)];
+
+  it('are a quarter and nine months, and no twelve of them', async () => {
+    const said = await figures((p) => {
+      p.text('($ in millions)');
+      p.rowAt(at, ['', '3 Months Ended', '9 Months Ended']);
+      p.rowAt(at, ['', '9/30/2026', '9/30/2026']);
+      p.rowAt(at, ['Revenue', '45.2', '131.7']);
+      p.rowAt(at, ['EBITDA', '9.1', '26.0']);
+    }, SEPTEMBER);
+    expect(said).toEqual([
+      'revenue_ltm: none, p1 "Revenue 45.2". The paper gives revenue for the quarter and not for twelve months.',
+      'ebitda_ltm: none, p1 "EBITDA 9.1". The paper gives EBITDA for the quarter and not for twelve months.',
+    ]);
+  });
+
+  it.each([
+    ['3 Months Ended', 'the quarter'],
+    ['9 Months Ended', 'the year to date'],
+  ])('are no twelve of them where "%s" stands over the only column', async (words, time) => {
+    const said = await figures((p) => {
+      p.text('($ in millions)');
+      p.row('', words);
+      p.row('', 'September 30, 2026');
+      p.row('Revenue', '45.2');
+      p.row('EBITDA', '9.1');
+    }, SEPTEMBER);
+    expect(said).toEqual([
+      `revenue_ltm: none, p1 "Revenue 45.2". The paper gives revenue for ${time} and not for twelve months.`,
+      `ebitda_ltm: none, p1 "EBITDA 9.1". The paper gives EBITDA for ${time} and not for twelve months.`,
+    ]);
+  });
+
+  it('are the twelve months where they say so, beside a month and a quarter', async () => {
+    const four = [left(72), right(300), right(380), right(460), right(540)];
+    const said = await figures((p) => {
+      p.text('($ in millions)');
+      p.rowAt(four, ['', 'Month', '3 Months Ended', '9 Months Ended', '12 Months Ended'], small);
+      p.rowAt(four, ['Revenue', '15.4', '45.2', '131.7', '174.9']);
+      p.rowAt(four, ['EBITDA', '3.2', '9.1', '26.0', '34.6']);
+    }, SEPTEMBER);
+    expect(said).toEqual([
+      'revenue_ltm = 174.9 USD_M, p1 "Revenue 15.4 45.2 131.7 174.9"',
+      'ebitda_ltm = 34.6 USD_M, p1 "EBITDA 3.2 9.1 26.0 34.6"',
     ]);
   });
 });

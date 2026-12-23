@@ -266,6 +266,20 @@ describe('readLabel on a statement', () => {
     expect(readLabel(text, ACCOUNT_WORDS, null).name).toBeNull();
   });
 
+  it.each([
+    ['3 Months Ended', 'quarter'],
+    ['3 months', 'quarter'],
+    ['6 Months Ended', 'year'],
+    ['9-Months Ended', 'year'],
+    ['9 months', 'year'],
+    ['12 Months Ended', 'ltm'],
+    ['1 Month Ended', 'month'],
+    ['Month', 'month'],
+    ['Month ended', 'month'],
+  ])('takes "%s" for as long as its number says', (words, when) => {
+    expect(said(words)).toBe(`nothing known, ${when}`);
+  });
+
   it('says what a phrase without a name says', () => {
     expect(said('Year to date')).toBe('nothing known, year');
     expect(said('Your share')).toBe('share, bare, ours');
