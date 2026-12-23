@@ -9,6 +9,7 @@ import {
   isCompanyLike,
   isFundLike,
   isNumbered,
+  isOneVehicle,
   isOurs,
   isVehicleLike,
 } from './contents.js';
@@ -402,8 +403,12 @@ class Taker {
     if (this.wants('vehicle') !== undefined) {
       // A shorter name of the fund just taken is no vehicle of ours.
       const fund = firstWord(this.out.taken.get('fund')?.value ?? '');
+      const isLike = ({ value }: Fact): boolean =>
+        isVehicleLike(value) && (isOurs(value) || firstWord(value) !== fund);
+      // Nobody but one of our vehicles plans what to commit: a name of a row of them is enough.
+      const isPlan = kind === 'commitment_plan';
       const could = this.free().filter(
-        ({ value }) => isVehicleLike(value) && (isOurs(value) || firstWord(value) !== fund),
+        (fact) => isLike(fact) || (isPlan && trustOf(fact) === 0 && isOneVehicle(fact.value)),
       );
       const vehicle = this.bestOf('vehicle', could);
       if (vehicle !== undefined) this.out.taken.set('vehicle', vehicle);
