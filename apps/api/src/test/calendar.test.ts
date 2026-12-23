@@ -146,7 +146,7 @@ describe('the calendar', () => {
       );
     });
 
-    it('has the day every loan we hold matures, for whoever reads the position', async () => {
+    it('has the day every loan we hold matures', () => {
       const held = new Set(
         h.dataset.investments
           .filter(({ exitDate }) => exitDate === null || exitDate > h.dataset.asOf)

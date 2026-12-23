@@ -3,8 +3,8 @@ import { createLogger } from '@pb/api/dist/common/logging.js';
 import {
   ROUTES,
   auditPage,
-  bookReading,
   calendarPage,
+  bookReading,
   noteVersionList,
   openNextStepList,
   peopleList,
