@@ -7,6 +7,7 @@ import {
   dateWords,
   dayIn,
   latestQuarterEndOnOrBefore,
+  zoneHere,
 } from '@pb/calc';
 import {
   DECK_MEDIA_TYPE,
@@ -91,6 +92,8 @@ import {
   testBook,
 } from '../test-fixtures.js';
 import type { Answer } from '../test-fixtures.js';
+import { readWorkbook } from '@pb/xlsx';
+import { browserInflateRaw } from '../../lib/inflate.js';
 import { computerIn } from '../../test/zone.js';
 
 /**
@@ -2203,6 +2206,7 @@ describe('reporting packages in the preview: the file of an approval', () => {
         version: d.version,
         contentHash: d.contentHash ?? '',
         approvedAt: d.approvedAt ?? '',
+        zone: zoneHere(),
       }),
     );
     if ('refused' in rendered) throw new Error(`no file: ${rendered.refused}`);
@@ -2668,7 +2672,7 @@ describe('reporting packages in the preview: the distribution log (decision 0031
     expect((await read(f, 'ir.one', done.id)).distributions).toEqual([]);
   });
 
-  it('goes by the day of the visitor, the evening of the release as well', async () => {
+  it('goes by the day of the visitor, the evening of the approval and the release as well', async () => {
     const back = computerIn('America/Chicago');
     vi.resetModules();
     try {
@@ -2677,6 +2681,9 @@ describe('reporting packages in the preview: the distribution log (decision 0031
       const evening = { now: () => '2025-07-01T01:00:00.000Z' };
       const { f } = session(generated, book, false, evening, there);
       const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
+      const kept = await fileOf(f, 'ir.one', filePath(done.id));
+      const { sheets } = await readWorkbook(kept.bytes, { inflateRaw: browserInflateRaw });
+      expect(sheets[0]!.rows).toContainEqual(['Approved on', 'Jun 30, 2025']);
       const sent = (sentOn: string): Promise<Answer> =>
         record(f, 'ir.one', done.id, { code: done.files[0]!.code, recipient: RECIPIENT, sentOn });
       expect(problemOf(await sent('2025-06-29')).detail).toBe(

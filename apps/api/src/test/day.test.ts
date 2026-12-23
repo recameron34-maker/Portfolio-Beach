@@ -12,6 +12,8 @@ import {
   wireInstructionPage,
 } from '@pb/contracts';
 import type { ReportPackageDetail } from '@pb/contracts';
+import { readWorkbook } from '@pb/xlsx';
+import { nodeInflateRaw } from '@pb/xlsx/node';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -93,6 +95,20 @@ describe('the day is the day of the zone the portal is set to', () => {
         recipient: 'Avery Lindqvist',
         sentOn,
       });
+
+    it('prints in its file the day it was approved on', async () => {
+      const { body } = await h
+        .http()
+        .get(`${PACKAGES}/${released.id}/files/${WORKBOOK}`)
+        .set('authorization', h.as('ir.one'))
+        .responseType('blob')
+        .expect(200);
+      const { sheets } = await readWorkbook(new Uint8Array(body as Buffer), {
+        inflateRaw: nodeInflateRaw,
+      });
+      expect(released.approvedAt).toBe('2025-07-01T01:00:00.000Z');
+      expect(sheets[0]!.rows).toContainEqual(['Approved on', 'Jun 30, 2025']);
+    });
 
     it('was sent that same evening', async () => {
       const { sentOn } = reportPackageDistribution.parse((await sent(today).expect(201)).body);

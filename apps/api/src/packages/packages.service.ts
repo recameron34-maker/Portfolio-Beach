@@ -827,7 +827,12 @@ export class PackagesService {
     const started = performance.now();
     const rendered = this.writableFiles(
       content,
-      fileLockOf({ version: locked.version, contentHash, approvedAt: approvedAt.toISOString() }),
+      fileLockOf({
+        version: locked.version,
+        contentHash,
+        approvedAt: approvedAt.toISOString(),
+        zone: this.adapters.clock.zone,
+      }),
     );
     // The time of the one render step that made every file of the approval.
     const renderMs = Math.round(performance.now() - started);
@@ -991,6 +996,7 @@ export class PackagesService {
           version: record.version,
           contentHash: record.contentHash,
           approvedAt: record.approvedAt.toISOString(),
+          zone: this.adapters.clock.zone,
         }),
       );
       return 'refused' in again ? again.refused : null;

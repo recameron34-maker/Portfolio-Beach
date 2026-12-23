@@ -2,7 +2,7 @@ import { dayIn, daysBetween, zoneHere } from '@pb/calc';
 
 /** The zone of the person's own machine: asked once, for a list asks for the days of many moments. */
 let asked: string | undefined;
-const zoneOfPerson = (): string => (asked ??= zoneHere());
+export const zoneOfPerson = (): string => (asked ??= zoneHere());
 
 /**
  * The day a moment fell on where the person is, as an ISO date (decision 0041, D47): the one way a
