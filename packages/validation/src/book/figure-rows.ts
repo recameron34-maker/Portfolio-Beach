@@ -135,6 +135,8 @@ export interface FigureRowsInput {
   names: FileNames;
   /** What a person said the names over groups of rows are of; null when nobody did. */
   sections: string | null;
+  /** The names of several investments stand over its columns, with a word for them before. */
+  isOfNames?: boolean;
 }
 
 /* ---- Words ---- */
@@ -474,7 +476,11 @@ class Finder {
         return { label, ofCompany };
       // Without a date over the amounts, the heading must not say that the column is something else.
       const { heading } = label;
-      const isOver = isOverFigures(heading) || knownHeading(heading) !== 'certain';
+      // "Company" before the names of several companies is over those, and not over the figures.
+      const isOver =
+        this.input.isOfNames === true ||
+        isOverFigures(heading) ||
+        knownHeading(heading) !== 'certain';
       if (figures >= 2 && isOver) return { label, ofCompany };
     }
     return null;
