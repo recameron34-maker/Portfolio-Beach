@@ -47,6 +47,8 @@ export interface ColumnStyle {
   keepMarks?: true;
   /** The day that "Q3" in a cell is counted back from, where the sheet gives one. */
   upTo?: UpTo | undefined;
+  /** The day a year, or a part of one, ends on where the sheet states the financial year. */
+  ofYear?: ((period: string) => string | null) | undefined;
 }
 
 export const PLAIN_STYLE: ColumnStyle = { mark: null, order: null, share: null, unit: '1' };
@@ -481,9 +483,11 @@ function readAmount(cell: BookCell, style: ColumnStyle, signed: boolean): CellRe
     if (/^(?:nil|zero|- ?0 ?-)$/i.test(tidy(text))) return { value: '0.00', exact: '0' };
     const parts = kind === 'text' ? numberParts(text) : null;
     if (parts?.suffix !== null) {
+      // The file holds 1.07 where a person sees 107%.
+      const seen = cell.percent && kind === 'number' ? `${D(text).times(100).toFixed()}%` : text;
       return problem(
         'not_amount',
-        `${quoted(text)} is not an amount this can read. Put one number in the cell, or leave it empty.`,
+        `${quoted(seen)} is not an amount this can read. Put one number in the cell, or leave it empty.`,
       );
     }
     const settled = settledNumber(parts, style);
@@ -1092,10 +1096,11 @@ function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellRea
     return { ...read, notes: [{ code: 'year_taken', once: true, message }, ...(read.notes ?? [])] };
   }
   if (parts.period !== null) {
+    const day = style.ofYear?.(bare) ?? parts.period;
     if (!takesPeriod)
       return problem('no_day', `${quoted(text)} names no day, and this needs one. ${NOT_DATE}`);
-    if (quarter && !isQuarterEnd(parts.period)) return toQuarterEnd(parts.period, text);
-    return lastDayOf(parts.period, quoted(text));
+    if (quarter && !isQuarterEnd(day)) return toQuarterEnd(day, text);
+    return lastDayOf(day, quoted(text));
   }
   const { dayFirst, monthFirst } = parts;
   if (dayFirst === null || monthFirst === null || dayFirst === monthFirst)

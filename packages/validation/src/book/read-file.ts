@@ -14,6 +14,7 @@ import type { EntrySheet } from './entry-workbook.js';
 import { factsPage, labelsAmong, recognizePage, unknownPage } from './facts-page.js';
 import type { FactsPage } from './facts-page.js';
 import { knownHeading, readHeading } from './headings.js';
+import { ofTwelveMonths } from './how-long.js';
 import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
@@ -41,6 +42,7 @@ import { notRead, recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
 import { joinYears, withYearColumn } from './year-beside.js';
+import { byItsYear } from './year-ends.js';
 import type { YearBeside } from './year-beside.js';
 import { NO_YEARS, upToOf, withYears } from './years.js';
 import type { YearsTaken } from './years.js';
@@ -374,21 +376,29 @@ function recognizeDraft(
     recognizeOnPage(draft, context, names, tables);
     return;
   }
-  const { table, entry } = draft;
-  if (table === null) return;
+  if (draft.table === null) return;
+  const { entry } = draft;
   if (entry !== undefined) {
     if (entry.kind === null) return;
     const own = { ...context, kind: entry.kind, entry: entry.columns };
-    draft.recognition = { ...recognize(table, own), plain: true };
+    draft.recognition = { ...recognize(draft.table, own), plain: true };
     return;
   }
+  const { table, findings } = byItsYear(draft.table, context.fileName);
+  draft.table = table;
   const byFigure = recognizeByFigure(table, context, names);
   draft.turned = byFigure?.turned ?? null;
   const across = byFigure === null ? namesAcross(table.grid, table, true) : [];
   draft.recognition =
     byFigure?.recognition ??
     (across.length > 0 ? notRead(table, null, onItsSide(across)) : null) ??
-    withSecurities(recognizeWide(table, context) ?? recognize(table, context), table);
+    withSecurities(
+      recognizeWide(table, context) ?? ofTwelveMonths(recognize(table, context), table, context),
+      table,
+    );
+  const { notes = [] } = draft.recognition;
+  if (findings.length > 0)
+    draft.recognition = { ...draft.recognition, notes: [...findings, ...notes] };
   const other =
     otherList(table, draft.recognition, context) ??
     knownByLittle(table, draft.recognition, context);

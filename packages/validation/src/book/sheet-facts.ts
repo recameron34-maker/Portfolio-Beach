@@ -36,6 +36,7 @@ import type { Measure } from './measures.js';
 import type { BookCell } from './reading.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
+import { namesApart } from './title-parts.js';
 import { WHAT_IT_IS } from './title-words.js';
 import { dayOfNoYear, lastTime } from './values.js';
 import type { Unit } from './values.js';
@@ -252,7 +253,10 @@ export const titlesOf = (table: GridTable): string[] =>
 
 /** What stands before a day that has nothing to do with the figures. */
 const NOT_OF_FIGURES =
-  /\b(?:printed|prepared|created|updated|generated|exported|run|saved|modified|sent|issued|downloaded|retrieved|published|revised|refreshed|extracted|vintage|since|inception|founded|formed|closed|closing|due|version)\b/i;
+  /\b(?:printed|prepared|created|updated|generated|exported|run|saved|modified|sent|issued|downloaded|retrieved|published|revised|refreshed|extracted|vintage|since|inception|founded|formed|closed|closing|(?:first|second|interim|final|last|initial) close|due|version)\b/i;
+/** "Closed" of the things a list is of, and not of the day they closed. */
+const CLOSED_ONES =
+  /\bclosed (?=(?:co|deals?|investments?|coinvestments?|transactions?|funds?|positions?|holdings?)\b)/gi;
 /** What says a day is the one the figures are of. */
 const OF_FIGURES =
   /\b(?:as (?:of|at)|end(?:ed|ing|s)?|per|through|thru|until|quarter|period|months?|year|reporting date|valuation date|nav date|balance|valued)\b/i;
@@ -280,7 +284,10 @@ function readDays(line: Line, kind: BookKind, lead: string, found: Finding): voi
     return;
   }
   for (const { at, text, parts } of dates) {
-    const before = [lead, ...words.slice(Math.max(0, at - 4), at)].join(' ');
+    // "Closed co-investments at 30 June 2026" is a list of closed ones, and that is its day.
+    const before = [lead, ...words.slice(Math.max(0, at - 4), at)]
+      .join(' ')
+      .replace(CLOSED_ONES, '');
     if (NOT_OF_FIGURES.test(`${before} ${text}`)) continue;
     const isYear = WHOLE_YEAR.test(text);
     const stated = OF_FIGURES.test(isYear ? before : `${before} ${text}`);
@@ -423,7 +430,8 @@ function namesIn(line: Line): string[] {
   if (year !== null) text = text.replace(year, ' - ');
   return text
     .split(/ [-\u2013\u2014] |[|;:\n]|\s-$|^-\s/)
-    .map(nameAmong)
+    .flatMap(namesApart)
+    .map((name) => nameAmong(name))
     .filter(
       (part) =>
         /\p{L}{2}/u.test(part) &&
@@ -560,6 +568,12 @@ export function factsAround(
       }
     }
     if (isOver && isNumber(value) && namesFigure(heading)) figures.push({ value: label, from });
+    // "Commitments: all vehicles (US$ millions)" is a title, whatever its first word is.
+    const isFigure = field === null || field.type === 'amount' || field.type === 'signed';
+    if (isOver && value.kind === 'text' && isFigure) {
+      const words = [...text.matchAll(/\(([^()\d]+)\)/g)].map((found) => found[1] ?? '').join('; ');
+      measure(measureIn(words), words, from, isOver);
+    }
     // "Cost ($000)" beside a figure says what the figure is, not what the rows are.
     if (field === null || DAY_FIELDS.has(field.key) || labelled.has(field.key)) continue;
     if (field.type === 'amount' || field.type === 'signed') continue;

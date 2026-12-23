@@ -17,9 +17,11 @@ import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { tabAndFile, titlesOf, trustOf } from './sheet-facts.js';
 import type { Fact, NamedFact, OpenDay, SheetFacts } from './sheet-facts.js';
+import { stageOfList } from './stands-at.js';
 import { filledIn, rowsUnder } from './table.js';
 import type { GridTable } from './table.js';
 import { termIn, wordsOfList } from './terms.js';
+import { isAssetOf, isOfAFile } from './title-parts.js';
 import type { Unlisted } from './unlisted.js';
 import { PLAIN_STYLE, isUnplaced, readCell } from './values.js';
 import type { ValueContext } from './values.js';
@@ -145,6 +147,11 @@ class Taker {
     this.takeNames();
     const type = this.wants('noticeType') ?? this.wants('flowType');
     if (type !== undefined) this.takeType(type);
+    if (this.wants('stage') !== undefined) {
+      const { table, recognition, file } = this.input;
+      const stage = stageOfList(table, recognition.columns, file.fileName);
+      if (stage !== null) taken.set('stage', stage);
+    }
     this.ask();
     this.sayFigures();
     return this.out;
@@ -353,12 +360,16 @@ class Taker {
       // A shorter name of the fund just taken is no vehicle of ours.
       const fund = firstWord(this.out.taken.get('fund')?.value ?? '');
       const could = this.free().filter(
-        ({ value }) => isVehicleLike(value) && (isOurs(value) || firstWord(value) !== fund),
+        ({ value }) =>
+          isVehicleLike(value) && !isOfAFile(value) && (isOurs(value) || firstWord(value) !== fund),
       );
       const vehicle = onlyName(could);
       if (vehicle !== undefined) this.out.taken.set('vehicle', vehicle);
     }
-    const first = this.free().find(({ value }) => !isNumbered(value));
+    const held = this.out.taken.get('vehicle')?.value ?? '';
+    const first =
+      this.free().find(({ value }) => !isNumbered(value)) ??
+      this.input.facts.names.find(({ value }) => isAssetOf(value, held));
     const named = !unnamed || this.out.taken.has('fund');
     if (!named && first !== undefined && this.wants('company') !== undefined)
       this.out.taken.set('company', first);

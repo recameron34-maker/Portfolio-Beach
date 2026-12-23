@@ -1,5 +1,6 @@
 import { dateWords, isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
+import { addedByDate } from './added-by-date.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
 import {
@@ -17,6 +18,7 @@ import type { Named, Words } from './figures.js';
 import { ONE_QUARTER } from './heading-words.js';
 import { fieldsOfHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
+import { shortOfAYear } from './how-long.js';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { answerTo } from './questions.js';
@@ -168,6 +170,9 @@ class Wide {
     this.once = this.plain.filter(({ heading }) => isAmount(heading));
   }
 
+  private readonly days = (): string[] =>
+    this.kept.flatMap(({ heading: { period } }) => period ?? []);
+
   /** Whether a person said what a column is. */
   private readonly isGiven = ({ letter }: TableColumn): boolean =>
     (this.context.given?.[letter] ?? null) !== null;
@@ -205,6 +210,8 @@ class Wide {
   read(): Recognition | null {
     const { table, kept } = this;
     if (kept.length === 0) return null;
+    const added = this.plain.some(this.isGiven) ? null : addedByDate(this.plain);
+    if (added !== null) return notRead(table, null, added);
     const cores = new Set(kept.map(({ heading }) => (isOnlyDay(heading) ? '' : heading.core)));
     const dates = new Set(kept.map(({ heading: { period } }) => period));
     const isOneFigure = cores.size === 1 && !cores.has('');
@@ -377,6 +384,12 @@ class Wide {
     return { ...column, heading: readHeading('') };
   }
 
+  /** "Revenue by quarter" says revenue, and nothing of the twelve months the record keeps. */
+  private asSaid({ label, heading }: Extract<Named, { is: 'figure' }>): string {
+    const isSaid = saysLtm(heading.text) || this.around.some(({ text }) => saysLtm(text));
+    return isSaid ? label : label.replace(/, last twelve months$/, '');
+  }
+
   private sayByDate(
     named: Extract<Named, { is: 'figure' }> | null,
     from: Words | null,
@@ -386,7 +399,7 @@ class Wide {
     const which =
       named === null || from === null
         ? ''
-        : ` The figure is the ${named.label}, as ${from.from} says.`;
+        : ` The figure is the ${this.asSaid(named)}, as ${from.from} says.`;
     return say('by_date', 'note', `${what}${which}`);
   }
 
@@ -421,7 +434,8 @@ class Wide {
     if (first === undefined) return null;
     const answer = answered(this.context, 'months');
     if (answer === 'twelve') return null;
-    if (answer === null) {
+    const short = shortOfAYear(this.around, () => [this.days()]);
+    if (short === null && answer === null) {
       const { letter, heading } = first.column;
       const days = new Set(open.flatMap(({ of }) => of ?? []));
       asked.push(
@@ -432,9 +446,10 @@ class Wide {
       );
       return null;
     }
-    for (const use of open) Object.assign(use, unread(use.column, ONE_QUARTER));
+    const fields = open.flatMap(({ field }) => field ?? []);
+    for (const use of open) Object.assign(use, unread(use.column, short?.reason ?? ONE_QUARTER));
     if (columns.some(({ field, of }) => of !== undefined && field !== null)) return null;
-    return notRead(this.table, 'quarter', singleQuarters());
+    return notRead(this.table, 'quarter', short?.nothingLeft(fields) ?? singleQuarters());
   }
 }
 

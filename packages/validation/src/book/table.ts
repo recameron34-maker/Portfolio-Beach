@@ -262,7 +262,9 @@ class Sheet {
     const look = lookOf(cells);
     const [first, ...others] = cells;
     // "Close date | March 15, 2021 | June 1, 2022" says when each was bought, and heads no figures.
-    const isOfOther = first !== undefined && look.dated > 0 && isOtherDay(first.heading);
+    // With nothing beside it "At entry" stands over the columns under it, as the day after it does.
+    const isSide = first?.heading.core === '' && !isFilled(row[first.column + 1]);
+    const isOfOther = first !== undefined && look.dated > 0 && !isSide && isOtherDay(first.heading);
     if (isOfOther && others.every(({ known }) => known === null)) return null;
     if (look.periods < 2) return look;
     const all = this.dates(index, cells);
@@ -466,6 +468,11 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
       ];
     }),
   );
+  const units = tops.filter((column) => {
+    const { core, unit, currency } = sheet.read(above[column]?.text ?? '').heading;
+    return core === '' && (unit ?? currency) !== null && under.has(column);
+  });
+  const unitsOverTheirOwn = units.length > 1 && units.some((column) => units.includes(column + 1));
   const over: (Over | undefined)[] = [];
   for (let column = 0; column <= last; column += 1) {
     const found = starts.get(column) ?? over[column - 1];
@@ -474,6 +481,8 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
   const texts = over.map((found, column) => {
     if (found === undefined || column > found.until) return '';
     if (column === found.column || found.isMerged) return found.text;
+    // "USDm | USDm | USDm": each stands over the amounts under it, and the dates after them have none.
+    if (unitsOverTheirOwn && sheet.read(found.text).heading.core === '') return '';
     const heading = under.get(column);
     if (heading === undefined) return found.text;
     if (found.isTime && describesRow(heading)) return '';
