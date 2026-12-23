@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { loadDataset, seriousViolations, signInAs, switchTo, walledDeal } from './fixtures.js';
+import { underwritingCaseVersion, underwritingWaiting } from '@pb/contracts';
+import {
+  apiCall,
+  loadDataset,
+  seriousViolations,
+  signInAs,
+  switchTo,
+  walledDeal,
+} from './fixtures.js';
 
 /**
  * My work (decision 0041 D32) over the real API: a task is added from the list about a position,
@@ -21,6 +29,39 @@ const nameOf = (externalId: string): string =>
 
 const lineOf = (page: Page, title: string): Locator =>
   page.getByTestId('work-line').filter({ hasText: title });
+
+/**
+ * A base case that waits to be confirmed: the seed's own, or, where a journey before this one
+ * confirmed every one of them, a new one for the position whose case was withdrawn.
+ */
+async function oneBaseCaseWaits(page: Page): Promise<void> {
+  const waiting = await apiCall(
+    page,
+    'GET',
+    '/api/v1/underwriting-cases/waiting',
+    'head.one',
+    underwritingWaiting,
+  );
+  if (waiting.items.length > 0) return;
+  const withdrawn = d.scenarios.underwriting_withdrawn?.[0] ?? '';
+  await apiCall(
+    page,
+    'POST',
+    `/api/v1/investments/${withdrawn}/underwriting`,
+    'deal.one',
+    underwritingCaseVersion,
+    {
+      caseDate: '2024-01-31',
+      plannedExitDate: '2028-06-30',
+      exitMultiple: '9.5',
+      grossMoic: '2.5',
+      grossIrr: '0.2',
+      revisionReason: 'Entered again from the right model',
+      // Without a source it would wait for whoever can name one, and not for the approver.
+      sourceNote: 'The model of the deal team, sheet Returns',
+    },
+  );
+}
 
 test('a task is added about a position, stands on it, and is done with a note', async ({
   page,
@@ -66,6 +107,8 @@ test('a task is added about a position, stands on it, and is done with a note', 
 });
 
 test('a comment that names a colleague leads them to what was said', async ({ page }) => {
+  // Two people, six pages and a scan.
+  test.setTimeout(120_000);
   const said = 'the closing papers name another date.';
   await signInAs(page, 'ops.one', d);
   await page.goto(`/portfolio/${open.id}`);
@@ -81,7 +124,7 @@ test('a comment that names a colleague leads them to what was said', async ({ pa
 
   await switchTo(page, 'deal.one', d);
   await page.goto('/work?kind=mention');
-  await lineOf(page, said).getByRole('link', { name: /^Open/ }).click();
+  await lineOf(page, said).getByRole('link', { name: /^Read/ }).click();
   await expect(page).toHaveURL(new RegExp(`/portfolio/${open.id}#comments$`));
   // The comments are the last part of a long page, and the reader comes out at them.
   await expect(page.getByRole('list', { name: 'Comments, the newest first' })).toBeInViewport();
@@ -130,6 +173,7 @@ test.describe('on a phone', () => {
   });
 
   test('a base case is confirmed where it is listed', async ({ page }) => {
+    await oneBaseCaseWaits(page);
     await signInAs(page, 'head.one', d);
     await page.goto('/work?kind=base_case');
     const line = page.getByTestId('work-line').first();

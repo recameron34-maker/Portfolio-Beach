@@ -325,6 +325,26 @@ describe('what is late, by the manager to ask', () => {
     );
   });
 
+  it('says what counts as late of a quarter that was over before the book was begun', async () => {
+    const HAD =
+      'This book was begun after the end of Q2 2025. A document you already have counts as late here until you add it.';
+    mockApi(chasing());
+    renderWithQuery(<ExpectedDocumentsPage />);
+    const card = await screen.findByTestId('late-card');
+    expect(await within(card).findByText(HAD)).toBeInTheDocument();
+    // The tracker below asks the same, so nothing more is asked for it.
+    expect(listQueries()).toEqual(['?limit=200']);
+    cleanup();
+
+    // Once only later quarters are late, everything that came for them came into this book.
+    const page = expectedPageFixture();
+    mockApi(chasing({ [EXPECTED]: ok({ ...page, followedFrom: '2024-12-31' }) }));
+    renderWithQuery(<ExpectedDocumentsPage />);
+    await within(await screen.findByTestId('late-card')).findByText('3 documents');
+    await screen.findByTestId('expected-quarters');
+    expect(screen.queryByText(/This book was begun/)).not.toBeInTheDocument();
+  });
+
   it('opens on the reminder to the manager its address names, where My work leads', async () => {
     const scroll = vi.fn();
     Object.defineProperty(Element.prototype, 'scrollIntoView', {
