@@ -663,6 +663,30 @@ describe('the shares between our vehicles', () => {
     expect(screen.queryByText('Share it out again')).toBeNull();
   });
 
+  it('says when what there is to share is no longer what the shares in force come to', () => {
+    const versions = [splitVersionFixture({ state: 'Approved' })];
+    const note = (): HTMLElement | null => screen.queryByTestId('split-moved');
+    show(card(split({ versions, amountFrom: 'approved' }), ['viewer'], USER_ID.approver));
+    expect(note()).toHaveTextContent(
+      'These shares come to 20,000,000.00. On record now is 10,000,000.00, what the committee approved.',
+    );
+    cleanup();
+    show(card(split({ versions, amount: '20000000' }), ['deal_team'], USER_ID.deal));
+    expect(note()).toBeNull();
+    cleanup();
+    // A deal that is over is shared as it was closed.
+    show(
+      <SplitCard
+        detail={deal({ stage: 'Closed' })}
+        dossier={split({ versions })}
+        roles={['deal_team']}
+        userId={USER_ID.deal}
+        log={log}
+      />,
+    );
+    expect(note()).toBeNull();
+  });
+
   it('holds shares that do not add up to the amount, and asks why for others than the policy gives', async () => {
     show(card(split(), ['deal_team'], USER_ID.deal), answers(DEAL_PATHS.splits(ID_OF_DEAL)));
     fireEvent.change(share(A.name), { target: { value: '7500000.01' } });

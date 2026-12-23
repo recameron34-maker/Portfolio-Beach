@@ -69,6 +69,7 @@ import {
   answersOf,
   byText,
   committeeOf,
+  decisionInForce,
   earlierFundsOf,
   isFundDeal,
   opportunityFor,
@@ -294,10 +295,11 @@ function splitOf(ctx: SimContext, sim: SimOpportunity): DealSplit {
     sim.closingId === null
       ? undefined
       : ensureClosings(ctx.state, ctx.recordings).get(sim.closingId);
-  const last = sim.decisions[0];
+  const decided = decisionInForce(sim);
   const amount = amountToShare({
+    stage: sim.row.stage,
     closing: closing?.commitmentAmount ?? null,
-    approved: last?.decision === 'approved' ? last.amount : null,
+    approved: decided?.decision === 'approved' ? decided.amount : null,
     offered: sim.said.given?.offer.offeredAmount ?? null,
     target: sim.row.targetCommitment,
   });

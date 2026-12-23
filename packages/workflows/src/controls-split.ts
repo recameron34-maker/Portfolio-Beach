@@ -1,5 +1,6 @@
 import { D, toCents, ZERO } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
+import { closesByClosing } from './controls-deal.js';
 
 /*
  * How a deal is shared between our vehicles by the policy (docs/18 section 4.3, decision 0041
@@ -47,17 +48,21 @@ export type SplitAmountFrom = 'closing' | 'approved' | 'offered' | 'target';
 
 /**
  * What there is to share, and what says so: our commitment once a closing is open; before that
- * what the committee approved or what we were offered, whichever is less; and our target while
- * neither is on record. Null when nothing is: then a person says how much, and an approver agrees.
+ * what the committee approved in this round or what we were offered, whichever is less; and our
+ * target while neither is on record. Null when nothing is: then a person says how much, and an
+ * approver agrees. The closing of a deal that begins again is of the round before, and says nothing.
  */
 export function amountToShare(deal: {
+  stage: string;
+  /** What its closing says, whichever round that is of. */
   closing: string | null;
+  /** What the decision in force approved: the last one of the committee's current round. */
   approved: string | null;
   offered: string | null;
   target: string | null;
 }): { amount: string; from: SplitAmountFrom } | null {
   const said = (from: SplitAmountFrom): { amount: string; from: SplitAmountFrom } | null => {
-    const amount = deal[from];
+    const amount = from === 'closing' && !closesByClosing(deal.stage) ? null : deal[from];
     return amount === null || !D(amount).gt(0) ? null : { amount: text(D(amount)), from };
   };
   const [approved, offered] = [said('approved'), said('offered')];

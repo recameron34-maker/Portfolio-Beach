@@ -383,15 +383,16 @@ function ItemActions({
       {label}
     </Button>
   );
+  // Each state draws its own buttons: a click meant for Waive never lands on Reopen.
   return (
     <span className="pb-command-buttons">
       {item.status === 'open' ? (
-        <>
+        <Fragment key="open">
           {button('Receive', () => onStart({ kind: 'receive', item }))}
           {button('Waive', () => onStart({ kind: 'waive', item }))}
-        </>
+        </Fragment>
       ) : (
-        <>
+        <Fragment key="done">
           {/* The signed pages often come after the confirmation, and change nothing it rests on. */}
           {item.status === 'received'
             ? button(
@@ -402,7 +403,7 @@ function ItemActions({
               )
             : null}
           {button('Reopen', () => onReopen(item), 'subtle')}
-        </>
+        </Fragment>
       )}
     </span>
   );

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addDays } from '@pb/calc';
 import {
   calendarPage,
+  closingMonth,
   committee,
   dealDossier,
   opportunityDetail,
@@ -339,6 +340,28 @@ describe('the gates of a deal', () => {
       dossierOf(await vote('deal.one', id, 'for'), 201);
       dossierOf(await vote('ops.one', id, 'abstain'), 201);
       expect((await decide(id, 'approved')).status).toBe(201);
+    });
+
+    it('stands on no paper of the round before, once the deal begins again', async () => {
+      expect((await setCommittee(names)).status).toBe(200);
+      const id = await atIc();
+      const send = async (): Promise<unknown> =>
+        dossierOf(await post('deal.one', id, '/papers', { kind: 'committee' }), 201);
+      await send();
+      dossierOf(await vote('deal.one', id, 'for'), 201);
+      for (const command of [
+        { command: 'pass', passReasonCode: 'pass_reason.valuation' },
+        { command: 'reopen', reason: 'The price came down' },
+      ])
+        expect((await post('deal.one', id, '/commands', command)).status).toBe(200);
+      for (let i = 0; i < 2; i += 1) expect((await advance('deal.one', id)).status).toBe(200);
+      dossierOf(await post('head.one', id, '/conflict-checks', { result: 'none' }), 201);
+      expect((await advance('deal.one', id)).status).toBe(200);
+      dossierOf(await vote('deal.one', id, 'for'), 201);
+      await send();
+      dossierOf(await vote('head.one', id, 'for'), 201);
+      const { votes } = (await dossier('deal.one', id)).votes;
+      expect(votes.map((v) => v.paperVersion)).toEqual([2, null, 1]);
     });
 
     it('says on which paper each was given, also to whoever may not open that paper', async () => {
@@ -704,8 +727,17 @@ describe('the gates of a deal', () => {
       expect((await put('head.one', '/api/v1/committee', { memberIds: [] })).status).toBe(200);
     });
 
-    it('is due on the day its closing says, and on no day of a closing from the round before', async () => {
-      const { id } = await create({ expectedClose: day(-3) });
+    it('is due on the day its closing says, and by nothing of a closing or an approval from the round before', async () => {
+      const { id } = await create({ expectedClose: day(-3), targetCommitment: '3000000.00' });
+      const toShare = async (): Promise<unknown> => {
+        const { split } = await dossier('viewer.one', id);
+        return [split.amount, split.amountFrom];
+      };
+      const month = h.dataset.asOf.slice(0, 7);
+      const inMonth = async (): Promise<boolean> =>
+        closingMonth
+          .parse((await kit.send('viewer.one', 'get', `/api/v1/closings?month=${month}`)).body)
+          .items.some((closing) => closing.opportunityId === id);
       const due = async (): Promise<unknown> => {
         const { due: first } = await kit.detail('viewer.one', id);
         return first === null ? null : [first.what, first.on, first.state];
@@ -716,6 +748,8 @@ describe('the gates of a deal', () => {
       expect((await kit.open(id, '1000000.00')).status).toBe(200);
       expect(await due()).toEqual(['close', day(0), 'due_soon']);
       expect(await days('viewer.one', id)).toEqual([['close', day(0), false]]);
+      expect(await toShare()).toEqual(['1000000.00', 'closing']);
+      expect(await inMonth()).toBe(true);
 
       const command = async (body: object): Promise<void> => {
         const res = await post('deal.one', id, '/commands', body);
@@ -726,6 +760,9 @@ describe('the gates of a deal', () => {
       await command({ command: 'reopen', reason: 'The price came down' });
       expect(await due()).toEqual(['close', day(-3), 'overdue']);
       expect(await days('viewer.one', id)).toEqual([['expected_close', day(-3), false]]);
+      // Neither the closing nor what the committee approved then says what there is to share now.
+      expect(await toShare()).toEqual(['3000000.00', 'target']);
+      expect(await inMonth()).toBe(false);
     });
 
     it('is an approver who did not send them, for the shares that are not the policy', async () => {

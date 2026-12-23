@@ -221,17 +221,25 @@ describe('a split in force and the lines of the deal', () => {
 });
 
 describe('what there is to share', () => {
-  const none = { closing: null, approved: null, offered: null, target: null };
+  const none = { stage: 'IC', closing: null, approved: null, offered: null, target: null };
 
   it('is our commitment once a closing is open, whatever was approved or offered before', () => {
-    expect(
-      amountToShare({
-        closing: '9000000.00',
-        approved: '12000000',
-        offered: '8000000',
-        target: '1',
-      }),
-    ).toEqual({ amount: '9000000.00', from: 'closing' });
+    const known = {
+      closing: '9000000.00',
+      approved: '12000000',
+      offered: '8000000',
+      target: '1',
+    };
+    for (const stage of ['Closing', 'Closed'])
+      expect(amountToShare({ ...known, stage }), stage).toEqual({
+        amount: '9000000.00',
+        from: 'closing',
+      });
+    // A deal that was passed and begins again keeps the closing it had: its amount is not this round's.
+    expect(amountToShare({ ...known, stage: 'Screening', approved: null })).toEqual({
+      amount: '8000000.00',
+      from: 'offered',
+    });
   });
 
   it('is the lesser of what was approved and what was offered, and either one alone', () => {

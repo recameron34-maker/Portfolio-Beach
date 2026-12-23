@@ -235,11 +235,16 @@ describe('closing page', () => {
     // Every required item is in: the confirmation is live.
     await waitFor(() => expect(screen.getByTestId('closing-confirm')).toBeEnabled());
 
-    await userEvent.click(await find('Waive, Side letter'));
+    const waive = await find('Waive, Side letter');
+    await userEvent.click(waive);
     dialog = await screen.findByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/Reason/), 'No side letter for this deal');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Waive' }));
     await dialogClosed();
+    // The button is gone with what it did, and is not the Reopen of the same row: a click on it
+    // that comes late does nothing.
+    await find('Reopen, Side letter');
+    expect(waive).not.toBeInTheDocument();
     await userEvent.click(await find('Reopen, Closing capitalization table'));
     await waitFor(() => expect(sentPosts()).toHaveLength(3));
     expect(sentPosts()).toEqual([

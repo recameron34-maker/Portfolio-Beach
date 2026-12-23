@@ -4,7 +4,12 @@ import type { Principal } from '@pb/adapters';
 import type { ClosingConfirmBody, ClosingMonth, ClosingMonthRow } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { closingsOfMonth, confirmationStands } from '@pb/workflows';
+import {
+  CLOSING_NOT_IN_FORCE_REFUSAL,
+  closesByClosing,
+  closingsOfMonth,
+  confirmationStands,
+} from '@pb/workflows';
 import { CLOSING_NOT_FOUND, closingStateOf } from '../closing/summary.js';
 import { ProblemError } from '../common/problem.js';
 import { requireUuid } from '../common/validate.js';
@@ -23,7 +28,11 @@ const viaDeal = alias(schema.sponsor, 'deal_sponsor');
 const viaPosition = alias(schema.sponsor, 'position_sponsor');
 const confirmer = alias(schema.appUser, 'month_confirmer');
 
-/** Every closing the caller may see but those of a deal that was passed, with its last look. */
+/** Whether a closing counts: it is of no deal, or its deal closes by it (closesByClosing). */
+const isInForce = (dealStage: string | null): boolean =>
+  dealStage === null || closesByClosing(dealStage);
+
+/** Every closing in force that the caller may see, with its last look. */
 async function loadRows(tx: Tx): Promise<(ClosingMonthRow & { positionVehicle: string | null })[]> {
   const o = schema.opportunity;
   const inv = schema.investment;
@@ -70,7 +79,7 @@ async function loadRows(tx: Tx): Promise<(ClosingMonthRow & { positionVehicle: s
     const look = lastLook.get(row.id);
     const companyName = row.dealCompany ?? row.positionCompany ?? NOT_VISIBLE;
     const sponsorId = row.dealSponsorId ?? row.positionSponsorId;
-    if (row.dealStage === 'Passed' || sponsorId === null) return [];
+    if (!isInForce(row.dealStage) || sponsorId === null) return [];
     return [
       {
         closingId: row.id,
@@ -188,7 +197,9 @@ export async function confirmClosing(
       'conflict',
       'closing: its date or its amount changed since you opened the list; look at it again',
     );
-  if (closingStateOf(held.state) !== 'OpsConfirmed' || held.dealStage === 'Passed')
+  if (!isInForce(held.dealStage))
+    throw new ProblemError(422, 'workflow-precondition', CLOSING_NOT_IN_FORCE_REFUSAL);
+  if (closingStateOf(held.state) !== 'OpsConfirmed')
     throw new ProblemError(
       422,
       'workflow-precondition',

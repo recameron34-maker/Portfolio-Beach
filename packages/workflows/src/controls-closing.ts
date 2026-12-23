@@ -31,6 +31,10 @@ export const POSITION_EXISTS_REFUSAL =
 /** 422 for Closing to Closed while operations have not confirmed the closing. */
 export const CLOSING_NOT_CONFIRMED_REFUSAL = 'the closing is not confirmed by operations (M8)';
 
+/** 422 for a look at a closing its deal does not close by any more (closesByClosing). */
+export const CLOSING_NOT_IN_FORCE_REFUSAL =
+  'the deal is not at its closing now: it was passed, or begins again at an earlier stage';
+
 /** The reason on record when a confirmed closing returns to Open because its deal came back to Closing. */
 export const CLOSING_REENTERED_REASON =
   'The deal reached Closing again with a new close date and commitment; operations confirm again';

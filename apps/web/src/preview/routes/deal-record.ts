@@ -92,12 +92,15 @@ export const stageMoves = (sim: SimOpportunity): StageMove[] =>
   }));
 
 /** What the committee said in the round the deal is in, as the gate from IC reads it; null before that. */
-export const decisionInForce = (sim: SimOpportunity): RoundDecision | null =>
+export const decisionInForce = (
+  sim: SimOpportunity,
+): (RoundDecision & Pick<IcDecision, 'amount'>) | null =>
   icGateDecision(
-    sim.decisions.map(({ id, decisionDate, decision }) => ({
+    sim.decisions.map(({ id, decisionDate, decision, amount }) => ({
       id,
       decisionDate,
       decision,
+      amount,
       recordedAt: sim.order.decisions.get(id) ?? eventKey(0),
     })),
     stageMoves(sim),

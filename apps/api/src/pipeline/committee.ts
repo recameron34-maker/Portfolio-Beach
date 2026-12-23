@@ -12,6 +12,7 @@ import {
   attempt,
   icRoundStart,
   isRoundDecided,
+  latestReopen,
   mayVoteAs,
   quorumAbove,
   tallyOf,
@@ -25,7 +26,7 @@ import { ProblemError, workflowProblem } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { isShutOut } from '../work/records.js';
-import { NOT_VISIBLE, instantOf, loadMovesOf } from './rows.js';
+import { NOT_VISIBLE, instantOf, loadMovesOf, loadStageMoves } from './rows.js';
 import { loadSentPapers } from './sent-papers.js';
 
 /*
@@ -241,10 +242,18 @@ export const tallyKept = ({ rule, tally }: VoteRound): IcTally => ({
   votes: tally.votes.map(({ id, memberId, vote: said }) => ({ id, memberId, vote: said })),
 });
 
-/** The committee paper that is in force: the one sent last. Null when none was. */
+/**
+ * The paper the committee has before it: the one sent to it last since the deal was last reopened.
+ * A deal that comes back is decided anew, and no vote stands on what was written the time before.
+ * Null when none was sent.
+ */
 export async function paperInForce(tx: Tx, opportunityId: string): Promise<string | null> {
+  const since = latestReopen(await loadStageMoves(tx, opportunityId));
   const papers = await loadSentPapers(tx, opportunityId);
-  return papers.find((paper) => paper.kind === 'committee')?.id ?? null;
+  return (
+    papers.find((paper) => paper.kind === 'committee' && (since === null || paper.at > since))
+      ?.id ?? null
+  );
 }
 
 /** Every vote on a deal, newest first, with what the present round comes to. */

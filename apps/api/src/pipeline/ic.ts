@@ -39,6 +39,9 @@ import { instantOf, loadMovesOf, requireMoney } from './rows.js';
 const decision = schema.icDecision;
 const ENTITY = 'deal.ic_decision';
 
+/** A decision as the gate reads it, with what it approved. */
+type DecisionInForce = RoundDecision & { amount: string | null };
+
 /**
  * The decision in force of each of these deals: the latest of its current IC round, and none for
  * one the committee has not decided. This loads the decisions and the stage history with their
@@ -48,8 +51,8 @@ const ENTITY = 'deal.ic_decision';
 export async function loadDecisionsInForce(
   tx: Tx,
   opportunityIds: readonly string[],
-): Promise<ReadonlyMap<string, RoundDecision>> {
-  const inForce = new Map<string, RoundDecision>();
+): Promise<ReadonlyMap<string, DecisionInForce>> {
+  const inForce = new Map<string, DecisionInForce>();
   if (opportunityIds.length === 0) return inForce;
   const decisions = await tx
     .select({
@@ -57,6 +60,7 @@ export async function loadDecisionsInForce(
       id: decision.id,
       decisionDate: decision.decisionDate,
       decision: decision.decision,
+      amount: decision.amount,
       recordedAt: instantOf(decision.createdAt),
     })
     .from(decision)

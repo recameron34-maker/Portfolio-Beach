@@ -2,6 +2,7 @@ import { desc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { instantOf } from './rows.js';
 
 /*
  * That a paper of a deal was sent (docs/04 M7, decision 0041 D33, migration 0102): its kind and
@@ -21,6 +22,8 @@ export interface SentPaper {
   sentById: string;
   sentByName: string | null;
   sentAt: Date;
+  /** The same instant as the stage history gives its own, to be compared with it. */
+  at: string;
 }
 
 /** Every paper sent on a deal the caller was shown, the last one first. */
@@ -39,6 +42,7 @@ export async function loadSentPapers(tx: Tx, opportunityId: string): Promise<Sen
         sentById: p.sentBy,
         sentByName: sender.displayName,
         sentAt: p.createdAt,
+        at: instantOf(p.createdAt),
       })
       .from(p)
       .leftJoin(sender, eq(sender.id, p.sentBy))

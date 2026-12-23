@@ -35,6 +35,7 @@ import { requireUuid } from '../common/validate.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { replaceAllocations } from './allocations.js';
 import { loadCapitalLeft } from './capital-left.js';
+import { loadDecisionsInForce } from './ic.js';
 import { requireVehicles } from './refs.js';
 import { NOT_VISIBLE, conflict, person, requireMoney } from './rows.js';
 
@@ -112,21 +113,16 @@ async function vehiclesOf(
 /** What there is to share of a deal: the closing's, the committee's, the offer's or the target's figure. */
 async function amountOf(tx: Tx, deal: DealToSplit): Promise<ReturnType<typeof amountToShare>> {
   const c = schema.closing;
-  const d = schema.icDecision;
   const closing = await tx
     .select({ amount: c.commitmentAmount })
     .from(c)
     .where(eq(c.opportunityId, deal.id))
     .limit(1);
-  const decided = await tx
-    .select({ decision: d.decision, amount: d.amount })
-    .from(d)
-    .where(eq(d.opportunityId, deal.id))
-    .orderBy(desc(d.decisionDate), desc(d.createdAt))
-    .limit(1);
+  const decided = (await loadDecisionsInForce(tx, [deal.id])).get(deal.id);
   return amountToShare({
+    stage: deal.stage,
     closing: closing[0]?.amount ?? null,
-    approved: decided[0]?.decision === 'approved' ? decided[0].amount : null,
+    approved: decided?.decision === 'approved' ? decided.amount : null,
     offered: deal.offeredAmount,
     target: deal.targetCommitment,
   });

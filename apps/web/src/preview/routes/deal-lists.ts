@@ -22,7 +22,9 @@ import type {
   TeamList,
 } from '@pb/contracts';
 import {
+  CLOSING_NOT_IN_FORCE_REFUSAL,
   DEAL_TAKEN,
+  closesByClosing,
   closingsOfMonth,
   confirmationStands,
   daysToAnswer,
@@ -377,7 +379,7 @@ function closingMonthOf(ctx: SimContext, credential: string, asked?: string): Cl
       const sim = deals.get(closing.opportunityId);
       if (
         sim === undefined ||
-        sim.row.stage === 'Passed' ||
+        !closesByClosing(sim.row.stage) ||
         !closingVisibleTo(ctx, credential, closing)
       )
         return [];
@@ -438,7 +440,9 @@ export const confirmClosingRoute = defineSimRoute({
         'closing: its date or its amount changed since you opened the list; look at it again',
       );
     const deal = ensureOpportunities(ctx.state, ctx.recordings).get(closing.opportunityId);
-    if (closing.state !== 'OpsConfirmed' || deal?.row.stage === 'Passed')
+    if (deal === undefined || !closesByClosing(deal.row.stage))
+      return refused(422, 'workflow-precondition', CLOSING_NOT_IN_FORCE_REFUSAL);
+    if (closing.state !== 'OpsConfirmed')
       return refused(
         422,
         'workflow-precondition',
