@@ -66,7 +66,11 @@ export function dayIn(moment: string | number | Date, zone: string): IsoDate {
   if (Number.isNaN(at.getTime()))
     throw new CalcError(`not a moment: ${String(moment)}`, 'invalid_date');
   if (!knowsZone(zone)) throw new CalcError(`not a time zone: ${zone}`, 'invalid_date');
-  const parts = new Map(formatOf(zone).formatToParts(at).map(({ type, value }) => [type, value]));
+  const parts = new Map(
+    formatOf(zone)
+      .formatToParts(at)
+      .map(({ type, value }) => [type, value]),
+  );
   return formatIso({
     year: Number(parts.get('year')),
     month: Number(parts.get('month')),
