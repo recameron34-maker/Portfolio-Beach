@@ -89,14 +89,20 @@ test('a meeting is added for somebody who is away, comes again, and is taken off
   await expect(page.getByTestId('schedule-status')).toHaveText(
     `"${title}" is left out on Jul 3, 2025. Its other days stay.`,
   );
+  // What is behind a panel is not there for anybody until it has gone.
+  await expect(panelOf(page)).toHaveCount(0);
   await expect(entry).toHaveCount(0);
   await page.getByRole('button', { name: 'The week after' }).click();
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Jul 7 to Jul 13, 2025' }),
+  ).toBeVisible();
   await expect(entry).toHaveCount(2);
   await entry.first().click();
   expect(await seriousViolations(page)).toEqual([]);
   await panelOf(page).getByRole('button', { name: 'Take it off the schedule' }).click();
   await panelOf(page).getByRole('button', { name: 'Take it off', exact: true }).click();
   await expect(page.getByTestId('schedule-status')).toHaveText(`"${title}" is off the schedule.`);
+  await expect(panelOf(page)).toHaveCount(0);
   await expect(entry).toHaveCount(0);
 });
 
@@ -124,6 +130,7 @@ test('rows of a sheet are pasted in, and pasted again they add nothing twice', a
   await expect(page.getByTestId('schedule-status')).toContainText('2 entries were added');
   await expect(panelOf(page)).toHaveCount(0);
   const meeting = week(page).getByRole('button', { name: /Meeting of the lenders/ });
+  await expect(meeting).toHaveCount(1);
   expect(await rowsOf(meeting)).toEqual([`${mine} (you)`]);
 
   await paste();
