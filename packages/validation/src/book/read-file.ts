@@ -17,6 +17,7 @@ import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { FileNames } from './names.js';
+import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
 import { isOfPlans } from './plan-words.js';
 import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
@@ -273,6 +274,8 @@ const REFUSED = new Set([
   'plan_by_year',
   'ratios_by_date',
 ]);
+/** What a sheet is known for by all of it, whatever the names on its rows add up to. */
+const KNOWN_AS_IT_IS = new Set(['on_its_side', OTHER_LIST]);
 
 /** How many labels are read with a row for each figure: the figures, and the facts over them. */
 function labelsRead(
@@ -332,13 +335,17 @@ const isPage = ({ page, table }: Draft): boolean => page?.table === table && pag
  * The parts of a sheet without a page over its tables that is no record of its own: what it says
  * is said of the rows under it. The figures of one that is a record are its own.
  */
-function withoutTitles(drafts: Draft[]): Draft[] {
+function withoutTitles(drafts: Draft[], contextOf: (draft: Draft) => SheetContext): Draft[] {
   const [over, ...tables] = drafts;
   if (over?.isOver !== true) return drafts;
   const { recognition, turned, choice } = over;
   const isRecord = recognition?.use === true && recognition.kind !== null && turned !== null;
   const isTheirs = tables.some((table) => table.recognition?.kind === recognition?.kind);
-  if (choice === undefined && (!isRecord || isTheirs)) return tables;
+  const isOfList =
+    over.table !== null &&
+    tables.every((table) => table.recognition?.finding?.code === OTHER_LIST) &&
+    isHeadOfList(over.table, contextOf(over));
+  if (choice === undefined && (!isRecord || isTheirs || isOfList)) return tables;
   for (const table of tables) table.isUnderRecord = true;
   return drafts;
 }
@@ -379,6 +386,10 @@ function recognizeDraft(
     byFigure?.recognition ??
     (across.length > 0 ? notRead(table, null, onItsSide(across)) : null) ??
     withSecurities(recognizeWide(table, context) ?? recognize(table, context), table);
+  const other = otherList(table, draft.recognition, context);
+  if (other === null) return;
+  draft.turned = null;
+  draft.recognition = other;
 }
 
 /**
@@ -762,7 +773,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     // A person who says what the rows are has the first group of several read, and is told of the rest.
     const byGroup =
       draft.choice?.kind === undefined &&
-      draft.recognition.finding?.code !== 'on_its_side' &&
+      !KNOWN_AS_IT_IS.has(draft.recognition.finding?.code ?? '') &&
       !isPage(draft)
         ? (recognizeByParty(table, names) ?? recognizeByGroup(table, draft.recognition))
         : null;
@@ -779,7 +790,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
         notes: [...(draft.recognition.notes ?? []), among],
       };
   }
-  for (const one of ofGrids) one.drafts = withoutTitles(one.drafts);
+  for (const one of ofGrids) one.drafts = withoutTitles(one.drafts, contextOf);
   drafts = ofGrids.flatMap((one) => one.drafts);
   const file: FileContext = {
     ...context,
