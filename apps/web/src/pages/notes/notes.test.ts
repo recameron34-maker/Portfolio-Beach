@@ -108,6 +108,24 @@ describe('what is sent of a note', () => {
     );
   });
 
+  it('leaves out what a passage copied from a paper can carry and nobody sees', () => {
+    const copied = {
+      ...filled,
+      note: 'The invest\u0002ment closed.\n\tIn May.\u0000',
+      step: { ...step, title: 'Call\u0007 again' },
+    };
+    expect(bodyOf(copied, null)).toMatchObject({
+      note: 'The investment closed.\n\tIn May.',
+      nextStep: step,
+    });
+    expect(problemsOf({ ...filled, note: ' \u0002 ' }, TODAY).note).toBe(
+      'Say what was said, or what is worth keeping.',
+    );
+    expect(
+      problemsOf({ ...filled, note: `${'x'.repeat(LONGEST_NOTE)}\u0002` }, TODAY).note,
+    ).toBeUndefined();
+  });
+
   it('says nothing of a next step nobody touched, and says so when one was taken off', () => {
     const note = noteFixture(1, { nextStep: stepFixture(1, { title: 'Call again' }) });
     const draft = draftOf(note, { today: TODAY });
