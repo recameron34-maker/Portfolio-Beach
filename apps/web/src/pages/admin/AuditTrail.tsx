@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button, Switch } from '@fluentui/react-components';
-import type { AuditEventRow } from '@pb/contracts';
+import type { AuditEventRow, RecordPair } from '@pb/contracts';
 import { Badge, TableWrap } from '../../components/ui.js';
 import { formatDate, formatDateTime, MISSING } from '../../lib/format.js';
+import { useMay } from '../book/may.js';
 import { changeLines, recordAddress, whatWasDone } from './audit-words.js';
 import type { Trail } from './use-audit-trail.js';
 
@@ -52,6 +53,17 @@ function RecordCell({ event }: { event: AuditEventRow }): ReactNode {
 const noReason = ({ record, entityId }: AuditEventRow): string =>
   record === null && entityId !== null ? MISSING : 'none given';
 
+/** The way to two records that were joined, for whoever may open them: a join is undone there. */
+function ToTheTwo({ pair }: { pair: RecordPair }): ReactNode {
+  return useMay('doubles') ? (
+    <span className="pb-cell-sub">
+      <Link to="/data/doubles/$kind/$stays/$leaves" params={pair}>
+        Open the two
+      </Link>
+    </span>
+  ) : null;
+}
+
 /** The events, and the older ones a page at a time. `named`: each says which record it is about. */
 export function AuditEvents({
   trail: { trail, items = [] },
@@ -93,6 +105,7 @@ export function AuditEvents({
                       {line}
                     </span>
                   ))}
+                  {e.pair === undefined ? null : <ToTheTwo pair={e.pair} />}
                 </td>
                 {named ? (
                   <td>

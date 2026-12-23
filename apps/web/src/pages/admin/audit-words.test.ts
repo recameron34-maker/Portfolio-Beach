@@ -74,6 +74,45 @@ describe('what an audit event says was done', () => {
     );
   });
 
+  // Joining two records leaves one event for each record that names the other one from then on.
+  it('says what every record is that is moved when two are joined', () => {
+    const linked = sources.flatMap((text) =>
+      text.includes('const LINKS:')
+        ? [...text.matchAll(/^ {4}'([a-z]+\.[a-z_]+)\.[a-z_]+',$/gm)].map((found) => found[1] ?? '')
+        : [],
+    );
+    expect(linked.length).toBeGreaterThan(30);
+    for (const table of new Set([...linked, 'ops.task', 'ops.data_exception']))
+      expect(whatWasDone('record.move', table), table).toMatch(
+        /^(?!Record )[A-Z][A-Za-z ,-]+ moved from one record to another$/,
+      );
+    expect(whatWasDone('record.join', 'core.sponsor')).toBe('Sponsor joined with its double');
+    expect(whatWasDone('record.close', 'core.portfolio_company')).toBe(
+      'Company closed, and another one stands for it',
+    );
+    expect(whatWasDone('record.part_withdraw', 'rel.contact')).toBe(
+      'Request to undo the joining of two records withdrawn',
+    );
+    // An id says nothing to a reader; the trail gives the names of those they may read.
+    expect(
+      changeLines({
+        entity: 'core.investment',
+        changes: [
+          {
+            field: 'sponsorId',
+            before: 'Example Growth Partners LLC',
+            after: 'Example Growth Partners',
+          },
+          {
+            field: 'sponsorFundId',
+            before: '10000000-0000-4000-8000-000000000031',
+            after: '10000000-0000-4000-8000-000000000032',
+          },
+        ],
+      }),
+    ).toEqual(['Sponsor: Example Growth Partners, was Example Growth Partners LLC']);
+  });
+
   it('spells out an action nobody has worded yet', () => {
     expect(whatWasDone('side_letter.setAside')).toBe('Side letter: set aside');
     expect(whatWasDone('seed')).toBe('Seed');

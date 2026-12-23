@@ -238,7 +238,8 @@ describe('A file taken in', () => {
     ]);
     // Nothing is left to do: the buttons go, and what was done has the focus.
     await waitFor(() => expect(screen.queryByTestId('file-commands')).toBeNull());
-    expect(screen.getByText('1 row turned down.').closest('[role="status"]')).toHaveFocus();
+    const done = screen.getByText('1 row turned down.').closest('[role="status"]');
+    await waitFor(() => expect(done).toHaveFocus());
   });
 
   it('leaves a change of a locked value for an approver and says which role that is', async () => {
@@ -560,7 +561,7 @@ describe('A file taken in', () => {
     await waitFor(() => expect(status()).toHaveTextContent('41 rows added to the book.'));
     // One is left to settle, so there is a command still, though not the one that had the focus.
     expect(buttons()).toEqual(['Turn down 1 row']);
-    expect(status()).toHaveFocus();
+    await waitFor(() => expect(status()).toHaveFocus());
   });
 
   it('goes back to the button that asked for a reason, in the panel of a row too', async () => {

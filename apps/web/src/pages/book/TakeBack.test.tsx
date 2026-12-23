@@ -244,6 +244,37 @@ describe('Taking a file back', () => {
     expect(commands()).toEqual([expect.objectContaining({ restOnly: true })]);
   });
 
+  it('leads to two records that were joined since, which is where that is undone', async () => {
+    const file = added();
+    const pair = {
+      kind: 'sponsor' as const,
+      stays: '00000000-0000-4000-8000-00000000aaaa',
+      leaves: '00000000-0000-4000-8000-00000000bbbb',
+    };
+    answer(file, {
+      stays: [
+        {
+          because: 'join',
+          words:
+            'Two records were joined since (Trial Bay LLC is now Trial Bay). Undo that first to take these back too.',
+          fileId: null,
+          pair,
+          rows: [{ called: 'sponsor', count: 1, titles: ['Trial Bay LLC'] }],
+        },
+      ],
+    });
+    await open(file);
+    await press('Take this file back');
+    await screen.findByTestId('take-back-rests');
+    expect(listed('Stays, because later work rests on it')).toEqual([
+      'Two records were joined since (Trial Bay LLC is now Trial Bay). Undo that first to take these back too. Open the two1 sponsor: Trial Bay LLC',
+    ]);
+    expect(within(section()).getByRole('link', { name: 'Open the two' })).toHaveAttribute(
+      'href',
+      `/data/doubles/sponsor/${pair.stays}/${pair.leaves}`,
+    );
+  });
+
   it('says why nothing can be taken back, and offers nothing', async () => {
     const file = added();
     const stops = 'Everything this file wrote has later work resting on it.';

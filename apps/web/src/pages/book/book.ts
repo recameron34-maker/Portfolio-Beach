@@ -86,6 +86,16 @@ export const BOOK_ROLES = {
     'deal_team',
     'approver',
   ]),
+  /** Look at two records that may be one. */
+  doubles: rolesOf('GET', '/book/doubles', ['operations', 'deal_team', 'approver', 'auditor']),
+  /** Say whether they are one, and decide on it when somebody else asked. */
+  join: rolesOf('POST', '/book/doubles/{kind}/{stays}/{leaves}/commands', [
+    'operations',
+    'deal_team',
+    'approver',
+  ]),
+  /** Decide on what somebody else asked for: taking something back, joining two, undoing it. */
+  approve: ['approver'],
   /** Turn down a row that was never settled (docs/18 section 2). */
   turnDownUnsettled: ['operations'],
   /** Change a value that is locked (decision 0041, D9). */

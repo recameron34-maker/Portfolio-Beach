@@ -112,6 +112,12 @@ const isInSight = async (page: Page): Promise<boolean> => {
   return (await focused.count()) === 1 && (await isUncovered(focused));
 };
 
+/** A dialog that closes gives the page behind it back to a screen reader only a moment later. */
+const dialogClosed = async (page: Page): Promise<void> => {
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('main').waitFor();
+};
+
 for (const width of [1280, 360]) {
   test.describe(`the book at ${width} pixels wide`, () => {
     test.use({ viewport: { width, height: width === 1280 ? 900 : 740 } });
@@ -267,6 +273,7 @@ for (const width of [1280, 360]) {
       await look(page, 'the reason it is taken back for');
       await why.getByRole('button', { name: 'Ask to take it back' }).click();
       await expect(page.getByTestId('take-back-own')).toContainText('Somebody else decides');
+      await dialogClosed(page);
       await look(page, 'a file that waits to be taken back');
 
       // Whoever decides finds it on the page they start from.
@@ -281,6 +288,74 @@ for (const width of [1280, 360]) {
       await expect(page.getByTestId('book-file-status')).toBeFocused();
       expect(await isInSight(page)).toBe(true);
       await look(page, 'a file that was taken back');
+    });
+
+    test('two records that are one are joined: one person asks, another one approves @a11y', async ({
+      page,
+    }) => {
+      test.setTimeout(180_000);
+      const [stays, closes] = ['Example Growth Partners', 'Example Growth Partners LLC'];
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      // The same sponsor once more, as a form keeps it when a person says that it is a new one.
+      const added = await page.evaluate(
+        async (sponsor) =>
+          (
+            await fetch('/api/v1/book/entries', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                kind: 'sponsor',
+                values: { sponsor, description: 'As the second one says' },
+                names: [{ party: 'sponsor', name: sponsor, recordId: null }],
+              }),
+            })
+          ).status,
+        closes,
+      );
+      expect(added).toBe(201);
+      await page.goto('/data/records');
+      const line = page.getByTestId('doubles-line');
+      await expect(line).toContainText('Two records may be one and the same.');
+      await look(page, 'the kinds of record, of which two may be one');
+      await line.getByRole('link', { name: 'Look at them' }).click();
+      await page.getByTestId('doubles-likely').waitFor();
+      await look(page, 'the records that may be one');
+      await page.getByRole('link', { name: `Look at both: ${stays} and ${closes}` }).click();
+      await page.getByRole('heading', { level: 1, name: 'Are these one sponsor?' }).waitFor();
+      await look(page, 'two records side by side');
+      await page.getByRole('button', { name: 'Ask to join them' }).click();
+      const why = page.getByRole('dialog');
+      await why.getByRole('textbox').fill('One manager under two names');
+      await look(page, 'the reason they are joined for');
+      await why.getByRole('button', { name: 'Ask to join them' }).click();
+      await expect(page.getByTestId('pair-own')).toContainText('Somebody else decides');
+      await dialogClosed(page);
+      await expect(page.getByTestId('pair-status')).toBeFocused();
+      expect(await isInSight(page)).toBe(true);
+      await look(page, 'two records that wait to be joined');
+
+      await signIn('head.one');
+      await page.goto('/data/doubles');
+      const waits = page.getByTestId('doubles-waiting');
+      await expect(waits).toContainText('One manager under two names');
+      await look(page, 'the list, with a request that waits');
+      await waits.getByRole('link', { name: 'Look at both' }).click();
+      await page.getByRole('button', { name: 'Approve: join them' }).click();
+      await page
+        .getByRole('heading', { level: 1, name: 'Two sponsors that were joined' })
+        .waitFor();
+      await expect(page.getByTestId('pair-status')).toBeFocused();
+      expect(await isInSight(page)).toBe(true);
+      await look(page, 'two records that were joined');
+
+      // Whoever looks for the other name finds the one that stayed, and reads why.
+      await page.goto('/data/records/sponsor');
+      await page.getByLabel('Search by name').fill('llc');
+      await expect(page.getByText('1 sponsor matches "llc"')).toBeVisible();
+      const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: stays }) });
+      await expect(row).toContainText(`Also called ${closes}`);
+      await look(page, 'a sponsor found by the name of the one it was joined with');
     });
 
     test('a long file is gone through with the keyboard, each row in sight', async ({ page }) => {

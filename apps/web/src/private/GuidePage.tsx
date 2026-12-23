@@ -150,6 +150,20 @@ const PARTS: readonly Part[] = [
         ),
       },
       {
+        name: 'The same one twice',
+        does: (
+          <>
+            A sponsor, a fund, a company, a client or a person can be on record under two names. The
+            line over the kinds of record under <Link to="/data/records">Records</Link> leads to{' '}
+            <b>Entered twice</b>, which lists the ones whose names are alike. Look at both, choose
+            the one that stays and <b>Ask to join them</b>. Once somebody else approves it,
+            everything on record with the other one is with the one that stays, and either name
+            finds it. Two that only sound alike: <b>They are two</b>, and the portal does not ask
+            again.
+          </>
+        ),
+      },
+      {
         name: 'A look each week',
         does: (
           <>

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { auditPage, healthReady, wallList } from '@pb/contracts';
+import type { Principal } from '@pb/contracts';
 import { checkWords } from '../data-display.js';
 import { AccessPage, AuditPage, HealthPage } from './Admin.js';
 import { ROLE_ROWS } from './roles.js';
@@ -97,6 +98,42 @@ describe('audit trail page', () => {
     expect(
       within(position!).getByRole('link', { name: 'PB-0001 Trial Cedar Holdings' }),
     ).toHaveAttribute('href', '/portfolio/10000000-0000-4000-8000-000000000033');
+  });
+
+  it('leads from two records that were joined to the page where that is undone', async () => {
+    const [event] = auditPageFixture().items;
+    const pair = {
+      kind: 'sponsor' as const,
+      stays: '10000000-0000-4000-8000-000000000035',
+      leaves: '10000000-0000-4000-8000-000000000036',
+    };
+    const joined = {
+      ...event!,
+      id: '47',
+      action: 'record.join',
+      entity: 'core.sponsor',
+      entityId: pair.stays,
+      record: { name: 'Example Growth Partners', date: null },
+      pair,
+    };
+    const read = async (roles: Principal['roles']): Promise<HTMLElement> => {
+      mockApi({
+        '/api/v1/audit/events': { body: auditPageFixture({ items: [joined] }) },
+        '/api/v1/auth/me': { body: principalFixture({ roles }) },
+      });
+      render(withQueries(<AuditPage />));
+      return screen.findByRole('table', { name: 'Audit events' });
+    };
+    const table = await read(['auditor']);
+    expect(await within(table).findByRole('link', { name: 'Open the two' })).toHaveAttribute(
+      'href',
+      '/data/doubles/$kind/$stays/$leaves',
+    );
+    cleanup();
+    // Somebody who runs the platform reads the trail and not the records of the book.
+    const again = await read(['platform_admin']);
+    await act(() => new Promise((answered) => setTimeout(answered, 0)));
+    expect(within(again).queryByRole('link', { name: 'Open the two' })).toBeNull();
   });
 
   it('never says that no reason was given for a record it may not name', async () => {

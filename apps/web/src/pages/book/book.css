@@ -989,6 +989,56 @@
   }
 }
 
+/* ---- Two records that may be one ---- */
+
+/* What is said, and what each of the two says of it: both have the same room. */
+.pb-pair {
+  min-width: 520px;
+  table-layout: fixed;
+}
+.pb-pair th[scope='row'],
+.pb-pair thead td {
+  width: 22%;
+}
+.pb-pair th[scope='row'] {
+  font-weight: 500;
+  color: var(--pb-muted-strong);
+}
+.pb-pair th,
+.pb-pair td {
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pb-pair-choices {
+  display: grid;
+  gap: var(--pb-space-4);
+  max-width: 72ch;
+  margin-bottom: var(--pb-space-4);
+}
+.pb-pair-choose {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--pb-space-3) var(--pb-space-4);
+}
+.pb-pair-choose :is(.fui-Dropdown, .fui-Combobox) {
+  width: 100%;
+  min-width: 0;
+}
+/* The button stands on the line of the fields, not of their labels. */
+.pb-pair-choose > .pb-actions {
+  padding-top: calc(var(--pb-text-md-lh, 20px) + var(--pb-space-1));
+}
+@media (max-width: 900px) {
+  .pb-pair-choose {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pb-pair-choose > .pb-actions {
+    padding-top: 0;
+  }
+}
+
 /* ---- Start here, on Home while nothing is on record ---- */
 .pb-start-lead {
   max-width: 72ch;

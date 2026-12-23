@@ -123,6 +123,9 @@ describe('the records a request decides about', () => {
     expect(
       decidesOn(request('POST', '/api/v1/valuations/batch-commands', { ids: [A, B] })),
     ).toEqual([`/api/v1/valuations/${A}`, `/api/v1/valuations/${B}`]);
+    // Whether two records are one is decided about the two of them.
+    const pair = `/api/v1/book/doubles/sponsor/${A}/${B}`;
+    expect(decidesOn(request('POST', `${pair}/commands`, { command: 'ask' }))).toEqual([pair]);
   });
 
   it('can be read at that address for every route that decides, or its page names the version', () => {

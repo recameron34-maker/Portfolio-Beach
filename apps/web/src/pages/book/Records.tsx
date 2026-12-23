@@ -13,6 +13,7 @@ import { AddFilesLine } from './AddFilesLine.js';
 import { recordCountsQuery } from './api.js';
 import { canUse, count } from './book.js';
 import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
+import { DoublesLine } from './DoublesLine.js';
 import { DownloadButton } from './DownloadButton.js';
 import { downloadEverything } from './downloads.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
@@ -93,6 +94,7 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
       />
       <ActionStatus latest={log.latest} testId="records-status" />
       <TakeBacksWaiting />
+      {isEmpty ? null : <DoublesLine />}
       {isEmpty ? (
         <>
           <EmptyLine title="Nothing is on record yet" />

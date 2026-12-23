@@ -35,6 +35,9 @@ import {
 } from '../pages/capital/CapitalActivity.js';
 import { DataDictionaryPage, DataHealthPage } from '../pages/Data.js';
 import { AddFilesPage } from '../pages/book/AddFiles.js';
+import { DoublePairPage } from '../pages/book/DoublePair.js';
+import { DoublesPage } from '../pages/book/Doubles.js';
+import { parseDoublesSearch } from '../pages/book/doubles.js';
 import { FileTakenInPage } from '../pages/book/FileTakenIn.js';
 import { ReadingPage } from '../pages/book/Reading.js';
 import { RecordListPage } from '../pages/book/RecordList.js';
@@ -263,6 +266,14 @@ const dataFileRoute = createRoute({
 });
 const dataRecordsRoute = child('/data/records', RecordsPage);
 const dataRecordListRoute = child('/data/records/$kind', RecordListPage);
+/** Records entered twice; `kind` and `record` in the search are the one it was opened from. */
+const dataDoublesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/data/doubles',
+  component: DoublesPage,
+  validateSearch: parseDoublesSearch,
+});
+const dataDoublePairRoute = child('/data/doubles/$kind/$stays/$leaves', DoublePairPage);
 const dataMissingRoute = child('/data/missing', MissingPage);
 const dataHealthRoute = child('/data/health', DataHealthPage);
 const dataDictionaryRoute = child('/data/dictionary', DataDictionaryPage);
@@ -407,6 +418,8 @@ const routeTree = rootRoute.addChildren([
     dataFileRoute,
     dataRecordsRoute,
     dataRecordListRoute,
+    dataDoublesRoute,
+    dataDoublePairRoute,
     dataMissingRoute,
     dataHealthRoute,
     dataDictionaryRoute,

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -12,12 +12,12 @@ import type {
   TakeBackReturn,
   TakeBackStay,
 } from '@pb/contracts';
-import { privateMode } from '../../app/env.js';
 import { Card, Notice, RowsSkeleton, SectionHeader, Subhead } from '../../components/ui.js';
 import { ReasonDialog } from '../../components/WorkflowActions.js';
 import { takeBackQuery, useTakeBackCommand, whyNotDone } from './api.js';
 import { canUse, count } from './book.js';
 import { CouldNotLoad, MayBeBehind } from './CouldNotLoad.js';
+import { APPROVER_DECIDES, OwnRequest } from './OwnRequest.js';
 import {
   askedWords,
   decidedWords,
@@ -35,17 +35,14 @@ import './book.css';
  * It stands on the page of the file or the form, which the record's own page leads to.
  */
 
-/** The owner of a private portal is the second person too, from another seat (decision 0041, D5). */
-const ConfirmOwn = privateMode
-  ? lazy(async () => ({ default: (await import('../../private/PrivateBar.js')).ConfirmOwn }))
-  : null;
-
-const SOMEONE_ELSE = 'Somebody else decides on what you asked for. It waits here for them.';
-const OWN_REQUEST =
-  'You asked for this. To decide on it yourself, take a second look: the audit trail says that you did.';
-
 /** Records by their sorts, each counted, the first of them by name. */
-function Groups({ groups, label }: { groups: readonly TakeBackGroup[]; label: string }): ReactNode {
+export function Groups({
+  groups,
+  label,
+}: {
+  groups: readonly TakeBackGroup[];
+  label: string;
+}): ReactNode {
   return (
     <ul className="pb-item-list" aria-label={label}>
       {groups.map((group) => {
@@ -96,12 +93,17 @@ function Returns({ returns, all }: { returns: readonly TakeBackReturn[]; all: nu
 function Stays({ stays, label }: { stays: readonly TakeBackStay[]; label: string }): ReactNode {
   return (
     <ul className="pb-item-list" aria-label={label}>
-      {stays.map(({ words, fileId, rows }, at) => (
+      {stays.map(({ words, fileId, pair, rows }, at) => (
         <li key={at}>
           {words}{' '}
           {fileId === null ? null : (
             <Link to="/data/files/$id" params={{ id: fileId }}>
               Open it
+            </Link>
+          )}
+          {pair === undefined ? null : (
+            <Link to="/data/doubles/$kind/$stays/$leaves" params={pair}>
+              Open the two
             </Link>
           )}
           <span className="pb-book-under">
@@ -167,10 +169,13 @@ type Asking = 'ask' | 'refuse' | null;
 
 function Commands({
   shown,
+  mayDecide,
   pending,
   run,
 }: {
   shown: Shown;
+  /** Whether the person decides on what somebody else asked for. */
+  mayDecide: boolean;
   pending: boolean;
   run: (body: TakeBackCommandBody) => void;
 }): ReactNode {
@@ -231,22 +236,14 @@ function Commands({
               : 'Refuse it, and have it asked for again.'}
         </Notice>
       ) : null}
-      {isOwn && !changed ? (
-        <p className="pb-meta" data-testid="take-back-own">
-          {ConfirmOwn === null ? (
-            SOMEONE_ELSE
-          ) : (
-            <Suspense fallback={SOMEONE_ELSE}>
-              <ConfirmOwn otherwise={SOMEONE_ELSE} own={OWN_REQUEST} />
-            </Suspense>
-          )}
-        </p>
-      ) : null}
+      {isOwn && !changed ? <OwnRequest testId="take-back-own" /> : null}
       <p className="pb-actions">
         {isOwn ? (
           <Button disabledFocusable={pending} onClick={() => run({ command: 'withdraw' })}>
             Withdraw the request
           </Button>
+        ) : !mayDecide ? (
+          <span className="pb-meta">{APPROVER_DECIDES}</span>
         ) : (
           <>
             {changed ? null : (
@@ -313,7 +310,12 @@ export function TakeBack({
       )}
       <WhatItDoes shown={shown} />
       {canUse(roles, 'takeBack') ? (
-        <Commands shown={shown} pending={command.isPending} run={run} />
+        <Commands
+          shown={shown}
+          mayDecide={canUse(roles, 'approve')}
+          pending={command.isPending}
+          run={run}
+        />
       ) : null}
       {earlier.length === 0 ? null : (
         <>

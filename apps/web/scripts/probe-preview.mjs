@@ -932,6 +932,13 @@ function visitsFor(externalId, paths) {
       visits.push(path.replace('$id', '00000000-0000-4000-8000-0000000000f2'));
     } else if (path === '/data/records/$kind') {
       visits.push(path.replace('$kind', 'holding'));
+    } else if (path === '/data/doubles/$kind/$stays/$leaves') {
+      visits.push(
+        path
+          .replace('$kind', 'sponsor')
+          .replace('$stays', '00000000-0000-4000-8000-0000000000f3')
+          .replace('$leaves', '00000000-0000-4000-8000-0000000000f4'),
+      );
     } else {
       throw new Error(`the probe does not know how to fill ${path}`);
     }

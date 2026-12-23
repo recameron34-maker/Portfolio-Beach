@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -12,7 +12,7 @@ import { EmptyLine, Notice, PageHeader, PageSkeleton } from '../../components/ui
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { plural } from '../../lib/format.js';
 import { rolesLabel } from '../../lib/states.js';
-import { useActionLog } from '../../lib/workflow.js';
+import { useActionLog, useFocusOnDone } from '../../lib/workflow.js';
 import { waitingCasesQuery } from '../deal/underwriting-api.js';
 import { FileActions } from '../documents/FileActions.js';
 import { dayOf } from '../intake/intake.js';
@@ -519,7 +519,7 @@ function TakenInFile({
   const arrival = useArrival(file.id);
   const log = useActionLog();
   const [view, setView] = useState('all');
-  const acted = useRef(false);
+  const acted = useFocusOnDone(STATUS_ID, file);
   const { record } = log;
   useEffect(() => {
     if (arrival === null) return;
@@ -533,13 +533,6 @@ function TakenInFile({
     open: totals === null ? [] : openTotals(file, totals),
     settled: kept.settled,
   };
-  // A command takes its own button with it when nothing is left for it: focus goes to what it did. A
-  // person who opened a row while it was on its way stays there.
-  useEffect(() => {
-    if (!acted.current) return;
-    acted.current = false;
-    if (document.activeElement === document.body) document.getElementById(STATUS_ID)?.focus();
-  }, [file]);
   const isHere = useIsHere();
   /** Said here, or when the page is opened again if the person has left it meanwhile. */
   const say = (tone: Arrival['tone'], words: string): void => {
@@ -547,7 +540,7 @@ function TakenInFile({
     else arriveWith({ fileId: file.id, tone, words });
   };
   const onDone = (words: string): void => {
-    acted.current = true;
+    acted();
     say('good', words);
   };
   const onFailed = (words: string): void => say('bad', words);

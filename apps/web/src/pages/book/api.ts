@@ -13,6 +13,8 @@ import {
   bookReading,
   bookRecordCounts,
   bookRecordList,
+  doublePair,
+  doubles,
   intakeFile,
   takeBack,
   takeBacksWaiting,
@@ -26,6 +28,9 @@ import type {
   BookRecord,
   BookTotalsBody,
   BookUploadBody,
+  DoubleCommandBody,
+  DoubleKind,
+  DoublePair,
   TakeBack,
   TakeBackCommandBody,
 } from '@pb/contracts';
@@ -331,12 +336,29 @@ export function originsQuery(kind: BookKind, recordId: string) {
 }
 
 /** How many requests there were, and whether one waits: what a command of these changes. */
-const asked = ({ open, earlier }: TakeBack): string => JSON.stringify([open?.id, earlier.length]);
+const asked = ({ open, earlier }: Pick<TakeBack | DoublePair, 'open' | 'earlier'>): string =>
+  JSON.stringify([open?.id, earlier.length]);
 
 /**
  * Asks, approves, refuses or withdraws. When the answer is lost it may have been done all the same,
  * so what stands is asked for: "Nothing was done" is only said when nothing was.
  */
+async function decideOn<T extends TakeBack | DoublePair>(
+  shown: T,
+  send: () => Promise<T>,
+  look: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await send();
+  } catch (error) {
+    if (isRefused(error)) throw error;
+    const now = await look().catch(() => null);
+    if (now === null) throw new OutcomeUnknownError();
+    if (asked(now) === asked(shown)) throw error;
+    return now;
+  }
+}
+
 export function useTakeBackCommand(): UseMutationResult<
   TakeBack,
   Error,
@@ -345,18 +367,68 @@ export function useTakeBackCommand(): UseMutationResult<
   const queryClient = useQueryClient();
   return useBookWrite(async ({ shown, body }) => {
     const { fileId } = shown;
-    const keep = (now: TakeBack): TakeBack => {
-      queryClient.setQueryData(takeBackQuery(fileId).queryKey, now);
-      return now;
-    };
-    try {
-      return keep(await post(`${takeBackPath(fileId)}/commands`, takeBack, body));
-    } catch (error) {
-      if (isRefused(error)) throw error;
-      const now = await askTakeBack(fileId).catch(() => null);
-      if (now === null) throw new OutcomeUnknownError();
-      if (asked(now) === asked(shown)) throw error;
-      return keep(now);
-    }
+    const now = await decideOn(
+      shown,
+      () => post(`${takeBackPath(fileId)}/commands`, takeBack, body),
+      () => askTakeBack(fileId),
+    );
+    queryClient.setQueryData(takeBackQuery(fileId).queryKey, now);
+    return now;
   });
 }
+
+/* ---- Two records that are one (decision 0041 D39) ---- */
+
+/** The records of a pair as the address names them: the one that would stay first. */
+export interface PairIds {
+  kind: DoubleKind;
+  stays: string;
+  leaves: string;
+}
+const pairPath = ({ kind, stays, leaves }: PairIds): string =>
+  `/api/v1/book/doubles/${kind}/${encodeURIComponent(stays)}/${encodeURIComponent(leaves)}`;
+
+const askPair = (ids: PairIds): Promise<DoublePair> => api(pairPath(ids), doublePair);
+
+/** What is likely one, what waits for somebody else and what was joined. */
+export const doublesQuery = queryOptions({
+  ...ASKED_AT_ONCE,
+  queryKey: ['book-doubles'],
+  queryFn: () => api('/api/v1/book/doubles', doubles),
+  retry: retryUnlessUnavailable,
+});
+
+/** The two side by side. Never from memory: what names them may be another today. */
+export function pairQuery(ids: PairIds) {
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-doubles', ids.kind, ids.stays, ids.leaves],
+    queryFn: () => askPair(ids),
+    staleTime: 0,
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** One command on a pair. The answer is the pair as it now stands, under the address it is read at. */
+export function usePairCommand(): UseMutationResult<
+  DoublePair,
+  Error,
+  { ids: PairIds; shown: DoublePair; body: DoubleCommandBody }
+> {
+  const queryClient = useQueryClient();
+  return useBookWrite(async ({ ids, shown, body }) => {
+    const now = await decideOn(
+      shown,
+      () => post(`${pairPath(ids)}/commands`, doublePair, body),
+      () => askPair(ids),
+    );
+    queryClient.setQueryData(pairQuery(ids).queryKey, now);
+    return now;
+  });
+}
+
+/** That two of the list are two: said there, without a look at both. */
+export const useAreTwo = (): UseMutationResult<DoublePair, Error, PairIds> =>
+  useBookWrite((ids: PairIds) =>
+    post(`${pairPath(ids)}/commands`, doublePair, { command: 'apart' }),
+  );
