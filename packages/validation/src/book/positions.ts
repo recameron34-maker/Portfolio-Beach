@@ -238,13 +238,19 @@ const currenciesOf = (lines: readonly PositionLine[]): string[] => [
 
 /**
  * Gives a line of the company what only its securities say: their figures added up, and their day.
- * It is done before anything is said to be missing, and never across currencies.
+ * It is done before anything is said to be missing, and never across currencies. What is left are
+ * the lines somebody has to answer for: a security leaves its vehicle and its day to that line.
  */
-export function takeFromParts(kind: BookKind, lines: readonly PositionLine[]): void {
-  if (!lines.some(({ part }) => part !== null)) return;
+export function takeFromParts<Line extends PositionLine>(
+  kind: BookKind,
+  lines: readonly Line[],
+): readonly Line[] {
+  if (!lines.some(({ part }) => part !== null)) return lines;
+  const led = new Set<Line>();
   for (const group of groupsOf(kind, lines)) {
     const { lead, parts = [] } = leadOf(group) ?? {};
     if (lead === undefined || currenciesOf(group).length > 1) continue;
+    for (const part of parts) led.add(part);
     const taken = leftTo(lead, parts);
     const fields = new Map(parts.flatMap(({ values }) => [...values]));
     for (const [key, { field }] of fields) {
@@ -264,6 +270,7 @@ export function takeFromParts(kind: BookKind, lines: readonly PositionLine[]): v
     const message = `Row ${lead.row} does not give ${what} itself: ${how} on ${rowsOf(parts)}.`;
     lead.findings.push(say('lines_added', 'note', message));
   }
+  return lines.filter((line) => !led.has(line));
 }
 
 /** Findings without the ones that say the same of the same thing, as each line does of the sheet. */
