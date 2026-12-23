@@ -15,6 +15,7 @@ import { isOtherDay, readHeading, wordsBeside } from './headings.js';
 import { bookField } from './kinds.js';
 import { fieldOfLabel } from './labels.js';
 import type { FileNames } from './names.js';
+import { noAccount } from './no-account.js';
 import {
   NO_FIGURE_AT_ALL,
   cellsHeld,
@@ -132,6 +133,9 @@ class ByFigure {
       recognize(together, { ...context, dates: true, ofFunds: this.areOfFunds() }),
     );
     const { kind, use } = found;
+    const read = found.columns.map(({ field }) => field);
+    const another = noAccount(table, context, kind, read);
+    if (another !== null) return { recognition: notRead(table, null, another), turned: null };
     if (kind === null || DAY_OF[kind] === undefined) return null;
     if (!use) {
       const own = table.columns.map((column) => unread(column, ''));

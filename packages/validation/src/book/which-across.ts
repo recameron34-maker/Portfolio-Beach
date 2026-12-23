@@ -1,10 +1,10 @@
 import type { BookFinding } from '@pb/contracts';
 import { contentsOf } from './contents.js';
-import { knownHeading, readHeading } from './headings.js';
+import { isOverParties, knownHeading, readHeading } from './headings.js';
 import type { Recognition } from './recognize.js';
 import { isTotalName } from './rows.js';
 import { listed, say } from './say.js';
-import type { GridTable } from './table.js';
+import type { GridTable, TableColumn } from './table.js';
 import { whichFigures } from './which-figures.js';
 import type { Which } from './which-figures.js';
 import { notRead } from './wide.js';
@@ -66,6 +66,10 @@ export function whichAcross(table: GridTable): Recognition | null {
   if (label === undefined) return null;
   const amounts = others.filter(({ index }) => (contents.get(index)?.numbers ?? 0) > 0);
   if (amounts.length < 2) return null;
+  // A ledger has a day or a fund on each line, and "Actual | Forecast" over what was paid.
+  const isOfALine = ({ index, heading }: TableColumn): boolean =>
+    (contents.get(index)?.dates ?? 0) > 0 || isOverParties(heading);
+  if (others.some((column) => !amounts.includes(column) && isOfALine(column))) return null;
   const { texts } = contents.get(label.index) ?? { texts: new Set<string>() };
   if (![...texts].some((text) => knownHeading(readHeading(text)) !== null)) return null;
   // The words of the first row of headings: "Common | Preferred" can have the types of each under it.

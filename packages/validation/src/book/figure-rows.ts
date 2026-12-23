@@ -206,6 +206,10 @@ const OURS =
 /** The account of a whole fund, or of others in it: "Total Fund (incl. GP Allocation)". */
 const NOT_OURS =
   /^(?:the )?(?:(?:total|whole|entire|all|combined) (?:fund|partnership|partners|limited partners|investors|lps)\b|(?:gp|general partner|limited partners|other partners)\b|fund level\b)/i;
+export const isOfWholeFund = (text: string): boolean => NOT_OURS.test(text);
+/** One partner beside the whole of the fund, who is the one the account was drawn up for: "Investor | Total fund". */
+const ONE_PARTNER =
+  /^(?:the |this )?(?:investor|limited partner|lp|partner|you|yours|us|ours)(?:['\u2019]s)?$/i;
 /** What stands before the name of a figure in an account, with the bracket it can stand in. */
 const LEADS_A_LINE =
   /^[([]?\s*(?:(?:less|plus|add|minus|deduct)\b\s*:?|\+\s?\/\s?-|[-+=\u2013])\s*/i;
@@ -554,6 +558,7 @@ class Finder {
       if (!isShort(column)) unread.set(column, { reason, lost: false });
     const could: { column: TableColumn; beside: string }[] = [];
     let isCompared = false;
+    const hasWhole = others.some(({ heading }) => NOT_OURS.test(wordsBeside(heading)));
     for (const column of others) {
       const { heading, index } = column;
       const isHeaded = kept.includes(column) || isShort(column);
@@ -566,7 +571,8 @@ class Finder {
       const beside = covers.get(column)?.name ?? words;
       const own = this.read(beside);
       const figure = figureOf(own);
-      if (OVER_AMOUNTS.has(own.core) || OURS.test(beside)) could.push({ column, beside: '' });
+      const isOurs = OURS.test(beside) || (hasWhole && ONE_PARTNER.test(beside.trim()));
+      if (OVER_AMOUNTS.has(own.core) || isOurs) could.push({ column, beside: '' });
       // "Variance" and "Prior year" are the same figures again, of another day or against others.
       else if (isComparison(beside, figure) || whichFigures(heading.text) === 'difference') {
         const reason = figure?.is === 'left out' ? figure.reason : A_TOTAL;

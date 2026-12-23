@@ -367,6 +367,30 @@ describe('names that hold such words, and tables that stay as they were', () => 
     expect(saidLines(sheetOf(reading)).join('\n')).not.toContain('one investment');
   });
 
+  it.each([
+    [
+      'Type | Date | Fund | Actual | Forecast',
+      '2026-03-31 | Example Growth Partners III |',
+      '2026-06-30 | Demo Summit Buyout V |',
+    ],
+    ['Type | Date | Actual | Budget', '2026-03-31 |', '2026-06-30 |'],
+    ['Type | Fund | Actual | Budget', 'Example Growth Partners III |', 'Demo Summit Buyout V |'],
+  ])('are what a ledger was expected to come to, a line for each payment: %s', (over, one, two) => {
+    const reading = readSheets(
+      drawnSheet(
+        'Ledger',
+        `
+        ${over}
+        Management fee | ${one} 125,000 | 125,000
+        Capital call | ${one} 2,500,000 | 2,400,000
+        Distribution | ${two} 900,000 | 1,000,000
+        `,
+      ),
+    );
+    expect(sheetOf(reading).use).toBe(false);
+    expect(saidLines(sheetOf(reading)).join(' ')).not.toContain('figures of one investment');
+  });
+
   it('are two dates and their change, each date read', () => {
     const reading = readSheets([
       drawnSheet(
