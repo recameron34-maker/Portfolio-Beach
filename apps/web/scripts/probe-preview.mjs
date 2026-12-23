@@ -2606,11 +2606,19 @@ check(
   'reset: the intake list is empty again, every source',
   (await api('ops.one', 'GET', '/api/v1/intake/files?limit=200')).json?.items?.length === 0,
 );
+// What a quarter waits for is worked out, so the list is never empty: it is the opening one again,
+// without the quarter that was opened by hand and with nothing received that is gone.
+const waitedFor = (answer) =>
+  answer.json?.items?.map(({ id, periodEnd, status }) => ({ id, periodEnd, status }));
+const EXPECTED = '/api/v1/expected-documents?limit=200';
 check(
-  'reset: the documents, the expected documents, the runs and the promoted quarters are gone',
+  'reset: the documents, the quarter opened by hand, the runs and the promoted quarters are gone',
   (await api('ops.one', 'GET', '/api/v1/documents?limit=200')).json?.items?.length === 0 &&
-    (await api('ops.one', 'GET', '/api/v1/expected-documents?limit=200')).json?.items?.length ===
-      0 &&
+    waitedFor(recorded('ops.one', EXPECTED)).length > 0 &&
+    isDeepStrictEqual(
+      waitedFor(await api('ops.one', 'GET', EXPECTED)),
+      waitedFor(recorded('ops.one', EXPECTED)),
+    ) &&
     (await api('ops.one', 'GET', '/api/v1/extraction/runs?limit=200')).json?.items?.length === 0 &&
     (await api('deal.one', 'GET', '/api/v1/monitoring/board')).json?.counts?.inReview === 0 &&
     (
