@@ -194,6 +194,24 @@ describe('a capital account statement', () => {
     expect(warned(told)).toEqual([`warning: Sponsor fund: ${AT_THE_HEAD}`]);
   });
 
+  it('says that its closing balance was not found', async () => {
+    const pages = [
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Capital Account Statement');
+        p.text('Quarter ended June 30, 2026');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+        p.text('Amounts in USD', { leading: 24 });
+        p.row('Opening balance', '18,400,000');
+        p.row('Contributions', '1,250,000');
+        p.row('Net gain', '500,000');
+      }),
+    ];
+    expect(warned(await read(pages))).toEqual([
+      'warning: Ending capital balance was not found on the paper.',
+    ]);
+  });
+
   it('is two papers when one file has two accounts', async () => {
     const reading = await read(STATEMENTS.twoInOneFile());
     expect(
@@ -588,6 +606,25 @@ describe('a quarterly report', () => {
     expect(saidOfRows(reading).at(-1)).toMatch(
       /^note: The paper also gives .*sponsor ownership 62\.5%/,
     );
+  });
+
+  it('on a company says which of its main figures were not found', async () => {
+    const pages = [
+      page((p) => {
+        p.text('Trial Cedar Holdings, Inc.', { size: 14, leading: 18 });
+        p.text('Quarterly Report, quarter ended June 30, 2026');
+        p.text('($ in millions)', { leading: 26 });
+        p.stops([left(72), right(400)]);
+        p.row('', 'LTM Jun-26');
+        p.row('Enterprise value', '405.0');
+        p.row('Net debt', '91.5');
+        p.row('Cash', '12.5');
+      }),
+    ];
+    expect(warned(await read(pages))).toEqual([
+      `warning: Company: ${AT_THE_HEAD}`,
+      'warning: Revenue LTM and EBITDA LTM were not found on the paper.',
+    ]);
   });
 
   it('on a fund gives the companies it holds', async () => {

@@ -318,7 +318,7 @@ const ENDS: ReadonlySet<string> = new Set(
     'c/f',
   ].map((words) => plainWords(words).join(' ')),
 );
-const isEnd = (text: string): boolean =>
+export const isEnd = (text: string): boolean =>
   ENDS.has(plainWords(withoutDates(text, datesIn(text, null))).join(' '));
 /** "Investor: Sample Beach Co-Invest I, L.P." over "Beginning": a field of the paper says nothing of the column. */
 function isEndUnderField(text: string): boolean {

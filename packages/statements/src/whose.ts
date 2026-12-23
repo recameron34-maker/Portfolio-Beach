@@ -1,7 +1,7 @@
 import { D } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { saysWhere } from './bank.js';
-import { wholeUnits } from './facts.js';
+import { isEnd, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { groupedBy } from './groups.js';
 import type { LabelReader } from './lines.js';
@@ -118,7 +118,7 @@ export function strangersBeside(
   { paper, tables }: Sheet,
 ): { value: DecimalValue; found: Found }[] {
   return (tables[table]?.rows ?? []).flatMap((row) =>
-    row.label.name !== null
+    row.label.name !== null || isEnd(row.label.text)
       ? []
       : row.figures.flatMap((figure) => {
           const { value, kind } = figure.amount;

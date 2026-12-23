@@ -2250,3 +2250,83 @@ describe('a statement that gives the whole fund and our part of it in one column
     ]);
   });
 });
+
+describe('a statement with lines whose names are not known here', () => {
+  const account = (...rows: [string, string][]): PaperPage[] => [
+    page(
+      (p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Capital Account Statement');
+        p.text('Quarter ended June 30, 2026');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+        p.text('Amounts in USD', { leading: 24 });
+        for (const [label, amount] of rows) p.row(label, amount);
+      },
+      { stops: [left(72), right(480)] },
+    ),
+  ];
+  const gapsOf = async (...rows: [string, string][]): Promise<string[]> =>
+    (await told(account(...rows))).figures.filter((line) => line.includes(': none'));
+
+  it('names the line beside a closing balance that was not found', async () => {
+    expect(
+      await gapsOf(
+        ['Opening balance', '18,400,000'],
+        ['Contributions', '1,250,000'],
+        ['Distributions', '(400,000)'],
+        ['Net gain', '500,000'],
+        ['Position at quarter end', '19,750,000'],
+      ),
+    ).toEqual([
+      'ending_capital_balance: none. The account has a line whose name is not known here: "Position at quarter end 19,750,000".',
+      `period_start: none. ${NO_FIRST_DAY}`,
+    ]);
+  });
+
+  it('names the lines between two balances when none of them is known', async () => {
+    const lines =
+      'The account has lines whose names are not known here: "Money in 1,250,000", "Money out (400,000)" and "Performance of the quarter 500,000".';
+    expect(
+      await gapsOf(
+        ['Opening balance', '18,400,000'],
+        ['Money in', '1,250,000'],
+        ['Money out', '(400,000)'],
+        ['Performance of the quarter', '500,000'],
+        ['Closing balance', '19,750,000'],
+      ),
+    ).toEqual([
+      `contributions_in_period: none. ${lines}`,
+      `distributions_in_period: none. ${lines}`,
+      `net_gain_loss: none. ${lines}`,
+      `period_start: none. ${NO_FIRST_DAY}`,
+    ]);
+  });
+
+  it('names the line that may be why the others do not add up', async () => {
+    const { figures } = await told(
+      account(
+        ['Opening balance', '18,400,000'],
+        ['Contributions', '1,250,000'],
+        ['Distributions', '(400,000)'],
+        ['Performance of the quarter', '500,000'],
+        ['Closing balance', '19,750,000'],
+      ),
+    );
+    expect(figures.filter((line) => /^(?:net_gain|ending)/.test(line))).toEqual([
+      'net_gain_loss: none. The account has a line whose name is not known here: "Performance of the quarter 500,000".',
+      `ending_capital_balance ?= 19750000 USD, p1 "Closing balance 19,750,000". ${NO_SUM}`,
+    ]);
+  });
+
+  it('says nothing of them where the account adds up without them', async () => {
+    expect(
+      await gapsOf(
+        ['Opening balance', '18,400,000'],
+        ['Contributions', '1,250,000'],
+        ['Closing balance', '19,650,000'],
+        ['Number of portfolio positions', '12'],
+        ['Look-through leverage', '4,100,000'],
+      ),
+    ).toEqual([`period_start: none. ${NO_FIRST_DAY}`]);
+  });
+});
