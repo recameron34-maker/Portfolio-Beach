@@ -117,7 +117,8 @@ What to expect:
 
 - **The media is committed.** Cloudflare's build cannot run a browser, so the screenshots, recordings and brochures are generated in a development session (`pnpm --filter @pb/site build`) and committed under `apps/site/media` (about 29 MB). When the tool changes, regenerate and commit them, or the site shows the old pictures. `build:site-only` works from a clean clone: it builds the interactive preview itself (no browser needed) and takes the media as committed.
 - **The repository that held the domain before will take it back on its next deploy** for as long as its configuration names the domain. Its change to stop that is a pull request in that repository, to merge after this site has published.
-- **Other branches do not publish.** Cloudflare builds them as previews at their own addresses; a preview never takes the domain.
+- **Other branches do not publish, and are not built.** All builds count against one allowance of minutes a month, and once it is used up Cloudflare does not build `main` either: a merge then publishes nothing until the allowance is filled or the plan is a paid one (decision 0015, amendment of 2026-12-23). `scripts/branch-build.mjs` ends the build of a branch before anything is installed. Its check on GitHub is red on every branch and is no gate.
+- **Look whether a merge was published.** The check "Workers Builds" on the merge commit takes about five minutes. One that failed in the second it started was skipped.
 - The pages carry `<meta name="robots" content="noindex">` until `SITE.findable` is set in `src/content/site.ts` (see "Search engines"), so search engines are asked not to list them.
 - `.github/workflows/site.yml` only builds and checks the site (links, media, accessibility, no request to another origin) when a person starts it; it publishes nothing.
 
