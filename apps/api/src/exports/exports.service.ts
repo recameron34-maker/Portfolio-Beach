@@ -163,10 +163,12 @@ export class ExportsService {
     const known: Partial<ListDefinition> = list === EVERYTHING.list ? {} : LISTS[list];
     const { of = 'list' } = known;
     const bulk = this.isBulk(rows, reason);
+    const about =
+      record !== undefined && isNamed(of) ? { entity: of, entityId: record } : undefined;
     // Of a file about one record the trail tells the reason only with the record's name; of any
     // other it is told as it was typed, to everyone who reads the trail (SEC-5.3).
     const named =
-      reason === undefined || record !== undefined ? undefined : await walledNameIn(tx, [reason]);
+      reason === undefined || about !== undefined ? undefined : await walledNameIn(tx, [reason]);
     if (named !== undefined)
       throw new ProblemError(
         422,
@@ -175,9 +177,7 @@ export class ExportsService {
       );
     await audit({
       action: 'list.export',
-      ...(record !== undefined && isNamed(of)
-        ? { entity: of, entityId: record }
-        : { entity: 'list' }),
+      ...(about ?? { entity: 'list' }),
       ...(reason === undefined ? {} : { reason }),
       details: { list, filters: filtersKept(known, file.filters), rows, bulk, ...also },
     });
