@@ -218,6 +218,36 @@ describe('whether a file is the table it was made from', () => {
     ]);
   });
 
+  it('asks the file for the figure a button says', () => {
+    const headings = ['Vehicle', 'Comments'];
+    const rows = ['2 comments', 'Comment'].map((says) => (
+      <tr key={says}>
+        <td>Sample Beach Co-Invest I</td>
+        <td>
+          <button type="button">{says}</button>
+        </td>
+      </tr>
+    ));
+    const count = (comments: string): Row => [
+      text('Sample Beach Co-Invest I'),
+      { text: comments, format: '#,##0' },
+    ];
+    expect(
+      differences(shown(rows, headings), { headings, rows: [count('2'), count('0')] }),
+    ).toEqual([]);
+    cleanup();
+    expect(
+      differences(shown(rows, headings), { headings, rows: [count('3'), count('0')] }),
+    ).toEqual(['row 1, Comments: "2 comments" is not 3']);
+    cleanup();
+    expect(
+      differences(shown(rows, headings), {
+        headings: ['Vehicle'],
+        rows: [count('2').slice(0, 1), count('0').slice(0, 1)],
+      }),
+    ).toEqual(['the file has no column "Comments"']);
+  });
+
   it('holds a card to every column it speaks of', () => {
     const says = ['Deal', 'Target', 'Deal lead'];
     const card = 'Project Cove\nCove Health Partners\nNo deal lead\n$14.0M\n9 days';

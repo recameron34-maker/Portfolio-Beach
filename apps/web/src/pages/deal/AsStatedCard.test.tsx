@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import type { StatementBeside } from '@pb/contracts';
+import { TablesOf } from '../../components/DownloadTable.js';
+import { mockApi } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import { statedFixture } from '../../test/fixtures-deal.js';
+import { ID } from '../../test/fixtures.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences } from '../../test/same-table.js';
 import { AsStatedCard } from './AsStatedCard.js';
 
 /*
@@ -196,6 +201,41 @@ describe('the card "As stated"', () => {
     expect(folded).not.toHaveAttribute('open');
     expect(within(folded!).getAllByRole('heading', { level: 3, hidden: true })).toHaveLength(2);
     expect(screen.getAllByRole('table', { hidden: true })).toHaveLength(5);
+  });
+
+  it('gives every statement in one file, with its date, its source and the two lines it stands on', async () => {
+    mockApi({ '/api/v1/exports': exportRoute });
+    const { stated } = statedFixture();
+    const said = [
+      statedFixture(),
+      statedFixture({
+        asOf: '2024-12-31',
+        source: 'capital_account',
+        stated: { ...stated, value: '7250000.41', multiple: null, irr: '-0.0325' },
+        ours: { value: '7000000.40', multiple: null, irr: null, irrFlag: 'short_period' },
+      }),
+    ];
+    renderWithQuery(
+      <TablesOf id={ID.inv1} name="INV-0001 Meridian Data Partners">
+        <AsStatedCard statements={said} />
+      </TablesOf>,
+    );
+    const { file } = await downloadOf('As stated');
+    expect(file.rows.map((row) => row.slice(0, 3).map(({ text }) => text))).toEqual([
+      ['2025-03-31', 'holdings schedule', 'Stated'],
+      ['2025-03-31', 'holdings schedule', 'Our record'],
+      ['2024-12-31', 'capital account statement', 'Stated'],
+      ['2024-12-31', 'capital account statement', 'Our record'],
+    ]);
+    const blocks = screen.getAllByRole('table').map((table) => table.getAttribute('aria-label'));
+    expect(
+      blocks.flatMap((name, i) =>
+        differences(shownTable(name ?? ''), {
+          headings: file.headings,
+          rows: file.rows.slice(2 * i, 2 * i + 2),
+        }),
+      ),
+    ).toEqual([]);
   });
 
   it('is not there for a position nobody stated anything of', () => {

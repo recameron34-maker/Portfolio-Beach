@@ -362,10 +362,10 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
             'files_taken_in',
             [
               ['File', 'text', (file) => file.fileName],
+              ['State', 'text', (file) => leftWords(file.counts).words],
               ['Taken in', 'moment', (file) => file.receivedAt],
               ['By', 'text', (file) => file.receivedBy],
               ['Rows', 'count', (file) => file.rowCount],
-              ['State', 'text', (file) => leftWords(file.counts).words],
             ],
             () => everyRow(files.data === undefined ? [] : [files.data], takenInFiles),
           )}

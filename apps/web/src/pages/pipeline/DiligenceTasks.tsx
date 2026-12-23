@@ -257,6 +257,7 @@ const TASKS: readonly FileColumn<DiligenceTask>[] = [
   ['For IC', 'text', (t) => (t.requiredForIc ? 'Required' : 'Optional')],
   ['Evidence', 'text', (t) => (t.evidenceDocumentId === null ? null : 'On record')],
 ];
+const COMMENTS: FileColumn<DiligenceTask> = ['Comments', 'count', (t) => t.comments];
 
 /**
  * The diligence tasks of an opportunity (docs/04 M7 skeleton, docs/18 section 4): the template
@@ -328,7 +329,10 @@ export function DiligenceTasksCard({
           testId="diligence-tasks-empty"
         />
       ) : (
-        <TableWrap label="Diligence tasks" file={tableFile('opportunity.tasks', TASKS, tasks)}>
+        <TableWrap
+          label="Diligence tasks"
+          file={tableFile('opportunity.tasks', said ? [...TASKS, COMMENTS] : TASKS, tasks)}
+        >
           <table className="pb-table" aria-label="Diligence tasks">
             <thead>
               <tr>

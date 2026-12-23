@@ -219,6 +219,7 @@ const HELD_IN: Readonly<Record<string, readonly (readonly string[])[]>> = {
   'Holding period': [['Holding period in years']],
   Investment: [SUBJECT],
   Notice: [['Type', 'Company or fund']],
+  Plan: [['Dates of its plan']],
   Position: [['Inv #', 'Company', 'Vehicle'], SUBJECT],
   Submitted: [['Submitted by', 'Submitted at']],
   'Target range': [['Target from', 'Target to']],
@@ -259,13 +260,20 @@ function unsaid(shown: string, cells: readonly FileCell[]): string | null {
 /** Headings a file has nothing for: over what can be done, and over the way to a page of its own. */
 const HOLDS_NOTHING: readonly string[] = ['', 'Actions', 'Review', 'Workings'];
 
+/** A button says what it does, for which a file has nothing. One that says a figure too ("2 comments") is held to it. */
+const HAS_A_FIGURE = /\d/;
+
 /** Every difference between a table of a page and its file, in words; none when they are the same. */
 export function differences(
   shown: ShownTable,
   file: Pick<TableFileRead, 'headings' | 'rows'>,
 ): string[] {
+  const isHeld = (c: number, says = ''): boolean =>
+    shown.commands?.includes(c) !== true || HAS_A_FIGURE.test(says);
   const headings = shown.headings.map((heading, c) =>
-    shown.commands?.includes(c) ? '' : plain(heading.replaceAll(SORT_MARKS, '')),
+    isHeld(c) || shown.rows.some((row) => isHeld(c, row[c]))
+      ? plain(heading.replaceAll(SORT_MARKS, ''))
+      : '',
   );
   const places = headings.map((heading) => columnsOf(heading, file.headings));
   const found: string[] = headings.flatMap((heading, c) =>
@@ -284,6 +292,7 @@ export function differences(
   shown.rows.forEach((row, r) => {
     places.forEach((columns, c) => {
       const says = row[c] ?? '';
+      if (!isHeld(c, says)) return;
       const holdsMore = shown.isCards === true || columns.length > 1;
       const cells = columns.flatMap((place) => file.rows[r]?.[place] ?? []);
       const more = shown.isCards === true || columns.length < 2 ? null : unsaid(plain(says), cells);
