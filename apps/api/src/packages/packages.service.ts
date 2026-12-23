@@ -70,6 +70,7 @@ import {
 import type { PackagePositionCounts, PackagePriorRelease } from '@pb/workflows';
 import type { KeptFile } from '../common/attachment.js';
 import { configDecimal, configInteger } from '../common/definitions.js';
+import { joinList } from '../common/format.js';
 import { isSerializationFailure } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
@@ -89,7 +90,8 @@ import { distributionsOf } from '../distributions/log.js';
 import { outlookCodeOf } from '../monitoring/settings.js';
 import { confirmCitedStatistics, registerCiter } from '../statistics/register.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
-import { IN_ITS_OWN } from '../portfolio/money.js';
+import { IN_ITS_OWN, bookCurrencyOf } from '../portfolio/money.js';
+import type { CurrencyDefinitions } from '../portfolio/money.js';
 
 /*
  * Reporting packages (docs/04 M14, docs/18 section 5, docs/08 section 7). A package is one client
@@ -129,8 +131,11 @@ const NOT_FOUND = 'Reporting package not found';
 const FILE_NOT_FOUND = 'Report file not found';
 const CLIENT_NOT_FOUND = 'Client not found';
 const EXPLANATION_NOT_HELD = 'An explanation names a position the package does not hold';
+/** Why a package is not made for a client with a position in another currency than the book's. */
+const packageCurrencyRefusal = (others: readonly string[]): string =>
+  `This client has positions kept in ${joinList([...others])}, and a package is in US dollars alone. Its pages show each of them in US dollars at the exchange rates on record.`;
 
-interface Definitions {
+interface Definitions extends CurrencyDefinitions {
   rollForwardToleranceUsd?: unknown;
   priorYearPeriodEndToleranceDays?: unknown;
   reporting?: { weeklyMoversCount?: unknown };
@@ -156,6 +161,8 @@ interface PackageBook {
   counts: PackagePositionCounts;
   released: { periodEnd: string; version: number; content: unknown }[];
   priorRelease: PackagePriorRelease;
+  /** The currencies the positions are kept in, each once. */
+  currencies: string[];
 }
 
 /**
@@ -1110,6 +1117,7 @@ export class PackagesService {
         onRecord: refOf(packagePriorRelease(releasedOnRecord, locked.periodEnd)),
         read: refOf(packagePriorRelease(released, locked.periodEnd)),
       },
+      currencies: [...new Set(loaded.map((p) => p.row.currency))].sort(),
     };
   }
 
@@ -1125,6 +1133,11 @@ export class PackagesService {
     book: PackageBook,
     explanations: Record<string, string>,
   ): Promise<{ state: ReportPackageState; runNo: number; findings: number; failed: number }> {
+    // The lines and the files of a package are in the book's currency, and none of them is
+    // converted: an amount in another one would be printed, and added up, as if it were in it.
+    const others = book.currencies.filter((one) => one !== bookCurrencyOf(this.definitions));
+    if (others.length > 0)
+      throw new ProblemError(422, 'package-currency', packageCurrencyRefusal(others));
     const tolerance = configDecimal(
       this.definitions.rollForwardToleranceUsd,
       'rollForwardToleranceUsd',

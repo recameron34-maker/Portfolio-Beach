@@ -18,7 +18,7 @@ export type UnusualTerms = Readonly<
 
 /** What config/definitions.json says about the book (decision 0041, rule 9). */
 export interface BookSettings {
-  /** The one currency the book holds until a later slice: a row in another is a problem that says so. */
+  /** What a row is in where nothing says otherwise, and what a total over vehicles is in (docs/08 section 19). */
   currency: string;
   maxRows: number;
   /** How far a date may sit from a quarter end and still report for that quarter: the tolerance the pages use. */

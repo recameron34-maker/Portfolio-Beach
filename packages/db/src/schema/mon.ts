@@ -424,7 +424,7 @@ export const underwritingCase = mon.table('underwriting_case', {
   /** A loan only. */
   underwrittenYield: rate('underwritten_yield'),
   annualLossRate: rate('annual_loss_rate'),
-  /** Covers the plan points too; US dollars only in the prototype. */
+  /** Of the case and of every point of its plan. */
   currency: char('currency', { length: 3 }).notNull().default('USD'),
   note: text('note'),
   /** Why this version replaces or follows the one before it; required from version 2. */

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
   analyticsSummary,
+  auditPage,
   clientList,
   commitmentList,
   investmentDetail,
@@ -552,6 +553,39 @@ describe('once the rates that were asked for are filled in and loaded', () => {
       const { currency, ...asDollars } = detail;
       expect(valuationLockHash(asDollars) === detail.lockHash).toBe(currency === undefined);
     }
+  });
+});
+
+describe('the trail of what was put on record', () => {
+  it('names the currency of a record that is not kept in US dollars', async () => {
+    const recordsOf = async (entity: string): Promise<Map<string, string | undefined>> => {
+      const answer = auditPage.parse(
+        (
+          await h
+            .http()
+            .get(`/api/v1/audit/events?entity=${entity}&limit=100`)
+            .set('authorization', h.as('ops.one'))
+            .expect(200)
+        ).body,
+      );
+      return new Map(answer.items.map(({ record }) => [record!.name, record!.currency]));
+    };
+    const [flows, values, rates] = [
+      await recordsOf('mon.cash_flow'),
+      await recordsOf('mon.valuation'),
+      await recordsOf('core.exchange_rate'),
+    ];
+    for (const named of [flows, values]) {
+      expect(named.get(`${ALDER} in ${EUROS}`)).toBe('EUR');
+      expect(named.get(`${HEATH} in ${DOLLARS}`)).toBe('GBP');
+      expect(named.has(`${OAK} in ${DOLLARS}`)).toBe(true);
+      expect(named.get(`${OAK} in ${DOLLARS}`)).toBeUndefined();
+    }
+    // A rate is no amount in a currency: it is what one unit was worth in US dollars.
+    expect(Object.fromEntries(rates)).toEqual({
+      'EUR in US dollars': undefined,
+      'GBP in US dollars': undefined,
+    });
   });
 });
 

@@ -1752,7 +1752,14 @@ export const auditEventRow = z.object({
    * What the record is called, and its day where records share a name. Read as the person who
    * asks: null for a record past a wall (SEC-5.3), for one that is gone, and for no one record.
    */
-  record: z.object({ name: z.string(), date: isoDate.nullable() }).nullable(),
+  record: z
+    .object({
+      name: z.string(),
+      date: isoDate.nullable(),
+      /** The currency its amounts are kept in; left out where they are US dollars. */
+      currency: z.string().optional(),
+    })
+    .nullable(),
   /** Old value and new, where the event keeps them; none without the record. */
   changes: z.array(auditChange),
   reason: z.string().nullable(),
@@ -3559,13 +3566,14 @@ export type ExtractionDefinitions = z.infer<typeof extractionDefinitions>;
 
 /**
  * Why a figure of the value creation views is not calculable: the list of the calculation
- * library (VALUE_CREATION_REASONS in @pb/calc), which orders its roll-up by it. The first five
+ * library (VALUE_CREATION_REASONS in @pb/calc), which orders its roll-up by it. The first six
  * say why a company has no EBITDA bridge: no approved entry snapshot, an approved entry snapshot
- * dated after the as-of date, no approved quarter on or before the as-of date (or the exit), an
- * EBITDA, EV or net debt missing at either end, or an EBITDA at or below zero at either end. The
- * last two say why our gain is not set against a bridge that stands: the company's equity value
- * at entry is not positive (no stake), or our own gain is not calculable (no Locked valuation,
- * or nothing invested).
+ * dated after the as-of date, no approved quarter on or before the as-of date (or the exit), the
+ * two ends reported in two currencies, an EBITDA, EV or net debt missing at either end, or an
+ * EBITDA at or below zero at either end. The last three say why our gain is not set against a
+ * bridge that stands: the company's equity value at entry is not positive (no stake), our own gain
+ * is not calculable (no Locked valuation, or nothing invested), or no exchange rate is on record
+ * to put the bridge or the stake into the currency of our gain (docs/08 section 19).
  */
 export const valueCreationReason = z.enum(VALUE_CREATION_REASONS);
 export type ValueCreationReason = z.infer<typeof valueCreationReason>;

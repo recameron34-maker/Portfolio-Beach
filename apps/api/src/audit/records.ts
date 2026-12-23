@@ -85,6 +85,28 @@ const NAMES: Readonly<Record<string, SQL>> = {
 
 const RECORDS = sql`record as not materialized (${sql.join(Object.values(NAMES), sql` union all `)})`;
 
+/** The records that keep amounts, each with the currency they are in (docs/08 rule 19.1). */
+const KEPT_IN = sql.join(
+  [
+    sql`core.investment`,
+    sql`core.commitment`,
+    sql`core.lp_commitment`,
+    sql`core.sponsor_fund`,
+    sql`mon.fund_holding_value`,
+    sql`mon.cash_flow`,
+    sql`mon.position_statement`,
+    sql`mon.capital_notice`,
+    sql`mon.valuation`,
+    sql`mon.quarterly_performance`,
+    sql`mon.underwriting_case`,
+    sql`mon.pacing_plan`,
+    sql`mon.security_class_version`,
+    sql`mon.holding_movement`,
+    sql`deal.opportunity`,
+  ].map((table) => sql`select id, currency from ${table}`),
+  sql` union all `,
+);
+
 /** Whether an event about this entity can be said to be of a record by its name. */
 export const isNamed = (entity: string): boolean => Object.hasOwn(NAMES, entity);
 
@@ -94,11 +116,20 @@ export async function recordsOf(
 ): Promise<Map<string, NonNullable<AuditEventRow['record']>>> {
   const named = new Map<string, NonNullable<AuditEventRow['record']>>();
   if (ids.length === 0) return named;
-  const id = sql`record.id`;
-  const { rows } = await tx.execute<{ id: string; name: string; day: string | null }>(
-    sql`with ${PLACES}, ${RECORDS} select id::text, name, day::text from record where ${inArray(id, [...ids])}`,
+  const among = (id: SQL): SQL => inArray(id, [...ids]);
+  const { rows } = await tx.execute<{
+    id: string;
+    name: string;
+    day: string | null;
+    currency: string | null;
+  }>(
+    sql`with ${PLACES}, ${RECORDS}, kept as not materialized (${KEPT_IN}),
+      other as (select id, currency from kept where ${among(sql`kept.id`)} and currency <> 'USD')
+    select record.id::text, name, day::text, other.currency
+      from record left join other on other.id = record.id where ${among(sql`record.id`)}`,
   );
-  for (const { id: of, name, day } of rows) named.set(of, { name, date: day });
+  for (const { id: of, name, day, currency } of rows)
+    named.set(of, { name, date: day, ...(currency === null ? {} : { currency }) });
   return named;
 }
 
