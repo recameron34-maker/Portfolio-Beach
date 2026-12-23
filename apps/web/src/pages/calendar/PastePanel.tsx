@@ -46,13 +46,18 @@ const whenOf = ({ firstDay, lastDay, startsAt, endsAt }: EntryDraft): string =>
           endsAt: endsAt === '' ? null : endsAt,
         });
 
-/** How each row was read, and what keeps one from being added. */
+/**
+ * How each row was read, and what keeps one from being added. Until the schedule was looked at,
+ * nobody knows whether a row is on it already, so nothing is said of adding it.
+ */
 function RowsRead({
   rows,
   team,
+  isLooking,
 }: {
   rows: readonly PastedRow[];
   team: readonly Person[];
+  isLooking: boolean;
 }): ReactNode {
   return (
     <TableWrap label="How each row is read" tall testId="pasted-rows">
@@ -80,7 +85,9 @@ function RowsRead({
                 </th>
                 <td>
                   {wrong.length === 0
-                    ? (again ?? 'Will be added')
+                    ? isLooking
+                      ? 'Looking at the schedule'
+                      : (again ?? 'Will be added')
                     : wrong.map((one) => (
                         <span key={one} className="pb-pasted-wrong">
                           {one}
@@ -261,9 +268,11 @@ export function PastePanel({
       />
       <div aria-live="polite" className="pb-pasted-words">
         {pasted.says === null ? null : <p>{pasted.says}</p>}
-        {rows.length === 0
-          ? null
-          : pastedWords(pasted, rows).map((words) => <p key={words}>{words}</p>)}
+        {rows.length === 0 ? null : isLooking ? (
+          <p>Looking at what is on the schedule already.</p>
+        ) : (
+          pastedWords(pasted, rows).map((words) => <p key={words}>{words}</p>)
+        )}
         {there.some(({ isError, data }) => isError || (data?.more ?? 0) > 0) ? (
           <p>
             What is on the schedule already could not all be read: a row that is there may be added
@@ -271,7 +280,7 @@ export function PastePanel({
           </p>
         ) : null}
       </div>
-      {rows.length === 0 ? null : <RowsRead rows={rows} team={team} />}
+      {rows.length === 0 ? null : <RowsRead rows={rows} team={team} isLooking={isLooking} />}
     </SidePanel>
   );
 }
