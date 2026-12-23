@@ -32,6 +32,7 @@ export interface Against {
   sanity: SanityLimits;
   unusualTerms: UnusualTerms;
   revenueBounds: UnderwritingRevenueBounds;
+  irrTolerance: string;
 }
 
 export interface Compared extends Against {
