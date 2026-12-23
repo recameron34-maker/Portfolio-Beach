@@ -11,7 +11,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { standardColumns, takenOut } from './columns.js';
 
 export const core = pgSchema('core');
 
@@ -43,6 +43,7 @@ export const sponsor = core.table('sponsor', {
   tier: text('tier').notNull(),
   hqGeography: text('hq_geography'),
   description: text('description'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -63,6 +64,7 @@ export const sponsorFund = core.table('sponsor_fund', {
   preferredReturn: numeric('preferred_return', { precision: 12, scale: 8 }),
   investmentPeriodEnd: date('investment_period_end'),
   termEnd: date('term_end'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -70,6 +72,7 @@ export const fundAlias = core.table('fund_alias', {
   id: uuid('id').primaryKey().defaultRandom(),
   sponsorFundId: uuid('sponsor_fund_id').notNull(),
   alias: text('alias').notNull().unique(),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -88,6 +91,7 @@ export const portfolioCompany = core.table('portfolio_company', {
   hqCountry: char('hq_country', { length: 2 }),
   hqLatitude: numeric('hq_latitude', { precision: 8, scale: 5 }),
   hqLongitude: numeric('hq_longitude', { precision: 8, scale: 5 }),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -96,6 +100,7 @@ export const companyAlias = core.table('company_alias', {
   id: uuid('id').primaryKey().defaultRandom(),
   portfolioCompanyId: uuid('portfolio_company_id').notNull(),
   alias: text('alias').notNull().unique(),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -109,6 +114,7 @@ export const recordAlias = core.table('record_alias', {
   sponsorId: uuid('sponsor_id'),
   clientId: uuid('client_id'),
   alias: text('alias').notNull(),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -116,6 +122,7 @@ export const fundHolding = core.table('fund_holding', {
   id: uuid('id').primaryKey().defaultRandom(),
   sponsorFundId: uuid('sponsor_fund_id').notNull(),
   portfolioCompanyId: uuid('portfolio_company_id').notNull(),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -130,6 +137,7 @@ export const vehicle = core.table('vehicle', {
   /** The last day it can make new investments, and the day it ends without extensions (migration 0057). */
   investmentPeriodEnd: date('investment_period_end'),
   termEnd: date('term_end'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -147,6 +155,7 @@ export const investment = core.table('investment', {
   exitDate: date('exit_date'),
   isActive: boolean('is_active').notNull().default(true),
   currency: char('currency', { length: 3 }).notNull().default('USD'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -155,6 +164,7 @@ export const client = core.table('client', {
   name: text('name').notNull().unique(),
   reportingBases: jsonb('reporting_bases').notNull().default([]),
   reportingCadence: text('reporting_cadence').notNull().default('quarterly'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -171,6 +181,7 @@ export const commitment = core.table('commitment', {
   sideLetterFlags: jsonb('side_letter_flags').notNull().default({}),
   /** The position that carries the mark of a pooled commitment (migration 0025); null when it has none. One commitment at most names a position. */
   positionId: uuid('position_id').unique(),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -184,6 +195,7 @@ export const lpCommitment = core.table('lp_commitment', {
   closingNumber: integer('closing_number').notNull().default(1),
   ownershipPct: numeric('ownership_pct', { precision: 12, scale: 8 }),
   sideLetterFlags: jsonb('side_letter_flags').notNull().default({}),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -192,6 +204,41 @@ export const matchGuard = core.table('match_guard', {
   nameA: text('name_a').notNull(),
   nameB: text('name_b').notNull(),
   reason: text('reason').notNull(),
+  ...standardColumns,
+});
+
+/**
+ * A request to take back what a file or a form wrote (migration 0092, docs/18 section 28), to join
+ * two records that are one, or to undo that (migration 0095), with the second person who decided and
+ * what came of it. A row it took out of the book names it in taken_out_by.
+ */
+export const bookCorrection = core.table('book_correction', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: text('kind').notNull().default('take_back'),
+  /** What is taken back; empty for a pair of records. */
+  intakeFileId: uuid('intake_file_id'),
+  restOnly: boolean('rest_only').notNull().default(false),
+  state: text('state').notNull().default('Asked'),
+  reason: text('reason').notNull(),
+  shown: text('shown').notNull(),
+  askedBy: uuid('asked_by').notNull(),
+  askedAt: timestamp('asked_at', { withTimezone: true }).notNull(),
+  decidedBy: uuid('decided_by'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decisionReason: text('decision_reason'),
+  result: jsonb('result'),
+  /** A pair: which kind of record, the one that stays and the one that closes. */
+  recordKind: text('record_kind'),
+  staysId: uuid('stays_id'),
+  leavesId: uuid('leaves_id'),
+  /** The fields the one that stays takes from the other although it has a value itself. */
+  takes: text('takes').array().notNull().default([]),
+  /** What a join did, by table and id, so that it can be undone. */
+  moved: jsonb('moved'),
+  /** The join that is undone. */
+  undoes: uuid('undoes'),
+  /** Said of the pair: they are two. */
+  apart: boolean('apart').notNull().default(false),
   ...standardColumns,
 });
 

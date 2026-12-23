@@ -31,18 +31,22 @@ import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { DocumentsService } from '../documents/documents.service.js';
+import { markReplaced } from '../documents/say-of-papers.js';
 import type { PaperFiling } from '../documents/documents.service.js';
 import { looksLikePdf } from '../documents/receive.js';
 import type { ReceivedFile } from '../documents/receive.js';
 import { documentSettingsOf } from '../documents/settings.js';
 import {
+  IN_THE_WAY,
   NOT_FOUND,
   contentHashOf,
   importLabel,
   receiveFile,
   writeStaged,
 } from '../intake/stage.js';
+import { standsNowFor } from '../join/closed.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
+import { clearTheWay, takeTheirPlace } from '../take-back/set-aside.js';
 import { ComparedAgain, approveRows, choicesOf, inputOf, stillSpeaks } from './approve.js';
 import { WAITING, refreshStatus, rejectRows, rowsFor } from './commands.js';
 import { compareRows } from './compare.js';
@@ -262,7 +266,8 @@ export class BookService {
    * because its rows read otherwise, and so is one that a later version reads better. Added again as
    * it was, its rows with a problem are compared again: what they lacked may be on record by now. A paper that gave rows is kept as the document it is, from the
    * day it is taken in: whoever approves its figures can open it (paper.ts). What its totals should
-   * be is kept beside it, also when the file is there already (totals.ts).
+   * be is kept beside it, also when the file is there already (totals.ts). Of readings of one file
+   * the newest waits, and the earlier ones are set aside (take-back/set-aside.ts).
    */
   async take(principal: Principal, requestId: string, body: BookUploadBody): Promise<BookFile> {
     const { expected = [] } = body;
@@ -277,6 +282,10 @@ export class BookService {
     let filing: PaperFiling | null = null;
     let kept: { file: ReceivedFile; ref: DocumentRef; filing: PaperFiling } | null = null;
     let staged: StagedBookRow[] = [];
+    const contentHash = takingOf(fileHash, body.choices, read.rows);
+    await this.db.run(principal, requestId, (tx, audit) =>
+      clearTheWay(tx, audit, principal, contentHash, new Date(this.adapters.clock.now())),
+    );
     const received = await receiveFile<Prepared, IntakeFile & { book: BookFile }>(
       this.db,
       principal,
@@ -284,7 +293,7 @@ export class BookService {
       {
         source: 'book',
         fileName: body.fileName,
-        contentHash: takingOf(fileHash, body.choices, read.rows),
+        contentHash,
         action: 'intake.import',
         read: () => {
           // A Word file, or a PDF that was not read, has nothing to take in: it is kept instead.
@@ -337,6 +346,8 @@ export class BookService {
               ...kept,
               from: { intakeFileId: fileId },
             });
+          const at = new Date(this.adapters.clock.now());
+          await takeTheirPlace(tx, audit, principal, { fileId, fileHash, at });
           return {};
         },
         load: async (tx, fileId) => {
@@ -472,6 +483,9 @@ export class BookService {
           intakeFileId: file.id,
         });
     }
+    // Another paper gave the same figures before: with these in their place it is out of force.
+    if (fileHash !== null && documentId !== null)
+      await markReplaced(tx, audit, principal, fileHash, { intakeFileId: file.id });
     const keep = (part: 'expected' | 'figures', value: object): Promise<void> =>
       keepWithFile(tx, principal, file.id, part, value);
     if (held.totals !== null) await keep('expected', held.totals);
@@ -514,17 +528,19 @@ export class BookService {
         if (again === undefined || !theirs.has(row.id) || !WAITING.includes(row.status)) return [];
         // A row that no longer reads well keeps what was shown; approving it says what is wrong.
         if (row.status === 'flagged' ? !maySettle : again.status === 'flagged') return [];
-        const { status, payload, diff, validation } = again;
-        return [{ id: row.id, was: row.status, status, payload, diff, validation }];
+        const { status, targetId: target, payload, diff, validation } = again;
+        return [{ id: row.id, was: row.status, status, target, payload, diff, validation }];
       });
       await systemStep(tx, principal, () =>
         updateEach(
           tx,
           (list) => sql`
             update stg.intake_row r
-               set status = x.status, payload = x.payload, diff = x.diff, validation = x.validation
+               set status = x.status, target_id = x.target, payload = x.payload, diff = x.diff,
+                 validation = x.validation
               from jsonb_to_recordset(${list})
-                as x(id uuid, was stg.staging_status, status stg.staging_status, payload jsonb, diff jsonb, validation jsonb)
+                as x(id uuid, was stg.staging_status, status stg.staging_status, target uuid,
+                  payload jsonb, diff jsonb, validation jsonb)
              where r.id = x.id and r.status = x.was
             returning r.id`,
           items,
@@ -554,8 +570,7 @@ export class BookService {
       await lockBook(tx);
       const lists = await loadLists(tx);
       const held = recordId === undefined ? null : await loadRecordOf(tx, kind, recordId, lists);
-      if (recordId !== undefined && held === null)
-        throw new ProblemError(404, 'not-found', NO_RECORD);
+      if (recordId !== undefined && held === null) throw await notThere(tx, kind, recordId, lists);
       const against = this.against(await whatReaderSees(tx));
       const names = body.names ?? [];
       const form = formName(kind);
@@ -661,6 +676,25 @@ export class BookService {
 
 const NO_RECORD = 'Record not found';
 
+/** Nothing is on record under this id. One that was joined with another since is told where it went. */
+async function notThere(
+  tx: Tx,
+  kind: BookKind,
+  recordId: string,
+  lists: BookLists,
+): Promise<ProblemError> {
+  const now = (await standsNowFor(tx, [recordId])).get(recordId);
+  // Read as the person who asks: of one they may not see, nothing is said.
+  const stays = now === undefined ? null : await loadRecordOf(tx, kind, now, lists);
+  return new ProblemError(
+    404,
+    'not-found',
+    stays === null
+      ? NO_RECORD
+      : `This one was joined with another record since (${stays.title}), and the two are one now. Open that one and enter it there.`,
+  );
+}
+
 const NO_ROWS: BookFinding = {
   code: 'no_rows',
   severity: 'error',
@@ -744,7 +778,7 @@ async function takenInBefore(tx: Tx, fileHash: string): Promise<string | null> {
   const found = await tx
     .select({ id: f.id })
     .from(f)
-    .where(and(eq(f.source, 'book'), sql`${f.reading} ->> 'fileHash' = ${fileHash}`))
+    .where(and(eq(f.source, 'book'), sql`${f.reading} ->> 'fileHash' = ${fileHash}`, IN_THE_WAY))
     .orderBy(desc(f.receivedAt), desc(f.id))
     .limit(1);
   return found[0]?.id ?? null;

@@ -13,6 +13,10 @@ import { fieldsNeeded, fieldsShown } from './record-entry.js';
 import { RecordButton } from './RecordButton.js';
 import { RecordPanel } from './RecordPanel.js';
 
+vi.mock('@tanstack/react-router', async () =>
+  (await import('../../test/router-mock.js')).routerMock(),
+);
+
 let api: BookApi;
 const onSaid = vi.fn<(tone: 'good' | 'bad', words: string) => void>();
 const onClosed = vi.fn();

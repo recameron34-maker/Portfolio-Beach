@@ -164,7 +164,9 @@ const WHOLE: Record<string, string> = {
   'app_user.access_changed': 'Access of a person on the team changed',
   'capital_notice.wire_change_flag': 'Capital notice marked for changed bank details',
   'closing.reuse': 'Closing opened again for the deal',
+  'document.keep_both': 'Two documents about the same said to count both',
   'document.link': 'Document linked to what it is about',
+  'document.replace': 'Document marked as replaced by a later one',
   'documents.index': 'Documents looked for in the store',
   'expected_documents.generate': 'Older quarter opened for its documents',
   'expected_documents.remind': 'Manager asked for documents that are late',
@@ -180,7 +182,20 @@ const WHOLE: Record<string, string> = {
   'intake.import': 'File received',
   'intake.reconcile': 'File compared with the book',
   'intake.revalidate': 'File checked again',
+  // A form is a file of one row, so what is said of one is said of both.
+  'intake.set_aside': 'File set aside for a newer reading of it',
+  'intake.take_back': 'What a file or a form wrote taken back',
+  'intake.take_back_ask': 'Taking back what a file or a form wrote asked for',
+  'intake.take_back_refuse': 'Taking back what a file or a form wrote refused',
+  'intake.take_back_withdraw': 'Request to take something back withdrawn',
   'intake.totals': 'Totals of a file given, to hold it against',
+  'record.apart': 'Two records said to be two',
+  'record.join_ask': 'Joining two records asked for',
+  'record.join_refuse': 'Joining two records refused',
+  'record.join_withdraw': 'Request to join two records withdrawn',
+  'record.part_ask': 'Undoing the joining of two records asked for',
+  'record.part_refuse': 'Undoing the joining of two records refused',
+  'record.part_withdraw': 'Request to undo the joining of two records withdrawn',
   'position_statement.supersede': 'Statement taken out',
   'relationships.capture': 'Relationship activity taken in',
   'relationships.opt_in': 'Capture of relationship activity switched on',
@@ -198,7 +213,48 @@ const spelled = (name: string): string =>
     .toLowerCase();
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-export function whatWasDone(action: string): string {
+/** What was done to a record of any table: the record says what it is, not the action. */
+const TO_ANY: Record<string, string> = {
+  'record.close': 'closed, and another one stands for it',
+  'record.join': 'joined with its double',
+  'record.move': 'moved from one record to another',
+  'record.part': 'made two records again',
+  'record.put_back': 'given back what it said before',
+  'record.reopen': 'opened again',
+  'record.take_out': 'taken out of the book',
+};
+
+/** What a record is called whose table has another name than its actions. */
+const RECORD: Record<string, string> = {
+  allocation: 'Share of a deal',
+  capital_event: 'Change to the securities',
+  capital_table_line: 'Class in a list of what is outstanding',
+  class_list_statement: 'Word on the list of classes',
+  company_alias: 'Other name of a company',
+  expected_document: 'Expected document',
+  expected_reminder: 'Reminder of a document',
+  fund_alias: 'Other name of a fund',
+  interaction: 'Call, meeting or note',
+  interaction_attendee: 'Somebody on a call',
+  opportunity_stage_history: 'Stage of a deal',
+  paper_pair: 'Note on two papers',
+  portfolio_company: 'Company',
+  record_alias: 'Other name',
+  security_class_version: 'Terms of a class',
+  sponsor_fund: 'Sponsor fund',
+  task: 'Task',
+  underwriting_case_point: 'Year of a base case',
+  valuation_approval: 'Approval of a valuation',
+  vehicle_interest: 'Share of a vehicle',
+};
+
+/** `entity` names the table of the record, for the actions that say no more than what was done to it. */
+export function whatWasDone(action: string, entity = ''): string {
+  const toAny = TO_ANY[action];
+  if (toAny !== undefined) {
+    const table = entity.slice(entity.indexOf('.') + 1);
+    return `${RECORD[table] ?? ABOUT[table] ?? 'Record'} ${toAny}`;
+  }
   const whole = WHOLE[action];
   if (whole !== undefined) return whole;
   const cut = action.lastIndexOf('.');
@@ -247,6 +303,8 @@ const ITS_OWN = /^(?:terms|plan|figures)\./;
 
 /** What a form calls a fact that its record keeps under another name. */
 const ON_FORM: Record<string, string> = {
+  fairValue: 'value',
+  committedAmount: 'committed',
   plannedExitDate: 'plannedExit',
   grossMoic: 'moic',
   grossIrr: 'irr',
@@ -268,6 +326,18 @@ const NOT_ASKED: Readonly<Record<string, Worded>> = {
   movementKind: { label: 'What happened', type: 'term' },
   sharesAdded: { label: 'Shares added', type: 'quantity' },
   costAdded: { label: 'Cost added', type: 'amount' },
+  status: { label: 'State', type: 'term' },
+  // What a record names, which the trail gives by its name.
+  clientId: { label: 'Client', type: 'name' },
+  contactId: { label: 'Contact', type: 'name' },
+  entityId: { label: 'About', type: 'name' },
+  investmentId: { label: 'Investment', type: 'name' },
+  opportunityId: { label: 'Deal', type: 'name' },
+  portfolioCompanyId: { label: 'Company', type: 'name' },
+  regardingId: { label: 'About', type: 'name' },
+  replacedBy: { label: 'Replaced by', type: 'name' },
+  sponsorFundId: { label: 'Fund', type: 'name' },
+  sponsorId: { label: 'Sponsor', type: 'name' },
   isEntrySnapshot: { label: 'The quarter at entry', type: 'flag' },
   requested: { label: 'Requested', type: 'amount' },
   received: { label: 'Received', type: 'amount' },

@@ -143,6 +143,8 @@ export interface CaseSource {
 export interface Contact extends Kept {
   readonly kind: 'contact';
   readonly sponsor: Party;
+  /** What the person is reached under beside the main address, since two entries of them were joined. */
+  readonly otherEmails: readonly string[];
 }
 
 export interface Deal extends Kept {

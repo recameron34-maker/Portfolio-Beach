@@ -10,8 +10,10 @@ import {
 } from '@pb/contracts';
 import type { AuditPage } from '@pb/contracts';
 import { SYSTEM_USER_ID, schema, withUserContext } from '@pb/db';
+import { isNamed, recordsOf } from '../audit/records.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
+import { askedBy } from './statements.js';
 
 const EVENT_KEYS = [
   'action',
@@ -173,6 +175,63 @@ describe('audit trail (SEC-11)', () => {
     await send('deal.three', `/tasks/${walled.id}/commands`, later, 200);
     // The event is there for every reader of the trail; what the task says stays behind the wall.
     expect(await eventsOf('audit.one', walled.id)).toMatchObject([{ record: null, changes: [] }]);
+  });
+
+  it('names a record of every kind by what its event says it is as by its id alone', async () => {
+    const auditor = h.dataset.users.find((u) => u.externalId === 'audit.one')!;
+    const tables = await h.runtime.db.query<{ table: string }>(`
+      select n.nspname || '.' || c.relname as "table" from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where c.relkind = 'r' and n.nspname in ('core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg') order by 1`);
+    let named = 0;
+    for (const { table } of tables.filter((t) => isNamed(t.table))) {
+      const rows = await h.runtime.db.query<{ id: string }>(
+        `select id::text as id from ${table} order by id limit 3`,
+      );
+      const asked = async (entity: string | null): Promise<unknown> =>
+        withUserContext(
+          h.runtime.db.db,
+          { userId: auditor.id, roles: auditor.roles, clientIds: [] },
+          (tx) => recordsOf(tx, new Map(rows.map(({ id }) => [id, entity]))),
+        );
+      const names = await asked(table);
+      expect(names, table).toEqual(await asked(null));
+      named += (names as Map<string, unknown>).size;
+    }
+    expect(named).toBeGreaterThan(30);
+  });
+
+  it('looks for a name only where the events of the page say the record is', async () => {
+    const company = h.dataset.portfolioCompanies[0]!;
+    await h.runtime.db.exec(`
+      insert into audit.event (actor_type, action, entity, entity_id, request_id, details) values
+        ('user', 'company.update', 'core.portfolio_company', '${company.id}', 'req-audit-where-1', '{"name": {"before": "Old name", "after": "New name"}}'),
+        ('user', 'row.kept', 'stg.intake_row', '${h.dataset.sponsors[0]!.id}', 'req-audit-where-2', '{}'),
+        ('user', 'company.move', 'core.portfolio_company', '${company.id}', 'req-audit-where-3', '{"sponsor_id": {"before": "${h.dataset.sponsors[0]!.id}", "after": null}}')`);
+    const page = async (action: string): Promise<{ asked: string; items: AuditPage['items'] }> => {
+      let items: AuditPage['items'] = [];
+      const statements = await askedBy(h, async () => {
+        const res = await h
+          .http()
+          .get(`/api/v1/audit/events?action=${action}`)
+          .set('authorization', h.as('auditor'))
+          .expect(200);
+        items = auditPage.parse(res.body).items;
+      });
+      return { asked: statements.filter((s) => s.includes('from record')).join('\n'), items };
+    };
+    const one = await page('company.update');
+    expect(one.items[0]?.record?.name).toBe(company.name);
+    expect(one.asked).toContain('core.portfolio_company');
+    expect(one.asked).not.toContain('mon.security_class');
+    // A table whose records have no name has none anywhere.
+    const nameless = await page('row.kept');
+    expect(nameless.items[0]?.record).toBeNull();
+    expect(nameless.asked).toBe('');
+    // An id inside a change says nothing of what it is one of.
+    const link = await page('company.move');
+    expect(link.items[0]?.changes).toEqual([
+      { field: 'sponsor_id', before: h.dataset.sponsors[0]!.name, after: null },
+    ]);
   });
 
   it('says why a record of any kind was changed to a reader who may open it, and to nobody else', async () => {

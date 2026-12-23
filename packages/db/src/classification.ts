@@ -34,6 +34,7 @@ export const METADATA_COLUMNS: readonly string[] = [
   'source_document_id',
   'source_page',
   'source_locator',
+  'taken_out_by',
 ];
 
 /**
@@ -102,6 +103,19 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'core.commitment': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'core.lp_commitment': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'core.match_guard': { default: 'internal', retention: 'permanent' },
+  // Why something was taken back or joined is in a person's own words and may name a deal; what a
+  // join did holds what the record said before (moved); who asked and who decided is personal.
+  'core.book_correction': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: {
+      reason: 'restricted_mnpi',
+      decision_reason: 'restricted_mnpi',
+      moved: 'restricted_mnpi',
+      asked_by: 'confidential_personal',
+      decided_by: 'confidential_personal',
+    },
+  },
   'core.wall': { default: 'internal', retention: 'books_and_records' },
   'core.wall_member': { default: 'confidential_personal', retention: 'books_and_records' },
   'core.walled_record': { default: 'restricted_mnpi', retention: 'books_and_records' },
@@ -463,6 +477,8 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     retention: 'books_and_records',
     columns: { contact_id: 'confidential_personal', created_by: 'confidential_personal' },
   },
+  // How two papers about the same stand (migration 0099): their ids and one word.
+  'doc.paper_pair': { default: 'internal', retention: 'books_and_records' },
   // A run's bookkeeping (schema, prompt, state, tokens, cost, retries); the figures are on its values.
   'doc.extraction_run': {
     default: 'internal',

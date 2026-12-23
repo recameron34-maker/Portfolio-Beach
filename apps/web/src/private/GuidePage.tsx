@@ -173,6 +173,43 @@ const PARTS: readonly Part[] = [
         ),
       },
       {
+        name: 'Something added by mistake',
+        does: (
+          <>
+            Open the file under <b>Taken in before</b> and choose <b>Take this file back</b>, or
+            open the record and choose <b>Take it back</b> beside the form it came from. You see
+            what leaves the book, and what later work rests on it. Once somebody else approves it,
+            the book reads as if it had never come, and the right file goes in as a new one. The
+            page of the file and the audit trail keep saying what happened.
+          </>
+        ),
+      },
+      {
+        name: 'The same one twice',
+        does: (
+          <>
+            A sponsor, a fund, a company, a client or a person can be on record under two names. The
+            line over the kinds of record under <Link to="/data/records">Records</Link> leads to{' '}
+            <b>Entered twice</b>, which lists the ones whose names are alike. Look at both, choose
+            the one that stays and <b>Ask to join them</b>. Once somebody else approves it,
+            everything on record with the other one is with the one that stays, and either name
+            finds it. Two that only sound alike: <b>They are two</b>, and the portal does not ask
+            again.
+          </>
+        ),
+      },
+      {
+        name: 'A paper that comes again',
+        does: (
+          <>
+            Add a corrected statement, notice or report like the first one: you see what it changes
+            before anything is added. Both papers are kept. The page of each shows what changed,
+            figure by figure, and the earlier one says <b>Replaced by a later one</b>. A notice that
+            is close to one on record is asked about: it corrects that one, or both count.
+          </>
+        ),
+      },
+      {
         name: 'A look each week',
         does: (
           <>
@@ -362,9 +399,10 @@ const PARTS: readonly Part[] = [
         name: 'A second look',
         does: (
           <>
-            Whoever prepares a value on the board or a package does not approve it: a reviewer or
-            the owner does. An owner who works alone chooses <b>Take a second look</b> at the top of
-            the page (on a phone, in the menu), and the audit trail says so.
+            Whoever prepares a value on the board or a package, or asks to take something back, does
+            not approve it: a reviewer or the owner does. An owner who works alone chooses{' '}
+            <b>Take a second look</b> at the top of the page (on a phone, in the menu), and the
+            audit trail says so.
           </>
         ),
       },

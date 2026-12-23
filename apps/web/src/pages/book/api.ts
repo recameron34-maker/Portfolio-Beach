@@ -9,10 +9,15 @@ import { z } from 'zod';
 import {
   BOOK_RECORDS_AT_ONCE,
   bookFile,
+  bookOrigins,
   bookReading,
   bookRecordCounts,
   bookRecordList,
+  doublePair,
+  doubles,
   intakeFile,
+  takeBack,
+  takeBacksWaiting,
 } from '@pb/contracts';
 import type {
   BookCommandBody,
@@ -23,6 +28,11 @@ import type {
   BookRecord,
   BookTotalsBody,
   BookUploadBody,
+  DoubleCommandBody,
+  DoubleKind,
+  DoublePair,
+  TakeBack,
+  TakeBackCommandBody,
 } from '@pb/contracts';
 import { api, ApiError, withFilters } from '../../api/client.js';
 import { describeActionError, post } from '../../app/mutations.js';
@@ -299,3 +309,138 @@ export function useGiveTotals(id: string): UseMutationResult<BookFile, Error, Bo
     onSuccess: (file) => queryClient.setQueryData(bookFileQuery(id).queryKey, file),
   });
 }
+
+/* ---- Taking back what a file or a form wrote (decision 0041 D39) ---- */
+
+const takeBackPath = (fileId: string): string =>
+  `/api/v1/book/files/${encodeURIComponent(fileId)}/take-back`;
+
+const askTakeBack = (fileId: string): Promise<TakeBack> => api(takeBackPath(fileId), takeBack);
+
+/** What taking it back would do now. Never from memory: later work may rest on it by now. */
+export function takeBackQuery(fileId: string) {
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-file', fileId, 'take-back'],
+    queryFn: () => askTakeBack(fileId),
+    staleTime: 0,
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** What was asked to be taken back and waits for somebody else. */
+export const takeBacksQuery = queryOptions({
+  ...ASKED_AT_ONCE,
+  queryKey: ['book-take-backs'],
+  queryFn: () => api('/api/v1/book/take-backs', takeBacksWaiting),
+  retry: retryUnlessUnavailable,
+});
+
+/** The files and forms a record came from or was changed by. */
+export function originsQuery(kind: BookKind, recordId: string) {
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-records', kind, 'origins', recordId],
+    queryFn: () =>
+      api(`/api/v1/book/records/${kind}/${encodeURIComponent(recordId)}/origins`, bookOrigins),
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** How many requests there were, and whether one waits: what a command of these changes. */
+const asked = ({ open, earlier }: Pick<TakeBack | DoublePair, 'open' | 'earlier'>): string =>
+  JSON.stringify([open?.id, earlier.length]);
+
+/**
+ * Asks, approves, refuses or withdraws. When the answer is lost it may have been done all the same,
+ * so what stands is asked for: "Nothing was done" is only said when nothing was.
+ */
+async function decideOn<T extends TakeBack | DoublePair>(
+  shown: T,
+  send: () => Promise<T>,
+  look: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await send();
+  } catch (error) {
+    if (isRefused(error)) throw error;
+    const now = await look().catch(() => null);
+    if (now === null) throw new OutcomeUnknownError();
+    if (asked(now) === asked(shown)) throw error;
+    return now;
+  }
+}
+
+export function useTakeBackCommand(): UseMutationResult<
+  TakeBack,
+  Error,
+  { shown: TakeBack; body: TakeBackCommandBody }
+> {
+  const queryClient = useQueryClient();
+  return useBookWrite(async ({ shown, body }) => {
+    const { fileId } = shown;
+    const now = await decideOn(
+      shown,
+      () => post(`${takeBackPath(fileId)}/commands`, takeBack, body),
+      () => askTakeBack(fileId),
+    );
+    queryClient.setQueryData(takeBackQuery(fileId).queryKey, now);
+    return now;
+  });
+}
+
+/* ---- Two records that are one (decision 0041 D39) ---- */
+
+/** The records of a pair as the address names them: the one that would stay first. */
+export interface PairIds {
+  kind: DoubleKind;
+  stays: string;
+  leaves: string;
+}
+const pairPath = ({ kind, stays, leaves }: PairIds): string =>
+  `/api/v1/book/doubles/${kind}/${encodeURIComponent(stays)}/${encodeURIComponent(leaves)}`;
+
+const askPair = (ids: PairIds): Promise<DoublePair> => api(pairPath(ids), doublePair);
+
+/** What is likely one, what waits for somebody else and what was joined. */
+export const doublesQuery = queryOptions({
+  ...ASKED_AT_ONCE,
+  queryKey: ['book-doubles'],
+  queryFn: () => api('/api/v1/book/doubles', doubles),
+  retry: retryUnlessUnavailable,
+});
+
+/** The two side by side. Never from memory: what names them may be another today. */
+export function pairQuery(ids: PairIds) {
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-doubles', ids.kind, ids.stays, ids.leaves],
+    queryFn: () => askPair(ids),
+    staleTime: 0,
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** One command on a pair. The answer is the pair as it now stands, under the address it is read at. */
+export function usePairCommand(): UseMutationResult<
+  DoublePair,
+  Error,
+  { ids: PairIds; shown: DoublePair; body: DoubleCommandBody }
+> {
+  const queryClient = useQueryClient();
+  return useBookWrite(async ({ ids, shown, body }) => {
+    const now = await decideOn(
+      shown,
+      () => post(`${pairPath(ids)}/commands`, doublePair, body),
+      () => askPair(ids),
+    );
+    queryClient.setQueryData(pairQuery(ids).queryKey, now);
+    return now;
+  });
+}
+
+/** That two of the list are two: said there, without a look at both. */
+export const useAreTwo = (): UseMutationResult<DoublePair, Error, PairIds> =>
+  useBookWrite((ids: PairIds) =>
+    post(`${pairPath(ids)}/commands`, doublePair, { command: 'apart' }),
+  );

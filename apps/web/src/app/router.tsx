@@ -37,6 +37,9 @@ import {
 } from '../pages/capital/CapitalActivity.js';
 import { DataDictionaryPage, DataHealthPage } from '../pages/Data.js';
 import { AddFilesPage } from '../pages/book/AddFiles.js';
+import { DoublePairPage } from '../pages/book/DoublePair.js';
+import { DoublesPage } from '../pages/book/Doubles.js';
+import { parseDoublesSearch } from '../pages/book/doubles.js';
 import { FileTakenInPage } from '../pages/book/FileTakenIn.js';
 import { ReadingPage } from '../pages/book/Reading.js';
 import { RecordListPage } from '../pages/book/RecordList.js';
@@ -287,9 +290,24 @@ const adminAccessRoute = child('/admin/access', AccessPage);
 const adminHealthRoute = child('/admin/health', HealthPage);
 const dataAddRoute = child('/data/add', AddFilesPage);
 const dataAddFileRoute = child('/data/add/$key', ReadingPage);
-const dataFileRoute = child('/data/files/$id', FileTakenInPage);
+/** A file taken in; `takeBack` in the search opens the part that takes it back, for whoever came for that. */
+const dataFileRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/data/files/$id',
+  component: FileTakenInPage,
+  validateSearch: (search: Record<string, unknown>): { takeBack?: boolean } =>
+    search.takeBack === true || search.takeBack === 'true' ? { takeBack: true } : {},
+});
 const dataRecordsRoute = child('/data/records', RecordsPage);
 const dataRecordListRoute = child('/data/records/$kind', RecordListPage);
+/** Records entered twice; `kind` and `record` in the search are the one it was opened from. */
+const dataDoublesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/data/doubles',
+  component: DoublesPage,
+  validateSearch: parseDoublesSearch,
+});
+const dataDoublePairRoute = child('/data/doubles/$kind/$stays/$leaves', DoublePairPage);
 const dataMissingRoute = child('/data/missing', MissingPage);
 const dataHealthRoute = child('/data/health', DataHealthPage);
 const dataDictionaryRoute = child('/data/dictionary', DataDictionaryPage);
@@ -437,6 +455,8 @@ const routeTree = rootRoute.addChildren([
     dataFileRoute,
     dataRecordsRoute,
     dataRecordListRoute,
+    dataDoublesRoute,
+    dataDoublePairRoute,
     dataMissingRoute,
     dataHealthRoute,
     dataDictionaryRoute,

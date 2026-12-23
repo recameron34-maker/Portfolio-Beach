@@ -16,6 +16,7 @@ import type {
   BookScale,
   BookSheet,
   IntakeCounts,
+  IntakeFile,
 } from '@pb/contracts';
 import { DECIMAL_PATTERN, mayRecordKind } from '@pb/contracts';
 import { D } from '@pb/calc';
@@ -82,6 +83,22 @@ export const BOOK_ROLES = {
     'approver',
     'auditor',
   ]),
+  /** Ask to take back what a file or a form wrote, and decide on it when somebody else asked. */
+  takeBack: rolesOf('POST', '/book/files/{id}/take-back/commands', [
+    'operations',
+    'deal_team',
+    'approver',
+  ]),
+  /** Look at two records that may be one. */
+  doubles: rolesOf('GET', '/book/doubles', ['operations', 'deal_team', 'approver', 'auditor']),
+  /** Say whether they are one, and decide on it when somebody else asked. */
+  join: rolesOf('POST', '/book/doubles/{kind}/{stays}/{leaves}/commands', [
+    'operations',
+    'deal_team',
+    'approver',
+  ]),
+  /** Decide on what somebody else asked for: taking something back, joining two, undoing it. */
+  approve: ['approver'],
   /** Turn down a row that was never settled (docs/18 section 2). */
   turnDownUnsettled: ['operations'],
   /** Change a value that is locked (decision 0041, D9). */
@@ -207,10 +224,15 @@ export const EFFECT_TONES: Readonly<Record<BookEffect, Tone>> = {
 };
 
 /** Where a row of a file taken in stands. */
-export type Standing = 'added' | 'on_record' | 'waiting' | 'to_settle' | 'turned_down';
+export type Standing =
+  'added' | 'on_record' | 'waiting' | 'to_settle' | 'turned_down' | 'taken_back';
+
+/** What says where a row stands. */
+export type RowStanding = Pick<BookRow, 'status' | 'effect' | 'takenBack'>;
 
 /** A row that says what is on record already adds nothing, whether it was approved with the rest or waits. */
-export function standingOf(row: Pick<BookRow, 'status' | 'effect'>): Standing {
+export function standingOf(row: RowStanding): Standing {
+  if (row.takenBack === true) return 'taken_back';
   if (row.status === 'rejected') return 'turned_down';
   if (row.status === 'flagged') return 'to_settle';
   if (row.effect === 'unchanged') return 'on_record';
@@ -223,6 +245,7 @@ export const STANDING_WORDS: Readonly<Record<Standing, string>> = {
   waiting: 'Waiting',
   to_settle: 'To settle',
   turned_down: 'Turned down',
+  taken_back: 'Taken back',
 };
 
 export const STANDING_TONES: Readonly<Record<Standing, Tone>> = {
@@ -231,6 +254,7 @@ export const STANDING_TONES: Readonly<Record<Standing, Tone>> = {
   waiting: 'watch',
   to_settle: 'bad',
   turned_down: 'neutral',
+  taken_back: 'neutral',
 };
 
 /** "38 new, 3 changed, 1 to settle": what there is, and never a zero. */
@@ -346,9 +370,29 @@ export function addedSince(
 export const addedWords = (n: number): string =>
   n === 0 ? 'Nothing was added.' : `${rowsText(n)} added to the book.`;
 
+/**
+ * Who turned a row down, when and why; or that what it wrote was taken back. Null for a row whose
+ * state says all there is to say.
+ */
+export function becameWords({ status, decided, takenBack }: BookRow): string | null {
+  if (takenBack === true)
+    return 'What it wrote was taken back with the file: the page of the file says when, by whom and why.';
+  if (status !== 'rejected' || decided === undefined) return null;
+  const by = decided.by === null ? '' : ` by ${decided.by}`;
+  const why = decided.reason === null ? '' : `: ${sentence(decided.reason)}`;
+  return `Turned down on ${formatDate(decided.at.slice(0, 10))}${by}${why === '' ? '.' : why}`;
+}
+
 /** What became of the rows of a file taken in: "41 added, 1 to settle". */
-export function takenWords(rows: readonly Pick<BookRow, 'status' | 'effect'>[]): string {
-  const many = { added: 0, on_record: 0, waiting: 0, to_settle: 0, turned_down: 0 };
+export function takenWords(rows: readonly RowStanding[]): string {
+  const many = {
+    added: 0,
+    on_record: 0,
+    waiting: 0,
+    to_settle: 0,
+    turned_down: 0,
+    taken_back: 0,
+  };
   for (const row of rows) many[standingOf(row)] += 1;
   const parts = [
     many.added > 0 ? `${count(many.added)} added` : '',
@@ -356,6 +400,7 @@ export function takenWords(rows: readonly Pick<BookRow, 'status' | 'effect'>[]):
     many.waiting > 0 ? `${count(many.waiting)} waiting` : '',
     many.to_settle > 0 ? `${count(many.to_settle)} to settle` : '',
     many.turned_down > 0 ? `${count(many.turned_down)} turned down` : '',
+    many.taken_back > 0 ? `${count(many.taken_back)} taken back` : '',
   ].filter((part) => part !== '');
   return parts.length === 0 ? 'No rows' : parts.join(', ');
 }
@@ -384,12 +429,28 @@ export const standingOfFile = (rows: readonly Pick<BookRow, 'status'>[]): FileSt
 /** Rows of a file that nobody has decided on yet. */
 const undecided = (counts: IntakeCounts): number => counts.new + counts.validated + counts.approved;
 
+/** What became of a file besides its rows, where that is the first thing to say of it. */
+const OUTCOME_WORDS: Readonly<
+  Record<NonNullable<IntakeFile['outcome']>, { words: string; tone: Tone }>
+> = {
+  taken_back: { words: 'Taken back', tone: 'neutral' },
+  take_back_asked: { words: 'Waits to be taken back', tone: 'watch' },
+  set_aside: { words: 'Set aside', tone: 'neutral' },
+};
+
 /**
  * Where a file stands, from the counts of the list alone. They cannot tell a row that was on
  * record already from one that waits or one that was added, so no number is said for either.
  */
-export function leftWords(counts: IntakeCounts): { words: string; tone: Tone } {
+export function leftWords(
+  counts: IntakeCounts,
+  outcome?: IntakeFile['outcome'],
+): { words: string; tone: Tone } {
   const { flagged, promoted, rejected } = counts;
+  // What was added before a newer reading took its place is in the book as before.
+  if (outcome === 'set_aside' && promoted > 0)
+    return { words: 'Partly added, set aside', tone: 'neutral' };
+  if (outcome !== undefined) return OUTCOME_WORDS[outcome];
   const waits = undecided(counts) > 0;
   const added = promoted > 0 ? (waits ? 'Partly added' : 'Added') : waits ? 'Not added yet' : '';
   if (waits || flagged > 0) {

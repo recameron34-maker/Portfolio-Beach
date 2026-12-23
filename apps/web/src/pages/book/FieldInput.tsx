@@ -21,7 +21,7 @@ import { LONG_TEXTS, tidied } from './form-values.js';
 /** What a half-typed date stands for here: the browser gives it as no value at all. */
 const UNFINISHED_DATE = 'unfinished';
 
-interface Suggestion {
+export interface Suggestion {
   value: string;
   words: string;
   /** What a value of a list means, where the list says it. */
@@ -43,7 +43,7 @@ const COUNTRIES = COUNTRY_NAMES.map((name): Suggestion => ({ value: name, words:
 const MOST_SUGGESTED = 50;
 
 /** A text field that suggests what is on record. What is typed stands: a new one is allowed. */
-function SuggestInput({
+export function SuggestInput({
   typed,
   suggestions,
   placeholder,

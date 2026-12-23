@@ -671,12 +671,14 @@ describe('what was read from a document', () => {
   });
 
   it('is every file that holds the same, the last one first', async () => {
-    const again = await take('ops.two', NAME, BYTES, {
+    const first = staged;
+    // Read again with other answers, it takes the place of the one that waited.
+    staged = await take('ops.two', NAME, BYTES, {
       sheets: [{ sheet: 'Growth IV June', use: true, fixed: { currency: 'USD' } }],
     });
     expect((await open('ops.one', staged.documentId)).takenInAs).toEqual([
-      taken(again),
       taken(staged),
+      taken(first),
     ]);
     // A copy that came in another way says the same of itself.
     const copy = await copyOf(staged.id, 'june copy.pdf');

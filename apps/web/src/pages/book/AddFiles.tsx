@@ -51,6 +51,7 @@ import type { HeldFile, ReadingNow } from './held-files.js';
 import { isToKeep, offerOf, waitsToBeKept } from './keep-as.js';
 import { FilesToKeep } from './KeepFiles.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
+import { TakeBacksWaiting } from './TakeBacksWaiting.js';
 import './book.css';
 
 /** The rows of the portal before this one (decision 0041); no other build has them. */
@@ -148,7 +149,9 @@ function lineOf(
       if (file.taken === null) break;
       // As the list of files has it: someone else may have added its rows since it was taken in.
       const now = listed ?? file.taken;
-      const { tone, words } = leftWords(now.counts);
+      const { tone, words } = leftWords(now.counts, listed?.outcome);
+      if (listed?.outcome === 'taken_back')
+        return line(tone, words, 'Nothing of it is in the book any more.');
       const then = notInBook(file.taken) === null ? `${file.taken.words}.` : '';
       return line(tone, words, notInBook(now) ?? then);
     }
@@ -382,7 +385,7 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
             </thead>
             <tbody>
               {items.map((file) => {
-                const left = leftWords(file.counts);
+                const left = leftWords(file.counts, file.outcome);
                 return (
                   <tr key={file.id}>
                     <td className="pb-book-taken-name">
@@ -473,6 +476,7 @@ function AddFiles(): ReactNode {
           <EarlierPortal roles={roles} />
         </Suspense>
       )}
+      <TakeBacksWaiting />
       {canUse(roles, 'list') ? <TakenInBefore roles={roles} /> : null}
       {mayRead && files.length === 0 ? <NotInAFile /> : null}
     </>

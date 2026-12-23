@@ -56,6 +56,8 @@ export interface RecordRow {
   standing?: string;
   /** The document its own table names, for one that was read outside the book. */
   document?: { id: Text; page: number | null };
+  /** What else it goes by, where its form does not say so (contracts, bookRecord). */
+  otherNames?: readonly string[];
 }
 
 /** The part of a kind's query that is the same for every kind. */
@@ -194,7 +196,7 @@ async function toRecords(
 ): Promise<BookRecord[]> {
   const { words, documents } = await originsOf(tx, found);
   const rows = await withNotes(tx, kind, found);
-  return rows.map(({ id, updatedAt, values: given, standing }) => {
+  return rows.map(({ id, updatedAt, values: given, standing, otherNames = [] }) => {
     const values = everyField(kind, given);
     const source = words.get(id) ?? null;
     const document = documents.get(id);
@@ -204,6 +206,7 @@ async function toRecords(
       values,
       source: standing === undefined ? source : `${source ?? 'No source is named'} (${standing})`,
       ...(document === undefined ? {} : { document }),
+      ...(otherNames.length === 0 ? {} : { otherNames: [...otherNames] }),
       updatedAt: updatedAt.toISOString(),
     };
   });

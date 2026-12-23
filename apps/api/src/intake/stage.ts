@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { PgInsertValue, PgTable } from 'drizzle-orm/pg-core';
 import type { Principal } from '@pb/adapters';
@@ -251,7 +251,11 @@ export async function receiveFile<P extends { status: StagingState }, D extends 
           ...(input.asOf === undefined ? {} : { asOf: input.asOf }),
           ...header,
         })
-        .onConflictDoNothing({ target: [file.source, file.contentHash] })
+        .onConflictDoNothing({
+          target: [file.source, file.contentHash],
+          // The words of the unique key, which takes the bare names of its columns.
+          where: sql`taken_out_by is null and set_aside_at is null`,
+        })
         .returning();
       const id = inserted[0]?.id;
       if (id === undefined) return raced();
@@ -296,6 +300,12 @@ export async function receiveFile<P extends { status: StagingState }, D extends 
   });
 }
 
+/**
+ * A file that was taken back, or whose place a newer reading took while it waited, does not stand
+ * in the way of the same one again (decision 0041 D39).
+ */
+export const IN_THE_WAY = and(isNull(file.takenOutBy), isNull(file.setAsideAt));
+
 /** The file staged before from the same content of the same source, as its intake loads it, or null. */
 async function findByHash<D>(
   tx: Tx,
@@ -306,7 +316,7 @@ async function findByHash<D>(
   const found = await tx
     .select({ id: file.id })
     .from(file)
-    .where(and(eq(file.source, source), eq(file.contentHash, contentHash)));
+    .where(and(eq(file.source, source), eq(file.contentHash, contentHash), IN_THE_WAY));
   const id = found[0]?.id;
   return id === undefined ? null : load(tx, id);
 }
@@ -372,6 +382,30 @@ export async function countsByFile(
 }
 
 /**
+ * The files of which some rows are not shown to the person who asks (SEC-5.3): what was said about
+ * such a file as a whole may be about those rows, and is not told to them.
+ */
+export async function filesHeldBack(
+  tx: Tx,
+  fileIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (fileIds.length === 0) return new Set();
+  const all = await countsByFile(tx, fileIds);
+  const read = await tx
+    .select({ fileId: row.intakeFileId, n: sql<number>`count(*)::int` })
+    .from(row)
+    .where(inArray(row.intakeFileId, [...fileIds]))
+    .groupBy(row.intakeFileId);
+  const shown = new Map(read.map(({ fileId, n }) => [fileId, n]));
+  return new Set(
+    fileIds.filter((id) => {
+      const total = Object.values(all.get(id) ?? {}).reduce((sum, n) => sum + n, 0);
+      return total > (shown.get(id) ?? 0);
+    }),
+  );
+}
+
+/**
  * Data exceptions opened about the rows of each file, in stg.intake_row or stg.valuation and
  * whichever intake opened them, counted as the system actor like the status counts, so the
  * header reads the same for every reviewer: a row past the reader's wall is hidden from them,
@@ -411,6 +445,12 @@ export const fileColumns = {
   findings: file.findings,
   templateSignature: file.templateSignature,
   rowVersion: file.rowVersion,
+  outcome: sql<
+    IntakeFile['outcome'] | null
+  >`case when ${file.takenOutBy} is not null then 'taken_back'
+    when exists (select 1 from core.book_correction asked
+      where asked.intake_file_id = ${file.id} and asked.state = 'Asked') then 'take_back_asked'
+    when ${file.setAsideAt} is not null then 'set_aside' end`,
 };
 
 const findingList = z.array(intakeFinding);
@@ -428,6 +468,7 @@ export function toFile(
     findings: unknown;
     templateSignature: string | null;
     rowVersion: number;
+    outcome?: IntakeFile['outcome'] | null;
   },
   counts: IntakeCounts,
   exceptions: number,
@@ -446,6 +487,7 @@ export function toFile(
     fileFindings: findingList.parse(r.findings),
     exceptions,
     rowVersion: r.rowVersion,
+    ...((r.outcome ?? null) === null ? {} : { outcome: r.outcome ?? undefined }),
   };
 }
 
