@@ -8,6 +8,7 @@ import type {
   Person,
   RecordKey,
   ScheduleCommandBody,
+  ScheduleEntriesAdded,
   ScheduleEntryBody,
   ScheduleEntryRow,
 } from '@pb/contracts';
@@ -28,6 +29,7 @@ import { requireFreshRow } from '../common/row-version.js';
 import { ADAPTERS } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
+import type { AuditWriter } from '../db/db.service.js';
 import { loadRecordRefs, recordKeyText, requireInside, requireRecord } from './records.js';
 
 /*
@@ -146,17 +148,21 @@ export async function loadTeamEntries(
   }));
 }
 
-/** 400, with the sentence of each field, when the rule finds anything wrong with an entry. */
-function requireSound(facts: ScheduleFacts): void {
-  const faults = scheduleFaults(facts);
-  if (faults.length > 0)
-    throw new ProblemError(
-      400,
-      'validation',
-      'Invalid body',
-      faults.map(({ field, says }) => ({ path: field, message: says })),
-    );
+/** Where something is wrong with an entry, and what: `under` says which one of several it is. */
+const wrongWith = (facts: ScheduleFacts, under = ''): { path: string; message: string }[] =>
+  scheduleFaults(facts).map(({ field, says }) => ({ path: `${under}${field}`, message: says }));
+
+/** 400, with the sentence of each field, when the rule finds anything wrong with what was sent. */
+function requireNone(wrong: ReturnType<typeof wrongWith>): void {
+  if (wrong.length > 0) throw new ProblemError(400, 'validation', 'Invalid body', wrong);
 }
+
+/** An entry nobody has written yet, as the rule asks for it. */
+const factsOfNew = ({ about, ...says }: ScheduleEntryBody): ScheduleFacts => ({
+  ...says,
+  leftOut: [],
+  about: about !== null,
+});
 
 /** What was and what is, for the facts of a change that are different afterwards. */
 function changed(before: Record<string, unknown>, after: Record<string, unknown>): object {
@@ -179,44 +185,66 @@ export class ScheduleService {
     return this.db.run(principal, requestId, (tx) => this.read(tx, id));
   }
 
-  add(
+  add(principal: Principal, requestId: string, body: ScheduleEntryBody): Promise<ScheduleEntryRow> {
+    requireNone(wrongWith(factsOfNew(body)));
+    return this.db.run(principal, requestId, async (tx, audit) =>
+      this.read(tx, await this.insert(tx, audit, body, '')),
+    );
+  }
+
+  /** Several in one go: each with an event of its own, and none of them where one is refused. */
+  addAll(
     principal: Principal,
     requestId: string,
-    { about, people: asked, ...says }: ScheduleEntryBody,
-  ): Promise<ScheduleEntryRow> {
-    const people = [...new Set(asked)];
-    requireSound({ ...says, leftOut: [], about: about !== null });
+    entries: readonly ScheduleEntryBody[],
+  ): Promise<ScheduleEntriesAdded> {
+    const under = (at: number): string => `entries.${String(at)}.`;
+    requireNone(entries.flatMap((body, at) => wrongWith(factsOfNew(body), under(at))));
     return this.db.run(principal, requestId, async (tx, audit) => {
-      if (about !== null) await requireRecord(tx, about);
-      await requireInside(tx, about, people, 'people');
-      const added = (
-        await tx
-          .insert(entry)
-          .values({
-            ...says,
-            regardingEntity: about?.entity ?? NOTHING,
-            regardingId: about?.id ?? null,
-          })
-          .returning()
-      )[0];
-      if (added === undefined)
-        throw new ProblemError(500, 'internal', 'schedule: the entry was not written');
-      if (people.length > 0)
-        await tx.insert(named).values(people.map((userId) => ({ entryId: added.id, userId })));
-      const { title: _title, place: _place, note: _note, ...when } = says;
-      await audit({
-        action: 'schedule_entry.add',
-        entity: ENTITY,
-        entityId: added.id,
-        details: {
-          ...when,
-          about,
-          people,
-          state: { before: null, after: scheduleEntryMachine.initial },
-        },
-      });
-      return this.read(tx, added.id);
+      const ids: string[] = [];
+      for (const [at, body] of entries.entries())
+        ids.push(await this.insert(tx, audit, body, under(at)));
+      return { ids };
     });
+  }
+
+  /** Writes a sound entry and its event, for people who can open the record it is about. */
+  private async insert(
+    tx: Tx,
+    audit: AuditWriter,
+    { about, people: asked, ...says }: ScheduleEntryBody,
+    under: string,
+  ): Promise<string> {
+    const people = [...new Set(asked)];
+    if (about !== null) await requireRecord(tx, about);
+    await requireInside(tx, about, people, `${under}people`);
+    const added = (
+      await tx
+        .insert(entry)
+        .values({
+          ...says,
+          regardingEntity: about?.entity ?? NOTHING,
+          regardingId: about?.id ?? null,
+        })
+        .returning()
+    )[0];
+    if (added === undefined)
+      throw new ProblemError(500, 'internal', 'schedule: the entry was not written');
+    if (people.length > 0)
+      await tx.insert(named).values(people.map((userId) => ({ entryId: added.id, userId })));
+    const { title: _title, place: _place, note: _note, ...when } = says;
+    await audit({
+      action: 'schedule_entry.add',
+      entity: ENTITY,
+      entityId: added.id,
+      details: {
+        ...when,
+        about,
+        people,
+        state: { before: null, after: scheduleEntryMachine.initial },
+      },
+    });
+    return added.id;
   }
 
   command(
@@ -273,7 +301,7 @@ export class ScheduleService {
   ): Promise<object> {
     const leftOut = stillLeftOut({ ...says, leftOut: kept.leftOut });
     const about = aboutOf(kept.regardingEntity, kept.regardingId);
-    requireSound({ ...says, leftOut, about: about !== null });
+    requireNone(wrongWith({ ...says, leftOut, about: about !== null }));
     const before = (await tx.select().from(named).where(eq(named.entryId, kept.id)))
       .map(({ userId }) => userId)
       .sort();

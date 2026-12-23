@@ -3,6 +3,7 @@ import {
   calendarPage,
   calendarQuery,
   scheduleCommandBody,
+  scheduleEntriesBody,
   scheduleEntryBody,
   scheduleEntryRow,
   taskPage,
@@ -14,6 +15,8 @@ import type {
   RecordKey,
   RecordKind,
   RecordRef,
+  ScheduleEntriesAdded,
+  ScheduleEntryBody,
   ScheduleEntryRow,
 } from '@pb/contracts';
 import {
@@ -33,9 +36,9 @@ import type { ScheduleFacts } from '@pb/workflows';
 import { dayOf } from '../../lib/day.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { jsonResponse, workflowProblem } from '../problems.js';
-import type { SimScheduleEntry } from '../state.js';
+import type { SimActor, SimScheduleEntry } from '../state.js';
 import { byText, defineSimRoute, personOf, recordActivity, staleIfMatch } from './common.js';
-import type { SimContext } from './common.js';
+import type { SimContext, SimRequest } from './common.js';
 import { investmentsOf, pagePath, recordsOf } from './records.js';
 import type { ReaderRecords } from './records.js';
 import { insiders, noRecord, refused } from './tasks.js';
@@ -191,19 +194,20 @@ async function shownEntry(
   return key !== null && about === null ? null : { ...entry, about };
 }
 
-/** The refusal of an entry something is wrong with, field by field; null for a sound one. */
-function unsound(facts: ScheduleFacts, instance: string): Response | null {
-  const faults = scheduleFaults(facts);
-  return faults.length === 0
-    ? null
-    : refused(
-        instance,
-        400,
-        'validation',
-        'Invalid body',
-        faults.map(({ field, says }) => ({ path: field, message: says })),
-      );
-}
+/** Where something is wrong with an entry, and what: `under` says which one of several it is. */
+const wrongWith = (facts: ScheduleFacts, under = ''): { path: string; message: string }[] =>
+  scheduleFaults(facts).map(({ field, says }) => ({ path: `${under}${field}`, message: says }));
+
+/** The refusal of what something is wrong with, field by field; null for what is sound. */
+const unsound = (wrong: ReturnType<typeof wrongWith>, instance: string): Response | null =>
+  wrong.length === 0 ? null : refused(instance, 400, 'validation', 'Invalid body', wrong);
+
+/** An entry nobody has written yet, as the rule asks for it. */
+const factsOfNew = ({ about, ...says }: ScheduleEntryBody): ScheduleFacts => ({
+  ...says,
+  leftOut: [],
+  about: about !== null,
+});
 
 const byName = (people: readonly Person[]): Person[] =>
   people.toSorted((a, b) => byText(a.name, b.name) || byText(a.id, b.id));
@@ -223,6 +227,49 @@ export const scheduleEntryRoute = defineSimRoute({
   },
 });
 
+/** A sound entry as it is kept, not yet laid into the session; the refusal of a record or a person. */
+async function newEntry(
+  { url, credential, actor }: SimRequest<unknown>,
+  ctx: SimContext,
+  { about: key, people: asked, ...says }: ScheduleEntryBody,
+  under: string,
+): Promise<{ kept: SimScheduleEntry; row: ScheduleEntryRow } | Response> {
+  const about = key === null ? null : await recordsOf(ctx, credential).ref(key);
+  if (key !== null && about === null) return noRecord(url.pathname);
+  const people = insiders(ctx, about, asked, `${under}people`, url.pathname);
+  if (people instanceof Response) return people;
+  const on = dayOf(ctx.env.now());
+  const by = personOf(actor);
+  const kept: SimScheduleEntry = {
+    id: ctx.env.newId(),
+    ...says,
+    about: key,
+    people: byName(people),
+    leftOut: [],
+    cancelled: null,
+    createdOn: on,
+    createdBy: by,
+    changedOn: on,
+    changedBy: by,
+    rowVersion: 1,
+  };
+  return { kept, row: { ...kept, about } };
+}
+
+function keep(ctx: SimContext, actor: SimActor, kept: SimScheduleEntry): void {
+  ctx.state.scheduleEntries.set(kept.id, kept);
+  recordActivity(ctx, actor, {
+    action: 'schedule_entry.add',
+    entity: 'schedule_entry',
+    entityId: kept.id,
+    reason: null,
+    from: null,
+    to: scheduleEntryMachine.initial,
+    // As in the API: the trail is read outside the walls, so it carries no words of an entry.
+    details: { kind: kept.kind, firstDay: kept.firstDay },
+  });
+}
+
 /** POST /api/v1/schedule-entries: a meeting, a trip, time away; for the people named or the whole team. */
 export const addScheduleEntryRoute = defineSimRoute({
   method: 'POST',
@@ -230,42 +277,38 @@ export const addScheduleEntryRoute = defineSimRoute({
   what: 'body',
   body: scheduleEntryBody,
   handle: async (req, ctx) => {
-    const instance = req.url.pathname;
-    const { about: key, people: asked, ...says } = req.body;
-    const wrong = unsound({ ...says, leftOut: [], about: key !== null }, instance);
+    const wrong = unsound(wrongWith(factsOfNew(req.body)), req.url.pathname);
     if (wrong !== null) return wrong;
-    const about = key === null ? null : await recordsOf(ctx, req.credential).ref(key);
-    if (key !== null && about === null) return noRecord(instance);
-    const people = insiders(ctx, about, asked, 'people', instance);
-    if (people instanceof Response) return people;
-    const on = dayOf(ctx.env.now());
-    const by = personOf(req.actor);
-    const kept: SimScheduleEntry = {
-      id: ctx.env.newId(),
-      ...says,
-      about: key,
-      people: byName(people),
-      leftOut: [],
-      cancelled: null,
-      createdOn: on,
-      createdBy: by,
-      changedOn: on,
-      changedBy: by,
-      rowVersion: 1,
-    };
-    ctx.state.scheduleEntries.set(kept.id, kept);
-    recordActivity(ctx, req.actor, {
-      action: 'schedule_entry.add',
-      entity: 'schedule_entry',
-      entityId: kept.id,
-      reason: null,
-      from: null,
-      to: scheduleEntryMachine.initial,
-      // As in the API: the trail is read outside the walls, so it carries no words of an entry.
-      details: { kind: kept.kind, firstDay: kept.firstDay },
-    });
-    const row: ScheduleEntryRow = { ...kept, about };
-    return jsonResponse(201, row, { simulated: true, etag: kept.rowVersion });
+    const made = await newEntry(req, ctx, req.body, '');
+    if (made instanceof Response) return made;
+    keep(ctx, req.actor, made.kept);
+    return jsonResponse(201, made.row, { simulated: true, etag: made.kept.rowVersion });
+  },
+});
+
+/** POST /api/v1/schedule-entries/batch: several in one go, and none of them where one is refused. */
+export const addScheduleEntriesRoute = defineSimRoute({
+  method: 'POST',
+  path: '/api/v1/schedule-entries/batch',
+  what: 'body',
+  body: scheduleEntriesBody,
+  handle: async (req, ctx) => {
+    const { entries } = req.body;
+    const under = (at: number): string => `entries.${String(at)}.`;
+    const wrong = unsound(
+      entries.flatMap((body, at) => wrongWith(factsOfNew(body), under(at))),
+      req.url.pathname,
+    );
+    if (wrong !== null) return wrong;
+    const made: SimScheduleEntry[] = [];
+    for (const [at, body] of entries.entries()) {
+      const one = await newEntry(req, ctx, body, under(at));
+      if (one instanceof Response) return one;
+      made.push(one.kept);
+    }
+    for (const kept of made) keep(ctx, req.actor, kept);
+    const added: ScheduleEntriesAdded = { ids: made.map(({ id }) => id) };
+    return jsonResponse(201, added, { simulated: true });
   },
 });
 
@@ -308,7 +351,7 @@ export const scheduleCommandRoute = defineSimRoute({
     if (body.command === 'change') {
       const { command: _command, people: asked, ...says } = body;
       const leftOut = stillLeftOut({ ...says, leftOut: kept.leftOut });
-      const wrong = unsound({ ...says, leftOut, about: kept.about !== null }, instance);
+      const wrong = unsound(wrongWith({ ...says, leftOut, about: kept.about !== null }), instance);
       if (wrong !== null) return wrong;
       const stay = kept.people.filter(({ id }) => asked.includes(id));
       const joined = insiders(

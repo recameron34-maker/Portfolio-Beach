@@ -24,6 +24,8 @@ export const SCHEDULE_PLACE_MAX = 200;
 export const SCHEDULE_NOTE_MAX = 2000;
 /** The most people one entry names; for more there is the whole team. */
 export const SCHEDULE_PEOPLE_MAX = 60;
+/** The most entries added in one go. */
+export const SCHEDULE_ROWS_MAX = 200;
 
 export const scheduleEntryRow = z
   .object({
@@ -79,6 +81,15 @@ export const scheduleEntryBody = z
   .object({ ...says, about: taskAbout.nullable().default(null) })
   .strict();
 export type ScheduleEntryBody = z.infer<typeof scheduleEntryBody>;
+
+/** The entries a team brings over from a sheet: all of them are added, or none is. */
+export const scheduleEntriesBody = z
+  .object({ entries: z.array(scheduleEntryBody).min(1).max(SCHEDULE_ROWS_MAX) })
+  .strict();
+export type ScheduleEntriesBody = z.infer<typeof scheduleEntriesBody>;
+/** What was added, in the order it was sent. */
+export const scheduleEntriesAdded = z.object({ ids: z.array(uuid) }).strict();
+export type ScheduleEntriesAdded = z.infer<typeof scheduleEntriesAdded>;
 
 /**
  * docs/18 section 26. A change gives the whole entry, since its fields hold together, and is of

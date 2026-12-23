@@ -1,8 +1,8 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { Principal } from '@pb/adapters';
-import { scheduleCommandBody, scheduleEntryBody } from '@pb/contracts';
-import type { ScheduleEntryRow } from '@pb/contracts';
+import { scheduleCommandBody, scheduleEntriesBody, scheduleEntryBody } from '@pb/contracts';
+import type { ScheduleEntriesAdded, ScheduleEntryRow } from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
 import { ifMatchVersions, withEtag } from '../common/row-version.js';
@@ -25,6 +25,18 @@ export class ScheduleController {
   ): Promise<ScheduleEntryRow> {
     const parsed = parseOrProblem(scheduleEntryBody, body, 'body');
     return withEtag(res, await this.schedule.add(principal, req.id ?? 'unknown', parsed));
+  }
+
+  @Post('batch')
+  @Roles('deal_team', 'operations', 'approver', 'investor_relations')
+  @HttpCode(201)
+  addAll(
+    @Body() body: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<ScheduleEntriesAdded> {
+    const { entries } = parseOrProblem(scheduleEntriesBody, body, 'body');
+    return this.schedule.addAll(principal, req.id ?? 'unknown', entries);
   }
 
   @Get(':id')

@@ -544,7 +544,7 @@ async function closeTheDeal(owner, title) {
 
 /** How a button begins that opens a form, or asks for a reason first. */
 const OPENS =
-  /^(?:add|edit|enter|pass|propose|record|reopen|retire|return|send back|start|withdraw|write)\b/i;
+  /^(?:add|edit|enter|pass|paste|propose|record|reopen|retire|return|send back|start|withdraw|write)\b/i;
 /** What gives a form on the page one more line. */
 const ONE_MORE = /^Add (?:field|line)$/;
 
@@ -577,12 +577,15 @@ async function everyForm(person, address, opened) {
     if (ONE_MORE.test(name) || opened.has(`${record} ${name}`)) continue;
     opened.add(`${record} ${name}`);
     const where = `"${name}" on ${address}`;
-    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    // The words of a reminder are to be copied, and nothing is lost with them: they are closed.
+    const leave = page
+      .getByRole('button', { name: 'Cancel', exact: true })
+      .or(main.getByTestId('late-reminder').getByRole('button', { name: 'Close', exact: true }));
     // What asks for a file opens a window of the browser's own instead of a form, and what has a
     // page of its own leads there.
     const patience = { timeout: 15_000 };
     const answer = Promise.any([
-      cancel.waitFor(patience).then(() => 'a form'),
+      leave.waitFor(patience).then(() => 'a form'),
       page.waitForEvent('filechooser', patience).then(() => 'a file'),
       page.waitForURL((url) => url.hash !== `#${address}`, patience).then(() => 'a page'),
     ]).catch(() => 'nothing');
@@ -613,7 +616,7 @@ async function everyForm(person, address, opened) {
       await choices.waitFor({ state: 'hidden' });
     }
     try {
-      await cancel.click({ timeout: 10_000 });
+      await leave.click({ timeout: 10_000 });
     } catch (error) {
       if (error.name !== 'TimeoutError') throw error;
       wrongHere(where, `its Cancel is out of reach: ${await outOfReach(page)}`);
@@ -621,7 +624,7 @@ async function everyForm(person, address, opened) {
       await page.reload();
       continue;
     }
-    await cancel.waitFor({ state: 'hidden' });
+    await leave.waitFor({ state: 'hidden' });
     await look(person, `${address} after "${name}"`);
   }
 }

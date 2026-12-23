@@ -225,3 +225,29 @@
     transition: none;
   }
 }
+
+/* ---- Rows pasted from a sheet ---- */
+.pb-pasted-words {
+  margin: var(--pb-space-4) 0 var(--pb-space-3);
+}
+.pb-pasted-words > p {
+  margin: 0;
+}
+.pb-pasted td {
+  vertical-align: top;
+}
+.pb-pasted-when {
+  min-width: 8rem;
+}
+.pb-pasted-what {
+  min-width: 11rem;
+  overflow-wrap: anywhere;
+}
+.pb-pasted-what .pb-meta,
+.pb-pasted-wrong {
+  display: block;
+}
+.pb-pasted-wrong {
+  min-width: 11rem;
+  color: var(--pb-bad-ink);
+}

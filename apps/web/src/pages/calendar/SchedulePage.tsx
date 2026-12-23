@@ -48,6 +48,7 @@ import { EntryPanel } from './EntryPanel.js';
 import type { OpenedEntry } from './EntryPanel.js';
 import { CALENDAR_MEDIA_TYPE, calendarFile, calendarFileName, forFile } from './file.js';
 import { Month } from './Month.js';
+import { PastePanel } from './PastePanel.js';
 import { listedDays, ofKinds, ofPerson } from './shown.js';
 import { Week } from './Week.js';
 import { GONE, kindWords } from './words.js';
@@ -346,6 +347,7 @@ export function SchedulePage(): ReactNode {
   const log = useActionLog();
   const [adding, setAdding] = useState(false);
   const [opened, setOpened] = useState<OpenedEntry | null>(null);
+  const [pasting, setPasting] = useState(false);
   const view = search.view ?? 'week';
   const { screen, asked, isBusy, error } = useScreen(search, view);
   const go: Go = (change) =>
@@ -396,6 +398,11 @@ export function SchedulePage(): ReactNode {
                 Calendar file
               </Button>
             )}
+            {writes && !people.isPending ? (
+              <Button appearance="secondary" onClick={() => setPasting(true)}>
+                Paste from Excel
+              </Button>
+            ) : null}
             {adds.task === null ? null : (
               <Button appearance="secondary" onClick={adds.task}>
                 Add a task
@@ -474,6 +481,14 @@ export function SchedulePage(): ReactNode {
           onClosed={() => setOpened(null)}
         />
       )}
+      {pasting ? (
+        <PastePanel
+          team={team}
+          today={day}
+          onSaid={log.record}
+          onClosed={() => setPasting(false)}
+        />
+      ) : null}
     </>
   );
 }
