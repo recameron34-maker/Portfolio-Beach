@@ -1,11 +1,12 @@
 import type { CalendarDay, CalendarEntry, CalendarKind } from '@pb/contracts';
 import { formatMoneyMIn, formatQuarter, labelOf } from '../../lib/format.js';
 import { recordPath } from '../../lib/record-path.js';
+import { NOTES_ON } from '../work/words.js';
 import type { Place } from '../work/words.js';
 
 /*
- * The words of the calendar (decision 0041 D32), where each entry leads, and what it is called in a
- * calendar file. Which days there are is the rule's (controls-calendar.ts, which the API runs).
+ * The words of the team schedule (decision 0041 D32), where each entry leads, and what it is called
+ * in a calendar file. Which days there are is the rule's (controls-calendar.ts, which the API runs).
  */
 
 const KINDS: Readonly<Record<CalendarKind, string>> = {
@@ -17,6 +18,7 @@ const KINDS: Readonly<Record<CalendarKind, string>> = {
   commitment: 'Commitments made',
   term: 'Terms that end',
   task: 'Tasks and questions',
+  team: 'Meetings, trips and days away',
 };
 export const kindWords = (kind: CalendarKind): string => KINDS[kind];
 
@@ -37,6 +39,12 @@ const DAYS: Readonly<Record<CalendarDay, readonly [ahead: string, behind: string
   task_due: ['Task', 'Task'],
   question_due: ['Question of a client', 'Question of a client'],
   diligence_due: ['Diligence task', 'Diligence task'],
+  step_due: ['Next step', 'Next step'],
+  meeting: ['Meeting', 'Meeting'],
+  annual_meeting: ['Annual meeting', 'Annual meeting'],
+  travel: ['Travel', 'Travel'],
+  away: ['Away', 'Away'],
+  other: ['On the schedule', 'On the schedule'],
 };
 
 type Said = Pick<CalendarEntry, 'what' | 'facts' | 'done'>;
@@ -58,6 +66,12 @@ export function titleOf({ what, facts, done }: Said): string {
     case 'task_due':
     case 'question_due':
     case 'diligence_due':
+    case 'step_due':
+    case 'meeting':
+    case 'annual_meeting':
+    case 'travel':
+    case 'away':
+    case 'other':
       return facts.text ?? words;
     case 'answer_by':
     case 'expected_close':
@@ -94,6 +108,8 @@ export function noteOf({ what, facts: { open, all }, done }: Said): string | nul
       return done ? 'Question of a client, answered' : 'Question of a client';
     case 'diligence_due':
       return done ? 'Diligence, done' : 'Diligence';
+    case 'step_due':
+      return done ? 'Next step of a note, done' : 'Next step of a note';
     case 'task_due':
       return done ? 'Done' : null;
     case 'answer_by':
@@ -104,6 +120,11 @@ export function noteOf({ what, facts: { open, all }, done }: Said): string | nul
     case 'committed':
     case 'investment_period_end':
     case 'term_end':
+    case 'meeting':
+    case 'annual_meeting':
+    case 'travel':
+    case 'away':
+    case 'other':
       return null;
   }
 }
@@ -138,7 +159,16 @@ export function placeOf({
     case 'committed':
     case 'investment_period_end':
     case 'term_end':
+    case 'meeting':
+    case 'annual_meeting':
+    case 'travel':
+    case 'away':
+    case 'other':
       return at(record);
+    case 'step_due':
+      return about === null || record === null
+        ? null
+        : at(`${record}${NOTES_ON[about.entity] ?? ''}`);
     case 'quarter_end':
       return null;
   }
@@ -155,7 +185,12 @@ const UNNAMED: Partial<Record<CalendarDay, string>> = {
  * shares the calendar, so it holds no amount, no client, no vehicle of ours and nothing that
  * somebody typed: only what the day is, and the company, the fund or the manager it concerns.
  */
-export function fileWords({ what, facts, done, outside }: Said & { outside: string | null }): string {
+export function fileWords({
+  what,
+  facts,
+  done,
+  outside,
+}: Said & { outside: string | null }): string {
   const words = ((): string => {
     switch (what) {
       case 'notice_due':
@@ -166,6 +201,14 @@ export function fileWords({ what, facts, done, outside }: Said & { outside: stri
         return 'Answer to a client due';
       case 'diligence_due':
         return 'Diligence task due';
+      case 'step_due':
+        return 'Next step due';
+      case 'meeting':
+      case 'annual_meeting':
+      case 'travel':
+      case 'away':
+      case 'other':
+        return DAYS[what][0];
       case 'papers_due':
       case 'values_due':
       case 'client_reports_due':

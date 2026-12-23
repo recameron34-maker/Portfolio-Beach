@@ -62,7 +62,7 @@ export class Engine {
     const seat = checkedSeat(input.seat);
     const migrations = parts.migrations ?? loadMigrations();
     const logger = parts.logger ?? createLogger('warn');
-    const files = parts.files ?? filesAt(input.filesUrl);
+    const files = parts.files ?? filesAt(input.filesUrl, seat.id);
     const open = async (
       book: Uint8Array | null,
       prepare?: (db: DbHandle) => Promise<void>,

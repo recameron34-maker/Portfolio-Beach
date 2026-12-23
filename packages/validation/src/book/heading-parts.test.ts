@@ -213,6 +213,16 @@ NAV per Share | NAV / Share | Cost per Unit | Price per Share | GP Commitment | 
       );
   });
 
+  it.each(['holding', 'commitment', 'statement', 'client_commitment'] as const)(
+    'is not what we have promised where it is what all partners of the fund have: %s',
+    (kind) => {
+      for (const head of ['Total Fund Commitments', 'Aggregate Commitments', 'Fund Size'])
+        expect(told(kind, head), head).toBe(
+          'left out: it is the size of the whole fund, not our part of it',
+        );
+    },
+  );
+
   it('is no misspelling of a word that begins another way', () => {
     expect(told('holding', 'Unrealized Proceeds')).toBe('not known');
     expect(told('holding', 'Unrelized Value')).toBe('value near');

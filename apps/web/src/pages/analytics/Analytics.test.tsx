@@ -14,6 +14,7 @@ import {
   coverageFixture,
   openPooledFixture,
   openPositions,
+  owedOnASaleFixture,
   performanceFixture,
   reasonsIn,
 } from '../../test/fixtures.js';
@@ -48,6 +49,18 @@ const creditInvestment = () =>
     grossMoic: '1.2000770483',
     grossIrr: '0.0310800657',
   });
+
+/** What the realized positions show under a heading, one text a position. */
+const realizedColumn = (head: string): (string | null | undefined)[] => {
+  const table = screen.getByRole('table', { name: 'Realized positions' });
+  const at = within(table)
+    .getAllByRole('columnheader')
+    .findIndex((h) => h.textContent === head);
+  return within(table)
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => within(row).getAllByRole('cell')[at]?.textContent);
+};
 
 describe('analytics tabs', () => {
   afterEach(() => {
@@ -130,6 +143,15 @@ describe('analytics tabs', () => {
     expect(screen.queryByRole('heading', { name: 'Vehicles' })).toBeNull();
   });
 
+  it('exposure: says what of the NAV is still owed on sales, which add no position and nothing invested', async () => {
+    mockApi({ [ANALYTICS]: ok(owedOnASaleFixture()) });
+    const { container } = renderWithQuery(<ExposureTab />);
+    await screen.findByRole('group', { name: 'NAV by sector' });
+    expect(container.querySelector('.pb-page-context-note')).toHaveTextContent(
+      'NAV includes $1.4M still owed on sales. Positions and invested capital are of the active positions.',
+    );
+  });
+
   it('exposure: on a phone the grouping is a list named Group by', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(max-width: 760px)',
@@ -181,7 +203,7 @@ describe('analytics tabs', () => {
     const stacked = await screen.findByRole('group', { name: 'NAV by vehicle and deal type' });
     expect(
       within(stacked).getByRole('img', {
-        name: 'Beach CV Opportunities I: Continuation vehicle (single asset) $78.5M, Co-investment (equity) $27.4M',
+        name: 'Beach CV Opportunities I: $105.9M in total, Continuation vehicle (single asset) $78.5M, Co-investment (equity) $27.4M',
       }),
     ).toBeInTheDocument();
     const legend = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
@@ -202,7 +224,7 @@ describe('analytics tabs', () => {
     mockApi({
       [ANALYTICS]: ok(
         analyticsFixture({
-          activeInvestments: 8,
+          activeInvestments: 9,
           exposures: {
             ...base.exposures,
             sector: [
@@ -237,6 +259,17 @@ describe('analytics tabs', () => {
                 navShare: null,
                 withoutValue: 1,
               },
+              // Signed, and nothing paid in yet.
+              {
+                ...open,
+                key: 'sector.industrials',
+                label: 'Industrials',
+                count: 1,
+                invested: null,
+                nav: null,
+                navShare: null,
+                withoutValue: 1,
+              },
             ],
           },
         }),
@@ -261,8 +294,13 @@ describe('analytics tabs', () => {
       '- No Locked valuation',
       '- No Locked valuation',
     ]);
+    expect(cellsOf('Industrials').map((c) => c.textContent)).toEqual([
+      '- No contribution on record',
+      '- No Locked valuation',
+      '- No Locked valuation',
+    ]);
     expect(screen.getByTestId('exposure-left-out')).toHaveTextContent(
-      '2 active positions have no Locked valuation, so they are in no NAV here. 3 active positions have payments missing from the record, so they are in no invested figure here.',
+      '3 active positions have no Locked valuation, so they are in no NAV here. 3 active positions have payments missing from the record, so they are in no invested figure here.',
     );
     // With every position in every sum there is nothing to say.
     cleanup();
@@ -307,6 +345,17 @@ describe('analytics tabs', () => {
     expect(await screen.findByTestId('flows-left-out')).toHaveTextContent(
       'Only dated payments are in these figures. 30 positions have payments known only as totals, without their dates, and 3 positions have payments missing from the record.',
     );
+    // A sale whose money is not on record: what was paid in is there, what came back is not.
+    cleanup();
+    vi.restoreAllMocks();
+    const sale = coverageFixture({ withoutPayments: 0, withoutDistributions: 1 });
+    mockApi({
+      [ANALYTICS]: ok({ ...summary, totals: openPooledFixture({ count: 40, coverage: sale }) }),
+    });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    expect(await screen.findByTestId('flows-left-out')).toHaveTextContent(
+      'Only dated payments are in these figures. 1 position has no figure for what was received.',
+    );
     // With every payment on record there is nothing to say.
     cleanup();
     vi.restoreAllMocks();
@@ -329,6 +378,10 @@ describe('analytics tabs', () => {
     expect(screen.getByRole('group', { name: 'Cumulative net cash flow' })).toBeInTheDocument();
     const flows = screen.getByRole('table', { name: 'Cash flows by year' });
     expect(within(flows).getByText('-$279.6M')).toBeInTheDocument();
+    // So the years do not come to the Invested above: that has no fees in it.
+    expect(screen.getByTestId('flows-count-fees')).toHaveTextContent(
+      'The contributions of a year count fees and expenses too. Invested leaves them out.',
+    );
     const top = screen.getByRole('table', { name: 'Largest positions' });
     // The section's title names its chart: the chart keeps its own title for its name and its
     // table view only, so the page does not say "Largest positions" twice over the bars.
@@ -346,6 +399,17 @@ describe('analytics tabs', () => {
     expect(screen.getByRole('img', { name: 'Ashby Renewables Group: $79.1M' })).toBeInTheDocument();
   });
 
+  it('performance: says what of the NAV is still owed on sales, and names the largest by their share of the NAV', async () => {
+    mockApi({ [ANALYTICS]: ok(owedOnASaleFixture()) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    const tiles = await screen.findByTestId('performance-tiles');
+    const nav = within(tiles).getByRole('group', { name: 'NAV' });
+    expect(nav).toHaveTextContent('$465.7M');
+    expect(nav).toHaveTextContent('Includes $1.4M still owed on sales');
+    expect(screen.getByTestId('performance-top-positions')).toHaveTextContent(/of NAV\./);
+    expect(screen.getByTestId('performance-top-positions')).not.toHaveTextContent('active NAV');
+  });
+
   it('performance: says which positions leave the figures open, and what the others come to', async () => {
     mockApi({ [ANALYTICS]: ok(analyticsFixture({ totals: openPooledFixture() })) });
     renderWithQuery(<PerformanceAnalyticsTab />);
@@ -353,23 +417,24 @@ describe('analytics tabs', () => {
     expect(screen.getByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
   });
 
-  it('performance: says why a large position has no multiple, and why there is no share of NAV', async () => {
+  it('performance: says why a large position has no multiple, and how many positions are in no share', async () => {
     const [valueAlone, costAlone, neverValued] = openPositions();
-    const line = (p: InvestmentSummary) => ({ ...p, navShare: null });
+    // As the API gives it: a share is of the NAV of the positions that have a value.
+    const half = (p: InvestmentSummary) => ({ ...p, navShare: '0.5' });
     mockApi({
       [ANALYTICS]: ok(
-        analyticsFixture({ topPositions: [valueAlone!, costAlone!, neverValued!].map(line) }),
+        analyticsFixture({
+          active: openPooledFixture({ count: 5, coverage: coverageFixture({ withoutValue: 3 }) }),
+          topPositions: [half(valueAlone!), half(costAlone!), { ...neverValued!, navShare: null }],
+        }),
       ),
     });
     renderWithQuery(<PerformanceAnalyticsTab />);
     const top = await screen.findByRole('table', { name: 'Largest positions' });
-    const share = 'Not calculable: an active position has no Locked valuation';
     expect(reasonsIn(top, 'Trial Elm Software')).toEqual({
-      'Share of NAV': share,
       'Gross MOIC': 'Payments missing from the record',
     });
     expect(reasonsIn(top, 'Trial Dune Foods')).toEqual({
-      'Share of NAV': share,
       'Gross MOIC': 'What was received is not on record',
     });
     expect(reasonsIn(top, 'Trial Iris Tools')).toEqual({
@@ -377,8 +442,30 @@ describe('analytics tabs', () => {
       'Share of NAV': 'No Locked valuation',
       'Gross MOIC': 'No Locked valuation',
     });
-    // The words over the bars leave out the share nobody can give.
-    expect(screen.getByText('The largest position is Trial Elm Software at $27.4M.')).toBeVisible();
+    expect(
+      screen.getByText('The largest position is Trial Elm Software at $27.4M, 50.0% of NAV.'),
+    ).toBeVisible();
+    expect(screen.getByTestId('largest-left-out')).toHaveTextContent(
+      '3 active positions have no Locked valuation, so they are in no NAV here.',
+    );
+    // With a value of every position none is left out; of a NAV of zero there is no share.
+    cleanup();
+    vi.restoreAllMocks();
+    const zero = { ...valueAlone!, nav: '0', navShare: null };
+    mockApi({ [ANALYTICS]: ok(analyticsFixture({ topPositions: [zero] })) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    const only = await screen.findByRole('table', { name: 'Largest positions' });
+    expect(reasonsIn(only, 'Trial Elm Software')).toMatchObject({
+      'Share of NAV': 'Not calculable: the NAV is zero',
+    });
+    expect(screen.queryByTestId('largest-left-out')).toBeNull();
+  });
+
+  it('performance: says nothing of a top none of an empty portfolio', async () => {
+    mockApi({ [ANALYTICS]: ok(analyticsFixture({ topPositions: [] })) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    expect(await screen.findByText('No active positions')).toBeVisible();
+    expect(screen.queryByText(/^Top 0/)).toBeNull();
   });
 
   it('performance: on a phone the largest positions hold the company, with its number under it', async () => {
@@ -465,7 +552,7 @@ describe('analytics tabs', () => {
     expect(reasonsIn(book, 'Trial Iris Tools')).toEqual({
       'Fair value': 'No Locked valuation',
       'Gross MOIC': 'No Locked valuation',
-      'Gross IRR': 'Not calculable: a position still held has no Locked valuation',
+      'Gross IRR': 'Not calculable: a position has no Locked valuation',
     });
   });
 
@@ -529,6 +616,66 @@ describe('analytics tabs', () => {
     renderWithQuery(<RealizationsTab />);
     await screen.findByTestId('realizations-tiles');
     expect(screen.getByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
+  });
+
+  it('realizations: shows what is still owed, for all sales and for each, once anything is', async () => {
+    const sold = (id: string, investmentNumber: string, nav: string | null) =>
+      investmentFixture({ id, investmentNumber, isActive: false, exitDate: '2025-05-30', nav });
+    mockApi({
+      [ANALYTICS]: ok(owedOnASaleFixture()),
+      [REALIZED]: ok(
+        investmentPageFixture([
+          sold(ID.inv1, 'INV-0101', '1400000'),
+          sold(ID.inv2, 'INV-0102', '0'),
+          sold(ID.inv3, 'INV-0103', null),
+        ]),
+      ),
+    });
+    renderWithQuery(<RealizationsTab />);
+    const tiles = await screen.findByTestId('realizations-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Still owed' })).toHaveTextContent('$1.4M');
+    expect(realizedColumn('Still owed')).toEqual([
+      '$1.4M',
+      '$0.0M',
+      '- Sold on May 30, 2025. No value is on record: add the payment, or a value for what is still owed.',
+    ]);
+  });
+
+  it('realizations: leaves open what a sale brought and owes when nobody says, and says what to add', async () => {
+    const sale = { isActive: false, exitDate: '2024-06-14', navDate: null, nav: '0' } as const;
+    mockApi({
+      [ANALYTICS]: ok(owedOnASaleFixture()),
+      [REALIZED]: ok(
+        investmentPageFixture([
+          investmentFixture({ ...sale, id: ID.inv1, investmentNumber: 'INV-0101', nav: '1400000' }),
+          investmentFixture({
+            ...sale,
+            id: ID.inv2,
+            investmentNumber: 'INV-0102',
+            payments: 'missing',
+            reported: null,
+            distributions: null,
+            grossMoic: null,
+            grossIrr: null,
+            irrFlag: 'payments_missing',
+          }),
+        ]),
+      ),
+    });
+    renderWithQuery(<RealizationsTab />);
+    await screen.findByTestId('realizations-tiles');
+    // Zero would say that nothing is owed, which nobody knows.
+    expect(realizedColumn('Still owed')).toEqual([
+      '$1.4M',
+      '- Sold on Jun 14, 2024. What was received is not on record: add the payment, or a value of zero if nothing was.',
+    ]);
+    for (const head of ['Distributions', 'Gross MOIC'])
+      expect(realizedColumn(head)[1], head).toBe('- What was received is not on record');
+    expect(realizedColumn('Gross IRR')[1]).toBe(
+      '- Not calculable: payments are missing from the record',
+    );
+    // What was paid in is known, and stands with nothing beside it.
+    expect(realizedColumn('Invested')[1]).toMatch(/^\$[\d.]+M$/);
   });
 
   it('realizations: with nothing realized there is no figure to explain, only the reason', async () => {
@@ -606,6 +753,9 @@ describe('analytics tabs', () => {
     expect(within(tiles).getByRole('group', { name: 'Realized positions' })).toHaveTextContent('1');
     expect(within(tiles).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent('1.87x');
     const table = await screen.findByRole('table', { name: 'Realized positions' });
+    // Every sale is paid in full: nothing is owed, and nothing is said of it.
+    expect(within(tiles).queryByRole('group', { name: 'Still owed' })).toBeNull();
+    expect(within(table).queryByRole('columnheader', { name: 'Still owed' })).toBeNull();
     // This tab has no section title of its own: the tab's name is its one heading under the
     // page title, kept for a reader who moves by headings and not shown.
     const tabHeading = screen.getByRole('heading', { level: 2, name: 'Realized positions' });

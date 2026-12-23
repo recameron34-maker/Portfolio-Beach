@@ -25,10 +25,14 @@ describe('what an audit event says was done', () => {
     ['valuation.dealTeamApprove', 'Valuation approved by the deal team'],
     ['intake.approve', 'File added to the book'],
     ['intake.import', 'File received'],
+    ['intake.totals', 'Totals of a file given, to hold it against'],
     ['document.file.read', 'Document file opened'],
     ['analytics.value_creation.read', 'Value creation opened'],
     ['report_package.file_download', 'Client package downloaded'],
     ['position_statement.create', 'Statement added'],
+    ['fund_holding_value.create', 'Figures of a fund holding added'],
+    ['fund_holding_value.supersede', 'Figures of a fund holding taken out'],
+    ['position_statement.supersede', 'Statement taken out'],
     ['quarterly_performance.promote', 'Company quarter added'],
     ['fund.create', 'Sponsor fund added'],
     ['company.keep_name', 'Company: another name for it kept'],
@@ -36,6 +40,13 @@ describe('what an audit event says was done', () => {
     ['task.reopen', 'Task reopened'],
     ['comment.add', 'Comment added'],
     ['expected_documents.remind', 'Manager asked for documents that are late'],
+    ['underwriting_case.edit', 'Base case changed'],
+    ['pacing_plan.create', 'Commitment plan added'],
+    ['investment.securities.read', 'Securities of an investment opened'],
+    ['security_terms.update', 'Terms of a class changed'],
+    ['holding_movement.withdraw', 'Shares held withdrawn'],
+    ['capital_table.update', 'Shares outstanding changed'],
+    ['security_class_list.record', 'Said whether all the classes of a company are on record'],
   ])('%s: %s', (action, words) => {
     expect(whatWasDone(action)).toBe(words);
   });
@@ -81,6 +92,125 @@ describe('what an audit event says of a change', () => {
         ],
       }),
     ).toEqual(['Due date: none, was Mar 15, 2024', 'Applied period: 2024-Q2, was 2024-Q1']);
+  });
+
+  it('says what changed in a base case by the names of its form, and in its plan on which date', () => {
+    expect(
+      changeLines({
+        entity: 'mon.underwriting_case',
+        changes: [
+          { field: 'terms.plannedExitDate', before: '2027-05-31', after: '2028-05-31' },
+          { field: 'terms.grossMoic', before: '2.200000', after: '2.400000' },
+          { field: 'terms.grossIrr', before: '0.18000000', after: '0.16500000' },
+          { field: 'terms.sourcePage', before: '12', after: '14' },
+          { field: 'points', before: '2', after: '3' },
+          {
+            field: 'plan.revenueLtm',
+            on: '2022-12-31',
+            before: '150000000.00',
+            after: '160000000.00',
+          },
+          { field: 'plan.netDebt', on: '2022-12-31', before: null, after: '90000000.00' },
+        ],
+      }),
+    ).toEqual([
+      'Planned exit: May 31, 2028, was May 31, 2027',
+      'Gross multiple: 2.40x, was 2.20x',
+      'Gross IRR: 16.5%, was 18.0%',
+      'Source page: 14, was 12',
+      'Dates of the plan: 3, was 2',
+      'Revenue, last twelve months, on Dec 31, 2022: $160,000,000, was $150,000,000',
+    ]);
+  });
+
+  it('says what a vehicle had planned for the year', () => {
+    expect(
+      changeLines({
+        entity: 'mon.pacing_plan',
+        changes: [{ field: 'targetCommitments', before: '50000000.00', after: '60000000.00' }],
+      }),
+    ).toEqual(['Planned commitments: $60,000,000, was $50,000,000']);
+  });
+
+  it('says of which record beside it a fact is, and leaves out what is only an id', () => {
+    expect(
+      changeLines({
+        entity: 'mon.capital_notice',
+        changes: [
+          { field: 'state', before: 'Proposed', after: 'Approved' },
+          { field: 'ticket.state', before: 'Drafted', after: 'Approved' },
+          {
+            field: 'ticket.preparedBy',
+            before: '10000000-0000-4000-8000-000000000031',
+            after: '10000000-0000-4000-8000-000000000032',
+          },
+        ],
+      }),
+    ).toEqual(['State: Approved, was Proposed', 'Ticket state: Approved, was Drafted']);
+  });
+});
+
+describe('what an event says of the shares of a company', () => {
+  const lines = (entity: string, changes: [string, string | null, string | null][]): string[] =>
+    changeLines({
+      entity,
+      changes: changes.map(([field, before, after]) => ({ field, before, after })),
+    });
+
+  it('gives a term in the words of the form of its class', () => {
+    expect(
+      lines('mon.security_class_version', [
+        ['termsFrom', '2021-05-14', '2021-06-01'],
+        ['preferenceMultiple', '1', '1.5'],
+        ['issuePrice', '10', '12.5'],
+        ['dividendRate', '0.08', '0.095'],
+        ['convertible', 'false', 'true'],
+        ['conversionRatio', '1', null],
+      ]),
+    ).toEqual([
+      'Terms from: Jun 1, 2021, was May 14, 2021',
+      'Liquidation preference: 1.50x, was 1.00x',
+      'Issue price: $12.50, was $10.00',
+      'Dividend or interest rate: 9.5%, was 8.0%',
+      'Convertible: Yes, was No',
+      'Conversion ratio: none, was 1:1',
+    ]);
+    expect(lines('mon.security_class', [['securityClass', 'Common', 'Class A Common']])).toEqual([
+      'Class: Class A Common, was Common',
+    ]);
+    expect(lines('mon.security_right', [['affectsWaterfall', 'false', 'true']])).toEqual([
+      'Changes who is paid what: Yes, was No',
+    ]);
+  });
+
+  it('gives what was added to a holding and a count, which no form asks for by itself', () => {
+    expect(
+      lines('mon.holding_movement', [
+        ['movementDate', '2021-05-14', '2021-06-01'],
+        ['movementKind', 'movement_kind.purchase', 'movement_kind.split'],
+        ['sharesAdded', '500000', '510000'],
+        ['costAdded', '5000000.00', '5100000.00'],
+      ]),
+    ).toEqual([
+      'Date: Jun 1, 2021, was May 14, 2021',
+      'What happened: Split, was Purchase',
+      'Shares added: 510,000, was 500,000',
+      'Cost added: $5,100,000, was $5,000,000',
+    ]);
+    expect(lines('mon.capital_table', [['sharesOutstanding', '2000000', null]])).toEqual([
+      'Shares outstanding: none, was 2,000,000',
+    ]);
+  });
+});
+
+describe('what an event says of a yes and a no', () => {
+  it('says the word and not the value, also for a fact no form has', () => {
+    expect(
+      changeLines({
+        entity: 'mon.class_list_statement',
+        changes: [{ field: 'allClassesOnRecord', before: 'true', after: 'false' }],
+      }),
+    ).toEqual(['All classes on record: No, was Yes']);
   });
 });
 

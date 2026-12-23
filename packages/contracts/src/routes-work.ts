@@ -7,6 +7,8 @@ import { workListQuery, workPage } from './work.js';
 /**
  * Who writes a task or a comment (docs/18 section 26). Everyone signed in reads them, each where
  * the record they are about is read: row-level security says so, and answers nothing otherwise.
+ * Whoever a task is given to finishes it, whatever their role, so its commands are open to
+ * everyone and the table of moves says who may do what.
  */
 const WORK_ROLES = ['deal_team', 'operations', 'approver', 'investor_relations'] as const;
 
@@ -26,7 +28,7 @@ export const WORK_ROUTES: readonly RouteDefinition[] = [
     method: 'GET',
     path: `${API_PREFIX}/calendar`,
     summary:
-      'The calendar of what is due: notices, deals, the papers, values and reports of each quarter, planned exits, commitments, terms and tasks, for up to a year of months (docs/18 section 26)',
+      'The team schedule: notices, deals, the papers, values and reports of each quarter, planned exits, commitments, terms, tasks and what the team put on it, for up to a year of months (docs/18 section 26)',
     tags: ['work'],
     roles: [],
     auth: true,
@@ -69,9 +71,10 @@ export const WORK_ROUTES: readonly RouteDefinition[] = [
   {
     method: 'POST',
     path: `${API_PREFIX}/tasks/{id}/commands`,
-    summary: 'Change a task, finish it with a note, or open it again (docs/18 section 26)',
+    summary:
+      'Change a task, finish it with a note, or open it again; the person it is given to finishes it whatever their role (docs/18 section 26)',
     tags: ['work'],
-    roles: WORK_ROLES,
+    roles: [],
     auth: true,
     body: t.taskCommandBody,
     response: t.taskRow,

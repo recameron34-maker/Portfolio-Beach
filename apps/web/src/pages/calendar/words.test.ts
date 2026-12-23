@@ -13,10 +13,26 @@ const VEHICLE = {
   under: null,
 } as const;
 
+/** What the team put on the schedule itself, about the manager. */
+function ofTeam(what: CalendarDay, text: string): CalendarEntry {
+  return calendarEntry({
+    kind: 'team',
+    what,
+    about: MANAGER,
+    outside: MANAGER.name,
+    facts: { text },
+  });
+}
+
 /** One entry of each day a calendar can hold. */
 const ONE: Readonly<Record<CalendarDay, CalendarEntry>> = {
   notice_due: calendarEntry(),
-  answer_by: calendarEntry({ kind: 'deal', what: 'answer_by', about: DEAL, outside: 'Trial Maple' }),
+  answer_by: calendarEntry({
+    kind: 'deal',
+    what: 'answer_by',
+    about: DEAL,
+    outside: 'Trial Maple',
+  }),
   expected_close: calendarEntry({ kind: 'deal', what: 'expected_close', about: DEAL }),
   close: calendarEntry({ kind: 'deal', what: 'close', about: DEAL }),
   papers_due: calendarEntry({
@@ -55,7 +71,11 @@ const ONE: Readonly<Record<CalendarDay, CalendarEntry>> = {
   committed: calendarEntry({
     kind: 'commitment',
     what: 'committed',
-    about: { ...MANAGER, entity: 'core.commitment', name: 'Example Growth Partners III, Sample Beach I' },
+    about: {
+      ...MANAGER,
+      entity: 'core.commitment',
+      name: 'Example Growth Partners III, Sample Beach I',
+    },
     outside: 'Example Growth Partners III',
   }),
   investment_period_end: calendarEntry({
@@ -89,6 +109,16 @@ const ONE: Readonly<Record<CalendarDay, CalendarEntry>> = {
     outside: 'Trial Maple',
     facts: { text: 'Read the side letter' },
   }),
+  step_due: calendarEntry({
+    kind: 'task',
+    what: 'step_due',
+    facts: { text: 'Send them the questions' },
+  }),
+  meeting: ofTeam('meeting', 'Quarterly call'),
+  annual_meeting: ofTeam('annual_meeting', 'Annual meeting in the south'),
+  travel: ofTeam('travel', 'Two days on site'),
+  away: ofTeam('away', 'A week off'),
+  other: ofTeam('other', 'Papers for the committee'),
 };
 const done = (what: CalendarDay): CalendarEntry => ({ ...ONE[what], done: true });
 
@@ -124,6 +154,12 @@ describe('what an entry says', () => {
       ],
       ['question_due', 'What did we pay in fees?', 'What did we pay in fees?'],
       ['diligence_due', 'Read the side letter', 'Read the side letter'],
+      ['step_due', 'Send them the questions', 'Send them the questions'],
+      ['meeting', 'Quarterly call', 'Quarterly call'],
+      ['annual_meeting', 'Annual meeting in the south', 'Annual meeting in the south'],
+      ['travel', 'Two days on site', 'Two days on site'],
+      ['away', 'A week off', 'A week off'],
+      ['other', 'Papers for the committee', 'Papers for the committee'],
     ]);
   });
 
@@ -132,9 +168,9 @@ describe('what an entry says', () => {
     expect(noteOf({ ...done('papers_due'), facts: { ...ONE.papers_due.facts, open: 0 } })).toBe(
       'All 16 came',
     );
-    expect(noteOf({ ...done('papers_due'), facts: { ...ONE.papers_due.facts, open: 0, all: 1 } })).toBe(
-      'It came',
-    );
+    expect(
+      noteOf({ ...done('papers_due'), facts: { ...ONE.papers_due.facts, open: 0, all: 1 } }),
+    ).toBe('It came');
     expect(noteOf(ONE.values_due)).toBe('4 of 16 still to be locked');
     expect(noteOf({ ...done('values_due'), facts: { ...ONE.values_due.facts, open: 0 } })).toBe(
       'All 16 are locked',
@@ -142,6 +178,9 @@ describe('what an entry says', () => {
     expect(noteOf(ONE.client_reports_due)).toBe('1 of 3 still to be released');
     expect(noteOf(ONE.question_due)).toBe('Question of a client');
     expect(noteOf(ONE.diligence_due)).toBe('Diligence');
+    expect(noteOf(ONE.step_due)).toBe('Next step of a note');
+    expect(noteOf(done('step_due'))).toBe('Next step of a note, done');
+    expect(noteOf(ONE.meeting)).toBeNull();
     expect(noteOf(ONE.notice_due)).toBeNull();
     expect(noteOf(done('notice_due'))).toBe('Paid');
     expect(noteOf(done('task_due'))).toBe('Done');
@@ -168,6 +207,11 @@ describe('what an entry says', () => {
     expect(place('term_end')).toBe(`/portfolio/vehicles/${VEHICLE.id}`);
     expect(place('task_due')).toBe(`/portfolio/${POSITION.id}`);
     expect(place('question_due')).toBe(`/reporting/clients/${CLIENT.id}`);
+    // The notes of a position are on a part of its page; those of a deal on the page itself.
+    expect(place('step_due')).toBe(`/portfolio/${POSITION.id}/activity`);
+    expect(placeOf({ ...ONE.step_due, about: DEAL })?.to).toBe(`/pipeline/${DEAL.id}`);
+    expect(place('meeting')).toBe(`/sponsors/${MANAGER.id}`);
+    expect(placeOf({ ...ONE.away, about: null })).toBeNull();
     // A task about nothing on record is done on My work.
     expect(placeOf({ ...ONE.task_due, about: null })).toEqual({
       to: '/work',
@@ -198,6 +242,12 @@ describe('what an entry says in a file that leaves the portal', () => {
       'Task due: Trial Cedar Holdings',
       'Answer to a client due',
       'Diligence task due: Trial Maple',
+      'Next step due: Trial Cedar Holdings',
+      `Meeting: ${MANAGER.name}`,
+      `Annual meeting: ${MANAGER.name}`,
+      `Travel: ${MANAGER.name}`,
+      `Away: ${MANAGER.name}`,
+      `On the schedule: ${MANAGER.name}`,
     ]);
   });
 

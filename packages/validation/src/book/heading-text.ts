@@ -45,15 +45,15 @@ interface Beside {
   multiple?: true;
 }
 
-const THOUSANDS = /^'?(?:1,?)?000'?s?$/;
+const THOUSANDS = /^[x\u00d7]?'?(?:1,?)?000'?s?$/i;
 const LONG_UNITS =
   /^(?:k|m|mm|mn|mln|mio|bn|bln|mrd|tsd|thousands?|millions?|billions?|lakhs?|lacs?|crores?)\.?$/i;
 /** Crores, beside rupees. Anywhere else "Cr" is a credit. */
 const CRORES = /^crs?\.?$/i;
 
-/** The unit a word states when it is run together with a currency: "$000s", "USDm", "T\u20ac". */
+/** The unit a word states when it is run together with a currency: "$000s", "USDm", "\u00a3'm", "T\u20ac". */
 const attachedUnit = (word: string): Unit | null =>
-  THOUSANDS.test(word) ? '1000' : /^t$/i.test(word) ? '1000' : unitNamed(word);
+  THOUSANDS.test(word) || /^t$/i.test(word) ? '1000' : unitNamed(word.replace(/^'/, ''));
 
 /** What one word of a heading says of the figures under it, or null when it is a word of the heading. */
 function besideHeading(word: string): Beside | null {
@@ -79,6 +79,8 @@ const MONEY_IN_WORDS =
 
 /** Words that only lead up to a unit: "in thousands", "amounts in USD", "whole dollars". */
 const LEADS_UP = new Set('in of amount amounts figures all stated shown expressed'.split(' '));
+/** "Paid in" is one word for what was called, so the "in" behind it is not the unit's: "Paid in ($m)". */
+const PAID_IN = /^(?:(?:total|cumulative|amounts?|capital|cash|equity) )*paid$/i;
 const WHOLE = new Set('whole actual full units ones'.split(' '));
 
 const DASH = /[-\u2013\u2014]/;
@@ -128,7 +130,10 @@ const FLAG_WORDS: readonly (readonly [HeadingFlag, RegExp])[] = [
   ['earlier', /\b(?:prior|previous|prev|py|pq)\b/g],
   ['change', /\b(?:change|delta|variance|difference|qoq|yoy|movement)\b|[\u0394\u03b4\u2206]/g],
   ['entry', /\b(?:at (?:entry|acquisition|close|closing|investment)|entry)\b/g],
-  ['forecast', /\b(?:forecast|budget|budgeted|projected|projection|plan|planned)\b/g],
+  [
+    'forecast',
+    /\b(?:(?:re)?forecast(?:s|ed)?|fcst|budget(?:s|ed)?|projected|projections?|plan|planned)\b/g,
+  ],
   ['estimate', /\b(?:est|estimate|estimated)\b/g],
   ['part year', /\b(?:year to date|ytd|quarterly|monthly|annualized|annualised|run rate)\b/g],
   [
@@ -425,6 +430,10 @@ export function readHeading(source: string): Heading {
     }
     const lower = bare(word);
     const nearUnit = said[i + 1] !== null && said[i + 1] !== undefined;
+    if (lower === 'in' && PAID_IN.test(left.join(' '))) {
+      left.push(word);
+      return;
+    }
     if (LEADS_UP.has(lower) && (nearUnit || (inside && said.some((s, j) => s !== null && j > i)))) {
       ledUp.push(lower);
       return;

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import {
   bookChange,
   bookEffect,
@@ -8,6 +9,7 @@ import {
   bookLink,
   bookNameChoice,
   bookSheet,
+  bookTotalKept,
   bookValues,
 } from '@pb/contracts';
 import type {
@@ -19,19 +21,24 @@ import type {
   BookNameChoice,
   BookRow,
   BookSheet,
+  BookTotalKept,
   IntakeFinding,
   StagingState,
 } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { BOOK_KIND_SPECS, normalizeName } from '@pb/validation';
+import { BOOK_KIND_SPECS, normalizeName, pageOfPlace } from '@pb/validation';
 import { z } from 'zod';
+import { inChunks } from '../common/batch.js';
 import { plural } from '../common/format.js';
 import { loadHeader } from '../intake/stage.js';
 import type { FileHeader } from '../intake/stage.js';
 import { FIGURE_KINDS } from './model.js';
 import type { PlannedRow, Text, Walled } from './model.js';
 import { pageOf } from './paper.js';
+import { figuresShown, keptFigures } from './standing.js';
+import type { KeptFigures } from './standing.js';
+import { withNames } from './totals.js';
 
 /*
  * A row of the book in the staging tables: what it says, what it is linked to and what it would
@@ -55,6 +62,8 @@ export const TARGET_ENTITY: Readonly<Record<BookKind, string>> = {
   commitment: 'core.commitment',
   holding: 'core.investment',
   fund_holding: 'core.fund_holding',
+  security: 'mon.security_class_version',
+  security_right: 'mon.security_right',
   cash_flow: 'mon.cash_flow',
   mark: 'mon.valuation',
   statement: 'mon.position_statement',
@@ -62,6 +71,9 @@ export const TARGET_ENTITY: Readonly<Record<BookKind, string>> = {
   notice: 'mon.capital_notice',
   contact: 'rel.contact',
   deal: 'deal.opportunity',
+  base_case: 'mon.underwriting_case',
+  base_case_year: 'mon.underwriting_case_point',
+  commitment_plan: 'mon.pacing_plan',
 };
 
 const payloadShape = z.object({
@@ -73,6 +85,8 @@ const payloadShape = z.object({
   title: z.string(),
   values: bookValues,
   cells: z.record(z.string(), z.string()),
+  /** The words of a paper its values were read from (D24). A row staged before has none. */
+  words: z.record(z.string(), z.string()).optional(),
   links: z.array(bookLink),
   effect: bookEffect,
   needsApprover: z.boolean(),
@@ -130,6 +144,49 @@ export function cameFrom(
 }
 
 /**
+ * Where the values of a row stand in its file, each by its field (decision 0041, D24): the page of
+ * a paper with the words on it, or a cell. A value under its column in the row's own line is left
+ * out: the columns of the sheet say where it is, and a book has thousands of rows. The words are
+ * the row's own, so whoever may read the row may read them, whatever the rest of the file holds.
+ */
+export function cellsIn(
+  sheets: readonly BookSheet[],
+): (row: Pick<StagedPayload, 'sheet' | 'row' | 'cells' | 'words'>) => Pick<BookRow, 'cells'> {
+  const columns = new Map(
+    sheets.map((sheet) => {
+      const byField = new Map<string, BookSheet['columns']>();
+      for (const column of sheet.columns)
+        if (column.field !== null)
+          byField.set(column.field, [...(byField.get(column.field) ?? []), column]);
+      return [sheet.name, byField];
+    }),
+  );
+  return ({ sheet, row, cells, words = {} }) => {
+    const own: NonNullable<BookRow['cells']> = {};
+    for (const [field, place] of Object.entries(cells)) {
+      const over = columns.get(sheet)?.get(field) ?? [];
+      if (place === `${over[0]?.letter ?? ''}${row}`) continue;
+      const page = pageOfPlace(place);
+      // Two figures of a paper can be added up to one value; a cell stands under one heading.
+      const from =
+        page === null
+          ? over.filter(
+              ({ letter }) => place.startsWith(letter) && /^\d+$/.test(place.slice(letter.length)),
+            )
+          : over;
+      const quoted = page === null ? [] : over.flatMap(({ samples }) => samples.slice(0, 1));
+      own[field] = {
+        column: from.length === 0 ? null : from.map(({ heading }) => heading).join(' and '),
+        page,
+        cell: page === null ? place : null,
+        words: words[field] ?? (quoted.length === 0 ? null : quoted.join('; ')),
+      };
+    }
+    return Object.keys(own).length === 0 ? {} : { cells: own };
+  };
+}
+
+/**
  * The row of a file a figure came from, as the lineage column of its table keeps it
  * (source_locator): one row of a ledger may hold several flows.
  */
@@ -159,16 +216,25 @@ const targetOf = ({ kind, subject }: PlannedRow): string =>
 const recordAbout = ({ kind, figure, subject }: PlannedRow): Text =>
   FIGURE_KINDS.has(kind) ? figure : subject?.onRecord === true ? subject.id : null;
 
-/** The records whose walls are a row's, as its policy reads them (pb.intake_row_visible). */
+/** The records whose walls are a row's, as its policy reads them (migrations 0055 and 0068). */
 export const aboutOf = (records: Iterable<readonly [string, Walled]>): StagedPayload['about'] =>
   [...records].map(([id, entity]) => ({ entity, id }));
 
-/** The staged rows as stg.intake_row keeps them, each with the id it is given here. */
+/** A row as stg.intake_row keeps it, with the id it is given before it is written. */
+type RowToStage = typeof schema.intakeRow.$inferInsert & {
+  id: string;
+  targetId: Text;
+  payload: StagedPayload;
+  diff: { changes: BookChange[] };
+  validation: BookFinding[];
+  status: StagingState;
+};
+
 export function stagedRows(
   fileId: string,
   rows: readonly PlannedRow[],
   names: readonly BookNameChoice[],
-): (typeof schema.intakeRow.$inferInsert & { id: string })[] {
+): RowToStage[] {
   const said = choicesByName(names);
   return rows.map((row) => {
     const payload: StagedPayload = {
@@ -180,6 +246,7 @@ export function stagedRows(
       title: row.title,
       values: row.values,
       cells: { ...row.cells },
+      ...(Object.keys(row.words).length === 0 ? {} : { words: { ...row.words } }),
       links: row.links,
       effect: row.effect,
       needsApprover: row.needsApprover,
@@ -211,7 +278,7 @@ export function stagedRows(
   });
 }
 
-const parseRow = (r: {
+const parseRow = (row: {
   id: string;
   no: number;
   status: StagingState;
@@ -220,37 +287,72 @@ const parseRow = (r: {
   diff: unknown;
   validation: unknown;
 }): StagedBookRow => ({
-  id: r.id,
-  no: r.no,
-  status: r.status,
-  targetId: r.targetId,
-  payload: payloadShape.parse(r.payload),
-  changes: diffShape.parse(r.diff).changes,
-  findings: z.array(bookFinding).parse(r.validation),
+  id: row.id,
+  no: row.no,
+  status: row.status,
+  targetId: row.targetId,
+  payload: payloadShape.parse(row.payload),
+  changes: diffShape.parse(row.diff).changes,
+  findings: z.array(bookFinding).parse(row.validation),
 });
 
-/** The rows of a file under whichever identity is in force: its policy leaves out what may not be read. */
-export async function loadStagedRows(tx: Tx, fileId: string): Promise<StagedBookRow[]> {
-  const r = schema.intakeRow;
-  const rows = await tx
-    .select({
-      id: r.id,
-      no: r.rowNo,
-      status: r.status,
-      targetId: r.targetId,
-      payload: r.payload,
-      diff: r.diff,
-      validation: r.validation,
-    })
-    .from(r)
-    .where(eq(r.intakeFileId, fileId))
-    .orderBy(asc(r.rowNo));
-  return rows.map(parseRow);
+/** A row as it reads once it is staged. */
+export const asStaged = (row: RowToStage): StagedBookRow => ({
+  id: row.id,
+  no: row.rowNo,
+  status: row.status,
+  targetId: row.targetId,
+  payload: row.payload,
+  changes: row.diff.changes,
+  findings: row.validation,
+});
+
+const r = schema.intakeRow;
+/** What a decision changes of a staged row, beside what only its policy reads. */
+const DECIDED = { id: r.id, no: r.rowNo, status: r.status, targetId: r.targetId };
+
+const inFull = async (tx: Tx, which: SQL): Promise<StagedBookRow[]> =>
+  (
+    await tx
+      .select({ ...DECIDED, payload: r.payload, diff: r.diff, validation: r.validation })
+      .from(r)
+      .where(which)
+      .orderBy(asc(r.rowNo))
+  ).map(parseRow);
+
+/**
+ * The rows of a file under whichever identity is in force: its policy leaves out what may not be
+ * read. What a row says is long, and a command that has read or written it already says so
+ * (`known`): of such a row only what a decision changes is read again.
+ */
+export async function loadStagedRows(
+  tx: Tx,
+  fileId: string,
+  known: readonly StagedBookRow[] = [],
+): Promise<StagedBookRow[]> {
+  const ofFile = eq(r.intakeFileId, fileId);
+  if (known.length === 0) return inFull(tx, ofFile);
+  const said = new Map(known.map((row) => [row.id, row]));
+  const now = await tx.select(DECIDED).from(r).where(ofFile).orderBy(asc(r.rowNo));
+  for (const ids of inChunks(now.flatMap(({ id }) => (said.has(id) ? [] : [id]))))
+    for (const row of await inFull(tx, inArray(r.id, ids))) said.set(row.id, row);
+  return now.flatMap((row) => {
+    const full = said.get(row.id);
+    return full === undefined ? [] : [{ ...full, ...row }];
+  });
 }
 
-/** Every row of the file, the ones the caller may not read included: for the plan alone, never answered. */
-export const loadEveryRow = (tx: Tx, fileId: string): Promise<StagedBookRow[]> =>
-  asSystemActor(tx, (stx) => loadStagedRows(stx, fileId));
+/**
+ * Every row of the file, the ones the caller may not read included: for the plan alone, never
+ * answered. Where the caller reads as many as there are, theirs are all of them.
+ */
+export async function loadEveryRow(
+  tx: Tx,
+  { header, rows }: Pick<LoadedBookFile, 'header' | 'rows'>,
+): Promise<readonly StagedBookRow[]> {
+  if (rows.length === header.total) return rows;
+  return asSystemActor(tx, (stx) => loadStagedRows(stx, header.file.id));
+}
 
 /* ---- The file as it is answered ---- */
 
@@ -258,6 +360,10 @@ const readingShape = z.object({
   fileHash: z.string().optional(),
   sheets: z.array(bookSheet),
   findings: z.array(bookFinding),
+  /** What its totals should be; the people by their ids. */
+  expected: z.array(bookTotalKept).optional(),
+  /** What the book said before its rows were added, and after. */
+  figures: keptFigures.optional(),
 });
 export type StoredReading = z.infer<typeof readingShape>;
 
@@ -266,8 +372,13 @@ export interface LoadedBookFile {
   source: BookSource;
   /** SHA-256 of the file as it was sent; null for a form. */
   fileHash: Text;
-  /** The rows the caller may read. */
+  /** The rows the caller may read, and how many of the file they may not. */
   rows: StagedBookRow[];
+  hidden: number;
+  /** What its totals should be, as stored; answered to a reader of every row alone. */
+  totals: BookTotalKept[];
+  /** What the book said before its rows were added and after, position by position; null until any is. */
+  figures: KeptFigures | null;
   book: BookFile;
 }
 
@@ -291,7 +402,12 @@ export const rowsNotShown = (hidden: number): BookFinding[] =>
         },
       ];
 
-export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFile | null> {
+/** `known`: rows of it that this transaction has read or written in full (loadStagedRows). */
+export async function loadBookFile(
+  tx: Tx,
+  fileId: string,
+  known: readonly StagedBookRow[] = [],
+): Promise<LoadedBookFile | null> {
   const header = await loadHeader(tx, fileId, BOOK_SOURCES);
   if (header === null) return null;
   const stored = (
@@ -300,7 +416,7 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       .from(schema.intakeFile)
       .where(eq(schema.intakeFile.id, fileId))
   )[0];
-  const rows = await loadStagedRows(tx, fileId);
+  const rows = await loadStagedRows(tx, fileId, known);
   const hidden = header.total - rows.length;
   const kept = readingShape.parse(stored?.reading ?? { sheets: [], findings: [] });
   // A wall may have gone up after the file was read: its cells are then not for this reader, nor is
@@ -312,12 +428,20 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       : kept;
   const source: BookSource = header.file.source === 'entry' ? 'entry' : 'book';
   const fileHash = kept.fileHash ?? null;
-  const documentId = await documentKeeping(tx, fileHash);
+  const documentId =
+    fileHash === null ? undefined : (await documentsKeeping(tx, [fileHash])).get(fileHash);
+  const cellsOf = cellsIn(reading.sheets);
+  const totals = kept.expected ?? [];
+  const expected = hidden > 0 ? [] : await withNames(tx, totals);
+  const figures = kept.figures ?? null;
   return {
     header,
     source,
     fileHash,
     rows,
+    hidden,
+    totals,
+    figures,
     book: {
       id: header.file.id,
       source,
@@ -333,6 +457,7 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
         recordId: targetId,
         title: payload.title,
         values: payload.values,
+        ...cellsOf(payload),
         links: payload.links,
         effect: payload.effect,
         changes,
@@ -343,22 +468,35 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       counts: countEffects(rows.map((r) => r.payload.effect)),
       findings: [...reading.findings, ...rowsNotShown(hidden)],
       duplicate: false,
-      ...(documentId === null ? {} : { documentId }),
+      ...(documentId === undefined ? {} : { documentId }),
+      ...(expected.length === 0 ? {} : { expected }),
+      ...(figures === null ? {} : { figures: await figuresShown(tx, figures) }),
     },
   };
 }
 
-/** The document that keeps a file, for a reader who may open it: the same content is the same document. */
-async function documentKeeping(tx: Tx, fileHash: Text): Promise<Text> {
-  if (fileHash === null) return null;
+/**
+ * The document that keeps each file, by the hash of its content, for a reader who may open it: the
+ * same content is the same document. One a deal keeps for itself comes after the book's own
+ * (decision 0041, D24).
+ */
+export async function documentsKeeping(
+  tx: Tx,
+  fileHashes: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  if (fileHashes.length === 0) return new Map();
   const d = schema.document;
-  const [found] = await tx
-    .select({ id: d.id })
+  const found = await tx
+    .selectDistinctOn([d.contentHash], { hash: d.contentHash, id: d.id })
     .from(d)
-    .where(and(eq(d.contentHash, fileHash), ne(d.reviewStatus, 'Duplicate')))
-    .orderBy(asc(d.indexedAt), asc(d.id))
-    .limit(1);
-  return found?.id ?? null;
+    .where(and(inArray(d.contentHash, [...fileHashes]), ne(d.reviewStatus, 'Duplicate')))
+    .orderBy(
+      asc(d.contentHash),
+      asc(sql`${d.opportunityId} is not null`),
+      asc(d.indexedAt),
+      asc(d.id),
+    );
+  return new Map(found.map(({ hash, id }) => [hash, id]));
 }
 
 /** A finding of the book as the list of every intake keeps one: a note has no place there. */
@@ -386,7 +524,13 @@ const withoutCells = <T extends StoredReading>(reading: T): T => ({
     ...sheet,
     columns: sheet.columns.map((column) => ({ ...column, samples: [] })),
     fixed: [],
-    skipped: sheet.skipped.map((row) => ({ ...row, text: '' })),
+    skipped: sheet.skipped.map(({ row, reason, says }) => ({
+      row,
+      reason,
+      text: '',
+      // That a record is left out can be counted; what it holds is not kept.
+      ...(says === undefined ? {} : { says: says.map(() => ({})) }),
+    })),
     totals: [],
     findings: sheet.findings.filter((f) => f.cell === null),
   })),

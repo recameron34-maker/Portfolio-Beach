@@ -31,6 +31,7 @@ import {
 } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { previewMode, privateMode } from '../../app/env.js';
+import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
 
 /*
  * Pure helpers of the documents pages (docs/04 M3, docs/18 section 6, decision 0012): words,
@@ -128,18 +129,35 @@ export function docTypeOptions(taxonomy: Taxonomy | undefined): DocTypeOption[] 
 }
 
 export interface Subject {
-  /** The company, else the sponsor fund, else the missing placeholder. */
+  /** The deal, the company or the sponsor fund, else the missing placeholder. */
   text: string;
-  link: { to: '/portfolio/$id' | '/sponsors/$id'; params: { id: string } } | null;
+  link: {
+    to: '/pipeline/$id' | '/portfolio/$id' | '/sponsors/$id';
+    params: { id: string };
+  } | null;
 }
 
 /**
- * What a document is about: the position it is linked to (a link to the deal workspace), else
- * the sponsor fund (a link to the sponsor, who lists the fund), else nothing yet.
+ * What a document is about: the deal it is kept with, the position it is linked to (a link to the
+ * deal workspace) or the sponsor fund (a link to the sponsor, who lists the fund), else nothing yet.
  */
 export function subjectOf(
-  doc: Pick<DocumentSummary, 'investmentId' | 'companyName' | 'sponsorId' | 'sponsorFundName'>,
+  doc: Pick<
+    DocumentSummary,
+    | 'opportunityId'
+    | 'opportunityName'
+    | 'investmentId'
+    | 'companyName'
+    | 'sponsorId'
+    | 'sponsorFundName'
+  >,
 ): Subject {
+  if (doc.opportunityId !== null && doc.opportunityName !== null) {
+    return {
+      text: doc.opportunityName,
+      link: { to: '/pipeline/$id', params: { id: doc.opportunityId } },
+    };
+  }
   if (doc.investmentId !== null && doc.companyName !== null) {
     return {
       text: doc.companyName,
@@ -182,6 +200,9 @@ const FILE_KINDS: Record<DocumentFileEnding, string> = {
 
 type FileFacts = Pick<DocumentSummary, 'fileName' | 'pageCount'>;
 
+/** The files a person may add as a document, and how large each may be, said before one is sent. */
+export const FILES_TAKEN = `A PDF, an Excel, Word or PowerPoint file, or a CSV file, up to ${sizeWords(LARGEST_FILE_BYTES)}.`;
+
 /** The browser's own reader shows it. */
 export const isPdf = (doc: Pick<DocumentSummary, 'fileName'>): boolean =>
   documentFileEnding(doc.fileName) === 'pdf';
@@ -193,6 +214,10 @@ export function noTextLine(doc: FileFacts): string | null {
   return `This is ${ending === null ? 'not a PDF' : FILE_KINDS[ending]}, and only the text of a PDF is shown here. Download it to read it.`;
 }
 
+/** How many documents a list shows: said as their number only when no more of them exist. */
+export const countLine = (shown: number, more: boolean): string =>
+  `${more ? 'The first ' : ''}${plural(shown, 'document')}`;
+
 /** What came of a file a person added. Nothing here names what they may not open (SEC-5.3). */
 export function addedLine({ document, alreadyHere }: DocumentAddResult): string {
   if (document === null) return 'This file is kept already, among documents you cannot open.';
@@ -200,19 +225,20 @@ export function addedLine({ document, alreadyHere }: DocumentAddResult): string 
     return `This file was here already, as ${document.title}, and stays filed as it was.`;
   const added = `${document.title} is added to the documents.`;
   return document.reviewStatus === 'NeedsReview'
-    ? `${added} What kind of document it is could not be told: say so on its page.`
+    ? `${added} Say on its page what kind of document it is.`
     : added;
 }
 
 /** Why a person is asked what a document is. */
 export function whyAskedLine(doc: FileFacts): string {
-  if (doc.pageCount !== null)
-    return privateMode
-      ? 'Its text does not say for certain what it is.'
-      : 'The classifier was not sure.';
-  return isPdf(doc)
-    ? 'This PDF could not be read, so nothing has said what it is.'
-    : 'Only a PDF is read, so nothing has said what this file is.';
+  if (doc.pageCount === null && isPdf(doc))
+    return 'This PDF could not be read, so nothing has said what it is.';
+  // No model reads a document in the private portal: what it is, a person says.
+  if (privateMode) return 'Nobody has said yet what it is.';
+  // Of a file without pages its name was looked at, and the words a Word file or a deck opens with.
+  return doc.pageCount === null
+    ? 'Nothing in this file has said for certain what it is.'
+    : 'The classifier was not sure.';
 }
 
 /** "97%" from a classifier's or an extractor's decimal confidence; the missing placeholder when there is none. */
@@ -223,6 +249,12 @@ export function confidenceText(value: string | null): string {
 /** "Jul 1, 2025" from an API timestamp: the date part only. */
 export function dayOf(iso: string | null): string {
   return iso === null ? MISSING : formatDate(iso.slice(0, 10));
+}
+
+/** What the address of a document may say: the page it is opened for. Anything else is dropped. */
+export function parseDocumentSearch(search: Record<string, unknown>): { page?: number } {
+  const page = typeof search.page === 'string' ? Number(search.page) : search.page;
+  return typeof page === 'number' && Number.isInteger(page) && page >= 1 ? { page } : {};
 }
 
 /** "quarterly report, period end": the keywords the classifier matched, or the placeholder. */
@@ -344,6 +376,7 @@ export function classifyOffered(
 
 export interface ClassifyForm {
   docType: string;
+  opportunityId: string;
   investmentId: string;
   sponsorFundId: string;
   periodEnd: string;
@@ -365,6 +398,7 @@ export function classifyBody(form: ClassifyForm): DocumentCommandBody {
   return {
     command: 'classify',
     docType: form.docType,
+    ...(form.opportunityId === '' ? {} : { opportunityId: form.opportunityId }),
     ...(form.investmentId === '' ? {} : { investmentId: form.investmentId }),
     ...(form.sponsorFundId === '' ? {} : { sponsorFundId: form.sponsorFundId }),
     ...(period === '' ? {} : { periodEnd: period }),

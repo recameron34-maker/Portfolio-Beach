@@ -31,7 +31,8 @@ import type { OpportunitySearch } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { StepStatus } from '../../components/StepStrip.js';
 import type { Tone } from '../../components/ui.js';
-import { formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { humanizeState } from '../../lib/states.js';
 import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
 import { isFairValue } from '../valuations/board.js';
 import { withoutReferences } from '../../lib/references.js';
@@ -71,6 +72,20 @@ export function agingTone(stage: DealStage, daysInStage: number): Tone {
 
 export function daysInStageLabel(daysInStage: number): string {
   return `${plural(daysInStage, 'day')} in stage`;
+}
+
+/** "40 days", and "40+ days" for a deal brought in at its stage: it had been there for a time nobody gave. */
+export function daysWords(row: Pick<OpportunityRow, 'daysInStage' | 'broughtIn'>): string {
+  return row.broughtIn ? `${row.daysInStage}+ days` : plural(row.daysInStage, 'day');
+}
+
+/** Why its days may be more than those counted; null for a deal that came to its stage here. */
+export function broughtInHint(
+  row: Pick<OpportunityRow, 'stage' | 'stageEnteredOn' | 'broughtIn'>,
+): string | null {
+  return row.broughtIn
+    ? `Already at ${humanizeState(row.stage)} when it was recorded here on ${formatDate(row.stageEnteredOn)}`
+    : null;
 }
 
 /** Why a card reads as aging, for its title; null while it sits within the guide. */
@@ -641,13 +656,13 @@ export function isIsoDate(text: string): boolean {
 export function termsOf(
   taxonomy: Taxonomy | undefined,
   domain: string,
-): { code: string; label: string }[] {
+): { code: string; label: string; plainWords?: string | undefined }[] {
   const found = taxonomy?.domains.find((d) => d.domain === domain);
   if (found === undefined) return [];
   return found.terms
     .filter((t) => t.active)
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map((t) => ({ code: t.code, label: t.label }));
+    .map(({ code, label, plainWords }) => ({ code, label, plainWords }));
 }
 
 /** Roles a route admits, read from the contract's route table so the list lives in one place. */

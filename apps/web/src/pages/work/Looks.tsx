@@ -32,6 +32,7 @@ import {
   useStatisticCommand,
 } from '../reporting/statistics-api.js';
 import { statisticFacts, statisticValue } from '../reporting/statistics.js';
+import { useNextStepCommand } from '../notes/api.js';
 import {
   describeValuationError,
   useRefreshIfVersionTaken,
@@ -40,6 +41,7 @@ import {
 import { aboveVarianceFlag, VARIANCE_TITLE, versionLabel } from '../valuations/board.js';
 import { startedFromSentence, suggestionOnDraft } from '../valuations/suggestions.js';
 import { describeTaskError, useTaskCommand } from './api.js';
+import { mayWriteTasks } from './list.js';
 import type { LookKind } from './list.js';
 import { TaskForm } from './TaskForm.js';
 import { titleOf } from './words.js';
@@ -298,9 +300,10 @@ function StatisticLook({ line, log, onDone }: LookProps): ReactNode {
 
 /**
  * A task, or a client's question: done, with what came of it for whoever asks later, or changed.
- * Whoever may write tasks may finish one that was given to somebody else.
+ * Whoever may write tasks may finish one that was given to somebody else, and change it; whoever
+ * may not finishes their own.
  */
-function TaskLook({ line, log, onDone }: LookProps): ReactNode {
+function TaskLook({ line, roles, log, onDone }: LookProps): ReactNode {
   const command = useTaskCommand();
   const [note, setNote] = useState('');
   const [changing, setChanging] = useState(false);
@@ -364,11 +367,42 @@ function TaskLook({ line, log, onDone }: LookProps): ReactNode {
         >
           Mark as done
         </Button>
-        <Button size="small" appearance="subtle" onClick={() => setChanging(true)}>
-          Change
-        </Button>
+        {mayWriteTasks(roles) ? (
+          <Button size="small" appearance="subtle" onClick={() => setChanging(true)}>
+            Change
+          </Button>
+        ) : null}
       </span>
     </form>
+  );
+}
+
+/** What a call, a meeting or a note asked for next: done, or dropped where the note is. */
+function StepLook({ line, log, onDone }: LookProps): ReactNode {
+  const command = useNextStepCommand();
+  const subject = titleOf(line);
+  return (
+    <span className="pb-command-buttons">
+      <Button
+        size="small"
+        appearance="primary"
+        disabledFocusable={command.isPending}
+        onClick={() =>
+          command.mutate(
+            { id: line.id, command: 'complete' },
+            {
+              onSuccess: () => {
+                log.record('good', `"${subject}" is done ${resultSuffix()}`);
+                onDone();
+              },
+              onError: (error) => log.record('bad', `Mark as done: ${describeActionError(error)}`),
+            },
+          )
+        }
+      >
+        Mark as done
+      </Button>
+    </span>
   );
 }
 
@@ -383,6 +417,7 @@ const LOOKS: Readonly<Record<LookKind, (props: LookProps) => ReactNode>> = {
   wording: WordingLook,
   statistic: StatisticLook,
   task: TaskLook,
+  step: StepLook,
 };
 
 /** What a step is taken from, by what it is about (lookOf in list.ts). */

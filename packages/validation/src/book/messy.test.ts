@@ -498,8 +498,8 @@ const FILES: readonly Kept[] = [
         not row 7: It is a heading over the rows under it, and says how far they are, not what they are of.
         note F3: Column F, "Type", is read as the deal type. Check that this is right.
         note G3: Column G, "EV ($m)", is not read: it is the size of the whole deal, not our part of it.
-        note J3: Column J, "Exp. close", is not read: a deal’s stage is set in the pipeline, step by step.
-        note K3: Column K, "Status / next step", is not read: a deal’s stage is set in the pipeline, step by step.
+        note J3: Column J, "Exp. close", is not read: the pipeline keeps the stage a deal is at, not what may come next.
+        note K3: Column K, "Status / next step", is not read: the pipeline keeps the stage a deal is at, not what may come next.
         note: Column E: "US" is read as North America.
         note: Column F: "Co-invest" is read as Co-investment (equity). 1 more cell is like it.
         note: Column D: "Industrial tech" is read as Industrials.

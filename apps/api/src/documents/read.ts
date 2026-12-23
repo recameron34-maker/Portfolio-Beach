@@ -4,6 +4,7 @@ import { PdfError, readPdf } from '@pb/pdf';
 import type { PdfDocument } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
 import type { DocumentDefinitions } from '@pb/contracts';
+import { legible } from '../book/values.js';
 import { ProblemError } from '../common/problem.js';
 
 /*
@@ -102,13 +103,16 @@ export function stripExtension(fileName: string): string {
   return dot > 0 ? fileName.slice(0, dot) : fileName;
 }
 
+/* Some programs write a letter they cannot name as the one character no text of the database takes,
+   and the whole paper would be refused for it; the usual mark stands in its place. */
+
 /** The document's title: the Info dictionary's, else the file name without its extension. */
 export function titleOf(doc: Pick<PdfDocument, 'info'>, fileName: string): string {
-  const title = doc.info.title?.trim() ?? '';
+  const title = legible(doc.info.title ?? '').trim();
   return title === '' ? stripExtension(fileName) : title;
 }
 
 /** The first TEXT_EXCERPT_CHARS characters of the page texts joined, for search only. */
 export function excerptOf(pageTexts: readonly string[]): string {
-  return pageTexts.join('\n').slice(0, TEXT_EXCERPT_CHARS);
+  return legible(pageTexts.join('\n').slice(0, TEXT_EXCERPT_CHARS));
 }

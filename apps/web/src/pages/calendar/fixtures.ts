@@ -5,7 +5,9 @@ import { POSITION, TODAY } from '../work/fixtures.js';
 export function calendarEntry({
   facts,
   ...entry
-}: Partial<Omit<CalendarEntry, 'facts'>> & { facts?: Partial<CalendarEntry['facts']> } = {}): CalendarEntry {
+}: Partial<Omit<CalendarEntry, 'facts'>> & {
+  facts?: Partial<CalendarEntry['facts']>;
+} = {}): CalendarEntry {
   const what = entry.what ?? 'notice_due';
   const id = entry.id === undefined ? '0197a000-0000-7000-8000-0000000000a1' : entry.id;
   return {
@@ -13,6 +15,12 @@ export function calendarEntry({
     kind: 'notice',
     what,
     on: '2025-07-05',
+    until: null,
+    startsAt: null,
+    endsAt: null,
+    place: null,
+    people: [],
+    wholeTeam: false,
     id,
     about: POSITION,
     outside: 'Trial Cedar Holdings',

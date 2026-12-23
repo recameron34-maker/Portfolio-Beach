@@ -5,6 +5,7 @@ import type { ClosingChecklist, WorkKind, WorkListQuery, WorkPage } from '@pb/co
 import type { Tx } from '@pb/db';
 import { readersDay, workList, workShown } from '@pb/workflows';
 import type { Desk } from '../composition.js';
+import { zoneOf } from '../common/dates.js';
 import { ADAPTERS, CLOSING_CHECKLIST, DEFINITIONS, DESK } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { loadRecordRefs, recordKeyText, requireRecord } from './records.js';
@@ -40,6 +41,7 @@ export class WorkService {
     const at: WorkRead = {
       reader: { id: principal.userId, name: principal.displayName },
       today,
+      zone: zoneOf(this.adapters.clock),
       position: asked.investmentId ?? null,
       definitions: this.definitions,
       days: workDaysOf(this.definitions),
@@ -60,7 +62,7 @@ export class WorkService {
         for (const item of await read(tx, at)) if (item !== null) found.push(item);
       }
       const list = workList(
-        await named(tx, found),
+        await named(tx, at.zone, found),
         { is: [principal.userId], roles: principal.roles },
         today,
       );
@@ -76,9 +78,10 @@ export class WorkService {
 }
 
 /** The lines with their records named; one about a record the caller does not read is left out. */
-async function named(tx: Tx, found: readonly FoundWork[]): Promise<FoundWork[]> {
+async function named(tx: Tx, zone: string, found: readonly FoundWork[]): Promise<FoundWork[]> {
   const names = await loadRecordRefs(
     tx,
+    zone,
     found.flatMap(({ about }) => (about === null ? [] : [about])),
   );
   return found.flatMap((item) => {

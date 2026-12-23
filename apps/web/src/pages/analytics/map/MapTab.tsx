@@ -22,6 +22,7 @@ import {
   Toolbar,
 } from '../../../components/ui.js';
 import { formatDate, formatMoic, formatMoneyM, labelOf, plural } from '../../../lib/format.js';
+import { headOfficeText, whyUnplaced } from '../../../lib/head-office.js';
 import { useNarrowScreen } from '../../../lib/media.js';
 import { openReasons } from '../../../lib/value-words.js';
 import { AddFilesLine } from '../../book/AddFilesLine.js';
@@ -345,13 +346,13 @@ export function MapTab(): ReactNode {
         <CountTile
           label="Positions on the map"
           count={placed}
-          hint="Co-investments and single-asset CVs with a head office recorded"
+          hint="Co-investments and single-asset CVs whose head office is known"
           partial={partial}
         />
         <CountTile label="Cities" count={sites.length} hint="Head offices" partial={partial} />
         <CountTile label="Countries" count={countries} hint="Where they sit" partial={partial} />
         <CountTile
-          label="No head office recorded"
+          label="Not on the map"
           count={unplaced.length}
           hint="Listed under the table"
           tone={unplaced.length > 0 ? 'watch' : undefined}
@@ -446,7 +447,7 @@ export function MapTab(): ReactNode {
               detail={
                 shown.length === 0
                   ? 'No co-investment or single-asset CV matches these filters.'
-                  : 'None of the positions shown has a head office recorded.'
+                  : 'None of the positions shown has a head office the map can place.'
               }
               testId="map-empty"
             />
@@ -471,7 +472,7 @@ export function MapTab(): ReactNode {
               </thead>
               <tbody>
                 {shown
-                  .filter((p) => p.hq !== null)
+                  .filter((p) => siteOf.has(p.id))
                   .map((p) => {
                     const site = siteOf.get(p.id);
                     const why = openReasons(p);
@@ -522,18 +523,17 @@ export function MapTab(): ReactNode {
 
       {unplaced.length > 0 ? (
         <Card testId="map-unplaced">
-          <SectionHeader aside={plural(unplaced.length, 'position')}>
-            No head office recorded
-          </SectionHeader>
+          <SectionHeader aside={plural(unplaced.length, 'position')}>Not on the map</SectionHeader>
           <p className="pb-meta">
-            These positions are not on the map: their company has no head office on record, and a
-            place is never guessed.
+            The map shows a company where its head office is recorded, and a place is never guessed.
+            Give its city and country in the company&apos;s record to put it there.
           </p>
-          <TableWrap label="Positions with no head office recorded">
-            <table className="pb-table" aria-label="Positions with no head office recorded">
+          <TableWrap label="Positions not on the map">
+            <table className="pb-table" aria-label="Positions not on the map">
               <thead>
                 <tr>
                   <th>Company</th>
+                  <th>Head office</th>
                   <th>Sponsor</th>
                   <th>Vehicle</th>
                   <th>Deal type</th>
@@ -548,6 +548,12 @@ export function MapTab(): ReactNode {
                         {p.companyName}
                       </Link>
                       <span className="pb-cell-sub">{p.investmentNumber}</span>
+                    </td>
+                    <td className="pb-col-text">
+                      {headOfficeText(p.hq)}
+                      {whyUnplaced(p.hq) === null ? null : (
+                        <span className="pb-cell-sub">{whyUnplaced(p.hq)}</span>
+                      )}
                     </td>
                     <td className="pb-col-text">{p.sponsorName}</td>
                     <td className="pb-col-text">{p.vehicleName}</td>

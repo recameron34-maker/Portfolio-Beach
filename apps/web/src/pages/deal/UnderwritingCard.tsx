@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MutableRefObject, ReactNode, RefObject } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
@@ -10,6 +10,7 @@ import type {
   UnderwritingRead,
 } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
+import { privateMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
 import { LineChart } from '../../components/charts/index.js';
@@ -41,8 +42,6 @@ import {
   moneyLabel,
 } from '../../lib/format.js';
 import { balanceTiles } from '../../lib/tiles.js';
-import { documentHref } from './data.js';
-import { HubLink } from './parts.js';
 import {
   byLine,
   CARD_TITLE,
@@ -60,10 +59,10 @@ import {
   NO_STANDING_CASE,
   OWN_FIGURES,
   PLAN_STATUS_LABEL,
+  ownNote,
   planChart,
   planStatusTone,
   progressNotes,
-  sourcePlace,
   STALE_CASE,
   STRAIGHT_LINE_NOTE,
   VERSION_GONE,
@@ -74,11 +73,17 @@ import {
 } from './underwriting.js';
 import type { PlanMetric, PlanProgress, PlanTile } from './underwriting.js';
 import { isStaleCase, underwritingQuery, useUnderwritingCommand } from './underwriting-api.js';
-import { draftOf, emptyDraft, planFieldLabel } from './underwriting-form.js';
+import { draftOf, emptyDraft, planFieldLabel, planGapNote } from './underwriting-form.js';
+import { PlanTable, SourceValue } from './CaseParts.js';
 import { UnderwritingForm } from './UnderwritingForm.js';
 import './deal.css';
 
 const METRICS: readonly PlanMetric[] = underwritingMetric.options;
+
+/** The owner of a private portal is the second person too, from another seat (decision 0041, D5). */
+const ConfirmOwn = privateMode
+  ? lazy(async () => ({ default: (await import('../../private/PrivateBar.js')).ConfirmOwn }))
+  : null;
 
 /**
  * The figures against plan, EBITDA first: the three company figures, our IRR and our MOIC. A loan
@@ -235,57 +240,6 @@ function Drivers({ progress }: { progress: PlanProgress }): ReactNode {
   );
 }
 
-/** Where the figures of a case come from: the document with the place in it, or the note on where the model is held. */
-function SourceValue({ source }: { source: UnderwritingCaseVersion['source'] }): ReactNode {
-  const place = sourcePlace(source);
-  if (source.document !== null) {
-    return (
-      <>
-        <HubLink href={documentHref(source.document.id)} testId="underwriting-source">
-          {source.document.name}
-        </HubLink>
-        {place === null ? null : `, ${place}`}
-      </>
-    );
-  }
-  return source.note ?? MISSING;
-}
-
-/** The plan of an equity case as it was recorded, date by date. */
-function PlanTable({
-  version,
-  label,
-}: {
-  version: UnderwritingCaseVersion;
-  label: string;
-}): ReactNode {
-  if (version.points.length === 0) return null;
-  return (
-    <TableWrap label={label}>
-      <table className="pb-table" aria-label={label}>
-        <thead>
-          <tr>
-            <th>Twelve months ending</th>
-            <th className="num">Revenue</th>
-            <th className="num">EBITDA</th>
-            <th className="num">Net debt</th>
-          </tr>
-        </thead>
-        <tbody>
-          {version.points.map((p) => (
-            <tr key={p.periodEnd}>
-              <td className="pb-nowrap">{formatDate(p.periodEnd)}</td>
-              <NumCell>{formatMoneyM(p.revenueLtm)}</NumCell>
-              <NumCell>{formatMoneyM(p.ebitdaLtm)}</NumCell>
-              <NumCell>{formatMoneyM(p.netDebt)}</NumCell>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableWrap>
-  );
-}
-
 /** One version of the case: its terms, who entered and confirmed it, its source and its plan. */
 export function CaseBlock({
   version,
@@ -300,6 +254,12 @@ export function CaseBlock({
   children?: ReactNode;
 }): ReactNode {
   const loan = version.form === 'credit';
+  const note = ownNote(version);
+  // Of a confirmed case that stops before its exit, the value creation above says so itself.
+  const gap =
+    version.points.length === 0 || version.state === 'Draft'
+      ? planGapNote(version.form, version)
+      : null;
   const terms = (
     <KeyValueTable
       label={`${label}, terms`}
@@ -322,7 +282,7 @@ export function CaseBlock({
         { label: 'Entered by', value: byLine(version.enteredBy, version.enteredAt) },
         { label: 'Confirmed by', value: byLine(version.confirmedBy, version.confirmedAt) },
         { label: 'Source', value: <SourceValue source={version.source} /> },
-        ...(version.note === null ? [] : [{ label: 'Note', value: version.note }]),
+        ...(note === null ? [] : [{ label: 'Note', value: note }]),
         ...(version.revisionReason === null
           ? []
           : [{ label: 'Reason for the revision', value: version.revisionReason }]),
@@ -345,6 +305,7 @@ export function CaseBlock({
           <div>{terms}</div>
           <div>
             <PlanTable version={version} label={`${label}, plan`} />
+            {gap === null ? null : <p className="pb-meta pb-deal-note">{gap}</p>}
           </div>
         </div>
       )}
@@ -797,7 +758,13 @@ function CaseCard({
           ) : null}
           {actions.confirm === 'own_figures' ? (
             <p className="pb-meta pb-deal-note" data-testid="underwriting-own-figures">
-              {OWN_FIGURES}
+              {ConfirmOwn === null ? (
+                OWN_FIGURES
+              ) : (
+                <Suspense fallback={OWN_FIGURES}>
+                  <ConfirmOwn otherwise={OWN_FIGURES} />
+                </Suspense>
+              )}
             </p>
           ) : null}
         </CaseBlock>

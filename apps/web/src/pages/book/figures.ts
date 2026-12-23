@@ -1,0 +1,162 @@
+import { D } from '@pb/calc';
+import type { BookFigures, BookPool, BookPools } from '@pb/contracts';
+import { formatDate, formatMoic, formatMoneyM } from '../../lib/format.js';
+import { coverageNotes, openTotals } from '../../lib/value-words.js';
+import { amountText, count, wasWords } from './book.js';
+
+/*
+ * What a file did to the figures of the vehicles, in the words its page shows it in (decision
+ * 0041, D23). The figures are the API's, pooled as on Home and on the page of each vehicle, and
+ * written as they are there, so that a person can hold one page against the other.
+ */
+
+/** A figure after the file, why it is open when it is, and what stands under it. */
+export interface FigureCell {
+  label: string;
+  text: string;
+  why: string | undefined;
+  /** What it was before the file, where that is another; of the positions also how many are held. */
+  under: string[];
+}
+export interface FiguresLine {
+  /** Of a vehicle; null for a line under them. */
+  id: string | null;
+  name: string;
+  note: string | null;
+  /** Whether Home shows these figures. */
+  isHome: boolean;
+  cells: FigureCell[];
+}
+
+export interface FiguresView {
+  title: string;
+  lead: string;
+  vehicles: FiguresLine[];
+  totals: FiguresLine[];
+  /** How many vehicles are not listed; null when there is none. */
+  others: string | null;
+  /** The positions whose gaps are said in a line of their own. */
+  noted: BookPool;
+  /** The book holds no position, and held none. */
+  isEmpty: boolean;
+}
+
+type FigureKey = 'invested' | 'distributions' | 'nav' | 'grossMoic';
+const FIGURES: readonly {
+  key: FigureKey;
+  label: string;
+  show: (value: string | null) => string;
+  isMoney: boolean;
+}[] = [
+  { key: 'invested', label: 'Invested', show: formatMoneyM, isMoney: true },
+  { key: 'distributions', label: 'Distributed', show: formatMoneyM, isMoney: true },
+  { key: 'nav', label: 'NAV', show: formatMoneyM, isMoney: true },
+  { key: 'grossMoic', label: 'Gross MOIC', show: formatMoic, isMoney: false },
+];
+
+/** What a figure was, or how far it moved where the page writes both the same. */
+function wasOf(
+  before: string | null,
+  after: string | null,
+  { show, isMoney }: (typeof FIGURES)[number],
+): string[] {
+  if (before === after) return [];
+  if (before === null) return ['was not calculable'];
+  if (show(before) !== show(after)) return [wasWords(show(before))];
+  if (after === null || !isMoney) return [];
+  const moved = D(after).minus(before);
+  const way = moved.isNegative() ? 'down' : 'up';
+  return [`${way} ${amountText(moved.abs().toFixed(2), 'USD')}`];
+}
+
+function cellsOf({ before, after }: BookPools): FigureCell[] {
+  // Where nothing was held there is nothing to hold a figure against.
+  const isFirst = before.count === 0;
+  const why = openTotals({ ...after, irrFlag: null });
+  return [
+    {
+      label: 'Positions',
+      text: count(after.count),
+      why: undefined,
+      under: [
+        ...(after.held === after.count ? [] : [`${count(after.held)} active`]),
+        ...(isFirst || before.count === after.count ? [] : [wasWords(count(before.count))]),
+      ],
+    },
+    ...FIGURES.map((figure): FigureCell => ({
+      label: figure.label,
+      text: figure.show(after[figure.key]),
+      why: why[figure.key],
+      under: isFirst ? [] : wasOf(before[figure.key], after[figure.key], figure),
+    })),
+  ];
+}
+
+const HOME = "Home and each vehicle's page show the same until something else is added.";
+
+function leadOf(
+  { before, after, between, vehicles, all }: BookFigures,
+  { waits, partial }: FiguresSeen,
+): string {
+  const [was, is] = [formatDate(before.asOf), formatDate(after.asOf)];
+  const day = was === is ? `As of ${is}` : `As of ${was} before this file, and of ${is} after it`;
+  return [
+    `${day}${partial ? ', over the positions you see' : ''}.`,
+    ...(all.before.count === 0 && !partial ? ['The book held no position before.'] : []),
+    ...(vehicles.length > 0
+      ? []
+      : [partial ? 'None of their figures moved.' : 'No figure of a vehicle moved.']),
+    ...(waits ? ['The rows that still wait are not in it.'] : []),
+    ...(between
+      ? [
+          'Something else changed the book between its first rows and its last, and is in the difference too.',
+        ]
+      : []),
+    HOME,
+  ].join(' ');
+}
+
+export interface FiguresSeen {
+  /** Rows of the file are not in the book yet. */
+  waits: boolean;
+  /** The reader is not shown every row of the file. */
+  partial: boolean;
+}
+
+export function figuresView(
+  figures: BookFigures,
+  seen: FiguresSeen = { waits: false, partial: false },
+): FiguresView {
+  const { vehicles, unchanged, all, held } = figures;
+  const isFirst = all.before.count === 0;
+  // Once a position has ended, what Home shows is not all of it.
+  const hasEnded = [all.before, all.after].some((pool) => pool.held !== pool.count);
+  const line = (name: string, pools: BookPools, isHome: boolean): FiguresLine => ({
+    id: null,
+    name,
+    note: null,
+    isHome,
+    cells: cellsOf(pools),
+  });
+  const n = unchanged;
+  return {
+    title: isFirst ? 'The book with this file in it' : 'The book before and after this file',
+    lead: leadOf(figures, seen),
+    vehicles: vehicles.map(({ id, name, ...pools }) => ({
+      id,
+      name,
+      note: pools.before.count === 0 && !isFirst ? 'No position before' : null,
+      isHome: false,
+      cells: cellsOf(pools),
+    })),
+    totals: hasEnded
+      ? [line('All vehicles', all, false), line('Active positions', held, true)]
+      : [line('All vehicles', all, true)],
+    others:
+      n === 0 || vehicles.length === 0
+        ? null
+        : `${count(n)} other ${n === 1 ? 'vehicle stands' : 'vehicles stand'} as ${n === 1 ? 'it' : 'they'} did.`,
+    noted: coverageNotes(held.after, false).length > 0 ? held.after : all.after,
+    isEmpty: all.before.count === 0 && all.after.count === 0,
+  };
+}

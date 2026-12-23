@@ -7,8 +7,9 @@ import type { SyntheticDataset } from '@pb/db';
  * code path: at every calendar quarter end on or before the as-of date, each given investment held
  * on that date counts at its latest Locked mark (dated on or before the as-of date) reporting for
  * that quarter or an earlier one, with what was paid in and without what came back between that
- * mark and the quarter end; a quarter end at which one of them has no such mark is null. The
- * latest `quarters` points, oldest first.
+ * mark and the quarter end; a quarter end at which one of them has no such mark is null. One sold
+ * by then counts at a mark dated from its sale on, for what is still owed, and at nothing without
+ * one: every seeded sale was paid on its day. The latest `quarters` points, oldest first.
  */
 export function expectedNavSeries(
   dataset: SyntheticDataset,
@@ -30,12 +31,14 @@ export function expectedNavSeries(
   return ends.slice(-quarters).map((periodEnd) => {
     let total: Decimal | null = ZERO;
     for (const inv of investments) {
-      if (inv.entryDate > periodEnd || (inv.exitDate !== null && inv.exitDate <= periodEnd))
-        continue;
+      if (inv.entryDate > periodEnd) continue;
+      const soldOn = inv.exitDate !== null && inv.exitDate <= periodEnd ? inv.exitDate : null;
       const own = marks
         .filter((m) => m.investmentId === inv.id && m.reportsFor <= periodEnd)
+        .filter((m) => soldOn === null || m.periodEnd >= soldOn)
         .sort((a, b) => (a.periodEnd < b.periodEnd ? 1 : -1));
       if (own[0] === undefined) {
+        if (soldOn !== null) continue;
         total = null;
         break;
       }

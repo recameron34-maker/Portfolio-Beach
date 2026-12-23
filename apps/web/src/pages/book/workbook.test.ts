@@ -12,7 +12,12 @@ import type { BookCell, BookFileReading, BookGrid } from '@pb/validation';
 import { readWorkbook } from '@pb/xlsx';
 import type { StyledCell, WorkbookSheet } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
-import { SENT_SHEETS } from '../../../../../packages/validation/src/book/entry-workbook.sent.js';
+import {
+  lineNow,
+  READ_NEXT,
+  SAID_ANEW,
+  SENT_SHEETS,
+} from '../../../../../packages/validation/src/book/entry-workbook.sent.js';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import { bookTaxonomy } from '../../test/book-api.js';
 import { missingFixture } from '../../test/fixtures-missing.js';
@@ -35,10 +40,13 @@ const rowsOf = async (
 beforeEach(() => registerTaxonomyLabels(bookTaxonomy().domains.flatMap((domain) => domain.terms)));
 afterEach(clearTaxonomyLabels);
 
-/** The columns a ledger may have in the place of a type and an amount. */
-const BY_TYPE = ['contribution', 'distribution', 'recallable', 'fee', 'expense'];
+/** Fields with no column of their own: a ledger's, in the place of a type and an amount, and a deal's note. */
+const NO_COLUMN: Partial<Record<BookKind, readonly string[]>> = {
+  cash_flow: ['contribution', 'distribution', 'recallable', 'fee', 'expense'],
+  deal: ['note'],
+};
 
-describe('the blank workbook', () => {
+describe('the sheets of records', () => {
   it('has one sheet for each kind, in the order of the lists, under its plain name', async () => {
     expect((await read({})).map((sheet) => sheet.name)).toEqual(
       BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural),
@@ -50,8 +58,23 @@ describe('the blank workbook', () => {
     const kinds = new Set(BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural));
     const sent = SENT_SHEETS.filter(({ name }) => kinds.has(name));
     expect(sent).toHaveLength(BOOK_KIND_ORDER.length);
+    // No other line is another one than teams were given.
+    expect(
+      Object.keys(SAID_ANEW).every((name) =>
+        sent.some((sheet) => sheet.name === name && sheet.over.endsWith(READ_NEXT)),
+      ),
+    ).toBe(true);
+    // A row copied from one to the other stands under its own headings: a field added since is behind them.
+    const addedTo = (kind: BookKind | undefined): string[] =>
+      bookFieldsOf(kind ?? 'vehicle')
+        .filter((field) => field.added)
+        .map(({ label }) => label);
     expect((await read({})).map(({ name, rows }) => [name, ...rows])).toEqual(
-      sent.map(({ name, over, headings }) => [name, [over], headings]),
+      sent.map((sheet, at) => [
+        sheet.name,
+        [lineNow(sheet)],
+        [...sheet.headings, ...addedTo(BOOK_KIND_ORDER[at])],
+      ]),
     );
   });
 
@@ -67,10 +90,12 @@ describe('the blank workbook', () => {
     for (const [kind, [, headings = [], ...rest]] of await rowsOf({})) {
       const fields = bookFieldsOf(kind)
         .map(({ key }) => key)
-        .filter((key) => kind !== 'cash_flow' || !BY_TYPE.includes(key));
+        .filter((key) => NO_COLUMN[kind]?.includes(key) !== true);
       const stand = headings.map((heading) => fieldOf(kind, heading));
-      expect(stand.slice(0, fields.length)).toEqual(fields.map((key) => [key]));
-      // Behind them stands only what no field takes yet.
+      const first = stand.slice(0, fields.length);
+      expect(first.every((of) => of.length === 1)).toBe(true);
+      expect(first.flat().sort()).toEqual([...fields].sort());
+      // And nothing stands behind them: every heading of that workbook has its field.
       expect(stand.slice(fields.length).flat()).toEqual([]);
       expect(rest).toEqual([]);
     }
@@ -129,6 +154,33 @@ describe('the workbook of everything on record', () => {
     expect(cells.statedMultiple).toEqual({ t: 'number', v: '1.8', style: 'money' });
   });
 
+  it('writes shares, what one costs and a ratio so that each reads as what it is', () => {
+    const sheet = bookSheets({
+      security: [
+        record(
+          {
+            company: 'Trial Cedar Holdings',
+            securityClass: 'Series B Preferred',
+            sharesHeld: '1250000.5',
+            costPerShare: '9.1666666667',
+            conversionRatio: '2',
+            dayCount: 'day_count.actual_365',
+          },
+          'security',
+        ),
+      ],
+    })[BOOK_KIND_ORDER.indexOf('security')];
+    const [, headings = [], row = []] = sheet?.rows ?? [];
+    const under = (label: string): StyledCell | undefined =>
+      row[headings.findIndex((cell) => cell.t === 'text' && cell.v === label)];
+    expect(under('Shares held')).toEqual({ t: 'number', v: '1250000.5', style: 'integer' });
+    expect(under('Cost per share')).toEqual({ t: 'number', v: '9.1666666667', style: 'money' });
+    expect(under('Conversion ratio')).toEqual({ t: 'text', v: '2:1' });
+    expect(under('Shares outstanding')).toEqual({ t: 'text', v: MISSING });
+    // Its own column, behind the ones of the workbook that was given out.
+    expect(under('Day count')).toEqual({ t: 'text', v: 'Actual/365' });
+  });
+
   it('says that a figure or a name is missing, and leaves another gap empty', () => {
     const cells = cellsOf('holding', { company: 'Trial Cedar Holdings' });
     expect(cells.cost).toEqual({ t: 'text', v: MISSING });
@@ -160,6 +212,14 @@ describe('the workbook of everything on record', () => {
       (await rowsOf({ cash_flow: [flow] })).get('cash_flow') ?? [];
     expect(row[headings.indexOf('Contribution')]).toBe('-250000');
     expect(headings).not.toContain('Fee');
+  });
+
+  it('keeps the note of a deal that has one, beside the stage it is at', async () => {
+    const deal = { name: 'Trial Larch', stage: 'deal_stage.passed', note: 'Priced too high' };
+    const [, headings = [], row = []] =
+      (await rowsOf({ deal: [record(deal, 'deal')] })).get('deal') ?? [];
+    expect(headings.slice(-2)).toEqual(['Stage', 'Note']);
+    expect(row.slice(-2)).toEqual(['Passed', 'Priced too high']);
   });
 
   it('holds every record of the book, each under the headings of the blank workbook', async () => {
@@ -205,6 +265,7 @@ describe('the workbook of what is missing', () => {
     expect(sheets.map(({ name }) => name)).toEqual(
       kinds.map((kind) => BOOK_KIND_SPECS[kind].plural),
     );
+    // What is only useful has no row: the terms of a fund, a base case, the classes of a company.
     expect(sheets.map(({ name }) => name)).toEqual([
       'Companies',
       'Client commitments',
@@ -256,20 +317,15 @@ describe('the workbook of what is missing', () => {
 
   it('comes back as it was handed out: what is on record, and rows that wait to be filled in', async () => {
     const reading = readBack(await opened());
-    // The investment without a value has no day either: its row says what it still lacks, and the
-    // one question of the file is about its day.
-    const [open, ...others] = reading.rows.filter(({ findings }) =>
-      findings.some(({ severity }) => severity === 'error'),
-    );
-    expect(others).toEqual([]);
-    expect(open?.values.investmentNumber).toBe('MI-004');
-    expect(open?.findings.map(({ field }) => field)).toEqual(['asOf', null]);
-    expect(reading.sheets.flatMap(({ needs }) => needs.map(({ field }) => field))).toEqual([
-      'asOf',
-    ]);
+    // The investment without a value has no day either: its row is of the investment alone, and
+    // changes nothing of it until it is filled in.
+    expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
+    expect(reading.rows.map(({ values }) => values.investmentNumber)).toContain('MI-004');
+    expect(reading.sheets.flatMap(({ needs }) => needs)).toEqual([]);
     const completes = rows.filter(
       ({ kind, values }) =>
-        !['cash_flow', 'mark', 'statement'].includes(kind) && values.periodEnd !== null,
+        !['cash_flow', 'mark', 'statement', 'base_case'].includes(kind) &&
+        values.periodEnd !== null,
     );
     expect(reading.rows.map(({ kind, values }) => [kind, ...said(values)])).toEqual(
       completes.map(({ kind, values }) => [kind, ...said(values)]),
@@ -298,6 +354,16 @@ describe('the workbook of what is missing', () => {
       sector: 'sector.software',
       geography: 'geography.europe',
       ownership: '0.625',
+      managementFee: '0.0175',
+      carriedInterest: '0.2',
+      preferredReturn: '0.08',
+      investmentPeriodEnd: '2026-12-10',
+      termEnd: '2031-12-10',
+      caseDate: '2024-02-15',
+      plannedExit: '2029-02-28',
+      exitMultiple: '11',
+      moic: '2.5',
+      irr: '0.2',
     };
     const typed = (key: string): BookCell => {
       const text = answers[key] ?? '';

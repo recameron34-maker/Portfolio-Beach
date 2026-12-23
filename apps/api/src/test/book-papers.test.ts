@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   bookFile,
+  bookReading,
   documentAddResult,
   documentDetail,
   documentPage,
   expectedDocumentPage,
 } from '@pb/contracts';
-import type { BookChoices, BookFile, DocumentDetail } from '@pb/contracts';
+import type { BookChoices, BookFile, BookReading, BookRecord, DocumentDetail } from '@pb/contracts';
 import { writePdf } from '@pb/pdf';
 import { bookFileReader } from '../book/file-reader.js';
 import type { BookFileReader } from '../book/reader.js';
@@ -164,6 +165,23 @@ const positionOfFund = async (fund: string): Promise<string> =>
       [fund],
     )
   )[0]?.id ?? '';
+/** Has the tracker wait for the reports of a quarter. */
+const waitForReports = (periodEnd: string) =>
+  post('ops.one', 'expected-documents/generate', { periodEnd }).expect(201);
+/** The report the tracker has for each position of a quarter, where it has one. */
+const reportsHere = async (periodEnd: string): Promise<Record<string, string>> =>
+  Object.fromEntries(
+    (
+      await h.runtime.db.query<{ number: string; file: string }>(
+        `select i.investment_number as number, d.file_name as file
+           from doc.expected_document x
+           join core.investment i on i.id = x.investment_id
+           join doc.document d on d.id = x.received_document_id
+          where x.period_end = $1`,
+        [periodEnd],
+      )
+    ).map(({ number, file }) => [number, file]),
+  );
 
 describe('a statement added to the book', () => {
   const NAME = 'Growth IV statement.pdf';
@@ -210,6 +228,28 @@ describe('a statement added to the book', () => {
       'document.file.read',
     ]);
     expect(events[0]?.details).toMatchObject({ intakeFileId: staged.id, fileName: NAME });
+  });
+
+  it('gives each figure its page and the words it was read from, read and taken in alike', async () => {
+    const value = {
+      column: 'Ending capital balance',
+      page: 1,
+      cell: null,
+      words: 'Ending balance $ 1,075,000',
+    };
+    const read = bookReading.parse(
+      (
+        await post('ops.one', 'book/readings', {
+          fileName: NAME,
+          contentBase64: base64(BYTES),
+        }).expect(200)
+      ).body,
+    );
+    expect(read.rows[0]?.cells).toMatchObject({ value, fund: { page: 1, words: FUND_FOUR } });
+    // The currency stands in no words of the paper, so it has no place on it.
+    expect(read.rows[0]?.cells).not.toHaveProperty('currency');
+    expect(staged.rows[0]?.cells).toEqual(read.rows[0]?.cells);
+    expect(read.sheets[0]?.columns.every(({ page }) => page === 1)).toBe(true);
   });
 
   it('is among the documents of our position in that fund', async () => {
@@ -284,6 +324,7 @@ describe('a notice and a report added to the book', () => {
     expect(notice).toEqual({ source_document_id: staged.documentId });
     const { items } = await bookAs(h, 'ops.one').records('notice');
     expect(items.map((item) => item.source)).toEqual(['Call 4.pdf, page 1']);
+    expect(items[0]?.document).toEqual({ id: staged.documentId, page: 1 });
   });
 
   it('files a report on a company two vehicles hold for the first of them, and both quarters name it', async () => {
@@ -314,6 +355,7 @@ describe('a notice and a report added to the book', () => {
       'Fern Q1.pdf, page 2',
       'Fern Q1.pdf, page 2',
     ]);
+    for (const { document } of items) expect(document).toEqual({ id: staged.documentId, page: 2 });
   });
 
   it('counts as the quarterly report the tracker waits for', async () => {
@@ -332,6 +374,77 @@ describe('a notice and a report added to the book', () => {
     expect(await waits()).toEqual([['2025-05-15', 'late', null]]);
     const staged = await take('ops.one', 'Cedar Q1.pdf', reportOf(CEDAR, 'March 31, 2025', '90.0'));
     expect(await waits()).toEqual([['2025-05-15', 'received', staged.documentId]]);
+  });
+
+  it('counts for each vehicle that holds the company, whichever came first: the report or the wait for it', async () => {
+    await waitForReports('2025-03-31');
+    expect(await reportsHere('2025-03-31')).toEqual({
+      'SB-001': 'Cedar Q1.pdf',
+      'SB-003': 'Fern Q1.pdf',
+      'SB-004': 'Fern Q1.pdf',
+    });
+    await waitForReports('2025-06-30');
+    await take('ops.one', 'Fern Q2.pdf', reportOf(FERN, 'June 30, 2025', '131.0'));
+    expect(await reportsHere('2025-06-30')).toEqual({
+      'SB-003': 'Fern Q2.pdf',
+      'SB-004': 'Fern Q2.pdf',
+    });
+  });
+});
+
+describe('a paper whose figures are all on record already', () => {
+  const read = async (fileName: string, bytes: Uint8Array): Promise<BookReading> =>
+    bookReading.parse(
+      (
+        await post('ops.one', 'book/readings', { fileName, contentBase64: base64(bytes) }).expect(
+          200,
+        )
+      ).body,
+    );
+  /** The same account in other words: another file, with the figures of the first. */
+  const sentAgain = (fund: string, investor: string): Uint8Array =>
+    paper([
+      [fund],
+      ['Capital Account Statement'],
+      ['As of December 31, 2025'],
+      [`Investor: ${investor}`],
+      ['Beginning balance', '$ 1,000,000'],
+      ['Net gain', '95,000'],
+      ['Ending balance', '$ 1,095,000'],
+      ['Sent again at your request'],
+    ]);
+
+  it('adds nothing, and is offered to be kept as the document it is', async () => {
+    const first = statementOf(FUND_FOUR, PROGRAM, 'December 31, 2025', 1_095_000);
+    const name = 'Growth IV year end.pdf';
+    // It has figures to add: it is kept with them, and nothing is asked.
+    expect((await read(name, first)).keepAs).toBeUndefined();
+    const { documentId } = await approve('ops.one', await take('ops.one', name, first));
+    const again = await read('Growth IV, second copy.pdf', sentAgain(FUND_FOUR, PROGRAM));
+    expect(again.counts).toEqual({ new: 0, changed: 0, unchanged: 1, problem: 0 });
+    expect(again.keepAs).toMatchObject({
+      docType: 'doc_type.capital_account_statement',
+      sure: true,
+      periodEnd: '2025-12-31',
+      about: { kind: 'fund', name: FUND_FOUR },
+      document: null,
+    });
+    // The file itself was kept when its figures were taken in.
+    expect((await read(name, first)).keepAs?.document?.id).toBe(documentId);
+    const report = reportOf(CEDAR, 'December 31, 2025');
+    await approve('ops.one', await take('ops.one', 'Cedar Q4.pdf', report));
+    expect((await read('Cedar Q4.pdf', report)).keepAs?.about).toMatchObject({
+      kind: 'position',
+      name: expect.stringContaining(CEDAR) as string,
+    });
+  });
+
+  it('is not offered where the book keeps none: the account of a client is not for everyone', async () => {
+    const first = statementOf(CLIENT_FUND, CLIENT, 'December 31, 2025', 1_095_000);
+    await approve('ops.one', await take('ops.one', 'Harvest II year end.pdf', first));
+    const again = await read('Harvest II, second copy.pdf', sentAgain(CLIENT_FUND, CLIENT));
+    expect(again.counts).toEqual({ new: 0, changed: 0, unchanged: 1, problem: 0 });
+    expect(again.keepAs).toBeUndefined();
   });
 });
 
@@ -398,6 +511,59 @@ describe('a document that was there before', () => {
   });
 });
 
+describe('a paper from a program that could not name one of its letters', () => {
+  /** What such a program says of "~": that it is the character zero, which no database keeps. */
+  const unnamed = (bytes: Uint8Array): Uint8Array => {
+    const says =
+      'begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <7E> <0000> endbfchar endcmap';
+    return Buffer.from(
+      Buffer.from(bytes)
+        .toString('latin1')
+        .replace('/Encoding /WinAnsiEncoding', '/ToUnicode 99 0 R')
+        .replace(
+          'xref\n',
+          `99 0 obj\n<< /Length ${says.length} >>\nstream\n${says}\nendstream\nendobj\nxref\n`,
+        ),
+      'latin1',
+    );
+  };
+
+  it('is taken in with its figures and kept, like any other', async () => {
+    const bytes = unnamed(
+      paper([
+        [FUND_FOUR],
+        ['Capital Account Statement'],
+        ['As of June 30, 2024'],
+        [`Investor: ${PROGRAM}`],
+        ['~ Not audited'],
+        ['Beginning balance', '$ 1,000,000'],
+        ['Net gain', '50,000'],
+        ['Ending balance', '$ 1,050,000'],
+      ]),
+    );
+    const file = await take('ops.one', 'Growth IV June 2024.pdf', bytes);
+    expect(problemsOf(file.rows)).toEqual([]);
+    expect(file.rows[0]?.values.value).toBe('1050000.00');
+    expect((await open('head.one', file.documentId)).title).toBe('Growth IV June 2024');
+  });
+});
+
+describe('a name that only stands at the head of a paper', () => {
+  const said = async (company: string): Promise<string[]> => {
+    const paperOf = reportOf(company, 'December 31, 2023', '91.0');
+    const { rows } = await take('ops.one', `${company} Q4.pdf`, paperOf);
+    return rows.flatMap(({ findings }) => findings.map(({ message }) => message));
+  };
+  const NOBODY_SAYS =
+    'Company: It stands at the head of the paper, and nothing says whose name it is.';
+
+  it('is pointed out when it is not on record, and is no question when it is', async () => {
+    expect(await said('Trial Willow Works')).toContain(NOBODY_SAYS);
+    expect(await said(FERN)).not.toContain(NOBODY_SAYS);
+    expect(await said(`${FERN}, Inc.`)).not.toContain(NOBODY_SAYS);
+  });
+});
+
 describe('a paper about something that is on record only later', () => {
   it('belongs to it from the day its figures are approved', async () => {
     const [NEW_FUND, NAME] = ['Sample Harbor Fund VI', 'Harbor VI.pdf'];
@@ -438,26 +604,113 @@ describe('a paper about something that is on record only later', () => {
   });
 });
 
-describe('a paper about something behind a wall', () => {
-  const wall = async (
-    name: string,
-    entity: 'investment' | 'sponsor',
-    records: readonly string[],
-  ): Promise<void> => {
-    const id = randomUUID();
-    const query = (sql: string, params: unknown[]) => h.runtime.db.query(sql, params);
-    await query('insert into core.wall (id, name) values ($1, $2)', [id, name]);
-    await query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [
+const wall = async (
+  name: string,
+  entity: 'investment' | 'sponsor' | 'opportunity',
+  records: readonly string[],
+): Promise<void> => {
+  const id = randomUUID();
+  const query = (sql: string, params: unknown[]) => h.runtime.db.query(sql, params);
+  await query('insert into core.wall (id, name) values ($1, $2)', [id, name]);
+  await query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [id, INSIDER_ID]);
+  for (const record of records)
+    await query('insert into core.walled_record (wall_id, entity, entity_id) values ($1, $2, $3)', [
       id,
-      INSIDER_ID,
+      entity,
+      record,
     ]);
-    for (const record of records)
-      await query(
-        'insert into core.walled_record (wall_id, entity, entity_id) values ($1, $2, $3)',
-        [id, entity, record],
-      );
+};
+/** A copy of a file that came in another way, about nothing: everyone signed in may open it. */
+const copyOf = async (fileId: string, name: string): Promise<string> =>
+  (
+    await h.runtime.db.query<{ id: string }>(
+      `insert into doc.document (source_system, source_item_id, file_name, folder, title,
+         content_hash, size_bytes, received_at)
+       select 'local_folder', 'inbox/' || $2, $2, 'inbox', $2, reading ->> 'fileHash', 4096, now()
+         from stg.intake_file where id = $1
+       returning id`,
+      [fileId, name],
+    )
+  )[0]?.id ?? '';
+
+describe('what was read from a document', () => {
+  const NAME = 'Growth IV June.pdf';
+  const BYTES = statementOf(FUND_FOUR, PROGRAM, 'June 30, 2025', 1_100_000);
+  let staged: BookFile;
+  const taken = ({ id, receivedAt }: BookFile) => ({ fileId: id, receivedAt });
+  /** The document a record names, found by the day its figure is for. */
+  const documentOf = async (
+    who: string,
+    kind: 'statement' | 'mark',
+    asOf: string,
+  ): Promise<BookRecord['document']> => {
+    const { items } = await bookAs(h, who).records(kind);
+    const found = items.filter(({ values }) => values.asOf === asOf);
+    expect(found).toHaveLength(1);
+    return found[0]?.document;
   };
 
+  it('is found from it as soon as it is taken in, by whoever may read its rows', async () => {
+    staged = await take('ops.one', NAME, BYTES);
+    for (const who of ['ops.one', 'deal.one', 'head.one'])
+      expect((await open(who, staged.documentId)).takenInAs).toEqual([taken(staged)]);
+    // A viewer opens the paper itself and reads no file of the book.
+    expect((await open('viewer.one', staged.documentId)).takenInAs).toEqual([]);
+  });
+
+  it('is every file that holds the same, the last one first', async () => {
+    const again = await take('ops.two', NAME, BYTES, {
+      sheets: [{ sheet: 'Growth IV June', use: true, fixed: { currency: 'USD' } }],
+    });
+    expect((await open('ops.one', staged.documentId)).takenInAs).toEqual([
+      taken(again),
+      taken(staged),
+    ]);
+    // A copy that came in another way says the same of itself.
+    const copy = await copyOf(staged.id, 'june copy.pdf');
+    expect((await open('ops.one', copy)).takenInAs).toHaveLength(2);
+  });
+
+  it('leads each figure on record to the page it stands on', async () => {
+    await approve('ops.one', staged);
+    const place = { id: staged.documentId, page: 1 };
+    expect(await documentOf('ops.one', 'statement', '2025-06-30')).toEqual(place);
+    // The value it stated keeps its source in words, and they are the words of that row.
+    expect(await documentOf('ops.one', 'mark', '2025-06-30')).toEqual(place);
+  });
+
+  it('is not claimed of a value that something else stated', async () => {
+    const asOf = '2024-06-30';
+    await takeAndApprove(bookAs(h, 'ops.one'), [
+      { kind: 'mark', values: { fund: FUND_FOUR, vehicle: PROGRAM, asOf, value: '1060000.00' } },
+    ]);
+    // The statement of that day says the same: the value stays as it was first stated.
+    await approve(
+      'ops.one',
+      await take(
+        'ops.one',
+        'Growth IV mid 2024.pdf',
+        statementOf(FUND_FOUR, PROGRAM, 'June 30, 2024', 1_060_000),
+      ),
+    );
+    expect(await documentOf('ops.one', 'statement', asOf)).toMatchObject({ page: 1 });
+    expect(await documentOf('ops.one', 'mark', asOf)).toBeUndefined();
+  });
+
+  it('has no page where it came from a sheet, and no document where none is kept', async () => {
+    const file = await takeAndApprove(bookAs(h, 'ops.one'), [
+      {
+        kind: 'mark',
+        values: { investmentNumber: 'SB-005', asOf: '2024-09-30', value: '7100000.00' },
+      },
+    ]);
+    expect(await documentOf('ops.one', 'mark', '2024-09-30')).toBeUndefined();
+    const kept = await copyOf(file.id, 'marks of September.xlsx');
+    expect(await documentOf('ops.one', 'mark', '2024-09-30')).toEqual({ id: kept, page: null });
+  });
+});
+
+describe('a paper about something behind a wall', () => {
   it('is kept behind the wall, whoever added it', async () => {
     await wall('Project Sandbar', 'investment', [await idOf('SB-001')]);
     // Operations outside the wall may add it and are told nothing of what it is about.
@@ -472,6 +725,52 @@ describe('a paper about something behind a wall', () => {
       investmentId: await idOf('SB-001'),
       docType: 'doc_type.quarterly_financials',
     });
+    // What is kept of the file as a whole says none of its words; the row, behind its wall, does.
+    expect(JSON.stringify(seen.sheets)).not.toContain('88.0');
+    expect(seen.rows[0]?.cells?.revenueLtm).toMatchObject({ page: 2, words: 'LTM revenue 88.0' });
+    // The same content outside the wall does not say that it was ever taken in.
+    const copy = await copyOf(staged.id, 'cedar copy.pdf');
+    expect((await open(INSIDER, copy)).takenInAs).toHaveLength(1);
+    for (const who of ['ops.one', 'head.one'])
+      expect((await open(who, copy)).takenInAs).toEqual([]);
+  });
+
+  it('is the document of a figure only for those the deal that keeps it is open to', async () => {
+    const inside = bookAs(h, INSIDER);
+    await takeAndApprove(inside, [
+      {
+        kind: 'deal',
+        values: {
+          name: 'Project Example Tern',
+          sponsor: 'Placeholder Capital',
+          dealType: 'deal_type.co_invest_equity',
+          receivedDate: '2025-05-30',
+        },
+      },
+    ]);
+    const [deal] = (await inside.records('deal', '?q=tern')).items;
+    await wall('Project Tern', 'opportunity', [deal?.id ?? '']);
+    // A client's own account is not kept by the book: the only copy is the one the deal keeps.
+    const NAME = 'Harvest II June.pdf';
+    const bytes = statementOf(CLIENT_FUND, CLIENT, 'June 30, 2025', 4_500_000);
+    const { document } = documentAddResult.parse(
+      (
+        await post(INSIDER, 'documents', {
+          fileName: NAME,
+          contentBase64: base64(bytes),
+          filedAs: { opportunityId: deal?.id, docType: 'doc_type.capital_account_statement' },
+        }).expect(201)
+      ).body,
+    );
+    await approve(INSIDER, await take(INSIDER, NAME, bytes));
+    const statement = async (who: string): Promise<BookRecord | undefined> =>
+      (await bookAs(h, who).records('statement')).items.find(
+        ({ source }) => source === `${NAME}, page 1`,
+      );
+    expect((await statement(INSIDER))?.document).toEqual({ id: document?.id, page: 1 });
+    const outside = await statement('ops.one');
+    expect(outside?.values.asOf).toBe('2025-06-30');
+    expect(outside?.document).toBeUndefined();
   });
 
   it('is not kept as a document when no position stands behind that wall with it', async () => {
@@ -489,5 +788,15 @@ describe('a paper about something behind a wall', () => {
     expect(staged.rows).toHaveLength(1);
     expect(staged.documentId).toBeUndefined();
     expect(await countOf(h, 'doc.document')).toBe(before);
+  });
+
+  it('is a report of its own position alone: the tracker says nothing of it for another', async () => {
+    await wall('Project Shingle', 'investment', [await idOf('SB-004')]);
+    await waitForReports('2024-03-31');
+    await take(INSIDER, 'Fern March.pdf', reportOf(FERN, 'March 31, 2024', '99.0'));
+    expect(await reportsHere('2024-03-31')).toEqual({ 'SB-004': 'Fern March.pdf' });
+    await take(INSIDER, 'Fern September.pdf', reportOf(FERN, 'September 30, 2023', '97.0'));
+    await waitForReports('2023-09-30');
+    expect(await reportsHere('2023-09-30')).toEqual({ 'SB-004': 'Fern September.pdf' });
   });
 });

@@ -10,7 +10,7 @@ import type {
   MissingItem,
   UnderwritingVersionRef,
 } from '@pb/contracts';
-import { VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
+import { EQUITY_DEAL_TYPES, VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
 import { paymentsMissing } from '../analytics/analytics.service.js';
 import type { QuarterRow } from '../analytics/analytics.service.js';
 import { coversDealType, entryAndCurrent, lackingFigures } from '../analytics/value-creation.js';
@@ -42,11 +42,13 @@ export const RESTS_ON: Record<BookNeed, readonly HeldBack[]> = {
   entry_date: ['holding_period', 'vintage', 'earlier_dates'],
   quarter: ['company_figures', 'value_creation', 'plan'],
   entry_quarter: ['value_creation', 'entry_metrics'],
-  base_case: ['plan'],
   company: ['sector', 'geography'],
   commitment_amount: ['unfunded'],
-  commitment_date: ['earlier_dates'],
+  commitment_date: ['holding_period', 'earlier_dates'],
   client_share: ['client_figures'],
+  base_case: ['plan'],
+  fund_terms: ['fund_terms'],
+  securities: ['sale_proceeds'],
 };
 
 /** Whose record names what a new one is about: that of an investment, or of a commitment. */
@@ -96,6 +98,8 @@ export interface BookFacts {
   positions: readonly PositionFacts[];
   commitments: readonly LoadedCommitment[];
   shares: readonly ClientShare[];
+  /** The positions with a class of shares or notes on record; null for a person who reads none. */
+  withClasses: ReadonlySet<string> | null;
 }
 
 /* ---- A position, or a commitment that has none, as the pages show it on the date ---- */
@@ -118,13 +122,9 @@ interface Held {
 const lacking = (held: Held, figures: readonly HeldBack[]): HeldBack[] =>
   figures.filter((figure) => held.shown[figure] === null);
 
-/** Held or committed since: the day somebody stated, else the first payment while all are on record. */
-const sinceOf = (
-  date: string,
-  basis: string,
-  { payments, totals }: PositionOnDate,
-): string | null =>
-  basis === STATED ? date : payments === 'dated' ? totals.firstContributionDate : null;
+/** Since when something is committed, as its own page has it: a first call is not that day. */
+const committedSince = (row: LoadedCommitment['row']): string | null =>
+  row.commitmentDateKnown ? row.commitmentDate : null;
 
 const hasPaidInto = (flows: readonly TypedCashFlow[], asOf: string): boolean =>
   summarizeFlows(flows.filter(({ date }) => date <= asOf)).firstContributionDate !== null;
@@ -144,7 +144,12 @@ function heldPosition(
       name: row.commitmentId === null ? row.companyName : (row.sponsorFundName ?? row.companyName),
       vehicleName: row.vehicleName,
       clientName: commitment?.row.clientName ?? null,
-      since: sinceOf(row.entryDate, row.entryDateBasis, on),
+      since:
+        commitment !== undefined
+          ? committedSince(commitment.row)
+          : summary.entryDateKnown
+            ? summary.entryDate
+            : null,
     },
     // The position of a commitment is named, and changed, as the commitment.
     holder:
@@ -180,13 +185,13 @@ const namedBy = (row: FundCommitmentRow): Gap['about'] => ({
 });
 
 function heldCommitment(
-  { row, dateBasis }: LoadedCommitment,
+  { row }: LoadedCommitment,
   own: NonNullable<LoadedCommitment['own']>,
   asOf: string,
 ): Held {
-  const on = positionOnDate({ ...own, asOf, isActive: true });
+  const on = positionOnDate({ ...own, asOf, exitDate: null });
   return {
-    about: { ...namedBy(row), since: sinceOf(row.commitmentDate, dateBasis, on) },
+    about: { ...namedBy(row), since: committedSince(row) },
     holder: { kind: 'commitment', id: row.id },
     clientsOwn: row.clientName !== null,
     shown: {
@@ -460,14 +465,52 @@ function quarterGaps(p: PositionFacts, held: Held, asOf: string): Partial<Record
   return gaps;
 }
 
+const CASE_TERMS = ['caseDate', 'plannedExit', 'exitMultiple', 'moic', 'irr'] as const;
+
 function baseCaseGap(p: PositionFacts, held: Held): Gap | null {
   if (entryCaseOf(p.versions) !== null) return null;
-  const drafted = noCaseReason(underwritingFormOf(p.row.dealType), p.versions) === 'draft_only';
+  const form = underwritingFormOf(p.row.dealType);
+  const drafted = noCaseReason(form, p.versions) === 'draft_only';
   return gapOf(held, {
     why: drafted ? 'A draft of it waits for a second person to confirm it.' : null,
     holdsBack: ['plan'],
-    record: null,
+    // The book has no row for the case of a loan: its own page has the form.
+    record:
+      drafted || form !== 'equity'
+        ? null
+        : { kind: 'base_case', id: null, holder: held.holder, known: {}, missing: CASE_TERMS },
   });
+}
+
+/**
+ * Each fund with a commitment that has none of its terms on record. One of them is enough: what
+ * else a fund charges, or whether it has a preferred return at all, its documents may not say.
+ */
+function fundTerms(commitments: readonly LoadedCommitment[]): { of: number; gaps: Gap[] } {
+  const funds = new Map<string, FundCommitmentRow[]>();
+  for (const { row } of commitments)
+    funds.set(row.sponsorFundId, [...(funds.get(row.sponsorFundId) ?? []), row]);
+  const gaps = [...funds].flatMap(([id, rows]): Gap[] => {
+    const [{ terms, sponsorFundName: name }] = rows as [FundCommitmentRow];
+    if (Object.values(terms).some((term) => term !== null)) return [];
+    return [
+      {
+        about: {
+          investmentId: null,
+          commitmentId: null,
+          number: null,
+          name,
+          vehicleName: listed([...new Set(rows.map(({ vehicleName }) => vehicleName))]),
+          clientName: null,
+          since: null,
+        },
+        why: null,
+        holdsBack: ['fund_terms'],
+        record: { kind: 'fund', id, missing: Object.keys(terms) },
+      },
+    ];
+  });
+  return { of: funds.size, gaps };
 }
 
 function companyGap({ row }: PositionFacts, held: Held): Gap | null {
@@ -496,17 +539,23 @@ const entryDateGap = ({ row }: PositionFacts, held: Held): Gap | null =>
         record: { ...held.holder, missing: ['entryDate'] },
       });
 
-/** A commitment is made before anything is called, so no payment says when. */
+/**
+ * A commitment is made before anything is called, so no payment says when. Its position is held
+ * since that day where the payments do not all have theirs, as an investment is since its own.
+ */
 const commitmentDateGap = (
   { row, dateBasis }: LoadedCommitment,
-  about: Gap['about'],
+  held: Held | undefined,
 ): Gap | null =>
   dateBasis === STATED
     ? null
     : {
-        about,
+        about: held?.about ?? namedBy(row),
         why: firstKnown(row.commitmentDate),
-        holdsBack: ['earlier_dates'],
+        holdsBack: [
+          ...(held === undefined ? [] : lacking(held, ['holding_period'])),
+          'earlier_dates',
+        ],
         record: { kind: 'commitment', id: row.id, missing: ['commitmentDate'] },
       };
 
@@ -532,13 +581,27 @@ const shareGap = (share: ClientShare): Gap => ({
   record: { kind: 'client_commitment', id: share.id, missing: ['ownership'] },
 });
 
+/** What is held of a company, by its classes. Their terms come with them, as far as known. */
+const classesGap = (held: Held): Gap =>
+  gapOf(held, {
+    holdsBack: [...RESTS_ON.securities],
+    record: {
+      kind: 'security',
+      id: null,
+      holder: held.holder,
+      known: {},
+      missing: ['securityClass', 'securityType', 'sharesHeld', 'cost'],
+    },
+  });
+
 const mostFirst = (a: Gap, b: Gap): number => b.holdsBack.length - a.holdsBack.length;
 
 /**
  * Every need in the order the page lists it, with how many positions, commitments or shares have
  * it: those entered or committed to by the date. In each, the one that holds back most first.
  */
-export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts): NeedJudged[] {
+export function judgeNeeds(facts: BookFacts): NeedJudged[] {
+  const { asOf, positions, commitments, shares, withClasses } = facts;
   const commitmentOf = new Map(commitments.map((c) => [c.row.id, c]));
   const held = positions.map((p) => ({
     p,
@@ -548,7 +611,7 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
     ...held.map((one) => one.held),
     ...commitments.flatMap((c) => (c.own === null ? [] : [heldCommitment(c, c.own, asOf)])),
   ];
-  const aboutOf = new Map(all.map(({ about }) => [about.commitmentId, about]));
+  const heldFor = new Map(all.map((one) => [one.about.commitmentId, one]));
   // Where a statement says that more came back than is on record, what is asked for is the payment.
   const told = all.filter(
     (one) => one.shown.paid_in !== null && (one.shown.received !== null || isSilent(one)),
@@ -559,6 +622,11 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
   const quarters = reporting.map((one) => quarterGaps(one.p, one.held, asOf));
   const planned = held.filter(({ p }) => underwritingFormOf(p.row.dealType) !== null);
   const asked = shares.filter((share) => isAsked(share, asOf));
+  // Of a company that was sold nobody asks any more what a sale would bring.
+  const inClasses =
+    withClasses === null
+      ? []
+      : held.filter(({ p }) => p.row.isActive && EQUITY_DEAL_TYPES.includes(p.row.dealType));
 
   const judged: Record<BookNeed, { of: number; gaps: (Gap | null | undefined)[] }> = {
     value: { of: all.length, gaps: all.map((one) => valueGap(one, asOf)) },
@@ -567,16 +635,21 @@ export function judgeNeeds({ asOf, positions, commitments, shares }: BookFacts):
     entry_date: { of: direct.length, gaps: direct.map((one) => entryDateGap(one.p, one.held)) },
     quarter: { of: reporting.length, gaps: quarters.map((gaps) => gaps.quarter) },
     entry_quarter: { of: reporting.length, gaps: quarters.map((gaps) => gaps.entry_quarter) },
-    base_case: { of: planned.length, gaps: planned.map((one) => baseCaseGap(one.p, one.held)) },
     company: { of: companies.length, gaps: companies.map((one) => companyGap(one.p, one.held)) },
     commitment_amount: { of: commitments.length, gaps: [] },
     commitment_date: {
       of: commitments.length,
-      gaps: commitments.map((c) => commitmentDateGap(c, aboutOf.get(c.row.id) ?? namedBy(c.row))),
+      gaps: commitments.map((c) => commitmentDateGap(c, heldFor.get(c.row.id))),
     },
     client_share: {
       of: asked.length,
       gaps: asked.map((share) => (share.ownershipPct === null ? shareGap(share) : null)),
+    },
+    base_case: { of: planned.length, gaps: planned.map((one) => baseCaseGap(one.p, one.held)) },
+    fund_terms: fundTerms(commitments),
+    securities: {
+      of: inClasses.length,
+      gaps: inClasses.map((one) => (withClasses?.has(one.p.row.id) ? null : classesGap(one.held))),
     },
   };
   return BOOK_NEEDS.map((need) => ({

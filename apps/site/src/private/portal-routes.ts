@@ -10,11 +10,13 @@
 export const PRIVATE_FOLDER = 'pb-private';
 /** The addresses under /secret/team that belong to the full portal. */
 const APP = '/app/';
-const BOOK_ROUTES: Record<string, string> = {
+const STORE_ROUTES: Record<string, string> = {
   '/book': '/book',
   '/book/state': '/state',
   '/book/versions': '/versions',
   '/book/restore': '/restore',
+  '/logo': '/logo',
+  '/logo/remove': '/logo/remove',
 };
 const FILE_ROUTE = /^\/files\/[0-9a-f]{64}$/;
 /** What a save may say about itself; nothing else of the browser's headers goes on. */
@@ -44,7 +46,9 @@ export function namesPrivateFolder(pathname: string): boolean {
 /**
  * The page's own rules: its scripts, its worker, its data and what a phone needs to keep it on the
  * home screen come from this site only; the database is WebAssembly; a PDF of the team's is shown
- * from the page's own memory (blob:).
+ * from the page's own memory (blob:). What comes from there takes these rules over, and Safari
+ * holds the frame of the paper to them: it may stand in a page of this site, and it is an object.
+ * No other site can put the portal in a frame.
  */
 export const APP_POLICY = [
   "default-src 'none'",
@@ -56,9 +60,10 @@ export const APP_POLICY = [
   "connect-src 'self'",
   "manifest-src 'self'",
   'frame-src blob:',
+  'object-src blob:',
   "base-uri 'none'",
   "form-action 'self'",
-  "frame-ancestors 'none'",
+  "frame-ancestors 'self'",
 ].join('; ');
 
 /**
@@ -167,8 +172,8 @@ export async function servePortal(input: PortalRequest): Promise<Response | null
   if (reading && route === '/app')
     return input.reply(null, 308, 'text/plain', { location: '/secret/team/app/' });
   if (reading && route.startsWith(APP)) return appFile(input, route.slice(APP.length));
-  const path = Object.hasOwn(BOOK_ROUTES, route)
-    ? BOOK_ROUTES[route]
+  const path = Object.hasOwn(STORE_ROUTES, route)
+    ? STORE_ROUTES[route]
     : FILE_ROUTE.test(route)
       ? route
       : undefined;

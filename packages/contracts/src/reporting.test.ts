@@ -560,6 +560,24 @@ describe('the content of a package: read by version', () => {
       text({ ...named, notes: [{ code: 'stale_valuation', text: 'Held at {markDate}.' }] }),
     ).not.toBe(base);
   });
+
+  it('a line whose payments of the quarter are not known says so with null, which is not the zero of a line that says nothing moved', () => {
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    const [line] = stored.lines;
+    const unknown = {
+      ...stored,
+      lines: [{ ...line, contributions: null, distributions: null, gainLoss: null }],
+    };
+    expect(reportPackageContent.parse(unknown)).toEqual(unknown);
+    expect(text(unknown)).not.toBe(text(stored));
+    // Content kept before an amount could be null reads back as it was kept, to the last sign, so
+    // the hash taken when it was made still holds.
+    expect(text(stored)).toBe(canonicalJson(stored));
+    expect(text(named)).toBe(canonicalJson(named));
+    // A line without the amount at all is no line: the gap is said, never left out.
+    const { contributions: _contributions, ...without } = line!;
+    expect(reportPackageContent.safeParse({ ...stored, lines: [without] }).success).toBe(false);
+  });
 });
 
 /*

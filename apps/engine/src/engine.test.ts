@@ -1,8 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@pb/api/dist/common/logging.js';
-import { ROUTES, problemDetails } from '@pb/contracts';
+import {
+  ROUTES,
+  bookReading,
+  noteVersionList,
+  problemDetails,
+  sponsorInteraction,
+} from '@pb/contracts';
 import { loadMigrations } from '@pb/db';
 import type { DbHandle, SyntheticDataset } from '@pb/db';
+import { writePdf } from '@pb/pdf';
 import { generateDataset } from '@pb/synthetic';
 import { openBook, readBook } from './book-file.js';
 import type { FilePort } from './connections.js';
@@ -93,6 +100,26 @@ describe('the engine', () => {
       body: JSON.stringify(body),
     });
 
+  it('keeps a paper where the page said, for the person whose page it is', async () => {
+    const { files: _none, ...kept } = parts;
+    const send = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 201 })));
+    vi.stubGlobal('fetch', send);
+    try {
+      const engine = await start({ role: 'editor' }, kept);
+      const contentBase64 = Buffer.from('Name,Units\nTrial Cedar,10\n').toString('base64');
+      const table = { fileName: 'Trial units.csv', contentBase64 };
+      const added = await post(engine, '/api/v1/documents', table, 'a-paper');
+      expect(added.status, textOf(added)).toBe(201);
+      const [address, init] = send.mock.calls[0]!;
+      expect(address).toMatch(/^\/files\/[0-9a-f]{64}$/);
+      expect(init?.method).toBe('PUT');
+      expect(new Headers(init?.headers).get('x-pb-seat')).toBe('trial-editor');
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   describe('over an empty book', () => {
     let engine: Engine;
     beforeAll(async () => {
@@ -144,6 +171,28 @@ describe('the engine', () => {
       expect(ready.status).toBe('ok');
       expect(ready.checks['mail.not_connected']?.detail).toBe('Not connected: mailbox');
       expect(ready.checks['reader.not_connected']?.detail).toBe('Not connected: reader');
+    });
+
+    it('says what a paper without figures is, with no model to ask', async () => {
+      const line = (text: string, y: number) =>
+        ({ kind: 'text', text, x: 72, y, size: 10, font: 'Helvetica' }) as const;
+      const read = async (fileName: string, ...lines: string[]) => {
+        const items = lines.map((text, at) => line(text, 720 - at * 18));
+        const contentBase64 = Buffer.from(writePdf({ pages: [{ items }] })).toString('base64');
+        const answer = await ask(sending(engine), 'seat', 'POST', '/api/v1/book/readings', 200, {
+          fileName,
+          contentBase64,
+        });
+        return bookReading.parse(answer.json()).keepAs;
+      };
+      expect(await read('Scan 7.pdf', 'Side letter', 'Between the partners')).toMatchObject({
+        docType: 'doc_type.side_letter',
+        sure: true,
+      });
+      expect(await read('IC memo final.pdf')).toMatchObject({
+        docType: 'doc_type.investment_memo',
+        sure: false,
+      });
     });
   });
 
@@ -277,6 +326,44 @@ describe('the engine', () => {
       expect(added.filter((line) => !line.endsWith(' ')).map((line) => line.split(' ')[0])).toEqual(
         ['event', 'app_user'],
       );
+    });
+
+    it('keeps what was written down about a call, and lets its writer alone put it right', async () => {
+      const first = await start({ dataset });
+      const [sponsor] = await sponsorsOf(first);
+      const at = `/api/v1/sponsors/${sponsor?.id ?? ''}/interactions`;
+      const call = { type: 'call', occurredOn: '2026-01-15', contactIds: [] };
+      const json = async (
+        engine: Engine,
+        method: string,
+        path: string,
+        body?: unknown,
+        status = 200,
+      ): Promise<unknown> =>
+        (await ask(sending(engine), 'seat', method, path, status, body)).json();
+      const written = sponsorInteraction.parse(
+        await json(first, 'POST', at, { ...call, note: 'They raised 400 so far.' }, 201),
+      );
+      const alone = `/api/v1/interactions/${written.id}`;
+      const corrected = { ...call, note: 'They raised 450 so far.' };
+      await json(first, 'PATCH', alone, corrected);
+
+      // Another person reads it with its writer's name, and changes nothing about it.
+      const other = await start({ role: 'editor', book: await first.book() });
+      const read = sponsorInteraction.parse(await json(other, 'GET', alone));
+      expect(read).toMatchObject({
+        note: 'They raised 450 so far.',
+        capturedBy: 'Alex Example',
+        isYours: false,
+      });
+      await json(other, 'PATCH', alone, { ...call, note: 'They raised 500 so far.' }, 404);
+
+      const later = await start({ book: await other.book() });
+      expect(noteVersionList.parse(await json(later, 'GET', `${alone}/versions`)).items).toEqual([
+        expect.objectContaining({ note: 'They raised 400 so far.' }),
+      ]);
+      const again = await json(later, 'PATCH', alone, { ...call, note: 'They raised 500 so far.' });
+      expect(sponsorInteraction.parse(again)).toMatchObject({ id: written.id, isYours: true });
     });
 
     it('answers a request sent again after the book was saved and opened, and does it once', async () => {

@@ -11,6 +11,7 @@ import {
   fileWork,
   lateWork,
   mentionWork,
+  nextStepWork,
   noticePayment,
   noticeWork,
   packageWork,
@@ -35,6 +36,7 @@ import {
   capitalNoticeMachine,
   dealChangeRequestMachine,
   exceptionMachine,
+  nextStepMachine,
   reportingPackageMachine,
   valuationMachine,
   valuationSuggestionMachine,
@@ -593,6 +595,30 @@ describe('what people give each other', () => {
     const seen = listFor([free], ['operations', 'deal_team', 'approver']);
     expect(seen.lines[0]).toMatchObject({ mine: null, barred: false });
     expect(seen.counts).toEqual({ mine: 0, everyone: 1, secondPerson: 0, nobody: 1 });
+  });
+
+  it('is the next step of a note, for the one it was given to', () => {
+    const step = {
+      id: 's-1',
+      about: COMPANY,
+      title: 'Send the questions',
+      state: 'open' as const,
+      owner: ANA,
+      dueDate: '2025-08-22',
+      since: '2025-08-19',
+      note: { type: 'call', on: '2025-08-18' },
+    };
+    const work = nextStepWork(step);
+    expect(work).toMatchObject({
+      key: 'next_step:s-1',
+      step: 'finish_step',
+      with: { person: ANA },
+      due: '2025-08-22',
+      facts: { text: 'Send the questions', code: 'call', on: '2025-08-18' },
+    });
+    expect(listFor([work], ['viewer']).lines[0]?.mine).toBe('owner');
+    for (const state of nextStepMachine.states.filter((s) => s !== 'open'))
+      expect(nextStepWork({ ...step, state }), state).toBeNull();
   });
 
   it('is a diligence task of a deal, and a comment that names the reader', () => {

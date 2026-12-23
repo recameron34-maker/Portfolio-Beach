@@ -300,6 +300,7 @@ describe('Portfolio Beach API', () => {
           country: company.hqCountry,
           latitude: Number(company.hqLatitude),
           longitude: Number(company.hqLongitude),
+          unplaced: null,
         });
         placed += 1;
       }

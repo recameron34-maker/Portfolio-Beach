@@ -32,13 +32,14 @@ import type { SimDocument, SimReminder } from '../state.js';
 import {
   byText,
   canOpen,
+  canOpenDocument,
   defineSimRoute,
   noBook,
   pageNewestFirst,
   recordActivity,
 } from './common.js';
 import type { SimContext } from './common.js';
-import { documentSettings, documentVisible, fundOf, investmentOf, todayOf } from './documents.js';
+import { documentSettings, fundOf, investmentOf, todayOf } from './documents.js';
 
 /*
  * What the quarters wait for (docs/04 M3, docs/18 section 6, decision 0041 D32) simulated in the
@@ -108,7 +109,7 @@ function papersFor(ctx: SimContext, reader: ExpectedReader): OnFile[] {
     .filter(
       (doc) =>
         doc.reviewStatus === 'Classified' &&
-        (reader.wholeBook === true || documentVisible(ctx, reader.credential, doc)),
+        (reader.wholeBook === true || canOpenDocument(ctx, reader.credential, doc)),
     )
     .toSorted(inOrder)
     .flatMap(({ id, docType, periodEnd, investmentId, sponsorFundId, receivedAt }) =>

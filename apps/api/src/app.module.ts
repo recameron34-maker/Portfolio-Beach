@@ -30,6 +30,7 @@ import {
   LOOKTHROUGH_MAPPING,
   OPS_DROP_TEMPLATES,
   PACING_CONFIG,
+  SECURITIES_CONFIG,
   ADAPTERS,
   CONFIG,
   DB_HANDLE,
@@ -47,6 +48,8 @@ import { DataController } from './data/data.controller.js';
 import { DbService } from './db/db.service.js';
 import { DisclosuresController } from './disclosures/disclosures.controller.js';
 import { DisclosuresService } from './disclosures/disclosures.service.js';
+import { SecuritiesController } from './securities/securities.controller.js';
+import { SecuritiesService } from './securities/securities.service.js';
 import { StatisticsController } from './statistics/statistics.controller.js';
 import { StatisticsService } from './statistics/statistics.service.js';
 import { DistributionsController } from './distributions/distributions.controller.js';
@@ -89,6 +92,9 @@ import { ReportsController } from './reports/reports.controller.js';
 import { ReportsService } from './reports/reports.service.js';
 import { SponsorsController } from './sponsors/sponsors.controller.js';
 import { CaptureService } from './relationships/capture.service.js';
+import { NextStepsService } from './relationships/next-steps.service.js';
+import { NotesController } from './relationships/notes.controller.js';
+import { NotesService } from './relationships/notes.service.js';
 import { RelationshipsController } from './relationships/relationships.controller.js';
 import { RelationshipsService } from './relationships/relationships.service.js';
 import { SponsorsService } from './sponsors/sponsors.service.js';
@@ -118,12 +124,14 @@ export const CONTROLLERS = [
   MissingController,
   PerformanceController,
   UnderwritingController,
+  SecuritiesController,
   DisclosuresController,
   StatisticsController,
   DistributionsController,
   VehiclesController,
   SponsorsController,
   RelationshipsController,
+  NotesController,
   ValuationsController,
   SuggestionsController,
   CapitalController,
@@ -167,6 +175,7 @@ export class AppModule implements NestModule {
         { provide: CLOSING_CHECKLIST, useValue: runtime.closingChecklist },
         { provide: DILIGENCE_TEMPLATES, useValue: runtime.diligenceTemplates },
         { provide: PACING_CONFIG, useValue: runtime.pacing },
+        { provide: SECURITIES_CONFIG, useValue: runtime.securities },
         { provide: REPORT_TEMPLATES, useValue: runtime.reportTemplates },
         { provide: CLIENT_REPORTS, useValue: runtime.clientReports },
         { provide: PACKAGE_FILE_RENDERER, useValue: runtime.packageFileRenderer },
@@ -181,6 +190,7 @@ export class AppModule implements NestModule {
         MissingService,
         PerformanceService,
         UnderwritingService,
+        SecuritiesService,
         DisclosuresService,
         StatisticsService,
         DistributionsService,
@@ -188,6 +198,8 @@ export class AppModule implements NestModule {
         SponsorsService,
         CaptureService,
         RelationshipsService,
+        NotesService,
+        NextStepsService,
         ValuationsService,
         ValuationWorkflowService,
         SuggestionDerivationService,

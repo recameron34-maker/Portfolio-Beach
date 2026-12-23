@@ -5,7 +5,7 @@ import { addDays } from '@pb/calc';
 import { REMINDER_REFUSALS } from '@pb/workflows';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
-import { readerDay } from '../../lib/today.js';
+import { today } from '../../lib/day.js';
 import {
   POSITION_ID,
   rolePrincipal,
@@ -339,8 +339,8 @@ describe('what is late, by the manager to ask', () => {
       const sending = '00000000-0000-4000-8000-000000000941';
       mockApi(
         chasing({
-          [LATE]: ok(lateFixture(readerDay())),
-          [REMIND]: ok({ sendingId: sending, sentOn: readerDay(), recorded: 1 }),
+          [LATE]: ok(lateFixture(today())),
+          [REMIND]: ok({ sendingId: sending, sentOn: today(), recorded: 1 }),
         }),
       );
       const user = userEvent.setup();
@@ -388,7 +388,7 @@ describe('what is late, by the manager to ask', () => {
             sponsorId: VS_ID.sponsorKelpwood,
             contactId: CONTACT_ID.reporting,
             lines: [EXPECTED_ID.fund],
-            sentOn: readerDay(),
+            sentOn: today(),
           },
         ],
       ]);
@@ -398,7 +398,7 @@ describe('what is late, by the manager to ask', () => {
 
   it.each([
     // The API keeps UTC days: near midnight the reader's calendar is a day ahead of it, or behind.
-    ['the reader\u2019s own day', addDays(readerDay(), -1), readerDay()],
+    ['the reader\u2019s own day', addDays(today(), -1), today()],
     ['the portal\u2019s day where the two are further apart', '2025-10-29', '2025-10-29'],
   ])('dates the reminder by %s', TIMEOUT, async (_which, asOf, sentOn) => {
     mockApi(

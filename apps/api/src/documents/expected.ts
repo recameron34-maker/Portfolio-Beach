@@ -21,6 +21,7 @@ import type {
   OnFile,
   Reminded,
 } from '@pb/workflows';
+import { dayOnRecord } from '../common/dates.js';
 import { configInteger } from '../common/definitions.js';
 import { APPROVED } from '../intake/promote.js';
 import { loadInvestmentRows } from '../portfolio/loaders.js';
@@ -112,7 +113,7 @@ type Answer = Omit<OnFile, 'receivedOn'> & { receivedOn: string | null };
 const withDay = (rows: readonly Answer[]): OnFile[] =>
   rows.flatMap(({ receivedOn, ...row }) => (receivedOn === null ? [] : [{ ...row, receivedOn }]));
 
-async function loadPapers(tx: Tx): Promise<OnFile[]> {
+async function loadPapers(tx: Tx, zone: string): Promise<OnFile[]> {
   const rows = await tx
     .select({
       documentId: d.id,
@@ -120,7 +121,7 @@ async function loadPapers(tx: Tx): Promise<OnFile[]> {
       periodEnd: d.periodEnd,
       investmentId: d.investmentId,
       sponsorFundId: d.sponsorFundId,
-      receivedOn: receivedOnSql(),
+      receivedOn: receivedOnSql(zone),
     })
     .from(d)
     .where(
@@ -137,17 +138,15 @@ async function loadPapers(tx: Tx): Promise<OnFile[]> {
 }
 
 /** The day an answer came: its paper's, or the day the figures were approved when no paper is kept. */
-const answeredOnSql = (approvedAt: AnyPgColumn): SQL<string | null> =>
-  sql<
-    string | null
-  >`coalesce(${receivedOnSql()}, to_char(${approvedAt} at time zone 'UTC', 'YYYY-MM-DD'))`;
+const answeredOnSql = (approvedAt: AnyPgColumn, zone: string): SQL<string | null> =>
+  sql<string | null>`coalesce(${receivedOnSql(zone)}, ${dayOnRecord(approvedAt, zone)})`;
 
 /**
  * The approved figures and statements on record, each with the paper it was read from where the
  * caller sees one. Figures somebody entered or loaded without a paper answer a line all the same,
  * from the day they were approved: asking a manager for what is on record already helps nobody.
  */
-async function loadFigures(tx: Tx): Promise<OnFile[]> {
+async function loadFigures(tx: Tx, zone: string): Promise<OnFile[]> {
   const ofPosition = async (
     t: typeof schema.quarterlyPerformance | typeof schema.creditPerformance,
   ): Promise<Answer[]> => {
@@ -156,7 +155,7 @@ async function loadFigures(tx: Tx): Promise<OnFile[]> {
         investmentId: t.investmentId,
         periodEnd: t.periodEnd,
         documentId: d.id,
-        receivedOn: answeredOnSql(t.approvedAt),
+        receivedOn: answeredOnSql(t.approvedAt, zone),
       })
       .from(t)
       .leftJoin(d, eq(d.id, t.sourceDocumentId))
@@ -176,7 +175,7 @@ async function loadFigures(tx: Tx): Promise<OnFile[]> {
       commitmentId: s.commitmentId,
       periodEnd: s.asOf,
       documentId: d.id,
-      receivedOn: answeredOnSql(s.approvedAt),
+      receivedOn: answeredOnSql(s.approvedAt, zone),
     })
     .from(s)
     .leftJoin(d, eq(d.id, s.sourceDocumentId))
@@ -226,10 +225,10 @@ async function loadReminded(tx: Tx): Promise<Map<string, Reminded>> {
  */
 export async function loadFollowed(
   tx: Tx,
-  { asOf, today }: { asOf: string; today: string },
+  { asOf, today, zone }: { asOf: string; today: string; zone: string },
 ): Promise<{ quarters: string[]; from: string | null }> {
   const since = await tx.execute<{ day: string | null }>(
-    sql`select to_char(pb.book_since(), 'YYYY-MM-DD') as day`,
+    sql`select to_char(pb.book_since(${zone}), 'YYYY-MM-DD') as day`,
   );
   const begun = since.rows[0]?.day ?? null;
   const bookFrom = begun === null || begun < today ? begun : today;
@@ -253,7 +252,7 @@ export interface LoadedExpected {
 export async function loadExpected(
   tx: Tx,
   definitions: unknown,
-  at: { asOf: string; quarters: readonly string[] },
+  at: { asOf: string; quarters: readonly string[]; zone: string },
 ): Promise<LoadedExpected[]> {
   const settings = documentSettingsOf(definitions);
   const { priorYearPeriodEndToleranceDays: tolerance } = (definitions ?? {}) as {
@@ -264,8 +263,8 @@ export async function loadExpected(
   const record = {
     positions: await loadPositions(tx),
     commitments: await loadCommitments(tx),
-    papers: await loadPapers(tx),
-    figures: await loadFigures(tx),
+    papers: await loadPapers(tx, at.zone),
+    figures: await loadFigures(tx, at.zone),
     reminded: await loadReminded(tx),
   };
   return expectedRows(record, at, settings, toleranceDays).map(({ row, source }) => ({
@@ -278,10 +277,10 @@ export async function loadExpected(
 export async function loadLate(
   tx: Tx,
   definitions: unknown,
-  today: string,
+  { today, zone }: { today: string; zone: string },
 ): Promise<LoadedExpected[]> {
-  const { quarters } = await loadFollowed(tx, { asOf: today, today });
-  const all = await loadExpected(tx, definitions, { asOf: today, quarters });
+  const { quarters } = await loadFollowed(tx, { asOf: today, today, zone });
+  const all = await loadExpected(tx, definitions, { asOf: today, quarters, zone });
   return all.filter(({ row }) => isLate(row.status));
 }
 

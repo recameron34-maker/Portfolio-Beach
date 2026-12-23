@@ -24,8 +24,9 @@ import type {
 import type { z } from 'zod';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { OPPORTUNITIES_PATH, ensureOpportunities } from '../state.js';
-import { byText, canOpen, documentVisible } from './common.js';
+import { byText, canOpen } from './common.js';
 import type { SimContext } from './common.js';
+import { visibleDocument } from './documents.js';
 
 /*
  * What a record of the demo is called, for one reader (apps/api/src/work/records.ts): read from
@@ -218,7 +219,8 @@ const PAGES: Partial<
  * not asked about here.
  */
 export function insideWalls(ctx: SimContext, credential: string, record: RecordRef): boolean {
-  if (record.entity === 'doc.document') return documentVisible(ctx, credential, record.id);
+  if (record.entity === 'doc.document')
+    return visibleDocument(ctx, credential, record.id) !== undefined;
   return [record, record.under].every((one) => {
     if (one?.entity === 'core.investment') return canOpen(ctx, credential, one.id);
     if (one?.entity === 'deal.opportunity')

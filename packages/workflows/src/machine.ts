@@ -28,6 +28,8 @@ export interface Machine<S extends string, C extends string> {
   states: readonly S[];
   commands: readonly C[];
   initial: S;
+  /** Where a record that has a past may be brought in, `initial` among them; nowhere else when not given. */
+  entries?: readonly S[];
   terminal: readonly S[];
   transitions: readonly Transition<S, C>[];
 }
@@ -112,6 +114,17 @@ export const notAmong =
     if (listed === undefined || listed === null) return null;
     if (!Array.isArray(listed)) return `the record's ${key} must be a list of people`;
     return listed.includes(ctx.actorId) ? message : null;
+  };
+
+/**
+ * The actor is one of the people the record lists under a key. A record that lists nobody is
+ * nobody's: a rule about whose something is never passes because it was not said.
+ */
+export const isAmong =
+  (key: string, message: string) =>
+  (ctx: TransitionContext): string | null => {
+    const listed = ctx.record[key];
+    return Array.isArray(listed) && listed.includes(ctx.actorId) ? null : message;
   };
 
 /** One precondition check: a failure message, or null when it passes. */

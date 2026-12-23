@@ -49,7 +49,7 @@ const answer = await engine.request({
 |---|---|
 | `src/page-adapter.ts`, `src/page-router.ts` | Nest's HTTP adapter without a server; `api-parity.test.ts` holds it to Express, answer by answer |
 | `src/book-file.ts` | A saved book: every row of every table as `COPY` text, the migrations it was saved under, the sequences |
-| `src/ready-made.ts` | The empty database the build makes once, so that a start does not have to |
+| `src/ready-made.ts` | The empty databases the build makes once, so that a start does not have to: one at the newest migration, one at the last of those every saved book has |
 | `src/database.ts` | The in-process database, and its end when its program fails |
 | `src/planner.ts` | Has the database look at its tables again once enough of them has changed |
 | `src/host-clock.ts` | One clock for the whole team: the host's, not each computer's |
@@ -60,9 +60,9 @@ A module or a function of Node that the API did not use before ends `build:brows
 
 What the build cannot see is a new method asked of a `Buffer`, because the API is compiled against Node's types. The stand-in fails when it is called with something it does not have or would answer otherwise, so a new route that reads bytes belongs in `scripts/check-browser.mjs` too.
 
-A new migration needs nothing here. A book saved before it is opened as it was and then brought forward, which takes about two seconds more until it is saved again.
+A new migration needs nothing here. A book saved before it is opened as it was and then brought forward, by everyone who opens it until somebody saves it. It starts from the second ready-made database, which is loaded only then and has the migrations up to 0055, the ones every saved book has. So it runs the few that came since and not all of them, which took three seconds.
 
 ## Where the time goes
 Measured in Chromium on four shared cores, with the files on the same machine. An empty book starts in about a second: 0.2 for the browser to read the program, 0.1 to unpack and compile the database, 0.4 to open the ready-made one, the rest for the API itself. Making the database and running the migrations at every start instead would add 1.5 to 2.5 seconds. A made-up book of 200 investments over 12 quarters is a file of 1.6 MB: the engine starts with it in 2 seconds and saves it in half a second. With a book open the page takes 450 to 520 MB of memory, and reading more does not add to it. Once other versions have been opened it takes up to 1 GB, because the one before stays until the new one is there and the browser clears it away when it sees fit; it stayed at that over ten versions opened one after another.
 
-All of it is read once: 10 MB, or 8 MB where the host compresses the program.
+All of it is read once: 11 MB, or 8 MB where the host compresses the program, and 1.6 MB more by somebody who opens a book from before the newest migration.

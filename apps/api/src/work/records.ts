@@ -4,6 +4,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { fmtDate } from '../common/dates.js';
 import { ProblemError } from '../common/problem.js';
+import { occurredOn } from '../relationships/interactions.js';
 
 /*
  * The record a task, a comment or a line of My work is about: what it is called, whether the
@@ -28,7 +29,9 @@ const at = (entity: RecordKind, id: string | null): RecordKey | null =>
   id === null ? null : { entity, id };
 
 /** The names of the records of one kind among the ids given. */
-const NAMES: Readonly<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Named[]>>> = {
+const NAMES: Readonly<
+  Record<RecordKind, (tx: Tx, ids: string[], zone: string) => Promise<Named[]>>
+> = {
   'core.vehicle': async (tx, ids) =>
     plain(
       await tx
@@ -237,12 +240,12 @@ const NAMES: Readonly<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Name
       under: at('core.client', r.clientId),
     }));
   },
-  'rel.interaction': async (tx, ids) => {
+  'rel.interaction': async (tx, ids, zone) => {
     const contact = schema.interaction;
     const rows = await tx
       .select({
         id: contact.id,
-        on: sql<string>`to_char(${contact.occurredAt} at time zone 'UTC', 'YYYY-MM-DD')`,
+        on: occurredOn(zone),
         sponsor: sponsor.name,
         sponsorId: contact.sponsorId,
       })
@@ -273,25 +276,32 @@ export const recordKeyText = ({ entity, id }: RecordKey): string => `${entity}|$
 /** The records asked for, by recordKeyText, each kind read once; one the caller does not read is not in it. */
 export async function loadRecordRefs(
   tx: Tx,
+  zone: string,
   keys: readonly RecordKey[],
 ): Promise<ReadonlyMap<string, RecordRef>> {
   const ids = new Map<RecordKind, Set<string>>();
   for (const { entity, id } of keys) ids.set(entity, (ids.get(entity) ?? new Set()).add(id));
   const out = new Map<string, RecordRef>();
   for (const [entity, wanted] of ids)
-    for (const { id, name, under } of await NAMES[entity](tx, [...wanted]))
+    for (const { id, name, under } of await NAMES[entity](tx, [...wanted], zone))
       out.set(recordKeyText({ entity, id }), { entity, id, name, under });
   return out;
 }
 
 type Outside = { id: string; name: string }[];
 
+/** A kind called by its own name, whoever asks. */
+const ownName =
+  (table: typeof sponsor | typeof sponsorFund | typeof portfolioCompany) =>
+  (tx: Tx, ids: string[]): Promise<Outside> =>
+    tx.select({ id: table.id, name: table.name }).from(table).where(inArray(table.id, ids));
+
 /** The kinds of record that concern somebody outside: the name of the company, the fund or the manager. */
 const OUTSIDE: Readonly<Partial<Record<RecordKind, (tx: Tx, ids: string[]) => Promise<Outside>>>> =
   {
-    'core.sponsor': NAMES['core.sponsor'],
-    'core.sponsor_fund': NAMES['core.sponsor_fund'],
-    'core.portfolio_company': NAMES['core.portfolio_company'],
+    'core.sponsor': ownName(sponsor),
+    'core.sponsor_fund': ownName(sponsorFund),
+    'core.portfolio_company': ownName(portfolioCompany),
     'core.investment': (tx, ids) =>
       tx
         .select({ id: investment.id, name: portfolioCompany.name })

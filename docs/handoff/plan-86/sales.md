@@ -1,0 +1,12 @@
+# What the part about sales gives you
+
+Read this after `later.md`. Decision 0041 D16, `docs/08` section 2 ("After a sale"), rule 18.4 (e) and rule 18.10 are the rules; `packages/calc/src/value.ts` and its Python twin `apps/worker-py/src/calc_check/on_date.py` carry them out. Never write one of them a second time.
+
+- **A sold position is worth what is still owed.** `exit_date` says it was sold. A value given for the day of the sale or later says what is owed, zero that nothing is; without one the last value stands until the sale is paid, for 90 days; after that `payments` is `missing`, shown by `sale`.
+- **"Held" and "counts in a sum of values" are two things.** `heldOn(asOf)` is for counts and lists of active positions, `withValue(positions)` (`apps/api/src/portfolio/loaders.ts`) for every sum of values: it keeps a sold position while something is owed for it, so that the parts add up to the total. `enteredBy(asOf)`, `realizedBy(asOf)` beside them. Wherever you add up or cut values, use the second.
+- **The figures of a position on a day:** `positionOnDate({flows, marks, statements?, asOf, exitDate})` → `PositionOnDate`; `positionValue(...)` for the value alone; `returnFlows`, `pooledOnDate`, `poolCoverage` over its results.
+- **What moved between two days:** `movedBetween(position, from, to)` → `{paidIn, received}`, each null when nobody can say (rule 18.10). A line of a client package rests on it (`packages/report-engine/src/snapshot.ts`); its `contributions` and `distributions` may be null, and so may the gain.
+- **A statement also states its opening** when it gives its own period (rule 18.5): `StatedTotals.periodStart`, `contributionsInPeriod`, `distributionsInPeriod`.
+- **Words** (`apps/web/src/lib/value-words.ts`): `saleBasis(position)`, `owedOn(position)`, `stillOwed(nav)`, `salesInNav(summary)`, `salesAmong(positions)`, `pooledNavWords(sales)`, `navBasis(position)`, `paidInBasis`, `paymentsBasis`, `openReasons`. Reuse them; a new page says the same thing in the same words.
+- **Entering it.** A value of a sold position may be zero from the day of the sale on (`fairValueMoney`, `fairValueRefusal` in `packages/contracts/src/controls.ts`), by file, by form and on the valuation board.
+- **Counting.** `packagePositionCount` and `pb.client_position_counts` (migration 0056) count every position of the client's vehicles entered by the quarter end, sold or not.

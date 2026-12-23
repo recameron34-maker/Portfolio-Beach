@@ -12,7 +12,8 @@ import { API_PREFIX } from './route.js';
  * Refusals map as on the other intakes: 400 a body, a choice or a row id that cannot be used, 403
  * a role the step does not have, 404 a file the caller does not read, 409 a row another person
  * changed first, 413 a file over the limit, 422 a file that cannot be read, a record that no
- * longer reads as the person was shown, or a figure that is locked and was given no reason.
+ * longer reads as the person was shown, or a figure that is locked or a total that differs and was
+ * given no reason.
  */
 export const BOOK_ROUTES: readonly RouteDefinition[] = [
   {
@@ -31,7 +32,7 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
     method: 'POST',
     path: `${API_PREFIX}/book/files`,
     summary:
-      'Take a file in: read as above and staged for approval, once for the same content and the same choices; the same file again answers the one on record (operations)',
+      'Take a file in: read as above and staged for approval, once for the same content, the same choices and the same reading of it; the same file again answers the one on record (operations)',
     tags: ['book'],
     roles: ['operations'],
     auth: true,
@@ -52,9 +53,20 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
   },
   {
     method: 'POST',
+    path: `${API_PREFIX}/book/files/{id}/totals`,
+    summary:
+      'Say what totals of a file should be, from the source it was made from: each is held against the rows that go into the book, for everyone who opens the file (operations, deal team, approvers)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team', 'approver'],
+    auth: true,
+    body: b.bookTotalsBody,
+    response: b.bookFile,
+  },
+  {
+    method: 'POST',
     path: `${API_PREFIX}/book/files/{id}/commands`,
     summary:
-      'Approve or reject the rows named, or every row that can take the command. Approved rows are written in one transaction; a figure that is locked takes an approver and a reason (operations, deal team, approvers)',
+      'Approve or reject the rows named, or every row that can take the command. Approved rows are written in one transaction; a figure that is locked takes an approver and a reason, and so does a file with a total that differs from what it should be (operations, deal team, approvers)',
     tags: ['book'],
     roles: ['operations', 'deal_team', 'approver'],
     auth: true,

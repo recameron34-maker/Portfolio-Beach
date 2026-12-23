@@ -1,3 +1,4 @@
+import { D } from '@pb/calc';
 import { z } from 'zod';
 import * as s from './schemas.js';
 
@@ -87,6 +88,25 @@ export const positiveMoney = z
   )
   .refine((value) => !MONEY_PATTERN.test(value) || /[1-9]/.test(value), 'Must be above zero');
 
+/** The same with zero: the fair value of a version, which fairValueRefusal holds to its position. */
+export const fairValueMoney = z
+  .string()
+  .regex(MONEY_PATTERN, 'An amount in digits: at most 18 before the decimal point and two after');
+
+/**
+ * Why a version may not carry a fair value, null when it may. The mark of a position still held
+ * is above zero. From the day it was sold a mark says what is still owed for it, and that may be
+ * nothing (docs/08 section 2, "After a sale").
+ */
+export function fairValueRefusal(
+  fairValue: string,
+  { periodEnd, exitDate }: { periodEnd: string; exitDate: string | null },
+): string | null {
+  const value = D(fairValue);
+  const soldByThen = exitDate !== null && exitDate <= periodEnd;
+  return value.gt(0) || (value.isZero() && soldByThen) ? null : 'Must be above zero';
+}
+
 /** A decimal string of zero or more (an allocation requested or received). */
 export const nonNegativeDecimal = s.decimalString.refine(
   (value) => !value.startsWith('-'),
@@ -118,7 +138,7 @@ export const valuationCreateBody = z
     investmentId: s.uuid,
     periodEnd: s.isoDate,
     method: z.string().min(1),
-    fairValue: positiveMoney,
+    fairValue: fairValueMoney,
     inputs: valuationInputs.optional(),
   })
   .strict();
@@ -133,7 +153,7 @@ export type ValuationCreateBody = z.infer<typeof valuationCreateBody>;
 export const valuationEditBody = z
   .object({
     method: z.string().min(1).optional(),
-    fairValue: positiveMoney.optional(),
+    fairValue: fairValueMoney.optional(),
     inputs: valuationInputs.optional(),
   })
   .strict()
@@ -505,6 +525,8 @@ export const icDecision = z.object({
   decision: icDecisionOutcome,
   amount: s.decimalString.nullable(),
   conditions: z.array(z.string()),
+  /** The paper the committee decided on. */
+  memoDocumentId: s.uuid.nullable().default(null),
   recordedBy: person,
 });
 export type IcDecision = z.infer<typeof icDecision>;
@@ -602,6 +624,11 @@ export const opportunityRow = z.object({
    * deal, the day it was passed.
    */
   stageEnteredOn: s.isoDate,
+  /**
+   * The deal was brought in at this stage and has not moved since, so it entered it on that day or
+   * before: when, nobody told us.
+   */
+  broughtIn: z.boolean().default(false),
   /** Days since the stage was entered, against config pipeline.stageAgingDays. */
   daysInStage: z.number().int(),
   passReasonCode: passReasonCode.nullable(),
@@ -691,6 +718,7 @@ export const fitMissing = z.enum([
   'tier_not_scored',
   'no_track_record',
   'no_exposure_figure',
+  'unplaced_exposure',
   'no_target_commitment',
   'no_comparable_position',
 ]);
@@ -740,16 +768,19 @@ export const opportunityFit = z.object({
     sponsorMoic: s.decimalString.nullable(),
     /**
      * What those positions leave open and what the rest come to (docs/08 section 18); null when
-     * each has all of it. This and the two counts below take their defaults on parse, so answers
-     * recorded before the fields existed still read.
+     * each has all of it. This, the two shares not on record and the two counts below take their
+     * defaults on parse, so answers recorded before the fields existed still read.
      */
     sponsorCoverage: s.poolCoverage.nullable().default(null),
     commitment: fundCommitmentKind,
     sector: z.string().nullable(),
     sectorShare: s.decimalString.nullable(),
+    /** The share in positions with no sector on record, which may be in the deal's as well. */
+    sectorUnplaced: s.decimalString.default('0'),
     sponsorShare: s.decimalString.nullable(),
     geography: z.string().nullable(),
     geographyShare: s.decimalString.nullable(),
+    geographyUnplaced: s.decimalString.default('0'),
     /** Held positions with no Locked valuation: in none of the three shares. */
     withoutValue: z.number().int().default(0),
     /** As recorded on the deal, in its own currency. */
@@ -787,6 +818,10 @@ export const opportunityCreateBody = z
     receivedDate: s.isoDate,
     targetCommitment: positiveDecimal.optional(),
     source: s.plainText(500).optional(),
+    /** Where the deal stands already; Sourced when not given. Approved and after are refused (docs/18 section 4). */
+    stage: dealStage.optional(),
+    /** Kept with that first stage: for a deal that was passed, why. */
+    note: s.plainText(2000).optional(),
   })
   .strict();
 export type OpportunityCreateBody = z.infer<typeof opportunityCreateBody>;
@@ -854,6 +889,8 @@ export const icDecisionBody = z
     decision: icDecisionOutcome,
     amount: positiveDecimal.optional(),
     conditions: z.array(s.plainText(500).min(1)).max(50),
+    /** The paper the committee decided on: one of the deal's, or one that is no deal's. */
+    memoDocumentId: s.uuid.optional(),
   })
   .strict();
 export type IcDecisionBody = z.infer<typeof icDecisionBody>;

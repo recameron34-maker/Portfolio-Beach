@@ -12,6 +12,7 @@ import {
   plannedExitDay,
   quarterDays,
   reportDueDay,
+  stepDay,
   taskDay,
   termDays,
 } from './controls-calendar.js';
@@ -68,7 +69,11 @@ describe('calendarQuarters: the quarters with a day in the months', () => {
   it('misses no due day of any quarter over three years', () => {
     for (let year = 2024; year < 2027; year += 1)
       for (let month = 1; month <= 12; month += 1) {
-        const window = calendarWindow(`${String(year)}-${String(month).padStart(2, '0')}`, 1, TODAY);
+        const window = calendarWindow(
+          `${String(year)}-${String(month).padStart(2, '0')}`,
+          1,
+          TODAY,
+        );
         const found = calendarQuarters(window, 180);
         for (const end of ['03-31', '06-30', '09-30', '12-31'])
           for (const of of [year - 1, year]) {
@@ -102,6 +107,12 @@ describe('what stands on a day', () => {
       what: 'notice_due',
       // A Saturday stays the day the notice says.
       on: '2025-07-05',
+      until: null,
+      startsAt: null,
+      endsAt: null,
+      place: null,
+      people: [],
+      wholeTeam: false,
       id: 'n',
       about: notice.about,
       facts: {
@@ -213,7 +224,11 @@ describe('what stands on a day', () => {
   it('is the planned exit of a base case, the day a commitment was made, and the end of a term', () => {
     expect(
       brief(
-        plannedExitDay({ id: 'p', about: about('Trial Cedar Holdings'), plannedExitDate: '2029-12-31' }),
+        plannedExitDay({
+          id: 'p',
+          about: about('Trial Cedar Holdings'),
+          plannedExitDate: '2029-12-31',
+        }),
       ),
     ).toBe('2029-12-31 planned_exit Trial Cedar Holdings open');
     expect(
@@ -244,7 +259,13 @@ describe('what stands on a day', () => {
   });
 
   it('is a task with a due date, a question of a client, and a diligence task of a live deal', () => {
-    const task = { id: 't', about: null, title: 'Call the bank', dueDate: '2025-07-02' };
+    const task = {
+      id: 't',
+      about: null,
+      title: 'Call the bank',
+      dueDate: '2025-07-02',
+      owner: { id: 'u' },
+    };
     expect(brief(taskDay({ ...task, state: 'open', question: null }))).toBe(
       '2025-07-02 task_due - open',
     );
@@ -256,12 +277,16 @@ describe('what stands on a day', () => {
     ).toBe('question_due');
     expect(taskDay({ ...task, state: 'open', question: null })?.facts.text).toBe('Call the bank');
     expect(taskDay({ ...task, dueDate: null, state: 'open', question: null })).toBeNull();
+    // Whoever has it is whom the day is for, and nobody until somebody has.
+    expect(taskDay({ ...task, state: 'open', question: null })?.people).toEqual(['u']);
+    expect(taskDay({ ...task, owner: null, state: 'open', question: null })?.people).toEqual([]);
 
     const diligence = {
       id: 'q',
       about: about('Project Sample'),
       title: 'Read the side letter',
       dueDate: '2025-07-03',
+      owner: { id: 'u' },
       dealStage: 'Diligence',
       open: true,
     };
@@ -269,12 +294,36 @@ describe('what stands on a day', () => {
     expect(brief(diligenceDay({ ...diligence, open: false }))).toContain('done');
     expect(diligenceDay({ ...diligence, dealStage: 'Passed' })).toBeNull();
     expect(diligenceDay({ ...diligence, dueDate: null })).toBeNull();
+    expect(diligenceDay(diligence)?.people).toEqual(['u']);
+    expect(diligenceDay({ ...diligence, owner: null })?.people).toEqual([]);
+  });
+
+  it('is what a note asks for next, until it is dropped', () => {
+    const step = {
+      id: 's',
+      about: about('Example Growth Partners III'),
+      title: 'Send the questions',
+      dueDate: '2025-07-04',
+      owner: { id: 'u' },
+    };
+    expect(brief(stepDay({ ...step, state: 'open' }))).toBe(
+      '2025-07-04 step_due Example Growth Partners III open',
+    );
+    expect(stepDay({ ...step, state: 'open' })).toMatchObject({
+      kind: 'task',
+      facts: { text: 'Send the questions' },
+      people: ['u'],
+    });
+    expect(brief(stepDay({ ...step, state: 'done' }))).toContain('done');
+    // One that was dropped is nothing to do and was not done.
+    expect(stepDay({ ...step, state: 'cancelled' })).toBeNull();
+    expect(stepDay({ ...step, state: 'open', dueDate: null })).toBeNull();
   });
 });
 
 describe('calendarList: the entries of the months, in the order of their days', () => {
   const task = (id: string, dueDate: string, title = id): CalendarEntry<CalendarAbout> =>
-    taskDay({ id, about: null, title, dueDate, state: 'open', question: null })!;
+    taskDay({ id, about: null, title, dueDate, owner: null, state: 'open', question: null })!;
 
   it('keeps the first and the last day and leaves out the days before and after', () => {
     const window = { from: '2025-07-01', to: '2025-07-31' };
@@ -289,6 +338,48 @@ describe('calendarList: the entries of the months, in the order of their days', 
         window,
       ).map(({ id }) => id),
     ).toEqual(['first', 'last']);
+  });
+
+  it('keeps one of several days while any of them is in the months', () => {
+    const window = { from: '2025-07-01', to: '2025-07-31' };
+    const trip = (id: string, on: string, until: string | null): CalendarEntry<CalendarAbout> => ({
+      ...task(id, on),
+      kind: 'team',
+      what: 'travel',
+      until,
+    });
+    expect(
+      calendarList(
+        [
+          trip('ends before', '2025-06-20', '2025-06-30'),
+          trip('ends on the first', '2025-06-28', '2025-07-01'),
+          trip('all of it', '2025-05-01', '2025-09-01'),
+          trip('begins on the last', '2025-07-31', '2025-08-04'),
+          trip('begins after', '2025-08-01', '2025-08-04'),
+          trip('one day', '2025-07-15', null),
+        ],
+        window,
+      ).map(({ id }) => id),
+    ).toEqual(['all of it', 'ends on the first', 'one day', 'begins on the last']);
+  });
+
+  it('lists the team’s own by the hour they begin, one of the whole day first', () => {
+    const day = '2025-07-10';
+    const meeting = (id: string, startsAt: string | null): CalendarEntry<CalendarAbout> => ({
+      ...task(id, day),
+      kind: 'team',
+      what: 'meeting',
+      startsAt,
+    });
+    expect(
+      calendarList(
+        [meeting('late', '15:00'), meeting('early', '09:30'), meeting('all day', null)],
+        {
+          from: day,
+          to: day,
+        },
+      ).map(({ id }) => id),
+    ).toEqual(['all day', 'early', 'late']);
   });
 
   it('lists a day by kind and then by name', () => {

@@ -144,6 +144,24 @@ describe('answers assembled from the recorded figures', () => {
     );
   });
 
+  it('counts what is still owed on sales in the portfolio NAV, and says which part it is', () => {
+    const summary = analyticsFixture();
+    const owed = {
+      ...inputs(),
+      analytics: {
+        ...summary,
+        totals: { ...summary.totals, nav: '41400000' },
+        realized: { ...summary.realized, nav: '1400000' },
+      },
+    };
+    expect(answerQuestion('nav', owed).paragraphs[0]).toContain(
+      'Portfolio NAV is $41.4M as of Jun 30, 2025: $40.0M across 3 active positions, and $1.4M still owed on sales. Over the active positions, invested capital is ',
+    );
+    expect(answerQuestion('realized', owed).paragraphs[0]).toContain(
+      ', with $1.4M still owed on sales, the gross MOIC is ',
+    );
+  });
+
   it('says why a figure of the whole book is open, and what the rest of it comes to', () => {
     const open = openPooledFixture();
     const nav = answerQuestion('nav', {
@@ -298,6 +316,15 @@ describe('answers assembled from the recorded figures', () => {
     });
     expect(clean.paragraphs[0]).toContain('Every active position has a Locked valuation');
     expect(clean.paragraphs).toHaveLength(1);
+    const { summary } = weeklyReportFixture();
+    const nothing = answerQuestion('stale', {
+      ...inputs(),
+      weeklyReport: weeklyReportFixture({
+        summary: { ...summary, activeInvestments: 0 },
+        staleValuations: [],
+      }),
+    });
+    expect(nothing.paragraphs).toEqual(['No active position is on record as of Jun 30, 2025.']);
   });
 
   it("says from when the report's own quarter is due, so a value nobody can have yet is not taken for late", () => {
@@ -377,7 +404,8 @@ describe('answers assembled from the recorded figures', () => {
   });
 
   it('says why a large position has no multiple, and ranks only those with a value', () => {
-    const line = (p: InvestmentSummary) => ({ ...p, navShare: null });
+    // As the API gives it: a share is of the NAV of the positions that have a value.
+    const line = (p: InvestmentSummary) => ({ ...p, navShare: p.nav === null ? null : '0.5' });
     const analytics = analyticsFixture({
       topPositions: openPositions().map(line),
       active: openPooledFixture({
@@ -388,9 +416,10 @@ describe('answers assembled from the recorded figures', () => {
     });
     expect(answerQuestion('largest', { ...inputs(), analytics }).paragraphs).toEqual([
       'The 2 largest positions by NAV as of Jun 30, 2025:',
-      '1. Trial Elm Software (Beach Co-Invest Fund I): $27.4M, no gross MOIC: payments missing from the record.',
-      '2. Trial Dune Foods (Beach Co-Invest Fund I): $27.4M, no gross MOIC: what was received is not on record.',
-      '1 active position has no Locked valuation, so it is not ranked and no share of NAV is calculable.',
+      '1. Trial Elm Software (Beach Co-Invest Fund I): $27.4M, 50.0% of NAV, no gross MOIC: payments missing from the record.',
+      '2. Trial Dune Foods (Beach Co-Invest Fund I): $27.4M, 50.0% of NAV, no gross MOIC: what was received is not on record.',
+      'Together they hold 100.0% of NAV.',
+      '1 active position has no Locked valuation, so it is in no NAV here.',
     ]);
     // With no value anywhere there is nothing to rank, and no list of blanks.
     const [, , neverValued] = openPositions();

@@ -222,8 +222,31 @@ describe('tasks and comments', () => {
           writers.includes(u) ? 201 : 403,
         );
       const made = await add('ops.one', { title: 'Read me' });
-      await post('audit.one', `/tasks/${made.id}/commands`, { command: 'done' }).expect(403);
-      expect((await tasksOf('audit.one', 'limit=200')).map((t) => t.id)).toContain(made.id);
+      const change = { command: 'change', title: 'Read me twice' };
+      for (const who of ['viewer.one', 'audit.one', 'admin.one']) {
+        await post(who, `/tasks/${made.id}/commands`, change).expect(403);
+        // It is somebody else's: only whoever works on the book finishes it for them.
+        await post(who, `/tasks/${made.id}/commands`, { command: 'done' }).expect(422);
+        expect((await tasksOf(who, 'limit=200')).map((t) => t.id)).toContain(made.id);
+      }
+    });
+
+    it('is finished and opened again by whom it was given to, whatever their role', async () => {
+      const { id } = await add('ops.one', {
+        title: 'Read the letter',
+        ownerId: user('viewer.one').id,
+      });
+      const done = await move('viewer.one', id, { command: 'done', note: 'Nothing is new in it.' });
+      expect(done).toMatchObject({
+        state: 'done',
+        closed: { by: person('viewer.one'), note: 'Nothing is new in it.' },
+      });
+      expect((await move('viewer.one', id, { command: 'reopen' })).state).toBe('open');
+      // To give it to somebody else, or to put its day off, is for whoever works on the book.
+      const away = { command: 'change', ownerId: null };
+      await post('viewer.one', `/tasks/${id}/commands`, away).expect(403);
+      await move('ops.one', id, away);
+      await post('viewer.one', `/tasks/${id}/commands`, { command: 'done' }).expect(422);
     });
 
     it('lists open tasks by the day they are due, those without one last, page by page', async () => {

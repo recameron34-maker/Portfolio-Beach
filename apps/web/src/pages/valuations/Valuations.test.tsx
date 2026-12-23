@@ -36,6 +36,8 @@ vi.mock('@tanstack/react-router', async () =>
 const ME = '/api/v1/auth/me';
 const BOARD = '/api/v1/valuations?limit=200';
 const ACTIVE = '/api/v1/investments?limit=200&active=true';
+/** For the form alone: operations may start a version for what is owed on one that was sold. */
+const SOLD = '/api/v1/investments?limit=200&active=false';
 const VEHICLES = '/api/v1/vehicles';
 const BATCH = '/api/v1/valuations/batch-commands';
 /** The open suggestions of the quarter the board shows: the latest by default. */
@@ -346,7 +348,7 @@ describe('valuation board', () => {
       const urls = sentRequests().map(([url]) => url);
       expect(urls.filter((u) => u.startsWith('/api/v1/valuations'))).toEqual([BOARD]);
       expect([...new Set(urls)].sort()).toEqual(
-        [ME, VEHICLES, ACTIVE, BOARD, SUGGESTIONS, SUGGESTIONS_PRIOR].sort(),
+        [ME, VEHICLES, ACTIVE, SOLD, BOARD, SUGGESTIONS, SUGGESTIONS_PRIOR].sort(),
       );
     },
   );
@@ -665,6 +667,39 @@ describe('valuation board', () => {
       'Discounted cash flow',
       'Par plus accrued',
     ]);
+  });
+
+  it('opens on the latest quarter, not on the day a new deal was valued on after it', async () => {
+    // One deal bought in August is on record at its cost on the day it was bought. The rest of
+    // the book is marked for June: that is what the board has to say.
+    const onItsDay = valuationRowFixture({
+      id: '00000000-0000-4000-8000-0000000001f2',
+      investmentId: POSITION_ID.summitCare,
+      companyName: 'Summit Care Holdings',
+      periodEnd: '2025-08-12',
+      quarterEnd: '2025-08-12',
+      priorFairValue: null,
+      changePct: null,
+      state: 'Locked',
+    });
+    mockApi(
+      routes({
+        [BOARD]: ok({
+          ...valuationPageFixture([onItsDay, ...valuationRows()]),
+          asOf: '2025-08-15',
+          periods: ['2025-08-12', '2025-06-30', PRIOR_PERIOD],
+        }),
+      }),
+    );
+    renderWithQuery(<ValuationsPage />);
+    await screen.findByRole('table', { name: 'Valuations' });
+    const period = screen.getByRole('combobox', { name: 'Period' });
+    expect(period).toHaveTextContent('Jun 30, 2025');
+    expect(within(tile('Missing marks')).queryByText(/Aug 12, 2025/)).toBeNull();
+    // That day can still be chosen.
+    await pick('Period', 'Aug 12, 2025');
+    expect(period).toHaveTextContent('Aug 12, 2025');
+    expect(within(tile('Locked')).getByText('1')).toBeInTheDocument();
   });
 
   it('says nothing of the quarter that has ended to those who start no valuation', async () => {

@@ -29,6 +29,7 @@ export const workKind = z.enum([
   'exception',
   'question',
   'task',
+  'next_step',
   'mention',
 ]);
 export type WorkKind = z.infer<typeof workKind>;
@@ -72,6 +73,7 @@ export const workStep = z.enum([
   'settle_exception',
   'finish_task',
   'answer_client',
+  'finish_step',
   'open_comment',
   'wait',
 ]);
@@ -95,7 +97,7 @@ export const workLine = z
       .object({
         /** The record's own words: a title, a summary, the name of a file, what a comment says. */
         text: z.string().nullable(),
-        /** The type of a notice, of a paper or of a change, the rule of an exception, the source of a file. */
+        /** The type of a notice, a paper, a change or a note, the rule of an exception, the source of a file. */
         code: z.string().nullable(),
         periodEnd: isoDate.nullable(),
         version: z.number().int().nullable(),
@@ -103,7 +105,7 @@ export const workLine = z
         currency: z.string().nullable(),
         /** Late papers of a manager, rows that wait in a file, checks of a package that failed. */
         count: z.number().int().nullable(),
-        /** The day a manager was last asked, or a client asked. */
+        /** The day a manager was last asked, a client asked, or a call was held. */
         on: isoDate.nullable(),
         /** Who wrote the comment, or who asked at the client. */
         by: z.string().nullable(),

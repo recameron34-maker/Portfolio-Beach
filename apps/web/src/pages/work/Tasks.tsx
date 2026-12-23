@@ -7,8 +7,8 @@ import { taskWork, workList } from '@pb/workflows';
 import { meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Card, EmptyLine, RowsSkeleton, SectionHeader } from '../../components/ui.js';
+import { today } from '../../lib/day.js';
 import { formatDate, plural } from '../../lib/format.js';
-import { readerDay } from '../../lib/today.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { describeTaskError, tasksQuery, useTaskCommand } from './api.js';
@@ -38,6 +38,7 @@ export function DoneTasks({
   const [open, setOpen] = useState(false);
   const q = useQuery({ ...tasksQuery(about, 'done'), enabled: open });
   const command = useTaskCommand();
+  const me = useQuery(meQuery).data?.userId;
   const tasks = q.data?.items ?? [];
   const reopen = (task: TaskRow): void =>
     command.mutate(
@@ -74,7 +75,7 @@ export function DoneTasks({
                   {closedWords(task)}
                 </span>
               </div>
-              {mayWriteTasks(roles) ? (
+              {mayWriteTasks(roles) || (me !== undefined && task.owner?.id === me) ? (
                 <div className="pb-work-do">
                   <Button
                     size="small"
@@ -117,9 +118,9 @@ export function RecordTasks({
   const writes = mayWriteTasks(roles);
   // The portal's own list says what the reader may not see; here there is nothing to say of it.
   if (q.isLoadingError) return null;
-  const today = readerDay();
+  const day = today();
   const items = (q.data?.items ?? []).map((task) => taskWork(task)).filter((one) => one !== null);
-  const { lines } = workList(items, { is: me === undefined ? [] : [me.userId], roles }, today);
+  const { lines } = workList(items, { is: me === undefined ? [] : [me.userId], roles }, day);
   return (
     <Card testId="record-tasks" id="tasks">
       <SectionHeader
@@ -149,7 +150,7 @@ export function RecordTasks({
       ) : lines.length === 0 && !adding ? (
         <EmptyLine title={empty} />
       ) : null}
-      <WorkLines lines={lines} roles={roles} today={today} log={log} grouped={false} />
+      <WorkLines lines={lines} roles={roles} today={day} log={log} grouped={false} />
       <DoneTasks about={about} roles={roles} log={log} />
     </Card>
   );

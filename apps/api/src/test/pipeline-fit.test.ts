@@ -71,8 +71,10 @@ describe('deal fit: how an opportunity sits against the portfolio', () => {
           sponsorMoic: i.sponsorMoic,
           commitment: i.commitment,
           sectorShare: i.sectorShare,
+          sectorUnplaced: i.sectorUnplaced,
           sponsorShare: i.sponsorShare,
           geographyShare: i.geographyShare,
+          geographyUnplaced: i.geographyUnplaced,
           // A target in another currency is never converted, so it is not compared.
           targetCommitment: i.currency === 'USD' ? i.targetCommitment : null,
           medianPosition: i.medianPosition,
@@ -136,6 +138,12 @@ describe('deal fit: how an opportunity sits against the portfolio', () => {
       expect(inputs.sponsorShare, `${deal.name} sponsor`).toBe(
         shareOf(analytics.exposures.sponsor, deal.sponsor.id),
       );
+      // Every company of the seeded book has both on record, so no share could be another.
+      const { sectorUnplaced, geographyUnplaced } = inputs;
+      expect({ sectorUnplaced, geographyUnplaced }).toEqual({
+        sectorUnplaced: shareOf(analytics.exposures.sector, 'unknown'),
+        geographyUnplaced: shareOf(analytics.exposures.geography, 'unknown'),
+      });
 
       const sponsor = sponsorDetail.parse(
         (await get(who, `/api/v1/sponsors/${deal.sponsor.id}?asOf=${asOf}`).expect(200)).body,

@@ -5,7 +5,7 @@ import { Engine } from './engine.js';
 import type { EngineParts } from './engine.js';
 import { HostClock, hostAhead } from './host-clock.js';
 import { pageLogger } from './page-logger.js';
-import { readyMadeOr } from './ready-made.js';
+import { everyBookHas, readyMadeOr } from './ready-made.js';
 import { serveEngine } from './serve.js';
 import type { EnginePort } from './serve.js';
 import { mountFiles } from './stand-ins/fs.js';
@@ -19,7 +19,7 @@ import { mountFiles } from './stand-ins/fs.js';
 declare const ENGINE_BUILD: {
   config: Record<string, string>;
   migrations: Record<string, string>;
-  files: Record<'wasm' | 'data' | 'initdb' | 'readyMade', string>;
+  files: Record<'wasm' | 'data' | 'initdb' | 'earlier' | 'readyMade', string>;
 };
 
 const CONFIG_DIR = '/engine/config';
@@ -40,6 +40,21 @@ const program = async (name: string): Promise<WebAssembly.Module> =>
     new Response(await unpacked(name), { headers: { 'content-type': 'application/wasm' } }),
   );
 
+/** A database made beforehand. PGlite unpacks this one itself, and goes by its type. */
+const database = async (name: string): Promise<Blob> => {
+  const file = await shipped(name);
+  return file.slice(0, file.size, 'application/x-gzip');
+};
+
+/** What a part of the portal gives once it is there, or that it did not arrive. */
+const arriving = <T>(part: Promise<T>): Promise<T> =>
+  part.catch((cause: unknown) => {
+    throw new Error(
+      'A part of the portal could not be loaded. Check your connection, then try again.',
+      { cause },
+    );
+  });
+
 /** Asks for this program itself, past every cache: a kept answer names the time it was kept. */
 const anyAnswer = (): Promise<Response> =>
   fetch(import.meta.url, {
@@ -49,37 +64,33 @@ const anyAnswer = (): Promise<Response> =>
   });
 
 async function load(): Promise<EngineParts> {
-  try {
-    const [pgliteWasmModule, initdbWasmModule, fsBundle, readyMade, ahead] = await Promise.all([
+  const [pgliteWasmModule, initdbWasmModule, fsBundle, readyMade, ahead] = await arriving(
+    Promise.all([
       program(files.wasm),
       program(files.initdb),
       unpacked(files.data).then((content) => new Response(content).blob()),
-      shipped(files.readyMade),
+      database(files.readyMade),
       hostAhead(anyAnswer),
-    ]);
-    const clock = new HostClock(ahead);
-    // Where the database reads the time for every moment it writes down.
-    Date.now = () => clock.nowMs();
-    const options: Omit<PGliteOptions, 'dataDir'> = {
-      pgliteWasmModule,
-      initdbWasmModule,
-      fsBundle,
-    };
-    // PGlite unpacks this one itself, and goes by its type.
-    const database = readyMade.slice(0, readyMade.size, 'application/x-gzip');
-    return {
-      configDir: CONFIG_DIR,
-      migrations,
-      createDatabase: readyMadeOr(database, migrations, options),
-      logger: pageLogger(),
-      clock,
-    };
-  } catch (cause) {
-    throw new Error(
-      'A part of the portal could not be loaded. Check your connection, then try again.',
-      { cause },
-    );
-  }
+    ]),
+  );
+  const clock = new HostClock(ahead);
+  // Where the database reads the time for every moment it writes down.
+  Date.now = () => clock.nowMs();
+  const options: Omit<PGliteOptions, 'dataDir'> = {
+    pgliteWasmModule,
+    initdbWasmModule,
+    fsBundle,
+  };
+  const earlier = everyBookHas(migrations);
+  return {
+    configDir: CONFIG_DIR,
+    migrations,
+    createDatabase: readyMadeOr(readyMade, migrations, options, async (steps) =>
+      readyMadeOr(await arriving(database(files.earlier)), earlier, options)(steps),
+    ),
+    logger: pageLogger(),
+    clock,
+  };
 }
 
 // At once, because the page opens the worker while the book is still on its way. What did not

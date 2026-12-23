@@ -44,15 +44,18 @@ type Pending = { kind: 'complete'; task: DiligenceTask } | { kind: 'waive'; task
 
 /** Completing a task may name the document that shows it. */
 function EvidenceDialog({
+  opportunityId,
   task,
   onCancel,
   onSubmit,
 }: {
+  opportunityId: string;
   task: DiligenceTask;
   onCancel: () => void;
   onSubmit: (evidenceDocumentId: string | null) => void;
 }): ReactNode {
   const [evidence, setEvidence] = useState<ChosenDocument | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const motion = dialogSurfaceMotion(useReducedMotion());
   return (
     <Dialog
@@ -79,13 +82,15 @@ function EvidenceDialog({
                 hint="Optional: the document that shows the task is done."
                 value={evidence}
                 onChange={setEvidence}
+                onAdding={setIsAdding}
+                opportunityId={opportunityId}
               />
             </DialogContent>
             <DialogActions>
               <Button appearance="secondary" onClick={onCancel}>
                 Cancel
               </Button>
-              <Button appearance="primary" type="submit">
+              <Button appearance="primary" type="submit" disabled={isAdding}>
                 Complete
               </Button>
             </DialogActions>
@@ -380,6 +385,7 @@ export function DiligenceTasksCard({
       )}
       {pending?.kind === 'complete' ? (
         <EvidenceDialog
+          opportunityId={opportunityId}
           task={pending.task}
           onCancel={close}
           onSubmit={(evidenceDocumentId) => {

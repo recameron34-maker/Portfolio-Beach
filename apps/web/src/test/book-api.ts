@@ -1,10 +1,28 @@
 import { vi } from 'vitest';
 import type { BookEntryBody, BookKind, BookValues, Principal, Taxonomy } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
+import { dealStageMachine } from '@pb/workflows';
+import { LISTS } from '../../../../packages/validation/src/book/fixtures.js';
 import { standInBook } from '../pages/book/test-api.js';
 import type { StandInAnswer, StandInBook } from '../pages/book/test-api.js';
 import { taxonomyFixture } from './fixtures-pipeline.js';
 import { rolePrincipal } from './fixtures-valuations.js';
+
+/** What some values mean, as the taxonomy says it of the lists of a class's terms (migration 0060). */
+const MEANS: ReadonlyMap<string, string> = new Map([
+  [
+    'security_type.common',
+    'Ordinary shares with no preference: paid after every other class in a sale, and usually the shares that vote.',
+  ],
+  [
+    'security_type.warrant',
+    'A right to buy shares of a class at a fixed price until an expiry date.',
+  ],
+  [
+    'participation.capped',
+    'After its preference the class shares what is left with common, up to a cap.',
+  ],
+]);
 
 /** The lists of the taxonomy fixture, and those only the forms of the book choose from. */
 export function bookTaxonomy(): Taxonomy {
@@ -18,23 +36,48 @@ export function bookTaxonomy(): Taxonomy {
       sortOrder: at + 1,
     })),
   });
-  return {
-    domains: [
-      ...taxonomyFixture().domains,
-      list('vehicle_type', ['Co-invest fund', 'CV fund', 'Primary program (fund of funds)']),
-      list('sponsor_tier', ['Core relationship', 'Active', 'Watch', 'New']),
-      list('strategy', ['Buyout', 'Growth', 'Secondaries']),
-      list('flow_type', [
-        'Contribution',
-        'Distribution',
-        'Fee',
-        'Expense',
-        'Recallable distribution',
-      ]),
-      list('notice_type', ['Capital call', 'Distribution', 'Fee notice']),
-      list('valuation_method', ['Sponsor mark', 'Market multiple', 'Cost']),
-    ],
-  };
+  const own = [
+    ...taxonomyFixture().domains,
+    list('vehicle_type', ['Co-invest fund', 'CV fund', 'Primary program (fund of funds)']),
+    list('sponsor_tier', ['Core relationship', 'Active', 'Watch', 'New']),
+    list('strategy', ['Buyout', 'Growth', 'Secondaries']),
+    list('flow_type', [
+      'Contribution',
+      'Distribution',
+      'Fee',
+      'Expense',
+      'Recallable distribution',
+    ]),
+    list('notice_type', ['Capital call', 'Distribution', 'Fee notice']),
+    list('valuation_method', ['Sponsor mark', 'Market multiple', 'Cost']),
+    list('deal_stage', dealStageMachine.states),
+    list('doc_type', [
+      'Quarterly letter',
+      'Quarterly financials',
+      'Capital call',
+      'Capital account statement',
+      'Investment memo',
+      'Management presentation',
+      'Side letter',
+      'Closing set',
+      'Other',
+    ]),
+  ];
+  const known = new Set(own.map(({ domain }) => domain));
+  // The rest as the database is seeded with them: the terms of a class of shares and its rights.
+  const seeded = [...LISTS]
+    .filter(([domain]) => !known.has(domain))
+    .map(([domain, terms]) => ({
+      domain,
+      terms: terms.map((term, at) => ({
+        ...term,
+        ...(MEANS.has(term.code) ? { plainWords: MEANS.get(term.code) } : {}),
+        parentCode: null,
+        active: true,
+        sortOrder: at + 1,
+      })),
+    }));
+  return { domains: [...own, ...seeded] };
 }
 
 export interface BookApi extends StandInBook {

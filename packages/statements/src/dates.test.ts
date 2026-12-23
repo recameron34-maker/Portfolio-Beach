@@ -138,6 +138,18 @@ describe('periodIn', () => {
     ['June 30, 2026 (Q2 2026)', '2026-04-01 to 2026-06-30'],
     ['Q/E June 30, 2026', '2026-04-01 to 2026-06-30'],
     ['As of June 30, 2026', 'open to 2026-06-30'],
+    // The year to 30 September is twelve months of it, and the year to date is what has gone of it.
+    ['Year to September 30, 2026', '2025-10-01 to 2026-09-30'],
+    ['Year to date September 30, 2026', 'open to 2026-09-30'],
+    ['Year-to-date ended September 30, 2026', 'open to 2026-09-30'],
+    ['Quarter to date September 30, 2026', 'open to 2026-09-30'],
+    // A month or a quarter behind such words is the end of a time, and not the whole of it.
+    ['Year to date September 2026', 'open to 2026-09-30'],
+    ['YTD Sep-26', 'open to 2026-09-30'],
+    ['YTD Q3 2026', 'open to 2026-09-30'],
+    ['LTM Q3 2026', 'open to 2026-09-30'],
+    ['As of September 2026', 'open to 2026-09-30'],
+    ['Inception to September 2026', 'open to 2026-09-30'],
     ['For the period from inception (March 4, 2021) to June 30, 2026', '2021-03-04 to 2026-06-30'],
   ])('reads "%s"', (text, expected) => {
     expect(said(text)).toBe(expected);

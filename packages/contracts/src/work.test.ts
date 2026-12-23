@@ -28,8 +28,11 @@ describe('what a reader is told of', () => {
       'statistic',
       'wire',
       'exception',
+      'next_step',
     ]);
     expect(hiddenWork(['investor_relations'])).not.toContain('package');
+    // Notes are read by those who speak with managers, and by the auditor.
+    expect(hiddenWork(['investor_relations'])).toContain('next_step');
     // The register of statistics opens to its own readers, whatever its route says.
     expect(hiddenWork(['deal_team'])).toEqual(['statistic', 'wire']);
     // A second role opens what the first does not.
@@ -44,8 +47,8 @@ describe('what a reader is told of', () => {
 describe('what a reader finds on the calendar', () => {
   it('is what the list of each day lets them open', () => {
     expect(hiddenDays(['operations'])).toEqual([]);
-    expect(hiddenDays(['investor_relations'])).toEqual([]);
-    expect(hiddenDays(['viewer'])).toEqual(['client_reports_due']);
+    expect(hiddenDays(['investor_relations'])).toEqual(['step_due']);
+    expect(hiddenDays(['viewer'])).toEqual(['client_reports_due', 'step_due']);
     // The administrator of the platform opens no deal and no report.
     expect(hiddenDays(['platform_admin'])).toEqual([
       'answer_by',
@@ -53,6 +56,7 @@ describe('what a reader finds on the calendar', () => {
       'close',
       'client_reports_due',
       'diligence_due',
+      'step_due',
     ]);
   });
 

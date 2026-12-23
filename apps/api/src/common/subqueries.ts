@@ -16,9 +16,6 @@ export const sponsorFundCount = sql<number>`(select count(*)::int from core.spon
 /** Active positions with the sponsor in the outer select. */
 export const sponsorActiveInvestments = sql<number>`(select count(*)::int from core.investment i where i.sponsor_id = ${OUTER_SPONSOR_ID} and i.is_active)`;
 
-/** Underlying holdings recorded for the fund in the outer select. */
-export const fundHoldingCount = sql<number>`(select count(*)::int from core.fund_holding h where h.sponsor_fund_id = ${OUTER_FUND_ID})`;
-
 /** Our positions in the fund in the outer select. */
 export const fundPositionCount = sql<number>`(select count(*)::int from core.investment i where i.sponsor_fund_id = ${OUTER_FUND_ID})`;
 

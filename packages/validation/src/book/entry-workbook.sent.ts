@@ -191,6 +191,21 @@ CI-014|Example Cedar Holdings|Example Co-Invest Fund I|Series B Preferred|Board 
   ),
 ];
 
+/** Said at the end of a sheet's line in that workbook, where the portal did not read it yet. */
+export const READ_NEXT = ' The portal reads this sheet next.';
+/** The lines of such a sheet that say more now: what its rows hold, and what each of them needs. */
+export const SAID_ANEW: Readonly<Record<string, string>> = {
+  'Base case years':
+    'One date of a base case: what the company was planned to earn and owe by then. Needed: Company, Case date, Period end and one of Revenue, last twelve months, EBITDA, last twelve months or Net debt.',
+  Securities:
+    'One class of shares or notes of a company, what we hold of it and what it entitles to. Needed: Class, Type and one of Investment number or Company.',
+  'Security rights':
+    'One right that comes with a class of shares, in the words of the document. Needed: Class, Right, Summary and one of Investment number or Company.',
+};
+/** The line over a sheet of that workbook as the portal says it once it reads the sheet. */
+export const lineNow = ({ name, over }: Pick<SentSheet, 'name' | 'over'>): string =>
+  SAID_ANEW[name] ?? over.replace(READ_NEXT, '');
+
 /** The three that explain them, the long one cut to some of its lines. */
 const EXPLAINS: readonly (readonly [string, string])[] = [
   [

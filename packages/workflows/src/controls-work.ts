@@ -13,6 +13,7 @@ import {
   disclosureMachine,
   documentClassificationMachine,
   exceptionMachine,
+  nextStepMachine,
   reportingPackageMachine,
   stagingMachine,
   taskMachine,
@@ -32,6 +33,7 @@ import type {
   DocumentState,
   ExceptionState,
   ExtractionState,
+  NextStepState,
   ReportingPackageState,
   StagingCommand,
   StagingState,
@@ -76,6 +78,7 @@ export const WORK_KINDS = [
   'exception',
   'question',
   'task',
+  'next_step',
   'mention',
 ] as const;
 export type WorkKind = (typeof WORK_KINDS)[number];
@@ -119,6 +122,7 @@ export const WORK_STEPS = [
   'settle_exception',
   'finish_task',
   'answer_client',
+  'finish_step',
   'open_comment',
   /** The next step is the system's: nobody is asked for anything. */
   'wait',
@@ -137,7 +141,7 @@ export interface WorkPerson {
 export interface WorkFacts {
   /** The record's own words: a title, a summary, a file name, what a comment says. */
   text: string | null;
-  /** A code: the type of a notice, a paper or a change, the rule of an exception, a wording's own. */
+  /** A code: the type of a notice, a paper, a change or a note, the rule of an exception, a wording's own. */
   code: string | null;
   /** The quarter end a value, a package or a report is for. */
   periodEnd: string | null;
@@ -146,7 +150,7 @@ export interface WorkFacts {
   currency: string | null;
   /** How many: the late papers of a manager, the rows that wait in a file, the checks that failed. */
   count: number | null;
-  /** The day somebody last did something about it: a manager was asked, a client asked. */
+  /** The day somebody last did something about it: a manager was asked, a client asked, a call was held. */
   on: string | null;
   /** Who, by name: who wrote the comment, who asked at the client. */
   by: string | null;
@@ -898,6 +902,31 @@ export function taskWork<A extends WorkAbout>(task: {
     facts: { text: task.title, by: question?.askedBy ?? null, on: question?.askedOn ?? null },
     since: question?.askedOn ?? task.createdOn,
     due: task.dueDate,
+  });
+}
+
+/**
+ * What a call, a meeting or a note asks for next (docs/18 section 27), for whoever it was given to.
+ * It is a task of that person that the note keeps: it is finished where the note is, or here.
+ */
+export function nextStepWork<A extends WorkAbout>(step: {
+  id: string;
+  /** What the note is about: a position, a deal, or its sponsor. */
+  about: A | null;
+  title: string;
+  state: NextStepState;
+  owner: WorkPerson | null;
+  dueDate: string | null;
+  since: string | null;
+  note: { type: string; on: string };
+}): WorkItem<A> | null {
+  if (step.state !== nextStepMachine.initial) return null;
+  return lineOf('next_step', step, {
+    step: 'finish_step',
+    person: step.owner,
+    facts: { text: step.title, code: step.note.type, on: step.note.on },
+    since: step.since,
+    due: step.dueDate,
   });
 }
 

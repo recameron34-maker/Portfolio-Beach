@@ -73,9 +73,11 @@ export function figureOf(heading: Heading): Named | null {
 }
 
 const LONGEST_PHRASE = 5;
+/** Words over several dates that say which of them is meant, and nothing of the figure. */
+const WHICH_DATE = /^(?:current|latest|prior|previous)$/i;
 /** What a line of words says the figures are; null when it names none, or more than one. */
 function figureIn(text: string): Named | null {
-  const words = piecesOf(text).map(({ word }) => word);
+  const words = piecesOf(text).flatMap(({ word }) => (WHICH_DATE.test(word) ? [] : [word]));
   for (const { at, length } of datesAmong(words).reverse()) words.splice(at, length);
   const found = new Map<string, Named>();
   for (let at = 0; at < words.length; at += 1) {
@@ -142,15 +144,22 @@ export function isOfAYear(text: string): boolean {
 /* ---- Headings that are only a date ---- */
 
 const BESIDE_A_DAY = keysOf(
-  'as of|ltm|quarter|period|year|month|end|actual|fiscal|fy|cy|calendar|full|reported|audited|unaudited|final|restated',
+  'as of|ltm|quarter|period|year|month|end|actual|fiscal|fy|cy|calendar|full|reported|audited|unaudited|final|restated|' +
+    'current|current quarter|latest',
 );
 /** Whether a heading holds a date and nothing that says what stands under it. */
 export const isOnlyDay = ({ core, period }: Heading): boolean =>
   period !== null && core.split(' ').every((word) => word === '' || BESIDE_A_DAY.has(word));
 
-/** Why a heading's figures are not the ones on record whatever they are: a forecast, a change; or null. */
-export function whyNotOnRecord({ flags }: Heading): string | null {
-  for (const flag of flags) if (flag !== 'local' && flag !== 'base') return FLAG_REASONS[flag];
+/**
+ * Why a heading's figures are not the ones on record whatever they are: a forecast, a change; or
+ * null. "Prior quarter (June 30, 2026)" names a day like any other.
+ */
+export function whyNotOnRecord(heading: Heading): string | null {
+  for (const flag of heading.flags) {
+    if (flag === 'local' || flag === 'base') continue;
+    if (flag !== 'earlier' || !isOnlyDay(heading)) return FLAG_REASONS[flag];
+  }
   return null;
 }
 

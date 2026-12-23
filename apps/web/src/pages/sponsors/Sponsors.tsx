@@ -4,7 +4,7 @@ import { Link, useParams } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Input, Label } from '@fluentui/react-components';
 import { Search16Regular } from '@fluentui/react-icons';
-import type { SponsorDetail, SponsorSummary } from '@pb/contracts';
+import type { FundTerms, SponsorDetail, SponsorSummary } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { sponsorQuery, sponsorsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
@@ -26,25 +26,36 @@ import {
 } from '../../components/ui.js';
 import { formatMoic, formatMoneyM, irrDisplay, labelOf, MISSING } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { chargesWords, fundEnds } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
-import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import { EditRecordButton, RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   COMMITMENT_RETURNS,
   CommitmentFigures,
   CommitmentHeads,
 } from '../capital/commitment-figures.js';
-import { NAV_BASIS, openReasons, openTotals, POOLED_IRR_BASIS } from '../../lib/value-words.js';
 import { NO_CASH_FLOW_NOTE } from '../portfolio/vehicle-ui.js';
 import { RecordComments } from '../work/Comments.js';
 import { RecordTasks } from '../work/Tasks.js';
 import {
+  NAV_BASIS,
+  openReasons,
+  openTotals,
+  POOLED_IRR_BASIS,
+  pooledNavWords,
+  salesAmong,
+} from '../../lib/value-words.js';
+import {
+  chartedWords,
   filterSponsors,
   fundSizeLabel,
   navByPosition,
+  RELATIONSHIP_WORDS,
   sponsorCountLabel,
   tierTone,
 } from './sponsor-ui.js';
+import { FundCompaniesCard } from './FundCompanies.js';
 import { SponsorRelationships } from './Relationships.js';
 import './sponsors.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -117,7 +128,7 @@ export function SponsorsPage(): ReactNode {
               </span>
             ) : null}
             <span>Funds, positions and commitments by sponsor</span>
-            <span>Contacts and interactions on each sponsor&apos;s page</span>
+            <span>{RELATIONSHIP_WORDS.both} on each sponsor&apos;s page</span>
           </span>
         }
         actions={
@@ -223,7 +234,11 @@ function SponsorTiles({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
           hint={`${sponsor.activeInvestments} active`}
         />
         <StatTile label="Invested" value={formatMoneyM(m.invested)} hint="Contributions to date" />
-        <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
+        <StatTile
+          label="NAV"
+          value={formatMoneyM(m.nav)}
+          {...pooledNavWords(salesAmong(sponsor.positions))}
+        />
         <StatTile
           label="Gross MOIC"
           value={formatMoic(m.grossMoic)}
@@ -241,13 +256,19 @@ function SponsorTiles({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
   );
 }
 
-/** NAV per active position with a Locked mark. */
+/** NAV per position: those held with a Locked mark, and the sales with something still owed. */
 function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
-  const { bars, withoutNav } = navByPosition(sponsor.positions);
+  const { bars, sold, withoutNav } = navByPosition(sponsor.positions);
   const top = bars[0];
   return (
     <Card>
-      <SectionHeader aside="Active positions">Exposure</SectionHeader>
+      <SectionHeader
+        aside={
+          sold === 0 ? 'Active positions' : 'Active positions, and sales with money still owed'
+        }
+      >
+        Exposure
+      </SectionHeader>
       {top === undefined ? (
         <EmptyLine testId="sponsor-nav-empty">
           No active position with a NAV. NAV by position appears once an active position with this
@@ -260,7 +281,7 @@ function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
           data={bars}
           kind="money"
           valueColumn="NAV"
-          summary={`NAV by position across ${bars.length} active ${bars.length === 1 ? 'position' : 'positions'}; the largest is ${top.label} at ${top.display}.`}
+          summary={`NAV by position across ${chartedWords(bars.length, sold)}; the largest is ${top.label} at ${top.display}.`}
           testId="sponsor-nav-by-position"
         />
       )}
@@ -271,6 +292,23 @@ function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
         </p>
       ) : null}
     </Card>
+  );
+}
+
+/** What a fund charges, with when it stops investing and ends under it. */
+function TermsCell({ terms, asOf }: { terms: FundTerms; asOf: string }): ReactNode {
+  const charges = chargesWords(terms);
+  const ends = fundEnds(terms, asOf);
+  if (charges === null && ends.length === 0) return <td className="is-missing">{MISSING}</td>;
+  return (
+    <td className="pb-nowrap">
+      {charges}
+      {ends.map((end) => (
+        <span key={end} className="pb-sponsors-sub">
+          {end}
+        </span>
+      ))}
+    </td>
   );
 }
 
@@ -304,6 +342,7 @@ function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                 <th>Strategy</th>
                 <th className="num">Target size</th>
                 <th className="num">Final size</th>
+                <th>Terms</th>
                 <th>Aliases</th>
                 <th className="num">Holdings</th>
                 <th className="num">Our positions</th>
@@ -318,6 +357,7 @@ function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                   <td>{labelOf(f.strategy)}</td>
                   <NumCell>{fundSizeLabel(f.sizeTarget, f.currency)}</NumCell>
                   <NumCell>{fundSizeLabel(f.sizeFinal, f.currency)}</NumCell>
+                  <TermsCell terms={f.terms} asOf={sponsor.asOf} />
                   <td>
                     {f.aliases.length === 0 ? (
                       <span className="pb-meta">None</span>
@@ -501,10 +541,12 @@ function SponsorUnavailable({ error }: { error: Error }): ReactNode {
 
 /**
  * Sponsor 360 (docs/04 M6): the sponsor's figures, then its funds, our positions with the NAV of
- * each, our commitments, and its contacts with the interactions captured with them.
+ * each, our commitments, what its funds hold, and its contacts with what was said to them and by
+ * whom.
  */
 export function SponsorDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/sponsors/$id' });
+  const log = useActionLog();
   const q = useQuery(sponsorQuery(id));
   if (q.isPending) return <PageSkeleton tiles={6} rows={6} />;
   if (q.isError) return <SponsorUnavailable error={q.error} />;
@@ -526,7 +568,9 @@ export function SponsorDetailPage(): ReactNode {
             </span>
           </span>
         }
+        actions={<EditRecordButton kind="sponsor" id={s.id} name={s.name} onSaid={log.record} />}
       />
+      <RecordResult log={log} />
       {s.description !== null ? (
         <p className="pb-sponsors-lead" data-testid="sponsor-description">
           {s.description}
@@ -537,6 +581,7 @@ export function SponsorDetailPage(): ReactNode {
       <PositionsCard sponsor={s} />
       {s.positions.length > 0 ? <ExposureCard sponsor={s} /> : null}
       <CommitmentsCard sponsor={s} />
+      <FundCompaniesCard sponsor={s} />
       <SponsorRelationships sponsor={s} />
       <RecordTasks
         about={{ entity: 'core.sponsor', id: s.id, name: s.name, under: null }}

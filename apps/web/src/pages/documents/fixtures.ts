@@ -23,7 +23,11 @@ export const DOC_ID = {
   copy: '00000000-0000-4000-8000-000000000903',
   statement: '00000000-0000-4000-8000-000000000904',
   notice: '00000000-0000-4000-8000-000000000905',
+  memo: '00000000-0000-4000-8000-000000000906',
 } as const;
+
+/** The deal the memo below is kept with. */
+export const DEAL = { id: '00000000-0000-4000-8000-000000000931', name: 'Project Sample Reef' };
 
 export const RUN_ID_FIXTURE = '00000000-0000-4000-8000-000000000911';
 
@@ -61,6 +65,8 @@ export function documentFixture(overrides: Partial<DocumentSummary> = {}): Docum
     investmentId: POSITION_ID.meridian,
     investmentNumber: 'INV-0001',
     companyName: 'Meridian Data Partners',
+    opportunityId: null,
+    opportunityName: null,
     periodEnd: '2025-06-30',
     confidentiality: 'confidential',
     contentHash: CONTENT_HASH,
@@ -79,6 +85,31 @@ export function documentFixture(overrides: Partial<DocumentSummary> = {}): Docum
     latestRun: { id: RUN_ID_FIXTURE, state: 'Succeeded' },
     ...overrides,
   };
+}
+
+/** An investment memo that was never read: kept with a deal, so of no position and no fund. */
+export function memoFixture(overrides: Partial<DocumentSummary> = {}): DocumentSummary {
+  return documentFixture({
+    id: DOC_ID.memo,
+    title: 'Investment memo, draft 2',
+    fileName: 'Investment memo, draft 2.docx',
+    folder: 'uploads',
+    docType: 'doc_type.investment_memo',
+    sponsorFundId: null,
+    sponsorFundName: null,
+    investmentId: null,
+    investmentNumber: null,
+    companyName: null,
+    opportunityId: DEAL.id,
+    opportunityName: DEAL.name,
+    periodEnd: null,
+    pageCount: null,
+    classificationConfidence: null,
+    classifierEvidence: { keywords: [], candidates: [] },
+    classifiedBy: 'Blake Mbeki',
+    latestRun: null,
+    ...overrides,
+  });
 }
 
 /** The untagged scan the classifier was not sure about: no type, no links, a candidate by reason. */

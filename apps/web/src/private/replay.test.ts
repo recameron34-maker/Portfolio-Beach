@@ -1,4 +1,4 @@
-import { ROUTES, staleRowVersionDetail } from '@pb/contracts';
+import { ROUTES, staleRowVersionDetail, underwritingBatchBody } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
 import type { EngineRequest, EngineResponse } from './engine.js';
 import { decidesOn, noteIds, putOnTop, withNewIds } from './replay.js';
@@ -156,11 +156,15 @@ describe('the records a request decides about', () => {
       // Their pages send the row version they show, so the API refuses a changed one itself.
       'PATCH /api/v1/underwriting-cases/{id}',
       'POST /api/v1/underwriting-cases/{id}/commands',
+      'POST /api/v1/underwriting-cases/batch-commands',
       'POST /api/v1/disclosures/{id}/commands',
       'POST /api/v1/approved-statistics/{id}/commands',
       'POST /api/v1/tasks/{id}/commands',
     ]);
-    expect(unread.every((route) => route.ifMatch !== undefined)).toBe(true);
+    // In a header, or for several at once beside the id of each.
+    const named = ({ ifMatch, body }: (typeof ROUTES)[number]): boolean =>
+      ifMatch !== undefined || body === underwritingBatchBody;
+    expect(unread.every(named)).toBe(true);
   });
 });
 
@@ -205,6 +209,24 @@ describe('what no longer applies', () => {
       'Not allowed from the current state. Lock is not allowed from Deal team approved; prepare it',
     );
     expect(await why(answer(500, 'no problem document'))).toBe('The portal refused it.');
+  });
+
+  it('is told in the words of whoever wrote them: they stand nowhere else now', async () => {
+    const note = 'They want an answer by Friday.';
+    const lostFrom = async (made: EngineRequest): Promise<string[]> => {
+      const refused = problem(404, 'Opportunity not found');
+      const { lost } = await putOnTop([change(made)], NONE, nothing, () =>
+        Promise.resolve(refused),
+      );
+      return lost.map((one) => one.why);
+    };
+    const address = `/api/v1/opportunities/${A}/interactions`;
+    expect(await lostFrom(request('POST', address, { type: 'call', note }))).toEqual([
+      `Opportunity not found. You had written: ${note}`,
+    ]);
+    expect(await lostFrom(request('POST', address, { type: 'call', note: '' }))).toEqual([
+      'Opportunity not found',
+    ]);
   });
 
   it('is a decision about a record that reads otherwise now', async () => {

@@ -4,7 +4,7 @@
 // and a non-zero exit on any failure. Checks that need recordings an endpoint has not produced yet
 // (it answered 501 when the preview was built) are skipped with a line that says so.
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -369,6 +369,8 @@ function routerPaths() {
     dealTab: '/portfolio/$id',
     analyticsTab: '/analytics',
     filteredAnalyticsTab: '/analytics',
+    // The demo has none of these pages, and says so at their addresses.
+    ofPrivatePortal: '',
   };
   const paths = new Set();
   for (const m of source.matchAll(/\b([A-Za-z]+)\(\s*'(\/[^']*)'/g)) {
@@ -1299,10 +1301,12 @@ if (staleDetail === undefined) {
 // Nothing published carries a full account number, a routing code or a payment reference of the
 // register in clear: the book holds each version in its masked form, the recordings none at all.
 {
-  const publishedFiles = JSON.parse(readFileSync(join(root, 'publish.json'), 'utf8')).files;
-  const textFiles = ['artifact.html', ...publishedFiles].filter((f) =>
-    /\.(json|csv|js|css|html|txt|svg)$/.test(f),
-  );
+  // A build to publish by hand lists its files; the website serves every file of its demo.
+  const list = join(root, 'publish.json');
+  const publishedFiles = existsSync(list)
+    ? ['artifact.html', ...JSON.parse(readFileSync(list, 'utf8')).files]
+    : readdirSync(root, { recursive: true, encoding: 'utf8' });
+  const textFiles = publishedFiles.filter((f) => /\.(json|csv|js|css|html|txt|svg)$/.test(f));
   const leaks = textFiles.flatMap((f) =>
     bankDetailLeaks(d, readFileSync(join(root, f), 'utf8')).map(
       (leak) => `${f}: ${leak.field} of ${leak.id}`,
@@ -2632,10 +2636,14 @@ await signIn('viewer.one');
 await page.goto(`${origin}/#/analytics/value-creation`);
 await page.getByTestId('value-creation-tiles').waitFor();
 const vcPortfolio = vcViewer.portfolio;
-const vcBridge = page.getByRole('group', { name: 'Our gain by driver' });
-const bridgeMarks = await vcBridge
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+// What a chart's marks say. A chart is drawn once its width is known, a moment after the figures and
+// the table beside it, so its first mark is waited for.
+const marksOf = async (name) => {
+  const marks = page.getByRole('group', { name }).getByRole('img');
+  await marks.first().waitFor();
+  return marks.evaluateAll((all) => all.map((m) => m.getAttribute('aria-label')));
+};
+const bridgeMarks = await marksOf('Our gain by driver');
 check(
   'value creation tab: the headline is the recorded gain and the bridge shows the recorded steps',
   (
@@ -2665,11 +2673,7 @@ const pickOption = async (combobox, option) => {
   await page.getByRole('combobox', { name: combobox, exact: true }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 };
-const growthMarks = () =>
-  page
-    .getByRole('group', { name: 'Valuation growth against EBITDA growth' })
-    .getByRole('img')
-    .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const growthMarks = () => marksOf('Valuation growth against EBITDA growth');
 const onMark = await growthMarks();
 await pickOption('Valuation measure', 'Enterprise value');
 const onEv = await growthMarks();
@@ -2734,9 +2738,7 @@ await page
   .getByTestId('value-creation-filter-count')
   .filter({ hasText: `${vcVehicleRows.length} of ${vcViewer.positions.length} positions` })
   .waitFor();
-const filteredMarks = await vcBridge
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const filteredMarks = await marksOf('Our gain by driver');
 check(
   'value creation tab: a filter to one vehicle recomputes the headline and the bridge exactly, keeps the filter in the address and records nothing new',
   vcVehicleRows.length > 1 &&
@@ -2777,7 +2779,8 @@ check(
   'value creation tab: the export follows the filter (the recorded file narrowed to the rows the view shows)',
   vcFilteredCsv.length === vcVehicleRows.length + 1 &&
     vcFilteredCsv[0] === vcCsv.split('\n')[0] &&
-    vcVehicleRows.every((p) => vcFilteredCsv.some((line) => line.endsWith(`,${p.id}`))) &&
+    // The position's id is the last column but one: how its payments are known came after it.
+    vcVehicleRows.every((p) => vcFilteredCsv.some((line) => line.includes(`,${p.id},`))) &&
     vcFilteredCsv.slice(1).every((line) => vcCsv.split('\n').includes(line)) &&
     (await misses()).length === missesBeforeFilter,
   `${vcFilteredCsv.length - 1} lines`,
@@ -2785,10 +2788,7 @@ check(
 // The filter carries to the Entry metrics tab, where each cohort is pooled over the vehicle's rows.
 await page.getByRole('navigation', { name: 'Analytics' }).getByText('Entry metrics').click();
 await page.getByRole('table', { name: 'Performance by entry purchase multiple' }).waitFor();
-const filteredBars = await page
-  .getByRole('group', { name: 'Gross MOIC by entry purchase multiple' })
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const filteredBars = await marksOf('Gross MOIC by entry purchase multiple');
 check(
   'entry metrics tab: under the filter each band is pooled again over the rows that pass (MOIC bars as rolled up), and the filter came with the tab',
   page.url().includes(`vehicleId=${vcVehicleId}`) &&
@@ -2816,10 +2816,7 @@ await page.goto(`${origin}/#/analytics/entry-metrics`);
 await page.getByRole('table', { name: 'Performance by entry net leverage' }).waitFor();
 const bandsOk = async (metric, cohorts) => {
   const banded = cohorts.filter((c) => c.key !== 'not_calculable');
-  const bars = await page
-    .getByRole('group', { name: `Gross MOIC by ${metric}` })
-    .getByRole('img')
-    .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+  const bars = await marksOf(`Gross MOIC by ${metric}`);
   const rows = await page
     .getByRole('table', { name: `Performance by ${metric}` })
     .locator('tbody tr')
@@ -2847,10 +2844,7 @@ check(
 const vcDeal = vcViewer.positions.find((p) => p.bridge !== null && p.isActive);
 await page.goto(`${origin}/#/portfolio/${vcDeal.id}/performance`);
 await page.getByTestId('deal-value-creation').waitFor();
-const dealMarks = await page
-  .getByRole('group', { name: 'Value creation bridge' })
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const dealMarks = await marksOf('Value creation bridge');
 check(
   'deal workspace: the value creation card shows the company bridge, the indexed lines and entry against current',
   JSON.stringify(dealMarks) ===
@@ -2883,6 +2877,7 @@ check(
 // ---- The position against the sponsor's base case (decision 0022), as recorded ---------------
 
 const underwritingPath = (id) => `/api/v1/investments/${id}/underwriting`;
+const WAITING_CASES = '/api/v1/underwriting-cases/waiting';
 const scenarioId = (name) => d.scenarios[name][0];
 const STATUS_WORDS = { ahead: 'Ahead of plan', on_plan: 'On plan', behind: 'Behind plan' };
 const loanRead = recorded('viewer.one', underwritingPath(vcCredit.id)).json;
@@ -3001,10 +2996,15 @@ check(
 
 // The shim works the comparison out again on every read (src/preview/routes/underwriting.ts),
 // from the credential's recorded performance, one-pager and value creation answers. Before any
-// simulated write it must give back what the API recorded, for every user and every position.
+// simulated write it must give back what the API recorded, for every user and every position, and
+// so must the list of those that wait for a second person.
 const underwritingDiffs = [];
 let underwritingCompared = 0;
 for (const u of d.users) {
+  const waited = recorded(u.externalId, WAITING_CASES);
+  const waits = await api(u.externalId, 'GET', WAITING_CASES);
+  if (waits.status !== 200 || !isDeepStrictEqual(waits.json, waited.json))
+    underwritingDiffs.push(`${u.externalId} waiting: ${waits.status}`);
   for (const i of d.investments) {
     const was = recorded(u.externalId, underwritingPath(i.id));
     const now = await api(u.externalId, 'GET', underwritingPath(i.id));
@@ -3014,7 +3014,7 @@ for (const u of d.users) {
   }
 }
 check(
-  'base case: the comparison worked out in the browser equals the API recording, for every user and every position',
+  'base case: the comparison worked out in the browser, and the list of those that wait, equal the API recording, for every user and every position',
   underwritingDiffs.length === 0 && underwritingCompared > 0,
   underwritingDiffs.length === 0
     ? `${underwritingCompared} comparisons`
@@ -3283,6 +3283,50 @@ if (formPosition === undefined) {
       loanNow.comparison.yieldToMaturity === loanRead.comparison.yieldToMaturity &&
       (await page.getByTestId('deal-underwriting-tiles').getByRole('group').count()) === 5,
     loanNow?.versions.map((v) => `${v.version} ${v.state}`).join(', '),
+  );
+}
+// The base cases that wait, on one page (decision 0041, D22): the seeded draft is there for
+// everybody who sees its position, with a button only for a person who may confirm it, and
+// confirmed from the list it is the case the position is compared with.
+{
+  const waitingId = scenarioId('underwriting_draft');
+  const waitingFor = async (who) => (await api(who, 'GET', WAITING_CASES)).json?.items ?? [];
+  const [seededDraft] = await waitingFor('head.one');
+  const enteredBy = d.users.find((u) => u.id === seededDraft?.case.enteredBy.id);
+  const heldFor = async (who) => (await waitingFor(who)).map(({ held }) => held ?? 'free').join();
+  const holds = [];
+  for (const who of ['head.one', enteredBy?.externalId, 'viewer.one'])
+    holds.push(await heldFor(who));
+  check(
+    'monitoring: the draft that waits is listed for an approver, and says why for the person who entered it and for a reader',
+    seededDraft?.case.investmentId === waitingId &&
+      holds.join(' ') === 'free own_figures role' &&
+      (await waitingFor('head.one')).length === 1,
+    holds.join(' '),
+  );
+  await switchTo('viewer.one');
+  await page.goto(`${origin}/#/portfolio/monitoring`);
+  await page.getByTestId('waiting-cases').waitFor();
+  const readerButtons = await page
+    .getByTestId('waiting-cases')
+    .getByRole('button', { name: /^Confirm/ })
+    .count();
+  await switchTo('head.one');
+  await page.goto(`${origin}/#/portfolio/monitoring`);
+  const waitingCard = page.getByTestId('waiting-cases');
+  await waitingCard.waitFor();
+  await waitingCard.getByRole('button', { name: `Confirm, ${seededDraft.companyName}` }).click();
+  await page.getByTestId('waiting-cases-status').getByText('confirmed').waitFor();
+  const afterConfirming = await waitingCard.innerText();
+  const comparedAfter = (await api('viewer.one', 'GET', underwritingPath(waitingId))).json;
+  check(
+    'monitoring: an approver confirms it from the list, a reader is offered no button, and the position is compared with it',
+    readerButtons === 0 &&
+      afterConfirming.includes('(simulated in this preview') &&
+      afterConfirming.includes('No base case waits.') &&
+      comparedAfter?.comparedVersion === seededDraft.case.version &&
+      (await waitingFor('viewer.one')).length === 0,
+    afterConfirming.replaceAll('\n', ' ').slice(0, 200),
   );
 }
 await switchTo('deal.three');

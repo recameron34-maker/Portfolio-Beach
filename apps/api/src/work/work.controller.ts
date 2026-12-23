@@ -41,7 +41,7 @@ import { CommentsService } from './comments.service.js';
 import { TasksService } from './tasks.service.js';
 import { WorkService } from './work.service.js';
 
-/** My work, the calendar, tasks, comments and the people they name (routes-work.ts of the contracts, whose roles these mirror). */
+/** My work, the team schedule, tasks, comments and the people they name (routes-work.ts of the contracts, whose roles these mirror). */
 @Controller('api/v1')
 export class WorkController {
   constructor(
@@ -103,7 +103,6 @@ export class WorkController {
   }
 
   @Post('tasks/:id/commands')
-  @Roles('deal_team', 'operations', 'approver', 'investor_relations')
   @HttpCode(200)
   async commandTask(
     @Param('id') id: string,

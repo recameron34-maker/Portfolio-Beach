@@ -20,12 +20,13 @@ import type { z } from 'zod';
 import type { PreviewBook } from '../book.js';
 import type { Recordings } from '../fixtures.js';
 import { problem } from '../problems.js';
-import { createdInvestmentVisible, exceptionsOfFile } from '../state.js';
+import { createdInvestmentVisible, ensureOpportunities, exceptionsOfFile } from '../state.js';
 import type {
   PreviewEnv,
   PreviewState,
   SimActor,
   SimAuditEvent,
+  SimDocument,
   SimException,
   SimFileHeader,
 } from '../state.js';
@@ -301,16 +302,50 @@ export function knownCode(ctx: SimContext, credential: string, code: string): bo
   return terms.some((t) => t.code === code && t.active);
 }
 
-/**
- * Whether a document is in the simulated hub and visible to the credential (SEC-5.3): the
- * evidence a diligence task or a closing item names must be one the caller can see, as the
- * API's requireVisibleDocument checks the hub under the caller's own policy.
- */
-export function documentVisible(ctx: SimContext, credential: string, documentId: string): boolean {
-  const doc = ctx.state.documents.get(documentId);
+/** Whether the credential may open the deal: one of this session has no wall, and their own recorded detail of any other answered 200. */
+export function canOpenDeal(ctx: SimContext, credential: string, opportunityId: string): boolean {
   return (
-    doc !== undefined && (doc.investmentId === null || canOpen(ctx, credential, doc.investmentId))
+    ensureOpportunities(ctx.state, ctx.recordings).get(opportunityId)?.origin === 'created' ||
+    ctx.recordings.status(
+      credential,
+      `/api/v1/opportunities/${encodeURIComponent(opportunityId)}`,
+    ) === 200
   );
+}
+
+/** The deal a position came from, or null for one that came from none. */
+export function dealOfPosition(ctx: SimContext, investmentId: string): string | null {
+  for (const deal of ensureOpportunities(ctx.state, ctx.recordings).values())
+    if (deal.positions.some((p) => p.investmentId === investmentId)) return deal.row.id;
+  return null;
+}
+
+/** Whether the credential may see a document: one of a position or of a deal follows its wall (SEC-5.3). */
+export const canOpenDocument = (
+  ctx: SimContext,
+  credential: string,
+  { investmentId, opportunityId }: Pick<SimDocument, 'investmentId' | 'opportunityId'>,
+): boolean =>
+  (investmentId === null || canOpen(ctx, credential, investmentId)) &&
+  (opportunityId === null || canOpenDeal(ctx, credential, opportunityId));
+
+/**
+ * Why a deal may not name this document, or null: it must be in the simulated hub, visible to the
+ * credential and not another deal's, as the API's requireVisibleDocument asks under the caller's
+ * own policy.
+ */
+export function documentRefusal(
+  ctx: SimContext,
+  credential: string,
+  documentId: string,
+  opportunityId: string,
+): string | null {
+  const doc = ctx.state.documents.get(documentId);
+  if (doc === undefined || !canOpenDocument(ctx, credential, doc))
+    return 'the document is not in the hub or not visible to you';
+  return doc.opportunityId === null || doc.opportunityId === opportunityId
+    ? null
+    : 'the document belongs to another deal';
 }
 
 /**

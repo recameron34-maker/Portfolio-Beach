@@ -83,6 +83,12 @@ export function otherAmountWords(other: OtherAmount, currency: string): string {
   return `${onRecordWords(other, currency)}: ${difference} ${by.isNegative() ? 'less' : 'more'} than the notice`;
 }
 
+/** What the button that opens a payment of another amount is called: there may be several. */
+export function editWords({ cashFlows, date }: OtherAmount, currency: string): string {
+  const parts = joinList(cashFlows.map((part) => partWords(part, currency)));
+  return `Edit the ${parts} on ${formatDate(date)}`;
+}
+
 export interface PaymentForm {
   fixed: Facts;
   begin: Typed;

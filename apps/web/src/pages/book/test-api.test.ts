@@ -67,6 +67,7 @@ describe('the stand-in for the book', () => {
       field: 'value',
       scale: '1',
       samples: ['Ending capital account balance $20,050,000'],
+      page: 1,
     });
     expect(reading.rows[0]).toMatchObject({
       row: 1,
@@ -130,6 +131,40 @@ describe('the stand-in for the book', () => {
     expect(told.rows.find((row) => row.sheet === 'Cash flows 2026')?.values.contribution).toBe(
       '850000',
     );
+  });
+
+  it('asks about the totals of holdings, and makes the payments a yes gives', () => {
+    const book = standInBook();
+    const say = (
+      fixed: Record<string, string>,
+      except?: Record<string, number[]>,
+    ): BookChoices => ({
+      sheets: [
+        { sheet: 'Holdings', use: true, fixed, ...(except === undefined ? {} : { except }) },
+      ],
+    });
+    const asks = ({ sheets }: BookReading): unknown[] =>
+      sheets.flatMap(({ needs }) => needs.map(({ field, rows }) => [field, rows?.length]));
+    expect(asks(read(book, STAND_IN_FILES.once))).toEqual([['noneReceived', 7]]);
+    const none = read(book, STAND_IN_FILES.once, say({ noneReceived: 'yes' }));
+    expect(asks(none)).toEqual([['paidOnce', 7]]);
+    expect(none.rows.every((row) => row.values.distributions === '0')).toBe(true);
+    const file = stage(
+      book,
+      STAND_IN_FILES.once,
+      say({ noneReceived: 'yes', paidOnce: 'yes' }, { paidOnce: [5] }),
+    );
+    expect(file.sheets[0]).toMatchObject({ needs: [], rowCount: 7 });
+    // Seven holdings, then a payment for each but the one the answer was taken back for.
+    expect(file.rows.map(({ kind, row }) => `${kind} ${row}`)).toEqual([
+      ...[4, 5, 6, 7, 8, 9, 10].map((row) => `holding ${row}`),
+      ...[4, 6, 7, 8, 9, 10].map((row) => `cash_flow ${row}`),
+    ]);
+    expect(file.rows[7]).toMatchObject({
+      title: 'Sample Atrium Bakery in Sample Beach Co-Invest I, Jan 15, 2021',
+      values: { date: '2021-01-15', amount: '4000000', flowType: 'flow_type.contribution' },
+      findings: [{ code: 'from_answer', severity: 'note' }],
+    });
   });
 
   it('reads two hundred cash flows, twelve on record and two it cannot read', () => {
@@ -198,6 +233,37 @@ describe('the stand-in for the book', () => {
     expect(approve()).toBe(422);
     expect(approve('The manager restated June')).toBe(200);
     expect(waits()).toBe(0);
+  });
+
+  it('keeps what totals should be, and adds rows while one differs only with a reason', () => {
+    const book = standInBook();
+    const paidIn = { sheet: 'Holdings', measure: 'rows', given: '42' };
+    const upload = {
+      fileName: STAND_IN_FILES.holdings,
+      contentBase64: 'AAAA',
+      expected: [paidIn],
+    };
+    const file = bookFile.parse(book.answer('POST', '/api/v1/book/files', upload)?.body);
+    expect(file.expected).toMatchObject([{ ...paidIn, by: 'Operations One', reason: null }]);
+    const total = (given: string | null) =>
+      book.answer('POST', `/api/v1/book/files/${file.id}/totals`, {
+        totals: [{ ...paidIn, given }],
+      });
+    expect(total('some')?.status).toBe(400);
+    expect(bookFile.parse(total('41')?.body).expected).toMatchObject([{ given: '41' }]);
+    total('42');
+    const approve = (reason?: string) =>
+      book.answer('POST', `/api/v1/book/files/${file.id}/commands`, {
+        command: 'approve',
+        ...(reason === undefined ? {} : { reason }),
+      });
+    // One row has a name to settle, so 41 go into the book.
+    expect(approve()?.status).toBe(422);
+    expect(bookFile.parse(approve('One is settled later')?.body).expected).toMatchObject([
+      { given: '42', reason: { text: 'One is settled later', inBook: '41' } },
+    ]);
+    expect(approve()?.status).toBe(200);
+    expect(bookFile.parse(total(null)?.body).expected).toEqual([]);
   });
 
   it('answers a form as a file of one row, and says what is missing by field', () => {

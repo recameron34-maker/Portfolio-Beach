@@ -193,6 +193,16 @@ const COMMITMENT = {
     'remaining uncalled',
     'remaining to be called',
     'remaining to be drawn',
+    'remaining to call',
+    'remaining to draw',
+    'left to be called',
+    'left to be drawn',
+    'left to call',
+    'left to draw',
+    'still to be called',
+    'still to be drawn',
+    'balance to be called',
+    'balance to be drawn',
     'undrawn commitment',
     'undrawn capital commitment',
     'undrawn capital',
@@ -1268,6 +1278,10 @@ const COMPANY = {
     'remaining fair value',
     'fair value of investments',
     'investments at fair value',
+    'fv',
+    'carrying amount',
+    'ending fair value',
+    'ending value',
   ],
   fund_cost: [
     'cost',
@@ -1291,6 +1305,8 @@ const COMPANY = {
     'invested to date',
     'cost of investments',
     'investments at cost',
+    'amortized cost',
+    'gross cost',
   ],
   headcount: [
     'headcount',
@@ -1370,7 +1386,15 @@ const repaid = (debts: readonly string[]): string[] =>
     `pay down ${debt}`,
   ]);
 
+/** What an investor of a later closing pays for the time before it: "Catch-up management fees". */
+const caughtUp = (names: readonly string[]): string[] =>
+  ['catch-up', 'true-up', 'equalization'].flatMap((word) =>
+    names.flatMap((name) => [`${word} ${name}`, `${word} contributions for ${name}`]),
+  );
+
 const CALL = {
+  /** Under what was committed and what was called of it. */
+  unfunded: ['remaining', 'remaining balance', 'balance remaining'],
   /** Before what is taken off: a step on the way to the amount, and never the amount. */
   gross: [
     'gross capital call',
@@ -1495,6 +1519,7 @@ const CALL = {
     'investment funding',
     'funding of investments',
     'acquisition costs',
+    ...caughtUp(['investments']),
   ],
   management_fees: [
     'management fees',
@@ -1511,6 +1536,7 @@ const CALL = {
     'advisory fees',
     'priority profit share',
     'general partner share',
+    ...caughtUp(['management fees']),
   ],
   partnership_expenses: [
     'partnership expenses',
@@ -1536,6 +1562,7 @@ const CALL = {
     'legal and audit fees',
     'administrative expenses',
     'general and administrative expenses',
+    ...caughtUp(['partnership expenses', 'fund expenses', 'expenses']),
   ],
   fees_and_expenses: [
     'fees and expenses',
@@ -1680,6 +1707,7 @@ const PAYMENT = {
     'principal',
     'return of principal',
     'principal repayment',
+    'repayment of principal',
     'repayment of capital',
     'capital repayment',
     'repayment of acquisition cost',
@@ -1704,8 +1732,14 @@ const PAYMENT = {
       'net gain',
       'profit',
       'realized profit',
+      'net realized loss',
+      'realized loss',
+      'realized capital loss',
+      'net capital loss',
+      'capital loss',
     ]),
     'gain on sale',
+    'loss on sale',
     'lt capital gain',
     'st capital gain',
     'section 1231 gain',
@@ -1852,7 +1886,11 @@ const LOSS_NAMES = new Set(
       'net change in unrealized depreciation',
       'realized and unrealized loss',
       'net realized and unrealized loss',
+      'realized capital loss',
+      'net capital loss',
+      'capital loss',
     ]),
+    'loss on sale',
     ...fromOperations(['net decrease']),
     ...CAPITALS.map((capital) => `net decrease in ${capital}`),
   ].map((name) => plainWords(name).join(' ')),
@@ -1962,6 +2000,24 @@ export const CALL_WORDS = layered(
     ACCOUNT_WORDS,
   ),
 );
+/** What a name may be that has "/ (distributed)" or the like behind it: the money that moves, either way. */
+export const EITHER_WAY = vocabularyOf({
+  amount: [
+    ...['', 'net '].flatMap((net) => [
+      ...['amount', 'cash', 'capital', ''].flatMap((what) =>
+        ['called', 'contributed', 'distributed', 'due', 'payable', 'paid', 'drawn'].map(
+          (moved) => `${net}${what} ${moved}`,
+        ),
+      ),
+      ...['call', 'contribution', 'distribution'].flatMap((what) => [
+        `${net}${what}`,
+        `${net}capital ${what}`,
+        `${net}cash ${what}`,
+      ]),
+      ...['drawdown', 'payment', 'amount', 'cash flow'].map((what) => `${net}${what}`),
+    ]),
+  ],
+});
 /** What a distribution notice names for the payment itself, and behind it the balances of the account. */
 export const PAYMENT_WORDS = layered(
   layered(vocabularyOf(PAYMENT_ROWS, PAYMENT), vocabularyOf(EFFECTS)),

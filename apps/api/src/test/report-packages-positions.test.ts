@@ -38,8 +38,9 @@ function extraUsers(dataset: SyntheticDataset): User[] {
  * built from what its preparer reads, so a preparer outside a deal wall would leave the walled
  * positions of the client out. Generating asks pb.client_position_counts, in the transaction
  * that reads the book, whether the positions the preparer's own read returned are every position
- * on record, and a preparer who reads fewer is refused with a problem of its own whose sentence
- * names nothing. The function answers yes or no and never the number (migration 0044).
+ * on record, sold ones too (migration 0056), and a preparer who reads fewer is refused with a
+ * problem of its own whose sentence names nothing. The function answers yes or no and never the
+ * number (migration 0044).
  */
 describe('reporting packages: every position or no package', () => {
   let h: Harness;
@@ -191,36 +192,54 @@ describe('reporting packages: every position or no package', () => {
     expect(['QAPassed', 'QAFailed']).toContain(d.state);
     const refs = (d.content?.lines ?? []).map((l) => l.ref);
     expect(refs).toContain(walled.number);
-    expect(await confirmedFor('ir.two', walledClient, period)).toEqual([refs.length]);
+    // The count on record is of every position entered by then, the settled sales too.
+    const [counted] = await confirmedFor('ir.two', walledClient, period);
+    expect(counted).toBeGreaterThanOrEqual(refs.length);
     expect(await generations(draft.id)).toBe(1);
   });
 
-  it('counts what a package holds: for every seeded client and quarter, the count on record is the line count a reader of every position gets', async () => {
-    // The quarters in which seeded positions exit, so a position exited in its quarter is held
-    // and one exited before it is not, and the latest quarter.
+  it('counts every position entered by the quarter end, sold since or not, and the package holds those that were held or moved in the quarter', async () => {
+    // The quarters in which seeded positions exit, and the latest quarter.
     const quarters = [period, '2023-12-31', '2023-09-30', '2020-09-30'];
-    let exitedHeld = 0;
+    let soldInIt = 0;
+    let settledBefore = 0;
     for (const client of h.dataset.clients)
       for (const periodEnd of quarters) {
+        const vehicles = new Set(
+          h.dataset.lpCommitments.filter((l) => l.clientId === client.id).map((l) => l.vehicleId),
+        );
+        const entered = h.dataset.investments.filter(
+          (i) => vehicles.has(i.vehicleId) && i.entryDate <= periodEnd,
+        );
+        const start = containingQuarterEnd(addMonths(periodEnd, -3));
+        // Every seeded sale is settled by the end of its quarter (docs/14), so a later quarter has
+        // a line for one only when money came in then.
+        const moved = new Set(
+          h.dataset.cashFlows
+            .filter((f) => f.flowDate > start && f.flowDate <= periodEnd)
+            .map((f) => f.investmentId),
+        );
+        const shown = entered.filter(
+          (i) => i.exitDate === null || i.exitDate > start || moved.has(i.id),
+        );
         // The seed gives every client a preparer who reads every position (docs/14 section 3).
         const preparer = packagePreparers(h.dataset, client.id)[0]?.externalId ?? 'none';
         const draft = await started(preparer, client.id, periodEnd, 'net');
         const d = detailOf(
           (await command(preparer, draft.id, { command: 'generate' }).expect(200)).body,
         );
-        const lines = d.content?.lines ?? [];
+        const about = `${client.name} ${periodEnd}`;
+        expect(await confirmedFor(preparer, client.id, periodEnd), about).toEqual([entered.length]);
         expect(
-          await confirmedFor(preparer, client.id, periodEnd),
-          `${client.name} ${periodEnd}`,
-        ).toEqual([lines.length]);
-        exitedHeld += lines.filter(
-          (l) =>
-            (h.dataset.investments.find((i) => i.investmentNumber === l.ref)?.exitDate ?? null) !==
-            null,
-        ).length;
+          (d.content?.lines ?? []).map((l) => l.ref),
+          about,
+        ).toEqual(shown.map((i) => i.investmentNumber).sort());
+        soldInIt += shown.filter((i) => i.exitDate !== null && i.exitDate <= periodEnd).length;
+        settledBefore += entered.length - shown.length;
       }
-    // Some line is a position exited in its quarter: the exit rule was exercised.
-    expect(exitedHeld).toBeGreaterThan(0);
+    // Both kinds were met: a sale in the quarter with its line, and an earlier one without.
+    expect(soldInIt).toBeGreaterThan(0);
+    expect(settledBefore).toBeGreaterThan(0);
   });
 
   /**

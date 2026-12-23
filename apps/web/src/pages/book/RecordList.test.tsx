@@ -108,6 +108,31 @@ describe('the records of one kind', () => {
     expect(within(dialog).queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('button', { name: /^Add|^Save/ })).toBeNull();
   });
+
+  it('offers a base case to the deal team, and lets operations read what is on record', async () => {
+    const values = { company: 'Trial Cedar Holdings', vehicle: 'Sample Beach Co-Invest I' };
+    const kase = {
+      caseDate: '2022-05-31',
+      plannedExit: '2027-05-31',
+      exitMultiple: '12.5',
+      moic: '2.4',
+      irr: '0.19',
+      currency: 'USD',
+    };
+    const [title, told] = [
+      'Trial Cedar Holdings in Sample Beach Co-Invest I, May 31, 2022',
+      '19.0%',
+    ];
+    show('base_case', { roles: ['operations'] }).add('base_case', { ...values, ...kase });
+    await userEvent.click(await screen.findByRole('button', { name: title }));
+    expect(screen.getByRole('button', { name: title }).closest('tr')).toHaveTextContent(told);
+    const dialog = await screen.findByRole('dialog', { name: title });
+    expect(within(dialog).queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Add|^Save/ })).toBeNull();
+    cleanup();
+    show('base_case', { roles: ['deal_team'] });
+    expect(await screen.findByRole('button', { name: 'Add base case' })).toBeInTheDocument();
+  });
 });
 
 describe('a search', () => {

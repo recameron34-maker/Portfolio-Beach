@@ -62,6 +62,19 @@ function monthOf(word: string): number | null {
   return at === -1 ? null : at + 1;
 }
 
+export const isMonthName = (word: string): boolean => monthOf(word) !== null;
+
+/** The first month a text names, with a day or without one: "ends June 30", "30 June", "6/30". */
+export function monthIn(text: string): number | null {
+  for (const [word, first, second] of text.matchAll(
+    /\b[A-Z][A-Za-z]{2,8}\b|\b(\d{1,2})\/(\d{1,2})\b/g,
+  )) {
+    const month = first === undefined ? monthOf(word) : Number(Number(first) > 12 ? second : first);
+    if (month !== null) return month;
+  }
+  return null;
+}
+
 /** "26" is 2026 and "98" is 1998: no paper read here is older than the eighties. */
 function yearOf(text: string): number {
   const year = Number(text);
@@ -77,6 +90,8 @@ function dayOf(year: number, month: number, day: number): IsoDate | null {
 
 const endOfMonth = (year: number, month: number): IsoDate =>
   formatIso({ year, month, day: daysInMonth(year, month) });
+
+export const isMonthEnd = (iso: IsoDate): boolean => parseIso(addDays(iso, 1)).day === 1;
 
 /** A stretch of months ending with the one given: its last day, and its first. */
 function stretch(year: number, month: number, months: number): Pick<FoundDate, 'iso' | 'start'> {
@@ -234,7 +249,10 @@ const COUNTS: Readonly<Record<string, number>> = {
   twelve: 12,
 };
 const STRETCH =
-  /\b(?:(quarter|year|half[- ]year|month)|(one|three|six|nine|twelve|1|3|6|9|12)[- ]months?)[- ](?:period )?(?:ended|ending|to)\b/i;
+  /\b(?:(quarter|year|half[- ]year|month)|(one|three|six|nine|twelve|1|3|6|9|12)[- ]months?)[- ](?:period )?(?:ended|ending|to(?![- ]date))\b/i;
+/** Before "Sep-26" and "Q3 2026", where they are the end of a time and not the whole of it: "YTD", "As of", "Inception to". */
+const ONLY_ITS_END =
+  /\b(?:as (?:of|at)|(?:to|through|thru|until|till)(?:[- ]date)?|[yqmi]td|[lt]tm|months|since inception)[\s:(-]*$/i;
 /** "QE June 30, 2026", "Q/E 06/30/2026". */
 const QUARTER_END = /\bq\/?e[\s:]*$/i;
 const JOINED = /^[\s)]*(?:to|through|thru|until|till|[-\u2010-\u2014])[\s(]*$/i;
@@ -245,7 +263,11 @@ const MONTH_DAY =
 const MONTH_TO = /\b([A-Za-z]{3,9})\.? ?(?:to|through|thru|until|[-\u2010-\u2014]) ?$/i;
 
 /** "Apr-26": one month named without a day. */
-const isMonth = ({ exact, start, iso }: FoundDate): boolean =>
+export const isMonth = ({
+  exact,
+  start,
+  iso,
+}: Pick<FoundDate, 'exact' | 'start' | 'iso'>): boolean =>
   !exact && start !== null && addMonths(start, 1) > iso;
 
 /** The period a text names: "for the quarter ended June 30, 2026", "April 1 to June 30, 2026", "as of June 30, 2026". */
@@ -303,8 +325,10 @@ export function periodIn(text: string, order: DayOrder | null): FoundPeriod | nu
     const from = named.index;
     return { start: startOf(end, months), end, exact, other, from, to: last.end, first: null };
   }
-  const quarter = QUARTER_END.test(text.slice(0, last.from)) ? startOf(end, 3) : null;
-  const start = last.start ?? (before?.iso === end ? before.start : null) ?? quarter;
+  const lead = text.slice(0, last.from);
+  const quarter = QUARTER_END.test(lead) ? startOf(end, 3) : null;
+  const whole = ONLY_ITS_END.test(lead) ? null : last.start;
+  const start = whole ?? (before?.iso === end ? before.start : null) ?? quarter;
   return { start, end, exact, other, from: last.from, to: last.end, first: null };
 }
 

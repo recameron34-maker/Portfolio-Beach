@@ -102,8 +102,11 @@ export function readCommitment(
             ];
           }),
     );
+    // A dash on our own line is no reason to give what the whole fund has.
+    const isOurs = !ofWhole && candidates.some(({ strip }) => strip.owner === 'ours');
+    const able = isOurs ? candidates.filter(({ strip }) => strip.owner !== 'whole') : candidates;
     const answer =
-      overAccounts(candidates, { key, words, ofWhole, others }, draft) ??
+      overAccounts(able, { key, words, ofWhole, others }, draft) ??
       inParts(timed, concept, key, draft);
     if (answer === null) continue;
     draft.figures[key] = answer.figure;
@@ -226,7 +229,8 @@ function overAccounts(
     ...new Set(single.filter(({ strip }) => strip.account !== null).map(({ fact }) => fact)),
   ];
   const sum = sumOf(parts);
-  const total = wholeUnits(answer.fact);
+  // Distributions in brackets, or with a minus, are added up by their size, and so is their total.
+  const total = wholeUnits(answer.fact)?.abs() ?? null;
   const unsure = (why: string): Answer => ({
     ...answer,
     figure: { ...answer.figure, sure: false, why: answer.figure.why ?? why },

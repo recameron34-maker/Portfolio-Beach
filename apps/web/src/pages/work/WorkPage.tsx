@@ -15,8 +15,8 @@ import {
   SectionHeader,
   Toolbar,
 } from '../../components/ui.js';
+import { today } from '../../lib/day.js';
 import { formatDate, lowerFirst, plural } from '../../lib/format.js';
-import { readerDay } from '../../lib/today.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
@@ -171,7 +171,7 @@ export function WorkPage(): ReactNode {
   const roles = useQuery(meQuery).data?.roles ?? [];
   const who = search.who ?? 'mine';
   const q = useQuery({
-    ...workQuery({ who, kind: search.kind, on: readerDay() }),
+    ...workQuery({ who, kind: search.kind, on: today() }),
     placeholderData: keepPreviousData,
   });
   const log = useActionLog();

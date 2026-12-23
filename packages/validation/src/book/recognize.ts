@@ -18,6 +18,7 @@ import {
   idsUnder,
   kindOfSheetName,
   knownHeading,
+  readHeading,
 } from './headings.js';
 import type { HeadingMatch } from './headings.js';
 import { areOfFigures, comesBack, datedRows } from './history.js';
@@ -75,6 +76,8 @@ export interface ColumnUse {
    * column that gives the same in the currency of the investment, or null when none does.
    */
   twin?: TableColumn | null;
+  /** The rows it calls planned, zero-based, with the reason of each. */
+  planned?: ReadonlyMap<number, string>;
 }
 
 /** A question the rows of a sheet wait on, that is no field of its kind. */
@@ -170,6 +173,38 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
     ['sponsor', 'receivedDate', 'targetCommitment', 'source', 'dealType'],
   ],
   fund_holding: [['company'], ['fund']],
+  // Each by what no other sheet has: the exit in a case, the case its years belong to, a plan.
+  base_case: [['company', 'investmentNumber'], ['plannedExit'], ['moic', 'irr', 'exitMultiple']],
+  base_case_year: [['caseDate'], ['periodEnd'], ['revenueLtm', 'ebitdaLtm', 'netDebt']],
+  commitment_plan: [['year'], ['planned']],
+  // A class with one of its terms: with no more than its shares and their cost it can be a schedule.
+  security: [
+    ['securityClass'],
+    [
+      'issuePrice',
+      'seniorityRank',
+      'preferenceMultiple',
+      'preferenceBase',
+      'participation',
+      'dividendForm',
+      'conversionPrice',
+      'conversionRatio',
+      'accruedOnConversion',
+      'antiDilution',
+      'exercisePrice',
+      'votesPerShare',
+      'sharesOutstanding',
+    ],
+  ],
+  security_right: [['securityClass'], ['rightType'], ['summary']],
+};
+/**
+ * What the heading has to say outright, unless the sheet is called by the kind: an "Exit date"
+ * beside a multiple is as much of an exit that happened.
+ */
+const SAID_OUTRIGHT: Partial<Record<BookKind, string>> = {
+  base_case: 'plannedExit',
+  commitment_plan: 'planned',
 };
 
 /** Another way to show it: remarks and dates are of a company only beside its name. */
@@ -186,6 +221,11 @@ const SHOWS_WHEN_NAMED: Partial<Record<BookKind, readonly (readonly string[])[]>
   notice: [['amount'], ['issueDate', 'dueDate', 'fund', 'company']],
   fund_holding: [['company']],
   contact: [['fullName'], ['sponsor', 'title']],
+  base_case: SHOWS.base_case,
+  base_case_year: [['company', 'investmentNumber', 'caseDate'], ...SHOWS.base_case_year.slice(1)],
+  commitment_plan: SHOWS.commitment_plan,
+  security: [['securityClass'], ['securityType', 'sharesHeld', 'cost', 'costPerShare']],
+  security_right: [['securityClass', 'company'], ['rightType'], ['summary']],
 };
 
 /** What moves, each sort in a column of its own: a further one of the same sort is a row of its own. */
@@ -255,6 +295,9 @@ const afterPayday = (key: string): number =>
       : 0;
 /** "of which recallable", "(included in distributions)", "Fees included". */
 const PART_OF = /\b(?:of which|thereof|included in|incl\.? in|part of)\b|^[^(]*\bincluded\b/i;
+
+/** What the days in the first column of a table are, where they have no heading. */
+const A_DATE = readHeading('Date');
 
 class Trial {
   private readonly contents: ReadonlyMap<number, Contents>;
@@ -375,7 +418,8 @@ class Trial {
         if (entry === null) Object.assign(use, { unknown: true, reason: NOT_KEPT_YET });
         return;
       }
-      const { heading } = use.column;
+      const isBlank = use.column.heading.text === '';
+      const heading = at === 0 && isBlank && this.areDays(use.column) ? A_DATE : use.column.heading;
       const matches = heading.text === '' ? [] : fieldsOfHeading(kind, heading);
       const [first] = matches;
       if (first === undefined) {
@@ -384,9 +428,8 @@ class Trial {
           return;
         }
         use.unknown = true;
-        use.reason =
-          heading.text === '' ? 'it has no heading' : `${withArticle(kind)} has no place for it`;
-        if (heading.text === '' && at === 0) claims.push(...this.namesWithoutHeading(kind, use));
+        use.reason = isBlank ? 'it has no heading' : `${withArticle(kind)} has no place for it`;
+        if (isBlank && at === 0) claims.push(...this.namesWithoutHeading(kind, use));
         return;
       }
       if (first.field === null) {
@@ -471,6 +514,12 @@ class Trial {
       if (use !== undefined) Object.assign(use, { reason: LEFT_FOR[sides.read], unknown: true });
       return false;
     });
+  }
+
+  /** Whether a column holds days and nothing else, and none that could be amounts. */
+  private areDays(column: TableColumn): boolean {
+    const { filled, numbers, dates } = this.contentsOf(column);
+    return filled > 0 && numbers === 0 && dates === filled;
   }
 
   /** The first column often holds the names and no heading, because everybody knows what they are. */
@@ -808,7 +857,7 @@ class Trial {
     for (const group of spec.oneOf ?? []) if (!group.some(has)) missing.push(group[0] ?? '');
     const figures = new Set(
       spec.fields
-        .filter(({ type }) => type === 'amount' || type === 'signed')
+        .filter(({ type }) => type === 'amount' || type === 'signed' || type === 'quantity')
         .map(({ key }) => key),
     );
     const needed = new Set([
@@ -838,7 +887,12 @@ class Trial {
       } else if (use.reason !== null) score += 0.25;
     }
     if (kind === 'commitment') score += this.fundsAmong(columns);
-    const possible = SHOWS[kind].every(gives) || (SHOWS_TOO[kind]?.every(gives) ?? false);
+    const outright = SAID_OUTRIGHT[kind];
+    const isSaid =
+      outright === undefined ||
+      columns.some(({ field, strength }) => field === outright && strength !== 'weak');
+    const possible =
+      (isSaid && SHOWS[kind].every(gives)) || (SHOWS_TOO[kind]?.every(gives) ?? false);
     const whenNamed = possible || (SHOWS_WHEN_NAMED[kind]?.every(gives) ?? false);
     return { kind, columns, missing, loose, score, possible, whenNamed, notes: [] };
   }
@@ -1035,12 +1089,27 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       },
     ],
   ),
-  // A look through a fund lists what the fund holds, with figures that are not ours.
+  // What a line is worth, or has called, is of the investment: its classes hold what they cost.
+  ...(['holding', 'mark'] as const).map((other): readonly [BookKind, BookKind, Rule] => [
+    other,
+    'security',
+    (schedule) => (has(schedule, 'value', 'paidIn', 'committed') ? other : 'security'),
+  ]),
+  // A look through a fund lists what the fund holds, with figures that are not ours. Either could
+  // have a fund, a company, a cost and a value, and what we hold ourselves is the commoner sheet.
   [
     'fund_holding',
     'holding',
-    (_, __, { named }) => (named === 'fund_holding' ? 'fund_holding' : null),
+    (_, __, { named }) => (named === 'fund_holding' ? 'fund_holding' : 'holding'),
   ],
+  // What we hold or look at can say beside it what was planned. Only by its name is it a case.
+  ...(['holding', 'deal'] as const).map((other): readonly [BookKind, BookKind, Rule] => [
+    'base_case',
+    other,
+    (_, __, { named }) => (named === 'base_case' ? 'base_case' : other),
+  ]),
+  // The date of a case is on no sheet of quarters.
+  ['base_case_year', 'quarter', () => 'base_case_year'],
   [
     'fund',
     'vehicle',

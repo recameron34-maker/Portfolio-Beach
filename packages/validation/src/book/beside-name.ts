@@ -1,7 +1,15 @@
-import { isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
 import { datesAmong, headingKey, onlyDay, piecesOf } from './headings.js';
 import type { DateAmong } from './headings.js';
 import { measureOf, unmarked } from './measures.js';
+import {
+  isPartyLike,
+  JOINS,
+  saysWhatRowsAre,
+  WHAT_IT_IS,
+  withoutBehind,
+  wordsBefore,
+  wordsBehind,
+} from './title-words.js';
 
 /*
  * A name and what stands beside it on the same line (decision 0041, D7): "Sample Beach Co-Invest
@@ -10,30 +18,6 @@ import { measureOf, unmarked } from './measures.js';
  * vehicle would go on record twice. Letters that a name can end in stay with it.
  */
 
-/** Words that say what a sheet or a file is, not whose it is, in the form headings share. */
-export const WHAT_IT_IS = new Set(
-  (
-    'schedule of investments|investment schedule|schedule|soi|investment|holding|position|portfolio|' +
-    'commitment|cash flow|cashflow|transaction|ledger|capital account statement|capital account|' +
-    'capital statement|statement|pcap|nav|valuation|mark|financials|track record|summary|report|' +
-    'reporting|tracker|book|workbook|list|register|overview|update|detail|data|file|export|' +
-    'template|import|pipeline|contact|quarterly|monthly|annual|weekly|performance|activity|figures|' +
-    'history|log|record|journal|capital call|capital call and distribution|contribution|distribution|' +
-    'contribution and distribution|call|call and distribution|notice|quarterly figures|key figures|' +
-    'quarterly financials|' +
-    'analysis|model|master|final|draft|copy|confidential|private and confidential|' +
-    'strictly private and confidential|unaudited|audited|estimated|preliminary|internal use only|' +
-    'for internal use only|all|total|the|our|sheet|tab|table|beteiligung|beteiligungen|portfoliobericht|' +
-    'ubersicht|aufstellung|kapitalkonto|participation|portefeuille|releve'
-  )
-    .split('|')
-    .map(headingKey),
-);
-/** Words that end the names of companies too: "Trial Cedar Holdings" against "Sample Beach Co-Invest I Holdings". */
-const ENDS_A_NAME = new Set(['holding', 'investment']);
-/** A version, or the number a copy of a file is given. */
-export const VERSION = /^(?:v\d+(?:\.\d+)*|\(\d+\)|(?:sheet|tab|table|book)\d+)$/i;
-export const JOINS = /^(?:of|for|by|in|at|and|&)$/i;
 const LEADS_TO_DAY =
   /^(?:as|of|at|for|the|on|last|per|dated|to|from|through|quarter|period|year|months?|half|ended|ending|end|-|stand|zum|vom|bis|au|du)$/i;
 /** How a title says when a file was made, and by whom. */
@@ -98,16 +82,6 @@ export interface NameApart {
   isNobody: boolean;
 }
 
-/** Whether "Holdings" at the end of some words is part of a name, and not what the sheet lists. */
-export function endsAName(words: readonly string[]): boolean {
-  const last = words.at(-1) ?? '';
-  const rest = words.slice(0, -1).join(' ');
-  if (rest === '' || !ENDS_A_NAME.has(headingKey(last)) || !/^\p{Lu}/u.test(last)) return false;
-  return !isVehicleLike(rest) && !/\s(?:[ivx]{1,5}|\d+)$/i.test(rest);
-}
-
-const isPartyLike = (name: string): boolean =>
-  isVehicleLike(name) || isFundLike(name) || isCompanyLike(name);
 const saysWhatItIs = (words: string): boolean => WHAT_IT_IS.has(headingKey(words));
 
 /** Whether some words between marks are said of the amounts, the day or the sheet, and name nobody. */
@@ -119,6 +93,9 @@ function isOfAll(words: string): boolean {
   const day = onlyDay(text);
   return day !== null && !day.isYear;
 }
+/** The same where a mark parts them from a name, which also says what the rows are: " - Realized". */
+const isBesideName = (words: string): boolean =>
+  isOfAll(words) || saysWhatRowsAre(unmarked(words, ' .,;:()[]'));
 /** The pieces of what stands in brackets. The comma before a year is the one of its date. */
 const allOfAll = (inside: string): boolean =>
   isOfAll(inside) || inside.split(/[;|]| - |,(?!\s*(?:19|20)\d{2}\b)/).every(isOfAll);
@@ -175,18 +152,19 @@ function dayAtEnd(text: string): number | null {
 /** Where what is no part of the name begins at the end of a line, or null. */
 function besideAtEnd(text: string): number | null {
   const bracket = /[([]([^()[\]]*)[)\]]$/.exec(text);
-  if (bracket !== null) return allOfAll(bracket[1] ?? '') ? bracket.index : null;
+  if (bracket !== null) {
+    const inside = bracket[1] ?? '';
+    return allOfAll(inside) || saysWhatRowsAre(inside) ? bracket.index : null;
+  }
   const day = dayAtEnd(text);
   if (day !== null) return day;
-  const part = partAtEnd(text, isOfAll) ?? measureAtEnd(text);
+  const part = partAtEnd(text, isBesideName) ?? measureAtEnd(text);
   if (part !== null) return part;
   const words = text.split(' ');
-  for (const n of [4, 3, 2, 1]) {
-    if (n >= words.length || !saysWhatItIs(words.slice(-n).join(' '))) continue;
+  for (const n of wordsBehind(words, false)) {
     const rest = words.slice(0, -n).join(' ');
     // "Fund investments" is what they are; "Trial Fund II investments" are those of a fund.
-    if (!rest.includes(' ') || !isPartyLike(rest) || (n === 1 && endsAName(words))) continue;
-    return rest.length;
+    if (rest.includes(' ') && isPartyLike(rest)) return rest.length;
   }
   return null;
 }
@@ -194,14 +172,31 @@ function besideAtEnd(text: string): number | null {
 /** Where the name begins behind words that say what the sheet is: "Investments of ", "Holdings - "; or null. */
 function nameAfterLead(text: string): number | null {
   const mark = /: | [-\u2013\u2014] |\s?\|\s?/.exec(text);
-  if (mark !== null && isOfAll(text.slice(0, mark.index))) return mark.index + mark[0].length;
+  if (mark !== null && isBesideName(text.slice(0, mark.index))) return mark.index + mark[0].length;
   const words = text.split(' ');
   for (const n of [5, 4, 3, 2, 1]) {
-    if (!JOINS.test(words[n] ?? '') || !saysWhatItIs(words.slice(0, n).join(' '))) continue;
+    if (!JOINS.test(words[n] ?? '') || !isBesideName(words.slice(0, n).join(' '))) continue;
     const from = words.slice(0, n + 1).join(' ').length + 1;
     if (isPartyLike(text.slice(from))) return from;
   }
   return null;
+}
+
+/** A part of a title without the words at its ends that say what the sheet is; empty when it names nobody. */
+export function nameAmong(part: string): string {
+  let words: readonly string[] = unmarked(part, ' ,-').split(/\s+/);
+  for (;;) {
+    const unmeasured = withoutMeasure(words.join(' '));
+    if (unmeasured !== null && unmeasured !== '') {
+      words = unmeasured.split(' ');
+      continue;
+    }
+    const left = withoutBehind(words, false);
+    const before = left.length < words.length ? 0 : wordsBefore(words);
+    if (left.length === words.length && before === 0) break;
+    words = left.slice(before);
+  }
+  return unmarked(words.join(' '), ' ,:-');
 }
 
 /** Takes a line apart into the name it holds and what stands beside that. */

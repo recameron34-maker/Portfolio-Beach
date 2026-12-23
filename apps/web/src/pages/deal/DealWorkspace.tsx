@@ -3,8 +3,8 @@ import { Outlet, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { FundCommitmentRow, InvestmentDetail } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
-import { DEAL_TABS } from '../../app/nav.js';
-import { commitmentsQuery, investmentQuery } from '../../app/queries.js';
+import { DEAL_TABS, SECURITIES_TAB } from '../../app/nav.js';
+import { commitmentsQuery, investmentQuery, meQuery } from '../../app/queries.js';
 import {
   Badge,
   ErrorState,
@@ -34,10 +34,13 @@ import {
   NO_INVESTMENT_DATE,
   noMoicReason,
   openReasons,
-  paymentsBasis,
+  paidInBasis,
+  PAYMENTS_MISSING,
+  saleBasis,
   valueBasis,
 } from '../../lib/value-words.js';
 import { isOverCalled } from '../capital/notices.js';
+import { canReadClasses, holdsClasses } from '../securities/api.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -112,25 +115,28 @@ function DealTiles({
   commitment: FundCommitment | null;
 }): ReactNode {
   const latest = d.credit?.latest ?? null;
-  // A realized position holds no NAV (docs/08 section 2): its hint is the exit, not a mark.
-  const navHint = d.isActive ? valueBasis(d.reported) : `Realized ${formatDate(d.exitDate)}`;
+  // A sold position is worth what is still owed (docs/08 section 2): its hint says what that is,
+  // or what to add where the sale's money is missing.
+  const navHint = d.isActive ? valueBasis(d.reported) : saleBasis(d);
   if (commitment !== null) {
     const row = 'row' in commitment ? commitment.row : null;
     const hint = (words: string): string => ('missing' in commitment ? commitment.missing : words);
     // The totals of a statement, or payments that are missing, say so in place of the words that
-    // describe a figure worked out from every payment.
-    const paid = row === null ? null : paymentsBasis(row, [row.called, row.distributed]);
-    // A figure of the flows is empty until a cash flow is approved: the tile says so, in place of
-    // the words that describe a figure that is there.
+    // describe a figure worked out from every payment. A figure of the flows is empty until a cash
+    // flow is approved: the tile says that too, in place of the words for a figure that is there.
+    const basis = row === null ? null : paidInBasis(row, [row.called, row.distributed]);
     const ofFlows = (figure: string | null, words: string): string =>
-      hint(paid ?? (figure === null ? NO_FLOWS_YET : words));
+      hint(figure === null ? (basis ?? NO_FLOWS_YET) : words);
     const overCalled = row !== null && isOverCalled(row);
-    // A statement can say what may still be called where payments are missing (rule 18.7).
+    // What may still be called is a statement's own word, or worked out from what was called.
     const open = row?.unfunded ?? null;
+    const statedOpen = row === null ? null : openBasis(row, d.statements);
     const openWords =
-      row?.payments === 'missing' && open !== null
-        ? openBasis(open, d.statements)
-        : ofFlows(open, 'Committed less called, plus recallable');
+      statedOpen === null
+        ? 'Committed less called, plus recallable'
+        : row?.called === null
+          ? `${statedOpen}. ${PAYMENTS_MISSING}`
+          : statedOpen;
     return (
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
         <StatTile
@@ -145,12 +151,16 @@ function DealTiles({
         <StatTile
           label="Called"
           value={formatMoneyM(row?.called ?? null)}
-          hint={ofFlows(row?.called ?? null, 'Contributions to date')}
+          hint={ofFlows(row?.called ?? null, basis ?? 'Contributions to date')}
         />
         <StatTile
           label="Unfunded"
           value={formatMoneyM(open)}
-          hint={overCalled ? 'Over-called: called beyond the commitment amount' : openWords}
+          hint={
+            overCalled
+              ? 'Over-called: called beyond the commitment amount'
+              : ofFlows(open, openWords)
+          }
           tone={overCalled ? 'watch' : undefined}
         />
         <StatTile label="NAV" value={formatMoneyM(d.nav)} hint={navHint} />
@@ -158,7 +168,7 @@ function DealTiles({
     );
   }
   const unpaid = openReasons(d).invested;
-  const paid = paymentsBasis(d, [d.invested, d.distributions]) ?? unpaid;
+  const paid = paidInBasis(d, [d.invested, d.distributions]) ?? unpaid;
   const irr = (
     <StatTile
       label="Gross IRR"
@@ -220,6 +230,7 @@ export function DealWorkspace(): ReactNode {
     enabled: isFund && q.data.commitmentId !== null,
     retry: false,
   });
+  const me = useQuery(meQuery);
   const log = useActionLog();
   if (q.isPending || commitments.isLoading) return <PageSkeleton tiles={4} rows={6} />;
   // A 404 or 403 hides the position even when a refetch fails over cached data: after an
@@ -246,6 +257,8 @@ export function DealWorkspace(): ReactNode {
         : commitments.isError
           ? { missing: 'Commitments could not load' }
           : { missing: 'Its commitment is not on the commitments list' };
+  // A fund commitment and a loan hold no shares of a company, and not every role sees them.
+  const hasClasses = holdsClasses(d) && canReadClasses(me.data?.roles ?? []);
   return (
     <>
       <DealBanner detail={d} actions={<InvestmentActions detail={d} onSaid={log.record} />} />
@@ -254,7 +267,7 @@ export function DealWorkspace(): ReactNode {
       <TabNav
         label="Deal workspace"
         className="pb-deal-tabs"
-        items={DEAL_TABS.map((t) => ({
+        items={DEAL_TABS.filter((t) => t.path !== SECURITIES_TAB || hasClasses).map((t) => ({
           to: `/portfolio/${id}${t.path}`,
           label: t.label,
           exact: t.path === '',

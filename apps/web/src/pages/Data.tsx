@@ -4,22 +4,28 @@ import { useQuery } from '@tanstack/react-query';
 import { Input, Label } from '@fluentui/react-components';
 import { Search16Regular } from '@fluentui/react-icons';
 import type { DataHealth } from '@pb/contracts';
+import { privateMode } from '../app/env.js';
 import { ADMIN_TABS } from '../app/nav.js';
 import { dataDictionaryQuery, dataHealthQuery, meQuery } from '../app/queries.js';
 import {
   Card,
   CheckList,
+  EmptyLine,
   EmptyState,
   ErrorState,
   Field,
   PageHeader,
   PageSkeleton,
+  SectionHeader,
+  Subhead,
   TableWrap,
   TabNav,
   Toolbar,
 } from '../components/ui.js';
 import type { CheckRow } from '../components/ui.js';
+import { figuresMatching } from '../lib/figures.js';
 import { formatDate, formatPct, plural } from '../lib/format.js';
+import { limitsInWords } from '../lib/limits.js';
 import { seesAllClients, WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
 import { dataCheckRows, dictionaryLines } from './data-display.js';
 
@@ -92,76 +98,157 @@ export function DataHealthPage(): ReactNode {
 
 /* ---- Data dictionary ---- */
 
+/** Names with what is said of each: read across, and one under the other on a phone. */
+function Meanings({
+  rows,
+  testId,
+}: {
+  rows: readonly { name: string; also?: readonly string[]; is: string; open?: string | null }[];
+  testId: string;
+}): ReactNode {
+  return (
+    <div data-testid={testId}>
+      <dl className="pb-meanings">
+        {rows.map(({ name, also = [], is, open = null }) => (
+          <div key={name}>
+            <dt>
+              {name}
+              {also.length === 0 ? null : (
+                <span className="pb-meaning-also">Also {also.join(', ')}</span>
+              )}
+            </dt>
+            <dd>
+              {is}
+              {open === null ? null : <span className="pb-meaning-open">Left open: {open}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/** The configuration as it stands, for whoever runs the app: each term with its settings. */
+function Settings({ terms }: { terms: readonly Term[] }): ReactNode {
+  return (
+    <Card>
+      <SectionHeader aside={plural(terms.length, 'term')}>Settings</SectionHeader>
+      <TableWrap label="Definitions" tall>
+        <table className="pb-table is-dense pb-dict" aria-label="Definitions">
+          <thead>
+            <tr>
+              <th scope="col">Term</th>
+              <th scope="col">Definition or setting</th>
+            </tr>
+          </thead>
+          {terms.map(({ key, lines }) => (
+            <tbody key={key}>
+              {lines.map((l) => (
+                <tr key={l.path}>
+                  <th scope="row" className="pb-dict-name" data-depth={l.depth}>
+                    {l.name}
+                  </th>
+                  <td className="pb-dict-value">{l.value}</td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </TableWrap>
+    </Card>
+  );
+}
+
+interface Term {
+  key: string;
+  lines: ReturnType<typeof dictionaryLines>;
+}
+
+/**
+ * The terms of the configuration that hold the words: in their own words, in their name as
+ * configured, or in anything under them. Names starting with "_" are notes for the build and are
+ * skipped at every level, the units note too: the page states nothing the terms do not.
+ */
+const termsMatching = (definitions: Readonly<Record<string, unknown>>, needle: string): Term[] =>
+  Object.entries(definitions)
+    .filter(([key]) => !key.startsWith('_'))
+    .map(([key, value]) => ({ key, lines: dictionaryLines(key, value) }))
+    .filter(
+      ({ key, lines }) =>
+        key.toLowerCase().includes(needle) ||
+        lines.some(
+          (l) => l.name.toLowerCase().includes(needle) || l.value.toLowerCase().includes(needle),
+        ),
+    );
+
+/**
+ * How each figure is worked out, what it is judged by, and, where the app is run by its own
+ * administrators, the settings as configured. The figures are the page's own words (docs/08), so
+ * they are there whatever the portal answers.
+ */
 export function DataDictionaryPage(): ReactNode {
   const q = useQuery(dataDictionaryQuery);
-  const [filter, setFilter] = useState('');
-  if (q.isPending) return <PageSkeleton rows={8} />;
-  if (q.isError) return <ErrorState title="Data dictionary unavailable" detail={q.error.message} />;
-  const terms = Object.entries(q.data.definitions)
-    .filter(([k]) => !k.startsWith('_'))
-    .map(([key, value]) => ({ key, lines: dictionaryLines(key, value) }));
-  const needle = filter.trim().toLowerCase();
-  // A term matches on its words, its name as configured, or anything shown under it.
-  const shown =
-    needle === ''
-      ? terms
-      : terms.filter(
-          ({ key, lines }) =>
-            key.toLowerCase().includes(needle) ||
-            lines.some(
-              (l) =>
-                l.name.toLowerCase().includes(needle) || l.value.toLowerCase().includes(needle),
-            ),
-        );
-  // Names starting with "_" are notes for the build and are skipped at every level, the units
-  // note too: the page states nothing the terms themselves do not.
+  const [typed, setTyped] = useState('');
+  const needle = typed.trim().toLowerCase();
+  const definitions = q.data?.definitions ?? {};
+  const groups = figuresMatching(needle);
+  const limits = limitsInWords(definitions).filter(({ name, says }) =>
+    `${name} ${says}`.toLowerCase().includes(needle),
+  );
+  // What the build is configured with says nothing to a team that works in the private portal.
+  const terms = privateMode ? [] : termsMatching(definitions, needle);
+  const found = groups.flatMap(({ figures }) => figures).length + limits.length + terms.length;
   return (
     <>
-      <PageHeader title="Data dictionary" meta={`${plural(terms.length, 'term')}.`} />
+      <PageHeader
+        title="Data dictionary"
+        meta="How each figure is worked out, and what it is judged by"
+      />
       <TabNav label="Admin" items={ADMIN_TABS} />
       <Card>
+        <SectionHeader>How each figure is worked out</SectionHeader>
         <Toolbar>
           <Field>
-            <Label htmlFor="dict-filter">Filter terms</Label>
+            <Label htmlFor="dict-filter">Find a figure</Label>
             <Input
               id="dict-filter"
               contentBefore={<Search16Regular />}
-              value={filter}
-              onChange={(_e, d) => setFilter(d.value)}
+              value={typed}
+              onChange={(_e, d) => setTyped(d.value)}
             />
           </Field>
-          {/* The count says how many match while a filter is set; the header has the whole. */}
           <p className="pb-meta pb-toolbar-count" aria-live="polite" data-testid="dictionary-count">
-            {needle === '' ? '' : `${shown.length} of ${plural(terms.length, 'term')} match`}
+            {needle === '' ? '' : found === 1 ? '1 entry matches' : `${found} entries match`}
           </p>
         </Toolbar>
-        {shown.length === 0 ? (
-          <EmptyState title="No terms match" detail="Clear the filter to see every definition." />
+        {groups.map(({ title, figures }) => (
+          <section key={title} className="pb-meaning-group" aria-label={title}>
+            <Subhead>{title}</Subhead>
+            <Meanings
+              rows={figures}
+              testId={`figures-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`}
+            />
+          </section>
+        ))}
+        {groups.length > 0 ? null : found === 0 ? (
+          <EmptyState title="Nothing matches" detail="Clear the field to see every figure." />
         ) : (
-          <TableWrap label="Definitions" tall>
-            <table className="pb-table is-dense pb-dict" aria-label="Definitions">
-              <thead>
-                <tr>
-                  <th scope="col">Term</th>
-                  <th scope="col">Definition or setting</th>
-                </tr>
-              </thead>
-              {shown.map(({ key, lines }) => (
-                <tbody key={key}>
-                  {lines.map((l) => (
-                    <tr key={l.path}>
-                      <th scope="row" className="pb-dict-name" data-depth={l.depth}>
-                        {l.name}
-                      </th>
-                      <td className="pb-dict-value">{l.value}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              ))}
-            </table>
-          </TableWrap>
+          <EmptyLine title="No figure matches" detail="What does is below." />
         )}
       </Card>
+      {q.isPending ? (
+        <Card>
+          <PageSkeleton rows={4} />
+        </Card>
+      ) : q.isError ? (
+        <ErrorState title="Limits unavailable" detail={q.error.message} />
+      ) : limits.length === 0 ? null : (
+        <Card>
+          <SectionHeader>What a figure is judged by</SectionHeader>
+          <Meanings rows={limits.map(({ name, says }) => ({ name, is: says }))} testId="limits" />
+        </Card>
+      )}
+      {terms.length === 0 ? null : <Settings terms={terms} />}
     </>
   );
 }

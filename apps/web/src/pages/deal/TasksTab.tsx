@@ -7,7 +7,7 @@ import { meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Card, EmptyState, PageSkeleton, SectionHeader } from '../../components/ui.js';
 import { plural } from '../../lib/format.js';
-import { readerDay } from '../../lib/today.js';
+import { today } from '../../lib/day.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { workQuery } from '../work/api.js';
 import { hiddenWords, mayWriteTasks } from '../work/list.js';
@@ -25,7 +25,7 @@ export function TasksTab(): ReactNode {
   const id = useDealId();
   const detail = useDealDetail().data;
   const roles = useQuery(meQuery).data?.roles ?? [];
-  const q = useQuery(workQuery({ who: 'everyone', investmentId: id, on: readerDay() }));
+  const q = useQuery(workQuery({ who: 'everyone', investmentId: id, on: today() }));
   const log = useActionLog();
   const [adding, setAdding] = useState(false);
   if (q.isPending || detail === undefined) return <PageSkeleton rows={4} />;

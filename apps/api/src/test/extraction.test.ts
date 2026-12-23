@@ -933,11 +933,12 @@ describe('extraction engine (M4, docs/18 section 7): batches, runs, review by ex
         (e) => e.requestId === 'req-ext-approve-walled' && e.action === 'extraction_run.approve',
       );
       expect(approval?.reason, who).toBe(DEFAULT_APPROVAL_REASON);
+      // The quarter is past their wall: that it was promoted is said, and why is not (SEC-5.3).
       const promotion = events.find(
         (e) =>
           e.requestId === 'req-ext-approve-walled' && e.action === 'quarterly_performance.promote',
       );
-      expect(promotion?.reason, who).toBe(DEFAULT_APPROVAL_REASON);
+      expect(promotion, who).toMatchObject({ record: null, changes: [], reason: null });
     }
   });
 

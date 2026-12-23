@@ -1,9 +1,9 @@
-import { useCallback, useRef } from 'react';
+import { lazy, Suspense, useCallback, useRef } from 'react';
 import type { ChangeEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
-import { previewMode } from '../../app/env.js';
+import { previewMode, privateMode } from '../../app/env.js';
 import { LIST_LIMIT, meQuery } from '../../app/queries.js';
 import {
   Badge,
@@ -15,8 +15,11 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
+import { ActionStatus } from '../../components/WorkflowActions.js';
+import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
 import { MISSING } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { useActionLog } from '../../lib/workflow.js';
 import { dayOf } from '../intake/intake.js';
 import { takenInQuery } from './api.js';
 import type { TakenInFile } from './api.js';
@@ -27,25 +30,34 @@ import {
   leftWords,
   notInBook,
   readingSentence,
+  readyRows,
   thingsToSettle,
+  whyNoRows,
 } from './book.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
+import { ENTRY_DOWNLOADS, EntryDownloads } from './EntryDownloads.js';
 import { useFileDrop } from './file-drop.js';
 import {
   holdFiles,
-  LARGEST_FILE_BYTES,
   letGo,
-  sizeWords,
   TAKING_WORDS,
+  treatAsDocument,
   useHeldFiles,
   useReading,
 } from './held-files.js';
 import type { HeldFile, ReadingNow } from './held-files.js';
+import { isToKeep, offerOf, waitsToBeKept } from './keep-as.js';
+import { FilesToKeep } from './KeepFiles.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import './book.css';
 
-/** What the file window offers. The older Excel files are among them so that they are told what to do. */
-const ACCEPT = '.xlsx,.xlsm,.xls,.xlsb,.csv,.tsv,.txt,.pdf';
+/** The rows of the portal before this one (decision 0041); no other build has them. */
+const EarlierPortal = privateMode
+  ? lazy(async () => ({ default: (await import('../../private/EarlierPortal.js')).EarlierPortal }))
+  : null;
+
+/** What the file window offers. The older Office files are among them so that they are told what to do. */
+const ACCEPT = '.xlsx,.xlsm,.xls,.xlsb,.csv,.tsv,.txt,.pdf,.docx,.pptx,.doc,.ppt';
 
 /** Where files are dropped or chosen, several at once. */
 function DropZone({
@@ -70,9 +82,10 @@ function DropZone({
     <div className="pb-book-drop" data-over={over ? '' : undefined}>
       <p className="pb-book-drop-title">{over ? 'Let go to add them' : title}</p>
       <p className="pb-meta">
-        Excel, CSV and PDF, up to {sizeWords(LARGEST_FILE_BYTES)} each. Add them as they are: the
-        tables are found and the columns read for you. From a PDF, the figures of a capital account
-        statement, a capital call or distribution notice or a quarterly report are read.
+        Excel, CSV, PDF, Word and PowerPoint, up to {sizeWords(LARGEST_FILE_BYTES)} each. Add them
+        as they are: the tables are found and the columns read for you. From a PDF, the figures of a
+        capital account statement, a capital call or distribution notice or a quarterly report are
+        read. A memo, a letter or an agreement can be kept as a document.
       </p>
       <div className="pb-actions">
         <Button
@@ -137,6 +150,8 @@ function lineOf(
       const then = notInBook(file.taken) === null ? `${file.taken.words}.` : '';
       return line(tone, words, notInBook(now) ?? then);
     }
+    case 'kept':
+      return line('good', 'Kept', 'It is kept as a document.');
     case 'held':
       break;
   }
@@ -157,9 +172,10 @@ function lineOf(
   const words = `${readingSentence(reading)}${waits === null ? '' : ` ${waits}`}`;
   const things = thingsToSettle(reading, file.choices);
   if (reading.rows.length === 0 && things === 0)
-    return line('bad', 'No rows read', words, { open: 'See how it was read' });
-  const { rows, forApprover } = addable(reading.rows, roles);
-  const ready = rows.length + forApprover.length;
+    return whyNoRows(reading)?.code === 'rows_not_shown'
+      ? line('neutral', 'Not yours to see', words, { open: 'See how it was read' })
+      : line('bad', 'No rows read', words, { open: 'See how it was read' });
+  const ready = readyRows(addable(reading.rows, roles));
   const open = things + ready === 0 ? 'See the rows' : look;
   if (things > 0)
     return line('watch', things === 1 ? '1 thing to settle' : `${things} things to settle`, words, {
@@ -247,6 +263,14 @@ function FileLine({
         {line.canRetry && line.open !== null ? (
           <LineButton words={line.open} file={file} onClick={open} />
         ) : null}
+        {/* A workbook without rows: what its sheets hold can still be said, or it is kept as it is. */}
+        {offerOf(file) === null ? null : (
+          <LineButton
+            words="Keep as a document"
+            file={file}
+            onClick={() => treatAsDocument(file.key, true)}
+          />
+        )}
         <LineButton
           words="Remove"
           file={file}
@@ -268,21 +292,22 @@ function hasWork(
   roles: readonly string[],
 ): boolean {
   if (status !== 'held' || taking !== null || reading === null) return false;
-  const { rows, forApprover } = addable(reading.rows, roles);
-  return rows.length + forApprover.length + thingsToSettle(reading, choices) > 0;
+  return readyRows(addable(reading.rows, roles)) + thingsToSettle(reading, choices) > 0;
 }
 
 /** The files added on this page, each with what it is and what it needs. */
 function FilesToAdd({
   files,
   roles,
+  lead,
   onGone,
 }: {
   files: readonly HeldFile[];
   roles: readonly string[];
+  /** The one file the page leads with. */
+  lead: string | undefined;
   onGone: () => void;
 }): ReactNode {
-  const lead = files.find((file) => hasWork(file, roles))?.key;
   const listed = useQuery({ ...takenInQuery, enabled: canUse(roles, 'list') }).data?.items;
   return (
     <Card testId="files-to-add">
@@ -299,14 +324,14 @@ function FilesToAdd({
           />
         ))}
       </ul>
-      {files.some(({ status }) => status === 'opening' || status === 'held') ? (
-        <p className="pb-note">
-          A file waits here until you add or remove it. Closing this tab lets it go.
-        </p>
-      ) : null}
     </Card>
   );
 }
+
+/** Whether closing the tab would lose a file. */
+const isHeldHere = (file: HeldFile): boolean =>
+  file.status === 'opening' ||
+  (file.status === 'held' && (!isToKeep(file) || file.isKeeping || waitsToBeKept(file)));
 
 /** The files taken in before, newest first, with who took them in and when. */
 function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
@@ -334,10 +359,10 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
             <thead>
               <tr>
                 <th>File</th>
+                <th>State</th>
                 <th>Taken in</th>
                 <th>By</th>
                 <th className="num">Rows</th>
-                <th>State</th>
               </tr>
             </thead>
             <tbody>
@@ -354,12 +379,12 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
                         file.fileName
                       )}
                     </td>
-                    <td className="pb-nowrap">{dayOf(file.receivedAt)}</td>
-                    <td>{file.receivedBy ?? MISSING}</td>
-                    <td className="num">{count(file.rowCount)}</td>
                     <td>
                       <Badge tone={left.tone}>{left.words}</Badge>
                     </td>
+                    <td className="pb-nowrap">{dayOf(file.receivedAt)}</td>
+                    <td>{file.receivedBy ?? MISSING}</td>
+                    <td className="num">{count(file.rowCount)}</td>
                   </tr>
                 );
               })}
@@ -374,6 +399,21 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
   );
 }
 
+/** For what nobody keeps in a file. It steps aside once a file is on the page. */
+function NotInAFile(): ReactNode {
+  const log = useActionLog();
+  return (
+    <Card testId="not-in-a-file">
+      <SectionHeader>Not kept in a file?</SectionHeader>
+      <p className="pb-note">{ENTRY_DOWNLOADS}</p>
+      <div className="pb-actions">
+        <EntryDownloads onSaid={log.record} />
+      </div>
+      <ActionStatus latest={log.latest} testId="entry-status" />
+    </Card>
+  );
+}
+
 function AddFiles(): ReactNode {
   const me = useQuery(meQuery);
   const files = useHeldFiles();
@@ -384,6 +424,10 @@ function AddFiles(): ReactNode {
   if (me.data === undefined) return <UntilKnown me={me} rows={4} />;
   const { roles } = me.data;
   const mayRead = canUse(roles, 'read');
+  const toKeep = files.filter(isToKeep);
+  const toAdd = files.filter((file) => !isToKeep(file));
+  const lead = toAdd.find((file) => hasWork(file, roles))?.key;
+  const onGone = (): void => choose.current?.focus();
   return (
     <>
       <PageHeader
@@ -398,10 +442,24 @@ function AddFiles(): ReactNode {
           detail="The deal team can read a file here and compare it with what is on record."
         />
       )}
-      {mayRead && files.length > 0 ? (
-        <FilesToAdd files={files} roles={roles} onGone={() => choose.current?.focus()} />
+      {mayRead && toAdd.length > 0 ? (
+        <FilesToAdd files={toAdd} roles={roles} lead={lead} onGone={onGone} />
       ) : null}
+      {mayRead && toKeep.length > 0 ? (
+        <FilesToKeep files={toKeep} lead={lead === undefined} onGone={onGone} />
+      ) : null}
+      {mayRead && files.some(isHeldHere) ? (
+        <p className="pb-note pb-book-waits">
+          A file waits here until you add, keep or remove it. Closing this tab lets it go.
+        </p>
+      ) : null}
+      {EarlierPortal === null ? null : (
+        <Suspense fallback={null}>
+          <EarlierPortal roles={roles} />
+        </Suspense>
+      )}
       {canUse(roles, 'list') ? <TakenInBefore roles={roles} /> : null}
+      {mayRead && files.length === 0 ? <NotInAFile /> : null}
     </>
   );
 }
@@ -409,7 +467,8 @@ function AddFiles(): ReactNode {
 /**
  * Add files (decision 0041, D7): one place for the workbooks, text files and documents a team
  * already keeps. Every file is a line that says what it is and what it needs; its own page shows
- * how it was read, and only from there is anything added.
+ * how it was read, and only from there is anything added. One without figures is kept as a
+ * document from a table of its own (D24).
  */
 export function AddFilesPage(): ReactNode {
   return previewMode ? <OwnDataOnly title="Add files" /> : <AddFiles />;

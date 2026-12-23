@@ -4,7 +4,7 @@ import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
 import { NOTICES } from './test/notices.js';
-import { left, page, pdfOf, right, slipOf } from './test/papers.js';
+import { left, page, pdfOf, right, slipOf, wrapped } from './test/papers.js';
 import type { Page, PaperPage } from './test/papers.js';
 import { PAY_TO } from './test/pay-to.js';
 import { tell } from './test/telling.js';
@@ -223,7 +223,7 @@ describe('a capital call', () => {
 
   it('says what each account pays when the notice is for several of them', async () => {
     const each =
-      'The notice is for 2 accounts: Sample Beach Co-Invest I 400,000 and Sample Beach Co-Invest II 200,000, together 600,000. Record each on its own.';
+      'The notice lists 2 accounts: Sample Beach Co-Invest I 400,000 and Sample Beach Co-Invest II 200,000, together 600,000. Record each of ours on its own.';
     expect(await told(NOTICES.twoAccounts())).toEqual({
       kind: 'capital_call in USD: Capital Call Notice No. 12',
       names: [
@@ -325,6 +325,31 @@ describe('a capital call', () => {
     expect(read.checks).toEqual([
       'yes Parts of the call: 400,000 for investments + 100,000 for management fees = 500,000, as the amount says.',
     ]);
+  });
+
+  describe('that corrects an earlier one', () => {
+    const revised = async (says: string): Promise<string[]> => {
+      const lines = ['Capital Call Notice No. 9', 'Investor: Sample Beach Co-Invest I, L.P.', says];
+      const { figures } = await told([slipOf(lines, [['Total amount due', '$1,305,750']])]);
+      return figures.filter((figure) => figure.startsWith('amount'));
+    };
+
+    it('never takes the amount of the notice it replaces', async () => {
+      const own = 'amount = 1305750 USD, p1 "Total amount due $1,305,750"';
+      const says = 'This replaces our notice of October 2, 2026, which called $1,350,000 from you.';
+      expect(await revised(says)).toEqual([own]);
+    });
+
+    it('is not sure of an amount in a sentence that is more than what the table asks for', async () => {
+      // The whole fund's could not be less than ours.
+      expect(await revised('We wrote to you before and asked you to wire $1,350,000.')).toEqual([
+        'amount ?= 1350000 USD, p1 "We wrote to you before and asked you to wire $1,350,000". The paper also has "Total amount due $1,305,750".',
+      ]);
+      // It may be more: then the table is of the whole fund.
+      expect(await revised('Please wire $65,000 by October 19, 2026.')).toEqual([
+        'amount = 65000 USD, p1 "Please wire $65,000"',
+      ]);
+    });
   });
 
   describe('that gives the whole call and our part of it in one column', () => {
@@ -490,6 +515,138 @@ describe('a capital call', () => {
       ]);
     },
   );
+
+  it.each([
+    'Cancellation of Capital Call Notice No. 7',
+    'Capital Call Notice No. 7 (Cancelled)',
+    'Withdrawal of Capital Call No. 7',
+    'VOID: Capital Call Notice No. 7',
+  ])('asks nothing for sure when it is taken back: %s', async (title) => {
+    const { kind, figures } = await told([
+      page((p) => {
+        p.text(title);
+        p.row('Investor', 'Sample Beach Co-Invest I, L.P.');
+        p.row('Due date', 'October 15, 2026');
+        p.row('Capital call', '$1,000,000');
+      }),
+    ]);
+    const why = 'The title says that the paper is taken back.';
+    expect(kind).toBe(`capital_call in USD: ${title}`);
+    expect(figures).toEqual([
+      `due_date ?= 2026-10-15 DATE, p1 "Due date October 15, 2026". ${why}`,
+      `amount ?= 1000000 USD, p1 "Capital call $1,000,000". ${why}`,
+    ]);
+  });
+
+  it('asks for the day where the money is due on more than one', async () => {
+    const { figures } = await told([
+      page((p) => {
+        p.text('Capital Call Notice No. 9');
+        p.row('Investor', 'Sample Beach Co-Invest I, L.P.');
+        p.skip(10);
+        p.row('Due date', 'Amount due');
+        p.row('October 19, 2026', '$800,000');
+        p.row('November 16, 2026', '$505,750');
+        p.row('Total', '$1,305,750');
+      }),
+    ]);
+    expect(figures.filter((line) => /^(?:due_date|amount)\b/.test(line))).toEqual([
+      'due_date ?= 2026-10-19 DATE, p1 "October 19, 2026". The paper also says "November 16, 2026".',
+      'amount = 1305750 USD, p1 "Total $1,305,750"',
+    ]);
+  });
+
+  it('has the currency its sentences name', async () => {
+    const letter = async (...lines: string[]): Promise<Told> =>
+      told([
+        page((p) => {
+          p.text('Example Harbor Credit Fund II SCSp');
+          p.text('Drawdown Notice No. 5');
+          p.skip(10);
+          for (const line of lines) p.text(line);
+        }),
+      ]);
+    const { kind, figures, notes } = await letter('The amount payable by you is EUR 1,200,000.');
+    expect(kind).toBe('capital_call in EUR: Drawdown Notice No. 5');
+    expect(figures).toEqual([
+      'amount = 1200000 (1200000), p1 "The amount payable by you is EUR 1,200,000"',
+    ]);
+    expect(notes).toEqual([
+      'The paper is in EUR: its amounts are in that currency and not converted.',
+    ]);
+    const both = await letter(
+      'The amount payable by you is $1,200,000.',
+      'Your commitment is EUR 20,000,000.',
+    );
+    expect(both.notes).toEqual(['The paper\u2019s figures are in USD and EUR.']);
+  });
+
+  describe('in sentences that do not say whose an amount is', () => {
+    const letter = async (kind: string, ...lines: string[]): Promise<string[]> => {
+      const { figures } = await told([
+        page((p) => {
+          p.text('Example Growth Partners III, L.P.');
+          p.text(kind);
+          p.skip(10);
+          for (const line of lines) p.text(line);
+        }),
+      ]);
+      return figures;
+    };
+    const WHOSE = 'The sentence does not say whose amount it is.';
+
+    it('is not sure of an amount asked of every partner', async () => {
+      expect(
+        await letter(
+          'Capital Call Notice',
+          'The General Partner requests $1,000,000 from each Limited Partner.',
+        ),
+      ).toEqual([`amount ?= 1000000 USD, p1 "The General Partner requests $1,000,000". ${WHOSE}`]);
+    });
+
+    it('takes parts for ours once they make our amount', async () => {
+      const lines = [
+        'Your contribution is $1,000,000. Management fees for the quarter are $100,000 and expenses are $50,000.',
+        'The purchase of Trial Cedar Holdings accounts for $850,000.',
+      ];
+      expect(await letter('Capital Call Notice', ...lines)).toEqual([
+        'amount = 1000000 USD, p1 "Your contribution is $1,000,000"',
+        'investments = 850000 USD, p1 "The purchase of Trial Cedar Holdings accounts for $850,000"',
+        'management_fees = 100000 USD, p1 "Management fees for the quarter are $100,000"',
+        'partnership_expenses = 50000 USD, p1 "and expenses are $50,000"',
+      ]);
+      // Without the last of them they are no proof, and nothing against the amount either.
+      expect(await letter('Capital Call Notice', lines[0] ?? '')).toEqual([
+        'amount = 1000000 USD, p1 "Your contribution is $1,000,000"',
+        `management_fees ?= 100000 USD, p1 "Management fees for the quarter are $100,000". ${WHOSE}`,
+        `partnership_expenses ?= 50000 USD, p1 "and expenses are $50,000". ${WHOSE}`,
+      ]);
+    });
+
+    it('takes a part larger than our amount for the whole fund\u2019s', async () => {
+      expect(
+        await letter(
+          'Capital Call Notice',
+          'Your contribution is $1,000,000. Management fees for the quarter are $4,000,000.',
+        ),
+      ).toEqual([
+        'amount = 1000000 USD, p1 "Your contribution is $1,000,000"',
+        'management_fees: none, p1 "Management fees for the quarter are $4,000,000". It is the whole fund\u2019s, and the paper does not give our part of it.',
+      ]);
+    });
+
+    it('answers what is paid once the tax is taken off', async () => {
+      const figures = await letter(
+        'Distribution Notice',
+        'Your share of the proceeds is $3,150,000. Withholding tax of $150,000 is deducted, so you',
+        'will receive $3,000,000.',
+      );
+      expect(figures).toEqual([
+        'amount = 3000000 USD, p1 "is deducted, so you will receive $3,000,000"',
+        `withheld ?= 150000 USD, p1 "Withholding tax of $150,000". ${WHOSE}`,
+      ]);
+    });
+  });
 
   it('is not sure of the parts of a call when another page has a call that nothing parts from it', async () => {
     const one = (investments: string, total: string): PaperPage =>
@@ -998,6 +1155,133 @@ describe('a call and a distribution set off against each other', () => {
   });
 });
 
+describe('the sums of our account under a notice', () => {
+  const summed = async (
+    title: string,
+    amounts: readonly (readonly [string, string])[],
+    ...rows: readonly (readonly [string, string])[]
+  ): Promise<Told> => {
+    const paper = page((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text(title);
+      p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      p.text('(in US dollars)', { leading: 26 });
+      p.stops([left(72), right(500)]);
+      for (const row of amounts) p.row(...row);
+      p.skip(14);
+      p.text('Your account');
+      for (const row of rows) p.row(...row);
+    });
+    return told([paper]);
+  };
+  const CALL = [
+    ['Investments', '850,000'],
+    ['Management fees', '150,000'],
+    ['Total amount due', '1,000,000'],
+  ] as const;
+  const PAID = [
+    ['Return of capital', '2,000,000'],
+    ['Realized gain', '1,000,000'],
+    ['Total distribution', '3,000,000'],
+  ] as const;
+
+  it('are no payment set off against a call', async () => {
+    const { figures, notes } = await summed(
+      'Capital Call Notice',
+      CALL,
+      ['Commitment', '25,000,000'],
+      ['Contributions', '15,500,000'],
+      ['Distributions', '8,300,000'],
+      ['Unfunded commitment', '9,500,000'],
+    );
+    const open = 'The paper does not say whether this call is in it.';
+    expect(figures).toEqual([
+      'amount = 1000000 USD, p1 "Total amount due 1,000,000"',
+      'investments = 850000 USD, p1 "Investments 850,000"',
+      'management_fees = 150000 USD, p1 "Management fees 150,000"',
+      'total_commitment = 25000000 USD, p1 "Commitment 25,000,000"',
+      `cumulative_called ?= 15500000 USD, p1 "Contributions 15,500,000". ${open}`,
+      `remaining_commitment ?= 9500000 USD, p1 "Unfunded commitment 9,500,000". ${open}`,
+    ]);
+    expect(notes).toEqual([]);
+  });
+
+  it('are no call set off against a payment', async () => {
+    const { figures, checks, notes } = await summed(
+      'Distribution Notice',
+      PAID,
+      ['Commitment', '25,000,000'],
+      ['Contributions', '15,500,000'],
+      ['Unfunded commitment', '9,500,000'],
+      ['Distributions', '8,300,000'],
+    );
+    const open = 'The paper does not say whether this payment is in it.';
+    expect(figures).toEqual([
+      'amount = 3000000 USD, p1 "Total distribution 3,000,000"',
+      'return_of_capital = 2000000 USD, p1 "Return of capital 2,000,000"',
+      'realized_gain = 1000000 USD, p1 "Realized gain 1,000,000"',
+      'total_commitment = 25000000 USD, p1 "Commitment 25,000,000"',
+      `cumulative_distributed ?= 8300000 USD, p1 "Distributions 8,300,000". ${open}`,
+      `remaining_commitment ?= 9500000 USD, p1 "Unfunded commitment 9,500,000". ${open}`,
+    ]);
+    expect(checks).toContain(
+      'yes Commitment less contributions: 25,000,000 committed - 15,500,000 paid in = 9,500,000, as the unfunded commitment says.',
+    );
+    expect(notes).toEqual([]);
+  });
+
+  it('are known without a title over them', async () => {
+    const paper = page((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Distribution Notice');
+      p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      p.text('(in US dollars)', { leading: 26 });
+      p.stops([left(72), right(500)]);
+      for (const row of PAID) p.row(...row);
+      p.row('Commitment', '25,000,000');
+      p.row('Contributions', '15,500,000');
+      p.row('Distributions', '8,300,000');
+      p.row('Unfunded commitment', '9,500,000');
+    });
+    const { figures, notes } = await told([paper]);
+    expect(figures.slice(0, 1)).toEqual([
+      'amount = 3000000 USD, p1 "Total distribution 3,000,000"',
+    ]);
+    expect(figures.some((one) => one.startsWith('cumulative_distributed ?= 8300000'))).toBe(true);
+    expect(notes).toEqual([]);
+  });
+
+  it('are said where no sum tells whether they are of this notice', async () => {
+    const { figures, notes } = await summed(
+      'Capital Call Notice',
+      CALL,
+      ['Commitment', '25,000,000'],
+      ['Distributions', '8,300,000'],
+    );
+    expect(figures[0]).toBe('amount = 1000000 USD, p1 "Total amount due 1,000,000"');
+    expect(notes).toEqual([
+      'The paper also has "Distributions 8,300,000" and does not say whether that is of this notice or of all so far.',
+    ]);
+  });
+
+  it('leave the first call and what is set off against it alone', async () => {
+    const { figures, notes } = await summed(
+      'Capital Call Notice',
+      [
+        ['Capital contribution', '1,500,000'],
+        ['Less: distribution', '(600,000)'],
+        ['Net amount due', '900,000'],
+      ],
+      ['Commitment', '25,000,000'],
+      ['Unfunded commitment', '23,500,000'],
+    );
+    expect(figures[0]).toBe('amount = 1500000 USD, p1 "Capital contribution 1,500,000"');
+    expect(notes).toEqual([
+      'This notice sets a distribution of 600,000 off against the call. The amount here is the call alone: read the paper as a distribution notice too, to record the other half.',
+    ]);
+  });
+});
+
 describe('where to pay', () => {
   const SECRETS = [...Object.values(PAY_TO), 'redacted'];
   const start = (p: Page): void => {
@@ -1087,6 +1371,51 @@ describe('where to pay', () => {
     expect(reading.notes).toEqual([PAY_NOTE]);
     const all = JSON.stringify(reading);
     expect(SECRETS.filter((secret) => all.includes(secret))).toEqual([]);
+  });
+
+  it.each([
+    [
+      'what an amount is for',
+      false,
+      `Your contribution is $1,800,000, of which $1,650,000 is for the purchase of Trial Cedar Holdings to be sent to ${PAY_TO.beneficiary} at ${PAY_TO.bank} and $150,000 is for management fees.`,
+    ],
+    [
+      'whose an amount is',
+      false,
+      `The amount of $1,000,000 is due from you to ${PAY_TO.beneficiary} at ${PAY_TO.bank}.`,
+    ],
+    [
+      'the day an amount is due',
+      false,
+      `By October 15, 2026, to account no. ${PAY_TO.account} at ${PAY_TO.bank}, please wire your share of $1,000,000.`,
+    ],
+    [
+      'the day an amount is paid',
+      true,
+      `On October 15, 2026 the Partnership, by way of ${PAY_TO.bank}, will pay you $1,000,000.`,
+    ],
+  ])('is never repeated behind %s', async (_name, payment, text) => {
+    const reading = await read([
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text(payment ? 'Distribution Notice' : 'Capital Call Notice');
+        p.skip(10);
+        for (const line of wrapped(text, 90)) p.text(line);
+      }),
+    ]);
+    expect(reading.figures.amount).toMatchObject({ sure: true });
+    const all = JSON.stringify(reading);
+    expect(SECRETS.filter((secret) => all.includes(secret))).toEqual([]);
+  });
+
+  it.each([
+    `Please wire $1,000,000 to account ${PAY_TO.account} by July 7, 2026.`,
+    `Please wire $1,000,000 to our account at ${PAY_TO.bank} by July 7, 2026.`,
+    'Please wire $1,000,000 to our account ending 0011 by July 7, 2026.',
+  ])('is said to be on the paper, as in "%s"', async (text) => {
+    const reading = await read([page((p) => (start(p), p.text(text)))]);
+    expect(reading.figures.amount).toMatchObject({ value: '1000000', sure: true });
+    expect(reading.notes).toEqual([PAY_NOTE]);
   });
 
   it('is left out of every made-up notice', async () => {

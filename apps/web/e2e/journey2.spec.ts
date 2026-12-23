@@ -249,7 +249,7 @@ test('operations indexes, generates and extracts; a reviewer accepts, edits, rej
   // Click-to-source on the record (I1): the quarter links to the document the figures came from,
   // on the page the revenue was read from, and to the run that read it.
   const source = page.getByTestId(`performance-source-${quarter}`);
-  await expect(source).toHaveAttribute('href', `/documents/${run.documentId}`);
+  await expect(source).toHaveAttribute('href', `/documents/${run.documentId}?page=${revenue.page}`);
   await expect(source).toContainText(`page ${revenue.page}`);
   await expect(
     page.getByRole('link', { name: `run that read ${shownDate(quarter)}`, exact: true }),

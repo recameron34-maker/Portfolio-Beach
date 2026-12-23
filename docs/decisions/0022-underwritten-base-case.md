@@ -28,7 +28,7 @@ Four rules of the build guide shape the design. A number is never invented (rule
 
 **Versions.** A new version dated as a confirmed case corrects and replaces it (the old one becomes Superseded). A later date is a re-underwriting, and both stay. States and transitions are a machine in `packages/workflows` (`docs/18`), with rejection tests for every forbidden move.
 
-**Forms.** Equity and continuation vehicle positions hold plan points and exit terms. Private credit positions hold the underwritten yield, loss rate, MOIC and IRR. Primary funds hold nothing yet: no card, and a create is refused.
+**Forms.** Equity and continuation vehicle positions hold plan points and exit terms. (Until migration 0059 an equity case was confirmed only with two plan points or more, the last on its planned exit. A sponsor's paper often gives a plan by year that stops before the exit, or the returns alone, and such a case could not be recorded without inventing a figure. A case is now confirmed with the plan it has, none of it dated after its exit, and what it lacks is not calculable: decision 0041, D22.) Private credit positions hold the underwritten yield, loss rate, MOIC and IRR. Primary funds hold nothing yet: no card, and a create is refused.
 
 **The calculation** is `docs/08` section 11, in `@pb/calc` (`underwriting.ts`), with golden fixtures 27 and 28, property tests and the Python cross-check, written before anything used it:
 

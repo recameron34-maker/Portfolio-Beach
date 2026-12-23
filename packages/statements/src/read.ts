@@ -1,6 +1,6 @@
 import { D } from '@pb/calc';
 import { readAccount } from './account.js';
-import { doubted, mayBeInFull } from './answers.js';
+import { doubted, mayBeInFull, mayBeInThousands } from './answers.js';
 import { bankLines } from './bank.js';
 import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
@@ -15,10 +15,11 @@ import { namesOf } from './names.js';
 import type { PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
+import { asPrinted, pageOf } from './quotes.js';
 import { gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
 import { readCompany, readFund } from './report.js';
-import { grouped, listed } from './say.js';
+import { grouped, listed, pagesSaid } from './say.js';
 import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
 import { noticeSheet } from './stated.js';
@@ -81,7 +82,7 @@ function accountsOf(
 function withPages(paper: Paper, reading: PaperReading, others: readonly string[]): PaperReading {
   const { kind, notes } = reading;
   if (kind === null) return { ...reading, notes: [...blankNotes(paper), ...notes] };
-  return withScans(paper, {
+  return besideItsPage(paper, {
     ...reading,
     notes: [...blankNotes(paper), ...scanNotes(paper), ...others, ...notes],
   });
@@ -97,11 +98,12 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
   const names = namesOf({ sheet: sheet(), strips: stripsOf(sheet()), title, kind, bank });
   const ofAll = OF_ALL.test(title?.text ?? '');
   const draft = draftFor(kind, sheets, names);
+  if (TAKEN_BACK.test(title?.text ?? '')) doubt(draft, Object.keys(draft.figures), IS_TAKEN_BACK);
   if (kind === 'capital_account' && !names.investor.sure && (ofAll || title === null))
     doubt(draft, amountsIn(draft), ofAll ? OF_ALL_PARTNERS : UNTITLED);
   doubtScale(draft, kind);
   doubtFullAmounts(draft, kind, sheet().facts);
-  const { currency, notes } = currencyOf(draft, sheet().facts);
+  const { currency, notes } = currencyOf(draft, [...sheet().facts, ...draft.said]);
   return {
     kind,
     evidence,
@@ -119,6 +121,10 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
   };
 }
 
+/** "Cancellation of Capital Call Notice No. 7". */
+const TAKEN_BACK =
+  /\b(?:cancel(?:s|l?ed|l?ing|lation)?|void(?:ed)?|withdraw(?:n|al)|resci(?:nded|ssion)|revoked|superseded)\b/i;
+const IS_TAKEN_BACK = 'The title says that the paper is taken back.';
 /** "Statement of Changes in Partners' Capital": the account of all of them together. */
 const OF_ALL =
   /\b(?:partners|members|shareholders|investors)['\u2019] (?:capital|equity)\b|\bnet assets\b/i;
@@ -151,8 +157,8 @@ function unread(notes: readonly string[]): PaperReading {
   };
 }
 
-/** What a page has that was not read: a picture, or amounts turned another way than the rest. */
-export function blankNotes({ blankPages, sideways = [], lines }: Paper): string[] {
+/** What a page has that was not read: a picture, amounts turned another way than the rest, or signs nobody can tell. */
+export function blankNotes({ blankPages, sideways = [], lost = [], lines }: Paper): string[] {
   if (lines.length === 0) return [];
   return [
     ...ofPages(
@@ -165,10 +171,15 @@ export function blankNotes({ blankPages, sideways = [], lines }: Paper): string[
       'has amounts printed another way round than the rest of it, and they were not read. Look at them yourself.',
       'have amounts printed another way round than the rest of them, and they were not read. Look at them yourself.',
     ),
+    ...ofPages(
+      lost,
+      'has letters or digits that the file does not name, and the words and figures they stand in were left out. Look at them yourself.',
+      'have letters or digits that the file does not name, and the words and figures they stand in were left out. Look at them yourself.',
+    ),
   ];
 }
 const ofPages = (pages: readonly number[], one: string, several: string): string[] => {
-  const named = listed(pages.map(String));
+  const named = pagesSaid(pages);
   if (pages.length === 0) return [];
   return [pages.length === 1 ? `Page ${named} ${one}` : `Pages ${named} ${several}`];
 };
@@ -181,12 +192,31 @@ const scanNotes = ({ recognized = [] }: Paper): string[] =>
   );
 const RECOGNIZED =
   'The page is a picture, and a machine recognized its words: a digit may be wrong. Compare it with the page.';
+const LETTERS_LOST =
+  'The file does not say what some of the letters or digits on this page are, so the figure may be another one\u2019s. Compare it with the page.';
 
-/** Nothing on a scan is sure, whatever its label: the digits themselves are a machine's reading. */
-function withScans({ recognized = [] }: Paper, reading: PaperReading): PaperReading {
-  if (recognized.length === 0) return reading;
-  const look = (figure: ReadFigure): ReadFigure =>
-    figure.page !== null && recognized.includes(figure.page) ? doubted(figure, RECOGNIZED) : figure;
+/**
+ * Each figure held against its page. Nothing on a scan is sure, whatever its label: the digits
+ * themselves are a machine's reading. Nor is it beside what cannot be read: the figure under our
+ * own name may be the one that is lost.
+ */
+function besideItsPage(
+  { recognized = [], lost = [], lines }: Paper,
+  reading: PaperReading,
+): PaperReading {
+  const texts = new Map<number, string>();
+  const textOf = (page: number): string => {
+    const text = texts.get(page) ?? pageOf(lines.filter((line) => line.page === page));
+    texts.set(page, text);
+    return text;
+  };
+  const look = (figure: ReadFigure): ReadFigure => {
+    const { page, quote } = figure;
+    if (page === null || quote === null) return figure;
+    const found = { ...figure, quote: asPrinted(quote, textOf(page)) };
+    if (recognized.includes(page)) return doubted(found, RECOGNIZED);
+    return lost.includes(page) ? doubted(found, LETTERS_LOST) : found;
+  };
   const { fund, investor, manager, company, figures, holdings } = reading;
   return {
     ...reading,
@@ -210,8 +240,10 @@ const MOST: Readonly<Record<PaperKind, string>> = {
 
 /** "(In thousands)" left standing over amounts that are printed in full. */
 function doubtScale(draft: Draft, kind: PaperKind): void {
-  const scaled = Object.entries(draft.figures).flatMap(([key, { value, amount }]) =>
-    value === null || amount === null || D(value).eq(D(amount)) ? [] : [{ key, amount: D(amount) }],
+  const scaled = Object.entries(draft.figures).flatMap(([key, { value, amount, ownUnit }]) =>
+    value === null || amount === null || ownUnit === true || D(value).eq(D(amount))
+      ? []
+      : [{ key, amount: D(amount) }],
   );
   const beyond = scaled.find(({ amount }) => amount.abs().gt(MOST[kind]));
   if (beyond === undefined) return;
@@ -235,21 +267,22 @@ const LEAST: Readonly<Partial<Record<PaperKind, Readonly<Record<Assumed, string>
 /** "Total commitments $1,250,000" of a whole fund, on a paper that never says what unit it prints. */
 function doubtFullAmounts(draft: Draft, kind: PaperKind, facts: readonly Fact[]): void {
   const plain = facts.filter(
-    ({ kind: one, value, name }) => one === 'plain' && value !== null && isMoney(name.concept),
+    ({ kind: one, value, ownUnit, name }) =>
+      one === 'plain' && value !== null && !ownUnit && isMoney(name.concept),
   );
   const assumed = new Set(plain.flatMap(({ assumed }) => assumed ?? []));
   const named = plain.some(({ assumed, scale }) => assumed === null && scale !== null);
   const least = LEAST[kind]?.[assumed.has('currency') ? 'currency' : 'size'];
   if (least === undefined || assumed.size === 0 || named) return;
-  const money = Object.entries(draft.figures).flatMap(([key, { amount }]) =>
-    amount === null ? [] : [{ key, amount: D(amount).abs() }],
+  const money = Object.entries(draft.figures).flatMap(([key, { amount, ownUnit }]) =>
+    amount === null || ownUnit === true ? [] : [{ key, amount: D(amount).abs() }],
   );
   const [largest] = money.toSorted((a, b) => b.amount.cmp(a.amount));
   if (largest === undefined || largest.amount.gte(least)) return;
   doubt(
     draft,
     money.map(({ key }) => key),
-    `The paper does not name the unit of its amounts, and in whole units the largest would be only ${grouped(largest.amount.toFixed())}: they may be in thousands.`,
+    mayBeInThousands(grouped(largest.amount.toFixed())),
   );
 }
 
@@ -404,7 +437,7 @@ const NOTICE_WORDS = {
 
 // Its figures.
 
-function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor }: PaperNames): Draft {
+function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor, company }: PaperNames): Draft {
   const sheet = sheets[kind]();
   switch (kind) {
     case 'capital_account':
@@ -414,10 +447,10 @@ function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor }: PaperName
     case 'distribution':
       return readNotice(sheet, true, investor.value);
     case 'company_report':
-      return readCompany(sheet);
+      return readCompany(sheet, company.value);
     case 'fund_report': {
       const draft = readFund(sheet, fund.value, investor.value);
-      readHoldings(sheets.company_report(), draft);
+      readHoldings(sheets.company_report(), draft, fund.value);
       return draft;
     }
   }

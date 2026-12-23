@@ -24,7 +24,9 @@ import {
   leftOutNote,
   NAV_BASIS,
   NO_LOCKED_VALUATION,
+  NO_CONTRIBUTION,
   PAYMENTS_MISSING,
+  salesInNav,
 } from '../../lib/value-words.js';
 import { DIMENSION_KEYS, DIMENSION_LABELS, isDimensionKey } from './constants.js';
 import type { DimensionKey } from './constants.js';
@@ -54,7 +56,7 @@ function BucketTable({ buckets, label }: { buckets: ExposureBucket[]; label: str
               <td className="num">{b.count}</td>
               <ReasonCell
                 text={formatMoneyM(b.invested)}
-                why={b.withoutPayments > 0 ? PAYMENTS_MISSING : undefined}
+                why={b.withoutPayments > 0 ? PAYMENTS_MISSING : NO_CONTRIBUTION}
                 sub={sumOver(b.count, b.withoutPayments)}
               />
               <ReasonCell
@@ -79,6 +81,7 @@ function VehicleDealTypeCard({ summary }: { summary: AnalyticsSummary }): ReactN
   const breakdown = vehicleDealTypeStack(
     summary.exposures.vehicleByDealType,
     summary.exposures.dealType,
+    summary.exposures.vehicle,
     summary.activeInvestments,
   );
   const first = breakdown.data[0];
@@ -177,6 +180,7 @@ export function ExposureTab(): ReactNode {
   const buckets = summary.exposures[dimension];
   const navBars = bucketBars(buckets, 'nav');
   const investedBars = bucketBars(buckets, 'invested');
+  const sales = salesInNav(summary);
   const leftOut = leftOutNote(buckets);
   return (
     <>
@@ -188,6 +192,11 @@ export function ExposureTab(): ReactNode {
           NAV_BASIS,
         ]}
         controls={<GroupBy dimension={dimension} onChange={setDimension} />}
+        note={
+          sales === null
+            ? undefined
+            : `NAV includes ${sales}. Positions and invested capital are of the active positions.`
+        }
       />
       <Card>
         {buckets.length === 0 ? (

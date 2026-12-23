@@ -96,6 +96,23 @@ describe('the card "As stated"', () => {
     expect(why({ ours: { ...open, value: null } })).toBe('- No Locked valuation by then');
   });
 
+  it('says of a deal nobody made a commitment to that it has none, not that payments are missing', () => {
+    // Every payment is on record: a direct investment is paid for, and nothing more can be called.
+    render(
+      <AsStatedCard
+        statements={[
+          statedFixture({ ...HELD, stated: { unfunded: '0' }, ours: { committed: null } }),
+        ]}
+      />,
+    );
+    const [heads, stated, record] = linesOf('Stated for Mar 31, 2025, holdings schedule');
+    expect([heads?.[6], stated?.[6], record?.[6]]).toEqual([
+      'Unfunded',
+      '$0.0M',
+      '- No commitment on record',
+    ]);
+  });
+
   it('shows what may still be called of a fund, and what else the source states', () => {
     render(
       <AsStatedCard
@@ -141,6 +158,29 @@ describe('the card "As stated"', () => {
     ]);
     expect(screen.getByTestId('also-2025-03-31-capital_account')).toHaveTextContent(
       'It also states a commitment of $40.0M ($45.0M on record), a cost of $30.0M, $1.2M that may be called again and ownership of 4.5%. Note: Unaudited',
+    );
+  });
+
+  it('draws no table under a date on which there is nothing to compare', () => {
+    // A schedule that gives a commitment alone, from before anything else was on record.
+    const nothing = { paidIn: null, distributions: null, value: null, multiple: null, irr: null };
+    render(
+      <AsStatedCard
+        statements={[
+          statedFixture({
+            ...HELD,
+            stated: { ...nothing, committed: '12000000' },
+            ours: { ...nothing, committed: null },
+          }),
+        ]}
+      />,
+    );
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'Mar 31, 2025, holdings schedule' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByTestId('also-2025-03-31-schedule')).toHaveTextContent(
+      /^It states a commitment of \$12\.0M\.$/,
     );
   });
 

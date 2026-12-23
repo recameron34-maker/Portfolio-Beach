@@ -63,6 +63,8 @@ export interface BookReadRow {
   values: BookValues;
   /** The cell each value was read from ("F12"), by field key; a value given for the whole sheet has none. */
   cells: Readonly<Record<string, string>>;
+  /** The words each value was read from, by field key, where its place is a page and not a cell. */
+  words?: Readonly<Record<string, string>>;
   findings: BookFinding[];
 }
 

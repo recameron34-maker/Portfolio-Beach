@@ -2,162 +2,21 @@
 // save and read the book, keep a file, and what each role and each outsider is refused.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { DatabaseSync } from 'node:sqlite';
+import { digest, files, office, pageOf, site } from './fixtures/office.mjs';
 import { createHandler } from './routes.mjs';
-import { timeCode } from './team/auth.mjs';
-import { TeamBook } from './team/store.mjs';
 import { APP_POLICY } from '../../apps/site/src/private/portal-routes.ts';
 import { handleRequest } from '../../apps/site/src/worker/handler.ts';
-// The page's own half, as the browser runs it.
-import { PrivateServer, RefusedError, SignedOutError } from '../../apps/web/src/private/server.ts';
+import { RefusedError, SignedOutError } from '../../apps/web/src/private/server.ts';
 
-const site = 'https://cameroncastle.com';
-const digest = (value) => createHash('sha256').update(value).digest('hex');
-const files = {
-  book: '<style>:root{--a:1}</style>',
-  onboarding: '',
-  palette: { brand: {}, ui: {}, status: {} },
-  styles: '',
-  stamp: '',
-  lake: '',
-  series: '',
-  comparison: '',
-  verifier: '',
-};
-
-/** The Worker's handler over the real store, with the site's files as a list of names. */
-function office() {
-  const sqlite = new DatabaseSync(':memory:');
-  const kept = new Map();
-  const store = new TeamBook({
-    blockConcurrencyWhile: (work) => work(),
-    storage: {
-      kv: {
-        get: (key) => kept.get(key),
-        put: (key, value) => kept.set(key, value),
-        delete: (key) => kept.delete(key),
-      },
-      transactionSync(work) {
-        sqlite.exec('BEGIN');
-        try {
-          const result = work();
-          sqlite.exec('COMMIT');
-          return result;
-        } catch (error) {
-          sqlite.exec('ROLLBACK');
-          throw error;
-        }
-      },
-      sql: {
-        exec(query, ...values) {
-          if (!values.length && query.includes(';')) return sqlite.exec(query);
-          const bound = values.map((v) => (v instanceof ArrayBuffer ? new Uint8Array(v) : v));
-          const rows = sqlite
-            .prepare(query)
-            .all(...bound)
-            .map((row) => ({ ...row }));
-          return { toArray: () => rows };
-        },
-      },
-    },
-  });
-  const owner = randomBytes(32).toString('base64url');
-  const outside = [];
-  /** Whether the store answers at all. */
-  const line = { down: false };
-  const env = {
-    PE_ADMIN_DIGEST: digest(owner),
-    PE_TEAM: {
-      getByName(name) {
-        assert.equal(name, 'pe-office-v1');
-        return {
-          async fetch(url, init) {
-            if (line.down) throw new Error('The store is being moved.');
-            return store.fetch(new Request(url, init));
-          },
-        };
-      },
-    },
-    ASSETS: {
-      async fetch(request) {
-        const { pathname } = new URL(request.url);
-        const known = {
-          '/pb-private/': ['text/html', '<title>The app</title>'],
-          '/pb-private/assets/index-abcdefgh.js': ['text/javascript', 'app()'],
-        }[pathname];
-        return known
-          ? new Response(known[1], { headers: { 'content-type': known[0] } })
-          : new Response('no such file', { status: 404 });
-      },
-    },
-  };
-  const handle = createHandler((request) => {
-    outside.push(new URL(request.url).pathname);
-    return new Response('the public site');
-  }, files);
-  const ask = (method, path, { cookie, headers = {}, body } = {}) =>
-    handle(
-      new Request(site + path, {
-        method,
-        redirect: 'manual',
-        headers: {
-          ...(method === 'GET' || method === 'HEAD' ? {} : { origin: site }),
-          ...(cookie ? { cookie } : {}),
-          ...headers,
-        },
-        ...(body === undefined ? {} : { body, duplex: 'half' }),
-      }),
-      env,
-    );
-  const form = (path, values, cookie) =>
-    ask('POST', path, {
-      cookie,
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams(values).toString(),
-    });
-  const cookieOf = (answer) => answer.headers.get('set-cookie').split(';')[0];
-  /** Signs a person in through the pages, pairing the authenticator the first time. */
-  async function signIn(
-    code,
-    { door = '/app', steps = 0, seed, organization = 'Example Capital' } = {},
-  ) {
-    const first = await form('/secret/team' + door + '/unlock', { code });
-    assert.equal(first.status, 303);
-    assert.equal(first.headers.get('location'), '/secret/team/verify');
-    const step = cookieOf(first);
-    const page = await (await ask('GET', '/secret/team/verify', { cookie: step })).text();
-    const key = seed ?? page.match(/id="setup-key"[^>]*>([A-Z2-7]+)</)[1];
-    const otp = await timeCode(key, Math.floor(Date.now() / 30000) + steps);
-    const done = await form('/secret/team/verify', { otp, organization }, step);
-    assert.equal(done.status, 303, await done.text());
-    assert.equal(
-      done.headers.get('location'),
-      '/secret/team' + door + (door === '/app' ? '/' : ''),
-    );
-    assert.match(done.headers.get('set-cookie'), /Secure; HttpOnly; SameSite=Strict/);
-    return { cookie: cookieOf(done), key };
-  }
-  const post = (operation, input, cookie) =>
-    ask('POST', '/secret/team/' + operation, {
-      cookie,
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(input),
-    });
-  return { ask, form, post, signIn, owner, outside, line, close: () => sqlite.close() };
-}
-/** The page's calls as a browser sends them: with the sign-in it holds at that moment. */
-const pageOf = (at, browser) =>
-  new PrivateServer(site + '/secret/team/', (url, { method = 'GET', headers, body } = {}) =>
-    at.ask(method, new URL(url).pathname + new URL(url).search, {
-      cookie: browser.cookie,
-      headers,
-      body,
-    }),
-  );
 const book = (words) => gzipSync(words);
+/** A made-up picture of one point. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
 const save = (at, cookie, base, words) =>
   at.ask('POST', '/secret/team/book', {
     cookie,
@@ -176,6 +35,7 @@ test('the full portal opens after sign-in, and its files and data stay behind it
     '/book',
     '/book/state',
     '/book/versions',
+    '/logo',
     '/files/' + 'a'.repeat(64),
   ]) {
     const refused = await at.ask('GET', '/secret/team' + path);
@@ -370,6 +230,7 @@ test('the book is saved, read back and refused when someone saved in between', a
     seat: { id: 'owner', name: 'Owner', role: 'owner' },
     organization: 'Example Capital',
     book: null,
+    logo: null,
   });
   assert.equal((await at.ask('GET', '/secret/team/book', { cookie })).status, 204);
   assert.equal((await save(at, cookie, 0, 'first')).status, 200);
@@ -453,6 +314,18 @@ test('the page and the store understand each other, from opening to signing out'
   assert.ok(used.books > 0 && used.books < room.books);
   assert.deepEqual((await owner.open(2)).bytes, new Uint8Array(book('second')));
 
+  // The firm's logo, which the owner gives: the colleague's page hears of it the next time it asks.
+  assert.equal((await robin.state()).logo, null);
+  const logo = await owner.changeLogo(new Blob([PNG]));
+  assert.deepEqual([logo.by, logo.bytes], ['Owner', PNG.length]);
+  assert.deepEqual((await robin.state()).logo, logo);
+  await assert.rejects(robin.changeLogo(null), {
+    message: 'Only the owner can change the logo.',
+  });
+  await assert.rejects(owner.changeLogo(new Blob(['<svg/>'])), RefusedError);
+  assert.equal(await owner.changeLogo(null), null);
+  assert.equal((await robin.state()).logo, null);
+
   const [seat] = await owner.members();
   assert.deepEqual([seat.alias, seat.role, seat.enrolled], ['Robin Sample', 'editor', 1]);
   await owner.extend(seat.id);
@@ -483,6 +356,19 @@ test('a page saves as the person who opened it, or not at all', async (t) => {
   browser.cookie = (await at.signIn(code)).cookie;
   await assert.rejects(page.save(1, new Uint8Array(book('second')), ''), SignedOutError);
   await assert.rejects(page.restore(1, 1), SignedOutError);
+  // Nor is a paper kept or shown for it: the engine says whose page it works for, as the page does.
+  const paper = Buffer.from('%PDF-1.7 made up');
+  const address = '/secret/team/files/' + digest(paper);
+  const send = (method, seat, body) =>
+    at.ask(method, address, { cookie: browser.cookie, headers: { 'x-pb-seat': seat }, body });
+  const { id } = (await page.state()).seat;
+  for (const [seat, status] of [
+    ['owner', 401],
+    [id, 200],
+  ]) {
+    assert.equal((await send('PUT', seat, paper)).status, status, `PUT for ${seat}`);
+    assert.equal((await send('GET', seat)).status, status, `GET for ${seat}`);
+  }
   // The page can still ask who is signed in now, and that person's own page saves.
   const now = await page.state();
   assert.deepEqual([now.seat.name, now.book.version], ['Robin Sample', 1]);
@@ -627,6 +513,8 @@ test('every address answers each person as their access says, and nobody else at
   const file = '/files/' + digest(pdf);
   assert.equal((await save(at, admin, 0, 'first')).status, 200);
   await at.ask('PUT', '/secret/team' + file, { cookie: admin, body: pdf });
+  const logo = { cookie: admin, body: PNG };
+  assert.equal((await at.ask('POST', '/secret/team/logo', logo)).status, 200);
   const everyone = [200, 200, 200, 200];
   const changing = [403, 200, 200, 200];
   /** What a reader, a reviewer, an editor and the owner are answered. */
@@ -643,6 +531,9 @@ test('every address answers each person as their access says, and nobody else at
     ['POST', '/book/restore?version=1', [403, 403, 403, 409]],
     ['GET', file, everyone],
     ['PUT', file, changing],
+    ['GET', '/logo', everyone],
+    ['POST', '/logo', [403, 403, 403, 422]],
+    ['POST', '/logo/remove', [403, 403, 403, 200]],
     ['GET', '/state', everyone],
     ['GET', '/published', everyone],
     ['GET', '/pulse', everyone],

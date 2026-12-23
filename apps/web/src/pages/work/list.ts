@@ -1,4 +1,4 @@
-import { rolesOfRoute, workKind } from '@pb/contracts';
+import { NOTE_WRITE_ROLES, rolesOfRoute, workKind } from '@pb/contracts';
 import type { WorkGroup, WorkKind, WorkLine, WorkPage, WorkStep, WorkWho } from '@pb/contracts';
 import { WORK_GROUPS } from '@pb/workflows';
 import { joinList, lowerFirst, plural } from '../../lib/format.js';
@@ -92,12 +92,14 @@ export const hiddenWords = (hidden: readonly WorkKind[]): string | null =>
     ? null
     : `Not listed, because your role does not open them: ${joinList(hidden.map((kind) => lowerFirst(kindWords(kind))))}.`;
 
-/** Who may add a task, finish one and write a comment. */
+/** Who may add a task, change or finish any of them, and write a comment. */
 export const mayWriteTasks = (roles: readonly string[]): boolean =>
   rolesOfRoute('POST', '/tasks').some((role) => roles.includes(role));
 
 /** What is shown in the list itself before a step that needs no more than a look (Looks.tsx). */
-export type LookKind = 'value' | 'base_case' | 'wording' | 'statistic' | 'task';
+export type LookKind = 'value' | 'base_case' | 'wording' | 'statistic' | 'task' | 'step';
+
+const NOTE_WRITERS: readonly string[] = NOTE_WRITE_ROLES;
 
 const LOOKS: Partial<Record<WorkStep, LookKind>> = {
   approve_value: 'value',
@@ -111,9 +113,16 @@ const LOOKS: Partial<Record<WorkStep, LookKind>> = {
 /**
  * The look a line's step is taken from, or null where the page of the record is needed: a step of
  * somebody else's, one that asks for more than a look, and a diligence task, which its deal keeps.
- * A task given to somebody else can be finished or changed by whoever may write one.
+ * A task given to somebody else can be finished or changed by whoever may write one, and one's own
+ * can be finished whatever one's role (docs/18 section 26). The next step of a note is finished by
+ * whom it was given to, or on the page of the note by who wrote that (docs/18 section 27).
  */
 export function lookOf(line: WorkLine, roles: readonly string[]): LookKind | null {
-  if (line.kind === 'task' || line.kind === 'question') return mayWriteTasks(roles) ? 'task' : null;
+  if (line.kind === 'task' || line.kind === 'question')
+    return mayWriteTasks(roles) || line.mine === 'owner' ? 'task' : null;
+  if (line.kind === 'next_step')
+    return line.mine === 'owner' && roles.some((role) => NOTE_WRITERS.includes(role))
+      ? 'step'
+      : null;
   return line.mine === null ? null : (LOOKS[line.step] ?? null);
 }

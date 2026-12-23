@@ -18,6 +18,7 @@ import { FILE_BODY_LIMIT_BYTES } from '../common/request-rules.js';
 import { UNREADABLE_RULE } from '../documents/documents.service.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
+import { MACRO_WORD_MAIN, deckFile, wordFile, workbookFile } from './office-files.js';
 
 /*
  * A document a person adds by hand (docs/04 M3, decision 0041) and its file, opened again: what
@@ -31,13 +32,29 @@ const NO_SUCH_ID = '00000000-0000-4000-8000-00000000abcd';
 
 const base64 = (bytes: Uint8Array | string): string => Buffer.from(bytes).toString('base64');
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
-/** The start of every file of the current Office formats; nothing after it is looked at. */
-const office = (text: string): Uint8Array => Buffer.from(`PK\x03\x04 ${text}`, 'latin1');
 const page = (text: string): Uint8Array =>
   writePdf({
     title: text,
     pages: [{ items: [{ kind: 'text', x: 72, y: 720, size: 12, font: 'Helvetica', text }] }],
   });
+
+/** A page whose own table of characters says that "~" is the one no text of the database takes. */
+const pageWithNul = (text: string): Uint8Array => {
+  const stream = (body: string): string =>
+    `<< /Length ${String(body.length)} >>\nstream\n${body}\nendstream`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    stream(`BT /F1 12 Tf 72 720 Td (${text}) Tj ET`),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>',
+    stream(
+      'begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <7E> <0000> endbfchar endcmap',
+    ),
+  ];
+  const body = objects.map((object, at) => `${String(at + 1)} 0 obj\n${object}\nendobj\n`);
+  return Buffer.from(`%PDF-1.7\n${body.join('')}trailer\n<< /Root 1 0 R >>\n%%EOF\n`);
+};
 
 describe('a document added by hand (docs/04 M3)', () => {
   let h: Harness;
@@ -182,7 +199,7 @@ describe('a document added by hand (docs/04 M3)', () => {
       'deal.one',
       {
         fileName: 'Letter from the sponsor.docx',
-        contentBase64: base64(office('a letter')),
+        contentBase64: base64(wordFile(['A letter'])),
         filedAs: {
           docType: LETTER,
           investmentId: about.investmentId!,
@@ -216,7 +233,7 @@ describe('a document added by hand (docs/04 M3)', () => {
     const before = [await documents(), kept().length];
     const refused = await post('deal.one', {
       fileName: 'Letter.docx',
-      contentBase64: base64(office('another letter')),
+      contentBase64: base64(wordFile(['Another letter'])),
       filedAs: { docType: 'doc_type.nope', investmentId: walledId(), sponsorFundId: NO_SUCH_ID },
     }).expect(400);
     expect(
@@ -229,7 +246,7 @@ describe('a document added by hand (docs/04 M3)', () => {
     // A link says nothing by itself: what the document is comes first.
     const bare = await post('deal.one', {
       fileName: 'Letter.docx',
-      contentBase64: base64(office('another letter')),
+      contentBase64: base64(wordFile(['Another letter'])),
       filedAs: { investmentId: openReport().truth.investmentId },
     }).expect(400);
     expect(problemDetails.parse(bare.body).errors?.map((e) => e.path)).toEqual(['filedAs.docType']);
@@ -299,8 +316,8 @@ describe('a document added by hand (docs/04 M3)', () => {
 
   it('takes a workbook, a deck and a text file, and leaves each for a person', async () => {
     const files: Record<string, Uint8Array> = {
-      'Quarterly Report June.xlsx': office('a workbook'),
-      'Notes.PPTX': office('a deck'),
+      'Quarterly Report June.xlsx': workbookFile(),
+      'Notes.PPTX': deckFile([{ title: 'A deck' }]),
       'cash flows.csv': Buffer.from('date,amount\n2026-06-30,100\n'),
       'umlauts.csv': Buffer.from([0xff, 0xfe, 0x61, 0x00, 0x2c, 0x00]),
     };
@@ -320,7 +337,14 @@ describe('a document added by hand (docs/04 M3)', () => {
       (await get('viewer', '/api/v1/documents/review-queue?limit=200').expect(200)).body,
     );
     const waiting = queue.items.find((d) => d.fileName === 'Quarterly Report June.xlsx')!;
-    expect(waiting.classifierEvidence.candidates).toEqual([{ reason: 'only a PDF is read' }]);
+    expect(waiting.classifierEvidence.candidates).toEqual([
+      { reason: 'no page of it can be read' },
+    ]);
+    // A deck is asked about by the words it opens with, and these say nothing of its kind.
+    const deck = queue.items.find((d) => d.fileName === 'Notes.PPTX')!;
+    expect(deck.classifierEvidence.candidates).toEqual([
+      { reason: 'classifier suggestion: doc_type.other' },
+    ]);
   });
 
   it('refuses what it does not take, and says what to do', async () => {
@@ -328,11 +352,20 @@ describe('a document added by hand (docs/04 M3)', () => {
     const cases: [string, Uint8Array | string, string][] = [
       ['photo.png', 'x', 'Add a PDF, an Excel, Word or PowerPoint file, or a CSV file.'],
       ['message.eml', 'From: a', 'Add a PDF'],
-      ['old book.xls', 'x', 'Add a PDF'],
+      ['old book.xls', 'x', 'Save it as an Excel workbook (.xlsx) and add that one.'],
+      ['old memo.doc', 'x', 'Save it as a Word document (.docx) and add that one.'],
+      ['memo.docm', 'x', 'A file that ends in .docm is not kept.'],
       ['no ending', '%PDF-1.7', 'Add a PDF'],
       ['.pdf/', '%PDF-1.7', 'Add a PDF'],
       ['report.pdf', 'not a pdf', 'its content is something else'],
-      ['report.pdf', office('a workbook'), 'its content is something else'],
+      ['report.pdf', workbookFile(), 'its content is something else'],
+      ['notes.docx', deckFile([{ title: 'A deck' }]), 'its content is something else'],
+      ['notes.docx', Buffer.from('PK\x03\x04 and no more'), 'is damaged'],
+      [
+        'notes.docx',
+        wordFile(['A letter'], { type: MACRO_WORD_MAIN }),
+        'a file with macros is not kept',
+      ],
       ['book.xlsx', page('a pdf'), 'its content is something else'],
       [
         'book.xlsx',
@@ -403,6 +436,22 @@ describe('a document added by hand (docs/04 M3)', () => {
     });
     expect(said).toMatchObject({ reviewStatus: 'Classified', docType: 'doc_type.lpa' });
     expect(await exceptions(said.id)).toHaveLength(0);
+  });
+
+  it('keeps a paper whose words hold a character that no text of the database takes', async () => {
+    const document = await added('operations', {
+      fileName: 'Trial Cedar memo.pdf',
+      contentBase64: base64(pageWithNul('Sample Cedarwood~memorandum')),
+      filedAs: { docType: LETTER },
+    });
+    expect(document).toMatchObject({ title: 'Trial Cedar memo', reviewStatus: 'Classified' });
+    // Its words are found, and its page is read, as those of any other paper.
+    const found = documentPage.parse(
+      (await get('operations', '/api/v1/documents?q=cedarwood').expect(200)).body,
+    );
+    expect(found.items.map(({ id }) => id)).toEqual([document.id]);
+    const pages = await get('operations', `/api/v1/documents/${document.id}/pages`).expect(200);
+    expect(JSON.stringify(pages.body)).toContain('Sample Cedarwood');
   });
 
   it('keeps a file that names a walled position inside the wall, whoever adds it', async () => {

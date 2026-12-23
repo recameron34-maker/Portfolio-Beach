@@ -38,6 +38,7 @@ import {
   mayRemind,
   noTextLine,
   olderQuarter,
+  parseDocumentSearch,
   quarterEndProblem,
   REMIND_ROLES,
   REVIEW_STATUSES,
@@ -49,9 +50,11 @@ import {
 } from './documents.js';
 import {
   CONTENT_HASH,
+  DEAL,
   docTypeTaxonomyFixture,
   documentFixture,
   expectedDocumentFixture,
+  memoFixture,
   scanFixture,
   statementFixture,
 } from './fixtures.js';
@@ -90,7 +93,11 @@ describe('documents helpers', () => {
     ]);
   });
 
-  it('names what a document is about: the position, else the fund, else nothing', () => {
+  it('names what a document is about: the deal, the position, else the fund, else nothing', () => {
+    expect(subjectOf(memoFixture())).toEqual({
+      text: DEAL.name,
+      link: { to: '/pipeline/$id', params: { id: DEAL.id } },
+    });
     expect(subjectOf(documentFixture())).toEqual({
       text: 'Meridian Data Partners',
       link: { to: '/portfolio/$id', params: { id: documentFixture().investmentId } },
@@ -128,8 +135,8 @@ describe('documents helpers', () => {
     expect(whyAskedLine({ fileName: 'locked.pdf', pageCount: null })).toContain(
       'could not be read',
     );
-    expect(whyAskedLine({ fileName: 'letter.docx', pageCount: null })).toContain(
-      'Only a PDF is read',
+    expect(whyAskedLine({ fileName: 'letter.docx', pageCount: null })).toBe(
+      'Nothing in this file has said for certain what it is.',
     );
   });
 
@@ -233,6 +240,7 @@ describe('documents helpers', () => {
   it('refuses a classify form without a type or with a period that is not a date', () => {
     const form = {
       docType: '',
+      opportunityId: '',
       investmentId: '',
       sponsorFundId: '',
       periodEnd: '',
@@ -251,6 +259,7 @@ describe('documents helpers', () => {
   it('builds the strict command body, leaving out what was left blank', () => {
     const minimal = classifyBody({
       docType: 'doc_type.other',
+      opportunityId: '',
       investmentId: '',
       sponsorFundId: '',
       periodEnd: '',
@@ -260,6 +269,7 @@ describe('documents helpers', () => {
     expect(() => documentCommandBody.parse(minimal)).not.toThrow();
     const full = classifyBody({
       docType: 'doc_type.quarterly_financials',
+      opportunityId: '',
       investmentId: documentFixture().investmentId ?? '',
       sponsorFundId: documentFixture().sponsorFundId ?? '',
       periodEnd: ' 2025-06-30 ',
@@ -274,6 +284,27 @@ describe('documents helpers', () => {
       reason: 'The letterhead names the company',
     });
     expect(() => documentCommandBody.parse(full)).not.toThrow();
+    const ofDeal = classifyBody({
+      docType: 'doc_type.other',
+      opportunityId: DEAL.id,
+      investmentId: '',
+      sponsorFundId: '',
+      periodEnd: '',
+      reason: '',
+    });
+    expect(ofDeal).toEqual({
+      command: 'classify',
+      docType: 'doc_type.other',
+      opportunityId: DEAL.id,
+    });
+    expect(() => documentCommandBody.parse(ofDeal)).not.toThrow();
+  });
+
+  it('takes the page a document is opened for from its address, and nothing else', () => {
+    expect(parseDocumentSearch({ page: 3 })).toEqual({ page: 3 });
+    expect(parseDocumentSearch({ page: '3', view: 'all' })).toEqual({ page: 3 });
+    for (const page of [undefined, null, '', 'three', 0, -1, 1.5, '1.5', true, [2], Infinity])
+      expect(parseDocumentSearch({ page }), String(page)).toEqual({});
   });
 
   it('offers the quarter before the first one followed, and opens a quarter end from before that only', () => {

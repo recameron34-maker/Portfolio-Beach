@@ -18,6 +18,7 @@ import { REMINDER_REFUSALS, lateByManager, rowsOfPosition } from '@pb/workflows'
 import type { z } from 'zod';
 import { inChunks } from '../common/batch.js';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
+import { zoneOf } from '../common/dates.js';
 import { ProblemError } from '../common/problem.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
@@ -56,15 +57,16 @@ export class ExpectedDocumentsService {
     requestId: string,
     opts: ExpectedListOptions,
   ): Promise<ExpectedDocumentPage> {
-    const today = this.adapters.clock.today();
+    const { today, zone } = this.day();
     const asOf = opts.asOf ?? today;
     const after =
       opts.cursor === undefined ? null : decodeCursor(opts.cursor, DUE_ID_CURSOR, [1]).join('|');
     return this.db.run(principal, requestId, async (tx) => {
-      const { quarters, from } = await loadFollowed(tx, { asOf, today });
+      const { quarters, from } = await loadFollowed(tx, { asOf, today, zone });
       const loaded = await loadExpected(tx, this.definitions, {
         asOf,
         quarters: quarters.filter((q) => opts.periodEnd === undefined || q === opts.periodEnd),
+        zone,
       });
       const all = loaded.map(({ row }) => row);
       const about =
@@ -96,11 +98,9 @@ export class ExpectedDocumentsService {
 
   /** What is late or missing, by the manager to ask, the one with the longest wait first. */
   late(principal: Principal, requestId: string): Promise<LateDocuments> {
-    const asOf = this.adapters.clock.today();
+    const day = this.day();
     return this.db.run(principal, requestId, async (tx) => {
-      const late = lateByManager(
-        (await loadLate(tx, this.definitions, asOf)).map(({ row }) => row),
-      );
+      const late = lateByManager((await loadLate(tx, this.definitions, day)).map(({ row }) => row));
       const k = schema.contact;
       const contacts =
         late.length === 0
@@ -122,7 +122,7 @@ export class ExpectedDocumentsService {
               )
               .orderBy(asc(k.fullName), asc(k.id));
       return {
-        asOf,
+        asOf: day.today,
         managers: late.map((manager) => ({
           ...manager,
           contacts: contacts
@@ -143,15 +143,15 @@ export class ExpectedDocumentsService {
     requestId: string,
     body: ExpectedReminderBody,
   ): Promise<ExpectedReminderResult> {
-    const today = this.adapters.clock.today();
+    const day = this.day();
     // A reader ahead of the clock's time zone is a day ahead of it.
-    if (body.sentOn > addDays(today, 1))
+    if (body.sentOn > addDays(day.today, 1))
       throw new ProblemError(400, 'validation', REMINDER_REFUSALS.notSentYet, [
         { path: 'sentOn', message: REMINDER_REFUSALS.dayAhead },
       ]);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const asked = new Set(body.lines);
-      const late = (await loadLate(tx, this.definitions, today)).filter(
+      const late = (await loadLate(tx, this.definitions, day)).filter(
         ({ row }) => asked.has(row.id) && row.sponsorId === body.sponsorId,
       );
       if (late.length < asked.size)
@@ -203,15 +203,16 @@ export class ExpectedDocumentsService {
     requestId: string,
     { periodEnd }: ExpectedDocumentGenerateBody,
   ): Promise<ExpectedDocumentGenerateResult> {
-    const today = this.adapters.clock.today();
+    const { today, zone } = this.day();
     return this.db.run(principal, requestId, async (tx, audit) => {
       const clients = await tx.select({ id: schema.client.id }).from(schema.client);
       const store = async (stx: Tx): Promise<{ created: number; existing: number }> => {
         const lines = await loadExpected(stx, this.definitions, {
           asOf: today,
           quarters: [periodEnd],
+          zone,
         });
-        const { quarters } = await loadFollowed(stx, { asOf: today, today });
+        const { quarters } = await loadFollowed(stx, { asOf: today, today, zone });
         if (quarters.includes(periodEnd) && !(await this.isStored(stx, periodEnd)))
           return { created: 0, existing: lines.length };
         const created = await this.store(stx, lines);
@@ -225,6 +226,12 @@ export class ExpectedDocumentsService {
       });
       return { periodEnd, ...outcome };
     });
+  }
+
+  /** Today, and the zone it is today in. */
+  private day(): { today: string; zone: string } {
+    const { clock } = this.adapters;
+    return { today: clock.today(), zone: zoneOf(clock) };
   }
 
   private async isStored(stx: Tx, periodEnd: string): Promise<boolean> {

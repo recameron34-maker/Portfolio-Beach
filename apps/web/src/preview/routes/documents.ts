@@ -40,12 +40,15 @@ import type { BookDocument, BookInvestment, BookSponsorFund, PreviewBook } from 
 import { sha256Hex } from '../hash.js';
 import { browserInflate } from '../inflate.js';
 import { bytesResponse, jsonResponse, problem, workflowProblem } from '../problems.js';
-import { latestRunOf } from '../state.js';
+import { ensureOpportunities, latestRunOf } from '../state.js';
 import type { PreviewState, SimDocument, SimDocumentPage } from '../state.js';
 import {
   EXCEPTION_SEVERITY,
   SYSTEM_ACTOR,
   canOpen,
+  canOpenDeal,
+  canOpenDocument,
+  dealOfPosition,
   defineSimRoute,
   flagEnabled,
   noBook,
@@ -217,15 +220,6 @@ export function linksFromName(fromName: DocumentFileName | null, book: PreviewBo
 
 /* ---- Visibility and the contract shapes ---- */
 
-/** Whether the credential may see the document: unlinked, or linked to a position their recordings let them open (SEC-5.3). */
-export function documentVisible(
-  ctx: SimContext,
-  credential: string,
-  doc: { investmentId: string | null },
-): boolean {
-  return doc.investmentId === null || canOpen(ctx, credential, doc.investmentId);
-}
-
 /** The document the credential may see, or undefined (a hidden one is not found, never 403). */
 export function visibleDocument(
   ctx: SimContext,
@@ -233,13 +227,17 @@ export function visibleDocument(
   id: string,
 ): SimDocument | undefined {
   const doc = ctx.state.documents.get(id);
-  return doc !== undefined && documentVisible(ctx, credential, doc) ? doc : undefined;
+  return doc !== undefined && canOpenDocument(ctx, credential, doc) ? doc : undefined;
 }
 
 export function toSummary(ctx: SimContext, doc: SimDocument): DocumentSummary {
   const book = ctx.book;
   const investment = book === null ? undefined : investmentOf(book, doc.investmentId);
   const fund = book === null ? undefined : fundOf(book, doc.sponsorFundId);
+  const deal =
+    doc.opportunityId === null
+      ? undefined
+      : ensureOpportunities(ctx.state, ctx.recordings).get(doc.opportunityId);
   const latest = latestRunOf(ctx.state, doc.id);
   return {
     id: doc.id,
@@ -254,6 +252,8 @@ export function toSummary(ctx: SimContext, doc: SimDocument): DocumentSummary {
     investmentId: doc.investmentId,
     investmentNumber: investment?.investmentNumber ?? null,
     companyName: investment?.companyName ?? null,
+    opportunityId: doc.opportunityId,
+    opportunityName: deal?.row.name ?? null,
     periodEnd: doc.periodEnd,
     confidentiality: 'confidential',
     contentHash: doc.contentHash,
@@ -279,7 +279,7 @@ const newestFirst = (a: { indexedAt: string; id: string }, b: typeof a): number 
 /** The other indexed items carrying the same content, newest first, as the credential may see them. */
 function duplicatesOf(ctx: SimContext, credential: string, doc: SimDocument): DocumentDuplicate[] {
   return [...ctx.state.documents.values()]
-    .filter((d) => d.duplicateOfId === doc.id && documentVisible(ctx, credential, d))
+    .filter((d) => d.duplicateOfId === doc.id && canOpenDocument(ctx, credential, d))
     .sort(newestFirst)
     .map((d) => ({
       id: d.id,
@@ -513,6 +513,7 @@ async function indexOne(
     sponsorId: named.sponsorId,
     sponsorFundId: named.sponsorFundId,
     investmentId: named.investmentId,
+    opportunityId: null,
     periodEnd: null,
     contentHash,
     sizeBytes: bytes.length,
@@ -547,6 +548,7 @@ async function indexOne(
       investmentId: original.investmentId,
       sponsorFundId: original.sponsorFundId,
       sponsorId: original.sponsorId,
+      opportunityId: original.opportunityId,
       periodEnd: original.periodEnd,
       pages: original.pages,
     };
@@ -710,7 +712,7 @@ function documentPageOf(
   instance: string,
 ): Response {
   const page = pageNewestFirst(
-    docs.filter((d) => documentVisible(ctx, credential, d)),
+    docs.filter((d) => canOpenDocument(ctx, credential, d)),
     (d) => ({ at: d.indexedAt, id: d.id }),
     query,
   );
@@ -732,13 +734,17 @@ export const documentsRoute = defineSimRoute({
   query: documentListQuery,
   handle: (req, ctx) => {
     const q = req.query;
+    const deal = q.investmentId === undefined ? null : dealOfPosition(ctx, q.investmentId);
     const docs = [...ctx.state.documents.values()].filter(
       (d) =>
         (q.q === undefined || matchesQuery(d, q.q)) &&
         (q.docType === undefined || d.docType === q.docType) &&
         (q.reviewStatus === undefined || d.reviewStatus === q.reviewStatus) &&
-        (q.investmentId === undefined || d.investmentId === q.investmentId) &&
+        (q.investmentId === undefined ||
+          d.investmentId === q.investmentId ||
+          (deal !== null && d.opportunityId === deal)) &&
         (q.sponsorFundId === undefined || d.sponsorFundId === q.sponsorFundId) &&
+        (q.opportunityId === undefined || d.opportunityId === q.opportunityId) &&
         (q.periodEnd === undefined || d.periodEnd === q.periodEnd),
     );
     return documentPageOf(ctx, req.credential, docs, q, req.url.pathname);
@@ -833,7 +839,7 @@ export const documentFileRoute = defineSimRoute({
 
 /* ---- The classify command ---- */
 
-/** The active doc_type codes: the credential's recorded taxonomy, else the codes @pb/ai knows (the same sixteen as migration 0011). */
+/** The active doc_type codes: the credential's recorded taxonomy, else the codes @pb/ai knows (those of migrations 0011 and 0064). */
 function docTypeCodes(ctx: SimContext, credential: string): Set<string> {
   const recorded = ctx.recordings
     .read(credential, '/api/v1/taxonomy', taxonomy)
@@ -852,10 +858,14 @@ export function docTypeLabel(ctx: SimContext, credential: string, docType: strin
   return term?.label ?? docType;
 }
 
+/** What a document belongs to. */
+type SimHome = Pick<SimDocument, 'investmentId' | 'sponsorFundId' | 'sponsorId' | 'opportunityId'>;
+
 /**
  * The type and the links of a classify command, each checked under the caller's own view: an
- * unknown type, or an investment they cannot open or a fund the book lacks, is a 400 naming the
- * field, so nothing reveals whether a hidden record exists beyond "not one you may name".
+ * unknown type, or an investment or a deal they cannot open or a fund the book lacks, is a 400
+ * naming the field, so nothing reveals whether a hidden record exists beyond "not one you may
+ * name". A document belongs to a deal, or to a position or a fund, never to both.
  */
 function checkLinks(
   ctx: SimContext,
@@ -864,13 +874,27 @@ function checkLinks(
   body: Extract<DocumentCommandBody, { command: 'classify' }>,
   doc: SimDocument,
   instance: string,
-):
-  | { investmentId: string | null; sponsorFundId: string | null; sponsorId: string | null }
-  | Response {
+): SimHome | Response {
   const errors: { path: string; message: string }[] = [];
   if (!docTypeCodes(ctx, credential).has(body.docType))
     errors.push({ path: 'docType', message: 'Unknown document type' });
-  let { investmentId, sponsorFundId, sponsorId } = doc;
+  let { investmentId, sponsorFundId, sponsorId, opportunityId } = doc;
+  if (body.opportunityId !== undefined) {
+    const deal = ensureOpportunities(ctx.state, ctx.recordings).get(body.opportunityId);
+    if (body.investmentId !== undefined || body.sponsorFundId !== undefined)
+      errors.push({
+        path: 'opportunityId',
+        message: 'A document belongs to a deal, or to a position or a fund. Name one of them.',
+      });
+    else if (deal === undefined || !canOpenDeal(ctx, credential, deal.row.id))
+      errors.push({ path: 'opportunityId', message: 'Unknown deal' });
+    else {
+      opportunityId = deal.row.id;
+      sponsorId = deal.row.sponsor.id;
+      investmentId = null;
+      sponsorFundId = null;
+    }
+  }
   if (body.investmentId !== undefined) {
     const investment = investmentOf(book, body.investmentId);
     if (investment === undefined || !canOpen(ctx, credential, investment.id))
@@ -879,6 +903,7 @@ function checkLinks(
       investmentId = investment.id;
       sponsorId = investment.sponsorId;
       sponsorFundId = investment.sponsorFundId;
+      opportunityId = null;
     }
   }
   if (body.sponsorFundId !== undefined) {
@@ -887,6 +912,7 @@ function checkLinks(
     else {
       sponsorFundId = fund.id;
       if (body.investmentId === undefined) sponsorId = fund.sponsorId;
+      opportunityId = null;
     }
   }
   if (errors.length > 0)
@@ -895,7 +921,7 @@ function checkLinks(
       simulated: true,
       errors,
     });
-  return { investmentId, sponsorFundId, sponsorId };
+  return { investmentId, sponsorFundId, sponsorId, opportunityId };
 }
 
 /**
@@ -930,6 +956,7 @@ export const documentCommandRoute = defineSimRoute({
     doc.investmentId = links.investmentId;
     doc.sponsorFundId = links.sponsorFundId;
     doc.sponsorId = links.sponsorId;
+    doc.opportunityId = links.opportunityId;
     doc.periodEnd = body.periodEnd ?? doc.periodEnd;
     doc.classifiedById = req.actor.userId;
     doc.classifiedBy = req.actor.displayName;
@@ -940,6 +967,7 @@ export const documentCommandRoute = defineSimRoute({
       copy.investmentId = doc.investmentId;
       copy.sponsorFundId = doc.sponsorFundId;
       copy.sponsorId = doc.sponsorId;
+      copy.opportunityId = doc.opportunityId;
       copy.periodEnd = doc.periodEnd;
     }
     recordActivity(ctx, req.actor, {

@@ -9,11 +9,11 @@ import { actors, contextOf, ids, loadFixture } from './fixture.js';
 import type { ActorName } from './matrix.js';
 
 /**
- * Migration 0070 (decision 0041 D32): tasks, comments and reminders follow the record they are
+ * Migration 0096 (decision 0041 D32): tasks, comments and reminders follow the record they are
  * about. Who reads and writes each table is in the matrix; here is what the tables hold to
  * themselves, the kinds a task can be about, and the question of the walls about another person.
  */
-describe('my work: tasks, comments and reminders (migration 0070)', () => {
+describe('my work: tasks, comments and reminders (migration 0096)', () => {
   let handle: DbHandle;
   beforeAll(async () => {
     handle = await createTestDb();

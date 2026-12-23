@@ -1,9 +1,9 @@
-import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { Inject, Injectable } from '@nestjs/common';
+import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { z } from 'zod';
-import type { Principal } from '@pb/adapters';
+import type { AdapterSet, Principal } from '@pb/adapters';
 import { isCalendarDate } from '@pb/calc';
 import { recordKind, taskState } from '@pb/contracts';
 import type {
@@ -18,16 +18,19 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { attempt, taskMachine } from '@pb/workflows';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
+import { dayOnRecord, zoneOf } from '../common/dates.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
+import { ADAPTERS } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
+import { NOTE_ENTITY } from '../relationships/interactions.js';
 import { loadRecordRefs, recordKeyText, requireInside, requireRecord } from './records.js';
 
 /*
  * Tasks (decision 0041 D32, docs/18 section 26). A task follows the record it is about: one about
  * a walled position is read, given and finished inside its wall only, which row-level security
- * holds (migration 0070). Whoever it is given to must be able to open that record. The audit trail
+ * holds (migration 0096). Whoever it is given to must be able to open that record. The audit trail
  * is read outside the walls, so its events carry no title and no note, only that there is one.
  */
 
@@ -39,8 +42,10 @@ const ENTITY = 'ops.task';
 const NOT_FOUND = 'Task not found';
 /** What regarding_entity says of a task about nothing on record. */
 const NOTHING = 'none';
+/** What a note asks for next is kept, given and finished with the note (docs/18 section 27). */
+const ofNoNote = ne(task.regardingEntity, NOTE_ENTITY);
 
-const COLUMNS = {
+const columns = (zone: string) => ({
   id: task.id,
   title: task.title,
   state: task.state,
@@ -49,17 +54,17 @@ const COLUMNS = {
   ownerId: task.ownerId,
   ownerName: owner.displayName,
   dueDate: task.dueDate,
-  createdOn: sql<string>`to_char(${task.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`,
+  createdOn: dayOnRecord(task.createdAt, zone),
   createdBy: task.createdBy,
   createdByName: author.displayName,
   askedBy: task.askedBy,
   askedOn: task.askedOn,
-  closedOn: sql<string | null>`to_char(${task.closedAt} at time zone 'UTC', 'YYYY-MM-DD')`,
+  closedOn: sql<string | null>`${dayOnRecord(task.closedAt, zone)}`,
   closedBy: task.closedBy,
   closedByName: closer.displayName,
   closingNote: task.closingNote,
   rowVersion: task.rowVersion,
-};
+});
 
 /** The key a page ends on: the day it is sorted by (or none), and the id. */
 const PAGE_CURSOR =
@@ -71,16 +76,17 @@ const personOf = (id: string | null, name: string | null): { id: string; name: s
 /** Tasks the caller reads, as the contract shows them, in the order given. */
 export async function loadTasks(
   tx: Tx,
+  zone: string,
   where: SQL | undefined,
   options: { orderBy?: SQL[]; limit?: number } = {},
 ): Promise<TaskRow[]> {
   const query = tx
-    .select(COLUMNS)
+    .select(columns(zone))
     .from(task)
     .leftJoin(owner, eq(owner.id, task.ownerId))
     .leftJoin(author, eq(author.id, task.createdBy))
     .leftJoin(closer, eq(closer.id, task.closedBy))
-    .where(and(inArray(task.state, [...taskMachine.states]), where))
+    .where(and(ofNoNote, where))
     .orderBy(...(options.orderBy ?? [asc(task.dueDate), asc(task.id)]));
   const rows = await (options.limit === undefined ? query : query.limit(options.limit));
   const about = new Map<string, RecordKey>();
@@ -89,7 +95,7 @@ export async function loadTasks(
     if (entity.success && row.recordId !== null)
       about.set(row.id, { entity: entity.data, id: row.recordId });
   }
-  const records = await loadRecordRefs(tx, [...about.values()]);
+  const records = await loadRecordRefs(tx, zone, [...about.values()]);
   return rows.map((row) => {
     const key = about.get(row.id);
     return {
@@ -124,7 +130,14 @@ export const tasksAbout = ({ entity, id }: RecordKey): SQL | undefined =>
 
 @Injectable()
 export class TasksService {
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    @Inject(ADAPTERS) private readonly adapters: AdapterSet,
+  ) {}
+
+  private get zone(): string {
+    return zoneOf(this.adapters.clock);
+  }
 
   async list(
     principal: Principal,
@@ -142,7 +155,7 @@ export class TasksService {
       const open = opts.state === 'open';
       const key = open
         ? sql`coalesce(${task.dueDate}, 'infinity'::date)`
-        : sql`coalesce((${task.closedAt} at time zone 'UTC')::date, '-infinity'::date)`;
+        : sql`coalesce((${task.closedAt} at time zone ${this.zone})::date, '-infinity'::date)`;
       if (opts.cursor !== undefined) {
         const [at = '', id = ''] = decodeCursor(opts.cursor, PAGE_CURSOR);
         if (at !== 'none' && !isCalendarDate(at))
@@ -154,7 +167,7 @@ export class TasksService {
             : sql`(${key}, ${task.id}) < (${from}::date, ${id}::uuid)`,
         );
       }
-      const rows = await loadTasks(tx, and(...conditions), {
+      const rows = await loadTasks(tx, this.zone, and(...conditions), {
         orderBy: open ? [asc(key), asc(task.id)] : [desc(key), desc(task.id)],
         limit: opts.limit + 1,
       });
@@ -216,19 +229,19 @@ export class TasksService {
   ): Promise<TaskRow> {
     requireUuid(id, NOT_FOUND);
     return this.db.run(principal, requestId, async (tx, audit) => {
-      // The row is locked under the caller's own rights: one they do not read is not found, and
-      // one they read and may not change is refused by the table of moves below, by role.
-      const seen = (await tx.select({ id: task.id }).from(task).where(eq(task.id, id)))[0];
+      // The row is locked under the caller's own rights, which are those to change it. One they do
+      // not read is not found; one they read and may not change is refused by the table of moves,
+      // which has to be asked with the row as it was read.
+      const one = and(eq(task.id, id), ofNoNote);
+      const [seen] = await tx.select().from(task).where(one);
       if (seen === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
-      const locked = (await tx.select().from(task).where(eq(task.id, id)).for('update'))[0];
-      const from = taskState.safeParse(locked?.state);
-      if (locked === undefined || !from.success)
-        throw new ProblemError(404, 'not-found', NOT_FOUND);
-      requireFreshRow(ifMatch, locked.rowVersion, 'task');
-      const result = attempt(taskMachine, from.data, body.command, {
+      const [held = seen] = await tx.select().from(task).where(one).for('update');
+      requireFreshRow(ifMatch, held.rowVersion, 'task');
+      const from = taskState.parse(held.state);
+      const result = attempt(taskMachine, from, body.command, {
         actorId: principal.userId,
         actorRoles: principal.roles,
-        record: {},
+        record: { people: [held.ownerId] },
       });
       if (!result.ok) throw workflowProblem(result);
       const patch: Partial<typeof task.$inferInsert> = { state: result.to };
@@ -237,12 +250,12 @@ export class TasksService {
         if (body.dueDate !== undefined) patch.dueDate = body.dueDate;
         if (body.ownerId !== undefined) {
           patch.ownerId = body.ownerId;
-          const entity = recordKind.safeParse(locked.regardingEntity);
+          const entity = recordKind.safeParse(held.regardingEntity);
           const about =
-            entity.success && locked.regardingId !== null
-              ? { entity: entity.data, id: locked.regardingId }
+            entity.success && held.regardingId !== null
+              ? { entity: entity.data, id: held.regardingId }
               : null;
-          if (body.ownerId !== null && body.ownerId !== locked.ownerId)
+          if (body.ownerId !== null && body.ownerId !== held.ownerId)
             await requireInside(tx, about, [body.ownerId], 'ownerId');
         }
       }
@@ -258,9 +271,7 @@ export class TasksService {
               }
             : patch,
         )
-        .where(
-          and(eq(task.id, id), eq(task.state, from.data), eq(task.rowVersion, locked.rowVersion)),
-        )
+        .where(and(eq(task.id, id), eq(task.state, from), eq(task.rowVersion, held.rowVersion)))
         .returning();
       if (updated[0] === undefined)
         throw new ProblemError(
@@ -273,12 +284,12 @@ export class TasksService {
         entity: ENTITY,
         entityId: id,
         details: {
-          state: { before: from.data, after: result.to },
+          state: { before: from, after: result.to },
           ...(body.command === 'change'
             ? {
-                titleChanged: body.title !== undefined && body.title !== locked.title,
-                owner: { before: locked.ownerId, after: updated[0].ownerId },
-                dueDate: { before: locked.dueDate, after: updated[0].dueDate },
+                titleChanged: body.title !== undefined && body.title !== held.title,
+                owner: { before: held.ownerId, after: updated[0].ownerId },
+                dueDate: { before: held.dueDate, after: updated[0].dueDate },
               }
             : {}),
           ...(body.command === 'done' ? { note: body.note !== undefined } : {}),
@@ -289,7 +300,7 @@ export class TasksService {
   }
 
   private async read(tx: Tx, id: string): Promise<TaskRow> {
-    const row = (await loadTasks(tx, eq(task.id, id)))[0];
+    const [row] = await loadTasks(tx, this.zone, eq(task.id, id));
     if (row === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
     return row;
   }

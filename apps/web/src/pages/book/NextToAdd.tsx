@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { missingQuery } from '../../app/queries.js';
 import { Card, RowsSkeleton, SectionHeader } from '../../components/ui.js';
 import { useMay } from './may.js';
-import { heldBackWords, NEED_WORDS, whoWords } from './missing-words.js';
+import { heldBackWords, isNeeded, NEED_WORDS, whoWords } from './missing-words.js';
 import './book.css';
 
 const TITLE = 'What to add next';
@@ -19,16 +19,17 @@ const FIRST = 3;
 export function NextToAdd(): ReactNode {
   const mayEnter = useMay('enter');
   const missing = useQuery({ ...missingQuery, enabled: mayEnter });
-  if (!mayEnter || missing.isError || missing.data?.gaps.length === 0) return null;
+  const gaps = missing.data?.gaps.filter(({ need }) => isNeeded(need));
+  if (!mayEnter || missing.isError || gaps?.length === 0) return null;
   return (
     <Card testId="next-to-add">
       <SectionHeader>{TITLE}</SectionHeader>
-      {missing.data === undefined ? (
+      {gaps === undefined ? (
         <RowsSkeleton rows={FIRST} label="Loading what is missing" />
       ) : (
         <>
           <ul className="pb-item-list" aria-label={TITLE}>
-            {missing.data.gaps.slice(0, FIRST).map((gap) => (
+            {gaps.slice(0, FIRST).map((gap) => (
               <li key={gap.need} className="pb-gap-line">
                 <div className="pb-gap-what">
                   <span className="pb-gap-name">{NEED_WORDS[gap.need]}</span>

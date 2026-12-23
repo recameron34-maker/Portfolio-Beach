@@ -7,7 +7,7 @@ import type { ReadLine } from './lines.js';
  */
 
 const BANK =
-  /\b(?:aba|swift|iban|bic|routing|sort code|wir(?:e|ing) (?:instructions?|details|transfer)|(?:payment|bank(?:ing)?|remittance) (?:instructions?|details|information|account)|bank name|name of bank|bank address|bank contact|beneficiary|correspondent bank|intermediary bank|receiving bank|account (?:number|no\b|#)|acct\b|a\/c|sub[- ]?a(?:ccount|\/c)|(?:further )?credit to|ffc)/i;
+  /\b(?:aba|swift|iban|bic|routing|sort code|wir(?:e|ing) (?:instructions?|details|transfer)|(?:payment|bank(?:ing)?|remittance) (?:instructions?|details|information|account)|bank name|name of bank|bank address|bank contact|beneficiary|correspondent bank|intermediary bank|receiving bank|account (?:number|no\b|#)|(?:in)?to (?:[a-z]+ ){0,2}account (?:(?:ending (?:in )?)?[\dx*]{4,}|(?:of|with|at|held)\b[^.;]{0,60}\bbank\b)|acct\b|a\/c|sub[- ]?a(?:ccount|\/c)|(?:further )?credit to|ffc)/i;
 
 /** A bank by its name, a number that is no amount, or one that is hidden already. */
 const TOLD = /\bbank\b|(?<![\d.,$\u20ac\u00a3])\d{5,}(?![\d,.]\d)|\[redacted:/i;

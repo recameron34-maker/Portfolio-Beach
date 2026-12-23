@@ -30,7 +30,7 @@ export const document = doc.table('document', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** The store the item lives in ('local_folder' in the prototype). */
   sourceSystem: text('source_system').notNull(),
-  /** The store's own id: the path relative to the root. Unique with sourceSystem. */
+  /** The store's own id: the path relative to the root. Unique with sourceSystem and the deal. */
   sourceItemId: text('source_item_id').notNull(),
   fileName: text('file_name').notNull(),
   folder: text('folder').notNull(),
@@ -40,6 +40,11 @@ export const document = doc.table('document', {
   sponsorId: uuid('sponsor_id'),
   sponsorFundId: uuid('sponsor_fund_id'),
   investmentId: uuid('investment_id'),
+  /**
+   * The deal the paper belongs to, whose wall is then the document's (migration 0064). A document
+   * of a deal names no position and no fund: each position finds the papers of its deal.
+   */
+  opportunityId: uuid('opportunity_id'),
   periodEnd: date('period_end'),
   confidentiality: text('confidentiality').notNull().default('confidential'),
   /** SHA-256 of the bytes, hex: finds duplicates. */
@@ -83,7 +88,7 @@ export const expectedDocument = doc.table('expected_document', {
 });
 
 /**
- * That a person reminded a manager of a document (migration 0070): one row for each document one
+ * That a person reminded a manager of a document (migration 0096): one row for each document one
  * text asked for, under one sending. The app sends nothing and keeps no text.
  */
 export const expectedReminder = doc.table('expected_reminder', {

@@ -31,6 +31,8 @@ import {
   lateByManager,
   lateWork,
   mentionWork,
+  nextStepMachine,
+  nextStepWork,
   noticePayment,
   noticeWork,
   packageCommandRecord,
@@ -40,18 +42,20 @@ import {
   sourceReviewersOf,
   statisticWork,
   suggestionWork,
+  taskMachine,
   taskWork,
   tieOutFromTotals,
   valuationWork,
   valuesToPropose,
   wireWork,
 } from '@pb/workflows';
-import type { WaitingRows, WorkDesk, WorkItem, WorkPerson } from '@pb/workflows';
+import type { NextStepState, WaitingRows, WorkDesk, WorkItem, WorkPerson } from '@pb/workflows';
 import { DUE_ORDER, buildNoticeRows, noticesOfPosition } from '../capital/notices.js';
 import { loadInstructionRows } from '../capital/register.js';
 import { noticesWithPayments, settlementRuleOf } from '../capital/settlement.js';
 import { OPEN_STATES, changeRequest, pageChangeRequests } from '../change-requests/queries.js';
 import { closingStateOf, loadClosingItems } from '../closing/summary.js';
+import { dayIn, dayOnRecord } from '../common/dates.js';
 import { fundOfPosition, loadLate } from '../documents/expected.js';
 import { d as document, loadDocuments } from '../documents/rows.js';
 import { documentSettingsOf } from '../documents/settings.js';
@@ -60,6 +64,8 @@ import { storedChangeLog } from '../packages/packages.service.js';
 import { allocationsOf, loadAllocationTotals } from '../pipeline/allocations.js';
 import { heldOn, loadInvestmentRows } from '../portfolio/loaders.js';
 import { statedEntryDate } from '../portfolio/metrics.js';
+import { NOTE_ENTITY, occurredOn, onRecord } from '../relationships/interactions.js';
+import { aboutSubject } from '../relationships/subject.js';
 import { pageSuggestions, suggestion } from '../suggestions/rows.js';
 import { loadComments } from './comments.service.js';
 import type { WorkDays, WorkSettings } from './settings.js';
@@ -79,6 +85,8 @@ export interface WorkRead {
   /** Whose list it is. */
   reader: WorkPerson;
   today: string;
+  /** The zone its days are counted in. */
+  zone: string;
   /** One position alone; the whole book when null. */
   position: string | null;
   definitions: WorkSettings;
@@ -110,14 +118,11 @@ const position = (id: string): RecordRef => key('core.investment', id);
 const isPosition = (column: AnyPgColumn, { position: id }: WorkRead): SQL | undefined =>
   id === null ? undefined : eq(column, id);
 
-/** The calendar day a time was in, as every list says since when (UTC). */
-const dayOf = (column: AnyPgColumn): SQL<string> =>
-  sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD')`;
+/** The day a line has been open since, where the time is on record. */
+const sinceDay = (at: Date | null, { zone }: WorkRead): string | null =>
+  at === null ? null : dayIn(at, zone);
 
-const dayIn = (at: Date | null): string | null =>
-  at === null ? null : at.toISOString().slice(0, 10);
-
-const personOf = (id: string | null, name: string | null): WorkPerson | null =>
+export const personOf = (id: string | null, name: string | null): WorkPerson | null =>
   id === null || name === null ? null : { id, name };
 
 /* ---- Capital ---- */
@@ -151,7 +156,7 @@ async function notices(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
   );
 }
 
-async function wires(tx: Tx): Promise<(FoundWork | null)[]> {
+async function wires(tx: Tx, { zone }: WorkRead): Promise<(FoundWork | null)[]> {
   const rows = await loadInstructionRows(tx, eq(schema.wireInstruction.state, 'Proposed'));
   return rows.map(({ counterparty, proposedBy, proposedAt, ...row }) =>
     wireWork({
@@ -162,7 +167,7 @@ async function wires(tx: Tx): Promise<(FoundWork | null)[]> {
       ),
       name: counterparty.name,
       proposedBy: proposedBy.id,
-      since: proposedAt.slice(0, 10),
+      since: dayIn(proposedAt, zone),
     }),
   );
 }
@@ -220,9 +225,10 @@ async function valuations(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
       state: valuation.state,
       preparedBy: valuation.preparedBy,
       // Since its last step, and since it was opened while it has had none.
-      since: sql<string>`to_char(coalesce(
-        (select max(${step.at}) from ${step} where ${step.valuationId} = ${valuation.id}),
-        ${valuation.createdAt}) at time zone 'UTC', 'YYYY-MM-DD')`,
+      since: dayOnRecord(
+        sql`coalesce((select max(${step.at}) from ${step} where ${step.valuationId} = ${valuation.id}), ${valuation.createdAt})`,
+        at.zone,
+      ),
       rowVersion: valuation.rowVersion,
     })
     .from(valuation)
@@ -307,7 +313,7 @@ async function suggestions(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> 
       value: row.suggestedValue,
       // The table keeps dollars alone (decision 0023).
       currency: 'USD',
-      since: dayIn(row.createdAt),
+      since: sinceDay(row.createdAt, at),
       rowVersion: row.rowVersion,
     }),
   );
@@ -324,7 +330,7 @@ async function baseCases(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
       document: base.sourceDocumentId,
       note: base.sourceNote,
       enteredBy: base.enteredBy,
-      since: dayOf(base.enteredAt),
+      since: dayOnRecord(base.enteredAt, at.zone),
       rowVersion: base.rowVersion,
     })
     .from(base)
@@ -387,14 +393,14 @@ async function waitingRows(
   return out;
 }
 
-async function files(tx: Tx): Promise<(FoundWork | null)[]> {
+async function files(tx: Tx, { zone }: WorkRead): Promise<(FoundWork | null)[]> {
   const file = schema.intakeFile;
   const open = await tx
     .select({
       id: file.id,
       fileName: file.fileName,
       source: file.source,
-      since: dayOf(file.receivedAt),
+      since: dayOnRecord(file.receivedAt, zone),
       rowVersion: file.rowVersion,
     })
     .from(file)
@@ -429,7 +435,7 @@ async function runs(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
         approved: row.approvedAt !== null,
         title: row.documentTitle,
         periodEnd: row.periodEnd,
-        since: dayIn(row.finishedAt),
+        since: sinceDay(row.finishedAt, at),
         rowVersion: row.rowVersion,
       },
       rolesOfStep('review_figures'),
@@ -453,13 +459,13 @@ async function documents(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
       reviewStatus: documentReviewStatus.parse(row.reviewStatus),
       title: row.title,
       docType: row.docType,
-      since: dayIn(row.receivedAt),
+      since: sinceDay(row.receivedAt, at),
     }),
   );
 }
 
 async function latePapers(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
-  const late = (await loadLate(tx, at.definitions, at.today)).map(({ row }) => row);
+  const late = (await loadLate(tx, at.definitions, at)).map(({ row }) => row);
   const asked =
     at.position === null
       ? late
@@ -500,7 +506,7 @@ async function exceptions(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
       investmentId: linked,
       documentId: run.documentId,
       fileName: file.fileName,
-      since: dayOf(x.createdAt),
+      since: dayOnRecord(x.createdAt, at.zone),
       rowVersion: x.rowVersion,
     })
     .from(x)
@@ -542,7 +548,7 @@ async function changeRequests(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[
       summary: row.summary,
       owner: personOf(row.ownerId, row.ownerName),
       effectiveDate: row.effectiveDate,
-      since: dayIn(row.createdAt),
+      since: sinceDay(row.createdAt, at),
       rowVersion: row.rowVersion,
     }),
   );
@@ -561,7 +567,7 @@ async function closings(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
       closeDate: closing.closeDate,
       commitmentAmount: closing.commitmentAmount,
       dealStage: opportunity.stage,
-      since: dayOf(closing.createdAt),
+      since: dayOnRecord(closing.createdAt, at.zone),
     })
     .from(closing)
     .leftJoin(opportunity, eq(opportunity.id, closing.opportunityId))
@@ -615,7 +621,7 @@ async function diligence(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
       ownerId: task.ownerId,
       ownerName: owner.displayName,
       dueDate: task.dueDate,
-      since: dayOf(task.createdAt),
+      since: dayOnRecord(task.createdAt, at.zone),
     })
     .from(task)
     .innerJoin(opportunity, eq(opportunity.id, task.opportunityId))
@@ -645,7 +651,7 @@ async function packages(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
       preparedBy: pack.preparedBy,
       submittedBy: pack.submittedBy,
       changeLog: pack.changeLog,
-      since: dayOf(pack.updatedAt),
+      since: dayOnRecord(pack.updatedAt, at.zone),
       rowVersion: pack.rowVersion,
     })
     .from(pack)
@@ -686,7 +692,7 @@ async function packages(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
   });
 }
 
-async function disclosures(tx: Tx): Promise<(FoundWork | null)[]> {
+async function disclosures(tx: Tx, { zone }: WorkRead): Promise<(FoundWork | null)[]> {
   const text = schema.disclosure;
   const rows = await tx
     .select({
@@ -696,7 +702,7 @@ async function disclosures(tx: Tx): Promise<(FoundWork | null)[]> {
       version: text.version,
       effectiveFrom: text.effectiveFrom,
       writtenBy: text.writtenBy,
-      since: dayOf(text.createdAt),
+      since: dayOnRecord(text.createdAt, zone),
       rowVersion: text.rowVersion,
     })
     .from(text)
@@ -714,7 +720,7 @@ async function statistics(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
       asOf: stat.asOf,
       expiresAt: stat.expiresAt,
       proposedBy: stat.proposedBy,
-      since: dayOf(stat.proposedAt),
+      since: dayOnRecord(stat.proposedAt, at.zone),
       rowVersion: stat.rowVersion,
     })
     .from(stat)
@@ -729,10 +735,65 @@ const isAt = (about: RecordRef | null, id: string): boolean =>
   about?.id === id || about?.under?.id === id;
 
 async function tasks(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
-  const open = await loadTasks(tx, eq(schema.task.state, 'open'));
+  const open = await loadTasks(tx, at.zone, eq(schema.task.state, taskMachine.initial));
   return open
     .filter(({ about }) => at.position === null || isAt(about, at.position))
     .map((task) => taskWork(task));
+}
+
+/** The next steps of notes the caller reads (docs/18 section 27), with what each note is about. */
+export async function loadSteps(
+  tx: Tx,
+  zone: string,
+  where: SQL | undefined,
+): Promise<FoundStep[]> {
+  const { task, interaction, appUser } = schema;
+  const rows = await tx
+    .select({
+      id: task.id,
+      title: task.title,
+      state: task.state,
+      ownerId: task.ownerId,
+      ownerName: appUser.displayName,
+      dueDate: task.dueDate,
+      since: dayOnRecord(task.createdAt, zone),
+      type: interaction.type,
+      on: occurredOn(zone),
+      sponsorId: interaction.sponsorId,
+      opportunityId: interaction.opportunityId,
+      investmentId: interaction.investmentId,
+    })
+    .from(task)
+    .innerJoin(interaction, eq(interaction.id, task.regardingId))
+    .leftJoin(appUser, eq(appUser.id, task.ownerId))
+    .where(and(eq(task.regardingEntity, NOTE_ENTITY), onRecord, where));
+  return rows.map(({ state, ownerId, ownerName, type, on, ...row }) => ({
+    id: row.id,
+    title: row.title,
+    dueDate: row.dueDate,
+    since: row.since,
+    state: state as NextStepState,
+    owner: personOf(ownerId, ownerName),
+    note: { type, on },
+    about:
+      keyOf('core.investment', row.investmentId) ??
+      keyOf('deal.opportunity', row.opportunityId) ??
+      key('core.sponsor', row.sponsorId),
+  }));
+}
+type FoundStep = Parameters<typeof nextStepWork<RecordRef>>[0];
+
+/** With a position come those about the deal it came from, as they do on its own page. */
+async function nextSteps(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
+  const open = await loadSteps(
+    tx,
+    at.zone,
+    and(
+      eq(schema.task.state, nextStepMachine.initial),
+      at.position === null ? undefined : await aboutSubject(tx, 'position', at.position),
+    ),
+  );
+  return open.map((step) => nextStepWork(step));
 }
 
 /** The comments that name the reader and that they have not opened yet. */
@@ -760,7 +821,7 @@ async function mentions(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
       about: key(recordKind.parse(about.entity), about.id),
       body,
       by,
-      on: said.slice(0, 10),
+      on: dayIn(said, at.zone),
       reader: at.reader,
     }),
   );
@@ -788,5 +849,6 @@ export const WORK_SOURCES: readonly Source[] = [
   { kinds: ['disclosure'], ofPosition: false, read: disclosures },
   { kinds: ['statistic'], ofPosition: false, read: statistics },
   { kinds: ['question', 'task'], ofPosition: true, read: tasks },
+  { kinds: ['next_step'], ofPosition: true, read: nextSteps },
   { kinds: ['mention'], ofPosition: false, read: mentions },
 ];

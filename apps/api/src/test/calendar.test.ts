@@ -16,7 +16,7 @@ import type { Harness } from './harness.js';
 /**
  * The calendar of what is due over the made-up book (decision 0041 D32, docs/18 section 26): each
  * kind of day against the page it is read from, the months joined without a gap, a record behind a
- * wall for somebody outside it, the days of columns that come with other migrations, what a file
+ * wall for somebody outside it, the days of columns that come with another migration, what a file
  * may call a record, and the day the calendar is read on.
  */
 describe('the calendar', () => {
@@ -43,10 +43,11 @@ describe('the calendar', () => {
       .send(body);
   const calendar = async (who: string, asked = ''): Promise<CalendarPage> =>
     calendarPage.parse((await get(who, `/calendar?${asked}`).expect(200)).body);
-  /** Twelve years around the book, a year at a time: every day the made-up record names. */
+  /** The years around the book, one at a time: every day the made-up record names. */
+  const [FIRST, LAST] = [2014, 2033];
   const everything = async (who: string): Promise<CalendarEntry[]> => {
     const entries: CalendarEntry[] = [];
-    for (let year = 2020; year < 2033; year += 1)
+    for (let year = FIRST; year < LAST; year += 1)
       entries.push(...(await calendar(who, `month=${String(year)}-01&months=12`)).entries);
     return entries;
   };
@@ -139,17 +140,18 @@ describe('the calendar', () => {
           .toSorted(),
       ).toEqual(
         rows
-          .filter(({ day }) => day >= '2020-01-01' && day < '2033-01-01')
+          .filter(({ day }) => day >= `${String(FIRST)}-01-01` && day < `${String(LAST)}-01-01`)
           .map(({ id, day }) => [id, day])
           .toSorted(),
       );
     });
 
     it('counts the papers of a quarter as Expected documents lists them', async () => {
-      const items = expectedDocumentPage.parse(
-        (await get('deal.three', '/expected-documents?periodEnd=2025-06-30&limit=200').expect(200))
-          .body,
-      ).items;
+      // The list asks for a quarter from the day after it ends; the calendar says what is ahead.
+      const asked = 'periodEnd=2025-06-30&asOf=2025-07-01&limit=200';
+      const { items } = expectedDocumentPage.parse(
+        (await get('deal.three', `/expected-documents?${asked}`).expect(200)).body,
+      );
       const days = new Map<string, { open: number; all: number }>();
       for (const { dueDate, docType, status } of items) {
         const key = `${dueDate} ${docType}`;
@@ -246,10 +248,11 @@ describe('the calendar', () => {
         'close',
         'client_reports_due',
         'diligence_due',
+        'step_due',
       ]);
       expect(admin.entries.filter(({ what }) => admin.hidden.includes(what))).toEqual([]);
       const viewer = await calendar('viewer.one', 'month=2025-01&months=12');
-      expect(viewer.hidden).toEqual(['client_reports_due']);
+      expect(viewer.hidden).toEqual(['client_reports_due', 'step_due']);
       expect(of(viewer.entries, 'client_reports_due')).toEqual([]);
       expect(of(viewer.entries, 'close').length).toBeGreaterThan(0);
     });
@@ -319,16 +322,46 @@ describe('the calendar', () => {
     }, 240_000);
   });
 
+  it('says for whom a task is, a task of a deal and the next step of a note, and when that is dropped', async () => {
+    const position = h.dataset.investments.find((i) => i.investmentNumber === 'INV-0002')!;
+    const day = '2031-09-09';
+    const given = user('deal.two').id;
+    await post('ops.one', '/tasks', { title: 'Ask for it', ownerId: given, dueDate: day }).expect(
+      201,
+    );
+    await post('ops.one', '/tasks', { title: 'For somebody', ownerId: null, dueDate: day }).expect(
+      201,
+    );
+    await post('deal.two', `/investments/${position.id}/interactions`, {
+      type: 'meeting',
+      occurredOn: h.dataset.asOf,
+      contactIds: [],
+      note: 'They will send the plan.',
+      nextStep: { title: 'Read the plan', ownerId: given, dueDate: day },
+    }).expect(201);
+    const due = async (who: string) => (await calendar(who, 'month=2031-09')).entries;
+    const found = await due('deal.one');
+    expect(
+      found.map(({ what, facts, people, wholeTeam }) => [what, facts.text, people, wholeTeam]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['task_due', 'Ask for it', [given], false],
+        ['task_due', 'For somebody', [], false],
+        ['step_due', 'Read the plan', [given], false],
+      ]),
+    );
+    const step = found.find(({ what }) => what === 'step_due')!;
+    expect(step.about?.id).toBe(position.id);
+    expect(of(await due('viewer.one'), 'step_due')).toEqual([]);
+    await post('deal.two', `/next-steps/${step.id!}/commands`, { command: 'cancel' }).expect(200);
+    expect(of(await due('deal.one'), 'step_due')).toEqual([]);
+  });
+
   describe('the dates other parts keep', () => {
     it('are there once their columns are: a deal to answer, a close expected, a term that ends', async () => {
-      // The columns of migrations 0057 and 0071, which this one does not wait for.
-      for (const [table, columns] of [
-        ['deal.opportunity', ['answer_by', 'expected_close']],
-        ['core.vehicle', ['investment_period_end', 'term_end']],
-        ['core.sponsor_fund', ['investment_period_end', 'term_end']],
-      ] as const)
-        for (const column of columns)
-          await query(`alter table ${table} add column if not exists ${column} date`);
+      // The columns of migration 0071, which this one does not wait for.
+      for (const column of ['answer_by', 'expected_close'])
+        await query(`alter table deal.opportunity add column if not exists ${column} date`);
       const live = h.dataset.opportunities!.find(
         ({ stage, id }) =>
           stage === 'Diligence' &&
@@ -341,7 +374,10 @@ describe('the calendar', () => {
         '2031-05-06',
         '2031-06-30',
       ]);
-      await query('update core.vehicle set term_end = $2 where id = $1', [vehicle.id, '2031-05-31']);
+      await query('update core.vehicle set term_end = $2 where id = $1', [
+        vehicle.id,
+        '2031-05-31',
+      ]);
       await query(
         'update core.sponsor_fund set investment_period_end = $2, term_end = $3 where id = $1',
         [fund.id, '2031-05-15', '2041-05-15'],

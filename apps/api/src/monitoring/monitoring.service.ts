@@ -18,6 +18,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { rowByPosition } from '@pb/workflows';
 import type { z } from 'zod';
+import { zoneOf } from '../common/dates.js';
 import { configInteger } from '../common/definitions.js';
 import { ProblemError } from '../common/problem.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
@@ -158,7 +159,11 @@ export class MonitoringService {
     periodEnd: string,
     asOf: string,
   ): Promise<Map<string, ExpectedDocument>> {
-    const lines = await loadExpected(tx, this.definitions, { asOf, quarters: [periodEnd] });
+    const lines = await loadExpected(tx, this.definitions, {
+      asOf,
+      quarters: [periodEnd],
+      zone: zoneOf(this.adapters.clock),
+    });
     return rowByPosition(lines.map(({ row }) => row));
   }
 

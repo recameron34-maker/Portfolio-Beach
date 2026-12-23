@@ -640,7 +640,9 @@ describe('the footnotes of the weekly report', () => {
 
 describe('a sum by group', () => {
   it('says how many of its positions are in neither the value nor what was paid in', async () => {
-    const { exposures } = analyticsSummary.parse(await get('/analytics/summary', AS_OF, INSIDE));
+    const { exposures, topPositions } = analyticsSummary.parse(
+      await get('/analytics/summary', AS_OF, INSIDE),
+    );
     const by = (cut: 'sector' | 'vehicle' | 'sponsor', label: string) =>
       exposures[cut].find((b) => b.label === label);
     // Vehicle I holds the walled position, a value nobody gives the cost of: 24.5 is what went
@@ -665,16 +667,61 @@ describe('a sum by group', () => {
       withoutPayments: 2,
       withoutValue: 1,
     });
+    // A share is of the 77.9 the positions with a value come to: 36.8 and 14.4 of it. The one
+    // without a value comes last, with neither.
+    expect(topPositions).toHaveLength(8);
+    expect([topPositions[0], topPositions[1], topPositions[7]]).toMatchObject([
+      { nav: '36800000', navShare: '0.4724005135' },
+      { nav: '14400000', navShare: '0.1848523748' },
+      { nav: null, navShare: null },
+    ]);
     // The pacing page takes its shares of the same NAV, and says the same of it.
     const { exposure } = pacingView.parse(await get('/analytics/pacing', AS_OF, INSIDE));
     expect(exposure).toMatchObject({ activePositions: 8, heldNav: '77900000', withoutValue: 1 });
+  });
+
+  it('is called in or out of its range only where positions that name no group could not change it', async () => {
+    const cuts = async (who: string) =>
+      new Map(
+        pacingView
+          .parse(await get('/analytics/pacing', AS_OF, who))
+          .exposure.dimensions.map((cut) => [cut.dimension, cut]),
+      );
+    // EV-002 to EV-005 and EV-008 name neither a sector nor a geography: 26.7 of the 77.9 held.
+    const inside = await cuts(INSIDE);
+    const line = (dimension: 'sector' | 'geography', key: string) =>
+      inside.get(dimension)?.lines.find((l) => l.key === key);
+    for (const dimension of ['sector', 'geography'] as const)
+      expect(inside.get(dimension)).toMatchObject({ outOfRange: 0, unplaced: '0.3427471117' });
+    // Nothing is placed in healthcare, and that is not nothing held there.
+    expect(line('sector', 'sector.healthcare')).toMatchObject({
+      share: '0',
+      low: '0.05',
+      status: null,
+      reason: 'unplaced',
+    });
+    // 18.5% of held NAV is, and 52.8% at most could be, against a floor of a half.
+    expect(line('geography', 'geography.north_america')).toMatchObject({
+      share: '0.1848523748',
+      low: '0.5',
+      status: null,
+      reason: 'unplaced',
+    });
+    // The commitment to a fund names none because a fund has none: it is no part of the 26.7.
+    expect(line('sector', 'fund_commitments')).toMatchObject({ reason: 'no_range' });
+    // Outside its wall the value alone is in neither figure: 24.2 of 75.4.
+    expect((await cuts(OUTSIDE)).get('sector')?.unplaced).toBe('0.3209549072');
   });
 });
 
 describe("a deal's fit with the portfolio", () => {
   let sponsors: Map<string, string>;
   /** The fit of a new co-investment deal with a manager, as one person reads it. */
-  const fitWith = async (sponsor: string, who: string) => {
+  const fitWith = async (
+    sponsor: string,
+    who: string,
+    more: { sector?: string; geography?: string } = {},
+  ) => {
     const { id } = (
       await h
         .http()
@@ -688,10 +735,11 @@ describe("a deal's fit with the portfolio", () => {
           dealType: 'deal_type.co_invest_equity',
           receivedDate: '2025-06-02',
           targetCommitment: '7000000.00',
+          ...more,
         })
         .expect(201)
     ).body as { id: string };
-    return opportunityFit.parse(await get(`/opportunities/${id}/fit`, AS_OF, who)).inputs;
+    return opportunityFit.parse(await get(`/opportunities/${id}/fit`, AS_OF, who));
   };
   beforeAll(async () => {
     const { items } = investmentPage.parse(await get('/investments?limit=200'));
@@ -699,7 +747,8 @@ describe("a deal's fit with the portfolio", () => {
   });
 
   it('says which positions with the manager leave its multiple open, and what the others come to', async () => {
-    const { sponsorPositions, sponsorMoic, sponsorCoverage } = await fitWith(GROWTH, INSIDE);
+    const { inputs } = await fitWith(GROWTH, INSIDE);
+    const { sponsorPositions, sponsorMoic, sponsorCoverage } = inputs;
     expect({ sponsorPositions, sponsorMoic }).toEqual({ sponsorPositions: 8, sponsorMoic: null });
     // One has no value and one a value nobody gives the cost of: the manager's own page says so.
     const { items } = investmentPage.parse(await get('/investments?limit=200', AS_OF, INSIDE));
@@ -721,19 +770,38 @@ describe("a deal's fit with the portfolio", () => {
   it('counts the held positions that are in no share of NAV, and those that are in no median', async () => {
     // Paid into the held co-investments: 10.0, 8.0, 6.5, 4.0 and 7.0, so 7.0 in the middle, and
     // nobody says what went into the other two; one of the five has no value.
-    expect(await fitWith(CAPITAL, INSIDE)).toMatchObject({
+    expect((await fitWith(CAPITAL, INSIDE)).inputs).toMatchObject({
       medianPosition: '7000000',
       comparablePositions: 5,
       comparableMissing: 2,
       withoutValue: 1,
     });
     // Outside its wall the value alone is not counted.
-    expect(await fitWith(CAPITAL, OUTSIDE)).toMatchObject({
+    expect((await fitWith(CAPITAL, OUTSIDE)).inputs).toMatchObject({
       medianPosition: '7000000',
       comparablePositions: 5,
       comparableMissing: 1,
       withoutValue: 1,
     });
+  });
+
+  it('scores no room in a sector or a geography that positions with none on record may fill', async () => {
+    const { inputs, measures } = await fitWith(CAPITAL, INSIDE, {
+      sector: 'sector.healthcare',
+      geography: 'geography.north_america',
+    });
+    expect(inputs).toMatchObject({
+      sectorShare: '0',
+      sectorUnplaced: '0.3427471117',
+      geographyShare: '0.1848523748',
+      geographyUnplaced: '0.3427471117',
+    });
+    for (const key of ['sector_room', 'geography_room'])
+      expect(measures.find((m) => m.key === key)).toEqual({
+        key,
+        score: null,
+        missing: 'unplaced_exposure',
+      });
   });
 });
 

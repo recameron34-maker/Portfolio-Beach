@@ -220,7 +220,7 @@ describe('a value', () => {
     await ops.post('entries', edit({ value: '1.00' }, 'Not mine')).expect(404);
     const [now] = await listed('mark', 'cedar');
     const again = { ...edit({}), recordId: now?.id ?? '' };
-    // The method alone is a new version too, and a note alone changes nothing that is locked.
+    // The method alone is a new version too. A note alone changes nothing that is locked, and is kept.
     const method = await head.enter({
       ...again,
       values: { method: 'valuation_method.cost' },
@@ -231,8 +231,14 @@ describe('a value', () => {
     ]);
     const [last] = await listed('mark', 'cedar');
     const noted = await head.enter({ ...again, recordId: last?.id ?? '', values: { note: 'Why' } });
-    expect(effectsOf(noted.rows)).toEqual(['unchanged']);
-    expect(codesOf(noted.rows[0])).toEqual(['note_not_kept']);
+    expect(changesOf(noted.rows[0])).toEqual(['Note: none to Why']);
+    expect(codesOf(noted.rows[0])).toEqual([]);
+    const [withNote] = await listed('mark', 'cedar');
+    expect([withNote?.id, withNote?.values.note]).toEqual([last?.id, 'Why']);
+    expect((await eventsOf(h, last?.id)).at(-1)).toMatchObject({
+      action: 'valuation.update',
+      details: { note: { before: null, after: 'Why' } },
+    });
     const moved = problemDetails.parse(
       (
         await head
@@ -436,6 +442,44 @@ describe('a capital account statement', () => {
     );
     expect(codesOf(rows[1])).toEqual([]);
     expect(saysOf(rows[2], 'irr_scale')).toContain('If 17% is meant');
+    // 0.22 in a column of 18 and 9.5 is read as less than a quarter of a percent.
+    const small = await ops.read([
+      statement({ ...ACCOUNT, ...at, statedIrr: '0.0022' }),
+      statement({ ...ACCOUNT, ...at, asOf: '2024-06-30', statedIrr: '-0.005' }),
+      statement({ ...ACCOUNT, ...at, asOf: '2024-03-31', statedIrr: '0' }),
+      statement({ ...ACCOUNT, ...at, asOf: '2023-12-31', statedIrr: '0.01' }),
+    ]);
+    expect(small.rows.map((row) => saysOf(row, 'irr_scale'))).toEqual([
+      'The stated IRR reads as 0.22% a year. If 22% is meant, correct the figure.',
+      'The stated IRR reads as -0.5% a year. If -50% is meant, correct the figure.',
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('asks about a 0 for what was paid in beside a value or money received, whoever states it', async () => {
+    const at = { ...ACCOUNT, asOf: '2024-09-30' };
+    const ask = 'If what was paid in is not known, leave it empty: a 0 says that nothing was.';
+    const { rows } = await ops.read([
+      statement({ ...at, paidIn: '0.00', distributions: '0.00', value: '9000000.00' }),
+      { kind: 'holding', values: { ...CEDAR, asOf: at.asOf, paidIn: '0', value: '9000000.00' } },
+      statement({ ...at, asOf: '2024-06-30', paidIn: '0.00', distributions: '500000.00' }),
+      // Nothing was called and nothing is there yet: no question.
+      statement({ ...at, asOf: '2024-03-31', paidIn: '0.00', distributions: '0.00', value: '0' }),
+      statement({ ...at, asOf: '2023-12-31', value: '9000000.00' }),
+    ]);
+    const worth = `It says that nothing was paid in by Sep 30, 2024 and gives a value of 9,000,000. ${ask}`;
+    expect(rows.map((row) => saysOf(row, 'nothing_paid_in'))).toEqual([
+      worth,
+      worth,
+      `It says that nothing was paid in by Jun 30, 2024 and that 500,000 was received. ${ask}`,
+      undefined,
+      undefined,
+    ]);
+    expect(rows[0]!.findings.find(({ code }) => code === 'nothing_paid_in')).toMatchObject({
+      severity: 'warning',
+      field: 'paidIn',
+    });
   });
 
   it('may write what we paid as money out: its balances, or its whole sheet, show which way', async () => {
@@ -565,6 +609,31 @@ describe('a capital account statement', () => {
     expect(problemDetails.parse(moved.body).detail).toBe(
       'This form is about the statement at Mar 31, 2025. Add the one at Jun 30, 2025 as a new statement.',
     );
+  });
+});
+
+describe('a note with no figure to stand beside', () => {
+  it('is shown with the commitment its row is about, until a statement has one of its own', async () => {
+    const from = (values: BookValues): GivenRow => ({
+      kind: 'commitment',
+      values: { fund: FUND_FOUR, vehicle: PROGRAM, committed: '20000000.00', ...values },
+    });
+    const note = async (): Promise<string | null | undefined> =>
+      (await ops.records('commitment', '?q=IV')).items.find(
+        ({ values }) => values.vehicle === PROGRAM && values.client === null,
+      )?.values.note;
+    const file = await takeAndApprove(ops, [from({ note: 'Fund tracker.xlsx, row 14' })]);
+    expect(file.rows.flatMap(codesOf)).toEqual([]);
+    expect(await note()).toBe('Fund tracker.xlsx, row 14');
+    // A note about an earlier day is not one about the figures of the latest.
+    await takeAndApprove(ops, [from({ asOf: '2025-06-30', paidIn: '9000000.00' })]);
+    expect(await note()).toBe('Fund tracker.xlsx, row 14');
+    await takeAndApprove(ops, [from({ asOf: '2024-12-31', note: 'Q4 tracker, row 9' })]);
+    expect(await note()).toBe('Fund tracker.xlsx, row 14');
+    await takeAndApprove(ops, [
+      from({ asOf: '2025-06-30', paidIn: '9000000.00', note: 'Q2 tracker, row 11' }),
+    ]);
+    expect(await note()).toBe('Q2 tracker, row 11');
   });
 });
 

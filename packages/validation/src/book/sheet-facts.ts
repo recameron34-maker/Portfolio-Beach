@@ -1,18 +1,6 @@
 import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
-import {
-  datesIn,
-  endsAName,
-  JOINS,
-  MADE,
-  nameApart,
-  spanOf,
-  upToDay,
-  VERSION,
-  WHAT_IT_IS,
-  withoutMeasure,
-  wordsIn,
-} from './beside-name.js';
+import { datesIn, MADE, nameAmong, nameApart, spanOf, upToDay, wordsIn } from './beside-name.js';
 import { isFundLike, isVehicleLike } from './contents.js';
 import {
   dayIn,
@@ -39,6 +27,7 @@ import {
   measureOf,
   NO_ONE_CURRENCY,
   OF_A_RATE,
+  SENTENCE_END,
   UNIT_WORDS,
   unmarked,
 } from './measures.js';
@@ -46,6 +35,7 @@ import type { Measure } from './measures.js';
 import type { BookCell } from './reading.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
+import { WHAT_IT_IS } from './title-words.js';
 import { dayOfNoYear, lastTime } from './values.js';
 import type { Unit } from './values.js';
 
@@ -97,7 +87,15 @@ export interface SheetFacts {
   otherDays: Fact[];
   /** Years that stand by themselves, for the quarters and days that name none: "NAV by quarter, 2026". */
   years: Fact[];
-  unit: { unit: Unit; from: string } | null;
+  unit: {
+    unit: Unit;
+    from: string;
+    /**
+     * The sheet asks for whole amounts. So the unit holds only where the amounts are too small to be
+     * whole, and is asked about where they are not: such a line can be about the file they came from.
+     */
+    asksWhole?: true;
+  } | null;
   /** As `currencyNamed` gives it. */
   currency: Fact | null;
   /** Every currency that is stated, the one above first. */
@@ -252,6 +250,10 @@ const NOT_OF_FIGURES =
 /** What says a day is the one the figures are of. */
 const OF_FIGURES =
   /\b(?:as (?:of|at)|end(?:ed|ing|s)?|per|through|thru|until|quarter|period|months?|year|reporting date|valuation date|nav date|balance|valued)\b/i;
+
+/** Whether a day in some words is one the figures can be of, and not when the sheet was printed. */
+export const isOfFigures = (words: string, day: string): boolean =>
+  !NOT_OF_FIGURES.test(words) && (OF_FIGURES.test(words) || isMonthEnd(day));
 
 /** A whole year, and no end of one: "FY26", "fiscal year 2026". */
 const WHOLE_YEAR = /^(?:fy|cy|year)\W?\d+$/i;
@@ -415,7 +417,7 @@ function namesIn(line: Line): string[] {
   if (year !== null) text = text.replace(year, ' - ');
   return text
     .split(/ [-\u2013\u2014] |[|;:\n]|\s-$|^-\s/)
-    .map((part) => trimmed(part))
+    .map(nameAmong)
     .filter(
       (part) =>
         /\p{L}{2}/u.test(part) &&
@@ -451,32 +453,6 @@ function wholeOf(name: string, { text }: Line): { whole?: string } {
 /** What a sheet of this very name would hold; null for a name of its own. */
 const kindOfWholeName = (part: string): BookKind | null =>
   part.split(/\s+/).length <= 2 && !/[ivx\d]$/i.test(part) ? kindOfSheetName(part) : null;
-
-/** A part of a title without the words at its ends that say what the sheet is. */
-function trimmed(part: string): string {
-  let words = unmarked(part, ' ,-').split(/\s+/);
-  const says = (some: readonly string[]): boolean => {
-    const text = unmarked(some.join(' '), ',:-');
-    return WHAT_IT_IS.has(headingKey(text)) || VERSION.test(text);
-  };
-  const lengths = [4, 3, 2, 1];
-  for (;;) {
-    const unmeasured = withoutMeasure(words.join(' '));
-    if (unmeasured !== null && unmeasured !== '') {
-      words = unmeasured.split(' ');
-      continue;
-    }
-    const last = lengths.find((n) => n <= words.length && says(words.slice(-n)));
-    if (last !== undefined && !(last === 1 && endsAName(words))) {
-      words = words.slice(0, -last);
-      continue;
-    }
-    const first = lengths.find((n) => n <= words.length && says(words.slice(0, n)));
-    if (first === undefined) break;
-    words = words.slice(first + (JOINS.test(words[first] ?? '') ? 1 : 0));
-  }
-  return unmarked(words.join(' '), ' ,:-');
-}
 
 /* ---- Together ---- */
 
@@ -552,6 +528,9 @@ export function factsAround(
 
   for (const { label, value, from, cell, isOver } of pairs) {
     if (MADE_LABEL.test(label)) continue;
+    // "All amounts in USD thousands. Source: ledger.xlsx" says the unit before its label.
+    const [ahead = '', ...labels] = label.split(SENTENCE_END);
+    if (labels.length > 0) measure(measureIn(ahead), ahead, from, isOver);
     const heading = readHeading(label);
     const line: Line = { text: value.text, from, cell, where: 'title' };
     const field = fieldOfLabel(kind, heading, value.text);
@@ -619,5 +598,23 @@ export function factsAround(
     unread,
     labelled,
     names,
+  };
+}
+
+/**
+ * What is said around a sheet of the entry workbook, of its amounts alone: the unit and the
+ * currency. The sheet says all else in its columns, and the line over its headings explains it, so
+ * no day and no name is taken from there.
+ */
+export function measuresAround(...around: Parameters<typeof factsAround>): SheetFacts {
+  const { unit, apart, currency, currencies, unread } = factsAround(...around);
+  const { day: _day, ...ofAmounts } = unread;
+  return {
+    ...NO_FACTS,
+    unit: unit === null || unit.unit === '1' ? unit : { ...unit, asksWhole: true },
+    ...(apart === undefined ? {} : { apart }),
+    currency,
+    currencies,
+    unread: ofAmounts,
   };
 }

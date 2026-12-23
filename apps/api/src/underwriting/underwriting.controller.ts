@@ -14,8 +14,18 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import type { AdapterSet, Principal } from '@pb/adapters';
-import { underwritingCaseBody, underwritingCommandBody, underwritingQuery } from '@pb/contracts';
-import type { UnderwritingCaseVersion, UnderwritingRead } from '@pb/contracts';
+import {
+  underwritingBatchBody,
+  underwritingCaseBody,
+  underwritingCommandBody,
+  underwritingQuery,
+} from '@pb/contracts';
+import type {
+  UnderwritingBatchResult,
+  UnderwritingCaseVersion,
+  UnderwritingRead,
+  UnderwritingWaiting,
+} from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
 import { ifMatchVersions, withEtag } from '../common/row-version.js';
@@ -68,6 +78,26 @@ export class UnderwritingController {
   ): Promise<UnderwritingCaseVersion> {
     const parsed = parseOrProblem(underwritingCaseBody, body, 'body');
     return withEtag(res, await this.service.create(principal, req.id ?? 'unknown', id, parsed));
+  }
+
+  @Get('underwriting-cases/waiting')
+  waiting(
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<UnderwritingWaiting> {
+    return this.service.waiting(principal, req.id ?? 'unknown');
+  }
+
+  @Post('underwriting-cases/batch-commands')
+  @Roles('deal_team', 'approver')
+  @HttpCode(200)
+  batch(
+    @Body() body: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<UnderwritingBatchResult> {
+    const parsed = parseOrProblem(underwritingBatchBody, body, 'body');
+    return this.service.confirmSeveral(principal, req.id ?? 'unknown', parsed);
   }
 
   @Patch('underwriting-cases/:id')

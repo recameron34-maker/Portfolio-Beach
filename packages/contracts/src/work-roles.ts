@@ -42,6 +42,7 @@ const LIST_OF: Readonly<Record<WorkKind, string>> = {
   exception: '/data-exceptions',
   question: '/tasks',
   task: '/tasks',
+  next_step: '/next-steps',
   mention: '/comments',
 };
 
@@ -60,7 +61,10 @@ export const readsWork = (kind: WorkKind, roles: readonly string[]): boolean =>
 export const hiddenWork = (roles: readonly string[]): WorkKind[] =>
   workKind.options.filter((kind) => !readsWork(kind, roles));
 
-/** The list each day of the calendar is read from; the end of a quarter is in none. */
+/**
+ * The list each day of the calendar is read from. None for the end of a quarter and for what the
+ * team wrote on its own schedule: whoever is signed in reads those, where their record is read.
+ */
 const LIST_OF_DAY: Readonly<Record<CalendarDay, string | null>> = {
   notice_due: '/capital-notices',
   answer_by: '/opportunities',
@@ -77,6 +81,12 @@ const LIST_OF_DAY: Readonly<Record<CalendarDay, string | null>> = {
   task_due: '/tasks',
   question_due: '/tasks',
   diligence_due: '/opportunities',
+  step_due: '/next-steps',
+  meeting: null,
+  annual_meeting: null,
+  travel: null,
+  away: null,
+  other: null,
 };
 
 /** The days the reader is told nothing of. */

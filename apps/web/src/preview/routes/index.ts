@@ -13,6 +13,7 @@ import {
 } from '@pb/contracts';
 import { jsonResponse, problem, validationProblem } from '../problems.js';
 import { capitalNoticeCommandRoute } from './capitalNotices.js';
+import { capitalStructureRoute } from './capitalStructure.js';
 import {
   changeRequestCommandRoute,
   changeRequestRoute,
@@ -111,8 +112,10 @@ import { tradeTicketRoute, tradeTicketsRoute } from './tickets.js';
 import {
   createUnderwritingCaseRoute,
   editUnderwritingCaseRoute,
+  underwritingBatchRoute,
   underwritingCaseCommandRoute,
   underwritingReadRoute,
+  underwritingWaitingRoute,
 } from './underwriting.js';
 import {
   valuationSuggestionCommandRoute,
@@ -155,11 +158,13 @@ export type { SimContext, SimRoute } from './common.js';
  * runs, the monitoring board) or that it seeds from the recordings and changes in the session
  * (the valuation detail, the wire register, the trade tickets, the change requests, the pipeline,
  * the closings, the one-pager of a position a simulated close created, the base case of a
- * position, whose comparison is worked out here on every read, the valuation suggestions, the
- * reporting packages and the weekly issues, which are never recorded, the disclosure library,
- * seeded from the recorded one, the tasks and the comments of the session, and My work, which
- * gathers what the others answer). A literal path is listed before the parameterized path it would also match (the review queue before the document, the
- * batch commands before a version's commands, the quarter-end check before a request's commands).
+ * position, whose comparison is worked out here on every read, a sale of a company at a value
+ * somebody types, the valuation suggestions, the reporting packages and the weekly issues, which
+ * are never recorded, the disclosure library, seeded from the recorded one, the tasks and the
+ * comments of the session, and My work, which gathers what the others answer). A literal path is
+ * listed before the parameterized path it would also match (the review queue before the document,
+ * the batch commands before a version's commands, the quarter-end check before a request's
+ * commands).
  * Anything else that is not a GET is a miss.
  */
 export const SIM_ROUTES: readonly SimRoute[] = [
@@ -236,9 +241,12 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   outlookRoute,
   setOutlookRoute,
   valueCreationExportRoute,
+  capitalStructureRoute,
   underwritingReadRoute,
+  underwritingWaitingRoute,
   createUnderwritingCaseRoute,
   editUnderwritingCaseRoute,
+  underwritingBatchRoute,
   underwritingCaseCommandRoute,
   reportPackagesRoute,
   createReportPackageRoute,

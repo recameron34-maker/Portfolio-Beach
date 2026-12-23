@@ -1,4 +1,5 @@
 import type { BookKind } from '@pb/contracts';
+import { columnLetters } from '@pb/xlsx';
 import { describe, expect, it } from 'vitest';
 import {
   gridOfLines,
@@ -29,27 +30,7 @@ const sentSheet = (name: string): SentSheet => {
 /** The sheets this portal takes records from. */
 const TAKEN = SENT_SHEETS.filter(({ name }) => kindOf(name) !== undefined);
 /** What it has no place for yet. This list only ever gets shorter. */
-const LATER: Readonly<Record<string, readonly string[]>> = {
-  Vehicles: ['Investment period end', 'Term end'],
-  'Sponsor funds': [
-    'Management fee',
-    'Carried interest',
-    'Preferred return',
-    'Investment period end',
-    'Term end',
-  ],
-  Companies: ['Head office city', 'Head office country'],
-  'Fund holdings': ['As of', "Fund's cost", "Fund's value", "Fund's ownership", 'Currency'],
-  Deals: ['Stage'],
-};
-const LATER_SHEETS = [
-  'Base cases',
-  'Base case years',
-  'Commitment plan',
-  'Exchange rates',
-  'Securities',
-  'Security rights',
-];
+const LATER_SHEETS = ['Exchange rates'];
 
 /** A row's lines without the blanks: "company Example Cedar Holdings A3". */
 const saysOf = (reading: BookFileReading, sheet: string): string[] =>
@@ -63,7 +44,7 @@ function expected({ name, headings }: SentSheet): string[] {
     const field = spec?.fields.find(
       ({ label, party }) => (party === kind ? spec.label : label) === heading,
     );
-    return `${String.fromCharCode(65 + i)} ${heading}: ${field?.key ?? 'none'}`;
+    return `${columnLetters(i)} ${heading}: ${field?.key ?? 'none'}`;
   });
 }
 
@@ -82,9 +63,7 @@ describe('the entry workbook', () => {
         rowCount: sent.rows.length,
       });
       expect(columnLines(sheet)).toEqual(expected(sent));
-      expect(sheet.columns.flatMap((c) => (c.field === null ? [c.heading] : []))).toEqual(
-        LATER[name] ?? [],
-      );
+      expect(sheet.columns.flatMap((c) => (c.field === null ? [c.heading] : []))).toEqual([]);
       const rows = reading.rows.filter((row) => row.sheet === name);
       expect(rows.map(({ row }) => row)).toEqual(sent.rows.map((_, i) => i + 3));
       expect(rows.flatMap(saidLines)).toEqual([]);
@@ -115,13 +94,75 @@ describe('the entry workbook', () => {
     ]);
   });
 
-  it('says of a column it has no place for yet what it holds, and nothing of an empty one', () => {
-    const said = saidLines(sheetOf(readSheets(sentWorkbook()), 'Sponsor funds'));
-    expect(said).toEqual([
-      'warning I2: Column I, "Management fee", is not read: this portal does not keep it yet. It holds 1 cell.',
-      'warning J2: Column J, "Carried interest", is not read: this portal does not keep it yet. It holds 1 cell.',
-      'warning K2: Column K, "Preferred return", is not read: this portal does not keep it yet. It holds 1 cell.',
+  it('reads the terms of a vehicle and of a fund, a share as a share and a blank as a blank', () => {
+    const reading = readSheets(sentWorkbook());
+    expect(saysOf(reading, 'Vehicles')).toEqual([
+      '3 vehicle: vehicle Example Co-Invest Fund I A3, vehicleType vehicle_type.co_invest B3, ' +
+        'vintage 2021 C3, currency USD D3, finalCloseDate 2022-03-31 E3, ' +
+        'investmentPeriodEnd 2026-03-31 F3, termEnd 2031-03-31 G3',
+      '4 vehicle: vehicle Example Primary Program A4, vehicleType vehicle_type.primary_program B4, ' +
+        'vintage 2019 C4, currency USD D4',
     ]);
+    const [first, second] = saysOf(reading, 'Sponsor funds');
+    expect(first).toContain(
+      'managementFee 0.0175 I3, carriedInterest 0.2 J3, preferredReturn 0.08 K3',
+    );
+    expect(second).not.toMatch(/managementFee|carriedInterest|preferredReturn|PeriodEnd|termEnd/);
+    expect(saidLines(sheetOf(reading, 'Sponsor funds'))).toEqual([]);
+  });
+
+  it('reads where a company has its head office', () => {
+    const reading = readSheets(sentWorkbook());
+    expect(saysOf(reading, 'Companies')[0]).toMatch(
+      /headOfficeCity Austin F3, headOfficeCountry US G3$/,
+    );
+    expect(saidLines(sheetOf(reading, 'Companies'))).toEqual([]);
+  });
+
+  it('reads the stage a deal is at', () => {
+    const reading = readSheets(sentWorkbook());
+    expect(saysOf(reading, 'Deals')[0]).toMatch(/stage deal_stage\.diligence L3$/);
+    expect(saidLines(sheetOf(reading, 'Deals'))).toEqual([]);
+  });
+
+  it('reads what a fund holds at a date, the figures of the whole fund', () => {
+    const reading = readSheets(sentWorkbook());
+    expect(saysOf(reading, 'Fund holdings')).toEqual([
+      '3 fund_holding: fund Example Pine Partners V A3, company Example Birch Systems B3, ' +
+        'sponsor Example Pine Partners C3, sector sector.software D3, ' +
+        'geography geography.north_america E3, asOf 2026-06-30 F3, cost 120000000.00 G3, ' +
+        'value 185000000.00 H3, ownership 0.62 I3, currency USD J3',
+      '4 fund_holding: fund Example Pine Partners V A4, company Example Cedar Holdings B4, ' +
+        'sponsor Example Pine Partners C4, sector sector.software D4, asOf 2026-06-30 F4, ' +
+        'cost 300000000.00 G4, value 510000000.00 H4, ownership 0.55 I4, currency USD J4',
+    ]);
+    expect(saidLines(sheetOf(reading, 'Fund holdings'))).toEqual([]);
+  });
+
+  it('reads a base case, each of its years and the plan of a vehicle', () => {
+    const reading = readSheets(sentWorkbook());
+    const of =
+      'investmentNumber CI-014 A3, company Example Cedar Holdings B3, ' +
+      'vehicle Example Co-Invest Fund I C3, caseDate 2021-05-14 D3, ';
+    expect(saysOf(reading, 'Base cases')).toEqual([
+      `3 base_case: ${of}plannedExit 2026-05-31 E3, exitMultiple 12.5 F3, moic 2.4 G3, ` +
+        'irr 0.19 H3, currency USD I3, note IC memo, page 18 J3',
+    ]);
+    const years = saysOf(reading, 'Base case years');
+    expect(years).toHaveLength(4);
+    expect(years[0]).toBe(
+      `3 base_case_year: ${of}periodEnd 2022-12-31 E3, revenueLtm 45000000.00 F3, ` +
+        'ebitdaLtm 9000000.00 G3, netDebt 60000000.00 H3, currency USD I3',
+    );
+    expect(saysOf(reading, 'Commitment plan')).toEqual(
+      ['2026', '2027'].map(
+        (year, i) =>
+          `${i + 3} commitment_plan: vehicle Example Primary Program A${i + 3}, ` +
+          `year ${year} B${i + 3}, planned 50000000.00 C${i + 3}, currency USD D${i + 3}`,
+      ),
+    );
+    for (const name of ['Base cases', 'Base case years', 'Commitment plan'])
+      expect(saidLines(sheetOf(reading, name)), name).toEqual([]);
   });
 
   it('leaves out what it has no place for yet by name, and never takes it for something else', () => {
@@ -198,7 +239,7 @@ describe('the entry workbook', () => {
     ]);
   });
 
-  it('takes no fact for a row from the line over the headings or the name of the file', () => {
+  it('takes no day for a row from the line over the headings or the name of the file, only what its amounts are in', () => {
     const { headings } = sentSheet('Values');
     const line = headings.map((heading) =>
       heading === 'Company' ? 'Example Cedar Holdings' : heading === 'Value' ? '100' : '',
@@ -209,7 +250,7 @@ describe('the entry workbook', () => {
       [],
       'Values 2026-09-30.xlsx',
     );
-    expect(reading.rows[0]?.values).toMatchObject({ value: '100.00', currency: 'USD' });
+    expect(reading.rows[0]?.values).toMatchObject({ value: '100000.00', currency: 'EUR' });
     expect(reading.rows[0]?.values.asOf ?? null).toBeNull();
   });
 
@@ -235,14 +276,18 @@ describe('the entry workbook', () => {
     const sheet = sheetOf(reading, 'Fund holdings');
     expect(sheet).toMatchObject({ use: true, kind: 'fund_holding', rowCount: 2 });
     expect(columnLines(sheet)).toEqual([
-      "A Fund's cost: none",
+      "A Fund's cost: cost",
       'B Company: company',
       'C Sponsor fund: fund',
       'D Sector: sector',
-      "E Fund's value: none",
-      "F Fund's ownership: none",
-      'G As of: none',
+      "E Fund's value: value",
+      "F Fund's ownership: ownership",
+      'G As of: asOf',
       'H Checked by: none',
+    ]);
+    expect(saidLines(sheet)).toEqual([
+      'warning H2: Column H, "Checked by", is not read: a fund holding has no place for it. It holds 2 cells.',
+      'note: The file names no currency, so its amounts are read as USD, the currency of the book.',
     ]);
   });
 

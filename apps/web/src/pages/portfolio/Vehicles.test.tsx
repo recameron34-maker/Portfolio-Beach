@@ -294,6 +294,34 @@ describe('vehicle detail', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
+  it('says when it stops investing and when it ends, beside the terms of the funds it is in', async () => {
+    params.id = VS_ID.vehiclePrimary;
+    const [first] = primaryProgramFixture().fundCommitments;
+    mockApi({
+      [vehiclePath(VS_ID.vehiclePrimary)]: ok(
+        primaryProgramFixture({
+          investmentPeriodEnd: '2025-09-30',
+          termEnd: '2031-03-31',
+          fundCommitments: [
+            {
+              ...first!,
+              terms: { ...first!.terms, managementFee: '0.015', termEnd: '2025-03-31' },
+            },
+          ],
+        }),
+      ),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    const banner = await screen.findByTestId('vehicle-banner');
+    expect(
+      within(banner).getByText('Investment period ends Sep 30, 2025, in 3 months'),
+    ).toBeInTheDocument();
+    expect(within(banner).getByText('Term ends Mar 31, 2031')).toBeInTheDocument();
+    const row = rowWith(screen.getByRole('table', { name: 'Fund commitments' }), 'Kelpwood Fund I');
+    expect(within(row).getByText('1.5% fee')).toBeInTheDocument();
+    expect(within(row).getByText('Term ended Mar 31, 2025')).toBeInTheDocument();
+  });
+
   it('counts closings only where one is on record', async () => {
     params.id = VS_ID.vehiclePrimary;
     mockApi({
@@ -411,6 +439,24 @@ describe('vehicle detail', () => {
     );
   });
 
+  it('says beside the NAV how much of it is still owed on sales', async () => {
+    params.id = VS_ID.vehicleCv;
+    const fixture = vehicleDetailFixture();
+    mockApi({
+      [vehiclePath(VS_ID.vehicleCv)]: ok({
+        ...fixture,
+        metrics: { ...fixture.metrics, nav: '80462720.52' },
+        positions: fixture.positions.map((p) => (p.isActive ? p : { ...p, nav: '1400000.00' })),
+      }),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    const nav = within(await screen.findByTestId('vehicle-tiles')).getByRole('group', {
+      name: 'NAV',
+    });
+    expect(nav).toHaveTextContent('$80.5MIncludes $1.4M still owed on sales');
+    expect(nav).toHaveAttribute('title', 'Locked marks, with cash since');
+  });
+
   it('says which positions leave the figures open, and what the others come to', async () => {
     params.id = VS_ID.vehicleCv;
     mockApi({
@@ -451,7 +497,7 @@ describe('vehicle detail', () => {
     expect(reasonsIn(table, 'Trial Iris Tools')).toEqual({
       NAV: 'No Locked valuation',
       'Gross MOIC': 'No Locked valuation',
-      'Gross IRR': 'Not calculable: a position still held has no Locked valuation',
+      'Gross IRR': 'Not calculable: a position has no Locked valuation',
     });
     const [invested, distributed, nav, moic, irr] = [...table.querySelectorAll('tfoot td')].map(
       (cell) => cell.getAttribute('title'),

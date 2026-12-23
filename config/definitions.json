@@ -170,10 +170,15 @@
     "workbookMaxPartBytes": 16777216
   },
   "book": {
-    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; how large a file may be is documents.maxFileBytes. sameFlowDays is how many days apart two cash flows of one position, type and amount may be and still be asked about, and how far each of the two dates of a notice may have moved: a ledger that comes back with a date put right would otherwise count the money twice.",
+    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; how large a file may be is documents.maxFileBytes. sameFlowDays is how many days apart two cash flows of one position, type and amount may be and still be asked about, and how far each of the two dates of a notice may have moved: a ledger that comes back with a date put right would otherwise count the money twice. askAboutTermsAbove is the share from which each term of a sponsor's fund is asked about, since it is then more often a slip, or two columns changed over, than what the fund charges.",
     "currency": "USD",
     "sameFlowDays": 7,
-    "maxRowsPerFile": 10000
+    "maxRowsPerFile": 10000,
+    "askAboutTermsAbove": {
+      "managementFee": "0.03",
+      "carriedInterest": "0.35",
+      "preferredReturn": "0.15"
+    }
   },
   "documents": {
     "_note": "Document hub (docs/04 M3, decision 0012). expectedDueDaysAfterQuarterEnd is when the report of a company or a borrower is due; fundReportDueDays is when the papers of a fund are, after a quarter and after the last quarter of a year (the statement, the audited accounts and the tax form), later for a fund that holds funds, which its strategy says (decision 0041, D32); lateAfterDays and missingAfterDays count from the due date and give the expected-document status (expected, received, late, missing), derived when read and never stored; usualArrival is how many of a manager's last papers of a kind say when it usually sends, and how many it takes to say so; askAgainAfterDays is how many days a manager that was asked for its late papers has to answer before My work asks for them again; searchPageSize is the hub's page; maxFileBytes is the largest file a person may add; maxPdfBytes and maxPages are the limits the PDF reader works to.",

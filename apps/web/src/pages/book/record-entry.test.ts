@@ -16,6 +16,7 @@ import {
   standingAt,
   startOf,
 } from './record-entry.js';
+import type { Facts, Typed } from './record-entry.js';
 import { nameKey } from './book.js';
 
 const NONE = {};
@@ -96,6 +97,31 @@ describe('a new record in a form', () => {
     });
   });
 
+  it('takes an investment alone, with a day it began or ended and neither a figure nor its date', () => {
+    const sold = {
+      company: 'Trial Cedar Holdings',
+      vehicle: 'Sample Beach Co-Invest I',
+      exitDate: '2024-06-28',
+    };
+    const form = (typed: Typed, fixed: Facts = NONE) =>
+      ({ kind: 'holding', record: null, fixed, typed }) as const;
+    expect(fieldsNeeded('holding', NONE, null, sold)).toEqual(new Set(['company', 'vehicle']));
+    expect(readForm(form(sold))).toEqual({ values: sold, problems: {} });
+    // With one figure it needs the date, and what the page has settled is nothing the form gives.
+    expect(readForm(form({ ...sold, distributions: '22,000,000' })).problems).toEqual({
+      asOf: 'This is needed.',
+      cost: 'Give at least one of Cost, Paid in to date, Value or Commitment.',
+    });
+    expect(readForm(form({}, { investmentNumber: 'INV-0012' })).problems).toHaveProperty('asOf');
+    // A date of figures is there for one, so the form asks for it.
+    expect(readForm(form({ ...sold, asOf: '2026-09-30' })).problems).toEqual({
+      cost: 'Give at least one of Cost, Paid in to date, Value or Commitment.',
+    });
+    expect(groupsAsked('holding', NONE)).toEqual([
+      'Give at least one of Cost, Paid in to date, Value or Commitment. To add its payments and values later, give its investment date or its exit date instead, and leave As of empty.',
+    ]);
+  });
+
   it('counts what the page it opened from has settled, and sends it with the rest', () => {
     const fixed = { investmentNumber: 'INV-0012', vehicle: 'Sample Beach Co-Invest I' };
     expect(fieldsShown('mark', fixed, null).map((field) => field.key)).toEqual([
@@ -137,6 +163,20 @@ describe('a new record in a form', () => {
     expect(values).toEqual({ investmentNumber: 'INV-0012', asOf: '2026-09-30', value: '250' });
   });
 
+  it('asks a new deal at which stage it is, and one on record no more: the pipeline moves it', () => {
+    const keysOf = (record: BookRecord | null): string[] =>
+      fieldsShown('deal', NONE, record).map((field) => field.key);
+    expect(keysOf(null).slice(-2)).toEqual(['stage', 'note']);
+    const deal: BookRecord = {
+      id: '00000000-0000-4000-8000-0000000000d1',
+      title: 'Trial Larch',
+      values: { name: 'Trial Larch', stage: 'deal_stage.passed', note: 'Priced too high' },
+      source: null,
+      updatedAt: null,
+    };
+    expect(keysOf(deal)).toEqual(keysOf(null).slice(0, -2));
+  });
+
   it('asks for a cash flow in one way, a type and an amount, and needs the amount', () => {
     const shown = fieldsShown('cash_flow', NONE, null).map((field) => field.key);
     expect(shown).toContain('flowType');
@@ -152,6 +192,21 @@ describe('a new record in a form', () => {
       amount: 'This is needed.',
       investmentNumber: 'Give at least one of Investment number, Company or Sponsor fund.',
     });
+  });
+
+  it('needs what the page it opens from has to be told, besides what the kind needs', () => {
+    const terms = {
+      kind: 'security',
+      record: null,
+      fixed: { securityClass: 'Series B Preferred', securityType: 'security_type.preferred' },
+      asks: { termsFrom: 'The day the terms changed.' },
+    } as const;
+    const typed = { investmentNumber: 'INV-0012', dividendRate: '9' };
+    expect(readForm({ ...terms, typed }).problems).toEqual({ termsFrom: 'This is needed.' });
+    expect(readForm({ ...terms, typed: { ...typed, termsFrom: '2025-06-30' } }).problems).toEqual(
+      {},
+    );
+    expect(readForm({ ...terms, asks: undefined, typed }).problems).toEqual({});
   });
 
   it('asks a record that is new for the day it began, and one on record for nothing of the kind', () => {
@@ -300,6 +355,31 @@ describe('the figures of a date', () => {
       values: { asOf: '2026-12-31', value: '4900000' },
       problems: {},
     });
+  });
+
+  it('are those of the whole fund where the record is what a fund holds', () => {
+    const held: BookRecord = {
+      ...holding,
+      values: {
+        fund: 'Example Growth Partners III',
+        company: 'Trial Cedar Holdings',
+        asOf: '2026-09-30',
+        cost: '120000000.00',
+        value: '180000000.00',
+        ownership: '0.62',
+        currency: 'USD',
+      },
+    };
+    expect(
+      startOf('fund_holding', standingAt('fund_holding', held, { asOf: '2026-12-31' })),
+    ).toEqual(
+      expect.objectContaining({
+        company: 'Trial Cedar Holdings',
+        cost: '',
+        value: '',
+        ownership: '',
+      }),
+    );
   });
 
   it('come back when the date does, and while no date is given', () => {
@@ -499,6 +579,23 @@ describe('what a form did', () => {
       ),
     ).toBe(
       'Sponsor fund changed: Example Growth Partners III. Target size from $750,000,000 to $800,000,000. Vintage from no value to 2021. Currency stays as it was.',
+    );
+  });
+
+  it('ends a changed text that ends in a period of its own with no second one', () => {
+    const file = row('fund', {
+      effect: 'changed',
+      changes: [
+        {
+          label: 'Fund',
+          field: 'fund',
+          before: 'Sample Quarry Credit Fund II',
+          after: 'Sample Quarry Credit Fund II, L.P.',
+        },
+      ],
+    });
+    expect(enteredWords('fund', file, { fund: 'x' }, true)).toBe(
+      'Sponsor fund changed: Example Growth Partners III. Fund from Sample Quarry Credit Fund II to Sample Quarry Credit Fund II, L.P.',
     );
   });
 

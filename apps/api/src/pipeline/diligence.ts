@@ -170,7 +170,12 @@ export async function taskCommand(
   const patch: Partial<typeof task.$inferInsert> = { status: move.to };
   if (body.command === 'complete') {
     if (body.evidenceDocumentId !== undefined) {
-      await requireVisibleDocument(tx, body.evidenceDocumentId, 'evidenceDocumentId');
+      await requireVisibleDocument(
+        tx,
+        body.evidenceDocumentId,
+        'evidenceDocumentId',
+        opportunityId,
+      );
       patch.evidenceDocumentId = body.evidenceDocumentId;
     }
     patch.waivedReason = null;

@@ -118,6 +118,9 @@ export const NOT_IN_PRIVATE: ReadonlySet<string> = new Set([
   '/admin/health',
 ]);
 
+/** The tab of the classes of shares and notes: for a position that holds a company of its own. */
+export const SECURITIES_TAB = '/securities';
+
 /** Deal workspace tabs (docs/06 section 2). The Overview tab is the one-pager. */
 export const DEAL_TABS = [
   { path: '', label: 'Overview' },
@@ -125,6 +128,7 @@ export const DEAL_TABS = [
   { path: '/sponsor', label: 'Sponsor and contacts' },
   { path: '/diligence', label: 'Diligence' },
   { path: '/closing', label: 'Closing' },
+  { path: SECURITIES_TAB, label: 'Securities' },
   { path: '/valuations', label: 'Valuations' },
   { path: '/capital', label: 'Capital activity' },
   { path: '/documents', label: 'Documents' },

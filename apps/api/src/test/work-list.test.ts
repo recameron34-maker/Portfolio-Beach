@@ -15,6 +15,7 @@ import {
   extractionRunPage,
   intakeFilePage,
   lateDocuments,
+  openNextStepList,
   opportunityDetail,
   opportunityPage,
   reportPackageList,
@@ -174,6 +175,22 @@ describe('My work', () => {
       ],
     ] as const)
       await post(who, '/tasks', task).expect(201);
+    // What a call asked for next: of a colleague, and behind the wall.
+    for (const [record, writer, given] of [
+      [stale, 'deal.two', 'deal.one'],
+      [walled, insider, insider],
+    ] as const)
+      await post(writer, `/investments/${record}/interactions`, {
+        type: 'call',
+        occurredOn: h.dataset.asOf,
+        contactIds: [],
+        note: 'They will send the budget next week.',
+        nextStep: {
+          title: 'Read the budget',
+          ownerId: user(given).id,
+          dueDate: addDays(h.dataset.asOf, 7),
+        },
+      }).expect(201);
     for (const [record, named] of [
       [stale, 'deal.two'],
       [walled, 'head.one'],
@@ -339,6 +356,10 @@ describe('My work', () => {
       ids((await all(who, '/tasks', taskPage))?.filter((task) => task.question !== null) ?? null),
     task: async (who) =>
       ids((await all(who, '/tasks', taskPage))?.filter((task) => task.question === null) ?? null),
+    next_step: async (who) => {
+      const res = await get(who, '/next-steps');
+      return res.status === 403 ? null : ids(openNextStepList.parse(res.body).items);
+    },
     mention: async (who) => {
       const waiting: string[] = [];
       for (const { entity, id } of spokenOf) {
@@ -447,7 +468,7 @@ describe('My work', () => {
       );
       // Diligence, a task, a value a statement gave: they wait for those inside.
       expect([...new Set(theirs.map((line) => line.kind))].toSorted()).toEqual(
-        expect.arrayContaining(['diligence', 'suggestion', 'task']),
+        expect.arrayContaining(['diligence', 'next_step', 'suggestion', 'task']),
       );
       const names = [...new Set(theirs.map((line) => line.about!.name))];
       const outside = PEOPLE.filter(
@@ -563,6 +584,22 @@ describe('My work', () => {
     const before = await count();
     await work('ops.one');
     expect(await count()).toBe(before);
+  });
+
+  it('lets the next step of a note go once it is done, for whom it was given to', async () => {
+    const steps = async (): Promise<WorkPage['lines']> =>
+      (await work('deal.one', 'who=mine&kind=next_step')).lines;
+    const [step] = await steps();
+    expect(step).toMatchObject({
+      mine: 'owner',
+      step: 'finish_step',
+      due: addDays(h.dataset.asOf, 7),
+      facts: { text: 'Read the budget', code: 'call', on: h.dataset.asOf },
+    });
+    // It is no task of its own: the note keeps it.
+    await post('deal.one', `/tasks/${step!.id}/commands`, { command: 'done' }).expect(404);
+    await post('deal.one', `/next-steps/${step!.id}/commands`, { command: 'complete' }).expect(200);
+    expect(await steps()).toEqual([]);
   });
 
   it('lets a task go once it is done', async () => {

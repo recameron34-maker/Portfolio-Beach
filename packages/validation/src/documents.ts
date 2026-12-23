@@ -16,6 +16,31 @@ import type { InvestmentDirectoryEntry, MatchGuardPair } from './linking.js';
 export { EXPECTED_DOC_TYPES };
 
 /**
+ * The types that speak of a period, a quarter or a year, so that whoever keeps one is asked which
+ * (decision 0041, D24): every paper a quarter waits for, and two more. A notice is for a payment on
+ * a day and a memo for a decision: they have none.
+ */
+const PERIOD_DOC_TYPES: ReadonlySet<string> = new Set([
+  ...Object.values(EXPECTED_DOC_TYPES),
+  'doc_type.quarterly_letter',
+  'doc_type.valuation_support',
+]);
+
+export const hasPeriod = (docType: string | null): boolean =>
+  docType !== null && PERIOD_DOC_TYPES.has(docType);
+
+/** The types whose figures the book reads when the file is added to it (decision 0041, D10). */
+const FIGURE_DOC_TYPES: ReadonlySet<string> = new Set([
+  EXPECTED_DOC_TYPES.quarterlyFinancials,
+  EXPECTED_DOC_TYPES.capitalAccountStatement,
+  'doc_type.capital_call',
+  'doc_type.distribution_notice',
+]);
+
+export const givesFigures = (docType: string | null): boolean =>
+  docType !== null && FIGURE_DOC_TYPES.has(docType);
+
+/**
  * Why a capital account statement that names a position is held for a person instead of being
  * classified by the model. The words are kept on the document as its evidence and say why only:
  * never a company, a number or a name, so the evidence reveals no position the reader may not

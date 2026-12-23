@@ -2,17 +2,18 @@ import { addDays, addMonths, containingQuarterEnd, nextQuarterEnd } from '@pb/ca
 import { isSettled } from './controls-capital.js';
 import { reportDaysFor } from './controls-expected.js';
 import type { ReportDays } from './controls-expected.js';
-import { closingMachine, dealStageMachine, taskMachine } from './machines.js';
+import { closingMachine, dealStageMachine, nextStepMachine, taskMachine } from './machines.js';
 import type {
   CapitalNoticeState,
   ClosingState,
   DealStage,
+  NextStepState,
   TaskState,
 } from './machines.js';
 
 /*
- * The calendar of what is due (docs/18 section 26, decision 0041 D32): the days the record names,
- * on one calendar, worked out when it is read. A day is what the record says it is: one that falls
+ * The team schedule (docs/18 section 26, decision 0041 D32): the days the record names and what the
+ * team wrote down, worked out when it is read. A day is what the record says it is: one that falls
  * on a weekend stays there, and a date nobody gave has no entry. An entry with nothing left to do
  * stays on its day and says so.
  *
@@ -30,6 +31,8 @@ export const CALENDAR_KINDS = [
   'commitment',
   'term',
   'task',
+  /** What the team wrote on the schedule itself: a meeting, a trip, days away. */
+  'team',
 ] as const;
 export type CalendarKind = (typeof CALENDAR_KINDS)[number];
 
@@ -50,6 +53,12 @@ export const CALENDAR_DAYS = [
   'task_due',
   'question_due',
   'diligence_due',
+  'step_due',
+  'meeting',
+  'annual_meeting',
+  'travel',
+  'away',
+  'other',
 ] as const;
 export type CalendarDay = (typeof CALENDAR_DAYS)[number];
 
@@ -64,6 +73,15 @@ export interface CalendarEntry<A extends CalendarAbout> {
   kind: CalendarKind;
   what: CalendarDay;
   on: string;
+  /** The last day of something longer than one day. */
+  until: string | null;
+  /** From when and until when (HH:MM), where somebody said. */
+  startsAt: string | null;
+  endsAt: string | null;
+  place: string | null;
+  /** Whom it is for, by id. None: the whole team, or nobody was named. */
+  people: string[];
+  wholeTeam: boolean;
   /** The record the day is of; null for the days of a quarter. */
   id: string | null;
   about: A | null;
@@ -130,12 +148,19 @@ function entryOf<A extends CalendarAbout>(
   on: string,
   record: { id: string; about: A | null },
   { done, ...facts }: Partial<CalendarEntry<A>['facts']> & { done: boolean },
+  person: { id: string } | null = null,
 ): CalendarEntry<A> {
   return {
     key: `${what}:${record.id}`,
     kind,
     what,
     on,
+    until: null,
+    startsAt: null,
+    endsAt: null,
+    place: null,
+    people: person === null ? [] : [person.id],
+    wholeTeam: false,
     id: record.id,
     about: record.about,
     facts: { ...NO_FACTS, ...facts },
@@ -316,21 +341,47 @@ export const taskDay = <A extends CalendarAbout>(task: {
   about: A | null;
   title: string;
   state: TaskState;
+  owner: { id: string } | null;
   dueDate: string | null;
   question: object | null;
 }): CalendarEntry<A> | null =>
   task.dueDate === null
     ? null
-    : entryOf('task', task.question === null ? 'task_due' : 'question_due', task.dueDate, task, {
-        text: task.title,
-        done: task.state !== taskMachine.initial,
-      });
+    : entryOf(
+        'task',
+        task.question === null ? 'task_due' : 'question_due',
+        task.dueDate,
+        task,
+        { text: task.title, done: task.state !== taskMachine.initial },
+        task.owner,
+      );
+
+/** The next step of a note on the day it is due. One that was dropped asks for nothing more. */
+export const stepDay = <A extends CalendarAbout>(step: {
+  id: string;
+  about: A | null;
+  title: string;
+  state: NextStepState;
+  owner: { id: string } | null;
+  dueDate: string | null;
+}): CalendarEntry<A> | null =>
+  step.dueDate === null || step.state === 'cancelled'
+    ? null
+    : entryOf(
+        'task',
+        'step_due',
+        step.dueDate,
+        step,
+        { text: step.title, done: step.state !== nextStepMachine.initial },
+        step.owner,
+      );
 
 /** A diligence task on the day it is due. A deal that was passed asks for nothing more. */
 export const diligenceDay = <A extends CalendarAbout>(task: {
   id: string;
   about: A | null;
   title: string;
+  owner: { id: string } | null;
   dueDate: string | null;
   dealStage: string;
   /** Neither done nor waived. */
@@ -338,23 +389,30 @@ export const diligenceDay = <A extends CalendarAbout>(task: {
 }): CalendarEntry<A> | null =>
   task.dueDate === null || task.dealStage === 'Passed'
     ? null
-    : entryOf('task', 'diligence_due', task.dueDate, task, {
-        text: task.title,
-        done: !task.open,
-      });
+    : entryOf(
+        'task',
+        'diligence_due',
+        task.dueDate,
+        task,
+        { text: task.title, done: !task.open },
+        task.owner,
+      );
 
 /* ---- The list ---- */
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The entries of the months by day, and within a day by kind, by record and by what they say. */
+/**
+ * The entries that have a day in the months, by their first day, and within a day by kind, by the
+ * hour they start, by record and by what they say.
+ */
 export function calendarList<A extends CalendarAbout>(
   entries: readonly (CalendarEntry<A> | null)[],
   { from, to }: CalendarWindow,
 ): CalendarEntry<A>[] {
   const keys = new Set<string>();
   const list = entries.flatMap((entry) => {
-    if (entry === null || entry.on < from || entry.on > to) return [];
+    if (entry === null || entry.on > to || (entry.until ?? entry.on) < from) return [];
     if (keys.has(entry.key)) throw new Error(`The calendar holds ${entry.key} twice`);
     keys.add(entry.key);
     return [entry];
@@ -363,6 +421,7 @@ export function calendarList<A extends CalendarAbout>(
     (a, b) =>
       byText(a.on, b.on) ||
       CALENDAR_KINDS.indexOf(a.kind) - CALENDAR_KINDS.indexOf(b.kind) ||
+      byText(a.startsAt ?? '', b.startsAt ?? '') ||
       byText(a.about?.name ?? '', b.about?.name ?? '') ||
       byText(a.facts.text ?? '', b.facts.text ?? '') ||
       byText(a.key, b.key),

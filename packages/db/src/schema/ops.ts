@@ -29,7 +29,7 @@ export const featureFlag = ops.table('feature_flag', {
 });
 
 /**
- * A task (migrations 0003 and 0070): about one record, or about none ('none', no id). It is read
+ * A task (migrations 0003, 0064 and 0096): about one record, or about none ('none', no id). It is read
  * where its record is.
  */
 export const task = ops.table('task', {
@@ -51,7 +51,7 @@ export const task = ops.table('task', {
   ...standardColumns,
 });
 
-/** What a person said about a record (migration 0070). Never changed and never deleted. */
+/** What a person said about a record (migration 0096). Never changed and never deleted. */
 export const comment = ops.table('comment', {
   id: uuid('id').primaryKey().defaultRandom(),
   entity: text('entity').notNull(),

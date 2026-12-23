@@ -72,6 +72,12 @@ export const DATA_SCENARIOS = [
   'underwriting_past_exit',
   'underwriting_gap',
   'underwriting_net_cash',
+  // The classes of shares (docs/14 section 15; SECURITIES_SCENARIOS in securities.ts lists the
+  // same tags). Each names the investment whose company has them.
+  'securities_note_and_warrant',
+  'securities_convertible_preferred',
+  'securities_three_classes',
+  'securities_common_only',
 ] as const;
 export type DataScenario = (typeof DATA_SCENARIOS)[number];
 

@@ -34,6 +34,7 @@ const KINDS: Readonly<Record<WorkKind, readonly [one: string, many: string]>> = 
   exception: ['Data exception', 'Data exceptions'],
   question: ['Client question', 'Client questions'],
   task: ['Task', 'Tasks'],
+  next_step: ['Next step', 'Next steps'],
   mention: ['Comment for you', 'Comments for you'],
 };
 export const kindWord = (kind: WorkKind): string => KINDS[kind][0];
@@ -78,6 +79,7 @@ const STEPS: Readonly<Record<WorkStep, string>> = {
   settle_exception: 'Settle',
   finish_task: 'Mark as done',
   answer_client: 'Answer',
+  finish_step: 'Mark as done',
   open_comment: 'Read',
   wait: 'Open',
 };
@@ -128,6 +130,7 @@ export function titleOf({ kind, step, facts }: Pick<WorkLine, 'kind' | 'step' | 
     case 'diligence':
     case 'question':
     case 'task':
+    case 'next_step':
     case 'mention':
       return words;
   }
@@ -139,6 +142,13 @@ const PAYMENT_NOTES = {
   other_amount: OTHER_AMOUNT,
   none: 'No payment on record',
 } as const satisfies Record<NonNullable<WorkLine['facts']['payment']>, string>;
+
+/** What a next step came out of, by what kind of note it was. */
+const NOTES: Readonly<Record<string, string>> = {
+  call: 'the call',
+  meeting: 'the meeting',
+  note: 'the note',
+};
 
 /** The small print of a line; null where its title says it all. */
 export function noteOf({
@@ -170,6 +180,8 @@ export function noteOf({
       return text;
     case 'question':
       return by === null ? null : `Asked by ${by} on ${formatDate(on)}`;
+    case 'next_step':
+      return `From ${NOTES[code ?? ''] ?? 'a note'} of ${formatDate(on)}`;
     case 'mention':
       return `${by ?? ''} on ${formatDate(on)}`;
     case 'value_to_propose':
@@ -215,6 +227,9 @@ export interface Place {
   /** The part of the page to come out at. */
   hash?: string;
 }
+
+/** The part of a record's page its notes are on, where that is not the first. */
+export const NOTES_ON: Partial<Record<string, string>> = { 'core.investment': '/activity' };
 
 /** Where a line's step is taken; null for a task about nothing in particular, which is done here. */
 export function placeOf({
@@ -264,6 +279,10 @@ export function placeOf({
             to: record,
             hash: about.entity === 'deal.diligence_task' ? commentsOn(about) : COMMENTS,
           };
+    case 'next_step':
+      return about === null || record === null
+        ? null
+        : { to: `${record}${NOTES_ON[about.entity] ?? ''}` };
     case 'diligence':
     case 'question':
     case 'task':

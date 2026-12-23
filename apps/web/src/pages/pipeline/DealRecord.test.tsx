@@ -28,7 +28,7 @@ let others: Record<string, unknown>;
 
 /** The page of a deal that is on record in the book beside it. */
 const open = async (stage: DealStage): Promise<void> => {
-  const [record] = api.records('deal');
+  const record = api.records('deal').find(({ title }) => title.includes(NAME));
   const detail = opportunityDetailFixture({ id: record?.id ?? '', name: NAME, stage });
   params.id = detail.id;
   others[PIPE_PATHS.opportunity(detail.id)] = detail;

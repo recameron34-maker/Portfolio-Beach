@@ -1,5 +1,5 @@
 import type { Check, Machine, Transition, TransitionContext } from './machine.js';
-import { all, flag, notAmong, notSameAs, requireReason } from './machine.js';
+import { all, flag, isAmong, notAmong, notSameAs, requireReason } from './machine.js';
 import { disclosureClashRefusal } from './controls-disclosure.js';
 import {
   joinWords,
@@ -405,6 +405,17 @@ export type DealStage =
   | 'Passed';
 export type DealCommand = 'advance' | 'pass' | 'reopen';
 
+/** The stages a deal may enter the pipeline at, in pipeline order: none that rests on a decision made here. */
+export const DEAL_ENTRY_STAGES = [
+  'Sourced',
+  'Screening',
+  'Prescreen',
+  'Diligence',
+  'IC',
+  'Passed',
+] as const satisfies readonly DealStage[];
+export type DealEntryStage = (typeof DEAL_ENTRY_STAGES)[number];
+
 const requirePassReason = (ctx: TransitionContext): string | null =>
   typeof ctx.record.passReasonCode === 'string' && ctx.record.passReasonCode.length > 0
     ? null
@@ -436,6 +447,7 @@ export const dealStageMachine: Machine<DealStage, DealCommand> = {
   ],
   commands: ['advance', 'pass', 'reopen'],
   initial: 'Sourced',
+  entries: DEAL_ENTRY_STAGES,
   terminal: ['Closed'],
   transitions: [
     { from: 'Sourced', to: 'Screening', command: 'advance', roles: ['deal_team'] },
@@ -569,7 +581,7 @@ const noOverrideSinceGeneration =
  * Every position or no package (decision 0031 S11). A generation builds the content from what
  * its preparer reads, so a preparer outside a deal wall would leave the walled positions of the
  * client out of the package and nobody would know. The record says whether the preparer reads
- * every position the client holds on the period end (readsEveryPosition, which
+ * every position of the client entered by the period end, sold since or not (readsEveryPosition, which
  * packageCommandRecord in controls-package.ts works out from the preparer's own read and the
  * count on record, which the API knows only when pb.client_position_counts answers that the two
  * are equal); a record that does not say so is refused, so the control never passes by default.
@@ -1469,11 +1481,18 @@ export type TaskCommand = 'change' | 'done' | 'reopen';
 
 /** Who gives, takes and finishes a task. A viewer, the auditor and a platform admin read. */
 export const TASK_ROLES = ['deal_team', 'operations', 'approver', 'investor_relations'] as const;
+/** The roles that only read. A task is given to a colleague, whatever they may do with the book. */
+const TASK_READERS = ['viewer', 'auditor', 'platform_admin'];
+const itsPerson = isAmong(
+  'people',
+  'only the person the task is given to, or somebody who works on the book, can do this',
+);
 
 /**
  * ops.task (decision 0041 D32): something a person has to do, about a record or about none. Whoever
  * works on the book and reads the record may change it, finish it and open it again, since a small
- * team covers for each other; who did what is in the audit trail. What it is about never changes.
+ * team covers for each other; who did what is in the audit trail. Whoever it is given to says when
+ * it is done, whatever their role. What it is about never changes.
  */
 export const taskMachine: Machine<TaskState, TaskCommand> = {
   name: 'task',
@@ -1490,12 +1509,62 @@ export const taskMachine: Machine<TaskState, TaskCommand> = {
       roles: TASK_ROLES,
       note: 'A note says what came of it; for a question of a client, what was answered.',
     },
+    { from: 'open', to: 'done', command: 'done', roles: TASK_READERS, precondition: itsPerson },
     {
       from: 'done',
       to: 'open',
       command: 'reopen',
       roles: TASK_ROLES,
       note: 'What was written when it was done stays until it is done again.',
+    },
+    { from: 'done', to: 'open', command: 'reopen', roles: TASK_READERS, precondition: itsPerson },
+  ],
+};
+
+// ---- 27. Next step of a note (docs/18 section 27, decision 0041 D24) -------------------------
+export type NextStepState = 'open' | 'done' | 'cancelled';
+export type NextStepCommand = 'complete' | 'cancel' | 'reopen';
+
+/**
+ * ops.task.state, for the task a note asks for. It is the business of two people: whoever it is
+ * given to, and whoever wrote the note. Either says that it is done or no longer needed, and
+ * takes it up again: a wrong press is put right, so no state is the end. Taking the note back
+ * drops a step that is still open.
+ */
+const oneOfTheTwo = isAmong(
+  'people',
+  'only the person the step is given to, or who wrote the note, can change it',
+);
+const NOTE_WRITERS = ['deal_team', 'approver', 'operations'];
+
+export const nextStepMachine: Machine<NextStepState, NextStepCommand> = {
+  name: 'next_step',
+  states: ['open', 'done', 'cancelled'],
+  commands: ['complete', 'cancel', 'reopen'],
+  initial: 'open',
+  terminal: [],
+  transitions: [
+    {
+      from: 'open',
+      to: 'done',
+      command: 'complete',
+      roles: NOTE_WRITERS,
+      precondition: oneOfTheTwo,
+    },
+    {
+      from: 'open',
+      to: 'cancelled',
+      command: 'cancel',
+      roles: NOTE_WRITERS,
+      precondition: oneOfTheTwo,
+    },
+    { from: 'done', to: 'open', command: 'reopen', roles: NOTE_WRITERS, precondition: oneOfTheTwo },
+    {
+      from: 'cancelled',
+      to: 'open',
+      command: 'reopen',
+      roles: NOTE_WRITERS,
+      precondition: oneOfTheTwo,
     },
   ],
 };
@@ -1520,4 +1589,5 @@ export const MACHINES = {
   approvedStatistic: approvedStatisticMachine,
   weeklyIssue: weeklyIssueMachine,
   task: taskMachine,
+  nextStep: nextStepMachine,
 } as const;

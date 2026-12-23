@@ -27,7 +27,12 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
-import { COMMITMENT_RETURNS, CommitmentFigures, CommitmentHeads } from './commitment-figures.js';
+import {
+  COMMITMENT_RETURNS,
+  CommitmentFigures,
+  CommitmentHeads,
+  FundTermsLines,
+} from './commitment-figures.js';
 import { distinctNames, unfundedCaveats, unfundedChart } from './notices.js';
 import './capital.css';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -132,6 +137,7 @@ function CommitmentsTable({
                     <span key={i}>{part}</span>
                   ))}
                 </span>
+                <FundTermsLines terms={r.terms} asOf={list.asOf} />
               </td>
               <td className="pb-cap-vehicle">
                 {/* The API names a client only for a separate account the reader may see; a

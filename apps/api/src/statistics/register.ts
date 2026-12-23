@@ -85,9 +85,7 @@ export async function countStatistic(
     ),
   );
   const undated = new Set(
-    later.filter(
-      (p) => !isEntryDateKnown({ ...p, ...recordOf(p.id), isActive: p.exitDate === null }, today),
-    ),
+    later.filter((p) => !isEntryDateKnown({ ...p, ...recordOf(p.id) }, today)),
   );
   return {
     count: entry.valueAt(positions, asOf),

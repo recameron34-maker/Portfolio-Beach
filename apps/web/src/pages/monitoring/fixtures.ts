@@ -1,5 +1,6 @@
-import type { MonitoringBoard, MonitoringBoardRow } from '@pb/contracts';
+import type { MonitoringBoard, MonitoringBoardRow, UnderwritingWaitingCase } from '@pb/contracts';
 import { AS_OF, ID } from '../../test/fixtures.js';
+import { draftFixture } from '../deal/underwriting.fixtures.js';
 
 /* Contract-shaped synthetic fixtures for the monitoring board tests (docs/12 section 4: synthetic data only). */
 
@@ -119,3 +120,20 @@ export const BOARD_CSV =
   'investmentNumber,companyName,vehicleName,sponsorFundName,dealType,periodEnd,documentStatus,dueDate,ageDays,runState,flagsCount,approval,approvedAt,investmentId,expectedDocumentId,documentId,runId\n' +
   `INV-0001,Meridian Data Partners,Beach Co-Invest Fund I,Kelpwood Fund IV,deal_type.co_invest_equity,${AS_OF},received,${DUE_DATE},-30,Succeeded,2,pending,,${ID.inv1},${BOARD_ID.expMeridian},${BOARD_ID.docMeridian},${BOARD_ID.runMeridian}\n` +
   `INV-0002,"Summit Care, Holdings",Beach Co-Invest Fund II,Harborlight Partners III,deal_type.co_invest_equity,${AS_OF},expected,${DUE_DATE},-45,,0,none,,${ID.inv2},${BOARD_ID.expSummit},,\n`;
+
+/** A Draft that the reader may confirm; override what a case needs. */
+export function waitingFixture({
+  case: draft,
+  ...overrides
+}: Partial<Omit<UnderwritingWaitingCase, 'case'>> & {
+  case?: Partial<UnderwritingWaitingCase['case']>;
+} = {}): UnderwritingWaitingCase {
+  return {
+    investmentNumber: 'INV-0001',
+    companyName: 'Meridian Data Partners',
+    vehicleName: 'Beach Co-Invest Fund I',
+    held: null,
+    ...overrides,
+    case: draftFixture(draft),
+  };
+}

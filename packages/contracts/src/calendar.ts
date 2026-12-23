@@ -3,9 +3,10 @@ import { decimalString, isoDate, uuid } from './schemas.js';
 import { recordRef } from './tasks.js';
 
 /*
- * The calendar of what is due (decision 0041 D32, docs/18 section 26): the days the record names,
- * for the months asked for. The words are the page's; the codes are the rule's
- * (controls-calendar.ts of @pb/workflows, which the API and the preview both run).
+ * The team schedule (decision 0041 D32, docs/18 section 26): the days the record names, the tasks
+ * of each person and what the team wrote down itself, for the months asked for. The words are the
+ * page's; the codes are the rule's (controls-calendar.ts of @pb/workflows, which the API and the
+ * preview both run).
  */
 
 export const calendarKind = z.enum([
@@ -17,6 +18,8 @@ export const calendarKind = z.enum([
   'commitment',
   'term',
   'task',
+  /** What the team wrote on the schedule itself: a meeting, a trip, days away. */
+  'team',
 ]);
 export type CalendarKind = z.infer<typeof calendarKind>;
 
@@ -37,10 +40,18 @@ export const calendarDay = z.enum([
   'task_due',
   'question_due',
   'diligence_due',
+  'step_due',
+  'meeting',
+  'annual_meeting',
+  'travel',
+  'away',
+  'other',
 ]);
 export type CalendarDay = z.infer<typeof calendarDay>;
 
 const count = z.number().int().nonnegative();
+/** An hour of the day where the thing happens, on the clock of 24 hours. */
+const hour = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'must be an hour as HH:MM');
 
 export const calendarEntry = z
   .object({
@@ -49,6 +60,15 @@ export const calendarEntry = z
     kind: calendarKind,
     what: calendarDay,
     on: isoDate,
+    /** The last day of something longer than one day; null for what is on one day. */
+    until: isoDate.nullable(),
+    /** From when and until when, where somebody said; null for a day to know of. */
+    startsAt: hour.nullable(),
+    endsAt: hour.nullable(),
+    place: z.string().nullable(),
+    /** Whom it is for. None: the whole team, or nobody was named. */
+    people: z.array(uuid),
+    wholeTeam: z.boolean(),
     /** The record the day is of; null for the days of a quarter. */
     id: uuid.nullable(),
     about: recordRef.nullable(),

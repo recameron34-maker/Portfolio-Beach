@@ -52,6 +52,8 @@ export interface ActionLog {
   /** Every result this page session, newest first. */
   entries: ActionEntry[];
   record: (tone: ActionEntry['tone'], text: string) => void;
+  /** Adds a result that a part of the page has said itself: to the list alone. */
+  list: (tone: ActionEntry['tone'], text: string) => void;
 }
 
 /** Empties the log of each page on screen. */
@@ -63,7 +65,7 @@ export function clearActionLogs(): void {
 
 /** Results of the actions taken on a page, kept in memory only: they clear when the page reloads. */
 export function useActionLog(): ActionLog {
-  const [entries, setEntries] = useState<ActionEntry[]>([]);
+  const [entries, setEntries] = useState<(ActionEntry & { isSaid: boolean })[]>([]);
   const next = useRef(1);
   useEffect(() => {
     const clear = (): void => setEntries([]);
@@ -72,10 +74,12 @@ export function useActionLog(): ActionLog {
       onScreen.delete(clear);
     };
   }, []);
-  const record = useCallback((tone: ActionEntry['tone'], text: string) => {
+  const add = useCallback((tone: ActionEntry['tone'], text: string, isSaid: boolean) => {
     const id = next.current;
     next.current += 1;
-    setEntries((prev) => [{ id, tone, text }, ...prev]);
+    setEntries((prev) => [{ id, tone, text, isSaid }, ...prev]);
   }, []);
-  return { latest: entries[0] ?? null, entries, record };
+  const record = useCallback<ActionLog['record']>((tone, text) => add(tone, text, false), [add]);
+  const list = useCallback<ActionLog['list']>((tone, text) => add(tone, text, true), [add]);
+  return { latest: entries.find(({ isSaid }) => !isSaid) ?? null, entries, record, list };
 }

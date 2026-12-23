@@ -329,8 +329,8 @@ describe('valuation board (M10)', () => {
       // end; one of them is the walled deal.
       const costMarks = h.dataset.valuations.filter((v) => v.method === 'valuation_method.cost');
       expect(costMarks.length).toBe(4);
-      expect(seeded(false).length).toBe(137);
-      expect(seeded(true).length).toBe(146);
+      expect(seeded(false).length).toBe(132);
+      expect(seeded(true).length).toBe(141);
     });
 
     it('breaks every tie in the cursor key: small pages reproduce the single-page order', async () => {
@@ -445,13 +445,14 @@ describe('valuation workflow (M10, docs/18 section 1)', () => {
     )!.id;
   /**
    * Active, visible investments outside every scenario, each with a Locked mark at the period.
-   * The base case scenarios (`underwriting_*`) are no reason to leave a position out: they add a
-   * sponsor's plan beside it and change none of its marks, flows or quarters.
+   * The scenarios of base cases (`underwriting_*`) and of classes of shares (`securities_*`) are
+   * no reason to leave a position out: they add a sponsor's plan or the company's classes beside
+   * it and change none of its marks, flows or quarters.
    */
   const plain = (periodEnd = PERIOD): string[] => {
     const tagged = new Set(
       Object.entries(h.dataset.scenarios).flatMap(([tag, ids]) =>
-        tag.startsWith('underwriting_') ? [] : ids,
+        /^(underwriting|securities)_/.test(tag) ? [] : ids,
       ),
     );
     return h.dataset.investments
@@ -746,7 +747,7 @@ describe('valuation workflow (M10, docs/18 section 1)', () => {
   });
 
   describe('create (the "(new) to Draft" row)', () => {
-    it('needs the operations role, a visible active investment, a quarter and a positive value', async () => {
+    it('needs the operations role, a visible investment held by then, a quarter and a positive value', async () => {
       const target = slot(0).investmentId;
       const body = { investmentId: target, periodEnd: PERIOD, method: METHOD, fairValue: '10.00' };
       for (const who of ['viewer', 'deal.one', 'head.one', 'audit.one'])
@@ -758,8 +759,6 @@ describe('valuation workflow (M10, docs/18 section 1)', () => {
       // Walled: 404 for operations outside the wall, so the position is not revealed.
       await create('ops.one', { ...body, investmentId: idOf('walled_deal') }, 404);
       await create('ops.one', { ...body, investmentId: NIL }, 404);
-      const exited = h.dataset.investments.find((i) => !i.isActive)!;
-      await create('ops.one', { ...body, investmentId: exited.id }, 404);
       // Not a quarter end and not within the tolerance of one.
       const offQuarter = problemDetails.parse(
         await create('ops.one', { ...body, periodEnd: '2025-05-15' }, 422),
@@ -787,6 +786,37 @@ describe('valuation workflow (M10, docs/18 section 1)', () => {
         expect(bad.errors?.map((e) => e.path)).toEqual(['method']);
       }
       await create('ops.one', { ...body, extra: 1 }, 400);
+    });
+
+    it('takes what is still owed for a sold position, and zero from the day it was sold on', async () => {
+      const sold = h.dataset.investments.find((i) => i.exitDate === '2023-12-28')!;
+      const body = { investmentId: sold.id, periodEnd: PERIOD, method: METHOD };
+      const draft = valuationRow.parse(
+        await create('ops.one', { ...body, fairValue: '1400000.00' }),
+      );
+      expect([draft.state, draft.fairValue, draft.version]).toEqual(['Draft', '1400000.00', 1]);
+      // Nothing is owed after all: the Draft is corrected to zero and goes the whole way.
+      const zero = valuationRow.parse((await edit('ops.one', draft.id, { fairValue: '0' })).body);
+      expect(zero.fairValue).toBe('0.00');
+      await row('ops.one', draft.id, { command: 'prepare' });
+      await row('deal.one', draft.id, { command: 'dealTeamApprove' });
+      const locked = await row('head.one', draft.id, { command: 'lock' });
+      expect([locked.state, locked.fairValue]).toEqual(['Locked', '0.00']);
+
+      // A quarter it was still held in takes a late mark, and that one is above zero.
+      const first = h.dataset.valuations
+        .filter((v) => v.investmentId === sold.id)
+        .map((v) => v.periodEnd)
+        .sort()[0]!;
+      const held = { ...body, periodEnd: latestQuarterEndOnOrBefore(addDays(first, -1)) };
+      const refused = problemDetails.parse(
+        await create('ops.one', { ...held, fairValue: '0' }, 400),
+      );
+      expect(refused.errors).toEqual([{ path: 'fairValue', message: 'Must be above zero' }]);
+      const late = valuationRow.parse(await create('ops.one', { ...held, fairValue: '1.00' }));
+      expect(late.state).toBe('Draft');
+      await edit('ops.one', late.id, { fairValue: '0.00' }, 400);
+      expect((await detail('ops.one', late.id)).fairValue).toBe('1.00');
     });
   });
 

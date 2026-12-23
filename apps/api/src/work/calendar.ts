@@ -21,12 +21,14 @@ import {
   quarterDays,
   quarterlyStanding,
   readersDay,
+  stepDay,
   taskDay,
   termDays,
 } from '@pb/workflows';
 import type { CalendarEntry, CalendarWindow, OpenOf } from '@pb/workflows';
 import { DUE_ORDER, buildNoticeRows } from '../capital/notices.js';
 import { closingStateOf } from '../closing/summary.js';
+import { zoneOf } from '../common/dates.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { loadExpected, loadFollowed } from '../documents/expected.js';
@@ -35,14 +37,14 @@ import { statedEntryDate } from '../portfolio/metrics.js';
 import { loadRecordRefs, outsideNames, recordKeyText } from './records.js';
 import { workDaysOf } from './settings.js';
 import type { WorkDays, WorkSettings } from './settings.js';
-import { aboutNotice, key } from './sources.js';
+import { aboutNotice, key, loadSteps, personOf } from './sources.js';
 import { loadTasks } from './tasks.service.js';
 
 /*
- * The calendar of what is due (decision 0041 D32, docs/18 section 26): the days the record names in
- * the months asked for, worked out when it is read and stored nowhere. What a day says is the
- * rule's (controls-calendar.ts of @pb/workflows); which records there are is the caller's own to
- * read, by role and by row-level security, so a record behind a wall has no day here at all.
+ * The team schedule (decision 0041 D32, docs/18 section 26): the days the record names in the
+ * months asked for, worked out when it is read and stored nowhere. What a day says is the rule's
+ * (controls-calendar.ts of @pb/workflows); which records there are is the caller's own to read, by
+ * role and by row-level security, so a record behind a wall has no day here at all.
  */
 
 type Entry = CalendarEntry<RecordRef>;
@@ -50,6 +52,8 @@ type Entry = CalendarEntry<RecordRef>;
 interface CalendarRead {
   window: CalendarWindow;
   today: string;
+  /** The zone its days are counted in. */
+  zone: string;
   days: WorkDays;
   definitions: unknown;
   /** Whether the reader's role opens the reports to clients. */
@@ -64,14 +68,9 @@ interface Source {
 const within = (column: AnyPgColumn, { window: { from, to } }: CalendarRead): SQL | undefined =>
   and(gte(column, from), lte(column, to));
 
-/**
- * A date column that a later migration adds to a table (0057 the terms of a vehicle and of a fund,
- * 0071 the dates of a deal), read by its name: null in a book that has not taken it yet.
- */
-const dayNamed = (
-  table: 'opportunity' | 'vehicle' | 'sponsor_fund',
-  column: string,
-): SQL<string | null> => sql<string | null>`to_jsonb(${sql.identifier(table)}) ->> ${column}`;
+/** The dates of a deal are a part of their own: read by name, and null until the deal has them. */
+const dayOfDeal = (column: string): SQL<string | null> =>
+  sql<string | null>`to_jsonb(${sql.identifier('opportunity')}) ->> ${column}`;
 
 async function notices(tx: Tx, at: CalendarRead): Promise<Entry[]> {
   const rows = await buildNoticeRows(tx, at.today, within(schema.capitalNotice.dueDate, at), {
@@ -89,10 +88,13 @@ async function deals(tx: Tx): Promise<Entry[]> {
     .select({
       id: opportunity.id,
       stage: opportunity.stage,
-      answerBy: dayNamed('opportunity', 'answer_by'),
-      expectedClose: dayNamed('opportunity', 'expected_close'),
+      answerBy: dayOfDeal('answer_by'),
+      expectedClose: dayOfDeal('expected_close'),
       hasClosing: sql<boolean>`${exists(
-        tx.select({ id: closing.id }).from(closing).where(eq(closing.opportunityId, opportunity.id)),
+        tx
+          .select({ id: closing.id })
+          .from(closing)
+          .where(eq(closing.opportunityId, opportunity.id)),
       )}`,
     })
     .from(opportunity)
@@ -134,10 +136,10 @@ const { valuation, reportingPackage: pack, lpCommitment, client } = schema;
 /** The quarters of the months that the book follows: the last one ended when it was begun, and on. */
 async function followedQuarters(
   tx: Tx,
-  { window, today, days }: CalendarRead,
+  { window, today, zone, days }: CalendarRead,
 ): Promise<{ all: string[]; followed: string[]; opened: string[] }> {
   const all = calendarQuarters(window, days.longest);
-  const { quarters, from } = await loadFollowed(tx, { asOf: today, today });
+  const { quarters, from } = await loadFollowed(tx, { asOf: today, today, zone });
   const followed = all.filter((quarter) => from !== null && quarter >= from);
   return {
     all,
@@ -149,7 +151,11 @@ async function followedQuarters(
 /** The papers of the quarters followed, and of an older one somebody opened by hand. */
 async function papers(tx: Tx, at: CalendarRead): Promise<Entry[]> {
   const { opened } = await followedQuarters(tx, at);
-  const lines = await loadExpected(tx, at.definitions, { asOf: at.today, quarters: opened });
+  const lines = await loadExpected(tx, at.definitions, {
+    asOf: at.today,
+    quarters: opened,
+    zone: at.zone,
+  });
   return paperDays(lines.map(({ row }) => row));
 }
 
@@ -287,20 +293,21 @@ async function commitments(tx: Tx, at: CalendarRead): Promise<Entry[]> {
         within(commitment.commitmentDate, at),
       ),
     );
-  return rows.map((row) => committedDay({ ...row, about: key('core.commitment', row.id) }, at.today));
+  return rows.map((row) =>
+    committedDay({ ...row, about: key('core.commitment', row.id) }, at.today),
+  );
 }
 
 /** When a vehicle of ours or a fund stops investing and when it ends. */
 async function terms(tx: Tx, at: CalendarRead): Promise<Entry[]> {
   const { vehicle, sponsorFund } = schema;
-  const ends = (table: 'vehicle' | 'sponsor_fund') => ({
-    investmentPeriodEnd: dayNamed(table, 'investment_period_end'),
-    termEnd: dayNamed(table, 'term_end'),
+  const ends = (of: typeof vehicle | typeof sponsorFund) => ({
+    id: of.id,
+    investmentPeriodEnd: of.investmentPeriodEnd,
+    termEnd: of.termEnd,
   });
-  const ours = await tx.select({ id: vehicle.id, ...ends('vehicle') }).from(vehicle);
-  const funds = await tx
-    .select({ id: sponsorFund.id, ...ends('sponsor_fund') })
-    .from(sponsorFund);
+  const ours = await tx.select(ends(vehicle)).from(vehicle);
+  const funds = await tx.select(ends(sponsorFund)).from(sponsorFund);
   return [
     ...ours.map((row) => ({ ...row, about: key('core.vehicle', row.id) })),
     ...funds.map((row) => ({ ...row, about: key('core.sponsor_fund', row.id) })),
@@ -310,25 +317,40 @@ async function terms(tx: Tx, at: CalendarRead): Promise<Entry[]> {
 /* ---- Tasks ---- */
 
 async function tasks(tx: Tx, at: CalendarRead): Promise<(Entry | null)[]> {
-  return (await loadTasks(tx, within(schema.task.dueDate, at))).map((task) => taskDay(task));
+  return (await loadTasks(tx, at.zone, within(schema.task.dueDate, at))).map((task) =>
+    taskDay(task),
+  );
 }
+
+/** What a call, a meeting or a note asks for next, on the day it is due. */
+const steps = async (tx: Tx, at: CalendarRead): Promise<(Entry | null)[]> =>
+  (await loadSteps(tx, at.zone, within(schema.task.dueDate, at))).map((step) => stepDay(step));
 
 async function diligence(tx: Tx, at: CalendarRead): Promise<(Entry | null)[]> {
   const task = schema.diligenceTask;
+  const { appUser } = schema;
   const rows = await tx
     .select({
       id: task.id,
       dealId: task.opportunityId,
       title: task.title,
+      ownerId: task.ownerId,
+      ownerName: appUser.displayName,
       dueDate: task.dueDate,
       status: task.status,
       dealStage: opportunity.stage,
     })
     .from(task)
     .innerJoin(opportunity, eq(opportunity.id, task.opportunityId))
+    .leftJoin(appUser, eq(appUser.id, task.ownerId))
     .where(within(task.dueDate, at));
-  return rows.map(({ dealId, ...row }) =>
-    diligenceDay({ ...row, open: row.status === 'open', about: key('deal.opportunity', dealId) }),
+  return rows.map(({ dealId, ownerId, ownerName, ...row }) =>
+    diligenceDay({
+      ...row,
+      owner: personOf(ownerId, ownerName),
+      open: row.status === 'open',
+      about: key('deal.opportunity', dealId),
+    }),
   );
 }
 
@@ -345,6 +367,7 @@ const SOURCES: readonly Source[] = [
   { days: ['investment_period_end', 'term_end'], read: terms },
   { days: ['task_due', 'question_due'], read: tasks },
   { days: ['diligence_due'], read: diligence },
+  { days: ['step_due'], read: steps },
 ];
 
 const recordsOf = (entries: readonly Entry[]): RecordRef[] =>
@@ -365,6 +388,7 @@ export class CalendarService {
     const at: CalendarRead = {
       window,
       today,
+      zone: zoneOf(this.adapters.clock),
       days: workDaysOf(this.definitions),
       definitions: this.definitions,
       reports: !hidden.includes('client_reports_due'),
@@ -376,7 +400,7 @@ export class CalendarService {
         if (days.every((day) => hidden.includes(day))) continue;
         for (const entry of await read(tx, at)) if (entry !== null) found.push(entry);
       }
-      const names = await loadRecordRefs(tx, recordsOf(found));
+      const names = await loadRecordRefs(tx, at.zone, recordsOf(found));
       // A record the caller does not read has no name, and its day is left out with it.
       const shown = calendarList(
         found.flatMap((entry) => {

@@ -3,16 +3,16 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, Dropdown, Label, Option, Textarea } from '@fluentui/react-components';
 import type { LateDocuments } from '@pb/contracts';
-import { paperWords, readersDay, reminderText } from '@pb/workflows';
+import { paperWords, reminderText } from '@pb/workflows';
 import { ApiError } from '../../api/client.js';
 import { describeActionError, useRecordReminder } from '../../app/mutations.js';
 import { lateDocumentsQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Badge, Card, EmptyState, RowsSkeleton, SectionHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
+import { dayHere } from '../../lib/day.js';
 import { formatDate, plural } from '../../lib/format.js';
 import { expectedStatusTone } from '../../lib/states.js';
-import { readerDay } from '../../lib/today.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { ageTitle, expectedWord, mailLink, paperOf } from './documents.js';
@@ -253,7 +253,7 @@ export function LateByManager({ from }: { from: string }): ReactNode {
               key={manager.sponsorId}
               manager={manager}
               from={from}
-              today={readersDay(readerDay(), q.data.asOf)}
+              today={dayHere(q.data.asOf)}
               log={log}
             />
           ))}

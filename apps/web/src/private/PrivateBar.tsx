@@ -1,15 +1,33 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
-import { getCredential, setCredential } from '../app/session.js';
 import { Notice } from '../components/ui.js';
 import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
-import { OWN_SEAT, SECOND_LOOK } from './start.js';
+import { useSecondLook } from './second-look.js';
 import { lostLines, newsLine, saveSign } from './words.js';
 import './private.css';
+
+/** Whose portal this is: the firm's logo where the owner gave one, else its name. */
+export function FirmMark(): ReactNode {
+  const desk = useDesk();
+  const { organization, logo } = useDeskView();
+  /** The logo whose picture did not come. */
+  const [missing, setMissing] = useState<string | null>(null);
+  if (logo !== null && logo.sha !== missing)
+    return (
+      <img
+        className="pb-private-logo"
+        src={desk.server.logoUrl(logo)}
+        alt={organization === '' ? 'Logo' : organization}
+        onError={() => {
+          setMissing(logo.sha);
+        }}
+      />
+    );
+  return organization === '' ? null : <span className="pb-private-firm">{organization}</span>;
+}
 
 /** In the top bar, where the demo says what it is: whose book this is, and whether it is saved. */
 export function PrivateBar({ compact }: { compact: boolean }): ReactNode {
@@ -17,9 +35,7 @@ export function PrivateBar({ compact }: { compact: boolean }): ReactNode {
   const sign = saveSign(view);
   return (
     <div className="pb-private-bar">
-      {compact || view.organization === '' ? null : (
-        <span className="pb-private-firm">{view.organization}</span>
-      )}
+      {compact ? null : <FirmMark />}
       <Link to="/team" className="pb-save-sign" data-tone={sign.tone} title={sign.detail}>
         {sign.words}
       </Link>
@@ -38,8 +54,7 @@ export function PrivateBar({ compact }: { compact: boolean }): ReactNode {
  */
 export function SeatSwitch(): ReactNode {
   const { seat } = useDeskView();
-  const queryClient = useQueryClient();
-  const [second, setSecond] = useState(() => getCredential() === SECOND_LOOK);
+  const { second, change } = useSecondLook();
   if (seat.role !== 'owner') return null;
   return (
     <Button
@@ -51,15 +66,38 @@ export function SeatSwitch(): ReactNode {
           ? 'Go back to preparing values and records under your own name.'
           : 'Approve what you prepared yourself. The audit trail shows it as your second look.'
       }
-      onClick={() => {
-        setCredential(second ? OWN_SEAT : SECOND_LOOK);
-        setSecond(!second);
-        queryClient.getMutationCache().clear();
-        void queryClient.resetQueries();
-      }}
+      onClick={change}
     >
       {second ? 'Back to my seat' : 'Take a second look'}
     </Button>
+  );
+}
+
+/**
+ * Where a page says that a second person confirms what this one entered: an owner who works alone
+ * is that person from the second seat, and is offered it here. Anyone else reads the page's own
+ * sentence.
+ */
+export function ConfirmOwn({ otherwise }: { otherwise: string }): ReactNode {
+  const { seat } = useDeskView();
+  const { second, change } = useSecondLook();
+  if (seat.role !== 'owner' || second) return second ? null : otherwise;
+  return (
+    <>
+      <span>
+        You entered these figures. To confirm them yourself, take a second look: the audit trail
+        says that you did.
+      </span>{' '}
+      <Button
+        size="small"
+        onClick={() => {
+          toPage();
+          change();
+        }}
+      >
+        Take a second look
+      </Button>
+    </>
   );
 }
 

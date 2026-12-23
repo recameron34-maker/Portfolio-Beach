@@ -41,8 +41,13 @@ export const recordRef = z
   .strict();
 export type RecordRef = z.infer<typeof recordRef>;
 
-/** A task is about any record but another task. */
-export const taskAbout = recordKey.extend({ entity: recordKind.exclude(['ops.task']) });
+/**
+ * A task is about any record but another task. What a note asks for next is a task the note keeps
+ * (docs/18 section 27): it is given, changed and finished with the note, never here.
+ */
+export const taskAbout = recordKey.extend({
+  entity: recordKind.exclude(['ops.task', 'rel.interaction']),
+});
 export type TaskAbout = z.infer<typeof taskAbout>;
 
 /** The people a task can be given to and a comment can name: whoever is active, by name. */
@@ -121,7 +126,7 @@ export type TaskCommandBody = z.infer<typeof taskCommandBody>;
  * due, those without a day last; done ones by the day they were done, the latest first.
  */
 export const taskListQuery = pageQuery.extend({
-  entity: recordKind.optional(),
+  entity: taskAbout.shape.entity.optional(),
   entityId: uuid.optional(),
   state: taskState.default('open'),
 });

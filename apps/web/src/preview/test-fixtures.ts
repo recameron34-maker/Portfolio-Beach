@@ -572,6 +572,7 @@ export function investmentFixture(
     credit: null,
     operating: null,
     statements: [],
+    heldAs: null,
     ...overrides,
   };
 }
@@ -1448,6 +1449,7 @@ export function buildWorld(
     targetCommitment: '5000000.00',
     currency: 'USD',
     stageEnteredOn: '2025-06-20',
+    broughtIn: false,
     daysInStage: 10,
     passReasonCode: null,
     investmentId: null,
@@ -1571,6 +1573,7 @@ export function buildWorld(
     decision: 'approved',
     amount: '2000000.00',
     conditions: ['Confirmatory legal review complete before signing'],
+    memoDocumentId: null,
     recordedBy: personOf(USERS.head),
   });
   const o = IDS.opportunity;
@@ -1822,9 +1825,11 @@ export function buildWorld(
       commitment: 'fund',
       sector: d.sector,
       sectorShare: '0.2',
+      sectorUnplaced: '0',
       sponsorShare: '0.05',
       geography: d.geography,
       geographyShare: '0.35',
+      geographyUnplaced: '0',
       withoutValue: 0,
       targetCommitment: null,
       currency: d.currency,
