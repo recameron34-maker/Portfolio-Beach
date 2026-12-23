@@ -548,8 +548,8 @@ describe('a capital notice', () => {
     expect(rowsOf(told)).toContain('noticeType notice_type.distribution');
   });
 
-  it('asks once for what it gives for two accounts together', async () => {
-    const reading = await read(NOTICES.twoAccounts());
+  it('asks once for what it gives for two accounts together, read as one', async () => {
+    const reading = await read(NOTICES.twoAccounts(), {});
     const both =
       'Sample Beach Co-Invest I 400,000 and Sample Beach Co-Invest II 200,000, together 600,000';
     expect(reading.sheets[0]?.needs).toEqual([

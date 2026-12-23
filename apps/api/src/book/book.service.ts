@@ -46,7 +46,7 @@ import {
 } from '../intake/stage.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { ComparedAgain, approveRows, choicesOf, inputOf, stillSpeaks } from './approve.js';
-import { WAITING, refreshStatus, rejectRows, rowsFor } from './commands.js';
+import { WAITING, refreshStatus, rejectRows, requirePapersNamed, rowsFor } from './commands.js';
 import { compareRows } from './compare.js';
 import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
@@ -54,6 +54,7 @@ import { requireAsShown, rowOfForm, toCorrect } from './form.js';
 import { keepWithFile } from './keep.js';
 import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
+import { ownNames } from './own-names.js';
 import { filingOf, filingOnRecord, notKept, withKnownNames } from './paper.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, NOT_READ, fileProblem } from './reader.js';
@@ -95,6 +96,7 @@ import { checkValues, legible, missingFrom } from './values.js';
 interface Known {
   sees: ReaderSees;
   lists: BookLists;
+  whose: Awaited<ReturnType<typeof ownNames>>;
 }
 
 interface ReadFile {
@@ -154,6 +156,7 @@ export class BookService {
     return this.db.run(principal, requestId, async (tx) => ({
       sees: await whatReaderSees(tx),
       lists: await loadLists(tx),
+      whose: await ownNames(tx),
     }));
   }
 
@@ -167,6 +170,7 @@ export class BookService {
         bytes,
         choices: body.choices,
         lists: known.lists,
+        whose: known.whose,
         bookCurrency: currency,
         limits: { maxRows, maxPdfBytes, maxPages },
       });
@@ -447,6 +451,7 @@ export class BookService {
     at: Date,
   ): Promise<{ rows: number; details?: HeldTotals['details'] }> {
     const approver = principal.roles.includes('approver');
+    requirePapersNamed(loaded.rows, body.rowIds);
     const taking = rowsFor(
       loaded.rows,
       body.rowIds,
@@ -483,8 +488,11 @@ export class BookService {
       templates: this.templates,
       against,
     });
-    // A paper may be for a position its own rows open: it belongs to that one from now on.
-    if (fileHash !== null && documentId !== null && taking.length === every.length) {
+    // A paper may be for a position its own rows open: it belongs to that one from now on, once each
+    // of them is in the book, whether they were added together or one paper of the file at a time.
+    const added = new Set(taking.map((row) => row.id));
+    const isAllAdded = every.every((row) => row.status === 'promoted' || added.has(row.id));
+    if (fileHash !== null && documentId !== null && isAllAdded) {
       const filing = filingOf(taken.rows, taken.behindWalls, () => true);
       if (filing !== null)
         await this.documents.linkPaper(tx, audit, fileHash, filing.links, {

@@ -230,6 +230,7 @@ export const FIELD_TEXTS: Readonly<Partial<Record<BookKind, FieldTexts>>> = {
     fund: ["The sponsor's fund that sent it.", 'Example Pine Partners V'],
     company: ['The company, when it is about a direct investment.'],
     vehicle: ['The vehicle of ours it was sent to.', 'Example Primary Program'],
+    client: ['Only when it was sent to one client for its own account.'],
     issueDate: ['The date on the notice.', '2026-12-01'],
     dueDate: ['The day the money is due.', '2026-12-15'],
     amount: ['The amount called or paid.', '1750000'],

@@ -1,5 +1,6 @@
 import { ProblemError } from '../common/problem.js';
 import type { BookPages } from '@pb/contracts';
+import type { BookPaperInput } from '@pb/statements';
 import type { BookFileReading, BookReadInput } from '@pb/validation';
 
 /*
@@ -15,8 +16,12 @@ export interface PaperLimits {
   maxPages: number;
 }
 
-/** A file as it was sent, with what the person said about it and what the record knows. */
-export interface BookFileInput extends Pick<BookReadInput, 'choices' | 'lists' | 'bookCurrency'> {
+/**
+ * A file as it was sent, with what the person said about it and what the record knows: the lists
+ * its words are chosen from, and which names on a paper are ours (own-names.ts).
+ */
+export interface BookFileInput
+  extends Pick<BookReadInput, 'choices' | 'lists' | 'bookCurrency'>, Pick<BookPaperInput, 'whose'> {
   fileName: string;
   bytes: Uint8Array;
   limits: BookReadInput['limits'] & PaperLimits;

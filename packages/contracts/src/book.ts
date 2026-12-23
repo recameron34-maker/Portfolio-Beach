@@ -370,6 +370,22 @@ export const bookColumn = z.object({
 });
 export type BookColumn = z.infer<typeof bookColumn>;
 
+/** An account that a statement or a notice gives figures of its own, beside others. */
+export const bookAccount = z.object({
+  /** The sheet of the paper as one. */
+  of: z.string(),
+  /** As the paper writes it. */
+  name: z.string(),
+  page: z.number().int(),
+  /** What it closes on, or what is called from it or paid to it; null where that stays open. */
+  amount: z.string().nullable(),
+  /** The paper's own, or null where it names none. */
+  currency: z.string().nullable(),
+  /** The vehicle or client of ours that goes by this name, or by one close to it; null when none does. */
+  known: z.object({ as: z.enum(['ours', 'near']), name: z.string() }).nullable(),
+});
+export type BookAccount = z.infer<typeof bookAccount>;
+
 export const bookSheet = z.object({
   name: z.string(),
   use: z.boolean(),
@@ -415,6 +431,8 @@ export const bookSheet = z.object({
   ),
   findings: z.array(bookFinding),
   rowCount: z.number().int(),
+  /** Of a paper that gives several accounts by name: the one this sheet is read for (D41). */
+  account: bookAccount.optional(),
 });
 export type BookSheet = z.infer<typeof bookSheet>;
 

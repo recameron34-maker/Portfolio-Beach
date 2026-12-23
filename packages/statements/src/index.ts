@@ -6,6 +6,7 @@
  */
 export { NAME_AT_HEAD, readBookPaper } from './book.js';
 export type { BookPaperInput } from './book.js';
+export type { OwnName } from './by-account.js';
 export { labelExtractor } from './extractor.js';
 export { PAPER_KINDS } from './figures.js';
 export type { FigureKind, PaperFigure, PaperKind, PaperKindSpec, SchemaId } from './figures.js';

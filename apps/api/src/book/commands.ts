@@ -6,9 +6,11 @@ import type { Tx } from '@pb/db';
 import { emptyCounts, fileStatusOf } from '@pb/validation';
 import { attempt, stagingMachine } from '@pb/workflows';
 import { updateEach } from '../common/batch.js';
+import { plural } from '../common/format.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import { countsByFile } from '../intake/stage.js';
+import { pageOf } from './paper.js';
 import type { StagedBookRow } from './staged.js';
 
 /* Which rows of a staged file a command is for, and turning rows down (docs/18 section 2). */
@@ -39,6 +41,30 @@ export function rowsFor(
       ]);
     return row;
   });
+}
+
+/**
+ * A file with several papers in it, or one that gives several accounts, is approved paper by paper:
+ * each has figures of its own that a person held against its pages, so the request names them
+ * (decision 0041, D41). The companies of one report are one paper.
+ */
+export function requirePapersNamed(
+  rows: readonly StagedBookRow[],
+  rowIds: readonly string[] | undefined,
+): void {
+  if (rowIds !== undefined) return;
+  const papers = new Set(
+    rows.flatMap(({ status, payload: { kind, cells, sheet } }) =>
+      status === 'validated' && pageOf(kind, cells) !== null ? [sheet] : [],
+    ),
+  );
+  if (papers.size > 1)
+    throw new ProblemError(400, 'validation', 'Name the papers you have checked', [
+      {
+        path: 'rowIds',
+        message: `This file has ${plural(papers.size, 'paper')} in it. Each is approved by itself: name the rows of the ones that were checked`,
+      },
+    ]);
 }
 
 /** Turns rows down for good, with a reason; answers how many. */

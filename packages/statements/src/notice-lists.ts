@@ -26,6 +26,9 @@ interface Listed extends Shown {
   each: string;
 }
 
+/** What the check is called that adds the accounts of a notice up. */
+export const SUM_OF_ACCOUNTS = 'Amounts of the accounts';
+
 const amountsIn = (stated: readonly Stated[]): Stated[] =>
   stated.filter(
     (one) =>
@@ -107,7 +110,7 @@ export function listsAccounts(stated: readonly Stated[], draft: Draft): boolean 
   if (total === undefined || whole === null) return true;
   const agrees = meets(sum, whole, [total, ...facts]);
   draft.checks.push({
-    name: 'Amounts of the accounts',
+    name: SUM_OF_ACCOUNTS,
     agrees,
     says: `The ${String(names.length)} accounts add to ${show(sum)}, ${agrees ? 'as the total says' : `and the total says ${show(whole)}: ${show(sum.minus(whole).abs())} apart`}${unit}.`,
   });

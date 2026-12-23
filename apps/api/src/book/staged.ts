@@ -546,14 +546,19 @@ const withoutCells = <T extends StoredReading>(reading: T): T => ({
   })),
 });
 
-/** What is kept of a reading: once a row is about a record behind a wall, nothing a cell holds. */
+/**
+ * What is kept of a reading: once a row is about a record behind a wall, nothing a cell holds. Who
+ * else holds a fund is never kept: the accounts of a paper that are not read are counted in what
+ * is said of the file, and their names stay in the paper alone (D41).
+ */
 export function readingToKeep(
   fileHash: string,
   sheets: readonly BookSheet[],
   findings: readonly BookFinding[],
   walled: boolean,
 ): StoredReading {
-  const reading = { fileHash, sheets: [...sheets], findings: [...findings] };
+  const kept = sheets.filter(({ use, account }) => use || account === undefined);
+  const reading = { fileHash, sheets: kept, findings: [...findings] };
   return walled ? withoutCells(reading) : reading;
 }
 
