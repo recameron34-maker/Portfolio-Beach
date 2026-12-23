@@ -19,6 +19,7 @@ import type {
 import type { BookFileReading } from '@pb/validation';
 import { bookFileReader } from '../book/file-reader.js';
 import type { BookFileReader } from '../book/reader.js';
+import { looksLikePdf } from '../documents/receive.js';
 import type { Harness } from './harness.js';
 
 /*
@@ -44,7 +45,7 @@ interface GivenFile {
 const FIRST_ROW = 2;
 
 export const rowsReader: BookFileReader = {
-  pages: (file) => bookFileReader.pages(file),
+  ...bookFileReader,
   read: ({ bytes }): Promise<BookFileReading> => {
     const given = JSON.parse(Buffer.from(bytes).toString('utf8')) as GivenFile;
     const next = new Map<string, number>();
@@ -87,6 +88,12 @@ export const rowsReader: BookFileReader = {
       findings: given.findings ?? [],
     });
   },
+};
+
+/** Papers go through the reader the API runs with, and the rows of a book as they are given. */
+export const papersReader: BookFileReader = {
+  ...bookFileReader,
+  read: (file) => (looksLikePdf(file.bytes) ? bookFileReader : rowsReader).read(file),
 };
 
 export const fileOf = (given: Given): string =>

@@ -485,6 +485,8 @@ export interface DraftRow {
   readonly places: Readonly<Record<string, BookPlace>>;
   /** The fields a person pointed at on the page: the reader had not found them, or had found another. */
   readonly pointed: readonly string[];
+  /** The fields a person gave: those, and what was typed or put in another field than the reader did. */
+  readonly byHand: readonly string[];
   /** Taken in before: it only keeps what is its own from being matched by another row. */
   readonly done: boolean;
   readonly findings: BookFinding[];

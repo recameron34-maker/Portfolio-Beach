@@ -89,9 +89,10 @@ const payloadShape = z.object({
   cells: z.record(z.string(), z.string()),
   /** The words of a paper its values were read from (D24). A row staged before has none. */
   words: z.record(z.string(), z.string()).optional(),
-  /** Where on its page each value stands, and the fields a person pointed at there (D41). */
+  /** Where on its page each value stands, the fields a person pointed at there, and all that a person gave (D41). */
   places: z.record(z.string(), bookPlace).optional(),
   pointed: z.array(z.string()).optional(),
+  byHand: z.array(z.string()).optional(),
   links: z.array(bookLink),
   effect: bookEffect,
   needsApprover: z.boolean(),
@@ -260,6 +261,7 @@ export function stagedRows(
       ...(Object.keys(row.words).length === 0 ? {} : { words: { ...row.words } }),
       ...(Object.keys(row.places).length === 0 ? {} : { places: { ...row.places } }),
       ...(row.pointed.length === 0 ? {} : { pointed: [...row.pointed] }),
+      ...(row.byHand.length === 0 ? {} : { byHand: [...row.byHand] }),
       links: row.links,
       effect: row.effect,
       needsApprover: row.needsApprover,
@@ -324,7 +326,8 @@ const r = schema.intakeRow;
 /** What a decision changes of a staged row, beside what only its policy reads. */
 const DECIDED = { id: r.id, no: r.rowNo, status: r.status, targetId: r.targetId };
 
-const inFull = async (tx: Tx, which: SQL): Promise<StagedBookRow[]> =>
+/** The rows that a condition names, with all that was staged of them. */
+export const inFull = async (tx: Tx, which: SQL): Promise<StagedBookRow[]> =>
   (
     await tx
       .select({ ...DECIDED, payload: r.payload, diff: r.diff, validation: r.validation })

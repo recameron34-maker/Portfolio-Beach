@@ -46,7 +46,7 @@ const INSIDER_ID = randomUUID();
 
 /** Workbooks go through the reader the API runs with, and rows as they are given. */
 const reader: BookFileReader = {
-  pages: (file) => bookFileReader.pages(file),
+  ...bookFileReader,
   read: (file) => (file.bytes[0] === 'P'.charCodeAt(0) ? bookFileReader : rowsReader).read(file),
 };
 

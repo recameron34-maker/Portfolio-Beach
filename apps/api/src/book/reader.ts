@@ -1,6 +1,12 @@
 import { ProblemError } from '../common/problem.js';
 import type { BookPages } from '@pb/contracts';
-import type { BookPaperInput } from '@pb/statements';
+import type {
+  ApprovedRow,
+  BookPaperInput,
+  NotByLabel,
+  RememberedLabel,
+  Tried,
+} from '@pb/statements';
 import type { BookFileReading, BookReadInput } from '@pb/validation';
 
 /*
@@ -18,10 +24,13 @@ export interface PaperLimits {
 
 /**
  * A file as it was sent, with what the person said about it and what the record knows: the lists
- * its words are chosen from, and which names on a paper are ours (own-names.ts).
+ * its words are chosen from, which names on a paper are ours (own-names.ts), and what the papers of
+ * its manager call a figure (remembered.ts).
  */
 export interface BookFileInput
-  extends Pick<BookReadInput, 'choices' | 'lists' | 'bookCurrency'>, Pick<BookPaperInput, 'whose'> {
+  extends
+    Pick<BookReadInput, 'choices' | 'lists' | 'bookCurrency'>,
+    Pick<BookPaperInput, 'whose' | 'remembered'> {
   fileName: string;
   bytes: Uint8Array;
   limits: BookReadInput['limits'] & PaperLimits;
@@ -43,11 +52,21 @@ export interface ReadBookFile extends BookFileReading {
   pages?: readonly string[];
 }
 
+/** A paper that is on record, opened again to look for a label on it or to try one (D41). */
+export interface PaperAgain {
+  /** The label beside a figure of an approved row, by which it is read next time; null where it is read already. */
+  labelOf(row: ApprovedRow, field: string): RememberedLabel | NotByLabel | null;
+  /** What a label would have done to the rows that were approved from it. */
+  attempt(rows: readonly ApprovedRow[], label: RememberedLabel): Tried;
+}
+
 export interface BookFileReader {
   /** The file as rows of the kinds. One it cannot read is refused in a sentence (BookFileRefusal). */
   read(file: BookFileInput): Promise<ReadBookFile>;
   /** Some pages of a PDF as they are drawn to be pointed at (D41), refused in the same way. */
   pages(file: BookPagesInput): Promise<BookPages>;
+  /** A PDF whose rows are on record, read once for every question about its labels, refused in the same way. */
+  again(file: BookFileInput): Promise<PaperAgain>;
 }
 
 /** A file refused as a whole. The message is written for the person who added it. */

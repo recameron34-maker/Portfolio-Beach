@@ -78,6 +78,8 @@ import { LookthroughController } from './intake/lookthrough/lookthrough.controll
 import { LookthroughService } from './intake/lookthrough/lookthrough.service.js';
 import { AgainstRecordController } from './against-record/against-record.controller.js';
 import { AgainstRecordService } from './against-record/against-record.service.js';
+import { LabelsController } from './labels/labels.controller.js';
+import { LabelsService } from './labels/labels.service.js';
 import { MissingController } from './missing/missing.controller.js';
 import { MissingService } from './missing/missing.service.js';
 import { MonitoringController } from './monitoring/monitoring.controller.js';
@@ -133,6 +135,7 @@ export const CONTROLLERS = [
   DataController,
   MissingController,
   AgainstRecordController,
+  LabelsController,
   PerformanceController,
   UnderwritingController,
   SecuritiesController,
@@ -204,6 +207,7 @@ export class AppModule implements NestModule {
         PortfolioService,
         MissingService,
         AgainstRecordService,
+        LabelsService,
         PerformanceService,
         UnderwritingService,
         SecuritiesService,

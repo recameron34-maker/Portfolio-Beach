@@ -120,6 +120,8 @@ const NAMES = {
   // One reminder asks for many papers, and its event is about the sending.
   'doc.expected_reminder': sql`select distinct x.sending_id, s.name, x.sent_on
     from doc.expected_reminder x join core.sponsor s on s.id = x.sponsor_id`,
+  'doc.remembered_label': sql`select x.id, '"' || x.label || '" for ' || s.name, null
+    from doc.remembered_label x join core.sponsor s on s.id = x.sponsor_id`,
   'stg.intake_file': sql`select id, file_name, null from stg.intake_file`,
   'stg.extracted_value': sql`select x.id, x.field || ' in ' || d.file_name, r.period_end
     from stg.extracted_value x

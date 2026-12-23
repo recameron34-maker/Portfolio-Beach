@@ -3,9 +3,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bookFile, bookReading, sponsorDetail } from '@pb/contracts';
 import type { BookChoices, BookFile, BookReading, BookRow } from '@pb/contracts';
 import { measureText, writePdf } from '@pb/pdf';
-import { bookFileReader } from '../book/file-reader.js';
-import type { BookFileReader } from '../book/reader.js';
-import { looksLikePdf } from '../documents/receive.js';
 import {
   FUND_FOUR,
   bookAs,
@@ -14,7 +11,7 @@ import {
   effectsOf,
   eventsOf,
   problemsOf,
-  rowsReader,
+  papersReader,
   smallBook,
   takeAndApprove,
 } from './book-kit.js';
@@ -28,10 +25,6 @@ import type { Harness } from './harness.js';
  */
 
 let h: Harness;
-const reader: BookFileReader = {
-  pages: (file) => bookFileReader.pages(file),
-  read: (file) => (looksLikePdf(file.bytes) ? bookFileReader : rowsReader).read(file),
-};
 const CEDAR = 'Trial Cedar Holdings';
 const FERN = 'Trial Fern Logistics';
 const BIRCH = 'Trial Birch Clinics';
@@ -40,7 +33,7 @@ const FIRST = '2025-03-31';
 const SECOND = '2025-06-30';
 
 beforeAll(async () => {
-  h = await startHarness({ emptyBook: true, bookReader: reader });
+  h = await startHarness({ emptyBook: true, bookReader: papersReader });
   await takeAndApprove(bookAs(h, 'ops.one'), [
     ...smallBook,
     { kind: 'company', values: { company: CEDAR, sector: 'sector.consumer' } },

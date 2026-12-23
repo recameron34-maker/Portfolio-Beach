@@ -2,7 +2,7 @@ import { BOOK_PAGES_AT_ONCE } from '@pb/contracts';
 import { PdfError, readPdf } from '@pb/pdf';
 import type { PdfDocument, PdfErrorCode } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
-import { drawnPages, paperOfPdf, readBookPaper } from '@pb/statements';
+import { drawnPages, labelToRemember, paperOfPdf, readBookPaper, tryLabel } from '@pb/statements';
 import { BOOK_FILE_LIMITS, BookFileError, bookGrids, readBookFile } from '@pb/validation';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { firstWordsOf, officeByContent } from '../documents/office.js';
@@ -52,9 +52,19 @@ export const bookFileReader: BookFileReader = {
       })),
     };
   },
+  again: async ({ bytes, limits, ...input }) => {
+    const pdf = looksLikePdf(bytes) ? await openPdf(bytes, limits) : NO_LABELS;
+    if (typeof pdf === 'string') throw new BookFileRefusal(pdf);
+    const paper = { ...input, paper: paperOfPdf(pdf) };
+    return {
+      labelOf: (row, field) => labelToRemember(paper, row, field),
+      attempt: (rows, label) => tryLabel(paper, rows, label),
+    };
+  },
 };
 
 const NO_PAGES = 'Only a PDF has pages to point at.';
+const NO_LABELS = 'Only what stands on a page of a PDF is read by its label.';
 
 /** A paper no figure is read from, which can be kept as the document it is (D24). */
 const kept = (message: string, pages: readonly string[] = []): ReadBookFile => ({

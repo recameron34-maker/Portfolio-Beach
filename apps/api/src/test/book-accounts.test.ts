@@ -3,9 +3,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bookFile, bookReading } from '@pb/contracts';
 import type { BookChoices, BookFile, BookReading } from '@pb/contracts';
 import { writePdf } from '@pb/pdf';
-import { bookFileReader } from '../book/file-reader.js';
-import type { BookFileReader } from '../book/reader.js';
-import { looksLikePdf } from '../documents/receive.js';
 import {
   CLIENT,
   CLIENT_FUND,
@@ -15,7 +12,7 @@ import {
   bookAs,
   countOf,
   problemsOf,
-  rowsReader,
+  papersReader,
   smallBook,
   takeAndApprove,
 } from './book-kit.js';
@@ -29,14 +26,10 @@ import type { Harness } from './harness.js';
  */
 
 let h: Harness;
-const reader: BookFileReader = {
-  pages: (file) => bookFileReader.pages(file),
-  read: (file) => (looksLikePdf(file.bytes) ? bookFileReader : rowsReader).read(file),
-};
 const OTHER = 'Trial Pension Trust';
 
 beforeAll(async () => {
-  h = await startHarness({ emptyBook: true, bookReader: reader });
+  h = await startHarness({ emptyBook: true, bookReader: papersReader });
   await takeAndApprove(bookAs(h, 'ops.one'), [
     ...smallBook,
     ...[CO_INVEST, CO_INVEST_TWO].map((vehicle, i) => ({

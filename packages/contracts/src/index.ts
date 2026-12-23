@@ -29,6 +29,8 @@ export * from './notes.js';
 export * from './routes-notes.js';
 export * from './book.js';
 export * from './routes-book.js';
+export * from './labels.js';
+export * from './routes-labels.js';
 export * from './search.js';
 export * from './lists.js';
 export * from './exports.js';

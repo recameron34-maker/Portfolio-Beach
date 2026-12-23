@@ -11,9 +11,6 @@ import {
 } from '@pb/contracts';
 import type { BookChoices, BookFile, BookReading, BookRecord, DocumentDetail } from '@pb/contracts';
 import { writePdf } from '@pb/pdf';
-import { bookFileReader } from '../book/file-reader.js';
-import type { BookFileReader } from '../book/reader.js';
-import { looksLikePdf } from '../documents/receive.js';
 import {
   CLIENT,
   CLIENT_FUND,
@@ -23,7 +20,7 @@ import {
   countOf,
   eventsOf,
   problemsOf,
-  rowsReader,
+  papersReader,
   smallBook,
   takeAndApprove,
 } from './book-kit.js';
@@ -42,16 +39,10 @@ const INSIDER_ID = randomUUID();
 const CEDAR = 'Trial Cedar Holdings';
 const FERN = 'Trial Fern Logistics';
 
-/** Papers go through the reader the API runs with, and the rows of the small book as they are given. */
-const reader: BookFileReader = {
-  pages: (file) => bookFileReader.pages(file),
-  read: (file) => (looksLikePdf(file.bytes) ? bookFileReader : rowsReader).read(file),
-};
-
 beforeAll(async () => {
   h = await startHarness({
     emptyBook: true,
-    bookReader: reader,
+    bookReader: papersReader,
     extraUsers: () => [
       {
         id: INSIDER_ID,

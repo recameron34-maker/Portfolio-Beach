@@ -63,6 +63,7 @@ import { loadLists, readsAll, whatReaderSees } from './record.js';
 import type { ReaderSees } from './record.js';
 import { countRecords, loadRecordOf, loadRecords } from './records.js';
 import type { RecordPage } from './records.js';
+import { labelsInUse } from './remembered.js';
 import { bookSettingsOf } from './settings.js';
 import type { BookDefinitions, BookSettings } from './settings.js';
 import {
@@ -97,6 +98,7 @@ interface Known {
   sees: ReaderSees;
   lists: BookLists;
   whose: Awaited<ReturnType<typeof ownNames>>;
+  labels: Awaited<ReturnType<typeof labelsInUse>>;
 }
 
 interface ReadFile {
@@ -159,6 +161,7 @@ export class BookService {
       sees: await whatReaderSees(tx),
       lists: await loadLists(tx),
       whose: await ownNames(tx),
+      labels: await labelsInUse(tx),
     }));
   }
 
@@ -173,6 +176,7 @@ export class BookService {
         choices: body.choices,
         lists: known.lists,
         whose: known.whose,
+        remembered: known.labels?.(body.choices?.names ?? []),
         bookCurrency: currency,
         limits: { maxRows, maxPdfBytes, maxPages },
       });
@@ -189,6 +193,7 @@ export class BookService {
           words: row.words,
           places: row.places,
           pointed: row.pointed,
+          byHand: row.byHand,
           findings: [...said, ...missingFrom(row.kind, checked.values, said)],
         };
       });

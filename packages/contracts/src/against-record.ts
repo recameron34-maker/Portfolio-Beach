@@ -41,6 +41,11 @@ export const checkedLine = z
   .strict();
 export type CheckedLine = z.infer<typeof checkedLine>;
 
+/** A paper that is kept, and the page of it something was read from. */
+export const paperPage = z
+  .object({ documentId: uuid, title: z.string(), page: z.number().int().min(1).nullable() })
+  .strict();
+
 /** One statement of one account, with every line it gives. */
 export const checkedStatement = z
   .object({
@@ -63,10 +68,7 @@ export const checkedStatement = z
     /** How many of them a person has to look at: the same difference told again is not counted. */
     differs: z.number().int().min(0),
     /** The paper it was read from, where that is kept and may be seen. */
-    paper: z
-      .object({ documentId: uuid, title: z.string(), page: z.number().int().min(1).nullable() })
-      .strict()
-      .nullable(),
+    paper: paperPage.nullable(),
     /** How many other statements of the same account are on record by the date. */
     others: z.number().int().min(0),
   })

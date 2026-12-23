@@ -3598,8 +3598,9 @@ const reportDays = z.object({ quarter: wholeNumber, yearEnd: wholeNumber }).stri
  * config/definitions.json `documents`: when a company's report and a fund's papers are due (days
  * after the quarter end), when they count as late and then missing (days after the due date), how
  * many of a manager's last papers say when it usually sends, how long a manager that was asked for a
- * late paper has to answer before My work asks again, the search page size, the largest file a
- * person may add and the limits the PDF reader works to.
+ * late paper has to answer before My work asks again, how many of a manager's papers on record a
+ * label is tried on before it is remembered (each is read twice), the search page size, the largest
+ * file a person may add and the limits the PDF reader works to.
  */
 export const documentDefinitions = z
   .object({
@@ -3622,6 +3623,7 @@ export const documentDefinitions = z
         message: 'No more papers can be asked for than are looked at',
       }),
     askAgainAfterDays: wholeNumber,
+    labelTrials: z.number().int().min(1).max(200),
     searchPageSize: z.number().int().min(1).max(200),
     maxFileBytes: z.number().int().min(1).max(MAX_FILE_BYTES),
     maxPdfBytes: z.number().int().min(1),
