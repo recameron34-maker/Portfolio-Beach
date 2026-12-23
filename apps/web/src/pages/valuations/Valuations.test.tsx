@@ -669,6 +669,39 @@ describe('valuation board', () => {
     ]);
   });
 
+  it('opens on the latest quarter, not on the day a new deal was valued on after it', async () => {
+    // One deal bought in August is on record at its cost on the day it was bought. The rest of
+    // the book is marked for June: that is what the board has to say.
+    const onItsDay = valuationRowFixture({
+      id: '00000000-0000-4000-8000-0000000001f2',
+      investmentId: POSITION_ID.summitCare,
+      companyName: 'Summit Care Holdings',
+      periodEnd: '2025-08-12',
+      quarterEnd: '2025-08-12',
+      priorFairValue: null,
+      changePct: null,
+      state: 'Locked',
+    });
+    mockApi(
+      routes({
+        [BOARD]: ok({
+          ...valuationPageFixture([onItsDay, ...valuationRows()]),
+          asOf: '2025-08-15',
+          periods: ['2025-08-12', '2025-06-30', PRIOR_PERIOD],
+        }),
+      }),
+    );
+    renderWithQuery(<ValuationsPage />);
+    await screen.findByRole('table', { name: 'Valuations' });
+    const period = screen.getByRole('combobox', { name: 'Period' });
+    expect(period).toHaveTextContent('Jun 30, 2025');
+    expect(within(tile('Missing marks')).queryByText(/Aug 12, 2025/)).toBeNull();
+    // That day can still be chosen.
+    await pick('Period', 'Aug 12, 2025');
+    expect(period).toHaveTextContent('Aug 12, 2025');
+    expect(within(tile('Locked')).getByText('1')).toBeInTheDocument();
+  });
+
   it('says nothing of the quarter that has ended to those who start no valuation', async () => {
     mockApi(
       routes({
