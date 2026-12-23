@@ -60,6 +60,7 @@ export const EVERYTHING_VERSION = 1;
 export interface Read {
   tx: Tx;
   asOf: string;
+  today: string;
   /** How far a period end may sit from its quarter end (definitions.priorYearPeriodEndToleranceDays). */
   toleranceDays: number;
   lists: BookLists;
@@ -675,23 +676,28 @@ const COMMITMENT_FIGURES = sheetOf<LoadedCommitment>(
 /**
  * The NAV of a position at each quarter end it was held on, by the one rule of every NAV by quarter
  * (lockedNavSeries), so the positions of a vehicle add up to the vehicle's own series. Held and not
- * yet valued is a row without a NAV, never a quarter that is not there.
+ * yet valued is a row without a NAV, never a quarter that is not there. Nothing was held yet at a
+ * quarter end to come, also in a file as of a later day.
  */
-function navByQuarter(position: LoadedPosition, { asOf, toleranceDays }: Read): SeriesPoint[] {
+function navByQuarter(
+  position: LoadedPosition,
+  { asOf, today, toleranceDays }: Read,
+): SeriesPoint[] {
   const input = figuresInput(position);
   const { entryDate, exitDate } = input;
-  const series = lockedNavSeries([input], asOf, {
+  const until = asOf < today ? asOf : today;
+  const series = lockedNavSeries([input], until, {
     quarters: Number.MAX_SAFE_INTEGER,
     toleranceDays,
   });
   const valued = new Map(series.map(({ periodEnd, value }) => [periodEnd, value]));
-  const known = isEntryDateKnown(input, asOf);
+  const known = isEntryDateKnown(input, until);
   const first = containingQuarterEnd(
     known || series[0] === undefined || series[0].periodEnd > entryDate
       ? entryDate
       : series[0].periodEnd,
   );
-  const last = latestQuarterEndOnOrBefore(asOf);
+  const last = latestQuarterEndOnOrBefore(until);
   const points: SeriesPoint[] = [];
   for (let at = first; at <= last && (exitDate === null || at < exitDate); at = nextQuarterEnd(at))
     points.push({ periodEnd: at, value: valued.get(at) ?? null });

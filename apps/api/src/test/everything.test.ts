@@ -268,6 +268,13 @@ describe('what stands in the data workbook', () => {
     expect(new Set(quarters.map((row) => row.Key)).size).toBe(quarters.length);
   });
 
+  it('has no quarter that has not come, however far off the day that is asked for', async () => {
+    const quartersOf = (file: Everything) => rowsOf(file, 'NAV by quarter').map((row) => row.Key);
+    // One slip in the year would be hundreds of quarters nobody has held anything in.
+    const far = everything.parse((await ask('head.one', { asOf: '2205-06-30' }).expect(201)).body);
+    expect(quartersOf(far)).toEqual(quartersOf(await fileOf('head.one')));
+  });
+
   it('runs the payments of a position up to what its page says was paid in and received', async () => {
     const file = await fileOf('head.one');
     const last = new Map(

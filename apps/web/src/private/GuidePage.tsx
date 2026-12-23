@@ -294,8 +294,9 @@ const PARTS: readonly Part[] = [
           <>
             <b>{EVERYTHING.title}</b>, on the page{' '}
             <Link to="/data/dictionary">Data dictionary</Link>, is one file of every record and what
-            the portal works out from it, as a workbook or for Power BI. Its sheets and columns keep
-            their names, so a model linked to one file works with the next.
+            the portal works out from it, as a workbook or for Power BI. Notes, tasks and documents
+            are not in it. Its sheets and columns keep their names, so a model linked to one file
+            works with the next.
           </>
         ),
       },

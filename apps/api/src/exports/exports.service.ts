@@ -89,8 +89,10 @@ export class ExportsService {
   async everything(
     principal: Principal,
     requestId: string,
-    { asOf = this.adapters.clock.today(), format, reason }: z.output<typeof everythingCommand>,
+    { asOf: asked, format, reason }: z.output<typeof everythingCommand>,
   ): Promise<Everything> {
+    const today = this.adapters.clock.today();
+    const asOf = asked ?? today;
     const reads = (route: string): boolean => mayCall(principal.roles, 'GET', route);
     return this.db.run(
       principal,
@@ -103,6 +105,7 @@ export class ExportsService {
         const read: Read = {
           tx,
           asOf,
+          today,
           toleranceDays: bookSettingsOf(this.definitions).quarterTolerance,
           lists: await loadLists(tx),
           terms: await loadTerms(tx),
