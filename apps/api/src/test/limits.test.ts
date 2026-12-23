@@ -420,6 +420,37 @@ describe('the limits of a book from files', () => {
     expect(read).toEqual({ entity: 'deal.opportunity', entity_id: id });
   });
 
+  it('places a deal by what is on record of its company, whichever vehicle holds that', async () => {
+    const second = await idOf('core.vehicle', CO_INVEST_TWO);
+    const clientId = await idOf('core.client', CLIENT);
+    await takeAndApprove(ops, [
+      limit({ vehicle: CO_INVEST_TWO }, 'sector', '0.9'),
+      limit(OWN, 'sector', '0.9'),
+    ]);
+    // The first vehicle holds the company, the second is about to: the deal itself has no sector.
+    const { id } = await kit.create({
+      name: 'Project Trial Cedar Two',
+      companyName: 'Trial Cedar Holdings',
+      sponsorId: await idOf('core.sponsor', 'Example Growth Partners'),
+      dealType: 'deal_type.co_invest_equity',
+    });
+    await kit.allocate(id, [{ vehicleId: second, received: '1000000.00' }]);
+    expect(
+      (await ofDeal(id)).items.find((one) => one.measure === 'limit_measure.sector'),
+    ).toMatchObject({ holder: { name: CO_INVEST_TWO }, place: { name: 'sector.software' } });
+    await kit.toApproved(id, '1000000.00');
+    const next = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const all = (await list('ops.one', `?asOf=${next}`)).items;
+    const of = (holderId: string): LimitRow[] => all.filter(({ holder }) => holder.id === holderId);
+    const software = of(second)[0]?.lines.find(({ name }) => name === 'sector.software');
+    expect(software?.known).toBe('1000000');
+    // One page has what the list of all has.
+    expect((await list('ops.one', `?asOf=${next}&vehicleId=${second}`)).items).toEqual(of(second));
+    expect((await list('ops.one', `?asOf=${next}&clientId=${clientId}`)).items).toEqual(
+      of(clientId),
+    );
+  });
+
   it('says of a deal what is not on record of it, and nothing of one that is passed', async () => {
     const vehicleId = await idOf('core.vehicle', CO_INVEST);
     const { id } = await kit.create({
@@ -552,6 +583,36 @@ describe('the limits of the made-up book', () => {
     // The same in the limits of the clients behind the vehicle.
     for (const row of (await list('deal.one')).items)
       expect(row.lines.map((one) => one.id)).not.toContain(walled.portfolioCompanyId);
+  });
+
+  it('does not tell by a deal that its company is held behind a wall', async () => {
+    const walled = h.dataset.investments.find((i) => i.id === h.dataset.scenarios.walled_deal![0])!;
+    const company = h.dataset.portfolioCompanies.find((c) => c.id === walled.portfolioCompanyId)!;
+    const kit = dealKit(h);
+    const { id } = await kit.create({
+      name: 'Project Trial Wall',
+      companyName: company.name,
+      sponsorId: h.dataset.sponsors[0]!.id,
+      dealType: 'deal_type.co_invest_equity',
+    });
+    await kit.allocate(id, [{ vehicleId: walled.vehicleId, received: '1000000.00' }]);
+    const places = async (who: string) =>
+      Object.fromEntries(
+        (await ofDeal(id, who)).items
+          .filter(({ holder }) => holder.id === walled.vehicleId)
+          .map(({ measure, place }) => [measure.replace('limit_measure.', ''), place]),
+      );
+    expect(await places('deal.three')).toMatchObject({
+      company: { id: company.id, name: company.name },
+      sector: { name: company.sector },
+      region: { name: company.geography },
+    });
+    // Outside it the deal's own words are all there is, and it has neither.
+    expect(await places('deal.one')).toMatchObject({
+      company: { id: null, name: company.name },
+      sector: null,
+      region: null,
+    });
   });
 
   it('tells of a limit only whoever may read whose it is', async () => {

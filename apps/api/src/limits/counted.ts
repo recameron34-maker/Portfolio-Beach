@@ -76,52 +76,55 @@ const placesOfCommitment = ({ row }: CommitmentHolding['commitment']): Places =>
   'limit_measure.sponsor': sponsorOf(row.sponsorId, row.sponsorName),
 });
 
-/** What is held already, found by its id or by its name: a deal is linked to its company only when it closes. */
+/** A company or a fund on record; `canonicalName` is the name as a deal's is compared with it. */
+interface Named {
+  id: string;
+  name: string;
+  canonicalName: string;
+}
+export interface KnownCompany extends Named {
+  sector: string | null;
+  geography: string | null;
+}
+/**
+ * The companies and the funds on record, found by the id or by the name: a deal is linked to its
+ * company only when it closes, and by that name it will be (convert.ts).
+ */
 export interface Known {
-  companies: ReadonlyMap<string, InvestmentBaseRow>;
-  funds: ReadonlyMap<string, Place>;
+  companies: ReadonlyMap<string, KnownCompany>;
+  funds: ReadonlyMap<string, Named>;
 }
-
-export function knownIn(held: readonly VehicleHoldings[]): Known {
-  const rows = held.flatMap(({ investments }) => investments.map(({ position }) => position.row));
-  const funds = held.flatMap(({ commitments, outside }) =>
-    [...commitments, ...outside].map(({ commitment: { row } }) =>
-      onRecord(row.sponsorFundId, row.sponsorFundName),
-    ),
-  );
-  return {
-    companies: new Map(
-      rows
-        .filter(({ dealType }) => dealType !== FUND_COMMITMENT_DEAL_TYPE)
-        .flatMap((row) => [
-          [row.companyId, row] as const,
-          [canonicalName(row.companyName), row] as const,
-        ]),
-    ),
-    funds: new Map(funds.map((fund) => [canonicalName(fund.name), fund])),
-  };
-}
+export const knownBy = (companies: readonly KnownCompany[], funds: readonly Named[]): Known => ({
+  companies: new Map(
+    companies.flatMap((one) => [[one.id, one] as const, [one.canonicalName, one] as const]),
+  ),
+  funds: new Map(funds.map((one) => [one.canonicalName, one])),
+});
 
 /** Where a deal will belong: with what is on record of its company, or else with what the deal says. */
 export function placesOfDeal(deal: LoadedOpportunity, { companies, funds }: Known): Places {
   const sponsor = sponsorOf(deal.sponsorId, deal.sponsorName ?? NOT_VISIBLE);
   const name = canonicalName(deal.companyName);
   if (deal.dealType === FUND_COMMITMENT_DEAL_TYPE) {
-    const fund =
-      deal.sponsorFundId === null
-        ? (funds.get(name) ?? onlyNamed(deal.companyName))
-        : onRecord(deal.sponsorFundId, deal.sponsorFundName ?? NOT_VISIBLE);
-    return { 'limit_measure.fund': fund, 'limit_measure.sponsor': sponsor };
+    const known = funds.get(name);
+    const named =
+      known === undefined ? onlyNamed(deal.companyName) : onRecord(known.id, known.name);
+    return {
+      'limit_measure.fund':
+        deal.sponsorFundId === null
+          ? named
+          : onRecord(deal.sponsorFundId, deal.sponsorFundName ?? NOT_VISIBLE),
+      'limit_measure.sponsor': sponsor,
+    };
   }
   const { portfolioCompanyId: id } = deal;
-  const held = companies.get(id ?? name);
+  const known = companies.get(id ?? name);
   const named = id === null ? onlyNamed(deal.companyName) : onRecord(id, deal.companyName);
   return {
-    'limit_measure.company':
-      held === undefined ? named : onRecord(held.companyId, held.companyName),
+    'limit_measure.company': known === undefined ? named : onRecord(known.id, known.name),
     'limit_measure.sponsor': sponsor,
-    'limit_measure.sector': coded(held?.sector ?? deal.sector),
-    'limit_measure.region': coded(held?.geography ?? deal.geography),
+    'limit_measure.sector': coded(known?.sector ?? deal.sector),
+    'limit_measure.region': coded(known?.geography ?? deal.geography),
   };
 }
 

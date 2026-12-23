@@ -15,6 +15,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { mayBeNamed } from '../book/records-parties.js';
 import { bookSettingsOf } from '../book/settings.js';
 import type { BookDefinitions } from '../book/settings.js';
 import { dealTakes, loadVehicleHoldings } from '../capital-left/holdings.js';
@@ -33,11 +34,11 @@ import {
   clientTakes,
   exposureOfClient,
   exposureOfVehicle,
-  knownIn,
+  knownBy,
   linedBy,
   placesOfDeal,
 } from './counted.js';
-import type { Counted, Exposure, Place } from './counted.js';
+import type { Counted, Exposure, Known, Place } from './counted.js';
 
 /*
  * The limits on record beside what is held and agreed (docs/08 rule 27.5, decision 0041 D27). Whose
@@ -138,6 +139,53 @@ async function loadLimits(tx: Tx, asOf: string, where?: SQL): Promise<Limits> {
     ended: last.filter(isEnded),
     later: [...each.values()].flat().filter((one) => one.asOf > asOf),
   };
+}
+
+/** Every company and fund on record that the caller may know of. */
+async function loadKnown(tx: Tx): Promise<Known> {
+  const c = schema.portfolioCompany;
+  const f = schema.sponsorFund;
+  return knownBy(
+    await tx
+      .select({
+        id: c.id,
+        name: c.name,
+        canonicalName: c.canonicalName,
+        sector: c.sector,
+        geography: c.geography,
+      })
+      .from(c)
+      .where(await mayBeNamed(tx)),
+    await tx.select({ id: f.id, name: f.name, canonicalName: f.canonicalName }).from(f),
+  );
+}
+
+const clientsOf = (limits: readonly LimitOnRecord[]): string[] => [
+  ...new Set(limits.flatMap(({ holder }) => (holder.kind === 'client' ? [holder.id] : []))),
+];
+
+/**
+ * The vehicles in which each of these clients has a part: by what it committed to one, or by a
+ * commitment or a line of a deal of its own there. It has nothing of any other.
+ */
+async function vehiclesOf(
+  tx: Tx,
+  clientIds: readonly string[],
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  if (clientIds.length === 0) return new Map();
+  const rows: { clientId: string | null; vehicleId: string }[] = [];
+  for (const from of [schema.lpCommitment, schema.commitment, schema.allocation])
+    rows.push(
+      ...(await tx
+        .selectDistinct({ clientId: from.clientId, vehicleId: from.vehicleId })
+        .from(from)
+        .where(inArray(from.clientId, [...clientIds]))),
+    );
+  return grouped(
+    rows,
+    ({ clientId }) => clientId,
+    ({ vehicleId }) => vehicleId,
+  );
 }
 
 const named = ({ kind, id, name }: Counted): CountedOne => ({ kind, id, name });
@@ -269,9 +317,9 @@ export class LimitsService {
   /** What counts for whoever has a limit, worked out once for each. */
   private exposures(
     vehicles: readonly VehicleHoldings[],
+    known: Known,
     asOf: string,
   ): (holder: Holder) => { exposure: Exposure; currency: string } {
-    const known = knownIn(vehicles);
     const done = new Map<string, { exposure: Exposure; currency: string }>();
     return ({ kind, id }) => {
       const before = done.get(id);
@@ -297,15 +345,15 @@ export class LimitsService {
     tx: Tx,
     asOf: string,
     limits: readonly LimitOnRecord[],
+    partsOf: ReadonlyMap<string, readonly string[]>,
   ): Promise<VehicleHoldings[]> {
-    const ids = [...new Set(limits.map(({ holder }) => holder.id))];
-    const ofVehicles = limits.every(({ holder }) => holder.kind === 'vehicle');
-    const { vehicles } = await loadVehicleHoldings(tx, {
-      asOf,
-      clock: this.adapters.clock,
-      vehicleIds: ofVehicles ? ids : undefined,
-    });
-    return vehicles;
+    const vehicleIds = new Set(
+      limits.flatMap(({ holder: { kind, id } }) =>
+        kind === 'vehicle' ? [id] : (partsOf.get(id) ?? []),
+      ),
+    );
+    const { clock } = this.adapters;
+    return (await loadVehicleHoldings(tx, { asOf, clock, vehicleIds: [...vehicleIds] })).vehicles;
   }
 
   /**
@@ -332,29 +380,30 @@ export class LimitsService {
           clientId === undefined ? undefined : eq(l.clientId, clientId),
         ),
       );
-      const of = this.exposures(
-        inForce.length === 0 ? [] : await this.held(tx, asOf, inForce),
-        asOf,
-      );
-      if (inForce.length > 0)
-        await audit({
-          action: 'exposure_limit.read',
-          ...(vehicleId !== undefined
-            ? { entity: 'core.vehicle', entityId: vehicleId }
-            : clientId !== undefined
-              ? { entity: 'core.client', entityId: clientId }
-              : { entity: 'mon.exposure_limit' }),
-        });
-      return {
-        asOf,
-        nearAt: nearAt.toFixed(),
-        items: inForce.map((limit) => {
+      const answer = (items: LimitRow[]): LimitList => ({
+        ...{ asOf, nearAt: nearAt.toFixed(), items, ended, later },
+        calcVersion: CALC_VERSION,
+      });
+      if (inForce.length === 0) return answer([]);
+      const partsOf = await vehiclesOf(tx, clientsOf(inForce));
+      const vehicles = await this.held(tx, asOf, inForce, partsOf);
+      // Only a deal is placed by what else is on record.
+      const hasDeals = vehicles.some(({ deals }) => deals.length > 0);
+      const of = this.exposures(vehicles, hasDeals ? await loadKnown(tx) : knownBy([], []), asOf);
+      await audit({
+        action: 'exposure_limit.read',
+        ...(vehicleId !== undefined
+          ? { entity: 'core.vehicle', entityId: vehicleId }
+          : clientId !== undefined
+            ? { entity: 'core.client', entityId: clientId }
+            : { entity: 'mon.exposure_limit' }),
+      });
+      return answer(
+        inForce.map((limit) => {
           const { exposure, currency } = of(limit.holder);
           return rowOf(limit, exposure, { nearAt, currency });
         }),
-        ...{ ended, later },
-        calcVersion: CALC_VERSION,
-      };
+      );
     });
   }
 
@@ -394,8 +443,12 @@ export class LimitsService {
           received,
         }),
       );
-      const limits = (await loadLimits(tx, asOf)).inForce.filter(
-        ({ holder }) => holder.kind === 'client' || lines.has(holder.id),
+      const { inForce } = await loadLimits(tx, asOf);
+      const partsOf = await vehiclesOf(tx, clientsOf(inForce));
+      const limits = inForce.filter(({ holder: { kind, id: holderId } }) =>
+        (kind === 'vehicle' ? [holderId] : (partsOf.get(holderId) ?? [])).some((one) =>
+          lines.has(one),
+        ),
       );
       const withoutLimit = [
         ...new Map(rows.map(({ vehicle }) => [vehicle.id, vehicle])).values(),
@@ -403,12 +456,13 @@ export class LimitsService {
       if (limits.length === 0) return answer({ withoutLimit });
 
       // From its approval on the deal stands among what the vehicles agreed to: it is counted once.
-      const vehicles = (await this.held(tx, asOf, limits)).map((held) => ({
+      const vehicles = (await this.held(tx, asOf, limits, partsOf)).map((held) => ({
         ...held,
         deals: held.deals.filter((one) => one.deal.row.id !== id),
       }));
-      const of = this.exposures(vehicles, asOf);
-      const places = placesOfDeal(deal, knownIn(vehicles));
+      const known = await loadKnown(tx);
+      const of = this.exposures(vehicles, known, asOf);
+      const places = placesOfDeal(deal, known);
       const items = limits.flatMap((limit): DealLimit[] => {
         const place = places[limit.measure];
         const taken = takenBy(limit.holder, vehicles, lines, asOf);
