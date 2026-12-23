@@ -29,9 +29,10 @@
 -- history or a request still names the old one, and a wall may be put around the other later.
 --
 -- Rollback note: no join may be in force (core.book_correction of kind 'join' in the state Done that
--- no 'part' undid). Then give pb.can_see_walled the words of 0008 and force row level security on
--- core.book_correction again; drop other_emails with its trigger addresses_change_places, and the triggers moved_by_a_correction; on the tables that
--- did not have them (deal.allocation, mon.capital_event, mon.class_list_statement,
+-- no 'part' undid). Then give pb.can_see_walled the words of 0008, drop
+-- pb.behind_the_wall_of_its_join and force row level security on core.book_correction again; drop
+-- other_emails with its trigger addresses_change_places, and the triggers moved_by_a_correction; on
+-- the tables that did not have them (deal.allocation, mon.capital_event, mon.class_list_statement,
 -- mon.vehicle_interest, rel.interaction, rel.interaction_attendee) the policies "corrected", the
 -- triggers put_back_only and the policies read_in_correction of their histories; give the four guards
 -- their form without WHEN, revoke the column grants made here, give the two functions and the read
@@ -97,8 +98,18 @@ begin
 end $$;
 
 -- A sponsor that a join closed answers as the one that stands for it, and has the walls it had itself.
--- The function asks core.book_correction as its owner, whom no rule names, as migration 0009 has it for
--- the walls: the read rule below asks the function back.
+-- The two functions ask core.book_correction as their owner, whom no rule names, as migration 0009 has
+-- it for the walls: the read rule below asks them back. The joins are asked in a function of their own,
+-- so that a read of anything but a sponsor does not even prepare that question.
+create function pb.behind_the_wall_of_its_join(closed uuid) returns boolean
+language sql stable security definer set search_path = pg_catalog, public as $$
+  select exists (
+    select 1 from core.book_correction c
+    where c.kind = 'join' and c.state = 'Done' and c.leaves_id = closed
+      and not exists (select 1 from core.book_correction u where u.undoes = c.id and u.state = 'Done')
+      and not pb.can_see_walled('sponsor', c.stays_id))
+$$;
+revoke execute on function pb.behind_the_wall_of_its_join(uuid) from public;
 create or replace function pb.can_see_walled(entity_name text, record_id uuid) returns boolean
 language sql stable security definer set search_path = pg_catalog, public as $$
   select pb.has_role('service')
@@ -107,11 +118,7 @@ language sql stable security definer set search_path = pg_catalog, public as $$
             select 1 from core.walled_record w
             join core.wall_member m on m.wall_id = w.wall_id
             where w.entity = entity_name and w.entity_id = record_id and m.user_id = pb.current_user_id()))
-        and (entity_name <> 'sponsor' or not exists (
-            select 1 from core.book_correction c
-            where c.kind = 'join' and c.state = 'Done' and c.leaves_id = record_id
-              and not exists (select 1 from core.book_correction u where u.undoes = c.id and u.state = 'Done')
-              and not pb.can_see_walled('sponsor', c.stays_id))))
+        and (entity_name <> 'sponsor' or not pb.behind_the_wall_of_its_join(record_id)))
 $$;
 alter table core.book_correction no force row level security;
 

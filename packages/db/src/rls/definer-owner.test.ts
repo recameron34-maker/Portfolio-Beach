@@ -24,8 +24,9 @@ import type { ActorName } from './matrix.js';
  * core.investment and core.lp_commitment the same way (migrations 0035, 0044 and 0056): the same role
  * owns them and the function, and its answer must still take in the walled positions. pb.taken_out
  * reads the positions and the deals: a staged row asks it whether what it is about was taken out of
- * the book (migration 0092). pb.can_see_walled reads the joins of core.book_correction too: a sponsor
- * that was joined with another one stands behind the walls of the one that stays (migration 0095).
+ * the book (migration 0092). pb.behind_the_wall_of_its_join, which pb.can_see_walled asks about a
+ * sponsor, reads the joins of core.book_correction: one that was joined with another stands behind
+ * the walls of the one that stays (migration 0095).
  */
 describe('walls with a definer owner that is neither superuser nor bypassrls', () => {
   let handle: DbHandle;
@@ -40,6 +41,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       alter table core.wall_member owner to pb_migrator;
       alter table core.book_correction owner to pb_migrator;
       alter function pb.can_see_walled(text, uuid) owner to pb_migrator;
+      alter function pb.behind_the_wall_of_its_join(uuid) owner to pb_migrator;
       alter function pb.sees_all_walled(text) owner to pb_migrator;
       alter function pb.user_inside_wall(text, uuid, uuid) owner to pb_migrator;
       alter table core.investment owner to pb_migrator;
@@ -69,7 +71,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     }>(
       `select p.proname as name, pg_get_userbyid(p.proowner) as owner, p.prosecdef as secdef, p.proconfig as config
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'pb' and p.proname in ('can_see_walled', 'sees_all_walled', 'user_inside_wall', 'client_position_counts', 'taken_out')
+       where n.nspname = 'pb' and p.proname in ('can_see_walled', 'behind_the_wall_of_its_join', 'sees_all_walled', 'user_inside_wall', 'client_position_counts', 'taken_out')
        order by 1`,
     );
     const definer = {
@@ -78,6 +80,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       config: ['search_path=pg_catalog, public'],
     };
     expect(rows).toEqual([
+      { name: 'behind_the_wall_of_its_join', ...definer },
       { name: 'can_see_walled', ...definer },
       { name: 'client_position_counts', ...definer },
       { name: 'sees_all_walled', ...definer },
@@ -247,12 +250,17 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
   });
 
   it('keeps the grant of what is asked of a whole kind: the role every request runs as, and nobody else', async () => {
-    const rows = await handle.query<{ public_grants: number; app: boolean }>(
-      `select (select count(*)::int from aclexplode(p.proacl) a where a.grantee = 0) as public_grants,
+    const rows = await handle.query<{ asks: string; public_grants: number; app: boolean }>(
+      `select p.proname as asks, (select count(*)::int from aclexplode(p.proacl) a where a.grantee = 0) as public_grants,
               has_function_privilege('pb_app', p.oid, 'execute') as app
-         from pg_proc p where p.oid = 'pb.sees_all_walled(text)'::regprocedure`,
+         from pg_proc p where p.oid in ('pb.sees_all_walled(text)'::regprocedure, 'pb.behind_the_wall_of_its_join(uuid)'::regprocedure)
+        order by 1`,
     );
-    expect(rows).toEqual([{ public_grants: 0, app: true }]);
+    expect(rows).toEqual([
+      // Asked by pb.can_see_walled alone, as its owner.
+      { asks: 'behind_the_wall_of_its_join', public_grants: 0, app: false },
+      { asks: 'sees_all_walled', public_grants: 0, app: true },
+    ]);
   });
 
   it('answers the wall question about a named person only to someone who can see the record (migration 0014)', async () => {

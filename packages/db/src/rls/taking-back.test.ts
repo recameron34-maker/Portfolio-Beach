@@ -14,6 +14,36 @@ import type { ActorName } from './matrix.js';
  * leaves it or goes back to what it was only in the step of a correction a second person approved,
  * and even there it takes nothing its history does not hold.
  */
+/** People, walls and what only passes through: apps/api/src/take-back/catalog.ts asks none of them. */
+const NOT_ASKED = [
+  'core.app_user',
+  'core.book_correction',
+  'core.wall',
+  'core.wall_member',
+  'core.walled_record',
+  'ops.feature_flag',
+  'ops.idempotency_key',
+  'ops.job',
+  'ops.outbox',
+  'ops.schema_migration',
+  'ops.systems_issue',
+];
+
+const term = (group: string): string =>
+  `(select min(code) from core.taxonomy_term where code like '${group}.%')`;
+/** One row for each table the fixture has none for, behind the wall where it can stand behind one. */
+const WHAT_THE_FIXTURE_LEAVES_OUT = [
+  `insert into core.fund_alias (sponsor_fund_id, alias) values ('${ids.sponsorFund}', 'Another Name')`,
+  `insert into core.fund_holding (sponsor_fund_id, portfolio_company_id) values ('${ids.sponsorFund}', '${ids.company1}')`,
+  `insert into core.match_guard (name_a, name_b, reason) values ('one', 'two', 'They are two.')`,
+  `insert into doc.paper_pair (later_id, earlier_id, answer) values ('${ids.documentWalled}', '${ids.documentOpen}', 'beside')`,
+  `insert into mon.credit_performance (investment_id, period_end) values ('${ids.investmentWalled}', '2026-06-30')`,
+  `insert into mon.credit_terms (investment_id, facility_type, commitment_amount, base_rate, spread, maturity_date, effective_date)
+     values ('${ids.investmentWalled}', ${term('facility_type')}, 1, ${term('base_rate')}, 0.05, '2030-01-01', '2026-01-01')`,
+  `insert into mon.realization_outlook (investment_id, outlook) values ('${ids.investmentWalled}', ${term('realization_outlook')})`,
+  `insert into mon.valuation_approval (valuation_id, approver_id, step, decision) values ('${ids.valuationWalledDraft}', '${ids.users.approver}', 'final', 'approve')`,
+];
+
 describe('what was taken out of the book (migration 0092)', () => {
   const ASKED = '39000000-0000-4000-8000-000000000001';
   const APPROVED = '39000000-0000-4000-8000-000000000002';
@@ -298,6 +328,54 @@ describe('what was taken out of the book (migration 0092)', () => {
       // A person who sets the same words reads what their own roles read.
       const viewer = await readAfter([], 'audit.event', ['viewer', 'deal_team'], step(APPROVED));
       expect(viewer).toEqual({ viewer: 0, deal_team: 0 });
+    });
+
+    it('reads every row of every table where records are kept in that step, and of their histories', async () => {
+      // What rests on a record is looked for in all of them, and a row it did not read would be passed
+      // over without a word. Most it reads by the rule the table has: no wall is before it, and what
+      // hangs on a record is read by whoever reads the record. The others call
+      // pb.read_while_correcting(): a new table that is named here has to call it too.
+      const less: string[] = [];
+      const empty: string[] = [];
+      let asked = 0;
+      await expect(
+        handle.db.transaction(async (tx) => {
+          for (const row of WHAT_THE_FIXTURE_LEAVES_OUT) await tx.execute(sql.raw(row));
+          const tables = await tx.execute<{ table: string }>(sql`
+            select n.nspname || '.' || c.relname as "table"
+              from pg_class c join pg_namespace n on n.oid = c.relnamespace
+             where c.relkind = 'r' and (n.nspname || '.' || c.relname = 'audit.event'
+               or n.nspname in ('core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt') and (
+                 c.relname not like '%\\_history' or exists (
+                   select 1 from pg_trigger t where t.tgname = 'put_back_only' and t.tgrelid =
+                     to_regclass(n.nspname || '.' || regexp_replace(c.relname, '_history$', '')))))
+             order by 1`);
+          const kept = tables.rows.map((t) => t.table).filter((t) => !NOT_ASKED.includes(t));
+          const count = async (table: string): Promise<number> => {
+            const counted = await tx.execute<{ n: number }>(
+              sql.raw(`select count(*)::int as n from ${table}`),
+            );
+            return counted.rows[0]?.n ?? -1;
+          };
+          const all = new Map<string, number>();
+          for (const table of kept) all.set(table, await count(table));
+          const { userId } = as('service');
+          await tx.execute(sql`set local role pb_app`);
+          await tx.execute(
+            sql`select set_config('app.user_id', ${userId}, true), set_config('app.roles', 'service', true)`,
+          );
+          await tx.execute(sql.raw(step(APPROVED)));
+          for (const table of kept) {
+            if (all.get(table) === 0) empty.push(table);
+            if ((await count(table)) !== all.get(table)) less.push(table);
+          }
+          asked = kept.length;
+          throw new Rollback('read');
+        }),
+      ).rejects.toBeInstanceOf(Rollback);
+      expect(less).toEqual([]);
+      expect(empty).toEqual([]);
+      expect(asked).toBeGreaterThan(90);
     });
 
     it('leaves a staged row on the page of its file when its position was taken out, behind the wall it had', async () => {

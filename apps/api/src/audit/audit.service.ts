@@ -75,12 +75,19 @@ export class AuditService {
       const page = rows.slice(0, opts.limit);
       const last = page[page.length - 1];
       const facts = page.map(({ details }) => changesIn(details));
-      const named = await recordsOf(tx, [
-        ...new Set([
-          ...page.flatMap(({ event }) => event.entityId ?? []),
-          ...facts.flat().flatMap(({ before, after }) => [before, after].filter(isAnId)),
+      // An id inside a change says nothing of what it is one of; an event does of its own record.
+      const named = await recordsOf(
+        tx,
+        new Map([
+          ...facts
+            .flat()
+            .flatMap(({ before, after }) => [before, after].filter(isAnId))
+            .map((id) => [id, null] as const),
+          ...page.flatMap(({ event: { entity, entityId } }) =>
+            entityId === null ? [] : [[entityId, entity] as const],
+          ),
         ]),
-      ]);
+      );
       const told = (value: string | null): string | null =>
         value === null ? null : (named.get(value)?.name ?? value);
       return {

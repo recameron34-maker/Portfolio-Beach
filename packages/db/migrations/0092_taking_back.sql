@@ -12,9 +12,11 @@
 -- (pb.guard_put_back()).
 --
 -- A table that an approval of the book writes joins with pb.may_be_taken_out(table): the column,
--- the rule that leaves such rows out for every reader, and the two guards. Any other table where
--- records are kept joins with pb.read_while_correcting(table), so that what it says of a record is
--- found before the record leaves. A later migration calls one of the two for a table of its own.
+-- the rule that leaves such rows out for every reader, and the two guards. A table where records are
+-- kept that the system actor does not read by the rule it has joins with
+-- pb.read_while_correcting(table), so that what it says of a record is found before the record
+-- leaves; packages/db/src/rls/taking-back.test.ts names such a table. A later migration calls them
+-- for a table of its own.
 -- The unique keys of a table that rows leave are made again over the rows that are in the book, under
 -- the names they had, so that the right file may write the same names, numbers and versions.
 --
@@ -31,16 +33,18 @@
 -- Made again from their newest form: the rules of stg.intake_row (0068), so that the rows of a file
 -- stay on its page when their position or deal is taken out, each behind the wall it had;
 -- pb.client_position_counts (0056), which runs as its owner and has to leave out what the rules
--- leave out for everyone else; and the guards of final records (0004, 0021, 0023, 0025, 0055, 0059
--- to 0062), whose functions stay as they are and are not asked in the step of a correction.
+-- leave out for everyone else; the read rule of rpt.qa_result (0019), for speed and with the same
+-- readers; and the guards of final records (0004, 0021, 0023, 0025, 0055, 0059 to 0062), whose
+-- functions stay as they are and are not asked in the step of a correction.
 --
 -- Rollback note: nothing may stand taken out (core.book_correction in the state Done). Then for each
 -- table below drop the policies in_the_book, corrected and read_in_correction and the triggers
 -- mark_never_new, mark_by_a_correction and put_back_only, make the unique keys again without
 -- "taken_out_by is null", drop the column; give the triggers of the guards their form without WHEN,
--- the rules of stg.intake_row the words of 0068 and pb.client_position_counts those of 0056; drop the
--- columns set_aside_at, set_aside_by and replaced_by_file_id of stg.intake_file, core.book_correction
--- with its history, and the functions made here.
+-- the rules of stg.intake_row the words of 0068, the read rule of rpt.qa_result those of 0019 and
+-- pb.client_position_counts those of 0056; drop the columns set_aside_at, set_aside_by and
+-- replaced_by_file_id of stg.intake_file, core.book_correction with its history, and the functions
+-- made here.
 
 ----------------------------------------------------------------------------------------------
 -- core.book_correction: one request to take back what a file, or a form, wrote.
@@ -148,12 +152,16 @@ language sql stable as $$
   end
 $$;
 
--- pb.reads_what_left: the audit trail asks for the names of records that left the book, so that it
--- says what was taken out and not an id. It opens the mark alone: every other rule still asks.
+-- pb.reads_what_left: who is shown a row that was taken out: the system actor in a correction, and
+-- the audit trail when it asks what such a record was called, so that it says what was taken out and
+-- not an id. It opens the mark alone: every other rule still asks. The rule that asks it stands on
+-- every table of the book, and a statement plans it once for each table it names: written this way
+-- the planner does not take it apart each time.
 create function pb.reads_what_left() returns boolean
-language sql stable as $$
-  select coalesce(current_setting('app.what_left', true), '') = 'on'
-$$;
+language plpgsql stable as $$
+begin
+  return pb.in_correction() or coalesce(current_setting('app.what_left', true), '') = 'on';
+end $$;
 
 create function pb.refuse_mark() returns trigger
 language plpgsql as $$
@@ -188,7 +196,11 @@ begin
 end $$;
 
 -- What rests on a record is looked for in every table where records are kept, also in those that no
--- row leaves: one that the system actor does not read would be passed over without a word.
+-- row leaves: one that the system actor does not read would be passed over without a word. Most it
+-- reads by the rule they have: it stands inside every wall, and what hangs on a record is read by
+-- whoever reads the record. This rule is for the others. It is never put beside one that asks another
+-- table: two rules that each let somebody read are joined by "or", and that table would then be asked
+-- for each row and no longer once for all of them (0068, docs/05 SEC-5.3).
 create procedure pb.read_while_correcting(target regclass)
 language plpgsql as $$
 begin
@@ -203,8 +215,7 @@ begin
   select format('%I.%I', n.nspname, c.relname || '_history') into history
   from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.oid = target;
   execute format('alter table %s add column taken_out_by uuid references core.book_correction (id)', target);
-  execute format('create policy in_the_book on %s as restrictive for select to pb_app using (taken_out_by is null or (select pb.in_correction() or pb.reads_what_left()))', target);
-  call pb.read_while_correcting(target);
+  execute format('create policy in_the_book on %s as restrictive for select to pb_app using (taken_out_by is null or (select pb.reads_what_left()))', target);
   execute format('create policy corrected on %s for update to pb_app using ((select pb.corrects())) with check ((select pb.corrects()))', target);
   execute format('create trigger mark_never_new before insert on %s for each row when (new.taken_out_by is not null) execute function pb.refuse_mark()', target);
   execute format('create trigger mark_by_a_correction before update of taken_out_by on %s for each row when (new.taken_out_by is distinct from old.taken_out_by and not pb.corrects()) execute function pb.refuse_mark()', target);
@@ -276,34 +287,19 @@ call pb.may_be_taken_out('doc.expected_document');
 call pb.may_be_taken_out('ops.task');
 call pb.may_be_taken_out('ops.data_exception');
 
--- The other tables where records are kept.
-call pb.read_while_correcting('core.match_guard');
-call pb.read_while_correcting('core.taxonomy_term');
-call pb.read_while_correcting('deal.allocation');
-call pb.read_while_correcting('deal.closing');
-call pb.read_while_correcting('deal.closing_item');
-call pb.read_while_correcting('deal.ic_decision');
-call pb.read_while_correcting('deal.legal_term');
-call pb.read_while_correcting('doc.extraction_run');
-call pb.read_while_correcting('mon.capital_event');
-call pb.read_while_correcting('mon.class_list_statement');
-call pb.read_while_correcting('mon.credit_performance');
-call pb.read_while_correcting('mon.credit_terms');
-call pb.read_while_correcting('mon.deal_change_request');
-call pb.read_while_correcting('mon.realization_outlook');
-call pb.read_while_correcting('mon.vehicle_interest');
-call pb.read_while_correcting('mon.wire_instruction');
-call pb.read_while_correcting('rel.capture_optin');
-call pb.read_while_correcting('rel.interaction');
-call pb.read_while_correcting('rel.interaction_attendee');
+-- What belongs to a client, what is open to roles the system actor has not, and an issue, which is
+-- read by what stands in it.
+call pb.read_while_correcting('core.client');
+call pb.read_while_correcting('core.commitment');
+call pb.read_while_correcting('core.lp_commitment');
+call pb.read_while_correcting('core.record_alias');
 call pb.read_while_correcting('rpt.approved_statistic');
 call pb.read_while_correcting('rpt.disclosure');
-call pb.read_while_correcting('rpt.distribution_log');
-call pb.read_while_correcting('rpt.override');
-call pb.read_while_correcting('rpt.package');
-call pb.read_while_correcting('rpt.qa_result');
-call pb.read_while_correcting('rpt.report_file');
 call pb.read_while_correcting('rpt.weekly_issue');
+
+-- A finding is read by whoever reads its package, as before. Many hang on one package, whose own rule
+-- looks at every position in it: that is asked once for a package and no longer once for each finding.
+alter policy read_visible on rpt.qa_result using (package_id in (select p.id from rpt.package p));
 
 -- Tables of which pb_app may change some columns, or none: the mark is one more.
 grant update (taken_out_by) on deal.opportunity_stage_history, mon.valuation_approval,

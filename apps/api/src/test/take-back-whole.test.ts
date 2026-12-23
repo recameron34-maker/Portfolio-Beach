@@ -1,5 +1,8 @@
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BookKind, BookValues } from '@pb/contracts';
+import { withUserContext } from '@pb/db';
+import { correctionStep } from '../common/correction-step.js';
 import { NOT_ASKED } from '../take-back/catalog.js';
 import { OUT_TABLE_NAMES } from '../take-back/tables.js';
 import { bookAs, confirmCases, rowsReader } from './book-kit.js';
@@ -115,19 +118,6 @@ describe('a file of every kind of record', () => {
     expect(marked.map(({ table }) => table).sort()).toEqual([...OUT_TABLE_NAMES].sort());
   });
 
-  it('asks no table for what rests on a record that the step of a correction could not read', async () => {
-    const kept = await h.runtime.db.query<{ table: string; read: boolean }>(`
-      select n.nspname || '.' || c.relname as "table", exists (
-          select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'read_in_correction') as read
-        from pg_class c join pg_namespace n on n.oid = c.relnamespace
-       where c.relkind = 'r' and c.relname not like '%\\_history'
-         and n.nspname in ('core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt')`);
-    expect(kept.filter(({ read }) => !read).map(({ table }) => table)).toEqual(
-      expect.arrayContaining([...NOT_ASKED]),
-    );
-    expect(kept.filter(({ table, read }) => !read && !NOT_ASKED.has(table))).toEqual([]);
-  });
-
   it('asks no table whose rows go by no id, or do not say when they were written', async () => {
     // One that lies between two others, such as who is named in a comment, is a part of the record it
     // hangs on: it joins the tables that are not asked, or gets an id and a day of its own.
@@ -185,6 +175,37 @@ describe('a file of every kind of record', () => {
     await book.command(again.id, { command: 'approve' });
     await confirmCases(h, 'head.one');
   }, 240_000);
+
+  it('reads every row of every table it asks what rests on a record, in the book and out of it', async () => {
+    // One it did not read would be passed over without a word. packages/db/src/rls/taking-back.test.ts
+    // has a row of every table behind every wall; this is the book of a firm, once out and once in.
+    const tables = await h.runtime.db.query<{ table: string }>(`
+      select n.nspname || '.' || c.relname as "table"
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where c.relkind = 'r' and c.relname not like '%\\_history'
+         and n.nspname in ('core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt') order by 1`);
+    const asked = tables.map(({ table }) => table).filter((table) => !NOT_ASKED.has(table));
+    const count = (table: string): string => `select count(*)::int as n from ${table}`;
+    const all = new Map<string, number>();
+    for (const table of asked) {
+      const [counted] = await h.runtime.db.query<{ n: number }>(count(table));
+      all.set(table, counted?.n ?? -1);
+    }
+    const owner = h.dataset.users.find(({ externalId }) => externalId === 'owner.one');
+    const who = { userId: owner?.id ?? '', roles: owner?.roles ?? [], clientIds: [] };
+    const read = await withUserContext(h.runtime.db.db, who, (tx) =>
+      correctionStep(tx, async () => {
+        const seen = new Map<string, number>();
+        for (const table of asked) {
+          const counted = await tx.execute<{ n: number }>(sql.raw(count(table)));
+          seen.set(table, counted.rows[0]?.n ?? -1);
+        }
+        return seen;
+      }),
+    );
+    expect(read).toEqual(all);
+    expect([...read.values()].filter((n) => n > 0).length).toBeGreaterThan(25);
+  });
 
   it('goes back to every value it had, when a later file changed records of every kind', async () => {
     const before = await wholeBook(h);

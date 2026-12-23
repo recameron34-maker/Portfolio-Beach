@@ -11,6 +11,20 @@ const onOneLine = (rule: string | undefined): string => (rule ?? '').replace(/\s
  * below holds each of them to the same words, so the tests of the tables leave them out.
  */
 const TAKING_BACK = ['in_the_book', 'read_in_correction', 'corrected', 'put_back'];
+/**
+ * What the system actor reads only in a correction: what belongs to a client, what is open to roles it
+ * has not, and an issue by what stands in it. Every other table it reads by the rule the table has.
+ */
+const READ_IN_A_CORRECTION = [
+  'audit.event',
+  'core.client',
+  'core.commitment',
+  'core.lp_commitment',
+  'core.record_alias',
+  'rpt.approved_statistic',
+  'rpt.disclosure',
+  'rpt.weekly_issue',
+];
 
 describe('migrations', () => {
   let handle: DbHandle;
@@ -1057,41 +1071,28 @@ describe('migrations', () => {
       ).toEqual([
         `corrected permissive UPDATE ${corrects} ${corrects}`,
         // What left is named on the audit trail: every other rule of its table asks as before.
-        `in_the_book restrictive SELECT ((taken_out_by IS NULL) OR ( SELECT (pb.in_correction() OR pb.reads_what_left()))) `,
+        `in_the_book restrictive SELECT ((taken_out_by IS NULL) OR ( SELECT pb.reads_what_left() AS reads_what_left)) `,
         ...(table === 'mon.underwriting_case_point'
           ? [`put_back permissive INSERT  ${corrects}`]
           : []),
-        reads,
+        ...(READ_IN_A_CORRECTION.includes(table) ? [reads] : []),
       ]);
       expect(
         policies.filter((p) => p.table === `${table}_history`).map((p) => p.rule),
         table,
       ).toEqual(history ? [reads] : []);
     }
-    expect(policies.filter((p) => p.table === 'audit.event').map((p) => p.rule)).toEqual([reads]);
-    // What rests on a record is looked for in every table where records are kept, also where no row
-    // leaves: one the system actor did not read would be passed over without a word. The tables left
-    // hold people, walls, and what only passes through; apps/api/src/take-back/catalog.ts asks none
-    // of them. A table of a later migration calls pb.read_while_correcting() or joins this list.
-    const kept = await handle.query<{ table: string }>(`
-      select n.nspname || '.' || c.relname as "table"
-      from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where c.relkind = 'r' and c.relname not like '%\\_history'
-        and n.nspname in ('core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt') order by 1`);
-    const read = new Set(policies.filter((p) => p.rule === reads).map((p) => p.table));
-    expect(kept.map((t) => t.table).filter((table) => !read.has(table))).toEqual([
-      'core.app_user',
-      'core.book_correction',
-      'core.wall',
-      'core.wall_member',
-      'core.walled_record',
-      'ops.feature_flag',
-      'ops.idempotency_key',
-      'ops.job',
-      'ops.outbox',
-      'ops.schema_migration',
-      'ops.systems_issue',
-    ]);
+    // The system actor reads the other tables whole by the rule each of them has: rls/taking-back.test.ts
+    // counts every row of every table where records are kept, and names one that needs this rule too.
+    const read = policies.filter((p) => p.rule === reads && !p.table.endsWith('_history'));
+    expect(read.map((p) => p.table)).toEqual(READ_IN_A_CORRECTION);
+    // Two rules that each let somebody read are joined by "or". Beside one that asks another table, the
+    // other table is then asked for each row and no longer once for all of them (docs/05 SEC-5.3).
+    const several = await handle.query<{ table: string }>(`
+      select schemaname || '.' || tablename as "table" from pg_policies
+      where permissive = 'PERMISSIVE' and cmd in ('SELECT', 'ALL') and tablename not like '%\\_history'
+      group by 1 having count(*) > 1 and bool_or(qual ~* '\\mselect\\M.*\\mfrom\\M') order by 1`);
+    expect(several.map((t) => t.table)).toEqual(['core.walled_record']);
     // A restrictive rule narrows that one too. Each of these asks for a record the system actor reads
     // in such a step, whatever wall it stands behind.
     const narrowed = await handle.query<{ rule: string }>(`

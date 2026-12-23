@@ -17,7 +17,7 @@ import { asArray } from '../take-back/catalog.js';
  */
 
 /** A position or a fund account by its id, with the name and the vehicle its page shows. */
-const PLACES = sql`place as not materialized (
+const PLACES = sql`place as (
   select i.id, i.investment_number as number, c.name, v.name as vehicle
     from core.investment i
     join core.portfolio_company c on c.id = i.portfolio_company_id
@@ -34,10 +34,10 @@ const PLACES = sql`place as not materialized (
  * named to who reads its sponsor, and a company to who may know that it is held, as in the lists.
  * One that stands for a fund goes by that fund's name, and is told to who may read the fund.
  */
-const OPEN_TO_READ = sql`fund as not materialized (
+const OPEN_TO_READ = sql`fund as (
   select f.id, f.name from core.sponsor_fund f
    where exists (select 1 from core.sponsor s where s.id = f.sponsor_id)
-), company as not materialized (
+), company as (
   select c.id, c.name from core.portfolio_company c
    where c.id not in (select id from hidden)
      and (c.description is distinct from ${FUND_STAND_IN_DESCRIPTION}
@@ -135,24 +135,35 @@ const NAMES: Readonly<Record<string, SQL>> = {
   weekly_issue: sql`select id, 'Weekly report', as_of from rpt.weekly_issue`,
 };
 
-const RECORDS = sql`record as not materialized (${sql.join(Object.values(NAMES), sql` union all `)})`;
-
 /** Whether an event about this entity can be said to be of a record by its name. */
 export const isNamed = (entity: string): boolean => Object.hasOwn(NAMES, entity);
 
+/** The records to be named, each with the entity its event names it by; null where nothing says it. */
+export type Asked = ReadonlyMap<string, string | null>;
 type Named = Map<string, NonNullable<AuditEventRow['record']>>;
 
-async function namesNow(
-  tx: Tx,
-  ids: readonly string[],
-  hidden: ReadonlySet<string>,
-): Promise<Named> {
-  if (ids.length === 0) return new Map();
+/** An id is a record's own in the whole database: a table that has no name here has none to look for. */
+const canBeNamed = (entity: string | null): boolean =>
+  entity === null || isNamed(entity) || !entity.includes('.');
+
+/**
+ * The records of these entities, or of every one where an id comes without. A page is about a few,
+ * and a statement over all tables of the book takes longer to plan than the rest of the page to make.
+ */
+function recordsAmong(entities: readonly (string | null)[]): SQL {
+  const known = [...new Set(entities)].map((entity) => NAMES[entity ?? '']);
+  const from = known.some((one) => one === undefined) ? Object.values(NAMES) : known;
+  return sql`record (id, name, day) as (select null::uuid, null::text, null::date where false
+    union all ${sql.join(from, sql` union all `)})`;
+}
+
+async function namesNow(tx: Tx, asked: Asked, hidden: ReadonlySet<string>): Promise<Named> {
+  if (asked.size === 0) return new Map();
   const id = sql`record.id`;
   const { rows } = await tx.execute<{ id: string; name: string; day: string | null }>(
     sql`with hidden as materialized (select unnest(${asArray(hidden)}::uuid[]) as id),
-      ${OPEN_TO_READ}, ${PLACES}, ${RECORDS}
-      select id::text, name, day::text from record where ${inArray(id, [...ids])}`,
+      ${OPEN_TO_READ}, ${PLACES}, ${recordsAmong([...asked.values()])}
+      select id::text, name, day::text from record where ${inArray(id, [...asked.keys()])}`,
   );
   return new Map(rows.map(({ id: of, name, day }) => [of, { name, date: day }]));
 }
@@ -163,21 +174,23 @@ async function namesNow(
  * D39). It is told to whoever could read it while it was in the book, since every other rule of its
  * table still asks (pb.reads_what_left, migration 0092).
  */
-export async function recordsOf(tx: Tx, ids: readonly string[]): Promise<Named> {
-  if (ids.length === 0) return new Map();
+export async function recordsOf(tx: Tx, ids: Asked): Promise<Named> {
+  const asked: Asked = new Map([...ids].filter(([, entity]) => canBeNamed(entity)));
+  if (asked.size === 0) return new Map();
   const hidden = await companiesPastWalls(tx);
-  const named = await namesNow(tx, ids, hidden);
-  const unnamed = ids.filter((id) => !named.has(id));
-  if (unnamed.length === 0) return named;
+  const named = await namesNow(tx, asked, hidden);
+  const unnamed = new Map([...asked].filter(([id]) => !named.has(id)));
+  if (unnamed.size === 0) return named;
   // One that a join closed is told to whoever may read the one it was joined with.
-  const now = await standsNowFor(tx, unnamed);
+  const now = await standsNowFor(tx, unnamed.keys());
+  const stands = [...now].map(([closed, stays]) => [stays, asked.get(closed) ?? null] as const);
   const ask = (setting: 'on' | ''): Promise<unknown> =>
     tx.execute(sql`select set_config('app.what_left', ${setting}, true)`);
   await ask('on');
   const past = new Set([...hidden, ...(await companiesPastWalls(tx))]);
-  const left = await namesNow(tx, [...new Set([...unnamed, ...now.values()])], past);
+  const left = await namesNow(tx, new Map([...stands, ...unnamed]), past);
   await ask('');
-  for (const id of unnamed) {
+  for (const id of unnamed.keys()) {
     const record = left.get(id);
     if (record !== undefined && left.has(now.get(id) ?? id))
       named.set(id, { ...record, takenOut: true });
