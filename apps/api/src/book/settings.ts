@@ -29,6 +29,8 @@ export interface BookSettings {
   tie: TieTolerances;
   sanity: SanityLimits;
   unusualTerms: UnusualTerms;
+  /** From how many times the nearest rate of its currency, up or down, an exchange rate is asked about. */
+  askAboveTimes: string;
   /** The revenue the plan of a base case may hold. */
   revenueBounds: UnderwritingRevenueBounds;
   /** Which payment on record answers a capital notice. */
@@ -37,6 +39,7 @@ export interface BookSettings {
 
 export interface BookDefinitions {
   book?: unknown;
+  fx?: { askAboveTimes?: unknown };
   capitalActivity?: unknown;
   priorYearPeriodEndToleranceDays?: unknown;
   unitSanityBoundsUsd?: { revenueMin?: unknown; revenueMax?: unknown };
@@ -64,6 +67,7 @@ export function bookSettingsOf(definitions: BookDefinitions): BookSettings {
     tie: suggestionSettingsOf(definitions),
     sanity: intakeSettingsOf(definitions).rules,
     unusualTerms: unusualTermsOf(book.askAboutTermsAbove),
+    askAboveTimes: configDecimal(definitions.fx?.askAboveTimes, 'fx.askAboveTimes').toFixed(),
     revenueBounds: revenueBoundsOf(definitions),
     settlement: settlementRuleOf(definitions),
     quarterTolerance: configInteger(

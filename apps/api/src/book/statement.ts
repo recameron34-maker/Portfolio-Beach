@@ -1,6 +1,6 @@
 import { schema } from '@pb/db';
 import { entityName, holderName, keyOf } from './model.js';
-import type { FundHeldWrite, PlanWrite, StatementWrite } from './model.js';
+import type { FundHeldWrite, PlanWrite, RateWrite, StatementWrite } from './model.js';
 import { HELD_FIGURES } from './plan-held.js';
 import { writeRestated } from './restated.js';
 import type { StatedTable } from './restated.js';
@@ -56,3 +56,18 @@ const PLANS: StatedTable<PlanWrite> = {
   isRow: (row) => row.kind === 'commitment_plan',
 };
 export const writePlans = (work: Work): Promise<void> => writeRestated(work, PLANS);
+
+/** What a currency was worth in US dollars: one for a currency and a day. */
+const RATES: StatedTable<RateWrite> = {
+  table: schema.exchangeRate,
+  entity: 'core.exchange_rate',
+  action: 'exchange_rate',
+  called: 'An exchange rate',
+  figures: new Set(['dollars']),
+  of: (write) => (write.what === 'rate' ? write : null),
+  keyOf: ({ currency, date }) => `${currency}|${date}`,
+  columns: ({ currency, date }) => ({ currency, rateDate: date }),
+  about: ({ currency, date }) => ({ currency, date }),
+  isRow: (row) => row.kind === 'exchange_rate',
+};
+export const writeRates = (work: Work): Promise<void> => writeRestated(work, RATES);

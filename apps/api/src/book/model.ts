@@ -36,6 +36,7 @@ export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([
   ...POSITION_FIGURES,
   'base_case_year',
   'commitment_plan',
+  'exchange_rate',
 ]);
 /** The fields that say where a figure belongs. */
 export const NAMING = ['investmentNumber', 'company', 'fund', 'vehicle', 'client'] as const;
@@ -237,6 +238,17 @@ export interface PlanWrite {
   replaces: PlanOnRecord | null;
 }
 
+/** What one unit of a currency was worth in US dollars on a day (docs/08 section 19). */
+export interface RateWrite {
+  what: 'rate';
+  currency: string;
+  date: string;
+  /** The rate, and what was said beside it. */
+  figures: Facts;
+  /** The rate of that day it takes the place of. */
+  replaces: RateOnRecord | null;
+}
+
 /** A base case with its whole plan, as every row about it leaves it: written once, by one of them. */
 export interface CaseWrite {
   what: 'case';
@@ -335,6 +347,7 @@ export type Write =
   | StatementWrite
   | FundHeldWrite
   | PlanWrite
+  | RateWrite
   | CaseWrite
   | ValueWrite
   | QuarterWrite
@@ -374,6 +387,14 @@ export interface PlanOnRecord {
   vehicleId: string;
   year: string;
   /** The amount, by the name of its column (mon.pacing_plan). */
+  figures: Facts;
+}
+
+export interface RateOnRecord {
+  id: string;
+  currency: string;
+  date: string;
+  /** The rate and its note, by field key (core.exchange_rate). */
   figures: Facts;
 }
 

@@ -131,6 +131,7 @@ const IRR_FLAG_LABEL: Record<NonNullable<PooledMetrics['irrFlag']>, string> = {
   no_valuation: 'a position still held has no Locked valuation',
   payments_missing: 'a payment into a position is not on record',
   undated_flows: 'payments are known only as totals, without their dates',
+  rate_missing: 'an exchange rate is missing',
 };
 
 /** Money as the report's cells show it, or null when they would show it as nothing. */

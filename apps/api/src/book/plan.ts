@@ -33,6 +33,7 @@ import { nameIsKnown } from './paper.js';
 import { PositionLinks } from './positions.js';
 import { BASE_CASE_PLANNERS } from './plan-base-cases.js';
 import { COMMITMENT_PLAN_PLANNERS } from './plan-commitment-plan.js';
+import { EXCHANGE_RATE_PLANNERS } from './plan-exchange-rates.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
 import { NOTICE_PLANNERS } from './plan-notices.js';
 import { PARTY_PLANNERS } from './plan-parties.js';
@@ -97,6 +98,8 @@ export interface PlanInput {
   sanity: SanityLimits;
   /** From where on a fund's fee, its share of the profit or its preferred return is asked about. */
   unusualTerms: UnusualTerms;
+  /** From how many times the nearest rate of its currency an exchange rate is asked about. */
+  askAboveTimes: string;
   /** The revenue the plan of a base case may hold. */
   revenueBounds: UnderwritingRevenueBounds;
   /** What was said last beside each record a form gives another note, by the record's id (notes.ts). */
@@ -132,6 +135,7 @@ const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...NOTICE_PLANNERS,
   ...BASE_CASE_PLANNERS,
   ...COMMITMENT_PLAN_PLANNERS,
+  ...EXCHANGE_RATE_PLANNERS,
   ...SECURITY_PLANNERS,
   ...SECURITY_RIGHT_PLANNERS,
 };

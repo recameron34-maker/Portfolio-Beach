@@ -31,6 +31,7 @@ export interface Against {
   tie: TieTolerances;
   sanity: SanityLimits;
   unusualTerms: UnusualTerms;
+  askAboveTimes: string;
   revenueBounds: UnderwritingRevenueBounds;
 }
 

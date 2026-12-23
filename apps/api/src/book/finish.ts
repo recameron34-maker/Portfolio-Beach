@@ -430,6 +430,8 @@ function currencyTaken(plan: Plan, rows: readonly DraftRow[]): BookFinding[] {
   const silent = rows.filter(
     (row) =>
       BOOK_KIND_SPECS[row.kind].figures &&
+      // A rate is one of the currency it names, and of no amount.
+      row.kind !== 'exchange_rate' &&
       bookField(row.kind, 'currency') !== undefined &&
       (row.values.currency ?? null) === null &&
       // The companies of a fund are names alone, in no currency, until a row has an amount of one.

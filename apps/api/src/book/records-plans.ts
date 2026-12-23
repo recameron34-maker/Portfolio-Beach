@@ -8,13 +8,15 @@ import type { RecordsOf } from './records.js';
 
 /*
  * The lists of what was planned (records.ts): the base case of each investment, its plan by date,
- * and what a vehicle plans to commit by year. Of a base case the list has what is worked on for a
- * date: the draft that waits, else the one that is confirmed.
+ * and what a vehicle plans to commit by year; and the exchange rates, which are of no position
+ * either. Of a base case the list has what is worked on for a date: the draft that waits, else the
+ * one that is confirmed.
  */
 
 const c = schema.underwritingCase;
 const p = schema.underwritingCasePoint;
 const pp = schema.pacingPlan;
+const xr = schema.exchangeRate;
 const v = schema.vehicle;
 const d = schema.document;
 
@@ -137,6 +139,36 @@ export const PLAN_RECORDS = {
       updatedAt,
       locator,
       values,
+    }));
+  },
+
+  exchange_rate: async (tx, ask) => {
+    const list = ask({
+      sort: sql`${xr.currency} || ' ' || ${xr.rateDate}::text`,
+      id: xr.id,
+      names: [xr.currency, sql`${xr.rateDate}::text`],
+    });
+    const rows = await tx
+      .select({
+        id: xr.id,
+        sort: list.sort,
+        updatedAt: xr.updatedAt,
+        locator: xr.sourceLocator,
+        date: xr.rateDate,
+        currency: xr.currency,
+        dollars: xr.dollars,
+        note: xr.note,
+      })
+      .from(xr)
+      .where(and(list.where, eq(xr.status, 'record_status.approved')))
+      .orderBy(...list.orderBy)
+      .limit(list.limit);
+    return rows.map(({ id, sort, updatedAt, locator, ...values }) => ({
+      id,
+      sort,
+      updatedAt,
+      locator,
+      values: { ...values, dollars: plain(values.dollars) },
     }));
   },
 } satisfies Partial<Record<BookKind, RecordsOf>>;

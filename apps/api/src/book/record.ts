@@ -24,6 +24,7 @@ import type {
   PartyKind,
   PlanOnRecord,
   Position,
+  RateOnRecord,
   Said,
   Text,
   Walled,
@@ -50,6 +51,8 @@ export interface OnRecord {
   baseCases: readonly BaseCase[];
   /** The plan in force for each vehicle and year. */
   commitmentPlans: readonly PlanOnRecord[];
+  /** The exchange rate in force for each currency and day. */
+  exchangeRates: readonly RateOnRecord[];
   contacts: readonly Contact[];
   deals: readonly Deal[];
   /**
@@ -418,6 +421,7 @@ export function loadRecord(
             ? await loadBaseCases(stx, positionById)
             : [],
         commitmentPlans: kinds.has('commitment_plan') ? await loadCommitmentPlans(stx) : [],
+        exchangeRates: kinds.has('exchange_rate') ? await loadExchangeRates(stx) : [],
         contacts: kinds.has('contact') ? await loadContacts(stx, find) : [],
         // A deal follows its fund to another sponsor, so they are read for whatever may name one.
         deals: [...kinds].some((kind) => bookField(kind, 'sponsor') !== undefined)
@@ -588,6 +592,26 @@ async function loadCommitmentPlans(tx: Tx): Promise<PlanOnRecord[]> {
     ...plan,
     year: String(year),
     figures: { targetCommitments: planned },
+  }));
+}
+
+async function loadExchangeRates(tx: Tx): Promise<RateOnRecord[]> {
+  const x = schema.exchangeRate;
+  return (
+    await tx
+      .select({
+        id: x.id,
+        currency: x.currency,
+        date: x.rateDate,
+        dollars: x.dollars,
+        note: x.note,
+      })
+      .from(x)
+      .where(eq(x.status, 'record_status.approved'))
+      .orderBy(asc(x.currency), asc(x.rateDate))
+  ).map(({ dollars, note, ...rate }) => ({
+    ...rate,
+    figures: { dollars: plain(dollars), note },
   }));
 }
 

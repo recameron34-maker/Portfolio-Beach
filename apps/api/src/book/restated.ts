@@ -113,9 +113,9 @@ export async function writeRestated<W extends Restating>(
         const [first] = given.keys();
         return {
           ...figures,
+          currency,
           ...to.columns(write),
           id,
-          currency,
           status: 'record_status.approved',
           approvedBy: principal.userId,
           approvedAt: at,

@@ -61,6 +61,11 @@ const whole = (text: string, from: number, to: number, hint: string): Checked =>
     ? { value: String(Number(text)) }
     : { problem: hint };
 
+const hintOf = ({ counts }: BookField): string =>
+  counts === 'ratio'
+    ? 'Write 2 for 2:1'
+    : `Write it in digits, such as ${counts === 'rate' ? '1.0832' : '1250000'}`;
+
 const checkOf = (field: BookField, text: string, lists: BookLists): Checked => {
   switch (field.type) {
     case 'text':
@@ -82,12 +87,11 @@ const checkOf = (field: BookField, text: string, lists: BookLists): Checked => {
     case 'multiple':
       return number(text, 6, '1000000', 'Write a multiple in digits: 1.8');
     case 'quantity': {
-      const hint =
-        field.counts === 'ratio' ? 'Write 2 for 2:1' : 'Write it in digits, such as 1250000';
-      const kept = number(text, placesOfQuantity(field), tooManyFor(field), hint);
-      return 'value' in kept && D(kept.value).isNegative()
-        ? { problem: 'It cannot be negative' }
-        : kept;
+      const kept = number(text, placesOfQuantity(field), tooManyFor(field), hintOf(field));
+      if (!('value' in kept)) return kept;
+      if (field.counts === 'rate' && !D(kept.value).gt(0))
+        return { problem: 'A rate is above zero. Leave it out until there is one' };
+      return D(kept.value).isNegative() ? { problem: 'It cannot be negative' } : kept;
     }
     case 'count':
       return whole(text, 1, 1000, 'Write a whole number from 1 to 1000');

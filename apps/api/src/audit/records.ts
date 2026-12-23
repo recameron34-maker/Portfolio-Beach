@@ -43,6 +43,7 @@ const NAMES: Readonly<Record<string, SQL>> = {
     from mon.fund_holding_value x
     join core.portfolio_company c on c.id = x.portfolio_company_id
     join core.sponsor_fund f on f.id = x.sponsor_fund_id`,
+  'core.exchange_rate': sql`select id, currency || ' in US dollars', rate_date from core.exchange_rate`,
   'mon.cash_flow': sql`select x.id, p.name || ' in ' || p.vehicle, x.flow_date
     from mon.cash_flow x join place p on p.id = coalesce(x.commitment_id, x.investment_id)`,
   'mon.position_statement': sql`select x.id, p.name || ' in ' || p.vehicle, x.as_of
