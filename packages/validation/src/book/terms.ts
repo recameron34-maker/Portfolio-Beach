@@ -138,7 +138,7 @@ const WORDS: Readonly<Record<string, string>> = {
   'participation.capped':
     'capped|participating with a cap|participating capped|participating with cap|partial participation|limited participation',
   'cap_basis.total':
-    'total|cap on total|total return|total proceeds|including the preference|including preference|preference included',
+    'total|in total|cap on total|total return|total proceeds|including the preference|including preference|preference included',
   'cap_basis.participation_only':
     'participation only|participation|excluding the preference|excluding preference|beyond the preference|on top of the preference',
   'dividend_form.cash': 'cash|cash pay|paid cash|cash dividend|cash dividends|cash interest',

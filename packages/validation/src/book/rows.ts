@@ -220,6 +220,8 @@ const NOTE =
 /** A line that calls itself a note, where every other line is a record. */
 const NAMED_NOTE = /^(?:(?:foot)?notes?|sources?|comments?|remarks?)\s*:/i;
 const LONGEST_HEADING = 80;
+/** The columns of plain text that say which record a row is, beside those of names and lists. */
+const NAMES_A_ROW: ReadonlySet<string> = new Set(['investmentNumber', 'securityClass']);
 
 /** Whether a text on a line of its own is a remark rather than a heading. */
 export const isNote = (text: string): boolean =>
@@ -446,7 +448,7 @@ class Sorter {
     this.identity = columns.filter(({ field }) => IDENTITY[kind].includes(field.key));
     this.describing = columns.filter(
       ({ field: { type, key } }) =>
-        type === 'name' || type === 'term' || type === 'email' || key === 'investmentNumber',
+        type === 'name' || type === 'term' || type === 'email' || NAMES_A_ROW.has(key),
     );
     this.status =
       kind === 'deal'
@@ -776,9 +778,13 @@ class Sorter {
 
   /** A row whose vehicle or date comes first, with the word "Total" where the name would be. */
   private totalInside(row: number, first: number): Sort | null {
-    for (const { index } of this.describing) {
+    const { context } = this.input;
+    for (const { index, field } of this.describing) {
       const text = index === first ? '' : this.textOf(row, index);
       if (text === '' || !TOTAL.test(text) || restOfTotal(text) !== '') continue;
+      // A value of the column's own list sums no rows up: a cap can count the "total".
+      if (field.domain !== undefined && termOf(text, wordsOfList(context, field.domain)) !== null)
+        continue;
       return this.totalOf(row, index, text);
     }
     return null;

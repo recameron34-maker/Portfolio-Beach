@@ -167,6 +167,45 @@ describe('a list of share classes', () => {
     }
   });
 
+  it('keeps a class whose cap counts the total: a word of its own list is no sum of other rows', () => {
+    const heads = [
+      ...['Company', 'Class', 'Type', 'Participation'],
+      ...['Participation cap', 'What the cap counts', 'Cost'],
+    ];
+    const row = (cls: string, counts: string): string[] => [
+      'Trial Cedar Holdings',
+      cls,
+      'Preferred',
+      'Capped participation',
+      '3x',
+      counts,
+      '1,000,000',
+    ];
+    const reading = readSheets(
+      gridOf('Securities', [
+        heads,
+        row('Series A Preferred', 'total'),
+        row('Series B Preferred', 'Total'),
+        row('Series C Preferred', 'In total'),
+        row('Series D Preferred', 'Participation only'),
+        ['Trial Cedar Holdings', 'Total', 'Preferred', '', '', '', '4,000,000'],
+      ]),
+    );
+    expect(
+      valuesOf(reading).map(({ securityClass, capCounts }) => [securityClass, capCounts]),
+    ).toEqual([
+      ['Series A Preferred', 'cap_basis.total'],
+      ['Series B Preferred', 'cap_basis.total'],
+      ['Series C Preferred', 'cap_basis.total'],
+      ['Series D Preferred', 'cap_basis.participation_only'],
+    ]);
+    // A line called a total where its class would be is one, whatever its type says.
+    expect(skippedLines(sheetOf(reading))).toEqual(['6: It is a total of other rows.']);
+    expect(sheetOf(reading).totals).toEqual([
+      expect.objectContaining({ row: 6, field: 'cost', stated: '4000000.00', agrees: true }),
+    ]);
+  });
+
   it('takes a company named once for the one of the classes under it, in its cell or on a line', () => {
     const heads = ['Company', 'Class', 'Type', 'Rank', 'Shares held'];
     const classes = [
