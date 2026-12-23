@@ -146,16 +146,16 @@ TVPI | 1.76x | 1.71x | 1.77x
 
   it('take their type from the title where it names one', () => {
     const sheet = `
-Distributions by vehicle, USD | |
+Distributions by company, USD | |
  | |
-Date | Sample Beach Co-Invest I | Sample Beach Co-Invest II
+Date | Trial Cedar Holdings | Demo Foundry Group
 2023-06-30 | 925000 | 325000
 2024-06-28 | | 410000
 `;
     expect(rowLines(readSheets(drawnSheet('Sheet1', sheet)))).toEqual([
-      '4 cash_flow: date 2023-06-30 A4, vehicle Sample Beach Co-Invest I B3, amount 925000.00 B4, flowType flow_type.distribution, currency USD',
-      '4 cash_flow: date 2023-06-30 A4, vehicle Sample Beach Co-Invest II C3, amount 325000.00 C4, flowType flow_type.distribution, currency USD',
-      '5 cash_flow: date 2024-06-28 A5, vehicle Sample Beach Co-Invest II C3, amount 410000.00 C5, flowType flow_type.distribution, currency USD',
+      '4 cash_flow: date 2023-06-30 A4, company Trial Cedar Holdings B3, amount 925000.00 B4, flowType flow_type.distribution, currency USD',
+      '4 cash_flow: date 2023-06-30 A4, company Demo Foundry Group C3, amount 325000.00 C4, flowType flow_type.distribution, currency USD',
+      '5 cash_flow: date 2024-06-28 A5, company Demo Foundry Group C3, amount 410000.00 C5, flowType flow_type.distribution, currency USD',
     ]);
   });
 

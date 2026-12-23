@@ -1,10 +1,18 @@
 import { D, dateWords } from '@pb/calc';
-import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
+import type { BookFinding, BookKind, BookParty, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
 import { columnWords } from './columns.js';
 import type { Details } from './details.js';
 import type { Writing } from './columns.js';
-import { contentsOf, isFundLike, isNumbered, isOurs, isVehicleLike } from './contents.js';
+import {
+  contentsOf,
+  isCompanyLike,
+  isFundLike,
+  isNumbered,
+  isOneVehicle,
+  isOurs,
+  isVehicleLike,
+} from './contents.js';
 import { firstWord } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
@@ -17,9 +25,11 @@ import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { tabAndFile, titlesOf, trustOf } from './sheet-facts.js';
 import type { Fact, NamedFact, OpenDay, SheetFacts } from './sheet-facts.js';
+import { stageOfList } from './stands-at.js';
 import { filledIn, rowsUnder } from './table.js';
 import type { GridTable } from './table.js';
 import { termIn, wordsOfList } from './terms.js';
+import { isAssetOf } from './one-asset.js';
 import type { Unlisted } from './unlisted.js';
 import { PLAIN_STYLE, isUnplaced, readCell } from './values.js';
 import type { ValueContext } from './values.js';
@@ -44,6 +54,8 @@ export interface FileContext extends ValueContext {
   unlisted: Unlisted;
   /** The workbook the private area gives out, in which a share is written as a part of one. */
   isTemplate: boolean;
+  /** Whose figures the workbook holds, as its own cover or summary says it. */
+  workbook?: ReadonlyMap<BookParty, Fact>;
 }
 
 export interface FactsInput {
@@ -116,6 +128,11 @@ const quoted = (text: string): string => `"${text}"`;
 export const dayOrQuarter = ({ type }: BookField): string =>
   type === 'quarter_end' ? 'quarter' : 'day';
 
+/** Whether a name can be the answer to who a party is: "SBCI II" is no company and no sponsor. */
+const couldBe = (party: BookParty, name: string): boolean =>
+  (party !== 'company' && party !== 'sponsor') ||
+  !(isNumbered(name) || isOurs(name) || isFundLike(name));
+
 /** Whether a name only repeats words of another: "Beach I" beside "Sample Beach Co-Invest I, L.P." */
 function isShortFor(name: string, whole: string): boolean {
   const all = new Set(wordsOfName(whole));
@@ -154,6 +171,11 @@ class Taker {
     this.takeNames();
     const type = this.wants('noticeType') ?? this.wants('flowType');
     if (type !== undefined) this.takeType(type);
+    if (this.wants('stage') !== undefined) {
+      const { table, recognition, file } = this.input;
+      const stage = stageOfList(table, recognition.columns, file.fileName);
+      if (stage !== null) taken.set('stage', stage);
+    }
     this.ask();
     this.sayFigures();
     return this.out;
@@ -337,40 +359,75 @@ class Taker {
     return [...names.values()];
   }
 
+  /**
+   * The one name among those that can be of a party. The title and the tab say it of the sheet; then
+   * comes what the workbook says of itself on its cover, and only then what the file is called.
+   */
+  private bestOf(party: BookParty, could: readonly Fact[]): Fact | undefined {
+    const near = could.filter((fact) => trustOf(fact) < 2);
+    if (near.length > 0) return onlyName(near);
+    return this.input.file.workbook?.get(party) ?? onlyName(could);
+  }
+
+  /**
+   * The company every row is of, where no heading and no list names it. A title names it as it
+   * stands. A tab and a file are called by what they hold as often ("Development", "charts"), so
+   * from there only a name with the form of one is taken, and any other is asked about.
+   */
+  private companyOver(): Fact | undefined {
+    const names = this.free().filter(({ value }) => !isNumbered(value));
+    const title = names.find((fact) => trustOf(fact) === 0);
+    return (
+      title ??
+      this.bestOf(
+        'company',
+        names.filter(({ value }) => isCompanyLike(value)),
+      )
+    );
+  }
+
   /** The names in the titles, the tab and the file that say what every row is of. */
   private takeNames(): void {
     const { kind, file, gives } = this.input;
     // What the file lists as a vehicle or a fund is one wherever it is named.
     for (const { key, party } of this.open) {
       if (party === undefined || this.wants(key) === undefined) continue;
-      const listed = this.free().flatMap(({ value, whole, from }): Fact[] =>
+      const all = [...this.free(), ...(this.input.facts.phrases ?? [])];
+      const listed = all.flatMap(({ value, whole, from }): Fact[] =>
         whole !== undefined && file.names.has(party, whole)
           ? [{ value: whole, from }]
           : file.names.has(party, value)
             ? [{ value, from }]
             : [],
       );
-      const known = onlyName(listed);
+      const known = listed.length === 0 ? undefined : this.bestOf(party, listed);
       if (known !== undefined) this.out.taken.set(key, known);
     }
     const unnamed = !IDENTITY[kind].some((key) => gives(key) || this.out.taken.has(key));
     if (this.wants('fund') !== undefined && (unnamed || kind === 'fund_holding')) {
-      const fund = onlyName(this.free().filter(({ value }) => isFundLike(value) && !isOurs(value)));
+      const could = this.free().filter(({ value }) => isFundLike(value) && !isOurs(value));
+      const fund = this.bestOf('fund', could);
       if (fund !== undefined) this.out.taken.set('fund', fund);
     }
     if (this.wants('vehicle') !== undefined) {
       // A shorter name of the fund just taken is no vehicle of ours.
       const fund = firstWord(this.out.taken.get('fund')?.value ?? '');
+      const isLike = ({ value }: Fact): boolean =>
+        isVehicleLike(value) && (isOurs(value) || firstWord(value) !== fund);
+      // Nobody but one of our vehicles plans what to commit: a name of a row of them is enough.
+      const isPlan = kind === 'commitment_plan';
       const could = this.free().filter(
-        ({ value }) => isVehicleLike(value) && (isOurs(value) || firstWord(value) !== fund),
+        (fact) => isLike(fact) || (isPlan && trustOf(fact) === 0 && isOneVehicle(fact.value)),
       );
-      const vehicle = onlyName(could);
+      const vehicle = this.bestOf('vehicle', could);
       if (vehicle !== undefined) this.out.taken.set('vehicle', vehicle);
     }
-    const first = this.free().find(({ value }) => !isNumbered(value));
-    const named = !unnamed || this.out.taken.has('fund');
-    if (!named && first !== undefined && this.wants('company') !== undefined)
-      this.out.taken.set('company', first);
+    if (!unnamed || this.out.taken.has('fund') || this.wants('company') === undefined) return;
+    // "Sample Water Testing CV" is a vehicle, and the title names the one company it holds.
+    const held = this.out.taken.get('vehicle')?.value ?? '';
+    const company =
+      this.companyOver() ?? this.input.facts.names.find(({ value }) => isAssetOf(value, held));
+    if (company !== undefined) this.out.taken.set('company', company);
   }
 
   /** What the notices or the flows are, from what the sheet is called: "Capital calls 2026". */
@@ -431,6 +488,17 @@ class Taker {
     return '';
   }
 
+  /** The names around the table that could be the answer: "The name of the file says "Trial Cedar": is that it?" */
+  private namesBeside({ party }: BookField): string {
+    if (party === undefined) return '';
+    const names = this.unlikeTaken()
+      .filter(({ value }) => couldBe(party, value))
+      .slice(0, 2);
+    const said = names.map(({ value, from }) => `${from} says ${quoted(value)}`);
+    const one = said.length === 1 ? 'is that it' : 'is it one of these';
+    return said.length === 0 ? '' : ` ${upper(listed(said))}: ${one}?`;
+  }
+
   private ask(): void {
     const { kind, gives } = this.input;
     const identity = IDENTITY[kind];
@@ -442,16 +510,13 @@ class Taker {
     )
       this.need(
         main,
-        `No heading and no title says what the rows are of. Name the ${inSentence(main.label)} here if it is one for them all, or say which column holds the names.${this.maybeNames(main)}`,
+        `No heading and no title says what the rows are of. Name the ${inSentence(main.label)} here if it is one for them all, or say which column holds the names.${this.maybeNames(main) || this.namesBeside(main)}`,
       );
     for (const field of this.open) {
       if (field.required !== true || field.key === DAY_OF[kind]) continue;
       if (this.out.taken.has(field.key)) continue;
-      const names = field.party === undefined ? [] : this.unlikeTaken().slice(0, 2);
-      const said = names.map(({ value, from }) => `${from} says ${quoted(value)}`);
-      const one = said.length === 1 ? 'is that it' : 'is it one of these';
-      const hint = said.length === 0 ? '' : ` ${upper(listed(said))}: ${one}?`;
-      this.need(field, `No column and no title gives the ${inSentence(field.label)}.${hint}`);
+      const none = `No column and no title gives the ${inSentence(field.label)}.`;
+      this.need(field, `${none}${this.namesBeside(field)}`);
     }
     const wanted = this.wants(WANTED_WHEN_NEW[kind] ?? '');
     if (wanted !== undefined) {

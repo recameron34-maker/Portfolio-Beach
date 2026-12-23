@@ -30,7 +30,7 @@ const VEHICLE =
 const OUR_VEHICLE =
   'fund|fund name|portfolio|portfolio name|account|account name|investor|investor name|lp|lp name|limited partner|program|programme|sleeve|fof|fund of funds';
 const SPONSOR =
-  'sponsor|sponsor name|gp|gp name|manager|manager name|fund manager|lead sponsor|lead gp|gp sponsor|sponsor gp|investment manager|pe sponsor|private equity sponsor|private equity firm|asset manager|fund sponsor|deal sponsor|gp manager|managing gp|lead manager|lead investor|equity sponsor|financial sponsor|pe firm|sponsor firm|sponsoring firm|gp firm|buyout firm|co sponsor';
+  'sponsor|sponsor name|gp|gp name|manager|manager name|fund manager|lead sponsor|lead gp|gp sponsor|sponsor gp|investment manager|pe sponsor|private equity sponsor|private equity firm|asset manager|fund sponsor|deal sponsor|gp manager|managing gp|lead manager|lead investor|equity sponsor|financial sponsor|pe firm|sponsor firm|sponsoring firm|gp firm|buyout firm|co sponsor|underlying manager|underlying gp|underlying sponsor';
 const SPONSOR_FUND =
   'sponsor fund|sponsor fund name|manager fund|gp fund|gp fund name|underlying fund|underlying fund name|portfolio fund|target fund|investee fund|main fund|flagship fund|lead fund|source fund|partnership|partnership name|fund investment';
 const CLIENT =
@@ -49,9 +49,12 @@ const OF_FIGURES =
   'nav|value|valuation|fmv|fv|fair value|market value|mark|data|pricing|price|statement|financials|balance|information';
 const AS_OF =
   `${each(OF_FIGURES, 'date|as of|as of date')}|` +
-  'as of|as of date|reporting date|report date|valuation date|period end|period end date|quarter end|quarter end date|statement date|nav date|mark date|measurement date|date of valuation|balance date|position date|effective date|fair value date|fmv date|value as of|data as of|reporting period|reporting quarter|stichtag|date de valorisation';
+  'as of|as of date|reporting date|report date|valuation date|period end|period end date|quarter end|quarter end date|statement date|nav date|mark date|measurement date|date of valuation|balance date|position date|effective date|fair value date|fmv date|value as of|data as of|reporting period|reporting quarter|valued as of|valued on|stichtag|date de valorisation';
+/** A column of days under one of these is of the commitment, and one of "Y" is not. */
+const SIGNED_ON =
+  'admitted|date admitted|admitted on|signed|date signed on|signed on|subscribed|date subscribed|subscribed on';
 const AS_OF_LOOSE =
-  'date|quarter|period|snapshot date|end|last statement|last valuation|last mark|last nav|valued at|valued on|date valued|last valued';
+  'date|quarter|period|snapshot date|end|last statement|latest statement|last pcap|latest pcap|pcap date|last report|last reported|last report date|last valued|last valuation|last mark|last nav|valued at|date valued';
 const YEARS = 'year|year end|fiscal year|financial year|reporting year|calendar year|fy';
 const SECTOR =
   'sector|sector name|industry|industry sector|industry group|gics sector|gics industry|vertical|primary sector|industry vertical|gics|industry classification|sector classification|primary industry|sector focus|industry focus|gics industry group|sektor|branche|secteur|sector economico';
@@ -62,16 +65,23 @@ const COMMITTED =
 const PAID_IN =
   'paid in|paid in capital|capital paid in|contribution|contributed|contributed capital|capital contributed|capital contribution|called|called capital|capital called|drawn|drawn capital|capital drawn|drawdown|funded|funded amount|funded commitment|capital funded|funded capital|invested|invested capital|capital invested|amount invested|invested amount|equity invested|invested equity|investment amount|total investment|initial investment|cash invested|pic|eingezahltes kapital|capital appele|capital investi|capital call|call|deployed|capital deployed|deployed capital|amount deployed|equity deployed|equity funded|capital paid';
 const DISTRIBUTED =
-  'distribution|distributed|distributed capital|capital distributed|distribution received|proceeds|proceeds received|realized|realized value|realized proceeds|realization|cash distribution|cash received|capital returned|returned capital|gross proceeds|net proceeds|exit proceeds|ausschuettung|ausschuttung|distribution recue|cash returned';
+  'distribution|distributed|distributed capital|capital distributed|distribution received|proceeds|proceeds received|realized|realized value|realized proceeds|realization|cash distribution|cash received|capital returned|returned capital|gross proceeds|net proceeds|exit proceeds|ausschuettung|ausschuttung|distribution recue|cash returned|returned|amount returned|money returned';
 const RECALLABLE =
   'recallable|recallable distribution|recallable capital|recallable amount|recallable return of capital|recallable roc|recallable proceeds|callable distribution|of which recallable';
 const UNFUNDED =
   'unfunded|unfunded commitment|unfunded capital|unfunded balance|remaining commitment|remaining capital commitment|commitment remaining|uncalled|uncalled capital|uncalled commitment|undrawn|undrawn capital|undrawn commitment|open commitment|outstanding commitment|available commitment|remaining unfunded|remaining unfunded commitment|remaining to fund|unpaid commitment|offene zusage|engagement non appele|available for drawdown|remaining to be called|to be called|left to call|left to fund|callable capital|remaining uncalled|outstanding unfunded';
 const VALUE =
-  'fair value|value|nav|fmv|fv|market value|mv|carrying value|holding value|investment value|unrealized value|unrealized fair value|unrealized nav|remaining value|residual value|adjusted nav|valuation|mark|capital account|capital account balance|capital account value|capital balance|partner capital|closing balance|end balance|end nav|end value|end capital|end capital balance|end capital account|closing nav|closing value|nav balance|zeitwert|marktwert|verkehrswert|nettoinventarwert|juste valeur|valeur|valeur liquidative|valor razonable|valued at';
+  'fair value|value|nav|fmv|fv|market value|mv|carrying value|holding value|investment value|unrealized value|unrealized fair value|unrealized nav|remaining value|residual value|adjusted nav|valuation|mark|statement nav|statement value|stated nav|pcap nav|last reported nav|last reported value|last statement nav|last statement value|capital account|capital account balance|capital account value|capital balance|partner capital|closing balance|end balance|end nav|end value|end capital|end capital balance|end capital account|closing nav|closing value|nav balance|zeitwert|marktwert|verkehrswert|nettoinventarwert|juste valeur|valeur|valeur liquidative|valor razonable|valued at|carried at|carried value|value carried|amount carried|' +
+  each('final|approved|agreed|confirmed|audited', 'value|fair value|nav|valuation|mark');
 /** What an account holds at one end of its period, by any of its names. */
 const ACCOUNT =
   'nav|value|fair value|fmv|market value|mv|balance|capital|partner capital|capital account|capital balance|capital account balance|partner capital balance';
+/**
+ * When money moved, as a list of payments has it over its days without the word "date". Over
+ * amounts the same words say how much, so there they are matched elsewhere (`paydays.ts`).
+ */
+export const MONEY_MOVED =
+  'paid|paid out|paid by us|day paid|payment|payment day|day of payment|payment made|payment sent|payment received|pay date|settled|settlement|day settled|date settled|settlement day|wired|wired out|day wired|date wired|wire|wire sent|wire received|wire day|date of wire transfer|bank|bank date|bank day|bank value date|date at bank|value day|money moved|money received|money sent|money in|money out|cash moved|cash received|cash paid|cash sent|funded|funding|funding day|day funded|transferred|date transferred|transfer date|date of transfer|credited|credit date|date credited|debited|debit date|date debited|cleared|clearing date|date cleared|remitted|remittance date|date remitted|disbursed|disbursement date|date of disbursement|date disbursed|received by us|valuta|valutadatum|wertstellung|zahlungsdatum|zahltag|bezahlt|date de valeur|date de paiement|date de reglement|fecha de pago|fecha valor';
 /** A gain by what it came from, and what an account adds to say of what: "on investments". */
 const REALIZED =
   'realized|net realized|unrealized|net unrealized|realized and unrealized|net realized and unrealized';
@@ -144,7 +154,7 @@ export const SHARED: Readonly<Record<string, Words>> = {
   client: [CLIENT, 'account|plan|plan name'],
   currency: [CURRENCY],
   note: [NOTE, 'description|detail|status note|purpose|reason|use of proceed|summary|outlook'],
-  asOf: [AS_OF, AS_OF_LOOSE],
+  asOf: [`${AS_OF}|value date|date of value`, AS_OF_LOOSE],
   sector: [SECTOR, 'sub sector|subsector|sub industry|subindustry|end market'],
   geography: [
     GEOGRAPHY,
@@ -164,7 +174,7 @@ export const SHARED: Readonly<Record<string, Words>> = {
   vintage: [VINTAGE, 'year'],
   recallable: [RECALLABLE, 'recycled|recyclable|recycled capital|recyclable capital'],
   investmentPeriodEnd: [
-    `${each('investment period|commitment period|investing period', 'end|end date|expiry|expiry date|expiration|expiration date|until|termination')}|last investment date`,
+    `${each('investment period|commitment period|investing period', 'end|end date|expiry|expiry date|expiration|expiration date|until|termination')}|last investment date|ip end|ip end date|end of ip|ip expiry|ip until|ip ends`,
     'investment period|commitment period|reinvestment period end',
   ],
   termEnd: [
@@ -172,6 +182,10 @@ export const SHARED: Readonly<Record<string, Words>> = {
     'term|maturity|maturity date|expiry|expiry date|expiration|expiration date|termination date|end date|fund life',
   ],
 };
+
+/** What we ask for of a deal, or would hold of it. Over words these are a request or an answer. */
+export const ASKED_FOR =
+  'ask|our ask|current ask|revised ask|final ask|ask amount|ask size|ic ask|hold|our hold|final hold|proposed hold|bite|our bite|bite size|our bite size|target bite size|our interest|our participation|our portion|our part';
 
 /** What a kind says differently, or only it says. */
 export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
@@ -196,10 +210,11 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     ],
     entryDate: [
       ENTRY_DATE,
-      'closing|entry|date|invested|acquired|initial investment|original investment|inception|initial date|first investment|purchased',
+      'closing|entry|date|invested|acquired|initial investment|original investment|inception|initial date|first investment|purchased|first invested|date first invested|bought|date bought|first funded|first funding|first purchase|completed|completion|completion date|date completed',
     ],
     exitDate: [
-      'exit date|date of exit|date exited|exited|exit|realization date|date realized|realized date|disposition date|sale date|date sold|date of sale|liquidation date|exit closing date|ausstieg|ausstiegsdatum|date de sortie',
+      'exit date|date of exit|date exited|exited|exit|realization date|date realized|realized date|disposition date|sale date|date sold|date of sale|liquidation date|exit closing date|exit closing|sale closing|sale closing date|closing date of sale|sale completed|sale completion date|exit completed|ausstieg|ausstiegsdatum|date de sortie',
+      'sold|realized|disposed|divested',
     ],
     committed: [COMMITTED, 'approved amount|amount approved|approved investment'],
     note: [
@@ -218,7 +233,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     committed: [COMMITTED, 'amount|size|fund commitment'],
     commitmentDate: [
       'commitment date|date of commitment|date committed|subscription date|date of subscription|signing date|date signed|admission date|closing date|initial closing|initial closing date|first closing|first closing date|date closed|closing|commitment closing date|commitment closing|our closing|our closing date',
-      'date|inception|inception date|effective date|start date|investment date',
+      `date|inception|inception date|effective date|start date|investment date|${SIGNED_ON}`,
     ],
     strategy: [
       'strategy|fund strategy|investment strategy|sub strategy|substrategy|fund type|fund style|style|primary strategy|strategy type|strategie',
@@ -228,7 +243,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   cash_flow: {
     date: [
       'date|flow date|cash flow date|date of cash flow|transaction date|effective date|value date|settlement date|payment date|date paid|paid date|funding date|posting date|trade date|activity date|wire date|cf date|process date|cash date|booking date|book date|accounting date|gl date|date funded|funded date|date of payment|datum|buchungsdatum|fecha',
-      'due date|call date|distribution date|notice date|period|quarter end|month end|as of date|entry date',
+      `due date|call date|distribution date|notice date|period|quarter end|month end|as of date|entry date|due|payable|payable date|received|received date|date received|receipt date|date of receipt|sent|sent date|date sent|day|when|${MONEY_MOVED}`,
     ],
     company: [COMPANY, 'name|deal|deal name|project|project name'],
     fund: [
@@ -240,7 +255,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     client: [CLIENT, 'plan|plan name'],
     flowType: [
       'type|flow type|cash flow type|transaction type|transaction|activity|activity type|category|transaction category|cash flow category|flow category|movement type|type of transaction|type of cash flow|transaction description|event|event type|cf type|nature|entry type|transaction code|direction|classification|call distribution|call or distribution|contribution distribution|contribution or distribution|in out|c d|art|type de flux',
-      'description|detail|sub type|movement|item|comment|note|memo|flow|call',
+      'description|detail|sub type|movement|item|comment|note|memo|flow|call|what|what happened|what for',
     ],
     amount: [
       'amount|cash flow|net cash flow|cash flow amount|net amount|transaction amount|flow|flow amount|net flow|cash amount|cf|total cash flow|net cash|cash|total amount|wire amount|settlement amount|cash movement|movement amount|payment|payment amount|principal amount|base amount|betrag|montant|importe',
@@ -261,7 +276,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   },
   quarter: {
     periodEnd: [
-      `${AS_OF}|quarter|quarter ended|period|period ended|period ending|fiscal quarter|fiscal period|financial period|financial date|financials as of|ltm as of|ltm period|ltm date|ltm end|ltm period end|quartal|trimestre`,
+      `${AS_OF}|test date|testing date|covenant date|covenant test date|calculation date|reference date|quarter|quarter ended|period|period ended|period ending|fiscal quarter|fiscal period|financial period|financial date|financials as of|ltm as of|ltm period|ltm date|ltm end|ltm period end|quartal|trimestre`,
       `date|month|month end|end|${YEARS}`,
     ],
     revenueLtm: [
@@ -276,7 +291,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'enterprise value|ev|tev|total enterprise value|firm value|implied ev|implied enterprise value|unternehmenswert|valeur d entreprise',
     ],
     netDebt: [
-      'net debt|total net debt|net financial debt|net indebtedness|debt net of cash|total debt net of cash|nettoverschuldung|nettofinanzverbindlichkeiten|dette nette|deuda neta',
+      'net debt|total net debt|net financial debt|net indebtedness|debt net of cash|total debt net of cash|less net debt|minus net debt|nettoverschuldung|nettofinanzverbindlichkeiten|dette nette|deuda neta',
     ],
     cash: [
       'cash|cash balance|cash and cash equivalent|cash and equivalent|cash on hand|end cash|cash position|balance sheet cash|cash on balance sheet|liquide mittel|tresorerie',
@@ -293,7 +308,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     atEntry: ['is entry|entry flag|entry snapshot'],
   },
   mark: {
-    asOf: [AS_OF, `${AS_OF_LOOSE}|${YEARS}`],
+    asOf: [`${AS_OF}|value date|date of value`, `${AS_OF_LOOSE}|${YEARS}`],
     fund: [`${SPONSOR_FUND}|fund|fund name|fonds`, 'investment|investment name|name'],
     vehicle: [VEHICLE, OUR_VEHICLE],
     method: [
@@ -417,7 +432,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     sizeHardCap: ['hard cap|fund hard cap|hard cap size|hard cap amount|maximum size', 'cap'],
     sizeFinal: [
       'final size|fund size|size|final fund size|size final|fund size final|final closing size|final closing amount|raised|amount raised|capital raised|total commitment|fund commitment|total fund size',
-      'final closing|commitment',
+      'final closing',
     ],
     managementFee: ['management fee|management fee rate|annual management fee|fee rate', 'fee'],
     carriedInterest: [
@@ -457,7 +472,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     committed: [COMMITTED, 'amount'],
     commitmentDate: [
       'commitment date|date of commitment|closing date|date closed|subscription date|admission date|date signed|signing date|date committed',
-      'date|effective date',
+      `date|effective date|${SIGNED_ON}`,
     ],
     closingNumber: ['closing|closing number|closing round|which closing', 'tranche|round'],
     ownership: [
@@ -490,15 +505,19 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     ],
     fund: [SPONSOR_FUND, 'fund|fund name'],
     receivedDate: [
-      'date received|received|received date|date added|date sourced|sourced date|sourcing date|intro date|date introduced|inbound date|date of receipt|intake date|date in|date logged|log date|first contact|first contact date|first seen|created date|date created|date of introduction|date reviewed|date opened|open date|opened|initial contact|initial contact date|date of first contact|teaser date|teaser received|cim date|cim received',
+      `${each('date received|received|received date', 'gp|sponsor|manager|bank|banker|adviser|advisor|intermediary')}|date received|received|received date|date added|date sourced|sourced date|sourcing date|intro date|date introduced|inbound date|date of receipt|intake date|date in|date logged|log date|first contact|first contact date|first seen|created date|date created|date of introduction|date reviewed|date opened|open date|opened|initial contact|initial contact date|date of first contact|teaser date|teaser received|cim date|cim received|seen|date seen|first look|date of first look|came in|came in on|in since|with us since|in pipeline since|in the pipeline since|arrived|date arrived`,
       'date|created|added|entry date|initial date|sourced|date shown|date presented|reviewed',
     ],
+    // What is ours says so. The size of a deal, and of the co-investment in it, is everybody's.
     targetCommitment: [
       `${each(
-        'target|proposed|expected|potential|anticipated|indicative|indicated|requested|estimated|max|maximum|planned|initial|our|our target',
-        'commitment|check|cheque|check size|cheque size|investment|equity|equity check|equity cheque|equity commitment|amount|size|allocation|ticket|ticket size|hold|coinvest|coinvest amount|coinvest size',
-      )}|equity check|equity cheque|check size|cheque size|ticket|ticket size|coinvest amount|coinvest size|coinvest available|commitment|commitment amount|our share|our target|target hold|hold size`,
-      'amount|size|investment amount|allocation|equity|equity amount|equity need|equity needed|equity required|equity available|available equity|coinvest opportunity|coinvest|capital need',
+        'target|proposed|expected|potential|anticipated|indicative|indicated|requested|estimated|max|maximum|planned|initial|our|our target|approved|ic approved|ic|recommended',
+        'commitment|check|cheque|check size|cheque size|investment|equity|equity check|equity cheque|equity commitment|amount|allocation|ticket|ticket size|hold',
+      )}|${each(
+        'our|our target|proposed|requested|planned|approved|ic approved|recommended',
+        'size|coinvest|coinvest amount|coinvest size|coinvest commitment',
+      )}|equity check|equity cheque|check size|cheque size|ticket|ticket size|commitment|commitment amount|our share|our target|hold size|${ASKED_FOR}|approval amount|ic approval amount|soft circle|soft circled|soft circled amount`,
+      'amount|size|investment amount|allocation|equity amount|coinvest amount|coinvest',
     ],
     source: [
       'source|deal source|source of deal|lead source|sourced by|sourced from|introduced by|referral|referred by|intermediary|origination|originator|channel|adviser|advisor|placement agent|broker|sourcing|origination source|source type|sourcing channel|how sourced|contact source|source referral|sell side adviser|sell side advisor|sell side|deal sourcing|sourced through',
@@ -507,11 +526,11 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     // "Status" says "Hot" or "Active" as often as it names a stage, so its cells decide.
     stage: [
       'stage|deal stage|deal status|pipeline stage|pipeline status|current stage|stage of deal|deal phase|process stage',
-      'status|current status|phase',
+      'status|current status|phase|decision|ic decision|committee decision|our decision|final decision|outcome|ic outcome|result',
     ],
     note: [
       `${NOTE}|reason passed|reason for passing|pass reason|passed reason|why passed|reason declined|reason for decline|reason dead|reason for pass`,
-      'reason|feedback|detail|summary|status note',
+      'reason|feedback|detail|summary|status note|why|rationale',
     ],
   },
   // Its figures are the whole fund's: our part of them is left out below.
@@ -523,7 +542,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'basis|investment cost basis',
     ],
     value: [
-      `${VALUE}|${each('fund', 'value|fair value|nav|fmv|market value|stake value')}|unrealized equity value|remaining equity value`,
+      `${VALUE}|${each('fund', 'value|fair value|nav|fmv|fv|market value|stake value')}|unrealized equity value|remaining equity value`,
       'balance|unrealized|book value|net book value',
     ],
     ownership: [
@@ -749,6 +768,20 @@ const OF_THE_WHOLE_FUND: readonly [string, string] = [
   'total fund commitment|total commitment to the fund|total lp commitment|total partner commitment|total commitment all partner|aggregate commitment|aggregate fund commitment|total fund size|fund size|final fund size',
   'it is the size of the whole fund, not our part of it',
 ];
+/** Why the amounts of a deal that are not ours, or may not be, are left out (`deal-amounts.ts`). */
+export const OF_THE_WHOLE_DEAL = 'it is the size of the whole deal, not our part of it';
+export const ON_OFFER = 'it is what is on offer in the deal, not our part of it';
+export const OPEN_PART =
+  'it does not say whether it is our part or that of all investors. If it is ours, choose the target commitment for the column';
+/** Said of carry in an account, whose gain the record keeps after it. */
+export const SPONSORS_SHARE =
+  'it is the sponsor\u2019s share of the gains, which the record does not keep apart';
+/** Said of what a fund has raised while it still does. */
+export const STILL_RAISING =
+  'it is what the fund has raised so far, and the record keeps the size it ends with';
+/** Said of our own figures on a list of what the companies earn and owe. */
+export const OF_OUR_HOLDING =
+  'it is of our investment and not of the company: load the file once more with these rows read as holdings to have it';
 export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, string])[]>> = {
   holding: [OF_THE_WHOLE_FUND],
   commitment: [OF_THE_WHOLE_FUND],
@@ -759,9 +792,20 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
       'the pipeline keeps the stage a deal is at, not what may come next',
     ],
     [
-      'deal size|transaction size|enterprise value|ev|total equity|ebitda|revenue',
-      'it is the size of the whole deal, not our part of it',
+      `deal size|size of deal|transaction size|transaction value|enterprise value|ev|total equity|${each(
+        'target|expected|estimated|indicative|total',
+        'size|deal size',
+      )}|equity need|equity needed|equity required|equity requirement|equity raise|equity size|equity purchase price|capital need|capital needed|capital raise|raise|raise size|target raise|round|round size|ebitda|revenue`,
+      OF_THE_WHOLE_DEAL,
     ],
+    [
+      `available|amount available|equity available|available equity|coinvest size|coinvest opportunity|${each(
+        'available|target|expected|estimated|indicative|potential|total|max|maximum',
+        'coinvest|coinvest amount|coinvest size',
+      )}|available to us|offered to us|coinvest availability|coinvest capacity|coinvest on offer|coinvest offered|on offer|amount on offer|offered|amount offered`,
+      ON_OFFER,
+    ],
+    ['equity', OPEN_PART],
   ],
   statement: [
     OF_THE_WHOLE_FUND,
@@ -781,13 +825,36 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
         'carried interest|incentive allocation|performance allocation|carry',
         'allocation|to gp|allocation to gp|allocated to gp|paid|paid in the period|accrued|accrued to gp|change|accrued change|change in accrual|accrued periodic change|accrued end period balance|accrued end balance|accrued begin balance|accrual|expense|reallocation|reallocation to gp|reversal',
       )}|carried interest|incentive allocation|performance allocation|special allocation|special allocation to gp`,
-      'it is the sponsor\u2019s share of the gains, which the record does not keep apart',
+      SPONSORS_SHARE,
     ],
   ],
   fund_holding: [
     [
-      `${each('our|our share of|look through|attributable|pro rata|pro rata share of|net to us', 'cost|value|fair value|nav|fmv|market value|exposure|interest|ownership|equity value|invested capital|ebitda|revenue|net debt')}|exposure|exposure at cost|exposure at nav|exposure at fair value|net exposure|our share|our percent|our share percent|our stake|pro rata|pro rata share|pro rata percent`,
+      `${each('our|our share of|look through|attributable|pro rata|pro rata share of|net to us', 'cost|value|fair value|nav|fmv|fv|market value|exposure|interest|ownership|equity value|invested capital|ebitda|revenue|net debt')}|exposure|exposure at cost|exposure at nav|exposure at fair value|net exposure|our share|our percent|our share percent|our stake|pro rata|pro rata share|pro rata percent`,
       'it is our part of what the fund holds, and the record keeps the whole of it',
+    ],
+  ],
+  fund: [
+    [
+      each(
+        'raised|amount raised|capital raised|closed|closed on|signed|subscribed',
+        'to date|so far',
+      ),
+      STILL_RAISING,
+    ],
+    [
+      'commitment|our commitment|committed|committed capital|our ticket|our size',
+      'it is our part of the fund, and the record of a fund keeps the size of the whole',
+    ],
+    [
+      each('gp|sponsor|manager|general partner|gp team', 'commitment|commit|co invest|coinvest'),
+      'it is what the sponsor puts in itself, and the record of a fund has no place for that',
+    ],
+  ],
+  quarter: [
+    [
+      'our value|our fair value|our nav|our mark|our valuation|value of our stake|value of our share|value of our investment|carried at|carrying value|fair value|fmv|our share|our ownership|our stake|our percent|our cost|value to us|our equity value|our share of equity|our share of equity value',
+      OF_OUR_HOLDING,
     ],
   ],
   contact: [
@@ -826,7 +893,9 @@ export const FLAG_REASONS: Readonly<Record<Exclude<HeadingFlag, 'local' | 'base'
 
 /** Words that only fill a heading out. A statement's "total" and "to date" say something, so they stay there. */
 export const IGNORABLE = new Set(
-  'total amount name cumulative todate current latest inperiod reported figure curr'.split(' '),
+  'total amount name cumulative todate current latest inperiod reported figure curr actual now today'.split(
+    ' ',
+  ),
 );
 export const IGNORABLE_ON_STATEMENTS = new Set('amount name reported figure curr'.split(' '));
 
@@ -837,7 +906,7 @@ export const IGNORABLE_ON_STATEMENTS = new Set('amount name reported figure curr
 export const NARROWED_BY: Readonly<Record<string, readonly [sure: string, check?: string]>> = {
   value: [
     'end closing inperiod quarter period year month unrealized remaining residual investment position holding latest current',
-    'net gross gp sponsor manager internal book adjusted preliminary rolled roll forward implied asset carry lp',
+    'net gross gp sponsor manager internal book adjusted preliminary draft proposed provisional rolled roll forward implied asset carry lp',
   ],
   cost: [
     'end closing quarter period unrealized remaining residual investment position holding latest current',

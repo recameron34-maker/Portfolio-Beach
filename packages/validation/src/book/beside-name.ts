@@ -160,8 +160,17 @@ function dayAtEnd(text: string): number | null {
   return OF_ITS_HISTORY.test(before.trimEnd()) ? null : before.length;
 }
 
+/**
+ * Where an amount begins that ends a line, with the word for it: "Commitment 25,000,000" behind
+ * the vehicle that made it. The comma inside a number parts nothing.
+ */
+const AMOUNT_AT_END =
+  /(?:[.,;:]| [-\u2013\u2014])? (?:(?:total|our|original) )?(?:commitment|committed|fund size|size)(?: of)?:? (?:[a-z]{3} |[a-z]{0,2}[$\u20ac\u00a3] ?)?\d[\d.,]*(?: ?(?:k|m|mm|mn|bn|million|billion))?$/i;
+
 /** Where what is no part of the name begins at the end of a line, or null. */
 function besideAtEnd(text: string): number | null {
+  const amount = AMOUNT_AT_END.exec(text);
+  if (amount !== null) return amount.index;
   const bracket = /[([]([^()[\]]*)[)\]]$/.exec(text);
   if (bracket !== null) {
     const inside = bracket[1] ?? '';

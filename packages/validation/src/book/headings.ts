@@ -490,6 +490,8 @@ export const kindOfWholeName = (name: string): BookKind | null =>
 const PASSING =
   /^(?:q[1-4]|fy|ytd|final|draft|copy|v\d+|new|old|current|latest|updated|master|data|sheet|tab|list|table|\d+)$/;
 
+/** A numbered name or one with its legal form, a colon, and what is said of it. */
+const NAME_AND_WHAT = /\s(?:[IVX]{1,5}|\d{1,2}|L\.?P\.?|LLC|Ltd|Inc)\.?: (.+)$/;
 /**
  * What a sheet's name says it holds, or null. The whole name counts first, then the last words of
  * each part of it: "Trial Fund II - Holdings", "Holdings by sector", "Deal pipeline Q3".
@@ -503,6 +505,14 @@ export function kindOfSheetName(name: string): BookKind | null {
   };
   const whole = look(cut(name));
   if (whole !== null) return whole;
+  // "Sample Beach Fund of Funds I: fund commitments" has a name first, and then what it holds.
+  const [, named = ''] = NAME_AND_WHAT.exec(name) ?? [];
+  const held = named === '' ? null : kindOfSheetName(named);
+  if (held !== null) return held;
+  // Before a comma only a whole name counts: "Commitment pacing, plan against actual".
+  const [before = '', ...behind] = name.split(', ');
+  const alone = behind.length === 0 ? null : look(cut(before));
+  if (alone !== null) return alone;
   for (const part of name.split(/ - |[:(|_]| (?:by|for|in|of|at|as) /i)) {
     const words = cut(part);
     for (let at = 0; at < words.length; at += 1) {

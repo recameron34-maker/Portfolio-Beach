@@ -7,18 +7,26 @@ import { currencyNamed } from './currencies.js';
 import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
-import { FlowSums, ledgerLineOf } from './ledger-lines.js';
+import { FlowSums, isValueNow, ledgerLineOf } from './ledger-lines.js';
 import type { Flows } from './ledger-lines.js';
 import { AS_OF_KEY, fieldOfLabel, isLabel, pairInside } from './labels.js';
 import type { LabelledText } from './labels.js';
 import { isMeasured, lineOver } from './line-over.js';
 import type { LineOver } from './line-over.js';
 import { countOfList, goesOn, partOfList } from './list-lines.js';
+import { isTotalOfList } from './list-totals.js';
 import { measureOf, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
+import { namedTotals } from './named-totals.js';
+import type { NamedLine } from './named-totals.js';
+import { isNameAlone } from './names-in-title.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
+import { NO_PAYMENT, isBroughtForward, valueAtTheEnd } from './no-payment.js';
+import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
+import { firmsFromAbove } from './people.js';
 import { NOT_ON_RECORD, isOfPlans, isPlanned, planOf } from './plan-words.js';
+import { isOwnTotal } from './position-totals.js';
 import { namesInTitle } from './sheet-facts.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
@@ -26,10 +34,16 @@ import { counted, inSentence, listed, say, spans } from './say.js';
 import { DAY_OF, IDENTITY, isOfSums, whatSectionsGive } from './sections.js';
 import { isSecurity, withoutSecurity } from './securities.js';
 import type { AloneRow, SectionGives } from './sections.js';
+import { sumsBySign } from './sign-totals.js';
+import type { LedgerLine } from './sign-totals.js';
 import { cellAt, mergedRanges, rowAt, rowsUnder } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
 import { listQuestion, termOf, wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
+import { isHowFar } from './title-words.js';
+import { isSaidOfSum, meansAll } from './total-names.js';
+import { roundingOf } from './totals.js';
+import { underTotal } from './under-total.js';
 import { dateParts, dayInYear, isGap, numberParts, unitNamed } from './values.js';
 import type { Unit, UpTo } from './values.js';
 import { datesOf, sayYears } from './years.js';
@@ -150,6 +164,10 @@ const givesTheir = (what: string): string =>
   `It is the heading of the rows under it, and gives their ${what}.`;
 const isPartOf = (row: number): string =>
   `It is a part of the position on row ${row}, which has it added up already.`;
+const addsUpRows = (rows: readonly number[], amounts: string): string =>
+  rows.length === 1
+    ? `It gives what row ${spans(rows)} does in ${amounts}, so it is read as a total of it.`
+    : `It adds up rows ${spans(rows)} in ${amounts}, so it is read as their total.`;
 
 /** Why a line of a ledger is no flow. */
 const NO_FLOW = {
@@ -162,7 +180,7 @@ const TOTAL =
   /^(?:(?:grand|net|portfolio|overall|fund|group|combined) )?(?:sub ?-? ?)?totals?\b|\b(?:sub ?-? ?)?totals?\s?:?$|^(?:sum|summe|gesamt|insgesamt|zwischensumme|sous-total|totale|totaal)\s?:?$/i;
 /** Lines of figures that are worked out from the rows and are no sum of them. */
 const WORKED_OUT =
-  /^(?:(?:simple |weighted |wtd\.? )?(?:average|avg\.?|mean)|(?:gross |net )?(?:irr|xirr|moic|tvpi|dpi|rvpi)|median|min(?:imum)?|max(?:imum)?|count|check|control|difference|diff|variance|rounding|(?:% |percent |percentage )of (?:the )?(?:total|nav|portfolio|cost|fund|commitments?)|(?:number|no\.?|#) of [a-z -]+)\s?:?$/i;
+  /^(?:(?:simple |weighted |wtd\.? )?(?:average|avg\.?|mean)|(?:(?:gross|net|pooled|since inception) )?(?:irr|xirr|moic|tvpi|dpi|rvpi|multiple(?: of (?:cost|money|invested capital))?|money multiple)|median|min(?:imum)?|max(?:imum)?|count|check|control|difference|diff|variance|rounding|(?:% |percent |percentage )of (?:the )?(?:total|nav|portfolio|cost|fund|commitments?)|(?:number|no\.?|#) of [a-z -]+)\s?:?$/i;
 /** What a template says under a heading: whether the column is needed, or how to write in it. */
 const HINT =
   /^\(?(?:required|optional|mandatory|needed|not required|if (?:any|known|applicable|available)|(?:free )?text|string|number|numeric|integer|decimal|date|currency|percent|percentage|multiple|amount|yes ?\/ ?no|true ?\/ ?false|y ?\/ ?n|(?:choose |pick )?from (?:the )?list|see (?:the )?lists?|list|yyyy-mm-dd|dd\/mm\/yyyy|mm\/dd\/yyyy|0(?:\.0{1,4})?[%x]|#,##0(?:\.0{1,4})?)\)?$/i;
@@ -212,10 +230,32 @@ const OF_ALL = new Set(
 const VALUE_AT_DATE =
   /^(?:(?:ending|closing|residual|terminal|current|final|remaining|unrealized) )?(?:nav|value|fmv|fair value|market value|valuation|net asset value|balance)$/i;
 const SET_ASIDE =
-  /^(?:[a-z_]+\.)?(?:superseded|void(?:ed)?|cancell?ed|reversed|withdrawn|deleted|rejected|duplicate)$/i;
+  /^(?:[a-z_]+\.)?(?:superseded|void(?:ed)?|cancell?ed|reversed|withdrawn|deleted|rejected|duplicate|declined|turned down|not approved|abgelehnt)(?:$|\s*[(,;:-])/i;
+/** What a committee decided says it too (D51): what it declined was never committed. */
 const STATUS = new Set(
-  ['status', 'state', 'record status', 'row status', 'approval status'].map(headingKey),
+  (
+    'status|state|record status|row status|approval status|decision|ic decision|final decision|' +
+    'our decision|committee decision|investment committee decision|outcome|ic outcome|result|' +
+    'ic result|ic status|approval|ic approval|vote|ic vote|entscheidung|beschluss'
+  )
+    .split('|')
+    .map(headingKey),
 );
+/**
+ * A proposal that the committee still has was not made either (D51). Only what is decided says so:
+ * an investment whose status is "Open" is one we hold.
+ */
+const DECISION = new Set(
+  (
+    'decision|ic decision|final decision|our decision|committee decision|' +
+    'investment committee decision|ic approval|vote|ic vote|entscheidung|beschluss'
+  )
+    .split('|')
+    .map(headingKey),
+);
+const UNDECIDED =
+  /^(?:open|pending|tb[acd]|to be (?:decided|confirmed|discussed)|undecided|not (?:yet )?decided|(?:under|in) review|deferred|postponed|on hold|offen|ausstehend|vertagt|en attente)$/i;
+const PROPOSED: ReadonlySet<BookKind> = new Set(['holding', 'commitment', 'client_commitment']);
 const NOTE =
   /^(?:[*\u2020\u2021]|\(\w{1,2}\)|\[\w{1,2}\]|(?:foot)?notes?\b|n\.b\.|nb\b|source\b|sources\b|disclaimer|confidential|unaudited|prepared\b|printed\b|page \d|as (?:of|at)\b|all (?:amounts|figures|values)\b|(?:amounts|figures|values) (?:are|in)\b|excludes?\b|excluding\b|includes?\b|including\b|see\b)/i;
 /** A line that calls itself a note, where every other line is a record. */
@@ -229,7 +269,7 @@ export const isNote = (text: string): boolean =>
   NOTE.test(text) ||
   partOfList(text) !== null ||
   text.length > LONGEST_HEADING ||
-  (text.endsWith('.') && text.split(/\s+/).length > 6);
+  (text.endsWith('.') && text.split(/\s+/).length > 6 && !isNameAlone(text));
 
 /** What a total's label names, without the words every total has: "Sample Beach I" of "Total Sample Beach I". */
 function restOfTotal(label: string): string {
@@ -282,6 +322,8 @@ type Sort =
       beside?: true;
       /** In a ledger, the types of the flows it names. */
       types?: ReadonlySet<string>;
+      /** The rows it adds up, where those say that it is a total and its name does not. */
+      covers?: readonly number[];
     }
   /** One text, or a name with its label in the cell before it. */
   | { is: 'alone'; at: number; text: string; label: string | null }
@@ -389,6 +431,8 @@ const NAMING: ReadonlySet<BookFieldType> = new Set([
 ]);
 /** Over the whole list, and not over the rows since the last total. */
 const OF_THE_LIST = /\b(?:grand|overall|portfolio)\b/i;
+/** The longest list whose columns are tried for the rows a total can be over. */
+const MOST_GROUPED = 1000;
 
 class Sorter {
   private readonly out: SortedRows = {
@@ -407,7 +451,10 @@ class Sorter {
   private readonly identity: readonly ReadColumn[];
   /** Columns that describe a row: a total leaves them blank. */
   private readonly describing: readonly ReadColumn[];
-  private readonly status: number | null;
+  /** The columns that say what became of each row. */
+  private readonly statuses: readonly TableColumn[];
+  /** Whether a row can be something that was only proposed. */
+  private readonly isProposed: boolean;
   /** The column of a ledger that says what each line is, with the words for that. */
   private readonly flowType: number | null;
   private readonly types: TermWords | null;
@@ -430,6 +477,8 @@ class Sorter {
   private besideSince = 0;
   /** The columns that say which rows are planned. */
   private readonly plans: readonly ReadonlyMap<number, string>[];
+  /** Totals of what is so far beside a total of what is not: each is over a part of the rows. */
+  private besideOther: ReadonlySet<number> = new Set();
   /** How many rows are left out so far as planned, or as sums of others. */
   private apart = 0;
   /** The column that says which security a row is, beside the companies or among them. */
@@ -454,11 +503,10 @@ class Sorter {
       ({ field: { type, key } }) =>
         type === 'name' || type === 'term' || type === 'email' || NAMES_A_ROW.has(key),
     );
-    this.status =
-      kind === 'deal'
-        ? null
-        : (uses.find(({ field, column }) => field === null && STATUS.has(column.heading.key))
-            ?.column.index ?? null);
+    this.isProposed = PROPOSED.has(kind);
+    this.statuses = uses.flatMap(({ field, column }) =>
+      kind !== 'deal' && field === null && STATUS.has(column.heading.key) ? [column] : [],
+    );
     this.flowType = columns.find(({ field }) => field.key === 'flowType')?.index ?? null;
     this.types = kind === 'cash_flow' ? wordsOfList(input.context, 'flow_type') : null;
     this.amount =
@@ -534,9 +582,13 @@ class Sorter {
 
   /** What a row with something in it is, when nobody left it out. */
   private sortFilled(row: number, filled: readonly number[]): Sort {
-    const status = this.status === null ? undefined : this.cell(row, this.status)?.text.trim();
-    if (status !== undefined && SET_ASIDE.test(status))
-      return { is: 'aside', reason: `Its status is "${status}".` };
+    for (const { index, heading } of this.statuses) {
+      const status = this.cell(row, index)?.text.trim() ?? '';
+      const isOpen = this.isProposed && DECISION.has(heading.key) && UNDECIDED.test(status);
+      if (!isOpen && !SET_ASIDE.test(status)) continue;
+      const what = inSentence(heading.text.replace(/^(?:our|the) /i, ''));
+      return { is: 'aside', reason: `Its ${what} is "${status}".` };
+    }
     // One such word alone says it right under the headings, and is a name anywhere else.
     if (
       (filled.length > 1 || row === this.input.table.header + 1) &&
@@ -558,7 +610,10 @@ class Sorter {
       return this.isOpen(row, filled) ? { is: 'skip', reason: REASONS.open } : { is: 'record' };
     }
     const label = filled.find((column) => this.holdsWords(row, column));
-    if (label === undefined) return this.withoutWords(row, filled);
+    if (label === undefined)
+      return this.givesOnlyValue(row)
+        ? { is: 'skip', reason: REASONS.valueAtDate, isRecord: true }
+        : this.withoutWords(row, filled);
     const when = filled.length === 1 ? this.whenOf(row, label) : null;
     const labelled = when ?? this.labelledOn(row, filled);
     if (labelled !== null) return labelled;
@@ -569,8 +624,10 @@ class Sorter {
       return TOTAL.test(text)
         ? { is: 'total', label: text, at: label, rest: '', sure: true, beside: true }
         : { is: 'skip', reason: REASONS.notInvested, isRecord: true };
-    const line = filled.length > 1 ? this.underLedger(row, filled) : null;
+    const line =
+      filled.length > 1 ? (this.underLedger(row, filled) ?? this.noPayment(row, filled)) : null;
     if (line !== null) return line;
+    if (this.isOfItsParts(row)) return { is: 'record' };
     const total = this.totalOf(row, label, text) ?? this.totalInside(row, label);
     if (total !== null) return total;
     if (this.underMerge.has(row)) return { is: 'record' };
@@ -752,7 +809,7 @@ class Sorter {
   private underLedger(row: number, filled: readonly number[]): Sort | null {
     const { types, flowType } = this;
     if (types === null) return null;
-    const isTyped = flowType !== null && this.says(row, { index: flowType });
+    const isTyped = flowType !== null && this.holdsWords(row, flowType);
     if (isTyped && this.typeCalled(this.textOf(row, flowType)) !== null) return null;
     const at = isTyped ? flowType : filled.find((column) => this.holdsWords(row, column));
     if (at === undefined) return null;
@@ -774,6 +831,39 @@ class Sorter {
     if (!TOTAL.test(text) && (isTyped || !isAlone)) return null;
     const rest = line.rest || beside.map(({ index }) => this.textOf(row, index)).join(' ');
     return { is: 'total', label: text, at, rest, sure: line.rest === '', types: line.types };
+  }
+
+  /** What a line of a ledger is that names an investment and is no payment, by its remark or by what it lacks. */
+  private noPayment(row: number, filled: readonly number[]): Sort | null {
+    const { types, flowType, input } = this;
+    if (types === null) return null;
+    const isTyped = flowType !== null && this.holdsWords(row, flowType);
+    if (isTyped && this.typeCalled(this.textOf(row, flowType)) !== null) return null;
+    const named = new Set(this.identity.map(({ index }) => index));
+    const said = isTyped
+      ? [flowType]
+      : filled.filter((column) => !named.has(column) && this.holdsWords(row, column));
+    for (const column of said) {
+      const text = this.textOf(row, column);
+      if (isBroughtForward(text)) return { is: 'skip', reason: NO_PAYMENT.before, isRecord: true };
+      if (isValueNow(text)) return { is: 'skip', reason: REASONS.valueAtDate, isRecord: true };
+    }
+    const says = ({ index }: { index: number }): boolean => this.says(row, { index });
+    const days = input.columns.filter(({ field }) => field.type === 'date');
+    if (this.givesOnlyValue(row))
+      return { is: 'skip', reason: REASONS.valueAtDate, isRecord: true };
+    return days.length === 0 || [...days, ...this.money].some(says)
+      ? null
+      : { is: 'skip', reason: NO_PAYMENT.notYet, isRecord: true };
+  }
+
+  /** Whether a line of a ledger has its one amount under "Value", beside what was paid and received. */
+  private givesOnlyValue(row: number): boolean {
+    if (this.types === null || this.money.some((column) => this.says(row, column))) return false;
+    return this.input.uses.some(
+      ({ field, column }) =>
+        field === null && isValueNow(column.heading.text) && this.says(row, column),
+    );
   }
 
   /** Whether a cell holds words, and not a date or a number written as text. */
@@ -818,12 +908,34 @@ class Sorter {
     });
   }
 
+  /** Whether a row is the line of one company, called "Total" where its other lines name a tranche. */
+  private isOfItsParts(row: number): boolean {
+    const { security } = this;
+    const company = this.identity.find(({ field }) => field.key === 'company');
+    if (security === null || company === undefined) return false;
+    return isOwnTotal(row, this.input.table.header, {
+      nameAt: (at) => this.textOf(at, company.index),
+      partAt: (at) => this.textOf(at, security),
+      figuresAt: (at) => this.amountsOf(at),
+      isTotal: isTotalName,
+    });
+  }
+
+  /** The amounts of a row, by the columns of money. */
+  private amountsOf(row: number): (Amount | null)[] {
+    return this.money.map((column) => {
+      const exact = this.input.exactOf(row, column);
+      return exact === null ? null : D(exact);
+    });
+  }
+
   /** A row whose first words are a total's or an average's, or null. */
   private totalOf(row: number, at: number, text: string): Sort | null {
     const beside = this.describing.filter(
       (column) => column.index !== at && this.says(row, column),
     );
-    if (WORKED_OUT.test(text) && beside.length === 0)
+    // The figure of "IRR" may stand under the types, and is none.
+    if (WORKED_OUT.test(text) && !beside.some(({ index }) => this.holdsWords(row, index)))
       return { is: 'skip', reason: REASONS.workedOut };
     if (!TOTAL.test(text)) return null;
     const rest = restOfTotal(text);
@@ -832,6 +944,8 @@ class Sorter {
       const named = beside.map(({ index }) => this.cell(row, index)?.text ?? '').join(' ');
       return { is: 'total', label: text, at, rest: named, sure: true };
     }
+    if (isTotalOfList(text, rest, beside.length === 0))
+      return { is: 'total', label: text, at, rest, sure: true };
     if (beside.length > 0 || this.isList) return null;
     return { is: 'total', label: text, at, rest, sure: false };
   }
@@ -840,7 +954,18 @@ class Sorter {
     const { table } = this.input;
     const sorts: { row: number; sort: Sort }[] = [];
     for (const row of rowsUnder(table)) sorts.push({ row, sort: this.sortOf(row) });
+    const said = this.findSaidTotals(sorts);
+    this.leaveLastValue(sorts);
     const outline = this.outlined(sorts);
+    this.findNamedTotals(sorts, said);
+    if (!this.input.plain) {
+      this.closeTotals(sorts);
+      this.findSumsBySign(sorts);
+      const lines = sorts.filter(({ sort: { is } }) => is === 'total' || is === 'record');
+      this.besideOther = totalsBeside(
+        lines.map(({ row, sort }) => ({ row, total: sort.is === 'total' ? sort.label : null })),
+      );
+    }
     const { found: sections, first } = this.sectionsOf(sorts);
     const carried = this.carriedDown(sorts, sections, outline?.leads);
     for (let row = table.top; row < table.headerTop; row += 1)
@@ -941,6 +1066,23 @@ class Sorter {
     if (outline !== null) this.fileSums(outline);
     this.sayCount();
     return this.out;
+  }
+
+  /** The last line of an IRR's working is the value of today, and no money received. */
+  private leaveLastValue(sorts: readonly { row: number; sort: Sort }[]): void {
+    const { table, columns, plain } = this.input;
+    const date = columns.find(({ field }) => field.key === 'date')?.index;
+    const { amount } = this;
+    if (plain || date === undefined || amount === undefined) return;
+    const words = table.columns
+      .map(({ index }) => index)
+      .filter((index) => index !== date && index !== amount.index);
+    const records = sorts.filter(({ sort }) => sort.is === 'record');
+    const rows = records.map(({ row }) => row);
+    const last = valueAtTheEnd(table, { date, amount: amount.index, words }, rows);
+    const found = records.find(({ row }) => row === last);
+    if (found !== undefined)
+      found.sort = { is: 'skip', reason: NO_PAYMENT.atTheEnd, isRecord: true };
   }
 
   /** A line that counts more rows than there are, left out or not: some of the list is not here. */
@@ -1115,6 +1257,191 @@ class Sorter {
     return sum === undefined ? null : { is: 'aside', reason: sum, isApart: true };
   }
 
+  /** The column that names what each row is of. */
+  private get own(): ReadColumn | undefined {
+    return this.identity.find(({ field }) => field.type === 'name');
+  }
+
+  /** Sorts the rows whose name can mean nothing but all of them as totals, and gives those rows. */
+  private findSaidTotals(sorts: { row: number; sort: Sort }[]): ReadonlySet<number> {
+    const { own } = this;
+    const said = new Set<number>();
+    if (this.input.plain || own === undefined) return said;
+    for (const one of sorts) {
+      const label = one.sort.is === 'record' ? this.textOf(one.row, own.index) : '';
+      if (!meansAll(label)) continue;
+      one.sort = { is: 'total', label, at: own.index, rest: '', sure: true };
+      said.add(one.row);
+    }
+    return said;
+  }
+
+  /** The columns that say something of a row in words or by a day, beside its name. */
+  private wordsBeside(own: ReadColumn): readonly ReadColumn[] {
+    return this.input.columns.filter(
+      ({ index, field }) => index !== own.index && !isMoney(field) && !FIGURES.has(field.type),
+    );
+  }
+
+  /** The lines of the table with their names, for what tells its totals. */
+  private namedLines(
+    sorts: readonly { row: number; sort: Sort }[],
+    own: ReadColumn,
+    said: ReadonlySet<number> = new Set(),
+  ): NamedLine[] {
+    const others = this.wordsBeside(own);
+    return sorts.flatMap(({ row, sort }): NamedLine[] => {
+      const says = new Map<number, string>();
+      if (sort.is !== 'record' && !said.has(row)) {
+        const is = sort.is === 'total' ? 'total' : 'heading';
+        return sort.is === 'skip' || sort.is === 'aside' ? [] : [{ row, is, name: '', says }];
+      }
+      for (const column of others)
+        if (this.says(row, column)) says.set(column.index, this.textOf(row, column.index));
+      const name = this.says(row, own) ? this.textOf(row, own.index) : '';
+      return [{ row, is: 'record', name, says }];
+    });
+  }
+
+  /** Sorts the rows that add up others under a name of their own as the totals they are. */
+  private findNamedTotals(sorts: { row: number; sort: Sort }[], said: ReadonlySet<number>): void {
+    const { kind, plain, known, isListed = nowhere } = this.input;
+    const { own } = this;
+    if (plain || own === undefined) return;
+    const party = own.field.party ?? 'company';
+    const others = this.wordsBeside(own);
+    const indexesOf = (is: (field: BookField) => boolean): number[] =>
+      others.flatMap(({ index, field }) => (is(field) ? [index] : []));
+    const lines = this.namedLines(sorts, own, said);
+    const totals = namedTotals({
+      lines,
+      figuresOf: (row) =>
+        this.money.map((column) => {
+          const exact = this.input.exactOf(row, column);
+          return exact === null ? null : D(exact);
+        }),
+      roundingOf: (column, figures) =>
+        roundingOf(
+          figures.map((figure) => figure.toFixed()),
+          this.money[column]?.style.unit ?? '1',
+        ),
+      parts: indexesOf(
+        ({ type, key }) =>
+          type === 'currency' ||
+          key === 'vehicle' ||
+          key === 'client' ||
+          key === DAY_OF[kind] ||
+          key === 'flowType' ||
+          key === 'year',
+      ),
+      parties: new Set(indexesOf(({ key }) => key === 'vehicle' || key === 'client')),
+      areOurs: party === 'vehicle',
+      isVehicle: (name) => known('vehicle', name),
+      isListed: (name) => isListed(party, name),
+    });
+    for (const one of sorts) {
+      const covers = totals.get(one.row);
+      if (covers === undefined) continue;
+      const label = this.textOf(one.row, own.index);
+      one.sort = { is: 'total', label, at: own.index, rest: '', sure: true, covers };
+    }
+  }
+
+  /** Sets aside what stands under the last total and says something of the sum, and points out what may. */
+  private closeTotals(sorts: { row: number; sort: Sort }[]): void {
+    const { own } = this;
+    if (own === undefined) return;
+    const last = sorts.findLast(({ sort }) => sort.is === 'record');
+    const isClosed = sorts.some(({ sort }) => sort.is === 'total');
+    if (last === undefined || !(isClosed || isSaidOfSum(this.textOf(last.row, own.index)))) return;
+    const { table, isListed = nowhere } = this.input;
+    const party = own.field.party ?? 'company';
+    const what = inSentence(own.field.label);
+    const { said, open, total } = underTotal({
+      lines: this.namedLines(sorts, own),
+      describing: this.describing.flatMap(({ index, field: { key } }) =>
+        index === own.index || key === 'vehicle' || key === 'client' ? [] : [index],
+      ),
+      isListed: (name) => isListed(party, name),
+      addsUp: (row, over) => this.isSumOver(row, over),
+    });
+    for (const one of sorts) {
+      const over = said.get(one.row);
+      if (over === undefined) continue;
+      const where =
+        over === null
+          ? 'says something of the list over it'
+          : `stands under the total on row ${rowAt(table, over)}`;
+      one.sort = { is: 'skip', reason: `It ${where} and names no ${what}.` };
+    }
+    const [first] = open;
+    if (total === null || first === undefined) return;
+    const names = listed(
+      open.slice(0, LINES_QUOTED).map((row) => `"${this.textOf(row, own.index)}"`),
+    );
+    const [rows, stand, them, they] =
+      open.length === 1
+        ? ['Row', 'stands', 'it', `it names no ${what}`]
+        : ['Rows', 'stand', 'them', 'they name none'];
+    const numbers = spans(open.map((row) => rowAt(table, row)));
+    const message = `${rows} ${numbers} (${names}) ${stand} under the total on row ${rowAt(table, total)}, which does not count ${them}. Leave ${them} out if ${they}.`;
+    const cell = cellAt(table, first, own.index);
+    this.out.findings.push(say('under_total', 'warning', message, null, cell));
+  }
+
+  /** Leaves out the lines under a ledger that add up what was paid, and what came back. */
+  private findSumsBySign(sorts: { row: number; sort: Sort }[]): void {
+    const { own, amount } = this;
+    const day = this.input.columns.find(({ field }) => field.key === 'date');
+    if (own === undefined || amount === undefined || day === undefined) return;
+    const lines = sorts.flatMap(({ row, sort }): LedgerLine[] => {
+      const exact = sort.is === 'total' ? null : this.input.exactOf(row, amount);
+      const isBare = !this.says(row, own) && !this.says(row, day);
+      // A line that is left out already is a movement where it has its day, and no sum.
+      if (exact === null || (isBare && sort.is !== 'record')) return [];
+      return [{ row, amount: D(exact), isBare }];
+    });
+    const found = sumsBySign(lines);
+    for (const one of sorts) {
+      const sign = found.get(one.row);
+      if (sign !== undefined)
+        one.sort = { is: 'skip', reason: `It adds up the ${sign} amounts over it.` };
+    }
+  }
+
+  /** Whether a row states what some others add up to, in every amount it has. */
+  private isSumOver(row: number, over: readonly number[]): boolean {
+    const own = this.money.map((column) => this.input.exactOf(row, column));
+    if (own.every((stated) => stated === null)) return false;
+    return own.every((stated, i) => {
+      const column = this.money[i];
+      if (stated === null || column === undefined) return true;
+      const sum = over.reduce((so, one) => so.plus(this.input.exactOf(one, column) ?? 0), ZERO);
+      return sum.eq(stated);
+    });
+  }
+
+  /** Files a total that its figures give away with the rows it adds up. */
+  private takeNamedTotal(
+    row: number,
+    { label, covers = [] }: Extract<Sort, { is: 'total' }>,
+  ): boolean {
+    if (covers.length === 0) return false;
+    const covered = new Set(covers);
+    const places = this.out.records.flatMap(({ index }, place) =>
+      covered.has(index) ? [place] : [],
+    );
+    if (places.length < covers.length) return false;
+    const { table } = this.input;
+    const rows = covers.map((one) => rowAt(table, one));
+    const labels = this.money.flatMap((column) =>
+      this.input.exactOf(row, column) === null ? [] : [inSentence(column.field.label)],
+    );
+    this.skip(row, addsUpRows(rows, listed([...new Set(labels)])));
+    this.out.totals.push({ index: row, label, covers: places });
+    return true;
+  }
+
   /** Files the figures of the rows over groups as the totals of those. */
   private fileSums({ leads, heads }: Outline): void {
     // Where one column has every type of flow, their sum says nothing.
@@ -1200,6 +1527,7 @@ class Sorter {
     opened: boolean,
   ): 'filed' | 'ahead' | 'a record' {
     const { label, at, rest, sure, beside, types } = total;
+    if (this.takeNamedTotal(row, total)) return 'filed';
     const count = this.out.records.length;
     // The rows of that name so far: the same sector can come again under the next vehicle.
     const named = rest === '' ? undefined : this.byName.get(normalizeName(rest))?.slice();
@@ -1211,6 +1539,8 @@ class Sorter {
       if (this.addsUp(row, this.between(from, to))) covers.push(() => range(from, to));
       if (this.addsUp(row, this.between(0, count))) covers.push(() => range(0, count));
     }
+    const part = covers.length > 0 || named !== undefined ? null : this.partOf(row, total);
+    if (part?.isExact === true) covers.push(() => part.places);
     const [exact] = covers;
     if (exact === undefined) {
       if (this.takeFlows(row, total, named, since)) return 'filed';
@@ -1231,6 +1561,10 @@ class Sorter {
         this.skip(row, REASONS.totalApart);
         return 'filed';
       }
+      if (named === undefined && part === null && this.besideOther.has(row)) {
+        this.skip(row, REASONS.totalApart);
+        return 'filed';
+      }
     }
     if (exact === undefined && !sure && named === undefined && !this.isKnownName(rest)) {
       // Where no name can stand the words name none: it is a total of something not told here.
@@ -1245,9 +1579,51 @@ class Sorter {
     this.skip(row, REASONS.total);
     // One that agrees with nothing is compared with what its words say it adds up.
     const all = OF_THE_LIST.test(label) || (since === count && since > 0);
-    const places = exact?.() ?? named ?? (all ? range(0, count) : range(since, count));
+    const places =
+      exact?.() ?? named ?? part?.places ?? (all ? range(0, count) : range(since, count));
     this.out.totals.push({ index: row, label, covers: places });
     return 'filed';
+  }
+
+  /**
+   * The records that a total of some of them is over, and whether they add up to it: "Total
+   * realized", "Subtotal software". Its figures tell, or the column that says how far each row is.
+   * Null where neither does.
+   */
+  private partOf(
+    row: number,
+    { label, rest, sure }: Extract<Sort, { is: 'total' }>,
+  ): { places: number[]; isExact: boolean } | null {
+    const state = stateIn(label);
+    if (this.flows !== null || OF_THE_LIST.test(label)) return null;
+    if (this.input.plain || (rest === '' && !isHowFar(state))) return null;
+    const statesOf = ({ index }: TableColumn): string[] =>
+      this.out.records.map((record) => stateIn(this.textOf(record.index, index)));
+    const told = this.statuses.flatMap((column) => placesInState(state, statesOf(column)));
+    const own = told.find((places) => this.addsUp(row, this.over(places)));
+    if (own !== undefined) return { places: own, isExact: true };
+    const stated = this.amountsOf(row);
+    // One amount alone can agree by chance, so it tells only where the words say that it is a total.
+    const isTold = sure || stated.filter((one) => one?.isZero() === false).length > 1;
+    const run = isTold ? runOver(stated, this.sums, sure ? 1 : 2) : null;
+    if (run !== null) return { places: range(run.from, run.to), isExact: true };
+    const group = isTold ? this.groupAddedUp(row) : undefined;
+    if (group !== undefined) return { places: group, isExact: true };
+    const [closest] = told;
+    return closest === undefined ? null : { places: closest, isExact: false };
+  }
+
+  /** The records that some column tells from the others and that add up to a total, if any do. */
+  private groupAddedUp(row: number): number[] | undefined {
+    const { records } = this.out;
+    if (records.length > MOST_GROUPED) return undefined;
+    for (const { index } of this.input.table.columns) {
+      if (this.money.some((column) => column.index === index)) continue;
+      const says = records.map((record) => this.textOf(record.index, index));
+      const own = groupsTold(says).find((places) => this.addsUp(row, this.over(places)));
+      if (own !== undefined) return own;
+    }
+    return undefined;
   }
 
   /**
@@ -1806,13 +2182,13 @@ class Sorter {
       const begins = (row: number): boolean =>
         (outside ??= this.nextOutside(column, groups, naming)).has(row);
       const isProven = this.isClosedByTotals(column, sorts, records);
-      const how = this.isWrittenOnce(column, rows, isFilled, {
-        asides,
-        begins,
-        isProven,
-        isOutline,
-      });
-      if (how === null) continue;
+      const how = this.isOfNobody(column, rows)
+        ? null
+        : this.isWrittenOnce(column, rows, isFilled, { asides, begins, isProven, isOutline });
+      if (how === null) {
+        this.carryFirm(column, rows, put);
+        continue;
+      }
       const under: number[] = [];
       for (const [row, from] of this.fromAbove(column, groups, sorts, { records, begins })) {
         put(row, column.index, from);
@@ -1837,6 +2213,43 @@ class Sorter {
       });
     }
     return carried;
+  }
+
+  /** Whether a row without the name of a person has an address of its own: a mailbox, and not the person over it. */
+  private isOfNobody({ field, index }: ReadColumn, rows: readonly number[]): boolean {
+    if (this.input.kind !== 'contact' || field.key !== 'fullName') return false;
+    const email = this.input.columns.find((column) => column.field.key === 'email');
+    return (
+      email !== undefined &&
+      rows.some((row) => this.cell(row, index) === undefined && this.says(row, email))
+    );
+  }
+
+  /** A firm written once over its people, found by where their addresses are. */
+  private carryFirm(
+    { field, index, letter }: ReadColumn,
+    rows: readonly number[],
+    put: (row: number, column: number, from: number) => void,
+  ): void {
+    const email = this.input.columns.find((column) => column.field.key === 'email');
+    if (this.input.kind !== 'contact' || field.key !== 'sponsor' || email === undefined) return;
+    const people = rows.map((row) => ({
+      row,
+      firm: this.textOf(row, index),
+      email: this.textOf(row, email.index),
+    }));
+    const { from, sure } = firmsFromAbove(people);
+    for (const [row, above] of from) put(row, index, above);
+    if (from.size === 0) return;
+    const where = sure ? ' where the address is at the same place.' : '. Check that this is right.';
+    this.out.findings.push(
+      say(
+        'carried_down',
+        sure ? 'note' : 'warning',
+        `Column ${letter} gives a ${inSentence(field.label)} once over its people: a blank cell is read as the one above it${where}`,
+        field.key,
+      ),
+    );
   }
 
   /** The rows where the next group outside the ones of a column begins: the next vehicle, over its sectors. */

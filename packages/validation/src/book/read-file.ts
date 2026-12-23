@@ -1,5 +1,7 @@
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
+import { accountsOfClients } from './accounts-of-clients.js';
 import { namesAcross } from './across.js';
+import { AT_THE_BANK } from './bank-lines.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
@@ -13,12 +15,16 @@ import type { EntrySheet } from './entry-workbook.js';
 import { factsPage, labelsAmong, recognizePage, unknownPage } from './facts-page.js';
 import type { FactsPage } from './facts-page.js';
 import { knownHeading, readHeading } from './headings.js';
+import { ofTwelveMonths } from './how-long.js';
 import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { knownByLittle } from './known-by-little.js';
 import { FileNames } from './names.js';
-import { isOfPlans } from './plan-words.js';
 import { readOnItsSide, withWholeSides } from './on-its-side.js';
+import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
+import { isOfPlans } from './plan-words.js';
+import { withoutOthers } from './people-of-others.js';
 import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
 import { recognizeAcross } from './read-across.js';
@@ -29,6 +35,7 @@ import type { Recognition, SheetContext } from './recognize.js';
 import { REASONS } from './rows.js';
 import { counted, say } from './say.js';
 import { factsAround, measuresAround, titlesOf } from './sheet-facts.js';
+import { ofWorkbook } from './of-workbook.js';
 import { isOfSomebody, oneAmount } from './one-amount.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
 import { withSecurities } from './securities.js';
@@ -39,6 +46,7 @@ import { notRead, recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
 import { joinYears, withYearColumn } from './year-beside.js';
+import { byItsYear } from './year-ends.js';
 import type { YearBeside } from './year-beside.js';
 import { NO_YEARS, upToOf, withYears } from './years.js';
 import type { YearsTaken } from './years.js';
@@ -281,6 +289,8 @@ const REFUSED = new Set([
   'plan_by_year',
   'ratios_by_date',
 ]);
+/** What a sheet is known for by all of it, whatever the names on its rows add up to. */
+const KNOWN_AS_IT_IS = new Set(['on_its_side', 'by_party', AT_THE_BANK, OTHER_LIST]);
 
 /** How many labels are read with a row for each figure: the figures, and the facts over them. */
 function labelsRead(
@@ -340,13 +350,17 @@ const isPage = ({ page, table }: Draft): boolean => page?.table === table && pag
  * The parts of a sheet without a page over its tables that is no record of its own: what it says
  * is said of the rows under it. The figures of one that is a record are its own.
  */
-function withoutTitles(drafts: Draft[]): Draft[] {
+function withoutTitles(drafts: Draft[], contextOf: (draft: Draft) => SheetContext): Draft[] {
   const [over, ...tables] = drafts;
   if (over?.isOver !== true) return drafts;
   const { recognition, turned, choice } = over;
   const isRecord = recognition?.use === true && recognition.kind !== null && turned !== null;
   const isTheirs = tables.some((table) => table.recognition?.kind === recognition?.kind);
-  if (choice === undefined && (!isRecord || isTheirs)) return tables;
+  const isOfList =
+    over.table !== null &&
+    tables.every((table) => table.recognition?.finding?.code === OTHER_LIST) &&
+    isHeadOfList(over.table, contextOf(over));
+  if (choice === undefined && (!isRecord || isTheirs || isOfList)) return tables;
   for (const table of tables) table.isUnderRecord = true;
   return drafts;
 }
@@ -372,14 +386,16 @@ function recognizeDraft(
     recognizeOnPage(draft, context, names, tables);
     return;
   }
-  const { table, entry } = draft;
-  if (table === null) return;
+  if (draft.table === null) return;
+  const { entry } = draft;
   if (entry !== undefined) {
     if (entry.kind === null) return;
     const own = { ...context, kind: entry.kind, entry: entry.columns };
-    draft.recognition = { ...recognize(table, own), plain: true };
+    draft.recognition = { ...recognize(draft.table, own), plain: true };
     return;
   }
+  const { table, findings } = byItsYear(draft.table, context.fileName);
+  draft.table = table;
   const byFigure =
     recognizeByFigure(table, context, names) ??
     recognizeAcross(table, context, names) ??
@@ -387,7 +403,32 @@ function recognizeDraft(
   draft.turned = byFigure?.turned ?? null;
   draft.recognition =
     byFigure?.recognition ??
-    withSecurities(recognizeWide(table, context) ?? recognize(table, context), table);
+    withSecurities(
+      recognizeWide(table, context) ?? ofTwelveMonths(recognize(table, context), table, context),
+      table,
+    );
+  const { notes = [] } = draft.recognition;
+  if (findings.length > 0)
+    draft.recognition = { ...draft.recognition, notes: [...findings, ...notes] };
+  const read = tableOf(draft) ?? table;
+  const other =
+    otherList(read, draft.recognition, context) ?? knownByLittle(read, draft.recognition, context);
+  if (other === null) return;
+  draft.turned = null;
+  draft.recognition = other;
+}
+
+/**
+ * Leaves out what is of others: people who are at no sponsor, and the accounts of our clients.
+ * The portal's own workbook asks for neither.
+ */
+function leaveOthers(draft: Draft, context: SheetContext, names: FileNames): void {
+  const { table, recognition, titleRows } = draft;
+  const read = tableOf(draft);
+  if (table === null || read === null || recognition === null) return;
+  const ofClients = accountsOfClients({ table, read, titleRows }, recognition, context, names);
+  if (ofClients !== null) draft.turned = null;
+  draft.recognition = ofClients ?? withoutOthers(table, recognition, context, names);
 }
 
 /**
@@ -451,7 +492,9 @@ const isLeftAsPlanned = ({ recognition }: Draft): boolean =>
 const mayHoldNames = ({ entry, page, recognition }: Draft): boolean =>
   entry === undefined &&
   page === undefined &&
-  !['planned', 'not_of_workbook'].includes(recognition?.finding?.code ?? '');
+  !['planned', 'not_of_workbook', AT_THE_BANK, OTHER_LIST].includes(
+    recognition?.finding?.code ?? '',
+  );
 
 /** The table a sheet is read from. */
 const tableOf = ({ table, turned }: Draft): GridTable | null => turned?.table ?? table;
@@ -741,6 +784,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   for (const draft of drafts) {
     recognizeDraft(draft, contextOf(draft), new FileNames());
     if (isEntryWorkbook) keepApart(draft);
+    else leaveOthers(draft, contextOf(draft), new FileNames());
     if (!template) leavePlanned(draft, contextOf(draft));
   }
   const known = drafts.flatMap((draft) => {
@@ -769,6 +813,8 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       const across = recognizeAcross(draft.table, contextOf(draft), names);
       if (across !== null) [draft.turned, draft.recognition] = [across.turned, across.recognition];
     }
+    // The sheet that lists the sponsors knows them better than the words in their names.
+    if (!isEntryWorkbook) leaveOthers(draft, contextOf(draft), names);
     const table = tableOf(draft);
     if (table === null || draft.recognition === null) continue;
     if (draft.entry !== undefined) {
@@ -781,7 +827,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     // A person who says what the rows are has the first group of several read, and is told of the rest.
     const byGroup =
       draft.choice?.kind === undefined &&
-      !['on_its_side', 'by_party'].includes(draft.recognition.finding?.code ?? '') &&
+      !KNOWN_AS_IT_IS.has(draft.recognition.finding?.code ?? '') &&
       !isPage(draft)
         ? (recognizeByParty(table, names) ?? recognizeByGroup(table, draft.recognition))
         : null;
@@ -798,7 +844,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
         notes: [...(draft.recognition.notes ?? []), among],
       };
   }
-  for (const one of ofGrids) one.drafts = withoutTitles(one.drafts);
+  for (const one of ofGrids) one.drafts = withoutTitles(one.drafts, contextOf);
   drafts = ofGrids.flatMap((one) => one.drafts);
   const file: FileContext = {
     ...context,
@@ -807,6 +853,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     details: new Details(names),
     unlisted,
     isTemplate: template,
+    workbook: template || isEntryWorkbook ? new Map() : ofWorkbook(grids),
     writing: together(
       drafts.flatMap((draft) => {
         const { recognition } = draft;

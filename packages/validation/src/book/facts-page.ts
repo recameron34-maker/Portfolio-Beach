@@ -2,7 +2,7 @@ import type { BookFinding, BookKind, BookParty, BookSheet } from '@pb/contracts'
 import { cellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
 import type { ReadByFigure } from './by-figure.js';
-import { isCompanyLike, isDay, isFundLike, isNumber, isOurs } from './contents.js';
+import { isCompanyLike, isDay, isFundLike, isNumber, isNumbered, isOurs } from './contents.js';
 import { coversOf } from './covers.js';
 import { COUNTS_THEM } from './heading-words.js';
 import { fieldsOfHeading, headingKey, knownHeading, namesFigure, readHeading } from './headings.js';
@@ -331,6 +331,7 @@ export function factsPage(grid: BookGrid): FactsPage | null {
       top: 0,
       headerTop: start.at,
       header: start.at,
+      headings: headingsOver(grid, start.at, blocks),
       columns: [],
       end,
       repeats: new Set(),
@@ -347,6 +348,18 @@ export function factsPage(grid: BookGrid): FactsPage | null {
     isTimed: isTimed(grid, end, blocks),
   };
 }
+
+/** The cells over the labels of a page: the heading of a block of them is no value of the one before it. */
+const headingsOver = ({ rows }: BookGrid, end: number, blocks: readonly Block[]): Set<string> =>
+  new Set(
+    rows
+      .slice(0, end)
+      .flatMap((row, at) =>
+        blocks.flatMap(({ label }) =>
+          isFilled(row[label]) ? [cellReference({ row: at, column: label })] : [],
+        ),
+      ),
+  );
 
 /** The labels as columns, with what stands beside them as their one row. */
 function asRow(name: string, facts: readonly PageFact[]): GridTable {
@@ -407,11 +420,13 @@ function partyOf(
   if (isOurs(value)) return 'vehicle';
   if (isFundLike(value)) return 'fund';
   if (isCompanyLike(value)) return 'company';
+  // "SBCI II" is one of a row of vehicles or funds, whatever its letters stand for.
+  if (isNumbered(value)) return null;
   // Over a table a name of no form is as often what the table is called.
   return !isGuessed || knownHeading(readHeading(value)) !== null ? null : 'company';
 }
 
-/** The names around a page that no label gives, the surest place first. */
+/** The names around a page that no label of its own gives, the surest place first. */
 function namesOver(page: FactsPage, fileName: string, names: FileNames, isNamed: boolean): Named[] {
   const { table, row } = page;
   const given = partiesOf(row, { orCould: false });
@@ -423,7 +438,15 @@ function namesOver(page: FactsPage, fileName: string, names: FileNames, isNamed:
     return words.length > 0 && values.some((own) => words.every((word) => own.has(word)));
   };
   const found: Named[] = [];
-  const facts = [...factsAround(table, 'holding', fileName).names];
+  const around = factsAround(table, 'holding', fileName);
+  // "Company | Northwind" over a page whose labels stand further to the right.
+  for (const [key, fact] of around.labelled) {
+    const party = bookField('holding', key)?.party;
+    if (party === undefined || given.has(party)) continue;
+    given.add(party);
+    found.push({ party, fact });
+  }
+  const facts = [...around.names];
   for (const fact of facts.sort((a, b) => trustOf(a) - trustOf(b))) {
     const party = partyOf(fact, names, isGuessed);
     if (party === null || given.has(party)) continue;

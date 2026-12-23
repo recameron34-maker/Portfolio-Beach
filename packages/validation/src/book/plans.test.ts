@@ -367,6 +367,39 @@ describe('a sheet of what a vehicle plans to commit', () => {
     );
   });
 
+  it.each([
+    ['Commitment plan, Sample Beach Primaries III ($m)', 'Sample Beach Primaries III'],
+    // Nobody but one of our vehicles has such a plan, so any name of a row of them is one.
+    ['Commitment plan, Trial Harbor III ($m)', 'Trial Harbor III'],
+    ['Sample Beach Partners IV: commitment pacing, $m', 'Sample Beach Partners IV'],
+  ])('is of the vehicle its title names, whatever form its name has: %s', (title, vehicle) => {
+    const reading = read(
+      'Plan',
+      title,
+      'Vintage year | Planned | Committed | Still to place',
+      '2026 | 30.0 | 12.0 | 18.0',
+      '2027 | 35.0 | 0.0 | 35.0',
+    );
+    expect(sheetOf(reading)).toMatchObject({ kind: 'commitment_plan', needs: [] });
+    expect(reading.rows.map(({ values }) => [values.vehicle, values.year, values.planned])).toEqual(
+      [
+        [vehicle, '2026', '30000000.00'],
+        [vehicle, '2027', '35000000.00'],
+      ],
+    );
+  });
+
+  it('asks whose it is where the title names the team and no vehicle', () => {
+    const reading = read(
+      'Plan',
+      'Commitment plan, Sample Beach ($m)',
+      'Vintage year | Planned',
+      '2026 | 30.0',
+      '2027 | 35.0',
+    );
+    expect(sheetOf(reading).needs.map(({ field }) => field)).toEqual(['vehicle']);
+  });
+
   it('is not what was committed, whatever year stands beside it', () => {
     const made = read(
       'Tracker',

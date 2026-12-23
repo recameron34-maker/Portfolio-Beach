@@ -1,6 +1,8 @@
 import { cellReference, columnLetters, parseCellReference } from '@pb/xlsx';
+import { inLaw } from '../legal-form.js';
 import { isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
 import { saidOfRows } from './corner.js';
+import { isUnitAlone } from './corner-units.js';
 import { coversOf } from './covers.js';
 import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import {
@@ -69,6 +71,8 @@ export interface GridTable {
   isLonely?: true;
   /** Where its rows and cells stand on the sheet, for a table put together from one laid out another way. */
   origin?: Origin | undefined;
+  /** Cells over the labels of a page. Two side by side are the headings of its blocks, each for itself. */
+  headings?: ReadonlySet<string> | undefined;
   /** How many rows over the first table of the sheet are said of this one too, where that is another one. */
   titleRows?: number | undefined;
 }
@@ -264,7 +268,9 @@ class Sheet {
     const look = lookOf(cells);
     const [first, ...others] = cells;
     // "Close date | March 15, 2021 | June 1, 2022" says when each was bought, and heads no figures.
-    const isOfOther = first !== undefined && look.dated > 0 && isOtherDay(first.heading);
+    // With nothing beside it "At entry" stands over the columns under it, as the day after it does.
+    const isSide = first?.heading.core === '' && !isFilled(row[first.column + 1]);
+    const isOfOther = first !== undefined && look.dated > 0 && !isSide && isOtherDay(first.heading);
     if (isOfOther && others.every(({ known }) => known === null)) return null;
     if (look.periods < 2) return look;
     const all = this.dates(index, cells);
@@ -468,6 +474,11 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
       ];
     }),
   );
+  const units = tops.filter((column) => {
+    const { core, unit, currency } = sheet.read(above[column]?.text ?? '').heading;
+    return core === '' && (unit ?? currency) !== null && under.has(column);
+  });
+  const unitsOverTheirOwn = units.length > 1 && units.some((column) => units.includes(column + 1));
   const over: (Over | undefined)[] = [];
   for (let column = 0; column <= last; column += 1) {
     const found = starts.get(column) ?? over[column - 1];
@@ -476,6 +487,8 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
   const texts = over.map((found, column) => {
     if (found === undefined || column > found.until) return '';
     if (column === found.column || found.isMerged) return found.text;
+    // "USDm | USDm | USDm": each stands over the amounts under it, and the dates after them have none.
+    if (unitsOverTheirOwn && sheet.read(found.text).heading.core === '') return '';
     const heading = under.get(column);
     if (heading === undefined) return found.text;
     if (found.isTime && describesRow(heading)) return '';
@@ -558,6 +571,10 @@ function isTitle(sheet: Sheet, text: string, under: Heading): boolean {
   return [isVehicleLike, isCompanyLike, isFundLike].some((isLike) => isLike(text));
 }
 
+/** Whether a text over the heading of the names is the unit of the amounts beside them. */
+const isUnitOver = (sheet: Sheet, text: string, under: Heading): boolean =>
+  isUnitAlone(sheet.read(text).heading) && under.core !== '' && isBeforeAmounts(under);
+
 /** A row put over the headings under it, each of its words over the columns it stands for. */
 function joined(sheet: Sheet, upper: number, lower: Header): Header {
   const above = sheet.row(upper);
@@ -565,7 +582,7 @@ function joined(sheet: Sheet, upper: number, lower: Header): Header {
   const last = Math.max(sheet.filled(upper).at(-1) ?? 0, lower.columns.at(-1)?.column ?? 0);
   const groups = spread(sheet, upper, underOf(lower), last);
   const columns: Header['columns'] = [];
-  let { corner } = lower;
+  let { corner, aside } = lower;
   for (let column = 0; column <= last; column += 1) {
     const below = own.get(column);
     // A group runs on over a column only where that column has a heading of its own.
@@ -576,6 +593,9 @@ function joined(sheet: Sheet, upper: number, lower: Header): Header {
     } else if (columns.length === 0 && isTitle(sheet, group, below.heading)) {
       corner = { row: upper, column };
       columns.push(below);
+    } else if (columns.length === 0 && isUnitOver(sheet, group, below.heading)) {
+      aside = { row: upper, column };
+      columns.push(below);
     } else columns.push({ ...below, heading: headingUnder(group, below.heading) });
   }
   const cells = columns.map(({ column, heading }) => {
@@ -583,7 +603,7 @@ function joined(sheet: Sheet, upper: number, lower: Header): Header {
     return { column, heading, known };
   });
   const { bottom } = lower;
-  return { top: upper, bottom, columns, score: lookOf(cells).score, facts: false, corner };
+  return { top: upper, bottom, columns, score: lookOf(cells).score, facts: false, corner, aside };
 }
 
 /** The two rows as one row of headings, the upper one spread over the columns it stands for. */
@@ -729,6 +749,26 @@ function beginsWithName({ cells: [first] }: RowLook): boolean {
 }
 
 /**
+ * Whether a row right under others of a table is one of them though it has words of headings: it
+ * begins with a name in its legal form where the names stand, "Sample Beach GP, LLC | GP | General
+ * partner | Delaware". Where a heading of the table comes again behind the name, or a heading
+ * stands in every cell there, a new block begins.
+ */
+function isRecordOf({ cells: [first, ...behind] }: RowLook, { columns }: Header): boolean {
+  if (first === undefined || first.column !== columns[0]?.column) return false;
+  if (inLaw(first.heading.text).form === null) return false;
+  const over = new Map(columns.map(({ column, heading }) => [column, heading.text]));
+  if (behind.some(({ column, heading }) => over.get(column) === heading.text)) return false;
+  return behind.some(
+    (cell) =>
+      cell.known === null &&
+      dayOf(cell.heading) === null &&
+      !saysOnlyHow(cell) &&
+      !saysHowLong(cell),
+  );
+}
+
+/**
  * Whether the row under a row of dates is headings too: a word stands under every date, and before
  * them the heading of the names or nothing. "Trial Cedar | Strong | Stable" is a row of the table.
  */
@@ -815,6 +855,18 @@ function isOverWords(
   return words > others;
 }
 
+/** Whether a column says what the figures beside it are called, and has no names. */
+function namesFigures(sheet: Sheet, column: number, from: number, until: number): boolean {
+  let [figures, names] = [0, 0];
+  for (let row = from; row < until && figures + names < CELLS_UNDER_A_CORNER; row += 1) {
+    const cell = sheet.row(row)[column];
+    if (cell?.kind !== 'text' || sheet.filled(row).length < 2) continue;
+    if (sheet.read(cell.text).known === null) names += 1;
+    else figures += 1;
+  }
+  return figures > 0 && figures >= names;
+}
+
 /**
  * A header whose first heading is none, but a name or a day said of the rows under it: "Sample
  * Beach Co-Invest I | Cost | FMV". That is a title, and the names under it have no heading.
@@ -827,14 +879,18 @@ function withCorner(sheet: Sheet, header: Header, until: number): Header {
   const text = sheet.row(row)[column]?.text ?? '';
   // The words of two rows put together are a heading, whatever each of them is.
   if (first.heading.text !== sheet.read(text).heading.text) return header;
-  const said = saidOfRows(text);
+  const isUnit =
+    header.aside === undefined &&
+    isUnitAlone(first.heading) &&
+    !namesFigures(sheet, column, header.bottom + 1, until);
+  const said = isUnit ? 'surely' : saidOfRows(text);
   const canBeDays = dayOf(first.heading) === null;
   if (said === null || !isOverWords(sheet, column, header.bottom + 1, until, canBeDays))
     return header;
   if (said === 'perhaps') return { ...header, open: { row, column } };
   return {
     ...header,
-    corner: { row, column },
+    ...(isUnit ? { aside: { row, column } } : { corner: { row, column } }),
     columns: [{ ...first, heading: NO_HEADING }, ...others],
   };
 }
@@ -920,6 +976,7 @@ function headersOf(sheet: Sheet): Header[] {
     // Past a blank row or a title another table can begin with its years; a name before them is a row.
     const goesOn = last !== undefined && (!isApart || beginsWithName(look));
     if (goesOn && yearsAreAmounts(look, last)) continue;
+    if (last !== undefined && !isApart && isRecordOf(look, last)) continue;
     const header = headerAt(sheet, row, look);
     if (last !== undefined && header.top <= last.bottom) {
       // The same rows seen again from the row below: the fuller reading stays.
