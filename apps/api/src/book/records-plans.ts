@@ -146,7 +146,10 @@ export const PLAN_RECORDS = {
     const list = ask({
       sort: sql`${xr.currency} || ' ' || ${xr.rateDate}::text`,
       id: xr.id,
-      names: [xr.currency, sql`${xr.rateDate}::text`],
+      // Its name is its currency and its day, looked for as the list writes it or as a file does.
+      names: [
+        sql`${xr.currency} || to_char(${xr.rateDate}, ', Mon FMDD, YYYY FMMonth YYYY-MM-DD')`,
+      ],
     });
     const rows = await tx
       .select({

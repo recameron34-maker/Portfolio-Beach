@@ -203,7 +203,7 @@ function LatestQuarter({ credit }: { credit: CreditBlock }): ReactNode {
 }
 
 function ValueSeries({ credit, company }: { credit: CreditBlock; company: string }): ReactNode {
-  const { money, label } = useAmounts();
+  const { money, label, named } = useAmounts();
   const quarters = credit.quarters;
   const last = quarters[quarters.length - 1];
   if (last === undefined) return null;
@@ -211,7 +211,7 @@ function ValueSeries({ credit, company }: { credit: CreditBlock; company: string
   return (
     <LineChart
       title="Fair value and par"
-      subtitle="Approved quarters"
+      subtitle={`Approved quarters${named}`}
       x={quarters.map((q) => formatMonthYearShort(q.periodEnd))}
       series={[
         { name: 'Fair value', values: quarters.map((q) => numberOf(q.fairValue)) },

@@ -776,6 +776,22 @@ describe('analytics tabs', () => {
     expect(within(schedule).getByText('$0.5M')).toBeInTheDocument();
   });
 
+  it('credit book: describes a loan in its own currency, under a book in one', async () => {
+    mockApi({
+      [CREDIT]: ok(investmentPageFixture([{ ...creditInvestment(), converted: { from: 'EUR' } }])),
+      [`/api/v1/investments/${ID.inv2}/performance`]: ok(performanceFixture()),
+    });
+    renderWithQuery(<CreditTab />);
+    const card = await screen.findByTestId('credit-INV-0013');
+    // The ticks of its chart have no sign, so the line under the title says what they are in.
+    expect(await within(card).findByText('Approved quarters, in EUR')).toBeInTheDocument();
+    expect(within(card).getByRole('group', { name: 'Par' })).toHaveTextContent(/^ParEUR /);
+    expect(card.textContent).not.toContain('$');
+    const book = screen.getByRole('table', { name: 'Credit positions' });
+    expect(book).toHaveTextContent('Kept in EUR');
+    expect(book.textContent).not.toMatch(/EUR \d/);
+  });
+
   it('credit book: says so when there are no direct loans', async () => {
     mockApi({ [CREDIT]: ok(investmentPageFixture([])) });
     renderWithQuery(<CreditTab />);

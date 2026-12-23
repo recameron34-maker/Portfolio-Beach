@@ -21,7 +21,7 @@ import {
   TableWrap,
   Toolbar,
 } from '../../../components/ui.js';
-import { keptIn } from '../../../lib/currency-words.js';
+import { anyConverted, inBookCurrency, keptIn } from '../../../lib/currency-words.js';
 import { formatDate, formatMoic, formatMoneyM, labelOf, plural } from '../../../lib/format.js';
 import { headOfficeText, whyUnplaced } from '../../../lib/head-office.js';
 import { useNarrowScreen } from '../../../lib/media.js';
@@ -117,6 +117,22 @@ function PositionLine({ position }: { position: InvestmentSummary }): ReactNode 
   );
 }
 
+/** The first cell of a table's row: the company, and under it the number and what it is kept in. */
+function CompanyCell({ position }: { position: InvestmentSummary }): ReactNode {
+  return (
+    <td className="pb-col-text">
+      <Link to="/portfolio/$id" params={{ id: position.id }}>
+        {position.companyName}
+      </Link>
+      <span className="pb-cell-sub">
+        {[position.investmentNumber, keptIn(position.converted)]
+          .filter((part) => part !== null)
+          .join('. ')}
+      </span>
+    </td>
+  );
+}
+
 function SelectionPanel({ sites }: { sites: readonly Site[] }): ReactNode {
   if (sites.length === 0)
     return (
@@ -157,7 +173,7 @@ export function MapTab(): ReactNode {
   const [tourAt, setTourAt] = useState<number | null>(null);
 
   const items = page.data?.items;
-  const { sites, unplaced, shown, vehicles, sectors } = useMemo(() => {
+  const { sites, unplaced, shown, vehicles, sectors, another } = useMemo(() => {
     const all = (items ?? []).filter((p) => MAP_DEAL_TYPES.includes(p.dealType));
     const passing = filterPositions(items ?? [], filters);
     return {
@@ -165,6 +181,7 @@ export function MapTab(): ReactNode {
       shown: passing,
       vehicles: distinct(all.map((p) => p.vehicleName)),
       sectors: distinct(all.map((p) => p.sector)),
+      another: anyConverted(all),
     };
   }, [items, filters]);
   const stops = useMemo(() => tourOrder(sites), [sites]);
@@ -341,6 +358,7 @@ export function MapTab(): ReactNode {
         items={[
           `As of ${formatDate(page.data.asOf)}`,
           'Co-investments and single-asset CVs visible to you',
+          ...inBookCurrency(another),
         ]}
       />
       <div className="pb-tiles" data-testid="map-tiles">
@@ -479,12 +497,7 @@ export function MapTab(): ReactNode {
                         onPointerEnter={() => setHighlighted(site?.key ?? null)}
                         onPointerLeave={() => setHighlighted(null)}
                       >
-                        <td className="pb-col-text">
-                          <Link to="/portfolio/$id" params={{ id: p.id }}>
-                            {p.companyName}
-                          </Link>
-                          <span className="pb-cell-sub">{p.investmentNumber}</span>
-                        </td>
+                        <CompanyCell position={p} />
                         <td className="pb-col-text">
                           {site === undefined ? null : siteLabel(site)}
                         </td>
@@ -537,12 +550,7 @@ export function MapTab(): ReactNode {
               <tbody>
                 {unplaced.map((p) => (
                   <tr key={p.id}>
-                    <td className="pb-col-text">
-                      <Link to="/portfolio/$id" params={{ id: p.id }}>
-                        {p.companyName}
-                      </Link>
-                      <span className="pb-cell-sub">{p.investmentNumber}</span>
-                    </td>
+                    <CompanyCell position={p} />
                     <td className="pb-col-text">
                       {headOfficeText(p.hq)}
                       {whyUnplaced(p.hq) === null ? null : (

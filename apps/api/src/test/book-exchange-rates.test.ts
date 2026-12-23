@@ -300,6 +300,18 @@ describe('the form of an exchange rate', () => {
     expect((await ops.counts()).find(({ kind }) => kind === 'exchange_rate')?.count).toBe(5);
   });
 
+  it('is found in its list by its name as the list shows it, and by its day as a file has it', async () => {
+    const found = async (q: string): Promise<string[]> =>
+      (await ops.records('exchange_rate', `?q=${encodeURIComponent(q)}`)).items.map(
+        ({ title }) => title,
+      );
+    expect(await found('CAD, Nov 30, 2024')).toEqual(['CAD, Nov 30, 2024']);
+    expect(await found('nov 30')).toEqual(['CAD, Nov 30, 2024']);
+    expect(await found('November 2024')).toEqual(['CAD, Nov 30, 2024']);
+    expect(await found('2024-11-30')).toEqual(['CAD, Nov 30, 2024']);
+    expect(await found('eur nov')).toEqual([]);
+  });
+
   it('asks about one that looks like a slip before it counts, and saves it once it is said to be right', async () => {
     const kind = 'exchange_rate' as const;
     const standing = async (): Promise<unknown> => [
