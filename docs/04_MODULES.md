@@ -39,6 +39,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Taking back a file or a form (decision 0041, D39): the page of what was approved lists everything it wrote and what later work rests on it. One person asks for it with a reason and another one decides. What it added leaves the book, what it changed goes back to what was there before, nothing is deleted, and the same file can come again as new.
 - Two records that are one (decision 0041, D39): Records leads to "Entered twice", which lists the sponsors, funds, companies, clients and people whose names are alike, and takes any two chosen by hand. Both stand side by side with all that is on record with each; one stays, and what names the other one names it from then on. A list finds it by the other name and says so, and a file, a deal or a mail with the other name goes to it. One person asks and another one decides; it can be undone while nothing new was added; "They are two" is kept and not asked again.
 - Two questions about a list of holdings (decision 0041, D23), each asked once for a sheet and about the holdings nothing speaks against: whether they were paid in once, on the investment date, which makes a contribution for each that is approved like any other row; and whether a sheet that leaves every distribution empty means that none was received.
+- One question about notices (decision 0041, D39), asked once for a sheet: whether a notice that is close to one on record, with one thing said otherwise, replaces it. A yes corrects the one on record and shows what changes, a no adds it beside that one.
 - `packages/validation`: a rule library (target 100+ rules) in these categories: required fields, types and units, ranges, period continuity, quarter-over-quarter and YoY bounds, totals that tie, duplicates, cross-entity consistency, stale data.
 **Prototype scope:** file drops use the local folder adapter.
 **Depends on:** M1.
@@ -67,6 +68,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - The documents of a deal, behind the wall of the deal, found from each position it opened once it has closed (decision 0041, D24).
 - A paper stands beside the figures read from it, at the page of the figure in hand; a document's page shows what was read from it, and a record leads to its document at its page (decision 0041, D24).
 - Duplicate detection by content hash.
+- The same paper twice, and the paper that corrects another (decision 0041, D39): both are kept, the page of each names the other with what changed, figure by figure, and the earlier one says that it was replaced. The approval of the later one's figures marks it; a person is asked only where the figures do not say it.
 **Prototype scope:** local folder adapter; synthetic PDFs from `tools/synthetic`.
 **Depends on:** M1.
 **AC**
