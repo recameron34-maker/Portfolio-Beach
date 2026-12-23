@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fileBase64, isoDate, pooledMetrics } from './schemas.js';
+import { docTypeCode, fileBase64, isoDate, pooledMetrics } from './schemas.js';
 
 /*
  * The book: the team's own records, taken in from the files they keep and from forms (decision
@@ -232,6 +232,19 @@ export type BookChange = z.infer<typeof bookChange>;
 export const bookEffect = z.enum(['new', 'changed', 'unchanged', 'problem']);
 export type BookEffect = z.infer<typeof bookEffect>;
 
+/** Where a value of a row stands in its file, so that a person can look at it there. */
+export const bookCell = z.object({
+  /** What the file calls it: the heading over it, or the name of the figure on the paper. */
+  column: z.string().nullable(),
+  /** The page of a paper; null on a sheet. */
+  page: z.number().int().min(1).nullable(),
+  /** The cell of a sheet ("F12"); null on a paper. */
+  cell: z.string().nullable(),
+  /** The words it was read from; null where the cell alone leads to them. */
+  words: z.string().nullable(),
+});
+export type BookCell = z.infer<typeof bookCell>;
+
 export const bookRow = z.object({
   /** The staged row; null while the file is only being read. */
   id: uuid.nullable(),
@@ -244,6 +257,12 @@ export const bookRow = z.object({
   /** One line that names it: "Example Co in Vehicle A". */
   title: z.string(),
   values: bookValues,
+  /**
+   * The place of each value, by its field: the page of a paper with the words on it, or a cell. A
+   * value that stands under its column in the row's own line is not among them: the columns of the
+   * sheet say where it is, and a book has thousands of rows.
+   */
+  cells: z.record(z.string(), bookCell).optional(),
   links: z.array(bookLink),
   effect: bookEffect,
   changes: z.array(bookChange),
@@ -260,6 +279,8 @@ export const bookColumn = z.object({
   scale: bookScale,
   /** Up to three cells, as the file shows them, so the person can tell what the column holds. */
   samples: z.array(z.string()),
+  /** The page of a paper the figure stands on. A column of a sheet has none. */
+  page: z.number().int().min(1).optional(),
 });
 export type BookColumn = z.infer<typeof bookColumn>;
 
@@ -319,6 +340,25 @@ export const bookCounts = z.object({
 });
 export type BookCounts = z.infer<typeof bookCounts>;
 
+/**
+ * What a file no row was read from can be kept as instead, a document of the hub (decision 0041,
+ * D24): what its first page and its name say, for the person to confirm. What neither says is
+ * null, and is asked.
+ */
+export const bookKeepAs = z.object({
+  docType: docTypeCode.nullable(),
+  /** Whether its first page says what it is. A name alone does not, and is to be checked. */
+  sure: z.boolean(),
+  periodEnd: isoDate.nullable(),
+  /** The one record it names, of those the reader may open. */
+  about: z
+    .object({ kind: z.enum(['deal', 'position', 'fund']), id: uuid, name: z.string() })
+    .nullable(),
+  /** The document that keeps this content already, when the reader may open it. */
+  document: z.object({ id: uuid, title: z.string() }).nullable(),
+});
+export type BookKeepAs = z.infer<typeof bookKeepAs>;
+
 /** A file read and compared with the record. Nothing is written by reading. */
 export const bookReading = z.object({
   fileName: z.string(),
@@ -331,6 +371,8 @@ export const bookReading = z.object({
   /** Records that would be opened, by party, so nothing appears that the person did not see first. */
   opens: z.array(z.object({ party: bookParty, name: z.string() })),
   findings: z.array(bookFinding),
+  /** Given for a file without a row, of a kind the hub keeps. */
+  keepAs: bookKeepAs.optional(),
 });
 export type BookReading = z.infer<typeof bookReading>;
 
@@ -434,6 +476,11 @@ export const bookRecord = z.object({
   values: bookValues,
   /** Where the values came from: a file and its row, a document and its page, or a form. */
   source: z.string().nullable(),
+  /**
+   * The document they were read from, at the page the figures stand on, where one is kept and the
+   * caller may open it. A sheet has no page.
+   */
+  document: z.object({ id: uuid, page: z.number().int().min(1).nullable() }).optional(),
   updatedAt: z.string().nullable(),
 });
 export type BookRecord = z.infer<typeof bookRecord>;

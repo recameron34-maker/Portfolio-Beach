@@ -19,9 +19,18 @@ export interface BookFileInput extends Pick<BookReadInput, 'choices' | 'lists' |
   };
 }
 
+/** The finding of a paper that is not read for figures at all, and can only be kept (D24). */
+export const NOT_READ = 'not_read';
+
+/** What a file holds: its rows, and for a paper its words as well. */
+export interface ReadBookFile extends BookFileReading {
+  /** The text of each page of a PDF, or of the first page of a Word or PowerPoint file. */
+  pages?: readonly string[];
+}
+
 export interface BookFileReader {
   /** The file as rows of the kinds. One it cannot read is refused in a sentence (BookFileRefusal). */
-  read(file: BookFileInput): Promise<BookFileReading>;
+  read(file: BookFileInput): Promise<ReadBookFile>;
 }
 
 /** A file refused as a whole. The message is written for the person who added it. */

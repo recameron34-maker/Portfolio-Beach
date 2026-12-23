@@ -25,6 +25,8 @@ export * from './securities.js';
 export * from './securities-reads.js';
 export * from './routes-securities.js';
 export * from './statistics.js';
+export * from './notes.js';
+export * from './routes-notes.js';
 export * from './book.js';
 export * from './routes-book.js';
 export * from './missing.js';

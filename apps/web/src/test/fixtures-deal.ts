@@ -640,6 +640,8 @@ export function dealDocumentFixture(overrides: Partial<DocumentSummary> = {}): D
     investmentId: DEAL_ID,
     investmentNumber: 'INV-0001',
     companyName: 'Meridian Data Partners',
+    opportunityId: null,
+    opportunityName: null,
     periodEnd: AS_OF,
     confidentiality: 'confidential',
     contentHash: 'c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00',

@@ -12,7 +12,7 @@ import {
   encodeCursor,
 } from '../common/cursor.js';
 import { DbService } from '../db/db.service.js';
-import { changesIn, recordsOf } from './records.js';
+import { changesIn, isNamed, recordsOf } from './records.js';
 
 export type AuditListOptions = z.infer<typeof auditQuery>;
 
@@ -30,7 +30,9 @@ export class AuditService {
    * The audit trail, newest first, as who did what and when (SEC-11.1). RLS limits the rows to
    * operations, approver, auditor and platform_admin; the controller adds a 403 for other roles.
    * A reader who may open the record is told its name and what was written over, old and new
-   * (CLAUDE.md rule 6). The rest of the details and the two hashes stay in the database.
+   * (CLAUDE.md rule 6). Of one they may not open they are told that something was done, by whom and
+   * when: the reason is somebody's words about it, and is left out with the rest (SEC-5.3). The
+   * other details and the two hashes stay in the database.
    */
   async events(
     principal: Principal,
@@ -78,7 +80,9 @@ export class AuditService {
       return {
         items: page.map(({ event, details }) => {
           const record = named.get(event.entityId ?? '') ?? null;
-          return { ...event, record, changes: record === null ? [] : changesIn(details) };
+          if (record !== null) return { ...event, record, changes: changesIn(details) };
+          const unseen = event.entityId !== null && isNamed(event.entity);
+          return { ...event, reason: unseen ? null : event.reason, record, changes: [] };
         }),
         nextCursor:
           rows.length > opts.limit && last !== undefined

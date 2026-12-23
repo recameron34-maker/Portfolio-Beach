@@ -861,7 +861,7 @@ describe('valuation version screen', () => {
     expect(from).toHaveTextContent('Started from a suggestion of $20.9M. Source document, page 1.');
     expect(within(from).getByRole('link', { name: 'Source document' })).toHaveAttribute(
       'href',
-      `/documents/${SOURCE.statementDocument}`,
+      `/documents/${SOURCE.statementDocument}?page=1`,
     );
     expect(within(from).getByRole('link', { name: 'Open the suggestion' })).toHaveAttribute(
       'href',

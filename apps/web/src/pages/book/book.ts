@@ -5,6 +5,7 @@ import type {
   BookCommandBody,
   BookCounts,
   BookEffect,
+  BookFile,
   BookFinding,
   BookKind,
   BookLink,
@@ -26,6 +27,7 @@ import {
   bookFieldsOf,
   countryNameOf,
   countsOf,
+  pageOfRow,
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import type { Tone } from '../../components/ui.js';
@@ -277,13 +279,17 @@ function whatPapersAre(sheets: readonly BookSheet[]): string {
   );
 }
 
-/** Why a file gave no row at all, when the reading says so: the page's own sentence then. */
+/**
+ * Why a file gave no row at all, when the reading says so: the page's own sentence then. Rows that
+ * are read and kept from this reader are such a reason too, and no fault of the file.
+ */
 export const whyNoRows = (
   reading: Pick<BookReading, 'rows' | 'findings'>,
 ): BookFinding | undefined =>
   reading.rows.length > 0
     ? undefined
-    : reading.findings.find((finding) => finding.severity === 'error');
+    : (reading.findings.find((finding) => finding.severity === 'error') ??
+      reading.findings.find((finding) => finding.code === 'rows_not_shown'));
 
 /** "Holdings schedule, 42 rows", or "Capital account statement": what a file is and what it holds. */
 export function whatAndHowMany(file: Pick<BookReading, 'fileName' | 'sheets' | 'rows'>): string {
@@ -349,6 +355,16 @@ export function takenWords(rows: readonly Pick<BookRow, 'status' | 'effect'>[]):
     many.turned_down > 0 ? `${count(many.turned_down)} turned down` : '',
   ].filter((part) => part !== '');
   return parts.length === 0 ? 'No rows' : parts.join(', ');
+}
+
+/** "Holdings schedule, 42 rows: 41 added, 1 to settle. Taken in Dec 21, 2026 by Operations One." */
+export function fileSentence(file: BookFile): string {
+  const day = formatDate(file.receivedAt.slice(0, 10));
+  const by = `${day}${file.receivedBy === null ? '' : ` by ${file.receivedBy}`}`;
+  const [first] = file.rows;
+  if (file.source === 'entry')
+    return `${first === undefined ? 'A record' : BOOK_KIND_SPECS[first.kind].label} entered in a form ${by}.`;
+  return `${whatAndHowMany(file)}: ${takenWords(file.rows)}. Taken in ${by}.`;
 }
 
 /** How many rows a file taken in has, and how many stand where. */
@@ -560,12 +576,17 @@ export const sheetOf = (
 export const columnOf = (sheet: BookSheet | undefined, field: string): BookColumn | undefined =>
   sheet?.columns.find((column) => column.field === field);
 
-/** "F12", or null for a value given once for the whole sheet or typed in a form. */
+/**
+ * "F12": the cell the row names for the value, or the one under its column in the row's own line.
+ * Null for a value given once for the whole sheet or typed in a form.
+ */
 export function cellOf(
   sheet: BookSheet | undefined,
-  row: Pick<BookRow, 'row'>,
+  row: Pick<BookRow, 'row' | 'cells'>,
   field: string,
 ): string | null {
+  const own = row.cells?.[field]?.cell;
+  if (typeof own === 'string') return own;
   const column = columnOf(sheet, field);
   return column === undefined ? null : `${column.letter}${row.row}`;
 }
@@ -577,6 +598,29 @@ export function wordsOnPaper(sheet: BookSheet | undefined, field: string): strin
   // Two figures of one field are added up: a person checks the sum against both.
   return figures.map(({ heading, samples }) => samples[0] ?? heading.trim()).join('; ');
 }
+
+/** The words a value of a row was read from on its paper, and the page they stand on. */
+export function placeOnPaper(
+  sheet: BookSheet | undefined,
+  row: Pick<BookRow, 'cells'>,
+  field: string,
+): { page: number | null; words: string | null } {
+  const own = row.cells?.[field];
+  return {
+    page: own?.page ?? columnOf(sheet, field)?.page ?? null,
+    words: own?.words ?? wordsOnPaper(sheet, field) ?? own?.column ?? null,
+  };
+}
+
+/** The page of a paper that the figures of a row stand on; null for a row of a sheet. */
+export const pageOfFigures = ({
+  kind,
+  cells = {},
+}: Pick<BookRow, 'kind' | 'cells'>): number | null =>
+  pageOfRow(
+    kind,
+    Object.entries(cells).map(([field, { page }]) => [field, page] as const),
+  );
 
 /** What a paper gives besides, which the book has no field for, in the reader's own words. */
 export const isUnplaced = ({ code }: Pick<BookFinding, 'code'>): boolean => code === 'no_field';

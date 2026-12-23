@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { SponsorContactList } from '@pb/contracts';
+import type { SponsorContactList, SponsorInteraction } from '@pb/contracts';
 import { problemFixture } from '../../test/api-mock.js';
 import { mockBookApi } from '../../test/book-api.js';
+import { rolePrincipal } from '../../test/fixtures-valuations.js';
+import { COLLEAGUE, READER, noteFixture, pageOfNotes } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
 import { SponsorRelationships } from './Relationships.js';
 
-/* The people at a sponsor where no mailbox is connected: they are kept by hand, and nothing is
-   said of messages nobody can capture. */
+/* The people at a sponsor where no mailbox is connected, and what was said to them: both are kept
+   by hand, and nothing is said of messages nobody can capture. */
 
 vi.mock('../../app/env.js', () => ({ previewMode: false, privateMode: true }));
 vi.mock('@tanstack/react-router', async () =>
@@ -20,26 +22,36 @@ const CONTACTS = `/api/v1/sponsors/${SPONSOR.id}/contacts`;
 const INTERACTIONS = `/api/v1/sponsors/${SPONSOR.id}/interactions`;
 
 let people: SponsorContactList['items'];
+let written: SponsorInteraction[];
 const open = (role: 'operations' | 'deal_team' | 'viewer', brief = false): void => {
-  const book = mockBookApi({ roles: [role], others: { [CONTACTS]: { items: people } } });
+  const reader = { id: rolePrincipal([role]).userId, name: READER.name };
+  const book = mockBookApi({
+    roles: [role],
+    others: {
+      [CONTACTS]: { items: people },
+      [INTERACTIONS]: pageOfNotes(written, { people: [COLLEAGUE, reader] }),
+    },
+  });
   if (role === 'viewer')
     book.once(/contacts$/, () => ({ status: 403, body: problemFixture(403, CONTACTS) }));
   renderWithQuery(<SponsorRelationships sponsor={SPONSOR} brief={brief} />);
 };
-const asked = (): string[] =>
-  vi.mocked(fetch).mock.calls.map(([url]) => (typeof url === 'string' ? url : ''));
 
 beforeEach(() => {
   people = [];
+  written = [];
 });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
+/** What a page of the private portal must not name: there is no mailbox to capture from. */
+const OF_A_MAILBOX = /interaction|captur|mailbox|not built|score/i;
+
 describe('the contacts of a sponsor in the private portal', () => {
   it.each([false, true])(
-    'are the people alone, with how to reach them (brief: %s)',
+    'are the people, how to reach them and when they were last spoken to (brief: %s)',
     async (brief) => {
       people = [
         {
@@ -47,21 +59,44 @@ describe('the contacts of a sponsor in the private portal', () => {
           fullName: 'Ines Halloran',
           email: 'ines.halloran@example.com',
           title: 'Partner',
-          interactions: 0,
-          lastInteractionAt: null,
+          interactions: 1,
+          lastInteractionAt: '2025-08-19T12:00:00.000Z',
         },
       ];
+      written = [noteFixture(1, { note: 'They raised the first half.' })];
       open('operations', brief);
       const table = await screen.findByRole('table', { name: 'Contacts' });
-      expect(
+      const texts = (role: 'columnheader' | 'cell'): (string | null)[] =>
         within(table)
-          .getAllByRole('columnheader')
-          .map((h) => h.textContent),
-      ).toEqual(['Name', 'Title', 'Email']);
-      expect(table).toHaveTextContent('Ines HalloranPartnerines.halloran@example.com');
+          .getAllByRole(role)
+          .map((cell) => cell.textContent)
+          .slice(0, 4);
+      expect(texts('columnheader')).toEqual(['Name', 'Title', 'Email', 'Last contact']);
+      expect(texts('cell')).toEqual([
+        'Ines Halloran',
+        'Partner',
+        'ines.halloran@example.com',
+        'Aug 19, 2025',
+      ]);
       expect(screen.getByRole('heading', { name: /^Contacts/ })).toBeInTheDocument();
-      expect(document.body.textContent).not.toMatch(/interaction|captur|mailbox|not built|score/i);
-      expect(asked().filter((url) => url.includes(INTERACTIONS))).toEqual([]);
+      expect(
+        await screen.findByRole('list', {
+          name: brief ? 'Latest notes' : 'Calls, meetings and notes',
+        }),
+      ).toHaveTextContent('They raised the first half.');
+      expect(screen.getByRole('button', { name: 'Add a note' })).toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(OF_A_MAILBOX);
+    },
+  );
+
+  it.each([false, true])(
+    'stand beside an empty list that promises no mailbox (brief: %s)',
+    async (brief) => {
+      open('operations', brief);
+      expect(await screen.findByTestId('sponsor-interactions-empty')).toHaveTextContent(
+        'Nothing written down yet. Who was there, what was said and what comes next stands here once it is added.',
+      );
+      expect(document.body.textContent).not.toMatch(OF_A_MAILBOX);
     },
   );
 
@@ -90,7 +125,7 @@ describe('the contacts of a sponsor in the private portal', () => {
     open('viewer');
     await waitFor(() =>
       expect(screen.getByTestId('sponsor-relationship')).toHaveTextContent(
-        'Contacts: not visible to your role',
+        'Contacts and notes: not visible to your role',
       ),
     );
     expect(screen.queryByRole('button', { name: 'Add contact' })).toBeNull();

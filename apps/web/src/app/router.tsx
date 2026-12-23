@@ -60,6 +60,7 @@ import { SecuritiesTab } from '../pages/deal/SecuritiesTab.js';
 import { SponsorTab } from '../pages/deal/SponsorTab.js';
 import { ValuationsTab } from '../pages/deal/ValuationsTab.js';
 import { DocumentDetailPage } from '../pages/documents/DocumentDetail.js';
+import { parseDocumentSearch } from '../pages/documents/documents.js';
 import { DocumentsPage } from '../pages/documents/Documents.js';
 import { ExpectedDocumentsPage } from '../pages/documents/ExpectedDocuments.js';
 import { ReviewQueuePage } from '../pages/documents/ReviewQueue.js';
@@ -169,7 +170,13 @@ const sponsorRoute = child('/sponsors/$id', SponsorDetailPage);
 const documentsRoute = child('/documents', DocumentsPage);
 const documentsReviewRoute = child('/documents/review', ReviewQueuePage);
 const documentsExpectedRoute = child('/documents/expected', ExpectedDocumentsPage);
-const documentRoute = child('/documents/$id', DocumentDetailPage);
+/** A document; the search names the page of it a figure stands on. */
+const documentRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/documents/$id',
+  component: DocumentDetailPage,
+  validateSearch: parseDocumentSearch,
+});
 const documentsExtractionRoute = child('/documents/extraction', ExtractionPage);
 const documentsExtractionRunRoute = child('/documents/extraction/$id', ExtractionRunPage);
 const valuationsRoute = child('/valuations', ValuationsPage);

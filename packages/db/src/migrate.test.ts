@@ -165,6 +165,8 @@ describe('migrations', () => {
       'doc_type.closing_set',
       'doc_type.valuation_support',
       'doc_type.agm_materials',
+      // Migration 0064 (decision 0041, D24).
+      'doc_type.investment_memo',
       'doc_type.other',
     ]);
     expect(terms.find((t) => t.code === 'doc_type.k1')?.label).toBe('K-1');
@@ -210,7 +212,9 @@ describe('migrations', () => {
     const policies = await handle.query<{ table: string; policyname: string; cmd: string }>(
       "select schemaname || '.' || tablename as \"table\", policyname, cmd from pg_policies where (schemaname = 'doc' or tablename = 'extracted_value') order by 1, 2",
     );
+    // Migration 0064 adds the wall of a deal beside them, on the document and what is read from it.
     expect(policies).toEqual([
+      { table: 'doc.document', policyname: 'deal_wall', cmd: 'ALL' },
       { table: 'doc.document', policyname: 'read_visible', cmd: 'SELECT' },
       { table: 'doc.document', policyname: 'review_update', cmd: 'UPDATE' },
       { table: 'doc.document', policyname: 'write_insert', cmd: 'INSERT' },
@@ -219,10 +223,12 @@ describe('migrations', () => {
       { table: 'doc.expected_document', policyname: 'write_delete', cmd: 'DELETE' },
       { table: 'doc.expected_document', policyname: 'write_insert', cmd: 'INSERT' },
       { table: 'doc.expected_document', policyname: 'write_update', cmd: 'UPDATE' },
+      { table: 'doc.extraction_run', policyname: 'follows_document', cmd: 'ALL' },
       { table: 'doc.extraction_run', policyname: 'read_visible', cmd: 'SELECT' },
       { table: 'doc.extraction_run', policyname: 'review_update', cmd: 'UPDATE' },
       { table: 'doc.extraction_run', policyname: 'write_insert', cmd: 'INSERT' },
       { table: 'doc.extraction_run', policyname: 'write_update', cmd: 'UPDATE' },
+      { table: 'stg.extracted_value', policyname: 'follows_document', cmd: 'ALL' },
       { table: 'stg.extracted_value', policyname: 'read_visible', cmd: 'SELECT' },
       { table: 'stg.extracted_value', policyname: 'review_update', cmd: 'UPDATE' },
       { table: 'stg.extracted_value', policyname: 'write_insert', cmd: 'INSERT' },

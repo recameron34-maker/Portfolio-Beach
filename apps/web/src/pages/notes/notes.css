@@ -1,0 +1,170 @@
+/* What a person writes down about a call or a meeting (pages/notes), and the lists it stands in.
+   Tokens only; scoped to pb-notes-* classes. */
+
+/* Interactions: the day, the kind and the text in aligned columns, like the timeline of a position;
+   the text wraps under them on a phone. */
+.pb-notes-list,
+.pb-notes-before {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pb-notes-list > li {
+  display: grid;
+  grid-template-columns: 104px 72px minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--pb-space-1) var(--pb-space-3);
+  padding: var(--pb-space-3) 0;
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-notes-list > li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.pb-notes-date {
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--pb-muted-strong);
+  white-space: nowrap;
+}
+.pb-notes-kind {
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+}
+
+/* One interaction. The words keep the lines they were written in. */
+.pb-notes-text p {
+  margin: 0;
+}
+.pb-notes-people {
+  font-weight: 500;
+}
+.pb-notes-words {
+  max-width: 72ch;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.pb-notes-people + .pb-notes-words {
+  margin-top: var(--pb-space-1);
+}
+.pb-notes-source,
+.pb-notes-step-meta {
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+}
+.pb-notes-text > .pb-notes-source {
+  margin-top: var(--pb-space-1);
+}
+/* The words of a quiet button stand on the text's edge, its hit area in the gutter. */
+.pb-notes-commands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pb-space-1);
+  margin-left: calc(var(--pb-space-2) * -1);
+}
+.pb-notes-commands:empty {
+  display: none;
+}
+
+/* What has to happen next, set off from the words it came from. */
+.pb-notes-step {
+  max-width: 72ch;
+  margin-top: var(--pb-space-2);
+  padding-left: var(--pb-space-3);
+  border-left: 2px solid var(--pb-border);
+}
+.pb-notes-step p {
+  margin: 0;
+}
+.pb-notes-step-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+/* How long there is, apart from the day it is counted to. */
+.pb-notes-step-meta .pb-badge {
+  margin-left: var(--pb-space-1);
+}
+.pb-notes-steps {
+  display: grid;
+  gap: var(--pb-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-notes-steps .pb-notes-step {
+  margin-top: 0;
+}
+
+/* What it said before each correction. */
+.pb-notes-before {
+  display: grid;
+  gap: var(--pb-space-3);
+  margin-top: var(--pb-space-2);
+  padding-left: var(--pb-space-3);
+  border-left: 2px solid var(--pb-hairline);
+}
+.pb-notes-before .pb-notes-words {
+  color: var(--pb-muted-strong);
+}
+
+/* The form: the kind stands on the lines of the day beside it, name on name and box on box. */
+.pb-notes-form .pb-book-answers-label {
+  margin-bottom: 0;
+  padding-block: 2px;
+}
+.pb-notes-form.pb-book-form .pb-book-answers {
+  margin-top: 2px;
+}
+/* Who was there and the next step, each a group under its name. */
+.pb-notes-who,
+.pb-notes-next {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pb-notes-who > legend,
+.pb-notes-next > legend {
+  padding: 0;
+  margin-bottom: var(--pb-space-1);
+}
+.pb-notes-next {
+  padding-top: var(--pb-space-4);
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-notes-next > legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--pb-space-3);
+  font-weight: 600;
+}
+.pb-notes-next > .pb-form-grid {
+  clear: both;
+}
+/* A sponsor with many people scrolls in its own frame, so the words to write stay near. */
+.pb-notes-contacts {
+  display: grid;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: var(--pb-space-1);
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius);
+}
+.pb-notes-who p {
+  margin: 0;
+}
+.pb-notes-problem {
+  color: var(--pb-bad-ink);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+}
+
+@media (max-width: 760px) {
+  .pb-notes-list > li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .pb-notes-list > li > .pb-notes-text {
+    grid-column: 1 / -1;
+  }
+}

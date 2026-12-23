@@ -10,7 +10,7 @@ import type {
   BookRow,
   BookSheet,
 } from '@pb/contracts';
-import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
+import { BOOK_KIND_SPECS, bookField, pageOfPlace } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, EmptyLine, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
 import { joinList, MISSING } from '../../lib/format.js';
@@ -34,8 +34,10 @@ import {
   lowerFirst,
   matchesText,
   needsOver,
+  pageOfFigures,
   paperWord,
   partyWord,
+  placeOnPaper,
   rowsText,
   sheetOf,
   STANDING_TONES,
@@ -44,8 +46,9 @@ import {
   toldColumns,
   valueText,
   wasWords,
-  wordsOnPaper,
 } from './book.js';
+import { PageOf } from './Paper.js';
+import { useFollowPage, usePaper } from './paper-at-hand.js';
 import { useRowKeys } from './row-keys.js';
 import { saidOnce, waitsFor } from './row-views.js';
 import type { RowView, SaidOnce } from './row-views.js';
@@ -96,11 +99,20 @@ const columnsFor = (kind: BookKind, rows: readonly BookRow[]): BookField[] =>
     ),
   );
 
-/** One thing said about a row, with the cell it is about. */
+/** One thing said about a row, with the cell it is about, or the page of the paper beside it. */
 export function FindingLine({ finding }: { finding: BookFinding }): ReactNode {
+  const paper = usePaper();
+  const { cell } = finding;
+  const page = cell === null || paper === null ? null : pageOfPlace(cell);
   return (
     <span className="pb-book-finding" data-tone={findingTone(finding.severity)}>
-      {finding.cell === null ? null : <span className="pb-key">{finding.cell}</span>}
+      {page !== null ? (
+        <>
+          <PageOf page={page} />{' '}
+        </>
+      ) : cell === null ? null : (
+        <span className="pb-key">{cell}</span>
+      )}
       {finding.message}
     </span>
   );
@@ -199,6 +211,8 @@ interface LineProps {
   said: Said;
   /** Its row in the file is said: the one record of a paper has none. */
   numbered: boolean;
+  /** The page of the paper its figures stand on is said. */
+  paged: boolean;
   by: By;
   selected: boolean;
   /** Tab stops at this row: the arrow keys go to the others. */
@@ -230,6 +244,7 @@ const TableLine = memo(function TableLine({
   columns,
   said,
   numbered,
+  paged,
   by,
   selected,
   stop,
@@ -239,6 +254,7 @@ const TableLine = memo(function TableLine({
   return (
     <tr className={selected ? 'is-selected' : undefined}>
       {numbered ? <td className="num pb-book-row-number">{row.row}</td> : null}
+      {paged ? <td className="num pb-book-row-number">{pageOfFigures(row) ?? MISSING}</td> : null}
       <td className="pb-book-row-what">
         <RowName entry={entry} stop={stop} onOpen={onOpen} />
         <UnderName row={row} columns={columns} said={said} />
@@ -260,16 +276,21 @@ const CardLine = memo(function CardLine({
   columns,
   said,
   numbered,
+  paged,
   by,
   stop,
   onOpen,
 }: LineProps): ReactNode {
   const { row } = entry;
   const told = columns.filter((field) => typeof row.values[field.key] === 'string');
+  const page = paged ? pageOfFigures(row) : null;
   return (
     <li className="pb-book-row-card">
       <span className="pb-book-row-card-head">
-        <span className="pb-meta">{numbered ? numberWords(row) : paperWord(row.kind)}</span>
+        <span className="pb-meta">
+          {numbered ? numberWords(row) : paperWord(row.kind)}
+          {page === null ? null : `, page ${page}`}
+        </span>
         <RowState row={row} by={by} />
       </span>
       <RowName entry={entry} stop={stop} onOpen={onOpen} />
@@ -335,6 +356,7 @@ interface Group {
   numbered: boolean;
   /** Payments an answer made: they have the numbers of their holdings. */
   made: boolean;
+  paged: boolean;
   rows: NamedRow[];
 }
 
@@ -357,7 +379,7 @@ function GroupRows({
   onOpen: (key: string) => void;
 }): ReactNode {
   const narrow = useNarrowScreen();
-  const { rows, columns, said, numbered, made } = group;
+  const { rows, columns, said, numbered, made, paged } = group;
   const { shown, grow, end } = useGrowing(rows.length, narrow ? CARD_STEPS : TABLE_STEPS);
   const visible = rows.slice(0, shown);
   const { list, onFocus, onKeyDown, stop, goOn } = useRowKeys(visible.map((entry) => entry.key));
@@ -369,6 +391,7 @@ function GroupRows({
     columns,
     said,
     numbered,
+    paged,
     by,
     selected: entry.key === open,
     stop: entry.key === stop,
@@ -409,6 +432,11 @@ function GroupRows({
                 {numbered ? (
                   <th scope="col" className="num">
                     {made ? 'From row' : 'Row'}
+                  </th>
+                ) : null}
+                {paged ? (
+                  <th scope="col" className="num">
+                    Page
                   </th>
                 ) : null}
                 <th scope="col">{BOOK_KIND_SPECS[group.kind].label}</th>
@@ -490,6 +518,7 @@ function RowDetails({
   paper,
   by,
   holding,
+  isChosen = true,
 }: {
   row: BookRow;
   sheets: readonly BookSheet[];
@@ -497,6 +526,8 @@ function RowDetails({
   by: By;
   /** The row that a payment made from an answer is of. */
   holding?: BookRow | undefined;
+  /** The person chose it: the only row of a paper is shown before anybody chooses. */
+  isChosen?: boolean;
 }): ReactNode {
   const sheet = sheetOf(sheets, row);
   const taken = by === 'standing';
@@ -508,13 +539,16 @@ function RowDetails({
       !(finding.severity === 'error' && isAskedAbove(finding, needs, row)) &&
       !(paper && isUnplaced(finding)),
   );
+  const cameForPage = usePaper()?.cameForPage === true;
+  useFollowPage(paper && (isChosen || !cameForPage) ? pageOfFigures(row) : null);
   const answered = taken ? 'An answer' : 'Your answer';
   const isMade = isFromAnswer(row);
   const placeOf = (field: string): string | null => {
     if (findings.some((one) => one.code === 'from_answer' && one.field === field)) return answered;
     if (!isMade)
       return (
-        (paper ? wordsOnPaper(sheet, field) : cellOf(sheet, row, field)) ?? fixedFrom(sheet, field)
+        (paper ? placeOnPaper(sheet, row, field).words : cellOf(sheet, row, field)) ??
+        fixedFrom(sheet, field)
       );
     const own = givenAs(field, holding);
     if (own === null) return answered;
@@ -581,6 +615,8 @@ function RowDetails({
                 const link = row.links.find(
                   (one) => one.party === field.party && one.name === row.values[field.key],
                 );
+                const place = placeOf(field.key);
+                const page = paper ? placeOnPaper(sheet, row, field.key).page : null;
                 return (
                   <tr key={field.key}>
                     <th scope="row">{field.label}</th>
@@ -591,7 +627,15 @@ function RowDetails({
                       )}
                     </td>
                     {placed ? (
-                      <td className="pb-book-values-cell">{placeOf(field.key) ?? noPlace}</td>
+                      <td className="pb-book-values-cell">
+                        {place ?? noPlace}
+                        {page === null ? null : (
+                          <>
+                            {'\u00a0 '}
+                            <PageOf page={page} words={place} />
+                          </>
+                        )}
+                      </td>
                     ) : null}
                   </tr>
                 );
@@ -610,10 +654,11 @@ function RowDetails({
         </p>
       )}
       {otherLinks.length === 0 ? null : (
-        <ul className="pb-item-list" aria-label="Other records it is about">
+        <ul className="pb-item-list pb-book-panel-links" aria-label="Other records it is about">
           {otherLinks.map((link) => (
             <li key={`${link.party}|${link.name}`}>
-              {link.name} <span className="pb-meta">{linkWords(link, taken)}</span>
+              Its {partyWord(link.party)}: {link.name}{' '}
+              <span className="pb-meta">{linkWords(link, taken)}</span>
             </li>
           ))}
         </ul>
@@ -625,6 +670,8 @@ function RowDetails({
 /** The rows of a file: how many of each sort, a way to find one, a table a sheet, and a panel for one. */
 export function RowsSection({
   title,
+  titleOfOne = 'What it says',
+  about,
   rows,
   sheets,
   paper,
@@ -636,6 +683,10 @@ export function RowsSection({
   foot,
 }: {
   title: string;
+  /** What a paper with one record on it is headed by. */
+  titleOfOne?: string;
+  /** Said under the heading, before the rows. */
+  about?: ReactNode;
   rows: readonly BookRow[];
   sheets: readonly BookSheet[];
   /** The file is a PDF: its figures stand in words and not in cells. */
@@ -652,6 +703,7 @@ export function RowsSection({
 }): ReactNode {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const isBesidePaper = usePaper()?.isBeside === true;
   const sought = useDeferredValue(search);
   const section = useRef<HTMLDivElement>(null);
   const all = useMemo(() => named(rows), [rows]);
@@ -672,9 +724,10 @@ export function RowsSection({
       const needs = by === 'effect' ? needsOver(sheets, sheet) : NO_NEEDS;
       const said = { needs, once: saidOnce(own, needs) };
       const numbered = !isOneRecord(paper, sheet);
+      const paged = paper && own.some((row) => pageOfFigures(row) !== null);
       const columns = columnsFor(kind, own);
       const made = isFromAnswer(first.row);
-      return [{ key, sheet: name, kind, columns, said, numbered, made, rows: entries }];
+      return [{ key, sheet: name, kind, columns, said, numbered, made, paged, rows: entries }];
     });
   }, [all, by, paper, sheets]);
   const counted = useMemo(
@@ -700,19 +753,21 @@ export function RowsSection({
   if (only !== undefined && rows.length === 1 && isOneRecord(paper, sheetOf(sheets, only)))
     return (
       <Card testId="rows">
-        <SectionHeader>What it says</SectionHeader>
+        <SectionHeader>{titleOfOne}</SectionHeader>
+        {about}
         <div ref={section} tabIndex={-1} className="pb-book-rows">
           <p className="pb-marker-row pb-book-only">
             <strong>{only.title}</strong>
             <RowState row={only} by={by} />
           </p>
-          <RowDetails row={only} sheets={sheets} paper={paper} by={by} />
+          <RowDetails row={only} sheets={sheets} paper={paper} by={by} isChosen={false} />
         </div>
       </Card>
     );
   return (
     <Card testId="rows">
       <SectionHeader>{title}</SectionHeader>
+      {about}
       <div ref={section} tabIndex={-1} className="pb-book-rows">
         <Toolbar
           end={
@@ -807,6 +862,7 @@ export function RowsSection({
             </>
           }
           foot={foot?.(current.row)}
+          beside={isBesidePaper}
           onClosed={() => setOpen(null)}
           onFocusLost={() => section.current?.focus()}
         >

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookChoices, BookFile, BookRow, UnderwritingWaitingCase } from '@pb/contracts';
+import type { BookChoices, BookFile, BookLink, BookRow, UnderwritingWaitingCase } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
@@ -63,6 +63,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   window.sessionStorage.clear();
+  Reflect.deleteProperty(navigator, 'pdfViewerEnabled');
 });
 
 describe('A file taken in', () => {
@@ -111,6 +112,31 @@ describe('A file taken in', () => {
     expect(screen.getByTestId('left-out')).toHaveTextContent('Other figures');
   });
 
+  it('says what a record is that no value of the row names', async () => {
+    const name = 'Trial Fund II for Sample Program';
+    const commitment: BookLink = {
+      party: 'commitment',
+      name,
+      state: 'found',
+      recordId: 'a1a1a1a1-0000-4000-8000-000000000001',
+      recordName: name,
+      candidates: [],
+    };
+    await open(STAND_IN_FILES.statement, {
+      first: (file) =>
+        api.once(new RegExp(`/api/v1/book/files/${file.id}$`), () => ({
+          status: 200,
+          body: {
+            ...file,
+            rows: file.rows.map((row) => ({ ...row, links: [...row.links, commitment] })),
+          },
+        })),
+    });
+    expect(screen.getByRole('list', { name: 'Other records it is about' })).toHaveTextContent(
+      `Its commitment: ${name} On record`,
+    );
+  });
+
   it('opens the paper its figures were read from, and leads to it among the documents', async () => {
     const { documentId } = await open(STAND_IN_FILES.statement);
     expect(documentId).toBeDefined();
@@ -149,6 +175,38 @@ describe('A file taken in', () => {
     );
     await userEvent.click(within(panel).getByRole('button', { name: 'Add this row' }));
     expect(await screen.findByText('1 row added to the book.')).toBeInTheDocument();
+  });
+
+  it('shows the paper beside its figures, and asks for it once it is to be seen', async () => {
+    const asked = (id: string | undefined): number =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(
+          ([url]) => typeof url === 'string' && url.endsWith(`/documents/${id}/file`),
+        ).length;
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true, configurable: true });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:paper');
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+    api.once(/\/api\/v1\/documents\/[^/]+\/file$/, () => ({ status: 200, body: 'the paper' }));
+    const { documentId } = await open(STAND_IN_FILES.statement);
+    const paper = screen.getByTestId('paper');
+    await waitFor(() => expect(paper.querySelector('iframe')).not.toBeNull());
+    expect(asked(documentId)).toBe(1);
+    await userEvent.click(
+      within(screen.getByTestId('rows')).getAllByRole('button', { name: /^Page 2/ })[0]!,
+    );
+    expect(paper.querySelector('iframe')).toHaveAttribute(
+      'src',
+      'blob:paper#page=2&view=FitH&navpanes=0',
+    );
+    // Turning a page is not another reading of it.
+    expect(asked(documentId)).toBe(1);
+    await userEvent.click(within(paper).getByRole('button', { name: 'Hide the paper' }));
+    expect(paper.querySelector('iframe')).toBeNull();
+    api.once(/\/api\/v1\/documents\/[^/]+\/file$/, () => ({ status: 200, body: 'the paper' }));
+    await userEvent.click(within(paper).getByRole('button', { name: 'Show the paper' }));
+    await waitFor(() => expect(paper.querySelector('iframe')).not.toBeNull());
+    expect(asked(documentId)).toBe(2);
   });
 
   it('has no paper to open for a workbook, which is not kept as one', async () => {

@@ -32,8 +32,9 @@ import { jsonResponse, problem, workflowProblem } from '../problems.js';
 import { ensureClosings, ensureOpportunities } from '../state.js';
 import type { SimActor, SimClosing, SimOpportunity } from '../state.js';
 import {
+  canOpenDeal,
   defineSimRoute,
-  documentVisible,
+  documentRefusal,
   knownCode,
   personOf,
   recordActivity,
@@ -176,15 +177,7 @@ export function closingVisibleTo(
       ctx.recordings.status(credential, `/api/v1/closings/${encodeURIComponent(closing.id)}`) ===
       200
     );
-  const opportunity = ensureOpportunities(ctx.state, ctx.recordings).get(closing.opportunityId);
-  return (
-    opportunity !== undefined &&
-    (opportunity.origin === 'created' ||
-      ctx.recordings.status(
-        credential,
-        `/api/v1/opportunities/${encodeURIComponent(opportunity.row.id)}`,
-      ) === 200)
-  );
+  return canOpenDeal(ctx, credential, closing.opportunityId);
 }
 
 /** The closing for a command, or the 404 answer when the credential cannot see it. */
@@ -244,13 +237,14 @@ export const closingItemCommandRoute = defineSimRoute({
         `closing item: ${body.command} is not allowed from ${item.status}`,
         { instance, simulated: true },
       );
-    if (body.command === 'receive' && !documentVisible(ctx, req.credential, body.documentId))
-      return problem(
-        422,
-        'workflow-precondition',
-        'documentId: the document is not in the hub or not visible to you',
-        { instance, simulated: true },
-      );
+    if (body.command === 'receive') {
+      const refusal = documentRefusal(ctx, req.credential, body.documentId, closing.opportunityId);
+      if (refusal !== null)
+        return problem(422, 'workflow-precondition', `documentId: ${refusal}`, {
+          instance,
+          simulated: true,
+        });
+    }
     const before = item.status;
     item.status = move.to;
     item.documentId = body.command === 'receive' ? body.documentId : null;
@@ -381,16 +375,19 @@ export const createLegalTermRoute = defineSimRoute({
         simulated: true,
         errors: [{ path: 'termType', message: 'Unknown code' }],
       });
-    if (
-      req.body.sourceDocumentId !== undefined &&
-      !documentVisible(ctx, req.credential, req.body.sourceDocumentId)
-    )
-      return problem(
-        422,
-        'workflow-precondition',
-        'sourceDocumentId: the document is not in the hub or not visible to you',
-        { instance, simulated: true },
+    if (req.body.sourceDocumentId !== undefined) {
+      const refusal = documentRefusal(
+        ctx,
+        req.credential,
+        req.body.sourceDocumentId,
+        closing.opportunityId,
       );
+      if (refusal !== null)
+        return problem(422, 'workflow-precondition', `sourceDocumentId: ${refusal}`, {
+          instance,
+          simulated: true,
+        });
+    }
     const term: LegalTerm = {
       id: ctx.env.newId(),
       termType: req.body.termType,

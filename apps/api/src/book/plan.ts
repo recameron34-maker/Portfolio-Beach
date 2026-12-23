@@ -65,6 +65,8 @@ export interface RowInput {
   given?: ReadonlySet<string>;
   values: BookValues;
   cells: Readonly<Record<string, string>>;
+  /** The words each value was read from on a paper. */
+  words?: Readonly<Record<string, string>> | undefined;
   findings: readonly BookFinding[];
   /**
    * Already taken in: it changes nothing any more, and the flow it stands for is its own, so an
@@ -459,6 +461,7 @@ function draftOf(input: RowInput): DraftRow {
       new Set(Object.keys(input.values).filter((key) => (input.values[key] ?? null) !== null)),
     values: { ...input.values },
     cells: input.cells,
+    words: input.words ?? {},
     done: input.done === true,
     findings: input.findings.map((f) => ({ ...f })),
     // A copy: what an answer says is added to it, and the same rows are read again.

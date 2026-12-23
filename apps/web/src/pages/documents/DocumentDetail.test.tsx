@@ -6,6 +6,7 @@ import { STATEMENT_HOLD_REASONS } from '@pb/validation';
 import { failing, mockApi, ok, okBytes } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import { ID, investmentFixture, investmentPageFixture } from '../../test/fixtures.js';
+import { OPP_ID, opportunityRowFixture } from '../../test/fixtures-pipeline.js';
 import {
   POSITION_ID,
   rolePrincipal,
@@ -22,10 +23,12 @@ import { DocumentDetailPage } from './DocumentDetail.js';
 import {
   classifiedScanFixture,
   CONTENT_HASH,
+  DEAL,
   DOC_ID,
   docTypeTaxonomyFixture,
   documentDetailFixture,
   documentPagesFixture,
+  memoFixture,
   REPORT_FILE,
   REPORT_TITLE,
   RUN_ID_FIXTURE,
@@ -43,6 +46,7 @@ const ME = '/api/v1/auth/me';
 const TAXONOMY = '/api/v1/taxonomy';
 const INVESTMENTS = '/api/v1/investments';
 const SPONSORS = '/api/v1/sponsors';
+const DEALS = '/api/v1/opportunities';
 const detailPath = (id: string): string => `/api/v1/documents/${id}`;
 const pagesPath = (id: string): string => `${detailPath(id)}/pages`;
 const commandsPath = (id: string): string => `${detailPath(id)}/commands`;
@@ -70,6 +74,16 @@ function routes(
       ]),
     ),
     [SPONSORS]: ok(sponsorPageFixture()),
+    [DEALS]: ok({
+      items: [
+        { ...opportunityRowFixture({ id: DEAL.id, name: DEAL.name }), fitFlags: null },
+        {
+          ...opportunityRowFixture({ id: OPP_ID.passed, name: 'Project Over', stage: 'Passed' }),
+          fitFlags: null,
+        },
+      ],
+      nextCursor: null,
+    }),
     [`${SPONSORS}/${ID.sponsor1}`]: ok(sponsorDetailFixture()),
     [detailPath(doc.id)]: ok(doc),
     [pagesPath(doc.id)]: ok(documentPagesFixture({ documentId: doc.id })),
@@ -312,7 +326,7 @@ describe('a document', () => {
         folder: 'uploads',
         pageCount: null,
         classificationConfidence: null,
-        classifierEvidence: { keywords: [], candidates: [{ reason: 'only a PDF is read' }] },
+        classifierEvidence: { keywords: [], candidates: [] },
       });
       mockApi(routes(['deal_team'], doc));
       renderWithQuery(<DocumentDetailPage />);
@@ -321,7 +335,7 @@ describe('a document', () => {
       );
       expect(value('Folder')).toHaveTextContent('Added by hand');
       expect(screen.getByTestId('document-classify')).toHaveTextContent(
-        'Only a PDF is read, so nothing has said what this file is.',
+        'Nothing in this file has said for certain what it is.',
       );
       expect(screen.queryByRole('button', { name: 'Open the file' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
@@ -409,6 +423,40 @@ describe('a document', () => {
       [commandsPath(scan.id), { command: 'classify', docType: 'doc_type.other' }],
     ]);
   });
+
+  it(
+    'files a paper of a deal with the deal: naming one leaves the position out',
+    TIMEOUT,
+    async () => {
+      const scan = scanDetailFixture();
+      const kept = { ...memoFixture({ id: scan.id }), duplicates: [] };
+      mockApi(routes(['deal_team'], scan, afterCommand(scan, kept)));
+      renderWithQuery(<DocumentDetailPage />);
+      await screen.findByTestId('document-classify');
+      await pick('Document type', 'Other');
+      await pick('Investment', 'INV-0001 Meridian Data Partners');
+      await userEvent.click(screen.getByRole('combobox', { name: 'Deal' }));
+      // A deal that was passed is history: no paper is filed with it from here.
+      expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+        "Keep the classifier's",
+        DEAL.name,
+      ]);
+      await userEvent.click(screen.getByRole('option', { name: DEAL.name }));
+      expect(screen.getByRole('combobox', { name: 'Investment' })).not.toHaveTextContent(
+        'INV-0001',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Classify' }));
+      await waitFor(() => expect(sentPosts()).toHaveLength(1));
+      expect(sentPosts()[0]?.[1]).toEqual({
+        command: 'classify',
+        docType: 'doc_type.other',
+        opportunityId: DEAL.id,
+      });
+      expect(
+        await within(banner()).findByRole('link', { name: DEAL.name }, TIMEOUT),
+      ).toHaveAttribute('href', `/pipeline/${DEAL.id}`);
+    },
+  );
 
   it('tells the reviewer what to choose for a held statement, in place of the general line', async () => {
     const held = scanDetailFixture({

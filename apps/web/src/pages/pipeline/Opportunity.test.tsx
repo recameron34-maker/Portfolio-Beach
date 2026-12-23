@@ -72,6 +72,7 @@ function open(
     [PIPE_PATHS.taxonomy]: ok(taxonomyFixture()),
     [PIPE_PATHS.vehicles]: ok(vehicleListFixture()),
     [PIPE_PATHS.clients]: ok(clientListFixture()),
+    '/api/v1/documents': ok(dealDocumentPageFixture([])),
     ...extra,
   });
   renderWithQuery(<OpportunityPage />);
@@ -368,6 +369,7 @@ describe('opportunity page', () => {
           decision: 'approved',
           amount: '20000000.00',
           conditions: [],
+          memoDocumentId: null,
           recordedBy: { id: ID.user, name: 'Harper Lindqvist' },
         },
       ],
@@ -548,6 +550,7 @@ describe('opportunity page', () => {
                 decision: 'approved',
                 amount: '12000000.00',
                 conditions: ['Key person clause confirmed'],
+                memoDocumentId: null,
                 recordedBy: { id: ID.user, name: 'Harper Lindqvist' },
               },
             ],

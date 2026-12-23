@@ -99,6 +99,29 @@ describe('audit trail page', () => {
     ).toHaveAttribute('href', '/portfolio/10000000-0000-4000-8000-000000000033');
   });
 
+  it('never says that no reason was given for a record it may not name', async () => {
+    const [event] = auditPageFixture().items;
+    const entityId = '10000000-0000-4000-8000-000000000034';
+    const unsaid = { ...event!, action: 'document.classify', entity: 'doc.document', reason: null };
+    mockApi({
+      '/api/v1/audit/events': {
+        body: auditPageFixture({
+          items: [
+            { ...unsaid, id: '46', entityId, record: null },
+            { ...unsaid, id: '45', entityId, record: { name: 'Trial notice.pdf', date: null } },
+          ],
+        }),
+      },
+    });
+    render(withQueries(<AuditPage />));
+    const table = await screen.findByRole('table', { name: 'Audit events' });
+    const reasons = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell').at(-1)?.textContent);
+    expect(reasons).toEqual(['-', 'none given']);
+  });
+
   it('opens on what changed; what was only opened and older events are one click away', async () => {
     const asked: string[] = [];
     const [event] = auditPageFixture().items;

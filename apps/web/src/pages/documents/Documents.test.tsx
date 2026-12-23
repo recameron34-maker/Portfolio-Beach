@@ -81,7 +81,7 @@ describe('documents hub', () => {
     ).toEqual([
       'Title',
       'Type',
-      'Company or fund',
+      'Company, fund or deal',
       'Period',
       'Status',
       'Received',

@@ -51,7 +51,7 @@ describe('the documents of the private portal', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((h) => h.textContent),
-    ).toEqual(['Title', 'Type', 'Company or fund', 'Period', 'Status', 'Received']);
+    ).toEqual(['Title', 'Type', 'Company, fund or deal', 'Period', 'Status', 'Received']);
     expect(within(table).queryByRole('link', { name: 'Succeeded' })).not.toBeInTheDocument();
   });
 

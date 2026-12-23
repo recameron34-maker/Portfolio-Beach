@@ -103,6 +103,18 @@ export const FIGURE_RECORDS = {
         sort: list.sort,
         updatedAt: val.updatedAt,
         source: sql<Text>`${val.inputs} ->> 'source'`,
+        // The statement of that day, which may be what stated it: then both say the same source.
+        // One of a fund hangs on the commitment, and its value on the position that carries it.
+        locator: sql<Text>`(
+          select stated.source_locator from ${ps} stated
+           where (stated.investment_id = ${val.investmentId}
+               or stated.commitment_id = (
+                 select k.id from core.commitment k where k.position_id = ${val.investmentId}))
+             and stated.as_of = ${val.periodEnd}
+             and stated.source_kind = 'capital_account'
+             and stated.status = 'record_status.approved'
+           order by stated.updated_at desc, stated.id
+           limit 1)`,
         ...AT,
         asOf: val.periodEnd,
         value: val.fairValue,
@@ -115,11 +127,12 @@ export const FIGURE_RECORDS = {
       .where(and(list.where, eq(val.state, 'Locked')))
       .orderBy(...list.orderBy)
       .limit(list.limit);
-    return rows.map(({ id, sort, updatedAt, source, ...values }) => ({
+    return rows.map(({ id, sort, updatedAt, source, locator, ...values }) => ({
       id,
       sort,
       updatedAt,
       source,
+      locator,
       values,
     }));
   },
@@ -182,7 +195,8 @@ export const FIGURE_RECORDS = {
         updatedAt: qp.updatedAt,
         locator: qp.sourceLocator,
         isEntrySnapshot: qp.isEntrySnapshot,
-        fromDocument: sql<boolean>`${qp.sourceDocumentId} is not null`,
+        documentId: qp.sourceDocumentId,
+        page: qp.sourcePage,
         ...AT,
         periodEnd: qp.periodEnd,
         revenueLtm: qp.revenueLtm,
@@ -200,16 +214,16 @@ export const FIGURE_RECORDS = {
       .orderBy(...list.orderBy)
       .limit(list.limit);
     return rows.map(
-      ({ id, sort, updatedAt, locator, isEntrySnapshot, fromDocument, ...values }) => ({
+      ({ id, sort, updatedAt, locator, isEntrySnapshot, documentId, page, ...values }) => ({
         id,
         sort,
         updatedAt,
         locator,
         ...(isEntrySnapshot
           ? { source: 'The quarter the investment is measured from' }
-          : fromDocument
-            ? { otherwise: FROM_DOCUMENT }
-            : {}),
+          : documentId === null
+            ? {}
+            : { otherwise: FROM_DOCUMENT, document: { id: documentId, page } }),
         values: { ...values, atEntry: isEntrySnapshot ? 'true' : null },
       }),
     );
@@ -222,7 +236,7 @@ export const FIGURE_RECORDS = {
         id: cn.id,
         sort: list.sort,
         updatedAt: cn.updatedAt,
-        fromDocument: sql<boolean>`${cn.sourceDocumentId} is not null`,
+        documentId: cn.sourceDocumentId,
         ...AT,
         noticeType: cn.noticeType,
         issueDate: cn.issueDate,
@@ -235,11 +249,13 @@ export const FIGURE_RECORDS = {
       .where(list.where)
       .orderBy(...list.orderBy)
       .limit(list.limit);
-    return rows.map(({ id, sort, updatedAt, fromDocument, ...values }) => ({
+    return rows.map(({ id, sort, updatedAt, documentId, ...values }) => ({
       id,
       sort,
       updatedAt,
-      ...(fromDocument ? { otherwise: FROM_DOCUMENT } : {}),
+      ...(documentId === null
+        ? {}
+        : { otherwise: FROM_DOCUMENT, document: { id: documentId, page: null } }),
       values,
     }));
   },

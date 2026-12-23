@@ -127,7 +127,23 @@ describe('a capital account statement', () => {
       field: 'value',
       scale: '1',
       samples: ['Ending capital account balance, June 30, 2026 $20,050,000'],
+      page: 1,
     });
+  });
+
+  it('gives each value of the row the words it was read from', async () => {
+    const [row] = (await read(STATEMENTS.oneColumn())).rows;
+    expect(row?.words).toMatchObject({
+      value: 'Ending capital account balance, June 30, 2026 $20,050,000',
+      asOf: expect.stringContaining('June 30, 2026') as unknown,
+    });
+    // What no words of the paper say has none: the currency is said of the paper as a whole.
+    expect(Object.keys(row?.words ?? {}).toSorted()).toEqual(
+      Object.keys(row?.cells ?? {}).toSorted(),
+    );
+    const said = (await read(STATEMENTS.oneColumn(), { fixed: { committed: '26000000' } })).rows[0];
+    expect(said?.values.committed).toBe('26000000.00');
+    expect(said?.words).not.toHaveProperty('committed');
   });
 
   it('says what adds up, why a figure is a gap, and what has no place in the book', async () => {
@@ -509,6 +525,11 @@ describe('a quarterly report', () => {
       '2 fund_holding',
       'fund EXAMPLE GROWTH PARTNERS III, L.P. (page 1)',
       'company Sample Juniper Foods (page 2)',
+    ]);
+    // Each company is looked for by the words of its own line.
+    expect(reading.rows.slice(0, 2).map(({ words }) => words?.company)).toEqual([
+      expect.stringContaining('Trial Cedar Holdings'),
+      expect.stringContaining('Sample Juniper Foods'),
     ]);
     expect(said(reading.sheets[0]?.findings ?? []).join('\n')).toMatch(
       /note: The paper also gives figures the book has no field for: .*net asset value 401,000,000/,

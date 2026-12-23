@@ -738,6 +738,7 @@ describe('preview: recording a base case (docs/18 section 13)', () => {
       sponsorId: null,
       sponsorFundId: null,
       investmentId,
+      opportunityId: null,
       periodEnd: null,
       contentHash: 'c'.repeat(64),
       sizeBytes: 100,

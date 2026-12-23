@@ -55,6 +55,7 @@ import { NextToAdd } from './book/NextToAdd.js';
 import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
 import { StartHere } from './book/StartHere.js';
 import { dataCheckRows } from './data-display.js';
+import { NextStepsCard } from './notes/NextStepsCard.js';
 import { balanceTiles } from '../lib/tiles.js';
 import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../lib/watch-words.js';
 
@@ -551,6 +552,7 @@ export function HomePage(): ReactNode {
         }
       />
       {start.isNone ? <StartHere /> : null}
+      <NextStepsCard />
       {homeRows(sections).map((row) =>
         row.length === 2 ? (
           <div className="pb-two-col" key={row.join('+')}>

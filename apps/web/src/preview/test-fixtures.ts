@@ -1504,6 +1504,7 @@ export function buildWorld(
     decision: 'approved',
     amount: '2000000.00',
     conditions: ['Confirmatory legal review complete before signing'],
+    memoDocumentId: null,
     recordedBy: personOf(USERS.head),
   });
   const o = IDS.opportunity;

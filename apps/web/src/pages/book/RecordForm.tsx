@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Field as FluentField } from '@fluentui/react-components';
@@ -6,11 +6,11 @@ import type { BookKind, BookParty, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS, normalizeName } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
-import { useNarrowScreen } from '../../lib/media.js';
 import { termsOf } from '../pipeline/pipeline.js';
 import { AnswerButtons } from './AnswerButtons.js';
 import { partyWord, valueText } from './book.js';
 import { FieldInput } from './FieldInput.js';
+import { useFormStart } from './form-start.js';
 import { LONG_TEXTS, readTyped } from './form-values.js';
 import { isOwnName, nameOf, useKnownRecords } from './names.js';
 import {
@@ -189,14 +189,6 @@ function FieldMeanings({ fields }: { fields: readonly BookField[] }): ReactNode 
   );
 }
 
-/** Moves only what the panel shows of itself: the panel is still sliding in while the form begins. */
-function bringIntoView(field: HTMLElement): void {
-  const body = field.closest('.pb-book-panel-body');
-  if (body === null) return;
-  const [frame, at] = [body.getBoundingClientRect(), field.getBoundingClientRect()];
-  if (at.bottom > frame.bottom) body.scrollTop += at.bottom - frame.top - frame.height / 2;
-}
-
 /**
  * Fields under one heading, folded away while the form asks for none of them. It stays as the
  * person leaves it, except that it cannot be folded over a field that needs another look.
@@ -278,24 +270,7 @@ export function RecordForm({
   const asked = record === null ? groupsAsked(kind, fixed) : [];
   const needed = fieldsNeeded(kind, fixed, record, typed, asks);
   const form = useRef<HTMLFormElement>(null);
-  // As it was when the form opened: a phone that is turned moves nobody out of the field they are in.
-  const [onPhone] = useState(useNarrowScreen());
-  // The panel gives the focus to its first button as it opens; a form begins at its first field, or
-  // at the one it was opened for. On a phone that would bring the keyboard up over the form before
-  // it is read.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const asked =
-        beginAt === undefined ? null : form.current?.querySelector(`[data-field="${beginAt}"]`);
-      const first = (asked ?? form.current)?.querySelector<HTMLElement>('input, button, textarea');
-      if (onPhone) form.current?.focus({ preventScroll: true });
-      else if (first) {
-        first.focus({ preventScroll: true });
-        bringIntoView(first);
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [onPhone, beginAt]);
+  useFormStart(form, beginAt);
 
   const { parts, typeField } = BOOK_KIND_SPECS[kind];
   const shown = fieldsShown(kind, fixed, record);

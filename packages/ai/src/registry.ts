@@ -86,7 +86,7 @@ function systemPromptText(task: string, output: string, reader = DOCUMENT_READER
 }
 
 const CLASSIFIER_TASK = [
-  'Decide which document type the document is, from this list of codes: doc_type.quarterly_financials (a quarterly report or quarterly update with financial figures), doc_type.quarterly_letter, doc_type.capital_call, doc_type.distribution_notice, doc_type.capital_account_statement, doc_type.k1, doc_type.audited_financials, doc_type.cim, doc_type.management_presentation, doc_type.lpa, doc_type.side_letter, doc_type.subscription_docs, doc_type.closing_set, doc_type.valuation_support, doc_type.agm_materials, doc_type.other.',
+  'Decide which document type the document is, from this list of codes: doc_type.quarterly_financials (a quarterly report or quarterly update with financial figures), doc_type.quarterly_letter, doc_type.capital_call, doc_type.distribution_notice, doc_type.capital_account_statement, doc_type.k1, doc_type.audited_financials, doc_type.cim, doc_type.management_presentation, doc_type.lpa, doc_type.side_letter, doc_type.subscription_docs, doc_type.closing_set, doc_type.valuation_support, doc_type.agm_materials, doc_type.investment_memo (the paper a deal is put to the investment committee with), doc_type.other.',
   'Use the title, the headings and the file name. When the document fits none of the types, answer doc_type.other with a low confidence.',
   'Report the period the document covers when it states one, the investment number (INV-0000 form) when it appears, and the sponsor fund name when it appears.',
 ].join('\n');
@@ -139,7 +139,8 @@ const SUMMARY_OUTPUT =
 export const PROMPTS: Readonly<Record<PromptId, PromptDefinition>> = {
   document_classifier: {
     id: 'document_classifier',
-    version: '1',
+    // Version 2 knows the investment memo (decision 0041, D24).
+    version: '2',
     purpose:
       'Assign a document type, with the evidence and a confidence, to an indexed document (docs/04 M3).',
     systemPrompt: systemPromptText(CLASSIFIER_TASK, CLASSIFIER_OUTPUT),

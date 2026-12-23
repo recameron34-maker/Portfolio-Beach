@@ -1051,11 +1051,40 @@ export type SponsorContact = z.infer<typeof sponsorContact>;
 export const sponsorContactList = z.object({ items: z.array(sponsorContact) });
 export type SponsorContactList = z.infer<typeof sponsorContactList>;
 
-export const interactionType = z.enum(['email', 'meeting', 'call', 'event']);
+export const interactionType = z.enum(['email', 'meeting', 'call', 'event', 'note']);
+
+/** The states of the next step of a note (docs/18 section 27). */
+export const NEXT_STEP_STATES = ['open', 'done', 'cancelled'] as const;
+export const nextStepState = z.enum(NEXT_STEP_STATES);
+export type NextStepState = z.infer<typeof nextStepState>;
+
+/** What somebody has to do after a call, a meeting or a note: the task it became. */
+export const nextStep = z.object({
+  id: uuid,
+  title: z.string(),
+  dueDate: isoDate,
+  /** Counted from the day of the answer; below zero once the day has gone by. */
+  daysToDue: z.number().int(),
+  /** Whose step it is. */
+  owner: z.object({ id: uuid, name: z.string() }),
+  state: nextStepState,
+  /** The reader may finish, drop or take it up again: it is theirs, or they wrote the note. */
+  isYours: z.boolean(),
+});
+export type NextStep = z.infer<typeof nextStep>;
+
+/** What a note is about, where that is more than its sponsor: one deal or one position. */
+export const noteSubject = z.object({
+  kind: z.enum(['deal', 'position']),
+  id: uuid,
+  name: z.string(),
+});
+export type NoteSubject = z.infer<typeof noteSubject>;
 
 /**
- * One captured interaction: when, who was on it and the summary a model drafted from the redacted
- * message. There is no subject and no body: neither is stored (rule 4, SEC-6.4).
+ * One interaction: captured from a mailbox (when, who was on it and the summary a model drafted
+ * from the redacted message), or written down by a person who was there (decision 0041, D24). A
+ * captured one has no subject and no body: neither is stored (rule 4, SEC-6.4).
  */
 export const sponsorInteraction = z.object({
   id: uuid,
@@ -1063,18 +1092,31 @@ export const sponsorInteraction = z.object({
   occurredAt: z.string(),
   /** A draft a model wrote and nobody approved; null when the record holds none. */
   aiSummary: z.string().nullable(),
+  /** What a person wrote about it. Null for a captured one, which never holds a message's text. */
+  note: z.string().nullable(),
+  about: noteSubject.nullable(),
+  /** The reader wrote it, or it came from their mailbox: only they take it back, and correct a note. */
+  isYours: z.boolean(),
+  /** When what it says was last put right; null when it stands as it was written. */
+  correctedAt: z.string().nullable(),
+  nextStep: nextStep.nullable(),
   /** The sponsor's contacts who were on it, by name. */
   contacts: z.array(z.object({ id: uuid, fullName: z.string() })),
   /** Our people who were on it, by display name: only those who opted in to capture (SEC-13.1). */
   colleagues: z.array(z.string()),
-  /** The person whose mailbox it was captured from. */
+  /** The person whose mailbox it was captured from, or who wrote it down. */
   capturedBy: z.string(),
 });
 export type SponsorInteraction = z.infer<typeof sponsorInteraction>;
 
+/** The interactions of a sponsor, a deal or a position, newest first. */
 export const sponsorInteractionPage = z.object({
+  /** The day of the answer (UTC). */
+  asOf: isoDate,
   items: z.array(sponsorInteraction),
   nextCursor: z.string().nullable(),
+  /** Who a next step can be given to: the people on record inside the walls of what it is about. */
+  people: z.array(z.object({ id: uuid, name: z.string() })),
 });
 export type SponsorInteractionPage = z.infer<typeof sponsorInteractionPage>;
 
@@ -2708,6 +2750,12 @@ export const documentSummary = z.object({
   investmentId: uuid.nullable(),
   investmentNumber: z.string().nullable(),
   companyName: z.string().nullable(),
+  /**
+   * The deal the paper belongs to (decision 0041, D24). It then names no position and no fund, and
+   * whoever may not open the deal is not shown it.
+   */
+  opportunityId: uuid.nullable().default(null),
+  opportunityName: z.string().nullable().default(null),
   periodEnd: isoDate.nullable(),
   confidentiality: documentConfidentiality,
   /** SHA-256 of the bytes, hex: the duplicate key. */
@@ -2740,6 +2788,12 @@ export type DocumentDuplicate = z.infer<typeof documentDuplicate>;
 export const documentDetail = documentSummary.extend({
   /** Every other document with the same content hash the caller may see. */
   duplicates: z.array(documentDuplicate),
+  /**
+   * The files of the book its content was taken in as, newest first (decision 0041, D24): only
+   * those the caller may read a row of. GET /book/files/{id} gives each with its rows. Left out
+   * where no file is ever taken in, which is the demo.
+   */
+  takenInAs: z.array(z.object({ fileId: uuid, receivedAt: z.string() })).optional(),
 });
 export type DocumentDetail = z.infer<typeof documentDetail>;
 
@@ -2759,7 +2813,8 @@ export type DocumentPage = z.infer<typeof documentPage>;
 
 /**
  * Newest first (indexedAt, id). `q` is a full-text query over title, file name and text excerpt:
- * every word of it, each found by how it begins.
+ * every word of it, each found by how it begins. The documents of a position (`investmentId`) are
+ * its own, its fund's where it stands for our account there, and those of the deal it came from.
  */
 export const documentListQuery = pageQuery.extend({
   q: filterText.optional(),
@@ -2767,6 +2822,7 @@ export const documentListQuery = pageQuery.extend({
   reviewStatus: documentReviewStatus.optional(),
   investmentId: uuid.optional(),
   sponsorFundId: uuid.optional(),
+  opportunityId: uuid.optional(),
   periodEnd: isoDate.optional(),
 });
 
@@ -2790,12 +2846,23 @@ const documentClassifyCommand = z
     docType: docTypeCode,
     investmentId: uuid.optional(),
     sponsorFundId: uuid.optional(),
+    /** The deal it belongs to, instead of a position or a fund. */
+    opportunityId: uuid.optional(),
     periodEnd: isoDate.optional(),
     reason: plainText(500).optional(),
   })
   .strict();
-/** What a person says a document is: the type, and the links the type needs. */
-export const documentFacts = documentClassifyCommand.omit({ command: true });
+/**
+ * What a person says a document is: the type, and the links the type needs. One added to a deal may
+ * leave its type to its own words, and waits for a person when they do not say.
+ */
+export const documentFacts = documentClassifyCommand
+  .omit({ command: true })
+  .partial({ docType: true })
+  .refine((facts) => facts.docType !== undefined || facts.opportunityId !== undefined, {
+    path: ['docType'],
+    message: 'Say what kind of document it is.',
+  });
 export type DocumentFacts = z.infer<typeof documentFacts>;
 export const documentCommandBody = z.discriminatedUnion('command', [documentClassifyCommand]);
 export type DocumentCommandBody = z.infer<typeof documentCommandBody>;

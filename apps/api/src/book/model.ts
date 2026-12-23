@@ -478,6 +478,8 @@ export interface DraftRow {
   readonly given: ReadonlySet<string>;
   readonly values: BookValues;
   readonly cells: Readonly<Record<string, string>>;
+  /** The words each value was read from on a paper; none for a row of a sheet. */
+  readonly words: Readonly<Record<string, string>>;
   /** Taken in before: it only keeps what is its own from being matched by another row. */
   readonly done: boolean;
   readonly findings: BookFinding[];

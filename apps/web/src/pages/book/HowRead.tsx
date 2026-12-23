@@ -28,6 +28,7 @@ import { say } from './held-files.js';
 import type { HeldFile } from './held-files.js';
 import { KindChoice } from './KindChoice.js';
 import { nameOf, useKnownRecords } from './names.js';
+import { PageOf } from './Paper.js';
 import { FindingLine } from './Rows.js';
 import './book.css';
 
@@ -221,6 +222,11 @@ function ColumnsTable({
                     <span className="pb-meta">Empty</span>
                   ) : (
                     column.samples.map((sample, at) => <span key={at}>{sample}</span>)
+                  )}
+                  {column.page === undefined ? null : (
+                    <span className="pb-cell-sub">
+                      <PageOf page={column.page} words={column.samples[0] ?? column.heading} />
+                    </span>
                   )}
                   {/* Said only where it differs from the sheet: a heading can carry its own unit. */}
                   {isMoney(field?.type) && column.scale !== sheet.scale ? (

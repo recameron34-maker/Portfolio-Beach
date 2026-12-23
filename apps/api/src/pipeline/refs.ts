@@ -12,19 +12,29 @@ import { ProblemError } from '../common/problem.js';
  * key and its violation is answered as a validation problem by the writer (allocations.ts).
  */
 
-/** A document in the hub the caller can see, else a 422 precondition naming the field. */
-export async function requireVisibleDocument(tx: Tx, id: string, field: string): Promise<void> {
-  const found = await tx
-    .select({ id: schema.document.id })
-    .from(schema.document)
-    .where(eq(schema.document.id, id))
-    .limit(1);
-  if (found.length === 0)
-    throw new ProblemError(
-      422,
-      'workflow-precondition',
-      `${field}: the document is not in the hub or not visible to you`,
-    );
+/**
+ * A document in the hub the caller can see, else a 422 precondition naming the field. One of
+ * another deal is refused as well: named here, it would show the people of this deal that a paper
+ * of that one exists (SEC-5.3).
+ */
+export async function requireVisibleDocument(
+  tx: Tx,
+  id: string,
+  field: string,
+  opportunityId: string,
+): Promise<void> {
+  const found = (
+    await tx
+      .select({ opportunityId: schema.document.opportunityId })
+      .from(schema.document)
+      .where(eq(schema.document.id, id))
+      .limit(1)
+  )[0];
+  const refused = (why: string): ProblemError =>
+    new ProblemError(422, 'workflow-precondition', `${field}: ${why}`);
+  if (found === undefined) throw refused('the document is not in the hub or not visible to you');
+  if (found.opportunityId !== null && found.opportunityId !== opportunityId)
+    throw refused('the document belongs to another deal');
 }
 
 /** An active app user, else a 400 validation problem on the field. */

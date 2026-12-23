@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, max } from 'drizzle-orm';
+import { and, asc, eq, inArray, max, or, sql } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { CALC_VERSION, underwritingComparison } from '@pb/calc';
 import {
@@ -32,6 +32,7 @@ import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditEntry } from '../db/db.service.js';
 import { loadCreditYieldToMaturity } from '../performance/performance.service.js';
+import { loadDealOf } from '../pipeline/deal-positions.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 import { str } from '../portfolio/metrics.js';
 import {
@@ -491,19 +492,30 @@ export class UnderwritingService {
     if (isPastExit(plan?.last, record)) throw precondition(UNDERWRITING_REFUSALS.planPastExit);
   }
 
-  /** A source document is one of the position's, as the caller may read it; anything else is one refusal. */
+  /**
+   * A source document is one of the position's, those of the deal that made it among them, as the
+   * caller may read it; anything else is one refusal.
+   */
   private async requireSourceDocument(
     tx: Tx,
     investmentId: string,
     documentId: string | undefined,
   ): Promise<void> {
     if (documentId === undefined) return;
+    const doc = schema.document;
+    const { opportunityId } = await loadDealOf(tx, investmentId);
     const found = (
       await tx
-        .select({ id: schema.document.id })
-        .from(schema.document)
+        .select({ id: doc.id })
+        .from(doc)
         .where(
-          and(eq(schema.document.id, documentId), eq(schema.document.investmentId, investmentId)),
+          and(
+            eq(doc.id, documentId),
+            or(
+              eq(doc.investmentId, investmentId),
+              opportunityId === null ? undefined : eq(doc.opportunityId, opportunityId),
+            ),
+          ),
         )
     )[0];
     if (found === undefined) throw precondition(UNDERWRITING_REFUSALS.sourceDocument);

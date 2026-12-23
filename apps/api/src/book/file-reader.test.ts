@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { writePdf } from '@pb/pdf';
-import type { BookFileReading, BookLists } from '@pb/validation';
+import type { BookLists } from '@pb/validation';
 import { writeWorkbook } from '@pb/xlsx';
+import { MACRO_WORD_MAIN, deckFile, wordFile } from '../test/office-files.js';
 import { bookFileReader } from './file-reader.js';
-import type { BookFileInput } from './reader.js';
+import type { BookFileInput, ReadBookFile } from './reader.js';
 
 /* The reader the API runs with: real files, by what they hold (decision 0041, D7 and D10). */
 
@@ -15,7 +16,7 @@ const read = (
   fileName: string,
   bytes: Uint8Array,
   more: Partial<BookFileInput> = {},
-): Promise<BookFileReading> =>
+): Promise<ReadBookFile> =>
   bookFileReader.read({ fileName, bytes, lists, bookCurrency: 'USD', limits: LIMITS, ...more });
 const rowsOf = async (fileName: string, bytes: Uint8Array) =>
   (await read(fileName, bytes)).rows.map(({ sheet, row, kind, values }) => ({
@@ -115,28 +116,83 @@ describe('the reader of files', () => {
     });
   });
 
-  it('says what to do about a PDF that is locked, damaged or too large', async () => {
+  it('says what to do about a PDF that is locked or too long, which can be kept all the same', async () => {
     const written = new TextDecoder('latin1').decode(STATEMENT);
     const locked = written.replace(/trailer\s*<</, (start) => `${start} /Encrypt 99 0 R`);
     const latin1 = (value: string): Uint8Array =>
       Uint8Array.from(value, (letter) => letter.charCodeAt(0));
-    await expect(read('locked.pdf', latin1(locked))).rejects.toMatchObject({
-      name: 'BookFileRefusal',
-      message:
-        'This PDF is locked with a password. Save a copy without the password and add that one.',
-      tooLarge: false,
+    expect(await read('locked.pdf', latin1(locked))).toEqual({
+      rows: [],
+      sheets: [],
+      pages: [],
+      findings: [
+        {
+          code: 'not_read',
+          severity: 'error',
+          message:
+            'This PDF is locked, so no figure can be read from it. Keep it as a document, or save a copy without the password and add that one for its figures.',
+          field: null,
+          cell: null,
+        },
+      ],
     });
+    const limits = { ...LIMITS, maxPdfBytes: 100 };
+    expect((await read('large.pdf', STATEMENT, { limits })).findings).toMatchObject([
+      {
+        message:
+          'This PDF is longer than one that can be read here. Keep it as a document, or split it and add the pages with the figures.',
+      },
+    ]);
+  });
+
+  it('refuses a PDF that is damaged: nobody could open it later', async () => {
     await expect(read('damaged.pdf', text('%PDF-1.4\nnothing more'))).rejects.toMatchObject({
       name: 'BookFileRefusal',
       message: 'This PDF is damaged and cannot be read. Ask the sender for it again.',
       tooLarge: false,
     });
-    const limits = { ...LIMITS, maxPdfBytes: 100 };
-    await expect(read('large.pdf', STATEMENT, { limits })).rejects.toMatchObject({
-      name: 'BookFileRefusal',
-      message:
-        'This PDF is larger than one that can be read here. Split it, and add the pages with the figures.',
-      tooLarge: true,
-    });
+  });
+
+  it('hands back the words of a paper, page by page', async () => {
+    const { pages } = await read('Q2 statement.pdf', STATEMENT);
+    expect(pages).toHaveLength(1);
+    expect(pages?.[0]).toContain('Capital Account Statement');
+  });
+
+  it('takes a Word or PowerPoint file for what it says and never for figures', async () => {
+    const memo = wordFile(['Investment memo', 'Trial Cedar Holdings', 'Revenue 120.5']);
+    const deck = deckFile([{}, { title: 'Management presentation', lines: ['Q2'] }]);
+    for (const [name, bytes, words] of [
+      ['Memo.docx', memo, 'Investment memo\nTrial Cedar Holdings\nRevenue 120.5'],
+      ['Deck.pptx', deck, 'Management presentation\nQ2'],
+    ] as const) {
+      const reading = await read(name, bytes);
+      expect(reading, name).toMatchObject({ rows: [], sheets: [], pages: [words] });
+      expect(reading.findings, name).toMatchObject([
+        { severity: 'error', message: expect.stringMatching(/^Figures are not read from a Word/) },
+      ]);
+    }
+  });
+
+  it('refuses one the hub would not keep, in the words of the hub', async () => {
+    const memo = wordFile(['Investment memo']);
+    const cases: [string, Uint8Array, string][] = [
+      ['Memo.docx', wordFile(['A memo'], { type: MACRO_WORD_MAIN }), 'This file holds macros'],
+      ['Memo.docm', memo, 'A file that ends in .docm is not kept. Save it as a Word document'],
+      ['Memo.doc', text('an old one'), 'A file that ends in .doc is not kept.'],
+      ['Deck.ppt', text('an old one'), 'Save it as a PowerPoint presentation (.pptx)'],
+      [
+        'Memo.pptx',
+        memo,
+        'The name of this file ends in .pptx, but its content is something else.',
+      ],
+      ['Memo.docx', text('no Word file'), 'its content is something else'],
+      ['Memo.docx', memo.slice(0, 200), 'This file is damaged and cannot be opened.'],
+    ];
+    for (const [name, bytes, words] of cases)
+      await expect(read(name, bytes), name).rejects.toMatchObject({
+        name: 'BookFileRefusal',
+        message: expect.stringContaining(words),
+      });
   });
 });

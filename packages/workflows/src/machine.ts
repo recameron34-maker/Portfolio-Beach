@@ -116,6 +116,17 @@ export const notAmong =
     return listed.includes(ctx.actorId) ? message : null;
   };
 
+/**
+ * The actor is one of the people the record lists under a key. A record that lists nobody is
+ * nobody's: a rule about whose something is never passes because it was not said.
+ */
+export const isAmong =
+  (key: string, message: string) =>
+  (ctx: TransitionContext): string | null => {
+    const listed = ctx.record[key];
+    return Array.isArray(listed) && listed.includes(ctx.actorId) ? null : message;
+  };
+
 /** One precondition check: a failure message, or null when it passes. */
 export type Check = (ctx: TransitionContext) => string | null;
 

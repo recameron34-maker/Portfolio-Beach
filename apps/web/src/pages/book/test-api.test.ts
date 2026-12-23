@@ -67,6 +67,7 @@ describe('the stand-in for the book', () => {
       field: 'value',
       scale: '1',
       samples: ['Ending capital account balance $20,050,000'],
+      page: 1,
     });
     expect(reading.rows[0]).toMatchObject({
       row: 1,

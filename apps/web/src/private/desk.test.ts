@@ -1111,6 +1111,11 @@ describe('the words for a change', () => {
       .map((route) => `${route.method} ${route.path}`);
     expect(unnamed).toEqual([]);
     expect(subjectOf('/api/v1/book/files/1/commands?x=1')).toBe('Files and records');
+    // A note is a note, whichever record it was written on.
+    for (const record of ['sponsors/1', 'opportunities/1', 'investments/1'])
+      expect(subjectOf(`/api/v1/${record}/interactions`), record).toBe('Calls, meetings and notes');
+    expect(subjectOf('/api/v1/interactions/1')).toBe('Calls, meetings and notes');
+    expect(subjectOf('/api/v1/next-steps/1/commands')).toBe('Next steps');
     expect(noteOf(['Pipeline', 'Valuations', 'Pipeline'])).toBe('Pipeline (2), Valuations');
   });
 

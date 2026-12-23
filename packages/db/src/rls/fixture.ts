@@ -377,6 +377,16 @@ export const ids = {
   // the open position's, that they are not; the wall member of the walled one's, that they are.
   classListOpen: 'f7000000-0000-4000-8000-000000000031',
   classListWalled: 'f7000000-0000-4000-8000-000000000032',
+  // The papers of a deal and what is written down by hand (migration 0064, decision 0041 D24). A
+  // memo on each deal, one of them walled. A call the deal team wrote down on the open deal and one
+  // the wall member wrote down on the walled deal, whose sponsor everyone reads: the wall of the
+  // deal alone keeps it inside. Each has the contact who was on it and a next step.
+  documentDealOpen: 'f6400000-0000-4000-8000-000000000001',
+  documentDealWalled: 'f6400000-0000-4000-8000-000000000002',
+  noteDealOpen: 'f6400000-0000-4000-8000-000000000003',
+  noteDealWalled: 'f6400000-0000-4000-8000-000000000004',
+  nextStepOpen: 'f6400000-0000-4000-8000-000000000005',
+  nextStepWalled: 'f6400000-0000-4000-8000-000000000006',
 } as const;
 
 /**
@@ -879,6 +889,23 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.interactionOpen}', '${ids.sponsor}', null, '${u.dealTeam}'),
       ('${ids.interactionWalled}', '${ids.sponsorWalled}', '${ids.contactWalled}', null),
       ('${ids.interactionWalled}', '${ids.sponsorWalled}', null, '${u.wallMember}');
+  `);
+  // The papers of a deal and what is written down by hand (migration 0064).
+  await handle.exec(`
+    insert into doc.document (id, source_system, source_item_id, file_name, folder, title, doc_type, sponsor_id, opportunity_id, content_hash, size_bytes, received_at, review_status) values
+      ('${ids.documentDealOpen}', 'local_folder', 'uploads/fixture-doc-hash-0008.docx', 'Project Saltmarsh II investment memo.docx', 'uploads', 'Project Saltmarsh II investment memo',
+        'doc_type.other', '${ids.sponsor}', '${ids.opportunityOpen}', 'fixture-doc-hash-0008', 40960, '2024-09-10T09:00:00Z', 'Classified'),
+      ('${ids.documentDealWalled}', 'local_folder', 'uploads/fixture-doc-hash-0009.docx', 'Project Tidewater II investment memo.docx', 'uploads', 'Project Tidewater II investment memo',
+        'doc_type.other', '${ids.sponsor}', '${ids.opportunityWalled}', 'fixture-doc-hash-0009', 40960, '2024-09-11T09:00:00Z', 'Classified');
+    insert into rel.interaction (id, sponsor_id, opportunity_id, type, occurred_at, note, captured_by) values
+      ('${ids.noteDealOpen}', '${ids.sponsor}', '${ids.opportunityOpen}', 'call', '2024-09-12T12:00:00Z', 'The sponsor expects to sign in October.', '${u.dealTeam}'),
+      ('${ids.noteDealWalled}', '${ids.sponsor}', '${ids.opportunityWalled}', 'call', '2024-09-13T12:00:00Z', 'The seller asked for a shorter exclusivity.', '${u.wallMember}');
+    insert into rel.interaction_attendee (interaction_id, sponsor_id, contact_id) values
+      ('${ids.noteDealOpen}', '${ids.sponsor}', '${ids.contactOpen}'),
+      ('${ids.noteDealWalled}', '${ids.sponsor}', '${ids.contactOpen}');
+    insert into ops.task (id, regarding_entity, regarding_id, title, owner_id, due_date) values
+      ('${ids.nextStepOpen}', 'rel.interaction', '${ids.noteDealOpen}', 'Ask for the draft agreement', '${u.dealTeam}', '2024-09-20'),
+      ('${ids.nextStepWalled}', 'rel.interaction', '${ids.noteDealWalled}', 'Answer the seller', '${u.wallMember}', '2024-09-20');
   `);
   // The disclosure library (migration 0034): the reference version of basis_gross ends on 30
   // June 2024 and a version 2 written by investor relations and approved by the approver takes

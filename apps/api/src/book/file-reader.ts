@@ -4,15 +4,22 @@ import { nodeInflate } from '@pb/pdf/node';
 import { paperOfPdf, readBookPaper } from '@pb/statements';
 import { BOOK_FILE_LIMITS, BookFileError, bookGrids, readBookFile } from '@pb/validation';
 import { nodeInflateRaw } from '@pb/xlsx/node';
-import { looksLikePdf } from '../documents/receive.js';
-import { BookFileRefusal } from './reader.js';
-import type { BookFileInput, BookFileReader } from './reader.js';
+import { firstWordsOf, officeByContent } from '../documents/office.js';
+import { looksLikePdf, officeByName, whyNotKept } from '../documents/receive.js';
+import { BookFileRefusal, NOT_READ } from './reader.js';
+import type { BookFileInput, BookFileReader, ReadBookFile } from './reader.js';
 
 /** The reader the API runs with: a file is what it holds, whatever its name says (decision 0041, D7 and D10). */
 export const bookFileReader: BookFileReader = {
   read: async ({ bytes, limits, ...input }) => {
-    if (looksLikePdf(bytes))
-      return readBookPaper({ ...input, paper: paperOfPdf(await openPdf(bytes, limits)) });
+    if (looksLikePdf(bytes)) {
+      const pdf = await openPdf(bytes, limits);
+      if (typeof pdf === 'string') return kept(pdf);
+      const reading = readBookPaper({ ...input, paper: paperOfPdf(pdf) });
+      return { ...reading, pages: pdf.pages.map((page) => page.text) };
+    }
+    const paper = await officePaper(input.fileName, bytes);
+    if (paper !== null) return paper;
     try {
       const grids = await bookGrids(bytes, input.fileName, {
         inflateRaw: nodeInflateRaw,
@@ -27,17 +34,46 @@ export const bookFileReader: BookFileReader = {
   },
 };
 
-const REFUSED: Readonly<Partial<Record<PdfErrorCode, string>>> = {
+/** A paper no figure is read from, which can be kept as the document it is (D24). */
+const kept = (message: string, pages: readonly string[] = []): ReadBookFile => ({
+  rows: [],
+  sheets: [],
+  findings: [{ code: NOT_READ, severity: 'error', message, field: null, cell: null }],
+  pages,
+});
+
+const WORDS_ONLY =
+  'Figures are not read from a Word or PowerPoint file. Keep it as a document, and add the PDF or the workbook with its figures.';
+
+/**
+ * A Word or PowerPoint file with the words it opens with, which say what it is; null for any other
+ * file. One the hub would not keep is refused here in the same words, so nobody is offered what
+ * would be refused a moment later.
+ */
+async function officePaper(fileName: string, bytes: Uint8Array): Promise<ReadBookFile | null> {
+  const kind = (await officeByContent(bytes)) ?? officeByName(fileName);
+  if (kind === null || kind === 'xlsx') return null;
+  const problem = await whyNotKept(fileName, bytes);
+  if (problem !== null) throw new BookFileRefusal(problem);
+  return kept(WORDS_ONLY, [(await firstWordsOf(kind, bytes)).join('\n')]);
+}
+
+/** Why a PDF that opens elsewhere is not read here. It can be kept all the same. */
+const UNREAD: Readonly<Partial<Record<PdfErrorCode, string>>> = {
   encrypted:
-    'This PDF is locked with a password. Save a copy without the password and add that one.',
+    'This PDF is locked, so no figure can be read from it. Keep it as a document, or save a copy without the password and add that one for its figures.',
   too_large:
-    'This PDF is larger than one that can be read here. Split it, and add the pages with the figures.',
+    'This PDF is longer than one that can be read here. Keep it as a document, or split it and add the pages with the figures.',
   unsupported:
-    'This PDF is saved in a way that cannot be read here. Open it, print it to a new PDF, and add that one.',
+    'This PDF is saved in a way that cannot be read here. Keep it as a document, or print it to a new PDF and add that one for its figures.',
 };
 const DAMAGED = 'This PDF is damaged and cannot be read. Ask the sender for it again.';
 
-async function openPdf(bytes: Uint8Array, limits: BookFileInput['limits']): Promise<PdfDocument> {
+/** The PDF, or why it is not read. A damaged one is refused: nobody could open it later. */
+async function openPdf(
+  bytes: Uint8Array,
+  limits: BookFileInput['limits'],
+): Promise<PdfDocument | string> {
   try {
     return await readPdf(bytes, {
       inflate: nodeInflate,
@@ -45,6 +81,8 @@ async function openPdf(bytes: Uint8Array, limits: BookFileInput['limits']): Prom
     });
   } catch (error) {
     if (!(error instanceof PdfError)) throw error;
-    throw new BookFileRefusal(REFUSED[error.code] ?? DAMAGED, error.code === 'too_large');
+    const unread = UNREAD[error.code];
+    if (unread === undefined) throw new BookFileRefusal(DAMAGED);
+    return unread;
   }
 }

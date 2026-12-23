@@ -9,7 +9,14 @@ import { POSITION_ID, rolePrincipal, sentPosts } from '../../test/fixtures-valua
 import { renderWithQuery } from '../../test/render.js';
 import { DocumentField } from './DocumentField.js';
 import type { ChosenDocument } from './DocumentField.js';
-import { DOC_ID, documentFixture, documentPageFixture, REPORT_TITLE } from './fixtures.js';
+import {
+  DEAL,
+  DOC_ID,
+  documentFixture,
+  documentPageFixture,
+  memoFixture,
+  REPORT_TITLE,
+} from './fixtures.js';
 
 const env = vi.hoisted(() => ({ previewMode: false, privateMode: true }));
 vi.mock('../../app/env.js', () => env);
@@ -20,6 +27,19 @@ const MODEL = documentFixture({ id: DOC_ID.scan, title: 'Entry model of the tria
 /** The same document as the API answers it once it is added. */
 const KEPT = { ...MODEL, duplicates: [] };
 const report = { id: DOC_ID.report, title: REPORT_TITLE };
+const MEMO = memoFixture();
+/** What the field asks before anything is typed: the papers of its deal, then every document. */
+const OF_DEAL = `?limit=200&opportunityId=${DEAL.id}`;
+const EVERY = '?limit=200';
+const POSITION = { investmentId: POSITION_ID.meridian };
+
+/** The paper of a deal that is not this one. */
+const OTHER_DEALS = memoFixture({
+  id: DOC_ID.notice,
+  title: 'Entry memo of another deal',
+  opportunityId: '00000000-0000-4000-8000-000000000932',
+  opportunityName: 'Project Sample Lagoon',
+});
 
 /** What the field handed over last. */
 let chosen: ChosenDocument | null;
@@ -27,17 +47,18 @@ let chosen: ChosenDocument | null;
 let asked: string[];
 
 function open({
+  home = { opportunityId: DEAL.id },
   roles = ['deal_team'],
   value = null,
-  investmentId = null,
-  ofPosition = [],
+  own = [],
   fileType,
   added = () => ({ status: 201, body: { document: KEPT, alreadyHere: false } }),
 }: {
+  home?: { opportunityId: string } | { investmentId: string };
   roles?: Parameters<typeof rolePrincipal>[0];
   value?: ChosenDocument | null;
-  investmentId?: string | null;
-  ofPosition?: (typeof MODEL)[];
+  /** What is kept with the deal or the position. */
+  own?: (typeof MODEL)[];
   fileType?: string;
   added?: () => MockResponse;
 } = {}): HTMLElement {
@@ -49,8 +70,9 @@ function open({
       if (method === 'POST') return added();
       asked.push(url.search);
       const q = url.searchParams.get('q');
-      if (url.searchParams.get('investmentId') !== null) return ok(documentPageFixture(ofPosition));
-      const all = [documentFixture(), MODEL];
+      if (url.searchParams.has('opportunityId') || url.searchParams.has('investmentId'))
+        return ok(documentPageFixture(own));
+      const all = [documentFixture(), MODEL, OTHER_DEALS, ...own];
       return ok(
         documentPageFixture(
           q === null ? all : all.filter((d) => d.title.toLowerCase().includes(q.toLowerCase())),
@@ -68,7 +90,7 @@ function open({
           chosen = next;
           setHeld(next);
         }}
-        investmentId={investmentId}
+        {...home}
         {...(fileType === undefined ? {} : { fileType })}
       />
     );
@@ -104,7 +126,7 @@ describe('a field that holds a document', () => {
     await userEvent.click(screen.getByRole('option', { name: new RegExp(`^${MODEL.title}`) }));
     expect(chosen).toEqual({ id: MODEL.id, title: MODEL.title });
     expect(field).toHaveValue(MODEL.title);
-    expect(asked).toEqual(['?limit=200']);
+    expect(asked).toEqual([OF_DEAL, EVERY]);
   });
 
   it('searches as words are typed, once the typing rests, and says when nothing holds them', async () => {
@@ -115,7 +137,7 @@ describe('a field that holds a document', () => {
     fireEvent.change(field, { target: { value: 'entry' } });
     fireEvent.change(field, { target: { value: 'entry mod' } });
     await waitFor(async () => expect(await options()).toHaveLength(1), TIMEOUT);
-    expect(asked).toEqual(['?limit=200', '?limit=200&q=entry+mod']);
+    expect(asked).toEqual([OF_DEAL, EVERY, '?limit=200&q=entry+mod']);
     await userEvent.type(field, 'zz');
     expect(await screen.findByText('No document holds these words.', {}, TIMEOUT)).toBeVisible();
     // Words that were never settled on a document are not kept as if they were one.
@@ -137,60 +159,75 @@ describe('a field that holds a document', () => {
     expect(field).toHaveValue('');
   });
 
-  it("offers a position's own documents first, and every other one once words are typed", async () => {
-    const field = open({ investmentId: POSITION_ID.meridian, ofPosition: [documentFixture()] });
+  it("offers the deal's own papers first, and every document of no deal once words are typed", async () => {
+    const field = open({ own: [MEMO] });
     await userEvent.click(field);
-    expect(await options()).toHaveLength(1);
-    expect(asked).toEqual([`?limit=200&investmentId=${POSITION_ID.meridian}`]);
+    expect(await options()).toEqual([`${MEMO.title}Investment memo, Jul 1, 2025`]);
+    expect(asked).toEqual([OF_DEAL]);
+    // The words find the memo of another deal as well, which this deal may not name.
     await userEvent.type(field, 'entry');
-    expect(
-      await screen.findByRole('option', { name: new RegExp(`^${MODEL.title}`) }, TIMEOUT),
-    ).toBeVisible();
+    await waitFor(
+      async () => expect(await options()).toEqual([expect.stringMatching(`^${MODEL.title}`)]),
+      TIMEOUT,
+    );
     expect(asked.at(-1)).toBe('?limit=200&q=entry');
   });
 
-  it('offers every document when the position has none of its own yet', async () => {
-    const field = open({ investmentId: POSITION_ID.meridian });
+  it('serves a form of a position too, with the papers of the deal it came from among its own', async () => {
+    const field = open({ home: POSITION, own: [MEMO] });
     await userEvent.click(field);
-    expect(await options()).toHaveLength(2);
+    expect(await options()).toEqual([`${MEMO.title}Investment memo, Jul 1, 2025`]);
+    expect(asked).toEqual([`?limit=200&investmentId=${POSITION_ID.meridian}`]);
+    // The words find the memos of two deals, and the position names only the one of its own.
+    await userEvent.type(field, 'memo');
+    await waitFor(() => expect(asked.at(-1)).toBe('?limit=200&q=memo'), TIMEOUT);
+    await waitFor(
+      async () => expect(await options()).toEqual([expect.stringMatching(`^${MEMO.title}`)]),
+      TIMEOUT,
+    );
   });
 
-  it('takes a file in on the spot and chooses it: its own text says what it is', async () => {
+  it('takes a file for a position only where the place says what it is', async () => {
+    const field = open({ home: POSITION });
+    await userEvent.click(field);
+    await options();
+    expect(screen.queryByRole('button', { name: 'Add a file' })).toBeNull();
+    cleanup();
+    vi.restoreAllMocks();
+    open({ home: POSITION, fileType: 'doc_type.closing_set' });
+    await addFile(FILE);
+    await waitFor(() => expect(sentPosts()).toHaveLength(1));
+    expect(sentPosts()[0]?.[1]).toMatchObject({
+      filedAs: { docType: 'doc_type.closing_set', ...POSITION },
+    });
+  });
+
+  it('takes a file in on the spot, keeps it with the deal and chooses it: its own text says what it is', async () => {
     const field = open();
     await addFile(FILE);
     await waitFor(() => expect(field).toHaveValue(MODEL.title));
     expect(chosen).toEqual({ id: MODEL.id, title: MODEL.title });
     expect(sentPosts()).toEqual([
-      [LIST, { fileName: 'Trial model.xlsx', contentBase64: btoa('a trial model') }],
+      [
+        LIST,
+        {
+          fileName: 'Trial model.xlsx',
+          contentBase64: btoa('a trial model'),
+          filedAs: { opportunityId: DEAL.id },
+        },
+      ],
     ]);
     expect(screen.getByText(`${MODEL.title} is added to the documents.`)).toBeVisible();
   });
 
-  it('files it as the place says, with the position it is about', async () => {
-    open({ fileType: 'doc_type.closing_set', investmentId: POSITION_ID.meridian });
+  it('files it as the place says, in the main app as well: the wall of the deal is its own', async () => {
+    env.privateMode = false;
+    open({ fileType: 'doc_type.closing_set' });
     await addFile(FILE);
     await waitFor(() => expect(sentPosts()).toHaveLength(1));
     expect(sentPosts()[0]?.[1]).toMatchObject({
-      filedAs: { docType: 'doc_type.closing_set', investmentId: POSITION_ID.meridian },
+      filedAs: { docType: 'doc_type.closing_set', opportunityId: DEAL.id },
     });
-  });
-
-  it('takes none in the main app where no wall could follow it: a wall reaches a document through its position', async () => {
-    env.privateMode = false;
-    const offers = async (asked: Parameters<typeof open>[0]): Promise<boolean> => {
-      open(asked);
-      await userEvent.click(screen.getByRole('combobox', { name: 'Evidence' }));
-      await options();
-      const there = screen.queryByRole('button', { name: 'Add a file' }) !== null;
-      cleanup();
-      vi.restoreAllMocks();
-      return there;
-    };
-    const fileType = 'doc_type.closing_set';
-    expect(await offers({})).toBe(false);
-    expect(await offers({ fileType })).toBe(false);
-    expect(await offers({ investmentId: POSITION_ID.meridian })).toBe(false);
-    expect(await offers({ fileType, investmentId: POSITION_ID.meridian })).toBe(true);
   });
 
   it('says when what the file is still has to be said, and when it was here before', async () => {
@@ -199,7 +236,7 @@ describe('a field that holds a document', () => {
     await addFile(FILE);
     expect(
       await screen.findByText(
-        `${MODEL.title} is added to the documents. What kind of document it is could not be told: say so on its page.`,
+        `${MODEL.title} is added to the documents. Say on its page what kind of document it is.`,
       ),
     ).toBeVisible();
     cleanup();
