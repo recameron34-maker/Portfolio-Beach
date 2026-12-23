@@ -5,6 +5,7 @@ import { CONTROL_ROUTES } from './routes-controls.js';
 import { DISCLOSURE_ROUTES } from './routes-disclosures.js';
 import { DISTRIBUTION_ROUTES } from './routes-distributions.js';
 import { REPORTING_ROUTES } from './routes-reporting.js';
+import { SECURITIES_ROUTES } from './routes-securities.js';
 import { STATISTIC_ROUTES } from './routes-statistics.js';
 import { UNDERWRITING_ROUTES } from './routes-underwriting.js';
 import { pacingView } from './pacing.js';
@@ -756,4 +757,5 @@ export const ROUTES: readonly RouteDefinition[] = [
   ...STATISTIC_ROUTES,
   ...DISTRIBUTION_ROUTES,
   ...BOOK_ROUTES,
+  ...SECURITIES_ROUTES,
 ];

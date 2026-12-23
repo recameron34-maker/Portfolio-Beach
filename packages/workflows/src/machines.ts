@@ -405,6 +405,17 @@ export type DealStage =
   | 'Passed';
 export type DealCommand = 'advance' | 'pass' | 'reopen';
 
+/** The stages a deal may enter the pipeline at, in pipeline order: none that rests on a decision made here. */
+export const DEAL_ENTRY_STAGES = [
+  'Sourced',
+  'Screening',
+  'Prescreen',
+  'Diligence',
+  'IC',
+  'Passed',
+] as const satisfies readonly DealStage[];
+export type DealEntryStage = (typeof DEAL_ENTRY_STAGES)[number];
+
 const requirePassReason = (ctx: TransitionContext): string | null =>
   typeof ctx.record.passReasonCode === 'string' && ctx.record.passReasonCode.length > 0
     ? null
@@ -436,6 +447,7 @@ export const dealStageMachine: Machine<DealStage, DealCommand> = {
   ],
   commands: ['advance', 'pass', 'reopen'],
   initial: 'Sourced',
+  entries: DEAL_ENTRY_STAGES,
   terminal: ['Closed'],
   transitions: [
     { from: 'Sourced', to: 'Screening', command: 'advance', roles: ['deal_team'] },

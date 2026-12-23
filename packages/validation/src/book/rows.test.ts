@@ -344,12 +344,19 @@ describe('a name alone over a group', () => {
       { kind: 'deal' },
     );
     expect(pipeline.unnamed).toEqual([]);
-    expect(skipped(pipeline)).toEqual(
-      [2, 4, 6].map((row) => [
-        row,
-        'It is a heading over the rows under it, and says how far they are, not what they are of.',
-      ]),
-    );
+    const said =
+      'It is a heading over the rows under it, and says how far they are, not what they are of.';
+    // "Passed" is a stage of the pipeline: the deals under it are taken in as passed.
+    expect(skipped(pipeline)).toEqual([
+      [2, said],
+      [4, said],
+      [6, 'It is the heading of the rows under it, and gives their stage.'],
+    ]);
+    expect(records(pipeline)).toEqual([
+      [3, {}],
+      [5, {}],
+      [7, { stage: 'Passed' }],
+    ]);
     const track = sorted([
       HEAD,
       ['Fully Realized Investments'],

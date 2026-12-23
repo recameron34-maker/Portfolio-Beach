@@ -3,6 +3,7 @@ import { foldAccents } from '../linking.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import type { GridTable } from './table.js';
+import { countryOf } from './countries.js';
 import { termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
 import { dateParts, dayOfNoYear, isGap, letteredPeriod, numberParts } from './values.js';
@@ -151,6 +152,9 @@ export function fits(
     case 'percent':
     case 'multiple':
       return most(numbers);
+    case 'quantity':
+      // "2:1" is no number by itself, and stands under few headings that mean anything else.
+      return most(numbers) || (certain && field.counts === 'ratio' && !most(dates));
     case 'year':
       return most(numbers) || most(dates);
     case 'date':
@@ -159,6 +163,9 @@ export function fits(
       return most(dates) || (most(years) && isOfFigures(field));
     case 'currency':
       return most(currencies);
+    case 'country':
+      // "Country" over regions is the region, and "HQ" over cities is the city.
+      return [...texts].filter((text) => countryOf(text) !== null).length * 2 >= texts.size;
     case 'email':
       return most(emails);
     case 'term':

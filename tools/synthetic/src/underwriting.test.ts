@@ -86,15 +86,18 @@ describe.each([
   ['default', full],
 ] as const)('the underwritten base cases, %s profile (docs/14 section 12)', (profile, d) => {
   it('moved no existing value: without them the dataset is byte for byte what it was before', () => {
-    // The arrays added after the base cases (contacts, opt-ins and interactions, and the
-    // approved statistic of decision 0031 S29) are set aside too: they came from a stream of
-    // their own and moved nothing either.
+    // The arrays added after the base cases (contacts, opt-ins and interactions, the approved
+    // statistic of decision 0031 S29, and the classes of shares with the files they came in with)
+    // are set aside too: they came from streams of their own and moved nothing either.
     const {
       underwritingCases: _cases,
       contacts: _contacts,
       captureOptins: _optins,
       interactions: _interactions,
       approvedStatistics: _statistics,
+      intakeFiles: _files,
+      securityClasses: _classes,
+      classListStatements: _statements,
       scenarios,
       ...rest
     } = d;
@@ -110,7 +113,7 @@ describe.each([
       // two alone, the walls are what they were, so nothing else moved.
       walls: rest.walls.map((w) => ({ ...w, memberUserIds: w.memberUserIds.slice(0, 2) })),
       scenarios: Object.fromEntries(
-        Object.entries(scenarios).filter(([tag]) => !tag.startsWith('underwriting_')),
+        Object.entries(scenarios).filter(([tag]) => !/^(underwriting|securities)_/.test(tag)),
       ),
     };
     expect(createHash('sha256').update(JSON.stringify(before)).digest('hex')).toBe(
@@ -118,7 +121,7 @@ describe.each([
     );
     // The tags sit in the scenario log only: no investment carries one.
     for (const i of d.investments)
-      expect(i.scenarioTags.filter((t) => t.startsWith('underwriting_'))).toEqual([]);
+      expect(i.scenarioTags.filter((t) => /^(underwriting|securities)_/.test(t))).toEqual([]);
   });
 
   it('the loans moved no equity case: those are what they were, and come first', () => {

@@ -54,11 +54,13 @@ const workbook = writeStyledWorkbook({
   })),
 });
 
-/** The statement of the one fund in it, as an administrator would lay it out. */
+/** The one fund in it as its administrator writes it, which is not how the workbook does. */
+const FUND_ON_PAPER = 'Example Pine Partners Fund V, L.P.';
+/** The statement of that fund, as an administrator would lay it out. */
 const statement = writePdf({
   pages: [
     paper((p) => {
-      p.middle('Example Pine Partners V, L.P.', { size: 16, font: 'Helvetica-Bold', leading: 24 });
+      p.middle(FUND_ON_PAPER, { size: 16, font: 'Helvetica-Bold', leading: 24 });
       p.middle('Capital Account Statement', { size: 13, leading: 26 });
       p.text('Investor: Example Primary Program');
       p.text('For the quarter ended September 30, 2026');
@@ -468,7 +470,9 @@ async function closeTheDeal(owner, title) {
   await main.getByRole('link', { name: 'Project Example' }).click();
   await main.getByRole('button', { name: /^Advance to / }).waitFor();
   const deal = new URL(page.url()).hash.slice(1);
-  for (const stage of ['Screening', 'Prescreen', 'Diligence', 'IC']) await onTo(stage);
+  // It came in at the stage the workbook gives it, and its page says so.
+  await main.getByText(/^Already at Diligence when it was recorded here/).waitFor();
+  await onTo('IC');
   const decision = main.getByTestId('ic-decision-form');
   await decision.getByLabel('Decision date').fill('2026-11-20');
   await choose(decision.getByRole('combobox', { name: /^Decision/ }), 'Approved');
@@ -654,7 +658,8 @@ async function fullPortal() {
   await look(owner, 'The workbook, taken in');
   say(`the workbook is in the book: ${rows} rows`);
 
-  // The paper writes the fund's name another way than the workbook does.
+  // The paper writes the fund's name another way than the workbook does, and by more than the legal
+  // form at its end, which the reader settles by itself.
   const name = 'Q3 2026 capital account statement.pdf';
   await give(owner, name, 'application/pdf', statement);
   await main.getByRole('button', { name: 'The same', exact: true }).click();
@@ -665,7 +670,7 @@ async function fullPortal() {
 
   // Its paper is kept: it opens in a tab, and it is the file that was given.
   await main.getByRole('link', { name: 'Kept among the documents' }).click();
-  await main.getByText('Example Pine Partners V, L.P.').waitFor();
+  await main.getByText(FUND_ON_PAPER).waitFor();
   await look(owner, 'The document of the statement');
   // The other engines show no PDF without a screen.
   if (engine === 'chromium') {

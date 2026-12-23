@@ -2,7 +2,8 @@ import { editDistance, normalizeName } from '@pb/validation';
 
 /*
  * Whether two names are one record (docs/03 section 5, decision 0041 D7). A name links only when it
- * is the name on record, or another name on record, without case, accents, spaces and punctuation.
+ * is the name on record, or another name on record, without case, accents, spaces and punctuation,
+ * or when nothing but the legal form at its end is different and no second record could be meant.
  * A name that is merely close is never linked: a person says which it is. What counts as close is
  * the shared rule (isNearMiss) with what private equity names need beside it: "Fund III" and "Fund
  * IV" are two funds however close they read, "Example Capital" may well be "Example Capital
@@ -23,6 +24,64 @@ const ADDED = new Set(
     'ventures associates international global technologies technology tech solutions services systems industries'
   ).split(' '),
 );
+
+/**
+ * The legal forms a name ends with, each under one word however it is written. Only these are
+ * settled by rule: "Holdings", "Group" and "Fund" are words of a name, and a company and the one
+ * that holds it may differ by nothing else.
+ */
+const FORMS: ReadonlyMap<string, string> = new Map(
+  (
+    [
+      ['inc', 'inc incorporated'],
+      ['corp', 'corp corporation'],
+      ['llc', 'llc limitedliabilitycompany'],
+      ['ltd', 'ltd limited ptyltd'],
+      ['lp', 'lp limitedpartnership'],
+      ['llp', 'llp limitedliabilitypartnership'],
+      ['plc', 'plc publiclimitedcompany'],
+      ['gmbh', 'gmbh'],
+      ['scsp', 'scsp'],
+      ...[
+        'ab',
+        'ag',
+        'asa',
+        'bv',
+        'nv',
+        'oy',
+        'sa',
+        'sarl',
+        'sas',
+        'sca',
+        'scs',
+        'slp',
+        'spa',
+        'srl',
+      ].map((form) => [form, form] as const),
+    ] as const
+  ).flatMap(([form, written]) => written.split(' ').map((one) => [one, form] as const)),
+);
+/** Forms that are words or initials as well ("Spa"): read only in capitals, or with their points. */
+const IN_CAPITALS = new Set('ab ag asa bv nv oy sa sas sca scs slp spa srl'.split(' '));
+const LONGEST_FORM = 4;
+
+/** A name as names are compared without the legal form at its end, and that form; null when it has none. */
+export function inLaw(name: string): { base: string; form: string | null } {
+  const written = name.split(/[^\p{L}\p{M}\p{Nd}]+/u).filter((word) => normalizeName(word) !== '');
+  const shouted = name === name.toUpperCase();
+  for (let taken = Math.min(LONGEST_FORM, written.length - 1); taken > 0; taken--) {
+    const last = written.slice(-taken);
+    const form = FORMS.get(last.map(normalizeName).join(''));
+    if (form === undefined) continue;
+    // "L.P." comes as two letters. One word has to be written the way the form is.
+    const [only = ''] = last;
+    const isWord = taken === 1 && IN_CAPITALS.has(form);
+    if (isWord && only !== 'SpA' && (shouted || only !== only.toUpperCase())) continue;
+    if (taken > 1 && form === 'ab') continue;
+    return { base: written.slice(0, -taken).map(normalizeName).join(''), form };
+  }
+  return { base: normalizeName(name), form: null };
+}
 
 const ROMAN = /^x{0,3}(?:ix|iv|v?i{0,3})$/;
 const ROMAN_VALUE: Readonly<Record<string, number>> = { i: 1, v: 5, x: 10 };
@@ -193,6 +252,10 @@ interface Entry<T> {
 export class NameBook<T extends { readonly id: string }> {
   private readonly byKey = new Map<string, T[]>();
   private readonly bySeries = new Map<string, Entry<T>[]>();
+  /** The records by their names without a legal form, each with the form it goes by. */
+  private readonly byBase = new Map<string, { record: T; form: string | null }[]>();
+  /** The legal forms the names of the file have, by the rest of the name. */
+  private readonly formsSeen = new Map<string, Set<string>>();
   private readonly guards = new Map<string, Map<string, string>>();
 
   constructor(guards: readonly NameGuard[] = []) {
@@ -220,6 +283,34 @@ export class NameBook<T extends { readonly id: string }> {
     const entries = this.bySeries.get(series) ?? [];
     entries.push({ record, shape });
     this.bySeries.set(series, entries);
+    const { base, form } = inLaw(name);
+    this.byBase.set(base, [...(this.byBase.get(base) ?? []), { record, form }]);
+  }
+
+  /** A name the file has somewhere: with two forms of one name in it, neither is settled by rule. */
+  seen(name: string): void {
+    const { base, form } = inLaw(name);
+    if (form === null) return;
+    this.formsSeen.set(base, (this.formsSeen.get(base) ?? new Set<string>()).add(form));
+  }
+
+  /**
+   * The one record whose name is this one but for the legal form at the end: "Trial Cedar Holdings"
+   * and "Trial Cedar Holdings, Inc.". Null when two could be meant, by the record or by the forms,
+   * and for a pair that is never the same. Only records in `mayMean` count.
+   */
+  inOtherForm(name: string, mayMean: (record: T) => boolean): T | null {
+    const { base, form } = inLaw(name);
+    const known = (this.byBase.get(base) ?? []).filter(({ record }) => mayMean(record));
+    const [first] = known;
+    const forms = new Set([form, ...known.map((k) => k.form), ...(this.formsSeen.get(base) ?? [])]);
+    forms.delete(null);
+    if (first === undefined || forms.size > 1) return null;
+    if (known.some(({ record }) => record !== first.record)) return null;
+    const never = [...(this.guards.get(normalizeName(name)) ?? new Map<string, string>()).keys()];
+    return never.some((other) => this.byKey.get(other)?.includes(first.record) === true)
+      ? null
+      : first.record;
   }
 
   /** The records that go by exactly this name. More than one is a question, like a near name. */

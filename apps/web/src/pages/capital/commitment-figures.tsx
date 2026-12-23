@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import type { FundCommitmentRow } from '@pb/contracts';
+import type { FundCommitmentRow, FundTerms } from '@pb/contracts';
 import { Badge, ReasonCell } from '../../components/ui.js';
 import { formatDate, formatMoic, formatMoneyM, irrDisplay } from '../../lib/format.js';
 import { irrFlagHint, noMarkTitle } from '../../lib/labels.js';
 import { statedValueBasis } from '../../lib/stated-words.js';
+import { chargesWords, fundEnds } from '../../lib/terms.js';
 import {
   NO_COMMITMENT_DATE,
   noMoicReason,
@@ -25,6 +26,17 @@ export function CommitmentHeads(): ReactNode {
     <th key={head} className="num">
       {head}
     </th>
+  ));
+}
+
+/** What a fund charges and when it stops investing and ends, under its name: nothing where none is on record. */
+export function FundTermsLines({ terms, asOf }: { terms: FundTerms; asOf: string }): ReactNode {
+  const charges = chargesWords(terms);
+  const lines = [...(charges === null ? [] : [charges]), ...fundEnds(terms, asOf)];
+  return lines.map((line) => (
+    <span key={line} className="pb-cell-sub">
+      {line}
+    </span>
   ));
 }
 

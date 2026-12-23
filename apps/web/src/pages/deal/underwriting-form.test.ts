@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { underwritingBodyIssues, underwritingCaseBody } from '@pb/contracts';
+import type { UnderwritingCaseVersion } from '@pb/contracts';
 import {
   bodyOf,
   documentHint,
   draftOf,
   emptyDraft,
+  filledRows,
   formatDollars,
   formatRatePct,
   planFieldLabel,
+  planGapNote,
 } from './underwriting-form.js';
 import type { CaseDraft } from './underwriting-form.js';
 import { caseFixture, loanCaseFixture, reunderwriteFixture } from './underwriting.fixtures.js';
@@ -166,10 +169,8 @@ describe("base case form: a loan's case", () => {
     // The equity form's own fields are not asked of a loan.
     expect(loanErrors(typedLoan({ grossMoic: '' }))).not.toHaveProperty('exitMultiple');
     expect(loanErrors(typedLoan({ grossMoic: '' }))).not.toHaveProperty('rows');
-    // And an equity case is still asked for its multiple and its plan.
-    expect(Object.keys(errorsOf(typedLoan()))).toEqual(
-      expect.arrayContaining(['exitMultiple', 'rows.0.periodEnd']),
-    );
+    // And an equity case is still asked for its multiple.
+    expect(Object.keys(errorsOf(typedLoan()))).toEqual(['exitMultiple']);
   });
 
   it('fills the form from a loan on record, the rates as the percent a person types', () => {
@@ -298,9 +299,6 @@ describe('base case form: what is typed becomes what the API takes', () => {
         'Give the underwritten gross MOIC, above zero. Use digits with an optional decimal point.',
       grossIrr:
         'Give the underwritten gross IRR in percent, above -100. Use digits with an optional decimal point.',
-      'rows.0.periodEnd': 'Give the plan date.',
-      'rows.0.figures': 'Give at least one of revenue, EBITDA and net debt.',
-      'rows.1.figures': 'Give at least one of revenue, EBITDA and net debt.',
     });
     expect(errorsOf(typed({ plannedExitDate: '2021-06-30' })).plannedExitDate).toBe(
       'The planned exit is after the case date.',
@@ -325,6 +323,19 @@ describe('base case form: what is typed becomes what the API takes', () => {
     expect(errorsOf(rows(['2022-12-31', '2026-06-30']))).toEqual({
       'rows.2.periodEnd': 'Every plan date is before the planned exit.',
     });
+    // Also where the row of the exit is empty: the figures of that day belong in it.
+    const [atExit] = rows(['2026-06-30']).rows;
+    expect(errorsOf(typed({ rows: [atExit!, ...emptyDraft().rows.slice(1)] }))).toEqual({
+      'rows.1.periodEnd': 'Every plan date is before the planned exit.',
+    });
+    // A date without a figure, and a figure without a date.
+    const [first, exit] = typed().rows;
+    expect(
+      errorsOf(typed({ rows: [{ ...emptyDraft().rows[0]!, periodEnd: '2022-12-31' }, exit!] })),
+    ).toEqual({ 'rows.0.figures': 'Give at least one of revenue, EBITDA and net debt.' });
+    expect(errorsOf(typed({ rows: [{ ...first!, periodEnd: '' }, exit!] }))).toEqual({
+      'rows.0.periodEnd': 'Give the plan date.',
+    });
     // A figure that is no amount is named, never guessed: a thousands separator, a unit.
     const amounts = errorsOf(
       typed({
@@ -343,9 +354,6 @@ describe('base case form: what is typed becomes what the API takes', () => {
     expect(amounts['rows.0.revenue']).toBe(
       'Use digits with an optional decimal point, in US$ millions.',
     );
-    expect(errorsOf(typed({ rows: typed().rows.slice(0, 1) })).rows).toBe(
-      'A base case has two plan dates or more.',
-    );
     // The source, and the reason of a revision.
     expect(errorsOf(typed({ sourcePage: '12' })).sourceDocument).toBe(
       'A page or a sheet and cell goes with a source document.',
@@ -362,6 +370,70 @@ describe('base case form: what is typed becomes what the API takes', () => {
     });
     // What only the contract finds is named by its field, in one sentence.
     expect(errorsOf(typed({ sourceDocumentId: 'not-an-id' })).form).toMatch(/^Source document: /);
+  });
+
+  it('sends the plan it is given, which may stop before the exit or not be there', () => {
+    const pointsOf = (rows: CaseDraft['rows']): unknown => {
+      const checked = bodyOf(typed({ rows }), { needsReason: false });
+      if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+      return checked.body.points?.map(({ periodEnd }) => periodEnd);
+    };
+    const [first, exit] = typed().rows;
+    const [empty] = emptyDraft().rows;
+    expect(pointsOf(emptyDraft().rows)).toEqual([]);
+    expect(pointsOf([empty!])).toEqual([]);
+    expect(pointsOf([empty!, exit!])).toEqual(['2026-06-30']);
+    expect(pointsOf([first!, empty!])).toEqual(['2021-06-30']);
+    // An empty row between two dates is left out, and leaves the form with what was typed.
+    const rows = [first!, empty!, { ...exit!, periodEnd: '2024-12-31' }, empty!];
+    expect(pointsOf(rows)).toEqual(['2021-06-30', '2024-12-31']);
+    expect(filledRows(rows).map(({ periodEnd }) => periodEnd)).toEqual([
+      '2021-06-30',
+      '2024-12-31',
+      '',
+    ]);
+    expect(filledRows(emptyDraft().rows)).toEqual([empty]);
+  });
+
+  it('opens a plan that stops before the exit with the row of the exit empty', () => {
+    const rowsOf = (points: UnderwritingCaseVersion['points']): string[] =>
+      draftOf(caseFixture({ points }), { keepReason: false }).rows.map(
+        (row) => `${row.periodEnd}|${row.ebitda}`,
+      );
+    const point = (periodEnd: string): UnderwritingCaseVersion['points'][number] => ({
+      periodEnd,
+      revenueLtm: null,
+      ebitdaLtm: '44000000.00',
+      netDebt: null,
+    });
+    expect(rowsOf([])).toEqual(['|', '|']);
+    expect(rowsOf([point('2026-06-30')])).toEqual(['|', '2026-06-30|44']);
+    expect(rowsOf([point('2024-12-31'), point('2025-12-31')])).toEqual([
+      '2024-12-31|44',
+      '2025-12-31|44',
+      '|',
+    ]);
+    // What the form was filled with goes back as the same plan, never dated the exit.
+    const stops = caseFixture({ points: [point('2024-12-31'), point('2025-12-31')] });
+    const back = bodyOf(draftOf(stops, { keepReason: false }), { needsReason: false });
+    if (!back.ok) throw new Error(JSON.stringify(back.errors));
+    expect(back.body.points).toEqual(stops.points);
+  });
+
+  it('says what a plan leaves out and so is not compared', () => {
+    const noteOf = (...dates: string[]): string | null =>
+      planGapNote('equity', {
+        plannedExitDate: '2026-06-30',
+        points: dates.map((periodEnd) => ({ periodEnd })),
+      });
+    expect(noteOf()).toBe(
+      'It has no plan dates, so revenue, EBITDA, net debt and value creation are not compared with a plan. The IRR and the MOIC are.',
+    );
+    expect(noteOf('2024-12-31', '2025-12-31')).toBe(
+      'The plan has no figures at the planned exit, so value creation is not compared with it.',
+    );
+    expect(noteOf('2025-12-31', '2026-06-30')).toBeNull();
+    expect(planGapNote('credit', { plannedExitDate: '2026-06-30', points: [] })).toBeNull();
   });
 
   it('fills the form from a version on record, in the units a person types', () => {

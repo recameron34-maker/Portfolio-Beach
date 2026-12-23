@@ -153,6 +153,9 @@ describe('every machine in docs/18', () => {
     describe(`${key} (${machine.name})`, () => {
       it('declares states, commands, an initial state and terminal states consistently', () => {
         expect(machine.states).toContain(machine.initial);
+        const entries = machine.entries ?? [machine.initial];
+        expect(entries).toContain(machine.initial);
+        for (const entry of entries) expect(machine.states).toContain(entry);
         for (const t of machine.terminal) expect(machine.states).toContain(t);
         for (const t of machine.transitions) {
           expect(machine.states, `${t.from} is not a state`).toContain(t.from);

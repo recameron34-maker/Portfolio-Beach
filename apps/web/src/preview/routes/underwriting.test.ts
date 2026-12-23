@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { underwritingComparison } from '@pb/calc';
 import {
   UNDERWRITING_REFUSALS,
+  noneConfirmed,
   problemDetails,
+  underwritingBatchResult,
   underwritingCaseVersion,
   underwritingRead,
+  underwritingWaiting,
 } from '@pb/contracts';
 import type {
   InvestmentPerformance,
@@ -13,6 +16,7 @@ import type {
   UnderwritingCaseBody,
   UnderwritingCaseVersion,
   UnderwritingRead,
+  UnderwritingWaitingCase,
 } from '@pb/contracts';
 import { forbiddenPairs, underwritingCaseMachine } from '@pb/workflows';
 import {
@@ -696,16 +700,16 @@ describe('preview: recording a base case (docs/18 section 13)', () => {
     expect(problemDetails.parse(blank.json).errors).toEqual([
       { path: 'revisionReason', message: 'Needs at least 3 characters that are not spaces' },
     ]);
-    const onePoint = await send(
+    const pastExit = await send(
       f,
       DEAL.externalId,
       'POST',
       readOf(IDS.open),
-      body({ points: body().points!.slice(0, 1), underwrittenYield: '0.1' }),
+      body({ plannedExitDate: '2025-12-31', underwrittenYield: '0.1' }),
     );
-    expect(problemDetails.parse(onePoint.json).errors?.map((e) => e.path)).toEqual([
+    expect(problemDetails.parse(pastExit.json).errors?.map((e) => e.path)).toEqual([
       'underwrittenYield',
-      'points',
+      'points.1.periodEnd',
     ]);
     const send422 = (overrides: Partial<UnderwritingCaseBody>): Promise<Answer> =>
       send(f, DEAL.externalId, 'POST', readOf(IDS.open), body(overrides));
@@ -1159,5 +1163,158 @@ describe("preview: a loan's base case", () => {
       'underwriting_case.supersede',
       'underwriting_case.confirm',
     ]);
+  });
+});
+
+describe('preview: the base cases that wait for a second person', () => {
+  const WAITING = '/api/v1/underwriting-cases/waiting';
+  const BATCH = '/api/v1/underwriting-cases/batch-commands';
+  const DRAFT_ID = '00000000-0000-4000-8000-0000000005d1';
+  const LOAN_DRAFT = '00000000-0000-4000-8000-0000000005d2';
+  const draft = (overrides: Partial<UnderwritingCaseVersion> = {}): UnderwritingCaseVersion =>
+    draftFixture({
+      id: DRAFT_ID,
+      investmentId: IDS.open,
+      enteredBy: personOf(DEAL),
+      ...overrides,
+    });
+  const loanDraft = (overrides: Partial<UnderwritingCaseVersion> = {}): UnderwritingCaseVersion =>
+    loanCase({
+      id: LOAN_DRAFT,
+      state: 'Draft',
+      confirmedBy: null,
+      confirmedAt: null,
+      rowVersion: 1,
+      ...overrides,
+    });
+  const waitingFor = async (
+    f: typeof fetch,
+    who: string,
+  ): Promise<readonly UnderwritingWaitingCase[]> => {
+    const answer = await send(f, who, 'GET', WAITING);
+    expect(answer.status, answer.text).toBe(200);
+    expect(answer.headers.get('x-pb-simulated')).toBe('true');
+    return underwritingWaiting.parse(answer.json).items;
+  };
+  const confirmAll = (
+    f: typeof fetch,
+    who: string,
+    ...cases: { id: string; rowVersion: number }[]
+  ): Promise<Answer> => send(f, who, 'POST', BATCH, { command: 'confirm', cases });
+
+  it('lists the drafts of the positions a reader can open, each with what holds it', async () => {
+    const { f } = world({
+      versions: [draft()],
+      loan: [loanDraft({ enteredBy: personOf(SECOND) })],
+    });
+    const brief = (items: readonly UnderwritingWaitingCase[]) =>
+      items.map(({ companyName, held }) => [companyName, held]);
+    // The deal team member who entered one of them, the other member (who may open the walled
+    // position too, and entered its draft) and an approver.
+    expect(brief(await waitingFor(f, DEAL.externalId))).toEqual([
+      ['Saltmarsh Holdings', 'own_figures'],
+      ['Tidewater Logistics', null],
+    ]);
+    const walled = `Company ${IDS.walled.slice(-4)}`;
+    const seen = await waitingFor(f, SECOND.externalId);
+    expect(seen.map((one) => one.companyName).sort()).toEqual(
+      [walled, 'Saltmarsh Holdings', 'Tidewater Logistics'].sort(),
+    );
+    expect(seen.find((one) => one.companyName === walled)?.held).toBe('own_figures');
+    expect(seen.find((one) => one.companyName === 'Tidewater Logistics')).toMatchObject({
+      investmentNumber: 'INV-0009',
+      held: 'own_figures',
+      case: { id: LOAN_DRAFT, form: 'credit', underwrittenYield: loanCase().underwrittenYield },
+    });
+    expect((await waitingFor(f, HEAD.externalId)).every(({ held }) => held === null)).toBe(true);
+    // A reader sees that they wait, and confirms none.
+    expect(brief(await waitingFor(f, USERS.viewer.externalId))).toEqual([
+      ['Saltmarsh Holdings', 'role'],
+      ['Tidewater Logistics', 'role'],
+    ]);
+  });
+
+  it('says what a draft lacks before anybody tries to confirm it', async () => {
+    const none = { document: null, page: null, locator: null, note: null };
+    const past = draft({ plannedExitDate: '2025-06-30' });
+    const { f } = world({ versions: [past], loan: [loanDraft({ source: none })] });
+    expect((await waitingFor(f, HEAD.externalId)).map(({ held }) => held)).toEqual(
+      expect.arrayContaining(['plan_past_exit', 'no_source']),
+    );
+  });
+
+  it('confirms several in one act, with an audit event for each', async () => {
+    const { f, state } = world({ versions: [entryCase()], loan: [loanDraft()] });
+    const correction = versionOf(
+      await send(
+        f,
+        DEAL.externalId,
+        'POST',
+        readOf(IDS.open),
+        body({ exitMultiple: '10', revisionReason: 'The exit multiple was mistyped' }),
+      ),
+      201,
+    );
+    const answer = await confirmAll(
+      f,
+      HEAD.externalId,
+      { id: LOAN_DRAFT, rowVersion: 1 },
+      { id: correction.id, rowVersion: 1 },
+    );
+    expect(answer.status, answer.text).toBe(200);
+    expect(underwritingBatchResult.parse(answer.json)).toEqual({
+      confirmed: [
+        { id: LOAN_DRAFT, rowVersion: 2 },
+        { id: correction.id, rowVersion: 2 },
+      ],
+    });
+    expect(state.audit.map((e) => [e.action, e.entityId])).toEqual([
+      ['underwriting_case.create', correction.id],
+      ['underwriting_case.confirm', LOAN_DRAFT],
+      ['underwriting_case.supersede', entryCase().id],
+      ['underwriting_case.confirm', correction.id],
+    ]);
+    // Neither waits any longer, and the correction is what the position is compared with.
+    expect(await waitingFor(f, DEAL.externalId)).toEqual([]);
+    expect((await readAs(f, USERS.viewer.externalId)).comparedVersion).toBe(2);
+  });
+
+  it('confirms all of them or none', async () => {
+    const own = loanDraft({ enteredBy: personOf(SECOND) });
+    const { f, state } = world({ versions: [draft()], loan: [own] });
+    const nothing = async (answer: Answer, status: number, detail: string): Promise<void> => {
+      refused(answer, status, detail);
+      expect(state.audit).toEqual([]);
+      expect((await waitingFor(f, HEAD.externalId)).length).toBeGreaterThan(1);
+    };
+    const first = { id: DRAFT_ID, rowVersion: 1 };
+    // One of the two is the caller's own.
+    await nothing(
+      await confirmAll(f, SECOND.externalId, first, { id: LOAN_DRAFT, rowVersion: 1 }),
+      422,
+      noneConfirmed(
+        'underwriting_case: the person who last changed the figures cannot confirm them (SEC-5.6)',
+        'INV-0009',
+      ),
+    );
+    // One changed since it was read.
+    await nothing(
+      await confirmAll(f, HEAD.externalId, first, { id: LOAN_DRAFT, rowVersion: 3 }),
+      412,
+      noneConfirmed(
+        'underwriting_case: the record changed since it was read (it is now at row version 1); open it again',
+        'INV-0009',
+      ),
+    );
+    // One is past a wall, or never was: the same answer for both.
+    for (const id of [WALLED_DRAFT, NO_SUCH_ID])
+      await nothing(
+        await confirmAll(f, DEAL.externalId, { id, rowVersion: 1 }),
+        404,
+        'Base case not found',
+      );
+    // A reader's role never confirms.
+    expect((await confirmAll(f, USERS.viewer.externalId, first)).status).toBe(403);
+    expect(state.audit).toEqual([]);
   });
 });

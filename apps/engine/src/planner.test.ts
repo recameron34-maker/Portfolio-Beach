@@ -85,8 +85,11 @@ describe('what the database knows of its tables', () => {
       fileName: 'Sponsors.csv',
       contentBase64: Buffer.from(['Name,Headquarters', ...rows].join('\n')).toString('base64'),
     };
-    const before = await rowsKnown('stg.intake_row');
+    // The book has rows of its own, too few of them for anybody to have looked.
+    const [there] = await db.query<{ rows: number }>(
+      'select count(*)::int as rows from stg.intake_row',
+    );
     await ask(engine.request.bind(engine), 'seat', 'POST', '/api/v1/book/files', 201, file);
-    expect(await rowsKnown('stg.intake_row')).toBe(Math.max(before ?? 0, 0) + rows.length);
+    expect(await rowsKnown('stg.intake_row')).toBe((there?.rows ?? 0) + rows.length);
   });
 });

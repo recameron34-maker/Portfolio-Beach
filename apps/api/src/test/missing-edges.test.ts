@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appRole, commitmentList, investmentPage, missingData } from '@pb/contracts';
+import { USEFUL_NEEDS, appRole, commitmentList, investmentPage, missingData } from '@pb/contracts';
 import type { AppRole, BookNeed, MissingData, MissingItem } from '@pb/contracts';
 import {
   CLIENT,
@@ -305,7 +305,8 @@ describe('what a position needs that is new, sold or half known', () => {
 
 describe('what a commitment needs', () => {
   it('has what a statement says, a call of nothing among it', () => {
-    expect(needsOf(data, FUND_THREE)).toEqual([]);
+    // Nothing that a figure waits for: what is left is only useful.
+    expect(needsOf(data, FUND_THREE)).toEqual(['fund_terms']);
     expect(itemOf(data, 'payments', FUND_SIX)).toMatchObject({
       why: 'No payment is on record.',
       holdsBack: ['paid_in', 'received', 'multiple', 'irr', 'holding_period', 'unfunded'],
@@ -315,7 +316,7 @@ describe('what a commitment needs', () => {
       kind: 'statement',
       missing: ['asOf', 'value', 'paidIn', 'distributions'],
     });
-    expect(needsOf(data, FUND_SIX)).toEqual(['payments', 'value']);
+    expect(needsOf(data, FUND_SIX)).toEqual(['payments', 'value', 'fund_terms']);
   });
 
   it('completes the statement that leaves out what was received', async () => {
@@ -365,6 +366,21 @@ describe('who is told what', () => {
       'only.platform_admin': [],
       'only.auditor': everyone,
       [ENTITLED]: [CLIENT],
+    });
+  });
+
+  it('counts the companies without a class for those who read classes alone', async () => {
+    const counted: Record<string, string | undefined> = {};
+    for (const role of ROLES) counted[role] = countsOf(await missing(only(role))).securities;
+    // The one that was sold is not among them.
+    expect(counted).toEqual({
+      viewer: undefined,
+      deal_team: '0 of 5',
+      operations: '0 of 5',
+      approver: '0 of 5',
+      investor_relations: undefined,
+      platform_admin: undefined,
+      auditor: '0 of 5',
     });
   });
 
@@ -489,6 +505,34 @@ describe('something nobody dated', () => {
       commitmentDateKnown: false,
     });
     expect(itemOf(now, 'value', OWN_FUND)).toMatchObject({ clientName: CLIENT, since: null });
+  });
+});
+
+describe('the classes of a company', () => {
+  it('are asked for while it is held, and no longer once one of them is on record', async () => {
+    // Held on that day, and sold at the end of the year.
+    const then = await missing('ops.one', '2024-06-30');
+    expect(itemOf(then, 'securities', SOLD)).toBeDefined();
+    expect(itemOf(data, 'securities', SOLD)).toBeUndefined();
+
+    const { kind, values } = itemOf(data, 'securities', SHORT)!.record!;
+    const known = Object.entries(values).filter(([, value]) => value !== null);
+    await ops.enter({
+      kind,
+      values: {
+        ...Object.fromEntries(known),
+        securityClass: 'Series A Preferred',
+        securityType: 'security_type.preferred',
+        sharesHeld: '500000',
+        cost: '10000000.00',
+      },
+    });
+    const after = await missing();
+    // Six of the nine are held still: the other three were sold.
+    expect(countsOf(after).securities).toBe('1 of 6');
+    expect(itemOf(after, 'securities', SHORT)).toBeUndefined();
+    // What is only useful comes after everything that is needed.
+    expect(new Set(after.gaps.slice(-3).map(({ need }) => need))).toEqual(USEFUL_NEEDS);
   });
 });
 

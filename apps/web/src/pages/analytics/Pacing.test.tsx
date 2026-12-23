@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { exposureAgainstRanges } from '@pb/calc';
+import userEvent from '@testing-library/user-event';
 import { pacingView } from '@pb/contracts';
+import type { Principal } from '@pb/contracts';
 import { ANALYTICS_TABS } from '../../app/nav.js';
 import { labelOf, MISSING } from '../../lib/format.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { mockBookApi } from '../../test/book-api.js';
+import { sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { PacingTab } from './PacingTab.js';
 import { pacingFixture } from './pacing.fixtures.js';
@@ -150,6 +154,62 @@ describe('the Pacing and targets tab (M17, decision 0033)', () => {
     expect(table.closest('section')).toHaveTextContent(
       'No plan is set for this vehicle, so its commitments are shown alone.',
     );
+  });
+
+  describe('the plan on record (decision 0041, D22)', () => {
+    /** The first vehicle keeps its plan on record, the second has none. */
+    const open = async (roles: Principal['roles']): Promise<HTMLElement[]> => {
+      const view = pacingFixture();
+      const [first, second] = view.vehicles;
+      if (first === undefined || second === undefined) throw new Error('two vehicles are expected');
+      mockBookApi({
+        roles,
+        others: { [PACING]: { ...view, vehicles: [{ ...first, planOnRecord: true }, second] } },
+      });
+      renderWithQuery(<PacingTab />);
+      return screen.findAllByTestId('pacing-vehicle');
+    };
+
+    it('is added to a year at a time by the form of the book, on the card of its vehicle', async () => {
+      const [first, second] = await open(['operations']);
+      expect(within(second!).queryByRole('link', { name: 'Change it under Records' })).toBeNull();
+      expect(
+        await within(first!).findByRole('link', { name: 'Change it under Records' }),
+      ).toHaveAttribute('href', '/data/records/commitment_plan');
+      await userEvent.click(within(second!).getByRole('button', { name: 'Add a planned year' }));
+      const panel = await screen.findByRole('dialog');
+      expect(panel).toHaveTextContent('Client Gamma Separate Account');
+      await userEvent.type(within(panel).getByLabelText(/^Year/), '2026');
+      await userEvent.type(within(panel).getByLabelText(/^Planned commitments/), '25,000,000');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Add a planned year' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.getByTestId('record-status')).toHaveTextContent('Commitment plan added');
+      expect(sentPosts().at(-1)?.[1]).toMatchObject({
+        kind: 'commitment_plan',
+        values: { vehicle: 'Client Gamma Separate Account', year: '2026', planned: '25000000' },
+      });
+    });
+
+    it('says that a year recorded here takes the place of a plan that is only in config', async () => {
+      mockBookApi({ roles: ['operations'], others: { [PACING]: pacingFixture() } });
+      renderWithQuery(<PacingTab />);
+      const [first] = await screen.findAllByTestId('pacing-vehicle');
+      expect(
+        await within(first!).findByRole('button', { name: 'Add a planned year' }),
+      ).toBeVisible();
+      expect(first).toHaveTextContent(
+        'This plan comes with the portal. The first year recorded here takes the place of all of it.',
+      );
+    });
+
+    it('offers nothing to a role that only reads', async () => {
+      const [first, second] = await open(['viewer']);
+      await new Promise((done) => setTimeout(done, 20));
+      for (const card of [first!, second!]) {
+        expect(within(card).queryByRole('button')).toBeNull();
+        expect(within(card).queryByRole('link')).toBeNull();
+      }
+    });
   });
 
   it('sets each share of held NAV beside its range, out of range in words, no range as the placeholder', async () => {

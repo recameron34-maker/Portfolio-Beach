@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { InvestmentSummary } from '@pb/contracts';
+import type { CompanyHq, InvestmentSummary } from '@pb/contracts';
 import { clearTaxonomyLabels, registerTaxonomyLabels } from '../../../lib/format.js';
 import { failing, mockApi, ok } from '../../../test/api-mock.js';
 import {
@@ -18,9 +18,16 @@ vi.mock('@tanstack/react-router', async () =>
 );
 
 const LIST = '/api/v1/investments?limit=200';
-const AUSTIN = { city: 'Austin', country: 'US', latitude: 30.2672, longitude: -97.7431 };
-const LONDON = { city: 'London', country: 'GB', latitude: 51.5074, longitude: -0.1278 };
-const TOKYO = { city: 'Tokyo', country: 'JP', latitude: 35.6762, longitude: 139.6503 };
+const drawn = (city: string, country: string, latitude: number, longitude: number): CompanyHq => ({
+  city,
+  country,
+  latitude,
+  longitude,
+  unplaced: null,
+});
+const AUSTIN = drawn('Austin', 'US', 30.2672, -97.7431);
+const LONDON = drawn('London', 'GB', 51.5074, -0.1278);
+const TOKYO = drawn('Tokyo', 'JP', 35.6762, 139.6503);
 const CV = 'deal_type.cv_single_asset';
 
 let n = 0;
@@ -83,7 +90,7 @@ describe('co-investment map', () => {
     expect(tile('Positions on the map')).toHaveTextContent('3');
     expect(tile('Cities')).toHaveTextContent('2');
     expect(tile('Countries')).toHaveTextContent('2');
-    expect(tile('No head office recorded')).toHaveTextContent('1');
+    expect(tile('Not on the map')).toHaveTextContent('1');
 
     // The same positions as a table, for a reader who cannot use the map.
     const rows = within(screen.getByRole('table', { name: 'Positions on the map' }))
@@ -108,16 +115,30 @@ describe('co-investment map', () => {
   });
 
   it('lists a position with no head office apart and never places it', async () => {
-    open();
+    const several = investmentFixture({
+      id: '7c000000-0000-4000-8000-000000000077',
+      companyName: 'Hazel Health',
+      hq: {
+        city: 'Columbus',
+        country: 'US',
+        latitude: null,
+        longitude: null,
+        unplaced: 'several_cities',
+      },
+    });
+    open([alder, cedar, dune, several]);
     const card = await screen.findByTestId('map-unplaced');
     expect(card).toHaveTextContent('a place is never guessed');
-    const rows = within(
-      within(card).getByRole('table', { name: 'Positions with no head office recorded' }),
-    )
+    const rows = within(within(card).getByRole('table', { name: 'Positions not on the map' }))
       .getAllByRole('row')
       .slice(1);
-    expect(rows).toHaveLength(1);
+    expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent('Dune Data');
+    expect(rows[0]).toHaveTextContent('Not recorded');
+    expect(rows[1]).toHaveTextContent('Hazel Health');
+    expect(rows[1]).toHaveTextContent(
+      'Columbus, United StatesMore than one city there has this name.',
+    );
     expect(
       within(screen.getByRole('table', { name: 'Positions on the map' })).queryByText('Dune Data'),
     ).toBeNull();
@@ -169,7 +190,7 @@ describe('co-investment map', () => {
     });
     expect(
       reasonsIn(
-        screen.getByRole('table', { name: 'Positions with no head office recorded' }),
+        screen.getByRole('table', { name: 'Positions not on the map' }),
         'Trial Iris Tools',
       ),
     ).toEqual({ NAV: 'No Locked valuation' });
@@ -310,7 +331,7 @@ describe('co-investment map', () => {
       tabHeading.compareDocumentPosition(screen.getByTestId('world-map')) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(tile('No head office recorded')).toHaveTextContent('Listed under the table');
+    expect(tile('Not on the map')).toHaveTextContent('Listed under the table');
     // Deal types are two ticked squares in their marker colour; status one choice of three.
     const types = screen.getByRole('group', { name: 'Deal type' });
     expect(
@@ -498,7 +519,7 @@ describe('co-investment map', () => {
       'Showing the first 200 positions; more exist.',
     );
     expect(tile('Positions on the map')).toHaveTextContent('-');
-    expect(tile('No head office recorded')).toHaveTextContent('-');
+    expect(tile('Not on the map')).toHaveTextContent('-');
   });
 
   it('says who may see the map when the read is refused, and reports a failure as one', async () => {

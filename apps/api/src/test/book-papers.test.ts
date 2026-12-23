@@ -389,6 +389,22 @@ describe('a document that was there before', () => {
   });
 });
 
+describe('a name that only stands at the head of a paper', () => {
+  const said = async (company: string): Promise<string[]> => {
+    const paperOf = reportOf(company, 'December 31, 2023', '91.0');
+    const { rows } = await take('ops.one', `${company} Q4.pdf`, paperOf);
+    return rows.flatMap(({ findings }) => findings.map(({ message }) => message));
+  };
+  const NOBODY_SAYS =
+    'Company: It stands at the head of the paper, and nothing says whose name it is.';
+
+  it('is pointed out when it is not on record, and is no question when it is', async () => {
+    expect(await said('Trial Willow Works')).toContain(NOBODY_SAYS);
+    expect(await said(FERN)).not.toContain(NOBODY_SAYS);
+    expect(await said(`${FERN}, Inc.`)).not.toContain(NOBODY_SAYS);
+  });
+});
+
 describe('a paper about something that is on record only later', () => {
   it('belongs to it from the day its figures are approved', async () => {
     const [NEW_FUND, NAME] = ['Sample Harbor Fund VI', 'Harbor VI.pdf'];

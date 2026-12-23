@@ -64,8 +64,11 @@ export interface FactsTaken {
   findings: BookFinding[];
 }
 
-/** Figures of a commitment that are of a day; the commitment itself is of none. */
-const FIGURES_OF_A_DAY = ['paidIn', 'distributions', 'recallable', 'unfunded', 'value'];
+/** Figures that are of a day, of a commitment or of what a fund holds: either is itself of none. */
+const FIGURES_OF_A_DAY: Partial<Record<BookKind, readonly string[]>> = {
+  commitment: ['paidIn', 'distributions', 'recallable', 'unfunded', 'value'],
+  fund_holding: ['cost', 'value', 'ownership'],
+};
 /** What a record that is new must have, beyond what every row of the kind must. */
 const WANTED_WHEN_NEW: Partial<Record<BookKind, string>> = {
   client_commitment: 'commitmentDate',
@@ -136,7 +139,7 @@ class Taker {
 
   private takeDay(field: BookField): void {
     const { kind, recognition, facts, file, years, hasColumn } = this.input;
-    if (kind === 'commitment' && !FIGURES_OF_A_DAY.some(hasColumn)) return;
+    if (FIGURES_OF_A_DAY[kind]?.some(hasColumn) === false) return;
     const { dated } = recognition;
     // The figures are of the day over them, whatever the titles say.
     if (dated !== null && years.open !== null && isUnplaced(dated.value)) {

@@ -4,6 +4,7 @@ import type { BookNeed, MissingItem } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { lowerFirst } from './book.js';
 import { formOf } from './gaps.js';
+import { useMayEnter } from './may.js';
 import { aboutWords, NEED_WORDS } from './missing-words.js';
 import { EditRecordButton, RecordButton } from './RecordButton.js';
 import './book.css';
@@ -16,6 +17,13 @@ const SETTLED_ON = {
   base_case: '/portfolio/$id/performance',
   entry_quarter: '/portfolio/$id/performance',
 } as const;
+
+/** What is added, where the name of its kind does not say it. */
+const TITLES: Readonly<Partial<Record<BookNeed, string>>> = {
+  // An investment is on record already: what is added is what its schedule left out.
+  received: 'Add what was received',
+  securities: 'Add class',
+};
 
 const placeOf = (need: BookNeed): (typeof SETTLED_ON)[keyof typeof SETTLED_ON] | undefined =>
   need in SETTLED_ON ? SETTLED_ON[need as keyof typeof SETTLED_ON] : undefined;
@@ -32,7 +40,9 @@ function MissingAction({
 }): ReactNode {
   const { investmentId, record } = item;
   const who = `${item.name}, ${item.number ?? item.vehicleName}`;
-  if (record === null) {
+  const mayAdd = useMayEnter(record?.kind ?? 'base_case');
+  // Someone who may not add a base case here still reads what the page of the position has of it.
+  if (record === null || (need === 'base_case' && !mayAdd)) {
     const to = placeOf(need);
     return investmentId === null || to === undefined ? null : (
       <Link to={to} params={{ id: investmentId }}>
@@ -66,11 +76,7 @@ function MissingAction({
         onSaid={onSaid}
       />
     );
-  // An investment is on record already: what is added is what its schedule left out.
-  const title =
-    need === 'received'
-      ? 'Add what was received'
-      : `Add ${lowerFirst(BOOK_KIND_SPECS[kind].label)}`;
+  const title = TITLES[need] ?? `Add ${lowerFirst(BOOK_KIND_SPECS[kind].label)}`;
   return (
     <RecordButton
       kind={kind}

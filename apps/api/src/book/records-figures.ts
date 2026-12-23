@@ -23,7 +23,7 @@ const cn = schema.capitalNotice;
  * carries the value of a commitment is named as the commitment it belongs to. The sponsor is
  * joined for its wall: what is held with a sponsor is shown only with it, as on every page.
  */
-const PLACE = sql`(
+export const PLACE = sql`(
   select i.id, i.investment_number as number, case when k.id is null then c.name end as company,
          f.name as fund, v.name as vehicle, cl.name as client
     from core.investment i
@@ -42,22 +42,22 @@ const PLACE = sql`(
     left join core.investment i on i.id = k.position_id
     left join core.client cl on cl.id = k.client_id
 ) as place`;
-const AT = {
+export const AT = {
   investmentNumber: sql<Text>`place.number`,
   company: sql<Text>`place.company`,
   fund: sql<Text>`place.fund`,
   vehicle: sql<string>`place.vehicle`,
   client: sql<Text>`place.client`,
 };
-const NAMES = Object.values(AT);
+export const NAMES = Object.values(AT);
 
 /** The place of a figure that hangs on an investment or on a commitment (docs/03: on one alone). */
 const isAt = (table: { investmentId: PgColumn; commitmentId: PgColumn }): SQL =>
   sql`place.id = coalesce(${table.commitmentId}, ${table.investmentId})`;
 
-/** Sorted by where it belongs, then by its date. */
-const sortBy = (date: PgColumn): SQL =>
-  sql`lower(concat_ws(' ', place.company, place.fund, place.vehicle, place.client)) || ' ' || ${date}::text`;
+/** Sorted by where it belongs, then by its date, or by what else tells those of one place apart. */
+export const sortBy = (then: PgColumn | SQL): SQL =>
+  sql`lower(concat_ws(' ', place.company, place.fund, place.vehicle, place.client)) || ' ' || ${then}::text`;
 
 /** Read by the extraction of the document hub: a paper of the book says which file and which page. */
 const FROM_DOCUMENT = 'Read from a document';

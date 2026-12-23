@@ -15,7 +15,7 @@ const shown = new Set(
       ...page.matchAll(/<StatTile\b[^>]*?\blabel="([^"]+)"/g),
       ...page.matchAll(/<th[^>]*\bclassName="num\b[^"]*"[^>]*>\s*([^<>{}]+?)\s*<\/th>/g),
     ])
-    .map((found) => found[1] ?? ''),
+    .map((found) => (found[1] ?? '').replaceAll('&apos;', "'")),
 );
 
 /** A count, a state, a day or a name: a reader needs no page to know what stands there. */

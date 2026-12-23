@@ -25,18 +25,19 @@ import {
   canUse,
   changesLocked,
   count,
+  isFromAnswer,
   isPaper,
   isUnknown,
-  lockedSubject,
   noticeTone,
   openedByParty,
   partyCount,
   readingSentence,
+  readyRows,
   rowsText,
   thingsToSettle,
   whyNoRows,
 } from './book.js';
-import { sayRowLeftOut, saySheetUsed } from './choices.js';
+import { sayExcept, sayRowLeftOut, saySheetUsed } from './choices.js';
 import { UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
 import { useGoOn } from './go-on.js';
@@ -45,6 +46,7 @@ import {
   failTaking,
   markTaken,
   say,
+  sayTotals,
   startAgain,
   startTaking,
   TAKING_WORDS,
@@ -59,10 +61,14 @@ import { LeftOutSection, TotalsNotice } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { RecordResult } from './RecordButton.js';
-import { EFFECT_VIEWS, useShowRows } from './row-views.js';
+import { FROM_ANSWER, READING_VIEWS, useShowRows } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { SettleSection } from './Settle.js';
 import { addedBefore, takeIn, whatIsLeft, whatStaysOpen } from './take-in.js';
+import { apartNote, isPartial, openTotals, reasonSubject } from './totals.js';
+import type { TotalsNow } from './totals.js';
+import { TotalsSection } from './Totals.js';
+import { useTotals } from './use-totals.js';
 import './book.css';
 
 const CRUMBS = [{ label: 'Add files', to: '/data/add' }];
@@ -127,8 +133,12 @@ function whyBlocked(
   if (problem !== null) return 'Nothing can be added until it is read again.';
   if (!settled) return 'Reading the file again with your answers.';
   if (before === null) return 'Looking up what was added from this file before.';
-  const { rows, forApprover, toSettle } = addable(reading.rows, roles);
+  const { rows, forApprover, forDealTeam, toSettle } = addable(reading.rows, roles);
   if (rows.length > 0) return null;
+  if (forDealTeam.length > 0)
+    return forApprover.length > 0
+      ? 'What is in it is added by others: an approver, and the deal team. Send it for review.'
+      : 'It only holds base cases. Send it for review: the deal team adds them.';
   if (forApprover.length > 0)
     return 'It only changes values that are locked. Send it for review: an approver adds it.';
   if (thingsToSettle(reading, file.choices) > 0 || toSettle.length > 0)
@@ -164,10 +174,12 @@ const ADD_BAR_ID = 'add-bar';
 function AddBar({
   file,
   now,
+  totals,
   roles,
 }: {
   file: HeldFile;
   now: Current;
+  totals: TotalsNow | null;
   roles: readonly string[];
 }): ReactNode {
   const { reading, before } = now;
@@ -176,20 +188,27 @@ function AddBar({
   const [asking, setAsking] = useState(false);
   const take = useBookWrite(takeIn);
   const isHere = useIsHere();
-  const { rows, forApprover } = addable(reading.rows, roles);
+  const able = addable(reading.rows, roles);
+  const { rows } = able;
   const left = whatIsLeft(reading, roles);
   const blocked = whyBlocked(file, now, roles);
   const mayTake = canUse(roles, 'take');
   // Someone who may take a file in and not add its rows sends it to those who may.
   const mayAdd = mayTake && canUse(roles, 'decide');
-  const ready = rows.length + forApprover.length;
+  const ready = readyRows(able);
   const current = now.settled && now.problem === null && file.taking === null && before !== null;
   const issue = (review: boolean, reason?: string): void => {
     const body = bodyOf(file, file.choices);
     if (body === null) return;
     setAsking(false);
     startTaking(file.key, review ? 'review' : 'add');
-    const request = { body, shown: reading.rows, roles, review };
+    const { expected } = file;
+    const request = {
+      body: expected.length === 0 ? body : { ...body, expected: [...expected] },
+      shown: reading.rows,
+      roles,
+      review,
+    };
     // What came of it is kept with the file, wherever the person is by then.
     take.mutateAsync(reason === undefined ? request : { ...request, reason }).then(
       (taken) => {
@@ -214,9 +233,10 @@ function AddBar({
   const addWords =
     left === null && again === '' ? 'Add to the book' : `Add ${rowsText(rows.length)}${again}`;
   const open = whatStaysOpen(reading, file.choices);
+  const apart = totals === null ? [] : openTotals(reading, totals);
   const note = (
     <span id="book-bar-note" className="pb-meta pb-book-bar-note" aria-live="polite">
-      {blocked ?? [left, open].filter((words) => words !== null).join(' ')}
+      {blocked ?? [left, open, apartNote(apart)].filter((words) => words !== null).join(' ')}
     </span>
   );
   // On a phone only the buttons stay in sight: the note would take a fifth of the window with them.
@@ -239,7 +259,7 @@ function AddBar({
                 aria-describedby={`book-bar-note ${TAKEN_BEFORE_ID}`}
                 disabledFocusable={blocked !== null}
                 onClick={() => {
-                  if (rows.some(changesLocked)) setAsking(true);
+                  if (rows.some(changesLocked) || apart.length > 0) setAsking(true);
                   else issue(false);
                 }}
               >
@@ -272,7 +292,7 @@ function AddBar({
       {asking ? (
         <ReasonDialog
           title={addWords}
-          subject={lockedSubject(rows)}
+          subject={reasonSubject(rows, reading.sheets, apart)}
           onCancel={() => setAsking(false)}
           onSubmit={(reason) => issue(false, reason)}
         />
@@ -369,7 +389,10 @@ function TakenBefore({
   );
 }
 
-/** Leaves one row out of what is added, or one paper of several; how it was read takes it back in. */
+/**
+ * Leaves one row out of what is added, or one paper of several; how it was read takes it back in.
+ * A payment made from an answer is left out by taking the answer back for its holding, which stays.
+ */
 function LeaveOutButton({
   file,
   reading,
@@ -384,18 +407,21 @@ function LeaveOutButton({
   const paper = isPaper(reading);
   // The companies of a fund's report are taken together: its reader leaves none of them out.
   if (sheet === undefined || (paper && sheet.rowCount > 1)) return null;
+  const made = isFromAnswer(row);
   return (
     <Button
       onClick={() => {
         say(file.key, (choices) =>
           paper
             ? saySheetUsed(choices, sheet, false)
-            : sayRowLeftOut(choices, sheet, row.row, true),
+            : made
+              ? sayExcept(choices, sheet, 'paidOnce', row.row, true)
+              : sayRowLeftOut(choices, sheet, row.row, true),
         );
         close();
       }}
     >
-      Leave this {paper ? 'paper' : 'row'} out
+      Leave this {paper ? 'paper' : made ? 'payment' : 'row'} out
     </Button>
   );
 }
@@ -405,6 +431,7 @@ function LeaveOutButton({
 function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[] }): ReactNode {
   const { reading, settled, problem, isAgain, again } = useReading(file);
   const before = useBefore(reading, roles);
+  const totals = useTotals(reading, file.expected);
   const [view, setView] = useState('all');
   const showRows = useShowRows();
   /** What came of a record that was added here, for a paper that lacked it. */
@@ -451,7 +478,12 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
     <>
       {header}
       {failed}
-      <AddBar file={file} now={{ reading, settled, problem, before }} roles={roles} />
+      <AddBar
+        file={file}
+        now={{ reading, settled, problem, before }}
+        totals={totals}
+        roles={roles}
+      />
       <RecordResult log={added} />
       <KeepPlace>
         <TakenBefore file={file} reading={reading} before={before} roles={roles} />
@@ -461,12 +493,22 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
           file={file}
           reading={reading}
           settled={settled}
-          onShowProblems={() => {
-            setView('problem');
+          onShow={(rows) => {
+            setView(rows);
             showRows();
           }}
           onSaid={added.record}
         />
+        {totals === null ? null : (
+          <TotalsSection
+            now={totals}
+            sheets={reading.sheets}
+            where="reading"
+            partial={isPartial(reading)}
+            made={reading.rows.filter(isFromAnswer).length}
+            onGive={(said) => sayTotals(file.key, said)}
+          />
+        )}
         <OpensSection opens={reading.opens} />
         {reading.rows.length === 0 ? null : (
           <RowsSection
@@ -475,7 +517,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
             sheets={reading.sheets}
             paper={paper}
             by="effect"
-            views={EFFECT_VIEWS}
+            views={READING_VIEWS}
             view={view}
             onView={setView}
             empty={{
@@ -483,6 +525,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
               changed: 'No row changes a record',
               problem: 'Nothing is left to settle',
               unchanged: 'No row is on record already',
+              [FROM_ANSWER]: 'No payment is made from your answer',
             }}
             foot={(row) => <LeaveOutButton file={file} reading={reading} row={row} />}
           />

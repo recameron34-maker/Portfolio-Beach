@@ -1,0 +1,177 @@
+/* Securities tab (pages/deal/SecuritiesTab.tsx). Colours come only from the theme variables. */
+
+/* The classes side by side: a head and the line under a figure may take two lines, so that the nine
+   columns fit a laptop, and a name keeps the room of a few words. */
+.pb-sec-table thead th {
+  height: auto;
+  white-space: normal;
+}
+.pb-sec-table .pb-cell-sub {
+  white-space: normal;
+}
+.pb-sec-table tbody th[scope='row'] {
+  min-width: 18ch;
+  overflow-wrap: anywhere;
+}
+
+/* The word that these are all the classes, under the table it is about. */
+.pb-sec-whole {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-2) var(--pb-space-3);
+  margin-top: var(--pb-space-3);
+}
+.pb-sec-whole > p {
+  max-width: 72ch;
+  margin: 0;
+}
+
+/* A class: its name is the fold, and everything on record of it stands under it. */
+.pb-sec-class {
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-sec-class:first-of-type {
+  border-top: 0;
+}
+.pb-sec-class > summary {
+  font-size: var(--pb-text-md);
+  font-weight: 600;
+}
+.pb-sec-class > summary > .pb-meta {
+  font-weight: 400;
+}
+.pb-sec-class-body {
+  display: grid;
+  gap: var(--pb-space-3);
+  /* A table in it scrolls inside its frame, and does not widen the page. */
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--pb-space-2) 0 var(--pb-space-5) var(--pb-space-4);
+}
+.pb-sec-class-body .pb-subhead {
+  margin: var(--pb-space-2) 0 0;
+}
+.pb-sec-class-body p {
+  margin: 0;
+}
+/* Its parts line up with one another, whatever their words. */
+.pb-sec-class-body .pb-kv {
+  table-layout: fixed;
+}
+.pb-sec-class-body .pb-kv th[scope='row'] {
+  width: 22%;
+  white-space: normal;
+}
+.pb-sec-class-body .pb-kv td {
+  overflow-wrap: anywhere;
+}
+.pb-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--pb-space-3);
+}
+.pb-sec-missing {
+  color: var(--pb-muted-strong);
+}
+
+/* What a class lacks, beside the button that takes it. */
+.pb-sec-gap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-2) var(--pb-space-3);
+}
+.pb-sec-gap > p {
+  max-width: 72ch;
+}
+
+/* A right, or a gap a sale waits on: its words, and the button for it at the right. */
+.pb-sec-right,
+.pb-sec-need {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--pb-space-3);
+}
+.pb-sec-need {
+  align-items: center;
+}
+.pb-sec-right > div,
+.pb-sec-need > span {
+  min-width: 0;
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+}
+/* The words of the document, with its own line breaks. */
+.pb-sec-text {
+  white-space: pre-line;
+}
+.pb-sec-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--pb-space-4);
+  overflow-wrap: anywhere;
+}
+.pb-sec-source:empty {
+  display: none;
+}
+
+.pb-sec-history .pb-item-list > li {
+  display: grid;
+  gap: 2px;
+}
+.pb-sec-changes {
+  margin: 0;
+  padding-left: var(--pb-space-4);
+  overflow-wrap: anywhere;
+}
+
+/* The sale: the questions in one row, then the figures, the table and the line. */
+.pb-sec-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--pb-space-3);
+}
+.pb-sec-start {
+  max-width: 72ch;
+  margin: var(--pb-space-2) 0 0;
+}
+.pb-sec-sale {
+  margin: var(--pb-space-4) 0 var(--pb-space-5);
+  transition: opacity var(--pb-dur-fast) var(--pb-ease);
+}
+.pb-sec-sale[aria-busy='true'] {
+  opacity: 0.6;
+}
+.pb-sec-alone {
+  margin-bottom: var(--pb-space-4);
+}
+.pb-sec-between {
+  margin: var(--pb-space-4) 0 var(--pb-space-2);
+}
+.pb-sec-changes-table td:nth-child(2) {
+  min-width: 260px;
+}
+
+@media (max-width: 760px) {
+  .pb-sec-class-body {
+    padding-left: 0;
+  }
+  .pb-sec-class-body .pb-kv th[scope='row'] {
+    width: 46%;
+  }
+  /* What we receive stays in sight beside the words. */
+  .pb-sec-changes-table td:nth-child(2) {
+    min-width: 0;
+  }
+  .pb-sec-ask > * {
+    flex: 1 1 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce), (update: slow) {
+  .pb-sec-sale {
+    transition: none;
+  }
+}

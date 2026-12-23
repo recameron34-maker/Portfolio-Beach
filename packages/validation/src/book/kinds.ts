@@ -1,10 +1,21 @@
 import type { BookKind, BookParty } from '@pb/contracts';
+import { FIELD_TEXTS, LATER_COLUMNS, LATER_SHEETS } from './guide.js';
+import {
+  CLAIM_TYPES,
+  CONVERTING_TYPES,
+  ISSUED_TYPES,
+  NOTE_TYPES,
+  SECURITY_TYPE,
+  TYPES_OVER_A_CLASS,
+  VOTING_TYPES,
+} from './security-terms.js';
 
 /*
  * The one list of what the team can record and which facts each kind holds (decision 0041). The
  * file reader maps headings onto these fields, the staging checks and writes them, and the forms
  * draw them, so a field is described here and nowhere else (CLAUDE.md rule 7). The words a
- * heading may use for a field are in headings.ts; what a value may look like is in values.ts.
+ * heading may use for a field are in headings.ts; what a value may look like is in values.ts; what
+ * a field is, in one line with an example, is in guide.ts and put on it below.
  *
  * Values travel as canonical text by field key: an amount as '1234.50', a share as a decimal
  * ('0.125' is 12.5%), a date as '2026-09-30', a coded value as its code ('sector.software'), and
@@ -24,6 +35,8 @@ export type BookFieldType =
   | 'percent'
   /** 1.8x, kept as '1.8'. */
   | 'multiple'
+  /** A number that is no money and no share of anything: shares, or what `counts` says. */
+  | 'quantity'
   | 'count'
   | 'year'
   | 'date'
@@ -31,6 +44,8 @@ export type BookFieldType =
   | 'quarter_end'
   /** A three-letter currency code. */
   | 'currency'
+  /** A country's two-letter code. */
+  | 'country'
   | 'flag'
   /** One value of a list in core.taxonomy_term. */
   | 'term'
@@ -47,8 +62,27 @@ export interface BookField {
   domain?: string;
   /** The record a 'name' field names. */
   party?: BookParty;
+  /** What a 'quantity' counts when it is not shares: what one share costs, or shares for one share ("2:1"). */
+  counts?: 'price' | 'ratio';
+  /** The workbook given out on 2026-12-22 has no column for it: in a workbook it stands behind the ones that has. */
+  added?: true;
+  /** The types of its record it says something of (BookKindSpec.typeField); left out, it does of all of them. */
+  forTypes?: readonly string[];
   /** One line under the field in a form, when the label is not enough. */
   help?: string;
+  /** One line beside the column that holds it, where a file has more than one way to say it. */
+  inFile?: string;
+  /** What it is, in one line: the field guide of the entry workbook, and the foot of a form. */
+  means?: string;
+  /** How that is written in a workbook. Every name in an example is made up. */
+  example?: string;
+}
+
+/** Some of the fields of a kind that has many, under one heading. */
+export interface BookFormPart {
+  label: string;
+  /** By key; a form asks for them in the order of the kind's own list. */
+  fields: readonly string[];
 }
 
 export interface BookKindSpec {
@@ -63,7 +97,11 @@ export interface BookKindSpec {
   figures: boolean;
   /** At least one field of each group must be given, beyond the required ones. */
   oneOf?: readonly (readonly string[])[];
+  /** The 'term' field that gives the type of a record, where the other fields differ by it. */
+  typeField?: string;
   fields: readonly BookField[];
+  /** Every field in one part, when there are too many to be read as one list. */
+  parts?: readonly BookFormPart[];
 }
 
 const vehicle: BookField = {
@@ -97,11 +135,38 @@ const investmentNumber: BookField = {
 };
 const currency: BookField = { key: 'currency', label: 'Currency', type: 'currency' };
 const note: BookField = { key: 'note', label: 'Note', type: 'text' };
+const investmentPeriodEnd: BookField = {
+  key: 'investmentPeriodEnd',
+  label: 'Investment period end',
+  type: 'date',
+  help: 'The last day it can make new investments.',
+};
+const termEnd: BookField = {
+  key: 'termEnd',
+  label: 'Term end',
+  type: 'date',
+  help: 'The day it ends, without extensions.',
+};
+
+const securityClass: BookField = {
+  key: 'securityClass',
+  label: 'Class',
+  type: 'text',
+  help: 'As its documents call it, such as Series B Preferred.',
+};
+
+const PREFERRED: readonly string[] = [SECURITY_TYPE.preferred];
+/** The classes that become, or buy, shares of another one. */
+const INTO_A_CLASS: readonly string[] = [...CONVERTING_TYPES, ...TYPES_OVER_A_CLASS];
 
 const need = (field: BookField): BookField => ({ ...field, required: true });
 const as = (field: BookField, change: Partial<BookField>): BookField => ({ ...field, ...change });
+const part = (label: string, fields: string): BookFormPart => ({
+  label,
+  fields: fields.split('|'),
+});
 
-export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
+const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
   holding: {
     kind: 'holding',
     label: 'Holding',
@@ -194,13 +259,15 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         label: 'Type',
         type: 'term',
         domain: 'flow_type',
-        help: 'Needed when one column holds every amount.',
+        help: 'Contribution is money we paid, distribution money we received.',
+        inFile: 'Needed when one column holds every amount.',
       },
       {
         key: 'amount',
         label: 'Amount',
         type: 'signed',
-        help: 'With a type, the sign is not needed. Without one, money out is negative.',
+        help: 'No sign is needed: the type says which way it went.',
+        inFile: 'With a type, the sign is not needed. Without one, money out is negative.',
       },
       { key: 'contribution', label: 'Contribution', type: 'signed' },
       { key: 'distribution', label: 'Distribution', type: 'signed' },
@@ -332,6 +399,8 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'vintage', label: 'Vintage', type: 'year' },
       currency,
       { key: 'finalCloseDate', label: 'Final close', type: 'date' },
+      investmentPeriodEnd,
+      termEnd,
     ],
   },
   sponsor: {
@@ -362,6 +431,26 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'sizeHardCap', label: 'Hard cap', type: 'amount' },
       { key: 'sizeFinal', label: 'Final size', type: 'amount' },
       currency,
+      {
+        key: 'managementFee',
+        label: 'Management fee',
+        type: 'percent',
+        help: "Each year, as the fund's documents state it.",
+      },
+      {
+        key: 'carriedInterest',
+        label: 'Carried interest',
+        type: 'percent',
+        help: "The manager's share of the profit.",
+      },
+      {
+        key: 'preferredReturn',
+        label: 'Preferred return',
+        type: 'percent',
+        help: 'What investors earn each year before the manager shares in the profit.',
+      },
+      investmentPeriodEnd,
+      termEnd,
     ],
   },
   company: {
@@ -376,6 +465,13 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'geography', label: 'Geography', type: 'term', domain: 'geography' },
       { key: 'description', label: 'Description', type: 'text' },
       { key: 'alsoKnownAs', label: 'Also known as', type: 'text', help: 'Another name files use.' },
+      {
+        key: 'headOfficeCity',
+        label: 'Head office city',
+        type: 'text',
+        help: 'Its city on the map. Where a country has two of the name, add the region: Columbus, Ohio.',
+      },
+      { key: 'headOfficeCountry', label: 'Head office country', type: 'country' },
     ],
   },
   client: {
@@ -438,6 +534,19 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'targetCommitment', label: 'Target commitment', type: 'amount' },
       currency,
       { key: 'source', label: 'Source', type: 'text' },
+      {
+        key: 'stage',
+        label: 'Stage',
+        type: 'term',
+        domain: 'deal_stage',
+        help: 'Where the deal stands when it is brought in. From there it moves in the pipeline.',
+      },
+      {
+        key: 'note',
+        label: 'Note',
+        type: 'text',
+        help: 'Kept with that stage. For a deal that was passed, say why.',
+      },
     ],
   },
   fund_holding: {
@@ -445,16 +554,431 @@ export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
     label: 'Fund holding',
     plural: 'Fund holdings',
     says: "A company a sponsor's fund holds.",
-    figures: false,
+    figures: true,
     fields: [
       need(fund),
       need(company),
       sponsor,
       { key: 'sector', label: 'Sector', type: 'term', domain: 'sector' },
       { key: 'geography', label: 'Geography', type: 'term', domain: 'geography' },
+      {
+        key: 'asOf',
+        label: 'As of',
+        type: 'date',
+        help: 'The date of the three figures below. Needed with any of them.',
+      },
+      {
+        key: 'cost',
+        label: "Fund's cost",
+        type: 'amount',
+        help: 'What the whole fund invested in the company, not our part of it.',
+      },
+      {
+        key: 'value',
+        label: "Fund's value",
+        type: 'signed',
+        help: "What the whole fund's stake is worth at that date.",
+      },
+      {
+        key: 'ownership',
+        label: "Fund's ownership",
+        type: 'percent',
+        help: "The fund's share of the company.",
+      },
+      currency,
     ],
   },
+  // The case and its years are written as one draft, which a second person confirms (docs/18 section 13).
+  base_case: {
+    kind: 'base_case',
+    label: 'Base case',
+    plural: 'Base cases',
+    says: 'What the sponsor planned for one investment when we made it, up to the planned exit.',
+    figures: true,
+    fields: [
+      investmentNumber,
+      need(company),
+      vehicle,
+      need({ key: 'caseDate', label: 'Case date', type: 'date', help: 'The date it was made.' }),
+      need({
+        key: 'plannedExit',
+        label: 'Planned exit',
+        type: 'date',
+        help: 'The exit date in the case.',
+      }),
+      need({
+        key: 'exitMultiple',
+        label: 'Exit multiple',
+        type: 'multiple',
+        help: 'Enterprise value over EBITDA at the planned exit.',
+      }),
+      need({
+        key: 'moic',
+        label: 'Gross multiple',
+        type: 'multiple',
+        help: 'The multiple of our money in the case, before fees.',
+      }),
+      need({
+        key: 'irr',
+        label: 'Gross IRR',
+        type: 'percent',
+        help: 'The IRR in the case, before fees.',
+      }),
+      currency,
+      as(note, { help: 'Where the case is kept, or why it takes the place of one on record.' }),
+    ],
+  },
+  base_case_year: {
+    kind: 'base_case_year',
+    label: 'Base case year',
+    plural: 'Base case years',
+    says: 'One date of a base case: what the company was planned to earn and owe by then.',
+    figures: true,
+    fields: [
+      investmentNumber,
+      need(company),
+      vehicle,
+      need({
+        key: 'caseDate',
+        label: 'Case date',
+        type: 'date',
+        help: 'The date of the case it belongs to.',
+      }),
+      need({
+        key: 'periodEnd',
+        label: 'Period end',
+        type: 'date',
+        help: 'The date the plan is for, normally a year end.',
+      }),
+      { key: 'revenueLtm', label: 'Revenue, last twelve months', type: 'amount' },
+      { key: 'ebitdaLtm', label: 'EBITDA, last twelve months', type: 'signed' },
+      { key: 'netDebt', label: 'Net debt', type: 'signed' },
+      currency,
+    ],
+    oneOf: [['revenueLtm', 'ebitdaLtm', 'netDebt']],
+  },
+  commitment_plan: {
+    kind: 'commitment_plan',
+    label: 'Commitment plan',
+    plural: 'Commitment plan',
+    says: 'How much a vehicle plans to commit to funds of one vintage year.',
+    figures: true,
+    fields: [
+      need(vehicle),
+      need({ key: 'year', label: 'Year', type: 'year', help: 'The vintage year.' }),
+      need({
+        key: 'planned',
+        label: 'Planned commitments',
+        type: 'amount',
+        help: 'The plan for that year. 0 when nothing is planned.',
+      }),
+      currency,
+    ],
+  },
+  security: {
+    kind: 'security',
+    label: 'Security',
+    plural: 'Securities',
+    says: 'One class of shares or notes of a company, what we hold of it and what it entitles to.',
+    figures: true,
+    typeField: 'securityType',
+    fields: [
+      investmentNumber,
+      company,
+      vehicle,
+      need(securityClass),
+      need({ key: 'securityType', label: 'Type', type: 'term', domain: 'security_type' }),
+      {
+        key: 'termsFrom',
+        label: 'Terms from',
+        type: 'date',
+        help: 'The date these terms took effect. The investment date is used when you leave it out.',
+      },
+      {
+        key: 'sharesHeld',
+        label: 'Shares held',
+        type: 'quantity',
+        help: 'Ours, on that date. For a note, its face amount.',
+      },
+      { key: 'cost', label: 'Cost', type: 'amount', help: 'What we paid for them in total.' },
+      {
+        key: 'costPerShare',
+        label: 'Cost per share',
+        type: 'quantity',
+        counts: 'price',
+        help: 'Worked out when you give the shares and the cost.',
+      },
+      {
+        key: 'issuePrice',
+        label: 'Issue price',
+        type: 'quantity',
+        counts: 'price',
+        help: 'What the company sold each share for. For a note, its face amount: 1 when the shares held are the amount itself.',
+        forTypes: ISSUED_TYPES,
+      },
+      {
+        key: 'seniorityRank',
+        label: 'Rank in a sale',
+        type: 'count',
+        help: '1 is paid first. Classes paid side by side share a number.',
+        forTypes: CLAIM_TYPES,
+      },
+      {
+        key: 'preferenceMultiple',
+        label: 'Liquidation preference',
+        type: 'multiple',
+        help: 'How many times its base the class gets back first: 1 for 1x.',
+        forTypes: CLAIM_TYPES,
+      },
+      {
+        key: 'preferenceBase',
+        label: 'Preference on',
+        type: 'term',
+        domain: 'preference_base',
+        forTypes: CLAIM_TYPES,
+      },
+      {
+        key: 'statedAmount',
+        label: 'Stated amount',
+        type: 'quantity',
+        counts: 'price',
+        help: 'For each share, when the preference is on an amount the documents state.',
+        added: true,
+        forTypes: PREFERRED,
+      },
+      {
+        key: 'accruedInPreference',
+        label: 'Unpaid dividends in the preference',
+        type: 'flag',
+        help: 'Whether dividends that have built up are paid with the preference.',
+        added: true,
+        forTypes: CLAIM_TYPES,
+      },
+      {
+        key: 'participation',
+        label: 'Participation',
+        type: 'term',
+        domain: 'participation',
+        forTypes: PREFERRED,
+      },
+      {
+        key: 'participationCap',
+        label: 'Participation cap',
+        type: 'multiple',
+        help: 'The cap, as a multiple of the issue price.',
+        forTypes: PREFERRED,
+      },
+      {
+        key: 'capCounts',
+        label: 'What the cap counts',
+        type: 'term',
+        domain: 'cap_basis',
+        added: true,
+        forTypes: PREFERRED,
+      },
+      {
+        key: 'dividendRate',
+        label: 'Dividend or interest rate',
+        type: 'percent',
+        help: 'A year. 0 when there is none.',
+        forTypes: CLAIM_TYPES,
+      },
+      {
+        key: 'cumulative',
+        label: 'Cumulative',
+        type: 'flag',
+        help: 'Whether a dividend that is not paid stays owed.',
+        forTypes: CLAIM_TYPES,
+      },
+      {
+        key: 'dividendForm',
+        label: 'Dividend form',
+        type: 'term',
+        domain: 'dividend_form',
+        forTypes: CLAIM_TYPES,
+      },
+      {
+        key: 'formUnlessChosen',
+        label: 'Form when nobody chooses',
+        type: 'term',
+        domain: 'dividend_form',
+        help: 'For a dividend that is paid in cash or in kind, as chosen each time.',
+        added: true,
+        forTypes: CLAIM_TYPES,
+      },
+      {
+        key: 'compounding',
+        label: 'Compounding',
+        type: 'term',
+        domain: 'compounding',
+        forTypes: CLAIM_TYPES,
+      },
+      {
+        key: 'dayCount',
+        label: 'Day count',
+        type: 'term',
+        domain: 'day_count',
+        added: true,
+        forTypes: CLAIM_TYPES,
+      },
+      { key: 'accruesFrom', label: 'Accrues from', type: 'date', forTypes: CLAIM_TYPES },
+      {
+        key: 'firstCompounding',
+        label: 'First compounding date',
+        type: 'date',
+        help: 'The first day on which what has built up is added.',
+        added: true,
+        forTypes: CLAIM_TYPES,
+      },
+      { key: 'convertible', label: 'Convertible', type: 'flag', forTypes: INTO_A_CLASS },
+      {
+        key: 'conversionPrice',
+        label: 'Conversion price',
+        type: 'quantity',
+        counts: 'price',
+        help: 'Give this or the ratio, not both.',
+        forTypes: CONVERTING_TYPES,
+      },
+      {
+        key: 'conversionRatio',
+        label: 'Conversion ratio',
+        type: 'quantity',
+        counts: 'ratio',
+        help: 'Common shares for one share: 2 for 2:1.',
+        forTypes: CONVERTING_TYPES,
+      },
+      {
+        key: 'convertsInto',
+        label: 'Converts into',
+        type: 'text',
+        help: 'The class it becomes, or that a warrant or an option buys. Needed when there are several common classes.',
+        added: true,
+        forTypes: INTO_A_CLASS,
+      },
+      {
+        key: 'accruedOnConversion',
+        label: 'Accrued on conversion',
+        type: 'term',
+        domain: 'accrued_on_conversion',
+        forTypes: CONVERTING_TYPES,
+      },
+      {
+        key: 'antiDilution',
+        label: 'Anti-dilution',
+        type: 'term',
+        domain: 'anti_dilution',
+        forTypes: INTO_A_CLASS,
+      },
+      {
+        key: 'exercisePrice',
+        label: 'Exercise price',
+        type: 'quantity',
+        counts: 'price',
+        help: 'For an option or a warrant.',
+        forTypes: TYPES_OVER_A_CLASS,
+      },
+      {
+        key: 'expiryDate',
+        label: 'Expiry',
+        type: 'date',
+        help: 'For an option or a warrant.',
+        forTypes: TYPES_OVER_A_CLASS,
+      },
+      {
+        key: 'maturityDate',
+        label: 'Maturity',
+        type: 'date',
+        help: 'For a note.',
+        forTypes: NOTE_TYPES,
+      },
+      {
+        key: 'votesPerShare',
+        label: 'Votes per share',
+        type: 'quantity',
+        help: '0 when it does not vote.',
+        forTypes: VOTING_TYPES,
+      },
+      {
+        key: 'sharesOutstanding',
+        label: 'Shares outstanding',
+        type: 'quantity',
+        help: 'All shares of the class, not only ours.',
+      },
+      currency,
+      as(note, { help: 'Where the terms stand: the document, the section and the page.' }),
+    ],
+    oneOf: [['investmentNumber', 'company']],
+    parts: [
+      part(
+        'The class',
+        'investmentNumber|company|vehicle|securityClass|securityType|termsFrom|issuePrice|sharesOutstanding|votesPerShare|currency',
+      ),
+      part('What we hold', 'sharesHeld|cost|costPerShare'),
+      part(
+        'In a sale',
+        'seniorityRank|preferenceMultiple|preferenceBase|statedAmount|accruedInPreference|participation|participationCap|capCounts',
+      ),
+      part(
+        'Dividend or interest',
+        'dividendRate|cumulative|dividendForm|formUnlessChosen|compounding|dayCount|accruesFrom|firstCompounding|maturityDate',
+      ),
+      part(
+        'Conversion or exercise',
+        'convertible|conversionPrice|conversionRatio|convertsInto|accruedOnConversion|antiDilution|exercisePrice|expiryDate',
+      ),
+      part('Where it stands', 'note'),
+    ],
+  },
+  security_right: {
+    kind: 'security_right',
+    label: 'Security right',
+    plural: 'Security rights',
+    says: 'One right that comes with a class of shares, in the words of the document.',
+    figures: false,
+    fields: [
+      investmentNumber,
+      company,
+      vehicle,
+      need(as(securityClass, { help: 'The class it belongs to, as it is on record.' })),
+      need({ key: 'rightType', label: 'Right', type: 'term', domain: 'right_type' }),
+      need({
+        key: 'summary',
+        label: 'Summary',
+        type: 'text',
+        help: 'What the holders may do, and when.',
+      }),
+      {
+        key: 'affectsWaterfall',
+        label: 'Changes who is paid what',
+        type: 'flag',
+        help: 'Yes when it changes what a class receives in a sale.',
+      },
+      as(note, { help: 'Where it stands: the document and the page.' }),
+    ],
+    oneOf: [['investmentNumber', 'company']],
+  },
 };
+
+/** What a field is. One that was a column of the workbook before it was a field says what that said. */
+function wordsOf({ kind, plural }: BookKindSpec, { key, label }: BookField): Partial<BookField> {
+  const [means, example] = FIELD_TEXTS[kind]?.[key] ?? [];
+  if (means !== undefined) return example === undefined ? { means } : { means, example };
+  const columns = LATER_COLUMNS[kind] ?? LATER_SHEETS.find(({ name }) => name === plural)?.columns;
+  const column = columns?.find((one) => one.label === label);
+  if (column === undefined) return {};
+  const { means: said, example: shown } = column;
+  return shown === undefined ? { means: said } : { means: said, example: shown };
+}
+
+const withWords = (spec: BookKindSpec): BookKindSpec => ({
+  ...spec,
+  fields: spec.fields.map((field) => ({ ...field, ...wordsOf(spec, field) })),
+});
+
+export const BOOK_KIND_SPECS: Readonly<Record<BookKind, BookKindSpec>> = Object.fromEntries(
+  Object.entries(SPECS).map(([kind, spec]) => [kind, withWords(spec)]),
+  // The entries are those of a record of every kind, which the types of fromEntries lose.
+) as Record<BookKind, BookKindSpec>;
 
 /** The kinds in the order a new book is filled: what others name comes first. */
 export const BOOK_KIND_ORDER: readonly BookKind[] = [
@@ -474,6 +998,11 @@ export const BOOK_KIND_ORDER: readonly BookKind[] = [
   'notice',
   'contact',
   'deal',
+  'base_case',
+  'base_case_year',
+  'commitment_plan',
+  'security',
+  'security_right',
 ];
 
 export const bookFieldsOf = (kind: BookKind): readonly BookField[] => BOOK_KIND_SPECS[kind].fields;

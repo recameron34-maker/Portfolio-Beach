@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NameBook, areNear } from './names.js';
+import { NameBook, areNear, inLaw } from './names.js';
 
 describe('names that a person must be asked about', () => {
   it.each([
@@ -59,6 +59,43 @@ describe('names that a person must be asked about', () => {
   });
 });
 
+describe('the legal form at the end of a name', () => {
+  it.each([
+    ['Trial Cedar Holdings, Inc.', 'trialcedarholdings', 'inc'],
+    ['Trial Cedar Holdings Incorporated', 'trialcedarholdings', 'inc'],
+    ['Example Growth Partners III, L.P.', 'examplegrowthpartnersiii', 'lp'],
+    ['Example Growth Partners III LP', 'examplegrowthpartnersiii', 'lp'],
+    ['Example Growth Partners III Limited Partnership', 'examplegrowthpartnersiii', 'lp'],
+    ['Example Growth Partners V L.P.', 'examplegrowthpartnersv', 'lp'],
+    ['Sample Beach Co-Invest I, L.L.C.', 'samplebeachcoinvesti', 'llc'],
+    ['Trial Harbor Foods S.p.A.', 'trialharborfoods', 'spa'],
+    ['Trial Harbor Foods SpA', 'trialharborfoods', 'spa'],
+    ['Trial Harbor Foods S.\u00e0 r.l.', 'trialharborfoods', 'sarl'],
+    ['Trial Harbor Foods AG', 'trialharborfoods', 'ag'],
+  ])('of %s', (name, base, form) => {
+    expect(inLaw(name)).toEqual({ base, form });
+  });
+
+  it.each([
+    // Words of a name, however common: two companies may differ by them alone.
+    'Trial Cedar Holdings',
+    'Trial Cedar Group',
+    'Trial Cedar Company',
+    'Example Growth Fund',
+    // A business of its own, not a company in Italy.
+    'Trial Harbor Spa',
+    'TRIAL HARBOR SPA',
+    // The letters of a series.
+    'Trial Vehicle A',
+    'Trial Vehicle A B',
+    // A form and nothing else is a name.
+    'Limited',
+    'L.P.',
+  ])('is not read from %s', (name) => {
+    expect(inLaw(name).form).toBeNull();
+  });
+});
+
 describe('the names of one kind of record', () => {
   const cedar = { id: 'cedar' };
   const cider = { id: 'cider' };
@@ -91,6 +128,44 @@ describe('the names of one kind of record', () => {
     expect(nameBook().near('Sample Maple')).toEqual([
       { record: cedar, guard: 'Two companies, both ours' },
     ]);
+  });
+
+  it('knows a record by its name with another legal form, or with none', () => {
+    const names = nameBook();
+    const all = (): boolean => true;
+    expect(names.inOtherForm('Trial Cedar, Inc.', all)).toBe(cedar);
+    expect(names.inOtherForm('Cedar Topco L.L.C.', all)).toBe(cedar);
+    expect(names.inOtherForm('Trial Cedar Holdings, Inc.', all)).toBeNull();
+    expect(names.inOtherForm('Sample Maple', all)).toBeNull();
+    // Nothing is said of a record the reader may not see.
+    expect(names.inOtherForm('Trial Cedar, Inc.', () => false)).toBeNull();
+    // A name its record has with a form is known without one, and never by another form.
+    names.add(cider, 'Sample Cider, Inc.');
+    expect(names.inOtherForm('Sample Cider', all)).toBe(cider);
+    expect(names.inOtherForm('Sample Cider Incorporated', all)).toBe(cider);
+    expect(names.inOtherForm('Sample Cider, LLC', all)).toBeNull();
+  });
+
+  it('settles nothing when two could be meant: two records, or two forms of the name in one file', () => {
+    const all = (): boolean => true;
+    const names = nameBook();
+    names.add(cider, 'Trial Cedar, LLC');
+    expect(names.inOtherForm('Trial Cedar, Inc.', all)).toBeNull();
+    expect(names.near('Trial Cedar, Inc.').map((n) => n.record)).toEqual([cedar, cider]);
+    const file = nameBook();
+    file.seen('Trial Cedar, Inc.');
+    expect(file.inOtherForm('Trial Cedar, Inc.', all)).toBe(cedar);
+    file.seen('Trial Cedar, LLC');
+    expect(file.inOtherForm('Trial Cedar, Inc.', all)).toBeNull();
+    expect(file.inOtherForm('Trial Cedar, LLC', all)).toBeNull();
+  });
+
+  it('settles nothing for a pair that is never the same, whatever the form', () => {
+    const names = new NameBook<{ id: string }>([
+      { nameA: 'Trial Cedar', nameB: 'Trial Cedar, Inc.', reason: 'The parent and its company' },
+    ]);
+    names.add(cedar, 'Trial Cedar');
+    expect(names.inOtherForm('Trial Cedar, Inc.', () => true)).toBeNull();
   });
 
   it('keeps a stand-in record out of every question', () => {

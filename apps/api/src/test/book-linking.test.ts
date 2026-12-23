@@ -308,6 +308,89 @@ describe('a name that is close to one on record', () => {
   });
 });
 
+describe('a name that differs only by its legal form', () => {
+  const cedar = 'Trial Cedar Holdings';
+  const held = (company: string, vehicle = CO_INVEST): GivenRow =>
+    holding({ company, vehicle, asOf: '2025-03-31', cost: '10000000.00' });
+
+  it('is the record that goes by the rest of it, and the row says so', async () => {
+    const reading = await ops.read([
+      held(`${cedar}, Inc.`, `${CO_INVEST}, L.P.`),
+      row('commitment', {
+        vehicle: PROGRAM,
+        fund: `${FUND_FOUR}, L.P.`,
+        committed: '20000000.00',
+      }),
+    ]);
+    expect(problemsOf(reading.rows)).toEqual([]);
+    expect(effectsOf(reading.rows)).toEqual(['unchanged', 'unchanged']);
+    expect(reading.opens).toEqual([]);
+    const [company, fund] = reading.rows;
+    expect(
+      company?.findings.filter((f) => f.code === 'legal_form').map((f) => [f.field, f.message]),
+    ).toEqual([
+      [
+        'vehicle',
+        `"${CO_INVEST}, L.P." is read as ${CO_INVEST}: only the legal form at the end is different.`,
+      ],
+      [
+        'company',
+        `"${cedar}, Inc." is read as ${cedar}: only the legal form at the end is different.`,
+      ],
+    ]);
+    expect(company === undefined ? undefined : linkOf(company, 'company')).toMatchObject({
+      name: `${cedar}, Inc.`,
+      state: 'found',
+      recordName: cedar,
+    });
+    expect(said(fund, 'legal_form')).toContain(`is read as ${FUND_FOUR}`);
+  });
+
+  it('says what a holding is of: a fund with its form is the fund on record', async () => {
+    const read = await first(
+      holding({
+        company: `${FUND_FOUR}, L.P.`,
+        vehicle: PROGRAM,
+        asOf: '2025-03-31',
+        value: '8600000.00',
+      }),
+    );
+    expect(problemsOf([read])).toEqual([]);
+    expect(said(read, 'read_as_commitment')).toBeDefined();
+  });
+
+  it('is one record in a file that opens it, whichever sheet has the form', async () => {
+    const reading = await ops.read([
+      row('company', { company: 'Trial Willow Works, Inc.', sector: 'sector.software' }),
+      { ...held('Trial Willow Works'), sheet: 'Holdings' },
+    ]);
+    expect(problemsOf(reading.rows)).toEqual([]);
+    expect(reading.opens.filter((o) => o.party === 'company')).toEqual([
+      { party: 'company', name: 'Trial Willow Works, Inc.' },
+    ]);
+    expect(said(reading.rows[1], 'near_in_file')).toBeUndefined();
+    expect(said(reading.rows[1], 'legal_form')).toBe(
+      '"Trial Willow Works" is read as Trial Willow Works, Inc.: only the legal form at the end is different.',
+    );
+  });
+
+  it('is asked about when the file has the name with two forms', async () => {
+    const reading = await ops.read([held(`${cedar}, Inc.`), held(`${cedar}, LLC`)]);
+    expect(reading.rows.map((r) => said(r, 'near_name'))).toEqual([
+      `"${cedar}, Inc." is close to ${cedar}. Say whether it is the same company or a new one.`,
+      `"${cedar}, LLC" is close to ${cedar}. Say whether it is the same company or a new one.`,
+    ]);
+  });
+
+  it('is a record of its own when the person says so', async () => {
+    const reading = await ops.read([held(`${cedar}, Inc.`)], {
+      names: [{ party: 'company', name: `${cedar}, Inc.`, recordId: null }],
+    });
+    expect(problemsOf(reading.rows)).toEqual([]);
+    expect(reading.opens).toContainEqual({ party: 'company', name: `${cedar}, Inc.` });
+  });
+});
+
 describe('a fund among the holdings', () => {
   it('keeps what a commitment has, and says what it does not keep', async () => {
     const read = await first(

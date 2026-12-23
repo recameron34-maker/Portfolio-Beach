@@ -16,6 +16,9 @@ const PARTS = [
   'pages/analytics/value-creation-tabs',
   'pages/analytics/map/MapTab',
   'pages/book/workbook',
+  'pages/book/entry-workbook',
+  'pages/book/entry-words',
+  'pages/book/totals-workbook',
 ] as const;
 
 const src = [resolve('apps/web/src'), resolve('src')].find((dir) => existsSync(dir)) ?? '';

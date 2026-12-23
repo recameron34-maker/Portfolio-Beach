@@ -2043,6 +2043,22 @@ def allocate_waterfall(inp: Row) -> Row:
     }
 
 
+def claim_total(raw: Row) -> Fraction | None:
+    """A claim's total: what one class of a prepared stack is owed in all before the residual is
+    shared, its units times its claim a unit; nothing for a class that is no claim, whatever
+    claim it states, as the allocation reads it."""
+    role = _code(raw["role"], (CLAIM, RESIDUAL, THRESHOLD), "the roles of a waterfall")
+    units = _amount(raw["units"], "units outstanding")
+    if role is None or units is None:
+        raise SecuritiesError("a class of a waterfall states its role and its units")
+    if role != CLAIM:
+        return None
+    claim = _amount(raw["claim"], "a claim")
+    if claim is None:
+        raise SecuritiesError("a claim states its amount")
+    return units * claim
+
+
 @dataclass
 class _Gaps:
     """What keeps a stack from a waterfall: the terms records lack and the classes no rule
@@ -2933,10 +2949,13 @@ def cost_case(case: Row) -> Row:
 
 
 def waterfall_case(case: Row) -> Any:
-    """A case of rule 15.7: a prepared stack at a company value (rule "allocation"), or a
-    company's records on a date at each of the values the case states."""
+    """A case of rule 15.7: a prepared stack at a company value (rule "allocation"), one class
+    of a prepared stack and its claim's total (rule "claim_total"), or a company's records on a
+    date at each of the values the case states."""
     if case["rule"] == "allocation":
         return as_it_travels(allocate_waterfall(case))
+    if case["rule"] == "claim_total":
+        return {"claimTotal": as_it_travels(claim_total(case))}
     if case["rule"] != "waterfall":
         raise ValueError(f"a case of rule 15.7 names an unknown rule: {case['rule']}")
     stack = _stack(case, WATERFALL_KEYS)

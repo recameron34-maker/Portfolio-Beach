@@ -174,18 +174,32 @@ export const investmentListQuery = pageQuery.extend({
   asOf: isoDate.optional(),
 });
 
+/** Why a head office stands nowhere on the map (decision 0041, D22). */
+export const HQ_UNPLACED = ['no_city', 'no_country', 'city_not_listed', 'several_cities'] as const;
+
 /**
- * A portfolio company's head office (migration 0018): the city and country as recorded, and the
- * coordinates the co-investment map draws it at. Coordinates are plain degrees, north and east
- * positive; they are positions, not money, so they travel as numbers.
+ * A portfolio company's head office: its city and country as given, one of them or both, and where
+ * the co-investment map draws it. Coordinates are plain degrees, north and east positive; they are
+ * positions, not money, so they travel as numbers. They are never guessed: without them `unplaced`
+ * says why the company stands under "Not on the map".
  */
-export const companyHq = z.object({
-  city: z.string().min(1),
-  /** ISO 3166-1 alpha-2, in capitals. */
-  country: z.string().regex(/^[A-Z]{2}$/),
-  latitude: z.number().min(-90).max(90),
-  longitude: z.number().min(-180).max(180),
-});
+export const companyHq = z
+  .object({
+    city: z.string().min(1).nullable(),
+    /** ISO 3166-1 alpha-2, in capitals. */
+    country: z
+      .string()
+      .regex(/^[A-Z]{2}$/)
+      .nullable(),
+    latitude: z.number().min(-90).max(90).nullable(),
+    longitude: z.number().min(-180).max(180).nullable(),
+    unplaced: z.enum(HQ_UNPLACED).nullable().default(null),
+  })
+  .refine((hq) => hq.city !== null || hq.country !== null, 'a city, a country or both')
+  .refine(
+    (hq) => new Set([hq.latitude === null, hq.longitude === null, hq.unplaced !== null]).size === 1,
+    'on the map, or the reason why it is not',
+  );
 export type CompanyHq = z.infer<typeof companyHq>;
 
 /**
@@ -245,7 +259,7 @@ export const investmentSummary = z.object({
   dealType: z.string(),
   sector: z.string().nullable(),
   geography: z.string().nullable(),
-  /** The company's head office; null when none is recorded (it is never placed by a guess). */
+  /** The company's head office; null when neither its city nor its country is recorded. */
   hq: companyHq.nullable(),
   /** The year of entryDate. */
   vintage: z.number().int(),
@@ -405,6 +419,30 @@ export const statementBeside = z
   .strict();
 export type StatementBeside = z.infer<typeof statementBeside>;
 
+/**
+ * What a position holds of one class of its company, for a line beside its other facts (decision
+ * 0041, D21): a count, with the terms that say how it is told. A note of a dollar each is told by
+ * its amount, and a page puts the classes in the order a sale pays them.
+ */
+export const classHeld = z
+  .object({
+    classId: uuid,
+    shortName: z.string(),
+    securityType: z.string(),
+    /** Null while none of its terms has begun. */
+    terms: z
+      .object({
+        originalIssuePrice: decimalString.nullable(),
+        seniorityRank: z.number().int().nullable(),
+      })
+      .strict()
+      .nullable(),
+    /** Ours of it, 0 for none; null while our share of the vehicle that holds it is not on record. */
+    held: decimalString.nullable(),
+  })
+  .strict();
+export type ClassHeld = z.infer<typeof classHeld>;
+
 export const investmentDetail = investmentSummary.extend({
   companyId: uuid,
   sponsorFundId: uuid.nullable(),
@@ -474,6 +512,13 @@ export const investmentDetail = investmentSummary.extend({
    * field existed still read.
    */
   statements: z.array(statementBeside).default([]),
+  /**
+   * The classes of shares and notes of the company with what we hold of each on the as-of date.
+   * Null for a position that holds none of its own (a fund, a loan) and for a role that does not
+   * read them, so none on record is told from none shown. It defaults to null on parse so answers
+   * recorded before the field existed still read.
+   */
+  heldAs: z.array(classHeld).nullable().default(null),
 });
 export type InvestmentDetail = z.infer<typeof investmentDetail>;
 
@@ -726,6 +771,29 @@ export type AnalyticsSummary = z.infer<typeof analyticsSummary>;
 export const commitmentMarkReason = z.enum(['no_position', 'client_directed', 'no_locked_mark']);
 export type CommitmentMarkReason = z.infer<typeof commitmentMarkReason>;
 
+/**
+ * What a sponsor's fund charges and how long it runs, as its documents state it: shares as
+ * decimals (0.02 is 2%). Null is not on record, never free of charge.
+ */
+export const fundTerms = z.object({
+  managementFee: decimalString.nullable(),
+  carriedInterest: decimalString.nullable(),
+  preferredReturn: decimalString.nullable(),
+  /** The last day it can make new investments. */
+  investmentPeriodEnd: isoDate.nullable(),
+  /** The day it ends, without extensions. */
+  termEnd: isoDate.nullable(),
+});
+export type FundTerms = z.infer<typeof fundTerms>;
+/** A fund nobody has given the terms of. */
+export const NO_FUND_TERMS: FundTerms = {
+  managementFee: null,
+  carriedInterest: null,
+  preferredReturn: null,
+  investmentPeriodEnd: null,
+  termEnd: null,
+};
+
 export const fundCommitmentRow = z.object({
   id: uuid,
   vehicleId: uuid,
@@ -737,6 +805,8 @@ export const fundCommitmentRow = z.object({
   sponsorFundName: z.string(),
   vintage: z.number().int().nullable(),
   strategy: z.string().nullable(),
+  /** The fund's own terms; none on parse for an answer recorded before the field existed. */
+  terms: fundTerms.default(NO_FUND_TERMS),
   /** Set only for client-directed (separate account) commitments the caller is entitled to see. */
   clientName: z.string().nullable(),
   amount: decimalString,
@@ -810,6 +880,9 @@ export const vehicleDetail = vehicleSummary.extend({
   currency: z.string(),
   closingCount: z.number().int(),
   finalCloseDate: isoDate.nullable(),
+  /** The last day it can make new investments, and the day it ends without extensions. */
+  investmentPeriodEnd: isoDate.nullable().default(null),
+  termEnd: isoDate.nullable().default(null),
   metrics: pooledMetrics,
   positions: z.array(investmentSummary),
   fundCommitments: z.array(fundCommitmentRow),
@@ -874,6 +947,53 @@ export type ClientList = z.infer<typeof clientList>;
 
 /* ---- Sponsors (M6 relationship intelligence, firm-side data only in the prototype) ---- */
 
+/**
+ * A company a sponsor's fund holds, with what the whole fund has in it at the latest date given.
+ * None of it is ours: our part of it is not worked out here.
+ */
+export const fundCompany = z.object({
+  id: uuid,
+  companyName: z.string(),
+  sector: z.string().nullable(),
+  /** The date of the figures; null while no figure of it is on record. */
+  asOf: isoDate.nullable(),
+  currency: z.string().nullable(),
+  cost: decimalString.nullable(),
+  value: decimalString.nullable(),
+  /** Value over cost, without what it has paid back; null with either missing, or with no cost. */
+  multiple: decimalString.nullable(),
+  /** The fund's share of the company. */
+  ownership: decimalString.nullable(),
+});
+export type FundCompany = z.infer<typeof fundCompany>;
+
+/** What a sponsor's fund holds, as its reports state it. */
+export const fundHoldings = z.object({
+  /** The latest date with figures, on or before the date of the page; null with none. */
+  asOf: isoDate.nullable(),
+  /** The latest date with figures after the date of the page, which are not shown; null with none. */
+  laterAsOf: isoDate.nullable(),
+  /** The largest value first; a company without a figure last. */
+  companies: z.array(fundCompany),
+  /** The companies with a cost and a value at `asOf`, added up; null when none has both. */
+  total: z
+    .object({
+      companies: z.number().int(),
+      cost: decimalString,
+      value: decimalString,
+      multiple: decimalString.nullable(),
+    })
+    .nullable(),
+});
+export type FundHoldings = z.infer<typeof fundHoldings>;
+/** What an answer recorded before the field existed says of a fund. */
+export const NO_FUND_HOLDINGS: FundHoldings = {
+  asOf: null,
+  laterAsOf: null,
+  companies: [],
+  total: null,
+};
+
 export const sponsorFundRow = z.object({
   id: uuid,
   name: z.string(),
@@ -882,11 +1002,13 @@ export const sponsorFundRow = z.object({
   sizeTarget: decimalString.nullable(),
   sizeFinal: decimalString.nullable(),
   currency: z.string(),
+  terms: fundTerms.default(NO_FUND_TERMS),
   aliases: z.array(z.string()),
   holdings: z.number().int(),
   ourPositions: z.number().int(),
   /** Our commitment to this fund across visible commitments; null when none. */
   ourCommitment: decimalString.nullable(),
+  held: fundHoldings.default(NO_FUND_HOLDINGS),
 });
 
 export const sponsorDetail = sponsorSummary.extend({
@@ -1457,6 +1579,8 @@ export const auditQuery = pageQuery.extend({
 /** A fact that was written over, or written for the first time (before: null). */
 export const auditChange = z.object({
   field: z.string(),
+  /** The date the figure is for, where one record holds figures for several: the plan of a base case. */
+  on: isoDate.optional(),
   before: z.string().nullable(),
   after: z.string().nullable(),
 });
@@ -1496,6 +1620,8 @@ export const taxonomy = z.object({
         z.object({
           code: z.string(),
           label: z.string(),
+          /** What the term means in plain words, where its list has them. */
+          plainWords: z.string().optional(),
           parentCode: z.string().nullable(),
           active: z.boolean(),
           sortOrder: z.number().int(),

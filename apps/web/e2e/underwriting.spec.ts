@@ -6,7 +6,9 @@ import {
   auditPage,
   investmentPerformance,
   investmentValueCreation,
+  underwritingCaseVersion,
   underwritingRead,
+  underwritingWaiting,
 } from '@pb/contracts';
 import type { UnderwritingRead } from '@pb/contracts';
 import { generateDataset } from '@pb/synthetic';
@@ -32,15 +34,26 @@ const full = generateDataset({ profile: 'small', seed: 42 });
 const walled = new Set(d.scenarios.walled_deal ?? []);
 const seeded = new Set((full.underwritingCases ?? []).map((c) => c.investmentId));
 
-/** A held equity co-investment outside every wall with no base case on record in the seed. */
+/** The held equity co-investments outside every wall with no base case on record in the seed. */
+const withoutCase = full.investments.filter(
+  (i) =>
+    i.isActive &&
+    i.dealType === 'deal_type.co_invest_equity' &&
+    !seeded.has(i.id) &&
+    !walled.has(i.id),
+);
+
+/** The rest of them with the single-asset vehicles, held or sold: the first journey has the first. */
+const othersWithoutCase = full.investments.filter(
+  (i) =>
+    ['deal_type.co_invest_equity', 'deal_type.cv_single_asset'].includes(i.dealType) &&
+    !seeded.has(i.id) &&
+    !walled.has(i.id) &&
+    i.id !== withoutCase[0]?.id,
+);
+
 function positionWithoutCase(): { id: string; investmentNumber: string } {
-  const found = full.investments.find(
-    (i) =>
-      i.isActive &&
-      i.dealType === 'deal_type.co_invest_equity' &&
-      !seeded.has(i.id) &&
-      !walled.has(i.id),
-  );
+  const [found] = withoutCase;
   if (found === undefined)
     throw new Error('the dataset has no held equity position without a case');
   return found;
@@ -219,9 +232,12 @@ test('the deal team records the sponsor base case, a second person confirms it, 
   const figure = (name: string, row: number): Locator =>
     form.getByLabel(`${name} in US$ millions, plan date ${row}`);
 
-  // Asked for the review with nothing typed, the form names what is missing and sends nothing.
+  // Asked for the review with nothing typed, the form names what is missing and sends nothing. A
+  // plan row nobody typed in is a gap and no fault; a figure without its date is one.
   await form.getByRole('button', { name: 'Review figures' }).click();
   await expect(form).toContainText('Give the date of the base case.');
+  await expect(page.getByTestId('underwriting-plan-faults')).toHaveCount(0);
+  await figure('Revenue', 1).fill(millions(entry.revenueLtm));
   await expect(page.getByTestId('underwriting-plan-faults')).toContainText(
     'Plan date 1: Give the plan date.',
   );
@@ -646,4 +662,91 @@ test.describe('at 390 pixels wide', () => {
     await loanReview.getByRole('button', { name: 'Back to the form' }).click();
     await loanForm.getByRole('button', { name: 'Cancel' }).click();
   });
+});
+
+test('an approver confirms the base cases that wait on one page: one alone, then the rest in one act, each with its own audit event', async ({
+  page,
+}) => {
+  await signInAs(page, 'deal.one', d);
+  // Two more beside the seed's own draft: a case from a memo, with its returns and no plan by year.
+  expect(othersWithoutCase).toHaveLength(2);
+  const drafts: { id: string; companyName: string; exit: string }[] = [];
+  for (const { id, portfolioCompanyId, entryDate } of othersWithoutCase) {
+    const exit = `${Number(entryDate.slice(0, 4)) + 5}-06-30`;
+    const draft = await apiCall(
+      page,
+      'POST',
+      `/api/v1/investments/${id}/underwriting`,
+      'deal.one',
+      underwritingCaseVersion,
+      {
+        caseDate: entryDate,
+        plannedExitDate: exit,
+        exitMultiple: EXIT_MULTIPLE,
+        grossMoic: GROSS_MOIC,
+        grossIrr: '0.2',
+        points: [],
+        sourceNote: SOURCE_NOTE,
+      },
+    );
+    const company = d.portfolioCompanies.find((c) => c.id === portfolioCompanyId);
+    drafts.push({ id: draft.id, companyName: company!.name, exit });
+  }
+  const waiting = page.getByTestId('waiting-cases');
+  const status = page.getByTestId('waiting-cases-status');
+  const waitingFor = async (who: string): Promise<string[]> =>
+    (
+      await apiCall(page, 'GET', '/api/v1/underwriting-cases/waiting', who, underwritingWaiting)
+    ).items.map((item) => item.case.id);
+
+  // Whoever entered them is told a second person confirms them, and is offered no button.
+  await page.goto('/portfolio/monitoring');
+  await expect(waiting).toContainText('A second person confirms them.');
+  await waiting.getByRole('button', { name: 'Show the list' }).click();
+  await expect(waiting.getByRole('row').filter({ hasText: drafts[0]!.companyName })).toContainText(
+    'Entered by you',
+  );
+  await expect(waiting.getByRole('button', { name: /^Confirm/ })).toHaveCount(0);
+
+  await switchTo(page, 'head.one', d);
+  await page.goto('/portfolio/monitoring');
+  const listed = await waitingFor('head.one');
+  expect(listed).toEqual(expect.arrayContaining(drafts.map(({ id }) => id)));
+  const row = waiting.getByRole('row').filter({ hasText: drafts[0]!.companyName });
+  await expect(row).toContainText(day(drafts[0]!.exit));
+  await expect(row).toContainText('2.50x');
+  await expect(row).toContainText('No plan dates');
+  await waiting.getByRole('button', { name: 'Show every plan' }).click();
+  await expect(waiting).toContainText(SOURCE_NOTE);
+  await expectNoSeriousViolations(page);
+
+  await waiting.getByRole('button', { name: `Confirm, ${drafts[0]!.companyName}` }).click();
+  await expect(status).toContainText(
+    `The base case of ${drafts[0]!.companyName} is confirmed (audited)`,
+  );
+  await expect(status).toBeFocused();
+  await expect(row).toHaveCount(0);
+
+  const left = listed.length - 1;
+  await waiting.getByRole('button', { name: `Confirm all ${left}` }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('the figures of each are those of its source');
+  await expectNoSeriousViolations(page);
+  await dialog.getByRole('button', { name: `Confirm all ${left}` }).click();
+  await expect(status).toContainText(`${left} base cases confirmed (audited)`);
+  await expect(waiting).toContainText('No base case waits.');
+  expect(await waitingFor('head.one')).toEqual([]);
+
+  for (const id of listed) {
+    const trail = await apiCall(
+      page,
+      'GET',
+      `/api/v1/audit/events?entityId=${id}&limit=100`,
+      'audit.one',
+      auditPage,
+    );
+    expect(
+      trail.items.filter((e) => e.action === 'underwriting_case.confirm').map((e) => e.actorName),
+    ).toEqual([nameOf('head.one')]);
+  }
 });

@@ -280,6 +280,22 @@ export const eventsOf = (h: Harness, entityId: string | undefined): Promise<Audi
     [entityId ?? ''],
   );
 
+/** Confirms every base case that waits, as the second person it waits for. */
+export async function confirmCases(h: Harness, who: string): Promise<void> {
+  const drafts = await h.runtime.db.query<{ id: string; row_version: number }>(
+    "select id, row_version from mon.underwriting_case where state = 'Draft' order by id",
+  );
+  for (const { id, row_version: version } of drafts)
+    await h
+      .http()
+      .post(`/api/v1/underwriting-cases/${id}/commands`)
+      .set('authorization', h.as(who))
+      .set('idempotency-key', randomUUID())
+      .set('if-match', `"${version}"`)
+      .send({ command: 'confirm' })
+      .expect(200);
+}
+
 /** How many rows a table holds, to say that nothing was written. */
 export const countOf = async (h: Harness, table: string): Promise<number> =>
   (await h.runtime.db.query<{ n: number }>(`select count(*)::int as n from ${table}`))[0]?.n ?? -1;

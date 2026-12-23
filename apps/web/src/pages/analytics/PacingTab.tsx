@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { PacingExposureLine, PacingVehicle, PacingView } from '@pb/contracts';
 import { pacingQuery } from '../../app/queries.js';
@@ -16,6 +17,8 @@ import {
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
+import { useMay, useMayEnter } from '../book/may.js';
+import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   MISSING,
   formatDate,
@@ -27,6 +30,8 @@ import {
 } from '../../lib/format.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { leftOutNote, NAV_BASIS } from '../../lib/value-words.js';
+import { useActionLog } from '../../lib/workflow.js';
+import type { ActionLog } from '../../lib/workflow.js';
 
 /*
  * Pacing and targets (docs/04 M17, docs/08 section 14, decision 0033): the commitments of each
@@ -158,7 +163,39 @@ function PlanRow({
   );
 }
 
-function VehicleCard({ vehicle }: { vehicle: PacingVehicle }): ReactNode {
+/** Where the plan of a vehicle is kept, and the form of one year of it. */
+function PlanActions({ vehicle, log }: { vehicle: PacingVehicle; log: ActionLog }): ReactNode {
+  const mayEnter = useMayEnter('commitment_plan');
+  const mayRead = useMay('read');
+  if (!mayRead) return null;
+  return (
+    <div className="pb-pacing-actions">
+      {vehicle.planOnRecord ? (
+        <p className="pb-meta">
+          This plan is on record.{' '}
+          <Link to="/data/records/$kind" params={{ kind: 'commitment_plan' }}>
+            {mayEnter ? 'Change it under Records' : 'See it under Records'}
+          </Link>
+        </p>
+      ) : vehicle.hasPlan && mayEnter ? (
+        <p className="pb-meta">
+          This plan comes with the portal. The first year recorded here takes the place of all of
+          it.
+        </p>
+      ) : null}
+      <RecordButton
+        kind="commitment_plan"
+        label="Add a planned year"
+        title="Add a planned year"
+        fixed={{ vehicle: vehicle.vehicleName }}
+        about={vehicle.vehicleName}
+        onSaid={log.record}
+      />
+    </div>
+  );
+}
+
+function VehicleCard({ vehicle, log }: { vehicle: PacingVehicle; log: ActionLog }): ReactNode {
   const label = `Commitments by vintage against plan, ${vehicle.vehicleName}`;
   const notes = vehicleNotes(vehicle);
   const total = vehicle.total;
@@ -213,6 +250,7 @@ function VehicleCard({ vehicle }: { vehicle: PacingVehicle }): ReactNode {
         </TableWrap>
       )}
       {notes.length > 0 ? <p className="pb-meta">{notes.join(' ')}</p> : null}
+      <PlanActions vehicle={vehicle} log={log} />
     </Card>
   );
 }
@@ -312,6 +350,7 @@ function DimensionCard({ cut }: { cut: Dimension }): ReactNode {
 }
 
 export function PacingTab(): ReactNode {
+  const log = useActionLog();
   const pacing = useQuery({
     ...pacingQuery,
     placeholderData: keepPreviousData,
@@ -341,6 +380,7 @@ export function PacingTab(): ReactNode {
           .filter((words) => words !== null)
           .join(' ')}
       />
+      <RecordResult log={log} />
       {view.vehicles.length === 0 ? (
         <Card>
           <EmptyState
@@ -350,7 +390,9 @@ export function PacingTab(): ReactNode {
           <AddFilesLine />
         </Card>
       ) : (
-        view.vehicles.map((vehicle) => <VehicleCard key={vehicle.vehicleId} vehicle={vehicle} />)
+        view.vehicles.map((vehicle) => (
+          <VehicleCard key={vehicle.vehicleId} vehicle={vehicle} log={log} />
+        ))
       )}
       {exposure.heldNav === null || exposure.dimensions.length === 0 ? (
         <Card>

@@ -10,8 +10,8 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { oneRecordQuery } from './api.js';
 import { lowerFirst } from './book.js';
-import { useMay } from './may.js';
-import type { Facts, Typed } from './record-entry.js';
+import { useMay, useMayEnter } from './may.js';
+import type { Asks, Facts, Typed } from './record-entry.js';
 import { RecordPanel } from './RecordPanel.js';
 
 /**
@@ -22,6 +22,7 @@ import { RecordPanel } from './RecordPanel.js';
 export function RecordButton({
   kind,
   fixed,
+  asks,
   begin,
   beginAt,
   about,
@@ -34,6 +35,8 @@ export function RecordButton({
   kind: BookKind;
   /** What the page has settled for the record, by field: the form does not ask for it. */
   fixed?: Facts | undefined;
+  /** What the page has to be told besides what the kind needs, by field, with its words for it. */
+  asks?: Asks | undefined;
   /** What the page expects the record to hold: the form starts with it, and it can be changed. */
   begin?: Typed | undefined;
   /** The field that is asked for, by key: the form begins there. */
@@ -47,7 +50,7 @@ export function RecordButton({
   quiet?: boolean;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
-  const mayEnter = useMay('enter');
+  const mayEnter = useMayEnter(kind);
   const [isOpen, setIsOpen] = useState(false);
   if (!mayEnter) return null;
   const words = label ?? `Add ${lowerFirst(BOOK_KIND_SPECS[kind].label)}`;
@@ -67,6 +70,7 @@ export function RecordButton({
           kind={kind}
           title={title}
           fixed={fixed}
+          asks={asks}
           begin={begin}
           beginAt={beginAt}
           about={about}
@@ -88,6 +92,7 @@ export function EditRecordButton({
   name,
   about,
   beginAt,
+  words = 'Edit',
   label,
   quiet = false,
   onSaid,
@@ -100,13 +105,15 @@ export function EditRecordButton({
   about?: ReactNode;
   /** The field that is asked for, by key: the form begins there. */
   beginAt?: string | undefined;
+  /** What the button says, where a page asks for more than a change. */
+  words?: string | undefined;
   /** What the button is called for someone who does not see where it stands. */
   label?: string | undefined;
   /** Without a frame, for a button in a row that says what it is for. */
   quiet?: boolean;
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
-  const mayEnter = useMay('enter');
+  const mayEnter = useMayEnter(kind);
   const queryClient = useQueryClient();
   const [record, setRecord] = useState<BookRecord | null>(null);
   const find = useMutation({
@@ -133,7 +140,7 @@ export function EditRecordButton({
         onClick={() => find.mutate()}
         {...(label === undefined ? {} : { 'aria-label': label })}
       >
-        {find.isPending ? 'Opening' : 'Edit'}
+        {find.isPending ? 'Opening' : words}
       </Button>
       {record === null ? null : (
         <RecordPanel

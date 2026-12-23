@@ -199,6 +199,21 @@ describe('kept files over HTTP', () => {
     await files.put(name, new Uint8Array(100_000));
   });
 
+  it('take in the answer to a file that was sent, which ends the request', async () => {
+    const whole = Response.json({ kept: true }, { status: 201 });
+    const cut = new ReadableStream<Uint8Array>({
+      start: (stream) => {
+        stream.error(new TypeError('terminated'));
+      },
+    });
+    const { send } = answering(whole, new Response(cut, { status: 201 }));
+    const files = filesAt('/pe/files', send);
+    await files.put(name, bytes);
+    expect(whole.bodyUsed).toBe(true);
+    // The store said the file is kept: words that break off after that change nothing.
+    await files.put(name, bytes);
+  });
+
   it("give the store's own sentence when it has one", async () => {
     const said = (status: number, error: unknown): Response => Response.json({ error }, { status });
     const { send } = answering(

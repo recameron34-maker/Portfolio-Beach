@@ -504,6 +504,7 @@ export function investmentFixture(
     credit: null,
     operating: null,
     statements: [],
+    heldAs: null,
     ...overrides,
   };
 }
@@ -1379,6 +1380,7 @@ export function buildWorld(
     targetCommitment: '5000000.00',
     currency: 'USD',
     stageEnteredOn: '2025-06-20',
+    broughtIn: false,
     daysInStage: 10,
     passReasonCode: null,
     investmentId: null,

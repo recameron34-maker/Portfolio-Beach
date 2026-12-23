@@ -99,6 +99,12 @@ const TAKEN_OFF_FEES =
   `${each('management fee|fee|expense|fee and expense|partnership expense', 'offset|waiver|waived|rebate|reduction|credit|reimbursement')}|` +
   `${each('advisory fee|monitoring fee|transaction fee|director fee|broken deal fee|break up fee|consulting fee|capital market fee', 'offset')}|` +
   'offset|total offset|total fee offset|total management fee offset|offset to management fee|offset to fee and expense|total offset to fee and expense|total offset to management fee';
+/** What is invested in a company at cost, by us or by a fund. */
+const COST =
+  'cost|cost basis|investment cost|cost of investment|book cost|remaining cost|remaining cost basis|current cost|current cost basis|unrealized cost|unrealized cost basis|invested cost|net cost|net invested|net invested capital|remaining invested capital|amortized cost|adjusted cost|adjusted cost basis|outstanding cost|carrying cost|at cost|cost value|total cost|total cost basis|original cost|original cost basis|acquisition cost|historical cost|gross cost|net investment|current invested capital|current invested|cost base|anschaffungskosten|kosten|cout|prix de revient|coste';
+/** A share of a company, whoever holds it. */
+const OWNERSHIP =
+  'ownership|percent ownership|ownership stake|ownership interest|stake|equity stake|percent owned|percent held|equity ownership|percent equity|percent interest|percent of company|share of equity|fully diluted ownership|percent fully diluted|fd ownership|diluted ownership|economic ownership|economic interest|equity interest|shareholding|percent stake|fd percent|percent fd';
 const MULTIPLE =
   'multiple|stated multiple|moic|net moic|gross moic|tvpi|net tvpi|gross tvpi|mom|net mom|gross mom|multiple of invested capital|multiple on invested capital|multiple of cost|multiple of money|money multiple|net multiple|gross multiple|investment multiple|equity multiple|total value multiple|total value to paid in|reported multiple|reported moic|reported tvpi|gp moic|tvm';
 const IRR =
@@ -108,6 +114,13 @@ const DEAL_TYPE =
 const ENTRY_DATE =
   'investment date|invest date|entry date|date of investment|date invested|date of entry|initial investment date|original investment date|acquisition date|date acquired|date of acquisition|purchase date|closing date|deal closing|deal closing date|date closed|initial closing|initial closing date|inception date|funding date|initial funding date|first funding|first funding date|deal date|transaction date|start date|investitionsdatum|einstieg|einstiegsdatum|erwerbsdatum|date d investissement|date d acquisition|investment closing date|investment closing|date of initial investment|first investment date';
 const VINTAGE = 'vintage|vintage year|fund vintage|year of vintage|vy|fund year|jahrgang|millesime';
+
+/** What a case is called in front of what it says: "Base case IRR", "Underwritten MOIC". */
+const CASE =
+  'base case|case|underwritten|underwriting|underwrite|sponsor case|sponsor base case|ic case|planned|plan|target';
+const CASE_DATE = `${each('base case|case|underwriting|model|ic|ic memo|investment committee|plan', 'date|as of|as of date')}|date of case|date of base case|date of the case|case dated`;
+const SHARE_CLASS =
+  'class|class name|name of class|share class|class of share|stock class|class of stock|unit class|class of unit|security class|class of security|series|series name|class series|share class name|instrument|instrument name|tranche|tranche name|security|security name|name of security|security description';
 
 /** The parties a record is of or with, each known by its name. */
 export type NamedParty = Exclude<BookParty, 'investment' | 'commitment'>;
@@ -150,6 +163,14 @@ export const SHARED: Readonly<Record<string, Words>> = {
   ],
   vintage: [VINTAGE, 'year'],
   recallable: [RECALLABLE, 'recycled|recyclable|recycled capital|recyclable capital'],
+  investmentPeriodEnd: [
+    `${each('investment period|commitment period|investing period', 'end|end date|expiry|expiry date|expiration|expiration date|until|termination')}|last investment date`,
+    'investment period|commitment period|reinvestment period end',
+  ],
+  termEnd: [
+    `${each('term|fund term|vehicle term|fund', 'end|end date|expiry|expiry date|expiration|expiration date|maturity|maturity date|termination|termination date')}|final maturity|final maturity date|legal term end`,
+    'term|maturity|maturity date|expiry|expiry date|expiration|expiration date|termination date|end date|fund life',
+  ],
 };
 
 /** What a kind says differently, or only it says. */
@@ -163,17 +184,14 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       `${VALUE}|unrealized equity value|remaining equity value|residual equity value`,
       'balance|unrealized|book value|net book value',
     ],
-    cost: [
-      'cost|cost basis|investment cost|cost of investment|book cost|remaining cost|remaining cost basis|current cost|current cost basis|unrealized cost|unrealized cost basis|invested cost|net cost|net invested|net invested capital|remaining invested capital|amortized cost|adjusted cost|adjusted cost basis|outstanding cost|carrying cost|at cost|cost value|total cost|total cost basis|original cost|original cost basis|acquisition cost|historical cost|gross cost|net investment|current invested capital|current invested|cost base|anschaffungskosten|kosten|cout|prix de revient|coste',
-      'basis|cost invested capital|cost invested|cost amount invested|cost paid in',
-    ],
+    cost: [COST, 'basis|cost invested capital|cost invested|cost amount invested|cost paid in'],
     // The whole cost since the start, when another column holds what remains of it.
     paidIn: [
       PAID_IN,
       'total cost|original cost|original cost basis|acquisition cost|historical cost|gross cost|investment|equity|check size|cheque size|investment size|equity check|equity cheque|equity investment|initial equity|original investment',
     ],
     ownership: [
-      'ownership|percent ownership|ownership stake|ownership interest|stake|equity stake|percent owned|percent held|equity ownership|percent equity|percent interest|percent of company|share of equity|fully diluted ownership|percent fully diluted|fd ownership|diluted ownership|economic ownership|economic interest|equity interest|shareholding|own|percent stake|our percent|our share percent|fd percent|percent fd',
+      `${OWNERSHIP}|own|our percent|our share percent`,
       'interest|pro rata|pro rata share|pro rata percent|our share',
     ],
     entryDate: [
@@ -401,9 +419,30 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'final size|fund size|size|final fund size|size final|fund size final|final closing size|final closing amount|raised|amount raised|capital raised|total commitment|fund commitment|total fund size',
       'final closing|commitment',
     ],
+    managementFee: ['management fee|management fee rate|annual management fee|fee rate', 'fee'],
+    carriedInterest: [
+      'carried interest|carry|carried interest rate|carry rate|performance fee|incentive fee|performance allocation',
+      'carried|promote',
+    ],
+    preferredReturn: [
+      'preferred return|pref|preferred return rate|preferred rate of return|hurdle|hurdle rate|preferred',
+    ],
   },
   company: {
     company: [`name|${COMPANY}|legal name`, 'target name'],
+    // Its country is kept, and says the region where no column does (`read-table.ts`).
+    geography: [
+      'geography|region|geographic region|geographic focus|headquarters region|geografie|geographie|region geographique|primary geography|primary region',
+      `${GEOGRAPHY}|market|jurisdiction`,
+    ],
+    headOfficeCity: [
+      'city|town|headquarters city|headquarters town|city of headquarters|head office town|city of head office|office city|ort|stadt|ville|ciudad',
+      'headquarters|head office|location|headquarters location|head office location|principal office|main office|office|office location|based in|sitz|siege',
+    ],
+    headOfficeCountry: [
+      'country|headquarters country|country headquarters|country of headquarters|country of head office|home country|land|pays|headquarters|head office|location|headquarters location|head office location|based in',
+      'domicile|country of domicile|country of incorporation|country of operation|jurisdiction|principal office|main office|office|office location|sitz|siege',
+    ],
     description: [
       'description|business description|company description|about|overview|business|profile|what it does',
       `summary|activity|${NOTE}`,
@@ -465,10 +504,205 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'source|deal source|source of deal|lead source|sourced by|sourced from|introduced by|referral|referred by|intermediary|origination|originator|channel|adviser|advisor|placement agent|broker|sourcing|origination source|source type|sourcing channel|how sourced|contact source|source referral|sell side adviser|sell side advisor|sell side|deal sourcing|sourced through',
       'banker|bank|investment bank|agent|finder',
     ],
+    // "Status" says "Hot" or "Active" as often as it names a stage, so its cells decide.
+    stage: [
+      'stage|deal stage|deal status|pipeline stage|pipeline status|current stage|stage of deal|deal phase|process stage',
+      'status|current status|phase',
+    ],
+    note: [
+      `${NOTE}|reason passed|reason for passing|pass reason|passed reason|why passed|reason declined|reason for decline|reason dead|reason for pass`,
+      'reason|feedback|detail|summary|status note',
+    ],
   },
+  // Its figures are the whole fund's: our part of them is left out below.
   fund_holding: {
     fund: [`${SPONSOR_FUND}|fund|fund name|held by|holding fund|held by fund`, 'investment'],
     company: [`${COMPANY}|underlying holding|look through company`, 'name'],
+    cost: [
+      `${COST}|${each('fund', 'cost|cost basis|invested|invested capital|investment')}|invested|invested capital|capital invested|amount invested|invested amount|equity invested|invested equity|investment amount|total investment|initial investment`,
+      'basis|investment cost basis',
+    ],
+    value: [
+      `${VALUE}|${each('fund', 'value|fair value|nav|fmv|market value|stake value')}|unrealized equity value|remaining equity value`,
+      'balance|unrealized|book value|net book value',
+    ],
+    ownership: [
+      `${OWNERSHIP}|${each('fund', 'ownership|percent ownership|stake|interest|share|percent owned')}`,
+      'interest|share|percent',
+    ],
+  },
+  // What a case planned is a figure on record here, and a forecast to be left out everywhere else.
+  base_case: {
+    caseDate: [CASE_DATE, 'as of|date|dated|entry date|investment date|closing date'],
+    plannedExit: [
+      `${each(`${CASE}|expected|projected|anticipated|assumed`, 'exit|exit date|date of exit')}`,
+      'exit|exit date|date of exit|maturity|maturity date',
+    ],
+    exitMultiple: [
+      `exit multiple|exit ev multiple|exit ebitda multiple|exit ev ebitda|ev ebitda at exit|multiple at exit|${each(CASE, 'exit multiple')}`,
+      'ev ebitda|ebitda multiple',
+    ],
+    moic: [
+      `gross multiple|gross moic|gross mom|${each(CASE, 'moic|gross moic|multiple|gross multiple|mom|gross mom|return multiple')}`,
+      'moic|multiple|mom|multiple of money|money multiple',
+    ],
+    irr: [`gross irr|${each(CASE, 'irr|gross irr')}`, 'irr'],
+    note: [`${NOTE}|source|source document|memo reference|ic memo`, 'description|detail|reference'],
+  },
+  base_case_year: {
+    caseDate: [CASE_DATE],
+    periodEnd: [
+      `${AS_OF}|plan date|period|period ended|period ending|${YEARS}`,
+      'date|month end|end',
+    ],
+    revenueLtm: [
+      `ltm revenue|ltm net revenue|ltm sales|ltm net sales|${each(CASE, 'revenue|sales|net revenue')}`,
+      'revenue|net revenue|total revenue|sales|net sales|turnover',
+    ],
+    ebitdaLtm: [
+      `ltm ebitda|ltm adjusted ebitda|${each(CASE, 'ebitda|adjusted ebitda')}`,
+      'ebitda|adjusted ebitda|pro forma ebitda',
+    ],
+    netDebt: [
+      `net debt|total net debt|net financial debt|net indebtedness|debt net of cash|${each(CASE, 'net debt')}`,
+    ],
+  },
+  commitment_plan: {
+    // A commitment is not planned because a year stands beside it: its heading has to say so.
+    year: [
+      `year|calendar year|commitment year|plan year|planning year|${VINTAGE}`,
+      'period|fiscal year|fy',
+    ],
+    planned: [
+      `${each('planned|plan|budgeted|budget|forecast|projected|expected|target|targeted|annual|pacing', 'commitment|new commitment|commitment amount|annual commitment|pacing|pace')}|new commitment|commitment plan|pacing plan|pacing|commitment pace|commitment budget|commitment per year|annual commitment`,
+      'plan|planned|budget',
+    ],
+  },
+  security: {
+    securityClass: [SHARE_CLASS, 'name'],
+    securityType: [
+      'security type|type of security|class type|share type|type of share|stock type|instrument type|type of instrument|equity type|type of equity',
+      'kind|category',
+    ],
+    termsFrom: [
+      'terms from|terms as of|terms effective|terms effective from|terms date|date of terms|effective date|effective from|in effect from',
+      'issue date|date issued|date of issue|issuance date|original issue date|purchase date|date purchased|investment date|closing date|date',
+    ],
+    sharesHeld: [
+      'share|share held|number of share|share owned|our share|unit|unit held|number of unit|unit owned|our unit|quantity|quantity held|share count|share quantity|security held|number held|holding of share|face amount|face value|principal|principal amount|par amount|nominal amount|notional|notional amount',
+      'share purchased|share acquired|held|nominal',
+    ],
+    cost: [
+      'cost basis|total cost|investment cost|cost of investment|original cost|acquisition cost|aggregate cost|amount paid|total paid|invested|invested capital|amount invested|total purchase price|aggregate purchase price',
+      'purchase price|consideration|investment|investment amount|book cost',
+    ],
+    costPerShare: [
+      'cost share|cost each share|cost unit|unit cost|average cost|average cost share|average cost unit|avg cost|avg cost share|price paid share|price paid unit|purchase price share|purchase price unit|entry price|entry price share|acquisition price share|our price share|our cost share',
+      'price paid|price share|share price|price unit|pps',
+    ],
+    sharesOutstanding: [
+      'share outstanding|share o s|unit o s|outstanding share|total share outstanding|total outstanding share|share issue|issued share|share issued|issued and outstanding|issued and outstanding share|share issued and outstanding|unit outstanding|outstanding unit|total unit outstanding|unit issued|total share|total unit|total share of class|size of class|class size|total outstanding|outstanding',
+    ],
+    issuePrice: [
+      'issue price|original issue price|issue price share|original issue price share|oip|issuance price|original issuance price|subscription price|subscription price share|original purchase price|original purchase price share|price at issue',
+      'price share|share price|price unit|pps|price',
+    ],
+    votesPerShare: ['vote share|vote each share|vote|voting right|vote unit|number of vote'],
+    seniorityRank: [
+      'rank|ranking|seniority|seniority rank|rank in liquidation|liquidation rank|liquidation seniority|liquidation priority|priority|payment priority|order of payment|payment rank|preference rank|waterfall rank',
+      'order|level',
+    ],
+    preferenceMultiple: [
+      'liquidation preference|liquidation multiple|liquidation preference multiple|liquidation pref|liquidation pref multiple|liq pref|liq pref multiple|liq preference|preference|preference multiple|pref multiple',
+      'pref',
+    ],
+    preferenceBase: [
+      'preference base|preference basis|liquidation preference on|liquidation preference base|liquidation preference basis|base of preference|basis of preference|preference calculated on',
+    ],
+    statedAmount: [
+      'stated value|stated value share|stated amount share|liquidation value share|liquidation amount share|liquidation preference share|preference share amount|preference amount share|liquidation preference amount share',
+      'stated liquidation preference|liquidation value|liquidation amount|liquidation preference amount|preference amount',
+    ],
+    accruedInPreference: [
+      'accrued in preference|accrued dividend in preference|unpaid dividend in preference|preference include accrued|preference include accrued dividend|include accrued dividend',
+    ],
+    participation: [
+      'participating|participation right|participation type|participation feature|liquidation participation|participating preferred|participating non participating',
+    ],
+    participationCap: [
+      'cap|participation cap multiple|cap multiple|participation limit|cap on participation|capped at',
+    ],
+    capCounts: ['cap basis|cap base|cap applies to|cap on what'],
+    dividendRate: [
+      'dividend rate|interest rate|coupon|coupon rate|annual dividend|annual dividend rate|dividend percent|dividend percentage|interest percent|preferred dividend|preferred dividend rate|preferred return|preferred return rate|pref return|pik rate|pik interest|pik interest rate|pik dividend|pik dividend rate|accrual rate|accretion rate',
+      'rate|interest|dividend|pik|yield',
+    ],
+    cumulative: ['cumulative dividend|dividend cumulative|cumulative non cumulative|is cumulative'],
+    dividendForm: [
+      'form of dividend|dividend type|type of dividend|interest form|form of interest|interest type|type of interest|coupon type|cash pik|cash or pik|pik cash|pik or cash|payment form|form of payment|dividend payment|dividend paid in',
+      'pik|payment type|payment',
+    ],
+    formUnlessChosen: ['default form|default dividend form|default form of dividend'],
+    compounding: [
+      'compounding frequency|frequency of compounding|compounding period|compounded|compound|compounding basis',
+      'frequency',
+    ],
+    dayCount: [
+      'day count convention|day count basis|day count fraction|daycount|daycount convention|day convention',
+    ],
+    accruesFrom: [
+      'accrual start|accrual start date|start of accrual|accrual date|accrual from|accrual begin|accrual commencement date|dividend accrue from|dividend start|dividend start date|interest accrue from|interest start|interest start date|accretion start|accretion start date|pik start date|dividend commencement date',
+      'original issue date|issue date|date issued|date of issue|issuance date',
+    ],
+    firstCompounding: [
+      'first compounding|first compounding day|first dividend date|first dividend payment date|first interest date|first interest payment date|first coupon date',
+    ],
+    convertible: [
+      'is convertible|convertible into common|convertible to common|conversion right|optional conversion|right to convert',
+    ],
+    conversionPrice: [
+      'conversion price share|current conversion price|initial conversion price|conversion price common share',
+    ],
+    conversionRatio: [
+      'conversion rate|conversion|conversion factor|common share each share|common share for one share|common share upon conversion|exchange ratio|exchange rate for common|conversion ratio to common|current conversion ratio|conversion ratio common share',
+    ],
+    convertsInto: [
+      'convertible into|conversion class|conversion into|converts to|underlying class|underlying share|underlying security|underlying|exercisable into|exercisable for|exercises into',
+    ],
+    accruedOnConversion: [
+      'accrued dividend on conversion|accrued interest on conversion|unpaid dividend on conversion|dividend on conversion|treatment of accrued on conversion|accrual on conversion',
+    ],
+    antiDilution: [
+      'antidilution|anti dilution protection|antidilution protection|anti dilution type|anti dilution provision|dilution protection|price protection|anti dilution adjustment',
+    ],
+    exercisePrice: [
+      'exercise price share|strike|strike price|strike price share|warrant price|warrant exercise price|option price|option exercise price|warrant strike',
+    ],
+    expiryDate: [
+      'expiry date|expiration|expiration date|expires|expires on|exercise deadline|warrant expiry|warrant expiration|option expiry|option expiration|exercisable until',
+      'term',
+    ],
+    maturityDate: [
+      'maturity date|final maturity|final maturity date|matures|matures on|note maturity|repayment date|redemption date',
+      'due date|term',
+    ],
+    note: [`${NOTE}|source|source document|document|reference to document`, 'description|detail'],
+  },
+  security_right: {
+    securityClass: [SHARE_CLASS, 'name'],
+    rightType: [
+      'right|right type|type of right|right name|name of right|kind of right|right category|provision type|type of provision',
+      'provision|type|clause|category|term',
+    ],
+    summary: [
+      'right summary|summary of right|provision summary|summary of provision|wording|what it says|text of right|terms of right|right description|description of right|description|detail',
+      'terms|text|explanation|provision',
+    ],
+    affectsWaterfall: [
+      'affect waterfall|waterfall impact|waterfall effect|change waterfall|affect proceed|change proceed|economic right|affect payout|change payout|affect who is paid',
+      'economic|waterfall',
+    ],
+    note: [`${NOTE}|source|source document|document|reference to document`],
   },
 };
 
@@ -516,8 +750,8 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
   commitment: [OF_THE_WHOLE_FUND],
   deal: [
     [
-      'stage|status|deal stage|deal status|pipeline stage|pipeline status|current stage|current status|next step|status next step|probability|likelihood|expected closing|expected closing date|exp closing|exp closing date|target closing|target closing date|estimated closing|est closing|closing date|anticipated closing',
-      'a deal\u2019s stage is set in the pipeline, step by step',
+      'next step|status next step|probability|likelihood|expected closing|expected closing date|exp closing|exp closing date|target closing|target closing date|estimated closing|est closing|closing date|anticipated closing',
+      'the pipeline keeps the stage a deal is at, not what may come next',
     ],
     [
       'deal size|transaction size|enterprise value|ev|total equity|ebitda|revenue',
@@ -542,6 +776,12 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
         'allocation|to gp|allocation to gp|allocated to gp|paid|paid in the period|accrued|accrued to gp|change|accrued change|change in accrual|accrued periodic change|accrued end period balance|accrued end balance|accrued begin balance|accrual|expense|reallocation|reallocation to gp|reversal',
       )}|carried interest|incentive allocation|performance allocation|special allocation|special allocation to gp`,
       'it is the sponsor\u2019s share of the gains, which the record does not keep apart',
+    ],
+  ],
+  fund_holding: [
+    [
+      `${each('our|our share of|look through|attributable|pro rata|pro rata share of|net to us', 'cost|value|fair value|nav|fmv|market value|exposure|interest|ownership|equity value|invested capital|ebitda|revenue|net debt')}|exposure|exposure at cost|exposure at nav|exposure at fair value|net exposure|our share|our percent|our share percent|our stake|pro rata|pro rata share|pro rata percent`,
+      'it is our part of what the fund holds, and the record keeps the whole of it',
     ],
   ],
   contact: [
@@ -680,4 +920,14 @@ export const SHEET_NAMES: Readonly<Record<BookKind, string>> = {
   deal: 'deal|pipeline|deal pipeline|deal log|deal flow|dealflow|opportunity|active deal|screening|deal list|deal tracker|pipeline tracker',
   fund_holding:
     'fund holding|look through|underlying holding|underlying company|fund portfolio company|fund company|underlying investment',
+  base_case:
+    'base case|underwriting|underwriting case|underwritten case|sponsor case|investment case|sponsor base case|underwritten return|underwriting return',
+  base_case_year:
+    'base case year|base case by year|plan by year|base case plan|yearly plan|operating plan|sponsor plan|underwriting plan|base case projection|base case financials',
+  commitment_plan:
+    'commitment plan|pacing plan|pacing|commitment pacing|commitment budget|planned commitment|annual commitment plan',
+  security:
+    'security|security held|share class|class of share|security class|class of security|security term|share class term|capital structure|capital stack|cap table|capitalization|capitalization table|share|shareholding|stock ledger',
+  security_right:
+    'security right|share right|class right|right|right of class|shareholder right|investor right|preferred right|right by class|share class right',
 };

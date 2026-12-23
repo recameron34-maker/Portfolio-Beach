@@ -41,12 +41,15 @@ import {
   attempt,
   closingGate,
   closingMachine,
+  dealEntry,
+  dealEntryRefusal,
   dealStageMachine,
   diligenceGate,
   fitFlagApplies,
   fundCommitmentGate,
   icConditionTasks,
   icDecisionApproved,
+  isDealEntryStage,
   largestShare,
   opportunityMatches,
   tieOutFromTotals,
@@ -401,7 +404,7 @@ export const opportunityFitRoute = defineSimRoute({
   },
 });
 
-/** POST /api/v1/opportunities (deal team): a new deal at Sourced, led by the creator, with its first stage history row. */
+/** POST /api/v1/opportunities (deal team): a new deal at the stage it stands at, led by the creator, with its first stage history row. */
 export const createOpportunityRoute = defineSimRoute({
   method: 'POST',
   path: '/api/v1/opportunities',
@@ -431,6 +434,9 @@ export const createOpportunityRoute = defineSimRoute({
         : ctx.book?.sponsorFunds.find((f) => f.id === body.sponsorFundId);
     if (body.sponsorFundId !== undefined && ctx.book !== null && fund?.sponsorId !== body.sponsorId)
       return validation(instance, 'sponsorFundId', 'Not a fund of the sponsor');
+    const stage = body.stage ?? 'Sourced';
+    if (!isDealEntryStage(stage)) return precondition(instance, dealEntryRefusal(stage));
+    const { reason, passReasonCode, passNote } = dealEntry(stage, body.note ?? null);
     const now = ctx.env.now();
     const row: OpportunityRow = {
       id: ctx.env.newId(),
@@ -444,28 +450,29 @@ export const createOpportunityRoute = defineSimRoute({
       dealType: body.dealType,
       sector: body.sector ?? null,
       geography: body.geography ?? null,
-      stage: 'Sourced',
+      stage,
       owner: personOf(req.actor),
       receivedDate: body.receivedDate,
       targetCommitment: body.targetCommitment ?? null,
       currency: 'USD',
-      // The first stage history row is written with the deal: Sourced is entered today.
+      // The first stage history row is written with the deal, today.
       stageEnteredOn: now.slice(0, 10),
+      broughtIn: stage !== 'Sourced',
       daysInStage: 0,
-      passReasonCode: null,
+      passReasonCode,
       investmentId: null,
       rowVersion: 1,
     };
     const sim: SimOpportunity = {
       row,
       source: body.source ?? null,
-      passNote: null,
+      passNote,
       stageHistory: [
         {
           fromStage: null,
-          toStage: 'Sourced',
+          toStage: stage,
           command: 'create',
-          reason: null,
+          reason,
           changedBy: personOf(req.actor),
           changedAt: now,
         },
@@ -480,14 +487,15 @@ export const createOpportunityRoute = defineSimRoute({
       origin: 'created',
       changed: true,
     };
+    if (stage === 'Diligence') createTemplateTasks(ctx, sim);
     ensureOpportunities(ctx.state, ctx.recordings).set(row.id, sim);
     recordActivity(ctx, req.actor, {
       action: 'opportunity.create',
       entity: 'opportunity',
       entityId: row.id,
-      reason: null,
+      reason,
       from: null,
-      to: 'Sourced',
+      to: stage,
     });
     return answer(ctx, req.actor, sim, 201);
   },
@@ -609,6 +617,8 @@ function convert(
       credit: null,
       operating: null,
       statements: [],
+      // The preview takes no class of shares in, so it does not say whether there are any.
+      heldAs: null,
     };
     ctx.state.investments.set(detail.id, {
       detail,
@@ -690,6 +700,7 @@ export const opportunityCommandRoute = defineSimRoute({
       ...sim.row,
       stage: to,
       stageEnteredOn: ctx.env.now().slice(0, 10),
+      broughtIn: false,
       daysInStage: 0,
       rowVersion: sim.row.rowVersion + 1,
     };

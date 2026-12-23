@@ -15,8 +15,10 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
+import { ActionStatus } from '../../components/WorkflowActions.js';
 import { MISSING } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { useActionLog } from '../../lib/workflow.js';
 import { dayOf } from '../intake/intake.js';
 import { takenInQuery } from './api.js';
 import type { TakenInFile } from './api.js';
@@ -27,9 +29,11 @@ import {
   leftWords,
   notInBook,
   readingSentence,
+  readyRows,
   thingsToSettle,
 } from './book.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
+import { ENTRY_DOWNLOADS, EntryDownloads } from './EntryDownloads.js';
 import { useFileDrop } from './file-drop.js';
 import {
   holdFiles,
@@ -163,8 +167,7 @@ function lineOf(
   const things = thingsToSettle(reading, file.choices);
   if (reading.rows.length === 0 && things === 0)
     return line('bad', 'No rows read', words, { open: 'See how it was read' });
-  const { rows, forApprover } = addable(reading.rows, roles);
-  const ready = rows.length + forApprover.length;
+  const ready = readyRows(addable(reading.rows, roles));
   const open = things + ready === 0 ? 'See the rows' : look;
   if (things > 0)
     return line('watch', things === 1 ? '1 thing to settle' : `${things} things to settle`, words, {
@@ -273,8 +276,7 @@ function hasWork(
   roles: readonly string[],
 ): boolean {
   if (status !== 'held' || taking !== null || reading === null) return false;
-  const { rows, forApprover } = addable(reading.rows, roles);
-  return rows.length + forApprover.length + thingsToSettle(reading, choices) > 0;
+  return readyRows(addable(reading.rows, roles)) + thingsToSettle(reading, choices) > 0;
 }
 
 /** The files added on this page, each with what it is and what it needs. */
@@ -379,6 +381,21 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
   );
 }
 
+/** For what nobody keeps in a file. It steps aside once a file is on the page. */
+function NotInAFile(): ReactNode {
+  const log = useActionLog();
+  return (
+    <Card testId="not-in-a-file">
+      <SectionHeader>Not kept in a file?</SectionHeader>
+      <p className="pb-note">{ENTRY_DOWNLOADS}</p>
+      <div className="pb-actions">
+        <EntryDownloads onSaid={log.record} />
+      </div>
+      <ActionStatus latest={log.latest} testId="entry-status" />
+    </Card>
+  );
+}
+
 function AddFiles(): ReactNode {
   const me = useQuery(meQuery);
   const files = useHeldFiles();
@@ -412,6 +429,7 @@ function AddFiles(): ReactNode {
         </Suspense>
       )}
       {canUse(roles, 'list') ? <TakenInBefore roles={roles} /> : null}
+      {mayRead && files.length === 0 ? <NotInAFile /> : null}
     </>
   );
 }

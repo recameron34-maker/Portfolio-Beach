@@ -2,7 +2,7 @@ import { D, alignedQuarterEnd } from '@pb/calc';
 import { bookField, bookFieldsOf } from '@pb/validation';
 import { VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
-import { fmtAmount, fmtPct } from '../common/format.js';
+import { fmtAmount, fmtPct, joinList } from '../common/format.js';
 import { finding, hasError, holderName, positionOf, rowWords } from './model.js';
 import type {
   DraftRow,
@@ -155,18 +155,8 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
       before: locked.method,
       after: method,
     });
-  if (!differs.has('value') && !otherMethod) {
-    const note = row.values.note ?? null;
-    if (kind === null && note !== null && note !== locked?.note)
-      finding(
-        row,
-        'note',
-        'note_not_kept',
-        'The note stays with this file: what is locked is not changed for a note alone.',
-        'note',
-      );
-    return;
-  }
+  if (own && kind === null) plan.noteOf(row);
+  if (!differs.has('value') && !otherMethod) return;
   if (!mayLock(plan, row, position, asOf)) return;
   if (locked !== undefined)
     finding(
@@ -208,11 +198,8 @@ function keepStatement(
   if (differs.size === 0 && (!own || replaces !== null)) return;
   const gives = Object.keys(given).filter((key) => given[key] !== null);
   if (replaces === null) {
-    const figures = gives.filter((key) => STATED_FIGURES.has(key));
-    if (figures.length === 0) {
-      if (gives.includes('note')) noteStays(row);
-      return;
-    }
+    // A note with no figure to stand beside stays on its row, and is shown from there (notes.ts).
+    if (!gives.some((key) => STATED_FIGURES.has(key))) return;
     // A value alone in a schedule is locked and is no statement, unless there is nothing to lock it on.
     if (!own && position !== null && gives.every((key) => key === 'value')) return;
   }
@@ -226,15 +213,26 @@ export function keptAsOne(row: DraftRow, twin: DraftRow, what: string): void {
   finding(row, 'note', 'same_record', message);
 }
 
-export const noteStays = (row: DraftRow): void => {
-  finding(
-    row,
-    'note',
-    'note_not_kept',
-    'The note stays with this file: there is no figure at a date to keep it beside.',
-    'note',
+/** Figures belong to a date: without one they cannot be kept, and the row says which are waiting for it. */
+export function dateOfFigures(plan: Plan, row: DraftRow, except: readonly string[] = []): Text {
+  const asOf = row.values.asOf ?? null;
+  if (asOf !== null) return asOf;
+  const given = bookFieldsOf(row.kind).filter(
+    ({ key }) =>
+      STATED_FIGURES.has(key) && !except.includes(key) && (row.values[key] ?? null) !== null,
   );
-};
+  if (row.findings.some((f) => f.field === 'asOf' && f.severity === 'error')) return null;
+  if (given.length > 0)
+    finding(
+      row,
+      'error',
+      'missing',
+      `As of is missing: ${joinList(given.map((f) => f.label.toLowerCase()))} ${given.length === 1 ? 'is' : 'are'} for a date. Give it here, or once for the whole sheet.`,
+      'asOf',
+    );
+  else plan.noteOf(row);
+  return null;
+}
 
 /** What a client's own account is worth is what was stated: nothing of it is locked or counted in the book. */
 function onlyStated(row: DraftRow, kind: StatementKind | null): void {

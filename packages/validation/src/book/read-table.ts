@@ -7,12 +7,14 @@ import type {
   BookScale,
   BookSheet,
   BookSheetChoice,
+  BookValues,
 } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
 import {
   cellsUnder,
   columnWords,
   isFilled,
+  isMeasure,
   isMoney,
   isPageScale,
   NOT_EVERY_GROUP,
@@ -22,6 +24,8 @@ import {
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { nameApart } from './beside-name.js';
 import { isFundLike } from './contents.js';
+import { countryNameOf } from './countries.js';
+import { isInTotals } from './counted-by.js';
 import { bookCurrencyOf } from './currencies.js';
 import { OF_THE_FIGURES, withoutFigures } from './details.js';
 import type { Detail } from './details.js';
@@ -34,6 +38,7 @@ import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
+import { cityAndCountry } from './cities.js';
 import type { BookCell, BookReadRow } from './reading.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { settleCurrencies } from './row-currency.js';
@@ -51,10 +56,12 @@ import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
+import { termOf, wordsOfList } from './terms.js';
 import { totalsOf } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
-import { LONGEST_TEXT, PLAIN_STYLE, isGap, isUnplaced, readCell } from './values.js';
+import { Unlisted } from './unlisted.js';
+import { LONGEST_TEXT, PLAIN_STYLE, faceAmount, isGap, isUnplaced, readCell } from './values.js';
 import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
 import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
 import type { YearsOpen, YearsTaken } from './years.js';
@@ -232,6 +239,8 @@ export function noFigures(cells: readonly string[]): BookFinding {
 /** Why a row is set aside that has a gap wherever a figure could be. */
 export const NO_FIGURE_AT_ALL = 'It holds no figure at any date.';
 
+type Skipped = BookSheet['skipped'][number];
+
 /** Where a cell stands and what it says. */
 interface Place {
   at: string;
@@ -311,6 +320,8 @@ class TableReader {
   private namedByCompany = 0;
   /** The rows that open an investment and state no figure of it. */
   private openedAlone = 0;
+  /** Companies whose region is the one of their head office's country. */
+  private regionsOfCountries = 0;
   /** Answers a column says something else to, by field: how many rows. */
   private readonly differs = new Map<string, number>();
   /** Fields the headings over groups give for some rows only: an answer is for the others. */
@@ -383,6 +394,7 @@ class TableReader {
     this.sayDifferences();
     this.askSections(sorted);
     const { lines, added } = this.addedUp(drafts);
+    const said = this.saidLeftOut(sorted);
     const { totals, findings } = totalsOf(
       table,
       sorted,
@@ -403,7 +415,9 @@ class TableReader {
         columns: table.columns.map((column) => columnOf(table, column, byColumn.get(column.index))),
         fixed: [...this.given, ...this.taken].map(([field, fact]) => ({ field, ...fact })),
         needs: this.needs,
-        skipped: [...sorted.skipped, ...this.without, ...added].sort((a, b) => a.row - b.row),
+        skipped: [...sorted.skipped.map(said), ...this.without, ...added].sort(
+          (a, b) => a.row - b.row,
+        ),
         totals,
         findings: [...tableNotes(table), ...this.findings, ...sorted.findings, ...findings],
         rowCount: sorted.records.length - added.length,
@@ -481,6 +495,38 @@ class TableReader {
       return { named: said.unit, words: said.words, from };
     }
     return null;
+  }
+
+  /**
+   * Puts with each row left out what it would have recorded, for the sums of the sheet. The rows are
+   * read like the others by a reader of their own, so nothing about them is asked or said.
+   */
+  private saidLeftOut({ leftOut, titles }: SortedRows): (row: Skipped) => Skipped {
+    if (leftOut.length === 0) return (row) => row;
+    const { kind, file } = this.input;
+    const apart = new TableReader({
+      ...this.input,
+      file: { ...file, unlisted: new Unlisted(file, []), details: file.details.apart() },
+    });
+    apart.taken = this.taken;
+    for (const key of this.partly) apart.partly.add(key);
+    const drafts = leftOut.flatMap((record, i) => apart.draftsOf(record, i));
+    apart.settleCurrency(drafts, titles);
+    const says = new Map<number, BookValues[]>();
+    for (const { row, values } of drafts) {
+      const kept = [...values].flatMap(([key, { field, value }]) =>
+        value === null || !isInTotals(kind, field) ? [] : [[key, value] as const],
+      );
+      const known = says.get(row);
+      if (known === undefined) says.set(row, [Object.fromEntries(kept)]);
+      else known.push(Object.fromEntries(kept));
+    }
+    // One row of the sheet can stand in the list twice, as two blocks side by side: said once.
+    return (row) => {
+      const own = says.get(row.row);
+      says.delete(row.row);
+      return own === undefined ? row : { ...row, says: own };
+    };
   }
 
   /** What stands behind a name in a cell and is said of the amounts: "(EUR in thousands)". */
@@ -816,10 +862,17 @@ class TableReader {
       if (reading !== undefined) this.judge(reading, column, { at, text, row }, findings);
       if (field.type === 'currency' && this.fields.has(field.key))
         currency = { code: value, cell: own, unread: reading?.problem !== undefined };
-      if (value !== null && isMoney(field)) {
-        amounts.push(this.saidOf(column, record.index, at, reading));
-        unsettledUnit ||= this.read.doubt !== null;
+      // What one share costs is in a currency like any amount, and so is the face amount of a note.
+      const isShares = field.type === 'quantity' && field.counts === undefined;
+      const inMoney = isShares && column.use.column.heading.currency !== null;
+      if (value !== null && inMoney && reading?.currency === undefined) {
+        const { code, message } = faceAmount(text);
+        findings.push(say(code, 'note', message, field.key, at));
       }
+      const isPriced = field.counts === 'price' || inMoney || reading?.currency !== undefined;
+      if (value !== null && (isMoney(field) || isPriced))
+        amounts.push(this.saidOf(column, record.index, at, reading));
+      unsettledUnit ||= value !== null && isMoney(field) && this.read.doubt !== null;
       const filled = { field, value, cell: reading === undefined ? null : at };
       if (this.isAddedUp(column)) {
         if (!parts.has(field)) values.set(field.key, filled);
@@ -849,6 +902,7 @@ class TableReader {
         this.overrule(values, key, value);
     this.route(values);
     this.nameDeal(values);
+    this.placeHeadOffice(values);
     findings.push(...this.waiting(values, record.index));
     if (unsettledUnit)
       findings.push(
@@ -1073,8 +1127,9 @@ class TableReader {
   /** A figure or a name the record needs holds the row; anything else is left empty and said. */
   private weightOf(field: BookField): BookFinding['severity'] {
     const typeOfFlow = field.key === 'flowType' && this.fields.has('amount');
-    // A list of deals or funds can do without a size.
-    const isFigure = isMoney(field) && BOOK_KIND_SPECS[this.input.kind].figures;
+    // A list of deals or funds can do without a size. Every number of a class says who is paid what.
+    const isNumber = isMoney(field) || (this.input.kind === 'security' && isMeasure(field));
+    const isFigure = isNumber && BOOK_KIND_SPECS[this.input.kind].figures;
     return field.required === true || isFigure || field.type === 'currency' || typeOfFlow
       ? 'error'
       : 'warning';
@@ -1170,6 +1225,29 @@ class TableReader {
     if (field === undefined || (company?.value ?? null) === null || company === undefined) return;
     values.set('name', { ...company, field });
     this.namedByCompany += 1;
+  }
+
+  /**
+   * One column can hold a city and its country, and a country says the region where no column does.
+   * Our own workbook has a column for each, so there a blank cell stays blank.
+   */
+  private placeHeadOffice(values: Map<string, Filled>): void {
+    const { kind, recognition, file } = this.input;
+    const [region, country] = ['geography', 'headOfficeCountry'].map((key) => bookField(kind, key));
+    if (region === undefined || country === undefined || recognition.plain === true) return;
+    const city = values.get('headOfficeCity');
+    const both = cityAndCountry(city?.value ?? '');
+    if (city !== undefined && both !== null && (values.get(country.key)?.value ?? null) === null) {
+      values.set(city.field.key, { ...city, value: both.city });
+      values.set(country.key, { ...city, field: country, value: both.country });
+    }
+    const from = values.get(country.key);
+    const isGiven = this.fields.has(region.key) || (values.get(region.key)?.value ?? null) !== null;
+    if (from === undefined || from.value === null || isGiven) return;
+    const term = termOf(countryNameOf(from.value), wordsOfList(file, region.domain ?? ''));
+    if (term === null) return;
+    values.set(region.key, { ...from, field: region, value: term.code });
+    this.regionsOfCountries += 1;
   }
 
   /** "Investment" over companies and funds alike: each name goes where the file, or its form, puts it. */
@@ -1444,6 +1522,15 @@ class TableReader {
         say('name_from_company', 'note', `${which} named after the company.`, 'name'),
       );
     }
+    if (this.regionsOfCountries > 0)
+      this.findings.push(
+        say(
+          'region_from_country',
+          'note',
+          `No column gives the geography, so it is the region of the head office\u2019s country in ${counted(this.regionsOfCountries, 'row')}.`,
+          'geography',
+        ),
+      );
     for (const { said, column, cells } of this.once.values()) {
       const count = cells.size;
       const more =

@@ -874,10 +874,11 @@ describe('an investment whose figures stand on other rows', () => {
     const { rows } = await ops.read([holding({ ...sold, note: 'Tracker, row 9' }), ...beside]);
     expect(problemsOf(rows)).toEqual([]);
     expect(effectsOf(rows)).toEqual(['new', 'new', 'new', 'new']);
-    // It has no figure at a date, so its note stays with the file, and says so.
-    expect(rows[0]?.findings.map((f) => f.code)).toContain('note_not_kept');
     const statements = await countOf(h, 'mon.position_statement');
-    await takeAndApprove(ops, [holding(sold), ...beside]);
+    await takeAndApprove(ops, [holding({ ...sold, note: 'Tracker, row 9' }), ...beside]);
+    // It has no figure at a date, so its note stays on the row, and is shown from there.
+    const { items } = await ops.records('holding', '?q=SB-082');
+    expect(items.map(({ values }) => values.note)).toEqual(['Tracker, row 9']);
     expect(await countOf(h, 'mon.position_statement')).toBe(statements);
     expect((await investments()).find((one) => one.investmentNumber === 'SB-082')).toMatchObject({
       companyName: 'Trial Heron Works',

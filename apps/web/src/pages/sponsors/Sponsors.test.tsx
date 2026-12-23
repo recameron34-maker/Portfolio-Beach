@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { sponsorDetail, sponsorPage } from '@pb/contracts';
+import { NO_FUND_TERMS, sponsorDetail, sponsorPage } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import {
   COVERAGE_LINE,
@@ -208,6 +208,14 @@ describe('sponsor 360', () => {
     expect(within(fundThree).getByText('-')).toHaveClass('is-missing');
     expect(within(fundThree).getByText('None')).toBeInTheDocument();
     expect(within(fundThree).getByText('Growth')).toBeInTheDocument();
+    // What each fund charges, to the last decimal, and when it stops investing and ends.
+    for (const text of [
+      '1.75% fee, 20% carry, 8% preferred return',
+      'Investment period ended Mar 31, 2020',
+      'Term ends Nov 30, 2025, in 5 months',
+    ])
+      expect(within(fundOne).getByText(text)).toBeInTheDocument();
+    expect(within(fundThree).getByText('2% fee')).toBeInTheDocument();
 
     const positions = screen.getByRole('table', { name: 'Our positions' });
     expect(within(positions).getByRole('link', { name: 'Meridian Data Partners' })).toHaveAttribute(
@@ -270,12 +278,41 @@ describe('sponsor 360', () => {
     expect(screen.getByTestId('sponsor-calc-version')).toHaveTextContent(
       'Figures use calculation rules version 0.1.0.',
     );
-    // Funds first, then our positions and the NAV of each, the commitments and the contacts.
+    // Funds first, then our positions and the NAV of each, the commitments, what the funds hold and
+    // the contacts.
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.firstChild?.textContent),
-    ).toEqual(['Funds', 'Our positions', 'Exposure', 'Commitments', 'Contacts', 'Interactions']);
+    ).toEqual([
+      'Funds',
+      'Our positions',
+      'Exposure',
+      'Commitments',
+      'What its funds hold',
+      'Contacts',
+      'Interactions',
+    ]);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('shows the placeholder where nobody has given the terms of a fund', async () => {
+    params.id = VS_ID.sponsorKelpwood;
+    const sponsor = sponsorDetailFixture();
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok({
+        ...sponsor,
+        funds: sponsor.funds.map((f) => ({ ...f, terms: NO_FUND_TERMS })),
+      }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    const funds = await screen.findByRole('table', { name: 'Funds' });
+    const heads = within(funds).getAllByRole('columnheader');
+    const at = heads.findIndex((head) => head.textContent === 'Terms');
+    const cell = within(rowWith(funds, 'Kelpwood Fund I')).getAllByRole('cell')[at];
+    expect(cell).toHaveTextContent(/^-$/);
+    expect(cell).toHaveClass('is-missing');
   });
 
   it('shows a sponsor with no positions as counts and commitments, without blank figures', async () => {

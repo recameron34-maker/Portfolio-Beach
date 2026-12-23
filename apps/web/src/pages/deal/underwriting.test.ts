@@ -88,12 +88,15 @@ describe('base case card: figures in words', () => {
     expect(METRIC_REASON_TEXT).toEqual({
       no_current_quarter: 'No approved quarter to compare.',
       before_plan_start: 'Before the plan starts.',
-      past_plan_end: 'After the plan ends.',
+      past_plan_end: 'After the last plan date.',
       missing_plan_figure: 'The plan has no figure here.',
       missing_actual: 'No approved figure this quarter.',
       non_positive_plan: 'The plan figure is zero or less.',
     });
     expect(PROGRESS_REASON_TEXT.no_entry_snapshot).toBe('No entry snapshot recorded.');
+    expect(PROGRESS_REASON_TEXT.missing_plan_figure).toBe(
+      'The plan has no EBITDA or net debt at the planned exit.',
+    );
     expect(PROGRESS_REASON_TEXT.entry_snapshot_forward_dated).toBe(
       'The entry snapshot is dated after the as-of date.',
     );

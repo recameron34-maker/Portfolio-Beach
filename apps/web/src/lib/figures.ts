@@ -372,6 +372,87 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
     ],
   },
   {
+    title: 'What a company has issued, and a sale of it',
+    figures: [
+      {
+        name: 'We receive',
+        also: [],
+        is: 'What a sale of the company at the value typed would pay for the classes we hold: what each is owed ahead of the others, then its part of what is left',
+        open: 'A term that a payment rests on is not on record, or our share of the vehicle that holds a class is not',
+      },
+      {
+        name: 'We paid',
+        also: [],
+        is: 'What the classes we hold of the company cost us',
+        open: 'The cost of a class we hold is not on record',
+      },
+      {
+        name: 'A share of common is paid',
+        also: [],
+        is: 'What one share of common would be paid in that sale, once the claims ahead of it are met',
+        open: 'No share of common, or of a class that is paid as common, is on record',
+      },
+      {
+        name: 'Exit multiple',
+        also: [],
+        is: 'Enterprise value / EBITDA at the planned exit, as the base case gives it',
+        open: null,
+      },
+    ],
+  },
+  {
+    title: "What a sponsor's fund holds",
+    figures: [
+      {
+        name: "Fund's cost",
+        also: [],
+        is: 'What the whole fund put into a company, as its report states it. It is not our part',
+        open: 'No report of the fund gives it',
+      },
+      {
+        name: "Fund's value",
+        also: [],
+        is: "What the whole fund's stake in a company is worth, as its report states it. It is not our part",
+        open: 'No report of the fund gives it',
+      },
+      {
+        name: 'Value / cost',
+        also: [],
+        is: "Fund's value / fund's cost, at the same date",
+        open: 'Either is open, or the cost is zero',
+      },
+      {
+        name: "Fund's ownership",
+        also: [],
+        is: "The fund's part of the company, as its report states it",
+        open: 'No report of the fund gives it',
+      },
+    ],
+  },
+  {
+    title: 'Beside a file that is loaded',
+    figures: [
+      {
+        name: 'In the file',
+        also: [],
+        is: 'How many rows a sheet has, and what each of its amounts adds up to over all of them',
+        open: null,
+      },
+      {
+        name: 'Into the book',
+        also: [],
+        is: 'The same over the rows that the book holds once the file is approved: without the ones that have a problem or are left out',
+        open: null,
+      },
+      {
+        name: 'Should be',
+        also: [],
+        is: 'What the source of the file says it comes to, typed or pasted by whoever loads it. Where the two differ, the page asks why',
+        open: 'Nobody gave it',
+      },
+    ],
+  },
+  {
     title: 'In reports and for clients',
     figures: [
       {

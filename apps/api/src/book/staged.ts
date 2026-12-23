@@ -8,6 +8,7 @@ import {
   bookLink,
   bookNameChoice,
   bookSheet,
+  bookTotalKept,
   bookValues,
 } from '@pb/contracts';
 import type {
@@ -19,6 +20,7 @@ import type {
   BookNameChoice,
   BookRow,
   BookSheet,
+  BookTotalKept,
   IntakeFinding,
   StagingState,
 } from '@pb/contracts';
@@ -32,6 +34,9 @@ import type { FileHeader } from '../intake/stage.js';
 import { FIGURE_KINDS } from './model.js';
 import type { PlannedRow, Text, Walled } from './model.js';
 import { pageOf } from './paper.js';
+import { figuresShown, keptFigures } from './standing.js';
+import type { KeptFigures } from './standing.js';
+import { withNames } from './totals.js';
 
 /*
  * A row of the book in the staging tables: what it says, what it is linked to and what it would
@@ -55,6 +60,8 @@ export const TARGET_ENTITY: Readonly<Record<BookKind, string>> = {
   commitment: 'core.commitment',
   holding: 'core.investment',
   fund_holding: 'core.fund_holding',
+  security: 'mon.security_class_version',
+  security_right: 'mon.security_right',
   cash_flow: 'mon.cash_flow',
   mark: 'mon.valuation',
   statement: 'mon.position_statement',
@@ -62,6 +69,9 @@ export const TARGET_ENTITY: Readonly<Record<BookKind, string>> = {
   notice: 'mon.capital_notice',
   contact: 'rel.contact',
   deal: 'deal.opportunity',
+  base_case: 'mon.underwriting_case',
+  base_case_year: 'mon.underwriting_case_point',
+  commitment_plan: 'mon.pacing_plan',
 };
 
 const payloadShape = z.object({
@@ -258,6 +268,10 @@ const readingShape = z.object({
   fileHash: z.string().optional(),
   sheets: z.array(bookSheet),
   findings: z.array(bookFinding),
+  /** What its totals should be; the people by their ids. */
+  expected: z.array(bookTotalKept).optional(),
+  /** What the book said before its rows were added, and after. */
+  figures: keptFigures.optional(),
 });
 export type StoredReading = z.infer<typeof readingShape>;
 
@@ -266,8 +280,13 @@ export interface LoadedBookFile {
   source: BookSource;
   /** SHA-256 of the file as it was sent; null for a form. */
   fileHash: Text;
-  /** The rows the caller may read. */
+  /** The rows the caller may read, and how many of the file they may not. */
   rows: StagedBookRow[];
+  hidden: number;
+  /** What its totals should be, as stored; answered to a reader of every row alone. */
+  totals: BookTotalKept[];
+  /** What the book said before its rows were added and after, position by position; null until any is. */
+  figures: KeptFigures | null;
   book: BookFile;
 }
 
@@ -313,11 +332,17 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
   const source: BookSource = header.file.source === 'entry' ? 'entry' : 'book';
   const fileHash = kept.fileHash ?? null;
   const documentId = await documentKeeping(tx, fileHash);
+  const totals = kept.expected ?? [];
+  const expected = hidden > 0 ? [] : await withNames(tx, totals);
+  const figures = kept.figures ?? null;
   return {
     header,
     source,
     fileHash,
     rows,
+    hidden,
+    totals,
+    figures,
     book: {
       id: header.file.id,
       source,
@@ -344,6 +369,8 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       findings: [...reading.findings, ...rowsNotShown(hidden)],
       duplicate: false,
       ...(documentId === null ? {} : { documentId }),
+      ...(expected.length === 0 ? {} : { expected }),
+      ...(figures === null ? {} : { figures: await figuresShown(tx, figures) }),
     },
   };
 }
@@ -386,7 +413,13 @@ const withoutCells = <T extends StoredReading>(reading: T): T => ({
     ...sheet,
     columns: sheet.columns.map((column) => ({ ...column, samples: [] })),
     fixed: [],
-    skipped: sheet.skipped.map((row) => ({ ...row, text: '' })),
+    skipped: sheet.skipped.map(({ row, reason, says }) => ({
+      row,
+      reason,
+      text: '',
+      // That a record is left out can be counted; what it holds is not kept.
+      ...(says === undefined ? {} : { says: says.map(() => ({})) }),
+    })),
     totals: [],
     findings: sheet.findings.filter((f) => f.cell === null),
   })),

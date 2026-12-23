@@ -4,7 +4,8 @@ import { opensAloneInForm } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { ProblemError } from '../common/problem.js';
 import { FLOW_FIELDS } from './flows.js';
-import { FIGURE_KINDS, NAMING } from './model.js';
+import { NAMING, POSITION_FIGURES } from './model.js';
+import { HELD_FIGURES } from './plan-held.js';
 import type { RowInput } from './plan.js';
 import { STATED_FIGURES } from './stated.js';
 import { checkValues, missingFrom } from './values.js';
@@ -24,8 +25,9 @@ export interface Form {
   held: BookValues | null;
 }
 
-/** Kept with the date they were stated at and not with the position (mon.position_statement). */
+/** Kept with the date they were stated at and not with the record (mon.position_statement, mon.fund_holding_value). */
 const isDated = (kind: BookKind, field: string): boolean =>
+  (kind === 'fund_holding' && HELD_FIGURES.has(field)) ||
   (kind === 'holding' && (field === 'note' || STATED_FIGURES.has(field))) ||
   (kind === 'commitment' &&
     field !== 'committed' &&
@@ -56,7 +58,8 @@ export function rowOfForm(
       : another && isDated(kind, field)
         ? null
         : value;
-  if (FIGURE_KINDS.has(kind)) nameAnew(values, given);
+  if (POSITION_FIGURES.has(kind)) nameAnew(values, given);
+  if (kind === 'security') inStep(values, given);
   // What the record itself lacks is no fault of the form, unless the form is there to add it.
   const lacked = new Set(another ? [] : lacks(held).map((f) => f.message));
   const missing = lacks(values, checked.findings);
@@ -81,6 +84,23 @@ function nameAnew(values: BookValues, given: ReadonlySet<string>): void {
   // The column that is filled says what an amount is; the one amount it had says no more.
   if (FLOW_FIELDS.some((field) => field !== 'amount' && given.has(field)))
     drop(['amount', 'flowType']);
+}
+
+/**
+ * What a class of shares says in two ways: the shares, their cost and the cost of one, and what one
+ * converts into. The one the form leaves as it was gives way to the one it says.
+ */
+function inStep(values: BookValues, given: ReadonlySet<string>): void {
+  const says = (field: string): boolean => given.has(field) && (values[field] ?? null) !== null;
+  const drop = (field: string): void => {
+    if (!given.has(field)) values[field] = null;
+  };
+  if (says('costPerShare')) drop('cost');
+  else if (given.has('sharesHeld') || given.has('cost')) drop('costPerShare');
+  // With the shares goes what they cost.
+  if (given.has('sharesHeld') && !says('sharesHeld')) drop('cost');
+  if (says('conversionPrice')) drop('conversionRatio');
+  if (says('conversionRatio')) drop('conversionPrice');
 }
 
 /**

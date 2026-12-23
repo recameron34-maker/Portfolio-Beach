@@ -204,8 +204,9 @@ export function namesOf(input: NamesInput): PaperNames {
   };
 }
 
-const AT_THE_HEAD = 'It stands at the head of the paper, and nothing says whose name it is.';
-const IN_THE_TITLE =
+/** Why a name is doubted that no label gives. One that is on record is known all the same. */
+export const AT_THE_HEAD = 'It stands at the head of the paper, and nothing says whose name it is.';
+export const IN_THE_TITLE =
   'It stands in the title, which does not say whether it is the fund or the investor.';
 const NUMBERED =
   /\bfund\b|\b(?:[ivx]{1,5}|\d{1,2})\b(?=,? (?:l\.?p\.?|llc|ltd|limited|s\.?c\.?sp|slp|plc)|$)/i;

@@ -21,12 +21,24 @@ export type Typed = Readonly<Record<string, string>>;
  * for it nor sends it.
  */
 export type Facts = Readonly<Record<string, string | null>>;
+/**
+ * What the page a form opens from has to be told, by field, in the words that stand under it there:
+ * the form cannot be sent without it, though the kind can do without it elsewhere.
+ */
+export type Asks = Readonly<Record<string, string>>;
 /** What the person said of a name that is close to one on record, by its nameKey: that record, or null for a new one. */
 export type SaidNames = Readonly<Record<string, string | null>>;
 
+/** What only a new record is asked: once a deal is on record, the pipeline moves it and keeps its notes. */
+const ASKED_ONCE: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
+  deal: ['stage', 'note'],
+};
+
 /** The fields a form asks for: those the kind, or the record it changes, has a place for and nothing has settled. */
 export const fieldsShown = (kind: BookKind, fixed: Facts, record: BookRecord | null): BookField[] =>
-  fieldsUsed(kind, record === null ? [] : [record]).filter((field) => !(field.key in fixed));
+  fieldsUsed(kind, record === null ? [] : [record]).filter(
+    ({ key }) => !(key in fixed) && (record === null || ASKED_ONCE[kind]?.includes(key) !== true),
+  );
 
 /**
  * What a new record needs besides, which its fields do not say: the day it began, or for a fund
@@ -59,29 +71,32 @@ const isOpenedAlone = (kind: BookKind, record: BookRecord | null, typed: Typed):
   record === null && opensAloneInForm(kind, (key) => (typed[key] ?? '').trim() !== '');
 
 /**
- * What a form cannot be sent without: the required fields, and the last one left of a group. What
- * the record itself lacks is no fault of a change to something else.
+ * What a form cannot be sent without: the required fields, the last one left of a group, and what
+ * its page asks for. What the record itself lacks is no fault of a change to something else.
  */
 export function fieldsNeeded(
   kind: BookKind,
   fixed: Facts,
   record: BookRecord | null,
   typed: Typed = {},
+  asks: Asks = {},
 ): ReadonlySet<string> {
   const shown = fieldsShown(kind, fixed, record);
   const alone = groupsOpen(kind, fixed, record, shown).filter((group) => group.length === 1);
   const without = isOpenedAlone(kind, record, typed) ? DATE_OF_FIGURES : null;
   return new Set(
     [
-      ...shown.filter((field) => field.required === true).map((field) => field.key),
+      ...shown
+        .filter((field) => field.required === true || field.key in asks)
+        .map((field) => field.key),
       ...alone.flat(),
     ].filter((key) => !lacks(record, key) && key !== without),
   );
 }
 
-/** The date of the figures of a position, in the kinds whose record shows the latest it has. */
+/** The date of the figures, in the kinds whose record shows the latest it has. */
 const DATE_OF_FIGURES = 'asOf';
-const SHOWN_AT_LATEST: ReadonlySet<BookKind> = new Set(['holding', 'commitment']);
+const SHOWN_AT_LATEST: ReadonlySet<BookKind> = new Set(['holding', 'commitment', 'fund_holding']);
 
 /** Whether a field is the date that the figures after it in the form belong to. */
 export const isDateOfFigures = (kind: BookKind, field: Pick<BookField, 'key'>): boolean =>
@@ -126,6 +141,7 @@ const FIGURES: ReadonlySet<BookField['type']> = new Set([
   'signed',
   'percent',
   'multiple',
+  'quantity',
   'count',
 ]);
 
@@ -139,6 +155,7 @@ export interface FormNow {
   /** The record it changes, or null for a new one. */
   record: BookRecord | null;
   fixed: Facts;
+  asks?: Asks | undefined;
   /** Only the fields that somebody typed in. */
   typed: Typed;
 }
@@ -152,11 +169,11 @@ export interface ReadForm {
 
 const NEEDED = 'This is needed.';
 
-export function readForm({ kind, record: opened, fixed, typed }: FormNow): ReadForm {
+export function readForm({ kind, record: opened, fixed, asks, typed }: FormNow): ReadForm {
   const record = standingAt(kind, opened, typed);
   const start = startOf(kind, record);
   const shown = fieldsShown(kind, fixed, record);
-  const needed = fieldsNeeded(kind, fixed, record, typed);
+  const needed = fieldsNeeded(kind, fixed, record, typed, asks);
   const values: Record<string, string | null> = Object.fromEntries(
     Object.entries(fixed).filter(([, value]) => value !== null),
   );

@@ -28,6 +28,8 @@ export interface Machine<S extends string, C extends string> {
   states: readonly S[];
   commands: readonly C[];
   initial: S;
+  /** Where a record that has a past may be brought in, `initial` among them; nowhere else when not given. */
+  entries?: readonly S[];
   terminal: readonly S[];
   transitions: readonly Transition<S, C>[];
 }

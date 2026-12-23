@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { D, isCalendarDate } from '@pb/calc';
 import type { BookFinding, BookKind, BookValues } from '@pb/contracts';
-import { BOOK_KIND_SPECS, bookField, normalizeName, opensAlone } from '@pb/validation';
+import {
+  BOOK_KIND_SPECS,
+  bookField,
+  countryOf,
+  normalizeName,
+  opensAlone,
+  placesOfQuantity,
+  tooManyFor,
+} from '@pb/validation';
 import type { BookField, BookLists } from '@pb/validation';
 import { isNotStated } from './model.js';
 
@@ -73,6 +81,14 @@ const checkOf = (field: BookField, text: string, lists: BookLists): Checked => {
       return number(text, 8, '10000', 'Write a share as a decimal: 0.125 is 12.5%');
     case 'multiple':
       return number(text, 6, '1000000', 'Write a multiple in digits: 1.8');
+    case 'quantity': {
+      const hint =
+        field.counts === 'ratio' ? 'Write 2 for 2:1' : 'Write it in digits, such as 1250000';
+      const kept = number(text, placesOfQuantity(field), tooManyFor(field), hint);
+      return 'value' in kept && D(kept.value).isNegative()
+        ? { problem: 'It cannot be negative' }
+        : kept;
+    }
     case 'count':
       return whole(text, 1, 1000, 'Write a whole number from 1 to 1000');
     case 'year':
@@ -93,6 +109,10 @@ const checkOf = (field: BookField, text: string, lists: BookLists): Checked => {
       return /^[A-Z]{3}$/.test(text)
         ? { value: text }
         : { problem: 'Write the three letters of the currency, such as USD' };
+    case 'country':
+      return countryOf(text) === text
+        ? { value: text }
+        : { problem: 'Write the two letters of the country, such as US' };
     case 'flag':
       return text === 'true' || text === 'false' ? { value: text } : { problem: 'Write yes or no' };
     case 'term': {

@@ -147,6 +147,32 @@
   gap: var(--pb-space-2);
   min-width: 0;
 }
+/* What a question is asked about, one by one: a line each, close together, with its own figures. */
+.pb-book-asked {
+  display: grid;
+  justify-items: start;
+  gap: var(--pb-space-1);
+  margin-top: var(--pb-space-2);
+}
+.pb-book-asked > ul {
+  display: grid;
+  gap: var(--pb-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-book-asked .fui-Checkbox {
+  margin-inline-start: calc(-1 * var(--pb-space-2));
+}
+.pb-book-asked .fui-Checkbox__label {
+  padding-block: var(--pb-space-1);
+}
+.pb-book-asked .fui-Checkbox__indicator {
+  margin-block: var(--pb-space-1);
+}
+.pb-book-asked > .pb-btn-quiet {
+  margin-inline-start: calc(-1 * var(--pb-space-2));
+}
 .pb-book-question-answer > * {
   justify-self: start;
 }
@@ -192,6 +218,121 @@
 }
 .pb-book-opens dd > .pb-btn-quiet {
   display: flex;
+}
+
+/* ---- Control totals ---- */
+
+.pb-totals-lead {
+  margin: 0 0 var(--pb-space-3);
+  max-width: 88ch;
+}
+.pb-totals-cuts {
+  margin-bottom: var(--pb-space-3);
+}
+.pb-totals-held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--pb-space-1) var(--pb-space-2);
+  margin: 0 0 var(--pb-space-3);
+}
+.pb-totals-held:empty {
+  display: none;
+}
+.pb-totals-paste {
+  display: grid;
+  gap: var(--pb-space-3);
+  max-width: 720px;
+  margin-bottom: var(--pb-space-4);
+}
+.pb-totals-read {
+  margin-bottom: var(--pb-space-3);
+}
+.pb-totals-read:focus {
+  outline: none;
+}
+/* A sheet opens its lines on the quiet surface, with the count of its rows; what it adds up stands
+   under it, a step in, and under a date or a vehicle a step further. */
+.pb-totals .pb-group-row > *,
+.pb-totals tbody tr.pb-group-row:hover > * {
+  background: var(--pb-surface-2);
+}
+/* With one figure to a line the figures stand near its name, not at the far edge of the page. */
+.pb-totals.is-short {
+  width: min(100%, 46rem);
+}
+.pb-totals th[scope='row'] {
+  min-width: 26ch;
+  font-weight: 400;
+  /* A line that is jumped to stops clear of the headings held over it. */
+  scroll-margin-top: 40px;
+}
+.pb-totals .is-in-1 > :first-child {
+  padding-left: var(--pb-space-5);
+}
+.pb-totals .is-in-2 > :first-child {
+  padding-left: calc(var(--pb-space-5) * 2);
+}
+.pb-totals .is-in-1 .pb-group-name {
+  font-weight: 500;
+}
+.pb-totals .is-in-1 > td > .pb-btn-quiet {
+  margin-left: calc(var(--pb-space-2) * -1);
+}
+/* A line that differs and why are one: no rule between them. */
+.pb-totals tr:has(+ .pb-total-why-row) > * {
+  border-bottom: 0;
+}
+.pb-totals .pb-total-why-row > td {
+  padding-top: 0;
+}
+.pb-totals .pb-total-why {
+  max-width: 88ch;
+}
+/* What a line should be, with whether it is under it: both on the figures' edge. */
+.pb-total-field {
+  display: inline-grid;
+  justify-items: end;
+  gap: 2px;
+}
+.pb-total-field .fui-Input {
+  width: 136px;
+}
+.pb-total-field input {
+  text-align: right;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.pb-total-wrong {
+  color: var(--pb-bad-ink);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  white-space: normal;
+}
+.pb-total-figure {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.pb-total-card-field {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--pb-space-3);
+}
+
+/* ---- What the vehicles hold, before a file and after it ---- */
+
+.pb-figures th[scope='row'] {
+  min-width: 24ch;
+}
+.pb-figures tbody th[scope='row'] {
+  font-weight: 500;
+}
+/* The figure stands first in its cell and what it was under it, so the figures of a line line up. */
+.pb-figures tbody :is(th, td),
+.pb-figures tfoot :is(th, td) {
+  vertical-align: top;
+}
+.pb-figures :is(.pb-book-was, .pb-book-under) {
+  font-weight: 400;
 }
 
 /* ---- Rows ---- */
@@ -516,6 +657,17 @@
 .pb-book-form > .is-long {
   grid-column: 1 / -1;
 }
+/* The parts of a long form, each under its own name with a hairline before it. */
+.pb-book-part > .pb-book-form {
+  padding: var(--pb-space-2) 0 var(--pb-space-5);
+}
+.pb-book-part + .pb-book-part {
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-book-part > summary {
+  display: flex;
+  min-height: 40px;
+}
 /* What is asked about a field stands under its words, not beside the next field. */
 .pb-book-form .pb-book-answers,
 .pb-book-form .pb-btn-quiet {
@@ -592,6 +744,23 @@
 /* What came of the download, clear of the button that was pressed. */
 .pb-start-lead ~ .pb-action-status > .pb-notice {
   margin-top: var(--pb-space-3);
+}
+/* What each field of a form means: its label over the words, so long labels need no column. */
+.pb-book-means {
+  margin-top: var(--pb-space-4);
+}
+.pb-book-means > dl {
+  margin: var(--pb-space-2) 0 0;
+}
+.pb-book-means > dl > div {
+  padding: var(--pb-space-2) 0;
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-book-means dt {
+  font-weight: 600;
+}
+.pb-book-means dd {
+  margin: 0;
 }
 /* Numbered, because the order is what the list says. The names share one column on a wide screen. */
 .pb-start-list {

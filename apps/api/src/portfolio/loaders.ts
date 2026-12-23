@@ -4,6 +4,7 @@ import { D, ZERO, yearOf } from '@pb/calc';
 import type { CompanyHq, InvestmentSummary } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { placeOf } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from './commitment-position.js';
 import { positionMetrics } from './metrics.js';
 import type { DatedPosition, FlowRow, ValuationRow } from './metrics.js';
@@ -262,15 +263,38 @@ export async function loadPositionRecords(
   });
 }
 
-/** The head office as the contract carries it: the table holds all four parts or none. */
+/**
+ * The head office as the contract carries it. The made-up book holds its coordinates; of any other
+ * the city is looked up here and not when it is recorded, so a list that has more cities later
+ * places the companies already on record (decision 0041, D22).
+ */
 export function headOffice(
   city: string | null,
   country: string | null,
   latitude: string | null,
   longitude: string | null,
 ): CompanyHq | null {
-  if (city === null || country === null || latitude === null || longitude === null) return null;
-  return { city, country, latitude: Number(latitude), longitude: Number(longitude) };
+  if (city === null && country === null) return null;
+  const at = (north: number, east: number): CompanyHq => ({
+    city,
+    country,
+    latitude: north,
+    longitude: east,
+    unplaced: null,
+  });
+  const nowhere = (unplaced: CompanyHq['unplaced']): CompanyHq => ({
+    city,
+    country,
+    latitude: null,
+    longitude: null,
+    unplaced,
+  });
+  if (latitude !== null && longitude !== null) return at(Number(latitude), Number(longitude));
+  if (city === null) return nowhere('no_city');
+  if (country === null) return nowhere('no_country');
+  const place = placeOf(city, country);
+  if (place.is === 'found') return at(place.latitude, place.longitude);
+  return nowhere(place.is === 'several' ? 'several_cities' : 'city_not_listed');
 }
 
 /** A visible position as of a date with what its figures are worked out from. */

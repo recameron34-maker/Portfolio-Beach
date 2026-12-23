@@ -9,9 +9,15 @@ import type { LineOver } from './line-over.js';
  * of them only as a whole, because the same words stand in names: "Sample Retirement Plan".
  */
 
-/** Whether the rows of a kind are figures that can be planned. A deal and a notice are on record as such. */
+/** What is a plan itself: the case an investment was made on, and what a vehicle means to commit. */
+const PLANS: ReadonlySet<BookKind> = new Set(['base_case', 'base_case_year', 'commitment_plan']);
+
+/**
+ * Whether the rows of a kind are figures that can be planned instead. A deal and a notice are on
+ * record as such, and so is a plan.
+ */
 export const canBePlanned = (kind: BookKind): boolean =>
-  BOOK_KIND_SPECS[kind].figures && kind !== 'notice';
+  BOOK_KIND_SPECS[kind].figures && kind !== 'notice' && !PLANS.has(kind);
 
 /** What is said of a row that some words call planned, behind the words. */
 export const NOT_ON_RECORD = 'and what is planned or expected is not on record.';

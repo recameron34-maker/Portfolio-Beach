@@ -31,10 +31,35 @@ export function fmtAmount(value: string): string {
   return `${sign}${group(whole ?? '0')}${cents === '00' ? '' : `.${cents ?? ''}`}`;
 }
 
+/** The same of dollars: "1250000.50" -> "$1,250,000.50", "-400" -> "-$400". */
+export function fmtDollars(value: string): string {
+  const amount = fmtAmount(value);
+  return amount.startsWith('-') ? `-$${amount.slice(1)}` : `$${amount}`;
+}
+
+/** A number of shares as it is, for a sentence: "1250000" -> "1,250,000", "250.5000" -> "250.5". */
+export function fmtQuantity(value: string): string {
+  const quantity = D(value);
+  const [whole, part] = quantity.abs().toFixed().split('.');
+  const sign = quantity.isNegative() && !quantity.isZero() ? '-' : '';
+  return `${sign}${group(whole ?? '0')}${part === undefined ? '' : `.${part}`}`;
+}
+
+/** Dollars a share: cents, and up to four places when it has more of them: "$10.00", "$0.0125". */
+export function fmtPerShare(value: string): string {
+  const amount = D(value).toDecimalPlaces(4);
+  const [whole, part = ''] = amount.abs().toFixed().split('.');
+  const sign = amount.isNegative() && !amount.isZero() ? '-' : '';
+  return `${sign}$${group(whole ?? '0')}.${part.padEnd(2, '0')}`;
+}
+
 export const fmtMoic = (value: string): string => `${D(value).toFixed(2)}x`;
 
 /** Percentage with one decimal: "0.0530" -> "5.3%". */
 export const fmtPct = (value: string): string => `${D(value).mul('100').toFixed(1)}%`;
+
+/** A share with every decimal it was given, for a sentence about one fee or one stake: "0.0175" -> "1.75%". */
+export const fmtShare = (value: string): string => `${D(value).mul('100').toFixed()}%`;
 
 /** Signed percentage with one decimal for changes: "0.1234" -> "+12.3%". */
 export function fmtSignedPct(value: string): string {

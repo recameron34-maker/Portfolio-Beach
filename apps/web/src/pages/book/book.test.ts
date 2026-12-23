@@ -10,6 +10,7 @@ import {
   askedBy,
   BOOK_ROLES,
   canUse,
+  mayEnterKind,
   cellOf,
   changesLocked,
   columnFindings,
@@ -27,6 +28,7 @@ import {
   oneOfWords,
   openedByParty,
   readingSentence,
+  readyRows,
   rowsNamed,
   sentence,
   sheetFindings,
@@ -128,6 +130,16 @@ describe('who may do what', () => {
     expect(canUse(['operations'], 'unlock')).toBe(false);
     expect(canUse(['viewer'], 'records')).toBe(false);
   });
+
+  it('offers the form of a base case to the deal team, and any other to whoever enters records', () => {
+    for (const kind of ['base_case', 'base_case_year'] as const) {
+      expect(mayEnterKind(['operations', 'deal_team'], kind)).toBe(true);
+      expect(mayEnterKind(['operations'], kind)).toBe(false);
+      expect(mayEnterKind(['approver'], kind)).toBe(false);
+    }
+    expect(mayEnterKind(['operations'], 'commitment_plan')).toBe(true);
+    expect(mayEnterKind(['auditor'], 'holding')).toBe(false);
+  });
 });
 
 describe('the sentence over a file', () => {
@@ -142,6 +154,28 @@ describe('the sentence over a file', () => {
         findings: [],
       }),
     ).toBe('Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle.');
+  });
+
+  it('counts the payments an answer made apart from the rows of the file', () => {
+    const made = row({
+      kind: 'cash_flow',
+      findings: [
+        { code: 'from_answer', severity: 'note', message: 'From it.', field: null, cell: null },
+      ],
+    });
+    const said = (rows: BookRow[]): string =>
+      readingSentence({
+        fileName: 'schedule.xlsx',
+        sheets: [sheet({ rowCount: 3 })],
+        rows,
+        counts: { new: rows.length, changed: 0, unchanged: 0, problem: 0 },
+        findings: [],
+      });
+    expect(said([row(), row(), row(), made])).toBe(
+      'Holdings schedule, 3 rows and 1 payment from an answer: 4 new.',
+    );
+    // A holding with a figure from an answer is a row of the file all the same.
+    expect(said([row({ findings: made.findings })])).toBe('Holdings schedule, 1 row: 1 new.');
   });
 
   it('says so when everything is on record already, and when nothing could be read', () => {
@@ -246,6 +280,9 @@ describe('the sentence over a file', () => {
     }
     expect(countOf('company', 2)).toBe('2 companies');
     expect(countOf('statement', 1)).toBe('1 capital account statement');
+    // The sheet is one plan, and each of its rows is a year of it.
+    expect(countOf('commitment_plan', 1)).toBe('1 planned year');
+    expect(countOf('commitment_plan', 12)).toBe('12 planned years');
   });
 
   it('never counts a zero', () => {
@@ -473,6 +510,23 @@ describe('what can be added', () => {
     expect(forApprover.forApprover).toEqual([]);
   });
 
+  it('leaves a base case for the deal team, which alone records one', () => {
+    const cases = [
+      row({ row: 2, kind: 'base_case' }),
+      row({ row: 3, kind: 'base_case_year' }),
+      row({ row: 4, kind: 'base_case', effect: 'problem' }),
+      row({ row: 5, kind: 'commitment_plan' }),
+    ];
+    const forOperations = addable(cases, ['operations', 'approver']);
+    expect(forOperations.rows.map((r) => r.row)).toEqual([5]);
+    expect(forOperations.forDealTeam.map((r) => r.row)).toEqual([2, 3]);
+    expect(forOperations.toSettle.map((r) => r.row)).toEqual([4]);
+    expect(readyRows(forOperations)).toBe(3);
+    const forDealTeam = addable(cases, ['deal_team']);
+    expect(forDealTeam.rows.map((r) => r.row)).toEqual([2, 3, 5]);
+    expect(forDealTeam.forDealTeam).toEqual([]);
+  });
+
   it('knows a locked value by the finding on the row, and only where it changes', () => {
     expect(changesLocked(locked)).toBe(true);
     expect(changesLocked({ ...locked, effect: 'unchanged' })).toBe(false);
@@ -502,10 +556,6 @@ describe('what can be added', () => {
     }));
     expect(lockedSubject(many)).toBe(
       '5 rows change values that are locked. Trial 1: value $2,000,000, not on record before. Trial 2: value $2,000,000, was $1,000,000. Trial 3: value $2,000,000, was $1,000,000. And 2 more. Your reason is kept with the change.',
-    );
-    // The API can be the first to say so.
-    expect(lockedSubject([row()])).toBe(
-      'A value that is locked would change. Your reason is kept with the change.',
     );
   });
 
