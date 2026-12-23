@@ -101,6 +101,12 @@ function sampleOf({ text, kind, percent }: BookCell): string {
   return line.length > LONGEST_SAMPLE ? `${line.slice(0, LONGEST_SAMPLE - 3)}...` : line;
 }
 
+/** A heading that says whose the shares under it are, or that it counts a note by its amount. */
+const SAYS_WHOSE =
+  /\b(?:held|hold|holdings?|own|owned|our|ours|purchased|acquired|bought|principal|nominal|notional|face|par)\b/i;
+/** A column that sets each class against the whole company: "% fully diluted", "Ownership". */
+const OF_ALL = /\b(?:diluted|ownership|of company|of class|of total)\b/i;
+
 /** The scales the page knows. An amount in another is read as such, and shown as a whole one. */
 const pageScale = (unit: string): BookScale => (isPageScale(unit) ? unit : '1');
 
@@ -649,7 +655,36 @@ class TableReader {
       // An empty column of the portal's own workbook goes without saying.
       if (held > 0 || recognition.plain !== true) this.findings.push(whyLeftOut(use, held));
     }
+    const asked = this.sharesOfWhom();
+    if (asked !== null) this.findings.push(asked);
     this.findings.push(...this.read.findings);
+  }
+
+  /**
+   * "Shares" over a list of classes is what we hold of each, and in the table a company keeps of its
+   * own it is all there are, which would make every one of them ours. Asked where the heading does
+   * not say whose they are and nothing beside it does.
+   */
+  private sharesOfWhom(): BookFinding | null {
+    const { kind, recognition } = this.input;
+    if (kind !== 'security') return null;
+    const { columns } = recognition;
+    const read = new Map(columns.map((use) => [use.field, use]));
+    const held = read.get('sharesHeld');
+    if (held === undefined || held.strength === 'given' || read.has('sharesOutstanding'))
+      return null;
+    if (SAYS_WHOSE.test(held.column.heading.text)) return null;
+    const isOfAll = columns.some(
+      (use) => use.field === null && OF_ALL.test(use.column.heading.text),
+    );
+    if (!isOfAll && (read.has('cost') || read.has('costPerShare'))) return null;
+    return say(
+      'shares_of_whom',
+      'warning',
+      `${upper(columnWords(held.column))} is read as the shares we hold. In a company's own table of its shares they would be all there are of each class: if so, choose "${bookField(kind, 'sharesOutstanding')?.label ?? ''}" for this column.`,
+      'sharesHeld',
+      held.column.cell,
+    );
   }
 
   private looselyRead({ column, strength, of }: ColumnUse, key: string): BookFinding | null {
