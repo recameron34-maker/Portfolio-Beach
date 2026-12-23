@@ -63,6 +63,8 @@ export const sponsorFund = core.table('sponsor_fund', {
   preferredReturn: numeric('preferred_return', { precision: 12, scale: 8 }),
   investmentPeriodEnd: date('investment_period_end'),
   termEnd: date('term_end'),
+  /** The business days its agreement gives between the notice of a call and its due date (migration 0104). */
+  noticeDays: integer('notice_days'),
   ...standardColumns,
 });
 

@@ -219,6 +219,10 @@ export const capitalNotice = mon.table('capital_notice', {
    * record is this notice's own (docs/18 section 3).
    */
   fundedBy: uuid('funded_by'),
+  /** Who reviewed it and when, and why it is right where something stood out (migration 0104). */
+  reviewedBy: uuid('reviewed_by'),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewReason: text('review_reason'),
   ...standardColumns,
 });
 

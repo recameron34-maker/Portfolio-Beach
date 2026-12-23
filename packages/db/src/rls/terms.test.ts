@@ -13,8 +13,9 @@ import { ids, loadFixture } from './fixture.js';
 /**
  * Migrations 0057 and 0059 (decision 0041 D22): the terms of a vehicle and of a fund, a head office
  * without its coordinates, the stages of a deal as a list, what a fund holds at a date, what a
- * vehicle plans to commit, and the history of the four records every other one names. Who reads and
- * writes is in the matrix; here is what the tables themselves hold to.
+ * vehicle plans to commit, and the history of the four records every other one names. With what
+ * migration 0104 added for a notice of a call (D41): the days its fund's agreement gives, and who
+ * reviewed it. Who reads and writes is in the matrix; here is what the tables themselves hold to.
  */
 describe('terms, fund holdings, plans and the history of the reference records (migrations 0057 and 0059)', () => {
   let handle: DbHandle;
@@ -67,6 +68,36 @@ describe('terms, fund holdings, plans and the history of the reference records (
         await allowed(of(`term_end = '${end}'`));
         await refused(rule, of(`investment_period_end = '${end}', term_end = '${last}'`));
       }
+    });
+
+    it('gives a number of days to pay a call, and no more than a year of them', async () => {
+      await allowed(fund('notice_days = 1'), fund('notice_days = 250'), fund('notice_days = null'));
+      for (const outside of ['0', '-10', '251'])
+        await refused(/check constraint/, fund(`notice_days = ${outside}`));
+    });
+  });
+
+  describe('the review of a notice', () => {
+    const notice = (set: string): string =>
+      `update mon.capital_notice set ${set} where id = '${ids.capitalNoticeOpenDistribution}'`;
+    const [by, at] = [
+      `reviewed_by = '${ids.users.operations}'`,
+      "reviewed_at = '2026-03-31T14:00:00Z'",
+    ];
+
+    it('says who and when together, and a reason only with them', async () => {
+      await allowed(
+        notice(`${by}, ${at}`),
+        notice("review_reason = 'The other vehicle joined at the second closing.'"),
+        notice('reviewed_by = null, reviewed_at = null, review_reason = null'),
+      );
+      for (const half of [by, at, "review_reason = 'It is right.'"])
+        await refused(/capital_notice_review_whole/, notice(half));
+      await refused(/check constraint/, notice(`${by}, ${at}, review_reason = '  '`));
+      await refused(
+        /foreign key/,
+        notice(`reviewed_by = '00000000-0000-4000-8000-0000000000ff', ${at}`),
+      );
     });
   });
 
@@ -277,8 +308,11 @@ describe('terms, fund holdings, plans and the history of the reference records (
             values ('Trial Cedar Holdings', 'trial cedar holdings', 'Austin', 'US', 30.27, -97.74);`);
         await migrate(old, all);
         for (const [table] of TABLES) {
+          // All that the record holds is in it: a column of a later migration is empty.
           const kept = await old.query<{ op: string; same: boolean }>(
-            `select h.op, h.row_image = to_jsonb(t) and h.at = t.updated_at as same
+            `select h.op, to_jsonb(t) @> h.row_image and h.at = t.updated_at and not exists (
+                      select from jsonb_each(to_jsonb(t)) f
+                       where f.value <> 'null' and not h.row_image ? f.key) as same
              from ${table}_history h join ${table} t on t.id = h.row_id`,
           );
           expect(kept, table).toEqual([{ op: 'INSERT', same: true }]);

@@ -1019,6 +1019,26 @@ describe('migrations', () => {
     ]);
   });
 
+  it('0104: a fund says how many days a call gives, and a notice who reviewed it, when and why (decision 0041 D41)', async () => {
+    const added = await handle.query<{ column: string; type: string; nullable: string }>(`
+      select table_schema || '.' || table_name || '.' || column_name as column, data_type as type, is_nullable as nullable
+      from information_schema.columns
+      where (table_schema, table_name, column_name) in (('core', 'sponsor_fund', 'notice_days'),
+        ('mon', 'capital_notice', 'reviewed_by'), ('mon', 'capital_notice', 'reviewed_at'), ('mon', 'capital_notice', 'review_reason'))
+      order by 1`);
+    // A record made before it says none of them, and stands.
+    expect(added).toEqual([
+      { column: 'core.sponsor_fund.notice_days', type: 'integer', nullable: 'YES' },
+      { column: 'mon.capital_notice.review_reason', type: 'text', nullable: 'YES' },
+      {
+        column: 'mon.capital_notice.reviewed_at',
+        type: 'timestamp with time zone',
+        nullable: 'YES',
+      },
+      { column: 'mon.capital_notice.reviewed_by', type: 'uuid', nullable: 'YES' },
+    ]);
+  });
+
   it('never grant DELETE on financial tables or UPDATE/DELETE on the audit trail to the application role', async () => {
     const grants = await handle.query<{ table: string; privilege: string }>(`
       select table_schema || '.' || table_name as "table", privilege_type as privilege
