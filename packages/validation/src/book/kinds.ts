@@ -697,6 +697,35 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       currency,
     ],
   },
+  reserve: {
+    kind: 'reserve',
+    label: 'Reserve',
+    plural: 'Reserves',
+    says: 'What a vehicle keeps back and does not invest, from a day on.',
+    figures: true,
+    fields: [
+      need(vehicle),
+      need({
+        key: 'asOf',
+        label: 'Kept from',
+        type: 'date',
+        help: 'The day it counts from. It stands until a later one is recorded.',
+      }),
+      need({
+        key: 'reserve',
+        label: 'Reserve',
+        type: 'amount',
+        help: 'What is kept back. 0 when nothing is any more.',
+      }),
+      currency,
+      need({
+        key: 'reason',
+        label: 'Reason',
+        type: 'text',
+        help: 'What it is kept for, such as follow-on investments or costs.',
+      }),
+    ],
+  },
   security: {
     kind: 'security',
     label: 'Security',
@@ -1025,6 +1054,7 @@ export const BOOK_KIND_ORDER: readonly BookKind[] = [
   'commitment_plan',
   'security',
   'security_right',
+  'reserve',
 ];
 
 export const bookFieldsOf = (kind: BookKind): readonly BookField[] => BOOK_KIND_SPECS[kind].fields;

@@ -540,6 +540,7 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   commitment_plan: ['year', 'planned'],
   security: ['securityClass', 'securityType', 'sharesHeld', 'cost', 'costPerShare'],
   security_right: ['securityClass', 'rightType', 'summary'],
+  reserve: ['asOf', 'reserve', 'reason'],
 };
 
 /** The columns of a list of a kind: what the kind is told by, each only where something stands in it. */

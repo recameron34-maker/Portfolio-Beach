@@ -78,6 +78,7 @@ const ABOUT: Record<string, string> = {
   valuation: 'Valuation',
   valuation_suggestion: 'Valuation suggestion',
   vehicle: 'Vehicle',
+  vehicle_reserve: 'Reserve of a vehicle',
   watchlist: 'Watchlist',
   weekly_report: 'Weekly report',
   wire_instruction: 'Wire instruction',
@@ -225,6 +226,7 @@ const FORM: Record<string, BookKind> = {
   'mon.capital_notice': 'notice',
   'mon.underwriting_case': 'base_case',
   'mon.pacing_plan': 'commitment_plan',
+  'mon.vehicle_reserve': 'reserve',
   'mon.security_class': 'security',
   'mon.security_class_version': 'security',
   'mon.holding_movement': 'security',
@@ -249,6 +251,11 @@ const ON_FORM: Record<string, string> = {
   grossMoic: 'moic',
   grossIrr: 'irr',
   targetCommitments: 'planned',
+};
+
+/** The same for one record, where the forms of others ask for a fact by that name. */
+const ON_ITS_FORM: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  'mon.vehicle_reserve': { amount: 'reserve' },
 };
 
 /** Facts no form asks for, in words. */
@@ -285,7 +292,9 @@ export function changeLines({
     .map(({ field: name, on, before, after }) => {
       const key = name.replace(ITS_OWN, '');
       const asked = (kind: BookKind | undefined): BookField | undefined =>
-        kind === undefined ? undefined : bookField(kind, ON_FORM[key] ?? key);
+        kind === undefined
+          ? undefined
+          : bookField(kind, ON_ITS_FORM[entity]?.[key] ?? ON_FORM[key] ?? key);
       const field =
         asked((on === undefined ? FORM : LINE_FORM)[entity]) ??
         asked(OR_FORM[entity]) ??

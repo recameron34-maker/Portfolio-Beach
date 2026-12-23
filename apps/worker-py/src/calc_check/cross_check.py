@@ -15,6 +15,7 @@ from typing import Any, cast
 
 from calc_check import (
     CTX,
+    capital,
     credit,
     fit,
     fund,
@@ -234,6 +235,13 @@ def check_case(case: dict[str, Any]) -> list[str]:
     elif kind == "through_fund":
         ours = [tf.part_through_fund(company) for company in inp["companies"]]
         problems.extend(uw.differences(ours, ts["companies"], "companies"))
+    elif kind == "capital":
+        ours = [capital.capital_left(vehicle) for vehicle in inp["vehicles"]]
+        problems.extend(uw.differences(ours, ts["vehicles"], "vehicles"))
+        held = [capital.investment_takes(row) for row in inp["vehicles"][0]["investments"]]
+        problems.extend(uw.differences(held, ts["investments"], "investments"))
+        funds = [capital.commitment_takes(row) for row in inp["vehicles"][0]["commitments"]]
+        problems.extend(uw.differences(funds, ts["commitments"], "commitments"))
     elif kind == "accrual":
         problems.extend(uw.differences(securities.accrual_case(inp), ts, "accrual"))
     elif kind == "pik_shares":

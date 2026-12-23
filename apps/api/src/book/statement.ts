@@ -1,6 +1,6 @@
 import { schema } from '@pb/db';
 import { entityName, holderName, keyOf } from './model.js';
-import type { FundHeldWrite, PlanWrite, StatementWrite } from './model.js';
+import type { FundHeldWrite, PlanWrite, ReserveWrite, StatementWrite } from './model.js';
 import { HELD_FIGURES } from './plan-held.js';
 import { writeRestated } from './restated.js';
 import type { StatedTable } from './restated.js';
@@ -56,3 +56,18 @@ const PLANS: StatedTable<PlanWrite> = {
   isRow: (row) => row.kind === 'commitment_plan',
 };
 export const writePlans = (work: Work): Promise<void> => writeRestated(work, PLANS);
+
+/** What a vehicle keeps back: one for a vehicle and the day it counts from. */
+const RESERVES: StatedTable<ReserveWrite> = {
+  table: schema.vehicleReserve,
+  entity: 'mon.vehicle_reserve',
+  action: 'vehicle_reserve',
+  called: 'A reserve',
+  figures: new Set(['amount']),
+  of: (write) => (write.what === 'reserve' ? write : null),
+  keyOf: ({ vehicle, asOf }) => `${vehicle.id}|${asOf}`,
+  columns: ({ vehicle, asOf }) => ({ vehicleId: vehicle.id, asOf }),
+  about: ({ vehicle, asOf }) => ({ about: vehicle.name, asOf }),
+  isRow: (row) => row.kind === 'reserve',
+};
+export const writeReserves = (work: Work): Promise<void> => writeRestated(work, RESERVES);

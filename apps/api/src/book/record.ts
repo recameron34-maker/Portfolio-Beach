@@ -24,6 +24,7 @@ import type {
   PartyKind,
   PlanOnRecord,
   Position,
+  ReserveOnRecord,
   Said,
   Text,
   Walled,
@@ -50,6 +51,8 @@ export interface OnRecord {
   baseCases: readonly BaseCase[];
   /** The plan in force for each vehicle and year. */
   commitmentPlans: readonly PlanOnRecord[];
+  /** The reserve of each vehicle from each of its days on. */
+  reserves: readonly ReserveOnRecord[];
   contacts: readonly Contact[];
   deals: readonly Deal[];
   /**
@@ -418,6 +421,7 @@ export function loadRecord(
             ? await loadBaseCases(stx, positionById)
             : [],
         commitmentPlans: kinds.has('commitment_plan') ? await loadCommitmentPlans(stx) : [],
+        reserves: kinds.has('reserve') ? await loadReserves(stx) : [],
         contacts: kinds.has('contact') ? await loadContacts(stx, find) : [],
         // A deal follows its fund to another sponsor, so they are read for whatever may name one.
         deals: [...kinds].some((kind) => bookField(kind, 'sponsor') !== undefined)
@@ -589,6 +593,23 @@ async function loadCommitmentPlans(tx: Tx): Promise<PlanOnRecord[]> {
     year: String(year),
     figures: { targetCommitments: planned },
   }));
+}
+
+async function loadReserves(tx: Tx): Promise<ReserveOnRecord[]> {
+  const r = schema.vehicleReserve;
+  return (
+    await tx
+      .select({
+        id: r.id,
+        vehicleId: r.vehicleId,
+        asOf: r.asOf,
+        amount: r.amount,
+        reason: r.reason,
+      })
+      .from(r)
+      .where(eq(r.status, 'record_status.approved'))
+      .orderBy(asc(r.asOf), asc(r.id))
+  ).map(({ amount, reason, ...one }) => ({ ...one, figures: { asOf: one.asOf, amount, reason } }));
 }
 
 async function loadContacts(tx: Tx, find: Find): Promise<Contact[]> {

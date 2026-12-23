@@ -87,6 +87,9 @@ test('portfolio fit: the radar chart and the reading of each measure', async ({ 
   const axis = chart.locator(`[data-axis="${scoredKey}"]`);
   await row.hover();
   await expect(axis).toHaveClass(/is-active/);
+  // The pointer goes first: a card that fills above moves the row from under it, and unmarks it.
+  await page.mouse.move(0, 0);
+  await expect(axis).not.toHaveClass(/is-active/);
   await axis.focus();
   await expect(row).toHaveClass(/is-active/);
   await expect(chart.getByRole('tooltip')).toBeVisible();

@@ -42,6 +42,8 @@ describe('what an audit event says was done', () => {
     ['expected_documents.remind', 'Manager asked for documents that are late'],
     ['underwriting_case.edit', 'Base case changed'],
     ['pacing_plan.create', 'Commitment plan added'],
+    ['vehicle_reserve.create', 'Reserve of a vehicle added'],
+    ['vehicle_reserve.supersede', 'Reserve of a vehicle replaced by a newer one'],
     ['investment.securities.read', 'Securities of an investment opened'],
     ['security_terms.update', 'Terms of a class changed'],
     ['holding_movement.withdraw', 'Shares held withdrawn'],
@@ -152,6 +154,23 @@ describe('what an audit event says of a change', () => {
         changes: [{ field: 'targetCommitments', before: '50000000.00', after: '60000000.00' }],
       }),
     ).toEqual(['Planned commitments: $60,000,000, was $50,000,000']);
+  });
+
+  it('says what a vehicle kept back before, what for and from when', () => {
+    expect(
+      changeLines({
+        entity: 'mon.vehicle_reserve',
+        changes: [
+          { field: 'amount', before: '5000000.00', after: '7000000.00' },
+          { field: 'reason', before: 'Costs', after: 'Follow-on for Trial Cedar Holdings' },
+          { field: 'asOf', before: '2025-01-01', after: '2025-02-01' },
+        ],
+      }),
+    ).toEqual([
+      'Reserve: $7,000,000, was $5,000,000',
+      'Reason: Follow-on for Trial Cedar Holdings, was Costs',
+      'Kept from: Feb 1, 2025, was Jan 1, 2025',
+    ]);
   });
 
   it('says what a person on the team was called before, and that they have no access any more', () => {

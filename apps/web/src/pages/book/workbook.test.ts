@@ -67,11 +67,10 @@ describe('the sheets of records', () => {
     );
   });
 
-  it('opens as the one teams were given: its sheets, their lines and their headings', async () => {
+  it('opens as the one teams were given, and what came later stands behind it', async () => {
     // The sheets it has beyond the kinds of record explain them, or are for later.
     const kinds = new Set(BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural));
     const sent = SENT_SHEETS.filter(({ name }) => kinds.has(name));
-    expect(sent).toHaveLength(BOOK_KIND_ORDER.length);
     // No other line is another one than teams were given.
     expect(
       Object.keys(SAID_ANEW).every((name) =>
@@ -83,13 +82,15 @@ describe('the sheets of records', () => {
       bookFieldsOf(kind ?? 'vehicle')
         .filter((field) => field.added)
         .map(({ label }) => label);
-    expect((await read({})).map(({ name, rows }) => [name, ...rows])).toEqual(
+    const sheets = await read({});
+    expect(sheets.slice(0, sent.length).map(({ name, rows }) => [name, ...rows])).toEqual(
       sent.map((sheet, at) => [
         sheet.name,
         [lineNow(sheet)],
         [...sheet.headings, ...addedTo(BOOK_KIND_ORDER[at])],
       ]),
     );
+    expect(sheets.slice(sent.length).map(({ name }) => name)).toEqual(['Reserves']);
   });
 
   /** The field a heading stands for: its label, or the kind's own word over the names it lists. */

@@ -328,6 +328,10 @@ export const ids = {
   // the later plan in force.
   pacingPlanReplaced: 'f5900000-0000-4000-8000-000000000001',
   pacingPlanOpen: 'f5900000-0000-4000-8000-000000000002',
+  // What the vehicle keeps back (migration 0103, decision 0041 D27): recorded twice for one day,
+  // the later in force.
+  reserveReplaced: 'fa300000-0000-4000-8000-000000000001',
+  reserveOpen: 'fa300000-0000-4000-8000-000000000002',
   // Securities held in a company (migration 0060, decision 0035, D21). A follow-on co-investment
   // in the company of the open position, walled by the fixture wall, and entered after every
   // date the position counts are asked about. Each position records its own classes, each from
@@ -1041,6 +1045,14 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     update mon.pacing_plan set status = 'record_status.superseded' where id = '${ids.pacingPlanReplaced}';
     insert into mon.pacing_plan (id, vehicle_id, year, target_commitments, status, source_locator, approved_by, approved_at) values
       ('${ids.pacingPlanOpen}', '${ids.vehicle}', 2025, 50000000, 'record_status.approved', 'Commitment plan row 2', '${u.operations}', '2024-08-01T09:00:00Z');
+  `);
+  // What the vehicle keeps back from the middle of 2024 on (migration 0103).
+  await handle.exec(`
+    insert into mon.vehicle_reserve (id, vehicle_id, as_of, amount, reason, status, source_locator, approved_by, approved_at) values
+      ('${ids.reserveReplaced}', '${ids.vehicle}', '2024-06-30', 4000000, 'Follow-on', 'record_status.approved', 'Reserves row 2', '${u.operations}', '2024-07-20T09:00:00Z');
+    update mon.vehicle_reserve set status = 'record_status.superseded' where id = '${ids.reserveReplaced}';
+    insert into mon.vehicle_reserve (id, vehicle_id, as_of, amount, reason, status, source_locator, approved_by, approved_at) values
+      ('${ids.reserveOpen}', '${ids.vehicle}', '2024-06-30', 5000000, 'Follow-on and costs', 'record_status.approved', 'Reserves row 2', '${u.operations}', '2024-08-01T09:00:00Z');
   `);
   // Securities held in a company (migration 0060): the walled follow-on in the company of the
   // open position, then one securities form file per position, each record written as promotion

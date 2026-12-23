@@ -9,8 +9,13 @@ import type { LineOver } from './line-over.js';
  * of them only as a whole, because the same words stand in names: "Sample Retirement Plan".
  */
 
-/** What is a plan itself: the case an investment was made on, and what a vehicle means to commit. */
-const PLANS: ReadonlySet<BookKind> = new Set(['base_case', 'base_case_year', 'commitment_plan']);
+/** What is a plan itself: the case an investment was made on, and what a vehicle means to commit or to keep. */
+const PLANS: ReadonlySet<BookKind> = new Set([
+  'base_case',
+  'base_case_year',
+  'commitment_plan',
+  'reserve',
+]);
 export const isOfPlans = (kind: BookKind): boolean => PLANS.has(kind);
 
 /**

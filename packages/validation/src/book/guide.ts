@@ -264,6 +264,16 @@ export const FIELD_TEXTS: Readonly<Partial<Record<BookKind, FieldTexts>>> = {
     source: ['How it reached us.', 'Sponsor call'],
     note: ['Anything a reader should know.', 'Second call on 2026-11-20.'],
   },
+  reserve: {
+    vehicle: ['The vehicle of ours that keeps it.', 'Example Co-Invest Fund I'],
+    asOf: [
+      'The day it counts from. A later row takes its place from its own day on.',
+      '2026-12-31',
+    ],
+    reserve: ['What is kept back and not invested. 0 when nothing is any more.', '5000000'],
+    currency: ['The currency of the reserve.', 'USD'],
+    reason: ['What it is kept for.', 'Follow-on for Example Cedar Holdings'],
+  },
   security: {
     statedAmount: [
       'The amount for each share that the preference is on, when the documents state one.',

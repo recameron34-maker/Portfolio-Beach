@@ -911,6 +911,7 @@ const SAME_BY: Readonly<Record<BookKind, readonly string[]>> = {
   commitment_plan: cells('vehicle|year'),
   security: cells('company|vehicle|securityClass|termsFrom'),
   security_right: cells('company|vehicle|securityClass|rightType|summary'),
+  reserve: cells('vehicle|asOf'),
 };
 
 const GUESSES: Readonly<Record<string, string>> = {

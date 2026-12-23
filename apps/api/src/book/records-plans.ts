@@ -8,13 +8,14 @@ import type { RecordsOf } from './records.js';
 
 /*
  * The lists of what was planned (records.ts): the base case of each investment, its plan by date,
- * and what a vehicle plans to commit by year. Of a base case the list has what is worked on for a
+ * what a vehicle plans to commit by year, and what it keeps back. Of a base case the list has what is worked on for a
  * date: the draft that waits, else the one that is confirmed.
  */
 
 const c = schema.underwritingCase;
 const p = schema.underwritingCasePoint;
 const pp = schema.pacingPlan;
+const vr = schema.vehicleReserve;
 const v = schema.vehicle;
 const d = schema.document;
 
@@ -129,6 +130,38 @@ export const PLAN_RECORDS = {
       .from(pp)
       .innerJoin(v, eq(v.id, pp.vehicleId))
       .where(and(list.where, eq(pp.status, 'record_status.approved')))
+      .orderBy(...list.orderBy)
+      .limit(list.limit);
+    return rows.map(({ id, sort, updatedAt, locator, ...values }) => ({
+      id,
+      sort,
+      updatedAt,
+      locator,
+      values,
+    }));
+  },
+
+  reserve: async (tx, ask) => {
+    const list = ask({
+      sort: sql`lower(${v.name}) || ' ' || ${vr.asOf}::text`,
+      id: vr.id,
+      names: [v.name, vr.reason],
+    });
+    const rows = await tx
+      .select({
+        id: vr.id,
+        sort: list.sort,
+        updatedAt: vr.updatedAt,
+        locator: vr.sourceLocator,
+        vehicle: v.name,
+        asOf: vr.asOf,
+        reserve: vr.amount,
+        currency: vr.currency,
+        reason: vr.reason,
+      })
+      .from(vr)
+      .innerJoin(v, eq(v.id, vr.vehicleId))
+      .where(and(list.where, eq(vr.status, 'record_status.approved')))
       .orderBy(...list.orderBy)
       .limit(list.limit);
     return rows.map(({ id, sort, updatedAt, locator, ...values }) => ({

@@ -13,6 +13,7 @@ from typing import Any, cast
 from calc_check import attribution as attr
 from calc_check import bridge as vc
 from calc_check import (
+    capital,
     credit,
     fit,
     fund,
@@ -300,6 +301,9 @@ def _sales_and_capital(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> N
         "parts": [sale.part_sold(c) for c in inp["parts"]],
         "pools": [sale.parts_sold_together(c["parts"]) for c in inp["pools"]],
         "throughFunds": [tf.part_through_fund(c) for c in inp["throughFunds"]],
+        "investments": [capital.investment_takes(c) for c in inp["investments"]],
+        "commitments": [capital.commitment_takes(c) for c in inp["commitments"]],
+        "vehicles": [capital.capital_left(c) for c in inp["vehicles"]],
         "refused": [_refusal_of(c) for c in inp["refused"]],
     }
     assert set(answers) == set(exp)
@@ -312,6 +316,9 @@ SECTION_27: dict[str, Callable[[dict[str, Any]], object]] = {
     "sale": sale.sale_of_all,
     "part": sale.part_sold,
     "through_fund": tf.part_through_fund,
+    "investment": capital.investment_takes,
+    "commitment": capital.commitment_takes,
+    "vehicle": capital.capital_left,
 }
 
 
@@ -319,7 +326,7 @@ def _refusal_of(case: dict[str, Any]) -> str | None:
     """The code the rule a case names refuses it with; nothing when it is taken."""
     try:
         SECTION_27[case["rule"]](case)
-    except (sale.SaleError, tf.ThroughFundError) as error:
+    except (sale.SaleError, tf.ThroughFundError, capital.CapitalError) as error:
         return error.code
     return None
 

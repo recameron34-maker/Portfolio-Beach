@@ -40,6 +40,8 @@ import { costHeldOn, partSold, partsSoldTogether, saleOfAll } from '../sale.js';
 import type { PartSold, SaleOfAll } from '../sale.js';
 import { partThroughFund } from '../through-fund.js';
 import type { HeldThroughFund } from '../through-fund.js';
+import { commitmentTakes, investmentTakes } from '../capital.js';
+import type { CommitmentHeld, InvestmentHeld, PaymentsKnown } from '../capital.js';
 import { planHeadline, planMetrics, underwritingComparison } from '../underwriting.js';
 import type {
   PlanFigures,
@@ -112,6 +114,8 @@ import {
 import type { WaterfallClass, WaterfallStackInput, WaterfallTerms } from '../waterfall.js';
 import type { PerformanceScope, RecallablesBasis } from '../terms.js';
 import type { CashFlow, FlowKind, IndexPoint, TypedCashFlow } from '../index.js';
+import { capitalAnswer } from '../test-kit/capital-answers.js';
+import type { VehicleCase } from '../test-kit/capital-answers.js';
 import { afterASaleAnswers, statedAnswers } from '../test-kit/stated-answers.js';
 
 /** mulberry32: small, fast, deterministic. Not for anything security related. */
@@ -2881,6 +2885,72 @@ function run(seed: number, perKind: number): Case[] {
       tolerance: '0',
       input: { companies },
       result: { companies: companies.map((company) => partThroughFund(company)) },
+    });
+  }
+
+  // What a vehicle has left to invest (docs/08 rule 27.4): investments paid once, in parts, back and
+  // called again, on one day or over years, beside what the vehicle got of the deal and a call that
+  // is open; commitments to funds with their payments, with totals alone or with nothing known;
+  // clients with shares that are those of all, a little off or not; and deals and a reserve, or none.
+  for (let i = 0; i < perKind; i++) {
+    const asOf = pick(['2025-12-31', '2026-06-30']);
+    const paidAndBack = (most: number): TypedCashFlow[] => {
+      const few = Array.from({ length: int(1, 4) }, () => addDays(asOf, -int(0, 900)));
+      const kinds = ['contribution', 'contribution', 'recallable', 'distribution', 'fee'] as const;
+      return Array.from({ length: int(0, 6) }, () =>
+        flowOf(pick(few), pick([...kinds, 'interest', 'principal']), amount(0, most)),
+      );
+    };
+    const known = (most: number, silent: number): PaymentsKnown | null => {
+      if (rnd() < silent) return null;
+      if (rnd() < 0.7) return { by: 'payments', flows: paidAndBack(most) };
+      const paidIn = amount(0, most * 2);
+      const recallable = pick([null, null, '0.00', D(paidIn).times('0.2').toFixed(2)]);
+      return { by: 'totals', paidIn, recallable };
+    };
+    const vehicles = Array.from({ length: 3 }, (): VehicleCase => {
+      const investments = Array.from({ length: int(0, 4) }, (): InvestmentHeld => ({
+        paid: known(15_000_000, 0.04),
+        allocated: rnd() < 0.5 ? null : amount(0, 40_000_000),
+        called: rnd() < 0.8 ? '0.00' : amount(0, 9_000_000),
+        isSold: rnd() < 0.2,
+      }));
+      const commitments = Array.from({ length: int(0, 3) }, (): CommitmentHeld => {
+        const paid = known(15_000_000, 0.2);
+        const open = pick([null, '0.00', `-${amount(0, 5_000_000)}`, amount(0, 30_000_000)]);
+        return {
+          amount: amount(0, 60_000_000),
+          paid,
+          unfunded: paid === null ? null : open,
+          isSold: rnd() < 0.1,
+        };
+      });
+      const clients = Array.from({ length: pick([0, 1, 1, 2, 2, 3]) }, (_, n, of = n + 1) => ({
+        amount: amount(0, 150_000_000),
+        date: addDays(asOf, pick([0, -1, 1, -int(1, 900), -int(1, 900), int(1, 200)])),
+        share:
+          rnd() < 0.15 ? null : pick(['0.5', '0.333', '0.995', '1', D('1').div(of).toFixed(8)]),
+      }));
+      return {
+        asOf,
+        clients,
+        investments,
+        commitments,
+        deals: Array.from({ length: pick([0, 0, 1, 2]) }, () => amount(0, 30_000_000)),
+        reserve: rnd() < 0.4 ? null : amount(0, 20_000_000),
+      };
+    });
+    const [first] = vehicles;
+    cases.push({
+      id: id++,
+      kind: 'capital',
+      tolerance: '0',
+      input: { vehicles },
+      result: {
+        vehicles: vehicles.map(capitalAnswer),
+        investments: first?.investments.map(investmentTakes) ?? [],
+        commitments: first?.commitments.map(commitmentTakes) ?? [],
+      },
     });
   }
   return cases;

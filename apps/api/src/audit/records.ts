@@ -61,6 +61,8 @@ const NAMES: Readonly<Record<string, SQL>> = {
     from mon.underwriting_case x join place p on p.id = x.investment_id`,
   'mon.pacing_plan': sql`select x.id, v.name || ', ' || x.year, null
     from mon.pacing_plan x join core.vehicle v on v.id = x.vehicle_id`,
+  'mon.vehicle_reserve': sql`select x.id, v.name, x.as_of
+    from mon.vehicle_reserve x join core.vehicle v on v.id = x.vehicle_id`,
   'mon.security_class': sql`select x.id, x.short_name || ' of ' || p.name || ' in ' || p.vehicle, null
     from mon.security_class x join place p on p.id = x.investment_id`,
   'mon.security_class_version': sql`select x.id, c.short_name || ' of ' || p.name || ' in ' || p.vehicle, x.effective_from

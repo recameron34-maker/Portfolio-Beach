@@ -50,6 +50,7 @@ const DATE_OF: Partial<Record<BookKind, string>> = {
   base_case: 'caseDate',
   base_case_year: 'periodEnd',
   security: 'termsFrom',
+  reserve: 'asOf',
 };
 
 /** What moved: every amount of the row by its type, or the type alone when there is none. */

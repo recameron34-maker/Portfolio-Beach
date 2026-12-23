@@ -15,6 +15,7 @@ import {
   cashOnCash,
   claimTotal,
   commitmentAccount,
+  commitmentTakes,
   conversionRatio,
   conversionRatioWords,
   costHeldOn,
@@ -41,6 +42,7 @@ import {
   incomeYield,
   indexedLevel,
   interestCoverage,
+  investmentTakes,
   ksPme,
   latestLockedBefore,
   latestPeriod,
@@ -101,6 +103,8 @@ import {
   xirr,
   yieldToMaturity,
 } from './index.js';
+import { capitalAnswer } from './test-kit/capital-answers.js';
+import type { VehicleCase } from './test-kit/capital-answers.js';
 import { afterASaleAnswers, statedAnswers } from './test-kit/stated-answers.js';
 import type { SaleQuestions, StatedQuestions } from './test-kit/stated-answers.js';
 import type {
@@ -109,6 +113,7 @@ import type {
   AntiDilutionInput,
   BridgePoint,
   CashFlow,
+  CommitmentHeld,
   ConversionTerms,
   CostInput,
   Decimal,
@@ -122,6 +127,7 @@ import type {
   HoldingsInput,
   ImpliedValueInput,
   IndexPoint,
+  InvestmentHeld,
   MarkComparisonInput,
   MarkInput,
   NetValueChangeInput,
@@ -1142,11 +1148,17 @@ describe('golden fixtures', () => {
             parts: PartSold[];
             pools: { parts: PartSold[] }[];
             throughFunds: HeldThroughFund[];
+            investments: InvestmentHeld[];
+            commitments: CommitmentHeld[];
+            vehicles: VehicleCase[];
             /** What each implementation must refuse, by the rule that refuses it. */
             refused: (
               | ({ rule: 'sale' } & SaleOfAll)
               | ({ rule: 'part' } & PartSold)
               | ({ rule: 'through_fund' } & HeldThroughFund)
+              | ({ rule: 'investment' } & InvestmentHeld)
+              | ({ rule: 'commitment' } & CommitmentHeld)
+              | ({ rule: 'vehicle' } & VehicleCase)
             )[];
           };
           // Each answer as it travels: the golden strings, to the letter.
@@ -1157,10 +1169,16 @@ describe('golden fixtures', () => {
           expect(input.throughFunds.map((c) => partThroughFund(c))).toEqual(
             fx.expected.throughFunds,
           );
+          expect(input.investments.map((c) => investmentTakes(c))).toEqual(fx.expected.investments);
+          expect(input.commitments.map((c) => commitmentTakes(c))).toEqual(fx.expected.commitments);
+          expect(input.vehicles.map(capitalAnswer)).toEqual(fx.expected.vehicles);
           expect(
             refusals(input.refused, (c) => {
               if (c.rule === 'sale') return saleOfAll(c);
-              return c.rule === 'part' ? partSold(c) : partThroughFund(c);
+              if (c.rule === 'part') return partSold(c);
+              if (c.rule === 'investment') return investmentTakes(c);
+              if (c.rule === 'commitment') return commitmentTakes(c);
+              return c.rule === 'vehicle' ? capitalAnswer(c) : partThroughFund(c);
             }),
           ).toEqual(fx.expected.refused);
           break;

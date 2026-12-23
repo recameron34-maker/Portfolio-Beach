@@ -197,6 +197,7 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
     ],
   ],
   security_right: [['securityClass'], ['rightType'], ['summary']],
+  reserve: [['vehicle'], ['reserve']],
 };
 /**
  * What the heading has to say outright, unless the sheet is called by the kind: an "Exit date"
@@ -205,6 +206,7 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
 const SAID_OUTRIGHT: Partial<Record<BookKind, string>> = {
   base_case: 'plannedExit',
   commitment_plan: 'planned',
+  reserve: 'reserve',
 };
 
 /** Another way to show it: remarks and dates are of a company only beside its name. */
@@ -226,7 +228,16 @@ const SHOWS_WHEN_NAMED: Partial<Record<BookKind, readonly (readonly string[])[]>
   commitment_plan: SHOWS.commitment_plan,
   security: [['securityClass'], ['securityType', 'sharesHeld', 'cost', 'costPerShare']],
   security_right: [['securityClass', 'company'], ['rightType'], ['summary']],
+  reserve: SHOWS.reserve,
 };
+
+/** What a vehicle does as a whole: a row with an investment of its own is of that one. */
+const OF_ONE_VEHICLE: ReadonlySet<BookKind> = new Set(['reserve'] as const);
+const namesInvestment = ({ field, column }: ColumnUse): boolean =>
+  field === null &&
+  fieldsOfHeading('holding', column.heading).some(
+    (of) => of.field === 'company' || of.field === 'investmentNumber',
+  );
 
 /** What moves, each sort in a column of its own: a further one of the same sort is a row of its own. */
 const FLOWS: ReadonlySet<string> = new Set([
@@ -891,9 +902,10 @@ class Trial {
     const isSaid =
       outright === undefined ||
       columns.some(({ field, strength }) => field === outright && strength !== 'weak');
+    const isOfAll = !OF_ONE_VEHICLE.has(kind) || !columns.some(namesInvestment);
     const possible =
-      (isSaid && SHOWS[kind].every(gives)) || (SHOWS_TOO[kind]?.every(gives) ?? false);
-    const whenNamed = possible || (SHOWS_WHEN_NAMED[kind]?.every(gives) ?? false);
+      isOfAll && ((isSaid && SHOWS[kind].every(gives)) || (SHOWS_TOO[kind]?.every(gives) ?? false));
+    const whenNamed = isOfAll && (possible || (SHOWS_WHEN_NAMED[kind]?.every(gives) ?? false));
     return { kind, columns, missing, loose, score, possible, whenNamed, notes: [] };
   }
 

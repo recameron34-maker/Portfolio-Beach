@@ -13,6 +13,7 @@ from calc_check import (
     CTX,
     attribution,
     bridge,
+    capital,
     credit,
     fund,
     marks,
@@ -4123,3 +4124,82 @@ def test_our_parts_of_a_funds_companies_are_our_part_of_all_of_them(
     loose = Fraction(1, 10**9)
     assert abs(sum((part(value) for value in values), Fraction(0)) - whole) <= loose
     assert abs(sum((part(everything, [one]) for one in ours), Fraction(0)) - whole) <= loose
+
+
+# ---- docs/08 27.4: what a vehicle has left to invest ----
+
+_money = cents(0, 90_000_000)
+_paid_or_back = st.lists(
+    st.builds(
+        lambda days, kind, amount: {
+            "date": (date(2024, 1, 1) + timedelta(days=days)).isoformat(),
+            "kind": kind,
+            "amount": f"-{amount}" if kind in ("contribution", "fee") else str(amount),
+        },
+        days=st.integers(0, 700),
+        kind=st.sampled_from(["contribution", "contribution", "recallable", "distribution", "fee"]),
+        amount=_money,
+    ),
+    max_size=8,
+)
+
+
+def _held(flows: list[dict[str, str]], got: Decimal | None, called: str = "0.00") -> dict[str, Any]:
+    allocated = None if got is None else str(got)
+    known = {"by": "payments", "flows": flows}
+    return {"paid": known, "allocated": allocated, "called": called, "isSold": False}
+
+
+@given(_paid_or_back, st.none() | _money, _money, _money)
+def test_money_that_came_back_and_was_called_again_is_taken_once(
+    flows: list[dict[str, str]], got: Decimal | None, amount: Decimal, more: Decimal
+) -> None:
+    before = capital.investment_takes(_held(flows, got))
+    back = [*flows, {"date": "2026-01-31", "kind": "recallable", "amount": str(amount)}]
+    again = [*back, {"date": "2026-02-28", "kind": "contribution", "amount": f"-{amount}"}]
+    assert capital.investment_takes(_held(back, got))["takes"] == before["takes"]
+    assert capital.investment_takes(_held(again, got))["takes"] == before["takes"]
+    # What is called on top of what is still promised is the only thing that takes more.
+    asked = capital.investment_takes(_held(back, got, str(more)))
+    promised = Fraction(capital.investment_takes(_held(back, got))["promised"])
+    beyond = max(Fraction(more) - promised, Fraction(0))
+    assert Fraction(asked["takes"]) == Fraction(before["takes"]) + beyond
+
+
+@given(
+    st.lists(_money, min_size=1, max_size=3),
+    st.lists(st.tuples(_paid_or_back, st.none() | _money), max_size=3),
+    st.lists(st.tuples(_money, _paid_or_back), max_size=3),
+    st.lists(_money, max_size=2),
+    st.none() | _money,
+)
+def test_what_is_left_and_what_is_taken_come_to_what_the_clients_committed(
+    clients: list[Decimal],
+    investments: list[tuple[list[dict[str, str]], Decimal | None]],
+    funds: list[tuple[Decimal, list[dict[str, str]]]],
+    deals: list[Decimal],
+    reserve: Decimal | None,
+) -> None:
+    answer = capital.capital_left(
+        {
+            "asOf": "2026-06-30",
+            "clients": [{"amount": str(c), "date": "2023-12-31", "share": None} for c in clients],
+            "investments": [_held(flows, got) for flows, got in investments],
+            "commitments": [
+                {
+                    "amount": str(amount),
+                    "paid": {"by": "payments", "flows": flows},
+                    "unfunded": None,
+                    "isSold": False,
+                }
+                for amount, flows in funds
+            ],
+            "deals": [str(deal) for deal in deals],
+            "reserve": None if reserve is None else str(reserve),
+        }
+    )
+    whole = Fraction(sum(clients, Decimal(0)))
+    assert Fraction(answer["left"]) + Fraction(answer["taken"]) == whole
+    parts = ("paidIn", "fees", "promised", "deals")
+    taken = sum((Fraction(answer[part]) for part in parts), Fraction(reserve or 0))
+    assert Fraction(answer["taken"]) == taken - Fraction(answer["cameBack"])

@@ -36,6 +36,7 @@ export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([
   ...POSITION_FIGURES,
   'base_case_year',
   'commitment_plan',
+  'reserve',
 ]);
 /** The fields that say where a figure belongs. */
 export const NAMING = ['investmentNumber', 'company', 'fund', 'vehicle', 'client'] as const;
@@ -237,6 +238,17 @@ export interface PlanWrite {
   replaces: PlanOnRecord | null;
 }
 
+/** What a vehicle keeps back and does not invest, from a day on. */
+export interface ReserveWrite {
+  what: 'reserve';
+  vehicle: Party;
+  asOf: string;
+  /** What the row gives and the record does not hold yet, by the name of its column. */
+  figures: Facts;
+  /** The one it takes the place of, which had another day when its form moves it. */
+  replaces: ReserveOnRecord | null;
+}
+
 /** A base case with its whole plan, as every row about it leaves it: written once, by one of them. */
 export interface CaseWrite {
   what: 'case';
@@ -335,6 +347,7 @@ export type Write =
   | StatementWrite
   | FundHeldWrite
   | PlanWrite
+  | ReserveWrite
   | CaseWrite
   | ValueWrite
   | QuarterWrite
@@ -374,6 +387,14 @@ export interface PlanOnRecord {
   vehicleId: string;
   year: string;
   /** The amount, by the name of its column (mon.pacing_plan). */
+  figures: Facts;
+}
+
+export interface ReserveOnRecord {
+  id: string;
+  vehicleId: string;
+  asOf: string;
+  /** The amount, what it is for and its day, by the name of the column (mon.vehicle_reserve). */
   figures: Facts;
 }
 

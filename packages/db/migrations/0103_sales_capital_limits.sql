@@ -1,5 +1,9 @@
--- 0103 What a part sold cost, beside what a statement says of its day (issue 86, docs/03 section 3,
--- docs/08 section 27, decision 0041 D27).
+-- 0103 What a part sold cost, beside what a statement says of its day, and what a vehicle keeps back
+-- (issue 86, docs/03 sections 2 and 3, docs/05 SEC-5.2, docs/08 section 27, decision 0041 D27).
+-- No table that exists loses anything, so a book saved before this migration takes it after every other.
+
+----------------------------------------------------------------------------------------------
+-- A part sold.
 -- mon.position_statement holds what is stated of a position at a date, its cost among it. A part
 -- sold on a day is stated the same way: the cost that is left, with the share that went and what it
 -- had cost. So what is still at cost has one place, a later schedule restates it as it does every
@@ -12,6 +16,7 @@
 -- Rollback note: drop the constraints position_statement_part_sold and
 -- position_statement_sale_records and the four columns. What parts had cost is lost with them; the
 -- payments, the notices and the cost that is left stay.
+----------------------------------------------------------------------------------------------
 alter table mon.position_statement
   add column share_sold numeric(12,8),
   add column cost_sold numeric(20,2),
@@ -32,3 +37,51 @@ comment on column mon.position_statement.sale_flow_id is
   'The payment the sale of the part brought, where the two were recorded together.';
 comment on column mon.position_statement.sale_notice_id is
   'The notice of what was still to come for the part when its sale was recorded.';
+
+----------------------------------------------------------------------------------------------
+-- mon.vehicle_reserve: what a vehicle keeps back and does not invest, from a day on (docs/08 rule
+-- 27.4). The one in force on a day is the last one dated on or before it. A reserve is a decision, so
+-- it says what it is for. One of zero says that nothing is kept back any more; a vehicle nobody
+-- recorded one for has no row, and its page says so.
+-- Rollback note: drop mon.vehicle_reserve_history and mon.vehicle_reserve. What was kept back, and
+-- why, is lost.
+----------------------------------------------------------------------------------------------
+create table mon.vehicle_reserve (
+  id uuid primary key default gen_random_uuid(),
+  vehicle_id uuid not null references core.vehicle (id),
+  as_of date not null,
+  amount numeric(20,2) not null check (amount >= 0),
+  currency char(3) not null default 'USD',
+  reason text not null check (btrim(reason) <> ''),
+  status text not null default 'record_status.draft' references core.taxonomy_term (code) check (status like 'record_status.%'),
+  source_document_id uuid, source_page integer, source_locator text, extraction_run_id uuid, prompt_version text, model_id text,
+  approved_by uuid references core.app_user (id), approved_at timestamptz, approval_reason text,
+  created_at timestamptz not null default now(), created_by uuid,
+  updated_at timestamptz not null default now(), updated_by uuid,
+  row_version integer not null default 1
+);
+-- One in force for a vehicle and a day. A new one supersedes it, and it stays readable.
+create unique index vehicle_reserve_one_approved on mon.vehicle_reserve (vehicle_id, as_of)
+  where status = 'record_status.approved';
+
+comment on table mon.vehicle_reserve is
+  'What a vehicle keeps back and does not invest, from a day until the next one is recorded, with the reason. A changed one supersedes the earlier row, which stays readable.';
+
+-- Kept as every stated figure is, under the guard of mon.position_statement (migration 0055).
+create trigger vehicle_reserve_guard before update on mon.vehicle_reserve
+  for each row execute function mon.guard_position_statement();
+create trigger vehicle_reserve_no_delete before delete on mon.vehicle_reserve
+  for each row execute function pb.reject_mutation();
+call pb.add_standard_columns_trigger('mon.vehicle_reserve');
+call audit.add_history('mon.vehicle_reserve');
+
+-- Read by whoever reads every client, and by nobody else: beside what a vehicle holds it says how
+-- much its clients still have in it (SEC-5.2). Written by whoever writes a commitment.
+grant select, insert, update on mon.vehicle_reserve to pb_app;
+alter table mon.vehicle_reserve enable row level security;
+alter table mon.vehicle_reserve force row level security;
+create policy read_visible on mon.vehicle_reserve for select to pb_app
+  using ((select pb.has_role('service')) or (select pb.sees_all_clients()));
+call pb.add_write_policies('mon.vehicle_reserve', array['operations', 'service']);
+-- Its history is read by operations, approvers and the auditor, and each of them reads every client:
+-- it is no wider than the table.

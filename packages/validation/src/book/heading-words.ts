@@ -582,6 +582,18 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'plan|planned|budget',
     ],
   },
+  reserve: {
+    // Only what says that it is kept back: an amount beside a vehicle is anything.
+    asOf: [
+      'kept from|reserved from|reserve date|reserve as of|date of reserve',
+      `${AS_OF}|date|from`,
+    ],
+    reserve: [
+      'reserve|reserve amount|amount reserved|amount held back|held back|kept back|capital reserve|vehicle reserve|total reserve|liquidity reserve',
+      'amount',
+    ],
+    reason: ['reason|reason for reserve|purpose|purpose of reserve|kept for|reserved for', NOTE],
+  },
   security: {
     securityClass: [SHARE_CLASS, 'name'],
     securityType: [
@@ -936,4 +948,5 @@ export const SHEET_NAMES: Readonly<Record<BookKind, string>> = {
     'security|security held|share class|class of share|security class|class of security|security term|share class term|capital structure|capital stack|cap table|capitalization|capitalization table|share|shareholding|stock ledger',
   security_right:
     'security right|share right|class right|right|right of class|shareholder right|investor right|preferred right|right by class|share class right',
+  reserve: 'reserve|vehicle reserve|capital reserve|reserve by vehicle|reserved capital',
 };

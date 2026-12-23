@@ -396,6 +396,24 @@ export const pacingPlan = mon.table('pacing_plan', {
   ...standardColumns,
 });
 
+/**
+ * What a vehicle keeps back and does not invest, from a day on, with the reason (migration 0103,
+ * docs/08 rule 27.4, decision 0041 D27). The last one dated on or before a day is in force on it; a
+ * changed one supersedes the row, and one of zero says that nothing is kept back any more.
+ */
+export const vehicleReserve = mon.table('vehicle_reserve', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  vehicleId: uuid('vehicle_id').notNull(),
+  asOf: date('as_of').notNull(),
+  amount: money('amount').notNull(),
+  currency: char('currency', { length: 3 }).notNull().default('USD'),
+  reason: text('reason').notNull(),
+  status: text('status').notNull().default('record_status.draft'),
+  ...lineageColumns,
+  ...approvalColumns,
+  ...standardColumns,
+});
+
 export const realizationOutlook = mon.table('realization_outlook', {
   id: uuid('id').primaryKey().defaultRandom(),
   investmentId: uuid('investment_id').notNull().unique(),

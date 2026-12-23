@@ -377,3 +377,51 @@ describe('a sheet of what a vehicle plans to commit', () => {
     expect(saidLines(sheetOf(made)).join(' ')).not.toContain('plan');
   });
 });
+
+describe('a sheet of what vehicles keep back', () => {
+  it('gives the day, the amount and what it is for, and a zero where nothing is kept any more', () => {
+    const reading = read(
+      'Reserves',
+      'Reserves as of June 30, 2026',
+      'Vehicle                  | Amount held back | Purpose',
+      'Sample Beach Co-Invest I | 5,000,000        | Follow-on for Trial Oak Group',
+      'Sample Beach CV I        | 0                | Released',
+      'Total                    | 5,000,000        |',
+    );
+    expect(sheetOf(reading)).toMatchObject({ use: true, kind: 'reserve', needs: [] });
+    expect(rowLines(reading)).toEqual([
+      expect.stringContaining(
+        'vehicle Sample Beach Co-Invest I A3, reserve 5000000.00 B3, reason Follow-on for Trial Oak Group C3, asOf 2026-06-30',
+      ),
+      expect.stringContaining('vehicle Sample Beach CV I A4, reserve 0.00 B4, reason Released C4'),
+    ]);
+    expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
+  });
+
+  it('asks what one is for, which nobody can tell from its amount', () => {
+    const reading = read(
+      'Reserves',
+      'Vehicle                  | Kept from  | Reserve',
+      'Sample Beach Co-Invest I | 2026-06-30 | 5,000,000',
+    );
+    expect(sheetOf(reading).needs.map(({ field }) => field)).toEqual(['reason']);
+  });
+
+  it('is not what is kept for each investment, and no column beside other figures', () => {
+    const each = read(
+      'Reserves',
+      'Investment      | Vehicle                  | As of      | Reserve   | Purpose',
+      'Trial Oak Group | Sample Beach Co-Invest I | 2026-06-30 | 5,000,000 | Follow-on',
+      'Trial Elm Foods | Sample Beach Co-Invest I | 2026-06-30 | 2,000,000 | Follow-on',
+    );
+    expect(sheetOf(each).kind).not.toBe('reserve');
+    expect(each.rows).toEqual([]);
+    const held = read(
+      'Portfolio',
+      'Investment      | Vehicle                  | As of      | Cost       | Fair value | Reserve',
+      'Trial Oak Group | Sample Beach Co-Invest I | 2026-06-30 | 10,000,000 | 12,000,000 | 5,000,000',
+    );
+    expect(sheetOf(held).kind).toBe('holding');
+    expect(columnLines(sheetOf(held))).toContain('F Reserve: none');
+  });
+});
