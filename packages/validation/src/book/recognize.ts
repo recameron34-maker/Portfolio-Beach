@@ -9,9 +9,18 @@ import { movedAtBank } from './bank-lines.js';
 import { goByItsOwnDay } from './brought-forward.js';
 import { OF_A_PERIOD, cellsUnder, givenAlready, isMoney, namedAt, placeOf } from './columns.js';
 import { bookCurrencyOf } from './currencies.js';
-import { contentsOf, fits, isFundLike, isVehicleLike, mostAre, readAsTerms } from './contents.js';
+import {
+  contentsOf,
+  fits,
+  isFundLike,
+  isOurs,
+  isVehicleLike,
+  mostAre,
+  readAsTerms,
+} from './contents.js';
 import type { Contents } from './contents.js';
 import { areCurrencies } from './corner-units.js';
+import { areCounted, cutOfBook, isHowMany } from './cuts.js';
 import { oursAlone } from './deal-amounts.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
@@ -38,6 +47,7 @@ import { namesAre } from './names-alone.js';
 import { isValueNow } from './ledger-lines.js';
 import { leaveMoved, movedBetween } from './moved-between.js';
 import type { Moved } from './moved-between.js';
+import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
 import { whyNoAmount } from './no-amounts.js';
@@ -59,6 +69,7 @@ import {
 } from './payments.js';
 import { partsOfNames } from './people.js';
 import type { BookQuestion } from './questions.js';
+import { byCells, VEHICLE } from './rows-of.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { takeSinceTheStart } from './since-the-start.js';
@@ -71,6 +82,14 @@ import { takeWays, whichWay } from './two-ways.js';
 import { typeByCells } from './types-by-cells.js';
 import { isOfAValue } from './value-date.js';
 import { dateParts } from './values.js';
+import { areWhich, isOfOneByCase } from './which-figures.js';
+import {
+  areOfSponsors,
+  askWhose,
+  isSponsorsRecord,
+  RESULTS_OF_THEIRS,
+  whoseFund,
+} from './whose-fund.js';
 
 /*
  * What a table holds and which of its columns is what (decision 0041, D7). Every kind is tried:
@@ -182,6 +201,8 @@ export interface SheetContext extends TermLists {
   schedule?: boolean;
   /** The table is one page about one thing, with a column for each of its labels. */
   page?: boolean;
+  /** What the other sheets call their names, once they have been read. */
+  known?: FileNames;
 }
 
 /* ---- One kind at a time ---- */
@@ -344,6 +365,8 @@ class Trial {
   private readonly contents: ReadonlyMap<number, Contents>;
   /** The columns that give what moved between two balances of the table. */
   readonly moved: readonly Moved[];
+  /** Its rows are cases of one investment, which a title names or a person does. */
+  private readonly isOfOne: boolean;
 
   constructor(
     private readonly table: GridTable,
@@ -354,6 +377,7 @@ class Trial {
       const { filled, numbers } = this.contentsOf(column);
       return numbers * 2 > filled;
     });
+    this.isOfOne = isOfOneByCase(table, this.contents);
   }
 
   contentsOf(column: TableColumn): Contents {
@@ -537,9 +561,12 @@ class Trial {
           use.reason = COUNTS_ROWS;
           continue;
         }
-        // A name that is a number is a count: "Positions" over 12.
-        const isCount = field.type === 'name' && !fitting && contents.numbers === contents.filled;
-        if (!fitting && (!certain || isCount)) {
+        // A name that is a number is a count: "Positions" over 12, and "Deals" over 2, 2 and 3.
+        const isCount =
+          field.type === 'name'
+            ? (!fitting && contents.numbers === contents.filled) || areCounted(contents)
+            : kind === 'deal' && field.key === 'name' && isHowMany(heading, contents);
+        if (isCount || (!fitting && !certain)) {
           if (!oneFits)
             use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
           continue;
@@ -616,7 +643,13 @@ class Trial {
   private namesWithoutHeading(kind: BookKind, { column }: ColumnUse): Claim[] {
     const { filled, numbers, dates, texts } = this.contentsOf(column);
     if (texts.size === 0 || numbers + dates > 0 || filled === 0 || areCurrencies(texts)) return [];
-    const [field] = IDENTITY[kind];
+    // "Actual", "Budget" and "Prior year" say which figures of one investment a row gives.
+    if (areWhich(texts)) return [];
+    const [first] = IDENTITY[kind];
+    // Sectors and regions are nobody's names, and our own vehicles are no company.
+    const by = byCells(this.contentsOf(column), this.context);
+    if (by !== null && by !== VEHICLE) return [];
+    const field = by === VEHICLE ? bookField(kind, VEHICLE)?.key : first;
     if (field === undefined) return [];
     // A unit over them says that amounts stand beside them, which a list of clients has none of.
     const isBesideAmounts = this.table.aside?.column === column.index;
@@ -988,8 +1021,10 @@ class Trial {
     const has = (field: string): boolean =>
       columns.some((use) => use.field === field) || (dates && field === DAY_OF[kind]);
     // Figures over time are often of the one investment a title names.
+    const isNamed = (field: string): boolean =>
+      IDENTITY[kind].includes(field) || (this.isOfOne && field === DAY_OF[kind]);
     const gives = (group: readonly string[]): boolean =>
-      group.some(has) || (dates && group.every((field) => IDENTITY[kind].includes(field)));
+      group.some(has) || ((dates || this.isOfOne) && group.every(isNamed));
     const missing: string[] = [];
     for (const { key, required } of spec.fields)
       if (required === true && !has(key)) missing.push(key);
@@ -1314,12 +1349,19 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
   [
     'fund',
     'vehicle',
-    (fund, vehicle, { named }) => {
+    (fund, vehicle, { named, trial }) => {
       const strengthOf = ({ columns }: Try, name: string): Strength | null =>
         columns.find(({ field }) => field === name)?.strength ?? null;
       const isCalledSo = strengthOf(vehicle, 'vehicle') === 'strong';
-      if (named === 'vehicle' || (isCalledSo && strengthOf(fund, 'fund') === 'weak'))
-        return 'vehicle';
+      if (isCalledSo && strengthOf(fund, 'fund') === 'weak') return 'vehicle';
+      const textsOf = (name: string): readonly string[] =>
+        fund.columns.flatMap(({ field, column }) =>
+          field === name ? [...trial.contentsOf(column).texts] : [],
+        );
+      // Named after the sponsors beside them they are not ours, whatever the sheet is called.
+      const funds = textsOf('fund').filter((name) => !isOurs(name));
+      if (areOfSponsors(funds, textsOf('sponsor'))) return 'fund';
+      if (named === 'vehicle') return 'vehicle';
       if (has(fund, 'sponsor', 'sizeTarget', 'sizeHardCap', 'sizeFinal')) return 'fund';
       const type = vehicle.columns.find(({ field }) => field === 'vehicleType');
       if (has(fund, 'strategy'))
@@ -1424,6 +1466,38 @@ function addedUpBy(holding: Try, contents: ReadonlyMap<number, Contents>): strin
   return bookField('holding', field)?.label.toLowerCase() ?? null;
 }
 
+/** Amounts of an investment that a cut of the book adds up. */
+const ADDED_UP: ReadonlySet<string> = new Set([
+  'committed',
+  'cost',
+  'paidIn',
+  'distributions',
+  'value',
+]);
+/** Kinds with a name in every cut of the book, which are known by it alone. */
+const NAMED_IN_CUTS: ReadonlySet<BookKind> = new Set<BookKind>(['vehicle', 'sponsor']);
+
+/** Why a table is a cut of the book, when nothing fits it or it would be read for its names alone. */
+function cutOf(
+  table: GridTable,
+  context: SheetContext,
+  holding: Try,
+  best: Try | undefined,
+): BookFinding | null {
+  const read = best?.columns.filter(({ field }) => field !== null) ?? [];
+  const names = read.filter(({ field }) => IDENTITY[best?.kind ?? 'holding'].includes(field ?? ''));
+  if (best !== undefined && names.length > 0 && !NAMED_IN_CUTS.has(best.kind)) return null;
+  const figures = holding.columns.filter(({ field }) => field !== null && ADDED_UP.has(field));
+  const columns = (uses: readonly ColumnUse[]): TableColumn[] => uses.map(({ column }) => column);
+  return cutOfBook(
+    table,
+    columns(figures),
+    best === undefined ? null : { names: columns(names), saysMore: read.length > names.length },
+    context,
+    context.fileName,
+  );
+}
+
 /** The day the figures are of, from the headings over the ones that are read. */
 function datedBy(columns: readonly ColumnUse[]): Recognition['dated'] {
   let latest: Recognition['dated'] = null;
@@ -1437,6 +1511,16 @@ function datedBy(columns: readonly ColumnUse[]): Recognition['dated'] {
 
 const confidenceOf = ({ missing, loose }: Try): 'sure' | 'likely' =>
   missing.length === 0 && loose.length === 0 ? 'sure' : 'likely';
+
+/** Kinds with a company on each row and a figure of whoever holds it. */
+const LISTS_OF_COMPANIES: ReadonlySet<BookKind> = new Set<BookKind>([
+  'holding',
+  'mark',
+  'fund_holding',
+]);
+
+/** Kinds with a fund on each row and what we have in it. */
+const ACCOUNTS: ReadonlySet<BookKind> = new Set<BookKind>(['statement', 'commitment', 'mark']);
 
 /** Why a list of payments is not read: they are the bank's, no column gives their day, or none says which way they went. */
 function noFlowOfOurs(
@@ -1473,9 +1557,17 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   });
   if (context.kind !== undefined) return taken(trial.of(context.kind));
 
-  const named = namedKinds(table, context);
   const dates = context.dates === true;
   const tries = (dates ? DATED_KINDS : BOOK_KIND_ORDER).map((kind) => trial.of(kind));
+  const holding = tries.find(({ kind }) => kind === 'holding');
+  const whose = holding === undefined ? null : whoseFund(table, holding.columns, context);
+  const called = namedKinds(table, context);
+  const named =
+    whose?.is === 'theirs'
+      ? 'fund_holding'
+      : whose?.is === 'ours' && called === 'fund_holding'
+        ? 'holding'
+        : called;
   const [best, ...others] = rank(tries, named);
   // A sponsor's fund has a place for the fees of our own vehicles, and a vehicle has none.
   const vehicle = tries.find(({ kind }) => kind === 'vehicle');
@@ -1502,9 +1594,17 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   const reason = isList ? null : noRecordsReason(table.grid.name);
   if (reason !== null && (best === undefined || best.score < NAMED_SO * 3))
     return nothing('sure', say('no_records', 'note', reason));
-  const holding = tries.find(({ kind }) => kind === 'holding');
+  if (whose?.is === 'theirs' && best !== undefined) {
+    if (best.kind === 'quarter') return nothing('sure', RESULTS_OF_THEIRS);
+    if (LISTS_OF_COMPANIES.has(best.kind))
+      return whose.finding === null
+        ? taken(trial.of('fund_holding'))
+        : nothing('sure', whose.finding);
+  }
   if (!dates && holding !== undefined && isDetails(holding, best, context.schedule === true))
     return taken(holding, { confidence: 'likely', details: true });
+  const cut = dates || holding === undefined ? null : cutOf(table, context, holding, best);
+  if (cut !== null) return nothing('sure', cut);
   if (best === undefined) {
     const by = holding === undefined ? null : addedUpBy(holding, contentsOf(table));
     if (by !== null) {
@@ -1527,12 +1627,22 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       ),
     );
   }
+  const fund = tries.find(({ kind, possible }) => kind === 'fund' && possible);
+  if (fund !== undefined && ACCOUNTS.has(best.kind))
+    if (isSponsorsRecord(table, best.columns, context.titles)) return taken(fund);
   const around: Around = { table, trial, named, dates, ofFunds: context.ofFunds === true };
   let choice = best;
+  // Whose the companies are comes before what is said of them.
+  const unlessOpen = (found: Try): Recognition | null =>
+    whose?.is === 'open' && LISTS_OF_COMPANIES.has(found.kind)
+      ? taken(found, { confidence: 'unsure', use: false, finding: askWhose(whose, found.kind) })
+      : null;
   for (const other of others) {
     const told = tellApart(choice, other, around);
     if (told === null && choice.score - other.score >= CLOSE) continue;
     if (told === null || told === 'ask') {
+      const open = unlessOpen(choice);
+      if (open !== null) return open;
       return taken(choice, {
         confidence: 'unsure',
         use: false,
@@ -1565,5 +1675,5 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
         'It lists people without their email addresses, and a contact needs one. Add a column with them to have this sheet read.',
       ),
     });
-  return taken(choice);
+  return unlessOpen(choice) ?? taken(choice);
 }

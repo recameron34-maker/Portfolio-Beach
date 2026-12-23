@@ -3,7 +3,7 @@ import { foldAccents } from '../linking.js';
 import { AT_THE_BANK } from './bank-lines.js';
 import { isClientLike } from './client-names.js';
 import { cellsUnder, isMoney, namedAt } from './columns.js';
-import { contentsOf, isNumber, mostAre } from './contents.js';
+import { contentsOf, isCompanyLike, isFundLike, isNumber, isOurs, mostAre } from './contents.js';
 import type { Contents } from './contents.js';
 import { COUNTS_ROWS } from './heading-words.js';
 import { namesFigure } from './headings.js';
@@ -17,7 +17,7 @@ import { namedKinds } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { listed, say } from './say.js';
 import { NAMES_INVESTMENT } from './sections.js';
-import { tabAndFile } from './sheet-facts.js';
+import { factsAround, saysCapitalAccount, tabAndFile } from './sheet-facts.js';
 import type { GridTable, TableColumn } from './table.js';
 import { termOf, wordsOfList } from './terms.js';
 import { isGap } from './values.js';
@@ -44,12 +44,18 @@ const KNOWN_FOR_CERTAIN: ReadonlySet<BookKind> = new Set<BookKind>([
   'security',
   'security_right',
 ]);
-/** What is said of a sheet nothing could be made of. That it is known for what it is says more. */
+/**
+ * What is said of a sheet nothing could be made of, and of one with no figure of an investment
+ * under its dates. That it is known for what it is says more. What a table adds up by is said as
+ * it is: a trial balance is no list of bank accounts.
+ */
 const UNKNOWN: ReadonlySet<string> = new Set([
   'not_recognized',
   'which_kind',
   'which_way',
   'no_payday',
+  'ratios_by_date',
+  'no_records',
   AT_THE_BANK,
 ]);
 
@@ -272,6 +278,13 @@ function proves(
   return (isOfTheBook || !isSign) && isProof(one, kind, context);
 }
 
+/** Whether the words around a table say that it is of an account with a fund or a company. */
+const isUnderName = ({ table, lines, context: { fileName } }: List): boolean =>
+  lines.some(({ text }) => saysCapitalAccount(text)) ||
+  factsAround(table, 'statement', fileName).names.some(
+    ({ value }) => (isFundLike(value) || isCompanyLike(value)) && !isOurs(value),
+  );
+
 const wordsFor = ({ rows, tells, beside }: Subject): RegExp[] =>
   [rows, tells, ...beside].flatMap((words) => words ?? []);
 
@@ -294,6 +307,7 @@ function weigh(subject: Subject, list: List): Found | null {
   const isOfOurs = ({ holds }: Looked): boolean => mostAre(holds.texts, isClientLike);
   if (subject.canBeOurClients === true && settles.length === 0 && columns.some(isOfOurs))
     return null;
+  if (subject.notUnderName === true && isUnderName(list)) return null;
 
   // Each sign counts once, and so does each column.
   const by = new Set<Looked>();

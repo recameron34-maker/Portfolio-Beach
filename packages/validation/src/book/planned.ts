@@ -18,6 +18,7 @@ import { DAY_OF } from './sections.js';
 import { filledIn, mergedRanges, titlesOver } from './table.js';
 import type { GridTable, PlacedCell, TableColumn } from './table.js';
 import { isGap, letteredPeriod } from './values.js';
+import { areWhich, isOnRecord, notOfTheDay, whichFigures } from './which-figures.js';
 
 /*
  * Figures nobody has yet (decision 0041, D7): a budget, a forecast of cash flows, the commitments
@@ -175,10 +176,17 @@ function textsIn(
 
 /** The rows that a column calls planned, zero-based, with the reason of each. */
 export type PlannedRows = ReadonlyMap<number, string>;
-/** Why such a column is not read itself. */
-export const SAYS_WHICH = 'it says which rows are planned, and those are left out';
+const SAYS_WHICH = 'it says which rows are planned, and those are left out';
 const SAYS_WHICH_CASE = 'it says which case a row is, and only the base case is kept';
+const SAYS_WHICH_OF_ALL =
+  'it says which figures each row gives, and only those of the day are kept';
 const NOT_THE_BASE_CASE = 'and only the base case is kept.';
+
+/** Why a column that leaves such rows out is not read itself. */
+export const saysWhich = (planned: PlannedRows): string =>
+  [...planned.values()].some((reason) => reason.endsWith(NOT_ON_RECORD))
+    ? SAYS_WHICH
+    : SAYS_WHICH_OF_ALL;
 
 /** The columns that say of some rows that they are planned, or of a plan that they are of another case. */
 export function plannedBy(
@@ -197,14 +205,30 @@ export function plannedBy(
   for (const column of columns) {
     const texts = textsIn(table, column, kind);
     const says = texts.size === 0 ? null : sayingIn(column, texts);
-    if (says === null) continue;
+    // "This year" and "Last year" say it under any heading, of rows that have only one day over them.
+    const isWhich = !isPlan && areWhich(texts) && [...texts].some(isOnRecord);
+    if (says === null && !isWhich) continue;
     const said = saidBy(table, column, kind);
-    const planned = new Set([...texts].filter(says));
+    // Beside those that came true, last year's figures and a variance are no figures of the day either.
+    const other = new Map(
+      isPlan ? [] : [...texts].map((text) => [text, notOfTheDay(text)] as const),
+    );
+    const isLeftOut = (text: string): boolean => {
+      if ((other.get(text) ?? null) !== null) return true;
+      if (isWhich && isOnRecord(text)) return false;
+      return says?.(text) ?? whichFigures(text) === 'case';
+    };
+    const planned = new Set([...texts].filter(isLeftOut));
     const where = upper(columnWords(column));
     const rows = new Map(
       [...said].flatMap(([row, { text, own }]) =>
         planned.has(text)
-          ? [[row, `${where} says "${text}"${own ? '' : ' over it'}, ${why}`] as const]
+          ? [
+              [
+                row,
+                `${where} says "${text}"${own ? '' : ' over it'}, ${other.get(text) ?? why}`,
+              ] as const,
+            ]
           : [],
       ),
     );
@@ -256,7 +280,7 @@ export function withPlanned(table: GridTable, recognition: Recognition): Recogni
       if (planned === undefined) return one;
       if (one.field !== null) return { ...one, planned };
       const { unknown: _unknown, ...own } = one;
-      return { ...own, reason: isPlan ? SAYS_WHICH_CASE : SAYS_WHICH, planned };
+      return { ...own, reason: isPlan ? SAYS_WHICH_CASE : saysWhich(planned), planned };
     }),
   };
 }

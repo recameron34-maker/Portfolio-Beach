@@ -129,14 +129,16 @@ describe('the accounts of clients', () => {
     expect(sheetOf(reading)).toMatchObject({ use: false, kind: null });
     expect(saidLines(sheetOf(reading))).toEqual([
       expect.stringMatching(
-        /^note.*: .*clients.*\. The book keeps what a client has committed to a vehicle, and neither the value nor the payments of one, so nothing on it is read\. If /,
+        // Under dates, under-dates.ts says it: "Its rows are clients. The portal records what ...".
+        /^(?:note.*: .*clients.*\. The book keeps what a client has committed to a vehicle, and neither the value nor the payments of one|warning: Its rows are clients\. .*), so nothing on it is read\./,
       ),
     ]);
   });
 
   it('are known by the column or by the title, which is said', () => {
-    expect(saidLines(sheetOf(read(OF_CLIENTS[1]!)))[0]).toMatch(
-      /^note A3: Column A, "Client", names clients, such as "Sample Teachers Pension Plan"\. /,
+    const ofValue = OF_CLIENTS.find(([, tab]) => tab === 'NAV');
+    expect(saidLines(sheetOf(read(ofValue!)))[0]).toMatch(
+      /^note A1: Column A, "Client", names clients, such as "Trial Harbor"\. /,
     );
     const ofNetReturn = OF_CLIENTS.find(([, tab]) => tab === 'Net IRR');
     expect(saidLines(sheetOf(read(ofNetReturn!)))[0]).toMatch(

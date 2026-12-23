@@ -57,6 +57,8 @@ export interface Subject {
   namesNone?: true;
   /** Where only its title settles it, names of the form of our own clients say that it is of those. */
   canBeOurClients?: true;
+  /** Where an investment or a capital account is named over it, it can be our account with that one. */
+  notUnderName?: true;
 }
 
 /* ---- Headings that go with many subjects ---- */
@@ -75,6 +77,62 @@ const REMARKS =
 const NEXT = /\bnext steps?\b|\bfollow[ -]?ups?\b|^(?:actions?|to do|nachste schritte|suite)$/;
 const EV_MULTIPLE =
   /^(?:ltm |ntm |fwd |forward )?(?:ev|tev) ?(?:\/|to) ?|\bev multiple\b|^multiple$/;
+
+const GOES_OUT = /^(?:debits?|money out|paid out|out|withdrawals?|payments?|soll|ausgang)$/;
+const COMES_IN = /^(?:credits?|money in|paid in|in|deposits?|receipts?|haben|eingang)$/;
+const BALANCE = /\bbalance\b|^saldo$|^solde$/;
+
+/** The lines of a bank account, however they are known. */
+const BANK_LINES = {
+  is: 'a list of what moved on a bank account',
+  so: 'The book keeps what is paid to an investment and received from it, and not all that goes through a bank account',
+  rulesOut: ['cash_flow', 'statement', 'mark', 'quarter', 'notice'],
+  takes: [
+    'date',
+    'asOf',
+    'amount',
+    'value',
+    'opening',
+    'contribution',
+    'distribution',
+    'investmentNumber',
+    'paidIn',
+  ],
+  // Payments that each name their investment are cash flows, whatever book they were taken from.
+  unless:
+    /^(?:portfolio )?(?:company|investment|position|fund|deal)(?: name)?$|^(?:(?:cash )?flow |transaction )?type$/,
+} as const satisfies Partial<Subject>;
+
+const DRAWN = /^(?:drawn|draws?|drawdowns?|borrowed|borrowings?|money in)$/;
+const REPAID = /^(?:repaid|repayments?|paid down|pay ?downs?|money out)$/;
+const OWED = /\bbalance\b|^outstanding$/;
+
+/**
+ * What is drawn from a credit line and paid back, however it is known. It looks like a call and a
+ * distribution, and recorded a vehicle would have paid its lender as if it were a company it holds.
+ */
+const CREDIT_LINE = {
+  is: 'a list of the loans of companies or vehicles',
+  so: 'What is borrowed from a bank is no investment and no payment of one',
+  rulesOut: ['cash_flow', 'statement'],
+  takes: [
+    'flowType',
+    'contribution',
+    'distribution',
+    'recallable',
+    'fee',
+    'expense',
+    'value',
+    'opening',
+    'contributionsInPeriod',
+    'distributionsInPeriod',
+    'paidIn',
+    'distributions',
+    'committed',
+    'unfunded',
+  ],
+  namesNone: true,
+} as const satisfies Partial<Subject>;
 
 /* ---- The subjects ---- */
 
@@ -228,34 +286,36 @@ export const SUBJECTS: readonly Subject[] = [
     takes: ['vehicleType', 'finalCloseDate', 'ownership'],
   },
   {
-    is: 'a list of what moved on a bank account',
-    so: 'The book keeps what is paid to an investment and received from it, and not all that goes through a bank account',
+    ...BANK_LINES,
     called:
       /\bcash ?books?\b|^bank statements?\b|\b(?:our|account|operating) bank statements?\b|\b(?:bank|cash) rec(?:s|on(?:ciliations?)?)?\b|\bkontoausz(?:ug|uge)\b|\bkassenbuch\b|\breleves? (?:de compte|bancaires?)\b/,
     beside: [
       /^(?:payees?|beneficiary|counterparty|paid to|received from|from|to|name)$|^paid to\b.*\breceived from$|^empfanger$|^beneficiaire$/,
       /^(?:description|details|narrative|for|purpose|memo|particulars|buchungstext|verwendungszweck|libelle)$/,
       /^(?:reference|ref|(?:bank|wire|check|cheque) (?:ref|reference|no|number))$/,
-      /^(?:debits?|money out|paid out|out|withdrawals?|payments?|soll|ausgang)$/,
-      /^(?:credits?|money in|paid in|in|deposits?|receipts?|haben|eingang)$/,
-      /\bbalance\b|^saldo$|^solde$/,
+      GOES_OUT,
+      COMES_IN,
+      BALANCE,
       /^(?:cleared|cleared on|value date|booking date)$/,
     ],
-    rulesOut: ['cash_flow', 'statement', 'mark', 'quarter', 'notice'],
-    takes: [
-      'date',
-      'asOf',
-      'amount',
-      'value',
-      'opening',
-      'contribution',
-      'distribution',
-      'investmentNumber',
-      'paidIn',
-    ],
-    // Payments that each name their investment are cash flows, whatever book they were taken from.
-    unless:
-      /^(?:portfolio )?(?:company|investment|position|fund|deal)(?: name)?$|^(?:(?:cash )?flow |transaction )?type$/,
+  },
+  {
+    // A bank says what goes in and out where a fund says what was called and distributed.
+    ...BANK_LINES,
+    tells: /^(?:debits?|money (?:in|out)|withdrawals?|deposits?|soll|ausgang|eingang)$/,
+    beside: [GOES_OUT, COMES_IN, BALANCE],
+    notUnderName: true,
+  },
+  {
+    is: 'a list of what is in a bank account',
+    so: 'The book keeps no bank accounts and not what is in them',
+    called: /\b(?:operating|escrow|current|deposit|checking|savings) accounts?\b/,
+    beside: [BALANCE],
+    need: 2,
+    rulesOut: ['statement', 'mark'],
+    takes: BANK_LINES.takes,
+    unless: BANK_LINES.unless,
+    notUnderName: true,
   },
   {
     is: 'a list of names to watch',
@@ -484,39 +544,19 @@ export const SUBJECTS: readonly Subject[] = [
     unless: /^(?:cost|amorti[sz]ed cost|fair value|market value|our .*|vehicle)$/,
   },
   {
-    // What is drawn from a credit line and paid back looks like a call and a distribution, and
-    // recorded a vehicle would have paid its lender as if it were a company it holds.
-    is: 'a list of the loans of companies or vehicles',
-    so: 'What is borrowed from a bank is no investment and no payment of one',
+    ...CREDIT_LINE,
     // A fund that lends has such words in its name.
     called:
       /\b(?:subscription|sub|capital[- ]call|credit|nav|revolving(?: credit)?|working capital|overdraft|bank)[- ](?:lines?|facilit(?:y|ies))\b(?! (?:fund|partners|capital|opportunities)\b)|\b(?:sub-?lines?|revolvers?|overdrafts?|borrowings?)\b/,
-    beside: [
-      /^(?:drawn|draws?|drawdowns?|money in)$/,
-      /^(?:repaid|repayments?|paid down|pay ?downs?|money out)$/,
-      /\bbalance\b|^outstanding$/,
-      /^(?:purpose|use|for)$/,
-      /\binterest\b|\brate\b|^margin$/,
-    ],
+    beside: [DRAWN, REPAID, OWED, /^(?:purpose|use|for)$/, /\binterest\b|\brate\b|^margin$/],
     need: 1,
-    rulesOut: ['cash_flow', 'statement'],
-    takes: [
-      'flowType',
-      'contribution',
-      'distribution',
-      'recallable',
-      'fee',
-      'expense',
-      'value',
-      'opening',
-      'contributionsInPeriod',
-      'distributionsInPeriod',
-      'paidIn',
-      'distributions',
-      'committed',
-      'unfunded',
-    ],
-    namesNone: true,
+  },
+  {
+    // What was paid back with what is still owed beside it says as much where no title does.
+    ...CREDIT_LINE,
+    tells: REPAID,
+    beside: [DRAWN, REPAID, OWED],
+    notUnderName: true,
   },
   {
     is: 'a list of what moved the values',

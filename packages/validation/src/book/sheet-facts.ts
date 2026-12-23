@@ -258,6 +258,10 @@ export const titlesOf = (table: GridTable): string[] =>
     .flat()
     .flatMap(({ cell: { kind, text } }) => (kind === 'text' ? [text.trim()] : []));
 
+const CAPITAL_ACCOUNT = /\b(?:capital accounts?|pcaps?|partners?['\u2019]?s?['\u2019]? capital)\b/i;
+/** Whether some words say that a table is of an account with a fund, whatever its columns are called. */
+export const saysCapitalAccount = (text: string): boolean => CAPITAL_ACCOUNT.test(text);
+
 /* ---- Days ---- */
 
 /** What stands before a day that has nothing to do with the figures. */
@@ -504,6 +508,10 @@ const DATE_KEY = headingKey('date');
 /** The records that are themselves of a day. Over a list of any others a date is of the list. */
 const OF_A_DAY: ReadonlySet<BookKind> = new Set(['cash_flow', 'notice'] as const);
 
+/** The day one of the periods of a fund ends, which is no day of its figures: "Investment period end". */
+const OF_ITS_TERMS =
+  /\b(?:(?:re)?invest(?:ment|ing)|commitment|drawdown) period\b|\bterm (?:end|expir)/i;
+
 /** Whether a label says the day beside it is the one of the figures. */
 function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
   if (heading.key === AS_OF_KEY) return true;
@@ -511,7 +519,8 @@ function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
     fieldsOfHeading(of, heading).some(
       ({ field, strength }) => field !== null && DAY_FIELDS.has(field) && strength === 'strong',
     );
-  return strong(kind) || strong('holding') || strong('quarter') || OF_FIGURES.test(label);
+  if (strong(kind) || strong('holding') || strong('quarter')) return true;
+  return OF_FIGURES.test(label) && !OF_ITS_TERMS.test(label);
 }
 
 /**
@@ -593,7 +602,10 @@ export function factsAround(
     }
     const { name, beside, isNobody } = nameApart(text);
     const own = isNobody ? text : name;
-    labelled.set(field.key, { value: own, whole: text, from, cell: { ...value, text: own } });
+    // "Investment" and "Value at 30-Sep-26" are the headings of two blocks, and no label with its value.
+    const isOfBlock = beside.length > 0 && (isNobody || namesFigure(readHeading(own)));
+    if (!isOfBlock)
+      labelled.set(field.key, { value: own, whole: text, from, cell: { ...value, text: own } });
     const words = beside.join('; ');
     measure(measureIn(words), words, from, isOver);
     readDays({ ...line, text: words }, kind, '', found);

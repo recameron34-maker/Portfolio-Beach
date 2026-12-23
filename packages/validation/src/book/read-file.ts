@@ -35,11 +35,13 @@ import { counted, say } from './say.js';
 import { factsAround, measuresAround, titlesOf } from './sheet-facts.js';
 import { ofWorkbook } from './of-workbook.js';
 import { isOfSomebody, oneAmount } from './one-amount.js';
+import { OF_OUR_OWN, ownTotals } from './own-totals.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
 import { withSecurities } from './securities.js';
 import { tablesOn } from './sides.js';
 import { plainTable, tableUnder } from './table.js';
 import type { GridTable } from './table.js';
+import { whichAcross } from './which-across.js';
 import { notRead, recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
@@ -379,7 +381,7 @@ function recognizeDraft(
     return;
   }
   if (draft.table === null) return;
-  const { entry } = draft;
+  const { entry, choice } = draft;
   if (entry !== undefined) {
     if (entry.kind === null) return;
     const own = { ...context, kind: entry.kind, entry: entry.columns };
@@ -393,6 +395,7 @@ function recognizeDraft(
   const across = byFigure === null ? namesAcross(table.grid, table, true) : [];
   draft.recognition =
     byFigure?.recognition ??
+    whichAcross(table) ??
     (across.length > 0 ? notRead(table, null, onItsSide(across)) : null) ??
     withSecurities(
       recognizeWide(table, context) ?? ofTwelveMonths(recognize(table, context), table, context),
@@ -401,8 +404,13 @@ function recognizeDraft(
   const { notes = [] } = draft.recognition;
   if (findings.length > 0)
     draft.recognition = { ...draft.recognition, notes: [...findings, ...notes] };
+  // A person who says what the rows are, or whose they are, is not told that they are nobody's.
+  const isSaid = context.kind !== undefined || PARTIES.some((key) => choice?.fixed?.[key]);
+  const own = isSaid ? null : ownTotals(table, draft.recognition, context.fileName, names);
+  // What a list is in truth says more than whose figures it adds up.
   const other =
     otherList(table, draft.recognition, context) ??
+    (own === null ? null : notRead(table, draft.recognition.kind, own)) ??
     knownByLittle(table, draft.recognition, context);
   if (other === null) return;
   draft.turned = null;
@@ -421,6 +429,11 @@ function leaveOthers(draft: Draft, context: SheetContext, names: FileNames): voi
   if (ofClients !== null) draft.turned = null;
   draft.recognition = ofClients ?? withoutOthers(table, recognition, context, names);
 }
+
+/** The fields that say which investment some figures are of. */
+const PARTIES = ['fund', 'company', 'investmentNumber'] as const;
+/** What can be settled by the names on the other sheets: whose fund it is, whose total it is. */
+const AGAIN: ReadonlySet<string> = new Set(['which_kind', OF_OUR_OWN]);
 
 /**
  * A sheet someone added to the entry workbook: what was summed up, left out or not sure. It is
@@ -789,6 +802,9 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       const own = ofGrids.find((one) => one.drafts.includes(draft))?.drafts;
       recognizeDraft(draft, contextOf(draft), names, own);
     }
+    // Whose fund a list is of can be known from another sheet that names it.
+    else if (AGAIN.has(draft.recognition?.finding?.code ?? ''))
+      recognizeDraft(draft, { ...contextOf(draft), known: names }, names);
     // Companies with a date they were bought say more about the investments of the schedule.
     else if (schedule && kind === 'company' && !template)
       recognizeDraft(draft, { ...contextOf(draft), schedule }, names);

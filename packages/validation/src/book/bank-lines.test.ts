@@ -44,16 +44,33 @@ Date | Type | Amount
   });
 
   it('is not read from a bank account, whose balance moves with each line', () => {
-    const { as, rows, said } = readList(`
+    const lines = (out: string, back: string): string => `
 Account of Sample Beach Co-Invest II, L.P.
 
-Date | Description | Debit | Credit | Balance
+Date | Description | ${out} | ${back} | Balance
 2026-09-01 | Opening balance | | | 1200000
 2026-09-03 | Wire to escrow agent | 1000000 | | 200000
 2026-09-14 | Bank fee | 45 | | 199955
-2026-09-21 | Incoming wire | | 925000 | 1124955`);
+2026-09-21 | Incoming wire | | 925000 | 1124955`;
+    const byItsAmounts = readList(lines('Taken', 'Added'));
+    expect(byItsAmounts).toMatchObject(NOTHING_READ);
+    expect(byItsAmounts.said).toContain(
+      'Column E moves with each line, by what columns C and D give',
+    );
+    const byItsWords = readList(lines('Debit', 'Credit'));
+    expect(byItsWords).toMatchObject(NOTHING_READ);
+    expect(byItsWords.said).toContain(
+      'By its headings "Debit", "Credit" and "Balance" this is a list of what moved on a bank account.',
+    );
+  });
+
+  it('is not read from what was borrowed and repaid, where no title says so', () => {
+    const { as, rows, said } = readList(`
+Date | Drawn | Repaid | Balance | Rate
+2025-06-10 | 6000000 | | 6000000 | 6.3%
+2025-08-29 | | 6000000 | 0 | 6.3%`);
     expect({ as, rows }).toEqual(NOTHING_READ);
-    expect(said).toContain('Column E moves with each line, by what columns C and D give');
+    expect(said).toContain('this is a list of the loans of companies or vehicles.');
   });
 
   it('is told from what was lent to companies, and from a fund that lends', () => {
@@ -73,6 +90,15 @@ Example NAV Facility Fund II, L.P.
 Date | Type | Amount
 2025-06-12 | Contribution | 6000000
 2025-08-29 | Distribution | 1500000`);
+    const toCompany = readList(`
+Bridge loan of SBCI II to Trial Foundry Group (USD)
+
+Date | Drawn | Repaid | Interest paid | Outstanding
+2025-01-15 | 1500000 | | | 1500000
+2025-04-15 | | | 33750 | 1500000
+2025-07-15 | | 1500000 | 33750 | 0`);
+    expect(toCompany.as).toBe('cash_flow');
+    expect(toCompany.names).toEqual(Array(4).fill('Trial Foundry Group'));
     expect(inFund.as).toBe('cash_flow');
     expect(inFund.names).toEqual(Array(2).fill('Example NAV Facility Fund II, L.P.'));
     const fromLine = readList(`

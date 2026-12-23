@@ -67,7 +67,7 @@ export function figureOf(heading: Heading): Named | null {
       else if (field.type === 'multiple' || field.type === 'percent')
         reason ??=
           field.key === 'ownership'
-            ? 'it gives what is owned by itself, and the record keeps that with a cost or a value'
+            ? 'the ownership is recorded with the cost and the value of an investment, and here it stands alone'
             : `the ${inSentence(field.label)} is worked out from the values and the cash flows`;
       else if (isMoney(field) && (match.strength === 'strong' || OVER_A_YEAR.has(field.key)))
         return { is: 'figure', heading, label: inSentence(field.label) };
