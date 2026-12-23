@@ -249,7 +249,10 @@ const COUNTS: Readonly<Record<string, number>> = {
   twelve: 12,
 };
 const STRETCH =
-  /\b(?:(quarter|year|half[- ]year|month)|(one|three|six|nine|twelve|1|3|6|9|12)[- ]months?)[- ](?:period )?(?:ended|ending|to)\b/i;
+  /\b(?:(quarter|year|half[- ]year|month)|(one|three|six|nine|twelve|1|3|6|9|12)[- ]months?)[- ](?:period )?(?:ended|ending|to(?![- ]date))\b/i;
+/** Before "Sep-26" and "Q3 2026", where they are the end of a time and not the whole of it: "YTD", "As of", "Inception to". */
+const ONLY_ITS_END =
+  /\b(?:as (?:of|at)|(?:to|through|thru|until|till)(?:[- ]date)?|[yqmi]td|[lt]tm|months|since inception)[\s:(-]*$/i;
 /** "QE June 30, 2026", "Q/E 06/30/2026". */
 const QUARTER_END = /\bq\/?e[\s:]*$/i;
 const JOINED = /^[\s)]*(?:to|through|thru|until|till|[-\u2010-\u2014])[\s(]*$/i;
@@ -322,8 +325,10 @@ export function periodIn(text: string, order: DayOrder | null): FoundPeriod | nu
     const from = named.index;
     return { start: startOf(end, months), end, exact, other, from, to: last.end, first: null };
   }
-  const quarter = QUARTER_END.test(text.slice(0, last.from)) ? startOf(end, 3) : null;
-  const start = last.start ?? (before?.iso === end ? before.start : null) ?? quarter;
+  const lead = text.slice(0, last.from);
+  const quarter = QUARTER_END.test(lead) ? startOf(end, 3) : null;
+  const whole = ONLY_ITS_END.test(lead) ? null : last.start;
+  const start = whole ?? (before?.iso === end ? before.start : null) ?? quarter;
   return { start, end, exact, other, from: last.from, to: last.end, first: null };
 }
 

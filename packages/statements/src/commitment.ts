@@ -229,7 +229,8 @@ function overAccounts(
     ...new Set(single.filter(({ strip }) => strip.account !== null).map(({ fact }) => fact)),
   ];
   const sum = sumOf(parts);
-  const total = wholeUnits(answer.fact);
+  // Distributions in brackets, or with a minus, are added up by their size, and so is their total.
+  const total = wholeUnits(answer.fact)?.abs() ?? null;
   const unsure = (why: string): Answer => ({
     ...answer,
     figure: { ...answer.figure, sure: false, why: answer.figure.why ?? why },

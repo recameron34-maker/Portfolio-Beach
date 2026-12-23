@@ -280,6 +280,19 @@ describe('readLabel on a statement', () => {
     expect(said(words)).toBe(`nothing known, ${when}`);
   });
 
+  it.each([
+    ['YTD 2026', 'year', 2026],
+    ['2025 YTD', 'year', 2025],
+    ['QTD 2026', 'quarter', 2026],
+    ['2024', null, 2024],
+    ['Year to date', 'year', null],
+    ['Year to date September 30, 2026', 'year', null],
+    ['Contributions 2026', null, null],
+    ['Sample Beach Co-Invest 2021', null, null],
+  ])('knows the year in "%s" where nothing else is named', (text, when, year) => {
+    expect(readLabel(text, ACCOUNT_WORDS, null)).toMatchObject({ name: null, when, year });
+  });
+
   it('says what a phrase without a name says', () => {
     expect(said('Year to date')).toBe('nothing known, year');
     expect(said('Your share')).toBe('share, bare, ours');

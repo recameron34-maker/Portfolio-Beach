@@ -776,12 +776,24 @@ class Sorter {
 
   /** A row whose vehicle or date comes first, with the word "Total" where the name would be. */
   private totalInside(row: number, first: number): Sort | null {
-    for (const { index } of this.describing) {
+    for (const { index, field } of this.describing) {
       const text = index === first ? '' : this.textOf(row, index);
       if (text === '' || !TOTAL.test(text) || restOfTotal(text) !== '') continue;
+      if (field.type === 'term' && this.isOnlyLineOf(row, first)) continue;
       return this.totalOf(row, index, text);
     }
     return null;
+  }
+
+  /** Whether a row names a company or a fund that no line over or under it is of: it adds nothing up. */
+  private isOnlyLineOf(row: number, column: number): boolean {
+    if (!this.identity.some(({ index }) => index === column)) return false;
+    const name = this.textOf(row, column);
+    return [row - 1, row + 1].every((near) => {
+      const isEnd = near === this.input.table.header || near >= this.input.table.end;
+      const beside = this.textOf(near, column);
+      return isEnd || this.filled(near).length === 0 || (beside !== '' && beside !== name);
+    });
   }
 
   /** A row whose first words are a total's or an average's, or null. */

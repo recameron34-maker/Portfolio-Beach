@@ -291,6 +291,52 @@ describe('months counted in figures', () => {
   });
 });
 
+describe('the year to date of a company', () => {
+  const none = [
+    'revenue_ltm: none, p1 "Revenue 130.4". The paper gives revenue for the year to date and not for twelve months.',
+    'ebitda_ltm: none, p1 "EBITDA 26.1". The paper gives EBITDA for the year to date and not for twelve months.',
+  ];
+  const results = (p: Page, over: string | null): void => {
+    p.text('($ in millions)');
+    if (over !== null) p.row('', over);
+    p.row('Revenue', '130.4');
+    p.row('EBITDA', '26.1');
+  };
+
+  it.each([
+    'Year to date September 30, 2026',
+    'Year-to-date ended September 30, 2026',
+    'Year to date September 2026',
+    'YTD Q3 2026',
+    'YTD Sep-26',
+  ])('is no twelve months under "%s"', async (words) => {
+    expect(await figures((p) => results(p, words), SEPTEMBER)).toEqual(none);
+  });
+
+  it('is asked about where only the title says it', async () => {
+    const time = 'Year to date September 30, 2026';
+    const why = 'The paper does not say that it is for twelve months.';
+    expect(await figures((p) => results(p, null), { time })).toEqual([
+      `revenue_ltm ?= 130.4 USD_M, p1 "Revenue 130.4". ${why}`,
+      `ebitda_ltm ?= 26.1 USD_M, p1 "EBITDA 26.1". ${why}`,
+    ]);
+  });
+
+  it('leaves the twelve months to the column that is of them', async () => {
+    const at = [left(72), right(400), right(540)];
+    const said = await figures((p) => {
+      p.text('($ in millions)');
+      p.rowAt(at, ['', 'Year to date Sep 30, 2026', 'LTM Sep 30, 2026']);
+      p.rowAt(at, ['Revenue', '130.4', '171.9']);
+      p.rowAt(at, ['EBITDA', '26.1', '35.0']);
+    }, SEPTEMBER);
+    expect(said).toEqual([
+      'revenue_ltm = 171.9 USD_M, p1 "Revenue 130.4 171.9"',
+      'ebitda_ltm = 35.0 USD_M, p1 "EBITDA 26.1 35.0"',
+    ]);
+  });
+});
+
 describe('a capital table under the results of the company', () => {
   it('is of two days, though both of them say "As of"', async () => {
     const at = [left(72), right(400), right(540)];

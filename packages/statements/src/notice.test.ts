@@ -327,6 +327,31 @@ describe('a capital call', () => {
     ]);
   });
 
+  describe('that corrects an earlier one', () => {
+    const revised = async (says: string): Promise<string[]> => {
+      const lines = ['Capital Call Notice No. 9', 'Investor: Sample Beach Co-Invest I, L.P.', says];
+      const { figures } = await told([slipOf(lines, [['Total amount due', '$1,305,750']])]);
+      return figures.filter((figure) => figure.startsWith('amount'));
+    };
+
+    it('never takes the amount of the notice it replaces', async () => {
+      const own = 'amount = 1305750 USD, p1 "Total amount due $1,305,750"';
+      const says = 'This replaces our notice of October 2, 2026, which called $1,350,000 from you.';
+      expect(await revised(says)).toEqual([own]);
+    });
+
+    it('is not sure of an amount in a sentence that is more than what the table asks for', async () => {
+      // The whole fund's could not be less than ours.
+      expect(await revised('We wrote to you before and asked you to wire $1,350,000.')).toEqual([
+        'amount ?= 1350000 USD, p1 "We wrote to you before and asked you to wire $1,350,000". The paper also has "Total amount due $1,305,750".',
+      ]);
+      // It may be more: then the table is of the whole fund.
+      expect(await revised('Please wire $65,000 by October 19, 2026.')).toEqual([
+        'amount = 65000 USD, p1 "Please wire $65,000"',
+      ]);
+    });
+  });
+
   describe('that gives the whole call and our part of it in one column', () => {
     const slip = (rows: readonly (readonly [string, string])[]): PaperPage[] => [
       slipOf(['Capital Call Notice', 'Investor: Sample Beach Co-Invest I, L.P.'], rows),
@@ -510,6 +535,24 @@ describe('a capital call', () => {
     expect(figures).toEqual([
       `due_date ?= 2026-10-15 DATE, p1 "Due date October 15, 2026". ${why}`,
       `amount ?= 1000000 USD, p1 "Capital call $1,000,000". ${why}`,
+    ]);
+  });
+
+  it('asks for the day where the money is due on more than one', async () => {
+    const { figures } = await told([
+      page((p) => {
+        p.text('Capital Call Notice No. 9');
+        p.row('Investor', 'Sample Beach Co-Invest I, L.P.');
+        p.skip(10);
+        p.row('Due date', 'Amount due');
+        p.row('October 19, 2026', '$800,000');
+        p.row('November 16, 2026', '$505,750');
+        p.row('Total', '$1,305,750');
+      }),
+    ]);
+    expect(figures.filter((line) => /^(?:due_date|amount)\b/.test(line))).toEqual([
+      'due_date ?= 2026-10-19 DATE, p1 "October 19, 2026". The paper also says "November 16, 2026".',
+      'amount = 1305750 USD, p1 "Total $1,305,750"',
     ]);
   });
 

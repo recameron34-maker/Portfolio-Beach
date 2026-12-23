@@ -138,7 +138,7 @@ function draftsOf(
       name: own.name,
       grid: own.grid,
       table,
-      titleRows: first === own ? 0 : first.headerTop,
+      titleRows: own.titleRows ?? (first === own ? 0 : first.headerTop),
       choice,
       recognition: null,
       turned: null,
