@@ -1,4 +1,13 @@
-import { D, ONE, dateWords, exchanged, ratesMissing, ratesOnce, toDecimalString } from '@pb/calc';
+import {
+  D,
+  ONE,
+  dateWords,
+  exchanged,
+  ratesMissing,
+  ratesOnce,
+  toCents,
+  toDecimalString,
+} from '@pb/calc';
 import type {
   Decimal,
   Exchange,
@@ -123,7 +132,9 @@ function noteOf(to: string, line: Omit<LineExchange, 'note'>, hasGain: boolean):
 
 /**
  * The amounts of a line in the currency of its package: each value at the rate of the day of the
- * mark behind it, and what moved between the two as rule 19.8 has it.
+ * mark behind it, and what moved between the two as rule 19.8 has it. Each is to the cent, rounded
+ * half up once, as a package writes every amount (decision 0031, D16): a rate has up to eight
+ * places, and a workbook's number keeps no more than fifteen digits.
  */
 export function figuresIn(
   own: OwnFigures,
@@ -156,11 +167,13 @@ export function figuresIn(
     open: whys.flatMap(([figure, why]) => (why === null ? [] : [{ figure, why }])),
     ratesMissing: missing,
   };
+  const written = (amount: Decimal | null): Decimal | null =>
+    amount === null ? null : toCents(amount);
   const amounts = {
-    begin: begin?.amount ?? null,
-    paidIn: moved.paidIn,
-    received: moved.received,
-    end: end?.amount ?? null,
+    begin: written(begin?.amount ?? null),
+    paidIn: written(moved.paidIn),
+    received: written(moved.received),
+    end: written(end?.amount ?? null),
   };
   const hasGain =
     (own.startsFromNothing || amounts.begin !== null) &&

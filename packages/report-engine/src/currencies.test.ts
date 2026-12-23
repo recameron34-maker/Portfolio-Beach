@@ -190,22 +190,73 @@ describe('a line of a position in another currency than the package', () => {
   });
 
   it('is put into the currency of the package where that is not the dollar', () => {
-    // In euros, to ten places each: 100 / 1.08; 10 / 1.12; 4 / 1.13 = 3.5398230088 and 1 / 1.17 =
-    // 0.8547008547; 120 / 1.17. The gain is 102.5641025641 - 92.5925925926 - 8.9285714286 + 4.3945238635.
+    // In euros: 100 / 1.08; 10 / 1.12; 4 / 1.13 = 3.5398230088 and 1 / 1.17 = 0.8547008547, together
+    // 4.3945238635; 120 / 1.17. The gain is 102.56 - 92.59 - 8.93 + 4.39.
     const { lines, currency } = snapshotOf([position('INV-A'), inEuros()], {}, { currency: 'EUR' });
     expect(currency).toBe('EUR');
     expect(lines.map((l) => l.exchange?.from)).toEqual(['USD', undefined]);
     expect(figuresOf(lines[1])).toEqual(['100', '10', '5', '15', '120']);
-    expect(figuresOf(lines[0])).toEqual([
-      '92.5925925926',
-      '8.9285714286',
-      '4.3945238635',
-      '5.4374624064',
-      '102.5641025641',
-    ]);
+    expect(figuresOf(lines[0])).toEqual(['92.59', '8.93', '4.39', '5.43', '102.56']);
     expect(lines[0]!.exchange!.note).toMatch(
       /^Kept in USD and shown in EUR at the exchange rates on record: 1\.0800 US dollars for 1 EUR on Mar 31, 2025; /,
     );
+  });
+
+  it('has every amount to the cent, whatever the rates, and a gain that adds up with them (0031 D16)', async () => {
+    const rates = [
+      { date: START, currency: 'EUR', dollars: '1.0823451' },
+      { date: '2025-05-09', currency: 'EUR', dollars: '1.1254321' },
+      { date: '2025-05-30', currency: 'EUR', dollars: '1.1348765' },
+      { date: PERIOD, currency: 'EUR', dollars: '1.1719437' },
+    ];
+    const large: Partial<PositionSource> = {
+      valuations: [
+        { periodEnd: START, state: 'Locked', fairValue: '65432109.87' },
+        { periodEnd: PERIOD, state: 'Locked', fairValue: '76543210.98' },
+      ],
+      flows: [
+        { date: '2022-01-15', flowType: 'flow_type.contribution', amount: '-60000000.00' },
+        { date: '2025-05-10', flowType: 'flow_type.contribution', amount: '-1234567.89' },
+        { date: '2025-06-01', flowType: 'flow_type.distribution', amount: '456789.01' },
+        { date: PERIOD, flowType: 'flow_type.interest', amount: '1000000.01' },
+      ],
+    };
+    const files = packageFilesFor(
+      { default: { gross: CLIENT_FILES, net: [] }, clients: {} },
+      TEMPLATES,
+      'Example Pension Plan',
+      'gross',
+    );
+    for (const [held, currency, figures, share] of [
+      // Each amount times its rate: 70820123.500456137, 1389422.333035269, 1690342.824626702 of the
+      // two together, 89704333.885781826. The gain is what the four leave as they are written.
+      [
+        inEuros(large),
+        'USD',
+        ['70820123.5', '1389422.33', '1690342.82', '19185130.88', '89704333.89'],
+        '22426083.47',
+      ],
+      // Each one divided by it: 60454017.7342..., 1096972.3451..., 1255784.3928..., 65313044.4576....
+      [
+        position('INV-A', large),
+        'EUR',
+        ['60454017.73', '1096972.35', '1255784.39', '5017838.77', '65313044.46'],
+        '16328261.12',
+      ],
+    ] as const) {
+      const given: Over = [[held], {}, { currency, rates }];
+      expect(figuresOf(lineOf(...given))).toEqual(figures);
+      expect(snapshotOf(...given).clientLines.map((c) => c.nav)).toEqual([share]);
+      // A workbook's number keeps fifteen digits, and one that would lose any is refused.
+      const made = render(
+        buildPackageContent(source(...given), { ...cited, files }),
+        TEMPLATES,
+        FIXED_LOCK,
+      );
+      expect(made).not.toHaveProperty('refused');
+      const workbook = (made as PackageFile[]).find((file) => file.format === 'xlsx')!;
+      expect(await wordsOf(workbook)).toEqual(expect.arrayContaining([...figures, share]));
+    }
   });
 
   it('takes the value it goes on from at the rate of the day of its mark', () => {

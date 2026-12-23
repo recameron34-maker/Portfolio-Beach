@@ -9,7 +9,7 @@ The part is built: decision 0041, D26 says what was decided, `docs/08` section 1
 ## Loading
 
 - The currency of a position or a commitment that has amounts cannot be changed. One that was loaded in the wrong currency is taken back with its file and loaded again (part: a clean record).
-- A list of rates with a column for each currency (Date, EUR, GBP) is not read. It has to be written as rows: day, currency, rate.
+- A list of rates with a column for each currency (Date, EUR, GBP) is not read, nor one that names pairs (EUR/USD). It has to be written as rows: day, currency, rate.
 - A list that gives each amount twice, in the currency of the investment and in that of the report (Local cost, Base cost), is read in that of the report where its figures are given there. A position opened by it is then kept in US dollars, at the rates of whoever made the list, and needs no rate on record. Whoever wants it in its own currency chooses the other columns by hand.
 - A company's quarters from the accounting file or from an extraction are in US dollars, because neither names a currency. Over a quarter in another currency they are refused when they are approved, and not when they are read.
 - A list of amounts somebody converted that names no currency and states no total over them is read in the currency of each investment (D26, "A file that names no currency"). Every row and the sheet say so; whoever knows better gives the currency of the sheet. A total is looked at sheet by sheet, so one on another sheet, or a sum in the text of a paper, proves nothing yet.

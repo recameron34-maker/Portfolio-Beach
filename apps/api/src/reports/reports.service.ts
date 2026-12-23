@@ -4,11 +4,13 @@ import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm'
 import type { AdapterSet, Principal } from '@pb/adapters';
 import {
   CALC_VERSION,
+  D,
   addDays,
   daysBetween,
   latestLocked,
   latestQuarterEndOnOrBefore,
   lockedNear,
+  toCents,
   valueChange,
 } from '@pb/calc';
 import {
@@ -136,6 +138,14 @@ const IRR_FLAG_LABEL: Record<NonNullable<PooledMetrics['irrFlag']>, string> = {
   undated_flows: 'payments are known only as totals, without their dates',
   rate_missing: 'an exchange rate is missing',
 };
+
+/**
+ * An amount as the report and its files write it: to the cent, rounded half up once (decision
+ * 0031, D16). One put into another currency has up to ten places (docs/08 section 19), and the
+ * number of a workbook keeps no more than fifteen digits. Any other is on record to the cent.
+ */
+const inCents = (amount: string | null): string | null =>
+  amount === null || D(amount).decimalPlaces() <= 2 ? amount : str(toCents(D(amount)));
 
 /** Money as the report's cells show it, or null when they would show it as nothing. */
 const shownMoney = (value: string): string | null =>
@@ -418,7 +428,13 @@ export class ReportsService {
       const owed = withValue(await loadInvestmentsWithMetrics(tx, asOf, asked, realizedBy(asOf)));
       // An issue keeps the summary as it is, so what it leaves open is said in the footnotes.
       const { coverage, ...pooled } = pooledPositionMetrics(positions.map(figuresInput), asOf);
-      const summary = { ...pooled, activeInvestments: positions.length };
+      const summary = {
+        ...pooled,
+        invested: inCents(pooled.invested),
+        distributions: inCents(pooled.distributions),
+        nav: inCents(pooled.nav),
+        activeInvestments: positions.length,
+      };
 
       const byVehicle = await this.vehicleRows(tx, positions, asOf);
       const { movers, notRanked } = this.movers(
@@ -442,7 +458,7 @@ export class ReportsService {
       const pipeline = readsPipeline(principal.roles)
         ? await this.pipeline(tx, asOf, pipelineActivityDays, stageAgingDays)
         : null;
-      // Every figure of a line is the position's own result, the one the grid shows.
+      // Every figure of a line is the position's own result, the one the grid shows, to the cent.
       const schedule = buildWeeklySchedule(
         byVehicle,
         positions.map(({ row, summary: m }) => ({
@@ -450,9 +466,9 @@ export class ReportsService {
           investmentId: row.id,
           investmentNumber: row.investmentNumber,
           companyName: row.companyName,
-          invested: m.invested,
-          distributions: m.distributions,
-          nav: m.nav,
+          invested: inCents(m.invested),
+          distributions: inCents(m.distributions),
+          nav: inCents(m.nav),
           grossMoic: m.grossMoic,
           grossIrr: m.grossIrr,
           irrFlag: m.irrFlag,
@@ -1007,9 +1023,9 @@ export class ReportsService {
         vehicleName: v.name,
         vehicleType: v.vehicleType,
         count: m.count,
-        invested: m.invested,
-        distributions: m.distributions,
-        nav: m.nav,
+        invested: inCents(m.invested),
+        distributions: inCents(m.distributions),
+        nav: inCents(m.nav),
         grossMoic: m.grossMoic,
       });
     }
@@ -1042,8 +1058,8 @@ export class ReportsService {
       const current = lockedNear(known, periodEnd, tolerance);
       const prior = lockedNear(known, priorPeriodEnd, tolerance);
       if (current === null || prior === null) continue;
-      const fairValue = markAsAsked(current, p.exchange);
-      const priorFairValue = markAsAsked(prior, p.exchange);
+      const fairValue = inCents(markAsAsked(current, p.exchange));
+      const priorFairValue = inCents(markAsAsked(prior, p.exchange));
       if (fairValue === null || priorFairValue === null) {
         notRanked.push(p.row.investmentNumber);
         continue;

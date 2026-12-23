@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { D } from '@pb/calc';
-import { investmentDetail, valueCreation, vehicleDetail, weeklyReport } from '@pb/contracts';
+import {
+  investmentDetail,
+  valueCreation,
+  vehicleDetail,
+  watchlist,
+  weeklyReport,
+} from '@pb/contracts';
 import type { BookValues, InvestmentDetail } from '@pb/contracts';
 import { bookAs, rowsReader, takeAndApprove } from './book-kit.js';
 import type { GivenRow } from './book-kit.js';
@@ -10,12 +16,13 @@ import type { Harness } from './harness.js';
 
 /*
  * One book twice (docs/08 section 19): once with its amounts in four currencies whose rates lie far
- * apart and never move, and once with every amount already in US dollars. Whatever a page adds up,
- * ranks, divides or compares must come out the same in both, so an amount that is added without a
- * look at its currency shows at once, on whichever page it is. No figure is worked out here.
+ * apart, and once with every amount already in US dollars. Whatever a page adds up, ranks, divides
+ * or compares must come out the same in both, so an amount that is added without a look at its
+ * currency shows at once, on whichever page it is. No figure is worked out here. With rates that
+ * move from day to day the same comparison shows an amount taken at the rate of another day.
  */
 
-/** What one unit is worth in US dollars on every day. Made up: no currency trades at these. */
+/** What one unit is worth in US dollars. Made up: no currency trades at these. */
 const WORTH: Record<string, string> = { EUR: '1.25', SEK: '0.08', KWD: '150', USD: '1' };
 
 const QUARTERS = ['2023-12-31', '2024-03-31', '2024-06-30', '2024-09-30', '2024-12-31'] as const;
@@ -23,6 +30,32 @@ const LAST = '2025-03-31';
 const AS_OF = '2025-06-30';
 /** The day itself, a quarter end with values, one between two, and one before a sale was paid. */
 const DATES = [AS_OF, '2024-12-31', '2024-11-15', '2023-12-31'];
+
+/** What one unit of a currency is worth in US dollars on a day. */
+type Worth = (currency: string, day: string) => string;
+const still: Worth = (currency) => WORTH[currency] ?? '';
+/**
+ * Days with the rate of another one. What is paid after a value counts against it at the rate of
+ * the value, and what is left to call at the last rate there is: a book in US dollars knows neither,
+ * and says the same only where the two days have one rate.
+ */
+const AS_ON: Record<string, string> = {
+  '2024-10-31': '2024-06-30',
+  '2025-01-31': '2024-06-30',
+  '2025-05-15': LAST,
+  '2023-09-29': AS_OF,
+};
+/**
+ * Up to three tenths more or less on each day, in whole hundredths so that every amount stays one
+ * of cents. On the dates a page is asked for the rate is the one above: what is still open counts at
+ * the rate of that date, and the book in US dollars holds it once.
+ */
+const moving: Worth = (currency, day) => {
+  const on = AS_ON[day] ?? day;
+  if (currency === 'USD' || DATES.includes(on)) return still(currency, on);
+  const hundredths = 70 + ((Number(on.replaceAll('-', '')) * 7) % 61);
+  return D(still(currency, on)).times(hundredths).div(100).toFixed(8);
+};
 
 const ONE = 'Sample Rowan Co-Invest';
 const TWO = 'Trial Rowan Co-Invest II';
@@ -177,12 +210,16 @@ const DEALS: readonly [name: string, type: string, currency: string, target: str
   ['Project Trial Nettle', 'deal_type.primary_fund', 'EUR', '24000000'],
 ];
 
-/** The rows of the book: as they are, or with every amount put into US dollars beforehand. */
-function rowsOf(inDollars: boolean): GivenRow[] {
-  const said = (currency: string): string => (inDollars ? 'USD' : currency);
-  const money = (amount: string, currency: string): string =>
+/**
+ * The rows of the book: as they are, or with every amount put into US dollars beforehand, a payment
+ * and a value at what its currency was worth that day. What a company says of itself is compared
+ * with itself alone, in the currency it reports in, so its quarters are put into dollars at one rate.
+ */
+function rowsOf(inDollars: Worth | null): GivenRow[] {
+  const said = (currency: string): string => (inDollars === null ? currency : 'USD');
+  const money = (amount: string, currency: string, day = AS_OF): string =>
     D(amount)
-      .times(inDollars ? (WORTH[currency] ?? '') : '1')
+      .times(inDollars?.(currency, day) ?? '1')
       .toFixed(2);
   const row = (kind: GivenRow['kind'], sheet: string, values: BookValues): GivenRow => ({
     kind,
@@ -233,7 +270,7 @@ function rowsOf(inDollars: boolean): GivenRow[] {
           company,
           vehicle,
           flowType: `flow_type.${type}`,
-          amount: money(amount, currency),
+          amount: money(amount, currency, date),
           currency: said(currency),
         }),
       ),
@@ -244,7 +281,7 @@ function rowsOf(inDollars: boolean): GivenRow[] {
         fund,
         vehicle: PROGRAM,
         flowType: 'flow_type.contribution',
-        amount: money(called, currency),
+        amount: money(called, currency, '2023-09-29'),
         currency: said(currency),
       }),
     ),
@@ -254,7 +291,7 @@ function rowsOf(inDollars: boolean): GivenRow[] {
           company,
           vehicle,
           asOf,
-          value: money(value, currency),
+          value: money(value, currency, asOf),
           currency: said(currency),
         }),
       ),
@@ -265,7 +302,7 @@ function rowsOf(inDollars: boolean): GivenRow[] {
           fund,
           vehicle: PROGRAM,
           asOf,
-          value: money(value, currency),
+          value: money(value, currency, asOf),
           currency: said(currency),
         }),
       ),
@@ -298,32 +335,35 @@ function rowsOf(inDollars: boolean): GivenRow[] {
   ];
 }
 
-/** A rate for every day an amount of the book has, and for each quarter end, where it never moves. */
-function ratesOfAllDays(): GivenRow[] {
-  const days = new Set<string>([...QUARTERS, LAST]);
+/** A rate for every day an amount of the book has, for each quarter end and for each date asked for. */
+function ratesOfAllDays(worth: Worth): GivenRow[] {
+  const days = new Set<string>([...QUARTERS, LAST, ...DATES]);
   for (const { flows, marks, company_ = [] } of HELD) {
     for (const [day] of [...flows, ...company_]) days.add(day);
     for (const day of Object.keys(marks)) days.add(day);
   }
   for (const day of ['2023-09-29', '2024-10-31']) days.add(day);
   return [...days].flatMap((day) =>
-    ['EUR', 'SEK', 'KWD'].map((currency) => rate(currency, day, WORTH[currency] ?? '')),
+    ['EUR', 'SEK', 'KWD'].map((currency) => rate(currency, day, worth(currency, day))),
   );
 }
 
 let apart: Harness;
 let dollars: Harness;
 
-beforeAll(async () => {
-  apart = await startHarness({ emptyBook: true, bookReader: rowsReader });
-  dollars = await startHarness({ emptyBook: true, bookReader: rowsReader });
-  await takeAndApprove(bookAs(apart, 'ops.one'), [...rowsOf(false), ...ratesOfAllDays()]);
-  await takeAndApprove(bookAs(dollars, 'ops.one'), rowsOf(true));
-});
-afterAll(async () => {
-  await apart.close();
-  await dollars.close();
-});
+/** Starts the two books before the tests around it, and ends them after. */
+function withBooksAt(worth: Worth): void {
+  beforeAll(async () => {
+    apart = await startHarness({ emptyBook: true, bookReader: rowsReader });
+    dollars = await startHarness({ emptyBook: true, bookReader: rowsReader });
+    await takeAndApprove(bookAs(apart, 'ops.one'), [...rowsOf(null), ...ratesOfAllDays(worth)]);
+    await takeAndApprove(bookAs(dollars, 'ops.one'), rowsOf(worth));
+  });
+  afterAll(async () => {
+    await apart.close();
+    await dollars.close();
+  });
+}
 
 const bodyOf = async (h: Harness, path: string, who = 'ops.one'): Promise<unknown> =>
   (await h.http().get(`/api/v1${path}`).set('authorization', h.as(who)).expect(200))
@@ -388,7 +428,8 @@ const both = async (path: string, other = path, who?: string): Promise<[unknown,
   plain(await bodyOf(dollars, other, who), await namesIn(dollars)),
 ];
 
-describe('four currencies at rates far apart, and the same book in US dollars', () => {
+/** What a page adds up, ranks or compares is the same in both books, whatever the rates do. */
+function saysTheSameInBoth(): void {
   it.each(DATES)('every page that adds up says the same on %s', async (asOf) => {
     for (const path of [
       '/investments',
@@ -396,7 +437,6 @@ describe('four currencies at rates far apart, and the same book in US dollars', 
       '/clients',
       '/analytics/summary',
       '/analytics/pacing',
-      '/monitoring/watchlist',
       '/reports/weekly',
       '/data/missing',
     ]) {
@@ -425,6 +465,50 @@ describe('four currencies at rates far apart, and the same book in US dollars', 
     },
   );
 
+  it('a position beside its figures in US dollars says what it says in the book of dollars', async () => {
+    for (const { company, currency } of HELD) {
+      const number = `FA-00${String(HELD.findIndex((held) => held.company === company) + 1)}`;
+      const [here, there] = await idsOf(number);
+      const own = investmentDetail.parse(await bodyOf(apart, `/investments/${here}`));
+      const inDollars = investmentDetail.parse(await bodyOf(dollars, `/investments/${there}`));
+      const figures = ({
+        invested,
+        distributions,
+        nav,
+        grossMoic,
+        grossIrr,
+        irrFlag,
+      }: Pick<
+        InvestmentDetail,
+        'invested' | 'distributions' | 'nav' | 'grossMoic' | 'grossIrr' | 'irrFlag'
+      >): (string | null)[] => [invested, distributions, nav, grossMoic, grossIrr, irrFlag];
+      expect(own.currency, company).toBe(currency === 'USD' ? undefined : currency);
+      expect(figures(own.inBookCurrency ?? own), company).toEqual(figures(inDollars));
+    }
+  });
+
+  it('scores a deal by the same size against what we hold', async () => {
+    for (const [name] of DEALS) {
+      const [here, there] = await idsOf(name);
+      const [mixed, inDollars] = await both(
+        `/opportunities/${here}/fit`,
+        `/opportunities/${there}/fit`,
+        'deal.one',
+      );
+      expect(mixed, name).toEqual(inDollars);
+    }
+  });
+}
+
+describe('four currencies at rates far apart, and the same book in US dollars', () => {
+  withBooksAt(still);
+  saysTheSameInBoth();
+
+  it.each(DATES)('the watchlist says the same on %s', async (asOf) => {
+    const [mixed, inDollars] = await both(`/monitoring/watchlist?asOf=${asOf}`);
+    expect(mixed).toEqual(inDollars);
+  });
+
   it.each(DATES)('a vehicle kept in another currency says it in its own on %s', async (asOf) => {
     const [here, there] = await idsOf(THREE);
     const own = vehicleDetail.parse(await bodyOf(apart, `/vehicles/${here}?asOf=${asOf}`));
@@ -446,28 +530,6 @@ describe('four currencies at rates far apart, and the same book in US dollars', 
     expect(own.navSeries.map((p) => worth(p.value))).toEqual(
       inDollars.navSeries.map((p) => (p.value === null ? null : D(p.value).toFixed(6))),
     );
-  });
-
-  it('a position beside its figures in US dollars says what it says in the book of dollars', async () => {
-    for (const { company, currency } of HELD) {
-      const number = `FA-00${String(HELD.findIndex((held) => held.company === company) + 1)}`;
-      const [here, there] = await idsOf(number);
-      const own = investmentDetail.parse(await bodyOf(apart, `/investments/${here}`));
-      const inDollars = investmentDetail.parse(await bodyOf(dollars, `/investments/${there}`));
-      const figures = ({
-        invested,
-        distributions,
-        nav,
-        grossMoic,
-        grossIrr,
-        irrFlag,
-      }: Pick<
-        InvestmentDetail,
-        'invested' | 'distributions' | 'nav' | 'grossMoic' | 'grossIrr' | 'irrFlag'
-      >): (string | null)[] => [invested, distributions, nav, grossMoic, grossIrr, irrFlag];
-      expect(own.currency, company).toBe(currency === 'USD' ? undefined : currency);
-      expect(figures(own.inBookCurrency ?? own), company).toEqual(figures(inDollars));
-    }
   });
 
   it.each(DATES)(
@@ -517,19 +579,57 @@ describe('four currencies at rates far apart, and the same book in US dollars', 
     ]);
   });
 
-  it('scores a deal by the same size against what we hold', async () => {
-    for (const [name] of DEALS) {
-      const [here, there] = await idsOf(name);
-      const [mixed, inDollars] = await both(
-        `/opportunities/${here}/fit`,
-        `/opportunities/${there}/fit`,
-        'deal.one',
-      );
-      expect(mixed, name).toEqual(inDollars);
-    }
-  });
-
   it('has no record in another currency than what it belongs to, the closed deals included', async () => {
     expect(await recordsInAnotherCurrency(apart)).toEqual([]);
   });
+});
+
+describe('the same two books at rates that move from day to day', () => {
+  withBooksAt(moving);
+  saysTheSameInBoth();
+
+  it('holds a value against the one before it in its own currency, whatever the rate did', async () => {
+    const watched = async (h: Harness): Promise<unknown> => {
+      const { items } = watchlist.parse(await bodyOf(h, `/monitoring/watchlist?asOf=${AS_OF}`));
+      const flags = items.flatMap((item) => item.flags);
+      return flags.filter(({ code }) => code === 'markdown').map(({ value }) => value);
+    };
+    // From 120 to 80 million kronor. In dollars the rate of the day took a hundredth more.
+    expect(await watched(apart)).toEqual(['-0.3333333333']);
+    expect(await watched(dollars)).toEqual(['-0.34']);
+  });
+
+  it.each(DATES)(
+    'a vehicle kept in another currency adds up each amount at the rate of its own day on %s',
+    async (asOf) => {
+      const [id] = await idsOf(THREE);
+      const { metrics } = vehicleDetail.parse(await bodyOf(apart, `/vehicles/${id}?asOf=${asOf}`));
+      const inDinars = (amount: string, currency: string, day: string): ReturnType<typeof D> =>
+        D(amount).times(moving(currency, day)).div(moving('KWD', day));
+      const held = HELD.filter(({ vehicle }) => vehicle === THREE);
+      const paid = (type: string): string =>
+        held
+          .flatMap(({ currency, flows }) =>
+            flows
+              .filter(([day, its]) => its === type && day <= asOf)
+              .map(([day, , amount]) => inDinars(amount, currency, day)),
+          )
+          .reduce((sum, amount) => sum.plus(amount), D('0'))
+          .toFixed(6);
+      const worth = held
+        .filter(({ exitDate = AS_OF }) => exitDate >= asOf)
+        .map(({ currency, marks }) => {
+          const [day, value] = Object.entries(marks).findLast(([on]) => on <= asOf) ?? ['', '0'];
+          return inDinars(value, currency, day);
+        })
+        .reduce((sum, amount) => sum.plus(amount), D('0'))
+        .toFixed(6);
+      const { invested, distributions, nav } = metrics;
+      expect([invested, distributions, nav].map((a) => D(a ?? '-1').toFixed(6))).toEqual([
+        paid(IN),
+        paid(OUT),
+        worth,
+      ]);
+    },
+  );
 });
