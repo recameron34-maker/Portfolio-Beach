@@ -450,6 +450,11 @@ for (const width of [1280, 360]) {
       });
       await instead(page, '**/api/v1/investments?*', { items: [], nextCursor: null });
       await signIn('ops.one');
+      // A phone opens on My work; Home is one link away.
+      if (width === 360) {
+        await page.getByRole('button', { name: 'Open navigation' }).click();
+        await page.getByRole('dialog').getByRole('link', { name: 'Home', exact: true }).click();
+      }
       await page.getByTestId('start-here').waitFor();
       await look(page, 'Home with nothing on record');
       await page.goto('/portfolio');

@@ -197,12 +197,13 @@ async function sit(office, size, cookie) {
   });
   page.on('requestfailed', (request) => {
     open.delete(request);
-    if (!isOfViewer(request))
+    if (!isOfViewer(request) && !isManifestInWebkit(request))
       complaints.push(`${request.failure()?.errorText ?? 'failed'}: ${called(request)}`);
   });
   page.on('response', (response) => {
-    if (response.status() >= 400)
-      complaints.push(`${String(response.status())}: ${called(response.request())}`);
+    const status = response.status();
+    if (status >= 400 && !(status === 401 && isManifestInWebkit(response.request())))
+      complaints.push(`${String(status)}: ${called(response.request())}`);
   });
   const person = { page, complaints, fits, open, context, main: page.getByRole('main') };
   people.push(person);
@@ -231,6 +232,15 @@ const isOfViewer = (request) =>
   (request.url().startsWith('blob:') &&
     request.isNavigationRequest() &&
     BROKEN_OFF.includes(request.failure()?.errorText));
+
+/**
+ * What a phone reads to keep the portal on its home screen. The page asks for it with the cookie of
+ * the sign-in, and WebKit as this walk has it, on Linux, leaves the cookie out: it is refused like
+ * anybody without a sign-in, and breaks the load off. That whoever is signed in gets it is asked for
+ * by the walk itself, in every engine.
+ */
+const MANIFEST = `${AREA}/app/app.webmanifest`;
+const isManifestInWebkit = (request) => engine === 'webkit' && request.url() === MANIFEST;
 
 /**
  * Waits until the page has a heading, or says that it failed, has loaded nothing for a moment and
@@ -730,6 +740,11 @@ async function fullPortal() {
   await signIn(owner, office, office.ownerCode, 'Example Capital');
   await main.getByText('The portfolio is empty').waitFor();
   await look(owner, 'Home with nothing on record');
+  const forPhone = await page.locator('link[rel="manifest"]').evaluate(async ({ href }) => {
+    const answer = await fetch(href, { credentials: 'include' });
+    return { href, status: answer.status, icons: (await answer.json()).icons.length };
+  });
+  assert.deepEqual(forPhone, { href: MANIFEST, status: 200, icons: 3 });
   say('signed in, and the book is empty');
 
   await give(owner, 'Entry workbook.xlsx', 'application/octet-stream', workbook);
