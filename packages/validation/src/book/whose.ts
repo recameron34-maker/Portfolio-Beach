@@ -1,0 +1,154 @@
+import type { BookParty } from '@pb/contracts';
+import {
+  isFundLike,
+  isOneVehicle,
+  isOurs,
+  isVehicleLike,
+  mostAre,
+  readAsTerms,
+} from './contents.js';
+import { fieldsOfHeading, namesFigure } from './headings.js';
+import type { Heading } from './headings.js';
+import { BOOK_KIND_ORDER, bookField } from './kinds.js';
+import type { FileNames } from './names.js';
+import type { TermLists } from './terms.js';
+
+/*
+ * Whose the names across the top of a table are (decision 0041, D7): our vehicles, clients, the
+ * funds of sponsors or companies. The rest of the file knows best, then the title ("by vehicle"),
+ * then the form of the names. What the rows are of cannot stand across them as well. Names that
+ * are none, such as strategies and closings, are of nobody, and no name is taken from them.
+ */
+
+export type Party = Extract<BookParty, 'vehicle' | 'client' | 'fund' | 'company'>;
+
+/** What stands across a table: names, or the years of a plan. */
+export type Over = Party | 'year';
+/** What it is called: over a column of its names, and when there are several. */
+export const CALLED: Readonly<Record<Over, { heading: string; many: string }>> = {
+  vehicle: { heading: 'Vehicle', many: 'vehicles' },
+  client: { heading: 'Client', many: 'clients' },
+  fund: { heading: 'Fund', many: 'funds' },
+  company: { heading: 'Company', many: 'companies' },
+  year: { heading: 'Year', many: 'years' },
+};
+const PARTIES: readonly Party[] = ['vehicle', 'client', 'fund', 'company'];
+const isParty = (party: string | undefined): party is Party => PARTIES.some((one) => one === party);
+
+/** What stands among names and is no name: "Unallocated", "Other", "Available". */
+const NOBODY =
+  /^(?:(?:un|not (?:yet )?)?(?:allocated|placed|assigned|committed)|(?:all )?others?|remaining|remainder|available|reserved?|balance|open|rest|external|third part(?:y|ies)|syndicat(?:e|ed|ion)|tb[acd]|to be (?:allocated|determined|confirmed)|headroom|capacity|limit|buffer|excess|shortfall|target|budget|plan|actual)\b/i;
+export const namesNobody = (name: string): boolean => NOBODY.test(name.trim());
+
+/** What stands before the words a table is parted by, and what ends them. */
+const PARTED_BY = /\b(?:by|per|for each|across)\s/i;
+const ENDS_THEM = /[,:;()[\]|]| - /;
+const SAID: readonly (readonly [Party, RegExp])[] = [
+  ['vehicle', /\b(?:vehicles?|spvs?|program(?:me)?s?|mandates?)\b/i],
+  ['client', /\b(?:clients?|investors?|lps?|limited partners?)\b/i],
+  ['fund', /\bfunds?\b/i],
+  ['company', /\b(?:deals?|investments?|compan(?:y|ies)|positions?|holdings?|assets?)\b/i],
+];
+/** "By vehicle type" and "by fund strategy" part by no party. */
+const OF_A_PARTY =
+  /\b(?:vehicles?|clients?|investors?|funds?|deals?|investments?|compan(?:y|ies)|assets?) (?:types?|class(?:es)?|categor(?:y|ies)|strateg(?:y|ies)|styles?|sizes?|status|stages?|regions?|countr(?:y|ies)|currenc(?:y|ies)|years?|vintages?|sectors?)\b/gi;
+function partiesSaid(text: string): Party[] {
+  const [, ...behind] = text.split(PARTED_BY);
+  const parted = behind.map((words) => (words.split(ENDS_THEM)[0] ?? '').replace(OF_A_PARTY, ''));
+  return SAID.flatMap(([party, word]) => (parted.some((by) => word.test(by)) ? [party] : []));
+}
+
+/** The lists whose words head columns that are of no party. */
+const LISTS = [
+  'strategy',
+  'sector',
+  'geography',
+  'vehicle_type',
+  'deal_type',
+  'deal_stage',
+  'flow_type',
+  'security_type',
+];
+const areTerms = (names: ReadonlySet<string>, lists: TermLists): boolean =>
+  LISTS.some((domain) => readAsTerms(names, domain, lists) * 2 >= names.size);
+
+/** The parties a heading can stand over the names of. */
+function partiesUnder(heading: Heading): Party[] {
+  const parties = BOOK_KIND_ORDER.flatMap((kind) =>
+    fieldsOfHeading(kind, heading).flatMap(({ field, strength }) => {
+      const party = strength === 'strong' ? bookField(kind, field ?? '')?.party : undefined;
+      return isParty(party) ? [party] : [];
+    }),
+  );
+  return [...new Set(parties)];
+}
+
+/** Whose names stand in a column: "Fund" is over the funds of sponsors, or over vehicles of ours. */
+export function partyUnder(
+  heading: Heading,
+  texts: ReadonlySet<string>,
+  names: FileNames,
+): Party | null {
+  const parties = partiesUnder(heading);
+  if (parties.length < 2) return parties[0] ?? null;
+  const listed = parties.find((party) => mostAre(texts, (name) => names.has(party, name)));
+  if (listed !== undefined) return listed;
+  if (parties.includes('vehicle') && mostAre(texts, isOurs)) return 'vehicle';
+  return parties.find((party) => party !== 'vehicle') ?? null;
+}
+
+const isOfSponsor = (name: string): boolean => isFundLike(name) && !isOurs(name);
+/** Whether a heading is the name of a vehicle of ours by its form: "Fund overhead" is not, for all its word. */
+export const isVehicleName = (heading: Heading, name = heading.text): boolean =>
+  !namesFigure(heading) && (isOurs(name) || (isVehicleLike(name) && isOneVehicle(name)));
+const ENDS_AS_COMPANY =
+  /\b(?:inc(?:orporated)?|corp(?:oration)?|llc|ltd|limited|plc|gmbh|ag|sarl|sas|bv|nv|holdings?|holdco|topco|bidco|midco|company|co|group)\.?$/i;
+/** The names each party can be known by where nothing but their form tells. */
+const FORMS: readonly (readonly [Party, (heading: Heading) => boolean])[] = [
+  ['vehicle', (heading) => isVehicleName(heading)],
+  [
+    'fund',
+    (heading) => !namesFigure(heading) && isOfSponsor(heading.text) && isOneVehicle(heading.text),
+  ],
+  ['company', (heading) => !namesFigure(heading) && ENDS_AS_COMPANY.test(heading.text)],
+];
+/** Whether a heading has the form of a name, or another sheet of the file has it as one. */
+export const isKnownName = (heading: Heading, name: string, file: FileNames): boolean =>
+  FORMS.some(([party, is]) => is(heading) || file.has(party, name)) || file.has('client', name);
+
+export interface NamesAcross {
+  /** The names, each with the heading it is. */
+  names: readonly { name: string; heading: Heading }[];
+  /** Whose names the rows have already. */
+  rows: ReadonlySet<Party>;
+  /** The lines around the table. */
+  said: readonly string[];
+  file: FileNames;
+  lists: TermLists;
+}
+
+/** Whose the names across a table are, and whether more than their form tells; null when nothing does. */
+export function partyAcross({
+  names: all,
+  rows,
+  said,
+  file,
+  lists,
+}: NamesAcross): { party: Party; isSaid: boolean } | null {
+  const names = all.map(({ name }) => name);
+  const free = PARTIES.filter((party) => !rows.has(party));
+  const listed = free.find((party) => mostAre(names, (name) => file.has(party, name)));
+  if (listed !== undefined) return { party: listed, isSaid: true };
+  if (areTerms(new Set(names), lists)) return null;
+  const inTitle = new Set(said.flatMap(partiesSaid));
+  // Clients commit to vehicles of ours, whatever a title calls those.
+  const areOurs = rows.has('client') || mostAre(names, isOurs);
+  if (inTitle.delete('fund')) inTitle.add(areOurs ? 'vehicle' : 'fund');
+  if (inTitle.delete('company')) inTitle.add(mostAre(names, isOfSponsor) ? 'fund' : 'company');
+  const [party, another] = [...inTitle].filter((one) => free.includes(one));
+  if (party !== undefined && another === undefined) return { party, isSaid: true };
+  const formed = FORMS.find(
+    ([one, is]) => free.includes(one) && all.every(({ heading }) => is(heading)),
+  );
+  return formed === undefined ? null : { party: formed[0], isSaid: false };
+}

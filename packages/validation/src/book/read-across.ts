@@ -1,0 +1,715 @@
+import { D } from '@pb/calc';
+import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
+import { normalizeName } from '../linking.js';
+import type { ReadByFigure } from './by-figure.js';
+import { columnWords, isMeasure, isMoney, namedAt } from './columns.js';
+import { contentsOf } from './contents.js';
+import type { Contents } from './contents.js';
+import { figureAround, wordsAround } from './figures.js';
+import type { Words } from './figures.js';
+import {
+  fieldsOfHeading,
+  knownHeading,
+  namesFigure,
+  readHeading,
+  wordsBeside,
+} from './headings.js';
+import type { Heading } from './headings.js';
+import { nameByContents } from './identity.js';
+import { BOOK_KIND_ORDER, bookField } from './kinds.js';
+import { amountIn } from './ledger-form.js';
+import type { FileNames } from './names.js';
+import { cellsHeld, columnOf, whyLeftOut } from './read-table.js';
+import type { BookCell } from './reading.js';
+import { recognize } from './recognize.js';
+import type { ColumnUse, SheetContext } from './recognize.js';
+import { REASONS, isTotalName, rowText } from './rows.js';
+import { listed, say, spans, upper } from './say.js';
+import { cellAt } from './table.js';
+import type { GridTable, Place, SaidOver, TableColumn } from './table.js';
+import { roundingOf } from './totals.js';
+import { laidOut } from './turn.js';
+import type { Laid, Placed } from './turn.js';
+import { isValue } from './unfold.js';
+import { CALLED, isKnownName, namesNobody, partyAcross, partyUnder } from './whose.js';
+import type { Over, Party } from './whose.js';
+import { notRead, OF_A_PLAN, unread } from './wide.js';
+
+/*
+ * A table with names across the top (decision 0041, D7): a client on each row and a column for
+ * each vehicle. Every filled cell is a record of its own, of the row it stands on and of the name
+ * over it. The table is put together again with a row for each of them and the name in a column,
+ * and read like any other; its entry on the page is of the sheet as the file has it. It is read
+ * only where three things are certain: whose the names are, what the figures are, and what the
+ * rows are of. Where one of them is not, nothing here is read, and what is said of it is said
+ * elsewhere.
+ */
+
+/** What the made-up columns are known by, where those of a sheet are known by their letters. */
+const NAMES = 'the names';
+const FIGURES = 'the figures';
+
+/** A name over a column of figures. */
+interface Named {
+  name: string;
+  at: Place;
+  column: TableColumn;
+  /** The heading of the column without the words over it that all the names share. */
+  heading: Heading;
+}
+/** A column of figures that is of no name, and why nothing is read of it. */
+interface Left {
+  column: TableColumn;
+  heading: Heading;
+  reason: (over: Over) => string;
+  /** Something is lost with it. */
+  isLost: boolean;
+  is: 'a check' | 'a share' | 'a sum' | 'of nobody' | 'given once';
+}
+
+/** What the figures under the names are, and where that is said. */
+interface Figure {
+  heading: Heading;
+  /** The field a person or the kind of the sheet gives them. */
+  field: string | null;
+  from: string | null;
+  /** Nought is nothing: no vehicle commits an amount of 0. */
+  isCommitted: boolean;
+}
+/** What the figures are, where a person has said only what the rows are. */
+const FIGURE_OF: Partial<Record<BookKind, string>> = {
+  client_commitment: 'committed',
+  commitment: 'committed',
+  mark: 'value',
+};
+/** How a deal is shared out: what each vehicle is to put in. */
+const SHARED_OUT = /\ballocat(?:ions?|ed)\b/i;
+
+/** What is planned, where a table with years across is a plan. */
+const OF_COMMITMENTS = /\b(?:commitments?|pacing)\b/i;
+
+const CHECKS = /^(?:check|control|diff(?:erence)?|variance|rounding)\b/i;
+const ALL = /^(?:all|both|combined|together|sum)\b/i;
+
+/** What stands across the table, and what is under it. */
+interface Settled {
+  over: Over;
+  figure: Figure;
+}
+
+/** What a row of the table is, by its cells under the names. */
+type Row =
+  | { is: 'record' }
+  /** In every group: a total under the figures, or words over rows. */
+  | { is: 'every' }
+  | { is: 'left'; reason: string };
+
+const NO_FIGURE = 'It has no figure under any name.';
+const UNDER_THE_TOTAL = 'It stands under the total.';
+const OF_ANOTHER = 'It belongs to a second table.';
+/** What begins the name of a total, of all rows or of some: "Total buyout". */
+const A_TOTAL = /^(?:(?:grand|net|overall) )?(?:sub[- ]?)?totals?\b|\b(?:sub[- ]?)?totals?\s?:?$/i;
+/** What begins a line that says more of the ones over it: "of which signed". */
+const OF_WHICH = /^(?:(?:there)?of which|o\/w)\b/i;
+const A_PART = 'It is a part of the rows over it.';
+const isTotal = (label: string): boolean => A_TOTAL.test(label) || isTotalName(label);
+
+class Across {
+  private readonly contents: ReadonlyMap<number, Contents>;
+  private named: Named[] = [];
+  /** They are the years of a plan. */
+  private areYears = false;
+  private readonly left: Left[] = [];
+  /** The columns that say what a row is of. */
+  private readonly own: TableColumn[] = [];
+  /** The words over all the names, where a row of them stands over the headings. */
+  private over: readonly string[] = [];
+  /** What each row of the sheet is. */
+  private readonly rows = new Map<number, Row>();
+  /** The end of the table, where another one stands under it. */
+  private end: number;
+  /** The row with the total of them all, or null. */
+  private total: number | null = null;
+
+  constructor(
+    private readonly table: GridTable,
+    private readonly context: SheetContext,
+    private readonly file: FileNames,
+  ) {
+    this.contents = contentsOf(table);
+    this.end = table.end;
+  }
+
+  private at(row: number, { index }: TableColumn): BookCell | undefined {
+    return this.table.grid.rows[row]?.[index];
+  }
+
+  /* ---- What the columns are ---- */
+
+  /** Sorts the columns, and says whether they are names over figures at all. */
+  private sortColumns(): boolean {
+    const { table } = this;
+    const over = new Set<string>();
+    const years: Named[] = [];
+    for (const column of table.columns) {
+      const groups = column.heading.groups ?? [];
+      const heading =
+        groups.length === 0
+          ? column.heading
+          : readHeading(this.at(table.header, column)?.text ?? '');
+      const { filled = 0, numbers = 0 } = this.contents.get(column.index) ?? {};
+      const isKnown = knownHeading(heading) !== null;
+      const hasFigures = numbers * 2 > filled && (!isKnown || isOfFigures(heading));
+      if (heading.text === '' || !(hasFigures || (filled === 0 && !isKnown))) {
+        this.own.push(column);
+        continue;
+      }
+      const at = { row: table.header, column: column.index };
+      if (heading.isYear && heading.period !== null && groups.length === 0) {
+        years.push({ name: heading.period.slice(0, 4), at, column, heading });
+        continue;
+      }
+      // Figures at several dates are of the row, and are read elsewhere.
+      if (heading.period !== null || heading.yearless !== null) return false;
+      const left = this.leftOut(column, heading, filled);
+      if (left !== null) {
+        this.left.push(left);
+        continue;
+      }
+      over.add(groups.join('\n'));
+      this.named.push({ name: nameOver(heading), at, column, heading });
+    }
+    // Several names over the headings are of several figures each.
+    const [words = '', another] = over;
+    if (another !== undefined) return false;
+    this.over = words === '' ? [] : words.split('\n');
+    if (years.length > 0) {
+      if (this.named.length > 0) return false;
+      this.named = years;
+      this.areYears = true;
+    }
+    return this.named.length > 1;
+  }
+
+  /** Why a column of figures is of no name, or null where its heading can be one. */
+  private leftOut(column: TableColumn, heading: Heading, filled: number): Left | null {
+    const words = heading.text;
+    const left = (is: Left['is'], reason: Left['reason'], isLost = false): Left => ({
+      column,
+      heading,
+      reason,
+      isLost,
+      is,
+    });
+    if (CHECKS.test(words)) return left('a check', () => 'it is a check of the others');
+    if (heading.percent || this.areShares(column, filled))
+      return left('a share', () => 'it is a share, which is worked out');
+    if (isTotalName(words) || ALL.test(words)) return left('a sum', addsUp);
+    if (namesNobody(words)) return left('of nobody', (over) => `it names no ${over}`, true);
+    if (knownHeading(heading) !== null || namesFigure(heading))
+      return left('given once', givenOnce, true);
+    return null;
+  }
+
+  private areShares(column: TableColumn, filled: number): boolean {
+    let shares = 0;
+    for (let row = this.table.header + 1; row < this.end; row += 1)
+      if (this.at(row, column)?.percent === true) shares += 1;
+    return filled > 0 && shares * 2 > filled;
+  }
+
+  /** Whose names a column has. */
+  private partyOf({ heading, index }: TableColumn): Party | null {
+    return partyUnder(heading, this.contents.get(index)?.texts ?? new Set(), this.file);
+  }
+
+  /** Whose names the rows have. */
+  private partiesOfRows(): Set<Party> {
+    return new Set(this.own.flatMap((column) => this.partyOf(column) ?? []));
+  }
+
+  /** Finds the columns that add the names up, whatever they are called. */
+  private settleSums(): void {
+    const { named, left, file } = this;
+    for (const one of left)
+      if (one.is === 'given once' && this.isSumOf(one.column, named))
+        Object.assign(one, { is: 'a sum', reason: addsUp, isLost: false });
+    // A vehicle that takes half of every deal is as much as the others together, and has a name.
+    const sums = named.filter(
+      ({ name, heading, column }) =>
+        !isKnownName(heading, name, file) &&
+        this.isSumOf(
+          column,
+          named.filter((other) => other.column !== column),
+        ),
+    );
+    this.named = named.filter((one) => !sums.includes(one));
+    for (const { column, heading } of sums)
+      left.push({ column, heading, reason: addsUp, isLost: false, is: 'a sum' });
+  }
+
+  private isSumOf(column: TableColumn, names: readonly Named[]): boolean {
+    let compared = 0;
+    let isOfSeveral = false;
+    for (let row = this.table.header + 1; row < (this.total ?? this.end); row += 1) {
+      if (isTotal(this.label(row))) continue;
+      const said = this.apart(row, column, names);
+      if (said === null) continue;
+      if (said.isApart) return false;
+      compared += 1;
+      isOfSeveral ||= said.figures.filter((figure) => !D(figure).isZero()).length > 1;
+    }
+    return compared > 1 && isOfSeveral;
+  }
+
+  /** A figure of a row beside what the names of the row add up to; null where one of them is missing. */
+  private apart(
+    row: number,
+    column: TableColumn,
+    names: readonly Pick<Named, 'column'>[],
+  ): { stated: string; sum: string; figures: string[]; isApart: boolean } | null {
+    const stated = amountIn(this.at(row, column));
+    const figures = names.flatMap((one) => amountIn(this.at(row, one.column)) ?? []);
+    if (stated === null || figures.length === 0) return null;
+    const sum = figures.reduce((all, figure) => all.plus(figure), D('0'));
+    const isApart = sum
+      .minus(stated)
+      .abs()
+      .gt(roundingOf([...figures, stated], '1'));
+    const places = Math.max(...[...figures, stated].map(placesOf));
+    return { stated, sum: sum.toFixed(places), figures, isApart };
+  }
+
+  /* ---- What the figures are ---- */
+
+  /** The lines around the table, the words over all the names first. */
+  private words(isAll: boolean): Words[] {
+    const over = this.over.map((text) => ({
+      text,
+      from: 'the heading over the names',
+      loose: false,
+    }));
+    return [...over, ...wordsAround(this.table, this.context.fileName, isAll)];
+  }
+
+  /** What a plan with a column for each year is of; null where the table is no plan of commitments. */
+  private planned(): Figure | null {
+    const words = this.words(this.context.only);
+    const named = figureAround(words)?.named;
+    const isOther =
+      named?.is === 'figure' || (named?.is === 'moved' && named.what !== 'commitments');
+    const says = words.find(({ text }) => OF_A_PLAN.test(text));
+    const from = words.find(({ text }) => OF_COMMITMENTS.test(text));
+    if (isOther || says === undefined || from === undefined) return null;
+    const heading = readHeading('Planned commitments');
+    return { heading, field: null, from: from.from, isCommitted: false };
+  }
+
+  private figure(): Figure | null {
+    const { context, named } = this;
+    const given = named.map(({ column }) => context.given?.[column.letter]);
+    const asField = (field: string): Figure => ({
+      heading: readHeading(''),
+      field,
+      from: null,
+      isCommitted: field === 'committed',
+    });
+    const told = given.find((field) => typeof field === 'string');
+    if (typeof told === 'string') return asField(told);
+    const words = this.words(context.only);
+    const found = figureAround(words);
+    const committed = ({ from }: Words): Figure => ({
+      heading: readHeading('Commitment'),
+      field: null,
+      from,
+      isCommitted: true,
+    });
+    if (found?.named.is === 'figure') {
+      const { heading } = found.named;
+      return { heading, field: null, from: found.from.from, isCommitted: false };
+    }
+    if (found?.named.is === 'moved' && found.named.what === 'commitments')
+      return committed(found.from);
+    const shared = words.find(({ text }) => SHARED_OUT.test(text));
+    if (found === null && shared !== undefined) return committed(shared);
+    const ofKind = context.kind === undefined ? undefined : FIGURE_OF[context.kind];
+    return ofKind === undefined ? null : asField(ofKind);
+  }
+
+  /** The one unit the names say their amounts are in, or undefined where they say several. */
+  private unitSaid(): Heading['unit'] | undefined {
+    const units = new Set(this.named.map(({ column }) => column.heading.unit));
+    const [unit] = units;
+    return units.size === 1 ? unit : undefined;
+  }
+
+  /* ---- What the rows are ---- */
+
+  /** The words a row begins with, among the columns that say what it is of. */
+  private label(row: number): string {
+    const first = this.own.find((column) => isValue(this.at(row, column)));
+    return first === undefined ? '' : (this.at(row, first)?.text.trim() ?? '');
+  }
+
+  /** In how many columns a row says what it is of. */
+  private wordsOf(row: number): number {
+    return this.own.filter((column) => isValue(this.at(row, column))).length;
+  }
+
+  /** Whether a cell under a name says nothing of it: a blank, a dash, or a commitment of nothing. */
+  private isNothing(cell: BookCell | undefined, { isCommitted }: Figure): boolean {
+    if (!isValue(cell)) return true;
+    const amount = isCommitted ? amountIn(cell) : null;
+    return amount !== null && D(amount).isZero();
+  }
+
+  /** Where a second table with the same names across stands under this one, and where its rows end. */
+  private findSecond(): BookFinding[] {
+    const { table, named } = this;
+    for (let row = table.header + 1; row < table.end; row += 1) {
+      const again = named.filter(({ column, heading }) => {
+        const cell = this.at(row, column);
+        return cell !== undefined && readHeading(cell.text).text === heading.text;
+      });
+      if (again.length * 2 <= named.length || table.repeats.has(row)) continue;
+      // Its title stands right over it.
+      const isUnderTitle =
+        this.label(row - 1) !== '' &&
+        !named.some(({ column }) => isValue(this.at(row - 1, column)));
+      this.end = isUnderTitle ? row - 1 : row;
+      let last = table.end - 1;
+      while (last > row && rowText(table.grid.rows[last] ?? []) === '') last -= 1;
+      for (let of = this.end; of < table.end; of += 1)
+        this.rows.set(of, { is: 'left', reason: OF_ANOTHER });
+      return [
+        say(
+          'second_table',
+          'warning',
+          `Rows ${this.end + 1} to ${last + 1} are a second table with the same names across, and are not read. Give that table a sheet of its own.`,
+          null,
+          cellAt(table, this.end, this.own[0]?.index ?? 0),
+        ),
+      ];
+    }
+    return [];
+  }
+
+  /** The row that adds all the others up: what stands under it is no row of the table. */
+  private findTotal(): void {
+    let records = 0;
+    for (let row = this.table.header + 1; row < this.end; row += 1) {
+      const label = this.label(row);
+      if (A_TOTAL.test(label)) {
+        if (records > 0 && !/\bsub/i.test(label)) this.total = row;
+      } else if (this.named.some(({ column }) => isValue(this.at(row, column)))) records += 1;
+    }
+  }
+
+  private sortRows(figure: Figure): void {
+    const { table, context, named } = this;
+    const leftOut = new Set((context.choice?.leaveOut ?? []).map((row) => row - 1));
+    const total = this.total ?? this.end;
+    const sort = (row: number): Row => {
+      if (leftOut.has(row)) return { is: 'left', reason: REASONS.leftOut };
+      if (table.repeats.has(row)) return { is: 'left', reason: REASONS.repeat };
+      const label = this.label(row);
+      const words = this.wordsOf(row);
+      // A line that names one thing under the total of all rows says more of the columns, not of a row.
+      if (row > total && words < 2 && rowText(table.grid.rows[row] ?? []) !== '')
+        return { is: 'left', reason: isTotalName(label) ? REASONS.workedOut : UNDER_THE_TOTAL };
+      if (isTotal(label)) return { is: 'every' };
+      if (OF_WHICH.test(label)) return { is: 'left', reason: A_PART };
+      const cells = named.map(({ column }) => this.at(row, column));
+      if (cells.some((cell) => !this.isNothing(cell, figure))) return { is: 'record' };
+      const isBlank = cells.every((cell) => (cell?.kind ?? 'empty') === 'empty');
+      return isBlank && words < 2 ? { is: 'every' } : { is: 'left', reason: NO_FIGURE };
+    };
+    for (let row = table.header + 1; row < this.end; row += 1) this.rows.set(row, sort(row));
+  }
+
+  /* ---- The table put together ---- */
+
+  /** Whose the names are and what the figures under them, or what to say where one is not known. */
+  private settleNames(): Settled | ReadByFigure | null {
+    const { table, context, file, named, left } = this;
+    const whose = partyAcross({
+      names: named,
+      rows: this.partiesOfRows(),
+      said: this.words(true).map(({ text }) => text),
+      file,
+      lists: context,
+    });
+    if (whose === null) return null;
+    // By their form alone, names are none beside a figure that is given for the row as a whole.
+    if (!whose.isSaid && left.some(({ is }) => is === 'given once')) return null;
+    const figure = this.figure();
+    if (figure !== null) return { over: whose.party, figure };
+    return { recognition: notRead(table, null, this.noFigure(whose.party)), turned: null };
+  }
+
+  /** A plan of commitments has a row for each vehicle, and one alone. */
+  private settlePlan(): Settled | ReadByFigure | null {
+    const figure = this.planned();
+    if (figure === null) return null;
+    const refuse = (message: string): ReadByFigure => ({
+      recognition: notRead(this.table, 'commitment_plan', say('plan_by_year', 'warning', message)),
+      turned: null,
+    });
+    if (!this.partiesOfRows().has('vehicle'))
+      return refuse(
+        'It plans commitments for each year and names no vehicle. A commitment plan is kept by vehicle and year, so nothing of it is read.',
+      );
+    if (this.namesAgain('vehicle'))
+      return refuse(
+        'It plans commitments for each year with more than one row for a vehicle. A commitment plan has one figure for each vehicle and year, so it is not read. Add the rows of each vehicle up on one line.',
+      );
+    return { over: 'year', figure };
+  }
+
+  /** Whether more rows with figures are of one of these names, or give none. */
+  private namesAgain(party: Party): boolean {
+    const column = this.own.find((one) => this.partyOf(one) === party);
+    const seen = new Set<string>();
+    for (let row = this.table.header + 1; row < (this.total ?? this.end); row += 1) {
+      const label = this.label(row);
+      if (isTotal(label) || OF_WHICH.test(label) || column === undefined) continue;
+      if (!this.named.some((one) => isValue(this.at(row, one.column)))) continue;
+      const name = normalizeName(this.at(row, column)?.text ?? '');
+      if (name === '' || seen.has(name)) return true;
+      seen.add(name);
+    }
+    return false;
+  }
+
+  run(): ReadByFigure | null {
+    const { table, context, file } = this;
+    if (!this.sortColumns()) return null;
+    const second = this.findSecond();
+    this.findTotal();
+    this.settleSums();
+    const { named, left } = this;
+    const names = named.map(({ name }) => normalizeName(name));
+    if (named.length < 2 || new Set(names).size < names.length) return null;
+    // A person who gives a column of sums a field wants the row as a whole.
+    if (left.some(({ column }) => typeof context.given?.[column.letter] === 'string')) return null;
+    const unit = this.unitSaid();
+    if (unit === undefined) return null;
+    const settled = this.areYears ? this.settlePlan() : this.settleNames();
+    if (settled === null || 'recognition' in settled) return settled;
+    const { over, figure } = settled;
+    this.sortRows(figure);
+
+    const width = Math.max(...table.columns.map(({ index }) => index)) + 1;
+    const cell = named[0]?.column.cell ?? '';
+    const nameColumn: TableColumn = {
+      index: width,
+      letter: NAMES,
+      heading: readHeading(CALLED[over].heading),
+      cell,
+      place: 'the name over each column',
+    };
+    const figureColumn: TableColumn = {
+      index: width + 1,
+      letter: FIGURES,
+      heading: { ...figure.heading, unit: unit ?? figure.heading.unit },
+      cell,
+      place: 'the figures under each name',
+    };
+    const together = laidOut(
+      table,
+      [...this.own, nameColumn, figureColumn],
+      this.laid(nameColumn, figureColumn, figure),
+    );
+    const given = {
+      ...context.given,
+      // "Fund" can be over our own vehicles as well, and here it is settled whose they are.
+      ...(over === 'fund' ? { [NAMES]: over } : {}),
+      ...(figure.field === null ? {} : { [FIGURES]: figure.field }),
+    };
+    const found = nameByContents(together, recognize(together, { ...context, given }), file);
+    const read = found.columns.find(({ column }) => column === figureColumn);
+    const field = found.kind === null ? undefined : bookField(found.kind, read?.field ?? '');
+    if (!found.use || field === undefined || !isMoney(field)) return null;
+    const as = figure.from === null ? '' : `, as ${figure.from} says`;
+    const layout = say(
+      'by_name',
+      'note',
+      `It has a column for each ${over}: each row is read once for every ${over} it has a figure under. Each figure is read as "${field.label}"${as}.`,
+      null,
+      cell,
+    );
+    return {
+      recognition: {
+        ...found,
+        columns: found.columns.filter((use) => use.field !== null),
+        notes: [
+          layout,
+          ...this.columnsNotRead(over, found.columns),
+          ...this.sumsApart(over),
+          ...second,
+          ...(found.notes ?? []),
+        ],
+      },
+      turned: {
+        table: together,
+        facts: (around) => around,
+        entry: (sheet) => this.entryOf(sheet, together, figureColumn),
+      },
+    };
+  }
+
+  /** What to say where the names are known and what stands under them is not. */
+  private noFigure(party: Party): BookFinding {
+    const { named } = this;
+    const shown = named.slice(0, 3).map(({ name, column }) => `${column.letter} "${name}"`);
+    const more = named.length - shown.length;
+    const which = more > 0 ? `${shown.join(', ')} and ${more} more` : listed(shown);
+    return say(
+      'by_party',
+      'warning',
+      `It has a column for each ${party} (${which}), and nothing says what the figures under them are, so it is not read. Say what the rows are, or write it in a line over the table, such as "Commitments by ${party}".`,
+      null,
+      named[0]?.column.cell,
+    );
+  }
+
+  /** Why nothing is read of a column, with the cells it holds on the sheet. */
+  private columnsNotRead(over: Over, uses: readonly ColumnUse[]): BookFinding[] {
+    const { table, context, left, named } = this;
+    return table.columns.flatMap((column) => {
+      const held = cellsHeld(table, column);
+      const use = uses.find((one) => one.column === column);
+      if (use !== undefined) return use.field === null ? [whyLeftOut(use, held)] : [];
+      const sum = left.find((one) => one.column === column);
+      if (sum !== undefined)
+        return [
+          whyLeftOut(
+            { ...unread(column, sum.reason(over)), ...(sum.isLost ? { unknown: true } : {}) },
+            held,
+          ),
+        ];
+      const isNamed = named.some((one) => one.column === column);
+      return isNamed && context.given?.[column.letter] === null
+        ? [whyLeftOut(unread(column, 'you left it out'), held)]
+        : [];
+    });
+  }
+
+  /** The totals of rows that are not what the names of the row add up to. */
+  private sumsApart(over: Over): BookFinding[] {
+    const { left, named } = this;
+    const others = left.filter(({ is }) => is === 'of nobody');
+    const all = [...named, ...others];
+    return left.flatMap(({ is, column }) => {
+      if (is !== 'a sum') return [];
+      const rows: { row: number; stated: string; sum: string }[] = [];
+      for (const [row, one] of this.rows) {
+        const said = one.is === 'record' ? this.apart(row, column, named) : null;
+        if (said?.isApart === true && this.apart(row, column, all)?.isApart === true)
+          rows.push({ row, ...said });
+      }
+      const [first] = rows;
+      if (first === undefined) return [];
+      const where = `row${rows.length > 1 ? 's' : ''} ${spans(rows.map(({ row }) => row + 1))}`;
+      const there = rows.length > 1 ? `in row ${first.row + 1}` : 'there';
+      return [
+        say(
+          'total_disagrees',
+          'warning',
+          `${upper(columnWords(column))} is not the sum of the columns of the ${CALLED[over].many} in ${where}: it states ${first.stated} ${there}, and they add up to ${first.sum}. Check that no ${over} is missing.`,
+          null,
+          cellAt(this.table, first.row, column.index),
+        ),
+      ];
+    });
+  }
+
+  /** The rows of the table that is put together: those of the sheet once for every name. */
+  private laid(names: TableColumn, figures: TableColumn, figure: Figure): Laid[] {
+    const { own, context } = this;
+    const rows: Laid[] = [];
+    for (const { name, at, column } of this.named) {
+      if (context.given?.[column.letter] === null) continue;
+      const currency = currencyOver(column);
+      for (const [row, { is }] of [...this.rows].sort(([a], [b]) => a - b)) {
+        const isBlank = this.isNothing(this.at(row, column), figure);
+        if (is === 'left' || (is === 'record' && isBlank)) continue;
+        const cells = new Map<number, Placed>(
+          own.map(({ index }) => [index, { at: { row, column: index } }]),
+        );
+        // A name on a line without a figure would make a record of it.
+        if (is === 'record')
+          cells.set(names.index, { at, cell: { text: name, kind: 'text', percent: false } });
+        cells.set(figures.index, { at: { row, column: column.index } });
+        rows.push({ row, cells, currency });
+      }
+    }
+    return rows;
+  }
+
+  /** The entry of the sheet as the file has it, from that of the table that was put together. */
+  private entryOf(sheet: BookSheet, together: GridTable, figures: TableColumn): BookSheet {
+    const { table, named, context } = this;
+    const skipped = new Map<number, BookSheet['skipped'][number]>();
+    const skip = (row: number, reason: string): void => {
+      const text = rowText(table.grid.rows[row] ?? []);
+      const why = text === '' ? REASONS.empty : reason;
+      if (!skipped.has(row)) skipped.set(row, { row: row + 1, reason: why, text });
+    };
+    for (let row = table.top; row < table.headerTop; row += 1) skip(row, REASONS.title);
+    for (const [row, one] of this.rows) if (one.is === 'left') skip(row, one.reason);
+    for (const { row, reason } of sheet.skipped) skip(row - 1, reason);
+    const entries = new Map(together.columns.map((column, i) => [column, sheet.columns[i]]));
+    return {
+      ...sheet,
+      headerRow: table.header + 1,
+      columns: table.columns.map((column) => {
+        const isNamed = named.some((one) => one.column === column);
+        const isRead = isNamed && context.given?.[column.letter] !== null;
+        const read = entries.get(isRead ? figures : column);
+        const entry = columnOf(table, column);
+        return read === undefined ? entry : { ...entry, field: read.field, scale: read.scale };
+      }),
+      skipped: [...skipped.values()].sort((a, b) => a.row - b.row),
+    };
+  }
+}
+
+const addsUp = (over: Over): string => `it adds up the columns of the ${CALLED[over].many}`;
+const givenOnce = (over: Over): string =>
+  `it is given once for all the ${CALLED[over].many}, and nothing says whose it is`;
+
+/** How many places a figure shows behind its point. */
+function placesOf(figure: string): number {
+  const point = figure.indexOf('.');
+  return point < 0 ? 0 : figure.length - point - 1;
+}
+
+/** Whether a heading is over amounts, shares or multiples, and not over years or numbers of something. */
+const isOfFigures = (heading: Heading): boolean =>
+  BOOK_KIND_ORDER.some((kind) =>
+    fieldsOfHeading(kind, heading).some(({ field }) => {
+      const found = field === null ? undefined : bookField(kind, field);
+      return found !== undefined && (isMoney(found) || isMeasure(found));
+    }),
+  );
+
+/** The name a heading is, without the unit and the currency it says its amounts are in. */
+const nameOver = (heading: Heading): string =>
+  heading.unit === null && heading.currency === null ? heading.text : wordsBeside(heading);
+
+/** What a name says of the currency of the amounts under it. */
+function currencyOver(column: TableColumn): SaidOver<string> | null {
+  const { currency } = column.heading;
+  return currency === null ? null : { named: currency, words: namedAt(column), cell: column.cell };
+}
+
+/**
+ * Reads a table with a name over each column of figures, or gives null where it is none, or where
+ * it is not certain whose the names are or what the figures are.
+ */
+export const recognizeAcross = (
+  table: GridTable,
+  context: SheetContext,
+  names: FileNames,
+): ReadByFigure | null => new Across(table, context, names).run();

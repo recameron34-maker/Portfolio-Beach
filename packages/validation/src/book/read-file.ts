@@ -20,6 +20,7 @@ import { FileNames } from './names.js';
 import { isOfPlans } from './plan-words.js';
 import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
+import { recognizeAcross } from './read-across.js';
 import { columnOf, readTable, tableNotes } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
 import { noRecordsReason, recognize } from './recognize.js';
@@ -372,7 +373,8 @@ function recognizeDraft(
     draft.recognition = { ...recognize(table, own), plain: true };
     return;
   }
-  const byFigure = recognizeByFigure(table, context, names);
+  const byFigure =
+    recognizeByFigure(table, context, names) ?? recognizeAcross(table, context, names);
   draft.turned = byFigure?.turned ?? null;
   const across = byFigure === null ? namesAcross(table.grid, table, true) : [];
   draft.recognition =
@@ -437,6 +439,12 @@ function leavePlanned(draft: Draft, { fileName, only }: SheetContext): void {
 /** Whether a sheet is left out because its figures are planned. */
 const isLeftAsPlanned = ({ recognition }: Draft): boolean =>
   recognition?.finding?.code === 'planned';
+
+/** Whether a sheet that was read before the rest of its file was known can have names across it. */
+const mayHoldNames = ({ entry, page, recognition }: Draft): boolean =>
+  entry === undefined &&
+  page === undefined &&
+  !['planned', 'not_of_workbook'].includes(recognition?.finding?.code ?? '');
 
 /** The table a sheet is read from. */
 const tableOf = ({ table, turned }: Draft): GridTable | null => turned?.table ?? table;
@@ -743,13 +751,19 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   for (const draft of drafts) {
     const { kind = null } = draft.recognition ?? {};
     // A name alone over some figures is whose they are once another sheet lists it.
-    if (draft.turned !== null || (draft.page !== undefined && !isEntryWorkbook)) {
+    const isOpen = draft.turned !== null || draft.recognition?.finding?.code === 'by_party';
+    if (isOpen || (draft.page !== undefined && !isEntryWorkbook)) {
       const own = ofGrids.find((one) => one.drafts.includes(draft))?.drafts;
       recognizeDraft(draft, contextOf(draft), names, own);
     }
     // Companies with a date they were bought say more about the investments of the schedule.
     else if (schedule && kind === 'company' && !template)
       recognizeDraft(draft, { ...contextOf(draft), schedule }, names);
+    // Names across a table can be known from another sheet alone.
+    else if (draft.table !== null && mayHoldNames(draft)) {
+      const across = recognizeAcross(draft.table, contextOf(draft), names);
+      if (across !== null) [draft.turned, draft.recognition] = [across.turned, across.recognition];
+    }
     const table = tableOf(draft);
     if (table === null || draft.recognition === null) continue;
     if (draft.entry !== undefined) {
@@ -762,7 +776,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     // A person who says what the rows are has the first group of several read, and is told of the rest.
     const byGroup =
       draft.choice?.kind === undefined &&
-      draft.recognition.finding?.code !== 'on_its_side' &&
+      !['on_its_side', 'by_party'].includes(draft.recognition.finding?.code ?? '') &&
       !isPage(draft)
         ? (recognizeByParty(table, names) ?? recognizeByGroup(table, draft.recognition))
         : null;

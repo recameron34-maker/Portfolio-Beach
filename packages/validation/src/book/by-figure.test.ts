@@ -495,9 +495,9 @@ describe('one word alone over some of the figures', () => {
 });
 
 describe('what is recognized and not read', () => {
-  it('is a column for each vehicle', () => {
+  it('is a column for each vehicle where nothing says what stands in it', () => {
     const reading = readSheets([
-      gridOf('Allocation', [
+      gridOf('Sheet1', [
         ['Company', 'Sample Beach I', 'Sample Beach II', 'Total'],
         ['Trial Cedar Holdings', '10000000', '2500000', '12500000'],
         ['Trial Oak Group', '5000000', '0', '5000000'],
@@ -511,14 +511,14 @@ describe('what is recognized and not read', () => {
         code: 'by_party',
         severity: 'warning',
         message:
-          'It has a column for each vehicle (B "Sample Beach I" and C "Sample Beach II"), and is not read yet: this portal takes one row for each investment in a vehicle. Give each vehicle its own rows, with a column that names the vehicle.',
+          'It has a column for each vehicle (B "Sample Beach I" and C "Sample Beach II"), and nothing says what the figures under them are, so it is not read. Say what the rows are, or write it in a line over the table, such as "Commitments by vehicle".',
         field: null,
-        cell: null,
+        cell: 'B1',
       },
     ]);
     // Names with the form of our vehicles are enough where no other sheet lists them.
     const alone = readSheets(
-      gridOf('Allocation', [
+      gridOf('Sheet1', [
         ['Company', 'Sample Beach Co-Invest I', 'Sample Beach Co-Invest II'],
         ['Trial Cedar Holdings', '10000000', '2500000'],
       ]),

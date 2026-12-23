@@ -1,6 +1,6 @@
 import { D } from '@pb/calc';
 import { givenAlready, isMoney } from './columns.js';
-import { contentsOf, isVehicleLike } from './contents.js';
+import { contentsOf } from './contents.js';
 import { knownHeading, readHeading, wordsBeside } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
@@ -10,6 +10,7 @@ import type { ColumnUse, Recognition } from './recognize.js';
 import { listed, say } from './say.js';
 import { rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
+import { isVehicleName } from './whose.js';
 import { notRead } from './wide.js';
 
 /*
@@ -40,13 +41,11 @@ function columnsOfParties(
 
 /** A sheet with a column for each vehicle, or each client, or with several for each. */
 export function recognizeByParty(table: GridTable, names: FileNames): Recognition | null {
-  for (const [party, isLike] of [
-    ['vehicle', isVehicleLike],
-    ['client', () => false],
-  ] as const) {
+  for (const party of ['vehicle', 'client'] as const) {
     const all = columnsOfParties(table, (heading) => {
       const name = wordsBeside(heading);
-      return names.has(party, name) || (knownHeading(heading) === null && isLike(name));
+      const isLike = party === 'vehicle' && isVehicleName(heading, name);
+      return names.has(party, name) || (knownHeading(heading) === null && isLike);
     });
     const own = all.filter(({ name }, i) => all.findIndex((one) => one.name === name) === i);
     if (own.length < 2) continue;

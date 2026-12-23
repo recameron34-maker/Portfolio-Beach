@@ -86,7 +86,7 @@ export const notRead = (
 });
 
 /** What the name of a sheet or a title calls commitments that nobody has made yet. */
-const OF_A_PLAN =
+export const OF_A_PLAN =
   /\b(?:plan|plans|planned|planning|pacing|budget|forecast|projected|target|targets)\b/i;
 
 /** The entry of a sheet whose figures are sums over a period of what happens on a day. */
