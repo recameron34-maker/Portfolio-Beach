@@ -44,10 +44,12 @@ export interface Resting {
 
 /**
  * Made by the app about a record, and nobody's word: a report that is expected of it, a suggested
- * value nobody has decided on, what is open about its data, and a task.
+ * value nobody has decided on, what is open about its data, and a task. How a paper stands with
+ * another one says nothing once one of the two is gone, whoever said it.
  */
 const madeAlong = ({ table, image }: Row): boolean =>
   table === 'doc.expected_document' ||
+  table === PAPER_PAIR ||
   table === 'ops.data_exception' ||
   table === 'ops.task' ||
   (table === 'mon.valuation_suggestion' &&
@@ -59,6 +61,7 @@ const textOf = (row: Row, column: string): string | null => {
 };
 
 const PAPER = 'doc.document';
+export const PAPER_PAIR = 'doc.paper_pair';
 
 /**
  * Whether a document on file names a record only because this file filed it there, or because it is
@@ -566,7 +569,7 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
     return [{ on, table, id, fileId: fileAt.get(when(one)) ?? null }];
   });
   const since = [...added.values()].flatMap((row): Rest[] =>
-    row.changedSince === null || row.table === PAPER
+    row.changedSince === null || row.table === PAPER || row.table === PAPER_PAIR
       ? []
       : [
           {

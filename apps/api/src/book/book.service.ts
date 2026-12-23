@@ -31,6 +31,7 @@ import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { DocumentsService } from '../documents/documents.service.js';
+import { markReplaced } from '../documents/say-of-papers.js';
 import type { PaperFiling } from '../documents/documents.service.js';
 import { looksLikePdf } from '../documents/receive.js';
 import type { ReceivedFile } from '../documents/receive.js';
@@ -485,6 +486,9 @@ export class BookService {
           intakeFileId: file.id,
         });
     }
+    // Another paper gave the same figures before: with these in their place it is out of force.
+    if (fileHash !== null && documentId !== null)
+      await markReplaced(tx, audit, principal, fileHash, { intakeFileId: file.id });
     const keep = (part: 'expected' | 'figures', value: object): Promise<void> =>
       keepWithFile(tx, principal, file.id, part, value);
     if (held.totals !== null) await keep('expected', held.totals);
@@ -527,17 +531,19 @@ export class BookService {
         if (again === undefined || !theirs.has(row.id) || !WAITING.includes(row.status)) return [];
         // A row that no longer reads well keeps what was shown; approving it says what is wrong.
         if (row.status === 'flagged' ? !maySettle : again.status === 'flagged') return [];
-        const { status, payload, diff, validation } = again;
-        return [{ id: row.id, was: row.status, status, payload, diff, validation }];
+        const { status, targetId: target, payload, diff, validation } = again;
+        return [{ id: row.id, was: row.status, status, target, payload, diff, validation }];
       });
       await systemStep(tx, principal, () =>
         updateEach(
           tx,
           (list) => sql`
             update stg.intake_row r
-               set status = x.status, payload = x.payload, diff = x.diff, validation = x.validation
+               set status = x.status, target_id = x.target, payload = x.payload, diff = x.diff,
+                 validation = x.validation
               from jsonb_to_recordset(${list})
-                as x(id uuid, was stg.staging_status, status stg.staging_status, payload jsonb, diff jsonb, validation jsonb)
+                as x(id uuid, was stg.staging_status, status stg.staging_status, target uuid,
+                  payload jsonb, diff jsonb, validation jsonb)
              where r.id = x.id and r.status = x.was
             returning r.id`,
           items,

@@ -31,6 +31,7 @@ import { BOOK_KIND_SPECS, normalizeName, pageOfPlace } from '@pb/validation';
 import { z } from 'zod';
 import { inChunks } from '../common/batch.js';
 import { plural } from '../common/format.js';
+import { otherPapersOf } from '../documents/other-papers.js';
 import { loadHeader } from '../intake/stage.js';
 import type { FileHeader } from '../intake/stage.js';
 import { FIGURE_KINDS } from './model.js';
@@ -442,6 +443,7 @@ export async function loadBookFile(
   const fileHash = kept.fileHash ?? null;
   const documentId =
     fileHash === null ? undefined : (await documentsKeeping(tx, [fileHash])).get(fileHash);
+  const others = documentId === undefined ? [] : await otherPapersOf(tx, documentId);
   const cellsOf = cellsIn(reading.sheets);
   const totals = kept.expected ?? [];
   const expected = hidden > 0 ? [] : await withNames(tx, totals);
@@ -484,6 +486,7 @@ export async function loadBookFile(
       findings: [...reading.findings, ...rowsNotShown(hidden)],
       duplicate: false,
       ...(documentId === undefined ? {} : { documentId }),
+      ...(others.length === 0 ? {} : { otherPapers: others }),
       ...(expected.length === 0 ? {} : { expected }),
       // What a file did to the figures is no longer so once it was taken back.
       ...(figures === null || became.file.takenBack !== undefined

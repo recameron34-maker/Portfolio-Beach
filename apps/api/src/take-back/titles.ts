@@ -31,6 +31,8 @@ const PARTIES = [
   'opportunity_id',
   'case_id',
   'class_id',
+  'later_id',
+  'earlier_id',
 ] as const;
 const A_UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const A_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -100,6 +102,11 @@ export function titleOfRow(row: Titled, names: NamesById): string | null {
   if (type !== null && occurredAt !== null)
     return `${type.charAt(0).toUpperCase()}${type.slice(1)}, ${fmtDate(occurredAt.slice(0, 10))}`;
   const nameOf = (column: string): string | undefined => names.get(textIn(row, column) ?? '');
+  const [later, earlier] = [nameOf('later_id'), nameOf('earlier_id')];
+  if (later !== undefined && earlier !== undefined)
+    return row.image.answer === 'replaces'
+      ? `${later} replaces ${earlier}`
+      : `${later} and ${earlier} both count`;
   const [company, fund] = [nameOf('portfolio_company_id'), nameOf('sponsor_fund_id')];
   const whose =
     nameOf('investment_id') ??
@@ -155,6 +162,14 @@ const CALLED: Readonly<Record<string, string>> = {
   notice_type: 'Type',
   doc_type: 'Type',
   period_end: 'Period end',
+  later_id: 'The one that counts',
+  earlier_id: 'The one before it',
+  answer: 'How the two stand',
+};
+/** How two papers about the same stand (doc.paper_pair). */
+const STAND: Readonly<Record<string, string>> = {
+  replaces: 'One replaces the other',
+  beside: 'Both count',
 };
 /** Columns that say how a record is kept, not what it says: a record that differs in them alone counts again. */
 const SILENT: ReadonlySet<string> = new Set([
@@ -195,6 +210,7 @@ const SILENT: ReadonlySet<string> = new Set([
   'classification_confidence',
   'reason_code',
   'changed_by',
+  'by_rule',
 ]);
 export const saysNothing = (column: string): boolean =>
   SILENT.has(column) || column.endsWith('_by') || column.endsWith('_at');
@@ -234,7 +250,7 @@ export function shownAs(
     if (A_DAY.test(text)) return fmtDate(text);
     // A deal's event keeps its amount as text.
     if (column === 'target_commitment' && A_FIGURE.test(text)) return figure(column, text);
-    return labels.get(text) ?? text;
+    return labels.get(text) ?? (column === 'answer' ? STAND[text] : undefined) ?? text;
   }
   return A_FIGURE.test(json) ? figure(column, json) : null;
 }

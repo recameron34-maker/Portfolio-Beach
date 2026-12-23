@@ -127,6 +127,8 @@ const NAMES: Readonly<Record<string, SQL>> = {
     from doc.expected_document x join (
       select id, name || ' in ' || vehicle as name from place
       union all select id, name from fund) w on w.id in (x.investment_id, x.sponsor_fund_id)`,
+  'doc.paper_pair': sql`select x.id, a.file_name || ' and ' || b.file_name, null
+    from doc.paper_pair x join doc.document a on a.id = x.later_id join doc.document b on b.id = x.earlier_id`,
   'ops.task': sql`select id, title, due_date from ops.task`,
   'stg.intake_file': sql`select id, file_name, null from stg.intake_file`,
   'rpt.package': sql`select p.id, c.name, p.period_end from rpt.package p join core.client c on c.id = p.client_id`,

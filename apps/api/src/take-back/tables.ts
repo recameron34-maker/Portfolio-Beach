@@ -136,6 +136,7 @@ export const OUT_TABLES = {
   },
   'doc.document': { called: ['document', 'documents'] },
   'doc.expected_document': { called: ['expected document', 'expected documents'] },
+  'doc.paper_pair': { called: ['note on two papers', 'notes on two papers'] },
   'ops.task': { called: ['task', 'tasks'] },
   'ops.data_exception': { called: ['data exception', 'data exceptions'] },
 } as const satisfies Record<string, OutTable>;

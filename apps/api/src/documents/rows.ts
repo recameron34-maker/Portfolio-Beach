@@ -13,6 +13,7 @@ import type {
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { EXACT_AT_FORMAT } from '../common/cursor.js';
+import { REPLACED_BY, otherPapers } from './other-papers.js';
 
 /*
  * How the hub reads a document for a caller: one select with the names its links carry (the
@@ -64,6 +65,7 @@ export const documentColumns = {
   classifiedBy: classifier.displayName,
   classifiedAt: d.classifiedAt,
   duplicateOfId: d.duplicateOfId,
+  replacedById: REPLACED_BY,
   /** The exact index time the (indexedAt, id) cursor carries (common/cursor.ts). */
   exactAt: sql<string>`to_char(${d.indexedAt} at time zone 'UTC', ${EXACT_AT_FORMAT})`,
 };
@@ -96,6 +98,7 @@ export interface LoadedDocument {
   classifiedBy: string | null;
   classifiedAt: Date | null;
   duplicateOfId: string | null;
+  replacedById: string | null;
   exactAt: string;
 }
 
@@ -173,6 +176,7 @@ export function toSummary(r: LoadedDocument, latestRun: LatestRun): DocumentSumm
     classifiedAt: r.classifiedAt === null ? null : r.classifiedAt.toISOString(),
     duplicateOfId: r.duplicateOfId,
     latestRun,
+    ...(r.replacedById === null ? {} : { replacedById: r.replacedById }),
   };
 }
 
@@ -240,10 +244,12 @@ export async function loadDetail(tx: Tx, documentId: string): Promise<DocumentDe
   const row = rows[0];
   if (row === undefined) return null;
   const runs = await latestRunsFor(tx, [row.id]);
+  const others = await otherPapers(tx, row);
   return {
     ...toSummary(row, runs.get(row.id) ?? null),
     duplicates: await duplicatesOf(tx, row.id),
     takenInAs: await takenInAs(tx, row.contentHash),
+    ...(others.length === 0 ? {} : { otherPapers: others }),
   };
 }
 

@@ -80,6 +80,7 @@ import {
   reviewStatusOf,
   toSummary,
 } from './rows.js';
+import { sayOfPapers } from './say-of-papers.js';
 import { classifierThresholdOf, documentSettingsOf } from './settings.js';
 import { aboutOf, nameable, typeOf } from './suggest.js';
 import type { DocumentDefinitions } from '@pb/contracts';
@@ -1196,7 +1197,8 @@ export class DocumentsService {
    * body's type and links, each checked to exist and to be visible to the caller; a link left out
    * keeps what the classifier found. The row stays locked for the transaction; the expected
    * document is matched and the duplicates take the same links as the system actor; audited
-   * with before and after.
+   * with before and after. compare (the same roles): what a person says of this paper and another
+   * one about the same, where their figures do not say it (say-of-papers.ts).
    */
   async command(
     principal: Principal,
@@ -1206,7 +1208,9 @@ export class DocumentsService {
   ): Promise<DocumentDetail> {
     requireUuid(id, NOT_FOUND);
     return this.db.run(principal, requestId, (tx, audit) =>
-      this.classifyByHand(tx, audit, principal, id, body),
+      body.command === 'compare'
+        ? sayOfPapers(tx, audit, id, body)
+        : this.classifyByHand(tx, audit, principal, id, body),
     );
   }
 

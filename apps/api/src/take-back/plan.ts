@@ -5,7 +5,7 @@ import { contentHashOf } from '../intake/stage.js';
 import { asArray, micros } from './catalog.js';
 import { gather, rowsOf } from './gather.js';
 import type { AddedRow, ChangedRow, Image, LostRow, Row, Written } from './gather.js';
-import { whatRests } from './rests.js';
+import { PAPER_PAIR, whatRests } from './rests.js';
 import type { Rest, Resting } from './rests.js';
 import { keyOf, partsOfKey, tableOf } from './tables.js';
 import type { RowKey } from './tables.js';
@@ -185,9 +185,14 @@ export async function planOf(tx: Tx, fileId: string): Promise<Plan> {
       table === PAPER && (papersNamed.has(key) || namedByThem.has(id)) ? [key] : [],
     ),
   );
+  // How the paper of the file stands with another one holds for as long as figures of it stay.
+  const standsStill = ({ table, image }: Row): boolean =>
+    table === PAPER_PAIR &&
+    [image.later_id, image.earlier_id].some((id) => typeof id === 'string' && namedByThem.has(id));
   const leaves = new Map<RowKey, Row>();
   for (const row of own)
-    if (!stays.has(row.key) && !papersStay.has(row.key)) leaves.set(row.key, row);
+    if (!stays.has(row.key) && !papersStay.has(row.key) && !standsStill(row))
+      leaves.set(row.key, row);
   const gone = new Set([...leaves.values()].map(({ id }) => id));
   for (const row of along.values())
     if (!stays.has(row.key) && idsIn(row).some((id) => gone.has(id))) leaves.set(row.key, row);
