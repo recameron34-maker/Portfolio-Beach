@@ -80,6 +80,7 @@ describe('the guide of the private portal', () => {
     expect(steps('Each quarter')).toEqual([
       'Statements and reports',
       'Each statement against your record',
+      'What your funds hold',
       'What is late',
       'Values',
       'What changed',
@@ -105,6 +106,7 @@ describe('the guide of the private portal', () => {
     ['Statements and reports', 'you do not open it'],
     ['Statements and reports', 'then there is no document to open'],
     ['Each statement against your record', 'nothing is corrected by itself'],
+    ['What your funds hold', 'the figures of the whole fund, not your part of them'],
     ['What is late', 'the portal sends nothing'],
     ['Who is where', 'Time away needs no reason'],
     ['Values', 'Locked as soon as it is added'],

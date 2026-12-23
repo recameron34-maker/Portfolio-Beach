@@ -55,7 +55,7 @@ Decision 0041 D32 (My work) has one migration, `0096_my_work.sql`: what a task i
 
 Decision 0041 D50 (the team's own entries on the schedule) has one migration, `0097_team_schedule.sql`: two new tables, `ops.schedule_entry` and `ops.schedule_person`, with their rules, and nothing of another migration touched. It rests on two functions of 0096, `pb.record_visible` and `pb.person_inside`, so it comes after it in every book.
 
-Decision 0041 D41 (papers read further) has one migration, `0104_notice_checks.sql`: a column of `core.sponsor_fund` and three of `mon.capital_notice`, no table, and no policy or function of another migration touched. What a notice is held against is worked out when it is asked and stored nowhere.
+Decision 0041 D41 (papers read further) has one migration, `0104_papers_read_further.sql`: a column of `core.sponsor_fund`, three of `mon.capital_notice` and one of `core.fund_holding`, no table, and no policy or function of another migration touched. What a notice is held against is worked out when it is asked and stored nowhere.
 
 ### core
 | Table | Key fields | Notes |

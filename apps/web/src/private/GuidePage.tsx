@@ -232,6 +232,19 @@ const PARTS: readonly Part[] = [
         ),
       },
       {
+        name: 'What your funds hold',
+        does: (
+          <>
+            The report of a fund lists its companies, as a schedule of investments. Add it as PDF or
+            as a workbook: each company is matched with one on record by its name, and one that is
+            only close is asked about. The page of the manager, under{' '}
+            <Link to="/sponsors">Sponsors</Link>, then shows what each fund paid for a company, what
+            it is worth and since when the fund has it. These are the figures of the whole fund, not
+            your part of them.
+          </>
+        ),
+      },
+      {
         name: 'What is late',
         does: (
           <>
