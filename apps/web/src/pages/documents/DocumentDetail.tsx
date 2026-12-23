@@ -670,5 +670,7 @@ export function DocumentDetailPage(): ReactNode {
       </>
     );
   }
-  return <DocumentBody doc={q.data} roles={me.data?.roles ?? []} page={page} />;
+  // Afresh for each document: one that was read a moment ago comes at once, and would stand beside
+  // the paper of the one before it, with what was typed about that.
+  return <DocumentBody key={q.data.id} doc={q.data} roles={me.data?.roles ?? []} page={page} />;
 }
