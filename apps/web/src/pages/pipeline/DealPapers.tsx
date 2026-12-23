@@ -116,15 +116,18 @@ function PartRow({
   id,
   part,
   closed,
+  isOpen,
+  onOpen,
   log,
 }: {
   id: string;
   part: PaperPart;
   /** Why this person writes no part, or null. */
   closed: string | null;
+  isOpen: boolean;
+  onOpen: (isOpen: boolean) => void;
   log: ActionLog;
 }): ReactNode {
-  const [isOpen, setOpen] = useState(false);
   const isDone = isWritten(part);
   return (
     <li data-testid={`paper-part-${part.part}`}>
@@ -146,14 +149,14 @@ function PartRow({
             size="small"
             appearance="subtle"
             aria-label={`${isDone ? 'Change' : 'Write'}, ${part.title}`}
-            onClick={() => setOpen(true)}
+            onClick={() => onOpen(true)}
           >
             {isDone ? 'Change' : 'Write'}
           </Button>
         ) : null}
       </div>
       {isOpen ? (
-        <PartEditor id={id} part={part} log={log} onDone={() => setOpen(false)} />
+        <PartEditor id={id} part={part} log={log} onDone={() => onOpen(false)} />
       ) : isDone ? (
         <p className="pb-pipe-paper-text">{part.words}</p>
       ) : (
@@ -223,18 +226,23 @@ function PaperCommands({
   id,
   kind,
   papers,
+  open,
   closed,
   log,
 }: {
   id: string;
   kind: PaperKind;
   papers: DealPapers;
+  /** The parts somebody is writing in at the moment. */
+  open: ReadonlySet<string>;
   closed: string | null;
   log: ActionLog;
 }): ReactNode {
   const { say, isBusy } = useSay(log);
   const { name, file } = PAPER[kind];
-  const unwritten = papers.parts.filter((p) => p.papers.includes(kind) && !isWritten(p));
+  const mine = papers.parts.filter((p) => p.papers.includes(kind));
+  const writing = mine.filter((p) => open.has(p.part));
+  const unwritten = mine.filter((p) => !isWritten(p) && !open.has(p.part));
   const sent = papers.versions.filter((v) => v.kind === kind).length;
   return (
     <div data-testid={`paper-${kind}`}>
@@ -253,7 +261,7 @@ function PaperCommands({
         <Button
           size="small"
           appearance="outline"
-          disabled={closed !== null || isBusy}
+          disabled={closed !== null || writing.length > 0 || isBusy}
           {...(closed === null ? {} : { title: closed })}
           onClick={() =>
             say(
@@ -267,6 +275,12 @@ function PaperCommands({
         </Button>
         {closed === null ? null : <span className="pb-meta">{closed}.</span>}
       </div>
+      {writing.length === 0 ? null : (
+        <p className="pb-note">
+          {plural(writing.length, 'part')} {writing.length === 1 ? 'is' : 'are'} still open, and a
+          paper takes only what is saved: {joinList(writing.map((p) => p.title))}.
+        </p>
+      )}
       {unwritten.length === 0 ? null : (
         <p className="pb-note">
           {plural(unwritten.length, 'part')} {unwritten.length === 1 ? 'is' : 'are'} not written
@@ -296,6 +310,7 @@ export function PapersCard({
 }): ReactNode {
   const isLive = isLiveStage(detail.stage);
   const parts = isLive ? papers.parts : papers.parts.filter(isWritten);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   return (
     <Card testId="deal-papers" id="deal-papers">
       <SectionHeader
@@ -321,6 +336,7 @@ export function PapersCard({
                 id={detail.id}
                 kind={kind}
                 papers={papers}
+                open={open}
                 closed={closedTo(roles, 'POST', PAPER_PATH)}
                 log={log}
               />
@@ -359,6 +375,15 @@ export function PapersCard({
                 id={detail.id}
                 part={part}
                 closed={isLive ? closedTo(roles, 'PUT', PART_PATH) : 'The deal is over'}
+                isOpen={open.has(part.part)}
+                onOpen={(isOpen) =>
+                  setOpen((was) => {
+                    const now = new Set(was);
+                    if (isOpen) now.add(part.part);
+                    else now.delete(part.part);
+                    return now;
+                  })
+                }
                 log={log}
               />
             ))}

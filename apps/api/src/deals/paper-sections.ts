@@ -10,6 +10,7 @@ import type {
   EarlierFund,
   EarlierFunds,
   FitMeasure,
+  IcDecision,
   OfferTerm,
   OpportunityFit,
   PaperSectionKey,
@@ -42,6 +43,9 @@ export interface ConditionLine {
   status: DiligenceTask['status'] | null;
 }
 
+/** What the committee decided, and when. */
+export type DecisionMade = Pick<IcDecision, 'decision' | 'decisionDate'>;
+
 export interface PaperFacts {
   asOf: string;
   /** The time zone the days of the portal are counted in. */
@@ -54,6 +58,9 @@ export interface PaperFacts {
   split: DealSplit;
   /** What was said of a conflict last, since the deal was last reopened. */
   conflict: ConflictCheck | null;
+  /** The decision in force; where there is none, the last one of the round before. */
+  decision: DecisionMade | null;
+  /** The conditions that decision set. */
   conditions: readonly ConditionLine[];
   /** A paper prints no return of a single position, so none is worked out. */
   memory: Omit<DealMemory, 'positions'> & { positions: readonly InvestmentFigures[] };
@@ -280,8 +287,23 @@ const STATUS: Record<DiligenceTask['status'], string> = {
   waived: 'Waived',
 };
 
-export function conditionBlocks(conditions: readonly ConditionLine[]): PaperBlock[] {
-  if (conditions.length === 0) return [quiet('The committee has set no condition on this deal.')];
+/** The conditions of a decision; which decision that is, where the paper is not about it alone. */
+export function conditionBlocks(
+  conditions: readonly ConditionLine[],
+  made: DecisionMade | null = null,
+): PaperBlock[] {
+  const when =
+    made === null
+      ? null
+      : `when the committee ${made.decision} the deal on ${fmtDate(made.decisionDate)}`;
+  if (conditions.length === 0)
+    return [
+      quiet(
+        when === null
+          ? 'The committee has set no condition on this deal.'
+          : `No condition was set ${when}.`,
+      ),
+    ];
   return [
     {
       kind: 'table',
@@ -298,6 +320,7 @@ export function conditionBlocks(conditions: readonly ConditionLine[]): PaperBloc
         line.status === null ? 'On record' : STATUS[line.status],
       ]),
     },
+    ...(when === null ? [] : [quiet(`Set ${when}.`)]),
   ];
 }
 
@@ -428,7 +451,7 @@ const SECTIONS: Record<
   conflict: { heading: 'Is there a conflict?', blocks: conflictBlocks },
   conditions: {
     heading: 'Conditions of the committee',
-    blocks: ({ conditions }) => conditionBlocks(conditions),
+    blocks: ({ conditions, decision }) => conditionBlocks(conditions, decision),
   },
   positions: { heading: 'What we hold with this sponsor', blocks: positionBlocks },
   earlier_deals: { heading: 'Earlier deals', blocks: earlierDealBlocks },

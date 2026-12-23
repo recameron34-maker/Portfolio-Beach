@@ -30,6 +30,7 @@ import type { AuditWriter } from '../db/db.service.js';
 import { figuresInput } from '../portfolio/loaders.js';
 import { pooledPositionMetrics } from '../portfolio/metrics.js';
 import { fitOf, loadFitBook } from '../pipeline/fit.js';
+import { loadDecisionsInForce } from '../pipeline/ic.js';
 import { NOT_VISIBLE, conflict, loadIcDecisions, loadTasks, person } from '../pipeline/rows.js';
 import type { LoadedOpportunity } from '../pipeline/rows.js';
 import { loadSentPapers } from '../pipeline/sent-papers.js';
@@ -174,7 +175,9 @@ async function loadFacts(tx: Tx, record: DealOnRecord, rules: PaperRules): Promi
   const held = isSponsorShown
     ? book.positions.filter((p) => p.row.sponsorId === deal.sponsorId)
     : [];
-  const last = (await loadIcDecisions(tx, deal.id))[0];
+  const decisions = await loadIcDecisions(tx, deal.id);
+  const inForce = (await loadDecisionsInForce(tx, [deal.id])).get(deal.id);
+  const decision = decisions.find((d) => d.id === inForce?.id) ?? decisions[0] ?? null;
   return {
     asOf,
     zone,
@@ -184,7 +187,8 @@ async function loadFacts(tx: Tx, record: DealOnRecord, rules: PaperRules): Promi
     fit: fitOf(book, deal, rules.thresholds),
     split,
     conflict: said,
-    conditions: await loadConditions(tx, deal.id, last?.conditions ?? [], rules.conditionTasks),
+    decision,
+    conditions: await loadConditions(tx, deal.id, decision?.conditions ?? [], rules.conditionTasks),
     memory: {
       deals: record.memory.deals.filter(
         (d) =>

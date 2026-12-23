@@ -762,6 +762,19 @@ describe('the papers of a deal', () => {
     ]);
   });
 
+  it('sends no paper while a part of it is open, so nothing that is typed is left out unseen', async () => {
+    show(card(dossierFixture()), answers(PART));
+    const send = (): HTMLElement => screen.getByRole('button', { name: 'Send to the committee' });
+    const said = '1 part is still open, and a paper takes only what is saved: What we recommend.';
+    expect(send()).toBeEnabled();
+    await press('Write, What we recommend');
+    expect(send()).toBeDisabled();
+    expect(screen.getByTestId('paper-committee')).toHaveTextContent(said);
+    await press('Close without saving');
+    expect(send()).toBeEnabled();
+    expect(screen.getByTestId('paper-committee')).not.toHaveTextContent(said);
+  });
+
   it('shows both when somebody else wrote the part meanwhile, and loses neither', async () => {
     show(card(dossierFixture()), {
       [PART]: {

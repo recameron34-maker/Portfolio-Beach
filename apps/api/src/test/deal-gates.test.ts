@@ -11,6 +11,7 @@ import {
 } from '@pb/contracts';
 import type { DealDossier, OpportunityDetail } from '@pb/contracts';
 import type { Response } from 'supertest';
+import { fmtDate } from '../common/dates.js';
 import { dealKit, wordsOf } from './deal-kit.js';
 import type { DealKit } from './deal-kit.js';
 import { startHarness } from './harness.js';
@@ -394,7 +395,7 @@ describe('the gates of a deal', () => {
       }
     });
 
-    it('turns each condition into a task with its owner and its day, and keeps them in the minute', async () => {
+    it('turns each condition into a task with its owner and its day, and keeps them in the minute and in the papers', async () => {
       expect((await setCommittee([])).status).toBe(200);
       const id = await atIc();
       const due = addDays(h.dataset.asOf, 21);
@@ -407,13 +408,42 @@ describe('the gates of a deal', () => {
       expect(icDecisions[0]?.conditions).toEqual(['See the lender letter', 'Read the side letter']);
       const task = diligenceTasks.find((t) => t.title.includes('See the lender letter'));
       expect(task).toMatchObject({ owner: { id: idOf('deal.two') }, dueDate: due });
-      const minute = await kit.send(
+      const minute = await kit.file(
         'viewer.one',
-        'get',
         at(id, `/ic-decisions/${icDecisions[0]!.id}/minute`),
       );
       expect(minute.status).toBe(200);
       expect(minute.headers['content-disposition']).toMatch(/\.docx/);
+      expect(await wordsOf(minute)).toContain('Read the side letter');
+
+      // A paper says with which decision they came, which matters most once the deal begins again.
+      const on = fmtDate(icDecisions[0]!.decisionDate);
+      const paper = async (): Promise<string> =>
+        wordsOf(await kit.file('viewer.one', at(id, '/papers/draft?kind=committee')));
+      const set = `Set when the committee approved the deal on ${on}.`;
+      expect(await paper()).toContain(set);
+      for (const command of [
+        { command: 'pass', passReasonCode: 'pass_reason.valuation' },
+        { command: 'reopen', reason: 'The price came down' },
+      ])
+        expect((await post('deal.one', id, '/commands', command)).status).toBe(200);
+      expect(await paper()).toContain(set);
+    });
+
+    it('says in a paper that the last decision set no condition, and nothing of one before the first', async () => {
+      expect((await setCommittee([])).status).toBe(200);
+      const id = await atIc();
+      const paper = async (): Promise<string> =>
+        wordsOf(await kit.file('viewer.one', at(id, '/papers/draft?kind=committee')));
+      expect(await paper()).toContain('The committee has set no condition on this deal.');
+      const day = addDays(h.dataset.asOf, -2);
+      expect((await decide(id, 'approved', day, ['See the lender letter'])).status).toBe(201);
+      expect((await decide(id, 'deferred')).status).toBe(201);
+      const words = await paper();
+      expect(words).toContain(
+        `No condition was set when the committee deferred the deal on ${fmtDate(addDays(h.dataset.asOf, -1))}.`,
+      );
+      expect(words).not.toContain('See the lender letter');
     });
   });
 
