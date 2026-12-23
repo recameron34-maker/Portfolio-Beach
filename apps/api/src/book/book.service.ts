@@ -260,10 +260,10 @@ export class BookService {
   }
 
   /**
-   * Takes a file in: read as above and staged for approval, once for the same content and the same
-   * choices (stage.ts). The same file with other choices is another taking in, because its rows
-   * read otherwise. Added again as it was, its rows with a problem are compared again: what they
-   * lacked may be on record by now. A paper that gave rows is kept as the document it is, from the
+   * Takes a file in: read as above and staged for approval, once for the same content, the same
+   * choices and the same reading (stage.ts). The same file with other choices is another taking in,
+   * because its rows read otherwise, and so is one that a later version reads better. Added again as
+   * it was, its rows with a problem are compared again: what they lacked may be on record by now. A paper that gave rows is kept as the document it is, from the
    * day it is taken in: whoever approves its figures can open it (paper.ts). What its totals should
    * be is kept beside it, also when the file is there already (totals.ts).
    */
@@ -275,6 +275,7 @@ export class BookService {
     const fileHash = contentHashOf(bytes);
     const names = body.choices?.names ?? [];
     const isPaper = looksLikePdf(bytes);
+    const read = await this.readFile(body, bytes, known);
     let planned: Planned = NOTHING_PLANNED;
     let filing: PaperFiling | null = null;
     let kept: { file: ReceivedFile; ref: DocumentRef; filing: PaperFiling } | null = null;
@@ -286,10 +287,9 @@ export class BookService {
       {
         source: 'book',
         fileName: body.fileName,
-        contentHash: contentHashOf(`${fileHash}\n${canonicalJson(body.choices ?? {})}`),
+        contentHash: takingOf(fileHash, body.choices, read.rows),
         action: 'intake.import',
-        read: async () => {
-          const read = await this.readFile(body, bytes, known);
+        read: () => {
           // A Word file, or a PDF that was not read, has nothing to take in: it is kept instead.
           const unread = read.findings.find((finding) => finding.code === NOT_READ);
           if (unread !== undefined) throw fileProblem(new BookFileRefusal(unread.message));
@@ -716,6 +716,30 @@ async function mustLoad(
   if (loaded === null) throw new ProblemError(404, 'not-found', NOT_FOUND);
   return loaded;
 }
+
+/**
+ * What makes a taking in the same one: the file, what the person said about it, and what was read
+ * of it. A version that reads a paper better finds other figures in the same bytes, and those are
+ * not in the book: by the file alone it would be answered as taken in before, with the old ones.
+ */
+const takingOf = (
+  fileHash: string,
+  choices: BookUploadBody['choices'],
+  rows: readonly RowInput[],
+): string =>
+  contentHashOf(
+    canonicalJson([
+      fileHash,
+      choices ?? {},
+      rows.map(({ sheet, row, kind, values, findings = [] }) => [
+        sheet,
+        row,
+        kind,
+        Object.fromEntries(Object.entries(values).filter(([, value]) => (value ?? null) !== null)),
+        findings.map(({ code, field }) => [code, field]),
+      ]),
+    ]),
+  );
 
 /** The newest taking in of the same file, whatever was said about it then. */
 async function takenInBefore(tx: Tx, fileHash: string): Promise<string | null> {
