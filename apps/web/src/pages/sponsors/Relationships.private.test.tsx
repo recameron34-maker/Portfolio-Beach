@@ -61,6 +61,7 @@ describe('the contacts of a sponsor in the private portal', () => {
           title: 'Partner',
           interactions: 1,
           lastInteractionAt: '2025-08-19T12:00:00.000Z',
+          lastInteractionOn: '2025-08-19',
         },
       ];
       written = [noteFixture(1, { note: 'They raised the first half.' })];

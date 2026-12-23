@@ -223,7 +223,8 @@ export class NotesService {
   }
 
   private async read(tx: Tx, principal: Principal, id: string): Promise<SponsorInteraction> {
-    const reader = { principal, today: this.adapters.clock.today() };
+    const { clock } = this.adapters;
+    const reader = { principal, today: clock.today(), zone: clock.zone };
     const { items } = await readInteractions(tx, reader, eq(interaction.id, id), { limit: 1 });
     const [note] = items;
     if (note === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
@@ -231,7 +232,7 @@ export class NotesService {
   }
 
   private requireDays({ occurredOn, nextStep }: NoteBody): void {
-    // The clock's day is that of UTC: a person east of it may be a day ahead.
+    // The day is that of the portal's zone: a person further east may be a day ahead of it.
     if (occurredOn > addDays(this.adapters.clock.today(), 1))
       throw invalid('occurredOn', 'The day has not come yet: give today or an earlier day');
     if (nextStep && nextStep.dueDate < occurredOn)

@@ -49,9 +49,6 @@ const FIELDS = [
 export type NoteField = (typeof FIELDS)[number];
 export type Problems = Partial<Record<NoteField, string>>;
 
-/** The day (UTC) of a moment: a note is kept at noon, which is that day wherever it is read. */
-export const dayOf = (at: string): string => at.slice(0, 10);
-
 /** The next step a correction can still change: one that is done or dropped stands as it is. */
 const openStepOf = (note: SponsorInteraction | null): StepDraft | null => {
   const step = note?.nextStep ?? null;
@@ -76,7 +73,7 @@ export function draftOf(
     };
   return {
     type: NOTE_KINDS.find((kind) => kind === note.type) ?? 'note',
-    occurredOn: dayOf(note.occurredAt),
+    occurredOn: note.occurredOn,
     contactIds: note.contacts.map(({ id }) => id),
     note: note.note ?? '',
     step: openStepOf(note),
@@ -171,9 +168,9 @@ export function refusalOf(error: unknown): { fields: Problems; rest: string[] } 
 /** "Call of Dec 22, 2026". */
 export const nameOfNote = ({
   type,
-  occurredAt,
-}: Pick<SponsorInteraction, 'type' | 'occurredAt'>): string =>
-  `${KIND_WORDS[type]} of ${formatDate(dayOf(occurredAt))}`;
+  occurredOn,
+}: Pick<SponsorInteraction, 'type' | 'occurredOn'>): string =>
+  `${KIND_WORDS[type]} of ${formatDate(occurredOn)}`;
 
 /** Whose step it is, as the reader calls them. */
 export const ownerWords = ({ owner }: Pick<NextStep, 'owner'>, readerId: string): string =>

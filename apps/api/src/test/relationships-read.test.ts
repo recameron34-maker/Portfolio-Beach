@@ -58,6 +58,7 @@ describe('contacts and interactions of a sponsor (M6)', () => {
       expect(item.interactions).toBe(theirs.length);
       if (theirs.length === 0) expect(item.lastInteractionAt).toBeNull();
       else expect(Date.parse(item.lastInteractionAt!)).toBe(Date.parse(theirs[0]!.occurredAt));
+      expect(item.lastInteractionOn).toBe(item.lastInteractionAt?.slice(0, 10) ?? null);
     }
     expect(items.some((c) => c.interactions > 0)).toBe(true);
   });
@@ -98,6 +99,7 @@ describe('contacts and interactions of a sponsor (M6)', () => {
           'nextStep',
           'note',
           'occurredAt',
+          'occurredOn',
           'type',
         ].sort(),
       );
@@ -110,6 +112,7 @@ describe('contacts and interactions of a sponsor (M6)', () => {
       ]);
       expect(item.type).toBe(row.type);
       expect(Date.parse(item.occurredAt)).toBe(Date.parse(row.occurredAt));
+      expect(item.occurredOn).toBe(item.occurredAt.slice(0, 10));
       expect(item.aiSummary).toBe(row.aiSummary);
       expect(item.capturedBy).toBe(nameOf(row.capturedBy));
       const contactIds = row.attendees.flatMap((a) => (a.contactId === null ? [] : [a.contactId]));

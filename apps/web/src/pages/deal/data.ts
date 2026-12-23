@@ -208,7 +208,7 @@ export function timelineEntries(
   const entries: TimelineEntry[] = [
     ...interactions.map((interaction, i): TimelineEntry => ({
       key: `interaction-${interaction.id}`,
-      date: datePart(interaction.occurredAt),
+      date: interaction.occurredOn,
       kind: 'Written down',
       text: '',
       interaction,

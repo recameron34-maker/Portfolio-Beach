@@ -8,9 +8,12 @@ import {
   monitoringBoard,
   opportunityDetail,
   opportunityPage,
+  openNextStepList,
   problemDetails,
   reportPackageDetail,
   reportPackageDistribution,
+  sponsorContactList,
+  sponsorInteractionPage,
   tradeTicketPage,
   tradeTicketRow,
   weeklyReport,
@@ -27,6 +30,7 @@ const NOTICES = '/api/v1/capital-notices';
 const TICKETS = '/api/v1/trade-tickets';
 const WIRES = '/api/v1/wire-instructions';
 const DEALS = '/api/v1/opportunities';
+const SPONSORS = '/api/v1/sponsors';
 const WEEKLY = '/api/v1/reports/weekly';
 const EXPECTED = '/api/v1/expected-documents';
 const BOARD = '/api/v1/monitoring/board';
@@ -55,6 +59,7 @@ describe('the day is the day of the zone the portal is set to', () => {
   const setTo = (moment: string, zone: string): void => {
     h.runtime.adapters.clock = new FixedClock(moment, zone);
   };
+  const evening = (): void => setTo(`${addDays(today, 1)}T01:00:00Z`, CHICAGO);
 
   beforeAll(async () => {
     h = await startHarness({
@@ -199,6 +204,84 @@ describe('the day is the day of the zone the portal is set to', () => {
     expect(board.rows.find((r) => r.investmentId === investmentId)).toMatchObject(late);
   });
 
+  describe('what was said to a sponsor this evening', () => {
+    const [mail, note] = [randomUUID(), 'They would like to close before the summer.'];
+    let sponsor: string;
+    /** Who was on the message, and who was on the call somebody wrote down. */
+    let writer: string;
+    let caller: string;
+
+    beforeAll(async () => {
+      const contacts = h.dataset.contacts ?? [];
+      const [one, two] = h.dataset.sponsors
+        .map(({ id }) => contacts.filter(({ sponsorId }) => sponsorId === id))
+        .find((people) => people.length > 1)!;
+      sponsor = one!.sponsorId;
+      writer = one!.id;
+      caller = two!.id;
+      const me = h.dataset.users.find(({ externalId }) => externalId === 'deal.one')!.id;
+      await h.runtime.db.query(
+        `insert into rel.interaction (id, sponsor_id, type, occurred_at, subject_hash, captured_by, source_message_id)
+         values ($1, $2, 'email', '2025-07-01T01:00:00Z', repeat('a', 64), $3, 'evening')`,
+        [mail, sponsor, me],
+      );
+      await h.runtime.db.query(
+        `insert into rel.interaction_attendee (interaction_id, sponsor_id, contact_id) values ($1, $2, $3)`,
+        [mail, sponsor, writer],
+      );
+      await post('deal.one', `${SPONSORS}/${sponsor}/interactions`, {
+        type: 'call',
+        occurredOn: today,
+        contactIds: [caller],
+        note,
+        nextStep: { title: 'Send the draft', dueDate: addDays(today, 7), ownerId: me },
+      }).expect(201);
+    });
+    afterEach(evening);
+
+    /** The day of the message, the day of the call, and the day the next step says of its call. */
+    const days = async (): Promise<Record<string, string | null | undefined>> => {
+      const { items } = sponsorInteractionPage.parse(
+        await read('deal.one', `${SPONSORS}/${sponsor}/interactions?limit=200`),
+      );
+      const people = sponsorContactList.parse(
+        await read('deal.one', `${SPONSORS}/${sponsor}/contacts`),
+      ).items;
+      const steps = openNextStepList.parse(await read('deal.one', '/api/v1/next-steps')).items;
+      const lastWith = (id: string) => people.find((p) => p.id === id)?.lastInteractionOn;
+      return {
+        message: items.find(({ id }) => id === mail)?.occurredOn,
+        lastWithWriter: lastWith(writer),
+        call: items.find((item) => item.note === note)?.occurredOn,
+        lastWithCaller: lastWith(caller),
+        step: steps.find(({ title }) => title === 'Send the draft')?.occurredOn,
+      };
+    };
+
+    it('was said today, in a message and on a call alike', async () => {
+      expect(await days()).toEqual({
+        message: today,
+        lastWithWriter: today,
+        call: today,
+        lastWithCaller: today,
+        step: today,
+      });
+    });
+
+    it('keeps the day somebody gave wherever it is read, and a message goes by its moment', async () => {
+      // One in the afternoon of July 1 in Auckland, where the noon a note is kept at is midnight.
+      setTo('2025-07-01T01:00:00Z', 'Pacific/Auckland');
+      const tomorrow = addDays(today, 1);
+      expect(await days()).toEqual({
+        message: tomorrow,
+        lastWithWriter: tomorrow,
+        call: today,
+        lastWithCaller: today,
+        step: today,
+      });
+    });
+  });
+
   describe('a change of wire instructions (SEC-12.3)', () => {
     const EVERYWHERE = ['UTC', 'Asia/Tokyo', 'Pacific/Auckland', CHICAGO];
     // The seed changes the instructions of one position on June 30, by the day in UTC, and the
@@ -231,7 +314,7 @@ describe('the day is the day of the zone the portal is set to', () => {
       call = made!.id;
       await command('ops.one', { command: 'draftTicket' }).expect(200);
     });
-    afterEach(() => setTo(`${addDays(today, 1)}T01:00:00Z`, CHICAGO));
+    afterEach(evening);
 
     it('holds a release until one and the same moment, whatever zone the portal is set to', async () => {
       const held = ['changed_within_hold'];

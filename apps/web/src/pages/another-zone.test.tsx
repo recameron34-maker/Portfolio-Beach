@@ -8,10 +8,13 @@ import {
   PKG_ID,
   PKG_PERSON,
 } from '../test/fixtures-packages.js';
+import { ID } from '../test/fixtures.js';
 import { rolePrincipal } from '../test/fixtures-valuations.js';
+import { CONTACTS, noteFixture, pageOfNotes, theirNote } from '../test/notes-api.js';
 import { renderWithQuery } from '../test/render.js';
 import { computerIn } from '../test/zone.js';
 import { PackageDetailPage } from './reporting/packages/PackageDetail.js';
+import { SponsorRelationships } from './sponsors/Relationships.js';
 
 /*
  * The pages on a computer in Chicago (decision 0041, D47). A moment is kept in UTC and shown on
@@ -58,5 +61,44 @@ describe('a page on a computer in Chicago', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Record a distribution' }));
     const form = await screen.findByTestId('package-distribution-form');
     expect(within(form).getByLabelText(/^Sent on/)).toHaveValue('2025-08-19');
+  });
+
+  it('what was said is on the day the answer gives, and put right on the day it was here', async () => {
+    const sponsor = { id: ID.sponsor1, name: 'Trial Sponsor' };
+    const message = theirNote(1, {
+      type: 'email',
+      note: null,
+      aiSummary: 'They confirmed the date of the close.',
+      occurredAt: EVENING,
+      occurredOn: '2025-08-19',
+    });
+    mockApi({
+      [`/api/v1/sponsors/${sponsor.id}/contacts`]: ok({
+        items: [
+          {
+            ...CONTACTS[0],
+            email: 'ines.halloran@example.com',
+            interactions: 1,
+            lastInteractionAt: EVENING,
+            lastInteractionOn: '2025-08-19',
+          },
+        ],
+      }),
+      [`/api/v1/sponsors/${sponsor.id}/interactions`]: ok(
+        pageOfNotes([
+          message,
+          noteFixture(2, { occurredAt: '2025-08-18T12:00:00.000Z', correctedAt: EVENING }),
+        ]),
+      ),
+    });
+    renderWithQuery(<SponsorRelationships sponsor={sponsor} />);
+    expect(await screen.findByRole('row', { name: /^Ines Halloran/ })).toHaveTextContent(
+      'Aug 19, 2025',
+    );
+    const [email, call] = within(
+      await screen.findByRole('list', { name: 'Interactions' }),
+    ).getAllByRole('listitem');
+    expect(email).toHaveTextContent(/^Aug 19, 2025Email/);
+    expect(call).toHaveTextContent(/^Aug 18, 2025Call.*Corrected Aug 19, 2025/);
   });
 });
