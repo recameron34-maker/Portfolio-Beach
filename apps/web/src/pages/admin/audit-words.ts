@@ -1,5 +1,8 @@
 import type { AuditEventRow, BookKind } from '@pb/contracts';
 import { bookField } from '@pb/validation';
+import type { BookField } from '@pb/validation';
+import { formatDate } from '../../lib/format.js';
+import { pageOfRecord } from '../../lib/record-path.js';
 import { valueText } from '../book/book.js';
 
 /*
@@ -10,14 +13,17 @@ import { valueText } from '../book/book.js';
 /** What an action is about, by the longest part of its name that is listed. */
 const ABOUT: Record<string, string> = {
   analytics: 'Analytics',
-  background_check: 'Background check',
   'analytics.value_creation': 'Value creation',
+  app_user: 'Person on the team',
+  background_check: 'Background check',
   capital_notice: 'Capital notice',
+  capital_table: 'Shares outstanding',
   cash_flow: 'Cash flow',
   change_request: 'Change request',
   client: 'Client',
   closing: 'Closing',
   closing_item: 'Closing item',
+  comment: 'Comment',
   committee: 'Investment committee',
   conflict_check: 'Conflict check',
   commitment: 'Fund commitment',
@@ -38,22 +44,29 @@ const ABOUT: Record<string, string> = {
   feature_flag: 'Switch',
   fund: 'Sponsor fund',
   fund_holding: 'Fund holding',
+  fund_holding_value: 'Figures of a fund holding',
+  holding_movement: 'Shares held',
   ic_decision: 'Committee decision',
   'ic_decision.minute': 'Minute of a committee decision',
   ic_vote: 'Committee vote',
   intake: 'File',
   intake_file: 'File',
   investment: 'Investment',
+  'investment.capital_structure': 'Capital structure of a company',
   'investment.performance': 'Performance of an investment',
+  'investment.securities': 'Securities of an investment',
   'investment.underwriting': 'Base case of an investment',
   'investment.value_creation': 'Value creation of an investment',
   legal_term: 'Legal term',
   lp_commitment: 'Client commitment',
   'monitoring.board': 'Monitoring board',
+  next_step: 'Next step',
+  note: 'Note',
   opportunity: 'Deal',
   'opportunity.allocations': 'Allocation of a deal',
   'opportunity.dossier': 'What is known of a deal',
   'opportunity.fit': 'Fit of a deal',
+  pacing_plan: 'Commitment plan',
   paper: 'Paper of a deal',
   paper_part: 'Part of the papers of a deal',
   pass_follow_up: 'What became of a deal we passed on',
@@ -63,9 +76,14 @@ const ABOUT: Record<string, string> = {
   relationships: 'Relationship activity',
   report_package: 'Client package',
   restricted_name: 'Restricted name',
-  split: 'Split of a deal',
+  schedule_entry: 'Entry of the team schedule',
+  security_class: 'Class of securities',
+  security_right: 'Right of a class',
+  security_terms: 'Terms of a class',
   sponsor: 'Sponsor',
+  split: 'Split of a deal',
   statistic: 'Approved statistic',
+  task: 'Task',
   trade_ticket: 'Trade ticket',
   underwriting_case: 'Base case',
   valuation: 'Valuation',
@@ -86,16 +104,20 @@ const DONE: Record<string, string> = {
   applyToDraft: 'used for the draft',
   approve: 'approved',
   assign: 'given an owner and a due date',
-  cancel: 'called off',
+  cancel: 'dropped',
   cast: 'cast',
+  change: 'changed',
   changeCloseDate: 'given another close date',
   classify: 'given its type',
+  complete: 'done',
   confirm: 'confirmed',
+  correct: 'corrected',
   create: 'added',
   create_from_template: 'added from the template',
   create_from_weekly: 'drafted from the weekly value',
   dealTeamApprove: 'approved by the deal team',
   dismiss: 'dismissed',
+  done: 'done',
   draft_download: 'downloaded as a draft',
   draftTicket: 'given a trade ticket',
   edit: 'changed',
@@ -125,6 +147,8 @@ const DONE: Record<string, string> = {
   regenerate: 'made again',
   reject: 'turned down',
   release: 'released',
+  remove: 'taken back',
+  rename: 'given another name',
   reopen: 'reopened',
   request: 'asked for',
   replace: 'replaced',
@@ -156,19 +180,32 @@ const DONE: Record<string, string> = {
 
 /** Where the two halves would not say it. */
 const WHOLE: Record<string, string> = {
+  'app_user.access_changed': 'Access of a person on the team changed',
   'capital_notice.wire_change_flag': 'Capital notice marked for changed bank details',
   'closing.reuse': 'Closing opened again for the deal',
   'document.link': 'Document linked to what it is about',
   'documents.index': 'Documents looked for in the store',
+  'expected_documents.generate': 'Older quarter opened for its documents',
+  'expected_documents.remind': 'Manager asked for documents that are late',
+  'schedule_entry.add': 'Added to the team schedule',
+  'schedule_entry.cancel': 'Taken off the team schedule',
+  'schedule_entry.change': 'Changed on the team schedule',
+  'schedule_entry.leave_out': 'One day left out on the team schedule',
+  'schedule_entry.put_back': 'One day put back on the team schedule',
+  // Its form was emptied of every figure: nothing newer stands in its place.
+  'fund_holding_value.supersede': 'Figures of a fund holding taken out',
   'intake.approve': 'File added to the book',
   'intake.enter': 'Form sent in',
   'intake.import': 'File received',
   'intake.reconcile': 'File compared with the book',
   'intake.revalidate': 'File checked again',
+  'intake.totals': 'Totals of a file given, to hold it against',
+  'position_statement.supersede': 'Statement taken out',
   'relationships.capture': 'Relationship activity taken in',
   'relationships.opt_in': 'Capture of relationship activity switched on',
   'relationships.opt_out': 'Capture of relationship activity switched off',
   'relationships.remove_interaction': 'Relationship activity removed',
+  'security_class_list.record': 'Said whether all the classes of a company are on record',
 };
 
 /** "keep_name", "setAside": the words in a name nobody has put in words. */
@@ -202,56 +239,92 @@ const FORM: Record<string, BookKind> = {
   'core.commitment': 'commitment',
   'core.investment': 'holding',
   'core.fund_holding': 'fund_holding',
+  'mon.fund_holding_value': 'fund_holding',
   'mon.cash_flow': 'cash_flow',
   'mon.valuation': 'mark',
   'mon.position_statement': 'statement',
   'mon.quarterly_performance': 'quarter',
   'mon.capital_notice': 'notice',
+  'mon.underwriting_case': 'base_case',
+  'mon.pacing_plan': 'commitment_plan',
+  'mon.security_class': 'security',
+  'mon.security_class_version': 'security',
+  'mon.holding_movement': 'security',
+  'mon.capital_table': 'security',
+  'mon.security_right': 'security_right',
   'rel.contact': 'contact',
   'deal.opportunity': 'deal',
   'core.restricted_name': 'restricted_name',
 };
 
+/** The form of a line of a record that holds figures for several dates. */
+const LINE_FORM: Record<string, BookKind> = { 'mon.underwriting_case': 'base_case_year' };
+
+/** Under these names an event keeps the record's own facts together. */
+const ITS_OWN = /^(?:terms|plan)\./;
+
+/** What a form calls a fact that its record keeps under another name. */
+const ON_FORM: Record<string, string> = {
+  plannedExitDate: 'plannedExit',
+  grossMoic: 'moic',
+  grossIrr: 'irr',
+  targetCommitments: 'planned',
+};
+
+/** Facts no form asks for, in words. */
+const NO_FORM: Record<string, string> = { points: 'Dates of the plan' };
+
+const IS_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+type Worded = Pick<BookField, 'label' | 'type'>;
+/**
+ * Facts no form asks for by themselves: a form says how many shares are held, and the record keeps
+ * what was added to them.
+ */
+const NOT_ASKED: Readonly<Record<string, Worded>> = {
+  movementDate: { label: 'Date', type: 'date' },
+  movementKind: { label: 'What happened', type: 'term' },
+  sharesAdded: { label: 'Shares added', type: 'quantity' },
+  costAdded: { label: 'Cost added', type: 'amount' },
+};
+
 /**
  * One line for each fact that was written over; what a new record says for the first time is on
- * the record. The ledger keeps money paid out below zero, and the type of a flow says which way it
- * went: its amount is shown as its form shows it, without the sign.
+ * the record, and an id says nothing to a reader. The ledger keeps money paid out below zero, and
+ * the type of a flow says which way it went: its amount is shown as its form shows it, without the
+ * sign.
  */
 export function changeLines({
   entity,
   changes,
 }: Pick<AuditEventRow, 'entity' | 'changes'>): string[] {
-  const kind = FORM[entity];
   return changes
-    .filter(({ before }) => before !== null)
-    .map(({ field: key, before, after }) => {
-      const field = kind === undefined ? undefined : bookField(kind, key);
+    .filter(
+      ({ before, after }) => before !== null && !IS_ID.test(before) && !IS_ID.test(after ?? ''),
+    )
+    .map(({ field: name, on, before, after }) => {
+      const key = name.replace(ITS_OWN, '');
+      const kind = (on === undefined ? FORM : LINE_FORM)[entity];
+      const field =
+        (kind === undefined ? undefined : bookField(kind, ON_FORM[key] ?? key)) ??
+        NOT_ASKED[key] ??
+        (before === 'true' || before === 'false'
+          ? { type: 'flag' as const, label: null }
+          : undefined);
+      const label = field?.label ?? NO_FORM[key] ?? sentence(spelled(key));
       const unsigned = entity === 'mon.cash_flow' && key === 'amount';
       const shown = (value: string | null): string =>
         value === null
           ? 'none'
           : valueText(field, unsigned ? value.replace(/^-/, '') : value, 'USD');
-      return `${field?.label ?? sentence(spelled(key))}: ${shown(after)}, was ${shown(before)}`;
+      return `${label}${on === undefined ? '' : `, on ${formatDate(on)}`}: ${shown(after)}, was ${shown(before)}`;
     });
 }
-
-const PAGES: Record<string, string> = {
-  'core.investment': '/portfolio/',
-  'core.vehicle': '/portfolio/vehicles/',
-  'core.sponsor': '/sponsors/',
-  'mon.valuation': '/valuations/',
-  'mon.capital_notice': '/capital-activity/',
-  'doc.document': '/documents/',
-  'deal.opportunity': '/pipeline/',
-  'rpt.package': '/reporting/packages/',
-  'rpt.weekly_issue': '/reporting/issues/',
-};
 
 /** The page of the record itself, when it has one. */
 export function recordAddress({
   entity,
   entityId,
 }: Pick<AuditEventRow, 'entity' | 'entityId'>): string | null {
-  const page = PAGES[entity];
-  return page === undefined || entityId === null ? null : `${page}${entityId}`;
+  return entityId === null ? null : pageOfRecord(entity, entityId);
 }

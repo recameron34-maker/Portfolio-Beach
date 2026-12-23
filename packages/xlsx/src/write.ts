@@ -3,8 +3,10 @@
  * (`t="inlineStr"`), so a number written as text comes back as exactly that text; nothing is
  * parsed, rounded or formatted. `writeStyledWorkbook` (decision 0031, D4) takes typed cells: text,
  * a number written from its canonical decimal string (never through a float), or nothing; a
- * style per cell from the closed list of `styles.ts`; column widths and frozen rows. Neither
- * writes a formula, a date serial, a merged cell, a fill, a border, an image or a chart. The
+ * style per cell from the closed list of `styles.ts`; column widths and frozen rows. A workbook
+ * that is handed out to be filled in (decision 0041, D23) also brings the colours of its headings
+ * and the lists its columns offer. Neither writes a formula, a date serial, a merged cell, a
+ * border, an image or a chart, and only such headings are filled. The
  * package holds the six kinds of part Excel needs to open a file (content types, root
  * relationships, the workbook, its relationships, one style sheet, one part per sheet) and
  * nothing else: no document properties, so no timestamp and no application name. Output is
@@ -23,6 +25,7 @@ import {
 import { WorkbookError } from './errors.js';
 import { NS_RELATIONSHIPS_DOCUMENT, contentTypesXml, relationshipsXml } from './parts.js';
 import {
+  FORM_STYLES,
   NS_MAIN,
   NUMBER_STYLES,
   STYLED_STYLES_XML,
@@ -30,9 +33,14 @@ import {
   TEXT_ONLY_STYLES_XML,
   TEXT_STYLES,
   XML_DECLARATION,
+  formStyleIndex,
+  formStylesXml,
+  isFormStyle,
   isStyleName,
   isTextStyle,
   styleIndex,
+  type FormStyleName,
+  type HeadingShades,
   type NumberStyleName,
   type TextStyleName,
 } from './styles.js';
@@ -46,9 +54,21 @@ export interface SheetInput {
 
 /** A cell of a styled workbook. An empty cell is not written; a text cell with no style is `text`. */
 export type StyledCell =
-  | { t: 'text'; v: string; style?: TextStyleName }
+  | { t: 'text'; v: string; style?: TextStyleName | FormStyleName }
   | { t: 'number'; v: string; style: NumberStyleName }
   | { t: 'empty' };
+
+/** Cells of one column, by zero-based place. */
+export interface ColumnRange {
+  column: number;
+  fromRow: number;
+  toRow: number;
+}
+
+/** A column whose cells offer the values of a list elsewhere in the workbook. Any other value can still be typed. */
+export interface ColumnChoices extends ColumnRange {
+  list: ColumnRange & { sheet: string };
+}
 
 export interface StyledSheetInput {
   name: string;
@@ -57,10 +77,13 @@ export interface StyledSheetInput {
   columnWidths?: readonly number[];
   /** How many rows stay in view at the top when the sheet scrolls; none when 0 or absent. */
   frozenRows?: number;
+  choices?: readonly ColumnChoices[];
 }
 
 export interface StyledWorkbookInput {
   sheets: readonly StyledSheetInput[];
+  /** The colours of the headings of a workbook to be filled in. Its cells may use `FORM_STYLES` then. */
+  headings?: HeadingShades;
 }
 
 /** The widest column Excel accepts, in characters. */
@@ -149,7 +172,12 @@ type CellWriter = (cell: unknown, position: CellPosition, sheet: string) => stri
 const plainCell: CellWriter = (cell, position, sheet) =>
   textCellXml(cell, cellReference(position), sheet, 0);
 
-const styledCell: CellWriter = (cell, position, sheet) => {
+function writeStyledCell(
+  cell: unknown,
+  position: CellPosition,
+  sheet: string,
+  isForm = false,
+): string {
   const reference = cellReference(position);
   const refuse = (what: string): never => {
     throw new WorkbookError(`Cell ${reference} on sheet ${sheet} ${what}`, 'invalid_input', {
@@ -162,9 +190,12 @@ const styledCell: CellWriter = (cell, position, sheet) => {
   const { t, v, style } = cell as { t?: unknown; v?: unknown; style?: unknown };
   if (t === 'empty') return '';
   if (t !== 'text' && t !== 'number') return refuse('is not a typed cell (text, number or empty)');
+  if (isForm && t === 'text' && isFormStyle(style))
+    return textCellXml(v, reference, sheet, formStyleIndex(style));
   if (style !== undefined && !isStyleName(style)) {
     const shown = typeof style === 'string' ? `"${style.slice(0, 40)}"` : 'given';
-    return refuse(`has the style ${shown}, which is not one of ${STYLE_NAMES.join(', ')}`);
+    const names = isForm ? [...STYLE_NAMES, ...FORM_STYLES] : STYLE_NAMES;
+    return refuse(`has the style ${shown}, which is not one of ${names.join(', ')}`);
   }
   if (t === 'text') {
     const name = style ?? 'text';
@@ -182,7 +213,10 @@ const styledCell: CellWriter = (cell, position, sheet) => {
   if (problem !== null) return refuse(problem);
   // A canonical decimal string holds digits, a minus sign and a point only, so it needs no escaping.
   return `<c r="${reference}" s="${styleIndex(style)}"><v>${v as string}</v></c>`;
-};
+}
+const styledCell: CellWriter = (cell, position, sheet) => writeStyledCell(cell, position, sheet);
+const formCell: CellWriter = (cell, position, sheet) =>
+  writeStyledCell(cell, position, sheet, true);
 
 /** What stands between the worksheet's opening tag and its cells: the frozen pane, then the column widths. */
 function sheetHead(sheet: StyledSheetInput): string {
@@ -216,10 +250,30 @@ function sheetHead(sheet: StyledSheetInput): string {
   );
 }
 
+const rangeOf = ({ column, fromRow, toRow }: ColumnRange, fix = ''): string =>
+  `${fix}${columnLetters(column)}${fix}${fromRow + 1}:${fix}${columnLetters(column)}${fix}${toRow + 1}`;
+
+/** What stands after the cells: the lists the columns offer, each by the place of its values. */
+function sheetFoot(sheet: StyledSheetInput, names: readonly string[]): string {
+  const choices = sheet.choices ?? [];
+  if (choices.length === 0) return '';
+  const offered = choices.map(({ list, ...cells }) => {
+    if (!names.includes(list.sheet))
+      throw new WorkbookError(
+        `A list of sheet ${sheet.name} names the sheet ${list.sheet}, which is not in the workbook`,
+        'invalid_input',
+      );
+    const values = `'${list.sheet.replaceAll("'", "''")}'!${rangeOf(list, '$')}`;
+    return `<dataValidation type="list" allowBlank="1" sqref="${rangeOf(cells)}"><formula1>${escapeText(values)}</formula1></dataValidation>`;
+  });
+  return `<dataValidations count="${offered.length}">${offered.join('')}</dataValidations>`;
+}
+
 function sheetXml(
   sheet: { name: string; rows: readonly (readonly unknown[])[] },
   cellOf: CellWriter,
   head: string,
+  foot = '',
 ): string {
   if (sheet.rows.length > MAX_ROWS) {
     throw new WorkbookError(
@@ -244,7 +298,7 @@ function sheetXml(
     if (written.length === 0) parts.push(`<row r="${row + 1}"/>`);
     else parts.push(`<row r="${row + 1}">`, ...written, '</row>');
   }
-  parts.push('</sheetData></worksheet>');
+  parts.push(`</sheetData>${foot}</worksheet>`);
   return parts.join('');
 }
 
@@ -308,20 +362,34 @@ export function writeWorkbook(sheets: readonly SheetInput[]): Uint8Array {
   );
 }
 
+const COLOUR = /^[0-9A-F]{6}$/;
+
+/** The styles part of a workbook: its own when it brings the colours of its headings. */
+function stylesPartOf(headings: HeadingShades | undefined): string {
+  if (headings === undefined) return STYLED_STYLES_XML;
+  for (const [name, { fill, text }] of Object.entries(headings))
+    if (!COLOUR.test(fill) || !COLOUR.test(text))
+      throw new WorkbookError(
+        `The colours of the heading ${name} must be six hexadecimal digits each, such as 1A2C42`,
+        'invalid_input',
+      );
+  return formStylesXml(headings);
+}
+
 /**
  * Writes the sheets, in order, as an .xlsx of typed, styled cells. Refuses, naming the cell, a
  * number that is not a canonical decimal string or is past the digit limit, and a style outside
  * the closed list or of the wrong kind for the cell.
  */
-export function writeStyledWorkbook(input: StyledWorkbookInput): Uint8Array {
-  const sheets = input.sheets;
-  return packageOf(
-    sheets.map((s) => s.name),
-    STYLED_STYLES_XML,
-    true,
-    (i) => {
-      const sheet = sheets[i] ?? { name: '', rows: [] };
-      return sheetXml(sheet, styledCell, sheetHead(sheet));
-    },
-  );
+export function writeStyledWorkbook({ sheets, headings }: StyledWorkbookInput): Uint8Array {
+  const names = sheets.map((s) => s.name);
+  return packageOf(names, stylesPartOf(headings), true, (i) => {
+    const sheet = sheets[i] ?? { name: '', rows: [] };
+    return sheetXml(
+      sheet,
+      headings === undefined ? styledCell : formCell,
+      sheetHead(sheet),
+      sheetFoot(sheet, names),
+    );
+  });
 }

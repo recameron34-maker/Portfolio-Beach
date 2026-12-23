@@ -90,6 +90,7 @@ import type {
   PackagePriorRelease,
   ReportingPackageCommand,
 } from '@pb/workflows';
+import { dayOf, zoneOfPerson } from '../../lib/day.js';
 import { sha256Hex, subtleCrypto } from '../hash.js';
 import { versionsNow } from '../overlay.js';
 import {
@@ -316,7 +317,7 @@ const movableBy = (
 };
 
 /** The counts of the latest QA run, read from its findings. */
-function qaOf(sim: Pick<SimReportPackage, 'findings'>): ReportPackageRow['qa'] {
+export function qaOf(sim: Pick<SimReportPackage, 'findings'>): ReportPackageRow['qa'] {
   return {
     runNo: sim.findings[0]?.runNo ?? null,
     findings: sim.findings.length,
@@ -350,6 +351,7 @@ function fileRefusalFor(
         version: sim.version,
         contentHash: sim.contentHash,
         approvedAt: sim.approvedAt,
+        zone: zoneOfPerson(),
       }),
     );
     return 'refused' in again ? again.refused : null;
@@ -394,6 +396,7 @@ const detailOf = ({
 }: SimReportPackage): ReportPackageDetail => ({
   ...sim,
   qa: qaOf(sim),
+  releasedOn: sim.releasedAt === null ? null : dayOf(sim.releasedAt),
   files: sim.files.map(({ body: _body, ...file }) => file),
   fileRefusal: fileRefusalFor(sim),
   reviewCopies: reviewCopiesOf(sim),
@@ -416,7 +419,7 @@ async function renderFiles(
   const rendered = previewFileRenderer()(
     sim.content,
     templates,
-    fileLockOf({ version: sim.version, contentHash, approvedAt }),
+    fileLockOf({ version: sim.version, contentHash, approvedAt, zone: zoneOfPerson() }),
   );
   if ('refused' in rendered) return [];
   // Listed as the API lists them: by code, then by the vehicle's place, no vehicle first.
@@ -794,6 +797,7 @@ function positionsOf(
       vehicleName: detail.vehicleName,
       sponsorName: detail.sponsorName,
       entryDate: detail.entryDate,
+      entryDateKnown: detail.entryDateKnown,
       exitDate: detail.exitDate,
       valuations: versionsNow(
         { credential, recordings: ctx.recordings, state: ctx.state },
@@ -801,6 +805,8 @@ function positionsOf(
         id,
       ),
       flows: detail.cashFlows,
+      // The made-up record states no totals: every payment of it is dated.
+      statements: [],
       outlook: outlookOf(ctx, credential, id),
     });
   }
@@ -894,8 +900,8 @@ interface Generation {
 /**
  * The book of a generation as the credential reads it, and the two counts of every position or
  * no package (decision 0031 S11) by the rule the API counts with (packagePositionCount): every
- * position of the client's vehicles the book and this session hold, walled or not (what
- * pb.client_position_counts counts in the API), and the ones the credential opens. Beside it,
+ * position of the client's vehicles the book and this session hold, sold or not and walled or not
+ * (what pb.client_position_counts counts in the API), and the ones the credential opens. Beside it,
  * the releases to the client on the basis, and the two picks of the release the package ties to
  * (decision 0031, "Amended: S11, the prior release") by the snapshot's own rule
  * (packagePriorRelease): among every release of the session (what the API's system actor reads)
@@ -930,7 +936,6 @@ function readBook(
     ref: i.investmentNumber,
     vehicleRef: i.vehicleId,
     entryDate: i.entryDate,
-    exitDate: i.exitDate,
   }));
   const releasedOnRecord = releasedTo(ctx, sim.client.id, sim.basis);
   const released = releasedOnRecord.filter((p) => visibleTo(ctx, req, p));

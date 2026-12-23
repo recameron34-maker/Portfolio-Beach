@@ -22,6 +22,7 @@ import {
   TabNav,
   Toolbar,
 } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, formatMoneyMIn, formatMonthYear, joinList, plural } from '../../lib/format.js';
 import { closingTone, humanizeState } from '../../lib/states.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
@@ -51,7 +52,7 @@ function LookedAt({ row }: { row: ClosingMonthRow }): ReactNode {
         {waitsFor(row) === null ? null : <span className="pb-cell-sub">{waitsFor(row)}</span>}
       </>
     );
-  const by = `${confirmed.by.name}, ${formatDate(confirmed.at.slice(0, 10))}`;
+  const by = `${confirmed.by.name}, ${formatDate(dayOf(confirmed.at))}`;
   return confirmed.isCurrent ? (
     <>
       <Badge tone="good">Confirmed</Badge>

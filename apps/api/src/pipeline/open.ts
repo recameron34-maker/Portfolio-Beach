@@ -1,16 +1,20 @@
+import type { DiligenceTemplates } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { answeredStage } from '@pb/workflows';
+import { dealEntry } from '@pb/workflows';
+import type { DealEntryStage } from '@pb/workflows';
 import { inChunks } from '../common/batch.js';
 import type { AuditWriter } from '../db/db.service.js';
+import { createTemplateTasks } from './diligence.js';
 import { ENTITY } from './rows.js';
 
 /*
- * The one way a deal enters the pipeline (docs/18 section 4): at Sourced, led by the person who
- * adds it unless another is named, with its first stage history row and an audit event. One that
- * was over before it was on record enters at Closed or Passed, with its answer (section 4.5). The
- * pipeline's own form calls it for one deal and the book for the deals of a file (decision 0041),
- * so both start alike.
+ * The one way a deal enters the pipeline (docs/18 section 4): at the stage it stands at already,
+ * Sourced for most, led by the person who adds it unless another is named, with its first stage
+ * history row and an audit event. One that was over before it was on record enters at Passed or
+ * at Closed, with its answer (section 4.5). The pipeline's own form calls it for one deal and the
+ * book for the deals of a file (decision 0041), so both start alike. Which stages those are is
+ * asked of `dealEntryRefusal` before it is called.
  */
 
 type Columns = typeof schema.opportunity.$inferInsert;
@@ -52,6 +56,10 @@ export interface NewOpportunity extends DealMore {
   source: string | null;
   /** Who leads it, when it is somebody other than the person who adds it. */
   ownerId?: string | null;
+  /** Closed only for one that was brought in as taken. */
+  stage: DealEntryStage | 'Closed';
+  /** Kept with its first stage; for a passed deal, why it was. */
+  note: string | null;
   /** What the audit event carries beyond the deal: the file and the row it came from. */
   details?: Record<string, unknown>;
 }
@@ -64,52 +72,56 @@ const given = (deal: DealMore): Record<string, unknown> =>
     ),
   );
 
-const entersAt = ({ outcome }: DealMore): 'Sourced' | 'Closed' | 'Passed' =>
-  outcome === undefined || outcome === null ? 'Sourced' : answeredStage(outcome);
-
 export async function openOpportunities(
   tx: Tx,
   audit: AuditWriter,
   deals: readonly NewOpportunity[],
   actorId: string,
+  templates: DiligenceTemplates,
 ): Promise<void> {
-  for (const batch of inChunks(deals)) {
+  const entering = deals.map((deal) => ({
+    deal: { ...deal, ownerId: deal.ownerId ?? actorId },
+    entry: dealEntry(deal.stage, deal.note, deal.passReasonCode),
+  }));
+  for (const batch of inChunks(entering)) {
     await tx.insert(schema.opportunity).values(
-      batch.map(({ details: _details, ...deal }) => ({
-        ...deal,
-        portfolioCompanyId: null,
-        stage: entersAt(deal),
-        ownerId: deal.ownerId ?? actorId,
-      })),
+      batch.map(({ deal: { details: _details, note: _note, ...deal }, entry }) => {
+        const { reason: _reason, ...answer } = entry;
+        return { ...deal, ...answer, portfolioCompanyId: null };
+      }),
     );
     await tx.insert(schema.opportunityStageHistory).values(
-      batch.map((deal) => ({
+      batch.map(({ deal, entry }) => ({
         opportunityId: deal.id,
         fromStage: null,
-        toStage: entersAt(deal),
+        toStage: deal.stage,
         command: 'create',
-        reason: null,
+        reason: entry.reason,
         changedBy: actorId,
       })),
     );
   }
   await audit(
-    deals.map((deal) => ({
+    entering.map(({ deal, entry: { reason, ...answer } }) => ({
       action: 'opportunity.create',
       entity: ENTITY,
       entityId: deal.id,
+      ...(reason === null ? {} : { reason }),
       details: {
         name: deal.name,
         companyName: deal.companyName,
         sponsorId: deal.sponsorId,
         sponsorFundId: deal.sponsorFundId,
         dealType: deal.dealType,
-        stage: entersAt(deal),
+        stage: deal.stage,
         receivedDate: deal.receivedDate,
         targetCommitment: deal.targetCommitment,
-        ...given(deal),
+        ...given({ ...deal, ...answer }),
         ...deal.details,
       },
     })),
   );
+  // A deal has its diligence tasks from the day it is at Diligence here, however it came to it.
+  for (const { deal } of entering)
+    if (deal.stage === 'Diligence') await createTemplateTasks(tx, audit, deal, templates);
 }

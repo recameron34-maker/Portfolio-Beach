@@ -49,6 +49,24 @@ function whyOf({ decision, passReasonCode, note, conditions }: DecisionRow): Rea
   );
 }
 
+/**
+ * The day it was decided. A deal brought in finished without that day had been decided by the day
+ * it was recorded here, and the cell says no more than that.
+ */
+function DayCell({ decidedOn, recordedOn }: DecisionRow): ReactNode {
+  if (decidedOn !== null) return <td className="pb-col-fit">{formatDate(decidedOn)}</td>;
+  if (recordedOn === null) return <td className="pb-col-fit is-missing">Date not given</td>;
+  const by = formatDate(recordedOn);
+  return (
+    <td
+      className="pb-col-fit"
+      title={`Its day was not given: it was decided by ${by}, when it was recorded here`}
+    >
+      By {by}
+    </td>
+  );
+}
+
 function Rows({ rows }: { rows: readonly DecisionRow[] }): ReactNode {
   return (
     <TableWrap label="Decisions" tall>
@@ -68,9 +86,7 @@ function Rows({ rows }: { rows: readonly DecisionRow[] }): ReactNode {
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} data-testid={`decision-row-${r.id}`}>
-              <td className={r.decidedOn === null ? 'pb-col-fit is-missing' : 'pb-col-fit'}>
-                {r.decidedOn === null ? 'Date not given' : formatDate(r.decidedOn)}
-              </td>
+              <DayCell {...r} />
               <td className="pb-col-text">
                 <Link to="/pipeline/$id" params={{ id: r.opportunityId }}>
                   {r.dealName}

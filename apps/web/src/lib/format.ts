@@ -1,6 +1,9 @@
+import { conversionRatioWords, D, dayIn } from '@pb/calc';
+import type { Decimal } from '@pb/calc';
 import { DECIMAL_PATTERN } from '@pb/contracts';
 import { listCodeWords } from '@pb/report-engine';
 import brand from '../../../../config/brand.json';
+import { zoneOfPerson } from './day.js';
 
 /** Display rules from docs/06 section 3. Inputs are decimal strings or null; null renders the missing placeholder. */
 export const MISSING: string = brand.missingValue;
@@ -21,11 +24,10 @@ export const lowerFirst = (text: string): string => text.charAt(0).toLowerCase()
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function roundHalfAwayFromZero(value: number, places: number): number {
-  const factor = 10 ** places;
-  const scaled = Math.abs(value) * factor;
-  const rounded = Math.floor(scaled + 0.5) / factor;
-  return value < 0 ? -rounded : rounded;
+/** Text that is a number as that number, digit for digit; null for a gap and for other text. */
+function numberIn(value: string | null | undefined): Decimal | null {
+  const text = value?.trim() ?? '';
+  return text === '' || !Number.isFinite(Number(text)) ? null : D(text);
 }
 
 /**
@@ -45,21 +47,25 @@ export function groupThousands(whole: string): string {
   return sign + grouped;
 }
 
-function withGrouping(value: number, places: number): string {
-  const fixed = roundHalfAwayFromZero(value, places).toFixed(places);
-  const [whole, frac] = fixed.split('.');
-  const grouped = groupThousands(whole ?? '0');
+/**
+ * A figure to the places asked, half away from zero (docs/08 section 1), its thousands grouped.
+ * Rounded from its digits and never through a float: 1.005 is a little less than itself there,
+ * and would lose its half. One that rounds to nothing carries no sign.
+ */
+function withGrouping(figure: Decimal, places: number): string {
+  const rounded = figure.toDecimalPlaces(places);
+  const fixed = (rounded.isZero() ? rounded.abs() : rounded).toFixed(places);
+  const [whole = '0', frac] = fixed.split('.');
+  const grouped = groupThousands(whole);
   return frac === undefined ? grouped : `${grouped}.${frac}`;
 }
 
 /** Dollars as $M: the sign in front, the figure grouped, to the places asked. */
 function moneyM(value: string | null | undefined, places: number): string {
-  if (value === null || value === undefined || value === '') return MISSING;
-  const n = Number(value);
-  if (!Number.isFinite(n)) return MISSING;
-  const millions = n / 1_000_000;
-  const sign = millions < 0 ? '-' : '';
-  return `${sign}$${withGrouping(Math.abs(millions), places)}M`;
+  const figure = numberIn(value);
+  if (figure === null) return MISSING;
+  const sign = figure.lt(0) ? '-' : '';
+  return `${sign}$${withGrouping(figure.abs().div(1_000_000), places)}M`;
 }
 
 /** Dollars as $M with one decimal: 12,345,678.90 -> "$12.3M". */
@@ -80,11 +86,10 @@ export function formatMoneyM2(value: string | null | undefined): string {
  * read in millions. An amount that rounds to nothing carries no sign.
  */
 export function formatWholeDollars(value: string | null | undefined): string {
-  if (value === null || value === undefined || value === '') return MISSING;
-  const n = Number(value);
-  if (!Number.isFinite(n)) return MISSING;
-  const whole = withGrouping(Math.abs(n), 0);
-  return `${n < 0 && /[1-9]/.test(whole) ? '-' : ''}$${whole}`;
+  const figure = numberIn(value);
+  if (figure === null) return MISSING;
+  const whole = withGrouping(figure.abs(), 0);
+  return `${figure.lt(0) && /[1-9]/.test(whole) ? '-' : ''}$${whole}`;
 }
 
 /** A string of digits plus one: "199" is "200", "999" is "1000". One pass from the last digit. */
@@ -125,6 +130,47 @@ export function formatUsdExact(value: string | null | undefined): string {
   return negative && /[1-9]/.test(cents) ? `-${text}` : text;
 }
 
+/** A decimal string as a figure to write out; null for a gap, and for what is no figure. */
+const figureOf = (value: string | null | undefined): Decimal | null =>
+  value === null || value === undefined || !DECIMAL_PATTERN.test(value) ? null : D(value);
+
+/**
+ * A figure of a share: its thousands grouped, with `least` decimals and up to four when it has
+ * more. One too small to show in four is written in full: nothing is not what it is.
+ */
+function ofAShare(figure: Decimal, least: number): string {
+  const four = figure.toDecimalPlaces(4);
+  const [whole = '0', fraction = ''] = (four.isZero() ? figure : four).toFixed().split('.');
+  const decimals = fraction.padEnd(least, '0');
+  return groupThousands(whole) + (decimals === '' ? '' : `.${decimals}`);
+}
+
+/** Dollars a share: cents, and up to four places when it has more: "$25.00", "$9.0909". */
+export function formatPerShare(value: string | null | undefined): string {
+  const figure = figureOf(value);
+  if (figure === null) return MISSING;
+  return `${figure.isNegative() && !figure.isZero() ? '-' : ''}$${ofAShare(figure.abs(), 2)}`;
+}
+
+/** A number of shares in full: "1,250,000", and four places at most of a fraction: "250.5". */
+export function formatShares(value: string | null | undefined): string {
+  const figure = figureOf(value);
+  return figure === null ? MISSING : ofAShare(figure, 0);
+}
+
+/** A preference or its cap: "1.0x", "1.5x", and "1.25x" when the second place says something. */
+export function formatPreference(value: string | null | undefined): string {
+  const figure = figureOf(value);
+  if (figure === null) return MISSING;
+  return `${figure.toFixed(Math.min(2, Math.max(1, figure.decimalPlaces())))}x`;
+}
+
+/** The shares one share converts into: "2:1" when whole, else to four places: "1.0870:1". */
+export function formatRatio(value: string | null | undefined): string {
+  const figure = figureOf(value);
+  return figure === null ? MISSING : conversionRatioWords(figure);
+}
+
 /**
  * formatMoneyM for an amount in its own currency: dollars as they are, any other currency with
  * its code in place of the dollar sign ("EUR 2.5M"). The figure is never converted.
@@ -144,23 +190,20 @@ export function moneyLabel(value: number): string {
 
 /** MOIC with two decimals and an "x". */
 export function formatMoic(value: string | null | undefined): string {
-  if (value === null || value === undefined || value === '') return MISSING;
-  const n = Number(value);
-  return Number.isFinite(n) ? `${withGrouping(n, 2)}x` : MISSING;
+  const figure = numberIn(value);
+  return figure === null ? MISSING : `${withGrouping(figure, 2)}x`;
 }
 
 /** Multiples (EV/EBITDA, leverage, coverage) with one decimal and an "x". */
 export function formatMultiple(value: string | null | undefined): string {
-  if (value === null || value === undefined || value === '') return MISSING;
-  const n = Number(value);
-  return Number.isFinite(n) ? `${withGrouping(n, 1)}x` : MISSING;
+  const figure = numberIn(value);
+  return figure === null ? MISSING : `${withGrouping(figure, 1)}x`;
 }
 
 /** Rates as percentages: IRR one decimal; yields and spreads two decimals (docs/06). */
 export function formatPct(value: string | null | undefined, places = 1): string {
-  if (value === null || value === undefined || value === '') return MISSING;
-  const n = Number(value);
-  return Number.isFinite(n) ? `${withGrouping(n * 100, places)}%` : MISSING;
+  const figure = numberIn(value);
+  return figure === null ? MISSING : `${withGrouping(figure.times(100), places)}%`;
 }
 
 /** "Jan 15, 2026" from an ISO date, with no time zone involved. */
@@ -264,9 +307,35 @@ export function irrDisplay(row: { grossIrr: string | null; irrFlag: string | nul
   return formatPct(row.grossIrr);
 }
 
-/** "2025-06-30T12:00:00.000Z" to "Jun 30, 2025 12:00:00 UTC" through formatDate; the raw text when not ISO. */
-export function formatDateTime(iso: string): string {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})/.exec(iso);
-  if (m === null) return iso;
-  return `${formatDate(m[1] ?? '')} ${m[2] ?? ''} UTC`;
+/** What tells the time of day in each zone: made once, for a list asks for the time of many moments. */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+function clockIn(zone: string): Intl.DateTimeFormat {
+  const kept = clocks.get(zone);
+  if (kept !== undefined) return kept;
+  const made = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone,
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZoneName: 'short',
+  });
+  clocks.set(zone, made);
+  return made;
+}
+
+/**
+ * "Jun 30, 2025 07:00:00 CDT" from a moment: its day and time where the person is, and the name of
+ * that zone, without which a time says nothing to anybody elsewhere (decision 0041, D47). What
+ * people in several places read against each other is told in UTC. Text that names no moment stays
+ * as it is written.
+ */
+export function formatDateTime(moment: string, zone = zoneOfPerson()): string {
+  try {
+    const day = dayIn(moment, zone);
+    // A date has no time of day.
+    return day === moment ? moment : `${formatDate(day)} ${clockIn(zone).format(new Date(moment))}`;
+  } catch {
+    return moment;
+  }
 }

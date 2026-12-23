@@ -82,7 +82,7 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
       expect(viewer.totals.invested).not.toBeNull();
       expect(D(viewer.totals.invested ?? '0').gt(0)).toBe(true);
       expect(viewer.active.nav).not.toBeNull();
-      // Realized positions carry no NAV, so the realized set is fully distributed.
+      // Nothing is still owed on a sale of the made-up book, so the realized set is fully distributed.
       expect(viewer.realized.nav).toBe('0');
       expect(viewer.realized.rvpi).toBe('0');
       expect(viewer.realized.dpi).toBe(viewer.realized.tvpi);
@@ -465,8 +465,9 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
     dealType: string,
     nav: string | null,
     invested: string | null,
+    isActive = true,
   ): Position => ({
-    row: { vehicleId, vehicleName, dealType } as Position['row'],
+    row: { vehicleId, vehicleName, dealType, isActive } as Position['row'],
     summary: {
       nav,
       invested,
@@ -535,8 +536,32 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
       [1, '20', '29.9'],
       [1, '5', '10.1'],
     ]);
-    // Shares are of the total active NAV, like every other exposure bucket.
+    // Shares are of the whole NAV, like every other exposure bucket.
     expect(fundA.segments.map((s) => s.navShare)).toEqual(['0.23', '0.0776923077']);
+  });
+
+  it('counts what is still owed on a sale in the NAV, and the sold position in no count', () => {
+    const rows = vehicleByDealType(
+      [
+        position(A, 'Beach Fund A', CO, '10.10', '5'),
+        position(A, 'Beach Fund A', CO, '1.40', '10', false),
+      ],
+      D('11.5'),
+      [bucket(CO)],
+      dealTypeOf,
+    );
+    expect(rows.flatMap((r) => r.segments)).toEqual([
+      {
+        key: CO,
+        label: 'Co-investment (equity)',
+        count: 1,
+        invested: '5',
+        nav: '11.5',
+        navShare: '1',
+        withoutValue: 0,
+        withoutPayments: 0,
+      },
+    ]);
   });
 
   it('has no rows when no active position has a Locked mark', () => {

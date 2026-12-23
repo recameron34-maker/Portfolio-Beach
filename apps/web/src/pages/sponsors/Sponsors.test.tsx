@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { sponsorDetail, sponsorPage } from '@pb/contracts';
+import { NO_FUND_TERMS, sponsorDetail, sponsorPage } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import {
   COVERAGE_LINE,
@@ -18,6 +18,7 @@ import {
   VS_ID,
 } from '../../test/fixtures-vehicles-sponsors.js';
 import { comingBackFixture, DEAL_PATHS, offerLogFixture } from '../../test/fixtures-dossier.js';
+import { pageOfNotes } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
 import { SponsorDetailPage, SponsorsPage } from './Sponsors.js';
 
@@ -115,12 +116,14 @@ describe('sponsors directory', () => {
     ).toHaveLength(4);
   });
 
-  it('says when more sponsors exist than one page holds', async () => {
-    mockApi({ [SPONSORS]: ok(sponsorPageFixture(undefined, 'next-page')) });
+  it('lists every sponsor, however many pages of them there are', async () => {
+    const [first, ...rest] = sponsorPageFixture().items;
+    mockApi({
+      [SPONSORS]: ok(sponsorPageFixture([first!], 'next-page')),
+      [`${SPONSORS}&cursor=next-page`]: ok(sponsorPageFixture(rest)),
+    });
     renderWithQuery(<SponsorsPage />);
-    expect(await screen.findByTestId('sponsors-count')).toHaveTextContent(
-      '3 sponsors. Only the first 3 are listed; more sponsors exist.',
-    );
+    expect((await screen.findByTestId('sponsors-count')).textContent).toBe('3 sponsors');
   });
 
   it('says no sponsor is visible when the directory is empty', async () => {
@@ -159,7 +162,7 @@ describe('sponsor 360', () => {
     mockApi({
       [sponsorPath(VS_ID.sponsorKelpwood)]: ok(sponsorDetailFixture()),
       [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
-      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok(pageOfNotes([])),
       [DEAL_PATHS.offers]: ok(offerLogFixture()),
       [DEAL_PATHS.comingBack]: ok(comingBackFixture({ items: [] })),
     });
@@ -211,6 +214,14 @@ describe('sponsor 360', () => {
     expect(within(fundThree).getByText('-')).toHaveClass('is-missing');
     expect(within(fundThree).getByText('None')).toBeInTheDocument();
     expect(within(fundThree).getByText('Growth')).toBeInTheDocument();
+    // What each fund charges, to the last decimal, and when it stops investing and ends.
+    for (const text of [
+      '1.75% fee, 20% carry, 8% preferred return',
+      'Investment period ended Mar 31, 2020',
+      'Term ends Nov 30, 2025, in 5 months',
+    ])
+      expect(within(fundOne).getByText(text)).toBeInTheDocument();
+    expect(within(fundThree).getByText('2% fee')).toBeInTheDocument();
 
     const positions = screen.getByRole('table', { name: 'Our positions' });
     expect(within(positions).getByRole('link', { name: 'Meridian Data Partners' })).toHaveAttribute(
@@ -273,8 +284,8 @@ describe('sponsor 360', () => {
     expect(screen.getByTestId('sponsor-calc-version')).toHaveTextContent(
       'Figures use calculation rules version 0.1.0.',
     );
-    // Funds first, then our positions and the NAV of each, the commitments, what it offered us and
-    // the contacts. It is expected to raise nothing, so no section speaks of a next fund.
+    // Funds first, then our positions and the NAV of each, the commitments, what it offered us, what
+    // the funds hold and the contacts. It is expected to raise nothing: no section speaks of that.
     expect(await screen.findByRole('table', { name: 'Offers and answers' })).toBeVisible();
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.firstChild?.textContent),
@@ -284,11 +295,32 @@ describe('sponsor 360', () => {
       'Exposure',
       'Commitments',
       'Offers and answers',
+      'What its funds hold',
       'Contacts',
       'Interactions',
     ]);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('shows the placeholder where nobody has given the terms of a fund', async () => {
+    params.id = VS_ID.sponsorKelpwood;
+    const sponsor = sponsorDetailFixture();
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok({
+        ...sponsor,
+        funds: sponsor.funds.map((f) => ({ ...f, terms: NO_FUND_TERMS })),
+      }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    const funds = await screen.findByRole('table', { name: 'Funds' });
+    const heads = within(funds).getAllByRole('columnheader');
+    const at = heads.findIndex((head) => head.textContent === 'Terms');
+    const cell = within(rowWith(funds, 'Kelpwood Fund I')).getAllByRole('cell')[at];
+    expect(cell).toHaveTextContent(/^-$/);
+    expect(cell).toHaveClass('is-missing');
   });
 
   it('shows a sponsor with no positions as counts and commitments, without blank figures', async () => {
@@ -361,6 +393,32 @@ describe('sponsor 360', () => {
     expect(document.body.textContent).not.toMatch(/no (recorded )?cash flow/);
   });
 
+  it('counts what is still owed on a sale in the NAV and its bars, and calls it no active position', async () => {
+    params.id = VS_ID.sponsorKelpwood;
+    const fixture = sponsorDetailFixture();
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok({
+        ...fixture,
+        metrics: { ...fixture.metrics, nav: '10146412.16' },
+        positions: fixture.positions.map((p) => (p.isActive ? p : { ...p, nav: '1400000.00' })),
+      }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    const tiles = await screen.findByTestId('sponsor-tiles');
+    expect(within(tiles).getByRole('group', { name: 'NAV' })).toHaveTextContent(
+      '$10.1MIncludes $1.4M still owed on sales',
+    );
+    const exposure = screen
+      .getByRole('group', { name: 'NAV by position' })
+      .closest<HTMLElement>('.pb-card')!;
+    expect(exposure).toHaveTextContent('Active positions, and sales with money still owed');
+    expect(exposure).toHaveTextContent(
+      'NAV by position across 2 positions, 1 of them sold; the largest is Meridian Data Partners at $8.7M.',
+    );
+  });
+
   it('says which positions leave the figures open, and what the others come to', async () => {
     params.id = VS_ID.sponsorKelpwood;
     mockApi({
@@ -368,7 +426,7 @@ describe('sponsor 360', () => {
         sponsorDetailFixture({ metrics: openPooledFixture() }),
       ),
       [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
-      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok(pageOfNotes([])),
     });
     renderWithQuery(<SponsorDetailPage />);
     expect(await screen.findByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
@@ -381,7 +439,7 @@ describe('sponsor 360', () => {
         sponsorDetailFixture({ positions: openPositions(), metrics: openPooledFixture() }),
       ),
       [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
-      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok(pageOfNotes([])),
     });
     renderWithQuery(<SponsorDetailPage />);
     const table = await screen.findByRole('table', { name: 'Our positions' });

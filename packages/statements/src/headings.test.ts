@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { feesOf, headingsOver, ownerIn, readHeading, scopeOf } from './headings.js';
+import { feesOf, headingsOver, nameIn, ownerIn, readHeading, scopeOf } from './headings.js';
 import type { Heading, Place, Placed } from './headings.js';
 import { labelReader } from './lines.js';
 import { ACCOUNT_WORDS, COMPANY_WORDS } from './vocabulary.js';
@@ -181,6 +181,21 @@ describe('headingsOver', () => {
     expect(over([[at('LTM', 285)], days.slice(0, 2)], four.slice(0, 2))).toEqual(two);
   });
 
+  it.each([
+    [['2026 Q3', '2025 Q3'], 'from 2026-07-01, 2026-09-30', 'from 2025-07-01, 2025-09-30'],
+    [['2026 3Q', '2025 3Q'], 'from 2026-07-01, 2026-09-30', 'from 2025-07-01, 2025-09-30'],
+    [['2026 H1', '2025 H1'], 'from 2026-01-01, 2026-06-30', 'from 2025-01-01, 2025-06-30'],
+    [['2026 June', '2025 June'], 'from 2026-06-01, 2026-06-30', 'from 2025-06-01, 2025-06-30'],
+    [
+      ['2026 third quarter', '2025 third quarter'],
+      'from 2026-07-01, 2026-09-30',
+      'from 2025-07-01, 2025-09-30',
+    ],
+  ])('keeps the year that stands in front in %j', ([now = '', before = ''], first, second) => {
+    const lines = [[at(now, 270), at(before, 370)]];
+    expect(over(lines, columns(300, 400))).toEqual([first, second]);
+  });
+
   it('leaves the quarters beside "LTM" as they are', () => {
     const lines = [
       [at('LTM', 500)],
@@ -239,6 +254,131 @@ describe('headingsOver', () => {
     expect(over(lines, six)).toEqual([
       ...['quarter, ours', 'year, ours', 'to_date, ours'],
       ...['quarter, fund', 'year, fund', 'to_date, fund'],
+    ]);
+  });
+
+  it.each([
+    [
+      ['Quarter', 'LTM'],
+      ['Actual', 'Budget', 'PY'],
+      ['quarter', 'quarter, plan', 'quarter, prior year', 'ltm', 'ltm, plan', 'ltm, prior year'],
+    ],
+    [
+      ['All Investors', 'Sample Beach Co-Invest I'],
+      ['Quarter', 'Year', 'Inception'],
+      ['quarter, partners', 'year, partners', 'to_date, partners', 'quarter', 'year', 'to_date'],
+    ],
+    [
+      ['General Partner', 'Sample Beach Co-Invest I'],
+      ['Quarter', 'Year'],
+      ['quarter, gp', 'year, gp', 'quarter', 'year'],
+    ],
+    [
+      ['All Investors', 'Sample Beach Co-Invest I'],
+      ['Amount', '% of total'],
+      ['partners', 'partners, change', '', 'change'],
+    ],
+    [
+      ['Prior Year', 'Current Year'],
+      ['Quarter', 'Year to date'],
+      ['quarter, prior year', 'year, prior year', 'quarter', 'year'],
+    ],
+    [
+      ['Prior Year', 'Current Year'],
+      ['Quarter', 'Year', 'Inception'],
+      [
+        ...['quarter, prior year', 'year, prior year', 'to_date, prior year'],
+        ...['quarter', 'year', 'to_date'],
+      ],
+    ],
+    [
+      ['2025', '2026'],
+      ['Quarter', 'Year to date'],
+      ['quarter, 2025', 'year, 2025', 'quarter, 2026', 'year, 2026'],
+    ],
+    [
+      ['March 31, 2026', 'June 30, 2026'],
+      ['QTD', 'YTD'],
+      ['quarter, 2026-03-31', 'year, 2026-03-31', 'quarter, 2026-06-30', 'year, 2026-06-30'],
+    ],
+    [
+      ['Contributions', 'Distributions'],
+      ['QTD', 'ITD'],
+      [
+        ...['contributions, quarter', 'contributions, to_date'],
+        ...['distributions, quarter', 'distributions, to_date'],
+      ],
+    ],
+    [
+      ['Budget', 'Actual'],
+      ['QTD', 'YTD'],
+      ['quarter, plan', 'year, plan', 'quarter', 'year'],
+    ],
+  ])('gives each of %j to its own of the columns %j', (groups, under, expected) => {
+    const count = groups.length * under.length;
+    const lines = [
+      groups.map((text, turn) => at(text, 170 + 80 * ((turn + 0.5) * under.length - 0.5))),
+      Array.from({ length: count }, (_, index) =>
+        at(under[index % under.length] ?? '', 170 + index * 80),
+      ),
+    ];
+    const places = columns(...Array.from({ length: count }, (_, index) => 200 + index * 80));
+    expect(over(lines, places)).toEqual(expected);
+  });
+
+  it('keeps the name over three columns out of the heading of the middle one', () => {
+    const lines = [
+      [at('Trial Trust', 240), at('Sample Trust', 450)],
+      ['QTD', 'YTD', 'ITD', 'QTD', 'YTD', 'ITD'].map((text, index) => at(text, 170 + index * 70)),
+    ];
+    const read = headingsOver(lines, columns(200, 270, 340, 410, 480, 550), label);
+    expect(read.map(({ text }) => text)).toEqual([
+      ...['Trial Trust QTD', 'Trial Trust YTD', 'Trial Trust ITD'],
+      ...['Sample Trust QTD', 'Sample Trust YTD', 'Sample Trust ITD'],
+    ]);
+  });
+
+  it('joins the halves of a heading that every turn repeats', () => {
+    const lines = [
+      [at('Investor', 240), at('Fund', 450)],
+      [at('since', 310), at('since', 520)],
+      ['QTD', 'YTD', 'inception', 'QTD', 'YTD', 'inception'].map((text, index) =>
+        at(text, 170 + index * 70),
+      ),
+    ];
+    expect(over(lines, columns(200, 270, 340, 410, 480, 550))).toEqual([
+      ...['quarter, ours', 'year, ours', 'to_date, ours'],
+      ...['quarter, fund', 'year, fund', 'to_date, fund'],
+    ]);
+  });
+
+  it('gives the columns under a name to it beside names of one column', () => {
+    const lines = [
+      [at('Commitment', 170), at('Contributions', 290), at('NAV', 410)],
+      [at('QTD', 250), at('ITD', 330)],
+    ];
+    expect(over(lines, columns(200, 280, 360, 440))).toEqual([
+      'commitment',
+      'contributions, quarter',
+      'contributions, to_date',
+      'balance',
+    ]);
+  });
+
+  it('leaves a column that stands under one heading alone to it, wherever the others end', () => {
+    const figures = [270, 340, 430, 500, 580].map((right) => ({ left: right - 30, right }));
+    const spans = [
+      at('Three Months Ended September 30,', 280),
+      at('Twelve Months Ended September 30,', 440),
+    ];
+    const years = ['2026', '2025', '2026', '2025'].map((year, index) =>
+      at(year, (figures[index]?.right ?? 0) - 10),
+    );
+    expect(over([spans, [...years, at('Budget 2027', 552)]], figures).slice(0, 4)).toEqual([
+      'quarter, from 2026-07-01, 2026-09-30',
+      'quarter, from 2025-07-01, 2025-09-30',
+      'ltm, from 2025-10-01, 2026-09-30',
+      'ltm, from 2024-10-01, 2025-09-30',
     ]);
   });
 
@@ -389,10 +529,13 @@ describe('readHeading', () => {
     ['2025A', '2025'],
     ['FY2025A', 'from 2025-01-01, 2025-12-31'],
     ['Q2-26A', 'from 2026-04-01, 2026-06-30'],
-    ['LTM Jun-26A', 'ltm, from 2026-06-01, 2026-06-30'],
+    ['LTM Jun-26A', 'ltm, 2026-06-30'],
     ['2026E', '2026, plan'],
+    ['2026 B', '2026, plan'],
+    ['Q2-26 A', 'from 2026-04-01, 2026-06-30'],
+    ['Q2-26 B', 'from 2026-04-01, 2026-06-30, plan'],
     ['2026 Budget', '2026, plan'],
-    ['LTM Jun-26 Budget', 'ltm, from 2026-06-01, 2026-06-30, plan'],
+    ['LTM Jun-26 Budget', 'ltm, 2026-06-30, plan'],
     ['Forecast', 'plan'],
     ['Variance', 'change'],
     ['% change', '%, change'],
@@ -431,6 +574,32 @@ describe('readHeading', () => {
     'Sample Growth Fund',
   ])('takes the name "%s" for no plan and no growth', (text) => {
     expect(readHeading(text, label).basis).toBeNull();
+  });
+
+  it.each([
+    ['Total Fund (USD)', 'fund, in USD'],
+    ['Investor (EUR)', 'ours, in EUR'],
+    ['Your share in US$', 'ours, in USD'],
+    ['Limited Partners ($000)', 'partners, in thousands'],
+    ['USD, Total Fund', 'fund, in USD'],
+    ['Partnership, net (in millions)', 'fund, in millions, net'],
+    ['2026 (USD)', '2026, in USD'],
+    ['In EUR', 'in EUR'],
+  ])('reads "%s" for all it says beside its unit', (text, expected) => {
+    expect(brief(readHeading(text, label))).toBe(expected);
+  });
+
+  it('reads the name of an account beside the unit of its figures', () => {
+    const named = (text: string): string | null => nameIn(readHeading(text, label));
+    expect(named('Sample Beach Co-Invest I, L.P. (USD)')).toBe('Sample Beach Co-Invest I, L.P.');
+    expect(named('Sample Beach Co-Invest I in EUR')).toBe('Sample Beach Co-Invest I');
+    expect(named('Sample Beach Co-Invest I, L.P. Amount (EUR)')).toBe(
+      'Sample Beach Co-Invest I, L.P.',
+    );
+    expect(named('Amount Sample Beach Co-Invest I')).toBe('Sample Beach Co-Invest I');
+    expect(named('Class A (USD)')).toBeNull();
+    expect(named('Amounts in USD')).toBeNull();
+    expect(named('(in thousands)')).toBeNull();
   });
 
   it('leaves a change that is a figure of the statement alone', () => {

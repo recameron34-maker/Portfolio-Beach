@@ -20,9 +20,14 @@ export interface DealEnd {
  * the team's own workbook says it, and the deal is as finished in the next book that takes it in.
  * A deal that was brought in with its answer keeps that in its own columns, and is not here.
  */
-export async function loadEnds(tx: Tx, ids?: readonly string[]): Promise<Map<string, DealEnd>> {
+export async function loadEnds(
+  tx: Tx,
+  zone: string,
+  ids?: readonly string[],
+): Promise<Map<string, DealEnd>> {
   const ended = await loadAnswers(
     tx,
+    zone,
     and(
       isNull(o.outcome),
       inArray(o.stage, ['Closed', 'Passed']),

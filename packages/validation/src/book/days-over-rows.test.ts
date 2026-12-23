@@ -277,6 +277,332 @@ describe('a day over each block of figures', () => {
   });
 });
 
+describe('a block of figures for each date under one title', () => {
+  const NAME = 'Trial Cedar Holdings';
+  const [JUNE, SEPTEMBER] = ['June 30, 2026', 'September 30, 2026'];
+  const first = ['Revenue LTM | 100000000', 'EBITDA LTM | 10000000'];
+  const second = ['Revenue LTM | 110000000', 'EBITDA LTM | 11000000'];
+  /** The day, the cell it was found in and the revenue of each record. */
+  const quarters = (reading: BookFileReading): string[] =>
+    records(reading, 'periodEnd', 'company', 'revenueLtm', 'ebitdaLtm');
+
+  it.each<[where: string, days: [number, number], lines: string[]]>([
+    ['right under the headings', [3, 6], ['Metric | USD', JUNE, ...first, SEPTEMBER, ...second]],
+    ['over the headings', [2, 6], [JUNE, 'Metric | Amount', ...first, SEPTEMBER, ...second]],
+    ['over a unit', [2, 6], [JUNE, 'Whole amounts in USD', ...first, SEPTEMBER, ...second]],
+    [
+      'with words before it',
+      [2, 6],
+      [`As of ${JUNE}`, 'Metric | Amount', ...first, `As of ${SEPTEMBER}`, ...second],
+    ],
+    ['with no headings', [2, 5], [JUNE, ...first, SEPTEMBER, ...second]],
+    [
+      'over headings that come again',
+      [2, 6],
+      [JUNE, 'Metric | Amount', ...first, SEPTEMBER, 'Metric | Amount', ...second],
+    ],
+    [
+      'over headings past a blank row',
+      [2, 7],
+      [JUNE, 'Metric | Amount', ...first, '', SEPTEMBER, 'Metric | Amount', ...second],
+    ],
+    [
+      'beside words that name nobody',
+      [3, 6],
+      [
+        'Metric | Amount',
+        `Key metrics as of ${JUNE}`,
+        ...first,
+        `Key metrics as of ${SEPTEMBER}`,
+        ...second,
+      ],
+    ],
+    [
+      'beside the words for the last quarter and this one',
+      [3, 6],
+      [
+        'Metric | Amount',
+        `Prior quarter (${JUNE})`,
+        ...first,
+        `Current quarter (${SEPTEMBER})`,
+        ...second,
+      ],
+    ],
+  ])('has the date that stands %s', (_, [june, september], lines) => {
+    const reading = read(NAME, ...lines);
+    expect(quarters(reading)).toEqual([
+      `2026-06-30 A${june} | ${NAME} | 100000000.00 | 10000000.00`,
+      `2026-09-30 A${september} | ${NAME} | 110000000.00 | 11000000.00`,
+    ]);
+    expect(reading.sheets.flatMap(({ needs }) => needs)).toEqual([]);
+    expect(said(reading).filter((line) => !line.startsWith('note'))).toEqual([]);
+    expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
+  });
+
+  it('has the date of the title where it stands under no other', () => {
+    const reading = read(
+      `${NAME}, figures as of ${SEPTEMBER}`,
+      'Metric | Amount',
+      ...second,
+      'Prior quarter, June 30, 2026',
+      ...first,
+    );
+    expect(quarters(reading)).toEqual([
+      `2026-09-30 A1 | ${NAME} | 110000000.00 | 11000000.00`,
+      `2026-06-30 A5 | ${NAME} | 100000000.00 | 10000000.00`,
+    ]);
+  });
+
+  it.each(['October 25, 2026', 'Sent on October 31, 2026'])(
+    'is not of the day the sheet was sent or printed: %s',
+    (day) => {
+      const lines = [NAME, day, 'Metric | Amount', ...first, `As of ${SEPTEMBER}`];
+      expect(quarters(read(...lines, 'Net debt | 20000000'))).toEqual([
+        `2026-09-30 A6 | ${NAME} | 100000000.00 | 10000000.00`,
+      ]);
+      // Given again under the only date there is, one of the two is to be taken out.
+      const again = read(...lines, ...second);
+      expect(quarters(again)).toHaveLength(1);
+      expect(said(again).filter((line) => line.includes('Take out the one'))).toHaveLength(2);
+    },
+  );
+
+  it('has the date beside its own name, for one company and for several', () => {
+    const OAK = 'Trial Oak Holdings';
+    const blocks = [
+      ...[`${NAME}, ${JUNE}`, ...first, `${NAME}, ${SEPTEMBER}`, ...second],
+      ...[`${OAK}, ${JUNE}`, 'Revenue LTM | 30000000', 'EBITDA LTM | 3000000'],
+      ...[`${OAK}, ${SEPTEMBER}`, 'Revenue LTM | 31000000', 'EBITDA LTM | 3100000'],
+    ];
+    const whole = [
+      `2026-06-30 A3 | ${NAME} | 100000000.00 | 10000000.00`,
+      `2026-09-30 A6 | ${NAME} | 110000000.00 | 11000000.00`,
+      `2026-06-30 A9 | ${OAK} | 30000000.00 | 3000000.00`,
+      `2026-09-30 A12 | ${OAK} | 31000000.00 | 3100000.00`,
+    ];
+    expect(quarters(read('Financials', 'Metric | USD', ...blocks.slice(0, 6)))).toEqual(
+      whole.slice(0, 2),
+    );
+    expect(quarters(read('Financials', 'Metric | USD', ...blocks))).toEqual(whole);
+    // The first one's name stands over the headings, which come again under the second.
+    const titled = read(
+      ...[`${NAME}, ${JUNE}`, 'Metric | Amount', ...first],
+      ...[`${NAME}, ${SEPTEMBER}`, 'Metric | Amount', ...second],
+    );
+    expect(quarters(titled)).toEqual([
+      `2026-06-30 A1 | ${NAME} | 100000000.00 | 10000000.00`,
+      `2026-09-30 A5 | ${NAME} | 110000000.00 | 11000000.00`,
+    ]);
+  });
+
+  it('has the name under the first date where that is the only one', () => {
+    const reading = read(
+      'Financials',
+      'Metric | USD',
+      ...[SEPTEMBER, NAME, ...second],
+      ...[JUNE, ...first],
+    );
+    expect(quarters(reading)).toEqual([
+      `2026-09-30 A3 | ${NAME} | 110000000.00 | 11000000.00`,
+      `2026-06-30 A7 | ${NAME} | 100000000.00 | 10000000.00`,
+    ]);
+  });
+
+  it('is of the company in the title until the name of another one stands over it', () => {
+    const other = (revenue: number): string[] => [
+      'Trial Oak Holdings',
+      `Revenue LTM | ${revenue}`,
+      `EBITDA LTM | ${revenue / 10}`,
+    ];
+    const reading = read(
+      NAME,
+      'Metric | Amount',
+      ...[JUNE, ...first, ...other(30000000)],
+      ...[SEPTEMBER, ...second, ...other(31000000)],
+    );
+    expect(quarters(reading)).toEqual([
+      `2026-06-30 A3 | ${NAME} | 100000000.00 | 10000000.00`,
+      '2026-06-30 A3 | Trial Oak Holdings | 30000000.00 | 3000000.00',
+      `2026-09-30 A9 | ${NAME} | 110000000.00 | 11000000.00`,
+      '2026-09-30 A9 | Trial Oak Holdings | 31000000.00 | 3100000.00',
+    ]);
+    const bare = read(
+      'Quarterly review',
+      ' | LTM',
+      ...[JUNE, NAME, ...first, ...other(30000000)],
+      ...[SEPTEMBER, NAME, ...second, ...other(31000000)],
+    );
+    expect(quarters(bare)).toEqual([
+      `2026-06-30 A3 | ${NAME} | 100000000.00 | 10000000.00`,
+      '2026-06-30 A3 | Trial Oak Holdings | 30000000.00 | 3000000.00',
+      `2026-09-30 A10 | ${NAME} | 110000000.00 | 11000000.00`,
+      '2026-09-30 A10 | Trial Oak Holdings | 31000000.00 | 3100000.00',
+    ]);
+  });
+});
+
+describe('a schedule for each of two dates, one under the other', () => {
+  const TITLE = 'Sample Beach Co-Invest I';
+  const HEADINGS = 'Company | Cost | FMV';
+  const [CEDAR, OAK] = ['Trial Cedar Holdings', 'Trial Oak Holdings'];
+  const holdings = (reading: BookFileReading): string[] =>
+    records(reading, 'asOf', 'company', 'cost', 'value');
+  const june = [`${CEDAR} | 10000000 | 12000000`, `${OAK} | 5000000 | 6000000`];
+  const september = [`${CEDAR} | 10000000 | 13000000`, `${OAK} | 5000000 | 7000000`];
+
+  it.each<[days: [string, string]]>([
+    [['June 30, 2026', 'September 30, 2026']],
+    [['Q2 2026', 'Q3 2026']],
+    [['As of 6/30/2026', 'As of 9/30/2026']],
+    [['Quarter ended June 30, 2026', 'Quarter ended September 30, 2026']],
+  ])('is read as of the date over each part: %j', ([first, second]) => {
+    const parts = [first, HEADINGS, ...june, second, HEADINGS, ...september];
+    const reading = read(TITLE, ...parts);
+    const whole = [
+      `2026-09-30 A6 | ${CEDAR} | 10000000.00 | 13000000.00`,
+      `2026-09-30 A6 | ${OAK} | 5000000.00 | 7000000.00`,
+    ];
+    expect(holdings(reading).slice(2)).toEqual(whole);
+    expect(holdings(reading).slice(0, 2)).toEqual([
+      `2026-06-30 undefined | ${CEDAR} | 10000000.00 | 12000000.00`,
+      `2026-06-30 undefined | ${OAK} | 5000000.00 | 6000000.00`,
+    ]);
+    expect(sheetOf(reading).fixed).toMatchObject([
+      { field: 'asOf', value: '2026-06-30', from: 'the title in A2' },
+      { field: 'vehicle', value: TITLE },
+      { field: 'currency' },
+    ]);
+    // The headings need not come again.
+    expect(holdings(read(TITLE, ...parts.filter((_, i) => i !== 5))).slice(2)).toEqual(whole);
+  });
+
+  it('does the same for the funds of a vehicle', () => {
+    const reading = read(
+      'Sample Beach Fund of Funds I',
+      'June 30, 2026',
+      'Fund | Commitment | Paid in | NAV',
+      `${FUND} | 10000000 | 6000000 | 7000000`,
+      'September 30, 2026',
+      'Fund | Commitment | Paid in | NAV',
+      `${FUND} | 10000000 | 7000000 | 8000000`,
+    );
+    expect(records(reading, 'asOf', 'fund', 'paidIn', 'value')).toEqual([
+      `2026-06-30 undefined | ${FUND} | 6000000.00 | 7000000.00`,
+      `2026-09-30 A5 | ${FUND} | 7000000.00 | 8000000.00`,
+    ]);
+  });
+
+  it('takes a day after that of the title for the one of the figures, whoever stands under it', () => {
+    const reading = read(
+      `${TITLE}, June 30, 2026`,
+      HEADINGS,
+      june[0] ?? '',
+      'September 30, 2026',
+      'Trial Elm Holdings | 5000000 | 7000000',
+    );
+    expect(holdings(reading)).toEqual([
+      `2026-06-30 undefined | ${CEDAR} | 10000000.00 | 12000000.00`,
+      '2026-09-30 A4 | Trial Elm Holdings | 5000000.00 | 7000000.00',
+    ]);
+  });
+
+  it('says so where a day before it stands over other companies and is not taken', () => {
+    const lines = [`${TITLE}, September 30, 2026`, HEADINGS, june[0] ?? '', 'March 31, 2021'];
+    const one = read(...lines, 'Trial Elm Holdings | 5000000 | 7000000');
+    expect(holdings(one).map((line) => line.slice(0, 10))).toEqual(['2026-09-30', '2026-09-30']);
+    expect(said(one)).toEqual([
+      'warning A4: Row 4 ("March 31, 2021") stands over some rows and names another day than the one they are read as of, Sep 30, 2026. Check that this is right.',
+    ]);
+    const two = read(
+      ...lines,
+      'Trial Elm Holdings | 5000000 | 7000000',
+      'June 30, 2022',
+      'Trial Pine Holdings | 5000000 | 7000000',
+    );
+    expect(said(two)).toEqual([
+      'warning A4: Rows 4 and 6 ("March 31, 2021" and "June 30, 2022") stand over some rows and name other days than the one they are read as of, Sep 30, 2026. Check that this is right.',
+    ]);
+  });
+});
+
+describe('a column for this quarter and one for the last', () => {
+  const NAME = 'Trial Cedar Holdings';
+  const lines = ['Revenue | 110000000 | 100000000', 'EBITDA | 11000000 | 10000000'];
+  it.each<[headings: string[], row: number]>([
+    [['LTM | Current quarter (September 30, 2026) | Prior quarter (June 30, 2026)'], 2],
+    [['LTM | Current (9/30/2026) | Prior (6/30/2026)'], 2],
+    [['LTM | Latest quarter 9/30/2026 | Previous quarter 6/30/2026'], 2],
+    [[' | Current quarter | Prior quarter', 'LTM | 9/30/2026 | 6/30/2026'], 3],
+    [[' | 9/30/2026 | 6/30/2026', 'LTM | Current quarter | Prior quarter'], 3],
+  ])('is read for both: %j', (headings, row) => {
+    const reading = read(NAME, ...headings, ...lines);
+    expect(records(reading, 'periodEnd', 'company', 'revenueLtm', 'ebitdaLtm')).toEqual([
+      `2026-09-30 B${row} | ${NAME} | 110000000.00 | 11000000.00`,
+      `2026-06-30 C${row} | ${NAME} | 100000000.00 | 10000000.00`,
+    ]);
+    expect(said(reading)).toEqual([]);
+  });
+
+  it('is read for both on a statement, and one of the year so far beside it is not', () => {
+    const statement = (heading: string): BookFileReading =>
+      read(
+        FUND,
+        `Capital account | Current quarter (September 30, 2026) | ${heading}`,
+        'Opening balance | 9000000 | 8000000',
+        'Contributions | 1000000 | 1000000',
+        'Closing balance | 10000000 | 9000000',
+      );
+    const of = (reading: BookFileReading): string[] =>
+      records(reading, 'asOf', 'opening', 'contributionsInPeriod', 'value');
+    const current = '2026-09-30 B2 | 9000000.00 | 1000000.00 | 10000000.00';
+    expect(of(statement('Prior quarter (June 30, 2026)'))).toEqual([
+      current,
+      '2026-06-30 C2 | 8000000.00 | 1000000.00 | 9000000.00',
+    ]);
+    expect(of(statement('Year to date (September 30, 2026)'))).toEqual([current]);
+  });
+
+  it('is asked which figure it is beside the cost of an investment', () => {
+    const reading = read(
+      'Sample Beach Co-Invest I',
+      'Company | Cost | Current (9/30/2026) | Prior (6/30/2026)',
+      `${NAME} | 10000000 | 12000000 | 11000000`,
+      'Trial Oak Holdings | 5000000 | 6000000 | 5500000',
+    );
+    expect(sheetOf(reading).needs.map(({ field }) => field)).toEqual(['figure']);
+    const answered = readSheets(
+      drawnSheet(
+        'Values',
+        '\nFair value, current and prior quarter\nCompany | Cost | 9/30/2026 | 6/30/2026\nTrial Cedar Holdings | 10000000 | 12000000 | 11000000\n',
+      ),
+    );
+    expect(records(answered, 'asOf', 'company', 'cost', 'value')).toEqual([
+      `2026-09-30 C2 | ${NAME} | 10000000.00 | 12000000.00`,
+      `2026-06-30 D2 | ${NAME} | none | 11000000.00`,
+    ]);
+  });
+});
+
+describe('a word over all the figures of a sheet', () => {
+  it.each([
+    ['Prior year', 'it is of an earlier date'],
+    ['At entry', 'it is what it was at entry'],
+  ])('is why none of them is read: %s', (word, reason) => {
+    const reading = read(
+      'Trial Cedar Holdings',
+      ' | Q3 2026 | Q2 2026',
+      word,
+      'Revenue LTM | 100000000 | 95000000',
+      'EBITDA LTM | 20000000 | 19000000',
+    );
+    expect(reading.rows).toEqual([]);
+    expect(sheetOf(reading)).toMatchObject({ use: false, needs: [] });
+    expect(said(reading)).toEqual([
+      `warning A3: All its figures stand under "${word}", and nothing on it is read: ${reason}.`,
+    ]);
+  });
+});
+
 describe('a word over some of the figures, right under the headings', () => {
   const block = (revenue: number, netDebt: number): string[] => [
     `Revenue LTM | ${revenue}`,

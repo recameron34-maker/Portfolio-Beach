@@ -159,6 +159,40 @@ describe('the unit and the currency', () => {
     }
   });
 
+  it('are none of what a number beside them ends in', () => {
+    const cases: [string, string | null, string | null][] = [
+      ['Sample Beach I (commitment of 25,000,000)', null, null],
+      ['Total commitments: $250,000,000', null, null],
+      ['Fund size, 500,000', null, null],
+      ['Par value of one unit: $1,000', null, null],
+      ['Shares issued: 1,000', null, null],
+      // The number is one thing and the unit beside it another.
+      ['Fund size 500,000, USD in millions', '1000000', 'USD'],
+      ['Commitment of 500,000,000 (USD in millions)', '1000000', 'USD'],
+      // A thousand by itself is the unit where the words before it speak of one.
+      ['Amounts in EUR 1,000', '1000', 'EUR'],
+      ['Unit: USD 1,000', '1000', 'USD'],
+      ['(USD x 1,000)', '1000', 'USD'],
+      ['(x1,000)', '1000', null],
+      ['($,000)', '1000', '$'],
+      ["(\u00a3'm)", '1000000', 'GBP'],
+    ];
+    for (const [title, unit, currency] of cases) {
+      const facts = around([[title]]);
+      expect([facts.unit?.unit ?? null, facts.currency?.value ?? null], title).toEqual([
+        unit,
+        currency,
+      ]);
+    }
+    const note = around([], { below: [[], ['(1) Includes a follow-on of 500,000.']] });
+    expect(note.unit).toBeNull();
+  });
+
+  it('are found behind the second "in" of a sentence', () => {
+    const facts = around([['The figures in this table are in thousands of US dollars.']]);
+    expect([facts.unit?.unit, facts.currency?.value]).toEqual(['1000', 'USD']);
+  });
+
   it('are read from a label and from a note under the table', () => {
     const label = around([['Units', 'USD thousands']]);
     expect([label.unit?.unit, label.unit?.from, label.currency?.value]).toEqual([

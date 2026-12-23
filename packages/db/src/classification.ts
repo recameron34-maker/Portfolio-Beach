@@ -36,6 +36,20 @@ export const METADATA_COLUMNS: readonly string[] = [
   'source_locator',
 ];
 
+/**
+ * The columns of a versioned securities record classed below its table (decision 0035): who
+ * submitted, changed and approved a version is personal; its number, state and approval time say
+ * nothing about the company.
+ */
+const SECURITY_VERSION_COLUMNS: Record<string, DataClass> = {
+  version: 'internal',
+  state: 'internal',
+  approved_at: 'internal',
+  entered_by: 'confidential_personal',
+  changed_by: 'confidential_personal',
+  approved_by: 'confidential_personal',
+};
+
 export const CLASSIFICATION: Record<string, TableClassification> = {
   'core.app_user': {
     default: 'confidential_personal',
@@ -55,6 +69,12 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       size_target: 'restricted_mnpi',
       size_hard_cap: 'restricted_mnpi',
       size_final: 'restricted_mnpi',
+      // What the fund's own documents state, which it gives its investors in confidence.
+      management_fee: 'restricted_mnpi',
+      carried_interest: 'restricted_mnpi',
+      preferred_return: 'restricted_mnpi',
+      investment_period_end: 'restricted_mnpi',
+      term_end: 'restricted_mnpi',
       // When its manager raises again, how far it is invested and what we said last time.
       next_raise_on: 'restricted_mnpi',
       invested_share: 'restricted_mnpi',
@@ -111,6 +131,10 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'mon.cash_flow': { default: 'restricted_mnpi', retention: 'books_and_records' },
   // What a schedule or a capital account statement states about a position (migration 0055).
   'mon.position_statement': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  // What a sponsor's fund states of one company it holds at a date (migration 0057).
+  'mon.fund_holding_value': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  // What a vehicle plans to commit in a year (migration 0059): of the class of its commitments.
+  'mon.pacing_plan': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'mon.realization_outlook': { default: 'restricted_mnpi', retention: 'books_and_records' },
   // The wire instruction register (migration 0013, SEC-12.2): payment data by default. The bank
   // details are ciphertext and the masked form still names the bank; who proposed and who called
@@ -182,6 +206,56 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   // lower than the table: who decided on a suggestion, and when, says a mark is about to move.
   // (The bookkeeping columns every table shares stay internal, as everywhere.)
   'mon.valuation_suggestion': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  // Securities held in a company (migration 0060, decision 0035): a capital structure, its terms
+  // and the rights that go with them are MNPI, and so are the reasons and notes, which describe
+  // the company. Who submitted, changed and approved a version is personal; the version number,
+  // its state, its record's key and the approval time say nothing about the company.
+  'mon.security_class': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  'mon.security_class_version': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: SECURITY_VERSION_COLUMNS,
+  },
+  'mon.security_right': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  // Capitalization tables, their lines and capital events (migration 0061): the counts, the holder
+  // groups, the events and their reasons are MNPI. A record's key, like its version number, says
+  // nothing about the company.
+  'mon.capital_table': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  'mon.capital_table_line': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  'mon.capital_event': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  // Our holdings and our share of a vehicle (migration 0062): our shares, our cost and our share
+  // of a vehicle are MNPI like the company's own counts, and so are the cash flow and the event a
+  // movement names. A record's key, like its version number, says nothing about the company.
+  'mon.holding_movement': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  'mon.vehicle_interest': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { ...SECURITY_VERSION_COLUMNS, record_key: 'internal' },
+  },
+  // Who said that the classes on record are all the company has, and when (migration 0062): what
+  // was said is about the company; the person is personal, and the order of the statements says
+  // nothing about it.
+  'mon.class_list_statement': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { stated_by: 'confidential_personal', stated_at: 'internal', sequence: 'internal' },
+  },
   // The pipeline (migration 0013): a named deal, its sponsor, size and stage are MNPI from the day
   // it is sourced; the lead is personal; the scenario tag is test bookkeeping.
   'deal.opportunity': {
@@ -300,8 +374,9 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   },
   // Contacts, captured interactions and the capture opt-in (docs/04 M6): names and addresses, mail
   // metadata and summaries, and who opted in are personal (docs/05 section 2). Which prompt wrote
-  // a summary says nothing about a person. The retention of the captured rows is a default that
-  // Compliance confirms before a real mailbox is connected (SEC-6.5).
+  // a summary says nothing about a person. The words a person writes down about a call or a meeting
+  // (note, migration 0064) are of the class of a summary. The retention of the captured rows is a
+  // default that Compliance confirms before a real mailbox is connected (SEC-6.5).
   'rel.contact': { default: 'confidential_personal', retention: 'books_and_records' },
   'rel.capture_optin': { default: 'confidential_personal', retention: 'operational_2y' },
   'rel.interaction': {
@@ -462,6 +537,12 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     },
   },
   'doc.expected_document': { default: 'internal', retention: 'books_and_records' },
+  // That a manager was reminded of a document: which, on which day, by whom. No text, no address.
+  'doc.expected_reminder': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: { contact_id: 'confidential_personal', created_by: 'confidential_personal' },
+  },
   // A run's bookkeeping (schema, prompt, state, tokens, cost, retries); the figures are on its values.
   'doc.extraction_run': {
     default: 'internal',
@@ -477,7 +558,40 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'ops.task': {
     default: 'internal',
     retention: 'operational_2y',
-    columns: { title: 'restricted_mnpi' },
+    // A client's question names who asked at the client; what was answered can be a figure.
+    columns: {
+      title: 'restricted_mnpi',
+      asked_by: 'confidential_personal',
+      closing_note: 'restricted_mnpi',
+      closed_by: 'confidential_personal',
+    },
+  },
+  // Where somebody is, and what is said of a record, which can be anything the record holds.
+  'ops.schedule_entry': {
+    default: 'internal',
+    retention: 'operational_2y',
+    columns: {
+      title: 'restricted_mnpi',
+      place: 'confidential_personal',
+      note: 'restricted_mnpi',
+      cancelled_by: 'confidential_personal',
+    },
+  },
+  'ops.schedule_person': {
+    default: 'internal',
+    retention: 'operational_2y',
+    columns: { user_id: 'confidential_personal' },
+  },
+  // What the team says about a record can hold anything the record does.
+  'ops.comment': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: { body: 'restricted_mnpi', created_by: 'confidential_personal' },
+  },
+  'ops.comment_mention': {
+    default: 'internal',
+    retention: 'operational_2y',
+    columns: { user_id: 'confidential_personal' },
   },
   'ops.data_exception': {
     default: 'internal',

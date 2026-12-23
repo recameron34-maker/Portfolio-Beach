@@ -9,6 +9,7 @@ import { meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { Card, RowsSkeleton, SectionHeader } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, joinList, plural } from '../../lib/format.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
@@ -22,7 +23,7 @@ function committeeWords({ members, quorum, setBy, setAt }: Committee): string {
   const by =
     setBy === null || setAt === null
       ? ''
-      : ` Set by ${setBy.name} on ${formatDate(setAt.slice(0, 10))}.`;
+      : ` Set by ${setBy.name} on ${formatDate(dayOf(setAt))}.`;
   return `${joinList(members.map((m) => m.name))} ${members.length === 1 ? 'votes' : 'vote'} on a deal at IC, and ${quorum} of ${members.length} must be there. A decision is recorded once more are for it than against, or more against than for.${by}`;
 }
 

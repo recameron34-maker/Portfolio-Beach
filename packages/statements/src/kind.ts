@@ -1,5 +1,7 @@
+import { runsOn, SENTENCE } from './lines.js';
 import type { Paper, PaperLine } from './paper.js';
-import { plainWords, withPlainQuotes } from './words.js';
+import { besideTimes } from './title-times.js';
+import { plainWords, together, withPlainQuotes } from './words.js';
 
 /*
  * What kind of paper it is. Its title says so, and a title is a short line of its own at the top:
@@ -84,7 +86,7 @@ function titleIn(line: PaperLine, at: number, next: PaperLine | undefined): Titl
   if (only === undefined || under === undefined || next?.page !== line.page) return null;
   if (line.cells.length + next.cells.length > 2) return null;
   if (![only, under].every((cell) => isTitle(cell.text) && isShort(cell.text))) return null;
-  const text = `${only.text} ${under.text}`;
+  const text = together([only.text, under.text]);
   const read = phraseIn(text);
   const breaks =
     read !== null && read.phrase.from < only.text.length && read.phrase.end > only.text.length;
@@ -98,7 +100,13 @@ function isTitle(text: string): boolean {
   if (SUBJECT.test(text)) return true;
   if (!/^["\u201c(]?[\p{Lu}\d]/u.test(text) || /[.;,:!?]$/.test(text.replace(/\bL\.P\.$/, '')))
     return false;
-  return joined(text).split(' ').length <= TITLE_WORDS;
+  const count = (words: string): number =>
+    words.split(' ').filter((word) => /[\p{L}\d]/u.test(word)).length;
+  const whole = joined(text);
+  if (count(whole) <= TITLE_WORDS) return true;
+  // The time it is of makes no sentence of a title: "... for the quarter ended September 30, 2026".
+  const isSentence = SENTENCE.test(text) || runsOn(text, '');
+  return !isSentence && count(besideTimes(whole, null).join(' ')) <= TITLE_WORDS;
 }
 
 /** "C A P I T A L  C A L L" set letter by letter, as the words it is. */

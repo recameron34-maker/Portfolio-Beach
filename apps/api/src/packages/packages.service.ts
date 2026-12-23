@@ -181,7 +181,7 @@ const storedOverrideEntry = z.object({
   elementId: z.string(),
   value: z.string(),
 });
-const storedChangeLog = z.array(z.union([storedRun, storedOverrideEntry]));
+export const storedChangeLog = z.array(z.union([storedRun, storedOverrideEntry]));
 
 /**
  * The company of each position of a package's latest content, by position number, as the
@@ -827,7 +827,12 @@ export class PackagesService {
     const started = performance.now();
     const rendered = this.writableFiles(
       content,
-      fileLockOf({ version: locked.version, contentHash, approvedAt: approvedAt.toISOString() }),
+      fileLockOf({
+        version: locked.version,
+        contentHash,
+        approvedAt: approvedAt.toISOString(),
+        zone: this.adapters.clock.zone,
+      }),
     );
     // The time of the one render step that made every file of the approval.
     const renderMs = Math.round(performance.now() - started);
@@ -991,6 +996,7 @@ export class PackagesService {
           version: record.version,
           contentHash: record.contentHash,
           approvedAt: record.approvedAt.toISOString(),
+          zone: this.adapters.clock.zone,
         }),
       );
       return 'refused' in again ? again.refused : null;
@@ -1002,12 +1008,13 @@ export class PackagesService {
 
   /**
    * The book of a generation as the preparer reads it: the client's share of each vehicle it is
-   * committed to and the positions of those vehicles, each with its realization outlook on
-   * record (decision 0031, S24), under the preparer's row-level security,
-   * so a position behind a wall the preparer is not on is not read. Beside it, in the same
-   * transaction, the count of this read by the snapshot's rule (packagePositionCount) and whether
-   * it is the count on record: pb.client_position_counts counts every position by the same rule,
-   * walled ones too, and answers yes or no, never the number (migration 0044). Only a yes says
+   * committed to and the positions of those vehicles, each with its payments, the totals others
+   * state of it and its realization outlook on record (decision 0031, S24), under the preparer's
+   * row-level security, so a position behind a wall the preparer is not on is not read. Beside it,
+   * in the same transaction, the count of this read by the snapshot's rule (packagePositionCount:
+   * every position entered by the quarter end, sold since or not) and whether it is the count on
+   * record: pb.client_position_counts counts every position by the same rule, walled ones too, and
+   * answers yes or no, never the number (migrations 0044 and 0056). Only a yes says
    * what the count on record is, namely the count of the read; a no, or no answer, leaves it
    * unknown, and the machine refuses the generation: every position or no package (decision
    * 0031 S11).
@@ -1069,9 +1076,11 @@ export class PackagesService {
         vehicleName: p.row.vehicleName,
         sponsorName: p.row.sponsorName,
         entryDate: p.row.entryDate,
+        entryDateKnown: p.summary.entryDateKnown,
         exitDate: p.row.exitDate,
         valuations: p.valuations,
         flows: p.flows.map((f) => ({ date: f.flowDate, flowType: f.flowType, amount: f.amount })),
+        statements: p.statements,
         outlook: outlooks.get(p.row.id) ?? null,
       })),
     };
@@ -1416,6 +1425,7 @@ export class PackagesService {
       correctionReason: record.correctionReason,
       contentHash: record.contentHash,
       releasedBy,
+      releasedOn: record.releasedAt === null ? null : this.adapters.clock.dayOf(record.releasedAt),
       content,
       findings,
       tieOutExplanations: record.tieOutExplanations as Record<string, string>,

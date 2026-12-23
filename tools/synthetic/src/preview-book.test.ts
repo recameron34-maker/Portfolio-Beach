@@ -6,7 +6,6 @@ import { generateDataset } from './generate.js';
 import { investedCost, lookthroughExtract } from './lookthrough-extract.js';
 import { opsDropWorkbooks } from './ops-drop.js';
 import {
-  QUARTERLY_REPORTING_DEAL_TYPES,
   previewBook,
   previewDocumentPath,
   previewLookthroughExtracts,
@@ -28,6 +27,7 @@ describe('the preview book: the system actor view of a generated dataset', () =>
       expect(inv.sponsorFundId).toBe(source?.sponsorFundId);
       expect(inv.vehicleId).toBe(source?.vehicleId);
       expect(inv.vehicleName).toBe(dataset.vehicles.find((v) => v.id === inv.vehicleId)?.name);
+      expect(inv.sponsorName).toBe(dataset.sponsors.find((s) => s.id === inv.sponsorId)?.name);
       // Every seeded position is held in US dollars (the column's default, which the seed keeps).
       expect(inv.currency).toBe('USD');
     }
@@ -42,24 +42,6 @@ describe('the preview book: the system actor view of a generated dataset', () =>
       dataset.sponsorFunds.map((f) => f.strategy ?? null),
     );
     expect(book.sponsorFunds.some((f) => f.strategy !== null)).toBe(true);
-    expect(book.expectedDocumentDefaults.reportingDealTypes).toEqual([
-      ...QUARTERLY_REPORTING_DEAL_TYPES,
-    ]);
-    // One entry per committed fund with its earliest commitment date, in id order.
-    const funds = book.expectedDocumentDefaults.fundCommitments;
-    expect(new Set(funds.map((f) => f.sponsorFundId))).toEqual(
-      new Set(dataset.commitments.map((c) => c.sponsorFundId)),
-    );
-    for (const { sponsorFundId, commitmentDate } of funds) {
-      const dates = dataset.commitments
-        .filter((c) => c.sponsorFundId === sponsorFundId)
-        .map((c) => c.commitmentDate)
-        .sort();
-      expect(commitmentDate).toBe(dates[0]);
-    }
-    expect(funds.map((f) => f.sponsorFundId)).toEqual(
-      [...funds.map((f) => f.sponsorFundId)].sort(),
-    );
   });
 
   it('carries the bundled document set with each truth sidecar, and takes a set already generated', () => {

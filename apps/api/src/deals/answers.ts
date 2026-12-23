@@ -98,9 +98,13 @@ export async function recordFollowUp(
   });
 }
 
-/** Every deal the caller may see, or those asked for, newest received first, with its answer. */
-export async function loadAnswers(tx: Tx, where?: SQL): Promise<AnsweredDeal[]> {
+/**
+ * Every deal the caller may see, or those asked for, newest received first, with its answer. The
+ * days are those of the portal's time zone.
+ */
+export async function loadAnswers(tx: Tx, zone: string, where?: SQL): Promise<AnsweredDeal[]> {
   const deals = await loadOpportunities(tx, {
+    zone,
     where,
     orderBy: [desc(schema.opportunity.receivedDate), desc(schema.opportunity.id)],
   });

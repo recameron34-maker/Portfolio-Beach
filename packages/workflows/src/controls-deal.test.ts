@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEAL_PASSED,
-  DEAL_TAKEN,
   answerOf,
   answeredStage,
   compareDue,
@@ -12,6 +10,7 @@ import {
   dealDue,
 } from './controls-deal.js';
 import type { DealDates } from './controls-deal.js';
+import { DEAL_PASSED, DEAL_TAKEN } from './controls-pipeline.js';
 import { attempt } from './machine.js';
 import { conflictCheckMachine, dealAnswerMachine } from './machines-deal.js';
 

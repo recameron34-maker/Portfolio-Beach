@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import { CalcError, UTC } from '@pb/calc';
 import { readLayout, readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
@@ -338,16 +339,17 @@ describe('the file of a package', () => {
     }
   });
 
-  it('fileLockOf makes the lock of an approval: its day is the UTC date of the approval time', () => {
+  it('fileLockOf makes the lock of an approval: its day is the day it was in the zone', () => {
     const approval = { version: 3, contentHash: FIXED_LOCK.contentHash };
-    expect(fileLockOf({ ...approval, approvedAt: '2025-08-14T23:59:59.999Z' })).toEqual({
-      ...approval,
-      approvedOn: '2025-08-14',
-    });
-    expect(fileLockOf({ ...approval, approvedAt: '2025-08-14T22:30:00-05:00' }).approvedOn).toBe(
-      '2025-08-15',
-    );
-    expect(() => fileLockOf({ ...approval, approvedAt: 'soon' })).toThrow(RangeError);
+    const late = { ...approval, approvedAt: '2025-08-14T23:59:59.999Z' };
+    expect(fileLockOf({ ...late, zone: UTC })).toEqual({ ...approval, approvedOn: '2025-08-14' });
+    expect(fileLockOf({ ...late, zone: 'Asia/Tokyo' }).approvedOn).toBe('2025-08-15');
+    const evening = { ...approval, approvedAt: '2025-08-14T22:30:00-05:00' };
+    expect(fileLockOf({ ...evening, zone: UTC }).approvedOn).toBe('2025-08-15');
+    expect(fileLockOf({ ...evening, zone: 'America/Chicago' }).approvedOn).toBe('2025-08-14');
+    // A file prints a day somebody approved it on, or it is not made.
+    expect(() => fileLockOf({ ...approval, approvedAt: 'soon', zone: UTC })).toThrow(CalcError);
+    expect(() => fileLockOf({ ...evening, zone: 'Nowhere/At_All' })).toThrow(CalcError);
   });
 
   it('fileRefusalOf says before any render why a content can have no file, as the renderer would', () => {

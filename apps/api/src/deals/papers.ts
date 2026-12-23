@@ -62,6 +62,8 @@ export interface PaperRules {
 /** The deal as its page has read it: what every paper about it starts from. */
 export interface DealOnRecord {
   asOf: string;
+  /** The time zone the days of the portal are counted in. */
+  zone: string;
   deal: LoadedOpportunity;
   offer: DealOffer;
   memory: DealMemory;
@@ -154,7 +156,7 @@ export async function loadConditions(
 
 /** What the record says of a deal, as far as everybody who can open it may read. */
 async function loadFacts(tx: Tx, record: DealOnRecord, rules: PaperRules): Promise<PaperFacts> {
-  const { asOf, offer, split, conflict: said } = record;
+  const { asOf, zone, offer, split, conflict: said } = record;
   const isShared = await loadSharedWithReaders(tx, record.deal.id);
   const isSponsorShown = isShared('sponsor', record.deal.sponsorId);
   const deal = isSponsorShown ? record.deal : { ...record.deal, sponsorName: null };
@@ -175,6 +177,7 @@ async function loadFacts(tx: Tx, record: DealOnRecord, rules: PaperRules): Promi
   const last = (await loadIcDecisions(tx, deal.id))[0];
   return {
     asOf,
+    zone,
     deal,
     isSponsorShown,
     offer,

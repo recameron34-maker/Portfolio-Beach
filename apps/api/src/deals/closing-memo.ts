@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm';
-import type { Principal } from '@pb/adapters';
+import type { Clock, Principal } from '@pb/adapters';
 import type { ClosingChecklist, ClosingItem, LegalTerm } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -38,10 +38,17 @@ interface ClosedDeal {
 }
 
 /** What closed: the deal, or the position of a closing that has no deal. */
-async function closedDealOf(tx: Tx, { closing }: ClosingView): Promise<ClosedDeal | null> {
+async function closedDealOf(
+  tx: Tx,
+  { closing }: ClosingView,
+  zone: string,
+): Promise<ClosedDeal | null> {
   if (closing.opportunityId !== null) {
     const deal = (
-      await loadOpportunities(tx, { where: eq(schema.opportunity.id, closing.opportunityId) })
+      await loadOpportunities(tx, {
+        zone,
+        where: eq(schema.opportunity.id, closing.opportunityId),
+      })
     )[0];
     if (deal !== undefined)
       return {
@@ -100,11 +107,11 @@ export async function closingMemo(
   closingId: string,
   checklist: ClosingChecklist,
   look: PaperLook,
-  today: string,
+  clock: Clock,
 ): Promise<KeptFile> {
   requireUuid(closingId, CLOSING_NOT_FOUND);
   const view = await loadClosingView(tx, eq(schema.closing.id, closingId), checklist);
-  const deal = view === null ? null : await closedDealOf(tx, view);
+  const deal = view === null ? null : await closedDealOf(tx, view, clock.zone);
   if (view === null || deal === null) throw new ProblemError(404, 'not-found', CLOSING_NOT_FOUND);
   const { closing, items, legalTerms, summary } = view;
   const labels = await loadLabels(tx);
@@ -138,7 +145,7 @@ export async function closingMemo(
   const papers =
     closing.opportunityId === null ? [] : await loadSentPapers(tx, closing.opportunityId);
 
-  const dayOfInstant = (at: Date): string => fmtDate(at.toISOString().slice(0, 10));
+  const dayOfInstant = (at: Date): string => fmtDate(clock.dayOf(at));
   const shareBlocks: PaperBlock[] =
     shares.length === 0
       ? [quiet('No vehicle has a received amount on record.')]
@@ -157,7 +164,7 @@ export async function closingMemo(
         ];
   const memo: DealPaper = {
     title: `Closing memo: ${deal.name}`,
-    lead: [`Made from the record by ${principal.displayName} on ${fmtDate(today)}.`],
+    lead: [`Made from the record by ${principal.displayName} on ${fmtDate(clock.today())}.`],
     sections: [
       {
         heading: 'The closing',

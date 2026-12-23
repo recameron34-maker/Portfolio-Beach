@@ -22,6 +22,7 @@ import type {
   TeamList,
 } from '@pb/contracts';
 import {
+  DEAL_TAKEN,
   closingsOfMonth,
   confirmationStands,
   daysToAnswer,
@@ -32,6 +33,7 @@ import {
   quorumAbove,
   raiseWhen,
 } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import { jsonResponse, problem } from '../problems.js';
 import { ensureClosings, ensureOpportunities, readFullest } from '../state.js';
 import type { SimActor, SimOpportunity } from '../state.js';
@@ -60,7 +62,7 @@ import type { SimAnswer } from './deal-record.js';
  */
 
 const { pipeline } = definitions;
-const today = (ctx: SimContext): string => ctx.env.now().slice(0, 10);
+const today = (ctx: SimContext): string => dayOf(ctx.env.now());
 
 /* ---- What each sponsor offered ---- */
 
@@ -176,6 +178,7 @@ function decisionsOf({ sim }: SimAnswer): DecisionRow[] {
       id: d.id,
       decision: d.decision,
       decidedOn: d.decisionDate,
+      recordedOn: null,
       by: d.recordedBy,
       amount: d.amount,
       conditions: d.conditions,
@@ -190,7 +193,8 @@ function decisionsOf({ sim }: SimAnswer): DecisionRow[] {
         ...deal,
         id: passId(row.id, pass.at),
         decision: 'passed' as const,
-        decidedOn: pass.move.changedAt.slice(0, 10),
+        decidedOn: dayOf(pass.move.changedAt),
+        recordedOn: null,
         by: pass.move.changedBy,
         amount: null,
         conditions: [],
@@ -199,6 +203,24 @@ function decisionsOf({ sim }: SimAnswer): DecisionRow[] {
         votes: null,
       };
     }),
+    // A deal brought in finished has its answer from the time before: nobody here gave it.
+    ...(row.outcome === null
+      ? []
+      : [
+          {
+            ...deal,
+            id: row.id,
+            decision: row.outcome === DEAL_TAKEN ? ('taken' as const) : ('passed' as const),
+            decidedOn: row.decidedOn,
+            recordedOn: row.decidedOn === null ? row.stageEnteredOn : null,
+            by: null,
+            amount: null,
+            conditions: [],
+            passReasonCode: row.passReasonCode,
+            note: sim.passNote,
+            votes: null,
+          },
+        ]),
   ];
 }
 

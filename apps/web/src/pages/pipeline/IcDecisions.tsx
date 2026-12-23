@@ -19,6 +19,8 @@ import { humanizeState } from '../../lib/states.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { DownloadButton } from '../book/DownloadButton.js';
+import { DocumentField } from '../documents/DocumentField.js';
+import type { ChosenDocument } from '../documents/DocumentField.js';
 import { useRecordIcDecision } from './api.js';
 import { saveMinute, teamQuery } from './deal-api.js';
 import {
@@ -103,6 +105,9 @@ const conditionInput = (text: string, { ownerId, dueDate }: Charge = NOBODY): Ic
         ...(isIsoDate(dueDate) ? { dueDate } : {}),
       };
 
+/** What the paper a committee decides on is filed as, when it is added here. */
+const COMMITTEE_PAPER = 'doc_type.investment_memo';
+
 function DecisionForm({
   opportunityId,
   stage,
@@ -123,6 +128,8 @@ function DecisionForm({
   const [amount, setAmount] = useState('');
   const [conditions, setConditions] = useState('');
   const [charges, setCharges] = useState<readonly Charge[]>([]);
+  const [memo, setMemo] = useState<ChosenDocument | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const [touched, setTouched] = useState(false);
   const reasonId = useId();
   const amountText = amount.trim();
@@ -150,6 +157,7 @@ function DecisionForm({
           decision,
           ...(amountText === '' ? {} : { amount: amountText }),
           conditions: typed.map((text, i) => conditionInput(text, charges[i])),
+          ...(memo === null ? {} : { memoDocumentId: memo.id }),
         },
       },
       {
@@ -160,6 +168,7 @@ function DecisionForm({
           );
           setConditions('');
           setCharges([]);
+          setMemo(null);
           setAmount('');
           setDecision('');
           setDecisionDate('');
@@ -173,7 +182,7 @@ function DecisionForm({
     <Button
       appearance="secondary"
       type="submit"
-      disabled={blocked !== null || record.isPending}
+      disabled={blocked !== null || isAdding || record.isPending}
       {...(blocked === null ? {} : { title: blocked, 'aria-describedby': reasonId })}
     >
       Record decision
@@ -283,6 +292,17 @@ function DecisionForm({
           }
         />
       )}
+      <div className="pb-pipe-span-2">
+        <DocumentField
+          label="Committee paper"
+          hint="Optional: the paper the committee decided on."
+          value={memo}
+          onChange={setMemo}
+          onAdding={setIsAdding}
+          opportunityId={opportunityId}
+          fileType={COMMITTEE_PAPER}
+        />
+      </div>
       <div className="pb-actions pb-pipe-form-end">
         {button}
         {reason}
@@ -347,6 +367,13 @@ export function IcDecisionsCard({
                   <td className="pb-nowrap">{formatDate(d.decisionDate)}</td>
                   <td>
                     <Badge tone={decisionTone(d.decision)}>{humanizeState(d.decision)}</Badge>
+                    {d.memoDocumentId === null ? null : (
+                      <span className="pb-cell-sub">
+                        <Link to="/documents/$id" params={{ id: d.memoDocumentId }}>
+                          Committee paper
+                        </Link>
+                      </span>
+                    )}
                   </td>
                   <NumCell>{formatMoneyM(d.amount)}</NumCell>
                   <td>

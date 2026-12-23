@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Field as FluentField } from '@fluentui/react-components';
 import type { BookKind, BookParty, BookRecord } from '@pb/contracts';
-import { normalizeName } from '@pb/validation';
+import { BOOK_KIND_SPECS, normalizeName } from '@pb/validation';
 import type { BookField } from '@pb/validation';
-import { useNarrowScreen } from '../../lib/media.js';
+import { taxonomyQuery } from '../../app/queries.js';
+import { termsOf } from '../pipeline/pipeline.js';
 import { AnswerButtons } from './AnswerButtons.js';
 import { partyWord, valueText } from './book.js';
 import { FieldInput } from './FieldInput.js';
+import { useFormStart } from './form-start.js';
 import { LONG_TEXTS, readTyped } from './form-values.js';
 import { isOwnName, nameOf, useKnownRecords, useNamesOffered } from './names.js';
 import {
@@ -17,7 +20,7 @@ import {
   groupsAsked,
   isDateOfFigures,
 } from './record-entry.js';
-import type { Facts, Typed } from './record-entry.js';
+import type { Asks, Facts, Typed } from './record-entry.js';
 import './book.css';
 
 /** What a record is told apart by when two of them go by one name: a fund by its sponsor. */
@@ -27,18 +30,18 @@ const inFull = (party: BookParty, record: BookRecord): string => {
 };
 
 /** What a field holds, where the list of fields says it for another kind or for a file. */
-const helpOf = (kind: BookKind, field: BookField): string | undefined => {
+const helpOf = (kind: BookKind, field: BookField): string | undefined =>
   // Only a holding gives an investment its number: elsewhere it names one.
-  if (field.key === 'investmentNumber' && kind !== 'holding')
-    return 'The number of an investment that is on record.';
-  // It says when a file's columns need a type; beside one amount, the amount says it.
-  return field.key === 'flowType' ? undefined : field.help;
-};
+  field.key === 'investmentNumber' && kind !== 'holding'
+    ? 'The number of an investment that is on record.'
+    : field.help;
 
 interface RecordFieldProps {
   kind: BookKind;
   field: BookField;
   needed: boolean;
+  /** What the page it opens from says of it, in the place of what the kind says. */
+  says: string | undefined;
   /** The record the form changes, as it stands for the date typed; null for a new one. */
   record: BookRecord | null;
   typed: string;
@@ -59,6 +62,7 @@ function RecordField({
   kind,
   field,
   needed,
+  says,
   record,
   typed,
   start,
@@ -87,6 +91,11 @@ function RecordField({
   const unread = isLeft && typed !== start && 'problem' in read ? read.problem : undefined;
   const message = refusal ?? problem ?? unread;
 
+  const isListed = field.type === 'term';
+  const lists = useQuery({ ...taxonomyQuery, enabled: isListed });
+  const means = isListed
+    ? termsOf(lists.data, field.domain ?? '').find(({ code }) => code === typed)?.plainWords
+    : undefined;
   const hint = ((): string | undefined => {
     if (record !== null && typed !== start) {
       if (start === '') return 'Nothing was on record.';
@@ -100,7 +109,7 @@ function RecordField({
       if (!own && same === undefined)
         return `Not on record yet: a new ${partyWord(party)} is opened.`;
     }
-    return helpOf(kind, field);
+    return means ?? says ?? helpOf(kind, field);
   })();
 
   const candidates =
@@ -153,52 +162,65 @@ function RecordField({
   );
 }
 
-/** The fields of a long record that belong to a part of it, by part, in the order they are listed. */
-function partsOf(fields: readonly BookField[]): [string, BookField[]][] {
-  const parts = new Map<string, BookField[]>();
-  for (const field of fields)
-    if (field.part !== undefined) parts.set(field.part, [...(parts.get(field.part) ?? []), field]);
-  return [...parts];
-}
-
-/**
- * A part of a long record. It is folded while it holds nothing, so a form is no longer than what
- * it is about; it opens where something stands in it, where the form is to begin, and always when
- * something in it needs another look.
- */
-function FormPart({
-  title,
-  isWanted,
-  isWrong,
-  children,
-}: {
-  title: string;
-  isWanted: boolean;
-  isWrong: boolean;
-  children: ReactNode;
-}): ReactNode {
-  /** As the person left it, once they opened or folded it. */
-  const [left, setLeft] = useState<boolean | null>(null);
-  // A part that was opened to type in is not folded by what is typed in it.
-  const [began] = useState(isWanted);
+/** What each field is, with an example, folded away: the words of the entry workbook's field guide. */
+function FieldMeanings({ fields }: { fields: readonly BookField[] }): ReactNode {
   return (
-    <details
-      className="pb-details pb-book-form-part"
-      open={isWrong || (left ?? began)}
-      onToggle={(event) => setLeft(event.currentTarget.open)}
-    >
-      <summary>{title}</summary>
-      <div className="pb-form-grid pb-book-form">{children}</div>
+    <details className="pb-details pb-book-means">
+      <summary>What each field means</summary>
+      <dl>
+        {fields.map(({ key, label, means, example }) =>
+          means === undefined ? null : (
+            <div key={key}>
+              <dt>{label}</dt>
+              <dd>
+                {means}
+                {example === undefined ? null : (
+                  <span className="pb-meta"> For example: {example}</span>
+                )}
+              </dd>
+            </div>
+          ),
+        )}
+      </dl>
     </details>
   );
 }
 
-/** Moves only what the panel shows of itself: the panel is still sliding in while the form begins. */
-function bringIntoView(field: HTMLElement): void {
-  const body = field.closest('.pb-book-panel-body');
-  if (body === null) return;
-  const [frame, at] = [body.getBoundingClientRect(), field.getBoundingClientRect()];
-  if (at.bottom > frame.bottom) body.scrollTop += at.bottom - frame.top - frame.height / 2;
+/**
+ * Fields under one heading, folded away while the form asks for none of them. It stays as the
+ * person leaves it, except that it cannot be folded over a field that needs another look.
+ */
+function FormPart({
+  label,
+  asked,
+  marked,
+  children,
+}: {
+  label: string;
+  asked: boolean;
+  marked: boolean;
+  children: ReactNode;
+}): ReactNode {
+  const [left, setLeft] = useState<boolean | null>(null);
+  const open = marked || (left ?? asked);
+  const fold = useRef<HTMLDetailsElement>(null);
+  // On every drawing: the browser folds it by itself, and React would not see that it did.
+  useLayoutEffect(() => {
+    if (fold.current !== null && fold.current.open !== open) fold.current.open = open;
+  });
+  return (
+    <details
+      ref={fold}
+      className="pb-details pb-book-part"
+      onToggle={(event) => {
+        const now = event.currentTarget.open;
+        if (now !== open) setLeft(now);
+      }}
+    >
+      <summary>{label}</summary>
+      <div className="pb-form-grid pb-book-form">{children}</div>
+    </details>
+  );
 }
 
 /**
@@ -211,6 +233,7 @@ export function RecordForm({
   kind,
   record,
   fixed,
+  asks,
   typed,
   start,
   problems,
@@ -226,6 +249,7 @@ export function RecordForm({
   kind: BookKind;
   record: BookRecord | null;
   fixed: Facts;
+  asks?: Asks | undefined;
   /** Only the fields that somebody typed in; the others hold what they start with. */
   typed: Typed;
   start: Typed;
@@ -241,35 +265,30 @@ export function RecordForm({
   onSubmit: () => void;
 }): ReactNode {
   const asked = record === null ? groupsAsked(kind, fixed) : [];
-  const needed = fieldsNeeded(kind, fixed, record);
+  const needed = fieldsNeeded(kind, fixed, record, typed, asks);
   const form = useRef<HTMLFormElement>(null);
-  // As it was when the form opened: a phone that is turned moves nobody out of the field they are in.
-  const [onPhone] = useState(useNarrowScreen());
-  // The panel gives the focus to its first button as it opens; a form begins at its first field, or
-  // at the one it was opened for. On a phone that would bring the keyboard up over the form before
-  // it is read.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const asked =
-        beginAt === undefined ? null : form.current?.querySelector(`[data-field="${beginAt}"]`);
-      const first = (asked ?? form.current)?.querySelector<HTMLElement>('input, button, textarea');
-      if (onPhone) form.current?.focus({ preventScroll: true });
-      else if (first) {
-        first.focus({ preventScroll: true });
-        bringIntoView(first);
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [onPhone, beginAt]);
+  useFormStart(form, beginAt);
+
+  const { parts, typeField } = BOOK_KIND_SPECS[kind];
   const shown = fieldsShown(kind, fixed, record);
-  const drawn = (field: BookField): ReactNode => (
+  const holds = (key: string): string => typed[key] ?? start[key] ?? '';
+  // A page that has settled the type does not ask for it: new terms of a class are of its own.
+  const type = typeField === undefined ? '' : (fixed[typeField] ?? holds(typeField));
+  /** Whether a field is one to fill in here: the type has it, something stands in it, or it was asked for. */
+  const isAsked = ({ key, forTypes }: BookField, isExtra: boolean): boolean =>
+    (!isExtra && (forTypes === undefined || forTypes.includes(type))) ||
+    holds(key) !== '' ||
+    key === beginAt ||
+    needed.has(key);
+  const asField = (field: BookField): ReactNode => (
     <RecordField
       key={field.key}
       kind={kind}
       field={field}
       needed={needed.has(field.key)}
+      says={asks?.[field.key]}
       record={record}
-      typed={typed[field.key] ?? start[field.key] ?? ''}
+      typed={holds(field.key)}
       start={start[field.key] ?? ''}
       problem={problems[field.key]}
       refusal={refusals[field.key]}
@@ -278,9 +297,6 @@ export function RecordForm({
       onOpen={onOpen}
     />
   );
-  const isWanted = ({ key }: BookField): boolean =>
-    key === beginAt || (typed[key] ?? start[key] ?? '') !== '';
-  const isWrong = ({ key }: BookField): boolean => key in problems || key in refusals;
   return (
     <form
       ref={form}
@@ -294,19 +310,24 @@ export function RecordForm({
       }}
     >
       {asked.length === 0 ? null : <p className="pb-meta pb-book-form-asks">{asked.join(' ')}</p>}
-      <div className="pb-form-grid pb-book-form">
-        {shown.filter((field) => field.part === undefined).map(drawn)}
-      </div>
-      {partsOf(shown).map(([part, fields]) => (
-        <FormPart
-          key={part}
-          title={part}
-          isWanted={fields.some(isWanted)}
-          isWrong={fields.some(isWrong)}
-        >
-          {fields.map(drawn)}
-        </FormPart>
-      ))}
+      {parts === undefined ? (
+        <div className="pb-form-grid pb-book-form">{shown.map(asField)}</div>
+      ) : (
+        parts.map((part) => {
+          const fields = shown.filter(({ key }) => part.fields.includes(key));
+          return fields.length === 0 ? null : (
+            <FormPart
+              key={part.label}
+              label={part.label}
+              asked={fields.some((field) => isAsked(field, part.folded === true))}
+              marked={fields.some(({ key }) => key in problems || key in refusals)}
+            >
+              {fields.map(asField)}
+            </FormPart>
+          );
+        })
+      )}
+      <FieldMeanings fields={shown} />
     </form>
   );
 }

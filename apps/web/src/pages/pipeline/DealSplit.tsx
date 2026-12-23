@@ -21,6 +21,7 @@ import type { SplitProposal } from '@pb/workflows';
 import { vehiclesQuery } from '../../app/queries.js';
 import { ReasonDialog } from '../../components/WorkflowActions.js';
 import { Badge, Card, EmptyLine, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, groupThousands, MISSING } from '../../lib/format.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import type { ActionLog } from '../../lib/workflow.js';
@@ -398,14 +399,14 @@ function VersionTable({
 }
 
 function versionWords(v: SplitVersion): string {
-  const by = `Set by ${v.preparedBy.name} on ${formatDate(v.preparedAt.slice(0, 10))}`;
+  const by = `Set by ${v.preparedBy.name} on ${formatDate(dayOf(v.preparedAt))}`;
   const why = v.followsPolicy
     ? 'as the policy gives it'
     : `with the reason: ${v.reason ?? MISSING}`;
   const decided =
     v.decidedBy === null || v.state === 'Withdrawn'
       ? ''
-      : ` ${v.state === 'Approved' ? 'Approved' : 'Sent back'} by ${v.decidedBy.name} on ${formatDate((v.decidedAt ?? v.preparedAt).slice(0, 10))}${v.decisionNote === null ? '' : `: ${v.decisionNote.replace(/\.$/, '')}`}.`;
+      : ` ${v.state === 'Approved' ? 'Approved' : 'Sent back'} by ${v.decidedBy.name} on ${formatDate(dayOf(v.decidedAt ?? v.preparedAt))}${v.decisionNote === null ? '' : `: ${v.decisionNote.replace(/\.$/, '')}`}.`;
   return `${by}, ${why.replace(/\.$/, '')}.${decided}`;
 }
 

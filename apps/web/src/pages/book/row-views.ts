@@ -8,6 +8,7 @@ import {
   EFFECT_WORDS,
   isAskedAbove,
   isAskedBy,
+  isFromAnswer,
   isWordAsked,
   rowsText,
   STANDING_WORDS,
@@ -36,6 +37,15 @@ export const EFFECT_VIEWS: readonly RowView[] = [
   { key: 'unchanged', label: EFFECT_WORDS.unchanged, of: (row) => row.effect === 'unchanged' },
 ];
 
+/** The payments an answer made, which stand in no line of the file. */
+export const FROM_ANSWER = 'from-answer';
+
+/** The ways to look at a file that was read: by what adding a row would do, or what an answer made. */
+export const READING_VIEWS: readonly RowView[] = [
+  ...EFFECT_VIEWS,
+  { key: FROM_ANSWER, label: 'From your answer', of: isFromAnswer },
+];
+
 const STANDINGS: readonly Standing[] = [
   'waiting',
   'to_settle',
@@ -53,9 +63,14 @@ export const STANDING_VIEWS: readonly RowView[] = STANDINGS.map((standing) => ({
 
 /**
  * The ways to look at a file taken in: by what has become of each row and, whatever has, the rows
- * that change what was on record, which are the ones to look at before they are added.
+ * that change what was on record and the payments somebody's answer made, which are the ones to
+ * look at before they are added.
  */
-export const FILE_VIEWS: readonly RowView[] = [...STANDING_VIEWS, CHANGED];
+export const FILE_VIEWS: readonly RowView[] = [
+  ...STANDING_VIEWS,
+  CHANGED,
+  { key: FROM_ANSWER, label: 'From an answer', of: isFromAnswer },
+];
 
 /** What a row waits for that is asked once over the rows: "As of and Currency"; null when nothing is. */
 export function waitsFor(

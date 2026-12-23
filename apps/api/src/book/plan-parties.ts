@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
-import { normalizeName } from '@pb/validation';
+import { normalizeName, placeOf } from '@pb/validation';
+import { fmtDate } from '../common/dates.js';
 import { joinList } from '../common/format.js';
 import { factNow, finding, labelOf, mention } from './model.js';
 import type {
@@ -14,7 +16,8 @@ import type {
   PartyKind,
   RestrictedName,
 } from './model.js';
-import { DEAL_FACTS, answerOfDeal, leadOf, offerIsAShare } from './plan-deals.js';
+import { DEAL_FACTS, leadOf, offeredShares, standingOf } from './plan-deals.js';
+import { compareHeld } from './plan-held.js';
 import type { KindPlanner, Plan } from './plan.js';
 
 /*
@@ -22,9 +25,19 @@ import type { KindPlanner, Plan } from './plan.js';
  * client committed, what a fund holds, people and deals.
  */
 
+/** What a fund takes, and what its investors earn first: shares, each of the whole. */
+const CHARGES = ['managementFee', 'carriedInterest', 'preferredReturn'] as const;
+
 /** The facts of a party beyond its name, by the field that gives them. */
 const FACTS: Readonly<Record<PartyKind, readonly string[]>> = {
-  vehicle: ['vehicleType', 'vintage', 'currency', 'finalCloseDate'],
+  vehicle: [
+    'vehicleType',
+    'vintage',
+    'currency',
+    'finalCloseDate',
+    'investmentPeriodEnd',
+    'termEnd',
+  ],
   sponsor: ['tier', 'geography', 'description'],
   fund: [
     'vintage',
@@ -33,13 +46,16 @@ const FACTS: Readonly<Record<PartyKind, readonly string[]>> = {
     'sizeHardCap',
     'sizeFinal',
     'currency',
+    ...CHARGES,
+    'investmentPeriodEnd',
+    'termEnd',
     'nextRaise',
     'investedShare',
     'investedAsOf',
     'decidedBy',
     'wantedToSee',
   ],
-  company: ['sector', 'geography', 'description'],
+  company: ['sector', 'geography', 'description', 'headOfficeCity', 'headOfficeCountry'],
   client: [],
 };
 /** A fact its table cannot leave empty: a form that empties it is told so. */
@@ -98,7 +114,7 @@ export const PARTY_PLANNERS = {
   company: itself('company'),
   client: itself('client'),
   client_commitment: { link: linkClientCommitment },
-  fund_holding: { link: linkFundHolding },
+  fund_holding: { link: linkFundHolding, compare: compareHeld },
   contact: { link: linkContact },
   deal: { link: linkDeal },
   restricted_name: { link: linkRestrictedName },
@@ -112,9 +128,103 @@ function linkParty(plan: Plan, row: DraftRow, kind: PartyKind): void {
   const sponsor = kind === 'fund' ? plan.party(row, 'sponsor') : null;
   if (party === null) return;
   facts(plan, row, party, FACTS[kind]);
-  if (kind === 'fund') investedOnADay(plan, row, party);
+  if (kind === 'fund') {
+    charges(plan, row);
+    investedOnADay(plan, row, party);
+  }
+  endsInOrder(plan, row, party);
   if (sponsor !== null) fundSponsor(plan, row, party, sponsor, row.recordId !== null);
-  if (kind === 'company') otherNames(plan, row, party);
+  if (kind === 'company') {
+    otherNames(plan, row, party);
+    onTheMap(row, party);
+  }
+}
+
+/** How many cities of one name are written out. */
+const MOST_NAMED = 6;
+
+/** Says of a head office the row gives why the map cannot show it, and what would put it there. */
+function onTheMap(row: DraftRow, company: Party): void {
+  const given = ['headOfficeCity', 'headOfficeCountry'].some(
+    (f) => (row.values[f] ?? null) !== null,
+  );
+  const city = factNow(company, 'headOfficeCity');
+  const country = factNow(company, 'headOfficeCountry');
+  if (!given || city === null) return;
+  const say = (message: string): void => {
+    finding(row, 'note', 'not_on_the_map', message, 'headOfficeCity');
+  };
+  if (country === null) {
+    say('A city stands on the map only with its country. Give the country of the head office too.');
+    return;
+  }
+  const place = placeOf(city, country);
+  if (place.is === 'unknown')
+    say(
+      `"${city}" is not on the list of cities the map is drawn from, so the company stands under "Not on the map". Check how it is spelled.`,
+    );
+  if (place.is !== 'several') return;
+  const named = place.names.slice(0, MOST_NAMED);
+  const which =
+    named.length < place.names.length || named.length === 1
+      ? `with its region, such as ${named[0] ?? ''}`
+      : `which one: ${named.slice(0, -1).join('; ')} or ${named.at(-1) ?? ''}`;
+  say(
+    `More than one city of the country is called "${city}", so the company stands under "Not on the map". Write ${which}.`,
+  );
+}
+
+/** What a fund takes is a share, held against what funds usually take. */
+function charges(plan: Plan, row: DraftRow): void {
+  for (const field of CHARGES)
+    plan.charge(row, field, plan.input.unusualTerms[field], "the fund's documents");
+}
+
+/** What ends, by the field that says when. */
+const ENDS = { investmentPeriodEnd: 'investment period', termEnd: 'term' } as const;
+
+/**
+ * The day a vehicle or a fund stops investing and the day it ends, held against each other and
+ * against its beginning. Each may be in this row, in another row of the file or on record.
+ */
+function endsInOrder(plan: Plan, row: DraftRow, party: Party): void {
+  const given = (['investmentPeriodEnd', 'termEnd'] as const).filter(
+    (field) => (row.values[field] ?? null) !== null,
+  );
+  const investing = factNow(party, 'investmentPeriodEnd');
+  const term = factNow(party, 'termEnd');
+  if (given.length > 0 && investing !== null && term !== null && term < investing) {
+    finding(
+      row,
+      'error',
+      'ends_out_of_order',
+      `The term ends ${fmtDate(term)}, before the investment period does (${fmtDate(investing)}). Correct one of the two.`,
+      given.at(-1),
+    );
+    return;
+  }
+  const close = factNow(party, 'finalCloseDate');
+  const vintage = factNow(party, 'vintage');
+  for (const field of given) {
+    const end = row.values[field] ?? '';
+    const says = `The ${ENDS[field]} ends ${fmtDate(end)}, before`;
+    if (close !== null && end < close)
+      finding(
+        row,
+        'warning',
+        'ends_before_start',
+        `${says} the final close (${fmtDate(close)}). Check the two dates.`,
+        field,
+      );
+    else if (vintage !== null && end.slice(0, 4) < vintage)
+      finding(
+        row,
+        'warning',
+        'ends_before_start',
+        `${says} the vintage year ${vintage}. Check the two.`,
+        field,
+      );
+  }
 }
 
 /** How much of a fund is invested is true of a day: without one nobody can tell how old it is. */
@@ -153,7 +263,10 @@ function renamed(plan: Plan, row: DraftRow, kind: PartyKind): Party | null {
   return party;
 }
 
-/** The names a company form lists beside its own: each one not kept yet is kept. None is taken away. */
+/**
+ * The names a company goes by beside its own, on its form or in a row of a file: each one not kept
+ * yet is kept, and is that company's in the rest of the file. None is taken away.
+ */
 function otherNames(plan: Plan, row: DraftRow, company: Party): void {
   const listed = (row.values.alsoKnownAs ?? '').split(';').map((part) => part.trim());
   if (row.recordId !== null && row.given.has('alsoKnownAs')) {
@@ -190,6 +303,7 @@ function otherNames(plan: Plan, row: DraftRow, company: Party): void {
       continue;
     }
     row.writes.push({ what: 'alias', party: company, name });
+    plan.parties.alsoCalled(row, company, name);
     if (company.onRecord)
       row.changes.push({ label: 'Also known as', field: 'alsoKnownAs', before: null, after: name });
   }
@@ -296,22 +410,36 @@ function made(plan: Plan, row: DraftRow, client: Party, vehicle: Party): ClientC
 }
 
 function linkFundHolding(plan: Plan, row: DraftRow): void {
+  plan.notYet(row, 'asOf');
+  plan.share(row, 'ownership');
+  // A list of names is in no currency, and neither is a share.
+  if (['cost', 'value'].some((field) => (row.values[field] ?? null) !== null)) plan.currency(row);
   const fund = plan.party(row, 'fund');
   const company = plan.party(row, 'company');
   const sponsor = plan.party(row, 'sponsor');
   if (company !== null) facts(plan, row, company, ['sector', 'geography']);
   if (fund !== null && sponsor !== null) fundSponsor(plan, row, fund, sponsor, false);
   if (fund === null || company === null) return;
+  const all = plan.input.record.fundHoldings;
+  const own = row.recordId === null ? undefined : all.find((h) => h.id === row.recordId);
+  if (own !== undefined && (own.fund !== fund || own.company !== company)) {
+    finding(
+      row,
+      'error',
+      'other_record',
+      `This is what ${own.fund.name} holds of ${own.company.name}. Add another company or another fund as a new one.`,
+      own.company === company ? 'fund' : 'company',
+    );
+    return;
+  }
   const key = `${fund.id}|${company.id}`;
-  const found =
-    plan.input.record.fundHoldings.find((h) => h.fund === fund && h.company === company) ??
-    plan.newPairs.get(key);
+  const found = all.find((h) => h.fund === fund && h.company === company) ?? plan.newPairs.get(key);
   if (found?.kind === 'fund_holding') {
     if (!found.onRecord) row.opens.add(found);
     row.subject = found;
     return;
   }
-  const holding = opened<FundHolding>(row, { kind: 'fund_holding', fund, company });
+  const holding = opened<FundHolding>(row, { kind: 'fund_holding', fund, company, dated: [] });
   plan.newPairs.set(key, holding);
   row.subject = holding;
 }
@@ -406,7 +534,7 @@ function linkRestrictedName(plan: Plan, row: DraftRow): void {
     );
 }
 
-/** A deal is known by its name and its sponsor. A file adds what it knows of one; its stage is moved in the pipeline. */
+/** A deal is known by its name and its sponsor. A file adds what it knows of one, and never moves it. */
 function linkDeal(plan: Plan, row: DraftRow): void {
   plan.currency(row);
   plan.notYet(row, 'receivedDate');
@@ -453,7 +581,6 @@ function linkDeal(plan: Plan, row: DraftRow): void {
           sponsor,
           fund,
           previousFund: null,
-          stage: null,
           ended: null,
         }));
   if (!deal.onRecord) {
@@ -474,10 +601,10 @@ function linkDeal(plan: Plan, row: DraftRow): void {
   ]);
   if (fund !== null || (deal.onRecord && plan.speaks(row, 'fund')))
     plan.fact(row, deal, 'fund', { after: fund?.name ?? null, points: fund });
-  offerIsAShare(plan, row);
+  offeredShares(plan, row);
   leadOf(plan, row, deal);
   fundBefore(plan, row, deal, sponsor, fund);
-  answerOfDeal(plan, row, deal);
+  standingOf(plan, row, deal);
   if (!deal.onRecord) {
     if ((row.values.receivedDate ?? null) === null)
       finding(

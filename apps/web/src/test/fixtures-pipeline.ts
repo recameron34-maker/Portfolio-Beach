@@ -102,6 +102,7 @@ export function opportunityRowFixture(overrides: Partial<OpportunityRow> = {}): 
     targetCommitment: '15000000.00',
     currency: 'USD',
     stageEnteredOn: '2025-05-06',
+    broughtIn: false,
     daysInStage: 40,
     passReasonCode: null,
     investmentId: null,
@@ -236,6 +237,7 @@ export function diligenceTaskFixture(overrides: Partial<DiligenceTask> = {}): Di
     evidenceDocumentId: PIPE_ID.document,
     waivedReason: null,
     isBackgroundCheck: false,
+    comments: 0,
     ...overrides,
   };
 }
@@ -279,6 +281,7 @@ export function icDecisionFixture(overrides: Partial<IcDecision> = {}): IcDecisi
     decision: 'approved',
     amount: '20000000.00',
     conditions: ['Key person clause confirmed', 'Side letter MFN election'],
+    memoDocumentId: null,
     recordedBy: HEAD,
     ...overrides,
   };
@@ -726,9 +729,11 @@ export function opportunityFitFixture(
       commitment: 'fund',
       sector: 'sector.industrials',
       sectorShare: '0.2',
+      sectorUnplaced: '0',
       sponsorShare: '0.05',
       geography: 'geography.north_america',
       geographyShare: '0.35',
+      geographyUnplaced: '0',
       withoutValue: 0,
       targetCommitment: '15000000.00',
       currency: 'USD',

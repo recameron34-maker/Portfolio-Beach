@@ -12,6 +12,7 @@ import type {
 } from '@pb/contracts';
 import { isLiveStage } from '@pb/workflows';
 import { Badge, Card, EmptyLine, SectionHeader, Subhead, TableWrap } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, formatDateTime, joinList, lowerFirst, plural } from '../../lib/format.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { DownloadButton } from '../book/DownloadButton.js';
@@ -135,7 +136,7 @@ function PartRow({
         {isDone ? (
           <span className="pb-meta">
             {part.writtenBy?.name ?? 'Somebody'}
-            {part.writtenAt === null ? '' : `, ${formatDate(part.writtenAt.slice(0, 10))}`}
+            {part.writtenAt === null ? '' : `, ${formatDate(dayOf(part.writtenAt))}`}
           </span>
         ) : (
           <Badge tone="neutral">Not written yet</Badge>

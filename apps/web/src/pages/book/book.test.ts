@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BOOK_KINDS, ROUTES } from '@pb/contracts';
 import type { BookFinding, BookReading, BookRow, BookSheet } from '@pb/contracts';
-import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
+import { bookField } from '@pb/validation';
 import { MISSING } from '../../lib/format.js';
 import {
   addable,
@@ -10,6 +10,7 @@ import {
   askedBy,
   BOOK_ROLES,
   canUse,
+  mayEnterKind,
   cellOf,
   changesLocked,
   columnFindings,
@@ -26,7 +27,10 @@ import {
   notInBook,
   oneOfWords,
   openedByParty,
+  pageOfFigures,
+  placeOnPaper,
   readingSentence,
+  readyRows,
   rowsNamed,
   sentence,
   sheetFindings,
@@ -34,7 +38,8 @@ import {
   leftWords,
   takenWords,
   thingsToSettle,
-  toldBy,
+  TOLD_BY,
+  toldColumns,
   totalsApart,
   turnedDownBy,
   valueText,
@@ -128,6 +133,16 @@ describe('who may do what', () => {
     expect(canUse(['operations'], 'unlock')).toBe(false);
     expect(canUse(['viewer'], 'records')).toBe(false);
   });
+
+  it('offers the form of a base case to the deal team, and any other to whoever enters records', () => {
+    for (const kind of ['base_case', 'base_case_year'] as const) {
+      expect(mayEnterKind(['operations', 'deal_team'], kind)).toBe(true);
+      expect(mayEnterKind(['operations'], kind)).toBe(false);
+      expect(mayEnterKind(['approver'], kind)).toBe(false);
+    }
+    expect(mayEnterKind(['operations'], 'commitment_plan')).toBe(true);
+    expect(mayEnterKind(['auditor'], 'holding')).toBe(false);
+  });
 });
 
 describe('the sentence over a file', () => {
@@ -142,6 +157,28 @@ describe('the sentence over a file', () => {
         findings: [],
       }),
     ).toBe('Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle.');
+  });
+
+  it('counts the payments an answer made apart from the rows of the file', () => {
+    const made = row({
+      kind: 'cash_flow',
+      findings: [
+        { code: 'from_answer', severity: 'note', message: 'From it.', field: null, cell: null },
+      ],
+    });
+    const said = (rows: BookRow[]): string =>
+      readingSentence({
+        fileName: 'schedule.xlsx',
+        sheets: [sheet({ rowCount: 3 })],
+        rows,
+        counts: { new: rows.length, changed: 0, unchanged: 0, problem: 0 },
+        findings: [],
+      });
+    expect(said([row(), row(), row(), made])).toBe(
+      'Holdings schedule, 3 rows and 1 payment from an answer: 4 new.',
+    );
+    // A holding with a figure from an answer is a row of the file all the same.
+    expect(said([row({ findings: made.findings })])).toBe('Holdings schedule, 1 row: 1 new.');
   });
 
   it('says so when everything is on record already, and when nothing could be read', () => {
@@ -177,6 +214,11 @@ describe('the sentence over a file', () => {
       'Say what its rows are, and they are read.',
     );
     expect(readingSentence({ ...nothing('too_many_rows', many), sheets: unknown })).toBe(many);
+    // Rows that are read and are not for this reader are no fault of the file.
+    const kept = '1 row of this file is not shown to you. Someone who may see it reviews it.';
+    const walled = nothing('rows_not_shown', kept);
+    const note = walled.findings.map((finding) => ({ ...finding, severity: 'note' as const }));
+    expect(readingSentence({ ...walled, findings: note })).toBe(kept);
   });
 
   it('says what a PDF is as a document, and names its rows only where it has several', () => {
@@ -246,6 +288,9 @@ describe('the sentence over a file', () => {
     }
     expect(countOf('company', 2)).toBe('2 companies');
     expect(countOf('statement', 1)).toBe('1 capital account statement');
+    // The sheet is one plan, and each of its rows is a year of it.
+    expect(countOf('commitment_plan', 1)).toBe('1 planned year');
+    expect(countOf('commitment_plan', 12)).toBe('12 planned years');
   });
 
   it('never counts a zero', () => {
@@ -297,24 +342,18 @@ describe('values as a person reads them', () => {
     });
   });
 
-  it('tells a new row by the facts it gives, and leaves out what it does not', () => {
-    expect(toldBy(row()).map((fact) => `${fact.label} ${fact.text}`)).toEqual([
-      'As of Sep 30, 2026',
-      'Cost $12,500,000',
-      'Value $14,100,000.50',
-    ]);
+  it('gives a column to each fact a row is told by, where a row states it', () => {
+    const { values } = row();
+    const stated = toldColumns('holding', (key) => values[key] !== undefined);
+    expect(stated.map((field) => field.label)).toEqual(['As of', 'Cost', 'Value']);
   });
 
-  it('names a field of its own kind in every fact a row is told by', () => {
-    for (const kind of BOOK_KINDS) {
-      const values = Object.fromEntries(
-        BOOK_KIND_SPECS[kind].fields.map((field) => [field.key, 'x']),
-      );
-      const told = toldBy({ kind, values });
-      for (const fact of told)
-        expect(bookField(kind, fact.field), `${kind} ${fact.field}`).toBeDefined();
-      if (kind !== 'client') expect(told.length, kind).toBeGreaterThan(0);
-    }
+  it('tells no row by a fact its kind does not have, whose column would be left out unseen', () => {
+    for (const kind of BOOK_KINDS)
+      expect(
+        TOLD_BY[kind].filter((key) => bookField(kind, key) === undefined),
+        kind,
+      ).toEqual([]);
   });
 
   it('finds the cell of a value by its column and its row', () => {
@@ -322,6 +361,42 @@ describe('values as a person reads them', () => {
     // Given once for the whole sheet: it has no cell of its own.
     expect(cellOf(sheet(), row(), 'asOf')).toBeNull();
     expect(cellOf(undefined, row(), 'cost')).toBeNull();
+    // A row says where a value stands that is not in its own line.
+    const at = (cell: string): BookRow['cells'] => ({
+      vehicle: { column: null, page: null, cell, words: null },
+    });
+    expect(cellOf(sheet(), row({ cells: at('A2') }), 'vehicle')).toBe('A2');
+    expect(cellOf(sheet(), row({ cells: at('A2') }), 'cost')).toBe('F5');
+  });
+
+  it('finds the page of a figure and the words it was read from', () => {
+    const paper = sheet({
+      columns: [
+        { letter: 'A', heading: 'Fees', field: 'fees', scale: '1', samples: ['Fees 10'], page: 2 },
+        { letter: 'B', heading: 'Costs', field: 'fees', scale: '1', samples: ['Costs 5'], page: 3 },
+      ],
+    });
+    const own = { fees: { column: 'Fees', page: 4, cell: null, words: 'Fees (10)' } };
+    expect(placeOnPaper(paper, row({ cells: own }), 'fees')).toEqual({
+      page: 4,
+      words: 'Fees (10)',
+    });
+    // A file taken in before each figure kept its own place has that of the reading.
+    expect(placeOnPaper(paper, row(), 'fees')).toEqual({ page: 2, words: 'Fees 10; Costs 5' });
+    // Behind a wall the reading says no words: what the figure is called there still finds it.
+    const walled = { fees: { column: 'Fees', page: 4, cell: null, words: null } };
+    expect(placeOnPaper(undefined, row({ cells: walled }), 'fees')).toEqual({
+      page: 4,
+      words: 'Fees',
+    });
+    expect(placeOnPaper(paper, row(), 'value')).toEqual({ page: null, words: null });
+  });
+
+  it('turns to the page that holds most of the figures of a row', () => {
+    const on = (page: number | null) => ({ column: null, page, cell: null, words: null });
+    const cells = { company: on(1), cost: on(2), value: on(2), asOf: on(1) };
+    expect(pageOfFigures(row({ cells }))).toBe(2);
+    expect(pageOfFigures(row())).toBeNull();
   });
 });
 
@@ -490,6 +565,23 @@ describe('what can be added', () => {
     expect(addable([name], ['approver']).rows).toEqual([name]);
   });
 
+  it('leaves a base case for the deal team, which alone records one', () => {
+    const cases = [
+      row({ row: 2, kind: 'base_case' }),
+      row({ row: 3, kind: 'base_case_year' }),
+      row({ row: 4, kind: 'base_case', effect: 'problem' }),
+      row({ row: 5, kind: 'commitment_plan' }),
+    ];
+    const forOperations = addable(cases, ['operations', 'approver']);
+    expect(forOperations.rows.map((r) => r.row)).toEqual([5]);
+    expect(forOperations.forDealTeam.map((r) => r.row)).toEqual([2, 3]);
+    expect(forOperations.toSettle.map((r) => r.row)).toEqual([4]);
+    expect(readyRows(forOperations)).toBe(3);
+    const forDealTeam = addable(cases, ['deal_team']);
+    expect(forDealTeam.rows.map((r) => r.row)).toEqual([2, 3, 5]);
+    expect(forDealTeam.forDealTeam).toEqual([]);
+  });
+
   it('knows a locked value by the finding on the row, and only where it changes', () => {
     expect(changesLocked(locked)).toBe(true);
     expect(changesLocked({ ...locked, effect: 'unchanged' })).toBe(false);
@@ -519,10 +611,6 @@ describe('what can be added', () => {
     }));
     expect(lockedSubject(many)).toBe(
       '5 rows change values that are locked. Trial 1: value $2,000,000, not on record before. Trial 2: value $2,000,000, was $1,000,000. Trial 3: value $2,000,000, was $1,000,000. And 2 more. Your reason is kept with the change.',
-    );
-    // The API can be the first to say so.
-    expect(lockedSubject([row()])).toBe(
-      'A value that is locked would change. Your reason is kept with the change.',
     );
   });
 
@@ -605,13 +693,15 @@ describe('a file taken in', () => {
     ).toBe('1 added, 2 already on record');
   });
 
-  it('says in the list only what is left to do, since a count alone cannot tell the two apart', () => {
+  it('says in the list where a file stands and what is left to do, without a number it cannot know', () => {
     const counts = { new: 0, validated: 0, flagged: 0, approved: 0, rejected: 0, promoted: 0 };
     expect(leftWords({ ...counts, promoted: 41 })).toEqual({ words: 'Added', tone: 'good' });
+    // What could be added is in the book: the one row left does not make it a file nobody added.
     expect(leftWords({ ...counts, promoted: 41, flagged: 1 })).toEqual({
-      words: '1 to settle',
+      words: 'Added, 1 to settle',
       tone: 'watch',
     });
+    expect(leftWords({ ...counts, flagged: 1 })).toEqual({ words: '1 to settle', tone: 'watch' });
     // A row on record already is counted with the ones that wait: no number of them is said.
     expect(leftWords({ ...counts, validated: 1998, new: 2, flagged: 3 })).toEqual({
       words: 'Not added yet, 3 to settle',

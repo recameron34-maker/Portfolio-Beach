@@ -12,7 +12,7 @@ import {
   dataHealthQuery,
   documentPagesQuery,
   documentQuery,
-  documentsOfInvestmentQuery,
+  documentsOfQuery,
   documentsQuery,
   expectedDocumentsQuery,
   extractionBatchesQuery,
@@ -22,9 +22,11 @@ import {
   healthReadyQuery,
   intakeExportsQuery,
   intakeFilesQuery,
+  interactionsQuery,
   investmentPerformanceQuery,
   investmentQuery,
   investmentsQuery,
+  lateDocumentsQuery,
   meQuery,
   missingQuery,
   mockUsersQuery,
@@ -33,7 +35,6 @@ import {
   realizationOutlookQuery,
   reviewQueueQuery,
   sponsorContactsQuery,
-  sponsorInteractionsQuery,
   sponsorQuery,
   sponsorsQuery,
   taxonomyQuery,
@@ -50,7 +51,7 @@ import {
   VALUE_CREATION_EXPORT_PATH,
   valueCreationQuery,
 } from '../pages/analytics/value-creation-queries.js';
-import { underwritingQuery } from '../pages/deal/underwriting-api.js';
+import { underwritingQuery, waitingCasesQuery } from '../pages/deal/underwriting-api.js';
 import { exceptionQuery, exceptionsQuery } from '../pages/exceptions/exceptions-queries.js';
 import { opsDropDropsQuery } from '../pages/intake/ops-drop.js';
 import {
@@ -68,10 +69,15 @@ import {
 } from '../pages/pipeline/deal-api.js';
 import { reportPackageQuery, reportPackagesQuery } from '../pages/reporting/packages/api.js';
 import { weeklyIssueQuery, weeklyIssuesQuery } from '../pages/reporting/weekly-issues.js';
+import { calendarQuery } from '../pages/calendar/api.js';
+import { entryQuery } from '../pages/calendar/entry-api.js';
+import { classesQuery, classHistoryQuery, saleQuery } from '../pages/securities/api.js';
 import { suggestionQuery, suggestionsQuery } from '../pages/valuations/suggestions-api.js';
 import { weeklyDropsQuery, weeklyFileQuery, weeklyFilesQuery } from '../pages/weekly/queries.js';
+import { commentsQuery, peopleQuery, tasksQuery, workQuery } from '../pages/work/api.js';
 import { getKey, isPublicPath, normalizeKey } from './keys.js';
 import { SIM_ROUTES } from './routes/index.js';
+import { recordedCalendar, recordedFrom, recordedTasks } from './routes/schedule.js';
 import {
   CHANGE_REQUESTS_PATH,
   NOTICES_PATH,
@@ -89,17 +95,21 @@ interface PlanFamily {
 }
 interface PlanModule {
   ACTIVE_FILTERS: readonly (string | undefined)[];
+  CALENDAR_YEARS: number;
   INVESTMENT_LIMITS: readonly number[];
   VALUATION_DETAIL_INVESTMENTS: number;
   buildPlan: (
     dataset: Record<'vehicles' | 'sponsors' | 'capitalNotices', { id: string }[]> & {
-      investments: { id: string; investmentNumber: string }[];
+      asOf: string;
+      investments: { id: string; investmentNumber: string; exitDate?: string | null }[];
       valuations?: { id: string; investmentId: string }[];
       wireInstructions?: { id: string }[];
       tradeTickets?: { id: string }[];
       changeRequests?: { id: string }[];
       opportunities?: { id: string }[];
       closings?: { id: string }[];
+      securityClasses?: { id: string }[];
+      scheduleEntries?: { id: string }[];
     },
     options: { dealTypes: readonly string[] },
   ) => { public: string[]; families: PlanFamily[] };
@@ -111,6 +121,7 @@ interface PlanModule {
 }
 const {
   ACTIVE_FILTERS,
+  CALENDAR_YEARS,
   INVESTMENT_LIMITS,
   VALUATION_DETAIL_INVESTMENTS,
   buildPlan,
@@ -131,6 +142,10 @@ const OPP = '30000000-0000-4000-8000-000000000009';
 const CLOSING = '30000000-0000-4000-8000-000000000010';
 /** A position past the first ten by number: its versions are not recorded in detail. */
 const LATER = '30000000-0000-4000-8000-000000000011';
+const CLASS = '30000000-0000-4000-8000-000000000013';
+const ENTRY = '30000000-0000-4000-8000-000000000014';
+const AS_OF = '2025-06-30';
+const EXIT_DATE = '2024-12-31';
 const DEAL_TYPES = ['deal_type.co_invest_equity', 'deal_type.private_credit'];
 
 /** The positions of the planned dataset: the first, nine more inside the detailed ten, and one past them. */
@@ -140,10 +155,12 @@ const INVESTMENTS = [
     id: `30000000-0000-4000-8000-${String(100 + i).padStart(12, '0')}`,
     investmentNumber: `INV-${String(i + 2).padStart(4, '0')}`,
   })),
-  { id: LATER, investmentNumber: 'INV-0099' },
+  // One that was sold: its classes are read as of the day of its exit.
+  { id: LATER, investmentNumber: 'INV-0099', exitDate: EXIT_DATE },
 ];
 const plan = buildPlan(
   {
+    asOf: AS_OF,
     investments: INVESTMENTS,
     vehicles: [{ id: VEH }],
     sponsors: [{ id: SPO }],
@@ -157,6 +174,8 @@ const plan = buildPlan(
     changeRequests: [{ id: REQUEST }],
     opportunities: [{ id: OPP }],
     closings: [{ id: CLOSING }],
+    securityClasses: [{ id: CLASS }],
+    scheduleEntries: [{ id: ENTRY }],
   },
   { dealTypes: DEAL_TYPES },
 );
@@ -242,9 +261,14 @@ describe('the recording plan', () => {
       valueCreationQuery,
       investmentValueCreationQuery(INV),
       underwritingQuery(INV),
+      waitingCasesQuery(),
+      classesQuery(INV),
+      classesQuery(LATER, EXIT_DATE),
+      classHistoryQuery(INV, CLASS),
+      saleQuery(INV, {}),
       sponsorQuery(SPO),
       sponsorContactsQuery(SPO),
-      sponsorInteractionsQuery(SPO),
+      interactionsQuery('sponsor', SPO),
       vehicleQuery(VEH),
       capitalNoticeQuery(NOT),
       valuationsQuery(),
@@ -257,12 +281,15 @@ describe('the recording plan', () => {
       investmentsQuery(REALIZED_POSITIONS),
       documentsQuery(),
       documentsQuery({ q: 'report', reviewStatus: 'NeedsReview' }),
-      documentsOfInvestmentQuery(INV),
+      documentsOfQuery({ investmentId: INV }),
+      documentsOfQuery({ opportunityId: INV }),
       documentQuery(INV),
       documentPagesQuery(INV),
       reviewQueueQuery,
       expectedDocumentsQuery(),
       expectedDocumentsQuery({ periodEnd: '2025-06-30', status: 'late', asOf: '2025-09-30' }),
+      expectedDocumentsQuery({ investmentId: INV }),
+      lateDocumentsQuery,
       extractionBatchesQuery,
       extractionRunsQuery(),
       extractionRunsQuery({ state: 'Succeeded' }),
@@ -280,6 +307,15 @@ describe('the recording plan', () => {
       reportPackageQuery(INV),
       weeklyIssuesQuery,
       weeklyIssueQuery(INV),
+      workQuery({ who: 'mine', on: '2025-06-30' }),
+      workQuery({ who: 'everyone', investmentId: INV, on: '2025-06-30' }),
+      peopleQuery,
+      tasksQuery(null, 'done'),
+      tasksQuery({ entity: 'core.sponsor', id: SPO }, 'open'),
+      commentsQuery({ entity: 'core.investment', id: INV }),
+      calendarQuery({ months: 1, on: AS_OF }),
+      calendarQuery({ month: '2025-06', months: 2, on: AS_OF, kind: 'team' }),
+      entryQuery(ENTRY),
     ];
     for (const limit of [undefined, ...INVESTMENT_LIMITS])
       for (const dealType of [undefined, ...DEAL_TYPES])
@@ -318,14 +354,22 @@ describe('the recording plan', () => {
       // The comparison with the base case is worked out in the shim on every read, from the
       // recorded read of the position and its other recordings.
       `/api/v1/investments/${INV}/underwriting`,
+      // Those that wait for a second person are read from the same cases.
+      '/api/v1/underwriting-cases/waiting',
+      // A sale of the company is recorded at the value the record starts from; the shim works
+      // out another one over the recorded stack.
+      `/api/v1/investments/${INV}/capital-structure`,
       '/api/v1/documents?limit=200',
       '/api/v1/documents?limit=200&q=report&reviewStatus=NeedsReview',
       `/api/v1/documents?limit=200&investmentId=${INV}`,
+      `/api/v1/documents?limit=200&opportunityId=${INV}`,
       `/api/v1/documents/${INV}`,
       `/api/v1/documents/${INV}/pages`,
       '/api/v1/documents/review-queue?limit=200',
       '/api/v1/expected-documents?limit=200',
       '/api/v1/expected-documents?limit=200&periodEnd=2025-06-30&status=late&asOf=2025-09-30',
+      `/api/v1/expected-documents?limit=200&investmentId=${INV}`,
+      '/api/v1/expected-documents/late',
       '/api/v1/extraction/batches?limit=200',
       '/api/v1/extraction/runs?limit=200',
       '/api/v1/extraction/runs?limit=200&state=Succeeded',
@@ -348,12 +392,39 @@ describe('the recording plan', () => {
       // Nor are the issued weekly reports: one exists only once operations issue it in the session.
       '/api/v1/reports/weekly/issues',
       `/api/v1/reports/weekly/issues/${INV}`,
+      // My work gathers what the other pages answer as the session stands; tasks and comments
+      // exist only once somebody writes one in the session.
+      '/api/v1/work?who=mine&on=2025-06-30',
+      `/api/v1/work?who=everyone&investmentId=${INV}&on=2025-06-30`,
+      '/api/v1/people',
+      '/api/v1/tasks?state=done&limit=200',
+      `/api/v1/tasks?entity=core.sponsor&entityId=${SPO}&state=open&limit=200`,
+      `/api/v1/comments?entity=core.investment&entityId=${INV}&limit=200`,
+      // The team schedule is cut from the recorded years, with the session's own laid over it.
+      '/api/v1/calendar?months=1&on=2025-06-30',
+      '/api/v1/calendar?months=2&on=2025-06-30&month=2025-06&kind=team',
+      `/api/v1/schedule-entries/${ENTRY}`,
     ]);
-    // The hub's empty state, each investment's documents, its outlook and its base case are
-    // recorded all the same, so the recordings hold the API's own answer before the simulation
-    // adds anything.
+    // The API's own list of what waits is recorded for the probe to hold the demo's against.
+    expect(planned.has(keyOf('/api/v1/work?who=everyone'))).toBe(true);
+    // The simulation asks for the recorded years, tasks and entries under the plan's own keys.
+    for (let year = 0; year < CALENDAR_YEARS; year += 1) {
+      const path = recordedCalendar(recordedFrom(AS_OF, year));
+      expect(planned.has(keyOf(path)), path).toBe(true);
+    }
+    for (const path of [
+      recordedTasks('open'),
+      recordedTasks('done'),
+      `/api/v1/schedule-entries/${ENTRY}`,
+    ])
+      expect(planned.has(keyOf(path)), path).toBe(true);
+    // The hub's empty state, each investment's documents, its outlook, its base case and the sale
+    // of its company are recorded all the same, so the recordings hold the API's own answer before
+    // the simulation adds anything.
     for (const path of [
       `/api/v1/investments/${INV}/underwriting`,
+      '/api/v1/underwriting-cases/waiting',
+      `/api/v1/investments/${INV}/capital-structure`,
       '/api/v1/documents?limit=200',
       '/api/v1/documents/review-queue?limit=200',
       '/api/v1/expected-documents?limit=200',
@@ -468,6 +539,17 @@ describe('the recording plan', () => {
     expect(paths('investment underwriting')).toEqual(
       each((id) => `/api/v1/investments/${id}/underwriting`),
     );
+    // The Securities tab (decision 0041, D21): every position, so the API's own 422, 404 and 403
+    // are what a credential replays, and every security class the dataset seeds.
+    expect(paths('investment securities')).toEqual(
+      each(
+        (id) => `/api/v1/investments/${id}/securities${id === LATER ? `?asOf=${EXIT_DATE}` : ''}`,
+      ),
+    );
+    expect(paths('investment capital structure')).toEqual(
+      each((id) => `/api/v1/investments/${id}/capital-structure`),
+    );
+    expect(paths('security class detail')).toEqual([`/api/v1/security-classes/${CLASS}`]);
     expect(paths('vehicle detail')).toEqual([`/api/v1/vehicles/${VEH}`]);
     expect(paths('sponsor detail')).toEqual([`/api/v1/sponsors/${SPO}`]);
     // Contacts and interactions (docs/04 M6): recorded for every user, so the role gate's 403 and

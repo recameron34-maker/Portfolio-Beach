@@ -1,5 +1,7 @@
 import { D } from '@pb/calc';
 import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
+import { DEAL_ENTRY_STAGES } from './machines.js';
+import type { DealEntryStage, DealStage } from './machines.js';
 
 /*
  * Rules of the pipeline that the API and the web preview both follow (docs/04 M5 and M7,
@@ -16,6 +18,70 @@ const SETTLED_STAGES: readonly string[] = ['Closed', 'Passed'];
 /** Whether a deal at this stage is live: in flight, neither closed nor passed. */
 export function isLiveStage(stage: string): boolean {
   return !SETTLED_STAGES.includes(stage);
+}
+
+const ENTRIES: readonly DealStage[] = DEAL_ENTRY_STAGES;
+
+/**
+ * Whether a new deal may start at a stage (docs/18 section 4). From Approved on a deal rests on a decision of the
+ * committee, and then on the record of its closing: neither can be brought in from outside.
+ */
+export const isDealEntryStage = (stage: DealStage): stage is DealEntryStage =>
+  ENTRIES.includes(stage);
+
+/** Why it may not start at any other, with what to do instead. */
+export const dealEntryRefusal = (stage: DealStage): string =>
+  `A new deal cannot start at ${stage}, because its approval is recorded here. Bring it in at IC and approve it here, or, if it has been bought, record the holding itself.`;
+
+/** The term a stage goes by in a file and in a form (the list `deal_stage`). */
+export const dealStageCode = (stage: DealStage): string => `deal_stage.${stage.toLowerCase()}`;
+
+/** How a deal ended that was over before it was on record (the list `deal_outcome`, docs/18 section 4.5). */
+export const DEAL_TAKEN = 'deal_outcome.taken';
+export const DEAL_PASSED = 'deal_outcome.passed';
+
+/**
+ * Where a deal that is brought in stands, by the stage and the outcome that are given of it; null
+ * when they cannot both be right. It is over once it was passed, at whatever stage it had come to,
+ * or has closed. That we mean to take one is no close: such a deal stands at its stage.
+ */
+export function dealStanding(
+  stage: DealStage | null,
+  outcome: string | null,
+): { stage: DealStage; outcome: string | null } | null {
+  if (outcome === DEAL_PASSED) return { stage: 'Passed', outcome };
+  if (stage === 'Passed')
+    return outcome === DEAL_TAKEN ? null : { stage, outcome: DEAL_PASSED };
+  if (stage === 'Closed' || (stage === null && outcome === DEAL_TAKEN))
+    return { stage: 'Closed', outcome: DEAL_TAKEN };
+  return { stage: stage ?? 'Sourced', outcome: null };
+}
+
+/**
+ * What the first step of a new deal's history says, and what one that is over is kept with. A pass
+ * without a reason of the list has the words of its note for one. Without those it has none: that
+ * nobody said why is a gap, and is shown as one.
+ */
+export function dealEntry(
+  stage: DealEntryStage | 'Closed',
+  note: string | null,
+  passReasonCode: string | null = null,
+): {
+  reason: string | null;
+  outcome: string | null;
+  passReasonCode: string | null;
+  passNote: string | null;
+} {
+  const said = note === null || note.trim() === '' ? null : note.trim();
+  const open = { reason: said, outcome: null, passReasonCode: null, passNote: null };
+  if (stage === 'Closed') return { ...open, outcome: DEAL_TAKEN };
+  if (stage !== 'Passed') return open;
+  return {
+    reason: said,
+    outcome: DEAL_PASSED,
+    passReasonCode: passReasonCode ?? (said === null ? null : 'pass_reason.other'),
+    passNote: said,
+  };
 }
 
 /**

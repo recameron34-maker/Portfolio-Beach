@@ -35,6 +35,8 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
   use: {
     baseURL: `http://127.0.0.1:${webPort}`,
+    // The pages tell days and times where their reader is, and the journeys read them in UTC.
+    timezoneId: 'UTC',
     trace: 'retain-on-failure',
     ...(process.env.PW_CHROMIUM_PATH
       ? { launchOptions: { executablePath: process.env.PW_CHROMIUM_PATH } }

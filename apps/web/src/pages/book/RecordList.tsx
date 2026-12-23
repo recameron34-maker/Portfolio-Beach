@@ -17,6 +17,7 @@ import {
 } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, MISSING } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
@@ -28,6 +29,7 @@ import {
   isBookKind,
   isFigure,
   lowerFirst,
+  mayEnterKind,
   readsKind,
   saysOf,
   toldColumns,
@@ -132,7 +134,7 @@ function RecordTable({
               ))}
               <td className="pb-book-source">{record.source ?? MISSING}</td>
               <td className="pb-nowrap">
-                {record.updatedAt === null ? MISSING : formatDate(record.updatedAt.slice(0, 10))}
+                {record.updatedAt === null ? MISSING : formatDate(dayOf(record.updatedAt))}
               </td>
             </tr>
           ))}
@@ -174,7 +176,7 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
   } = useRowKeys(records.map((record) => record.id));
   const shown = records.length;
 
-  const mayEnter = canUse(roles, 'enter');
+  const mayEnter = mayEnterKind(roles, kind);
   const isSearching = typed.trim() !== sought || list.isPlaceholderData;
   const isEmpty = !list.isPending && !list.isError && shown === 0 && sought === '';
   const add = <RecordButton kind={kind} primary onSaid={log.record} />;

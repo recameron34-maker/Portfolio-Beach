@@ -210,10 +210,39 @@ export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLa
         first: opens && { from: piece.from + opens.from, end: piece.from + opens.end },
         heading: isOverFigures(lines, index, label.place ?? piece),
       });
+      if (name === 'due' && label.at !== line.at)
+        found.push(...dueUnder(lines, index, piece, manner));
     });
   });
   return found;
 }
+
+/** The other days down the column under "Due date", where the money is due on more than one. */
+const dueUnder = (
+  lines: readonly ReadLine[],
+  index: number,
+  first: Piece,
+  manner: Manner,
+): DatedLabel[] =>
+  linesUnder(lines, index, first).flatMap(({ at, time }) => {
+    const [date] = datesIn(time.text, manner.order);
+    if (date === undefined) return [];
+    const [from, end] = [time.from + date.from, time.from + date.end];
+    return [
+      {
+        name: 'due',
+        label: '',
+        date,
+        period: null,
+        words: [],
+        at,
+        from,
+        end,
+        first: null,
+        heading: false,
+      },
+    ];
+  });
 
 /** Whether a piece holds a date and no words: "June 30, 2026", "Q2'26". */
 function isDate(piece: Piece | undefined): boolean {
@@ -294,13 +323,39 @@ function labelBefore(
   const beside = line.pieces.filter(
     (other) => other !== piece && isDate(other) && [over, undefined].includes(labelOf(other)),
   );
-  return { at: above.at, text: over.text, from: over.from, beside };
+  const listed = timesUnder(lines, index, piece);
+  return { at: above.at, text: over.text, from: over.from, beside: [...beside, ...listed] };
+}
+
+/** "Q2 2026" and "Q3 2026" under the "Q1 2026" that names a row of figures. */
+const timesUnder = (lines: readonly ReadLine[], index: number, first: Piece): Piece[] =>
+  linesUnder(lines, index, first).map(({ time }) => time);
+
+/** The times down a column from the first one, on the rows of figures they name. */
+function linesUnder(
+  lines: readonly ReadLine[],
+  index: number,
+  first: Piece,
+): { at: number; time: Piece }[] {
+  const out: { at: number; time: Piece }[] = [];
+  const page = lines[index]?.line.page;
+  for (const { at, line, figures, pieces } of lines.slice(index)) {
+    const time = pieces.find(
+      (piece) => overlaps(piece, first) && datesIn(piece.text, null).length > 0,
+    );
+    if (time === undefined || !figures || line.page !== page) break;
+    if (time !== first) out.push({ at, time });
+  }
+  return out;
 }
 
 /** Words that ask for a time. "Valuation" before several dates is the name of their table. */
 const ASKS = /\b(?:ended|ending|end|as (?:of|at)|start|date|period|quarter)\b/i;
 
-/** "Quarter ended | June 30, 2026 | March 31, 2026": the paper's own time is the latest of them. */
+/**
+ * "Quarter ended | June 30, 2026 | March 31, 2026": the paper's own time is the latest of them. So
+ * it is of the times down a column under "Period", where the last has another one over it.
+ */
 function isOwnTime(piece: Piece, { text, beside }: Label, order: DayOrder | null): boolean {
   if (beside.length === 0) return true;
   const end = ({ text }: Piece): string => periodIn(text, order)?.end ?? '';

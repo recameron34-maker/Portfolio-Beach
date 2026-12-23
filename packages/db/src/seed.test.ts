@@ -6,6 +6,7 @@ import { createTestDb } from './testing.js';
 import { createDb } from './client.js';
 import type { DbHandle } from './client.js';
 import { decryptBankDetails, DEV_FIELD_KEY, FieldCipher } from './fieldCrypto.js';
+import { loadPositionSecurities, loadSecurityClassHistory } from './securities.js';
 import { loadSyntheticDataset, syntheticDatasetSchema } from './seed.js';
 import type { ParsedSyntheticDataset, SyntheticDataset } from './seed.js';
 import { expectDbRejection } from './test-utils.js';
@@ -340,6 +341,9 @@ function controlsDataset(): ParsedSyntheticDataset {
     captureOptins: [],
     interactions: [],
     approvedStatistics: [],
+    intakeFiles: [],
+    securityClasses: [],
+    classListStatements: [],
     nextOfDeals: [],
     nextOfFunds: [],
   };
@@ -854,7 +858,7 @@ describe('the seed loader and the underwritten base cases (migration 0021)', () 
         loadSyntheticDataset(handle, withCases([equity(1, { confirmedBy: DEAL })])),
         /check constraint/,
       );
-      // Confirmed with no source (SEC-9.4), and an equity case whose plan stops short of its exit.
+      // Confirmed with no source (SEC-9.4), and an equity case whose plan runs past its exit.
       await expectDbRejection(
         loadSyntheticDataset(handle, withCases([equity(1, { sourceNote: null })])),
         /check constraint/,
@@ -862,9 +866,9 @@ describe('the seed loader and the underwritten base cases (migration 0021)', () 
       await expectDbRejection(
         loadSyntheticDataset(
           handle,
-          withCases([equity(1, { points: [point('2021-12-31', '24000000.00')] })]),
+          withCases([equity(1, { points: [point('2035-12-31', '24000000.00')] })]),
         ),
-        /two plan points or more/,
+        /no plan date after its planned exit/,
       );
       const rows = await handle.query<{ n: number }>(
         'select (select count(*) from mon.underwriting_case)::int + (select count(*) from mon.underwriting_case_point)::int as n',
@@ -1046,6 +1050,240 @@ describe('the seed loader and the approved statistics register (migration 0037)'
     } finally {
       await handle.close();
     }
+  });
+});
+
+describe('the seed loader and the classes of shares (migrations 0060 to 0062)', () => {
+  type SeedFile = ParsedSyntheticDataset['intakeFiles'][number];
+  type SeedClass = ParsedSyntheticDataset['securityClasses'][number];
+  const id = (n: number): string => `e5000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const [PREFERRED, TERMS, LATER_TERMS, INFORMATION] = [id(1), id(2), id(3), id(4)];
+  const row = (n: number, rowNo: number, targetId: string): SeedFile['rows'][number] => ({
+    id: id(n),
+    rowNo,
+    naturalKey: `security: row ${String(n)}`,
+    targetEntity: 'mon.security_class_version',
+    targetId,
+    payload: { kind: 'security', about: [{ entity: 'investment', id: INVESTMENT }] },
+    decision: null,
+  });
+  const file = (
+    n: number,
+    source: SeedFile['source'],
+    receivedBy: string,
+    rows: SeedFile['rows'],
+  ): SeedFile => ({
+    id: id(n),
+    source,
+    fileName: `made up ${String(n)}`,
+    contentHash: String(n % 10).repeat(64),
+    receivedBy,
+    receivedAt: '2025-06-05T14:10:00Z',
+    approvedBy: OPS,
+    approvedAt: '2025-06-05T14:35:00Z',
+    rows,
+  });
+  const workbook = file(20, 'book', DEAL, [row(21, 1, TERMS), row(22, 2, INFORMATION)]);
+  const form = file(30, 'entry', OPS, [row(31, 1, LATER_TERMS)]);
+  const preferred = (versions: 1 | 2): SeedClass => ({
+    id: PREFERRED,
+    investmentId: INVESTMENT,
+    portfolioCompanyId: COMPANY,
+    shortName: 'Series B Preferred',
+    securityType: 'security_type.preferred',
+    versions: [
+      {
+        id: TERMS,
+        effectiveFrom: '2022-03-15',
+        terms: { originalIssuePrice: '10', convertible: true, conversionRatioStated: '2' },
+        revisionReason: null,
+        intakeRowId: id(21),
+        sourceNote: 'made up 20, row 3 of Securities',
+      },
+      {
+        id: LATER_TERMS,
+        effectiveFrom: '2024-01-01',
+        terms: { conversionRatioStated: '2.5' },
+        revisionReason: 'The ratio was agreed again',
+        intakeRowId: id(31),
+        sourceNote: 'Entered in the made up 30',
+      },
+    ].slice(0, versions),
+    holding: { id: id(5), shares: '800000', cost: '8000000.00' },
+    count: { id: id(6), lineId: id(7), outstanding: '1000000' },
+    rights: [
+      {
+        id: INFORMATION,
+        rightType: 'right_type.information',
+        summary: 'Yearly and quarterly accounts.',
+        affectsWaterfall: false,
+        intakeRowId: id(22),
+        sourceNote: 'made up 20, row 3 of Security rights',
+      },
+    ],
+  });
+  const withClasses = (
+    securityClasses: SeedClass[],
+    intakeFiles: SeedFile[],
+  ): ParsedSyntheticDataset => ({
+    ...controlsDataset(),
+    intakeFiles,
+    securityClasses,
+    classListStatements: [
+      {
+        id: id(8),
+        investmentId: INVESTMENT,
+        portfolioCompanyId: COMPANY,
+        classIds: [PREFERRED],
+        statedBy: OPS,
+        statedAt: '2025-06-05T15:05:00Z',
+      },
+    ],
+  });
+
+  it('writes a class with the rows of the book it came in with, and a later form on top of it', async () => {
+    const handle = await createTestDb();
+    try {
+      await loadSyntheticDataset(handle, withClasses([preferred(1)], [workbook]));
+      const counts = await loadSyntheticDataset(
+        handle,
+        withClasses([preferred(2)], [workbook, form]),
+      );
+      expect(counts).toMatchObject({
+        intakeFiles: 2,
+        intakeRows: 3,
+        securityClasses: 1,
+        securityRights: 1,
+        classListStatements: 1,
+      });
+      const read = () =>
+        handle.db.transaction(async (tx) => ({
+          held: await loadPositionSecurities(tx, INVESTMENT),
+          history: await loadSecurityClassHistory(tx, PREFERRED),
+        }));
+      const { held, history } = await read();
+      expect(held.classes).toMatchObject([{ id: PREFERRED, intakeRowId: id(21), rowVersion: 1 }]);
+      const byOps = { approvedBy: OPS, approvedAt: new Date('2025-06-05T14:35:00Z') };
+      expect(history?.versions).toMatchObject([
+        {
+          ...byOps,
+          id: TERMS,
+          version: 1,
+          state: 'Current',
+          effectiveFrom: '2022-03-15',
+          nameInDocuments: 'Series B Preferred',
+          convertible: true,
+          revisionReason: null,
+          enteredBy: DEAL,
+          sourceNote: 'made up 20, row 3 of Securities',
+        },
+        {
+          ...byOps,
+          id: LATER_TERMS,
+          version: 2,
+          state: 'Current',
+          effectiveFrom: '2024-01-01',
+          // It states what it changed alone.
+          convertible: null,
+          revisionReason: 'The ratio was agreed again',
+          enteredBy: OPS,
+        },
+      ]);
+      expect(held.movements).toMatchObject([
+        {
+          movementDate: '2022-03-15',
+          movementKind: 'movement_kind.purchase',
+          shares: '800000.00000000',
+          cost: '8000000.00',
+          sourceNote: 'Opening balance. made up 20, row 3 of Securities',
+        },
+      ]);
+      expect(held.tables).toMatchObject([
+        {
+          table: { asOfDate: '2022-03-15', isComplete: false },
+          lines: [{ securityClassId: PREFERRED, outstanding: '1000000.00000000' }],
+        },
+      ]);
+      expect(held.rights).toMatchObject([{ id: INFORMATION, affectsWaterfall: false }]);
+      expect(held.classList).toMatchObject({ isComplete: true, statedBy: OPS, sequence: 1 });
+      const staged = await handle.query<Record<string, unknown>>(
+        `select f.source, f.status::text as file, f.row_count, r.status::text as row, r.reviewer_id = '${OPS}' as by_ops, r.target_id
+           from stg.intake_file f join stg.intake_row r on r.intake_file_id = f.id order by f.source, r.row_no`,
+      );
+      expect(staged).toEqual([
+        {
+          source: 'book',
+          file: 'promoted',
+          row_count: 2,
+          row: 'promoted',
+          by_ops: true,
+          target_id: TERMS,
+        },
+        {
+          source: 'book',
+          file: 'promoted',
+          row_count: 2,
+          row: 'promoted',
+          by_ops: true,
+          target_id: INFORMATION,
+        },
+        {
+          source: 'entry',
+          file: 'promoted',
+          row_count: 1,
+          row: 'promoted',
+          by_ops: true,
+          target_id: LATER_TERMS,
+        },
+      ]);
+      await loadSyntheticDataset(handle, withClasses([preferred(2)], [workbook, form]));
+      expect(await read()).toEqual({ held, history });
+    } finally {
+      await handle.close();
+    }
+  });
+
+  it('refuses a record that is from no row, a row that is about another position, and a term that is none', async () => {
+    const handle = await createTestDb();
+    try {
+      await expect(
+        loadSyntheticDataset(handle, withClasses([preferred(2)], [workbook])),
+      ).rejects.toThrow(/is from the row .* which no file has/);
+      const elsewhere = { kind: 'security', about: [{ entity: 'investment', id: OTHER_COMPANY }] };
+      await expectDbRejection(
+        loadSyntheticDataset(
+          handle,
+          withClasses(
+            [preferred(1)],
+            [{ ...workbook, rows: workbook.rows.map((r) => ({ ...r, payload: elsewhere })) }],
+          ),
+        ),
+        /about/,
+      );
+      const left = await handle.query<{ n: number }>(
+        'select (select count(*) from mon.security_class)::int + (select count(*) from stg.intake_file)::int as n',
+      );
+      expect(left[0]?.n).toBe(0);
+    } finally {
+      await handle.close();
+    }
+    const [first] = preferred(1).versions;
+    const odd = { ...preferred(1), versions: [{ ...first, terms: { preference: '1' } }] };
+    expect(
+      syntheticDatasetSchema.safeParse({ ...withClasses([], [workbook]), securityClasses: [odd] })
+        .success,
+    ).toBe(false);
+  });
+
+  it('reads a dataset made before them as one with none', () => {
+    const legacy: Record<string, unknown> = { ...controlsDataset() };
+    for (const later of ['intakeFiles', 'securityClasses', 'classListStatements'])
+      delete legacy[later];
+    expect(syntheticDatasetSchema.parse(legacy)).toMatchObject({
+      intakeFiles: [],
+      securityClasses: [],
+      classListStatements: [],
+    });
   });
 });
 

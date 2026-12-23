@@ -53,12 +53,15 @@ export async function sourcesPatch(
   return JSON.stringify(sources) === JSON.stringify(held) ? {} : { termSources: sources };
 }
 
-/** The stage of a finished deal whose answer is put right, with the step in its history (docs/18 section 4.5). */
+/**
+ * Where a finished deal stands whose answer is put right, with the step in its history (docs/18
+ * section 4.5). The note of the row that puts it right goes with that step, as it does with the first.
+ */
 export async function answerPutRight(
   work: Work,
   deal: Deal,
   facts: readonly NewFact[],
-): Promise<{ stage?: 'Closed' | 'Passed' }> {
+): Promise<{ stage?: 'Closed' | 'Passed'; passNote?: Text }> {
   const said = facts.find(({ write }) => write.field === 'outcome');
   const outcome = said?.write.after ?? null;
   if (said === undefined || outcome === null) return {};
@@ -69,14 +72,15 @@ export async function answerPutRight(
     record: { isNew: false },
   });
   if (!step.ok) throw new ProblemError(422, 'workflow-precondition', step.message);
-  const [from, to] = [said.write.before, outcome].map((one) => answeredStage(one ?? ''));
+  const to = answeredStage(outcome);
+  const note = said.row.values.note ?? null;
   await tx.insert(schema.opportunityStageHistory).values({
     opportunityId: deal.id,
-    fromStage: from ?? null,
-    toStage: to ?? 'Closed',
+    fromStage: answeredStage(said.write.before ?? ''),
+    toStage: to,
     command: 'correct',
-    reason,
+    reason: note ?? reason,
     changedBy: principal.userId,
   });
-  return { stage: to ?? 'Closed' };
+  return { stage: to, passNote: to === 'Passed' ? note : null };
 }

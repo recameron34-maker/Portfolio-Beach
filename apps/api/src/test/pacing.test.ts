@@ -115,21 +115,34 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
     return rows[0]?.n ?? -1;
   };
 
-  it('refuses to start on a plan whose vehicle is not on record, naming the plan by its path and never the vehicle', async () => {
+  it('starts over a book whose vehicles are not those of config, and says each such plan by its path and never by the vehicle', async () => {
+    // Somebody's own book keeps its plans on record: the plans of config are those of the made-up
+    // one, and naming none of its vehicles is no fault of the book.
+    const lines: string[] = [];
+    const logger = pino({ level: 'info' }, { write: (line: string) => void lines.push(line) });
+    const said = (): Record<string, unknown>[] =>
+      lines
+        .splice(0)
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter(({ file }) => file === 'pacing.json');
     // The seeded book holds the vehicle of every committed plan, and a client's own account is a
     // vehicle like any other.
-    expect(await startWithPlans(h.runtime.db, pacingJson.plans)).toBeNull();
     const account = { vehicle: ACCOUNT, currency: 'USD', years: { '2021': '9000000.00' } };
-    expect(await startWithPlans(h.runtime.db, [...pacingJson.plans, account])).toBeNull();
+    expect(await startWithPlans(h.runtime.db, [...pacingJson.plans, account], logger)).toBeNull();
+    expect(said()).toEqual([]);
     const typo = { vehicle: 'Beach Primary Programme', currency: 'USD', years: { '2024': '1.00' } };
-    const refusal = await startWithPlans(h.runtime.db, [...pacingJson.plans, typo]);
-    expect(refusal).toBeInstanceOf(Error);
-    expect((refusal as Error).message).toBe(
-      'config file is not valid (pacing.json): plans.1.vehicle: the vehicle is not on record',
-    );
+    expect(await startWithPlans(h.runtime.db, [...pacingJson.plans, typo], logger)).toBeNull();
+    const [line, ...others] = said();
+    expect(others).toEqual([]);
+    expect(line).toMatchObject({
+      level: 40,
+      path: 'plans.1.vehicle',
+      msg: 'a pacing plan of config names a vehicle that is not on record, so nothing is set beside it',
+    });
+    expect(JSON.stringify(line)).not.toContain('Programme');
   });
 
-  it('reports a plan whose vehicle is not on record once, at error level and by its path, when the book came after the start', async () => {
+  it('reports a plan whose vehicle is not on record once and by its path, when the book came after the start', async () => {
     // A start over a record with no vehicle yet checks no plan (the test above); once the book is
     // loaded, the view reads the vehicles the plans name for a reader entitled to every client,
     // and says the first time it finds a plan that names none. The API keeps serving.
@@ -159,7 +172,7 @@ describe('GET /analytics/pacing (M17, docs/08 section 14, decision 0033)', () =>
     await service.view(ops, 'req-off-record-2', h.dataset.asOf);
     expect(first.vehicles.map((v) => v.vehicleName)).toContain(PROGRAM);
     expect(lines.map((line) => JSON.parse(line) as Record<string, unknown>)).toEqual([
-      expect.objectContaining({ level: 50, file: 'pacing.json', path: 'plans.1.vehicle' }),
+      expect.objectContaining({ level: 40, file: 'pacing.json', path: 'plans.1.vehicle' }),
     ]);
     expect(lines.join('\n')).not.toContain('Programme');
   });
@@ -454,5 +467,106 @@ describe('GET /analytics/pacing when a commitment sits behind a wall', () => {
     } finally {
       plans.splice(-2);
     }
+  });
+});
+
+describe('GET /analytics/pacing with plans on record (decision 0041, D22)', () => {
+  let h: Harness;
+  /** Two vehicles with no commitment of anybody's, which only a plan can bring on the page. */
+  let empty: { id: string; name: string };
+  let other: { id: string; name: string };
+  const idOf = (name: string): string => h.dataset.vehicles.find((v) => v.name === name)!.id;
+  beforeAll(async () => {
+    h = await startHarness();
+    const uncommitted = h.dataset.vehicles.filter(
+      (v) => !h.dataset.commitments.some((c) => c.vehicleId === v.id),
+    );
+    empty = uncommitted[0]!;
+    other = uncommitted[1]!;
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  const write = (
+    vehicleId: string,
+    year: number,
+    amount: string,
+    { status = 'approved', currency = 'USD' } = {},
+  ) =>
+    h.runtime.db.query(
+      `insert into mon.pacing_plan (vehicle_id, year, target_commitments, status, currency)
+       values ('${vehicleId}', ${year}, ${amount}, 'record_status.${status}', '${currency}')`,
+    );
+  const read = async (who: string): Promise<PacingView> =>
+    pacingView.parse(
+      (
+        await h
+          .http()
+          .get(`/api/v1/analytics/pacing?asOf=${h.dataset.asOf}`)
+          .set('authorization', h.as(who))
+          .expect(200)
+      ).body,
+    );
+  const plannedIn = ({ vehicles }: PacingView, name: string): Record<number, string | null> =>
+    Object.fromEntries(
+      (vehicles.find((v) => v.vehicleName === name)?.years ?? []).map((y) => [y.year, y.planned]),
+    );
+
+  it('keeps the plan of config for a vehicle with none on record', async () => {
+    const view = await read('ops.one');
+    const program = view.vehicles.find((v) => v.vehicleName === PROGRAM)!;
+    expect(program).toMatchObject({ hasPlan: true, planOnRecord: false });
+    expect(plannedIn(view, PROGRAM)[2018]).toBe('100000000');
+    expect(view.vehicles.find((v) => v.vehicleName === ACCOUNT)).toMatchObject({
+      hasPlan: false,
+      planOnRecord: false,
+    });
+  });
+
+  it('sets the commitments beside the plan on record, whole and in force, in place of the one of config', async () => {
+    await write(idOf(PROGRAM), 2018, '90000000.00', { status: 'superseded' });
+    await write(idOf(PROGRAM), 2018, '80000000.00');
+    await write(idOf(PROGRAM), 2024, '0.00');
+    await write(idOf(PROGRAM), 2026, '60000000.00');
+    for (const who of ['ops.one', 'viewer.one']) {
+      const view = await read(who);
+      const program = view.vehicles.find((v) => v.vehicleName === PROGRAM)!;
+      expect(program, who).toMatchObject({ hasPlan: true, planOnRecord: true });
+      const planned = plannedIn(view, PROGRAM);
+      expect(planned).toMatchObject({ 2018: '80000000', 2024: '0', 2026: '60000000' });
+      // A year config plans and the record does not has no plan: the two are never mixed.
+      expect(planned[2022]).toBeNull();
+      expect(program.total).toMatchObject({ planned: '80000000', plannedYears: 2 });
+      expect(program.years.find((y) => y.year === 2026)).toMatchObject({
+        reason: 'plan_year_ahead',
+        ahead: true,
+      });
+    }
+  });
+
+  it('lists a vehicle with a plan and no commitment yet for whoever reads every client, and for nobody else', async () => {
+    await write(empty.id, 2025, '40000000.00');
+    await write(idOf(ACCOUNT), 2021, '9000000.00');
+    const ops = await read('ops.one');
+    expect(ops.vehicles.find((v) => v.vehicleName === empty.name)).toMatchObject({
+      commitments: 0,
+      hasPlan: true,
+      planOnRecord: true,
+      total: { committed: '0', planned: '40000000' },
+    });
+    expect(plannedIn(ops, ACCOUNT)[2021]).toBe('9000000');
+    // A plan of a client's account is that client's matter (SEC-5.2), and the vehicle that only a
+    // plan would show stands beside a zero this reader cannot be told of.
+    const viewer = await read('viewer.one');
+    expect(viewer.vehicles.map((v) => v.vehicleName)).toEqual([PROGRAM]);
+    expect(JSON.stringify(viewer)).not.toContain('9000000');
+    expect(JSON.stringify(viewer)).not.toContain(empty.name);
+  });
+
+  it('compares nothing with a plan that is in another currency than the vehicle', async () => {
+    await write(other.id, 2025, '40000000.00', { currency: 'EUR' });
+    const vehicle = (await read('ops.one')).vehicles.find((v) => v.vehicleName === other.name)!;
+    expect(vehicle.total).toMatchObject({ planned: null, reason: 'plan_in_another_currency' });
   });
 });

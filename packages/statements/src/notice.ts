@@ -1,21 +1,35 @@
 import { ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
-import { choose, sameFigure } from './answers.js';
+import { alsoSays, choose, doubted, sameFigure } from './answers.js';
 import type { Candidate } from './answers.js';
 import { meets, sumOf } from './balances.js';
 import { readDays } from './days.js';
 import { doubt, draftOf, note } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
-import { answerParts, checkParts, keysBeside, makes, partsIn, sumOfParts } from './notice-parts.js';
+import {
+  UNSAID_SIGN,
+  answerParts,
+  checkParts,
+  courseOf,
+  distinct,
+  doubtSigns,
+  keysBeside,
+  makes,
+  partsIn,
+  sumOfParts,
+} from './notice-parts.js';
+import { listsAccounts, withoutOthers } from './notice-lists.js';
 import { readStanding } from './notice-standing.js';
 import { gap } from './reading.js';
-import { listed, shownFor } from './say.js';
+import { shownFor } from './say.js';
 import type { Sheet } from './sheet.js';
+import { withSoFar } from './so-far.js';
 import { WHOLE, bestRank, isCurrent, of, ranked, statedIn } from './stated.js';
 import type { Half, Stated } from './stated.js';
 import { OF_THE_WHOLE } from './strips.js';
 import { apart, noticeLines } from './notice-whose.js';
+import { goesBack, wayOf } from './ways.js';
 import { sizeOf } from './whose.js';
 
 /*
@@ -33,18 +47,36 @@ export function readNotice(
 ): Draft {
   const draft = draftOf(payment ? 'distribution' : 'capital_call');
   const sheet = { ...paper, facts: noticeLines(paper, investor) };
-  const stated = apart(statedIn(sheet, payment, investor), sheet, payment);
+  const all = withSoFar(apart(statedIn(sheet, payment, investor), sheet, payment), payment);
+  draft.said.push(...all.filter(({ written }) => written).map(({ fact }) => fact));
+  const stated = withoutOthers(all, investor, draft);
   if (!listsAccounts(stated, draft)) {
-    const against = sizeOfHalf(otherHalf(stated, payment));
+    const half = otherHalf(stated, payment);
+    const isOfThis = half.some(isOfOne) || stated.some((one) => of('amount')(one) && saysNet(one));
+    const against = isOfThis ? sizeOfHalf(half) : null;
+    const [open] = isOfThis ? [] : half;
+    if (open !== undefined)
+      note(
+        draft,
+        `The paper also has "${open.fact.found.quote}" and does not say whether that is of this notice or of all so far.`,
+      );
     const amount = readAmount(stated, against, draft, payment);
     const parts = partsIn(stated, amount, payment);
+    // Beside the other half a sign says no more than which of the two is taken off.
+    const isAlone = against === null;
+    const course = amount && (isAlone ? courseOf(parts, amount) : 'own');
+    if (amount !== null && course === 'back')
+      draft.figures.amount = gap(payment ? ASKED_OF_US : PAID_TO_US, amount.found);
     answerParts(parts, draft);
     if (amount !== null) {
       checkParts(parts, amount, draft);
       const rival = rivalOf(amount, stated);
       if (rival !== null) doubt(draft, keysBeside(parts, amount), rival);
     }
-    readStanding(stated, amount, against, draft, payment);
+    if (isAlone) doubtSigns(parts, amount, draft);
+    const moved = course === 'back' ? null : amount;
+    const isMoved = readStanding(stated, moved, against, draft, payment);
+    if (course === null && !isMoved) doubt(draft, ['amount'], UNSAID_SIGN);
   }
   readDays(
     sheet,
@@ -54,38 +86,9 @@ export function readNotice(
   return draft;
 }
 
-/**
- * A notice for several of our accounts is one notice for each of them in the record, so none of
- * its figures is answered: what each account pays is said, to be recorded on its own.
- */
-function listsAccounts(stated: readonly Stated[], draft: Draft): boolean {
-  const amounts = stated.filter(
-    (one) => of('amount')(one) && isCurrent(one) && one.owner !== 'whole' && one.owner !== 'other',
-  );
-  const accounts = new Map(
-    amounts.flatMap(({ fact }) =>
-      fact.account === null || fact.total || fact.value === null ? [] : [[fact.account, fact]],
-    ),
-  );
-  if (accounts.size < 2) return false;
-  const facts = [...accounts.values()];
-  const { show, unit } = shownFor(facts);
-  const sum = sumOf(facts) ?? ZERO;
-  const each = [...accounts].map(([account, fact]) => `${account} ${show(sizeOf(fact) ?? ZERO)}`);
-  const why = `The notice is for ${String(accounts.size)} accounts: ${listed(each)}, together ${show(sum)}${unit}. Record each on its own.`;
-  draft.figures.amount = gap(why);
-  note(draft, why);
-  const total = amounts.find(({ fact }) => fact.total)?.fact;
-  const whole = sizeOf(total);
-  if (total === undefined || whole === null) return true;
-  const agrees = meets(sum, whole, [total, ...facts]);
-  draft.checks.push({
-    name: 'Amounts of the accounts',
-    agrees,
-    says: `The ${String(accounts.size)} accounts add to ${show(sum)}, ${agrees ? 'as the total says' : `and the total says ${show(whole)}: ${show(sum.minus(whole).abs())} apart`}${unit}.`,
-  });
-  return true;
-}
+const PAID_TO_US =
+  'This is paid to you, and not asked of you: read the paper as a distribution notice.';
+const ASKED_OF_US = 'This is asked of you, and not paid to you: read the paper as a capital call.';
 
 const NET = /\bnet\b/i;
 const saysNet = ({ fact: { label, heading } }: Stated): boolean =>
@@ -105,6 +108,15 @@ const otherHalf = (stated: readonly Stated[], payment: boolean): Stated[] =>
       sizeOf(one.fact)?.isZero() === false,
   );
 
+/** Whether a line speaks of one payment: "Less: distribution", where "Distributions" may be all of them. */
+const ONE = /\b(?:call|draw ?down|contribution|distribution|payment|repayment)\b/i;
+const isOfOne = ({ written, fact: { name, label, value } }: Stated): boolean =>
+  written ||
+  label.sign === '-' ||
+  value?.startsWith('-') === true ||
+  name.concept.endsWith('_part') ||
+  ONE.test(label.text);
+
 /** What the other half comes to: its own line, or its parts together. */
 function sizeOfHalf(half: readonly Stated[]): Half | null {
   const facts = half.map(({ fact }) => fact);
@@ -123,24 +135,38 @@ function readAmount(
 ): Fact | null {
   const able = stated.filter((one) => of('amount')(one) && isCurrent(one));
   const { gross: own, net } =
-    against === null ? { gross: able, net: [] } : halves(able, stated, against.value, payment);
-  // "Distribution of proceeds from Trial Cedar Holdings" is the amount where no line sums it up.
-  const lines = payment ? stated.filter((one) => of('distributions')(one) && isCurrent(one)) : [];
+    against === null
+      ? { gross: sayWhatGoesBack(able, draft, payment), net: [] }
+      : halves(able, stated, against.value, payment);
+  // "Distribution of proceeds from Trial Cedar Holdings" is the amount where no line sums it up,
+  // and "Total called", which may be every call so far, where the parts come to it.
+  const bare = stated.filter(
+    (one) => of(payment ? 'distributions' : 'contributions')(one) && isCurrent(one),
+  );
+  const isMade = ({ fact }: Stated): boolean => makes(partsIn(stated, fact, payment), fact);
+  const lines = payment ? bare : bare.filter(isMade);
   // So is "Gross distribution", where its parts come to it: nothing is taken off then.
   const steps = stated.filter(
     (one) => of('gross')(one) && isCurrent(one) && one.owner !== 'whole' && against === null,
   );
-  const proven = steps.filter(({ fact }) => makes(partsIn(stated, fact, payment), fact));
+  const proven = steps.filter(isMade);
   const gross = [own, lines, proven].find((some) => some.length > 0) ?? [];
   if (against !== null) saySetOff(gross, net, against, draft, payment);
   if (gross.length === 0 && net.length > 0) return null;
   // After tax and other money kept back, what is paid is the net amount.
-  const kept = against === null && gross.some(saysNet) && keepsBack(stated);
-  const candidates = withoutSteps(ranked(gross, stated, (one) => (kept && !saysNet(one) ? 1 : 0)));
+  const isLeft = against === null ? leftOf(gross, stated) : null;
+  const candidates = withoutSteps(
+    ranked(gross, stated, (one) => (isLeft === null || isLeft(one) ? 0 : 1)),
+  );
   const best = bestRank(candidates);
   const answer = choose(candidates);
-  const [step] = steps;
-  if (answer === null && step !== undefined)
+  const [[step], [called]] = [steps, bare];
+  if (answer === null && called !== undefined)
+    draft.figures.amount = gap(
+      'The paper does not say whether this is called now or was called so far.',
+      called.fact.found,
+    );
+  else if (answer === null && step !== undefined)
     draft.figures.amount = gap(
       `The paper gives an amount before what is taken off, and not what is ${payment ? 'paid' : 'due'} in the end.`,
       step.fact.found,
@@ -150,8 +176,43 @@ function readAmount(
     draft.figures.amount = gap(OF_THE_WHOLE, answer.fact.found);
     return null;
   }
-  draft.figures.amount = answer.figure;
+  const less = isLeft === null ? lesserThan(answer.fact, gross) : null;
+  draft.figures.amount =
+    less === null ? answer.figure : doubted(answer.figure, alsoSays(answer.fact, less));
   return answer.fact;
+}
+
+/**
+ * An amount that is less than the one a sentence calls ours, on a line that does not say whose it
+ * is: the whole fund's is never less than ours, so the two are both ours and one of them is old.
+ */
+function lesserThan(answer: Fact, amounts: readonly Stated[]): Fact | null {
+  const size = sizeOf(answer);
+  const own = amounts.find(({ fact }) => fact === answer);
+  if (size === null || own?.written !== true || own.owner !== 'ours') return null;
+  const less = amounts.find(({ fact, owner, written }) => {
+    const other = sizeOf(fact);
+    const isOpen = owner === 'unknown' && !written && isDueTotal(fact);
+    return isOpen && other?.lt(size) === true && !sameFigure(fact, answer);
+  });
+  return less?.fact ?? null;
+}
+/** "Total amount due", and not one line of what it is made of. */
+const isDueTotal = ({ label, total }: Fact): boolean => total || label.total;
+
+/** "Capital call" beside "Amount payable to you": the second is money that goes the other way, and is said. */
+function sayWhatGoesBack(able: readonly Stated[], draft: Draft, payment: boolean): Stated[] {
+  const own = able.filter(({ fact }) => !goesBack(fact, payment));
+  const [other] = able.filter(({ fact, owner }) => goesBack(fact, payment) && owner !== 'whole');
+  if (own.length === 0 || other === undefined) return [...able];
+  const [way, kind] = payment
+    ? ['asked of you', 'capital call']
+    : ['paid to you', 'distribution notice'];
+  note(
+    draft,
+    `The paper also has "${other.fact.found.quote}", which is ${way}: read the paper as a ${kind} too, to record it.`,
+  );
+  return own;
 }
 
 /**
@@ -183,8 +244,29 @@ function rivalOf(amount: Fact, stated: readonly Stated[]): string | null {
   return `Page ${String(page)} has another amount, and nothing says which of the two is ours.`;
 }
 
-const keepsBack = (stated: readonly Stated[]): boolean =>
-  stated.some((one) => of('withheld', 'carried_interest', 'offsets')(one) && isCurrent(one));
+/** Which of several amounts is what is left once tax, carry and the like are kept back, if one is. */
+function leftOf(
+  amounts: readonly Stated[],
+  stated: readonly Stated[],
+): ((one: Stated) => boolean) | null {
+  const kept = stated.filter(
+    (one) =>
+      of('withheld', 'carried_interest', 'offsets')(one) && isCurrent(one) && one.owner !== 'whole',
+  );
+  if (kept.length > 0 && amounts.some(saysNet)) return saysNet;
+  // "Your share is $3,150,000", "tax of $150,000 is deducted", "you will receive $3,000,000".
+  const off = sumOf(distinct(kept.map(({ fact }) => fact)));
+  if (off === null || off.isZero()) return null;
+  const isLeft = ({ fact }: Stated): boolean => {
+    const left = sizeOf(fact);
+    return amounts.some((one) => {
+      const all = sizeOf(one.fact);
+      if (left === null || all === null || all.lte(off)) return false;
+      return meets(all.minus(off), left, [one.fact, fact]);
+    });
+  };
+  return amounts.some(isLeft) ? isLeft : null;
+}
 
 /** Which amounts are of this half alone, and which are what is left of the two. */
 function halves(
@@ -195,9 +277,10 @@ function halves(
 ): { gross: Stated[]; net: Stated[] } {
   const sum = sumOfParts(partsIn(stated, able[0]?.fact ?? null, payment));
   const isNet = (one: Stated): boolean => {
+    if (saysNet(one) || goesBack(one.fact, payment)) return true;
     const size = sizeOf(one.fact);
-    if (sum === null || size === null || meets(sum, size, [one.fact])) return saysNet(one);
-    return saysNet(one) || meets(sum.minus(against).abs(), size, [one.fact]);
+    if (sum === null || size === null || meets(sum, size, [one.fact])) return false;
+    return meets(sum.minus(against).abs(), size, [one.fact]);
   };
   return { gross: able.filter((one) => !isNet(one)), net: able.filter(isNet) };
 }
@@ -245,14 +328,16 @@ function saySetOff(
  * titled "Capital call and distribution notice" is used for a call alone as well.
  */
 export function mainHalf(call: Sheet): 'capital_call' | 'distribution' {
-  const stated = statedIn(call, false);
+  const stated = withSoFar(statedIn(call, false), false);
   const paid = sizeOfHalf(otherHalf(stated, false));
   const amounts = stated.filter(
     (one) => of('amount')(one) && isCurrent(one) && one.owner !== 'whole',
   );
   if (paid === null)
-    // "Net amount called / (distributed)" in brackets is money on its way to us.
-    return amounts.some(({ fact }) => fact.value?.startsWith('-') === true)
+    // An amount in brackets is money on its way to us, unless its name says something else.
+    return amounts.some(({ fact }) =>
+      wayOf(fact) === null ? fact.value?.startsWith('-') === true : wayOf(fact) === 'paid',
+    )
       ? 'distribution'
       : 'capital_call';
   const called = sumOfParts(partsIn(stated, null, false));

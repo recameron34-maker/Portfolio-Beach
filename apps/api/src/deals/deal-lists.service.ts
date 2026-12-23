@@ -15,6 +15,7 @@ import type {
   TeamList,
 } from '@pb/contracts';
 import { SYSTEM_USER_ID, schema } from '@pb/db';
+import type { Tx } from '@pb/db';
 import { CLOSING_ENTITY } from '../closing/summary.js';
 import type { KeptFile } from '../common/attachment.js';
 import { ADAPTERS, CLOSING_CHECKLIST, DEAL_PAPERS, DEFINITIONS } from '../common/tokens.js';
@@ -22,6 +23,7 @@ import { DbService } from '../db/db.service.js';
 import { loadCommittee, setCommittee } from '../pipeline/committee.js';
 import { comingBackMonthsOf, quorumAboveOf } from '../pipeline/settings.js';
 import { loadAnswers } from './answers.js';
+import type { AnsweredDeal } from './answers.js';
 import { closingMemo } from './closing-memo.js';
 import { confirmClosing, loadClosingMonth } from './closings.js';
 import { loadDecisions } from './decisions.js';
@@ -45,15 +47,19 @@ export class DealListsService {
     @Inject(DEAL_PAPERS) private readonly papers: DealPapersSet,
   ) {}
 
+  private answers(tx: Tx): Promise<AnsweredDeal[]> {
+    return loadAnswers(tx, this.adapters.clock.zone);
+  }
+
   offers(principal: Principal, requestId: string, query: OfferLogQuery): Promise<OfferLog> {
     return this.db.run(principal, requestId, async (tx) =>
-      loadOfferLog(tx, await loadAnswers(tx), query),
+      loadOfferLog(tx, await this.answers(tx), query),
     );
   }
 
   decisions(principal: Principal, requestId: string, query: DecisionQuery): Promise<DecisionList> {
     return this.db.run(principal, requestId, async (tx) =>
-      loadDecisions(tx, await loadAnswers(tx), query),
+      loadDecisions(tx, await this.answers(tx), query, this.adapters.clock.zone),
     );
   }
 
@@ -65,7 +71,7 @@ export class DealListsService {
     return this.db.run(principal, requestId, async (tx) =>
       loadComingBack(
         tx,
-        await loadAnswers(tx),
+        await this.answers(tx),
         asOf ?? this.adapters.clock.today(),
         comingBackMonthsOf(this.definitions),
       ),
@@ -131,7 +137,7 @@ export class DealListsService {
         id,
         this.checklist,
         this.papers.look,
-        this.adapters.clock.today(),
+        this.adapters.clock,
       );
       await audit({ action: 'closing.memo_download', entity: CLOSING_ENTITY, entityId: id });
       return file;

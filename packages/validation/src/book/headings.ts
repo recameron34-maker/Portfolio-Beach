@@ -20,7 +20,7 @@ import {
 } from './heading-words.js';
 import type { NamedParty } from './heading-words.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
-import type { BookFieldType } from './kinds.js';
+import type { BookField, BookFieldType } from './kinds.js';
 import { lastTime } from './values.js';
 
 /*
@@ -211,6 +211,7 @@ const MEASURES: ReadonlySet<BookFieldType> = new Set([
   'signed',
   'percent',
   'multiple',
+  'quantity',
   'date',
   'quarter_end',
 ] as const);
@@ -271,6 +272,11 @@ function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
   found = sinceStart(kind, heading, found);
   for (const flag of heading.flags) {
     if (flag === 'local' || flag === 'base' || found.length === 0) continue;
+    // What an investment cost at entry is its cost, where no column gives what it is by now.
+    if (flag === 'entry' && found[0]?.field === 'cost') {
+      found = loosely(found);
+      continue;
+    }
     // A known figure of another date, or a forecast of one, is not the figure on record.
     if (flag !== 'estimate' || !ESTIMATED.has(found[0]?.field ?? ''))
       return found[0]?.field === null ? found : [leftOut(FLAG_REASONS[flag])];
@@ -304,6 +310,23 @@ function wordsOfEveryKind(): EveryWord {
   return everyWord;
 }
 
+let wordsOfHeadings: ReadonlySet<string> | undefined;
+/** Whether a word is one that headings are made of, as `wordsOf` gives it: "fund", "size", "date". */
+export function isWordOfHeadings(word: string): boolean {
+  wordsOfHeadings ??= new Set(
+    BOOK_KIND_ORDER.flatMap((kind) =>
+      [...dictionaryOf(kind).keys()].flatMap((key) => key.split(' ')),
+    ),
+  );
+  return wordsOfHeadings.has(word);
+}
+
+/**
+ * What a sheet or a part of it is called. A right has fields of these names; alone in a row they are
+ * no row of headings, and over a column the others beside them are.
+ */
+const TITLES: ReadonlySet<string> = new Set(['summary', 'detail', 'right', 'term']);
+
 type Certainty = 'certain' | 'loose' | null;
 const certainties = new WeakMap<Heading, Certainty>();
 
@@ -314,15 +337,18 @@ export function knownHeading(heading: Heading): Certainty {
   return known;
 }
 function howKnown(heading: Heading): Certainty {
-  // "At entry" over figures says when they are of. That a field has the name too makes no row of
-  // headings of it: where it is one, others that are known stand beside it.
-  if (heading.core === '' && heading.flags.has('entry')) return null;
+  // "At entry" over figures says when they are of, and "Budget" that they are planned. That a
+  // field has the name too makes no row of headings of it: where it is one, others that are known
+  // stand beside it.
+  const { core, flags } = heading;
+  if (core === '' && (flags.has('entry') || flags.has('forecast'))) return null;
   const { look, fields } = wordsOfEveryKind();
   let best: 'loose' | null = null;
   for (const core of [heading.key, ...coresOf(heading)]) {
     const known = core === '' ? undefined : look(core);
-    if (known?.some(({ strength }) => strength === 'strong') === true) return 'certain';
-    if (known !== undefined) best = 'loose';
+    if (known === undefined) continue;
+    if (!TITLES.has(core) && known.some(({ strength }) => strength === 'strong')) return 'certain';
+    best = 'loose';
   }
   return best ?? (byParts(heading, look, fields).length > 0 ? 'loose' : null);
 }
@@ -348,11 +374,18 @@ function dayUnder(
 }
 
 /** What is so on a day: figures, and what is said of them. */
-const OF_A_DAY: ReadonlySet<string> = new Set(['amount', 'signed', 'percent', 'multiple']);
+const OF_A_DAY: ReadonlySet<string> = new Set([
+  'amount',
+  'signed',
+  'percent',
+  'multiple',
+  'quantity',
+]);
 const REMARKS: ReadonlySet<string> = new Set(['commentary', 'note']);
 
 /** Whether a heading is for certain over what a row is of, which has no date and no side: "Sector". */
 export function describesRow(heading: Heading): boolean {
+  if (TITLES.has(heading.core)) return false;
   const named = BOOK_KIND_ORDER.flatMap((kind) =>
     fieldsOfHeading(kind, heading).flatMap(({ field, strength }) =>
       field === null || strength !== 'strong' ? [] : (bookField(kind, field) ?? []),
@@ -375,6 +408,25 @@ const OVER_FIGURES: ReadonlySet<string> = new Set(
 );
 /** Whether a heading is over the names of figures: "Metric", "Line item", or nothing but their unit. */
 export const isOverFigures = ({ core }: Heading): boolean => core === '' || OVER_FIGURES.has(core);
+
+/** The kinds whose rows have days beside the one their figures are of. */
+const WITH_DAYS = ['holding', 'commitment', 'security'] as const;
+/** What a heading is for on the record of an investment, whichever kind of one it is. */
+export const fieldsOfInvestment = (heading: Heading): BookField[] =>
+  WITH_DAYS.flatMap((kind) =>
+    fieldsOfHeading(kind, heading).flatMap(({ field }) =>
+      field === null ? [] : (bookField(kind, field) ?? []),
+    ),
+  );
+
+/** "Close date", "Exit date", "Vintage": when something happened, and not the day of any figure. */
+export function isOtherDay(heading: Heading): boolean {
+  const fields = fieldsOfInvestment(heading);
+  return (
+    fields.some(({ key, type }) => type === 'date' || key === 'vintage') &&
+    !fields.some(({ key }) => key === 'asOf')
+  );
+}
 
 /** Whether a heading is over the names of those the rows are of: "Company", "Fund", "Client". */
 export const isOverParties = (heading: Heading): boolean =>
@@ -410,7 +462,17 @@ export const fieldOfHeading = (kind: BookKind, heading: Heading): HeadingMatch |
 
 /* ---- What a sheet is called ---- */
 
-let sheetNames: ReadonlyMap<string, BookKind> | undefined;
+let namesOfSheets: ReadonlyMap<string, BookKind> | undefined;
+const sheetNames = (): ReadonlyMap<string, BookKind> =>
+  (namesOfSheets ??= new Map(
+    (Object.entries(SHEET_NAMES) as [BookKind, string][]).flatMap(([kind, words]) =>
+      words.split('|').map((word): [string, BookKind] => [headingKey(word), kind]),
+    ),
+  ));
+
+/** What a sheet of exactly this name holds, or null: "Fund commitments", and not "New commitments". */
+export const kindOfWholeName = (name: string): BookKind | null =>
+  sheetNames().get(headingKey(name)) ?? null;
 
 /** Words of a sheet's name that say nothing of what it holds. */
 const PASSING =
@@ -421,12 +483,7 @@ const PASSING =
  * each part of it: "Trial Fund II - Holdings", "Holdings by sector", "Deal pipeline Q3".
  */
 export function kindOfSheetName(name: string): BookKind | null {
-  sheetNames ??= new Map(
-    (Object.entries(SHEET_NAMES) as [BookKind, string][]).flatMap(([kind, words]) =>
-      words.split('|').map((word): [string, BookKind] => [headingKey(word), kind]),
-    ),
-  );
-  const names = sheetNames;
+  const names = sheetNames();
   const look = (words: readonly string[]): BookKind | null => names.get(keyOf(words)) ?? null;
   const cut = (text: string): string[] => {
     const words = piecesOf(text).map(({ word }) => word);

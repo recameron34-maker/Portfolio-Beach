@@ -23,7 +23,7 @@ const style = highlightStyleFrom(
 );
 
 describe('prompt registry (docs/07, SEC-8.3)', () => {
-  it('holds the two Phase 2 prompts and the statement prompt at version 1 under their fixed ids', () => {
+  it('holds each prompt at its version under its fixed id', () => {
     expect(PROMPT_IDS).toEqual([
       'document_classifier',
       'quarterly_extraction',
@@ -36,7 +36,7 @@ describe('prompt registry (docs/07, SEC-8.3)', () => {
     });
     expect(promptRef('document_classifier')).toEqual({
       promptId: 'document_classifier',
-      promptVersion: '1',
+      promptVersion: '2',
     });
     expect(promptRef('quarterly_extraction')).toEqual({
       promptId: 'quarterly_extraction',

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addDays, daysBetween, latestQuarterEndOnOrBefore } from '@pb/calc';
+import { addDays, alignedQuarterEnd, daysBetween, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
   documentPage,
   monitoringBoard,
@@ -11,7 +11,7 @@ import type { DocumentSummary, MonitoringBoard, MonitoringBoardRow } from '@pb/c
 import { SYSTEM_USER_ID, schema, withUserContext } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { parseCsv } from '@pb/validation';
-import { QUARTERLY_REPORTING_DEAL_TYPES, dueDateFor } from '../documents/expected.js';
+import { QUARTERLY_REPORTING_DEAL_TYPES } from '../documents/expected.js';
 import { documentSettingsOf } from '../documents/settings.js';
 import { BOARD_CSV_COLUMNS } from '../monitoring/board.js';
 import { OUTLOOK_GUARD_PROBLEM } from '../monitoring/monitoring.service.js';
@@ -59,7 +59,8 @@ describe('monitoring (M9, decision 0012): the board, the export and the realizat
   const walledId = (): string => h.dataset.scenarios.walled_deal![0]!;
   const quarterEnd = (): string => latestQuarterEndOnOrBefore(h.dataset.asOf);
   const settings = () => documentSettingsOf(h.runtime.definitions);
-  const dueDate = (): string => dueDateFor(quarterEnd(), settings());
+  /** The day a company's or a borrower's report of the quarter is due. */
+  const dueDate = (): string => addDays(quarterEnd(), settings().expectedDueDaysAfterQuarterEnd);
   const companyOf = (investmentId: string): string => {
     const inv = h.dataset.investments.find((i) => i.id === investmentId)!;
     return h.dataset.portfolioCompanies.find((c) => c.id === inv.portfolioCompanyId)!.name;
@@ -69,11 +70,18 @@ describe('monitoring (M9, decision 0012): the board, the export and the realizat
     h.dataset.investments.filter(
       (i) => i.entryDate <= quarterEnd() && (i.exitDate === null || i.exitDate > quarterEnd()),
     );
-  /** The investments whose quarterly record for the quarter is approved in the seed. */
+  /**
+   * The investments whose record of the quarter, a company's or a loan's, is approved in the seed.
+   * A company that closes its books three days early has that quarter's record too.
+   */
   const approvedIds = (): Set<string> =>
     new Set(
-      h.dataset.quarterlyPerformance
-        .filter((q) => q.periodEnd === quarterEnd() && q.status === 'record_status.approved')
+      [...h.dataset.quarterlyPerformance, ...h.dataset.creditPerformance]
+        .filter(
+          (q) =>
+            alignedQuarterEnd(q.periodEnd, 7) === quarterEnd() &&
+            q.status === 'record_status.approved',
+        )
         .map((q) => q.investmentId),
     );
   const get = (who: string, path: string, requestId = 'req-mon-get') =>
@@ -130,25 +138,34 @@ describe('monitoring (M9, decision 0012): the board, the export and the realizat
       expect(row.runId).toBeNull();
       expect(row.runState).toBeNull();
       expect(row.flagsCount).toBe(0);
-      // Approval comes from the quarter's approved record when no run exists; the seed stamps no approval time.
+      // Approval comes from the quarter's approved record when no run exists; the seed stamps no
+      // approval time on the latest quarter.
       expect(row.approval, row.investmentNumber).toBe(
         approvedRecords.has(inv.id) ? 'approved' : 'none',
       );
       expect(row.approvedAt).toBeNull();
-      // Every reporting investment has its generated row; a credit position reads its fund's statement row.
+      // Each waits for its own report: a company's, and a borrower's for a direct loan, which the
+      // statement of the fund it came from says nothing of.
       expect(row.expectedDocumentId).not.toBeNull();
       expect(row.dueDate).toBe(dueDate());
       if (!QUARTERLY_REPORTING_DEAL_TYPES.includes(inv.dealType)) {
         expect(inv.dealType).toBe(CREDIT);
-        expect(row.documentStatus).toBe('received');
-        const statement = documents.find((d) => d.id === row.documentId)!;
-        expect(statement.docType).toBe('doc_type.capital_account_statement');
-        expect(statement.sponsorFundId).toBe(inv.sponsorFundId);
+        expect(row.documentStatus).toBe('expected');
+        expect(row.documentId).toBeNull();
       }
     }
-    // A classified report of the quarter shows received, with the document and its age from the due date.
+    // A classified report of the quarter shows received, with the document and its age from the due
+    // date: one of them is dated June 27, the last Friday of the company's own quarter.
     const reports = documents.filter(
-      (d) => d.docType === QF && d.reviewStatus === 'Classified' && d.periodEnd === quarterEnd(),
+      (d) =>
+        d.docType === QF &&
+        d.reviewStatus === 'Classified' &&
+        d.periodEnd !== null &&
+        d.periodEnd >= addDays(quarterEnd(), -7) &&
+        d.periodEnd <= quarterEnd(),
+    );
+    expect(new Set(reports.map((d) => d.periodEnd))).toEqual(
+      new Set([quarterEnd(), addDays(quarterEnd(), -3)]),
     );
     expect(reports.length).toBeGreaterThan(0);
     for (const report of reports) {
@@ -157,7 +174,7 @@ describe('monitoring (M9, decision 0012): the board, the export and the realizat
       expect(row.documentId).toBe(report.id);
       expect(row.ageDays).toBe(daysBetween(dueDate(), report.receivedAt.slice(0, 10)));
     }
-    expect(received).toBe(reports.length + b.rows.filter((r) => r.dealType === CREDIT).length);
+    expect(received).toBe(reports.length);
     expect(approvedRecords.size).toBeGreaterThan(0);
     expect(b.rows.some((r) => r.approval === 'none')).toBe(true);
   });
@@ -189,17 +206,20 @@ describe('monitoring (M9, decision 0012): the board, the export and the realizat
     expect(missing.counts.missing).toBeGreaterThan(0);
     expect(missing.counts.expected).toBe(0);
     // Without a period the board shows the latest quarter end on or before the as-of day; a
-    // quarter whose rows were never generated expects everything, with no due date invented.
+    // quarter nobody opened has its due dates and what is on file for it all the same.
     const earlier = await board('deal.three', '?asOf=2025-05-15');
     expect(earlier.periodEnd).toBe('2025-03-31');
     expect(earlier.rows.length).toBeGreaterThan(0);
     for (const row of earlier.rows) {
-      expect(row.expectedDocumentId).toBeNull();
-      expect(row.documentStatus).toBe('expected');
-      expect(row.dueDate).toBeNull();
-      expect(row.ageDays).toBeNull();
+      expect(row.expectedDocumentId).not.toBeNull();
+      expect(row.dueDate).toBe('2025-05-15');
+      // The figures of that quarter were approved on May 10, so nothing is waited for beside them.
+      expect(row.documentStatus, row.investmentNumber).toBe(
+        row.documentId === null && row.approval === 'none' ? 'expected' : 'received',
+      );
     }
-    expect(earlier.counts.expected).toBe(earlier.rows.length);
+    expect(earlier.counts.received).toBeGreaterThan(0);
+    expect(earlier.counts.expected + earlier.counts.received).toBe(earlier.rows.length);
     const bad = await get('viewer', '/api/v1/monitoring/board?periodEnd=2025-05-15').expect(400);
     expect(problemDetails.parse(bad.body).errors?.map((e) => e.path)).toEqual(['periodEnd']);
     await get('viewer', '/api/v1/monitoring/board?asOf=not-a-day').expect(400);

@@ -48,6 +48,8 @@ import {
   closingGate,
   closingMachine,
   conflictCleared,
+  dealEntry,
+  dealEntryRefusal,
   dealStageMachine,
   decisionRefusal,
   diligenceGate,
@@ -55,6 +57,7 @@ import {
   fundCommitmentGate,
   icConditionTasks,
   icDecisionApproved,
+  isDealEntryStage,
   largestShare,
   offSplitRefusal,
   opportunityMatches,
@@ -64,6 +67,7 @@ import {
   voteRoundMachine,
 } from '@pb/workflows';
 import type { FundCommitmentGate } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import { getKey } from '../keys.js';
 import { recordMiss } from '../monitor.js';
 import { overlayRecordedBody } from '../overlay.js';
@@ -90,7 +94,7 @@ import {
   NOT_VISIBLE,
   decodeCursor,
   defineSimRoute,
-  documentVisible,
+  documentRefusal,
   encodeCursor,
   knownCode,
   personOf,
@@ -109,6 +113,7 @@ import {
   validation,
   voteRoundOf,
 } from './deal-record.js';
+import { commentsCounted } from './tasks.js';
 
 /**
  * The pipeline (docs/04 M5 skeleton, M7, docs/18 section 4, decision 0013) simulated the way
@@ -249,7 +254,10 @@ export function opportunityDetailOf(
     source: sim.source,
     passNote: sim.passNote,
     stageHistory: sim.stageHistory,
-    diligenceTasks: sim.tasks,
+    diligenceTasks: sim.tasks.map((task) => ({
+      ...task,
+      comments: commentsCounted(ctx, { entity: 'deal.diligence_task', id: task.id }, actor),
+    })),
     icDecisions: sim.decisions,
     allocations,
     allocationTotals: totalsForReader(totalsOfOpportunity(sim), allocations.length),
@@ -402,7 +410,7 @@ function offerGiven(body: OpportunityCreateBody, on: string): DealOffer {
   };
 }
 
-/** POST /api/v1/opportunities (deal team): a new deal at Sourced, led by the creator or whom they name, with its first stage history row. */
+/** POST /api/v1/opportunities (deal team): a new deal at the stage it stands at, led by the creator or whom they name, with its first stage history row. */
 export const createOpportunityRoute = defineSimRoute({
   method: 'POST',
   path: '/api/v1/opportunities',
@@ -441,8 +449,11 @@ export const createOpportunityRoute = defineSimRoute({
     const lead = ctx.recordings.users.find((u) => u.userId === body.ownerId);
     if (body.ownerId !== undefined && lead === undefined)
       return validation(instance, 'ownerId', 'Unknown user');
+    const stage = body.stage ?? 'Sourced';
+    if (!isDealEntryStage(stage)) return precondition(instance, dealEntryRefusal(stage));
+    const { reason, ...entered } = dealEntry(stage, body.note ?? null);
     const now = ctx.env.now();
-    const today = now.slice(0, 10);
+    const today = dayOf(now);
     const row: OpportunityRow = {
       id: ctx.env.newId(),
       name: body.name,
@@ -455,15 +466,16 @@ export const createOpportunityRoute = defineSimRoute({
       dealType: body.dealType,
       sector: body.sector ?? null,
       geography: body.geography ?? null,
-      stage: 'Sourced',
+      stage,
       owner: lead === undefined ? personOf(req.actor) : { id: lead.userId, name: lead.displayName },
       receivedDate: body.receivedDate,
       targetCommitment: body.targetCommitment ?? null,
       currency: 'USD',
-      // The first stage history row is written with the deal: Sourced is entered today.
+      // The first stage history row is written with the deal, today.
       stageEnteredOn: today,
+      broughtIn: stage !== 'Sourced',
       daysInStage: 0,
-      passReasonCode: null,
+      passReasonCode: entered.passReasonCode,
       investmentId: null,
       rowVersion: 1,
       answerBy: body.answerBy ?? null,
@@ -471,20 +483,20 @@ export const createOpportunityRoute = defineSimRoute({
       nextStep: body.nextStep ?? null,
       parkedUntil: body.parkedUntil ?? null,
       due: null,
-      outcome: null,
+      outcome: entered.outcome,
       decidedOn: null,
     };
     row.due = dueOf(ctx, row, 'created');
     const sim: SimOpportunity = {
       row,
       source: body.source ?? null,
-      passNote: null,
+      passNote: entered.passNote,
       stageHistory: [
         {
           fromStage: null,
-          toStage: 'Sourced',
+          toStage: stage,
           command: 'create',
-          reason: null,
+          reason,
           changedBy: personOf(req.actor),
           changedAt: now,
         },
@@ -500,14 +512,15 @@ export const createOpportunityRoute = defineSimRoute({
       origin: 'created',
       changed: true,
     };
+    if (stage === 'Diligence') createTemplateTasks(ctx, sim);
     ensureOpportunities(ctx.state, ctx.recordings).set(row.id, sim);
     recordActivity(ctx, req.actor, {
       action: 'opportunity.create',
       entity: 'opportunity',
       entityId: row.id,
-      reason: null,
+      reason,
       from: null,
-      to: 'Sourced',
+      to: stage,
     });
     return answer(ctx, req.actor, sim, 201);
   },
@@ -532,6 +545,7 @@ function createTemplateTasks(ctx: SimContext, sim: SimOpportunity): number {
       evidenceDocumentId: null,
       waivedReason: null,
       isBackgroundCheck: false,
+      comments: 0,
     });
     sim.order.tasks.set(id, at);
   }
@@ -630,6 +644,8 @@ function convert(
       credit: null,
       operating: null,
       statements: [],
+      // The preview takes no class of shares in, so it does not say whether there are any.
+      heldAs: null,
     };
     ctx.state.investments.set(detail.id, {
       detail,
@@ -711,7 +727,8 @@ export const opportunityCommandRoute = defineSimRoute({
     const next: OpportunityRow = {
       ...sim.row,
       stage: to,
-      stageEnteredOn: ctx.env.now().slice(0, 10),
+      stageEnteredOn: dayOf(ctx.env.now()),
+      broughtIn: false,
       daysInStage: 0,
       rowVersion: sim.row.rowVersion + 1,
     };
@@ -866,6 +883,7 @@ export const createDiligenceTaskRoute = defineSimRoute({
       evidenceDocumentId: null,
       waivedReason: null,
       isBackgroundCheck: false,
+      comments: 0,
     };
     sim.tasks.push(task);
     sim.order.tasks.set(task.id, nextEventKey(sim.order));
@@ -908,11 +926,8 @@ export const diligenceTaskCommandRoute = defineSimRoute({
         { instance, simulated: true },
       );
     if (body.command === 'complete' && body.evidenceDocumentId !== undefined) {
-      if (!documentVisible(ctx, req.credential, body.evidenceDocumentId))
-        return precondition(
-          instance,
-          'evidenceDocumentId: the document is not in the hub or not visible to you',
-        );
+      const refusal = documentRefusal(ctx, req.credential, body.evidenceDocumentId, sim.row.id);
+      if (refusal !== null) return precondition(instance, `evidenceDocumentId: ${refusal}`);
       task.evidenceDocumentId = body.evidenceDocumentId;
     }
     if (body.command === 'assign') {
@@ -991,12 +1006,17 @@ export const icDecisionRoute = defineSimRoute({
         'a decision is already recorded for that date; a decision on another date supersedes it',
         { instance, simulated: true },
       );
+    if (body.memoDocumentId !== undefined) {
+      const refusal = documentRefusal(ctx, req.credential, body.memoDocumentId, sim.row.id);
+      if (refusal !== null) return precondition(instance, `memoDocumentId: ${refusal}`);
+    }
     const decision = {
       id: ctx.env.newId(),
       decisionDate: body.decisionDate,
       decision: body.decision,
       amount: body.amount ?? null,
       conditions: conditions.map((c) => c.text),
+      memoDocumentId: body.memoDocumentId ?? null,
       recordedBy: personOf(req.actor),
     };
     // Latest first: the newest decision date leads, and among one date the one recorded last.
@@ -1039,6 +1059,7 @@ export const icDecisionRoute = defineSimRoute({
         evidenceDocumentId: null,
         waivedReason: null,
         isBackgroundCheck: false,
+        comments: 0,
       };
       sim.tasks.push(task);
       sim.order.tasks.set(task.id, nextEventKey(sim.order));

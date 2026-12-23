@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { promptRef } from '@pb/ai';
@@ -70,6 +70,7 @@ interface SelectedDocument {
   reviewStatus: string;
   docType: string | null;
   investmentId: string | null;
+  opportunityId: string | null;
   periodEnd: string | null;
 }
 
@@ -191,6 +192,7 @@ export class ExtractionService {
       reviewStatus: d.reviewStatus,
       docType: d.docType,
       investmentId: d.investmentId,
+      opportunityId: d.opportunityId,
       periodEnd: d.periodEnd,
     };
     if ('documentIds' in body) {
@@ -205,6 +207,10 @@ export class ExtractionService {
       }
       let extractionSchema: ExtractionSchema | null = null;
       for (const doc of documents) {
+        if (doc.opportunityId !== null)
+          throw refused(
+            `extraction: ${doc.fileName} belongs to a deal; figures are read for a position`,
+          );
         if (doc.reviewStatus !== 'Classified')
           throw refused(
             `extraction: ${doc.fileName} is ${doc.reviewStatus}, not Classified; classify it first`,
@@ -233,6 +239,8 @@ export class ExtractionService {
             eq(d.reviewStatus, 'Classified'),
             eq(d.docType, body.docType),
             eq(d.periodEnd, body.periodEnd),
+            // A quarter is read for the positions held in it; the papers of a deal are its own.
+            isNull(d.opportunityId),
           ),
         )
         .orderBy(asc(d.indexedAt), asc(d.id)),

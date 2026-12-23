@@ -85,6 +85,11 @@ export class DealsService {
     return this.adapters.clock.today();
   }
 
+  /** The time zone the days of the portal are counted in. */
+  private get zone(): string {
+    return this.adapters.clock.zone;
+  }
+
   private rules(): PaperRules {
     return {
       ...this.papers,
@@ -94,13 +99,15 @@ export class DealsService {
   }
 
   private async dealOf(tx: Tx, id: string): Promise<LoadedOpportunity> {
-    const deal = (await loadOpportunities(tx, { where: eq(schema.opportunity.id, id) }))[0];
+    const deal = (
+      await loadOpportunities(tx, { zone: this.zone, where: eq(schema.opportunity.id, id) })
+    )[0];
     if (deal === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
     return deal;
   }
 
   private async compared(tx: Tx, id: string): Promise<Compared> {
-    const answers = await loadAnswers(tx);
+    const answers = await loadAnswers(tx, this.zone);
     const deal = answers.find((a) => a.deal.id === id)?.deal;
     if (deal === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
     return {
@@ -134,6 +141,7 @@ export class DealsService {
     const { result } = await loadConflictGate(tx, id, isRequired);
     return {
       asOf,
+      zone: this.zone,
       deal,
       offer: await loadOffer(tx, id),
       memory: await loadMemory(tx, deal, answers, companies, funds, asOf),
@@ -378,6 +386,7 @@ export class DealsService {
           decisionId,
           this.papers.look,
           icConditionTaskConfigOf(this.definitions),
+          this.zone,
         ),
       { decisionId },
     );

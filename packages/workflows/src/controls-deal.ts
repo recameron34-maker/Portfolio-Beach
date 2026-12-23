@@ -1,7 +1,7 @@
 import { addDays } from '@pb/calc';
 import { latestReopen } from './controls-closing.js';
 import type { StageMove } from './controls-closing.js';
-import { isLiveStage } from './controls-pipeline.js';
+import { DEAL_TAKEN, isLiveStage } from './controls-pipeline.js';
 import type {
   ConflictCommand,
   ConflictState,
@@ -131,10 +131,6 @@ export const NO_MORE_SPLITS_REFUSAL = 'a deal that is closed or passed is shared
 export const NOT_PASSED_REFUSAL = 'what became of a deal is recorded once we passed on it';
 
 /* ---- A deal brought in with its answer ---- */
-
-/** The answers of the taxonomy (domain deal_outcome). */
-export const DEAL_TAKEN = 'deal_outcome.taken';
-export const DEAL_PASSED = 'deal_outcome.passed';
 
 export const answerOf = (outcome: string | null): DealAnswerState =>
   outcome === null ? 'Open' : outcome === DEAL_TAKEN ? 'Taken' : 'Passed';

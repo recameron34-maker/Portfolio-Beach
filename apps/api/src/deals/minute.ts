@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { dayIn } from '@pb/calc';
 import { icVoteChoice } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -85,6 +86,7 @@ export async function minuteFile(
   decisionId: string,
   look: PaperLook,
   config: IcConditionTaskConfig,
+  zone: string,
 ): Promise<KeptFile> {
   requireUuid(decisionId, NOT_FOUND);
   const d = schema.icDecision;
@@ -109,7 +111,7 @@ export async function minuteFile(
   const paper = papers.get(row.paperId ?? '');
   const names = await loadPeople(tx);
   const nameOf = (id: string): string => names.get(id) ?? NOT_VISIBLE;
-  const dayOf = (at: Date): string => fmtDate(at.toISOString().slice(0, 10));
+  const dayOf = (at: Date): string => fmtDate(dayIn(at, zone));
   const conditions = await loadConditions(tx, deal.id, conditionsOf(row.conditions), config);
   const minute: DealPaper = {
     title: `Minute of the investment committee: ${deal.name}`,

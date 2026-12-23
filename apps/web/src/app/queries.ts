@@ -12,6 +12,7 @@ import {
   documentPage,
   documentPages,
   expectedDocumentPage,
+  lateDocuments,
   extractionBatchPage,
   extractionRunDetail,
   extractionRunPage,
@@ -54,8 +55,11 @@ import type {
   ProblemDetails,
   ReportFile,
   ReportPackageFile,
+  ValuationPage,
 } from '@pb/contracts';
 import { api, ApiError } from '../api/client.js';
+import { everyRow } from '../lib/pages.js';
+import type { ListPage } from '../lib/pages.js';
 import { retryUnlessUnavailable } from '../lib/unavailable.js';
 import { getCredential } from './session.js';
 
@@ -106,6 +110,31 @@ export function investmentsQuery(filters: InvestmentFilters) {
   });
 }
 
+/**
+ * A list read to its end, as one page that holds all of it (docs/17 section 3: one page of a list
+ * is not the whole of it). For whatever counts, draws or offers its items.
+ */
+export async function wholeList<P extends ListPage<unknown>>(
+  ask: (cursor?: string) => Promise<P>,
+): Promise<Omit<P, 'items' | 'nextCursor'> & { items: P['items'][number][]; nextCursor: null }> {
+  const first = await ask();
+  return { ...first, items: await everyRow<P['items'][number]>([first], ask), nextCursor: null };
+}
+
+/** Every investment the filters name. */
+export function everyInvestmentQuery(filters: Omit<InvestmentFilters, 'cursor'>) {
+  return queryOptions({
+    queryKey: ['investments', 'every-page', filters],
+    queryFn: ({ client }) =>
+      wholeList((cursor) =>
+        client.fetchQuery(
+          investmentsQuery(cursor === undefined ? filters : { ...filters, cursor }),
+        ),
+      ),
+    retry: retryUnlessUnavailable,
+  });
+}
+
 export function investmentQuery(id: string) {
   return queryOptions({
     queryKey: ['investment', id],
@@ -117,6 +146,10 @@ export function investmentQuery(id: string) {
 /* Every query below sends a fixed, sorted set of parameters; scripts/preview-plan.mjs records exactly these keys. */
 
 export const LIST_LIMIT = 200;
+
+/** The address of one page of a list, as long as a page may be. */
+export const pageOf = (path: string, cursor?: string): string =>
+  `${path}?limit=${LIST_LIMIT}${cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
 
 /**
  * The API writes an audit row for every read of a position's performance, a sponsor and a vehicle
@@ -171,9 +204,10 @@ export const clientsQuery = queryOptions({
   queryKey: ['clients'],
   queryFn: () => api('/api/v1/clients', clientList),
 });
+/** Every sponsor there is: the lists and forms that offer them offer all of them. */
 export const sponsorsQuery = queryOptions({
   queryKey: ['sponsors'],
-  queryFn: () => api(`/api/v1/sponsors?limit=${LIST_LIMIT}`, sponsorPage),
+  queryFn: () => wholeList((cursor) => api(pageOf('/api/v1/sponsors', cursor), sponsorPage)),
 });
 export function sponsorQuery(id: string) {
   return queryOptions({
@@ -191,13 +225,24 @@ export function sponsorContactsQuery(id: string) {
     retry: false,
   });
 }
-/** The newest interactions of a sponsor, one page of LIST_LIMIT (docs/04 M6). */
-export function sponsorInteractionsQuery(id: string) {
+/** What a list of interactions is of, by the path the API serves it under. */
+export const INTERACTIONS_OF = {
+  sponsor: 'sponsors',
+  deal: 'opportunities',
+  position: 'investments',
+} as const;
+export type InteractionsOf = keyof typeof INTERACTIONS_OF;
+
+/**
+ * The newest interactions of a sponsor, a deal or a position, one page of LIST_LIMIT (docs/04 M6),
+ * and who a next step about it can be given to. The roles that read the contacts read it.
+ */
+export function interactionsQuery(kind: InteractionsOf, id: string) {
   return queryOptions({
-    queryKey: ['sponsor', id, 'interactions'],
+    queryKey: ['interactions', kind, id],
     queryFn: () =>
       api(
-        `/api/v1/sponsors/${encodeURIComponent(id)}/interactions?limit=${LIST_LIMIT}`,
+        `/api/v1/${INTERACTIONS_OF[kind]}/${encodeURIComponent(id)}/interactions?limit=${LIST_LIMIT}`,
         sponsorInteractionPage,
       ),
     retry: false,
@@ -218,16 +263,29 @@ export interface ValuationFilters {
   investmentId?: string | undefined;
   vehicleId?: string | undefined;
 }
-export function valuationsQuery(filters: ValuationFilters = {}) {
+/** A page of the valuation versions, newest period first. */
+export function valuationsPage(filters: ValuationFilters, cursor?: string): Promise<ValuationPage> {
   const params = new URLSearchParams();
   params.set('limit', String(LIST_LIMIT));
   if (filters.periodEnd) params.set('periodEnd', filters.periodEnd);
   if (filters.state) params.set('state', filters.state);
   if (filters.investmentId) params.set('investmentId', filters.investmentId);
   if (filters.vehicleId) params.set('vehicleId', filters.vehicleId);
+  if (cursor !== undefined) params.set('cursor', cursor);
+  return api(`/api/v1/valuations?${params.toString()}`, valuationPage);
+}
+export function valuationsQuery(filters: ValuationFilters = {}) {
   return queryOptions({
     queryKey: ['valuations', filters],
-    queryFn: () => api(`/api/v1/valuations?${params.toString()}`, valuationPage),
+    queryFn: () => valuationsPage(filters),
+    retry: retryUnlessUnavailable,
+  });
+}
+/** Every version of one quarter: what counts a quarter, or says what it lacks, reads all of it. */
+export function quarterValuationsQuery(quarterEnd: string) {
+  return queryOptions({
+    queryKey: ['valuations', 'quarter', quarterEnd],
+    queryFn: () => wholeList((cursor) => valuationsPage({ periodEnd: quarterEnd }, cursor)),
     retry: retryUnlessUnavailable,
   });
 }
@@ -471,15 +529,24 @@ export async function fetchNamedFile(
   };
 }
 
+/** The same as a file of this tab, for the paper beside its figures. */
+export const fetchDocumentPaper = async (id: string): Promise<Blob> =>
+  new Blob([(await fetchDocumentFile(id)).bytes as BlobPart]);
+
 /* Phase 2 (docs/04 M3, M9): the documents of one position and its realization outlook. */
 
-/** The documents linked to one position, newest first (SEC-8.5: only what the caller may see). */
-export function documentsOfInvestmentQuery(investmentId: string) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  params.set('investmentId', investmentId);
+/** What a document is kept with: a position, or a deal that may become one. */
+export type DocumentHome = { investmentId: string } | { opportunityId: string };
+
+/**
+ * The documents of a position, those of the deal it came from among them, or of a deal, newest
+ * first (SEC-8.5: only what the caller may see).
+ */
+export function documentsOfQuery(home: DocumentHome) {
+  const params = new URLSearchParams({ limit: String(LIST_LIMIT), ...home });
   return queryOptions({
-    queryKey: ['documents', { investmentId }],
+    // Not the key of documentsQuery, whose list is kept page by page (query-keys.test.ts).
+    queryKey: ['documents', 'of', home],
     queryFn: () => api(`/api/v1/documents?${params.toString()}`, documentPage),
     retry: retryUnlessUnavailable,
   });
@@ -618,11 +685,12 @@ export interface ExpectedDocumentFilters {
   status?: ExpectedDocumentStatus | undefined;
   investmentId?: string | undefined;
   sponsorFundId?: string | undefined;
+  sponsorId?: string | undefined;
   /** The day the status is judged on; the API's clock when left out. */
   asOf?: string | undefined;
 }
 
-/** Expected documents with their derived status and age, newest period first (GET /expected-documents). */
+/** What the quarters followed wait for, newest due date first (GET /expected-documents). */
 export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
   const params = new URLSearchParams();
   params.set('limit', String(LIST_LIMIT));
@@ -630,6 +698,7 @@ export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
   if (filters.status) params.set('status', filters.status);
   if (filters.investmentId) params.set('investmentId', filters.investmentId);
   if (filters.sponsorFundId) params.set('sponsorFundId', filters.sponsorFundId);
+  if (filters.sponsorId) params.set('sponsorId', filters.sponsorId);
   if (filters.asOf) params.set('asOf', filters.asOf);
   return queryOptions({
     queryKey: ['expected-documents', filters],
@@ -637,3 +706,10 @@ export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
     retry: retryUnlessUnavailable,
   });
 }
+
+/** What is late, by the manager to ask, with its contacts (GET /expected-documents/late). */
+export const lateDocumentsQuery = queryOptions({
+  queryKey: ['expected-documents', 'late'],
+  queryFn: () => api('/api/v1/expected-documents/late', lateDocuments),
+  retry: retryUnlessUnavailable,
+});

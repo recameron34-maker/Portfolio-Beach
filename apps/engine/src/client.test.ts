@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createLogger } from '@pb/api/dist/common/logging.js';
 import { loadMigrations } from '@pb/db';
+import { openBook } from './book-file.js';
 import { EngineClient, EngineError } from './client.js';
 import { Engine } from './engine.js';
 import type { EngineAsk, EngineStart, EngineStep, EngineWord } from './protocol.js';
@@ -126,6 +127,30 @@ describe('the engine as the page has it', () => {
     expect(Buffer.compare(await client.book(), book)).toBe(0);
     await client.reopen(null);
     expect((await client.request(me)).status).toBe(200);
+  });
+
+  it('hands over who is on the team, with a book and while one is open', async () => {
+    const team = (...names: string[]) => ({
+      names: names.map((name) => ({ id: name.toLowerCase(), name })),
+      current: true,
+    });
+    const people = async (client: EngineClient): Promise<string[]> => {
+      const db = await openBook(await client.book(), { migrations: loadMigrations() });
+      const rows = await db.query<{ name: string }>(
+        `select display_name as name from core.app_user where external_id like 'seat:%' and is_active order by 1`,
+      );
+      await db.close();
+      return rows.map(({ name }) => name);
+    };
+    const { client, started } = begin({ team: team('Kim') });
+    await started;
+    expect(await people(client)).toEqual(['Alex Example', 'Kim']);
+    await client.team(team('Kim', 'Lee'));
+    expect(await people(client)).toEqual(['Alex Example', 'Kim', 'Lee']);
+    await client.reopen(null, team('Lee'));
+    expect(await people(client)).toEqual(['Alex Example', 'Lee']);
+    await client.reopen(null);
+    expect(await people(client)).toEqual(['Alex Example']);
   });
 
   it("gives what went wrong in the worker's words, with the reason a book was refused for", async () => {

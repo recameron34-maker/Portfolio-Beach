@@ -1,3 +1,4 @@
+import { D, toDecimalString } from '@pb/calc';
 import type { FitMeasure, FitMeasureKey, OpportunityFit } from '@pb/contracts';
 import { FIT_NAMES } from '@pb/report-engine';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
@@ -17,7 +18,8 @@ import { coverageNotes } from '../../lib/value-words.js';
 /*
  * What the "Portfolio fit" card says about each measure (docs/08 section 8, decision 0018). The
  * scores, the figures and the thresholds all come from the API; this file only words them, so a
- * reader can check a score against its rule by hand. No money is added, divided or compared here.
+ * reader can check a score against its rule by hand. No money is added, divided or compared here:
+ * the one sum is the upper end of a share whose other end the API gives.
  */
 
 /** What the wording needs from the deal itself; the fit answer carries codes and figures, not names. */
@@ -70,7 +72,24 @@ const plain = (value: string): string => {
   return Number.isFinite(n) ? String(n) : value;
 };
 
-const NO_NAV = 'No held position has a NAV to take a share of.';
+/**
+ * The share of held NAV a room is scored from. What has no sector (or geography) on record may
+ * belong there too, so the share is then given by its two ends.
+ */
+function shareWords(
+  { score }: FitMeasure,
+  name: string,
+  share: string | null,
+  unplaced?: { share: string; what: 'sector' | 'geography' },
+): string {
+  if (share === null) return 'No held position has a NAV to take a share of.';
+  if (unplaced === undefined || D(unplaced.share).isZero())
+    return `${name} is ${formatPct(share)} of held NAV.`;
+  const { what } = unplaced;
+  const most = formatPct(toDecimalString(D(share).plus(unplaced.share)));
+  const add = score === null ? ` Add their ${what} to see a score.` : '';
+  return `${name} is between ${formatPct(share)} and ${most} of held NAV: ${formatPct(unplaced.share)} is in positions with no ${what} on record.${add}`;
+}
 
 function basisOf(measure: FitMeasure, fit: OpportunityFit, deal: FitDeal): string {
   const i = fit.inputs;
@@ -102,18 +121,18 @@ function basisOf(measure: FitMeasure, fit: OpportunityFit, deal: FitDeal): strin
       return `The firm has no commitment to a fund of ${sponsor}.`;
     case 'sector_room':
       if (i.sector === null) return 'No sector is recorded on the deal.';
-      return i.sectorShare === null
-        ? NO_NAV
-        : `${labelOf(i.sector)} is ${formatPct(i.sectorShare)} of held NAV.`;
+      return shareWords(measure, labelOf(i.sector), i.sectorShare, {
+        share: i.sectorUnplaced,
+        what: 'sector',
+      });
     case 'sponsor_room':
-      return i.sponsorShare === null
-        ? NO_NAV
-        : `${sponsor} is ${formatPct(i.sponsorShare)} of held NAV.`;
+      return shareWords(measure, sponsor, i.sponsorShare);
     case 'geography_room':
       if (i.geography === null) return 'No geography is recorded on the deal.';
-      return i.geographyShare === null
-        ? NO_NAV
-        : `${labelOf(i.geography)} is ${formatPct(i.geographyShare)} of held NAV.`;
+      return shareWords(measure, labelOf(i.geography), i.geographyShare, {
+        share: i.geographyUnplaced,
+        what: 'geography',
+      });
     case 'size_fit': {
       if (i.targetCommitment === null) return 'No target commitment is recorded on the deal.';
       const target = formatMoneyMIn(i.targetCommitment, i.currency);

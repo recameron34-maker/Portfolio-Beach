@@ -781,11 +781,13 @@ describe('rows of one file about the same thing', () => {
 
 describe('an investment that has ended', () => {
   const gull = { company: 'Trial Gull Foods', vehicle: CO_INVEST };
-  const says = 'Jun 30, 2025 is after the exit date, Apr 30, 2025. Check the two dates.';
+  const after = 'Jun 30, 2025 is after the exit date, Apr 30, 2025';
+  const slip = `${after}. Check the two dates.`;
+  const owed = `${after}: the value counts as what is still owed for the sale. Check the two dates if the investment was still held.`;
   const said = (row: BookRow | undefined): string | undefined =>
     row?.findings.find((f) => f.code === 'after_it_ended')?.message;
 
-  it('is worth nothing after that day, and nothing is paid in: a row that says so is asked about', async () => {
+  it('is worth what is still owed after that day, and nothing is paid in: a row that says so is asked about', async () => {
     await takeAndApprove(ops, [
       holding({
         ...gull,
@@ -811,18 +813,18 @@ describe('an investment that has ended', () => {
       flow({ contribution: '5.00' }),
       { kind: 'quarter', values: { ...gull, periodEnd: '2025-06-30', revenueLtm: '5.00' } },
     ]);
-    expect(rows.map(said)).toEqual([says, says, says, says, says]);
+    expect(rows.map(said)).toEqual([owed, owed, owed, slip, slip]);
     expect(problemsOf(rows)).toEqual([]);
     // Money still comes back after an exit, and a list of what was sold gives it a value of zero.
-    const after = await ops.read([
+    const settled = await ops.read([
       flow({ distribution: '5.00' }),
       flow({ fee: '1.00' }),
       holding({ ...gull, asOf: '2025-06-30', distributions: '105.00', value: '0.00' }),
     ]);
-    expect(after.rows.map(said)).toEqual([undefined, undefined, undefined]);
+    expect(settled.rows.map(said)).toEqual([undefined, undefined, undefined]);
   });
 
-  it('counts for nothing from that day on: an exit before a value on record is asked about', async () => {
+  it('is owed what a later value on record says: an exit before that value is asked about', async () => {
     const farms = { investmentNumber: 'SB-081', company: 'Trial Gull Farms', vehicle: CO_INVEST };
     await takeAndApprove(ops, [
       holding({
@@ -838,9 +840,95 @@ describe('an investment that has ended', () => {
     const { rows } = await ops.read([sold('2024-10-31')]);
     expect(changesOf(rows[0])).toContain('Exit date: none to 2024-10-31');
     expect(said(rows[0])).toBe(
-      'The record has a value of 4,000,000 at Mar 31, 2025, after this exit date. Nothing of it counts from the exit on. Check the date.',
+      'The record has a value of 4,000,000 at Mar 31, 2025, after this exit date: it counts as what is still owed for the sale. Check the date if the investment was still held then.',
     );
     expect((await ops.read([sold('2025-04-30')])).rows[0]?.findings).toEqual([]);
+  });
+});
+
+describe('an investment whose figures stand on other rows', () => {
+  const heron = { company: 'Trial Heron Works', vehicle: CO_INVEST };
+  const sold = {
+    ...heron,
+    investmentNumber: 'SB-082',
+    sponsor: 'Placeholder Capital',
+    entryDate: '2018-09-30',
+    exitDate: '2024-06-28',
+  };
+  const beside: GivenRow[] = [
+    {
+      kind: 'cash_flow',
+      values: { investmentNumber: 'SB-082', date: '2018-09-30', contribution: '8000000.00' },
+    },
+    {
+      kind: 'cash_flow',
+      values: { ...heron, date: '2024-06-28', distribution: '22000000.00' },
+    },
+    {
+      kind: 'mark',
+      values: { investmentNumber: 'SB-082', asOf: '2024-03-31', value: '21000000.00' },
+    },
+  ];
+
+  it('is opened by a row without a date and a figure, and nothing waits for it', async () => {
+    const { rows } = await ops.read([holding({ ...sold, note: 'Tracker, row 9' }), ...beside]);
+    expect(problemsOf(rows)).toEqual([]);
+    expect(effectsOf(rows)).toEqual(['new', 'new', 'new', 'new']);
+    const statements = await countOf(h, 'mon.position_statement');
+    await takeAndApprove(ops, [holding({ ...sold, note: 'Tracker, row 9' }), ...beside]);
+    // It has no figure at a date, so its note stays on the row, and is shown from there.
+    const { items } = await ops.records('holding', '?q=SB-082');
+    expect(items.map(({ values }) => values.note)).toEqual(['Tracker, row 9']);
+    expect(await countOf(h, 'mon.position_statement')).toBe(statements);
+    expect((await investments()).find((one) => one.investmentNumber === 'SB-082')).toMatchObject({
+      companyName: 'Trial Heron Works',
+      entryDate: '2018-09-30',
+      exitDate: '2024-06-28',
+      isActive: false,
+      payments: 'dated',
+      invested: '8000000',
+      distributions: '22000000',
+      nav: '0',
+    });
+    // The very same rows again change nothing.
+    const again = await ops.read([holding(sold), ...beside]);
+    expect(new Set(effectsOf(again.rows))).toEqual(new Set(['unchanged']));
+  });
+
+  it('may stand in a list that has its date in every row, while a form asks for the figure of it', async () => {
+    const crane = {
+      company: 'Trial Crane Works',
+      vehicle: CO_INVEST,
+      sponsor: 'Placeholder Capital',
+      exitDate: '2023-09-29',
+    };
+    const listed = await ops.read([holding({ ...crane, asOf: '2025-03-31' })]);
+    expect([problemsOf(listed.rows), effectsOf(listed.rows)]).toEqual([[], ['new']]);
+    const refused = await ops
+      .post('entries', { kind: 'holding', values: { ...crane, asOf: '2025-03-31' } })
+      .expect(400);
+    expect(problemDetails.parse(refused.body).errors).toEqual([
+      {
+        path: 'values',
+        message: 'Give at least one of: cost, paid in to date, value or commitment.',
+      },
+    ]);
+    const opened = await ops.enter({ kind: 'holding', values: crane });
+    expect(effectsOf(opened.rows)).toEqual(['new']);
+  });
+
+  it('still needs the date once a figure is given, and one of the figures it is held by', async () => {
+    const said = async (values: BookValues): Promise<string[]> =>
+      ((await ops.read([holding(values)])).rows[0]?.findings ?? [])
+        .filter(({ severity }) => severity === 'error')
+        .map(({ message }) => message);
+    const both = [
+      'As of is missing.',
+      'Give at least one of: cost, paid in to date, value or commitment.',
+    ];
+    expect(await said({ ...sold, distributions: '22000000.00' })).toEqual(both);
+    expect(await said(heron)).toEqual(both);
+    expect(await said({ ...sold, value: '0.00' })).toEqual(both.slice(0, 1));
   });
 });
 

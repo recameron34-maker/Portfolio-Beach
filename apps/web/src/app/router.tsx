@@ -57,9 +57,11 @@ import { DealWorkspace } from '../pages/deal/DealWorkspace.js';
 import { DocumentsTab } from '../pages/deal/DocumentsTab.js';
 import { TasksTab } from '../pages/deal/TasksTab.js';
 import { PerformanceTab } from '../pages/deal/PerformanceTab.js';
+import { SecuritiesTab } from '../pages/deal/SecuritiesTab.js';
 import { SponsorTab } from '../pages/deal/SponsorTab.js';
 import { ValuationsTab } from '../pages/deal/ValuationsTab.js';
 import { DocumentDetailPage } from '../pages/documents/DocumentDetail.js';
+import { parseDocumentSearch, parseExpectedSearch } from '../pages/documents/documents.js';
 import { DocumentsPage } from '../pages/documents/Documents.js';
 import { ExpectedDocumentsPage } from '../pages/documents/ExpectedDocuments.js';
 import { ReviewQueuePage } from '../pages/documents/ReviewQueue.js';
@@ -81,6 +83,7 @@ import { PortfolioPage } from '../pages/Portfolio.js';
 import { VehicleDetailPage, VehiclesPage } from '../pages/portfolio/Vehicles.js';
 import { WatchlistPage } from '../pages/portfolio/Watchlist.js';
 import { ClientsPage, WeeklyIssuePage, WeeklyReportPage } from '../pages/reporting/Reporting.js';
+import { ClientPage } from '../pages/reporting/ClientPage.js';
 import { DisclosuresPage } from '../pages/reporting/Disclosures.js';
 // Reporting packages (decision 0024): the list, starting one, and a package with its release gate.
 import { PackageDetailPage } from '../pages/reporting/packages/PackageDetail.js';
@@ -99,7 +102,13 @@ import { parseSuggestionsSearch } from '../pages/valuations/suggestions.js';
 import { TradeTicketsPage } from '../pages/capital/TradeTickets.js';
 import { WireInstructionPage } from '../pages/capital/WireInstruction.js';
 import { WireRegisterPage } from '../pages/capital/WireRegister.js';
+import { SchedulePage } from '../pages/calendar/SchedulePage.js';
+import { parseCalendarSearch } from '../pages/calendar/calendar.js';
+import { WorkPage } from '../pages/work/WorkPage.js';
+import { parseWorkSearch } from '../pages/work/list.js';
 import { previewMode, privateMode } from './env.js';
+import { opensElsewhere } from './first-page.js';
+import { tabTitle } from './page-names.js';
 import { getCredential } from './session.js';
 
 const rootRoute = createRootRoute({
@@ -124,10 +133,12 @@ const appRoute = createRoute({
   id: 'app',
   component: AppShell,
   notFoundComponent: PageNotFound,
-  beforeLoad: () => {
+  beforeLoad: ({ location, preload }) => {
     // TanStack Router signals a redirect by throwing its redirect object.
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
     if (getCredential() === null) throw redirect({ to: '/sign-in' });
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
+    if (!preload && opensElsewhere(location.pathname)) throw redirect({ to: '/work' });
   },
 });
 
@@ -135,6 +146,20 @@ const child = <P extends string>(path: P, component: () => ReactNode) =>
   createRoute({ getParentRoute: () => appRoute, path, component });
 
 const homeRoute = child('/', HomePage);
+/** What waits (decision 0041 D32): the search says whose, and of which kind. */
+const workRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/work',
+  component: WorkPage,
+  validateSearch: parseWorkSearch,
+});
+/** What falls on which day (decision 0041 D32): the search says which days, whose and how. */
+const scheduleRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/schedule',
+  component: SchedulePage,
+  validateSearch: parseCalendarSearch,
+});
 const portfolioRoute = child('/portfolio', PortfolioPage);
 const vehiclesRoute = child('/portfolio/vehicles', VehiclesPage);
 const vehicleRoute = child('/portfolio/vehicles/$id', VehicleDetailPage);
@@ -154,6 +179,7 @@ const dealPerformanceRoute = dealTab('/performance', PerformanceTab);
 const dealSponsorRoute = dealTab('/sponsor', SponsorTab);
 const dealDiligenceRoute = dealTab('/diligence', DiligenceTab);
 const dealClosingRoute = dealTab('/closing', ClosingTab);
+const dealSecuritiesRoute = dealTab('/securities', SecuritiesTab);
 const dealValuationsRoute = dealTab('/valuations', ValuationsTab);
 const dealCapitalRoute = dealTab('/capital', CapitalTab);
 const dealDocumentsRoute = dealTab('/documents', DocumentsTab);
@@ -173,8 +199,20 @@ const sponsorsRoute = child('/sponsors', SponsorsPage);
 const sponsorRoute = child('/sponsors/$id', SponsorDetailPage);
 const documentsRoute = child('/documents', DocumentsPage);
 const documentsReviewRoute = child('/documents/review', ReviewQueuePage);
-const documentsExpectedRoute = child('/documents/expected', ExpectedDocumentsPage);
-const documentRoute = child('/documents/$id', DocumentDetailPage);
+/** What each quarter waits for; the search names the manager whose reminder is open. */
+const documentsExpectedRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/documents/expected',
+  component: ExpectedDocumentsPage,
+  validateSearch: parseExpectedSearch,
+});
+/** A document; the search names the page of it a figure stands on. */
+const documentRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/documents/$id',
+  component: DocumentDetailPage,
+  validateSearch: parseDocumentSearch,
+});
 const documentsExtractionRoute = child('/documents/extraction', ExtractionPage);
 const documentsExtractionRunRoute = child('/documents/extraction/$id', ExtractionRunPage);
 const valuationsRoute = child('/valuations', ValuationsPage);
@@ -203,6 +241,7 @@ const reportingRoute = child('/reporting', WeeklyReportPage);
 // An issued weekly report (decision 0031 D29): the stored content at its own address.
 const weeklyIssueRoute = child('/reporting/issues/$id', WeeklyIssuePage);
 const clientsRoute = child('/reporting/clients', ClientsPage);
+const clientRoute = child('/reporting/clients/$id', ClientPage);
 const disclosuresRoute = child('/reporting/disclosures', DisclosuresPage);
 // Reporting packages (decision 0024). The other Reporting pages are static segments, which
 // outrank a package's $id under its own segment whatever the order.
@@ -298,17 +337,29 @@ const dataExceptionsRoute = createRoute({
 });
 const dataExceptionRoute = child('/data/exceptions/$id', ExceptionDetailPage);
 
-/** The private portal's versions and team (decision 0041); any other build has no such page. */
-const teamRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/team',
-  component: lazyRouteComponent(() => import('../private/TeamPage.js')),
-  pendingComponent: PageSkeleton,
-  beforeLoad: () => {
-    // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
-    if (!privateMode) throw notFound();
-  },
-});
+/** A page only the private portal has (decision 0041): in any other build its address has none. */
+const ofPrivatePortal = <P extends string>(
+  path: P,
+  component: ReturnType<typeof lazyRouteComponent>,
+) =>
+  createRoute({
+    getParentRoute: () => appRoute,
+    path,
+    component,
+    pendingComponent: PageSkeleton,
+    beforeLoad: () => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
+      if (!privateMode) throw notFound();
+    },
+  });
+const guideRoute = ofPrivatePortal(
+  '/guide',
+  lazyRouteComponent(() => import('../private/GuidePage.js')),
+);
+const teamRoute = ofPrivatePortal(
+  '/team',
+  lazyRouteComponent(() => import('../private/TeamPage.js')),
+);
 
 /** Any other address: said inside the frame, so the way to every page is still there. */
 const unknownRoute = child('$', PageNotFound);
@@ -317,6 +368,8 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   appRoute.addChildren([
     homeRoute,
+    workRoute,
+    scheduleRoute,
     portfolioRoute,
     vehiclesRoute,
     vehicleRoute,
@@ -328,6 +381,7 @@ const routeTree = rootRoute.addChildren([
       dealSponsorRoute,
       dealDiligenceRoute,
       dealClosingRoute,
+      dealSecuritiesRoute,
       dealValuationsRoute,
       dealCapitalRoute,
       dealDocumentsRoute,
@@ -365,6 +419,7 @@ const routeTree = rootRoute.addChildren([
     reportingRoute,
     weeklyIssueRoute,
     clientsRoute,
+    clientRoute,
     disclosuresRoute,
     packagesRoute,
     packageRoute,
@@ -402,6 +457,7 @@ const routeTree = rootRoute.addChildren([
     dataLookthroughRunRoute,
     dataExceptionsRoute,
     dataExceptionRoute,
+    guideRoute,
     teamRoute,
     unknownRoute,
   ]),
@@ -411,9 +467,18 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
+  // The next record gets a page of its own. In the same page, what was typed about one record would
+  // stand in the form of the next, and a card that shows its last answer until the next one is
+  // there would show the figures of one under the name of the other.
+  defaultRemountDeps: ({ params }) => params,
   // The router's own answer to a page that fails takes the frame away with the page.
   defaultErrorComponent: PageFailed,
   ...(previewMode || privateMode ? { history: createHashHistory() } : {}),
+});
+
+// The browser's tab, its history and a screen reader say which page is open.
+router.subscribe('onResolved', () => {
+  document.title = tabTitle(router.state.matches.at(-1)?.fullPath);
 });
 
 declare module '@tanstack/react-router' {

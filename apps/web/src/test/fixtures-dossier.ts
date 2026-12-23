@@ -360,6 +360,7 @@ export function decisionRowFixture(overrides: Partial<DecisionRow> = {}): Decisi
     dealType: 'deal_type.co_invest_equity',
     decision: 'approved',
     decidedOn: '2025-05-20',
+    recordedOn: null,
     by: HEAD,
     amount: '20000000.00',
     currency: 'USD',

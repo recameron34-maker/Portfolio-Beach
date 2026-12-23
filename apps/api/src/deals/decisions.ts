@@ -4,6 +4,7 @@ import type { DecisionList, DecisionQuery, DecisionRow } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { DEAL_TAKEN, findDecisions } from '@pb/workflows';
+import { dayOnRecord } from '../common/dates.js';
 import { outcomeOf, votesCounted } from '../pipeline/committee.js';
 import { NOT_VISIBLE, conditionsOf } from '../pipeline/rows.js';
 import type { LoadedOpportunity } from '../pipeline/rows.js';
@@ -34,7 +35,11 @@ const dealParts = (
   currency: deal.currency,
 });
 
-async function allDecisions(tx: Tx, answers: readonly AnsweredDeal[]): Promise<DecisionRow[]> {
+async function allDecisions(
+  tx: Tx,
+  answers: readonly AnsweredDeal[],
+  zone: string,
+): Promise<DecisionRow[]> {
   const deals = new Map(answers.map(({ deal }) => [deal.id, deal]));
   const rows: DecisionRow[] = [];
 
@@ -61,6 +66,7 @@ async function allDecisions(tx: Tx, answers: readonly AnsweredDeal[]): Promise<D
       id: row.id,
       decision: outcomeOf(row.decision),
       decidedOn: row.decisionDate,
+      recordedOn: null,
       by: { id: row.byId, name: row.byName ?? NOT_VISIBLE },
       amount: row.amount,
       currency: row.currency,
@@ -77,7 +83,7 @@ async function allDecisions(tx: Tx, answers: readonly AnsweredDeal[]): Promise<D
       opportunityId: h.opportunityId,
       command: h.command,
       reason: h.reason,
-      changedAt: h.changedAt,
+      passedOn: dayOnRecord(h.changedAt, zone),
       byId: h.changedBy,
       byName: passer.displayName,
     })
@@ -96,7 +102,8 @@ async function allDecisions(tx: Tx, answers: readonly AnsweredDeal[]): Promise<D
       ...dealParts(deal),
       id: pass.id,
       decision: 'passed',
-      decidedOn: pass.changedAt.toISOString().slice(0, 10),
+      decidedOn: pass.passedOn,
+      recordedOn: null,
       by: { id: pass.byId, name: pass.byName ?? NOT_VISIBLE },
       amount: null,
       conditions: [],
@@ -114,6 +121,7 @@ async function allDecisions(tx: Tx, answers: readonly AnsweredDeal[]): Promise<D
       id: deal.id,
       decision: isTaken ? 'taken' : 'passed',
       decidedOn: deal.decidedOn,
+      recordedOn: deal.decidedOn === null ? deal.stageEnteredOn : null,
       by: null,
       amount: isTaken ? deal.receivedAmount : null,
       conditions: [],
@@ -130,7 +138,8 @@ export async function loadDecisions(
   tx: Tx,
   answers: readonly AnsweredDeal[],
   query: DecisionQuery,
+  zone: string,
 ): Promise<DecisionList> {
   const { limit, ...search } = query;
-  return findDecisions(await allDecisions(tx, answers), search, limit);
+  return findDecisions(await allDecisions(tx, answers, zone), search, limit);
 }

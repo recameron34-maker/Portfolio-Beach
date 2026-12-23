@@ -103,6 +103,28 @@ describe('the fields of a deal', () => {
     ]);
   });
 
+  it('reads why a deal was passed by its cells: reasons of the list, or sentences that are its note', () => {
+    const [heading, alder, birch] = [
+      'Deal          | Sponsor                 | Date received | Outcome | Why passed',
+      'Project Alder | Example Harbor Partners | 2025-03-03    | Passed  |',
+      'Project Birch | Example Harbor Partners | 2025-04-01    | Passed  |',
+    ];
+    const why = (one: string, other: string): BookFileReading =>
+      read(heading, `${alder} ${one}`, `${birch} ${other}`);
+    const listed = why('Valuation', 'Timing');
+    expect(columnsOf(listed)[4]).toBe('E Why passed: passReason');
+    expect(listed.rows.map(({ values }) => values.passReason)).toEqual([
+      'pass_reason.valuation',
+      'pass_reason.timing',
+    ]);
+    const said = why('They wanted 14 times earnings', 'One customer is half of the sales');
+    expect(columnsOf(said)[4]).toBe('E Why passed: note');
+    expect(said.rows.map(({ values }) => [values.note, values.passReason])).toEqual([
+      ['They wanted 14 times earnings', undefined],
+      ['One customer is half of the sales', undefined],
+    ]);
+  });
+
   it('keeps the words that are nothing of a deal out, with the reason', () => {
     const reading = read(
       'Deal          | Sponsor                 | Probability | Deal size   | Date received',
@@ -227,6 +249,8 @@ describe('the workbook given out', () => {
       'Source',
     ]);
     expect(headings('deal').slice(11)).toEqual([
+      'Stage',
+      'Note',
       'Answer by',
       'Expected close',
       'Next step',
@@ -247,6 +271,11 @@ describe('the workbook given out', () => {
       'Amount received',
     ]);
     expect(headings('fund').slice(8)).toEqual([
+      'Management fee',
+      'Carried interest',
+      'Preferred return',
+      'Investment period end',
+      'Term end',
       'Expected to raise next',
       'Share invested',
       'Invested as of',

@@ -105,8 +105,15 @@ def deal_fit(
     linear_score(zero_at, zero_at, full_at)
     size_score(low, low, high, limit)
 
-    def room(share: str | None, cap: Fraction) -> Decimal | None:
-        return None if share is None else linear_score(_frac(share), cap, Fraction(0))
+    def room(share: str | None, cap: Fraction, unplaced: str | None = None) -> Decimal | None:
+        """None as well where what has no sector or geography on record could change the score."""
+        if share is None:
+            return None
+        held = _frac(share)
+        least, most = (
+            linear_score(at, cap, Fraction(0)) for at in (held, held + _frac(unplaced or "0"))
+        )
+        return least if least == most else None
 
     tier = inputs["sponsorTier"]
     moic = inputs["sponsorMoic"]
@@ -122,8 +129,10 @@ def deal_fit(
         "sponsor_relationship": None if tier is None else tiers.get(tier),
         "track_record": None if moic is None else linear_score(_frac(moic), zero_at, full_at),
         "fund_relationship": commitments[commitment],
-        "sector_room": room(inputs["sectorShare"], caps["sector"]),
+        "sector_room": room(inputs["sectorShare"], caps["sector"], inputs["sectorUnplaced"]),
         "sponsor_room": room(inputs["sponsorShare"], caps["sponsor"]),
-        "geography_room": room(inputs["geographyShare"], caps["geography"]),
+        "geography_room": room(
+            inputs["geographyShare"], caps["geography"], inputs["geographyUnplaced"]
+        ),
         "size_fit": size,
     }

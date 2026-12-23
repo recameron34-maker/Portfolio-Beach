@@ -6,31 +6,35 @@ import {
   containingQuarterEnd,
   flowKindOf,
   isQuarterEnd,
+  laterOf,
   lockedNear,
-  summarizeFlows,
+  movedBetween,
+  positionValue,
   toCents,
   toDecimalString,
-  valueOnDate,
 } from '@pb/calc';
-import type { Decimal, TypedCashFlow } from '@pb/calc';
+import type { Decimal, PositionOnDateInput, StatedTotals, TypedCashFlow } from '@pb/calc';
 import { STALE_FOOTNOTE, rankMovers } from './qa.js';
 import type { QaLine, QaSnapshot } from './qa.js';
 import type { Realization } from './words.js';
 
 /*
  * The package snapshot (docs/08 section 7): the lines of a reporting package for one quarter,
- * built from Locked marks and approved cash flows and from nothing else. It is the input of the
- * QA rules and, stored on the package, what a later package ties out to. Pure: it reads what it
- * is given and returns the snapshot.
+ * built from Locked marks, approved cash flows and approved statements of what was paid in and
+ * received, and from nothing else. It is the input of the QA rules and, stored on the package,
+ * what a later package ties out to. Pure: it reads what it is given and returns the snapshot.
  */
 
-/** One position as the record holds it: only Locked marks, only approved flows. */
+/** One position as the record holds it: only Locked marks, only approved flows and statements. */
 export interface PositionRecord {
   /** The position's number. */
   ref: string;
   vehicleRef: string;
+  /** The day it was entered; where nobody gave that, the first day the record knows of it. */
   entryDate: string;
-  /** The date the position was fully exited; null while it is held. */
+  /** Whether that is the day it was entered. */
+  entryDateKnown: boolean;
+  /** The day it was sold; null while it is held. Something may still be owed for it after that. */
   exitDate: string | null;
   /**
    * Its Locked marks, each with its own period end: the date the sponsor closed its books on,
@@ -38,6 +42,8 @@ export interface PositionRecord {
    */
   marks: readonly { periodEnd: string; nav: string }[];
   flows: readonly TypedCashFlow[];
+  /** What others state was paid in and received (docs/08 section 18). */
+  statements: readonly StatedTotals[];
 }
 
 export interface SnapshotRequest {
@@ -73,12 +79,16 @@ export interface PositionSource {
   companyName: string;
   vehicleName: string;
   sponsorName: string;
+  /** As PositionRecord has them. */
   entryDate: string;
+  entryDateKnown: boolean;
   exitDate: string | null;
   /** The versions of its marks in any state; a package reads the Locked ones (docs/18 section 1). */
   valuations: readonly { periodEnd: string; state: string; fairValue: string }[];
   /** Its approved cash flows, each with the stored flow type (the taxonomy code). */
   flows: readonly { date: string; flowType: string; amount: string }[];
+  /** The approved statements of what was paid in and received; an empty list when there are none. */
+  statements: readonly StatedTotals[];
   /**
    * Its realization outlook on record at generation (`mon.realization_outlook`), read under the
    * preparer's rights as the rest is; null or absent when none is on record. The snapshot's
@@ -163,7 +173,7 @@ export function packagePriorRelease<R extends { periodEnd: string; version: numb
  *  - A mark counts only when it is Locked (docs/18 section 1) and dated on or before the as-of
  *    date: a sponsor's close a few days after a quarter end is not known before its date. Each
  *    keeps its own date; which quarter it reports for is buildPackageSnapshot's to say.
- *  - A flow counts when it is dated on or before the as-of date.
+ *  - A flow counts when it is dated on or before the as-of date, and so does a statement.
  *  - The positions are those of the vehicles the client is committed to.
  *  - The client's share of a vehicle is its ownership on record, in vehicle order; a commitment
  *    with no share on record gives no client line (never a share of zero).
@@ -181,6 +191,7 @@ export function snapshotRequestOf(source: SnapshotSource): SnapshotRequest {
       ref: p.ref,
       vehicleRef: p.vehicleRef,
       entryDate: p.entryDate,
+      entryDateKnown: p.entryDateKnown,
       exitDate: p.exitDate,
       marks: p.valuations
         .filter((v) => v.state === 'Locked' && v.periodEnd <= source.asOf)
@@ -188,6 +199,7 @@ export function snapshotRequestOf(source: SnapshotSource): SnapshotRequest {
       flows: p.flows
         .filter((f) => f.date <= source.asOf)
         .map((f) => ({ date: f.date, kind: flowKindOf(f.flowType), amount: f.amount })),
+      statements: p.statements.filter((t) => t.asOf <= source.asOf),
     }));
 
   const shares = source.commitments
@@ -238,108 +250,130 @@ export function snapshotRequestOf(source: SnapshotSource): SnapshotRequest {
 const latest = (dates: readonly string[]): string | null =>
   dates.reduce<string | null>((max, d) => (max === null || d > max ? d : max), null);
 
+/** What the value rules of @pb/calc read of a position. */
+type Valued = Omit<PositionOnDateInput, 'asOf'>;
+
+/** Where a position stands at a quarter end. */
+interface Standing {
+  /** The day the quarter ends on for it: its value is of that day, and so is the end of its line. */
+  day: string;
+  /** What it is worth then; null when nothing says so. */
+  nav: Decimal | null;
+  /** The last day a payment that the value holds can be dated: that day, or later if it was counted ahead. */
+  upTo: string;
+  /** The quarter the value is for, and the date of the mark behind it; null for a date with none. */
+  reportsFor: string | null;
+  markDate: string | null;
+  /** What the next quarter starts from; null where the record does not say. */
+  nextBegin: Decimal | null;
+}
+
 /**
- * One position's line for the quarter (docs/08 section 7). A Locked mark reports for the calendar
- * quarter end it is dated within the tolerance of (alignedQuarterEnd), and the mark of a quarter
- * is the latest dated of those (lockedNear): the rule of the valuation board and the weekly
- * report, so a sponsor that closes its books a few days early or late is marked for the quarter
- * here as it is there. A mark holds the flows up to the date it is counted from (section 2: its
- * own, or that of the first payment for a mark given before it), so a quarter ends for a position
- * on that date of its mark, and on the calendar quarter end with none. The flows of a line are
- * those after the end of the quarter before and on or before the end of its own, so every flow is
- * in one line, once: one between a sponsor's close and the calendar quarter end is in the next
- * quarter's. A position exited by the quarter end has no next line and holds nothing, so its
- * quarter ends on the calendar's, at zero.
+ * Where a position stands at a quarter end (docs/08 section 7): its value on the day the quarter
+ * ends on for it, by the rule of every page (section 2). A Locked mark reports for the calendar
+ * quarter end it is dated within the tolerance of (lockedNear), the rule of the valuation board and
+ * the weekly report, so a sponsor that closes its books a few days early or late is marked for the
+ * quarter here as it is there. A mark dated from a sale on says nothing of a day before it.
+ *
+ * - Held then, the quarter ends on the date of its own mark. With none it ends on the calendar's,
+ *   the last mark is brought on to it, and the next quarter has no value to start from.
+ * - Sold by then, it ends on the calendar's quarter end, or on the later date of the mark that says
+ *   what is still owed for the quarter. The next one starts from what is, unless what the sale
+ *   brought is not on record.
+ */
+function standingAt(position: Valued, quarterEnd: string, toleranceDays: number): Standing {
+  const { exitDate, marks } = position;
+  const isSold = exitDate !== null && exitDate <= quarterEnd;
+  const own = lockedNear(
+    marks.filter((m) => isSold === (exitDate !== null && m.periodEnd >= exitDate)),
+    quarterEnd,
+    toleranceDays,
+  );
+  const closed = own?.periodEnd ?? quarterEnd;
+  const day = isSold ? laterOf(closed, quarterEnd) : closed;
+  const { nav, reported, holds, proceedsMissing } = positionValue({ ...position, asOf: day });
+  const isNoStart = isSold ? proceedsMissing : own === null;
+  return {
+    day,
+    nav,
+    upTo: laterOf(holds.paidIn, holds.received),
+    // Nothing owed any more is a value for the quarter itself.
+    reportsFor:
+      reported !== null
+        ? alignedQuarterEnd(reported.date, toleranceDays)
+        : nav === null
+          ? null
+          : quarterEnd,
+    markDate: reported?.date ?? null,
+    nextBegin: isNoStart ? null : nav,
+  };
+}
+
+/**
+ * One position's line for the quarter (docs/08 section 7), between the day the quarter before
+ * ended on for it and the day this one does (standingAt), so every payment is in one line, once:
+ * one between a sponsor's close and the calendar quarter end is in the next quarter's. What was
+ * paid in and received between the two values is what the payments on record or the totals of one
+ * source say (rule 18.10); where neither does it is null, and so is the gain or loss. A position
+ * entered in the quarter starts from nothing, and whatever was paid by the end of it is in its
+ * line. One the record first knows of in the quarter, with no word on when it was entered, was
+ * not: what it was worth and what moved before that day is not known.
+ *
+ * Null for a position sold by the start of the quarter when nothing was owed for it then or is
+ * now, and nothing is seen to have moved. Money that did, though nobody can say how much of it in
+ * this quarter, has a line with its amount open. One the last release showed a value for
+ * (`wasCarried`) has a line all the same: it is where that value is seen to be gone, and explained.
  */
 function lineOf(
   position: PositionRecord,
   periodEnd: string,
   quarterStart: string,
-  asOf: string,
   toleranceDays: number,
-): QaLine {
-  const enteredInPeriod = position.entryDate > quarterStart;
-  // Every mark is Locked here (PositionRecord); lockedNear reads the state it is given.
-  const marks = position.marks.map((m) => ({
-    ...m,
-    state: 'Locked',
-    reportsFor: alignedQuarterEnd(m.periodEnd, toleranceDays),
-  }));
-  type Mark = (typeof marks)[number];
-  const startMark = lockedNear(marks, quarterStart, toleranceDays);
-  // Exited by the quarter end, a position holds nothing then (section 2), whatever mark it has.
-  const exited = position.exitDate !== null && position.exitDate <= periodEnd;
-  const current = exited ? null : lockedNear(marks, periodEnd, toleranceDays);
-  const recorded = startMark === null ? null : D(startMark.nav);
-  const begin = enteredInPeriod ? null : recorded;
+  wasCarried: boolean,
+): QaLine | null {
+  const { ref, flows, statements, exitDate } = position;
+  // Every mark is Locked here (PositionRecord); the rules read the state they are given.
+  const marks = position.marks.map((m) => ({ ...m, fairValue: m.nav, state: 'Locked' }));
+  const valued = { flows, statements, exitDate, marks };
+  const enteredInPeriod = position.entryDateKnown && position.entryDate > quarterStart;
+  const start = standingAt(valued, quarterStart, toleranceDays);
+  const end = standingAt(valued, periodEnd, toleranceDays);
+  const moved = movedBetween(valued, enteredInPeriod ? null : start.day, end.day);
 
-  const onDate = (mark: Mark, date: string) =>
-    valueOnDate({ periodEnd: mark.periodEnd, fairValue: mark.nav }, position.flows, date);
-  // The mark a quarter with none of its own is carried at: the latest one for an earlier date.
-  const carriedTo = (quarterEnd: string): Mark | null =>
-    marks.reduce<Mark | null>(
-      (last, m) =>
-        m.reportsFor < quarterEnd && (last === null || m.periodEnd > last.periodEnd) ? m : last,
-      null,
-    );
-  // The day a quarter ends on for the position. A deal closed and valued in mid quarter and paid
-  // for after the quarter end is paid for in the quarter it closed in, as its mark says.
-  const lastDayOf = (quarterEnd: string, own: Mark | null): string => {
-    const mark = own ?? carriedTo(quarterEnd);
-    if (mark === null) return quarterEnd;
-    const { countedFrom } = onDate(mark, asOf).reported;
-    return own !== null || countedFrom > quarterEnd ? countedFrom : quarterEnd;
-  };
-  const from = enteredInPeriod ? quarterStart : lastDayOf(quarterStart, startMark);
-  const to = lastDayOf(periodEnd, current);
-  const inQuarter = position.flows.filter((f) => f.date > from && f.date <= to);
-  const quarter = summarizeFlows(inQuarter);
-
-  let end: Decimal | null = null;
-  // The quarter the end NAV's mark reports for, and the date that mark carries.
-  let endPeriod: string | null = null;
-  let endMarkDate: string | null = null;
-  if (current !== null) {
-    end = D(current.nav);
-    endPeriod = periodEnd;
-    endMarkDate = current.periodEnd;
-  } else if (exited) {
-    end = ZERO;
-    endPeriod = periodEnd;
-  } else {
-    // No mark for the period: the one it is carried at, with the cash since.
-    const last = carriedTo(periodEnd);
-    if (last !== null) {
-      end = onDate(last, to).value;
-      endPeriod = last.reportsFor;
-      endMarkDate = last.periodEnd;
-    }
+  if (exitDate !== null && exitDate <= quarterStart && !wasCarried) {
+    // A value that is not known counts as owed: the line is where that is said.
+    const isOwed = [start.nav, end.nav].some((nav) => !nav?.isZero());
+    if (!isOwed && !moved.hasMoved) return null;
   }
 
+  const begin = enteredInPeriod ? null : start.nextBegin;
   const base = enteredInPeriod ? ZERO : begin;
   const gainLoss =
-    end === null || base === null
+    end.nav === null || base === null || moved.paidIn === null || moved.received === null
       ? null
-      : end.minus(base).minus(quarter.contributions).plus(quarter.distributions);
+      : end.nav.minus(base).minus(moved.paidIn).plus(moved.received);
 
+  const isInLine = (date: string): boolean =>
+    (enteredInPeriod || date > start.day) && date <= end.upTo;
   const figureDates = [
-    // The date of the mark behind the end NAV; the quarter end for a position exited at zero.
-    ...(endMarkDate === null ? (endPeriod === null ? [] : [endPeriod]) : [endMarkDate]),
-    ...(startMark === null || enteredInPeriod ? [] : [startMark.periodEnd]),
-    ...inQuarter.map((f) => f.date),
+    // The date of the mark behind the end NAV; the quarter end where nothing is owed any more.
+    ...[end.markDate ?? end.reportsFor, begin === null ? null : start.markDate].filter(
+      (date) => date !== null,
+    ),
+    ...[...flows.map((f) => f.date), ...statements.map((t) => t.asOf)].filter(isInLine),
   ];
 
   return {
-    ref: position.ref,
+    ref,
     enteredInPeriod,
     beginNav: begin === null ? null : text(begin),
-    contributions: text(quarter.contributions),
-    distributions: text(quarter.distributions),
+    contributions: moved.paidIn === null ? null : text(moved.paidIn),
+    distributions: moved.received === null ? null : text(moved.received),
     gainLoss: gainLoss === null ? null : text(gainLoss),
-    endNav: end === null ? null : text(end),
-    endNavPeriodEnd: endPeriod,
-    endNavMarkDate: endMarkDate,
-    recordedQuarterStartNav: recorded === null ? null : text(recorded),
+    endNav: end.nav === null ? null : text(end.nav),
+    endNavPeriodEnd: end.reportsFor,
+    endNavMarkDate: end.markDate,
+    recordedQuarterStartNav: start.nextBegin === null ? null : text(start.nextBegin),
     latestFigureDate: latest(figureDates),
   };
 }
@@ -349,38 +383,25 @@ const quarterStartOf = (periodEnd: string): string =>
   containingQuarterEnd(addMonths(periodEnd, -3));
 
 /**
- * Whether a package of the quarter holds a position: entered on or before the quarter end and
- * not exited on or before the end of the quarter before. pb.client_position_counts (migrations
- * 0035 and 0044) counts the book by this rule.
- */
-const heldInQuarter = (
-  position: { entryDate: string; exitDate: string | null },
-  periodEnd: string,
-  quarterStart: string,
-): boolean =>
-  position.entryDate <= periodEnd &&
-  (position.exitDate === null || position.exitDate > quarterStart);
-
-/**
- * How many positions a package generated from a source holds (decision 0031 S11): the positions
- * of the vehicles the client is committed to that it holds in its quarter, the lines
- * buildPackageSnapshot gives from snapshotRequestOf, counted without building them. The generate
- * step gives the count of the preparer's own read to pb.client_position_counts, which counts the
- * whole book by the same rule and answers whether the two are equal, never the number: unless
- * they are, the preparer is refused.
+ * How many positions a package is generated from (decision 0031 S11): every position of the
+ * vehicles the client is committed to that was entered by the quarter end, whether it was sold
+ * since or not. A sold one can still have a line, for what is owed or came in late, and only its
+ * record says so; so a preparer who does not read every one of them, sold long ago or not, is
+ * refused. The generate step gives the count of the preparer's own read to
+ * pb.client_position_counts, which counts the whole book by the same rule (migration 0056) and
+ * answers whether the two are equal, never the number.
  */
 export function packagePositionCount(source: {
   periodEnd: string;
   commitments: readonly { vehicleRef: string }[];
   /** What the rule reads of a position: a source's positions, or the book's own rows. */
-  positions: readonly Pick<PositionSource, 'ref' | 'vehicleRef' | 'entryDate' | 'exitDate'>[];
+  positions: readonly Pick<PositionSource, 'ref' | 'vehicleRef' | 'entryDate'>[];
 }): number {
   const vehicles = new Set(source.commitments.map((c) => c.vehicleRef));
-  const quarterStart = quarterStartOf(source.periodEnd);
-  const held = source.positions.filter(
-    (p) => vehicles.has(p.vehicleRef) && heldInQuarter(p, source.periodEnd, quarterStart),
+  const entered = source.positions.filter(
+    (p) => vehicles.has(p.vehicleRef) && p.entryDate <= source.periodEnd,
   );
-  return new Set(held.map((p) => p.ref)).size;
+  return new Set(entered.map((p) => p.ref)).size;
 }
 
 /** The snapshot of one package: its lines, movers, footnotes and client lines, ready for the QA rules. */
@@ -401,16 +422,18 @@ export function buildPackageSnapshot(request: SnapshotRequest): QaSnapshot {
     seen.add(p.ref);
   }
 
-  const held = request.positions
-    .filter((p) => heldInQuarter(p, periodEnd, quarterStart))
-    .sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
-  const lines = held.map((p) => lineOf(p, periodEnd, quarterStart, asOf, toleranceDays));
+  const lastNav = request.priorRelease?.endNav ?? {};
+  const wasCarried = (ref: string): boolean => !D(lastNav[ref] ?? ZERO).isZero();
+  const lines = request.positions
+    .filter((p) => p.entryDate <= periodEnd)
+    .sort((a, b) => byText(a.ref, b.ref))
+    .flatMap((p) => lineOf(p, periodEnd, quarterStart, toleranceDays, wasCarried(p.ref)) ?? []);
 
   const footnotes = lines
     .filter((l) => l.endNav !== null && l.endNavPeriodEnd !== null && l.endNavPeriodEnd < periodEnd)
     .map((l) => ({ ref: l.ref, code: STALE_FOOTNOTE }));
 
-  const vehicleOf = new Map(held.map((p) => [p.ref, p.vehicleRef]));
+  const vehicleOf = new Map(request.positions.map((p) => [p.ref, p.vehicleRef]));
   const clientLines = request.shares.flatMap((share) =>
     lines.flatMap((line) =>
       line.endNav === null || vehicleOf.get(line.ref) !== share.vehicleRef

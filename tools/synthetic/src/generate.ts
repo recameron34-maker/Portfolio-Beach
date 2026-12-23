@@ -22,6 +22,8 @@ import { PROFILES } from './profiles.js';
 import type { Profile } from './profiles.js';
 import { generateRelationships } from './relationships.js';
 import type { GeneratedRelationships } from './relationships.js';
+import { generateSecurities } from './securities.js';
+import type { GeneratedSecurities } from './securities.js';
 import { generateStatistics } from './statistics.js';
 import type { GeneratedStatistics } from './statistics.js';
 import { generateNext } from './whats-next.js';
@@ -40,9 +42,10 @@ export interface GenerateOptions {
 
 /**
  * The generator's output: the seed loader's contract plus the company aliases (core.company_alias),
- * the Phase 3 controls (controls.ts), the underwritten base cases (underwriting.ts) and the
- * approved statistic (statistics.ts), each of which a seed schema from before its table strips on
- * parse and a later one inserts; the capital notices carry the two SEC-12.4 alert flags.
+ * the Phase 3 controls (controls.ts), the underwritten base cases (underwriting.ts), the approved
+ * statistic (statistics.ts) and the classes of shares of four companies (securities.ts), each of
+ * which a seed schema from before its table strips on parse and a later one inserts; the capital
+ * notices carry the two SEC-12.4 alert flags.
  */
 export type GeneratedDataset = Omit<
   SyntheticDataset,
@@ -51,11 +54,13 @@ export type GeneratedDataset = Omit<
   | keyof ControlsDataset
   | keyof GeneratedRelationships
   | keyof GeneratedStatistics
+  | keyof GeneratedSecurities
   | keyof GeneratedNext
 > &
   ControlsDataset &
   GeneratedRelationships &
   GeneratedStatistics &
+  GeneratedSecurities &
   GeneratedNext & {
     companyAliases: CompanyAlias[];
     capitalNotices: ControlledCapitalNotice[];
@@ -85,6 +90,9 @@ const TIERS = [
   { value: 'sponsor_tier.watch', weight: 1 },
   { value: 'sponsor_tier.new', weight: 2 },
 ];
+
+/** How long after its last day a quarter's figures are approved: before the report would be late. */
+const APPROVED_AFTER_DAYS = 40;
 
 /** Last day of the calendar quarter containing the date. */
 function fixed(value: number): string {
@@ -641,6 +649,7 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
           paymentStatus: 'payment_status.current',
           isEntrySnapshot: false,
           status: 'record_status.approved',
+          approvedAt: null,
           scenarioTags: [] as string[],
         };
         creditPerformance.push(creditRow);
@@ -717,6 +726,7 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
       commentary: null,
       isEntrySnapshot: true,
       status: 'record_status.approved',
+      approvedAt: null,
       scenarioTags: [],
     });
     let revenue = entryRevenue;
@@ -746,6 +756,7 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
         commentary: null,
         isEntrySnapshot: false,
         status: 'record_status.approved',
+        approvedAt: null,
         scenarioTags: [],
       });
       if (!(realized && k === keep.length - 1))
@@ -1091,6 +1102,20 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
       amount: fixed(-base * 1.32),
       sourceNoticeId: n2,
     });
+    // The deal the scenario took over was held longer and marked after this exit. A value given
+    // after a sale says what is still owed (docs/08 section 2), and here nothing is: the first of
+    // those marks becomes the zero of the quarter end on or after the exit, and the others go.
+    // It keeps its id, so nothing is drawn for it and no other row moves.
+    const after = valuations.filter((v) => v.investmentId === inv.id && v.periodEnd >= d2);
+    for (const [k, mark] of after.entries()) {
+      if (k > 0) {
+        valuations.splice(valuations.indexOf(mark), 1);
+        continue;
+      }
+      mark.periodEnd = containingQuarterEnd(d2);
+      mark.fairValue = '0.00';
+      mark.approvedAt = `${addDays(mark.periodEnd, 40)}T15:00:00Z`;
+    }
   }
   // wire_change: a pending call, issued on the as-of date and due two days later, whose notice
   // carries changed bank details and urgency language.
@@ -1370,6 +1395,30 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
   // From the positions and walls as they finally stand, with an id from a stream of its own.
   const statistics = generateStatistics({ asOf, users, investments, walls }, seed);
 
+  // The figures of the last quarter are on record without a day: theirs would be after the as-of day.
+  for (const row of [...quarterlyPerformance, ...creditPerformance]) {
+    const day = addDays(row.periodEnd, APPROVED_AFTER_DAYS);
+    if (day <= asOf) row.approvedAt = `${day}T10:00:00.000Z`;
+  }
+
+  // ---- The classes of shares and notes of four companies (docs/14 section 15) -----------------
+  // Of positions the dataset has, from their own figures and a stream of their own, so adding them
+  // moved no other value; their scenario tags go to the scenario log only.
+  const securities = generateSecurities(
+    {
+      asOf,
+      users,
+      portfolioCompanies,
+      vehicles,
+      investments,
+      quarterlyPerformance,
+      valuations,
+      cashFlows,
+      walls,
+    },
+    { seed, tag },
+  );
+
   // ---- What comes next (docs/14 section 10) --------------------------------------------------
   // Said of the deals and the funds as they finally stand, with nothing drawn from any stream.
   const { opportunities, closings } = controls;
@@ -1405,6 +1454,7 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
     underwritingCases,
     ...relationships,
     ...statistics,
+    ...securities,
     ...next,
     scenarios: scenarioLog,
   };

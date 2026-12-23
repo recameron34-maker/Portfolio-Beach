@@ -55,7 +55,7 @@ const TIMEOUT = { timeout: 15_000 };
 const deal = (overrides: Partial<OpportunityDetail> = {}): OpportunityDetail =>
   opportunityDetailFixture(overrides);
 const said = vi.fn<ActionLog['record']>();
-const log: ActionLog = { latest: null, entries: [], record: said };
+const log: ActionLog = { latest: null, entries: [], record: said, list: vi.fn() };
 
 const show = (card: ReactElement, routes: MockRoutes = {}): void => {
   mockApi({ [PIPE_PATHS.vehicles]: ok(vehicleListFixture()), ...routes });

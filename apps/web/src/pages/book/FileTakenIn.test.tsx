@@ -1,12 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookChoices, BookFile, BookRow } from '@pb/contracts';
+import type {
+  BookChoices,
+  BookFile,
+  BookLink,
+  BookRow,
+  UnderwritingWaitingCase,
+} from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { waitingFixture } from '../monitoring/fixtures.js';
 import { arriveWith } from './arrival.js';
 import { changesLocked } from './book.js';
 import { FileTakenInPage } from './FileTakenIn.js';
@@ -25,10 +32,15 @@ type Roles = Parameters<BookApi['signIn']>[0];
 /** Operations takes a file in and leaves its rows waiting; then someone opens its page. */
 async function open(
   name: string,
-  { as = ['operations'], first }: { as?: Roles; first?: (file: BookFile) => void } = {},
+  {
+    as = ['operations'],
+    first,
+    choices,
+  }: { as?: Roles; first?: (file: BookFile) => void; choices?: BookChoices } = {},
 ): Promise<BookFile> {
   api.signIn(['operations']);
-  const body = { fileName: name, contentBase64: 'AAAA' };
+  const said = choices === undefined ? {} : { choices };
+  const body = { fileName: name, contentBase64: 'AAAA', ...said };
   const file = api.answer('POST', '/api/v1/book/files', body)?.body as BookFile;
   first?.(file);
   api.signIn(as);
@@ -57,6 +69,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   window.sessionStorage.clear();
+  Reflect.deleteProperty(navigator, 'pdfViewerEnabled');
 });
 
 describe('A file taken in', () => {
@@ -105,6 +118,31 @@ describe('A file taken in', () => {
     expect(screen.getByTestId('left-out')).toHaveTextContent('Other figures');
   });
 
+  it('says what a record is that no value of the row names', async () => {
+    const name = 'Trial Fund II for Sample Program';
+    const commitment: BookLink = {
+      party: 'commitment',
+      name,
+      state: 'found',
+      recordId: 'a1a1a1a1-0000-4000-8000-000000000001',
+      recordName: name,
+      candidates: [],
+    };
+    await open(STAND_IN_FILES.statement, {
+      first: (file) =>
+        api.once(new RegExp(`/api/v1/book/files/${file.id}$`), () => ({
+          status: 200,
+          body: {
+            ...file,
+            rows: file.rows.map((row) => ({ ...row, links: [...row.links, commitment] })),
+          },
+        })),
+    });
+    expect(screen.getByRole('list', { name: 'Other records it is about' })).toHaveTextContent(
+      `Its commitment: ${name} On record`,
+    );
+  });
+
   it('opens the paper its figures were read from, and leads to it among the documents', async () => {
     const { documentId } = await open(STAND_IN_FILES.statement);
     expect(documentId).toBeDefined();
@@ -121,6 +159,60 @@ describe('A file taken in', () => {
     }));
     await userEvent.click(screen.getByRole('button', { name: 'Open the file' }));
     await waitFor(() => expect(location.replace).toHaveBeenCalledWith('blob:paper'));
+  });
+
+  it('shows the payments an answer made by themselves, and says where each value is from', async () => {
+    await open(STAND_IN_FILES.once, {
+      choices: {
+        sheets: [{ sheet: 'Holdings', use: true, fixed: { noneReceived: 'yes', paidOnce: 'yes' } }],
+      },
+    });
+    expect(
+      screen.getByText(/^Holdings schedule, 7 rows and 7 payments from an answer: 14 waiting\./),
+    ).toBeInTheDocument();
+    const rows = screen.getByTestId('rows');
+    await userEvent.click(within(rows).getByRole('button', { name: 'From an answer 7' }));
+    const made = within(rows).getByRole('table', { name: 'Payments from an answer: Holdings' });
+    expect(within(made).getAllByRole('row')).toHaveLength(8);
+    await userEvent.click(within(made).getByRole('button', { name: /^Trial Beacon Optics/ }));
+    const panel = await screen.findByRole('dialog');
+    expect(within(panel).getByRole('row', { name: /^Type/ })).toHaveTextContent(
+      'ContributionAn answer',
+    );
+    await userEvent.click(within(panel).getByRole('button', { name: 'Add this row' }));
+    expect(await screen.findByText('1 row added to the book.')).toBeInTheDocument();
+  });
+
+  it('shows the paper beside its figures, and asks for it once it is to be seen', async () => {
+    const asked = (id: string | undefined): number =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(
+          ([url]) => typeof url === 'string' && url.endsWith(`/documents/${id}/file`),
+        ).length;
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true, configurable: true });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:paper');
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+    api.once(/\/api\/v1\/documents\/[^/]+\/file$/, () => ({ status: 200, body: 'the paper' }));
+    const { documentId } = await open(STAND_IN_FILES.statement);
+    const paper = screen.getByTestId('paper');
+    await waitFor(() => expect(paper.querySelector('iframe')).not.toBeNull());
+    expect(asked(documentId)).toBe(1);
+    await userEvent.click(
+      within(screen.getByTestId('rows')).getAllByRole('button', { name: /^Page 2/ })[0]!,
+    );
+    expect(paper.querySelector('iframe')).toHaveAttribute(
+      'src',
+      'blob:paper#page=2&view=FitH&navpanes=0',
+    );
+    // Turning a page is not another reading of it.
+    expect(asked(documentId)).toBe(1);
+    await userEvent.click(within(paper).getByRole('button', { name: 'Hide the paper' }));
+    expect(paper.querySelector('iframe')).toBeNull();
+    api.once(/\/api\/v1\/documents\/[^/]+\/file$/, () => ({ status: 200, body: 'the paper' }));
+    await userEvent.click(within(paper).getByRole('button', { name: 'Show the paper' }));
+    await waitFor(() => expect(paper.querySelector('iframe')).not.toBeNull());
+    expect(asked(documentId)).toBe(2);
   });
 
   it('has no paper to open for a workbook, which is not kept as one', async () => {
@@ -176,7 +268,9 @@ describe('A file taken in', () => {
     }));
     await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('A value that is locked would change.');
+    expect(dialog).toHaveTextContent(
+      'Row 5 of Holdings changes a value that is locked. Your reason is kept with what you add.',
+    );
     await userEvent.type(within(dialog).getByRole('textbox'), 'The audited statement arrived');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add 41 rows' }));
     expect(await screen.findByText('41 rows added to the book.')).toBeInTheDocument();
@@ -185,6 +279,169 @@ describe('A file taken in', () => {
       { command: 'approve', reason: 'The audited statement arrived' },
     ]);
     expect(file.rows).toHaveLength(42);
+  });
+
+  it('leaves base cases for the deal team and says which role that is', async () => {
+    const {
+      rows: [first],
+    } = await open(STAND_IN_FILES.baseCases);
+    if (first === undefined) throw new Error('the file has rows');
+    expect(screen.getByTestId('for-deal-team')).toHaveTextContent(
+      '4 rows are of base cases. They are added by the deal team role.',
+    );
+    expect(buttons()).toEqual(['Turn down 4 rows']);
+    await userEvent.click(screen.getByRole('button', { name: first.title }));
+    const panel = await screen.findByRole('dialog');
+    expect(panel).toHaveTextContent('A base case is added by the deal team role.');
+    expect(within(panel).queryByRole('button', { name: 'Add this row' })).toBeNull();
+  });
+
+  it('leads to Monitoring while the base cases it brought in wait for a second person', async () => {
+    let waiting: UnderwritingWaitingCase[] = [];
+    api = mockBookApi({
+      others: {
+        get '/api/v1/underwriting-cases/waiting'() {
+          return { items: waiting };
+        },
+      },
+    });
+    await open(STAND_IN_FILES.baseCases, {
+      as: ['operations', 'deal_team'],
+      first: (file) => {
+        api.signIn(['operations', 'deal_team']);
+        approveAll(file);
+        const { body } = api.answer('GET', `/api/v1/book/files/${file.id}`, undefined) ?? {};
+        const ids = (body as BookFile).rows
+          .filter((row) => row.kind === 'base_case')
+          .map((row) => row.recordId ?? '');
+        expect(ids).toHaveLength(2);
+        // One of the two is confirmed already, and somebody else's waits as well.
+        waiting = [ids[0] ?? '', '00000000-0000-4000-8000-0000000005d9'].map((id) =>
+          waitingFixture({ case: { id }, held: 'own_figures' }),
+        );
+      },
+    });
+    const line = await screen.findByTestId('cases-to-confirm');
+    expect(line).toHaveTextContent(
+      '1 base case waits for a second person to confirm it, one by one or all at once.',
+    );
+    expect(within(line).getByRole('link', { name: 'Confirm under Monitoring' })).toHaveAttribute(
+      'href',
+      '/portfolio/monitoring',
+    );
+  });
+
+  it('leads there from a file that holds the years of a plan alone, for the case they changed', async () => {
+    const investmentId = '00000000-0000-4000-8000-0000000005da';
+    // One is of another investment, and one was made of the same investment on another day.
+    const items = [
+      { investmentId, caseDate: '2023-06-30' },
+      { investmentId: '00000000-0000-4000-8000-0000000005db', caseDate: '2023-06-30' },
+      { investmentId, caseDate: '2024-06-30' },
+    ].map((of) => waitingFixture({ case: of }));
+    api = mockBookApi({ others: { '/api/v1/underwriting-cases/waiting': { items } } });
+    await open(STAND_IN_FILES.baseCases, {
+      as: ['operations', 'deal_team'],
+      first: (file) => {
+        api.signIn(['operations', 'deal_team']);
+        approveAll(file);
+        const { body } = api.answer('GET', `/api/v1/book/files/${file.id}`, undefined) ?? {};
+        const taken = body as BookFile;
+        const rows = taken.rows
+          .filter((row) => row.kind === 'base_case_year')
+          .map((row) => ({
+            ...row,
+            links: [
+              {
+                party: 'investment' as const,
+                name: 'INV-0002',
+                state: 'found' as const,
+                recordId: investmentId,
+                recordName: 'INV-0002',
+                candidates: [],
+              },
+            ],
+          }));
+        expect(rows).toHaveLength(2);
+        api.once(new RegExp(`/api/v1/book/files/${file.id}$`), () => ({
+          status: 200,
+          body: { ...taken, rows },
+        }));
+      },
+    });
+    expect(await screen.findByTestId('cases-to-confirm')).toHaveTextContent(
+      '1 base case waits for a second person to confirm it',
+    );
+  });
+
+  it('keeps a total that is typed, and asks why before rows are added while it differs', async () => {
+    const file = await open(STAND_IN_FILES.holdings);
+    const release = api.hold(/\/totals$/);
+    const rows = screen.getByRole('textbox', { name: 'Holdings, Rows should be' });
+    await userEvent.type(rows, '42{Enter}');
+    // Held against the file at once, while it is on its way.
+    expect(screen.getByTestId('control-totals')).toHaveTextContent('1 row less here');
+    await userEvent.click(screen.getByRole('button', { name: 'Add 41 rows' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Holdings, Rows should be 42 and is 41.');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'One is settled later');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add 41 rows' }));
+    // The approval waits until the total is kept: the portal holds the rows against it.
+    expect(commands()).toEqual([]);
+    await release();
+    expect(await screen.findByText('41 rows added to the book.')).toBeInTheDocument();
+    expect(commands()).toEqual([{ command: 'approve', reason: 'One is settled later' }]);
+    expect(sentPosts().find(([path]) => path.endsWith('/totals'))).toEqual([
+      `/api/v1/book/files/${file.id}/totals`,
+      { totals: [{ sheet: 'Holdings', measure: 'rows', given: '42' }] },
+    ]);
+    const card = screen.getByTestId('control-totals');
+    expect(card).toHaveTextContent('Given by Operations One on Dec 21, 2026.');
+    expect(card).toHaveTextContent(
+      'Added all the same by Head One on Dec 21, 2026: One is settled later',
+    );
+  });
+
+  it('says that a total is not kept, and puts back what was there', async () => {
+    await open(STAND_IN_FILES.holdings);
+    api.once(/\/totals$/, () => ({
+      status: 503,
+      body: { type: 'about:blank', title: 'Unavailable', status: 503, request_id: 'test' },
+    }));
+    const rows = screen.getByRole('textbox', { name: 'Holdings, Rows should be' });
+    await userEvent.type(rows, '42{Enter}');
+    expect(await screen.findByTestId('totals-not-kept')).toHaveTextContent(/^It was not kept\./);
+    expect(rows).toHaveValue('');
+    await userEvent.type(rows, '41{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('totals-not-kept')).toBeNull());
+    expect(screen.getByTestId('control-totals')).toHaveTextContent('The total you gave agrees.');
+  });
+
+  it('shows what was given to someone who only reads, without a place to type', async () => {
+    await open(STAND_IN_FILES.holdings, {
+      as: ['auditor'],
+      first: ({ id }) =>
+        api.answer('POST', `/api/v1/book/files/${id}/totals`, {
+          totals: [{ sheet: 'Holdings', measure: 'rows', given: '42' }],
+        }),
+    });
+    const card = screen.getByTestId('control-totals');
+    expect(within(card).queryByRole('textbox')).toBeNull();
+    expect(card).toHaveTextContent('1 row less here');
+  });
+
+  it('says what the vehicles hold before and after it, once its rows are in the book', async () => {
+    await open(STAND_IN_FILES.holdings, { as: ['approver'] });
+    expect(screen.queryByTestId('figures')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Add \d+ rows$/ }));
+    const card = within(await screen.findByTestId('figures'));
+    expect(card.getByRole('heading')).toHaveTextContent('The book before and after this file');
+    // Three positions of last quarter and one commitment were there before.
+    expect(card.getByRole('row', { name: /^All vehicles, as on Home/ })).toHaveTextContent('was 4');
+    // One row of the file is still to be settled.
+    expect(card.getByText(/^As of Dec 21, 2026/)).toHaveTextContent(
+      'The rows that still wait are not in it.',
+    );
   });
 
   it('says so when nothing was added, since what waits is for someone else', async () => {

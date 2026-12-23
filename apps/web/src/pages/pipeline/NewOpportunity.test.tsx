@@ -99,6 +99,45 @@ describe('new opportunity form', () => {
     expect(navigate).toHaveBeenCalledWith({ to: '/pipeline/$id', params: { id: OPP_ID.sourced } });
   }, 30_000);
 
+  it('brings in a deal at the stage it stands at, and one that was passed with why', async () => {
+    mockApi(
+      routes(['deal_team'], {
+        [PIPE_PATHS.create]: ok(opportunityDetailFixture({ id: OPP_ID.sourced, stage: 'Passed' })),
+      }),
+    );
+    renderWithQuery(<NewOpportunityPage />);
+    const form = await screen.findByTestId('new-opportunity-form');
+    expect(form).toHaveTextContent('Starts at Sourced.');
+    expect(within(form).queryByLabelText(/Note|Why it was passed/)).toBeNull();
+    await userEvent.click(within(form).getByRole('combobox', { name: /Stage/ }));
+    const offered = await screen.findAllByRole('option', undefined, TIMEOUT);
+    // Approved and after rest on a decision made here, so none of them is offered.
+    expect(offered.map((one) => one.textContent)).toEqual([
+      'Sourced',
+      'Screening',
+      'Prescreen',
+      'Diligence',
+      'IC',
+      'Passed',
+    ]);
+    await userEvent.click(screen.getByRole('option', { name: 'Diligence' }));
+    expect(form).toHaveTextContent('Starts at Diligence, with the standard diligence tasks');
+    await pick(/Stage/, 'Passed');
+    await userEvent.type(within(form).getByLabelText(/Deal name/), 'Project Dune');
+    await userEvent.type(within(form).getByLabelText(/Company name/), 'Dune Logistics');
+    await pick(/Sponsor$/, 'Kelpwood Capital Partners');
+    await pick(/Deal type/, 'Co-investment (equity)');
+    fireEvent.change(within(form).getByLabelText(/Received date/), {
+      target: { value: '2025-03-10' },
+    });
+    await userEvent.type(within(form).getByLabelText(/Why it was passed/), 'Price above our range');
+    await userEvent.click(within(form).getByRole('button', { name: 'Log opportunity' }));
+    expect(await screen.findByText(/logged at Passed/)).toBeInTheDocument();
+    expect(sentPosts().map(([, body]) => body)).toEqual([
+      expect.objectContaining({ stage: 'Passed', note: 'Price above our range' }),
+    ]);
+  }, 30_000);
+
   it('asks for the fund and for no company when the deal is a commitment to a fund', async () => {
     mockApi(routes(['deal_team']));
     renderWithQuery(<NewOpportunityPage />);

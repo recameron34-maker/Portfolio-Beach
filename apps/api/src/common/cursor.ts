@@ -49,8 +49,28 @@ export const AT_ID_CURSOR = new RegExp(`^${EXACT_AT}\\|(${UUID})$`);
 /** "at|id" of a row keyed by a bigint (an audit event): groups date, time, id as digits that fit a bigint. */
 // eslint-disable-next-line security/detect-non-literal-regexp -- built from the constant above
 export const AT_BIGINT_CURSOR = new RegExp(`^${EXACT_AT}\\|(\\d{1,18})$`);
+/**
+ * "at|written|id": rows whose own time is no more than a day for some (what a person wrote down
+ * about a call), so the time each was written orders those of one day.
+ */
+// eslint-disable-next-line security/detect-non-literal-regexp -- built from the two constants above
+export const AT_WRITTEN_ID_CURSOR = new RegExp(`^${EXACT_AT}\\|${EXACT_AT}\\|(${UUID})$`);
 /** The to_char format that writes a timestamp to the microsecond, the exact value the cursor carries. */
 export const EXACT_AT_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"';
+
+/** The key an (at, written, id) cursor names, both times as timestamptz text. */
+export function decodeAtWrittenIdCursor(cursor: string): {
+  at: string;
+  written: string;
+  id: string;
+} {
+  const [day = '', time = '', writtenDay = '', writtenTime = '', id = ''] = decodeCursor(
+    cursor,
+    AT_WRITTEN_ID_CURSOR,
+    [1, 3],
+  );
+  return { at: `${day}T${time}Z`, written: `${writtenDay}T${writtenTime}Z`, id };
+}
 
 /** The key an (at, id) cursor names: the time as timestamptz text and the id, the date checked. */
 export function decodeAtIdCursor(cursor: string, pattern: RegExp): { at: string; id: string } {

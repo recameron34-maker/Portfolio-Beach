@@ -16,6 +16,7 @@ import { ProblemError, workflowProblem } from '../common/problem.js';
 import type { AuditEntry } from '../db/db.service.js';
 import { loadVoteRound, paperInForce, tallyKept } from './committee.js';
 import { createTask } from './diligence.js';
+import { requireVisibleDocument } from './refs.js';
 import { instantOf, loadStageMoves, requireMoney } from './rows.js';
 
 /*
@@ -85,7 +86,8 @@ const conditionOf = (
  *
  * Where the team has a committee, the decision is the one its votes carry (docs/18 section 4.2),
  * and it keeps the votes and the rule it stood on. Without one, a single recorded decision is the
- * rule as it was.
+ * rule as it was. The paper the committee had before it is the one last sent from here, and the one
+ * named when it is in the hub (decision 0041, D24 and D33).
  */
 export async function recordDecision(
   tx: Tx,
@@ -102,6 +104,8 @@ export async function recordDecision(
       'an IC decision is recorded while the deal is at IC (docs/18 section 4)',
     );
   requireMoney(body.amount, 'amount');
+  if (body.memoDocumentId !== undefined)
+    await requireVisibleDocument(tx, body.memoDocumentId, 'memoDocumentId', opportunity.id);
   const conditions = body.conditions.map(conditionOf);
   const round = await loadVoteRound(tx, opportunity.id);
   if (round !== null) {
@@ -140,6 +144,7 @@ export async function recordDecision(
       amount: body.amount ?? null,
       currency: opportunity.currency,
       conditions: conditions.map((c) => c.text),
+      memoDocumentId: body.memoDocumentId ?? null,
       recordedBy: principal.userId,
       paperId: await paperInForce(tx, opportunity.id),
       tally: round === null ? null : tallyKept(round),
@@ -167,6 +172,7 @@ export async function recordDecision(
       amount: body.amount ?? null,
       conditions: conditions.length,
       conditionTasks: tasks.length,
+      ...(body.memoDocumentId === undefined ? {} : { memoDocumentId: body.memoDocumentId }),
       ...(round === null ? {} : { votes: tallyKept(round).votes.length }),
     },
   });

@@ -28,9 +28,11 @@ import {
   voteRoundStart,
 } from '@pb/workflows';
 import type { CommitteeRule, DealAnswer, StageMove, VoteTally } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import { problem } from '../problems.js';
 import { ensureOpportunities, eventKey } from '../state.js';
 import type { SimOpportunity } from '../state.js';
+import { canOpenDeal } from './common.js';
 import type { SimContext } from './common.js';
 
 /**
@@ -64,11 +66,7 @@ export function opportunityVisibleTo(
   credential: string,
   sim: SimOpportunity,
 ): boolean {
-  return (
-    sim.origin === 'created' ||
-    ctx.recordings.status(credential, `/api/v1/opportunities/${encodeURIComponent(sim.row.id)}`) ===
-      200
-  );
+  return canOpenDeal(ctx, credential, sim.row.id);
 }
 
 /** The deal for a command, or the 404 answer when the credential cannot see it. */
@@ -104,7 +102,7 @@ export const dueOf = (
 ): OpportunityRow['due'] =>
   dealDue(
     row,
-    origin === 'created' ? ctx.env.now().slice(0, 10) : ctx.recordings.asOf,
+    origin === 'created' ? dayOf(ctx.env.now()) : ctx.recordings.asOf,
     definitions.pipeline.reminders.dueSoonDays,
   );
 

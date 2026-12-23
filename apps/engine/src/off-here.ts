@@ -6,20 +6,31 @@ import { IdempotencyInterceptor } from '@pb/api/dist/common/idempotency.js';
 import type { Logger } from '@pb/api/dist/common/logging.js';
 import { problemFor } from '@pb/api/dist/common/problem.js';
 import { LOGGER } from '@pb/api/dist/common/tokens.js';
-import type { Runtime } from '@pb/api/dist/composition.js';
+import type { Desk, Runtime } from '@pb/api/dist/composition.js';
 import { DbService } from '@pb/api/dist/db/db.service.js';
 import { FieldCipher } from '@pb/db';
 import type { Handler } from './page-router.js';
+import { SECOND_LOOK_CREDENTIAL } from './protocol.js';
 
 /*
  * What the private portal does without (decision 0041, D11). Bank details are kept nowhere in
  * it: the key they are sealed with would have to live beside them, in the page. So the register
- * of wire instructions is off, and nothing is ever sealed or opened.
+ * of wire instructions is off, and nothing is ever sealed or opened. Nor is there a trade ticket:
+ * a notice that was reviewed waits for its payment (D32). An owner's second look is a person on
+ * record, and the same person: nobody gives it a task or names it.
  */
+const DESK: Desk = {
+  tradeTickets: false,
+  isSecondSeat: (externalId) => externalId.startsWith(`${SECOND_LOOK_CREDENTIAL}:`),
+};
 
 /** The API's module over this runtime, with what differs here put in. */
 export function privateModule(runtime: Runtime): DynamicModule {
-  const module = AppModule.forRuntime({ ...runtime, fieldCipher: new NothingSealed() });
+  const module = AppModule.forRuntime({
+    ...runtime,
+    fieldCipher: new NothingSealed(),
+    desk: DESK,
+  });
   const given = module.providers ?? [];
   const kept = given.filter((provider) => !keepsRepeats(provider));
   if (kept.length !== given.length - 1)

@@ -1,0 +1,144 @@
+{
+  "about": "What the full portal keeps of a made-up book, three versions and a paper, written into the store of earlier-portal.json by the code that was live on 2026-12-22 (commit 69a9a39). It is never written again: it stands for what is already saved.",
+  "tables": {
+    "books": {
+      "sql": "CREATE TABLE books(version INTEGER PRIMARY KEY, base INTEGER, at INTEGER, seat TEXT, actor TEXT, note TEXT, bytes INTEGER, sha TEXT)",
+      "rows": [
+        [
+          1,
+          0,
+          1796047860000,
+          "owner",
+          "Owner",
+          "The first rows",
+          58,
+          "750067d917bc35ca3fc772a91f62cad08a8ebfb93273a0c648fff27cece8880d"
+        ],
+        [
+          2,
+          1,
+          1796048400000,
+          "00000000-0000-4000-8000-000000000001",
+          "Editor A",
+          "Trial Cédar Holdings: value at Sep 30, 2026",
+          53,
+          "1b93fdaf8fabcc8d70f83a49663a604942db13180a674012c17fe298831472bc"
+        ],
+        [
+          3,
+          2,
+          1796049000000,
+          "owner",
+          "Owner",
+          "Went back to version 1",
+          58,
+          "750067d917bc35ca3fc772a91f62cad08a8ebfb93273a0c648fff27cece8880d"
+        ]
+      ]
+    },
+    "book_parts": {
+      "sql": "CREATE TABLE book_parts(version INTEGER, part INTEGER, body BLOB, PRIMARY KEY(version,part))",
+      "rows": [
+        [
+          1,
+          0,
+          {
+            "base64": "H4sIAAAAAAAAA3NUyE1MSdUtLVBIys/P1lFILFbILFEoTyxWKE4sS01RSMssKi7RAwBwio5lJgAAAA=="
+          }
+        ],
+        [
+          2,
+          0,
+          {
+            "base64": "H4sIAAAAAAAAA3NUyE1MSdUtLVBIys/PVijPLMlQyM9LVcjNL0pVKMov1wMA6SEbnCEAAAA="
+          }
+        ],
+        [
+          3,
+          0,
+          {
+            "base64": "H4sIAAAAAAAAA3NUyE1MSdUtLVBIys/P1lFILFbILFEoTyxWKE4sS01RSMssKi7RAwBwio5lJgAAAA=="
+          }
+        ]
+      ]
+    },
+    "thinned_books": {
+      "sql": "CREATE TABLE thinned_books(version INTEGER PRIMARY KEY, base INTEGER, at INTEGER, seat TEXT, actor TEXT, note TEXT, bytes INTEGER, sha TEXT)",
+      "rows": []
+    },
+    "files": {
+      "sql": "CREATE TABLE files(sha TEXT PRIMARY KEY, bytes INTEGER, at INTEGER, seat TEXT, actor TEXT)",
+      "rows": [
+        [
+          "e275f0d6837ae03fddaca92f3beea0b2e112678709151e49da0c494ef1cd8e4f",
+          38,
+          1796048700000,
+          "00000000-0000-4000-8000-000000000001",
+          "Editor A"
+        ]
+      ]
+    },
+    "file_parts": {
+      "sql": "CREATE TABLE file_parts(sha TEXT, part INTEGER, body BLOB, PRIMARY KEY(sha,part))",
+      "rows": [
+        [
+          "e275f0d6837ae03fddaca92f3beea0b2e112678709151e49da0c494ef1cd8e4f",
+          0,
+          {
+            "base64": "QSBtYWRlLXVwIHBhcGVyLCBrZXB0IGFzIGl0IHdhcyBhZGRlZC4="
+          }
+        ]
+      ]
+    }
+  },
+  "answers": {
+    "state": {
+      "seat": {
+        "id": "owner",
+        "name": "Owner",
+        "role": "owner"
+      },
+      "organization": "Example Private Markets",
+      "book": {
+        "version": 3,
+        "base": 2,
+        "at": 1796049000000,
+        "by": "Owner",
+        "note": "Went back to version 1",
+        "bytes": 58
+      }
+    },
+    "versions": {
+      "versions": [
+        {
+          "version": 3,
+          "base": 2,
+          "at": 1796049000000,
+          "by": "Owner",
+          "note": "Went back to version 1",
+          "bytes": 58
+        },
+        {
+          "version": 2,
+          "base": 1,
+          "at": 1796048400000,
+          "by": "Editor A",
+          "note": "Trial Cédar Holdings: value at Sep 30, 2026",
+          "bytes": 53
+        },
+        {
+          "version": 1,
+          "base": 0,
+          "at": 1796047860000,
+          "by": "Owner",
+          "note": "The first rows",
+          "bytes": 58
+        }
+      ],
+      "used": {
+        "books": 169,
+        "files": 38
+      }
+    }
+  }
+}

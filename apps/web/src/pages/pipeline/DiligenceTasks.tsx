@@ -30,6 +30,7 @@ import { teamQuery } from './deal-api.js';
 import { ChoiceField, TextField } from './DealForm.js';
 import { DocumentField } from '../documents/DocumentField.js';
 import type { ChosenDocument } from '../documents/DocumentField.js';
+import { CommentsButton } from '../work/Comments.js';
 import {
   carriedOverNote,
   isIsoDate,
@@ -48,15 +49,18 @@ interface Pending {
 
 /** Completing a task may name the document that shows it. */
 function EvidenceDialog({
+  opportunityId,
   task,
   onCancel,
   onSubmit,
 }: {
+  opportunityId: string;
   task: DiligenceTask;
   onCancel: () => void;
   onSubmit: (evidenceDocumentId: string | null) => void;
 }): ReactNode {
   const [evidence, setEvidence] = useState<ChosenDocument | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const motion = dialogSurfaceMotion(useReducedMotion());
   return (
     <Dialog
@@ -83,13 +87,15 @@ function EvidenceDialog({
                 hint="Optional: the document that shows the task is done."
                 value={evidence}
                 onChange={setEvidence}
+                onAdding={setIsAdding}
+                opportunityId={opportunityId}
               />
             </DialogContent>
             <DialogActions>
               <Button appearance="secondary" onClick={onCancel}>
                 Cancel
               </Button>
-              <Button appearance="primary" type="submit">
+              <Button appearance="primary" type="submit" disabled={isAdding}>
                 Complete
               </Button>
             </DialogActions>
@@ -340,6 +346,8 @@ export function DiligenceTasksCard({
   const [pending, setPending] = useState<Pending | null>(null);
   const requiredOpen = tasks.filter((t) => t.requiredForIc && t.status === 'open').length;
   const carried = carriedOverNote(carriedOver);
+  // What is said about a task is not for every reader of the deal (docs/18 section 26).
+  const said = tasks.some((t) => t.comments !== null);
   const issue = (task: DiligenceTask, body: DiligenceTaskCommandBody): void => {
     command.mutate(
       { id: opportunityId, taskId: task.id, body },
@@ -393,6 +401,7 @@ export function DiligenceTasksCard({
                 <th className="pb-col-fit">Status</th>
                 <th className="pb-col-fit">For IC</th>
                 <th className="pb-col-fit">Evidence</th>
+                {said ? <th className="pb-col-fit">Comments</th> : null}
                 {readOnly ? null : <th className="pb-col-fit">Actions</th>}
               </tr>
             </thead>
@@ -421,6 +430,15 @@ export function DiligenceTasksCard({
                       </Link>
                     )}
                   </td>
+                  {said ? (
+                    <td className="pb-col-fit">
+                      <CommentsButton
+                        about={{ entity: 'deal.diligence_task', id: t.id }}
+                        name={t.title}
+                        count={t.comments ?? 0}
+                      />
+                    </td>
+                  ) : null}
                   {readOnly ? null : (
                     <td className="pb-col-fit">
                       {t.isBackgroundCheck ? (
@@ -447,6 +465,7 @@ export function DiligenceTasksCard({
       )}
       {pending?.kind === 'complete' ? (
         <EvidenceDialog
+          opportunityId={opportunityId}
           task={pending.task}
           onCancel={close}
           onSubmit={(evidenceDocumentId) => {

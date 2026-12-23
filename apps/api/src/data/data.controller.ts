@@ -72,16 +72,12 @@ export class DataController {
       // The valuation board's rule, shared with it and with the static preview
       // (latestQuarterMarks): a version reports for the quarter end it is dated within the
       // tolerance of, so a sponsor that closes its books a few days early counts in its quarter
-      // here as on the board. The latest period end is within the tolerance of the latest
-      // quarter, so every version that reports for it is dated within twice the tolerance of
-      // that period end; the rule itself picks the quarter and counts.
+      // here as on the board. The rule picks the quarter and counts, so it is given every version:
+      // the latest date of all may be the day a new deal was valued on, long after the quarter.
       const versions = await tx.execute<{ periodEnd: string; state: string }>(sql`
         select v.period_end::text as "periodEnd", v.state
         from mon.valuation v
-        where v.period_end <= ${asOf}::date
-          and v.period_end >= (
-            select max(period_end) from mon.valuation where period_end <= ${asOf}::date
-          ) - make_interval(days => ${2 * tolerance})`);
+        where v.period_end <= ${asOf}::date`);
       const marks = latestQuarterMarks(versions.rows, asOf, tolerance);
       return {
         asOf,

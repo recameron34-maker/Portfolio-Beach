@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appRole, missingData } from '@pb/contracts';
+import { USEFUL_NEEDS, appRole, commitmentList, investmentPage, missingData } from '@pb/contracts';
 import type { AppRole, BookNeed, MissingData, MissingItem } from '@pb/contracts';
 import {
   CLIENT,
@@ -175,16 +175,17 @@ const book: readonly GivenRow[] = [
   })),
 ];
 
-const missing = async (who = 'ops.one', asOf = AS_OF): Promise<MissingData> =>
-  missingData.parse(
-    (
-      await h
-        .http()
-        .get(`/api/v1/data/missing?asOf=${asOf}`)
-        .set('authorization', h.as(who))
-        .expect(200)
-    ).body,
-  );
+const read = async (path: string, who = 'ops.one', asOf = AS_OF): Promise<unknown> =>
+  (
+    await h
+      .http()
+      .get(`/api/v1${path}`)
+      .query({ asOf, ...(path === '/investments' ? { limit: 200 } : {}) })
+      .set('authorization', h.as(who))
+      .expect(200)
+  ).body;
+const missing = async (who?: string, asOf?: string): Promise<MissingData> =>
+  missingData.parse(await read('/data/missing', who, asOf));
 const countsOf = ({ lines }: MissingData): Partial<Record<BookNeed, string>> =>
   Object.fromEntries(lines.map(({ need, has, of }) => [need, `${has} of ${of}`]));
 const itemOf = ({ gaps }: MissingData, need: BookNeed, name: string): MissingItem | undefined =>
@@ -293,6 +294,18 @@ describe('what a position needs that is new, sold or half known', () => {
     });
   });
 
+  it('asks a company for no quarter that ended before it was bought', async () => {
+    const quarterOf = async (asOf: string) => {
+      const then = await missing('ops.one', asOf);
+      return { asked: itemOf(then, 'quarter', NEW) !== undefined, has: countsOf(then).quarter };
+    };
+    // Bought on May 31, 2022: no quarter ended since, so the line is of nobody, and one has on Jun 30.
+    expect(await quarterOf('2022-06-29')).toEqual({ asked: false, has: undefined });
+    expect(await quarterOf('2022-06-30')).toEqual({ asked: true, has: '0 of 6' });
+    // The one it is measured from is asked for all the same.
+    expect(itemOf(await missing('ops.one', '2022-06-29'), 'entry_quarter', NEW)).toBeDefined();
+  });
+
   it('says that a quarter at entry is later than the day asked about', async () => {
     const early = await missing('ops.one', '2022-06-15');
     expect(itemOf(early, 'entry_quarter', SOLD)).toMatchObject({
@@ -304,7 +317,8 @@ describe('what a position needs that is new, sold or half known', () => {
 
 describe('what a commitment needs', () => {
   it('has what a statement says, a call of nothing among it', () => {
-    expect(needsOf(data, FUND_THREE)).toEqual([]);
+    // Nothing that a figure waits for: what is left is only useful.
+    expect(needsOf(data, FUND_THREE)).toEqual(['fund_terms']);
     expect(itemOf(data, 'payments', FUND_SIX)).toMatchObject({
       why: 'No payment is on record.',
       holdsBack: ['paid_in', 'received', 'multiple', 'irr', 'holding_period', 'unfunded'],
@@ -314,7 +328,7 @@ describe('what a commitment needs', () => {
       kind: 'statement',
       missing: ['asOf', 'value', 'paidIn', 'distributions'],
     });
-    expect(needsOf(data, FUND_SIX)).toEqual(['payments', 'value']);
+    expect(needsOf(data, FUND_SIX)).toEqual(['payments', 'value', 'fund_terms']);
   });
 
   it('completes the statement that leaves out what was received', async () => {
@@ -367,6 +381,21 @@ describe('who is told what', () => {
     });
   });
 
+  it('counts the companies without a class for those who read classes alone', async () => {
+    const counted: Record<string, string | undefined> = {};
+    for (const role of ROLES) counted[role] = countsOf(await missing(only(role))).securities;
+    // The one that was sold is not among them.
+    expect(counted).toEqual({
+      viewer: undefined,
+      deal_team: '0 of 5',
+      operations: '0 of 5',
+      approver: '0 of 5',
+      investor_relations: undefined,
+      platform_admin: undefined,
+      auditor: '0 of 5',
+    });
+  });
+
   it("counts a client's own accounts for those people alone", async () => {
     expect(countsOf(data)).toMatchObject({ value: '7 of 11', client_share: '0 of 2' });
     expect(countsOf(await missing(ENTITLED))).toMatchObject({
@@ -386,6 +415,136 @@ describe('who is told what', () => {
         .get(`/api/v1/data/missing?${query}`)
         .set('authorization', h.as('ops.one'))
         .expect(400);
+  });
+});
+
+describe('a position that was sold', () => {
+  const UNPAID = 'Trial Juniper Tools';
+
+  it('lacks what the sale brought once 90 days have passed, and nothing that is on record', async () => {
+    await takeAndApprove(ops, [
+      holding('ED-009', UNPAID, {
+        entryDate: null,
+        exitDate: '2025-03-14',
+        asOf: '2024-12-31',
+        value: '14000000.00',
+      }),
+      payment({ investmentNumber: 'ED-009' }),
+    ]);
+    // Its last value stands while the money may be on its way.
+    const before = await missing('ops.one', Q1);
+    for (const need of ['value', 'payments', 'received', 'entry_date'] as const)
+      expect(itemOf(before, need, UNPAID), need).toBeUndefined();
+
+    const now = await missing();
+    for (const need of ['value', 'received', 'entry_date'] as const)
+      expect(itemOf(now, need, UNPAID), need).toBeUndefined();
+    expect(itemOf(now, 'payments', UNPAID)).toMatchObject({
+      since: ENTRY,
+      why: 'What was received for the sale on Mar 14, 2025 is not on record.',
+      holdsBack: ['received', 'multiple', 'irr'],
+      record: {
+        kind: 'cash_flow',
+        values: { investmentNumber: 'ED-009', flowType: 'flow_type.distribution', amount: null },
+        missing: ['date', 'amount'],
+      },
+    });
+  });
+
+  it('lacks nothing once a value of zero says that nothing came', async () => {
+    await takeAndApprove(ops, [
+      { kind: 'mark', values: { investmentNumber: 'ED-009', asOf: Q1, value: '0.00' } },
+    ]);
+    const now = await missing();
+    for (const need of ['value', 'payments', 'received'] as const)
+      expect(itemOf(now, need, UNPAID), need).toBeUndefined();
+  });
+
+  it('lacks what was paid for it where nothing is on record by its day, and is no part of a multiple', async () => {
+    // A list of old investments gives the two dates of each, and no figure.
+    const OLD = 'Trial Rowan Works';
+    await takeAndApprove(ops, [
+      holding('ED-011', OLD, { entryDate: '2019-05-06', exitDate: '2024-05-31', asOf: null }),
+    ]);
+    const page = investmentPage.parse(await read('/investments')).items;
+    expect(page.find(({ companyName }) => companyName === OLD)).toMatchObject({
+      invested: null,
+      distributions: null,
+      nav: '0',
+      grossMoic: null,
+      irrFlag: 'payments_missing',
+      payments: 'missing',
+    });
+    expect(itemOf(await missing(), 'payments', OLD)).toMatchObject({
+      why: 'No payment is on record on or before the sale on May 31, 2024.',
+      holdsBack: ['paid_in', 'received', 'multiple', 'irr'],
+      record: {
+        kind: 'cash_flow',
+        values: { investmentNumber: 'ED-011', flowType: 'flow_type.contribution', amount: null },
+        missing: ['date', 'amount'],
+      },
+    });
+  });
+});
+
+describe('something nobody dated', () => {
+  it('is said to be held since the day its page gives, and since no day where its page has none', async () => {
+    const FEE_FIRST = 'Trial Linden Labs';
+    const OWN_FUND = 'Sample Meadow Fund I';
+    const own = { vehicle: PROGRAM, fund: OWN_FUND, client: CLIENT };
+    await takeAndApprove(ops, [
+      holding('ED-010', FEE_FIRST, { entryDate: null, committed: '12000000.00' }),
+      payment({
+        investmentNumber: 'ED-010',
+        flowType: 'flow_type.fee',
+        date: '2024-05-14',
+        amount: '100000.00',
+      }),
+      payment({ investmentNumber: 'ED-010', date: '2024-08-30' }),
+      commitment({ ...own, sponsor: 'Sample Meadow Partners', commitmentDate: null }),
+      payment({ ...own, date: '2024-02-15', amount: '4000000.00' }),
+    ]);
+    const now = await missing();
+    const page = investmentPage.parse(await read('/investments')).items;
+    expect(page.find(({ companyName }) => companyName === FEE_FIRST)).toMatchObject({
+      entryDate: '2024-05-14',
+      entryDateKnown: true,
+    });
+    expect(itemOf(now, 'value', FEE_FIRST)).toMatchObject({ since: '2024-05-14' });
+    // A first call is not the day the commitment was made, which nobody gave.
+    const list = commitmentList.parse(await read('/commitments')).items;
+    expect(list.find(({ sponsorFundName }) => sponsorFundName === OWN_FUND)).toMatchObject({
+      commitmentDateKnown: false,
+    });
+    expect(itemOf(now, 'value', OWN_FUND)).toMatchObject({ clientName: CLIENT, since: null });
+  });
+});
+
+describe('the classes of a company', () => {
+  it('are asked for while it is held, and no longer once one of them is on record', async () => {
+    // Held on that day, and sold at the end of the year.
+    const then = await missing('ops.one', '2024-06-30');
+    expect(itemOf(then, 'securities', SOLD)).toBeDefined();
+    expect(itemOf(data, 'securities', SOLD)).toBeUndefined();
+
+    const { kind, values } = itemOf(data, 'securities', SHORT)!.record!;
+    const known = Object.entries(values).filter(([, value]) => value !== null);
+    await ops.enter({
+      kind,
+      values: {
+        ...Object.fromEntries(known),
+        securityClass: 'Series A Preferred',
+        securityType: 'security_type.preferred',
+        sharesHeld: '500000',
+        cost: '10000000.00',
+      },
+    });
+    const after = await missing();
+    // Six of the nine are held still: the other three were sold.
+    expect(countsOf(after).securities).toBe('1 of 6');
+    expect(itemOf(after, 'securities', SHORT)).toBeUndefined();
+    // What is only useful comes after everything that is needed.
+    expect(new Set(after.gaps.slice(-3).map(({ need }) => need))).toEqual(USEFUL_NEEDS);
   });
 });
 

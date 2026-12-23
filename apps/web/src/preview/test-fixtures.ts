@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { UTC, dayIn } from '@pb/calc';
+import type { GeneratedDataset } from '@pb/synthetic';
 import type {
   AllocationRow,
   CapitalNoticeControlDetail,
@@ -12,6 +14,7 @@ import type {
   DisclosureLibrary,
   DisclosureScope,
   FitMeasureKey,
+  FundCommitmentRow,
   InvestmentDetail,
   InvestmentPerformance,
   LegalTerm,
@@ -23,6 +26,7 @@ import type {
   Principal,
   QuarterRow,
   RealizationOutlookDetail,
+  SponsorContactList,
   StatisticRegister,
   TradeTicketRow,
   ValuationApproval,
@@ -36,6 +40,7 @@ import {
   closingChecklist,
   diligenceTemplateFor,
   diligenceTemplates,
+  fundCommitmentRow,
   investmentSummary,
   problemDetails,
   statisticUnit,
@@ -323,10 +328,66 @@ export function defaultOutlookFixture(inv: BookInvestment): RealizationOutlookDe
   };
 }
 
+/** The vehicles' own commitments of a made-up book, as every reader's list has them: no client's own, and no figures. */
+export function commitmentRowsOf(dataset: GeneratedDataset): FundCommitmentRow[] {
+  return dataset.commitments
+    .filter(({ clientId }) => clientId === null)
+    .flatMap(({ id, vehicleId, sponsorFundId, amount, commitmentDate }) => {
+      const vehicle = dataset.vehicles.find((x) => x.id === vehicleId);
+      const fund = dataset.sponsorFunds.find((x) => x.id === sponsorFundId);
+      const sponsor = dataset.sponsors.find((x) => x.id === fund?.sponsorId);
+      if (vehicle === undefined || fund === undefined || sponsor === undefined) return [];
+      return fundCommitmentRow.parse({
+        id,
+        vehicleId,
+        vehicleName: vehicle.name,
+        vehicleType: vehicle.vehicleType,
+        sponsorId: sponsor.id,
+        sponsorName: sponsor.name,
+        sponsorFundId,
+        sponsorFundName: fund.name,
+        vintage: fund.vintage,
+        strategy: fund.strategy,
+        clientName: null,
+        amount,
+        called: null,
+        distributed: null,
+        recallable: null,
+        unfunded: null,
+        commitmentDate,
+      });
+    });
+}
+
+/** The contacts of each manager of a made-up book, as the manager's page lists them. */
+export const contactListsOf = (dataset: GeneratedDataset): Map<string, SponsorContactList> =>
+  new Map(
+    dataset.sponsors.map(({ id }) => [
+      id,
+      {
+        items: (dataset.contacts ?? [])
+          .filter(({ sponsorId }) => sponsorId === id)
+          .map(({ id: contactId, fullName, title, email }) => ({
+            id: contactId,
+            fullName,
+            title,
+            email,
+            interactions: 0,
+            lastInteractionAt: null,
+            lastInteractionOn: null,
+          })),
+      },
+    ]),
+  );
+
 /** What a generated world records beyond the book: the positions' valuation versions and approved cash flows, and further switches. */
 export interface RecordedPositions {
   valuations?: readonly ValuationRow[];
   cashFlows?: ReadonlyMap<string, InvestmentDetail['cashFlows']>;
+  /** The commitments every reader sees; without them the book promised nothing to a fund. */
+  commitments?: readonly FundCommitmentRow[];
+  /** The contacts of each manager, for those who may read them. */
+  contacts?: ReadonlyMap<string, SponsorContactList>;
   /** Switches recorded beside the two every generated world lists. */
   flags?: readonly { key: string; enabled: boolean; description: string }[];
 }
@@ -384,6 +445,15 @@ export function generatedWorld(
       mockIdentity: true,
     });
     b.add(c, '/api/v1/data-health', health);
+    b.add(c, '/api/v1/commitments', {
+      asOf: book.asOf,
+      items: [...(record.commitments ?? [])],
+      totals: { amount: null, called: null, distributed: null, unfunded: null },
+      calcVersion: 'calc-test',
+    });
+    if (user.roles.some((role) => role === 'operations' || role === 'deal_team'))
+      for (const [sponsorId, list] of record.contacts ?? [])
+        b.add(c, `/api/v1/sponsors/${sponsorId}/contacts`, list);
     b.add(c, VALUATIONS_PATH, board);
     b.add(c, DISCLOSURES_PATH, disclosureLibraryFixture());
     recordStatistics(b, user, statisticRegisterFixture());
@@ -504,6 +574,7 @@ export function investmentFixture(
     credit: null,
     operating: null,
     statements: [],
+    heldAs: null,
     ...overrides,
   };
 }
@@ -706,9 +777,9 @@ export function testBook(): PreviewBook {
         strategy: null,
       },
     ],
-    expectedDocumentDefaults: { reportingDealTypes: [], fundCommitments: [] },
     matchGuards: [],
     quarters: {},
+    loanQuarters: {},
     lockedMarks: {},
     investedCost: {},
     samples: [],
@@ -776,6 +847,7 @@ function templateTasks(
       evidenceDocumentId: null,
       waivedReason: s === 'waived' ? 'covered by the sponsor review' : null,
       isBackgroundCheck: false,
+      comments: 0,
     };
   });
 }
@@ -1382,6 +1454,7 @@ export function buildWorld(
     targetCommitment: '5000000.00',
     currency: 'USD',
     stageEnteredOn: '2025-06-20',
+    broughtIn: false,
     daysInStage: 10,
     passReasonCode: null,
     investmentId: null,
@@ -1512,6 +1585,7 @@ export function buildWorld(
     decision: 'approved',
     amount: '2000000.00',
     conditions: ['Confirmatory legal review complete before signing'],
+    memoDocumentId: null,
     recordedBy: personOf(USERS.head),
   });
   const o = IDS.opportunity;
@@ -1770,9 +1844,11 @@ export function buildWorld(
       commitment: 'fund',
       sector: d.sector,
       sectorShare: '0.2',
+      sectorUnplaced: '0',
       sponsorShare: '0.05',
       geography: d.geography,
       geographyShare: '0.35',
+      geographyUnplaced: '0',
       withoutValue: 0,
       targetCommitment: null,
       currency: d.currency,
@@ -1968,7 +2044,7 @@ export function buildWorld(
       }
       const register = registerOfNotice(notice);
       const pending = pendingChange(register, AS_OF, HOLD_DAYS);
-      const changedOn = pending === null ? null : pending.proposedAt.slice(0, 10);
+      const changedOn = pending === null ? null : dayIn(pending.proposedAt, UTC);
       const until = changedOn === null ? null : '2025-07-30';
       const settled = notice.settledAmount !== null;
       const cashFlows: CapitalNoticeControlDetail['cashFlows'] = settled

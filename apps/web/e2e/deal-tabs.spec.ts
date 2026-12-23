@@ -128,7 +128,8 @@ test('the Performance tab shows the source of each quarter, or the missing place
       await expect(source).toHaveText(MISSING);
       await expect(source.locator('xpath=..')).toHaveClass(/is-missing/);
     } else {
-      await expect(source).toHaveAttribute('href', `/documents/${q.source.documentId}`);
+      const at = q.source.page === null ? '' : `?page=${q.source.page}`;
+      await expect(source).toHaveAttribute('href', `/documents/${q.source.documentId}${at}`);
       await expect(source).toContainText(
         q.source.page === null ? 'document' : `page ${q.source.page}`,
       );

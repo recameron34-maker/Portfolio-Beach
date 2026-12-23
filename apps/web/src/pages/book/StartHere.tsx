@@ -2,13 +2,13 @@ import type { ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
+import { privateMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { Card, SectionHeader, Subhead } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { canUse } from './book.js';
-import { DownloadButton } from './DownloadButton.js';
-import { downloadBlank } from './downloads.js';
+import { ENTRY_DOWNLOADS, EntryDownloads } from './EntryDownloads.js';
 import './book.css';
 
 /** The files that fill the portal, each with what it gives, in the order in which they help. */
@@ -43,9 +43,15 @@ function WhatHelps(): ReactNode {
         ))}
       </ol>
       <p className="pb-note">
-        Not kept in a file? Fill in the blank workbook, which has a sheet for each kind of record,
-        or add one at a time under <Link to="/data/records">Records</Link>.
+        Not kept in a file? {ENTRY_DOWNLOADS} You can also add one at a time under{' '}
+        <Link to="/data/records">Records</Link>.
       </p>
+      {privateMode ? (
+        <p className="pb-note">
+          The <Link to="/guide">Guide</Link> says what comes after that: day by day, each quarter,
+          and where a figure comes from.
+        </p>
+      ) : null}
     </>
   );
 }
@@ -79,11 +85,7 @@ export function StartHere(): ReactNode {
             <Button appearance="primary" onClick={() => void navigate({ to: '/data/add' })}>
               Add files
             </Button>
-            <DownloadButton
-              label="Download a blank workbook"
-              make={downloadBlank}
-              onSaid={log.record}
-            />
+            <EntryDownloads onSaid={log.record} />
           </div>
           <ActionStatus latest={log.latest} testId="start-status" />
           <WhatHelps />

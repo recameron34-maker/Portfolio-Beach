@@ -7,6 +7,7 @@ import {
   investmentDetail,
   investmentValueCreation,
   missingData,
+  positionSecurities,
   underwritingRead,
 } from '@pb/contracts';
 import type {
@@ -33,8 +34,8 @@ import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
 /*
- * What is missing, held against a list made by hand (docs/04 M1, decision 0041 D17): twelve
- * investments with every mix of gaps, what each lacks and what that holds back, and two funds.
+ * What is missing, held against a list made by hand (docs/04 M1, decision 0041 D17): thirteen
+ * investments with every mix of gaps, what each lacks and what that holds back, and three funds.
  * Then the other way round: a figure that a page leaves open for want of a record is named by some
  * gap, so "Nothing is missing" is never said over a dash.
  */
@@ -46,6 +47,7 @@ const ENTRY = '2022-05-31';
 const ENTRY_QUARTER = '2022-06-30';
 const MANAGER = 'Example Growth Partners';
 const OTHER_MANAGER = 'Sample Harbor Partners';
+const FUND_FIVE = 'Example Growth Partners V';
 
 let h: Harness;
 let ops: BookAs;
@@ -191,6 +193,13 @@ const book: readonly GivenRow[] = [
     entry: { ...FIGURES, ev: null },
     latest: { ...FIGURES, revenueLtm: null },
   }),
+  // Nothing was paid in by September, as its schedule says. The value of March rests on a payment
+  // since that is not on record, and the small one after it is not that.
+  ...investment('BK-13', 'Trial Maple Dental', {
+    facts: { asOf: '2024-09-30', paidIn: '0.00', distributions: '0.00', value: null },
+    paid: [['2025-04-30', IN, '1000000.00']],
+    more: [{ kind: 'mark', values: { investmentNumber: 'BK-13', asOf: Q1, value: '14000000.00' } }],
+  }),
   // A fund of which a schedule leaves out what came back, and one that says all of it.
   {
     kind: 'commitment',
@@ -226,9 +235,27 @@ const book: readonly GivenRow[] = [
       amount: '4000000.00',
     },
   },
+  // One whose payments are on record as those of BK-09 are, and whose commitment nobody dated.
+  {
+    kind: 'commitment',
+    values: {
+      vehicle: PROGRAM,
+      sponsor: MANAGER,
+      fund: FUND_FIVE,
+      committed: '20000000.00',
+      asOf: Q1,
+      paidIn: '10000000.00',
+      distributions: '0.00',
+      value: '12000000.00',
+    },
+  },
+  ...COUNTED_AHEAD.map(([date, flowType, amount]): GivenRow => ({
+    kind: 'cash_flow',
+    values: { vehicle: PROGRAM, fund: FUND_FIVE, date, flowType, amount },
+  })),
 ];
-/** Those with a confirmed base case. The last has a draft. */
-const WITH_CASE = [1, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `BK-${String(n).padStart(2, '0')}`);
+/** Those with a confirmed base case. One more has a draft. */
+const WITH_CASE = [1, 3, 4, 5, 6, 7, 8, 9, 10, 13].map((n) => `BK-${String(n).padStart(2, '0')}`);
 const DRAFTED = 'BK-12';
 
 /* ---- What each lacks, by hand ---- */
@@ -250,9 +277,23 @@ const NO_QUARTERS: Partial<Record<BookNeed, Lacks>> = {
   ],
 };
 const COUNTS_ONE = 'counts one payment made after that day and leaves out another';
+/** What is useful, and holds back no other figure. */
+const CLASSES: Partial<Record<BookNeed, Lacks>> = {
+  securities: [null, ['sale_proceeds'], 'security: securityClass, securityType, sharesHeld, cost'],
+};
+const TERMS: Partial<Record<BookNeed, Lacks>> = {
+  fund_terms: [
+    null,
+    ['fund_terms'],
+    'fund: managementFee, carriedInterest, preferredReturn, investmentPeriodEnd, termEnd',
+  ],
+};
+const NO_CASE: Partial<Record<BookNeed, Lacks>> = {
+  base_case: [null, ['plan'], 'base_case: caseDate, plannedExit, exitMultiple, moic, irr'],
+};
 
 const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
-  'Trial Alder Holdings': {},
+  'Trial Alder Holdings': CLASSES,
   'Trial Birch Clinics': {
     payments: [
       'No payment is on record on or before the Locked valuation for Mar 31, 2025.',
@@ -265,15 +306,17 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
       'holding: entryDate',
     ],
     ...NO_QUARTERS,
-    base_case: [null, ['plan'], null],
+    ...NO_CASE,
     company: [
       'Neither the sector nor the geography is on record.',
       ['sector', 'geography'],
       'company: sector, geography',
     ],
+    ...CLASSES,
   },
   'Trial Cedar Foods': {
     value: [null, ['value', 'multiple', 'irr'], 'mark: asOf, value'],
+    ...CLASSES,
   },
   'Trial Dune Logistics': {
     payments: [
@@ -286,6 +329,7 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
       ['holding_period', 'vintage', 'earlier_dates'],
       'holding: entryDate',
     ],
+    ...CLASSES,
   },
   'Trial Elder Software': {
     payments: [
@@ -293,6 +337,7 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
       ['irr'],
       PAYMENT_BACK,
     ],
+    ...CLASSES,
   },
   'Trial Fern Dental': {
     payments: [
@@ -300,6 +345,7 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
       ['irr'],
       PAYMENT_IN,
     ],
+    ...CLASSES,
   },
   'Trial Grove Packaging': {
     payments: [
@@ -307,6 +353,7 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
       ['irr'],
       'cash_flow: date, flowType, amount',
     ],
+    ...CLASSES,
   },
   'Trial Hazel Bakeries': {
     payments: [
@@ -314,6 +361,7 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
       ['received', 'multiple', 'irr'],
       PAYMENT_BACK,
     ],
+    ...CLASSES,
   },
   'Trial Iris Optics': {
     value: [
@@ -321,6 +369,7 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
       ['irr'],
       'statement: asOf, value, paidIn, distributions',
     ],
+    ...CLASSES,
   },
   'Trial Juniper Media': {
     value: [
@@ -328,14 +377,16 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
       ['irr'],
       'mark: asOf, value',
     ],
+    ...CLASSES,
   },
+  // It is sold, so nobody asks what classes of it were held.
   'Trial Kestrel Foods': {
     payments: [
       'No payment is on record before the first money received, on Dec 31, 2024.',
       ['paid_in', 'received', 'multiple', 'irr'],
       PAYMENT_IN,
     ],
-    base_case: [null, ['plan'], null],
+    ...NO_CASE,
   },
   'Trial Linden Labs': {
     quarter: [
@@ -350,6 +401,15 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
     ],
     base_case: ['A draft of it waits for a second person to confirm it.', ['plan'], null],
     company: ['The geography is not on record.', ['geography'], 'company: geography'],
+    ...CLASSES,
+  },
+  'Trial Maple Dental': {
+    payments: [
+      'No payment is on record on or before the Locked valuation for Mar 31, 2025.',
+      ['paid_in', 'received', 'multiple', 'irr'],
+      PAYMENT_IN,
+    ],
+    ...CLASSES,
   },
   [FUND_FOUR]: {
     payments: [
@@ -364,27 +424,44 @@ const BY_HAND: Record<string, Partial<Record<BookNeed, Lacks>>> = {
     ],
     commitment_date: [
       'The first date on record for it is Mar 31, 2025.',
-      ['earlier_dates'],
+      ['holding_period', 'earlier_dates'],
       'commitment: commitmentDate',
     ],
+    ...TERMS,
   },
-  [FUND_THREE]: {},
+  [FUND_THREE]: TERMS,
+  [FUND_FIVE]: {
+    value: [
+      `The schedule of Mar 31, 2025 ${COUNTS_ONE}: the IRR has to wait for the next statement.`,
+      ['irr'],
+      'statement: asOf, value, paidIn, distributions',
+    ],
+    commitment_date: [
+      'The first date on record for it is May 31, 2022.',
+      ['holding_period', 'earlier_dates'],
+      'commitment: commitmentDate',
+    ],
+    ...TERMS,
+  },
 };
 
-/** How many of the fourteen need each. */
+/** How many of the sixteen need each. */
 const NEED_IT: Partial<Record<BookNeed, number>> = {
-  value: 14,
-  payments: 14,
-  // Not of the two whose payments are missing, nor of the one a statement contradicts: what is
+  value: 16,
+  payments: 16,
+  // Not of the three whose payments are missing, nor of the one a statement contradicts: what is
   // asked of those is the payment.
-  received: 11,
-  entry_date: 12,
-  quarter: 12,
-  entry_quarter: 12,
-  base_case: 12,
-  company: 12,
-  commitment_amount: 2,
-  commitment_date: 2,
+  received: 12,
+  entry_date: 13,
+  quarter: 13,
+  entry_quarter: 13,
+  base_case: 13,
+  company: 13,
+  commitment_amount: 3,
+  commitment_date: 3,
+  fund_terms: 3,
+  // Of the thirteen one is sold.
+  securities: 12,
 };
 /** The lines those make with what the list says is lacking, but for what is not to be seen. */
 const countedByHand = (
@@ -434,11 +511,42 @@ const FILLED_IN: Record<string, Partial<Record<BookNeed, readonly BookValues[]>>
     entry_quarter: [{ ev: FIGURES.ev }],
     company: [{ geography: 'geography.north_america' }],
   },
+  'Trial Maple Dental': { payments: [{ date: '2024-10-31', amount: '10000000.00' }] },
   [FUND_FOUR]: {
     payments: [{ date: '2023-02-28', amount: '5000000.00' }],
     received: [{ distributions: '0.00' }],
     commitment_date: [{ commitmentDate: '2023-01-15' }],
   },
+  [FUND_FIVE]: {
+    value: [
+      { asOf: AS_OF, value: '13000000.00', paidIn: '10000000.00', distributions: '1500000.00' },
+    ],
+    commitment_date: [{ commitmentDate: '2022-01-15' }],
+  },
+};
+
+/** What is useful is filled in alike for each. A base case waits for a second person then. */
+const USEFUL: Partial<Record<BookNeed, readonly BookValues[]>> = {
+  base_case: [
+    { caseDate: ENTRY, plannedExit: '2027-03-31', exitMultiple: '11', moic: '2.5', irr: '0.2' },
+  ],
+  fund_terms: [
+    {
+      managementFee: '0.02',
+      carriedInterest: '0.2',
+      preferredReturn: '0.08',
+      investmentPeriodEnd: '2027-12-31',
+      termEnd: '2032-12-31',
+    },
+  ],
+  securities: [
+    {
+      securityClass: 'Series A Preferred',
+      securityType: 'security_type.preferred',
+      sharesHeld: '500000',
+      cost: '10000000.00',
+    },
+  ],
 };
 
 /* ---- What is asked of it ---- */
@@ -465,7 +573,9 @@ const lacksOf = ({ why, holdsBack, record }: MissingItem): Lacks => {
 };
 
 /** Of each investment, the figures its pages leave open and those that some gap says are held back. */
-async function figuresHeldBack(of: MissingData): Promise<Record<'open' | 'named', object>> {
+async function figuresHeldBack(
+  of: MissingData,
+): Promise<Record<'open' | 'named', Record<string, HeldBack[]>>> {
   const { items: funds } = commitmentList.parse(await get('/commitments'));
   const rows = await h.runtime.db.query<{ id: string }>('select id from core.investment');
   const [open, named]: [Record<string, HeldBack[]>, Record<string, HeldBack[]>] = [{}, {}];
@@ -476,6 +586,11 @@ async function figuresHeldBack(of: MissingData): Promise<Record<'open' | 'named'
     );
     const plan = underwritingRead.parse(await get(`/investments/${id}/underwriting`));
     const fund = funds.find(({ positionId }) => positionId === id);
+    // A position in a fund has no classes of ours to tell apart, and no page of them.
+    const classes =
+      fund === undefined
+        ? positionSecurities.parse(await get(`/investments/${id}/securities`)).classes
+        : [];
     const current = created?.current;
     const isOpen: Partial<Record<HeldBack, boolean>> = {
       value: page.nav === null,
@@ -499,13 +614,23 @@ async function figuresHeldBack(of: MissingData): Promise<Record<'open' | 'named'
             plan: plan.comparison === null,
             sector: page.sector === null,
             geography: page.geography === null,
+            // What is sold has nothing left that a sale would bring.
+            sale_proceeds: page.isActive && classes.length === 0,
           }
-        : { unfunded: fund.unfunded === null }),
+        : {
+            unfunded: fund.unfunded === null,
+            fund_terms: Object.values(fund.terms).every((term) => term === null),
+          }),
     };
     const name = fund?.sponsorFundName ?? page.companyName;
     open[name] = HELD_BACK.filter((figure) => isOpen[figure] === true);
+    // The terms of a fund are the fund's and no position's.
     const held = new Set(
-      itemsOf(of).flatMap(({ item }) => (item.investmentId === id ? item.holdsBack : [])),
+      itemsOf(of).flatMap(({ need, item }) =>
+        item.investmentId === id || (need === 'fund_terms' && item.name === name)
+          ? item.holdsBack
+          : [],
+      ),
     );
     // A commitment made before anything was called is no figure of a page.
     if (fund !== undefined) held.delete('earlier_dates');
@@ -564,7 +689,7 @@ afterAll(async () => {
   await h.close();
 });
 
-describe('twelve investments and two funds with every mix of gaps', () => {
+describe('thirteen investments and three funds with every mix of gaps', () => {
   it('lacks what a list made by hand says each lacks, and nothing else', () => {
     const found: typeof BY_HAND = Object.fromEntries(
       Object.keys(BY_HAND).map((name) => [name, {}]),
@@ -602,8 +727,15 @@ describe('for somebody outside a wall', () => {
   }
   const byNeed = (all: MissingData): object[] =>
     BOOK_NEEDS.flatMap((need) => itemsOf(all).filter((one) => one.need === need));
-  const COMPANY = { entry_date: 11, quarter: 11, entry_quarter: 11, base_case: 11, company: 11 };
-  const FUND = { commitment_amount: 1, commitment_date: 1 };
+  const COMPANY = {
+    entry_date: 12,
+    quarter: 12,
+    entry_quarter: 12,
+    base_case: 12,
+    company: 12,
+    securities: 11,
+  };
+  const FUND = { commitment_amount: 2, commitment_date: 2, fund_terms: 2 };
 
   it.each([
     {
@@ -611,7 +743,7 @@ describe('for somebody outside a wall', () => {
       entity: 'investment' as const,
       sql: `select id from core.investment where investment_number = 'BK-07'`,
       hidden: ['Trial Grove Packaging'],
-      needIt: { ...NEED_IT, ...COMPANY, value: 13, payments: 13, received: 10 },
+      needIt: { ...NEED_IT, ...COMPANY, value: 15, payments: 15, received: 11 },
     },
     {
       what: 'our position in a fund',
@@ -619,14 +751,14 @@ describe('for somebody outside a wall', () => {
       sql: `select c.position_id as id from core.commitment c
             join core.sponsor_fund f on f.id = c.sponsor_fund_id where f.name = '${FUND_FOUR}'`,
       hidden: [FUND_FOUR],
-      needIt: { ...NEED_IT, ...FUND, value: 13, payments: 13, received: 10 },
+      needIt: { ...NEED_IT, ...FUND, value: 15, payments: 15, received: 11 },
     },
     {
       what: 'a manager, with an investment and a fund of its',
       entity: 'sponsor' as const,
       sql: `select id from core.sponsor where name = '${OTHER_MANAGER}'`,
       hidden: ['Trial Birch Clinics', FUND_THREE],
-      needIt: { ...NEED_IT, ...COMPANY, ...FUND, value: 12, payments: 12, received: 10 },
+      needIt: { ...NEED_IT, ...COMPANY, ...FUND, value: 14, payments: 14, received: 11 },
     },
   ])('has no word of $what, in no count and no gap', async ({ entity, sql, hidden, needIt }) => {
     const [{ id }] = (await h.runtime.db.query<{ id: string }>(sql)) as [{ id: string }];
@@ -683,11 +815,27 @@ describe('the records that close them', () => {
     expect(effectsOf(rows)).toEqual(whole.map(() => 'unchanged'));
   });
 
+  it('bring back what they are said to hold: the day of a commitment its holding period alone', async () => {
+    const dated = itemsOf(data).filter(({ need }) => need === 'commitment_date');
+    await takeAndApprove(
+      ops,
+      dated.map(({ item: { name, record } }): GivenRow => ({
+        kind: 'commitment',
+        values: given({ ...record?.values, ...FILLED_IN[name]!.commitment_date![0] }),
+      })),
+    );
+    const { open } = await figuresHeldBack(await missing());
+    expect([open[FUND_FOUR], open[FUND_FIVE]]).toEqual([
+      ['received', 'multiple', 'irr', 'fund_terms'],
+      ['irr', 'fund_terms'],
+    ]);
+  });
+
   it('close each of them once they are filled in, and leave no figure open but by a base case', async () => {
     const rows = itemsOf(data).flatMap(({ need, item: { name, record } }): GivenRow[] =>
       record === null
         ? []
-        : FILLED_IN[name]![need]!.map((filled) => {
+        : (FILLED_IN[name]?.[need] ?? USEFUL[need])!.map((filled) => {
             const values = { ...record.values, ...filled };
             // Every field that is asked for is one somebody can fill in, and nothing else is needed.
             expect(Object.keys(filled).sort(), `${name} ${need}`).toEqual(

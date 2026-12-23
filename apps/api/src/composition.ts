@@ -15,6 +15,7 @@ import {
   pacingPlansOffRecord,
   readClientReports,
   reportTemplates,
+  securitiesConfig,
 } from '@pb/contracts';
 import type {
   ClientReports,
@@ -24,12 +25,14 @@ import type {
   OpsDropTemplates,
   PacingConfig,
   ReportTemplates,
+  SecuritiesConfig,
 } from '@pb/contracts';
 import {
   APP_ROLES,
   SYSTEM_USER_ID,
   createDb,
   dbConfigFromEnv,
+  knowsTimeZone,
   migrate,
   schema,
   withUserContext,
@@ -47,6 +50,7 @@ import type {
   WeeklyFileRenderer,
 } from '@pb/report-engine';
 import { z } from 'zod';
+import { sayPlansOffRecord } from './analytics/pacing-plans.js';
 import { bookFileReader } from './book/file-reader.js';
 import type { BookFileReader } from './book/reader.js';
 import { bookSettingsOf } from './book/settings.js';
@@ -101,6 +105,8 @@ export interface Runtime {
   dealPapers: DealPapersSet;
   /** config/pacing.json, checked at startup (each plan's vehicle against the record too): each vehicle's plan by vintage and the exposure target ranges (docs/04 M17). */
   pacing: PacingConfig;
+  /** config/securities.json, checked at startup: the tolerances of the tie-out, the reach of the payoff curve and the roll's tolerance (docs/08 section 15, decision 0035). */
+  securities: SecuritiesConfig;
   /** config/report_templates.json, checked and linted at startup: the templates a package's files are made from (docs/04 M14). */
   reportTemplates: ReportTemplates;
   /** config/client_reports.json, checked against the templates at startup: which files a client's package becomes (decision 0031 D24). */
@@ -113,7 +119,20 @@ export interface Runtime {
   truths: ReadonlyMap<string, Truth>;
   /** The cipher behind mon.wire_instruction.bank_details_enc (SEC-12.2): the environment's key, or the prototype key outside production. */
   fieldCipher: FieldCipher;
+  /** How the desk this copy serves works, where the rules of My work depend on it (decision 0041 D32). */
+  desk: Desk;
 }
+
+/** What the rules of My work ask about the desk, so that none of them asks where the app runs. */
+export interface Desk {
+  /** Notices are put through a trade ticket. Without one, a reviewed notice waits for its payment. */
+  tradeTickets: boolean;
+  /** A person on record who is a second seat of somebody already on it: nobody gives them a task. */
+  isSecondSeat: (externalId: string) => boolean;
+}
+
+/** A desk with everything the app has. */
+export const WHOLE_DESK: Desk = { tradeTickets: true, isSecondSeat: () => false };
 
 export interface RuntimeOverrides {
   db?: DbHandle;
@@ -225,16 +244,19 @@ export function loadPacingConfig(configDir: string): PacingConfig {
   return loadStrict(configDir, 'pacing.json', pacingConfig);
 }
 
+/** config/securities.json: the settings the securities rules read (docs/08 section 15, decision 0035). */
+export function loadSecuritiesConfig(configDir: string): SecuritiesConfig {
+  return loadStrict(configDir, 'securities.json', securitiesConfig);
+}
+
 /**
- * config/pacing.json, with each plan's vehicle checked against the record: a plan whose vehicle is
- * not on record stops the process, naming the plan by its path, never the vehicle
- * (pacingPlansOffRecord). No
- * other check at start reads the record; this one reads core.vehicle once, as the system actor
- * since no person asks. The book opens vehicles and can rename one while the process runs, so a
- * vehicle renamed away from its plan is said by the pacing view, not here. A record with no
- * vehicle has no book loaded yet and would refuse every name, so it is not checked and a warning
- * says so, as for no made-up people; the pacing view checks the plans once vehicles are on record
- * (PacingService, decision 0033 item 33).
+ * config/pacing.json, with each plan's vehicle looked for on record: a plan whose vehicle is not
+ * there is said in the log and stops nothing, since somebody's own book has other vehicles and
+ * keeps its plans on record (decision 0033 item 33, decision 0041 D22). No other step of the start
+ * reads the record; this one reads core.vehicle once, as the system actor since no person asks.
+ * The book opens vehicles and can rename one while the process runs, so a vehicle renamed away
+ * from its plan is said by the pacing view, not here. Over a record with no vehicle every name
+ * would be missing, so they are not looked for and one line says so.
  */
 async function loadPacingConfigOnRecord(
   configDir: string,
@@ -255,11 +277,7 @@ async function loadPacingConfigOnRecord(
     );
     return pacing;
   }
-  const problems = pacingPlansOffRecord(pacing, new Set(vehicles.map((v) => v.name)));
-  if (problems.length > 0)
-    throw new Error(
-      `config file is not valid (pacing.json): ${problems.map((p) => `${p.path}: ${p.message}`).join('; ')}`,
-    );
+  sayPlansOffRecord(logger, pacingPlansOffRecord(pacing, new Set(vehicles.map((v) => v.name))));
   return pacing;
 }
 
@@ -425,7 +443,7 @@ export async function buildRuntime(
   overrides: RuntimeOverrides = {},
 ): Promise<Runtime> {
   const logger = overrides.logger ?? createLogger(config.PB_LOG_LEVEL);
-  const clock = overrides.clock ?? new SystemClock();
+  const clock = overrides.clock ?? new SystemClock(config.PB_TIME_ZONE);
   let standIns: StandIns | undefined;
   let adapters: AdapterSet;
   if (everySlotGiven(overrides.adapters)) {
@@ -457,6 +475,13 @@ export async function buildRuntime(
       'database migrated',
     );
   }
+  // The days are counted here and in the database (decision 0041, D47): where one of the two does
+  // not know the zone, a deal would be found on another day than its page says.
+  const { zone } = adapters.clock;
+  if (!(await knowsTimeZone(db, zone)))
+    throw new Error(
+      `The database does not know the time zone ${zone} (PB_TIME_ZONE). Name one that both it and the server know, or leave it out.`,
+    );
   if (standIns?.mockUsers.length === 0 && adapters.identity.info.kind === 'mock') {
     logger.warn(
       { path: config.PB_MOCK_USERS },
@@ -503,11 +528,13 @@ export async function buildRuntime(
     diligenceTemplates: loadDiligenceTemplates(config.PB_CONFIG_DIR),
     dealPapers: loadDealPapers(config.PB_CONFIG_DIR, definitions, templates),
     pacing: await loadPacingConfigOnRecord(config.PB_CONFIG_DIR, db, logger),
+    securities: loadSecuritiesConfig(config.PB_CONFIG_DIR),
     reportTemplates: templates,
     clientReports: loadClientReports(config.PB_CONFIG_DIR, templates),
     packageFileRenderer: loadPackageFileRenderer(config.PB_CONFIG_DIR, definitions),
     weeklyFileRenderer: loadWeeklyFileRenderer(config.PB_CONFIG_DIR, definitions),
     truths,
     fieldCipher,
+    desk: WHOLE_DESK,
   };
 }

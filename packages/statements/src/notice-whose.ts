@@ -8,6 +8,7 @@ import type { Sheet } from './sheet.js';
 import { isCurrent, isKnown, of } from './stated.js';
 import type { Stated } from './stated.js';
 import type { Name } from './vocabulary.js';
+import { goesBack } from './ways.js';
 import {
   MAY_BE_ALL,
   commitmentProofs,
@@ -38,7 +39,10 @@ export function apart(all: readonly Stated[], { facts }: Sheet, payment: boolean
     all,
     tell(committed, committed, percentProofs(facts, SHARES), () => true),
   );
-  const amounts = stated.filter((one) => of('amount')(one) && isOpen(one));
+  // What is paid to us in the end is no part of a call of everybody's.
+  const amounts = stated.filter(
+    (one) => of('amount')(one) && isOpen(one) && !goesBack(one.fact, payment),
+  );
   const ours = amounts.filter(isCurrent);
   // "Aggregate capital call" is of all partners together, or of all calls so far: only a proof tells.
   const known = tell(
@@ -48,11 +52,15 @@ export function apart(all: readonly Stated[], { facts }: Sheet, payment: boolean
     (large, small) => isCurrent(large) && !adds(large.fact, small.fact, stated),
   );
   const told = known.wholes.size > 0 ? known : hiddenIn(ours, stated, facts);
-  if (told.wholes.size === 0)
+  if (told.wholes.size === 0) {
+    const strangers = strangersIn(stated);
     return stated.map((one): Stated => {
-      const doubt = ours.includes(one) ? doubtOf(one.fact, stated, facts, payment) : null;
+      const doubt = ours.includes(one)
+        ? doubtOf(one.fact, { stated, strangers, facts, payment })
+        : null;
       return doubt === null ? one : { ...one, doubt };
     });
+  }
   for (const amount of [...told.wholes])
     for (const { fact } of partsOf(amount, [...told.own.keys()], stated, payment))
       told.wholes.add(fact);
@@ -61,9 +69,8 @@ export function apart(all: readonly Stated[], { facts }: Sheet, payment: boolean
 const AGGREGATE = /\baggregate\b/i;
 const SHARES = ['share', 'amount'] as const;
 
-/** In a table, and nobody else's. */
-const isOpen = ({ written, owner }: Stated): boolean =>
-  !written && (owner === 'ours' || owner === 'unknown');
+/** In a table, and not the whole fund's. */
+const isOpen = ({ written, owner }: Stated): boolean => !written && owner !== 'whole';
 
 interface Apart {
   wholes: Set<Fact>;
@@ -130,13 +137,21 @@ const DUE = /\b(?:due|payable|owed|owing)\b/i;
 /** Why an amount that no word of its own calls ours may be the one of all investors. */
 function doubtOf(
   fact: Fact,
-  stated: readonly Stated[],
-  facts: readonly Fact[],
-  payment: boolean,
+  {
+    stated,
+    strangers,
+    facts,
+    payment,
+  }: {
+    stated: readonly Stated[];
+    strangers: readonly Stated[];
+    facts: readonly Fact[];
+    payment: boolean;
+  },
 ): string | null {
   if (fact.scope !== null) return null;
   const half = sizeOf(fact)?.div('2');
-  const own = strangersIn(stated).find(
+  const own = strangers.find(
     ({ fact: other }) =>
       OURS.test(other.label.text) &&
       !STANDING.test(other.label.text) &&
@@ -146,14 +161,15 @@ function doubtOf(
   if (own !== undefined)
     return `Another line is our own, "${own.fact.found.quote}": ${MAY_BE_ALL}.`;
   const share = facts.find(isOurShare);
-  const explained = DUE.test(fact.label.text) || makes(partsIn(stated, fact, payment), fact);
-  return share !== undefined && fact.label.total && !explained ? totalBeside(share) : null;
+  if (share === undefined || !fact.label.total || DUE.test(fact.label.text)) return null;
+  // Last, because the whole paper is gone through for it.
+  return makes(partsIn(stated, fact, payment), fact) ? null : totalBeside(share);
 }
 
 /** What we committed, or what everybody did. */
 const sizesOf = (stated: readonly Stated[], whole: boolean): DecimalValue[] =>
   stated.flatMap((one) => {
-    if (!of('commitment')(one) || one.owner === 'other') return [];
+    if (!of('commitment')(one)) return [];
     const size = (one.owner === 'whole') === whole ? sizeOf(one.fact) : null;
     return size === null || size.isZero() ? [] : [size];
   });

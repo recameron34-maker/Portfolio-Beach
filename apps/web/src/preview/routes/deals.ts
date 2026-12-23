@@ -59,6 +59,7 @@ import {
   voteRoundMachine,
 } from '@pb/workflows';
 import type { LineOnDeal } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
 import { ensureClosings, nextEventKey } from '../state.js';
 import type { SimActor, SimAuditEvent, SimOpportunity } from '../state.js';
@@ -372,7 +373,7 @@ function dossierOf(
   const answers = answersOf(ctx, credential);
   return {
     opportunityId: sim.row.id,
-    asOf: sponsorOf(ctx, credential, sim.row.sponsor.id)?.asOf ?? ctx.env.now().slice(0, 10),
+    asOf: sponsorOf(ctx, credential, sim.row.sponsor.id)?.asOf ?? dayOf(ctx.env.now()),
     offer: sim.said.given?.offer ?? NO_OFFER,
     askedAmount: null,
     receivedAmount: null,
@@ -417,7 +418,7 @@ function say(
 
 const notFound = (instance: string, detail: string): Response =>
   problem(404, 'not-found', detail, { instance, simulated: true });
-const today = (ctx: SimContext): string => ctx.env.now().slice(0, 10);
+const today = (ctx: SimContext): string => dayOf(ctx.env.now());
 
 /** GET /api/v1/opportunities/{id}/dossier: what stands beside the deal on its page. */
 export const dossierRoute = defineSimRoute({
@@ -794,6 +795,7 @@ export const backgroundCheckRoute = defineSimRoute({
         requiredForIc: pipeline.backgroundChecks.requiredForIc,
         evidenceDocumentId: null,
         waivedReason: null,
+        comments: 0,
         isBackgroundCheck: true,
       });
       sim.order.tasks.set(id, nextEventKey(sim.order));

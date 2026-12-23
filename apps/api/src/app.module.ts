@@ -31,6 +31,7 @@ import {
   LOOKTHROUGH_MAPPING,
   OPS_DROP_TEMPLATES,
   PACING_CONFIG,
+  SECURITIES_CONFIG,
   ADAPTERS,
   CONFIG,
   DB_HANDLE,
@@ -41,6 +42,7 @@ import {
   WEEKLY_FILE_RENDERER,
   REPORT_TEMPLATES,
   CLIENT_REPORTS,
+  DESK,
 } from './common/tokens.js';
 import type { Runtime } from './composition.js';
 import { DataController } from './data/data.controller.js';
@@ -50,6 +52,8 @@ import { DealsService } from './deals/deals.service.js';
 import { DbService } from './db/db.service.js';
 import { DisclosuresController } from './disclosures/disclosures.controller.js';
 import { DisclosuresService } from './disclosures/disclosures.service.js';
+import { SecuritiesController } from './securities/securities.controller.js';
+import { SecuritiesService } from './securities/securities.service.js';
 import { StatisticsController } from './statistics/statistics.controller.js';
 import { StatisticsService } from './statistics/statistics.service.js';
 import { DistributionsController } from './distributions/distributions.controller.js';
@@ -92,6 +96,9 @@ import { ReportsController } from './reports/reports.controller.js';
 import { ReportsService } from './reports/reports.service.js';
 import { SponsorsController } from './sponsors/sponsors.controller.js';
 import { CaptureService } from './relationships/capture.service.js';
+import { NextStepsService } from './relationships/next-steps.service.js';
+import { NotesController } from './relationships/notes.controller.js';
+import { NotesService } from './relationships/notes.service.js';
 import { RelationshipsController } from './relationships/relationships.controller.js';
 import { RelationshipsService } from './relationships/relationships.service.js';
 import { SponsorsService } from './sponsors/sponsors.service.js';
@@ -105,6 +112,13 @@ import { ValuationsService } from './valuations/valuations.service.js';
 import { ValuationWorkflowService } from './valuations/workflow.service.js';
 import { VehiclesController } from './vehicles/vehicles.controller.js';
 import { VehiclesService } from './vehicles/vehicles.service.js';
+import { CalendarService } from './work/calendar.js';
+import { ScheduleController } from './work/schedule.controller.js';
+import { ScheduleService } from './work/schedule.service.js';
+import { CommentsService } from './work/comments.service.js';
+import { TasksService } from './work/tasks.service.js';
+import { WorkService } from './work/work.service.js';
+import { WorkController } from './work/work.controller.js';
 
 /** Every controller the API serves; the contract parity test reflects on this list. */
 export const CONTROLLERS = [
@@ -116,12 +130,14 @@ export const CONTROLLERS = [
   MissingController,
   PerformanceController,
   UnderwritingController,
+  SecuritiesController,
   DisclosuresController,
   StatisticsController,
   DistributionsController,
   VehiclesController,
   SponsorsController,
   RelationshipsController,
+  NotesController,
   ValuationsController,
   SuggestionsController,
   CapitalController,
@@ -143,6 +159,8 @@ export const CONTROLLERS = [
   PipelineController,
   DealsController,
   ClosingController,
+  WorkController,
+  ScheduleController,
 ] as const;
 
 @Module({})
@@ -166,6 +184,7 @@ export class AppModule implements NestModule {
         { provide: DILIGENCE_TEMPLATES, useValue: runtime.diligenceTemplates },
         { provide: DEAL_PAPERS, useValue: runtime.dealPapers },
         { provide: PACING_CONFIG, useValue: runtime.pacing },
+        { provide: SECURITIES_CONFIG, useValue: runtime.securities },
         { provide: REPORT_TEMPLATES, useValue: runtime.reportTemplates },
         { provide: CLIENT_REPORTS, useValue: runtime.clientReports },
         { provide: PACKAGE_FILE_RENDERER, useValue: runtime.packageFileRenderer },
@@ -173,12 +192,14 @@ export class AppModule implements NestModule {
         { provide: EXTRACTION_SCHEMAS, useValue: runtime.extractionSchemas },
         { provide: HIGHLIGHT_STYLE, useValue: loadHighlightStyle(runtime.config.PB_CONFIG_DIR) },
         { provide: FIELD_CIPHER, useValue: runtime.fieldCipher },
+        { provide: DESK, useValue: runtime.desk },
         DbService,
         FlagsService,
         PortfolioService,
         MissingService,
         PerformanceService,
         UnderwritingService,
+        SecuritiesService,
         DisclosuresService,
         StatisticsService,
         DistributionsService,
@@ -186,6 +207,8 @@ export class AppModule implements NestModule {
         SponsorsService,
         CaptureService,
         RelationshipsService,
+        NotesService,
+        NextStepsService,
         ValuationsService,
         ValuationWorkflowService,
         SuggestionDerivationService,
@@ -214,6 +237,11 @@ export class AppModule implements NestModule {
         DealsService,
         DealListsService,
         ClosingService,
+        TasksService,
+        CommentsService,
+        WorkService,
+        CalendarService,
+        ScheduleService,
         { provide: APP_GUARD, useClass: AuthGuard },
         // Idempotency-Key on the routes the contract marks idempotent (docs/17 section 3).
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },

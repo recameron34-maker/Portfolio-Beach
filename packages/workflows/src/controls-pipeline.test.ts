@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
-import { dealStageMachine } from './machines.js';
+import { DEAL_ENTRY_STAGES, dealStageMachine } from './machines.js';
 import {
+  DEAL_PASSED,
+  DEAL_TAKEN,
+  dealEntry,
+  dealEntryRefusal,
+  dealStageCode,
+  dealStanding,
   fitFlagApplies,
   fundFitFlags,
+  isDealEntryStage,
   isLiveStage,
   DILIGENCE_TASK_TITLE_MAX,
   icConditionTasks,
@@ -85,6 +92,114 @@ describe('a live deal: the stages the weekly report counts and ages', () => {
       'Approved',
       'Closing',
     ]);
+  });
+});
+
+describe('where a deal may enter the pipeline (docs/18 section 4, decision 0041 D22)', () => {
+  it('is any stage before the committee has approved it, or Passed', () => {
+    expect(dealStageMachine.states.filter(isDealEntryStage)).toEqual([...DEAL_ENTRY_STAGES]);
+    expect(dealStageMachine.entries).toBe(DEAL_ENTRY_STAGES);
+    expect(DEAL_ENTRY_STAGES).toEqual([
+      'Sourced',
+      'Screening',
+      'Prescreen',
+      'Diligence',
+      'IC',
+      'Passed',
+    ]);
+  });
+
+  it.each(['Approved', 'Closing', 'Closed'] as const)(
+    'is never %s, and the refusal says what to do',
+    (stage) => {
+      expect(isDealEntryStage(stage)).toBe(false);
+      expect(dealEntryRefusal(stage)).toBe(
+        `A new deal cannot start at ${stage}, because its approval is recorded here. Bring it in at IC and approve it here, or, if it has been bought, record the holding itself.`,
+      );
+    },
+  );
+
+  it('goes by one code in the lists of terms', () => {
+    expect(dealStageMachine.states.map(dealStageCode)).toEqual([
+      'deal_stage.sourced',
+      'deal_stage.screening',
+      'deal_stage.prescreen',
+      'deal_stage.diligence',
+      'deal_stage.ic',
+      'deal_stage.approved',
+      'deal_stage.closing',
+      'deal_stage.closed',
+      'deal_stage.passed',
+    ]);
+  });
+
+  it('keeps what is said of it with its first step', () => {
+    const nothing = { reason: null, outcome: null, passReasonCode: null, passNote: null };
+    expect(dealEntry('Sourced', null)).toEqual(nothing);
+    expect(dealEntry('Diligence', ' Site visit in May ')).toEqual({
+      ...nothing,
+      reason: 'Site visit in May',
+    });
+  });
+
+  it('is over with its answer when it was passed or closed before it was on record', () => {
+    expect(dealEntry('Passed', 'Price too high')).toEqual({
+      reason: 'Price too high',
+      outcome: DEAL_PASSED,
+      passReasonCode: 'pass_reason.other',
+      passNote: 'Price too high',
+    });
+    expect(dealEntry('Passed', 'Price too high', 'pass_reason.valuation')).toMatchObject({
+      passReasonCode: 'pass_reason.valuation',
+      passNote: 'Price too high',
+    });
+    expect(dealEntry('Closed', 'Closed with two others')).toEqual({
+      reason: 'Closed with two others',
+      outcome: DEAL_TAKEN,
+      passReasonCode: null,
+      passNote: null,
+    });
+  });
+
+  it('has no reason where nobody gave one: that is a gap, and no reason of its own', () => {
+    for (const nothing of [null, '  '])
+      expect(dealEntry('Passed', nothing)).toEqual({
+        reason: null,
+        outcome: DEAL_PASSED,
+        passReasonCode: null,
+        passNote: null,
+      });
+  });
+});
+
+describe('where a deal that is brought in stands, by its stage and its outcome (docs/18 section 4.5)', () => {
+  it('is at its stage when no outcome is given, and at Sourced without either', () => {
+    expect(dealStanding(null, null)).toEqual({ stage: 'Sourced', outcome: null });
+    for (const stage of ['Sourced', 'Screening', 'Prescreen', 'Diligence', 'IC'] as const)
+      expect(dealStanding(stage, null)).toEqual({ stage, outcome: null });
+  });
+
+  it('is over when its stage says so, as when its outcome does', () => {
+    for (const stage of [null, 'Passed'] as const)
+      expect(dealStanding(stage, DEAL_PASSED)).toEqual({ stage: 'Passed', outcome: DEAL_PASSED });
+    expect(dealStanding('Passed', null)).toEqual({ stage: 'Passed', outcome: DEAL_PASSED });
+    for (const stage of [null, 'Closed'] as const)
+      expect(dealStanding(stage, DEAL_TAKEN)).toEqual({ stage: 'Closed', outcome: DEAL_TAKEN });
+    expect(dealStanding('Closed', null)).toEqual({ stage: 'Closed', outcome: DEAL_TAKEN });
+  });
+
+  it('is passed at whatever stage it had come to', () => {
+    for (const stage of ['Screening', 'IC', 'Approved', 'Closed'] as const)
+      expect(dealStanding(stage, DEAL_PASSED)).toEqual({ stage: 'Passed', outcome: DEAL_PASSED });
+  });
+
+  it('is not over because we mean to take it: until it closes it stands at its stage', () => {
+    for (const stage of ['Diligence', 'IC', 'Closing'] as const)
+      expect(dealStanding(stage, DEAL_TAKEN)).toEqual({ stage, outcome: null });
+  });
+
+  it('cannot be passed and taken at once', () => {
+    expect(dealStanding('Passed', DEAL_TAKEN)).toBeNull();
   });
 });
 

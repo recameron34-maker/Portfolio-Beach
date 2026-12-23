@@ -146,6 +146,49 @@ describe('readLines', () => {
     ]);
   });
 
+  it('keeps a code beside other words over the columns, and one over the labels', async () => {
+    const read = await lines(
+      (p) => {
+        p.row('', 'USD', 'Local currency');
+        p.row('Drawdowns', '640,000', '590,000');
+        p.text('Trial Cedar Holdings GmbH');
+        p.row('EUR', '2026', '2025');
+        p.row('Revenue', '184,200,000', '160,100,000');
+        p.row('Balance sheet', 'EUR', 'EUR');
+        p.row('Net debt', '91,000,000', '99,000,000');
+      },
+      { stops: [left(72), right(400), right(500)] },
+    );
+    expect(brief(read)).toEqual([
+      ['USD', 'Local currency'],
+      ['Drawdowns', '= 640000', '= 590000'],
+      ['Trial Cedar Holdings GmbH'],
+      ['EUR', '= 2026', '= 2025'],
+      ['Revenue', '= 184200000', '= 160100000'],
+      ['Balance sheet', 'EUR', 'EUR'],
+      ['Net debt', '= 91000000', '= 99000000'],
+    ]);
+  });
+
+  it('takes nothing from the sign of an amount that is not given', async () => {
+    const read = await lines(
+      (p) => {
+        p.row('Other income', '$', '');
+        p.row('Drawdowns', '$', '640,000');
+        // Set to the right it stands over the figure below it, and is still in a row.
+        p.rowAt([left(72), right(400)], ['Syndication costs', '$']);
+        p.row('Net gain', '$', '12,000');
+      },
+      { stops: [left(72), left(330), right(400)] },
+    );
+    expect(brief(read)).toEqual([
+      ['Other income'],
+      ['Drawdowns', '= 640000'],
+      ['Syndication costs'],
+      ['Net gain', '= 12000'],
+    ]);
+  });
+
   it('takes two figures off one piece of text', async () => {
     const read = await lines((p) => p.text('Contributions 1,234 5,678'));
     expect(brief(read)).toEqual([['Contributions', '= 1234', '= 5678']]);
@@ -240,6 +283,50 @@ describe('readLines', () => {
       [true, false],
       [false, true],
       [false, true],
+    ]);
+  });
+
+  it('knows a sentence over all of its lines, the ones before it is told as well', async () => {
+    const read = await lines(
+      (p) => {
+        p.text('Your contribution of $1,800,000 comprises an');
+        p.text('investment in Trial Cedar Holdings');
+        p.text('($1,650,000), management fees ($100,000)');
+        p.text('and partnership expenses ($50,000).');
+        p.skip(8);
+        p.text('The General Partner is calling $40,000,000, of which $1,000,000');
+        p.text('is your share.');
+      },
+      {},
+      CALL_WORDS,
+    );
+    expect(read.map((line) => [line.prose, line.figures])).toEqual(
+      Array.from({ length: 6 }, () => [true, false]),
+    );
+  });
+
+  it('leaves the rows of a table their figures, though a label goes on in small letters', async () => {
+    const read = await lines(
+      (p) => {
+        p.text('Your capital call $1,000,000');
+        p.text('of which management fees $100,000');
+        p.text('of which expenses $50,000');
+        p.text('Contributions for investments and');
+        p.row('expenses since inception', '12,500,000');
+        p.text('Your unfunded commitment: $12,500,000');
+        p.text('after this notice');
+      },
+      {},
+      CALL_WORDS,
+    );
+    expect(read.map((line) => [line.prose, line.figures])).toEqual([
+      [false, true],
+      [false, true],
+      [false, true],
+      [false, false],
+      [false, true],
+      [false, true],
+      [false, false],
     ]);
   });
 });

@@ -97,6 +97,15 @@ describe('what a row does not give', () => {
     expect(missing('client', { client: 'Example Pension Plan' })).toEqual([]);
   });
 
+  it('asks no date and no figure of an investment that is only opened, and both once one is there', () => {
+    const cedar = { company: 'Trial Cedar', vehicle: 'Sample Fund I', exitDate: '2024-06-28' };
+    expect(missing('holding', cedar)).toEqual([]);
+    expect(missing('holding', { ...cedar, distributions: '22000000' })).toEqual([
+      ['asOf', 'As of is missing.'],
+      [null, 'Give at least one of: cost, paid in to date, value or commitment.'],
+    ]);
+  });
+
   it('does not call a value missing that is already refused', () => {
     const said = checkValues('holding', { cost: 'much', asOf: 'soon' }, lists);
     expect(

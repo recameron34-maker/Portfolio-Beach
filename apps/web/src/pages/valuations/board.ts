@@ -2,6 +2,7 @@ import {
   API_PREFIX,
   canonicalJson,
   decimalString,
+  fairValueMoney,
   positiveMoney,
   ROUTES,
   valuationBatchCommand,
@@ -20,6 +21,7 @@ import { atOrAboveVarianceFlag } from '@pb/calc';
 import { VALUATION_IN_FLIGHT_STATES, valuationMachine } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { InvestmentFilters } from '../../app/queries.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, formatPct, MISSING } from '../../lib/format.js';
 import { offered } from '../../lib/offered.js';
 
@@ -34,6 +36,9 @@ export const VARIANCE_TITLE = `Moved ${formatPct(String(VARIANCE_FLAG))} or more
  * one cache entry and the preview recorder one response per user.
  */
 export const ACTIVE_POSITIONS: InvestmentFilters = { active: 'true', limit: 200 };
+
+/** The positions sold since: a version may say what is still owed for one, or that nothing is. */
+export const SOLD_POSITIONS: InvestmentFilters = { active: 'false', limit: 200 };
 
 /** The five states in the order of docs/18 section 1. */
 export const VALUATION_STATES: readonly ValuationState[] = valuationMachine.states;
@@ -65,9 +70,7 @@ export function aboveVarianceFlag(changePct: string | null): boolean {
 
 /** "2025-08-09T15:00:00Z" to "Aug 9, 2025"; the missing placeholder when not approved. */
 export function approvedOn(approvedAt: string | null): string {
-  if (approvedAt === null) return MISSING;
-  const m = /^(\d{4}-\d{2}-\d{2})/.exec(approvedAt);
-  return m === null ? MISSING : formatDate(m[1]);
+  return approvedAt === null ? MISSING : formatDate(dayOf(approvedAt));
 }
 
 /** "Cobalt Energy Group, Jun 30, 2025 v1": how messages and buttons name a version. */
@@ -150,15 +153,15 @@ export function openForNewVersion(versions: readonly QuarterVersion[]): boolean 
 }
 
 /**
- * Active positions a new version may start for in the quarter, in investment number order: held
- * at the quarter end and open under the rule above. Needs the full version list for the quarter.
+ * The positions a new version may start for in the quarter, in investment number order: entered
+ * by the quarter end and open under the rule above. Needs the full version list for the quarter.
  */
 export function startablePositions(
-  active: readonly InvestmentSummary[],
+  positions: readonly InvestmentSummary[],
   rows: readonly ValuationRow[],
   period: string,
 ): InvestmentSummary[] {
-  return active
+  return positions
     .filter(
       (i) =>
         i.entryDate <= period &&
@@ -248,10 +251,14 @@ export function isFairValue(text: string): boolean {
  * Why the contract would refuse a fair value typed into a form, in the contract's own words
  * (positiveMoney: above zero, at most 18 digits before the decimal point and two after, the
  * value the column stores exactly as sent); null for a value the API takes. The new valuation
- * and the edit forms share it, so both refuse what the API would refuse and say the same.
+ * and the edit forms share it, so both refuse what the API would refuse and say the same. Zero
+ * passes with `orZero`: of a position that was sold it says that nothing is owed any more.
  */
-export function fairValueProblem(text: string): string | null {
-  const parsed = positiveMoney.safeParse(text);
+export function fairValueProblem(
+  text: string,
+  { orZero = false }: { orZero?: boolean } = {},
+): string | null {
+  const parsed = (orZero ? fairValueMoney : positiveMoney).safeParse(text);
   return parsed.success ? null : (parsed.error.issues[0]?.message ?? 'Not a valid amount');
 }
 

@@ -5,7 +5,7 @@ import { Filter16Regular, MyLocation16Regular } from '@fluentui/react-icons';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { InvestmentSummary } from '@pb/contracts';
-import { investmentsQuery } from '../../../app/queries.js';
+import { everyInvestmentQuery } from '../../../app/queries.js';
 import { MOTION, useReducedMotion } from '../../../components/motion.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
 import {
@@ -22,6 +22,7 @@ import {
   Toolbar,
 } from '../../../components/ui.js';
 import { formatDate, formatMoic, formatMoneyM, labelOf, plural } from '../../../lib/format.js';
+import { headOfficeText, whyUnplaced } from '../../../lib/head-office.js';
 import { useNarrowScreen } from '../../../lib/media.js';
 import { openReasons } from '../../../lib/value-words.js';
 import { AddFilesLine } from '../../book/AddFilesLine.js';
@@ -141,7 +142,7 @@ function SelectionPanel({ sites }: { sites: readonly Site[] }): ReactNode {
 }
 
 export function MapTab(): ReactNode {
-  const page = useQuery(investmentsQuery(POSITIONS));
+  const page = useQuery(everyInvestmentQuery(POSITIONS));
   // Less motion asked for, or a display too slow for it: the map then moves at once.
   const reduced = useReducedMotion();
   const narrow = useNarrowScreen();
@@ -221,7 +222,6 @@ export function MapTab(): ReactNode {
   if (page.isError)
     return <UnavailableState card error={page.error} subject="The co-investment map" />;
 
-  const partial = page.data.nextCursor !== null;
   const change = (patch: Partial<MapFilters>): void => {
     stopTour();
     setSelected([]);
@@ -345,17 +345,15 @@ export function MapTab(): ReactNode {
         <CountTile
           label="Positions on the map"
           count={placed}
-          hint="Co-investments and single-asset CVs with a head office recorded"
-          partial={partial}
+          hint="Co-investments and single-asset CVs whose head office is known"
         />
-        <CountTile label="Cities" count={sites.length} hint="Head offices" partial={partial} />
-        <CountTile label="Countries" count={countries} hint="Where they sit" partial={partial} />
+        <CountTile label="Cities" count={sites.length} hint="Head offices" />
+        <CountTile label="Countries" count={countries} hint="Where they sit" />
         <CountTile
-          label="No head office recorded"
+          label="Not on the map"
           count={unplaced.length}
           hint="Listed under the table"
           tone={unplaced.length > 0 ? 'watch' : undefined}
-          partial={partial}
         />
       </div>
 
@@ -426,11 +424,6 @@ export function MapTab(): ReactNode {
             <SelectionPanel sites={selectedSites} />
           </aside>
         </div>
-        {partial ? (
-          <p className="pb-meta" data-testid="map-truncated">
-            Showing the first {POSITIONS.limit} positions; more exist.
-          </p>
-        ) : null}
         {/* The outline's source in words; its package and file names stay in world.ts. */}
         <p className="pb-map-credit">Map outline: Natural Earth, public domain.</p>
       </Card>
@@ -446,7 +439,7 @@ export function MapTab(): ReactNode {
               detail={
                 shown.length === 0
                   ? 'No co-investment or single-asset CV matches these filters.'
-                  : 'None of the positions shown has a head office recorded.'
+                  : 'None of the positions shown has a head office the map can place.'
               }
               testId="map-empty"
             />
@@ -471,7 +464,7 @@ export function MapTab(): ReactNode {
               </thead>
               <tbody>
                 {shown
-                  .filter((p) => p.hq !== null)
+                  .filter((p) => siteOf.has(p.id))
                   .map((p) => {
                     const site = siteOf.get(p.id);
                     const why = openReasons(p);
@@ -522,18 +515,17 @@ export function MapTab(): ReactNode {
 
       {unplaced.length > 0 ? (
         <Card testId="map-unplaced">
-          <SectionHeader aside={plural(unplaced.length, 'position')}>
-            No head office recorded
-          </SectionHeader>
+          <SectionHeader aside={plural(unplaced.length, 'position')}>Not on the map</SectionHeader>
           <p className="pb-meta">
-            These positions are not on the map: their company has no head office on record, and a
-            place is never guessed.
+            The map shows a company where its head office is recorded, and a place is never guessed.
+            Give its city and country in the company&apos;s record to put it there.
           </p>
-          <TableWrap label="Positions with no head office recorded">
-            <table className="pb-table" aria-label="Positions with no head office recorded">
+          <TableWrap label="Positions not on the map">
+            <table className="pb-table" aria-label="Positions not on the map">
               <thead>
                 <tr>
                   <th>Company</th>
+                  <th>Head office</th>
                   <th>Sponsor</th>
                   <th>Vehicle</th>
                   <th>Deal type</th>
@@ -548,6 +540,12 @@ export function MapTab(): ReactNode {
                         {p.companyName}
                       </Link>
                       <span className="pb-cell-sub">{p.investmentNumber}</span>
+                    </td>
+                    <td className="pb-col-text">
+                      {headOfficeText(p.hq)}
+                      {whyUnplaced(p.hq) === null ? null : (
+                        <span className="pb-cell-sub">{whyUnplaced(p.hq)}</span>
+                      )}
                     </td>
                     <td className="pb-col-text">{p.sponsorName}</td>
                     <td className="pb-col-text">{p.vehicleName}</td>

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   EXPECTED_DOC_TYPES,
   STATEMENT_HOLD_REASONS,
-  expectedParentOf,
+  givesFigures,
+  hasPeriod,
   isStatementHoldReason,
   statementHold,
 } from './documents.js';
@@ -30,46 +31,44 @@ const DIRECTORY = [
   // One company held through two vehicles: the name alone fits both positions.
   entry('INV-0004', 'Ridgeway Home Group'),
 ];
-const FUND = '20000000-0000-4000-8000-000000000002';
-const POSITION = DIRECTORY[0]!.id;
 const { quarterlyFinancials: REPORT, capitalAccountStatement: STATEMENT } = EXPECTED_DOC_TYPES;
 
-describe('expectedParentOf: the expected row a classified document answers (docs/04 M3)', () => {
-  it('a quarterly report answers for its investment, and for nothing without one', () => {
-    expect(
-      expectedParentOf({ docType: REPORT, investmentId: POSITION, sponsorFundId: FUND }),
-    ).toEqual({ kind: 'investment', id: POSITION, docType: REPORT });
-    expect(
-      expectedParentOf({ docType: REPORT, investmentId: null, sponsorFundId: FUND }),
-    ).toBeNull();
+describe('hasPeriod: whether a document type speaks of a quarter or a year (decision 0041, D24)', () => {
+  it('says so of reports, statements and letters, and not of a paper about a day or a deal', () => {
+    for (const docType of [
+      REPORT,
+      STATEMENT,
+      'doc_type.quarterly_letter',
+      'doc_type.k1',
+      'doc_type.audited_financials',
+      'doc_type.valuation_support',
+    ])
+      expect(hasPeriod(docType), docType).toBe(true);
+    for (const docType of [
+      null,
+      '',
+      'doc_type.capital_call',
+      'doc_type.distribution_notice',
+      'doc_type.investment_memo',
+      'doc_type.lpa',
+      'doc_type.other',
+    ])
+      expect(hasPeriod(docType), String(docType)).toBe(false);
   });
+});
 
-  it('a statement linked to no position answers for its sponsor fund', () => {
-    expect(
-      expectedParentOf({ docType: STATEMENT, investmentId: null, sponsorFundId: FUND }),
-    ).toEqual({ kind: 'sponsor_fund', id: FUND, docType: STATEMENT });
-  });
-
-  it('a statement linked to a position answers for no fund, though it carries the fund id', () => {
-    expect(
-      expectedParentOf({ docType: STATEMENT, investmentId: POSITION, sponsorFundId: FUND }),
-    ).toBeNull();
-  });
-
-  it('a statement with neither link, another type and an unclassified document answer for nothing', () => {
-    expect(
-      expectedParentOf({ docType: STATEMENT, investmentId: null, sponsorFundId: null }),
-    ).toBeNull();
-    expect(
-      expectedParentOf({
-        docType: 'doc_type.capital_call',
-        investmentId: POSITION,
-        sponsorFundId: FUND,
-      }),
-    ).toBeNull();
-    expect(
-      expectedParentOf({ docType: null, investmentId: POSITION, sponsorFundId: FUND }),
-    ).toBeNull();
+describe('givesFigures: whether the book reads figures from a paper of this type (decision 0041)', () => {
+  it('is what is said of a report, a statement and a notice alone', () => {
+    for (const docType of [
+      REPORT,
+      STATEMENT,
+      'doc_type.capital_call',
+      'doc_type.distribution_notice',
+    ])
+      expect(givesFigures(docType), docType).toBe(true);
+    // A letter has figures in it as well: nothing reads them, so nobody is told to add it for them.
+    for (const docType of [null, '', 'doc_type.quarterly_letter', 'doc_type.k1', 'doc_type.other'])
+      expect(givesFigures(docType), String(docType)).toBe(false);
   });
 });
 

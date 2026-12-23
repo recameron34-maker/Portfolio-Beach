@@ -88,12 +88,15 @@ describe('base case card: figures in words', () => {
     expect(METRIC_REASON_TEXT).toEqual({
       no_current_quarter: 'No approved quarter to compare.',
       before_plan_start: 'Before the plan starts.',
-      past_plan_end: 'After the plan ends.',
+      past_plan_end: 'After the last plan date.',
       missing_plan_figure: 'The plan has no figure here.',
       missing_actual: 'No approved figure this quarter.',
       non_positive_plan: 'The plan figure is zero or less.',
     });
     expect(PROGRESS_REASON_TEXT.no_entry_snapshot).toBe('No entry snapshot recorded.');
+    expect(PROGRESS_REASON_TEXT.missing_plan_figure).toBe(
+      'The plan has no EBITDA or net debt at the planned exit.',
+    );
     expect(PROGRESS_REASON_TEXT.entry_snapshot_forward_dated).toBe(
       'The entry snapshot is dated after the as-of date.',
     );
@@ -491,6 +494,36 @@ describe('base case card: the chart and the drivers', () => {
     ]);
     // 730 of 1,826 days.
     expect(progressNotes(progress)).toEqual(['40% of the planned time has passed.']);
+  });
+
+  it('says that a share is past ten times the plan, and not how far, where the planned part is small', () => {
+    const small: PlanProgress = {
+      planned: { ebitdaGrowth: '400', multipleExpansion: '1', debtPaydown: '2', total: '403' },
+      actual: {
+        ebitdaGrowth: '4000',
+        multipleExpansion: '52.3',
+        debtPaydown: '-90',
+        total: '3962',
+      },
+      progress: {
+        ebitdaGrowth: '10',
+        multipleExpansion: '52.3',
+        debtPaydown: '-45',
+        total: '9.8313',
+      },
+      timePassed: '0.4',
+      notCalculable: null,
+    };
+    expect(driverRows(small).map((r) => r.progress)).toEqual([
+      '1,000.0%',
+      'Over 1,000%',
+      'Under -1,000%',
+      '983.1%',
+    ]);
+    expect(progressNotes(small)).toEqual([
+      '40% of the planned time has passed.',
+      'Little was planned for multiple expansion and debt paydown, so the share earned says little.',
+    ]);
   });
 
   it('says why there is no progress, for the whole and for a driver planned at zero or less', () => {

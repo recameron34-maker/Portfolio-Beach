@@ -102,6 +102,10 @@ export function currencyNamed(text: string): string | null {
 /** Whether a code is one a bare dollar sign can stand for. */
 export const isDollar = (code: string): boolean => DOLLAR_CURRENCIES.has(code);
 
+/** Whether two names can be of one currency: a dollar sign alone is any dollar. */
+export const isSameCurrency = (a: string, b: string): boolean =>
+  a === b || (a === DOLLAR && isDollar(b)) || (b === DOLLAR && isDollar(a));
+
 /**
  * The currency of a cell that holds nothing else. It may say it more than once ("USD ($)",
  * "GBP - British pound"): then every part must name the same one.

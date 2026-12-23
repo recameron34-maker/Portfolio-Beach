@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import type { InvestmentDetail } from '@pb/contracts';
 import {
   Badge,
@@ -18,12 +19,15 @@ import {
   labelOf,
   MISSING,
 } from '../lib/format.js';
+import { headOfficeText } from '../lib/head-office.js';
 import { creditStatusTone, isFundPosition } from '../lib/labels.js';
 import { humanizeState, valuationTone } from '../lib/states.js';
 import { PositionGaps } from './book/PositionGaps.js';
 import { AsStatedCard } from './deal/AsStatedCard.js';
 import { CashFlowTable } from './deal/CashFlowTable.js';
 import { useDealDetail } from './deal/data.js';
+import { heldAs } from './securities/words.js';
+import { RecordComments } from './work/Comments.js';
 
 function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
   const o = detail.operating;
@@ -164,7 +168,24 @@ export function InvestmentDetailPage(): ReactNode {
                   { label: 'Sponsor fund', value: d.sponsorFundName ?? MISSING },
                   { label: 'Sector', value: labelOf(d.sector) },
                   { label: 'Geography', value: labelOf(d.geography) },
+                  {
+                    label: 'Head office',
+                    value: d.hq === null ? MISSING : headOfficeText(d.hq),
+                  },
                   { label: 'Investment number', value: d.investmentNumber },
+                  // The classes of the company, for the roles that read them; a loan has none.
+                  ...(d.heldAs === null
+                    ? []
+                    : [
+                        {
+                          label: 'Held as',
+                          value: (
+                            <Link to="/portfolio/$id/securities" params={{ id: d.id }}>
+                              {heldAs(d.heldAs)}
+                            </Link>
+                          ),
+                        },
+                      ]),
                 ]
           }
         />
@@ -224,6 +245,7 @@ export function InvestmentDetailPage(): ReactNode {
         <SectionHeader>Cash flows</SectionHeader>
         <CashFlowTable flows={d.cashFlows} />
       </Card>
+      <RecordComments about={{ entity: 'core.investment', id: d.id }} />
     </>
   );
 }

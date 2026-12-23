@@ -91,7 +91,7 @@ async function show(
   renderWithQuery(<CapitalNoticePage />);
   const block = await screen.findByTestId('notice-workflow');
   // Who is signed in is asked for beside the notice: the commands follow once it is known.
-  await waitFor(() => expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(sentRequests().map(([path]) => path)).toContain('/api/v1/auth/me'));
   await new Promise((done) => setTimeout(done, 0));
   return block;
 }
@@ -386,7 +386,7 @@ describe('a payment on record in another amount', () => {
       nextCursor: null,
     };
     const block = await show(open({ otherAmounts: [short()] }));
-    await userEvent.click(within(block).getByRole('button', { name: 'Edit' }));
+    await userEvent.click(within(block).getByRole('button', { name: /^Edit/ }));
     const form = await screen.findByRole('dialog');
     expect(field(form, 'Amount')).toHaveValue('1,799,975');
     const [asked] = sentRequests().find(([path]) => path.includes('/book/records')) ?? [];
@@ -438,6 +438,21 @@ describe('a payment on record in another amount', () => {
       'Edit',
       'Record the missing $25',
       'Record the missing $50,000',
+    ]);
+  });
+
+  it('says of each Edit which payment it opens', async () => {
+    const over = short({
+      date: '2025-04-02',
+      daysFromDue: 8,
+      cashFlows: [{ id: LATER, flowType: 'flow_type.contribution', amount: '-1800025.00' }],
+      difference: '25.00',
+    });
+    const block = await show(open({ otherAmounts: [short(), over] }));
+    const edits = within(block).getAllByRole('button', { name: /^Edit/ });
+    expect(edits.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Edit the contribution of $1,799,975 on Mar 24, 2025',
+      'Edit the contribution of $1,800,025 on Apr 2, 2025',
     ]);
   });
 

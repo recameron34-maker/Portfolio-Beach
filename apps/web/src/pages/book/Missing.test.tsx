@@ -107,17 +107,25 @@ describe('what the book holds', () => {
       'Date of the investment | 10 of 12 | No holding period, vintage not known, not counted before the first date on record',
       'Company figures, latest quarter | 9 of 11 | No complete company figures, not in value creation',
       'Company figures at entry | 10 of 11 | No complete entry metrics, not in value creation',
-      'Base case | 10 of 12 | No comparison with the base case',
       'Sector and geography of the company | 10 of 12 | Shown as "Not recorded" by sector and by geography',
       'Commitment amount | All 2 | ',
       'Commitment date | 1 of 2 | Not counted before the first date on record',
       "Each client's share of the vehicle | 2 of 3 | No look-through figures for the client",
+      'Base case | 10 of 12 | Useful, not needed: no comparison with the base case',
+      'Terms of the fund | 1 of 2 | Useful, not needed: fees and end dates not known',
+      'Classes of shares or notes | 9 of 11 | Useful, not needed: no answer to what we would receive in a sale',
     ]);
     const tones = rows.map(
       (row) => row.querySelector<HTMLElement>('.pb-check-result')?.dataset.tone,
     );
-    expect(new Set(tones)).toEqual(new Set(['watch', 'good']));
-    expect(tones.indexOf('good')).toBe(8);
+    // Amber is for what a figure of ours waits for, and for nothing else.
+    expect(tones).toEqual([
+      ...Array<string>(7).fill('watch'),
+      'good',
+      'watch',
+      'watch',
+      ...Array<string>(3).fill('neutral'),
+    ]);
   });
 
   it('says so in one sentence when nothing is missing', async () => {
@@ -130,6 +138,19 @@ describe('what the book holds', () => {
     expect(screen.queryByRole('group')).toBeNull();
     const results = [...document.querySelectorAll('.pb-check-value')].map((v) => v.textContent);
     expect(results.every((words) => words.startsWith('All '))).toBe(true);
+  });
+
+  it('says so too when what is left is useful and not needed, and keeps that below', async () => {
+    await show(missingFixture(['securities']));
+    expect(screen.getByTestId('nothing-missing')).toHaveTextContent(
+      'Nothing is missing. Every position, commitment and client share you can see has all it needs of the above, as of Sep 30, 2026. What stands below is useful and not needed.',
+    );
+    expect(isOpen('securities')).toBe(false);
+    expect(group('securities').querySelector('summary')).toHaveTextContent(
+      'Classes of shares or notes 2 positions. Useful, not needed',
+    );
+    expect(screen.queryByTestId('how-to-add')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Download/ })).toBeNull();
   });
 
   it('is empty before there is anything to check, and leads to the files that fill it', async () => {
@@ -201,12 +222,49 @@ describe('what to add', () => {
       hidden: true,
     });
     expect(valuation).toHaveAttribute('href', `/portfolio/${LACKING.ridge}/valuations`);
+    // A case that waits is read, and confirmed, on the page of its position.
     expect(
-      within(lineOf('base_case', 'Trial Cedar')).getByRole('link', { name: /^Open/, hidden: true }),
-    ).toHaveAttribute('href', `/portfolio/${LACKING.cedar}/performance`);
+      within(lineOf('base_case', 'Trial Alder')).getByRole('link', { name: /^Open/, hidden: true }),
+    ).toHaveAttribute('href', `/portfolio/${LACKING.alder}/performance`);
     expect(
-      within(lineOf('base_case', 'Trial Cedar')).queryByRole('button', { hidden: true }),
+      within(lineOf('base_case', 'Trial Alder')).queryByRole('button', { hidden: true }),
     ).toBeNull();
+  });
+
+  it('offers the form of a base case to the deal team, and the page of the position to everyone else', async () => {
+    await show(missingFixture(['base_case']), ['deal_team']);
+    const line = lineOf('base_case', 'Trial Cedar');
+    expect(
+      await within(line).findByRole('button', {
+        name: 'Add base case for Trial Cedar Holdings, MI-005',
+      }),
+    ).toBeInTheDocument();
+    expect(within(line).queryByRole('link', { name: /^Open/ })).toBeNull();
+    cleanup();
+    vi.restoreAllMocks();
+    await show(missingFixture(['base_case']), ['operations']);
+    const other = lineOf('base_case', 'Trial Cedar');
+    expect(within(other).getByRole('link', { name: /^Open/ })).toHaveAttribute(
+      'href',
+      `/portfolio/${LACKING.cedar}/performance`,
+    );
+    expect(within(other).queryByRole('button')).toBeNull();
+    expect(group('base_case')).toHaveTextContent('The deal team adds it');
+  });
+
+  it('asks for the terms of a fund on the form of that fund', async () => {
+    await show(missingFixture(['fund_terms']));
+    expect(group('fund_terms').querySelector('summary')).toHaveTextContent(
+      'Terms of the fund 1 fund',
+    );
+    expect(linesOf('fund_terms')).toEqual([
+      'Example Growth Partners IIITrial Primary Program 2021 |  | Edit',
+    ]);
+    expect(
+      await screen.findByRole('button', {
+        name: 'Edit sponsor fund for Example Growth Partners III, Trial Primary Program 2021',
+      }),
+    ).toBeInTheDocument();
   });
 
   it('shows the first ten of a long gap, and the others when asked', async () => {
@@ -289,6 +347,19 @@ describe('the form that closes a gap', () => {
     await waitFor(() => expect(field(dialog, 'Sector')).toHaveFocus());
   });
 
+  it('is the one of a class where none of a company is on record', async () => {
+    await show(missingFixture(['securities']));
+    const name = 'Add class for Trial Alder Systems, MI-001';
+    await screen.findByRole('button', { name, hidden: true });
+    await press('securities', name);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent('Add class');
+    expect(dialog).toHaveTextContent(
+      'Trial Alder Systems in Sample Beach Co-Invest I. Fill in Class, Type, Shares held and Cost.',
+    );
+    await waitFor(() => expect(field(dialog, 'Class')).toHaveFocus());
+  });
+
   it('says what came of it in its group, and gives the keyboard a place when the line has gone', async () => {
     const api = await show(missingFixture(['payments', 'value']));
     const name = 'Add cash flow for Trial Alder Systems, MI-001';
@@ -348,6 +419,7 @@ describe('the gaps as a workbook', () => {
     const { sheets } = await readWorkbook(file?.bytes ?? new Uint8Array(), {
       inflateRaw: nodeInflateRaw,
     });
+    // What is useful and not needed has no row: one that nobody fills in would come back as a problem.
     expect(sheets.map((sheet) => sheet.name)).toEqual([
       'Companies',
       'Client commitments',
@@ -360,8 +432,13 @@ describe('the gaps as a workbook', () => {
   });
 
   it('is not offered when no record closes any of them', async () => {
-    await show(missingFixture(['base_case']));
-    expect(await screen.findAllByRole('link', { name: /^Open/ })).toHaveLength(2);
+    const book = missingFixture(['base_case']);
+    const waits = book.gaps.map((gap) => ({
+      ...gap,
+      items: gap.items.filter(({ record }) => record === null),
+    }));
+    await show({ ...book, gaps: waits });
+    expect(await screen.findAllByRole('link', { name: /^Open/ })).toHaveLength(1);
     expect(screen.queryByTestId('how-to-add')).toBeNull();
     expect(screen.queryByRole('button', { name: /Download/ })).toBeNull();
   });

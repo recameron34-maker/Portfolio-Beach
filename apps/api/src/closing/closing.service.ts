@@ -161,7 +161,7 @@ export class ClosingService {
         signedOn: isSigned ? (body.signedOn ?? null) : null,
       };
       if (body.command === 'receive') {
-        await requireVisibleDocument(tx, body.documentId, 'documentId');
+        await requireVisibleDocument(tx, body.documentId, 'documentId', current.opportunityId);
         patch.documentId = body.documentId;
         patch.waivedReason = null;
       } else if (body.command === 'waive') {
@@ -343,7 +343,12 @@ export class ClosingService {
       const locked = await this.read(tx, id, false);
       await requireTaxonomyCodes(tx, [{ code: body.termType, path: 'termType' }]);
       if (body.sourceDocumentId !== undefined)
-        await requireVisibleDocument(tx, body.sourceDocumentId, 'sourceDocumentId');
+        await requireVisibleDocument(
+          tx,
+          body.sourceDocumentId,
+          'sourceDocumentId',
+          locked.opportunityId,
+        );
       const inserted = (
         await tx
           .insert(term)

@@ -24,6 +24,7 @@ function exampleOf({
   type,
   domain,
   label,
+  counts,
 }: BookField): [value: string, cell: string | BookCell] {
   switch (type) {
     case 'amount':
@@ -33,6 +34,8 @@ function exampleOf({
       return ['0.125', number('0.125', true)];
     case 'multiple':
       return ['1.85', number('1.85')];
+    case 'quantity':
+      return counts === 'ratio' ? ['2', '2:1'] : ['1250000.5', number('1250000.5')];
     case 'count':
       return ['2', number('2')];
     case 'year':
@@ -46,6 +49,8 @@ function exampleOf({
     }
     case 'currency':
       return ['USD', 'USD'];
+    case 'country':
+      return ['US', 'United States'];
     case 'email':
       return ['jordan@example.com', 'jordan@example.com'];
     case 'flag':

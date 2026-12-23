@@ -1,6 +1,6 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createDb, loadMigrations, loadSyntheticDataset, migrate } from '@pb/db';
+import { createDb, loadMigrations, loadSyntheticDataset, migrate, withUserContext } from '@pb/db';
 import type { DbHandle, Migration } from '@pb/db';
 import { generateDataset } from '@pb/synthetic';
 import { BookRefusal, openBook, writeBook } from './book-file.js';
@@ -16,6 +16,14 @@ import { loseCopies, noMoreMemory } from './test/failures.js';
 
 const all = loadMigrations();
 const latest = all.at(-1)!.id;
+
+/**
+ * The steps of a book that was saved before one of them: the others, up to where the later ones
+ * begin to rest on it. What My work reads (0096) follows the papers of a deal and the walls as they
+ * are asked since 0068, so no book has the one without the others.
+ */
+const allBut = (...ids: string[]): Migration[] =>
+  all.filter(({ id }) => id < '0096' && !ids.includes(id));
 
 /** Making a database takes most of a second or two, so the tests open one made once. */
 let ready: OpenBookOptions;
@@ -57,6 +65,32 @@ async function contentOf(db: DbHandle): Promise<Map<string, string>> {
   );
   content.set('the sequences', sequences.map((s) => s.line).join('\n'));
   return content;
+}
+
+/**
+ * What the tables of these schemas hold, by the columns they have in `db`: a later version may have
+ * given them more. The lists are not among them, since a version may add a term to one, and neither
+ * are the steps the book went through.
+ */
+async function byColumnsOf(
+  db: DbHandle,
+  schemas: readonly string[],
+): Promise<(book: DbHandle) => Promise<Map<string, unknown[]>>> {
+  const columns = await db.query<{ name: string; list: string }>(
+    `select format('%I.%I', table_schema, table_name) as name,
+            string_agg(format('%I::text', column_name), ', ' order by ordinal_position) as list
+       from information_schema.columns
+      where table_schema = any($1) and table_name not like '%\\_v'
+        and table_name not in ('taxonomy_term', 'schema_migration')
+      group by 1 order by 1`,
+    [schemas],
+  );
+  return async (book) => {
+    const held = new Map<string, unknown[]>();
+    for (const { name, list } of columns)
+      held.set(name, await book.query(`select ${list} from ${name} order by ${list}`));
+    return held;
+  };
 }
 
 const one = async <T extends object>(db: DbHandle, sql: string, params?: unknown[]): Promise<T> =>
@@ -220,6 +254,254 @@ describe('a saved book', () => {
       'select id from ops.schema_migration order by id',
     );
     expect(ids.map((r) => r.id)).toEqual(all.map((m) => m.id));
+    expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
+  });
+
+  it('opens one saved before terms, plans and what a fund holds had a place, with nothing of it changed', async () => {
+    const early = all.filter((m) => m.id <= '0055');
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(db, early);
+    const of = (last: string): string => `00000000-0000-4000-8000-0000000000${last}`;
+    await db.exec(`
+      insert into core.app_user (id, external_id, display_name, email) values
+        ('${of('01')}', 'enters', 'Trial Enterer', 'enters@example.com'),
+        ('${of('02')}', 'confirms', 'Trial Confirmer', 'confirms@example.com');
+      insert into core.sponsor (id, name, canonical_name, tier)
+        values ('${of('03')}', 'Trial Cedar Partners', 'trial cedar partners', 'sponsor_tier.core');
+      insert into core.sponsor_fund (id, sponsor_id, name, canonical_name, vintage)
+        values ('${of('04')}', '${of('03')}', 'Trial Cedar Fund II', 'trial cedar fund ii', 2021);
+      insert into core.portfolio_company
+          (id, name, canonical_name, hq_city, hq_country, hq_latitude, hq_longitude) values
+        ('${of('05')}', 'Trial Cedar Holdings', 'trial cedar holdings', 'Denver', 'US', 39.74, -104.98),
+        ('${of('06')}', 'Trial Maple Holdings', 'trial maple holdings', null, null, null, null);
+      insert into core.fund_holding (sponsor_fund_id, portfolio_company_id)
+        values ('${of('04')}', '${of('06')}');
+      insert into core.vehicle (id, name, vehicle_type)
+        values ('${of('07')}', 'Sample Beach Co-Invest I', 'vehicle_type.co_invest');
+      insert into core.investment
+          (id, investment_number, vehicle_id, portfolio_company_id, sponsor_id, deal_type, entry_date)
+        values ('${of('08')}', 'INV-0001', '${of('07')}', '${of('05')}', '${of('03')}',
+                'deal_type.co_invest_equity', '2023-03-31');
+      insert into mon.underwriting_case
+          (id, investment_id, version, form, case_date, planned_exit_date, exit_multiple, gross_moic,
+           gross_irr, source_note, entered_by)
+        values ('${of('09')}', '${of('08')}', 1, 'equity', '2023-03-31', '2028-03-31', 11, 2.5, 0.2,
+                'Trial model', '${of('01')}');
+      insert into mon.underwriting_case_point (case_id, period_end, ebitda_ltm)
+        values ('${of('09')}', '2023-12-31', 1000000), ('${of('09')}', '2028-03-31', 2000000);
+      update mon.underwriting_case
+        set state = 'Confirmed', confirmed_by = '${of('02')}', confirmed_at = now();`);
+
+    // What stood in a table is compared by the columns it had: some have new ones since.
+    const heldBy = await byColumnsOf(db, ['core', 'mon', 'audit']);
+    const before = await heldBy(db);
+    expect(before.get('mon.underwriting_case_point')).toHaveLength(2);
+
+    const opened = keep(await openBook(await writeBook(db)));
+    expect(await heldBy(opened)).toEqual(before);
+    // The new places are there, and nobody is said to have filled one in.
+    expect(
+      await one(
+        opened,
+        `select v.investment_period_end, v.term_end, f.management_fee, f.preferred_return,
+                (select count(*)::int from mon.fund_holding_value) as figures,
+                (select count(*)::int from mon.pacing_plan) as plans
+           from core.vehicle v cross join core.sponsor_fund f`,
+      ),
+    ).toEqual({
+      investment_period_end: null,
+      term_end: null,
+      management_fee: null,
+      preferred_return: null,
+      figures: 0,
+      plans: 0,
+    });
+    // A head office without its coordinates was refused by the book as it was saved.
+    const cityAlone = `update core.portfolio_company set hq_city = 'Trialville', hq_country = 'US'
+      where id = '${of('06')}'`;
+    await expect(db.exec(cityAlone)).rejects.toThrow('hq');
+    await opened.exec(cityAlone);
+  });
+
+  it('opens one saved before the securities (0060 to 0062) with every row as it was, and their tables empty', async () => {
+    const securities = ['0060', '0061', '0062'];
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(
+      db,
+      all.filter((m) => !securities.includes(m.id)),
+    );
+    // The made-up book as it was then: no company with its classes.
+    const {
+      intakeFiles: _files,
+      securityClasses: _classes,
+      classListStatements: _statements,
+      ...earlier
+    } = generateDataset({ profile: 'small', seed: 42 });
+    await loadSyntheticDataset(db, earlier);
+    const before = await contentOf(db);
+    const opened = keep(await openBook(await writeBook(db), ready));
+    const after = await contentOf(opened);
+
+    // Their steps are on record, and the lists of a form have the words they need.
+    const added = ['core.taxonomy_term', 'ops.schema_migration', 'the sequences'];
+    for (const [table, rows] of before) {
+      if (!added.includes(table)) expect(after.get(table), table).toBe(rows);
+    }
+    const made = [...after.keys()].filter((table) => !before.has(table));
+    expect(made).toEqual([
+      'mon.capital_event',
+      'mon.capital_event_history',
+      'mon.capital_table',
+      'mon.capital_table_history',
+      'mon.capital_table_line',
+      'mon.capital_table_line_history',
+      'mon.class_list_statement',
+      'mon.class_list_statement_history',
+      'mon.holding_movement',
+      'mon.holding_movement_history',
+      'mon.security_class',
+      'mon.security_class_history',
+      'mon.security_class_version',
+      'mon.security_class_version_history',
+      'mon.security_right',
+      'mon.security_right_history',
+      'mon.vehicle_interest',
+      'mon.vehicle_interest_history',
+    ]);
+    for (const table of made) expect(after.get(table), table).toBe('');
+    const types = `select count(*)::int as n from core.taxonomy_term where domain = 'security_type'`;
+    expect(await one(opened, types)).toEqual({ n: 9 });
+    // And it is saved again as this version saves it.
+    expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
+  });
+
+  it('opens one saved before the papers of a deal and the notes by hand (0064) with nothing of it changed', async () => {
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(db, allBut('0064'));
+    // The loader writes the columns of today, so the two tables have them while it runs.
+    await db.exec(`alter table doc.document add column opportunity_id uuid;
+      alter table rel.interaction add column note text, add column opportunity_id uuid,
+        add column investment_id uuid;`);
+    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    await db.exec(`alter table doc.document drop column opportunity_id;
+      alter table rel.interaction drop column note, drop column opportunity_id,
+        drop column investment_id;`);
+    // A paper of a position, one of a fund, and one about nothing on record.
+    await db.exec(`insert into doc.document (source_system, source_item_id, file_name, folder, title,
+        doc_type, investment_id, sponsor_fund_id, content_hash, size_bytes, received_at)
+      select 'trial', n::text, 'Trial paper ' || n || '.pdf', 'Trial', 'Trial paper ' || n,
+             'doc_type.other',
+             case when n = 1 then (select id from core.investment order by id limit 1) end,
+             case when n = 2 then (select id from core.sponsor_fund order by id limit 1) end,
+             md5(n::text) || md5(n::text), 1000, '2026-10-01T12:00:00Z'
+        from generate_series(1, 3) n;
+      insert into doc.extraction_run (document_id, investment_id, schema_id, prompt_id, prompt_version)
+      select id, investment_id, 'trial', 'trial', '1' from doc.document;`);
+    const schemas = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
+    const heldBy = await byColumnsOf(db, schemas);
+    const before = await heldBy(db);
+    // The two tables that change have rows to lose: documents, and what a mailbox gave.
+    expect(before.get('doc.document')).toHaveLength(3);
+    expect(before.get('rel.interaction')!.length).toBeGreaterThan(10);
+
+    const opened = keep(await openBook(await writeBook(db), ready));
+    expect(await heldBy(opened)).toEqual(before);
+    // No document became a deal's, and no captured message has the words of a person.
+    expect(
+      await one(
+        opened,
+        `select (select count(*)::int from doc.document where opportunity_id is not null) as of_deals,
+                (select count(*)::int from rel.interaction
+                  where note is not null or opportunity_id is not null or investment_id is not null) as noted,
+                (select count(*)::int from rel.interaction_history) as kept`,
+      ),
+    ).toEqual({ of_deals: 0, noted: 0, kept: 0 });
+    expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
+  });
+
+  it('opens one with walls that was saved before they were asked once for a query (migration 0068)', async () => {
+    const book = generateDataset({ profile: 'small', seed: 42 });
+    const db = keep(await createDb({ kind: 'pglite' }));
+    // Every other step, as a book has them that was saved by a version without this one.
+    await migrate(db, allBut('0068'));
+    await loadSyntheticDataset(db, book);
+    const [wall] = book.walls;
+    const kept = wall?.records.find((r) => r.entity === 'investment')?.entityId ?? '';
+    /** What each of them reads of the position behind the wall, and of everything. */
+    const read = async (from: DbHandle): Promise<Record<string, Record<string, unknown>>> => {
+      const out: Record<string, Record<string, unknown>> = {};
+      for (const { externalId, id: userId, roles, clientIds } of book.users)
+        out[externalId] = await withUserContext(
+          from.db,
+          { userId, roles, clientIds },
+          async (tx) => {
+            const read = await tx.execute<Record<string, unknown>>(
+              `select (select count(*)::int from mon.valuation where investment_id = '${kept}') as walled,
+                    (select count(*)::int from mon.valuation) as valued,
+                    (select count(*)::int from mon.cash_flow) as paid,
+                    (select count(*)::int from deal.opportunity) as deals`,
+            );
+            return read.rows[0] ?? {};
+          },
+        );
+      return out;
+    };
+    const rules = (of: DbHandle): Promise<unknown[]> =>
+      of.query(`select schemaname, tablename, policyname, cmd, permissive, roles, qual, with_check
+        from pg_policies order by 1, 2, 3`);
+    const before = await read(db);
+    const inside = book.users.filter((u) => wall?.memberUserIds.includes(u.id));
+    const outside = book.users.filter((u) => !inside.includes(u));
+    for (const { externalId } of inside)
+      expect(before[externalId]?.walled, externalId).toBeGreaterThan(0);
+    for (const { externalId } of outside) expect(before[externalId]?.walled, externalId).toBe(0);
+
+    const opened = keep(await openBook(await writeBook(db), ready));
+    expect(await read(opened)).toEqual(before);
+    expect(await rules(opened)).toEqual(await rules(keep(await fresh())));
+  });
+
+  it('opens one saved before My work and the team schedule (0096 and 0097) with nothing of it changed', async () => {
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(
+      db,
+      all.filter((m) => m.id !== '0096' && m.id !== '0097'),
+    );
+    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    // The next steps of notes, which were the only tasks then, and a paper of a position and of a fund
+    // that a quarter waits for: rows of the two tables that these steps add columns to.
+    await db.exec(`insert into ops.task (regarding_entity, regarding_id, title, owner_id, due_date, state)
+      select 'rel.interaction', i.id, 'Trial step ' || n,
+             (select id from core.app_user order by id limit 1), '2026-12-30',
+             (array['open', 'done', 'cancelled'])[n]
+        from generate_series(1, 3) n
+        cross join lateral (select id from rel.interaction order by id offset n limit 1) i;
+      insert into doc.expected_document (investment_id, sponsor_fund_id, period_end, doc_type, due_date)
+      values ((select id from core.investment order by id limit 1), null, '2026-09-30',
+              'doc_type.capital_account_statement', '2026-11-14'),
+             (null, (select id from core.sponsor_fund order by id limit 1), '2026-09-30',
+              'doc_type.capital_account_statement', '2026-11-29');`);
+    const schemas = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
+    const heldBy = await byColumnsOf(db, schemas);
+    const before = await heldBy(db);
+    expect(before.get('ops.task')).toHaveLength(3);
+    expect(before.get('doc.expected_document')).toHaveLength(2);
+
+    const opened = keep(await openBook(await writeBook(db), ready));
+    expect(await heldBy(opened)).toEqual(before);
+    // Nobody has said or planned anything yet, and the rules are those of a book begun today.
+    expect(
+      await one(
+        opened,
+        `select (select count(*)::int from ops.schedule_entry) as planned,
+                (select count(*)::int from ops.schedule_person) as named,
+                (select count(*)::int from ops.comment) as said`,
+      ),
+    ).toEqual({ planned: 0, named: 0, said: 0 });
+    const rules = (of: DbHandle): Promise<unknown[]> =>
+      of.query(`select schemaname, tablename, policyname, cmd, permissive, roles, qual, with_check
+        from pg_policies order by 1, 2, 3`);
+    expect(await rules(opened)).toEqual(await rules(keep(await fresh())));
     expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
   });
 

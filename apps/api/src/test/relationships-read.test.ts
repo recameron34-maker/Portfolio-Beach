@@ -58,6 +58,7 @@ describe('contacts and interactions of a sponsor (M6)', () => {
       expect(item.interactions).toBe(theirs.length);
       if (theirs.length === 0) expect(item.lastInteractionAt).toBeNull();
       else expect(Date.parse(item.lastInteractionAt!)).toBe(Date.parse(theirs[0]!.occurredAt));
+      expect(item.lastInteractionOn).toBe(item.lastInteractionAt?.slice(0, 10) ?? null);
     }
     expect(items.some((c) => c.interactions > 0)).toBe(true);
   });
@@ -86,10 +87,32 @@ describe('contacts and interactions of a sponsor (M6)', () => {
       const row = seeded[n]!;
       // The whole answer: no subject, no hash of it, no message id, no address (rule 4).
       expect(Object.keys(item).sort()).toEqual(
-        ['aiSummary', 'capturedBy', 'colleagues', 'contacts', 'id', 'occurredAt', 'type'].sort(),
+        [
+          'about',
+          'aiSummary',
+          'capturedBy',
+          'colleagues',
+          'contacts',
+          'correctedAt',
+          'id',
+          'isYours',
+          'nextStep',
+          'note',
+          'occurredAt',
+          'occurredOn',
+          'type',
+        ].sort(),
       );
+      // A captured message has none of what a person writes down (decision 0041, D24).
+      expect([item.note, item.about, item.correctedAt, item.nextStep]).toEqual([
+        null,
+        null,
+        null,
+        null,
+      ]);
       expect(item.type).toBe(row.type);
       expect(Date.parse(item.occurredAt)).toBe(Date.parse(row.occurredAt));
+      expect(item.occurredOn).toBe(item.occurredAt.slice(0, 10));
       expect(item.aiSummary).toBe(row.aiSummary);
       expect(item.capturedBy).toBe(nameOf(row.capturedBy));
       const contactIds = row.attendees.flatMap((a) => (a.contactId === null ? [] : [a.contactId]));

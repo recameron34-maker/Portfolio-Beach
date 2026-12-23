@@ -311,7 +311,7 @@ describe('capital account statements: held for review, expected rows, the board 
     for (const p of walledStatements) expect(outside).not.toContain(p.fileName);
   });
 
-  it('never fills a fund expected row with a position-level statement, at generation or at the index', async () => {
+  it('never answers for our account in a fund with a position-level statement, whichever came first', async () => {
     const result = expectedDocumentGenerateResult.parse(
       (
         await post(
@@ -359,15 +359,13 @@ describe('capital account statements: held for review, expected rows, the board 
         { command: 'classify', docType: CAS, ...body },
         requestId,
       );
-    // Held: nothing was matched, whatever links the statement carries.
+    // Held: it answers nothing, whatever links the statement carries.
     expect(doc('unknown').sponsorFundName).toBe(missingFund);
     expect(doc('badReference').sponsorFundName).toBe(missingFund);
-    expect(
-      await count(
-        'select count(*)::int as n from doc.expected_document where received_document_id = any($1::uuid[])',
-        [['unknown', 'twoPositions', 'badReference', 'disagree'].map((key) => doc(key).id)],
-      ),
-    ).toBe(0);
+    const held = ['unknown', 'twoPositions', 'badReference', 'disagree'].map((k) => doc(k).id);
+    const waiting = await get('deal.three', '/api/v1/expected-documents?limit=200').expect(200);
+    for (const row of expectedDocumentPage.parse(waiting.body).items)
+      expect(held).not.toContain(row.receivedDocumentId);
 
     // The reviewer keeps the position the statement names: it is position-level, the row stays empty.
     const kept = documentDetail.parse(

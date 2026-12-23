@@ -1,4 +1,4 @@
-import { addDays, toDayNumber } from '@pb/calc';
+import { UTC, addDays, dayIn, toDayNumber } from '@pb/calc';
 import type { CapitalNoticeState, WireInstructionState } from './machines.js';
 
 /*
@@ -103,9 +103,6 @@ export interface RegisterView<V extends RegisterVersion = RegisterVersion> {
   active: V | null;
 }
 
-/** The ISO calendar date (UTC) of a timestamp, for the hold window arithmetic. */
-export const utcDateOf = (at: string): string => new Date(at).toISOString().slice(0, 10);
-
 /** Whether a version belongs to a counterparty, by either of its keys. */
 export function belongsToCounterparty(
   version: Pick<RegisterVersion, 'counterparty'>,
@@ -177,16 +174,24 @@ export function olderThanVerified(
   return false;
 }
 
-/* ---- The hold window (SEC-12.3) ---- */
+/*
+ * ---- The hold window (SEC-12.3) ----
+ *
+ * It is counted in UTC on both sides, whatever zone the clock counts its days in (decision 0041,
+ * D47): two people get the same answer at the same time, and no computer's setting shortens it.
+ */
 
 /** The first date after the hold window of a version proposed at the timestamp given. */
 export function holdUntil(proposedAt: string, holdDays: number): string {
-  return addDays(utcDateOf(proposedAt), holdDays);
+  return addDays(dayIn(proposedAt, UTC), holdDays);
 }
 
-/** Whether the date given is still inside the hold window that opened when the version was proposed. */
+/**
+ * Whether the hold window that opened when the version was proposed is still open: at a moment, or
+ * on a date.
+ */
 export function insideHoldWindow(proposedAt: string, asOf: string, holdDays: number): boolean {
-  return asOf < holdUntil(proposedAt, holdDays);
+  return dayIn(asOf, UTC) < holdUntil(proposedAt, holdDays);
 }
 
 /**
@@ -249,7 +254,7 @@ export type ReleaseBlocker =
 /** Who is looking, and when: the release is judged for one person on one date. */
 export interface ReleaseReader {
   userId: string;
-  /** The date the hold window is judged on: today for a command, the as-of date for a read. */
+  /** What the hold window is judged on: this moment, or the date a read asks about. */
   asOf: string;
   holdDays: number;
 }

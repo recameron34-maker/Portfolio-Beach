@@ -4,7 +4,7 @@
 // and a non-zero exit on any failure. Checks that need recordings an endpoint has not produced yet
 // (it answered 501 when the preview was built) are skipped with a line that says so.
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -28,7 +28,7 @@ import { nodeInflate } from '@pb/pdf/node';
 import { EMU_PER_POINT, readDeckLayout } from '@pb/pptx';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
-import { keyFor } from './preview-plan.mjs';
+import { CALENDAR_MONTHS, calendarYears, keyFor } from './preview-plan.mjs';
 import { bankDetailLeaks } from './preview-wires.mjs';
 
 const root = resolve(process.env.PB_PREVIEW_OUT ?? 'dist-preview');
@@ -116,7 +116,8 @@ const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 const browser = await chromium.launch(
   process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {},
 );
-const page = await browser.newPage();
+// The demo tells days where its visitor is; what this probe holds against them it counts in UTC.
+const page = await browser.newPage({ timezoneId: 'UTC' });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => {
@@ -255,6 +256,130 @@ check('viewer: data health renders', true);
 await page.goto(`${origin}/#/data/dictionary`);
 await page.getByRole('table', { name: 'Definitions' }).waitFor();
 check('viewer: data dictionary renders', true);
+{
+  // My work (decision 0041 D32): before anything is done in the session, the list the demo works
+  // out for each person is the API's own, line by line: what waits, its one step, what it is for,
+  // by when, and whether it is theirs.
+  const told = (lines) =>
+    new Map(
+      lines.map(({ key, step, about, due, mine, barred }) => [
+        key,
+        JSON.stringify([step, about?.name ?? null, due, mine, barred]),
+      ]),
+    );
+  for (const { externalId } of d.users.filter(({ roles }) => roles.length > 0)) {
+    const own = told(recorded(externalId, '/api/v1/work?who=everyone').json?.lines ?? []);
+    const shown = told(
+      (await api(externalId, 'GET', '/api/v1/work?who=everyone')).json?.lines ?? [],
+    );
+    const apart = [...new Set([...own.keys(), ...shown.keys()])].filter(
+      (key) => own.get(key) !== shown.get(key),
+    );
+    check(
+      `my work: ${externalId} is shown the ${own.size} lines the API gives, and no other`,
+      own.size > 0 && apart.length === 0,
+      apart
+        .slice(0, 3)
+        .map((key) => `${key}: ${own.get(key)} and ${shown.get(key)}`)
+        .join(' | '),
+    );
+  }
+}
+{
+  // The team schedule (decision 0041 D32 and D50): before anything is done in the session, the days
+  // the demo shows each person are the API's own, entry by entry, in every year that was recorded.
+  for (const { externalId } of d.users.filter(({ roles }) => roles.length > 0)) {
+    let days = 0;
+    const apart = [];
+    for (const month of calendarYears(fixtures.asOf)) {
+      const path = `/api/v1/calendar?month=${month}&months=${CALENDAR_MONTHS}`;
+      const own = recorded(externalId, path).json?.entries ?? [];
+      const shown = (await api(externalId, 'GET', path)).json?.entries ?? [];
+      days += own.length;
+      for (let at = 0; at < Math.max(own.length, shown.length); at += 1)
+        if (!isDeepStrictEqual(own[at], shown[at]))
+          apart.push(`${month} ${at}: ${own[at]?.key} and ${shown[at]?.key}`);
+    }
+    check(
+      `team schedule: ${externalId} is shown the ${days} entries the API gives, and no other`,
+      days > 0 && apart.length === 0,
+      apart.slice(0, 3).join(' | '),
+    );
+  }
+}
+{
+  // What the team writes itself, from the page: somebody away is said before it is saved, a day of
+  // a meeting that comes again is left out and put back, and one that is off is gone.
+  await signIn('ops.one');
+  await page.goto(`${origin}/#/schedule`);
+  const main = page.getByRole('main');
+  await main.getByRole('table').first().waitFor();
+  const rows = await main.getByRole('table').first().getByRole('rowheader').allInnerTexts();
+  const team = d.users.filter(({ roles }) => roles.length > 0);
+  check(
+    'team schedule: it opens on the week of the demo, with a row for everybody on the team',
+    /Jun 30 to Jul 6, 2025/.test(await main.innerText()) &&
+      team.every(({ displayName }) => rows.some((row) => row.includes(displayName))),
+    rows.join(' | '),
+  );
+  const status = page.getByTestId('schedule-status');
+  const panel = page.getByRole('dialog');
+  const away = by('ops.two').displayName;
+  await main.getByRole('button', { name: 'Add to the schedule' }).click();
+  const form = page.getByRole('form', { name: 'Add to the schedule' });
+  // The keyboard comes to the first field a moment after the form is there.
+  await form.locator(':focus').waitFor();
+  await form.getByLabel(/^What/).fill('Call with the lender');
+  await form.getByLabel(/^From/).fill('2025-07-03');
+  await form.getByLabel(/^Starts at/).fill('11:00');
+  await form.getByRole('combobox', { name: /^For whom/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: away }).click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('entry-away').waitFor();
+  const warned = await page.getByTestId('entry-away').innerText();
+  await panel.getByRole('button', { name: 'Add to the schedule' }).click();
+  await status.filter({ hasText: 'was added' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  const added = main.getByRole('button', { name: /Call with the lender/ });
+  check(
+    'team schedule: the form says who is away that day, and the meeting stands in the row of both',
+    warned.includes(`${away} is away on Jul 3, 2025`) && (await added.count()) === 2,
+    `${warned}; ${await added.count()} rows`,
+  );
+  await added.first().click();
+  await panel.getByRole('button', { name: 'Take it off the schedule' }).click();
+  await panel.getByRole('button', { name: 'Take it off', exact: true }).click();
+  await status.filter({ hasText: 'is off the schedule' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  check('team schedule: what is taken off is gone from the week', (await added.count()) === 0);
+  const weekly = main.getByRole('button', { name: /Weekly meeting of the team/ });
+  await weekly.first().click();
+  await panel.getByRole('button', { name: 'Leave out Jun 30, 2025' }).click();
+  await status.filter({ hasText: 'is left out on Jun 30, 2025' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  const without = await weekly.count();
+  await main.getByRole('button', { name: 'The week after' }).click();
+  await weekly.first().click();
+  await panel.getByRole('button', { name: 'Put back Jun 30, 2025' }).click();
+  await status.filter({ hasText: 'is back on Jun 30, 2025' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  await main.getByRole('button', { name: 'Today' }).click();
+  await main.getByRole('heading', { name: 'Jun 30 to Jul 6, 2025' }).waitFor();
+  await weekly.first().waitFor();
+  check(
+    'team schedule: one day of a weekly meeting is left out and put back, and its other days stay',
+    without === 0 && (await weekly.count()) === 1,
+    `${without} on the day left out, ${await weekly.count()} once it is back`,
+  );
+  await switchUser('viewer.one');
+  await page.goto(`${origin}/#/schedule`);
+  await main.getByRole('table').first().waitFor();
+  check(
+    'team schedule: a viewer reads it and is offered nothing to write',
+    (await weekly.count()) === 1 &&
+      (await page.getByRole('button', { name: /^Add (to the schedule|a task)$/ }).count()) === 0,
+  );
+}
 
 // A client allocation line follows the client's entitlement (review finding D1-06). The deal at
 // Closing holds client lines only: a viewer is shown none of them, reads the deal's own
@@ -340,6 +465,8 @@ function routerPaths() {
     dealTab: '/portfolio/$id',
     analyticsTab: '/analytics',
     filteredAnalyticsTab: '/analytics',
+    // The demo has none of these pages, and says so at their addresses.
+    ofPrivatePortal: '',
   };
   const paths = new Set();
   for (const m of source.matchAll(/\b([A-Za-z]+)\(\s*'(\/[^']*)'/g)) {
@@ -507,26 +634,41 @@ check(
     (await page.getByTestId('document-classify').count()) === 0,
 );
 await page.goto(`${origin}/#/documents/expected`);
-await page.getByTestId('expected-generate').waitFor();
-check(
-  'documents: the tracker proposes the latest quarter end',
-  (await page.getByTestId('expected-generate').getByLabel('Quarter end').inputValue()) ===
-    quarterEnd,
-);
-await page.getByRole('button', { name: 'Generate expected documents' }).click();
-await page.getByTestId('expected-action-status').filter({ hasText: 'generated' }).waitFor();
-const generatePhrase = await page.getByTestId('expected-action-status').innerText();
 await page.getByTestId('expected-table').waitFor();
+const quartersCard = page.getByTestId('expected-quarters');
+await quartersCard.waitFor();
+check(
+  'documents: the quarter that had last ended is followed without anybody opening it, and its figures on record count as received',
+  (await quartersCard.innerText()).includes('beginning with Q1 2025') &&
+    (await page.getByText(/^Figures on record since /).count()) > 0,
+  await quartersCard.innerText(),
+);
+await quartersCard.getByRole('button', { name: 'Open this quarter' }).click();
+await page.getByTestId('expected-action-status').filter({ hasText: 'Q4 2024' }).waitFor();
+const openedPhrase = await page.getByTestId('expected-action-status').innerText();
+check(
+  'documents: operations opens the quarter before it by hand',
+  /Q4 2024 opened: [1-9]\d* documents/.test(openedPhrase),
+  openedPhrase,
+);
+const firstLate = page.getByTestId('late-manager').first();
+const lateName = await firstLate.getByRole('heading', { level: 3 }).innerText();
+await firstLate.getByRole('button', { name: `Write a reminder to ${lateName}` }).click();
+const reminderBody = await page.getByRole('textbox', { name: /^Text/ }).inputValue();
+await page.getByRole('button', { name: 'Record that you sent it' }).click();
+await page.getByTestId('late-action-status').filter({ hasText: 'Recorded:' }).waitFor();
+check(
+  'documents: the reminder to a manager names papers and days on record and no amount, and that it was sent is kept',
+  /due/.test(reminderBody) &&
+    !/\$|INV-/.test(reminderBody) &&
+    (await firstLate.innerText()).includes('last asked'),
+  reminderBody,
+);
 const lateRow = page
   .getByTestId('expected-table')
   .getByRole('row')
   .filter({ hasText: lateFinancials?.investmentNumber ?? '' });
-check(
-  'documents: expected documents generated for the latest quarter; the absent report reads Expected',
-  /Expected documents generated: [1-9]\d* created, 0 existing/.test(generatePhrase) &&
-    (await lateRow.innerText()).includes('Expected'),
-  generatePhrase,
-);
+await page.getByLabel('Period end').fill(quarterEnd);
 await page.getByLabel('Judged as of').fill(addDays(reportDue, 16));
 await lateRow.filter({ hasText: 'Late' }).waitFor();
 await page.getByLabel('Judged as of').fill(addDays(reportDue, 76));
@@ -886,6 +1028,9 @@ function visitsFor(externalId, paths) {
       if (vehicle !== undefined) visits.push(path.replace('$id', vehicle));
     } else if (path === '/sponsors/$id') {
       if (sponsor !== undefined) visits.push(path.replace('$id', sponsor));
+    } else if (path === '/reporting/clients/$id') {
+      // A client of the reader's own list, else one they do not read: "Client not found".
+      visits.push(path.replace('$id', firstId(externalId, '/api/v1/clients') ?? d.clients[0].id));
     } else if (path === '/capital-activity/$id') {
       visits.push(path.replace('$id', notice));
     } else if (path === '/valuations/$id') {
@@ -1252,10 +1397,12 @@ if (staleDetail === undefined) {
 // Nothing published carries a full account number, a routing code or a payment reference of the
 // register in clear: the book holds each version in its masked form, the recordings none at all.
 {
-  const publishedFiles = JSON.parse(readFileSync(join(root, 'publish.json'), 'utf8')).files;
-  const textFiles = ['artifact.html', ...publishedFiles].filter((f) =>
-    /\.(json|csv|js|css|html|txt|svg)$/.test(f),
-  );
+  // A build to publish by hand lists its files; the website serves every file of its demo.
+  const list = join(root, 'publish.json');
+  const publishedFiles = existsSync(list)
+    ? ['artifact.html', ...JSON.parse(readFileSync(list, 'utf8')).files]
+    : readdirSync(root, { recursive: true, encoding: 'utf8' });
+  const textFiles = publishedFiles.filter((f) => /\.(json|csv|js|css|html|txt|svg)$/.test(f));
   const leaks = textFiles.flatMap((f) =>
     bankDetailLeaks(d, readFileSync(join(root, f), 'utf8')).map(
       (leak) => `${f}: ${leak.field} of ${leak.id}`,
@@ -2540,11 +2687,19 @@ check(
   'reset: the intake list is empty again, every source',
   (await api('ops.one', 'GET', '/api/v1/intake/files?limit=200')).json?.items?.length === 0,
 );
+// What a quarter waits for is worked out, so the list is never empty: it is the opening one again,
+// without the quarter that was opened by hand and with nothing received that is gone.
+const waitedFor = (answer) =>
+  answer.json?.items?.map(({ id, periodEnd, status }) => ({ id, periodEnd, status }));
+const EXPECTED = '/api/v1/expected-documents?limit=200';
 check(
-  'reset: the documents, the expected documents, the runs and the promoted quarters are gone',
+  'reset: the documents, the quarter opened by hand, the runs and the promoted quarters are gone',
   (await api('ops.one', 'GET', '/api/v1/documents?limit=200')).json?.items?.length === 0 &&
-    (await api('ops.one', 'GET', '/api/v1/expected-documents?limit=200')).json?.items?.length ===
-      0 &&
+    waitedFor(recorded('ops.one', EXPECTED)).length > 0 &&
+    isDeepStrictEqual(
+      waitedFor(await api('ops.one', 'GET', EXPECTED)),
+      waitedFor(recorded('ops.one', EXPECTED)),
+    ) &&
     (await api('ops.one', 'GET', '/api/v1/extraction/runs?limit=200')).json?.items?.length === 0 &&
     (await api('deal.one', 'GET', '/api/v1/monitoring/board')).json?.counts?.inReview === 0 &&
     (
@@ -2665,10 +2820,14 @@ await signIn('viewer.one');
 await page.goto(`${origin}/#/analytics/value-creation`);
 await page.getByTestId('value-creation-tiles').waitFor();
 const vcPortfolio = vcViewer.portfolio;
-const vcBridge = page.getByRole('group', { name: 'Our gain by driver' });
-const bridgeMarks = await vcBridge
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+// What a chart's marks say. A chart is drawn once its width is known, a moment after the figures and
+// the table beside it, so its first mark is waited for.
+const marksOf = async (name) => {
+  const marks = page.getByRole('group', { name }).getByRole('img');
+  await marks.first().waitFor();
+  return marks.evaluateAll((all) => all.map((m) => m.getAttribute('aria-label')));
+};
+const bridgeMarks = await marksOf('Our gain by driver');
 check(
   'value creation tab: the headline is the recorded gain and the bridge shows the recorded steps',
   (
@@ -2698,11 +2857,7 @@ const pickOption = async (combobox, option) => {
   await page.getByRole('combobox', { name: combobox, exact: true }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 };
-const growthMarks = () =>
-  page
-    .getByRole('group', { name: 'Valuation growth against EBITDA growth' })
-    .getByRole('img')
-    .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const growthMarks = () => marksOf('Valuation growth against EBITDA growth');
 const onMark = await growthMarks();
 await pickOption('Valuation measure', 'Enterprise value');
 const onEv = await growthMarks();
@@ -2767,9 +2922,7 @@ await page
   .getByTestId('value-creation-filter-count')
   .filter({ hasText: `${vcVehicleRows.length} of ${vcViewer.positions.length} positions` })
   .waitFor();
-const filteredMarks = await vcBridge
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const filteredMarks = await marksOf('Our gain by driver');
 check(
   'value creation tab: a filter to one vehicle recomputes the headline and the bridge exactly, keeps the filter in the address and records nothing new',
   vcVehicleRows.length > 1 &&
@@ -2810,7 +2963,8 @@ check(
   'value creation tab: the export follows the filter (the recorded file narrowed to the rows the view shows)',
   vcFilteredCsv.length === vcVehicleRows.length + 1 &&
     vcFilteredCsv[0] === vcCsv.split('\n')[0] &&
-    vcVehicleRows.every((p) => vcFilteredCsv.some((line) => line.endsWith(`,${p.id}`))) &&
+    // The position's id is the last column but one: how its payments are known came after it.
+    vcVehicleRows.every((p) => vcFilteredCsv.some((line) => line.includes(`,${p.id},`))) &&
     vcFilteredCsv.slice(1).every((line) => vcCsv.split('\n').includes(line)) &&
     (await misses()).length === missesBeforeFilter,
   `${vcFilteredCsv.length - 1} lines`,
@@ -2818,10 +2972,7 @@ check(
 // The filter carries to the Entry metrics tab, where each cohort is pooled over the vehicle's rows.
 await page.getByRole('navigation', { name: 'Analytics' }).getByText('Entry metrics').click();
 await page.getByRole('table', { name: 'Performance by entry purchase multiple' }).waitFor();
-const filteredBars = await page
-  .getByRole('group', { name: 'Gross MOIC by entry purchase multiple' })
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const filteredBars = await marksOf('Gross MOIC by entry purchase multiple');
 check(
   'entry metrics tab: under the filter each band is pooled again over the rows that pass (MOIC bars as rolled up), and the filter came with the tab',
   page.url().includes(`vehicleId=${vcVehicleId}`) &&
@@ -2849,10 +3000,7 @@ await page.goto(`${origin}/#/analytics/entry-metrics`);
 await page.getByRole('table', { name: 'Performance by entry net leverage' }).waitFor();
 const bandsOk = async (metric, cohorts) => {
   const banded = cohorts.filter((c) => c.key !== 'not_calculable');
-  const bars = await page
-    .getByRole('group', { name: `Gross MOIC by ${metric}` })
-    .getByRole('img')
-    .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+  const bars = await marksOf(`Gross MOIC by ${metric}`);
   const rows = await page
     .getByRole('table', { name: `Performance by ${metric}` })
     .locator('tbody tr')
@@ -2880,10 +3028,7 @@ check(
 const vcDeal = vcViewer.positions.find((p) => p.bridge !== null && p.isActive);
 await page.goto(`${origin}/#/portfolio/${vcDeal.id}/performance`);
 await page.getByTestId('deal-value-creation').waitFor();
-const dealMarks = await page
-  .getByRole('group', { name: 'Value creation bridge' })
-  .getByRole('img')
-  .evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label')));
+const dealMarks = await marksOf('Value creation bridge');
 check(
   'deal workspace: the value creation card shows the company bridge, the indexed lines and entry against current',
   JSON.stringify(dealMarks) ===
@@ -2916,6 +3061,7 @@ check(
 // ---- The position against the sponsor's base case (decision 0022), as recorded ---------------
 
 const underwritingPath = (id) => `/api/v1/investments/${id}/underwriting`;
+const WAITING_CASES = '/api/v1/underwriting-cases/waiting';
 const scenarioId = (name) => d.scenarios[name][0];
 const STATUS_WORDS = { ahead: 'Ahead of plan', on_plan: 'On plan', behind: 'Behind plan' };
 const loanRead = recorded('viewer.one', underwritingPath(vcCredit.id)).json;
@@ -3034,10 +3180,15 @@ check(
 
 // The shim works the comparison out again on every read (src/preview/routes/underwriting.ts),
 // from the credential's recorded performance, one-pager and value creation answers. Before any
-// simulated write it must give back what the API recorded, for every user and every position.
+// simulated write it must give back what the API recorded, for every user and every position, and
+// so must the list of those that wait for a second person.
 const underwritingDiffs = [];
 let underwritingCompared = 0;
 for (const u of d.users) {
+  const waited = recorded(u.externalId, WAITING_CASES);
+  const waits = await api(u.externalId, 'GET', WAITING_CASES);
+  if (waits.status !== 200 || !isDeepStrictEqual(waits.json, waited.json))
+    underwritingDiffs.push(`${u.externalId} waiting: ${waits.status}`);
   for (const i of d.investments) {
     const was = recorded(u.externalId, underwritingPath(i.id));
     const now = await api(u.externalId, 'GET', underwritingPath(i.id));
@@ -3047,7 +3198,7 @@ for (const u of d.users) {
   }
 }
 check(
-  'base case: the comparison worked out in the browser equals the API recording, for every user and every position',
+  'base case: the comparison worked out in the browser, and the list of those that wait, equal the API recording, for every user and every position',
   underwritingDiffs.length === 0 && underwritingCompared > 0,
   underwritingDiffs.length === 0
     ? `${underwritingCompared} comparisons`
@@ -3316,6 +3467,50 @@ if (formPosition === undefined) {
       loanNow.comparison.yieldToMaturity === loanRead.comparison.yieldToMaturity &&
       (await page.getByTestId('deal-underwriting-tiles').getByRole('group').count()) === 5,
     loanNow?.versions.map((v) => `${v.version} ${v.state}`).join(', '),
+  );
+}
+// The base cases that wait, on one page (decision 0041, D22): the seeded draft is there for
+// everybody who sees its position, with a button only for a person who may confirm it, and
+// confirmed from the list it is the case the position is compared with.
+{
+  const waitingId = scenarioId('underwriting_draft');
+  const waitingFor = async (who) => (await api(who, 'GET', WAITING_CASES)).json?.items ?? [];
+  const [seededDraft] = await waitingFor('head.one');
+  const enteredBy = d.users.find((u) => u.id === seededDraft?.case.enteredBy.id);
+  const heldFor = async (who) => (await waitingFor(who)).map(({ held }) => held ?? 'free').join();
+  const holds = [];
+  for (const who of ['head.one', enteredBy?.externalId, 'viewer.one'])
+    holds.push(await heldFor(who));
+  check(
+    'monitoring: the draft that waits is listed for an approver, and says why for the person who entered it and for a reader',
+    seededDraft?.case.investmentId === waitingId &&
+      holds.join(' ') === 'free own_figures role' &&
+      (await waitingFor('head.one')).length === 1,
+    holds.join(' '),
+  );
+  await switchTo('viewer.one');
+  await page.goto(`${origin}/#/portfolio/monitoring`);
+  await page.getByTestId('waiting-cases').waitFor();
+  const readerButtons = await page
+    .getByTestId('waiting-cases')
+    .getByRole('button', { name: /^Confirm/ })
+    .count();
+  await switchTo('head.one');
+  await page.goto(`${origin}/#/portfolio/monitoring`);
+  const waitingCard = page.getByTestId('waiting-cases');
+  await waitingCard.waitFor();
+  await waitingCard.getByRole('button', { name: `Confirm, ${seededDraft.companyName}` }).click();
+  await page.getByTestId('waiting-cases-status').getByText('confirmed').waitFor();
+  const afterConfirming = await waitingCard.innerText();
+  const comparedAfter = (await api('viewer.one', 'GET', underwritingPath(waitingId))).json;
+  check(
+    'monitoring: an approver confirms it from the list, a reader is offered no button, and the position is compared with it',
+    readerButtons === 0 &&
+      afterConfirming.includes('(simulated in this preview') &&
+      afterConfirming.includes('No base case waits.') &&
+      comparedAfter?.comparedVersion === seededDraft.case.version &&
+      (await waitingFor('viewer.one')).length === 0,
+    afterConfirming.replaceAll('\n', ' ').slice(0, 200),
   );
 }
 await switchTo('deal.three');

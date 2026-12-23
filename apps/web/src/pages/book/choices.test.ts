@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { bookChoices } from '@pb/contracts';
 import type { BookChoices, BookSheet } from '@pb/contracts';
 import {
+  isExcept,
   isRowLeftOut,
   saidFact,
   saidName,
   sayColumn,
+  sayExcept,
   sayFact,
   sayHeaderRow,
   sayName,
@@ -90,6 +92,32 @@ describe('what a person says about a file', () => {
     expect(out.sheets?.[0]?.leaveOut).toEqual([9]);
     expect(isRowLeftOut(out, 'Positions', 9)).toBe(true);
     expect(isRowLeftOut(sayRowLeftOut(out, sheet, 9, false), 'Positions', 9)).toBe(false);
+  });
+
+  it('takes an answer back for some rows of a sheet, and lets it hold for them again', () => {
+    let choices = sayFact({}, sheet, 'paidOnce', 'yes');
+    choices = sayExcept(choices, sheet, 'paidOnce', 7, true);
+    choices = sayExcept(choices, sheet, 'paidOnce', 5, true);
+    choices = sayExcept(choices, sheet, 'paidOnce', 5, true);
+    choices = sayExcept(choices, sheet, 'noneReceived', 5, true);
+    expect(bookChoices.parse(choices).sheets).toEqual([
+      {
+        sheet: 'Positions',
+        use: true,
+        fixed: { paidOnce: 'yes' },
+        except: { paidOnce: [7, 5], noneReceived: [5] },
+      },
+    ]);
+    expect(isExcept(choices, 'Positions', 'paidOnce', 7)).toBe(true);
+    expect(isExcept(choices, 'Positions', 'noneReceived', 7)).toBe(false);
+    expect(isExcept(choices, 'Notes', 'paidOnce', 7)).toBe(false);
+    choices = sayExcept(choices, sheet, 'paidOnce', 7, false);
+    choices = sayExcept(choices, sheet, 'paidOnce', 5, false);
+    expect(choices.sheets?.[0]?.except).toEqual({ noneReceived: [5] });
+    choices = sayExcept(choices, sheet, 'noneReceived', 5, false);
+    expect(choices).toEqual({
+      sheets: [{ sheet: 'Positions', use: true, fixed: { paidOnce: 'yes' } }],
+    });
   });
 
   it('keeps one answer for a name, a new one told apart from none', () => {

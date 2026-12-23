@@ -78,6 +78,119 @@
   }
 }
 
+/* ---- Files without figures ---- */
+
+/* A line for each: the file, what it is kept as, and the button that keeps it. A field is as wide
+   as its column; the file's name takes what they leave, and breaks where it is one long word. */
+.pb-keep th[scope='row'] {
+  font-weight: 400;
+}
+.pb-keep :is(th, td) {
+  vertical-align: top;
+}
+.pb-keep-file {
+  min-width: 220px;
+}
+.pb-keep-file > * {
+  display: block;
+}
+/* The words of the button stand under the file's name; its padding is the reach around them. */
+.pb-keep-file > .pb-btn-quiet {
+  margin: var(--pb-space-1) 0 0 calc(-1 * var(--pb-space-2));
+}
+.pb-keep-refusal {
+  color: var(--pb-bad-ink);
+}
+.pb-keep td[data-label] {
+  width: 23%;
+  min-width: 190px;
+}
+.pb-keep td[data-label]:nth-child(4) {
+  width: 160px;
+  min-width: 160px;
+}
+.pb-keep :is(.fui-Dropdown, .fui-Combobox, .fui-Input),
+.pb-keep-all :is(.fui-Dropdown, .fui-Combobox),
+.pb-keep-form :is(.fui-Dropdown, .fui-Combobox, .fui-Input) {
+  width: 100%;
+  min-width: 0;
+}
+.pb-keep-do {
+  white-space: nowrap;
+  text-align: right;
+}
+/* A gap follows what is seen: a file that waits has its state in words for a screen reader alone. */
+.pb-keep-do .pb-badge,
+.pb-keep-do > :is(a, button):not(:last-child) {
+  margin-right: var(--pb-space-2);
+}
+.pb-keep-all,
+.pb-keep-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 320px));
+  align-items: start;
+  gap: var(--pb-space-3) var(--pb-space-4);
+  margin: 0 0 var(--pb-space-4);
+}
+.pb-keep-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-2) var(--pb-space-3);
+  margin: var(--pb-space-4) 0 0;
+}
+.pb-keep-done {
+  margin: var(--pb-space-4) 0 0;
+}
+.pb-keep-done:focus {
+  outline: none;
+}
+/* On a phone every file is a block of its own, each field under the name of its column. */
+@media (max-width: 760px) {
+  .pb-keep,
+  .pb-keep :is(tbody, tr, th, td) {
+    display: block;
+    width: auto;
+    min-width: 0;
+  }
+  .pb-keep td[data-label],
+  .pb-keep td[data-label]:nth-child(4) {
+    width: auto;
+    min-width: 0;
+  }
+  .pb-keep > thead,
+  .pb-keep-nothing {
+    display: none;
+  }
+  .pb-keep tr {
+    padding: var(--pb-space-3) 0;
+    border-bottom: 1px solid var(--pb-hairline);
+  }
+  /* The frame of a table reaches past the page's margin by the space beside its cells. */
+  .pb-keep :is(th[scope='row'], td) {
+    padding: var(--pb-space-1) var(--pb-space-2);
+    border: 0;
+  }
+  .pb-keep td[data-label]:empty {
+    display: none;
+  }
+  .pb-keep td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: var(--pb-text-sm);
+    line-height: var(--pb-text-sm-lh);
+    color: var(--pb-muted-strong);
+  }
+  .pb-keep-do {
+    text-align: left;
+  }
+}
+
+/* What holds for both lists stands at the end of the last, and not on the rule of the next. */
+.pb-book-waits {
+  margin: calc(var(--pb-space-2) - var(--pb-space-5)) 0 var(--pb-space-6);
+}
+
 /* ---- What was read, and a file taken in ---- */
 
 /* A file's name can be one long word: it breaks rather than push the page wide. */
@@ -147,6 +260,32 @@
   gap: var(--pb-space-2);
   min-width: 0;
 }
+/* What a question is asked about, one by one: a line each, close together, with its own figures. */
+.pb-book-asked {
+  display: grid;
+  justify-items: start;
+  gap: var(--pb-space-1);
+  margin-top: var(--pb-space-2);
+}
+.pb-book-asked > ul {
+  display: grid;
+  gap: var(--pb-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-book-asked .fui-Checkbox {
+  margin-inline-start: calc(-1 * var(--pb-space-2));
+}
+.pb-book-asked .fui-Checkbox__label {
+  padding-block: var(--pb-space-1);
+}
+.pb-book-asked .fui-Checkbox__indicator {
+  margin-block: var(--pb-space-1);
+}
+.pb-book-asked > .pb-btn-quiet {
+  margin-inline-start: calc(-1 * var(--pb-space-2));
+}
 .pb-book-question-answer > * {
   justify-self: start;
 }
@@ -192,6 +331,121 @@
 }
 .pb-book-opens dd > .pb-btn-quiet {
   display: flex;
+}
+
+/* ---- Control totals ---- */
+
+.pb-totals-lead {
+  margin: 0 0 var(--pb-space-3);
+  max-width: 88ch;
+}
+.pb-totals-cuts {
+  margin-bottom: var(--pb-space-3);
+}
+.pb-totals-held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--pb-space-1) var(--pb-space-2);
+  margin: 0 0 var(--pb-space-3);
+}
+.pb-totals-held:empty {
+  display: none;
+}
+.pb-totals-paste {
+  display: grid;
+  gap: var(--pb-space-3);
+  max-width: 720px;
+  margin-bottom: var(--pb-space-4);
+}
+.pb-totals-read {
+  margin-bottom: var(--pb-space-3);
+}
+.pb-totals-read:focus {
+  outline: none;
+}
+/* A sheet opens its lines on the quiet surface, with the count of its rows; what it adds up stands
+   under it, a step in, and under a date or a vehicle a step further. */
+.pb-totals .pb-group-row > *,
+.pb-totals tbody tr.pb-group-row:hover > * {
+  background: var(--pb-surface-2);
+}
+/* With one figure to a line the figures stand near its name, not at the far edge of the page. */
+.pb-totals.is-short {
+  width: min(100%, 46rem);
+}
+.pb-totals th[scope='row'] {
+  min-width: 26ch;
+  font-weight: 400;
+  /* A line that is jumped to stops clear of the headings held over it. */
+  scroll-margin-top: 40px;
+}
+.pb-totals .is-in-1 > :first-child {
+  padding-left: var(--pb-space-5);
+}
+.pb-totals .is-in-2 > :first-child {
+  padding-left: calc(var(--pb-space-5) * 2);
+}
+.pb-totals .is-in-1 .pb-group-name {
+  font-weight: 500;
+}
+.pb-totals .is-in-1 > td > .pb-btn-quiet {
+  margin-left: calc(var(--pb-space-2) * -1);
+}
+/* A line that differs and why are one: no rule between them. */
+.pb-totals tr:has(+ .pb-total-why-row) > * {
+  border-bottom: 0;
+}
+.pb-totals .pb-total-why-row > td {
+  padding-top: 0;
+}
+.pb-totals .pb-total-why {
+  max-width: 88ch;
+}
+/* What a line should be, with whether it is under it: both on the figures' edge. */
+.pb-total-field {
+  display: inline-grid;
+  justify-items: end;
+  gap: 2px;
+}
+.pb-total-field .fui-Input {
+  width: 136px;
+}
+.pb-total-field input {
+  text-align: right;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.pb-total-wrong {
+  color: var(--pb-bad-ink);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  white-space: normal;
+}
+.pb-total-figure {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.pb-total-card-field {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--pb-space-3);
+}
+
+/* ---- What the vehicles hold, before a file and after it ---- */
+
+.pb-figures th[scope='row'] {
+  min-width: 24ch;
+}
+.pb-figures tbody th[scope='row'] {
+  font-weight: 500;
+}
+/* The figure stands first in its cell and what it was under it, so the figures of a line line up. */
+.pb-figures tbody :is(th, td),
+.pb-figures tfoot :is(th, td) {
+  vertical-align: top;
+}
+.pb-figures :is(.pb-book-was, .pb-book-under) {
+  font-weight: 400;
 }
 
 /* ---- Rows ---- */
@@ -263,10 +517,11 @@
 .pb-book-was {
   font-size: var(--pb-text-sm);
   color: var(--pb-muted-strong);
-  white-space: nowrap;
 }
-/* Under the figure in a table, so that a column of figures still lines up. */
-.pb-table .num > .pb-book-was {
+/* Under the figure in a table, so that a column of figures still lines up. Old words start a line
+   of their own, so that the new ones are seen to end. */
+.pb-table .num > .pb-book-was,
+.pb-book-was.is-text {
   display: block;
 }
 /* A finding: a dot in its tone, the cell it is about, and the words, which say it without the dot. */
@@ -327,6 +582,15 @@
   margin: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* A name can be one long word, as a file's often is: it breaks before it widens the page. */
+.pb-book-answers > button,
+.pb-book-only > strong,
+.pb-book-panel-meta,
+.pb-book-row-facts dd,
+.pb-book-sheet-name {
+  overflow-wrap: anywhere;
 }
 
 /* ---- How it was read, and what was left out ---- */
@@ -395,10 +659,11 @@
 /* ---- What is missing ---- */
 
 /* One position, or one thing a position lacks: what it is, why, and the one thing to do about it.
-   On a phone the why goes under the two, and the hand finds the button beside the name. */
+   What is done about it is a button or a link, in a column of one width, so the lines stay under
+   each other. On a phone the why goes under the two, and the hand finds the button beside the name. */
 .pb-gap-line {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) auto;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) minmax(5rem, auto);
   align-items: start;
   gap: var(--pb-space-1) var(--pb-space-4);
 }
@@ -475,6 +740,9 @@
 .pb-book-panel-findings {
   margin-bottom: var(--pb-space-4);
 }
+.pb-book-panel-links {
+  margin-top: var(--pb-space-3);
+}
 .fui-DrawerFooter.pb-book-panel-foot {
   display: grid;
   justify-content: start;
@@ -505,14 +773,16 @@
 .pb-book-form > .is-long {
   grid-column: 1 / -1;
 }
-/* A part of a long record, folded until it is wanted. */
-.pb-book-form-part {
-  margin-top: var(--pb-space-4);
-  padding-top: var(--pb-space-3);
+/* The parts of a long form, each under its own name with a hairline before it. */
+.pb-book-part > .pb-book-form {
+  padding: var(--pb-space-2) 0 var(--pb-space-5);
+}
+.pb-book-part + .pb-book-part {
   border-top: 1px solid var(--pb-hairline);
 }
-.pb-book-form-part > .pb-book-form {
-  margin-top: var(--pb-space-3);
+.pb-book-part > summary {
+  display: flex;
+  min-height: 40px;
 }
 /* What is asked about a field stands under its words, not beside the next field. */
 .pb-book-form .pb-book-answers,
@@ -541,6 +811,136 @@
 }
 .pb-book-only {
   margin: 0 0 var(--pb-space-2);
+}
+
+/* ---- The paper beside its figures ---- */
+
+.pb-paper-side {
+  min-width: 0;
+  margin-bottom: var(--pb-space-4);
+  scroll-margin-top: var(--pb-book-covered);
+}
+.pb-paper-side:empty {
+  display: none;
+}
+.pb-paper-side > .pb-notice {
+  margin: var(--pb-space-2) 0 0;
+}
+.pb-paper-rows {
+  min-width: 0;
+}
+.pb-paper-rows:focus {
+  outline: none;
+}
+/* The first section starts level with the paper beside it, as it does under a page's header. */
+.pb-paper-rows > .pb-card:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.pb-paper-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--pb-space-1) var(--pb-space-3);
+  margin-bottom: var(--pb-space-2);
+}
+.pb-paper-place {
+  display: grid;
+  flex: 1 1 16ch;
+  gap: 2px;
+  margin: 0;
+  padding-top: 3px;
+}
+/* The words of a figure run to two lines at most here: they stand in full beside the figure. */
+.pb-paper-place > .pb-meta {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.pb-paper-frame {
+  display: block;
+  width: 100%;
+  height: min(70dvh, 640px);
+  margin: 0;
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius);
+  background: var(--pb-card);
+}
+.pb-paper-waits {
+  display: grid;
+  place-content: center;
+}
+/* A page stands in line with the words it goes with and leaves their lines as they are. For a
+   finger an invisible band 44px tall around it takes the touch, as for a button in any table. */
+.pb-btn-quiet.pb-paper-page {
+  position: relative;
+  min-height: 24px;
+  padding: 0 var(--pb-space-1);
+  font-size: var(--pb-text-sm);
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .pb-paper-page::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    height: 44px;
+    transform: translateY(-50%);
+  }
+}
+/* One at the start of a line starts where the words of the other lines start. */
+.pb-cell-sub > .pb-paper-page,
+.pb-book-finding > .pb-paper-page,
+.pb-book-values-cell > .pb-paper-page {
+  margin-left: calc(-1 * var(--pb-space-1));
+}
+@media (min-width: 1100px) {
+  .pb-paper.is-open {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: var(--pb-space-5);
+  }
+  /* The paper stays in sight while the rows beside it are gone through. */
+  .pb-paper.is-open > .pb-paper-side {
+    position: sticky;
+    top: calc(var(--pb-book-covered) + var(--pb-space-2));
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--pb-book-covered) - var(--pb-space-5));
+    margin-bottom: 0;
+  }
+  .pb-paper.is-open .pb-paper-frame {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+  /* Half a page has no room for a question, its answer and its state in one line. */
+  .pb-paper.is-open .pb-book-question {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pb-paper.is-open .pb-book-question-answer {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    max-width: 480px;
+  }
+  .pb-paper.is-open .pb-book-opens > div,
+  .pb-paper.is-open .pb-book-left {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The panel of a row covers the rows at most, never the paper it is read with. */
+  .fui-OverlayDrawer.pb-drawer.pb-book-panel.is-beside {
+    --fui-Drawer--size: min(520px, 46vw);
+  }
+}
+@media print {
+  .pb-paper-side {
+    display: none;
+  }
 }
 
 @media (max-width: 1080px) {
@@ -590,6 +990,23 @@
 /* What came of the download, clear of the button that was pressed. */
 .pb-start-lead ~ .pb-action-status > .pb-notice {
   margin-top: var(--pb-space-3);
+}
+/* What each field of a form means: its label over the words, so long labels need no column. */
+.pb-book-means {
+  margin-top: var(--pb-space-4);
+}
+.pb-book-means > dl {
+  margin: var(--pb-space-2) 0 0;
+}
+.pb-book-means > dl > div {
+  padding: var(--pb-space-2) 0;
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-book-means dt {
+  font-weight: 600;
+}
+.pb-book-means dd {
+  margin: 0;
 }
 /* Numbered, because the order is what the list says. The names share one column on a wide screen. */
 .pb-start-list {

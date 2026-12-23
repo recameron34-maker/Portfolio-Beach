@@ -34,6 +34,7 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { ActionLogCard, ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
+import { dayOf } from '../../lib/day.js';
 import {
   formatDate,
   formatDateTime,
@@ -81,6 +82,7 @@ import type { TermField } from './pipeline.js';
 import { closingTone } from '../../lib/states.js';
 import './pipeline.css';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
+import { useTitleFocus } from '../../components/title-focus.js';
 
 const CLOSE_DATE_RULE =
   'The close date is the single source for every report. A change after confirmation returns the closing to Open and needs confirmation again.';
@@ -103,6 +105,7 @@ function CloseDateDialog({
   const [touched, setTouched] = useState(false);
   const ready = isIsoDate(closeDate) && closeDate !== closing.closeDate && isReason(reason);
   const motion = dialogSurfaceMotion(useReducedMotion());
+  const title = useTitleFocus();
   return (
     <Dialog
       surfaceMotion={motion}
@@ -121,7 +124,9 @@ function CloseDateDialog({
           }}
         >
           <DialogBody>
-            <DialogTitle>Change close date</DialogTitle>
+            <DialogTitle ref={title} tabIndex={-1}>
+              Change close date
+            </DialogTitle>
             <DialogContent className="pb-dialog-content">
               <p className="pb-meta">
                 Now {formatDate(closing.closeDate)}. {CLOSE_DATE_RULE}
@@ -268,17 +273,18 @@ function SignDialog({
 
 /** Marks an item received with the document that shows it, and who signed it when that is known. */
 function ReceiveDialog({
+  opportunityId,
   item,
-  investmentId,
   onCancel,
   onSubmit,
 }: {
+  opportunityId: string;
   item: ClosingItem;
-  investmentId: string | null;
   onCancel: () => void;
   onSubmit: (documentId: string, signature: Partial<Signature>) => void;
 }): ReactNode {
   const [document, setDocument] = useState<ChosenDocument | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const [signature, setSignature] = useState<Signature>({ signedBy: '', signedOn: '' });
   const motion = dialogSurfaceMotion(useReducedMotion());
   return (
@@ -311,7 +317,8 @@ function ReceiveDialog({
                 required
                 value={document}
                 onChange={setDocument}
-                investmentId={investmentId}
+                onAdding={setIsAdding}
+                opportunityId={opportunityId}
                 fileType={CLOSING_PAPER}
               />
               <SignatureFields value={signature} isRequired={false} onChange={setSignature} />
@@ -320,7 +327,7 @@ function ReceiveDialog({
               <Button appearance="secondary" onClick={onCancel}>
                 Cancel
               </Button>
-              <Button appearance="primary" type="submit" disabled={document === null}>
+              <Button appearance="primary" type="submit" disabled={document === null || isAdding}>
                 Receive
               </Button>
             </DialogActions>
@@ -522,8 +529,8 @@ function ItemsCard({
       )}
       {pending?.kind === 'receive' ? (
         <ReceiveDialog
+          opportunityId={closing.opportunityId}
           item={pending.item}
-          investmentId={closing.investmentId}
           onCancel={close}
           onSubmit={(documentId, signature) => {
             issue(pending.item, { command: 'receive', documentId, ...signature });
@@ -657,7 +664,7 @@ function RecordCard({
                 MISSING
               ) : (
                 <span title={formatDateTime(closing.opsConfirmedAt)}>
-                  {formatDate(closing.opsConfirmedAt.slice(0, 10))}
+                  {formatDate(dayOf(closing.opsConfirmedAt))}
                 </span>
               ),
           },
@@ -843,6 +850,7 @@ function LegalTermForm({
   const [termType, setTermType] = useState('');
   const [fields, setFields] = useState<TermField[]>([{ ...EMPTY_FIELD }]);
   const [source, setSource] = useState<ChosenDocument | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const types = termsOf(taxonomy.data, 'legal_term_type');
   const value = termValueOf(fields);
   const ready = termType !== '' && Object.keys(value).length > 0;
@@ -901,7 +909,8 @@ function LegalTermForm({
         hint="The document the term is read from."
         value={source}
         onChange={setSource}
-        investmentId={closing.investmentId}
+        onAdding={setIsAdding}
+        opportunityId={closing.opportunityId}
       />
       {fields.map((f, i) => (
         <Fragment key={i}>
@@ -929,7 +938,7 @@ function LegalTermForm({
         <Button
           appearance="secondary"
           type="submit"
-          disabled={blocked !== null || !ready || create.isPending}
+          disabled={blocked !== null || !ready || isAdding || create.isPending}
           {...(blocked === null ? {} : { title: blocked, 'aria-describedby': reasonId })}
         >
           Add term

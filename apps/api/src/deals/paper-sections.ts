@@ -1,4 +1,4 @@
-import { D } from '@pb/calc';
+import { D, dayIn } from '@pb/calc';
 import { OFFER_TERMS, isPaperSection } from '@pb/contracts';
 import type {
   ConflictCheck,
@@ -14,7 +14,6 @@ import type {
   OpportunityFit,
   PaperSectionKey,
   PooledMetrics,
-  SplitPolicy,
 } from '@pb/contracts';
 import type { schema } from '@pb/db';
 import { ANSWER_WORDS, FIT_NAMES, OFFER_TERM_NAMES } from '@pb/report-engine';
@@ -22,6 +21,7 @@ import type { PaperBlock } from '@pb/report-engine';
 import { FUND_COMMITMENT_DEAL_TYPE, roundingWords } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount, fmtMoic, fmtPct } from '../common/format.js';
+import type { InvestmentFigures } from '../portfolio/loaders.js';
 import { NOT_VISIBLE } from '../pipeline/rows.js';
 import type { LoadedOpportunity } from '../pipeline/rows.js';
 
@@ -44,6 +44,8 @@ export interface ConditionLine {
 
 export interface PaperFacts {
   asOf: string;
+  /** The time zone the days of the portal are counted in. */
+  zone: string;
   deal: LoadedOpportunity;
   /** False when somebody who can open the deal may not read its sponsor: then nothing of it is said. */
   isSponsorShown: boolean;
@@ -53,7 +55,8 @@ export interface PaperFacts {
   /** What was said of a conflict last, since the deal was last reopened. */
   conflict: ConflictCheck | null;
   conditions: readonly ConditionLine[];
-  memory: DealMemory;
+  /** A paper prints no return of a single position, so none is worked out. */
+  memory: Omit<DealMemory, 'positions'> & { positions: readonly InvestmentFigures[] };
   earlierFunds: EarlierFunds | null;
   /** The label of a code of a list. */
   labels: ReadonlyMap<string, string>;
@@ -201,25 +204,27 @@ function fitBlocks(facts: PaperFacts): PaperBlock[] {
 }
 
 /** What stands behind the shares of a split: the policy, or the reason for another one. */
-function splitWords(split: DealSplit, policy: SplitPolicy): string[] {
+function splitWords({ split, zone }: PaperFacts): string[] {
   const version = split.versions.find((v) => v.state === 'Approved' || v.state === 'Sent');
   if (version === undefined) return [];
   const { decidedBy, decidedAt, preparedBy, preparedAt } = version;
+  const on = (moment: string): string => fmtDate(dayIn(moment, zone));
   const by =
     version.state === 'Sent'
-      ? `Sent for approval by ${preparedBy.name} on ${dayOf(preparedAt.slice(0, 10))}, and not approved yet.`
+      ? `Sent for approval by ${preparedBy.name} on ${on(preparedAt)}, and not approved yet.`
       : decidedBy === null
-        ? `Set by ${preparedBy.name} on ${dayOf(preparedAt.slice(0, 10))}, as the policy gives it.`
-        : `Approved by ${decidedBy.name} on ${dayOf((decidedAt ?? preparedAt).slice(0, 10))}.`;
+        ? `Set by ${preparedBy.name} on ${on(preparedAt)}, as the policy gives it.`
+        : `Approved by ${decidedBy.name} on ${on(decidedAt ?? preparedAt)}.`;
   return [
     by,
     version.followsPolicy
-      ? roundingWords(policy)
+      ? roundingWords(split.policy)
       : `Not what the policy gives: ${version.reason ?? GAP}.`,
   ];
 }
 
-function shareBlocks({ deal, split }: PaperFacts): PaperBlock[] {
+function shareBlocks(facts: PaperFacts): PaperBlock[] {
+  const { deal, split } = facts;
   const version = split.versions.find((v) => v.state === 'Approved' || v.state === 'Sent');
   if (version === undefined)
     return split.vehicles.length === 0
@@ -254,13 +259,13 @@ function shareBlocks({ deal, split }: PaperFacts): PaperBlock[] {
         ['Together', '', '', amountOf(version.amount, deal.currency)],
       ],
     },
-    ...splitWords(split, split.policy).map(quiet),
+    ...splitWords(facts).map(quiet),
   ];
 }
 
-function conflictBlocks({ conflict }: PaperFacts): PaperBlock[] {
+function conflictBlocks({ conflict, zone }: PaperFacts): PaperBlock[] {
   if (conflict === null) return [quiet('Nobody has said yet whether there is a conflict.')];
-  const by = `${conflict.checkedBy.name}, ${dayOf(conflict.checkedAt.slice(0, 10))}`;
+  const by = `${conflict.checkedBy.name}, ${fmtDate(dayIn(conflict.checkedAt, zone))}`;
   const words = {
     none: 'No conflict.',
     cleared_with_conditions: `Cleared with conditions: ${conflict.conditions ?? GAP}`,

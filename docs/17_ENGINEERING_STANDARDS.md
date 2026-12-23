@@ -60,6 +60,7 @@
 - Money and ratios use a decimal library (for example `decimal.js` in TS, `Decimal` in Python). JS `number` is forbidden for money (lint rule).
 - Clock is injected (`Clock` interface). No `new Date()` in domain code.
 - All stored times UTC; business dates are `date` types.
+- The day of a moment is never the first ten characters of its text: it comes from the clock (`today()`, `dayOf()`), and on a page from `dayOf` of `apps/web/src/lib/day.ts`, in a time zone by its name (decision 0041, D47). A day the API will judge is offered from the API's own answer, never worked out on the page: a server can be in another zone than its reader. A business date has no hour and is never moved into a zone. An offset is never given to Postgres for a zone: it reads the sign the other way round.
 
 ## 5. Resilience patterns
 - Every adapter call has a **timeout**, **retry with exponential backoff and jitter** (only for idempotent operations), and a **circuit breaker**.

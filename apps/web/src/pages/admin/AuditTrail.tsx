@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button, Switch } from '@fluentui/react-components';
+import { UTC } from '@pb/calc';
 import type { AuditEventRow } from '@pb/contracts';
 import { Badge, TableWrap } from '../../components/ui.js';
-import { formatDate, formatDateTime } from '../../lib/format.js';
+import { formatDate, formatDateTime, MISSING } from '../../lib/format.js';
 import { changeLines, recordAddress, whatWasDone } from './audit-words.js';
 import type { Trail } from './use-audit-trail.js';
 
 /*
  * The audit trail (SEC-11.1) as two pages show it: the whole of it under Admin, and one record's
  * own on the Activity tab. It opens on what changed; what somebody only opened is one switch away.
+ * Its times are told in UTC: whoever reads it reads the same trail as everybody else.
  */
 
 export function OpenedSwitch({ opened, setOpened }: Trail): ReactNode {
@@ -44,6 +46,10 @@ function RecordCell({ event }: { event: AuditEventRow }): ReactNode {
   );
 }
 
+/** A record that is not named here keeps its reason to itself, so nobody is told there was none. */
+const noReason = ({ record, entityId }: AuditEventRow): string =>
+  record === null && entityId !== null ? MISSING : 'none given';
+
 /** The events, and the older ones a page at a time. `named`: each says which record it is about. */
 export function AuditEvents({
   trail: { trail, items = [] },
@@ -70,7 +76,7 @@ export function AuditEvents({
           <tbody>
             {items.map((e) => (
               <tr key={e.id}>
-                <td className="pb-nowrap">{formatDateTime(e.at)}</td>
+                <td className="pb-nowrap">{formatDateTime(e.at, UTC)}</td>
                 <td>
                   {e.actorName ?? (
                     <Badge plain tone="neutral">
@@ -91,7 +97,7 @@ export function AuditEvents({
                     <RecordCell event={e} />
                   </td>
                 ) : null}
-                <td>{e.reason ?? <span className="pb-meta">none given</span>}</td>
+                <td>{e.reason ?? <span className="pb-meta">{noReason(e)}</span>}</td>
               </tr>
             ))}
           </tbody>

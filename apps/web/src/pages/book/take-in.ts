@@ -8,8 +8,10 @@ import {
   addedWords,
   approveBody,
   count,
+  isFromAnswer,
   isWaiting,
   openAnyway,
+  readyRows,
   rowsText,
   whyForApprover,
 } from './book.js';
@@ -81,7 +83,7 @@ export async function takeIn({
   });
   const before = staged.duplicate ? ['This file was taken in before.'] : [];
   if (review) {
-    const n = waiting.rows.length + waiting.forApprover.length;
+    const n = readyRows(waiting);
     return said(staged, 'good', [
       ...before,
       n === 0
@@ -120,9 +122,12 @@ export async function takeIn({
 
 /** Which rows "Add" would leave behind, said beside the button; null when it leaves none. */
 export function whatIsLeft(reading: BookReading, roles: readonly string[]): string | null {
-  const { forApprover, toSettle } = addable(reading.rows, roles);
+  const { forApprover, forDealTeam, toSettle } = addable(reading.rows, roles);
   const { locked, ofKind } = whyForApprover(forApprover);
   const words = [
+    forDealTeam.length === 0
+      ? ''
+      : `${rowsText(forDealTeam.length)} of ${forDealTeam.length === 1 ? 'a base case is' : 'base cases are'} left for the deal team.`,
     locked.length === 0
       ? ''
       : `${rowsText(locked.length)} ${
@@ -150,10 +155,11 @@ export function whatStaysOpen(reading: BookReading, choices: BookChoices): strin
 /**
  * How many rows that are new as the file is read now stand in the book already, as it was read
  * when it was taken in before. A cash flow is known by its own date, type and amount: read in
- * thousands this time, it would stand in the book beside itself.
+ * thousands this time, it would stand in the book beside itself. A payment that an answer makes
+ * now is not the holding it is of, which was added then.
  */
 export function addedBefore(now: readonly BookRow[], then: readonly BookRow[]): number {
-  const placeOf = ({ sheet, row }: BookRow): string => `${row}|${sheet}`;
+  const placeOf = (row: BookRow): string => `${row.row}|${isFromAnswer(row)}|${row.sheet}`;
   const inBook = new Set(
     then.filter((row) => row.status === 'promoted' || row.effect === 'unchanged').map(placeOf),
   );

@@ -6,6 +6,7 @@ import { controlsOf } from './controls.js';
 import type { Allocation, ControlsDataset, OpportunityStageHistory } from './controls.js';
 import { QUARTERLY_REPORTING_DEAL_TYPES } from './preview-book.js';
 import { DATA_SCENARIOS } from './profiles.js';
+import { SECURITIES_SCENARIOS } from './securities.js';
 import { underwritingTolerances } from './settings.js';
 import { seededComparison } from './underwriting.js';
 import type { UnderwritingCaseRow } from './underwriting.js';
@@ -26,8 +27,8 @@ export interface VerifyTolerances {
  * Consistency checks (docs/14 section 1): the contract validates, every reference resolves,
  * ownership sums to 100% per closed vehicle, cash flows and valuations point at real
  * investments, every data-level scenario is present, the base cases hold the rules their table
- * enforces and their scenarios read as they are tagged, and no generated name hits the local
- * deny-list.
+ * enforces and their scenarios read as they are tagged, the classes of shares cost what their
+ * positions paid in, and no generated name hits the local deny-list.
  */
 export function verifyDataset(
   raw: unknown,
@@ -167,6 +168,7 @@ export function verifyDataset(
   verifyControls(d, controls, must);
   verifyNext(d, must);
   verifyUnderwriting(d, must, tolerances);
+  verifySecurities(d, must);
 
   for (const scenario of DATA_SCENARIOS)
     must((d.scenarios[scenario]?.length ?? 0) > 0, `scenario ${scenario} is missing`);
@@ -814,4 +816,65 @@ function verifyUnderwriting(d: SyntheticDataset, must: Must, tolerances: VerifyT
         'scenario underwriting_withdrawn: the position does not hold one retired base case alone',
       );
   }
+}
+
+/**
+ * The classes of shares (docs/14 section 15): each scenario names one position, still held and
+ * behind no wall, whose classes are said to be all there are; what is held of them cost what the
+ * position paid in; and every record is the one that a row of an approved file became.
+ */
+function verifySecurities(d: SyntheticDataset, must: Must): void {
+  const classes = d.securityClasses ?? [];
+  const became = new Map(
+    (d.intakeFiles ?? []).flatMap((file) => file.rows.map((row) => [row.id, row.targetId])),
+  );
+  for (const cls of classes)
+    for (const { id, intakeRowId } of [...cls.versions, ...cls.rights])
+      must(
+        became.get(intakeRowId) === id,
+        `the class ${cls.shortName}: a record that no row of a file became`,
+      );
+
+  const walled = new Set(d.walls.flatMap((wall) => wall.records.map((r) => r.entityId)));
+  const named = new Set<string>();
+  for (const scenario of SECURITIES_SCENARIOS) {
+    const [id, ...more] = d.scenarios[scenario] ?? [];
+    // One that is missing is reported with every other scenario.
+    if (id === undefined) continue;
+    named.add(id);
+    const name = `scenario ${scenario}`;
+    const investment = d.investments.find((i) => i.id === id);
+    must(
+      more.length === 0 && investment?.isActive === true && !walled.has(id),
+      `${name}: not one position that is still held and behind no wall`,
+    );
+    const own = classes.filter((cls) => cls.investmentId === id);
+    must(
+      own.length > 0 &&
+        own.every((cls) => cls.portfolioCompanyId === investment?.portfolioCompanyId),
+      `${name}: no class, or one of another company`,
+    );
+    const paid = d.cashFlows
+      .filter((f) => f.investmentId === id && f.flowType === 'flow_type.contribution')
+      .reduce((sum, f) => sum.minus(f.amount), D('0'));
+    const cost = own.reduce((sum, cls) => sum.plus(cls.holding?.cost ?? 0), D('0'));
+    must(
+      cost.eq(paid),
+      `${name}: the classes cost ${cost.toFixed(2)} and the position paid in ${paid.toFixed(2)}`,
+    );
+    const said = (d.classListStatements ?? []).filter((s) => s.investmentId === id);
+    must(
+      said.length === 1 &&
+        [...(said[0]?.classIds ?? [])].sort().join() ===
+          own
+            .map((cls) => cls.id)
+            .sort()
+            .join(),
+      `${name}: nobody said that its classes are all there are`,
+    );
+  }
+  must(
+    classes.every((cls) => named.has(cls.investmentId)),
+    'a class of a position that no scenario names',
+  );
 }

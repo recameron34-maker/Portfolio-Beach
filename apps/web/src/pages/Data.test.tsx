@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
-import { mockApi, ok } from '../test/api-mock.js';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { failing, mockApi, ok } from '../test/api-mock.js';
 import { dataHealthFixture, principalFixture } from '../test/fixtures.js';
 import { clearTaxonomyLabels, registerTaxonomyLabels } from '../lib/format.js';
 import { renderWithQuery } from '../test/render.js';
@@ -263,6 +263,69 @@ describe('Data dictionary', () => {
     ]);
   });
 
+  /** The names of a list of the page, in order, each without its other names. */
+  const namesIn = (list: string): (string | null | undefined)[] =>
+    [...screen.getByTestId(list).querySelectorAll('dt')].map((dt) => dt.firstChild?.textContent);
+
+  it('says first how each figure is worked out, then what it is judged by', async () => {
+    mockApi({
+      '/api/v1/data-dictionary': ok({ source: 'config/definitions.json', definitions }),
+    });
+    renderWithQuery(<DataDictionaryPage />);
+    await screen.findByRole('table', { name: 'Definitions' });
+    expect(
+      screen
+        .getAllByRole('heading', { level: 2 })
+        .map((title) => title.firstElementChild?.textContent),
+    ).toEqual(['How each figure is worked out', 'What a figure is judged by', 'Settings']);
+    expect(namesIn('figures-value')).toEqual([
+      'NAV',
+      'Fair value',
+      'Prior fair value',
+      'Change',
+      'Suggested mark',
+      'Current mark',
+      'Net of flows',
+      'Still owed',
+      'Gain',
+    ]);
+    const nav = screen.getByTestId('figures-value').querySelector('dl > div');
+    expect(nav).toHaveTextContent('Also Current NAV');
+    expect(nav).toHaveTextContent('its last approved value');
+    expect(nav).toHaveTextContent('Left open: An investment has no approved value');
+    // The limits are the configured ones, in words, and the one the returns themselves keep.
+    expect(namesIn('limits')).toEqual([
+      'IRR of a short holding',
+      'Watchlist, leverage',
+      'Watchlist, EBITDA',
+      'A notice due soon',
+    ]);
+    expect(screen.getByTestId('limits')).toHaveTextContent('Down 15.0% or more');
+  });
+
+  it('keeps the figures on the page when the limits cannot be read', async () => {
+    mockApi({ '/api/v1/data-dictionary': failing(404, '/api/v1/data-dictionary') });
+    renderWithQuery(<DataDictionaryPage />);
+    expect(await screen.findByText('Limits unavailable')).toBeInTheDocument();
+    expect(namesIn('figures-returns')).toContain('Gross MOIC');
+  });
+
+  it('finds a figure by any of its names, and says how much was found', async () => {
+    mockApi({
+      '/api/v1/data-dictionary': ok({ source: 'config/definitions.json', definitions }),
+    });
+    renderWithQuery(<DataDictionaryPage />);
+    await screen.findByRole('table', { name: 'Definitions' });
+    const find = screen.getByLabelText('Find a figure');
+    fireEvent.change(find, { target: { value: 'paid in to date' } });
+    expect(namesIn('figures-money-in-and-out')).toEqual(['Invested']);
+    expect(screen.queryByTestId('figures-value')).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Definitions' })).toBeNull();
+    expect(screen.getByTestId('dictionary-count')).toHaveTextContent('1 entry matches');
+    fireEvent.change(find, { target: { value: 'no such words' } });
+    expect(screen.getByText('Nothing matches')).toBeInTheDocument();
+  });
+
   it('reads as words: no configuration name, no file, no raw object', async () => {
     mockApi({
       '/api/v1/data-dictionary': ok({ source: 'config/definitions.json', definitions }),
@@ -271,7 +334,7 @@ describe('Data dictionary', () => {
     const table = await screen.findByRole('table', { name: 'Definitions' });
     expect(screen.getByRole('heading', { level: 1, name: 'Data dictionary' })).toBeInTheDocument();
     // The units note is a "_" name like any other, so the page does not restate it.
-    expect(screen.getByText('7 terms.')).toBeInTheDocument();
+    expect(screen.getByText('7 terms')).toBeInTheDocument();
     expect(screen.queryByText(/Percentages are written as decimals/)).toBeNull();
     const text = document.body.textContent ?? '';
     for (const key of ['currencyStorage', 'rollForwardToleranceUsd', 'ebitdaYoYDeclinePct'])
@@ -283,8 +346,8 @@ describe('Data dictionary', () => {
     expect(alert.closest('tr')).toHaveTextContent('3, 1, 0');
     expect(alert).toHaveAttribute('data-depth', '1');
     // The filter matches a term's words or anything shown under it.
-    await userEvent.type(screen.getByLabelText('Filter terms'), 'azure');
-    expect(screen.getByTestId('dictionary-count')).toHaveTextContent('1 of 7 terms match');
+    await userEvent.type(screen.getByLabelText('Find a figure'), 'azure');
+    expect(screen.getByTestId('dictionary-count')).toHaveTextContent('1 entry matches');
     expect(
       within(table)
         .getAllByRole('rowheader')

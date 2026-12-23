@@ -10,6 +10,7 @@ import {
 import { sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { CapitalActivityPage, CommitmentsPage } from './CapitalActivity.js';
+import { noticeCounts } from './notices.js';
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
@@ -162,22 +163,29 @@ describe('capital activity board', () => {
     expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
   });
 
-  it('says only the first 200 are shown when more exist, and counts nothing from a partial page', async () => {
-    mockApi({ [NOTICES]: ok(noticePageFixture(undefined, 'next-page')) });
+  it('says only the first 200 are shown when more exist, and counts what waits all the same', async () => {
+    // Every notice that waits comes with each page of the register, however long that is.
+    const { items } = noticePageFixture();
+    const waiting = items.filter((n) => n.state !== 'Reconciled');
+    const paid = items.filter((n) => n.state === 'Reconciled');
+    mockApi({ [NOTICES]: ok({ ...noticePageFixture(paid, 'next-page'), attention: waiting }) });
     renderWithQuery(<CapitalActivityPage />);
     expect(await screen.findByTestId('notice-count')).toHaveTextContent(
-      '6 notices shown. Showing the first 200; more exist.',
+      `${paid.length} notice shown. Showing the first 200; more exist.`,
     );
-    for (const label of ['Overdue', 'Due soon', 'In flight', 'Reconciled']) {
-      expect(within(tile('notice-tiles', label)).getByText('-'), label).toBeInTheDocument();
-      expect(
-        within(tile('notice-tiles', label)).getByText(
-          'Not calculable: more rows than one page holds',
-        ),
-        label,
-      ).toBeInTheDocument();
-      expect(tile('notice-tiles', label), label).not.toHaveAttribute('data-tone');
-    }
+    const counted = noticeCounts(waiting, 3);
+    expect(tile('notice-tiles', 'Overdue')).toHaveTextContent(String(counted.overdue));
+    expect(tile('notice-tiles', 'Overdue')).toHaveAttribute('data-tone', 'bad');
+    expect(tile('notice-tiles', 'Due soon')).toHaveTextContent(String(counted.dueSoon));
+    expect(tile('notice-tiles', 'In flight')).toHaveTextContent(String(waiting.length));
+    // The paid ones are on the pages that are not here: their count is not guessed.
+    const label = 'Reconciled';
+    expect(within(tile('notice-tiles', label)).getByText('-')).toBeInTheDocument();
+    expect(
+      within(tile('notice-tiles', label)).getByText(
+        'Not calculable: more rows than one page holds',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('says when nothing needs attention', async () => {
@@ -374,6 +382,41 @@ describe('commitments and unfunded', () => {
     const table = await screen.findByRole('table', { name: 'Commitments' });
     const row = within(table).getByText('Oysterbed Credit Fund I').closest('tr')!;
     expect(within(row).getAllByRole('cell')[6]).toHaveTextContent(/^\$0\.0MRealized$/);
+  });
+
+  it('keeps what was called on a commitment whose position was sold, and says that what came back is not on record', async () => {
+    // As the API answers one sold for over 90 days with no payment for the sale (docs/08 rule 18.4).
+    const list = commitmentListFixture();
+    list.items = list.items.map((row) =>
+      row.sponsorFundName === 'Oysterbed Credit Fund I'
+        ? {
+            ...row,
+            payments: 'missing' as const,
+            called: '32427000',
+            distributed: null,
+            recallable: null,
+            unfunded: null,
+            nav: '0',
+            navDate: null,
+            reported: null,
+            markReason: null,
+            irrFlag: 'payments_missing' as const,
+          }
+        : row,
+    );
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const cells = within(
+      within(table).getByText('Oysterbed Credit Fund I').closest('tr')!,
+    ).getAllByRole('cell');
+    expect(cells[3]).toHaveTextContent(/^\$32\.4M$/);
+    expect(cells[4]).toHaveTextContent(/^- What was received is not on record$/);
+    // What may be called again came back first, so what is left to call is open for the same reason.
+    expect(cells[5]).toHaveTextContent(/^- What was received is not on record$/);
+    expect(cells[6]).toHaveTextContent(/^\$0\.0MRealized$/);
+    expect(cells[7]).toHaveTextContent(/^- What was received is not on record$/);
+    expect(cells[8]).toHaveTextContent('Not calculable: payments are missing from the record');
   });
 
   it('shows what each commitment has returned: the multiple with what came back under it, and the IRR', async () => {
@@ -598,6 +641,28 @@ describe('commitments and unfunded', () => {
       /^\$31\.0MNo commitment date on record$/,
     );
     expect(committed('Kelpwood Fund I')).toHaveTextContent(/^\$25\.0MMar 31, 2015$/);
+  });
+
+  it('says under each fund what it charges and when it ends, and nothing where that is not on record', async () => {
+    const list = commitmentListFixture();
+    const [first, second] = list.items;
+    if (first === undefined || second === undefined) throw new Error('fixture has no commitments');
+    list.items[0] = {
+      ...first,
+      terms: { ...first.terms, managementFee: '0.0175', investmentPeriodEnd: '2024-12-31' },
+    };
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const lines = (name: string): (string | null)[] =>
+      [...within(table).getByText(name).closest('td')!.querySelectorAll('.pb-cell-sub')]
+        .slice(1)
+        .map((line) => line.textContent);
+    expect(lines(first.sponsorFundName)).toEqual([
+      '1.75% fee',
+      'Investment period ended Dec 31, 2024',
+    ]);
+    expect(lines(second.sponsorFundName)).toEqual([]);
   });
 
   it('filters by vehicle, dropping the client column and the all-vehicle total', async () => {

@@ -64,6 +64,7 @@ let actor,
   panel,
   dirty = false,
   busy = false,
+  offline = false,
   locked = false,
   deadline = Infinity,
   expiry,
@@ -169,15 +170,19 @@ async function pulse() {
     deadline = Math.min(deadline, start + who.remaining);
     clearTimeout(expiry);
     expiry = setTimeout(lock, Math.max(0, deadline - Date.now()));
+    if (offline) note.textContent = '';
+    offline = false;
     if (book && !busy && tab === 'state' && book.version !== who.version)
       note.textContent = dirty
         ? 'A newer version is available. Download a backup before refreshing.'
         : 'A teammate updated this schedule. Refresh to see the current version.';
   } catch {
-    if (!locked) {
-      note.textContent = 'Unable to verify access. Reconnect and refresh.';
-      if (!actor) lock();
-    }
+    if (locked) return;
+    offline = true;
+    note.textContent =
+      'The portal cannot be reached. ' +
+      (dirty ? 'Your edits are still on this page. ' : '') +
+      'It is tried again every 30 seconds.';
   }
 }
 function switchTab(next) {
@@ -199,6 +204,7 @@ function tabs() {
         ];
   if (actor.role === 'owner') options.push(['members', 'Manage access']);
   menu.replaceChildren(
+    tag('a', { href: base + '/app/' }, 'The full portal'),
     ...(tab === 'members' || tab === 'activity'
       ? [tag('a', { href: base + '/portal' }, 'Open PE portal')]
       : []),
@@ -577,6 +583,13 @@ function members(rows) {
 async function start() {
   await pulse();
   if (locked) return;
+  if (!actor) {
+    home.replaceChildren(
+      hint('The portal cannot be reached. What is saved there is safe.'),
+      btn('Try again', () => void start()),
+    );
+    return;
+  }
   user.textContent = actor.role === 'owner' ? 'PE owner' : actor.alias + ' · ' + names[actor.role];
   home.classList.add('pe-book');
   home.replaceChildren(

@@ -31,6 +31,19 @@ export const PUBLIC_PATHS = ['/health/live', '/health/ready', '/api/v1/auth/mock
  */
 export const VALUATION_DETAIL_INVESTMENTS = 10;
 
+/** How many years of the team schedule are recorded: the one the book ends in and the two after it. */
+export const CALENDAR_YEARS = 3;
+/** A year in one answer, the most the calendar gives; recordedFrom of src/preview/routes/schedule.ts. */
+export const CALENDAR_MONTHS = 12;
+
+/** The first month of each recorded year: the first of them ends with the month of the book's day. */
+export function calendarYears(asOf) {
+  const [year, month] = asOf.split('-').map(Number);
+  return Array.from({ length: CALENDAR_YEARS }, (_, i) =>
+    new Date(Date.UTC(year + i - 1, month, 1)).toISOString().slice(0, 7),
+  );
+}
+
 /**
  * `${credential}|${METHOD} ${pathname}?${sorted query}`. Parameters are sorted by name in code
  * point order (not locale order, so every runtime agrees) and re-encoded, so the order a page
@@ -193,6 +206,34 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'investment underwriting',
         paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/underwriting')),
       },
+      // Those that wait for a second person (decision 0041, D22): the shim draws the list from the
+      // reads above, and the probe holds it against the API's own answer.
+      {
+        name: 'underwriting waiting',
+        paths: ['/api/v1/underwriting-cases/waiting'],
+      },
+      // The Securities tab of a position (decision 0041, D21): its classes, today or on the day of
+      // its exit, and a sale of its company at the value the record starts from. Every position,
+      // so one that is no equity holding replays the API's own 422, a walled one its 404 and a
+      // role outside the routes its 403. A sale at a value somebody types is worked out over the
+      // recorded stack in the page (src/preview/routes/capitalStructure.ts). Each class the
+      // dataset seeds is recorded with its history.
+      {
+        name: 'investment securities',
+        paths: dataset.investments.map(({ id, exitDate }) =>
+          withQuery(segment('/api/v1/investments', id, '/securities'), {
+            asOf: exitDate ?? undefined,
+          }),
+        ),
+      },
+      {
+        name: 'investment capital structure',
+        paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/capital-structure')),
+      },
+      {
+        name: 'security class detail',
+        paths: idsOf(dataset.securityClasses).map((id) => segment('/api/v1/security-classes', id)),
+      },
       {
         name: 'investment valuations',
         paths: investmentIds.map((id) =>
@@ -301,6 +342,25 @@ export function buildPlan(dataset, { dealTypes }) {
       {
         name: 'closings',
         paths: idsOf(dataset.closings).map((id) => segment('/api/v1/closings', id)),
+      },
+      // My work (decision 0041 D32) is worked out in the page from the lists above as the session
+      // stands (src/preview/routes/work.ts). The API's own answer is recorded beside it, so the
+      // probe can hold the demo's opening list against it, line by line.
+      { name: 'my work', paths: [withQuery('/api/v1/work', { who: 'everyone' })] },
+      // The team schedule (docs/18 section 26): the days of the records, a year in each answer,
+      // which the shim cuts to the months asked for, and the made-up tasks and entries the
+      // session opens on (src/preview/routes/schedule.ts), each as its reader is shown it.
+      {
+        name: 'team schedule',
+        paths: [
+          ...calendarYears(dataset.asOf).map((month) =>
+            withQuery('/api/v1/calendar', { month, months: CALENDAR_MONTHS }),
+          ),
+          ...['open', 'done'].map((state) =>
+            withQuery('/api/v1/tasks', { state, limit: LIST_LIMIT }),
+          ),
+          ...idsOf(dataset.scheduleEntries).map((id) => segment('/api/v1/schedule-entries', id)),
+        ],
       },
     ],
   };

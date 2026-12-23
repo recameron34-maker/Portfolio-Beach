@@ -201,6 +201,8 @@ async function loadRows(db: DbHandle, book: BookEnvelope): Promise<void> {
     const shape = (tables: OwnTable[]): string =>
       JSON.stringify(tables.map((t) => [nameOf(t), t.columns.toSorted()]).toSorted());
     if (shape(own) !== shape(book.tables)) throw damaged();
+    // Every table is made anew, which keeps the rows in their order: into a table that is there
+    // already Postgres puts a short row wherever a longer one left a gap.
     await tx.exec(`truncate ${own.map(nameOf).join(', ')}`);
     for (const table of book.tables) {
       if (table.rows === 0) continue;

@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setCredential } from '../../app/session.js';
+import type * as Download from '../../lib/download.js';
 import { fileNamed, mockBookApi } from '../../test/book-api.js';
 import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -22,6 +23,12 @@ import { STAND_IN_FILES } from './test-api.js';
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
 );
+
+const downloads = vi.hoisted(() => [] as string[]);
+vi.mock('../../lib/download.js', async (original) => ({
+  ...(await original<typeof Download>()),
+  downloadBytes: (name: string) => downloads.push(name),
+}));
 
 const waiting = (): Promise<HTMLElement> => screen.findByRole('list', { name: 'Files to add' });
 const line = async (name: string): Promise<HTMLElement> => {
@@ -43,7 +50,10 @@ const input = (): HTMLInputElement => {
   return found;
 };
 
-beforeEach(() => setCredential('ops.one'));
+beforeEach(() => {
+  setCredential('ops.one');
+  downloads.length = 0;
+});
 afterEach(() => {
   cleanup();
   forgetHeldFiles();
@@ -96,17 +106,19 @@ describe('Add files', () => {
       'The file is empty. Save it again where it was made, and add that copy.',
     );
     // A PDF has its place among them: it is read, or it says what it needs.
-    expect(screen.getByText(/^Excel, CSV and PDF, up to 20 MB each\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Excel, CSV, PDF, Word and PowerPoint, up to 20 MB each\./),
+    ).toBeInTheDocument();
     await waitFor(async () =>
       expect(await line(STAND_IN_FILES.statement)).toHaveTextContent('Ready'),
     );
     expect(await line(STAND_IN_FILES.statement)).toHaveTextContent(
       'Capital account statement: 1 new.',
     );
-    await waitFor(async () =>
-      expect(await line(STAND_IN_FILES.letter)).toHaveTextContent('1 thing to settle'),
-    );
-    expect(await line(STAND_IN_FILES.letter)).toHaveTextContent('Nothing on this paper says');
+    // One without a figure is no file to add: it stands among those to keep (KeepFiles.test.tsx).
+    const papers = await screen.findByTestId('files-to-keep');
+    expect(within(papers).getByText(STAND_IN_FILES.letter)).toBeInTheDocument();
+    expect(within(await waiting()).queryByText(STAND_IN_FILES.letter)).toBeNull();
   });
 
   it('opens a file that was read, and lets one go', async () => {
@@ -138,7 +150,8 @@ describe('Add files', () => {
     mockBookApi();
     renderWithQuery(<AddFilesPage />);
     await screen.findByRole('button', { name: 'Choose files' });
-    const note = /^A file waits here until you add or remove it\. Closing this tab lets it go/;
+    const note =
+      /^A file waits here until you add, keep or remove it\. Closing this tab lets it go/;
     act(() => holdFiles([fileNamed(STAND_IN_FILES.flows)]));
     const flows = await line(STAND_IN_FILES.flows);
     await waitFor(() => expect(flows).toHaveTextContent('1 thing to settle'));
@@ -253,6 +266,9 @@ describe('Add files', () => {
     expect(row).toHaveTextContent('Operations One');
     // The list's counts do not tell a row added from one on record already, so it claims no number.
     expect(row).toHaveTextContent('Added');
+    // On a phone the first two columns are in sight: what became of a file stands beside its name.
+    const columns = within(table).getAllByRole('columnheader');
+    expect(columns.slice(0, 2).map((column) => column.textContent)).toEqual(['File', 'State']);
     const link = within(table).getByRole('link', { name: STAND_IN_FILES.takenIn });
     expect(link).toHaveAttribute('href', expect.stringMatching(/^\/data\/files\/[0-9a-f-]{36}$/));
     act(() => holdFiles([fileNamed(STAND_IN_FILES.takenIn)]));
@@ -263,6 +279,30 @@ describe('Add files', () => {
       'href',
       link.getAttribute('href'),
     );
+  });
+
+  it('offers the workbook to fill in and the page for an AI, until a file is on the page', async () => {
+    mockBookApi();
+    renderWithQuery(<AddFilesPage />);
+    const offer = await screen.findByTestId('not-in-a-file');
+    expect(offer).toHaveTextContent(
+      'The blank workbook has a sheet for each kind of record. Fill it in by hand',
+    );
+    for (const [button, file] of [
+      ['Download the blank workbook', 'Portfolio Beach entry workbook.xlsx'],
+      ['Download the AI instructions', 'Instructions for your AI.md'],
+    ] as const) {
+      await userEvent.click(within(offer).getByRole('button', { name: button }));
+      await waitFor(() =>
+        expect(screen.getByTestId('entry-status')).toHaveTextContent(`Download started: ${file}.`),
+      );
+    }
+    expect(downloads).toEqual([
+      'Portfolio Beach entry workbook.xlsx',
+      'Instructions for your AI.md',
+    ]);
+    act(() => holdFiles([fileNamed(STAND_IN_FILES.holdings)]));
+    await waitFor(() => expect(screen.queryByTestId('not-in-a-file')).toBeNull());
   });
 
   it('says so when no file was taken in, and asks for nothing more', async () => {

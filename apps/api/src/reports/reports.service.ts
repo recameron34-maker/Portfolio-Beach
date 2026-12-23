@@ -78,6 +78,8 @@ import {
   heldOn,
   loadInvestmentRows,
   loadInvestmentsWithMetrics,
+  realizedBy,
+  withValue,
 } from '../portfolio/loaders.js';
 import type { LoadedPosition } from '../portfolio/loaders.js';
 import { pooledPositionMetrics, str } from '../portfolio/metrics.js';
@@ -173,6 +175,18 @@ function valueNotes(positions: readonly Position[], asOf: string): string[] {
     );
   return notes;
 }
+
+/**
+ * The report's footnotes on positions sold by the as-of date for which something is still owed
+ * (docs/08 section 2, "After a sale"). The figures of the report are of the positions held, so each
+ * of these is named beside them: Home and the Exposure tab count what is owed in the NAV.
+ */
+const saleNotes = (owed: readonly Position[]): string[] =>
+  owed.flatMap(({ row, summary }) =>
+    row.exitDate === null || summary.nav === null
+      ? []
+      : `${row.investmentNumber} ${row.companyName} was sold on ${fmtDate(row.exitDate)} and is not in these figures: ${fmtMoneyM(summary.nav)} is still owed on it.`,
+  );
 
 /**
  * The report's footnotes on payments that are not all on record (docs/08 section 18): whose
@@ -347,6 +361,7 @@ export class ReportsService {
     const priorPeriodEnd = latestQuarterEndOnOrBefore(addDays(periodEnd, -1));
     {
       const positions = await loadInvestmentsWithMetrics(tx, asOf, heldOn(asOf));
+      const owed = withValue(await loadInvestmentsWithMetrics(tx, asOf, realizedBy(asOf)));
       // An issue keeps the summary as it is, so what it leaves open is said in the footnotes.
       const { coverage, ...pooled } = pooledPositionMetrics(positions.map(figuresInput), asOf);
       const summary = { ...pooled, activeInvestments: positions.length };
@@ -418,14 +433,18 @@ export class ReportsService {
           word: shortPeriodAs,
         }),
       );
-      footnotes.push(...paymentNotes(positions, coverage), ...valueNotes(positions, asOf));
+      footnotes.push(
+        ...paymentNotes(positions, coverage),
+        ...valueNotes(positions, asOf),
+        ...saleNotes(owed),
+      );
       footnotes.push('Figures are gross, before fees and carry.');
 
       return {
         asOf,
         periodEnd,
         preparedFor: principal.displayName,
-        positions: await this.positionsNamed(tx, positions, capitalActivity),
+        positions: await this.positionsNamed(tx, positions, owed, capitalActivity),
         summary,
         byVehicle,
         movers,
@@ -819,8 +838,8 @@ export class ReportsService {
    * as-of date as the reader reads it, under their own row-level security (roles and the wall on
    * a deal, SEC-5.3), with its stage history and the labels of its deal type and pass reason.
    * The engine reads each deal's stage on the as-of date from that history. A deal brought in with
-   * its answer (docs/18 section 4.5) has no history here: it was settled on the day it was
-   * decided, and is left out when that day is not known.
+   * its answer (docs/18 section 4.5) has no history here: it was settled on the day it was decided,
+   * and before that day it was open at a stage nobody recorded, so it is left out until then.
    */
   private async pipeline(
     tx: Tx,
@@ -828,9 +847,12 @@ export class ReportsService {
     activityDays: number,
     agingDays: Record<string, number>,
   ): Promise<WeeklyReport['pipeline']> {
-    const deals = (
-      await loadOpportunities(tx, { where: lte(schema.opportunity.receivedDate, asOf) })
-    ).filter((d) => d.outcome === null || (d.decidedOn !== null && d.decidedOn <= asOf));
+    const { clock } = this.adapters;
+    const received = await loadOpportunities(tx, {
+      zone: clock.zone,
+      where: lte(schema.opportunity.receivedDate, asOf),
+    });
+    const deals = received.filter((d) => d.decidedOn === null || d.decidedOn <= asOf);
     const h = schema.opportunityStageHistory;
     const history =
       deals.length === 0
@@ -854,8 +876,8 @@ export class ReportsService {
     for (const row of history) {
       const list = moves.get(row.opportunityId) ?? [];
       list.push({
-        // The day as the live pipeline dates a stage: the UTC date of the move.
-        on: row.at.slice(0, 10),
+        // The day as the live pipeline dates a stage. The instant is written in UTC and says no zone.
+        on: clock.dayOf(`${row.at}Z`),
         fromStage: row.fromStage === null ? null : stageOf(row.fromStage),
         toStage: stageOf(row.toStage),
       });
@@ -890,6 +912,7 @@ export class ReportsService {
         targetCommitment: d.targetCommitment,
         currency: d.currency,
         passReasonLabel: d.passReasonCode === null ? null : labelOf(d.passReasonCode),
+        decidedOn: d.decidedOn,
         moves:
           d.decidedOn === null
             ? (moves.get(d.id) ?? [])
@@ -995,24 +1018,30 @@ export class ReportsService {
 
   /**
    * Every position the report names, by number: those held on the as-of date, which the
-   * figures stand on, and beside them any a capital notice names (one exited or not yet
-   * entered, or the position that carries a fund commitment's mark, which the notice of that
-   * commitment is read through). An issue lists them as its lines, so the wall on a position
-   * is the wall on every issue that names it (SEC-5.3).
+   * figures stand on, and beside them those sold for which something is still owed, which a
+   * footnote names, and any a capital notice names (one exited or not yet entered, or the
+   * position that carries a fund commitment's mark, which the notice of that commitment is read
+   * through). An issue lists them as its lines, so the wall on a position is the wall on every
+   * issue that names it (SEC-5.3).
    */
   private async positionsNamed(
     tx: Tx,
     held: readonly Position[],
+    owed: readonly Position[],
     notices: readonly CapitalNoticeRow[],
   ): Promise<WeeklyPosition[]> {
     const out = new Map<string, WeeklyPosition>();
-    for (const p of held)
-      out.set(p.row.investmentNumber, {
-        ref: p.row.investmentNumber,
-        companyName: p.row.companyName,
-        vehicleName: p.row.vehicleName,
-        held: true,
-      });
+    const name = (positions: readonly Position[], isHeld: boolean): void => {
+      for (const { row } of positions)
+        out.set(row.investmentNumber, {
+          ref: row.investmentNumber,
+          companyName: row.companyName,
+          vehicleName: row.vehicleName,
+          held: isHeld,
+        });
+    };
+    name(held, true);
+    name(owed, false);
     const direct = notices.flatMap((n) => (n.investmentId === null ? [] : [n.investmentId]));
     const byCommitment = notices.flatMap((n) =>
       n.investmentId === null && n.commitmentId !== null ? [n.commitmentId] : [],
@@ -1025,20 +1054,22 @@ export class ReportsService {
             .from(schema.commitment)
             .where(inArray(schema.commitment.id, byCommitment));
     const ids = [...new Set([...direct, ...carried.flatMap((c) => (c.id === null ? [] : [c.id]))])];
-    if (ids.length === 0) return [...out.values()];
-    const named = await tx
-      .select({
-        ref: schema.investment.investmentNumber,
-        companyName: schema.portfolioCompany.name,
-        vehicleName: schema.vehicle.name,
-      })
-      .from(schema.investment)
-      .innerJoin(
-        schema.portfolioCompany,
-        eq(schema.portfolioCompany.id, schema.investment.portfolioCompanyId),
-      )
-      .innerJoin(schema.vehicle, eq(schema.vehicle.id, schema.investment.vehicleId))
-      .where(inArray(schema.investment.id, ids));
+    const named =
+      ids.length === 0
+        ? []
+        : await tx
+            .select({
+              ref: schema.investment.investmentNumber,
+              companyName: schema.portfolioCompany.name,
+              vehicleName: schema.vehicle.name,
+            })
+            .from(schema.investment)
+            .innerJoin(
+              schema.portfolioCompany,
+              eq(schema.portfolioCompany.id, schema.investment.portfolioCompanyId),
+            )
+            .innerJoin(schema.vehicle, eq(schema.vehicle.id, schema.investment.vehicleId))
+            .where(inArray(schema.investment.id, ids));
     for (const n of named) if (!out.has(n.ref)) out.set(n.ref, { ...n, held: false });
     return [...out.values()].sort((a, b) => compareText(a.ref, b.ref));
   }
@@ -1135,9 +1166,12 @@ export class ReportsService {
             ),
           )}.`;
 
+    // Of no position nothing is said to be complete: the first sentence says that there is none.
     const stale =
       input.staleValuations.length === 0
-        ? `Every active position has a Locked valuation for ${fmtDate(input.periodEnd)}.`
+        ? s.activeInvestments === 0
+          ? null
+          : `Every active position has a Locked valuation for ${fmtDate(input.periodEnd)}.`
         : `Positions without a Locked valuation for ${fmtDate(input.periodEnd)}: ${joinList(
             input.staleValuations.map(
               (x) =>
@@ -1159,6 +1193,6 @@ export class ReportsService {
             open === 1 ? 'is' : 'are'
           } still open.`;
 
-    return [first.join(' '), vehicles, movers, stale, capital];
+    return [first.join(' '), vehicles, movers, stale, capital].filter((said) => said !== null);
   }
 }

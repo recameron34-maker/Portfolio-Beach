@@ -32,6 +32,42 @@ const TWO_COLUMNS =
   'Two columns could both be ours, and nothing over them says which: "Beginning balance 1,000,000" in one, "Beginning balance 1,000,000 800,000" in the other.';
 
 describe('a capital account statement', () => {
+  it('reads headings whose letters are set apart, and quotes them as the page has them', async () => {
+    const reading = await told([
+      page(
+        (p) => {
+          const looks = { size: 9, apart: 2 };
+          p.text('CAPITAL ACCOUNT', { size: 14, apart: 4 });
+          p.text('EXAMPLE JUNIPER GROWTH FUND IV, L.P.', looks);
+          p.text('INVESTOR', looks);
+          p.text('Sample Beach Co-Invest I, L.P.');
+          p.text('QUARTER ENDED SEPTEMBER 30, 2026', looks);
+          p.rowAt(
+            [left(72), right(400), right(520)],
+            ['U.S. DOLLARS', 'THIS QUARTER', 'YEAR TO DATE'],
+            looks,
+          );
+          p.row('Opening balance', '8,000,000', '7,100,000');
+          p.row('Contributions', '250,000', '900,000');
+          p.row('Net gain', '80,000', '330,000');
+          p.row('Closing balance', '8,330,000', '8,330,000');
+        },
+        { stops: [left(72), right(400), right(520)] },
+      ),
+    ]);
+    expect(reading.names).toEqual([
+      'fund = EXAMPLE JUNIPER GROWTH FUND IV, L.P., p1 "E X A M P L E J U N I P E R G R O W T H F U N D I V , L . P ."',
+      'investor = Sample Beach Co-Invest I, L.P., p1 "I N V E S T O R Sample Beach Co-Invest I, L.P."',
+    ]);
+    expect(reading.figures.slice(0, 5)).toEqual([
+      'period_end = 2026-09-30 DATE, p1 "Q U A R T E R E N D E D S E P T E M B E R 3 0 , 2 0 2 6"',
+      'beginning_capital_balance = 8000000 USD, p1 "Opening balance 8,000,000"',
+      'contributions_in_period = 250000 USD, p1 "Contributions 250,000"',
+      'net_gain_loss = 80000 USD, p1 "Net gain 80,000"',
+      'ending_capital_balance = 8330000 USD, p1 "Closing balance 8,330,000"',
+    ]);
+  });
+
   it('reads one column, with the commitment under it', async () => {
     expect(await told(STATEMENTS.oneColumn())).toEqual({
       kind: 'capital_account in USD: Capital Account Statement',
@@ -50,7 +86,7 @@ describe('a capital account statement', () => {
         'distributions_in_period = 800000 USD, p1 "Distributions (800,000)"',
         'net_gain_loss: none. The paper gives the gain in parts and no total: Management fees -75,000, Partnership expenses -12,500, Net realized gain 310,000 and Net change in unrealized appreciation 627,500, together 850,000.',
         'ending_capital_balance = 20050000 USD, p1 "Ending capital account balance, June 30, 2026 $20,050,000"',
-        `period_start: none. ${NO_FIRST_DAY}`,
+        'period_start = 2026-04-01 DATE, p1 "Beginning capital account balance, April 1, 2026 $18,250,000"',
         `fees_in_period: none. ${FEES_IN_PARTS}`,
         'management_fees = 75000 USD, p1 "Management fees (75,000)"',
         'partnership_expenses = 12500 USD, p1 "Partnership expenses (12,500)"',
@@ -105,7 +141,7 @@ describe('a capital account statement', () => {
       kind: 'capital_account in USD: Partner Capital Statement',
       names: [
         'fund = Sample Oak Buyout Fund IV, L.P., p1 "Sample Oak Buyout Fund IV, L.P."',
-        'investor = Sample Beach Co-Invest I, L.P., p1 "Sample Beach Co-Invest I, L.P."',
+        'investor = Sample Beach Co-Invest I, L.P., p1 "Co-Invest I, L.P."',
       ],
       figures: [
         'period_end = 2026-06-30 DATE, p1 "For the period April 1, 2026 through June 30, 2026"',
@@ -158,6 +194,52 @@ describe('a capital account statement', () => {
       ],
       notes: [],
     });
+  });
+
+  const OURS = 'Sample Beach Co-Invest I, L.P.';
+  it.each([
+    ['All Investors', OURS, 1],
+    [OURS, 'All Investors', 0],
+    ['Total Fund', OURS, 1],
+    ['General Partner', OURS, 1],
+    ['Prior Year', 'Current Year', 1],
+    ['Current Year', 'Prior Year', 0],
+    ['2025', '2026', 1],
+    ['June 30, 2025', 'June 30, 2026', 1],
+  ])('reads the quarter and the year under "%s" and "%s"', async (one, other, ours) => {
+    // The other side's figures are all of another size, so that none of them passes for ours.
+    const rows: [string, string[], string[]][] = [
+      ['Beginning balance', ['368,400', '340,000'], ['18,420,000', '17,000,000']],
+      ['Contributions', ['40,000', '60,000'], ['2,000,000', '3,000,000']],
+      ['Distributions', ['(7,000)', '(10,000)'], ['(350,000)', '(500,000)']],
+      ['Net gain', ['17,400', '28,800'], ['870,000', '1,440,000']],
+      ['Ending balance', ['418,800', '418,800'], ['20,940,000', '20,940,000']],
+    ];
+    const { figures } = await told([
+      page(
+        (p) => {
+          p.text('Example Granite Fund II, L.P.');
+          p.text('Capital Account Statement');
+          p.text(`Investor: ${OURS}`);
+          p.text('For the quarter ended June 30, 2026 (in U.S. dollars)');
+          p.skip(8);
+          p.rowAt([center(305), center(465)], [one, other]);
+          p.row('', 'Quarter', 'Year', 'Quarter', 'Year');
+          for (const [name, theirs, own] of rows)
+            p.row(name, ...(ours === 0 ? [...own, ...theirs] : [...theirs, ...own]));
+        },
+        { stops: [left(72), right(290), right(370), right(450), right(530)] },
+      ),
+    ]);
+    expect(figures.map((figure) => figure.replace(/,.*| p1.*/, ''))).toEqual([
+      'period_end = 2026-06-30 DATE',
+      'beginning_capital_balance = 18420000 USD',
+      'contributions_in_period = 2000000 USD',
+      'distributions_in_period = 350000 USD',
+      'net_gain_loss = 870000 USD',
+      'ending_capital_balance = 20940000 USD',
+      'period_start: none. The paper names the time ended Jun 30',
+    ]);
   });
 
   it('reads this quarter and not the one before, and money out without a sign', async () => {
@@ -472,6 +554,47 @@ describe('a capital account statement', () => {
     });
   });
 
+  it('reads labels, headings and names with a word parted at the end of a line', async () => {
+    const statement = page((p) => {
+      p.text('Trial Pine Capital Fund II, L.P.');
+      p.text('Capital Account Statement');
+      p.text('For the quarter ended September 30, 2026');
+      p.stops([left(72), left(140)]);
+      p.row('Investor:', 'Sample Beach Co-');
+      p.row('', 'Invest I, L.P.');
+      p.stops([left(72), right(330), right(430)]);
+      p.row('', '', 'Incep-');
+      p.row('(in USD)', 'Quarter', 'tion to date');
+      p.row('Opening capital balance', '10,000,000', '-');
+      p.row('Contri-', '', '');
+      p.row('butions', '500,000', '16,000,000');
+      p.row('Manage-', '', '');
+      p.row('ment fees', '(50,000)', '(900,000)');
+      p.row('Unrealized appre-', '', '');
+      p.row('ciation on investments', '350,000', '(4,300,000)');
+      p.row('Ending capital balance', '10,800,000', '10,800,000');
+      p.row('Total commit-', '', '');
+      p.row('ment', '25,000,000', '25,000,000');
+      p.row('Unfunded commit-', '', '');
+      p.row('ment', '9,000,000', '9,000,000');
+    });
+    const { names, figures } = await told([statement]);
+    expect(names).toContain(
+      'investor = Sample Beach Co-Invest I, L.P., p1 "Investor: Sample Beach Co"',
+    );
+    expect(figures.filter((one) => one.includes(' = '))).toEqual([
+      'period_end = 2026-09-30 DATE, p1 "For the quarter ended September 30, 2026"',
+      'total_commitment = 25000000 USD, p1 "Total commit- ment 25,000,000"',
+      'contributions_to_date = 16000000 USD, p1 "Contri- butions 500,000 16,000,000"',
+      'unfunded_commitment = 9000000 USD, p1 "Unfunded commit- ment 9,000,000"',
+      'beginning_capital_balance = 10000000 USD, p1 "Opening capital balance 10,000,000"',
+      'contributions_in_period = 500000 USD, p1 "Contri- butions 500,000"',
+      'ending_capital_balance = 10800000 USD, p1 "Ending capital balance 10,800,000"',
+      'management_fees = 50000 USD, p1 "Manage- ment fees (50,000)"',
+      'unrealized_gain = 350000 USD, p1 "Unrealized appre- ciation on investments 350,000"',
+    ]);
+  });
+
   it('reads two tables side by side', async () => {
     expect(await told(STATEMENTS.sideBySide())).toEqual({
       kind: 'capital_account in USD: Capital Account Statement',
@@ -661,6 +784,30 @@ describe('the time of a column or a balance', () => {
       expect(checks).toEqual([ADDS_UP]);
     },
   );
+
+  it.each([
+    ['As of June 30, 2026', 'April 1, 2026', '2026-04-01'],
+    ['As of June 30, 2026', 'January 1, 2026', '2026-01-01'],
+    ['As of June 30, 2026', 'March 31, 2026', null],
+    ['As of June 30, 2026', 'May 12, 2026', null],
+    ['Quarter ended June 30, 2026', 'January 1, 2026', null],
+  ])('%s, from a balance of %s: starts on %s', async (time, day, start) => {
+    const { figures } = await told(
+      account(time, (p) => {
+        p.row(`Opening balance, ${day}`, '1,000,000');
+        p.row('Contributions', '100,000');
+        p.row('Distributions', '(40,000)');
+        p.row('Net gain', '15,000');
+        p.row('Closing balance, June 30, 2026', '1,075,000');
+      }),
+    );
+    const first = figures.filter((one) => one.startsWith('period_start ='));
+    expect(first).toEqual(
+      start === null
+        ? []
+        : [`period_start = ${start} DATE, p1 "Opening balance, ${day} 1,000,000"`],
+    );
+  });
 });
 
 describe('a statement whose lines name no time', () => {
@@ -1100,6 +1247,235 @@ describe('a statement whose parts stand over one another', () => {
     },
   );
 
+  it.each([
+    ['3 Months Ended', '9 Months Ended'],
+    ['3 months ended', '12 months ended'],
+  ])('answers "%s" before "%s"', async (short, long) => {
+    const read = await figuresOf((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Capital Account Statement');
+      p.text('As of September 30, 2026');
+      p.text('Limited Partner: Sample Beach Co-Invest I, L.P.');
+      p.text('Amounts in USD');
+      p.stops([left(72), right(430), right(540)]);
+      p.row('', short, long);
+      p.row('', '9/30/2026', '9/30/2026');
+      p.row('Beginning capital', '9,850,000', '8,400,000');
+      p.row('Contributions', '-', '1,500,000');
+      p.row('Distributions', '(40,000)', '(300,000)');
+      p.row('Net gain', '215,000', '425,000');
+      p.row('Ending capital', '10,025,000', '10,025,000');
+    });
+    expect(read).toEqual([
+      'beginning_capital_balance = 9850000 USD, p1 "Beginning capital 9,850,000"',
+      'contributions_in_period: none, p1 "Contributions -". The paper prints a dash here.',
+      'distributions_in_period = 40000 USD, p1 "Distributions (40,000)"',
+      'net_gain_loss = 215000 USD, p1 "Net gain 215,000"',
+      'ending_capital_balance = 10025000 USD, p1 "Ending capital 10,025,000"',
+    ]);
+  });
+
+  const wide = {
+    width: 792,
+    height: 612,
+    stops: [left(72), ...[330, 410, 480, 550, 640].map(right)],
+  };
+  const quarterly = ['18,400,000', '1,250,000', '(400,000)', '500,000', '19,750,000'];
+  const yearly = ['16,150,000', '3,000,000', '(900,000)', '1,500,000', '19,750,000'];
+  const whole = ['0', '17,500,000', '(2,100,000)', '4,350,000', '19,750,000'];
+  const QUARTER = [
+    'contributions_to_date = 17500000 USD',
+    'distributions_to_date = 2100000 USD',
+    'beginning_capital_balance = 18400000 USD',
+    'contributions_in_period = 1250000 USD',
+    'distributions_in_period = 400000 USD',
+    'net_gain_loss = 500000 USD',
+    'ending_capital_balance = 19750000 USD',
+  ];
+  /** A statement for a quarter that names no investor, its figures without their words. */
+  const ofQuarter = async (draw: (p: Page) => void): Promise<Told & { brief: string[] }> => {
+    const read = await told([
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Capital Account Statement');
+        p.text('Quarter ended September 30, 2026');
+        p.text('Amounts in USD');
+        draw(p);
+      }, wide),
+    ]);
+    const figures = read.figures.filter((figure) => !figure.startsWith('period'));
+    return { ...read, brief: figures.map((figure) => figure.split(',')[0] ?? '') };
+  };
+
+  it.each([
+    ['Q3 2026', 'YTD 2026'],
+    ['Q3 2026', '2026 YTD'],
+    ['2026 QTD', '2026 Year to date'],
+    ['Three months ended September 30, 2026', 'Year to date 2026'],
+  ])('takes the row of "%s", and "%s" for a time and nobody\u2019s name', async (first, second) => {
+    const { names, brief, notes } = await ofQuarter((p) => {
+      p.row('Period', 'Opening NAV', 'Contributions', 'Distributions', 'Net gain', 'Closing NAV');
+      p.row(first, ...quarterly);
+      p.row(second, ...yearly);
+      p.row('Inception to date', ...whole);
+    });
+    expect(names.map((name) => name.split(',')[0])).toEqual([
+      'fund ?= Example Growth Partners III',
+    ]);
+    expect(brief).toEqual(QUARTER);
+    expect(notes).toEqual([]);
+  });
+
+  it.each([
+    ['Quarter ended September 30, 2026', 'YTD Q3 2026', 'Q3 2026'],
+    ['Quarter ended September 30, 2026', 'YTD Q3 2026', 'QTD Q3 2026'],
+    ['Quarter ended September 30, 2026', 'YTD Sep-26', 'QTD Sep-26'],
+    ['As of September 30, 2026', 'Year to date Sep-26', 'Quarter to date Sep-26'],
+  ])(
+    'takes the quarter from "%s", with "%s" and "%s" over the columns',
+    async (time, year, now) => {
+      const { figures, notes } = await told([
+        page((p) => {
+          p.text('Example Growth Partners III, L.P.');
+          p.text('Capital Account Statement');
+          p.text(time);
+          p.text('Amounts in USD');
+          p.stops([left(72), right(300), right(420), right(540)]);
+          p.row('', year, now, 'Inception to Sep-26');
+          const names = [
+            'Opening balance',
+            'Contributions',
+            'Distributions',
+            'Gain',
+            'Closing balance',
+          ];
+          names.forEach((name, at) => {
+            p.row(name, yearly[at] ?? '', quarterly[at] ?? '', whole[at] ?? '');
+          });
+        }, wide),
+      ]);
+      const amounts = figures.flatMap(
+        (figure) => /^(?!period|closing_date)[^,]* USD/.exec(figure) ?? [],
+      );
+      expect(amounts).toEqual(QUARTER);
+      expect(notes).toEqual([]);
+    },
+  );
+
+  it('takes the quarter of its title from a list of quarters, and not the first of them', async () => {
+    const { brief, notes } = await ofQuarter((p) => {
+      p.row('Period', 'Opening NAV', 'Contributions', 'Distributions', 'Net gain', 'Closing NAV');
+      p.row('Q1 2026', '16,150,000', '1,000,000', '(300,000)', '400,000', '17,250,000');
+      p.row('Q2 2026', '17,250,000', '750,000', '(200,000)', '600,000', '18,400,000');
+      p.row('Q3 2026', ...quarterly);
+      p.row('YTD 2026', ...yearly);
+      p.row('Inception to date', ...whole);
+    });
+    expect(brief).toEqual(QUARTER);
+    expect(notes).toEqual([]);
+  });
+
+  it('takes the last of a list of years, each named by its number alone', async () => {
+    const { names, figures } = await told([
+      page((p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Capital Account Statement');
+        p.text('Year ended December 31, 2025');
+        p.text('Amounts in USD');
+        p.row('Year', 'Opening NAV', 'Contributions', 'Distributions', 'Net gain', 'Closing NAV');
+        p.row('2023', '3,000,000', '5,000,000', '0', '450,000', '8,450,000');
+        p.row('2024', '8,450,000', '4,100,000', '(500,000)', '850,000', '12,900,000');
+        p.row('2025', '12,900,000', '2,900,000', '(700,000)', '1,050,000', '16,150,000');
+      }, wide),
+    ]);
+    expect(names).toHaveLength(1);
+    expect(figures.map((figure) => figure.split(',')[0])).toEqual([
+      'period_end = 2025-12-31 DATE',
+      'beginning_capital_balance = 12900000 USD',
+      'contributions_in_period = 2900000 USD',
+      'distributions_in_period = 700000 USD',
+      'net_gain_loss = 1050000 USD',
+      'ending_capital_balance = 16150000 USD',
+      'period_start: none. The paper names the time ended Dec 31',
+    ]);
+  });
+
+  it.each(['Period', 'Reporting period', 'Period:'])(
+    'reads the times over the columns behind "%s"',
+    async (words) => {
+      const { brief, notes } = await ofQuarter((p) => {
+        p.stops([left(72), right(330), right(480), right(640)]);
+        p.row(words, 'YTD', 'QTD', 'Since inception');
+        [
+          'Opening balance',
+          'Contributions',
+          'Distributions',
+          'Net gain',
+          'Closing balance',
+        ].forEach((name, index) => {
+          p.row(name, yearly[index] ?? null, quarterly[index] ?? null, whole[index] ?? null);
+        });
+      });
+      expect(brief).toEqual(QUARTER);
+      expect(notes).toEqual([]);
+    },
+  );
+
+  it('takes one column under "Period | Year to date" for no quarter', async () => {
+    const { figures, notes } = await ofQuarter((p) => {
+      p.stops([left(72), right(480)]);
+      p.row('Period', 'Year to date');
+      p.row('Opening balance', '16,150,000');
+      p.row('Contributions', '3,000,000');
+      p.row('Net gain', '600,000');
+      p.row('Closing balance', '19,750,000');
+    });
+    expect(figures).toContain(
+      'contributions_in_period ?= 3000000 USD, p1 "Contributions 3,000,000". It is for the year to date, and the paper is for the time from Jul 1, 2026.',
+    );
+    expect(notes).toEqual([
+      'The lines of the period are for the year to date, from Jan 1, 2026: the paper gives no others.',
+    ]);
+  });
+
+  it.each([
+    ['Opening', 'Closing'],
+    ['Beginning', 'Ending'],
+    ['Brought forward', 'Carried forward'],
+  ])('knows the balances by "%s" and "%s" beside the lines between them', async (first, last) => {
+    const down = await ofQuarter((p) => {
+      p.stops([left(72), right(480), right(640)]);
+      p.row('', 'QTD', 'ITD');
+      [first, 'Contributions', 'Distributions', 'Net gain', last].forEach((name, index) => {
+        p.row(name, quarterly[index] ?? null, whole[index] ?? null);
+      });
+    });
+    expect(down.brief).toEqual(QUARTER);
+    const across = await ofQuarter((p) => {
+      // A field of the paper that reaches over the first column is no part of its heading.
+      p.text('Statement period: from July 1, 2026 to September 30, 2026');
+      p.skip(8);
+      p.row('Period', first, 'Contributions', 'Distributions', 'Net gain', last);
+      p.row('QTD', ...quarterly);
+      p.row('ITD', ...whole);
+    });
+    expect(across.brief).toEqual(QUARTER);
+  });
+
+  it.each(['Commitment roll-forward', 'Remaining to be called', 'Uncalled capital'])(
+    'takes "Beginning" and "Ending" under "%s" for no balance of the account',
+    async (words) => {
+      const { brief } = await ofQuarter((p) => {
+        p.stops([left(72), right(480)]);
+        p.text(words);
+        p.row('Beginning', '15,000,000');
+        p.row('Contributions', '(1,250,000)');
+        p.row('Ending', '13,750,000');
+      });
+      expect(brief.filter((figure) => figure.includes('balance'))).toEqual([]);
+    },
+  );
+
   it('does not lay the time under a title on the column it happens to end with', async () => {
     const across = [center(127), center(255), center(400)];
     const read = await figuresOf((p) => {
@@ -1259,6 +1635,29 @@ describe('a statement that leaves something open', () => {
     });
   });
 
+  it.each([
+    ['(3,000,000)', '(1,000,000)', '(4,000,000)'],
+    ['-3,000,000', '-1,000,000', '-4,000,000'],
+    ['3,000,000-', '1,000,000-', '4,000,000-'],
+  ])('adds up several accounts whose distributions are written "%s"', async (one, two, all) => {
+    const { figures, checks } = await told([
+      page(
+        (p) => {
+          p.text('Statement of Investor Accounts as of September 30, 2026');
+          p.row('Account', 'Commitment', 'Contributions to date', 'Distributions to date');
+          p.row('Sample Beach Co-Invest I, L.P.', '30,000,000', '24,000,000', one);
+          p.row('Sample Beach Co-Invest II, L.P.', '10,000,000', '8,000,000', two);
+          p.row('Total', '40,000,000', '32,000,000', all);
+        },
+        { stops: [left(72), right(300), right(420), right(540)], size: 8 },
+      ),
+    ]);
+    expect(checks[2]).toBe(
+      'yes Distributions to date of the accounts: The 2 accounts add to 4,000,000, as the total says.',
+    );
+    expect(figures.join(' ')).not.toContain('do not add up');
+  });
+
   it('answers the first account when the file holds one for each of two, and says so', async () => {
     expect(await told(STATEMENTS.twoInOneFile())).toEqual({
       kind: 'capital_account in USD: Capital Account Statement',
@@ -1335,6 +1734,94 @@ describe('a statement that leaves something open', () => {
       ],
       notes: [],
     });
+  });
+
+  it.each([
+    ...['As Restated', 'June 30, 2026 (restated)', 'Tax Basis', 'Local Currency', 'Pro Forma'],
+    ...['Estimated', 'June 30, 2026 (estimated)', 'Q2 2026 Est.'],
+    ...['Before Carried Interest', 'Gross of Carry'],
+  ])('is not sure under words it does not know, and quotes them: "%s"', async (words) => {
+    const { figures } = await told([
+      slipOf(
+        [
+          'Example Granite Fund II, L.P.',
+          'Capital Account Statement',
+          'Investor: Sample Beach Co-Invest I, L.P.',
+          'For the quarter ended June 30, 2026 (in U.S. dollars)',
+        ],
+        [
+          ['', words],
+          ['Beginning balance', '18,420,000'],
+          ['Contributions', '2,000,000'],
+          ['Net gain', '520,000'],
+          ['Ending balance', '20,940,000'],
+        ],
+      ),
+    ]);
+    const WORDS = `The words over it say more than is known here: "${words}".`;
+    expect(figures.filter((figure) => figure.startsWith('ending'))).toEqual([
+      `ending_capital_balance ?= 20940000 USD, p1 "Ending balance 20,940,000". ${WORDS}`,
+    ]);
+    expect(figures.filter((figure) => figure.includes(WORDS))).toHaveLength(4);
+  });
+
+  it.each([
+    ['Local Currency', 'USD'],
+    ['USD', 'Local Currency'],
+    ['Tax Basis', 'Amount'],
+  ])('takes a column under words it knows before one beside it: "%s | %s"', async (...over) => {
+    const known = over.findIndex((words) => ['USD', 'Amount'].includes(words));
+    const row = (name: string, ours: string, others: string): string[] =>
+      known === 0 ? [name, ours, others] : [name, others, ours];
+    const { figures, notes } = await told([
+      page((p) => {
+        p.text('Example Granite Fund II, L.P.');
+        p.text('Capital Account Statement');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+        p.text('For the quarter ended June 30, 2026 (in U.S. dollars)');
+        p.stops([left(72), right(400), right(520)]);
+        p.row('', ...over);
+        p.row(...row('Beginning balance', '18,420,000', '16,000,000'));
+        p.row(...row('Contributions', '2,000,000', '1,740,000'));
+        p.row(...row('Net gain', '520,000', '450,000'));
+        p.row(...row('Ending balance', '20,940,000', '18,190,000'));
+        p.row(...row('Total commitment', '50,000,000', '43,500,000'));
+      }),
+    ]);
+    const answered = figures.flatMap(
+      (figure) => /^(\w+) (\??= \d+ USD)/.exec(figure)?.slice(1) ?? [],
+    );
+    expect(answered).toEqual([
+      ...['total_commitment', '= 50000000 USD'],
+      ...['beginning_capital_balance', '= 18420000 USD'],
+      ...['contributions_in_period', '= 2000000 USD'],
+      ...['net_gain_loss', '= 520000 USD'],
+      ...['ending_capital_balance', '= 20940000 USD'],
+    ]);
+    expect(notes).toEqual([]);
+  });
+
+  it('is not sure of an account under a line that calls it an estimate', async () => {
+    const { figures } = await told([
+      slipOf(
+        [
+          'Example Granite Fund II, L.P.',
+          'Capital Account Statement',
+          'Investor: Sample Beach Co-Invest I, L.P.',
+          'For the quarter ended June 30, 2026 (in U.S. dollars)',
+          'Estimated',
+        ],
+        [
+          ['Beginning balance', '18,420,000'],
+          ['Contributions', '2,000,000'],
+          ['Net gain', '520,000'],
+          ['Ending balance', '20,940,000'],
+        ],
+      ),
+    ]);
+    expect(figures.filter((figure) => figure.startsWith('ending'))).toEqual([
+      'ending_capital_balance ?= 20940000 USD, p1 "Ending balance 20,940,000". The words over it say more than is known here: "Estimated".',
+    ]);
   });
 
   it('is not sure of two columns with nothing over them, and quotes both', async () => {
@@ -1533,6 +2020,27 @@ describe('the unit of a statement', () => {
       expect(small).toBe('total_commitment = 650000 (650000), p1 "Total commitment 650,000"');
     },
   );
+
+  it('is not that of an amount with a unit of its own', async () => {
+    const own = 'total_commitment = 25.0 USD_M, p1 "Total commitment $25.0 million"';
+    const thousands =
+      'and in whole units the largest would be only 12,400: they may be in thousands.';
+    const full =
+      'The unit the paper names would make one of its amounts 11,650,000,000: they may be printed in full.';
+    expect(await figures('All amounts in USD', '$25.0 million', '11,650', '12,400')).toEqual([
+      own,
+      `contributions_to_date ?= 11650 USD, p1 "Contributions since inception 11,650". The paper does not name the unit of its amounts, ${thousands}`,
+      `ending_capital_balance ?= 12400 USD, p1 "Ending capital balance 12,400". The paper does not name the unit of its amounts, ${thousands}`,
+    ]);
+    const [commitment, contributed] = await figures(
+      '(USD in thousands)',
+      '$25.0 million',
+      '11,650,000',
+      '12,400,000',
+    );
+    expect(commitment).toBe(own);
+    expect(contributed).toContain(full);
+  });
 });
 
 describe('a statement that gives the whole fund and our part of it in one column', () => {
@@ -1740,5 +2248,85 @@ describe('a statement that gives the whole fund and our part of it in one column
       'distributions_to_date = 20000000 USD, p1 "Distributions to date $20,000,000"',
       'ending_capital_balance ?= 132000000 USD, p1 "Net asset value $132,000,000". It is 26.4 times the commitment, so one of the two may not be ours.',
     ]);
+  });
+});
+
+describe('a statement with lines whose names are not known here', () => {
+  const account = (...rows: [string, string][]): PaperPage[] => [
+    page(
+      (p) => {
+        p.text('Example Growth Partners III, L.P.');
+        p.text('Capital Account Statement');
+        p.text('Quarter ended June 30, 2026');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+        p.text('Amounts in USD', { leading: 24 });
+        for (const [label, amount] of rows) p.row(label, amount);
+      },
+      { stops: [left(72), right(480)] },
+    ),
+  ];
+  const gapsOf = async (...rows: [string, string][]): Promise<string[]> =>
+    (await told(account(...rows))).figures.filter((line) => line.includes(': none'));
+
+  it('names the line beside a closing balance that was not found', async () => {
+    expect(
+      await gapsOf(
+        ['Opening balance', '18,400,000'],
+        ['Contributions', '1,250,000'],
+        ['Distributions', '(400,000)'],
+        ['Net gain', '500,000'],
+        ['Position at quarter end', '19,750,000'],
+      ),
+    ).toEqual([
+      'ending_capital_balance: none. The account has a line whose name is not known here: "Position at quarter end 19,750,000".',
+      `period_start: none. ${NO_FIRST_DAY}`,
+    ]);
+  });
+
+  it('names the lines between two balances when none of them is known', async () => {
+    const lines =
+      'The account has lines whose names are not known here: "Money in 1,250,000", "Money out (400,000)" and "Performance of the quarter 500,000".';
+    expect(
+      await gapsOf(
+        ['Opening balance', '18,400,000'],
+        ['Money in', '1,250,000'],
+        ['Money out', '(400,000)'],
+        ['Performance of the quarter', '500,000'],
+        ['Closing balance', '19,750,000'],
+      ),
+    ).toEqual([
+      `contributions_in_period: none. ${lines}`,
+      `distributions_in_period: none. ${lines}`,
+      `net_gain_loss: none. ${lines}`,
+      `period_start: none. ${NO_FIRST_DAY}`,
+    ]);
+  });
+
+  it('names the line that may be why the others do not add up', async () => {
+    const { figures } = await told(
+      account(
+        ['Opening balance', '18,400,000'],
+        ['Contributions', '1,250,000'],
+        ['Distributions', '(400,000)'],
+        ['Performance of the quarter', '500,000'],
+        ['Closing balance', '19,750,000'],
+      ),
+    );
+    expect(figures.filter((line) => /^(?:net_gain|ending)/.test(line))).toEqual([
+      'net_gain_loss: none. The account has a line whose name is not known here: "Performance of the quarter 500,000".',
+      `ending_capital_balance ?= 19750000 USD, p1 "Closing balance 19,750,000". ${NO_SUM}`,
+    ]);
+  });
+
+  it('says nothing of them where the account adds up without them', async () => {
+    expect(
+      await gapsOf(
+        ['Opening balance', '18,400,000'],
+        ['Contributions', '1,250,000'],
+        ['Closing balance', '19,650,000'],
+        ['Number of portfolio positions', '12'],
+        ['Look-through leverage', '4,100,000'],
+      ),
+    ).toEqual([`period_start: none. ${NO_FIRST_DAY}`]);
   });
 });

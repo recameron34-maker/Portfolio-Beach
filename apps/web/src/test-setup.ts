@@ -1,5 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 import { configure } from '@testing-library/react';
+import { computerIn } from './test/zone.js';
+
+// A page tells days and times where its reader is (decision 0041, D47). The reader of a test is in
+// UTC, wherever the machine that runs it stands, unless the test puts them somewhere else.
+computerIn('UTC');
 
 // Beside the other suites on a busy machine a page takes several times what it takes alone, so
 // what a test waits for is given longer before it is called missing. A test that finds it at once

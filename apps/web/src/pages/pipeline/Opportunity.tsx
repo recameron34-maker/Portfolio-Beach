@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { DealDossier, DealStage, OpportunityDetail } from '@pb/contracts';
+import type { DealDossier, DealStage, OpportunityDetail, RecordRef } from '@pb/contracts';
 import { isLiveStage } from '@pb/workflows';
 import { ApiError } from '../../api/client.js';
 import { meQuery } from '../../app/queries.js';
@@ -22,20 +22,17 @@ import {
 } from '../../components/ui.js';
 import { StepStrip } from '../../components/StepStrip.js';
 import { ActionLogCard, ActionStatus } from '../../components/WorkflowActions.js';
-import {
-  formatDate,
-  formatDateTime,
-  formatMoneyM,
-  labelOf,
-  MISSING,
-  plural,
-} from '../../lib/format.js';
+import { formatDate, formatDateTime, formatMoneyM, labelOf, MISSING } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { EditRecordButton } from '../book/RecordButton.js';
 import { JumpLinks } from '../deal/parts.js';
+import { DocumentsCard } from '../documents/DocumentsCard.js';
+import { NotesCard } from '../notes/NotesCard.js';
+import { RecordComments } from '../work/Comments.js';
+import { RecordTasks } from '../work/Tasks.js';
 import { AllocationsEditor } from './AllocationsEditor.js';
 import { opportunityQuery } from './api.js';
 import { dossierQuery } from './deal-api.js';
@@ -54,6 +51,8 @@ import { IcDecisionsCard } from './IcDecisions.js';
 import { isOffered, isWritten } from './deal-words.js';
 import {
   agingHint,
+  broughtInHint,
+  daysWords,
   allocationsLock,
   gateLines,
   isAging,
@@ -88,14 +87,16 @@ function StageStrip({ stage }: { stage: DealStage }): ReactNode {
 export function StageWord({
   stage,
   daysInStage,
+  broughtIn = false,
 }: {
   stage: DealStage;
   daysInStage: number;
+  broughtIn?: boolean;
 }): ReactNode {
   const settled = stage === 'Closed' || stage === 'Passed';
   const word = settled
     ? humanizeState(stage)
-    : `${humanizeState(stage)}, ${plural(daysInStage, 'day')}`;
+    : `${humanizeState(stage)}, ${daysWords({ daysInStage, broughtIn })}`;
   const hint = agingHint(stage, daysInStage);
   return (
     <span className="pb-pipe-stage" title={hint ?? undefined}>
@@ -218,6 +219,14 @@ function ClosingSummaryCard({ detail }: { detail: OpportunityDetail }): ReactNod
     </Card>
   );
 }
+
+/** What the deal's documents say while there is none. */
+const noPapers = (adds: boolean): { title: string; detail: string } => ({
+  title: 'No documents for this deal',
+  detail: adds
+    ? 'Add what the deal is judged on: the investment memo, reports, letters and drafts. When it closes they are found from its position too.'
+    : 'What the deal is judged on is kept here once it is added, and is found from its position too when it closes.',
+});
 
 /**
  * The record facts after who and when: where the deal came from, its sector, geography and
@@ -359,6 +368,12 @@ function Body({
   const parts = { detail, dossier, roles, userId, log };
   // Brought in with its answer, a deal is still put right by editing it: it never moved here.
   const isHistory = !isLiveStage(detail.stage) && detail.outcome === null;
+  const about: RecordRef = {
+    entity: 'deal.opportunity',
+    id: detail.id,
+    name: detail.name,
+    under: null,
+  };
   return (
     <div data-testid="opportunity-detail">
       <PageHeader
@@ -374,7 +389,11 @@ function Body({
         }
         actions={
           <span className="pb-pipe-head-actions">
-            <StageWord stage={detail.stage} daysInStage={detail.daysInStage} />
+            <StageWord
+              stage={detail.stage}
+              daysInStage={detail.daysInStage}
+              broughtIn={detail.broughtIn}
+            />
             <DueLine due={detail.due} />
             <StageActions detail={detail} roles={roles} log={log} />
             {/* A closed deal lives on in its positions, and one that was passed is history. */}
@@ -395,8 +414,8 @@ function Body({
         />
         <StatTile
           label="Days in stage"
-          value={String(detail.daysInStage)}
-          hint={agingNote ?? undefined}
+          value={`${detail.daysInStage}${detail.broughtIn ? '+' : ''}`}
+          hint={agingNote ?? broughtInHint(detail) ?? undefined}
           tone={agingNote === null ? undefined : 'watch'}
         />
         <StatTile
@@ -437,6 +456,17 @@ function Body({
       <DealPositionsCard detail={detail} onSaid={log.record} />
       <GatesCard detail={detail} />
       {read.isError ? null : <BeforeCommittee {...parts} beside={beside} />}
+      <DocumentsCard
+        home={{ opportunityId: detail.id }}
+        empty={noPapers}
+        onSaid={log.list}
+        testId="opportunity-documents"
+      />
+      <NotesCard
+        about={{ kind: 'deal', id: detail.id, name: detail.name, sponsor: detail.sponsor }}
+        onSaid={log.list}
+        testId="opportunity-notes"
+      />
       <DiligenceTasksCard
         opportunityId={detail.id}
         tasks={detail.diligenceTasks}
@@ -487,6 +517,12 @@ function Body({
       <DealFitCard detail={detail} />
       <HistoryCard detail={detail} />
       <ClosingSummaryCard detail={detail} />
+      <RecordTasks
+        about={about}
+        title="Other tasks"
+        empty="What is to be done on this deal beside its diligence tasks stands here until it is done."
+      />
+      <RecordComments about={about} />
       <ActionLogCard entries={log.entries} />
     </div>
   );
@@ -495,8 +531,9 @@ function Body({
 /**
  * One deal (docs/04 M5), in the order of the work: the stage and its commands in the header, what
  * comes next and what is offered, the positions a closed deal became, the gates the commands
- * check, what the committee needs first, the tasks, the papers, the votes and the decision, the
- * shares and the allocations, then what is known from before, the fit, the history and the closing.
+ * check, what the committee needs first, its documents and notes, the tasks, the papers, the votes
+ * and the decision, the shares and the allocations, then what is known from before, the fit, the
+ * history, the closing, and what is said and to be done beside all that.
  */
 export function OpportunityPage(): ReactNode {
   const { id } = useParams({ from: '/app/pipeline/$id' });

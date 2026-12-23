@@ -170,20 +170,34 @@ describe('every decision and every pass on one page', () => {
     expect(await screen.findByTestId('decisions-unavailable')).toBeInTheDocument();
   });
 
-  it('shows a decision whose day nobody gave as one', async () => {
+  it('gives a decision whose day nobody gave the day by which it had been made', async () => {
+    const taken: Partial<DecisionRow> = {
+      decision: 'taken',
+      decidedOn: null,
+      by: null,
+      conditions: [],
+    };
     mockApi(
       routes(['viewer'], {
         [DEAL_PATHS.decisions]: ok(
           decisionListFixture([
-            decisionRowFixture({ decision: 'taken', decidedOn: null, by: null, conditions: [] }),
+            decisionRowFixture({ ...taken, recordedOn: '2025-06-02' }),
+            passedDecisionFixture({ decidedOn: null }),
           ]),
         ),
       }),
     );
     renderWithQuery(<DecisionsPage />);
     const row = await screen.findByTestId(`decision-row-${DOSSIER_ID.decision}`);
-    expect(within(row).getAllByRole('cell')[0]).toHaveTextContent('Date not given');
+    const [day] = within(row).getAllByRole('cell');
+    expect(day).toHaveTextContent('By Jun 2, 2025');
+    expect(day).toHaveAttribute(
+      'title',
+      'Its day was not given: it was decided by Jun 2, 2025, when it was recorded here',
+    );
     expect(row).toHaveTextContent('Taken');
+    const without = screen.getByTestId(`decision-row-${DOSSIER_ID.pass}`);
+    expect(within(without).getAllByRole('cell')[0]).toHaveTextContent('Date not given');
   });
 });
 

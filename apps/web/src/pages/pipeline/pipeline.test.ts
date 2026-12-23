@@ -11,6 +11,7 @@ import {
 import {
   advanceBlocker,
   agingHint,
+  broughtInHint,
   agingTone,
   allocatedTotal,
   allocationsBody,
@@ -21,6 +22,7 @@ import {
   closingLock,
   conditionsFromText,
   daysInStageLabel,
+  daysWords,
   fitFlagText,
   dealTypeOptions,
   decisionSearch,
@@ -81,6 +83,19 @@ describe('stages and aging', () => {
     expect(agingTone('Diligence', 90)).toBe('neutral');
     expect(agingHint('IC', 15)).toBe('Over the 14-day guide for IC');
     expect(agingHint('IC', 14)).toBeNull();
+    // Brought in at its stage, it had been there for a time nobody gave.
+    const brought = {
+      stage: 'Diligence' as const,
+      stageEnteredOn: '2025-05-06',
+      daysInStage: 5,
+      broughtIn: true,
+    };
+    expect(daysWords(brought)).toBe('5+ days');
+    expect(broughtInHint(brought)).toBe(
+      'Already at Diligence when it was recorded here on May 6, 2025',
+    );
+    expect(daysWords({ ...brought, broughtIn: false })).toBe('5 days');
+    expect(broughtInHint({ ...brought, broughtIn: false })).toBeNull();
     expect(daysInStageLabel(1)).toBe('1 day in stage');
     expect(daysInStageLabel(40)).toBe('40 days in stage');
   });

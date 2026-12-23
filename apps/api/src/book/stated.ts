@@ -2,8 +2,8 @@ import { D, alignedQuarterEnd } from '@pb/calc';
 import { bookField, bookFieldsOf } from '@pb/validation';
 import { VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
-import { fmtPct } from '../common/format.js';
-import { finding, hasError, holderName, positionOf, rowWords } from './model.js';
+import { fmtAmount, joinList } from '../common/format.js';
+import { factNow, finding, hasError, holderName, positionOf, rowWords } from './model.js';
 import type {
   DraftRow,
   Facts,
@@ -98,16 +98,19 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
   if (twin !== null) keptAsOne(row, twin, kind === null ? 'value' : 'statement');
   if (kind !== null) keepStatement(plan, row, { ...at, kind }, { given, differs, position });
 
-  const { value = null, statedIrr: irr = null } = given;
-  // 12.5 for 12.5% would be shown as more than a thousand percent a year.
-  if (irr !== null && D(irr).abs().gt(1))
+  const { value = null, paidIn = null, distributions: back = null, statedIrr: irr = null } = given;
+  // A 0 in the place of what is not known makes the first call to come all that was ever paid in.
+  const isAbove0 = (amount: string | null): amount is string => amount !== null && D(amount).gt(0);
+  if (paidIn !== null && D(paidIn).isZero() && (isAbove0(value) || isAbove0(back)))
     finding(
       row,
       'warning',
-      'irr_scale',
-      `The stated IRR reads as ${fmtPct(irr)} a year. If ${D(irr).toFixed()}% is meant, correct the figure.`,
-      'statedIrr',
+      'nothing_paid_in',
+      `It says that nothing was paid in by ${on} and ${isAbove0(value) ? `gives a value of ${fmtAmount(value)}` : `that ${fmtAmount(back ?? '0')} was received`}. If what was paid in is not known, leave it empty: a 0 says that nothing was.`,
+      'paidIn',
     );
+  if (irr !== null) plan.returnScale(row, 'statedIrr', 'stated IRR');
+  askBelowZero(row, holder, given);
   if (value === null) {
     if (differs.has('value') && locked !== undefined)
       finding(
@@ -145,18 +148,8 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
       before: locked.method,
       after: method,
     });
-  if (!differs.has('value') && !otherMethod) {
-    const note = row.values.note ?? null;
-    if (kind === null && note !== null && note !== locked?.note)
-      finding(
-        row,
-        'note',
-        'note_not_kept',
-        'The note stays with this file: what is locked is not changed for a note alone.',
-        'note',
-      );
-    return;
-  }
+  if (own && kind === null) plan.noteOf(row);
+  if (!differs.has('value') && !otherMethod) return;
   if (!mayLock(plan, row, position, asOf)) return;
   if (locked !== undefined)
     finding(
@@ -184,6 +177,33 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
   });
 }
 
+/** Less than nothing is left to call only once more was called than was committed, or by a wrong sign. */
+function askBelowZero(
+  row: DraftRow,
+  holder: Holder,
+  { unfunded = null, paidIn = null, recallable = null }: Facts,
+): void {
+  if (unfunded === null || !D(unfunded).isNegative()) return;
+  const onRecord = holder.kind === 'commitment' ? factNow(holder, 'committed') : null;
+  const committed = row.values.committed ?? onRecord;
+  const isKnown = committed !== null && paidIn !== null;
+  if (
+    isKnown &&
+    D(paidIn)
+      .minus(recallable ?? '0')
+      .gt(committed)
+  )
+    return;
+  const here = isKnown ? ` Here ${fmtAmount(paidIn)} of ${fmtAmount(committed)} was paid in.` : '';
+  finding(
+    row,
+    'warning',
+    'unfunded_below_zero',
+    `What is left to call is below zero, as it is once more was called than was committed.${here} Check its sign.`,
+    'unfunded',
+  );
+}
+
 /** The statement of the date is written when the row gives more than a value, or restates one that is there. */
 function keepStatement(
   plan: Plan,
@@ -198,11 +218,8 @@ function keepStatement(
   if (differs.size === 0 && (!own || replaces !== null)) return;
   const gives = Object.keys(given).filter((key) => given[key] !== null);
   if (replaces === null) {
-    const figures = gives.filter((key) => STATED_FIGURES.has(key));
-    if (figures.length === 0) {
-      if (gives.includes('note')) noteStays(row);
-      return;
-    }
+    // A note with no figure to stand beside stays on its row, and is shown from there (notes.ts).
+    if (!gives.some((key) => STATED_FIGURES.has(key))) return;
     // A value alone in a schedule is locked and is no statement, unless there is nothing to lock it on.
     if (!own && position !== null && gives.every((key) => key === 'value')) return;
   }
@@ -216,15 +233,26 @@ export function keptAsOne(row: DraftRow, twin: DraftRow, what: string): void {
   finding(row, 'note', 'same_record', message);
 }
 
-export const noteStays = (row: DraftRow): void => {
-  finding(
-    row,
-    'note',
-    'note_not_kept',
-    'The note stays with this file: there is no figure at a date to keep it beside.',
-    'note',
+/** Figures belong to a date: without one they cannot be kept, and the row says which are waiting for it. */
+export function dateOfFigures(plan: Plan, row: DraftRow, except: readonly string[] = []): Text {
+  const asOf = row.values.asOf ?? null;
+  if (asOf !== null) return asOf;
+  const given = bookFieldsOf(row.kind).filter(
+    ({ key }) =>
+      STATED_FIGURES.has(key) && !except.includes(key) && (row.values[key] ?? null) !== null,
   );
-};
+  if (row.findings.some((f) => f.field === 'asOf' && f.severity === 'error')) return null;
+  if (given.length > 0)
+    finding(
+      row,
+      'error',
+      'missing',
+      `As of is missing: ${joinList(given.map((f) => f.label.toLowerCase()))} ${given.length === 1 ? 'is' : 'are'} for a date. Give it here, or once for the whole sheet.`,
+      'asOf',
+    );
+  else plan.noteOf(row);
+  return null;
+}
 
 /** What a client's own account is worth is what was stated: nothing of it is locked or counted in the book. */
 function onlyStated(row: DraftRow, kind: StatementKind | null): void {

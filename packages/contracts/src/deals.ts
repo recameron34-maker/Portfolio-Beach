@@ -103,6 +103,7 @@ export const fundComingBack = z.object({
   decidedBy: z.string().nullable(),
   wantedToSee: z.string().nullable(),
 });
+export type FundComingBack = z.infer<typeof fundComingBack>;
 
 /** The committee's last decision on the deal that brought us into a fund. */
 export const fundLastDecision = z.object({
@@ -656,6 +657,8 @@ export const decisionRow = z.object({
   dealType: z.string(),
   decision: decisionWord,
   decidedOn: s.isoDate.nullable(),
+  /** The day it was recorded here, for a decision whose own day nobody gave: it was made by then. */
+  recordedOn: s.isoDate.nullable(),
   by: c.person.nullable(),
   amount: s.decimalString.nullable(),
   currency: z.string(),
