@@ -193,6 +193,7 @@ const TO_ANY: Record<string, string> = {
 
 /** What a record is called whose table has another name than its actions. */
 const RECORD: Record<string, string> = {
+  capital_table_line: 'Class in a list of what is outstanding',
   company_alias: 'Other name of a company',
   expected_document: 'Expected document',
   fund_alias: 'Other name of a fund',
