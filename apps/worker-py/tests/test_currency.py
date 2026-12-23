@@ -51,6 +51,23 @@ def book(draw: st.DrawFn) -> Row:
     }
 
 
+def a_million_times(position: Row) -> Row:
+    """The same position in amounts the size of a book's.
+
+    The solver of the twin ends once the value left over is under a set amount, so the rate it
+    finds for a position of one euro is good to fewer places than that of one of a million.
+    """
+
+    def more(amount: str) -> str:
+        return str(Decimal(amount) * 1_000_000)
+
+    return {
+        **position,
+        "flows": [{**f, "amount": more(f["amount"])} for f in position["flows"]],
+        "marks": [{**m, "fairValue": more(m["fairValue"])} for m in position["marks"]],
+    }
+
+
 @st.composite
 def rates(draw: st.DrawFn) -> list[Row]:
     """Euros on some days of the year and pounds on others."""
@@ -103,7 +120,7 @@ def test_a_figure_is_open_where_an_amount_of_its_own_has_no_rate_and_closes_with
 
 
 @settings(max_examples=100, deadline=None)
-@given(book(), dollars)
+@given(book().map(a_million_times), dollars)
 def test_a_rate_that_never_moves_changes_no_multiple_and_does_nothing_to_a_gain(
     position: Row, rate: str
 ) -> None:

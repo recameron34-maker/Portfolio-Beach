@@ -288,6 +288,7 @@ describe('Data dictionary', () => {
       'Net of flows',
       'Still owed',
       'Gain',
+      'In US dollars',
     ]);
     const nav = screen.getByTestId('figures-value').querySelector('dl > div');
     expect(nav).toHaveTextContent('Also Current NAV');
