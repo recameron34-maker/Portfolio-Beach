@@ -48,6 +48,8 @@ export class PartyLinks {
   private readonly standIns = new Set<string>();
   /** The first row to use each new name, so the next close one can point at it. */
   private readonly firstUse = new Map<Party, DraftRow>();
+  /** The row of the file that gives a company each name beside its own. */
+  private readonly otherNames = new Map<string, DraftRow>();
   /** What a near name was answered with, so every row that uses it is told once each and searched for once. */
   private readonly nearNames = new Map<string, NearName<Party>[]>();
   /** The positions of a company that is held behind walls alone: a row that names it is about them. */
@@ -158,7 +160,14 @@ export class PartyLinks {
   link(row: DraftRow, kind: PartyKind, field: string, name: string): Party | null {
     const exact = this.names[kind].exact(name);
     const only = exact.length === 1 ? exact[0] : undefined;
-    if (only !== undefined) return this.use(row, only, name);
+    if (only !== undefined) {
+      const by = kind === 'company' ? this.otherNames.get(normalizeName(name)) : undefined;
+      if (by !== undefined) {
+        const message = `"${name}" is read as ${only.name}: ${rowWords(by, row)} gives it as another name of it.`;
+        finding(row, 'note', 'other_name', message, field);
+      }
+      return this.use(row, only, name);
+    }
     if (kind === 'company' && this.standIns.has(normalizeName(name))) {
       const message = `"${name}" is on record as a sponsor's fund, not as a company. Give it as the fund.`;
       finding(row, 'error', 'name_of_fund', message, field);
@@ -201,6 +210,12 @@ export class PartyLinks {
     const inFile = near.find(({ record }) => !record.onRecord && this.mayName(record))?.record;
     if (inFile !== undefined) this.closeInFile(row, kind, field, name, inFile);
     return this.open(row, kind, name);
+  }
+
+  /** Another name a row gives a company: every later row that uses it means that company. */
+  alsoCalled(row: DraftRow, company: Party, name: string): void {
+    this.names.company.add(company, name);
+    this.otherNames.set(normalizeName(name), row);
   }
 
   /** A record the row names without writing its name: the only vehicle that holds a company, a fund's sponsor. */
