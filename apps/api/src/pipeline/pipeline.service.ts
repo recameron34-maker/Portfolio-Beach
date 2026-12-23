@@ -45,6 +45,8 @@ import { ADAPTERS, CLOSING_CHECKLIST, DEFINITIONS, DILIGENCE_TEMPLATES } from '.
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
+import { bookCurrencyOf, inBookCurrency } from '../portfolio/money.js';
+import type { CurrencyDefinitions } from '../portfolio/money.js';
 import {
   allocationsOf,
   loadAllocationRows,
@@ -114,7 +116,8 @@ export class PipelineService {
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DILIGENCE_TEMPLATES) private readonly templates: DiligenceTemplates,
     @Inject(CLOSING_CHECKLIST) private readonly checklist: ClosingChecklist,
-    @Inject(DEFINITIONS) private readonly definitions: { dealFit?: unknown; pipeline?: unknown },
+    @Inject(DEFINITIONS)
+    private readonly definitions: CurrencyDefinitions & { dealFit?: unknown; pipeline?: unknown },
   ) {}
 
   /**
@@ -143,6 +146,7 @@ export class PipelineService {
     }
     const thresholds = fitThresholdsOf(this.definitions);
     const floors = fitFlagFloorsOf(this.definitions);
+    const asked = inBookCurrency(this.definitions);
     return this.db.run(principal, requestId, async (tx) => {
       const rows = await loadOpportunities(tx, {
         where: and(...conditions),
@@ -153,7 +157,8 @@ export class PipelineService {
       const last = page[page.length - 1];
       // The fund-fit flag of every deal in flight, from one read of the book the caller may see
       // today; a page of settled deals (the pass log) reads no book at all.
-      const book = page.some((r) => fitFlagApplies(r.stage)) ? await loadFitBook(tx, today) : null;
+      const inFlight = page.filter((r) => fitFlagApplies(r.stage));
+      const book = inFlight.length === 0 ? null : await loadFitBook(tx, today, asked, inFlight);
       const flagsOf = (r: (typeof page)[number]): FitMeasureKey[] | null =>
         book === null || !fitFlagApplies(r.stage)
           ? null
@@ -190,11 +195,12 @@ export class PipelineService {
   ): Promise<OpportunityFit> {
     requireUuid(id, NOT_FOUND);
     const thresholds = fitThresholdsOf(this.definitions);
+    const asked = inBookCurrency(this.definitions);
     const at = asOf ?? this.adapters.clock.today();
     return this.db.run(principal, requestId, async (tx, audit) => {
       const row = (await loadOpportunities(tx, { where: eq(opp.id, id), limit: 1 }))[0];
       if (row === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
-      const fit = await loadOpportunityFit(tx, row, at, thresholds);
+      const fit = await loadOpportunityFit(tx, row, at, thresholds, asked);
       await audit({ action: 'opportunity.fit.read', entity: ENTITY, entityId: id });
       return fit;
     });
@@ -251,7 +257,8 @@ export class PipelineService {
             geography: body.geography ?? null,
             receivedDate: body.receivedDate,
             targetCommitment: body.targetCommitment ?? null,
-            currency: 'USD',
+            // The board's form asks for no currency; a deal in another has its own form (docs/18).
+            currency: bookCurrencyOf(this.definitions),
             source: body.source ?? null,
             stage,
             note: body.note ?? null,

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import {
   addDays,
@@ -107,10 +107,21 @@ const SOME_COMMON: StackOnDate['input']['classes'][number] = {
   versions: [],
 };
 
+/** The position the classes are held in; every amount of theirs is in its currency. */
+interface HeldIn {
+  id: string;
+  dealType: string;
+  currency: string;
+}
+
 /** A position that holds securities of its company, or the refusal (D1). */
-async function positionOf(tx: Tx, id: string): Promise<{ id: string; dealType: string }> {
+async function positionOf(tx: Tx, id: string): Promise<HeldIn> {
   const [row] = await tx
-    .select({ id: schema.investment.id, dealType: schema.investment.dealType })
+    .select({
+      id: schema.investment.id,
+      dealType: schema.investment.dealType,
+      currency: schema.investment.currency,
+    })
     .from(schema.investment)
     .where(eq(schema.investment.id, id));
   if (row === undefined) throw new ProblemError(404, 'not-found', INVESTMENT_NOT_FOUND);
@@ -159,9 +170,11 @@ interface Quarter extends PeriodRow {
 
 /**
  * The position's quarterly rows, as the period rules of docs/08 sections 4 and 5 read them
- * (latestPeriod): only an approved row counts, and an entry snapshot never does.
+ * (latestPeriod): only an approved row counts, and an entry snapshot never does. The classes, their
+ * terms and the marks are in the position's currency, so a quarter the company reports in another
+ * one is not set against them (docs/08 rule 19.2).
  */
-async function quartersOf(tx: Tx, investmentId: string): Promise<Quarter[]> {
+async function quartersOf(tx: Tx, { id, currency }: HeldIn): Promise<Quarter[]> {
   const q = schema.quarterlyPerformance;
   const rows = await tx
     .select({
@@ -172,7 +185,7 @@ async function quartersOf(tx: Tx, investmentId: string): Promise<Quarter[]> {
       netDebt: q.netDebt,
     })
     .from(q)
-    .where(eq(q.investmentId, investmentId));
+    .where(and(eq(q.investmentId, id), eq(q.currency, currency)));
   return rows.map((row) => ({ ...row, status: row.status.replace('record_status.', '') }));
 }
 
@@ -794,7 +807,7 @@ export class SecuritiesService {
       );
       const read = locked?.periodEnd ?? periodEnd ?? null;
       const quarter =
-        read === null ? null : quarterFor(await quartersOf(tx, position.id), read, toleranceDays);
+        read === null ? null : quarterFor(await quartersOf(tx, position), read, toleranceDays);
       await audit({
         action: 'investment.securities.at_mark.read',
         entity: 'core.investment',
@@ -846,7 +859,7 @@ export class SecuritiesService {
       const position = await positionOf(tx, id);
       const records = await loadPositionSecurities(tx, position.id);
       const locked = await lockedMark(tx, position.id, { onOrBefore: asOf });
-      const quarter = latestPeriod(await quartersOf(tx, position.id), asOf);
+      const quarter = latestPeriod(await quartersOf(tx, position), asOf);
       const names = await saidBy(tx, records);
       await audit({
         action: 'investment.capital_structure.read',

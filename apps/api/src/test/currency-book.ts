@@ -100,15 +100,16 @@ export const vehicles: readonly GivenRow[] = [
 
 /** What clients committed to the two vehicles of co-investments, each in the vehicle's currency. */
 export const clients: readonly GivenRow[] = [
-  [PENSION, EUROS, '30000000.00'],
-  [TEACHERS, EUROS, '10000000.00'],
-  [TEACHERS, DOLLARS, '20000000.00'],
-].map(([client = '', vehicle = '', committed = '']) =>
+  [PENSION, EUROS, '30000000.00', '0.75'],
+  [TEACHERS, EUROS, '10000000.00', '0.25'],
+  [TEACHERS, DOLLARS, '20000000.00', '1'],
+].map(([client = '', vehicle = '', committed = '', ownership = '']) =>
   row('client_commitment', 'Client commitments', {
     client,
     vehicle,
     committed,
     commitmentDate: '2021-01-29',
+    ownership,
   }),
 );
 

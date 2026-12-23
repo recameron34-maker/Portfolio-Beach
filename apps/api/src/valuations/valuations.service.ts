@@ -21,13 +21,15 @@ import { DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { str } from '../portfolio/metrics.js';
 import type { ValuationRow } from '../portfolio/metrics.js';
+import { bookCurrencyOf } from '../portfolio/money.js';
+import type { CurrencyDefinitions } from '../portfolio/money.js';
 
 export type ValuationListOptions = Omit<z.infer<typeof valuationListQuery>, 'asOf'> & {
   asOf: string;
 };
 
 /** Calculation settings from config/definitions.json (docs/03 section 4); only the keys this service reads. */
-interface Definitions {
+interface Definitions extends CurrencyDefinitions {
   priorYearPeriodEndToleranceDays?: unknown;
   [key: string]: unknown;
 }
@@ -53,6 +55,7 @@ interface LoadedVersion {
   state: ContractValuationRow['state'];
   method: string;
   fairValue: string;
+  currency: string;
   lockHash: string | null;
   preparedBy: string | null;
   dealTeamApprovedBy: string | null;
@@ -184,6 +187,7 @@ export class ValuationsService {
         state: valuation.state,
         method: valuation.method,
         fairValue: valuation.fairValue,
+        currency: valuation.currency,
         lockHash: valuation.lockHash,
         preparedBy: preparer.displayName,
         dealTeamApprovedBy: dealTeamApprover.displayName,
@@ -237,6 +241,7 @@ export class ValuationsService {
         else marks.push(mark);
       }
     }
+    const book = bookCurrencyOf(this.definitions);
     return page.map(({ approvedAt, ...r }) => {
       // The quarter before the one this version reports for; a sponsor reporting a few days
       // early or late counts for its quarter on both sides.
@@ -260,6 +265,7 @@ export class ValuationsService {
         version: r.version,
         state: r.state,
         method: r.method,
+        ...(r.currency === book ? {} : { currency: r.currency }),
         fairValue: r.fairValue,
         priorFairValue,
         // Null without a prior Locked mark or against a zero one (docs/08 section 2).

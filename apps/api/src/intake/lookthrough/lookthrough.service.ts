@@ -35,7 +35,9 @@ import { ADAPTERS, DEFINITIONS, LOOKTHROUGH_MAPPING } from '../../common/tokens.
 import { requireUuid } from '../../common/validate.js';
 import { DbService } from '../../db/db.service.js';
 import { loadPositionRecords } from '../../portfolio/loaders.js';
-import { positionMetrics } from '../../portfolio/metrics.js';
+import { positionFigures } from '../../portfolio/metrics.js';
+import { inBookCurrency, loadExchange } from '../../portfolio/money.js';
+import type { CurrencyDefinitions } from '../../portfolio/money.js';
 import { investmentDirectory, matchGuards } from '../directory.js';
 import { contentHashOf, loadHeader, receiveFile, visibleRowsFor, writeStaged } from '../stage.js';
 import type { ExceptionInsert } from '../stage.js';
@@ -45,7 +47,7 @@ import type { ExceptionInsert } from '../stage.js';
  * extract for one as-of date is read through the look-through adapter, every row is linked to
  * the book (docs/03 section 5), its labels are mapped onto the taxonomy through
  * config/lookthrough_mapping.json and its exposures are compared with the approved values: the
- * invested cost and the latest Locked mark as the portfolio pages compute them (positionMetrics,
+ * invested cost and the latest Locked mark as the portfolio pages compute them (positionFigures,
  * never a second derivation). The run is an stg.intake_file of source lookthrough whose rows
  * carry the comparison; every difference, unmapped label and unresolved link opens an
  * ops.data_exception; nothing on record changes (docs/04 M1: outside sources are mapped to the
@@ -121,7 +123,7 @@ export class LookthroughService {
   constructor(
     private readonly db: DbService,
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
-    @Inject(DEFINITIONS) private readonly definitions: unknown,
+    @Inject(DEFINITIONS) private readonly definitions: CurrencyDefinitions,
     @Inject(LOOKTHROUGH_MAPPING) private readonly mapping: LookthroughMapping,
   ) {}
 
@@ -239,10 +241,14 @@ export class LookthroughService {
   /**
    * What is on record for each linked position as of the run's date: the company's taxonomy
    * codes, the invested cost as the portfolio grid and the deal pages compute it, and the Locked
-   * mark behind their NAV (positionMetrics: the one derivation of both figures, CLAUDE.md rule 7).
+   * mark behind their NAV (positionFigures: the one derivation of both figures, CLAUDE.md rule 7).
    * The provider states what the manager reported, so it is held against the mark itself and not
    * against the mark with the cash that moved since. A position with no Locked mark by the date
    * has no NAV to compare, never 0 (rule 10); one sold by then has what is still owed, or 0.
+   *
+   * The provider's file names no currency: its amounts are read as the book's, so a position in
+   * another one is compared at the exchange rate of each of its days (docs/08 section 19), and a
+   * figure that waits for a rate is not compared.
    */
   private async records(
     tx: Tx,
@@ -257,6 +263,7 @@ export class LookthroughService {
         entryDate: schema.investment.entryDate,
         entryDateBasis: schema.investment.entryDateBasis,
         exitDate: schema.investment.exitDate,
+        currency: schema.investment.currency,
         sector: schema.portfolioCompany.sector,
         geography: schema.portfolioCompany.geography,
       })
@@ -267,8 +274,14 @@ export class LookthroughService {
       )
       .where(inArray(schema.investment.id, [...investmentIds]));
     const recordOf = await loadPositionRecords(tx, investmentIds);
+    const exchangeFrom = await loadExchange(
+      tx,
+      inBookCurrency(this.definitions),
+      companies.map((c) => c.currency),
+    );
     for (const c of companies) {
-      const metrics = positionMetrics({ ...c, ...recordOf(c.id) }, asOf);
+      const exchange = exchangeFrom(c.currency);
+      const metrics = positionFigures({ ...c, ...recordOf(c.id), exchange }, asOf);
       out.set(c.id, {
         sector: c.sector,
         geography: c.geography,

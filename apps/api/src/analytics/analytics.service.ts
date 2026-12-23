@@ -8,14 +8,24 @@ import {
   addDays,
   addMonths,
   alignedQuarterEnd,
+  exchanged,
   latestLocked,
   latestPeriod,
   latestQuarterEndOnOrBefore,
   lockedNear,
+  ratesMissing,
   valueChange,
   yearOf,
 } from '@pb/calc';
-import type { DayOfEach, Decimal, MissingPayments, PeriodRow, StatedTotals } from '@pb/calc';
+import type {
+  DayOfEach,
+  Decimal,
+  MissingPayments,
+  OpenExchange,
+  PeriodRow,
+  RateNeeded,
+  StatedTotals,
+} from '@pb/calc';
 import type {
   AnalyticsSummary,
   ExposureBucket,
@@ -53,8 +63,11 @@ import {
   pooledPositionMetrics,
   statedEntryDate,
   str,
+  waitsForARate,
 } from '../portfolio/metrics.js';
 import type { FlowRow, OperatingRow, OperatingView, ValuationRow } from '../portfolio/metrics.js';
+import { IN_ITS_OWN, bookCurrencyOf, inBookCurrency, loadExchanges } from '../portfolio/money.js';
+import type { BookCurrency, CurrencyAsked, CurrencyDefinitions } from '../portfolio/money.js';
 import { compareDecimalDesc, compareText, sumCalculable } from '../common/order.js';
 import { fmtDate } from '../common/dates.js';
 import { fmtMoneyM, plural } from '../common/format.js';
@@ -69,10 +82,10 @@ import {
   seriesOf,
   valueCreationCsv,
 } from './value-creation.js';
-import type { EntryBands } from './value-creation.js';
+import type { EntryBands, ViewSettings } from './value-creation.js';
 
 /** Calculation settings from config/definitions.json (docs/03 section 4); only the keys this service reads. */
-interface Definitions {
+interface Definitions extends CurrencyDefinitions {
   priorYearPeriodEndToleranceDays?: number;
   watchlist?: Record<string, number | string>;
   analytics?: {
@@ -92,6 +105,7 @@ interface Position {
   summary: InvestmentFigures;
   flows: FlowRow[];
   valuations: ValuationRow[];
+  exchange: OpenExchange;
 }
 
 /** Watchlist thresholds, parsed once per request from config; never hard-coded. */
@@ -122,6 +136,8 @@ export interface CreditInputs {
 
 export interface WatchInputs {
   dealType: string;
+  /** The currency the position is kept in. */
+  currency: string;
   /** The day the position was entered; null while nobody has stated it. */
   entryDate: string | null;
   /** The approved cash flows: what moved since the latest mark, and what the mark rests on. */
@@ -145,6 +161,10 @@ const FUND_COMMITMENTS_BUCKET = { key: 'fund_commitments', label: 'Fund commitme
 
 const navOf = (p: Position): Decimal | null => (p.summary.nav === null ? null : D(p.summary.nav));
 
+/** A position nobody says the value of, in its own currency or in any other. */
+const isUnvalued = ({ summary }: Position): boolean =>
+  summary.nav === null && !waitsForARate(summary, 'value');
+
 /** Share of a total as a rate; null when either side is not calculable or the total is zero. */
 function navShareOf(nav: Decimal | null, total: Decimal | null): string | null {
   return nav === null || total === null || total.isZero() ? null : str(nav.div(total));
@@ -157,6 +177,7 @@ const pct = (rate: Decimal): string => rate.times(100).toFixed(1);
  * Buckets over the positions the value is in, with each NAV's share of the total. The count, what
  * was invested and how many positions each sum leaves out (docs/08 section 18) are of the active
  * ones, as the figures beside them are: a sold one adds what is still owed for it, nothing else.
+ * One that a sum leaves out for want of an exchange rate is counted apart from one nobody valued.
  */
 function exposures(
   positions: readonly Position[],
@@ -180,17 +201,33 @@ function exposures(
         // With only money of sales still to come nothing is invested: zero, and not unknown.
         invested: active.length === 0 ? ZERO : sumCalculable(active, (p) => p.summary.invested),
         nav: sumCalculable(members, navOf),
-        withoutValue: active.filter((p) => p.summary.nav === null).length,
+        withoutValue: active.filter(isUnvalued).length,
         withoutPayments: active.filter((p) => p.summary.payments === 'missing').length,
+        withoutRate: active.filter((p) => waitsForARate(p.summary, 'value', 'paid_in')).length,
       };
     })
     .sort((a, b) => compareDecimalDesc(a.nav, b.nav) || compareText(a.label, b.label))
-    .map((g) => ({
+    .map(({ withoutRate, ...g }) => ({
       ...g,
       invested: str(g.invested),
       nav: str(g.nav),
       navShare: navShareOf(g.nav, totalNav),
+      ...(withoutRate === 0 ? {} : { withoutRate }),
     }));
+}
+
+/** The cut by the currency a position is kept in; none while that is the book's for all of them. */
+function currencyExposures(
+  positions: readonly Position[],
+  totalNav: Decimal | null,
+): Pick<AnalyticsSummary['exposures'], 'currency'> {
+  if (positions.every((p) => p.summary.converted === undefined)) return {};
+  return {
+    currency: exposures(positions, totalNav, ({ row }) => ({
+      key: row.currency,
+      label: row.currency,
+    })),
+  };
 }
 
 /** The bucket of the positions whose value in a cut nobody recorded. */
@@ -234,20 +271,24 @@ export function companyExposures(
 export async function loadCompanyExposures(
   tx: Tx,
   asOf: string,
+  asked: CurrencyAsked,
 ): Promise<{
   activePositions: number;
   /** Those of them with no Locked mark, which are in neither the NAV nor a share of it. */
   withoutValue: number;
+  /** Those whose value waits for an exchange rate alone, which are in neither as well. */
+  withoutRate: number;
   heldNav: string | null;
   labels: ReadonlyMap<string, string>;
   cuts: Record<'sector' | 'geography', ExposureBucket[]>;
 }> {
-  const positions = withValue(await loadInvestmentsWithFigures(tx, asOf));
+  const positions = withValue(await loadInvestmentsWithFigures(tx, asOf, asked));
   const labels = await loadLabels(tx);
   const nav = sumCalculable(positions, navOf);
   return {
     activePositions: positions.filter((p) => p.row.isActive).length,
-    withoutValue: positions.filter((p) => p.summary.nav === null).length,
+    withoutValue: positions.filter(isUnvalued).length,
+    withoutRate: positions.filter((p) => waitsForARate(p.summary, 'value')).length,
     heldNav: str(nav),
     labels,
     cuts: {
@@ -291,41 +332,56 @@ export function vehicleByDealType(
     .map(({ key, label, segments }) => ({ key, label, segments }));
 }
 
+/** What moved in one year; a sum is null from the first payment on that has no exchange rate. */
+interface YearOfFlows {
+  contributions: Decimal | null;
+  distributions: Decimal | null;
+  needed: RateNeeded[];
+}
+
+const plus = (sum: Decimal | null, amount: Decimal | null): Decimal | null =>
+  sum === null || amount === null ? null : sum.plus(amount);
+
 /**
  * Approved investment-level flows by calendar year: absolute sums, net and the running net. A year
  * between two others in which nothing moved is there with nothing in it, so no chart skips it.
+ * Each payment counts at the exchange rate of its own day (docs/08 rule 19.3); one without a rate
+ * leaves the sums it is in open and names the rate.
  */
 function flowsByYear(
   positions: readonly Position[],
   asOf: string,
 ): AnalyticsSummary['flowsByYear'] {
-  const years = new Map<string, { contributions: Decimal; distributions: Decimal }>();
+  const nothing = (): YearOfFlows => ({ contributions: ZERO, distributions: ZERO, needed: [] });
+  const years = new Map<string, YearOfFlows>();
   for (const p of positions) {
     for (const f of p.flows) {
       if (f.flowDate > asOf) continue;
       const period = f.flowDate.slice(0, 4);
-      const y = years.get(period) ?? { contributions: ZERO, distributions: ZERO };
-      const amount = D(f.amount).abs();
-      if (OUTFLOW_TYPES.has(f.flowType)) y.contributions = y.contributions.plus(amount);
-      else y.distributions = y.distributions.plus(amount);
+      const y = years.get(period) ?? nothing();
+      const { amount, needed } = exchanged(f.amount, f.flowDate, p.exchange);
+      const side = OUTFLOW_TYPES.has(f.flowType) ? 'contributions' : 'distributions';
+      y[side] = plus(y[side], amount?.abs() ?? null);
+      y.needed.push(...needed);
       years.set(period, y);
     }
   }
   const held = [...years.keys()].map(Number);
   const from = Math.min(...held);
-  let cumulative = ZERO;
+  let cumulative: Decimal | null = ZERO;
   return Array.from({ length: held.length === 0 ? 0 : Math.max(...held) - from + 1 }, (_y, i) =>
     String(from + i),
   ).map((period) => {
-    const y = years.get(period) ?? { contributions: ZERO, distributions: ZERO };
-    const net = y.distributions.minus(y.contributions);
-    cumulative = cumulative.plus(net);
+    const { contributions, distributions, needed } = years.get(period) ?? nothing();
+    const net = plus(distributions, contributions?.neg() ?? null);
+    cumulative = plus(cumulative, net);
     return {
       period,
-      contributions: str(y.contributions)!,
-      distributions: str(y.distributions)!,
-      net: str(net)!,
-      cumulativeNet: str(cumulative)!,
+      contributions: str(contributions),
+      distributions: str(distributions),
+      net: str(net),
+      cumulativeNet: str(cumulative),
+      ...(needed.length === 0 ? {} : { ratesMissing: ratesMissing(needed) }),
     };
   });
 }
@@ -354,6 +410,7 @@ function topPositions(
       invested: p.summary.invested,
       distributions: p.summary.distributions,
       payments: p.summary.payments,
+      ...(p.summary.converted === undefined ? {} : { converted: p.summary.converted }),
     }));
 }
 
@@ -387,7 +444,7 @@ export function paymentsMissing(
  * stated: it has no multiple and no IRR, and neither has a pool that holds it.
  */
 function cashFlags(
-  input: Pick<WatchInputs, 'flows' | 'statements' | 'valuations'>,
+  input: Pick<WatchInputs, 'flows' | 'statements' | 'valuations' | 'currency'>,
   asOf: string,
 ): WatchFlag[] {
   const { reported, missing, shortOf } = onDate({ ...input, exitDate: null }, asOf);
@@ -398,7 +455,7 @@ function cashFlags(
     flags.push({
       code: 'value_used_up',
       severity: 'bad',
-      message: `Cash received since the Locked valuation for ${fmtDate(reported.date)} (${fmtMoneyM(received)}) is more than that value and what was paid in since (${fmtMoneyM(held)}), so no value is left: record the exit, or enter a new valuation`,
+      message: `Cash received since the Locked valuation for ${fmtDate(reported.date)} (${fmtMoneyM(received, input.currency)}) is more than that value and what was paid in since (${fmtMoneyM(held, input.currency)}), so no value is left: record the exit, or enter a new valuation`,
       value: received,
       threshold: held,
     });
@@ -543,7 +600,7 @@ export function evaluateFlags(
       flags.push({
         code: 'negative_ebitda',
         severity: 'bad',
-        message: `EBITDA LTM of ${fmtMoneyM(operating.ebitdaLtm)} for ${fmtDate(operating.periodEnd)} is at or below zero`,
+        message: `EBITDA LTM of ${fmtMoneyM(operating.ebitdaLtm, operating.currency)} for ${fmtDate(operating.periodEnd)} is at or below zero`,
         value: operating.ebitdaLtm,
         threshold: '0',
       });
@@ -693,6 +750,7 @@ export async function loadOperatingRows(
       ebitdaLtm: schema.quarterlyPerformance.ebitdaLtm,
       ev: schema.quarterlyPerformance.ev,
       netDebt: schema.quarterlyPerformance.netDebt,
+      currency: schema.quarterlyPerformance.currency,
     })
     .from(schema.quarterlyPerformance)
     .where(inArray(schema.quarterlyPerformance.investmentId, [...ids]))
@@ -703,6 +761,21 @@ export async function loadOperatingRows(
     else list.push(row);
   }
   return out;
+}
+
+/** What is the same for every position of a value creation view. */
+async function viewSettings(
+  tx: Tx,
+  asked: BookCurrency,
+  bands: EntryBands,
+  positions: readonly { row: InvestmentBaseRow }[],
+  operating: ReadonlyMap<string, readonly OperatingRow[]>,
+): Promise<ViewSettings> {
+  const exchanges = await loadExchanges(tx, asked, [
+    ...positions.map(({ row }) => row.currency),
+    ...[...operating.values()].flatMap((rows) => rows.map(({ currency }) => currency)),
+  ]);
+  return { bands, bookCurrency: asked.currency, exchanges };
 }
 
 async function loadCreditInputs(
@@ -797,7 +870,8 @@ export class AnalyticsService {
   /**
    * Portfolio analytics over every investment the caller can see (SEC-5.1, SEC-5.3): pooled
    * metrics for all, active and realized positions, the NAV by bucket, the Locked NAV series,
-   * flows by year and the largest positions. Every figure is a Decimal; null means not calculable.
+   * flows by year and the largest positions. Every figure is a Decimal in the book's currency
+   * (docs/08 rule 19.2); null means not calculable.
    */
   async summary(principal: Principal, requestId: string, asOf: string): Promise<AnalyticsSummary> {
     const quarters = configInteger(
@@ -809,8 +883,9 @@ export class AnalyticsService {
       this.definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',
     );
+    const asked = inBookCurrency(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const positions = await loadInvestmentsWithFigures(tx, asOf);
+      const positions = await loadInvestmentsWithFigures(tx, asOf, asked);
       const labels = await loadLabels(tx);
       const active = positions.filter((p) => p.row.isActive);
       const realized = positions.filter((p) => !p.row.isActive);
@@ -841,6 +916,7 @@ export class AnalyticsService {
           })),
           vintage: exposures(valued, nav, entryYearBucket),
           vehicleByDealType: vehicleByDealType(valued, nav, dealTypes, dealTypeOf),
+          ...currencyExposures(valued, nav),
         },
         // Every position, not only those held today: one sold since still had its value at the
         // earlier quarter ends, as each vehicle's own series counts it.
@@ -861,15 +937,18 @@ export class AnalyticsService {
    * date with their approved quarters, and the other visible positions counted by deal type.
    */
   private async loadValueCreation(tx: Tx, asOf: string, bands: EntryBands): Promise<ValueCreation> {
+    const asked = inBookCurrency(this.definitions);
     const positions = await loadInvestmentsWithMetrics(
       tx,
       asOf,
+      asked,
       inArray(schema.investment.dealType, [...VALUE_CREATION_DEAL_TYPES]),
     );
     const operating = await loadOperatingRows(
       tx,
       positions.map((p) => p.row.id),
     );
+    const settings = await viewSettings(tx, asked, bands, positions, operating);
     const others = await loadInvestmentRows(tx, {
       where: and(
         enteredBy(asOf),
@@ -877,7 +956,7 @@ export class AnalyticsService {
       ),
     });
     const rows = positions.map((p) =>
-      computePosition({ ...p, operating: operating.get(p.row.id) ?? [] }, asOf, bands),
+      computePosition({ ...p, operating: operating.get(p.row.id) ?? [] }, asOf, settings),
     );
     return {
       asOf,
@@ -930,7 +1009,7 @@ export class AnalyticsService {
         entity: 'core.investment',
         details: { asOf, rows: filteredPositions(view, filters).length },
       });
-      return { asOf, csv: valueCreationCsv(view, filters) };
+      return { asOf, csv: valueCreationCsv(view, bookCurrencyOf(this.definitions), filters) };
     });
   }
 
@@ -938,7 +1017,8 @@ export class AnalyticsService {
    * Value creation of one position: its row of the view and the indexed series by quarter. 404
    * for anything the caller cannot see, and before the position's entry date, as the one-pager
    * (docs/17 section 3); a successful open is an audited read (SEC-11.1). A deal type these views
-   * do not cover answers no row and an empty series.
+   * do not cover answers no row and an empty series. Our figures are in the position's own
+   * currency, as all of its page is (docs/08 rule 19.2).
    */
   async investmentValueCreation(
     principal: Principal,
@@ -947,26 +1027,39 @@ export class AnalyticsService {
     asOf: string,
   ): Promise<InvestmentValueCreation> {
     const bands = entryBandsOf(this.definitions);
+    const asked = inBookCurrency(this.definitions);
     const tolerance = configInteger(
       this.definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',
     );
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const found = (await loadInvestmentsWithMetrics(tx, asOf, eq(schema.investment.id, id)))[0];
+      const [found] = await loadInvestmentsWithMetrics(
+        tx,
+        asOf,
+        IN_ITS_OWN,
+        eq(schema.investment.id, id),
+      );
       if (found === undefined) throw new ProblemError(404, 'not-found', 'Investment not found');
       await audit({
         action: 'investment.value_creation.read',
         entity: 'core.investment',
         entityId: found.row.id,
       });
-      const base = { asOf, investmentId: found.row.id, dealType: found.row.dealType };
-      if (!coversDealType(found.row.dealType))
+      const { dealType, currency } = found.row;
+      const base = {
+        asOf,
+        investmentId: found.row.id,
+        dealType,
+        ...(currency === asked.currency ? {} : { currency }),
+      };
+      if (!coversDealType(dealType))
         return { ...base, position: null, series: [], calcVersion: CALC_VERSION };
-      const operating = (await loadOperatingRows(tx, [found.row.id])).get(found.row.id) ?? [];
-      const inputs = { ...found, operating };
+      const operating = await loadOperatingRows(tx, [found.row.id]);
+      const inputs = { ...found, operating: operating.get(found.row.id) ?? [] };
+      const settings = await viewSettings(tx, asked, bands, [found], operating);
       return {
         ...base,
-        position: computePosition(inputs, asOf, bands),
+        position: computePosition(inputs, asOf, settings),
         series: seriesOf(inputs, asOf, tolerance),
         calcVersion: CALC_VERSION,
       };
@@ -983,7 +1076,7 @@ export class AnalyticsService {
     const thresholds = this.thresholds();
     const due = dueOn(asOf, thresholds);
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const positions = await loadInvestmentsOnRecord(tx, asOf, heldOn(asOf));
+      const positions = await loadInvestmentsOnRecord(tx, asOf, IN_ITS_OWN, heldOn(asOf));
       const labels = await loadLabels(tx);
       const quarterly = await loadQuarterly(
         tx,
@@ -994,7 +1087,8 @@ export class AnalyticsService {
       const counts = { watch: 0, bad: 0, clear: 0, unknown: 0 };
       for (const p of positions) {
         const { flows, statements, valuations } = p;
-        const input = { ...quarterly.get(p.row.id)!, flows, statements, valuations };
+        const { currency } = p.row;
+        const input = { ...quarterly.get(p.row.id)!, currency, flows, statements, valuations };
         const position: WatchlistPosition = {
           investmentId: p.row.id,
           investmentNumber: p.row.investmentNumber,

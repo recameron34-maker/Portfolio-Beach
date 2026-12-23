@@ -89,6 +89,7 @@ import { distributionsOf } from '../distributions/log.js';
 import { outlookCodeOf } from '../monitoring/settings.js';
 import { confirmCitedStatistics, registerCiter } from '../statistics/register.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import { IN_ITS_OWN } from '../portfolio/money.js';
 
 /*
  * Reporting packages (docs/04 M14, docs/18 section 5, docs/08 section 7). A package is one client
@@ -1036,6 +1037,7 @@ export class PackagesService {
         : await loadInvestmentsWithMetrics(
             tx,
             locked.asOf,
+            IN_ITS_OWN,
             inArray(schema.investment.vehicleId, vehicleIds),
           );
     // The outlook on record of each position, read under the preparer's rights as the rest of

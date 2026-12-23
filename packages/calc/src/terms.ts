@@ -5,19 +5,21 @@
 
 /**
  * Why a figure of the value creation views is not calculable, in the order every view lists the
- * reasons. The first five say why a company has no EBITDA bridge: no approved entry snapshot, an
+ * reasons. The first six say why a company has no EBITDA bridge: no approved entry snapshot, an
  * approved entry snapshot dated after the as-of date, no approved quarter on or before the as-of
- * date (or the exit), an EBITDA, EV or net debt missing at either end, or an EBITDA at or below
- * zero at either end. The next two say why our gain is not set against a bridge that stands: the
- * company's equity value at entry is not positive (no stake), or our own gain is not calculable
- * (no Locked valuation, or nothing invested). The last is of a position in another currency than
- * the answer: its gain is known in its own, and an exchange rate, or the day of a payment, is
- * missing to put it into this one (section 19).
+ * date (or the exit), a quarter reported in another currency than the entry snapshot (section 19),
+ * an EBITDA, EV or net debt missing at either end, or an EBITDA at or below zero at either end. The
+ * next two say why our gain is not set against a bridge that stands: the company's equity value at
+ * entry is not positive (no stake), or our own gain is not calculable (no Locked valuation, or
+ * nothing invested). The last is of a position in another currency than the answer: its gain is
+ * known in its own, and an exchange rate, or the day of a payment, is missing to put it into this
+ * one (section 19).
  */
 export const VALUE_CREATION_REASONS = [
   'no_entry_snapshot',
   'entry_snapshot_forward_dated',
   'no_current_quarter',
+  'other_currency',
   'missing_figures',
   'non_positive_ebitda',
   'non_positive_entry_equity',
@@ -55,11 +57,13 @@ export type PlanFigureReason = (typeof PLAN_FIGURE_REASONS)[number];
 
 /**
  * Why a metric has no variance, percent or status against plan, in the order they are decided:
- * no approved quarter to compare, no plan figure (the three reasons above), the quarter lacks the
- * figure, or the plan figure is zero or less (the variance in money stands; the percent does not).
+ * no approved quarter to compare, one in another currency than the plan (section 19), no plan
+ * figure (the three reasons above), the quarter lacks the figure, or the plan figure is zero or
+ * less (the variance in money stands; the percent does not).
  */
 export const PLAN_METRIC_REASONS = [
   'no_current_quarter',
+  'other_currency',
   ...PLAN_FIGURE_REASONS,
   'missing_actual',
   'non_positive_plan',
@@ -72,15 +76,17 @@ export type UnderwritingForm = (typeof UNDERWRITING_FORMS)[number];
 
 /**
  * Why the value creation against plan is not calculable, in the order every view lists the
- * reasons. The first five are the reasons a company has no EBITDA bridge (the first five of
+ * reasons. The first six are the reasons a company has no EBITDA bridge (the first six of
  * VALUE_CREATION_REASONS); the last is the plan's own: no plan point on the planned exit, or one
  * without EBITDA or net debt. An EBITDA at or below zero at the planned exit is
- * `non_positive_ebitda`, as it is at either end of the actual bridge.
+ * `non_positive_ebitda`, as it is at either end of the actual bridge, and a plan in another
+ * currency than the entry snapshot is `other_currency`, as a quarter is.
  */
 export const PLAN_PROGRESS_REASONS = [
   'no_entry_snapshot',
   'entry_snapshot_forward_dated',
   'no_current_quarter',
+  'other_currency',
   'missing_figures',
   'non_positive_ebitda',
   'missing_plan_figure',

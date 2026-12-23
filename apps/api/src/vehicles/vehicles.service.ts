@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { eq, inArray } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
-import { CALC_VERSION, D, moic } from '@pb/calc';
-import type { Decimal } from '@pb/calc';
+import { CALC_VERSION, D, moic, openIn } from '@pb/calc';
+import type { Decimal, OpenExchange } from '@pb/calc';
 import { clientReportsOffRecord, seesAllClients } from '@pb/contracts';
 import type {
   ClientList,
@@ -19,19 +19,26 @@ import type { Logger } from '../common/logging.js';
 import { CLIENT_REPORTS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
-import { loadCommitmentRows, loadCommitments } from '../portfolio/commitments.js';
+import { commitmentTotals, loadCommitmentRows, loadCommitments } from '../portfolio/commitments.js';
 import {
   figuresInput,
   loadInvestmentsOnRecord,
   loadInvestmentsWithMetrics,
 } from '../portfolio/loaders.js';
 import type { PositionOnRecord } from '../portfolio/loaders.js';
-import { lockedNavSeries, pooledPositionMetrics, str } from '../portfolio/metrics.js';
+import {
+  convertedFacts,
+  lockedNavSeries,
+  pooledPositionMetrics,
+  str,
+} from '../portfolio/metrics.js';
+import { askedIn, inBookCurrency, loadExchange, ratesSaid } from '../portfolio/money.js';
+import type { CurrencyDefinitions } from '../portfolio/money.js';
 import { compareText, sumCalculable } from '../common/order.js';
 import { vehicleClosingCount, vehicleLpCommitmentTotal } from '../common/subqueries.js';
 
 /** Calculation settings from config/definitions.json (docs/03 section 4); only the keys this service reads. */
-interface Definitions {
+interface Definitions extends CurrencyDefinitions {
   priorYearPeriodEndToleranceDays?: number;
   analytics?: { navSeriesQuarters?: number };
   [key: string]: unknown;
@@ -120,10 +127,31 @@ function shareOf(
 }
 
 /**
+ * What a client committed to a vehicle, in the currency its share is shown in: that has no day of
+ * its own, so it counts at the last exchange rate by the date (docs/08 rule 19.4).
+ */
+function committedAsAsked(
+  amount: string,
+  asOf: string,
+  exchange: OpenExchange,
+): Pick<ClientVehicleShare, 'commitment' | 'converted'> {
+  const { from, to } = exchange;
+  if (from === to) return { commitment: amount };
+  const { amount: there, used, needed } = openIn(amount, asOf, exchange);
+  return {
+    commitment: str(there),
+    converted: {
+      ...convertedFacts({ from, needed, undated: false }, there === null ? ['committed'] : []),
+      ...(used.length === 0 ? {} : { openAt: ratesSaid(used) }),
+    },
+  };
+}
+
+/**
  * Sums of a client's vehicle shares. A share that is not calculable (no ownership percentage yet,
- * or a vehicle with no pooled figures, such as the primary program) makes the total not
- * calculable: a sum over the other vehicles would understate the client's position (CLAUDE.md
- * rule 10). Commitments are always on record, so their total always is.
+ * a vehicle with no pooled figures, such as the primary program, or an exchange rate that is
+ * missing) makes the total not calculable: a sum over the other vehicles would understate the
+ * client's position (CLAUDE.md rule 10).
  */
 function clientTotals(vehicles: readonly ClientVehicleShare[]): ClientSummary['totals'] {
   const whole = (pick: (v: ClientVehicleShare) => string | null): Decimal | null =>
@@ -132,7 +160,7 @@ function clientTotals(vehicles: readonly ClientVehicleShare[]): ClientSummary['t
   const distributions = whole((v) => v.distributions);
   const nav = whole((v) => v.nav);
   return {
-    commitment: str(sumCalculable(vehicles, (v) => v.commitment)),
+    commitment: str(whole((v) => v.commitment)),
     invested: str(invested),
     distributions: str(distributions),
     nav: str(nav),
@@ -178,7 +206,8 @@ export class VehiclesService {
   /**
    * One vehicle with its visible positions, pooled metrics, fund commitments and, for callers
    * entitled to client data, its LP commitments. 404 for anything the caller cannot see
-   * (docs/17 section 3). Opening client data is an audited sensitive read (SEC-11.1).
+   * (docs/17 section 3). Opening client data is an audited sensitive read (SEC-11.1). Every
+   * figure, and every row that adds up to one, is in the vehicle's currency (docs/08 rule 19.2).
    */
   async detail(
     principal: Principal,
@@ -195,6 +224,7 @@ export class VehiclesService {
       'priorYearPeriodEndToleranceDays',
     );
     const entitled = seesClientData(principal);
+    const inBook = inBookCurrency(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const vehicle = (
         await tx
@@ -215,14 +245,17 @@ export class VehiclesService {
           .limit(1)
       )[0];
       if (vehicle === undefined) throw new ProblemError(404, 'not-found', 'Vehicle not found');
+      const asked = askedIn(inBook, vehicle.currency);
       const positions = await loadInvestmentsWithMetrics(
         tx,
         asOf,
+        asked,
         eq(schema.investment.vehicleId, id),
       );
       const fundCommitments = await loadCommitmentRows(
         tx,
         asOf,
+        asked,
         eq(schema.commitment.vehicleId, id),
       );
       // Null, never an empty list, for a caller without client data (contract note on vehicleDetail).
@@ -251,27 +284,24 @@ export class VehiclesService {
   /**
    * Every fund commitment the caller can see (M17): the primary program's pooled commitments for
    * everyone, a separate account's for callers entitled to that client (SEC-5.2). Totals sum the
-   * calculable rows; disclosing a client-directed row is an audited sensitive read (SEC-11.1).
+   * calculable rows, in the book's currency as every row is; disclosing a client-directed row is an
+   * audited sensitive read (SEC-11.1).
    */
   async commitments(
     principal: Principal,
     requestId: string,
     asOf: string,
   ): Promise<CommitmentList> {
+    const asked = inBookCurrency(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const items = await loadCommitmentRows(tx, asOf);
+      const items = await loadCommitmentRows(tx, asOf, asked);
       if (items.some((r) => r.clientName !== null)) {
         await audit({ action: 'commitment.read', entity: 'core.commitment' });
       }
       return {
         asOf,
         items,
-        totals: {
-          amount: str(sumCalculable(items, (r) => r.amount)),
-          called: str(sumCalculable(items, (r) => r.called)),
-          distributed: str(sumCalculable(items, (r) => r.distributed)),
-          unfunded: str(sumCalculable(items, (r) => r.unfunded)),
-        },
+        totals: commitmentTotals(items),
         calcVersion: CALC_VERSION,
       };
     });
@@ -282,9 +312,11 @@ export class VehiclesService {
    * core.client and core.lp_commitment, SEC-5.2), each LP commitment with the client's share of
    * the vehicle's pooled figures, and the commitments of the client's own accounts, which count in
    * no total (docs/08 rule 18.9). A caller without entitlements gets an empty list, not 403.
-   * Each vehicle is pooled once per request. The read is audited without values (SEC-11.1).
+   * Each vehicle is pooled once per request, in the book's currency: a client's vehicles are
+   * added up (docs/08 rule 19.2). The read is audited without values (SEC-11.1).
    */
   async clients(principal: Principal, requestId: string, asOf: string): Promise<ClientList> {
+    const asked = inBookCurrency(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
       await audit({ action: 'client.read', entity: 'core.client' });
       const clients = (
@@ -313,6 +345,7 @@ export class VehiclesService {
           closingNumber: l.closingNumber,
           ownershipPct: l.ownershipPct,
           commitmentDate: l.commitmentDate,
+          currency: l.currency,
         })
         .from(l)
         .innerJoin(schema.vehicle, eq(schema.vehicle.id, l.vehicleId))
@@ -323,9 +356,16 @@ export class VehiclesService {
           ),
         );
 
+      const exchangeFrom = await loadExchange(
+        tx,
+        asked,
+        lpRows.map((r) => r.currency),
+      );
+
       const own = await loadCommitments(
         tx,
         asOf,
+        asked,
         inArray(
           schema.commitment.clientId,
           clients.map((c) => c.id),
@@ -340,6 +380,7 @@ export class VehiclesService {
           : await loadInvestmentsOnRecord(
               tx,
               asOf,
+              asked,
               inArray(schema.investment.vehicleId, vehicleIds),
             );
       const byVehicle = new Map<string, Position[]>();
@@ -356,9 +397,10 @@ export class VehiclesService {
         const vehicles: ClientVehicleShare[] = lpRows
           .filter((r) => r.clientId === c.id)
           .sort((a, b) => compareText(a.vehicleName, b.vehicleName))
-          .map(({ clientId: _c, ...r }) => ({
+          .map(({ clientId: _c, currency, ...r }) => ({
             ...r,
             ...shareOf(metricsByVehicle.get(r.vehicleId) ?? pooled([], asOf), r.ownershipPct),
+            ...committedAsAsked(r.commitment, asOf, exchangeFrom(currency)),
           }));
         return {
           id: c.id,

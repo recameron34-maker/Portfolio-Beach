@@ -42,6 +42,12 @@ export interface ValuationLockInputs {
   method: string;
   fairValue: string;
   /**
+   * The currency of the value, which takes part where it is not US dollars: a value in euros can
+   * then never be read as one in dollars, and every lock made before there was another currency
+   * keeps the text it was made over. Left out means US dollars, as on a board row.
+   */
+  currency?: string | undefined;
+  /**
    * The method inputs as stored (mon.valuation.inputs): any JSON value, a record of names to
    * numbers or text when the API wrote it. Null means none, an empty record in the text.
    * Required: a board row (ValuationRow) does not carry them, so a caller holding only the row
@@ -52,13 +58,14 @@ export interface ValuationLockInputs {
 }
 
 /**
- * The exact text the lock hash is computed over. Only these six fields take part: a record with
- * more fields (a ValuationDetail, or a ValuationRow with its inputs beside it) can be passed as
- * it is, and the rest is ignored.
+ * The exact text the lock hash is computed over. Only these six fields take part, and the
+ * currency of a value that is not in US dollars: a record with more fields (a ValuationDetail,
+ * or a ValuationRow with its inputs beside it) can be passed as it is, and the rest is ignored.
  */
 export function valuationLockText(version: ValuationLockInputs): string {
-  const { investmentId, periodEnd, method, fairValue } = version;
+  const { investmentId, periodEnd, method, fairValue, currency = 'USD' } = version;
   return canonicalJson({
+    ...(currency === 'USD' ? {} : { currency }),
     investmentId,
     periodEnd,
     version: version.version,

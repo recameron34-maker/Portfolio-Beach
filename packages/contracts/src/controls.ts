@@ -781,9 +781,23 @@ export const opportunityFit = z.object({
     geographyUnplaced: s.decimalString.default('0'),
     /** Held positions with no Locked valuation: in none of the three shares. */
     withoutValue: z.number().int().default(0),
+    /** Held positions whose value waits for an exchange rate, in none of them either; left out at none. */
+    withoutRate: z.number().int().optional(),
     /** As recorded on the deal, in its own currency. */
     targetCommitment: s.decimalString.nullable(),
     currency: z.string(),
+    /**
+     * The target in the book's currency at the last exchange rate by the date (docs/08 rule 19.4),
+     * which is what is compared; left out where the deal is in the book's.
+     */
+    converted: z
+      .object({
+        targetCommitment: s.decimalString.nullable(),
+        openAt: z.array(s.rateUsed),
+        ratesMissing: z.array(s.ratesMissing).optional(),
+      })
+      .strict()
+      .optional(),
     /**
      * What the target is set against, and its median: the held positions of the deal's type with
      * invested capital, by what each has paid in; for a fund commitment deal, the pooled
@@ -792,10 +806,12 @@ export const opportunityFit = z.object({
     comparablePositions: z.number().int(),
     /** Held positions of that type left out of the median: payments are missing from the record. */
     comparableMissing: z.number().int().default(0),
+    /** Those left out because their amount waits for an exchange rate; left out at none. */
+    comparableWithoutRate: z.number().int().optional(),
     medianPosition: s.decimalString.nullable(),
     /**
      * The target as a multiple of that median, the figure the size score reads; null with no
-     * target, no median, or a target in another currency than the positions (never converted).
+     * target, no median, or a target that waits for an exchange rate.
      */
     sizeRatio: s.decimalString.nullable(),
   }),

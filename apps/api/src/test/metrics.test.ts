@@ -3,6 +3,7 @@ import { D } from '@pb/calc';
 import type { StatedTotals } from '@pb/calc';
 import { lockedNavSeries, pooledPositionMetrics, positionMetrics } from '../portfolio/metrics.js';
 import type { DatedPosition, FlowRow, ValuationRow } from '../portfolio/metrics.js';
+import { asGiven } from '../portfolio/money.js';
 import { NOTHING_POOLED } from './pools.js';
 
 const mark = (periodEnd: string, fairValue: string, state = 'Locked'): ValuationRow => ({
@@ -31,6 +32,7 @@ const position = (
   entryDate: '2020-01-15',
   entryDateBasis: 'stated',
   exitDate: null,
+  exchange: asGiven('USD'),
   ...rest,
 });
 

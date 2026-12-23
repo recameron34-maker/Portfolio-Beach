@@ -4,6 +4,7 @@ import type { SQL } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import type { InvestmentDetail, InvestmentPage } from '@pb/contracts';
 import { loadPositionSecurities, schema } from '@pb/db';
+import type { Tx } from '@pb/db';
 import { EQUITY_DEAL_TYPES } from '@pb/workflows';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { configInteger } from '../common/definitions.js';
@@ -18,12 +19,17 @@ import {
   figuresInput,
   heldOn,
   loadInvestmentRows,
-  loadPositionRecords,
+  loadPositions,
   realizedBy,
   summarizeInvestment,
 } from './loaders.js';
+import type { PositionOnRecord } from './loaders.js';
 import { besideStatements } from './as-stated.js';
-import { creditView, operatingView } from './metrics.js';
+import { loadCommitmentRows } from './commitments.js';
+import { creditView, onDateAsAsked, operatingView, positionMetrics } from './metrics.js';
+import type { OperatingPeriod } from './metrics.js';
+import { IN_ITS_OWN, inBookCurrency, loadExchange, ratesSaid } from './money.js';
+import type { CurrencyAsked, CurrencyDefinitions } from './money.js';
 import {
   sponsorActiveInvestments,
   sponsorFundCount,
@@ -41,10 +47,52 @@ export interface ListOptions {
 }
 
 /** Calculation settings from config/definitions.json (docs/03 section 4); only the keys this service reads. */
-interface Definitions {
+interface Definitions extends CurrencyDefinitions {
   priorYearPeriodEndToleranceDays?: number;
   [key: string]: unknown;
 }
+
+/**
+ * What a position that is kept in another currency comes to in the book's, where it stands in
+ * every list and total (docs/08 rule 19.2): beside its own figures on its page.
+ */
+async function figuresInBookCurrency(
+  tx: Tx,
+  position: PositionOnRecord,
+  currency: string,
+  asked: CurrencyAsked,
+  asOf: string,
+): Promise<Pick<InvestmentDetail, 'currency' | 'inBookCurrency'>> {
+  const { currency: from } = position.row;
+  if (from === currency) return {};
+  const exchange = (await loadExchange(tx, asked, [from]))(from);
+  const there = { ...figuresInput(position), exchange };
+  const { invested, distributions, nav, grossMoic, grossIrr, irrFlag, converted } = positionMetrics(
+    there,
+    asOf,
+  );
+  return {
+    currency: from,
+    inBookCurrency: {
+      currency,
+      invested,
+      distributions,
+      nav,
+      grossMoic,
+      grossIrr,
+      irrFlag,
+      converted: converted ?? { from },
+      valueAt: ratesSaid(onDateAsAsked(there, asOf).conversion?.valueAt ?? []),
+    },
+  };
+}
+
+/** A quarter as an answer carries it: its currency only where that is not the book's. */
+const quarterSaid = <Period extends OperatingPeriod>(
+  { currency, ...period }: Period,
+  book: string,
+): Omit<Period, 'currency'> & { currency?: string } =>
+  currency === book ? period : { ...period, currency };
 
 /** The grid's cursor is the last row's investment number, its sort key. */
 const INVESTMENT_CURSOR = /^([A-Z0-9-]{1,32})$/;
@@ -58,7 +106,9 @@ export class PortfolioService {
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
   ) {}
 
+  /** The positions of a page of the grid, in the book's currency (docs/08 rule 19.2). */
   async list(principal: Principal, requestId: string, opts: ListOptions): Promise<InvestmentPage> {
+    const asked = inBookCurrency(this.definitions);
     return this.db.run(principal, requestId, async (tx) => {
       const conditions: (SQL | undefined)[] = [enteredBy(opts.asOf)];
       if (opts.cursor !== undefined) {
@@ -76,13 +126,12 @@ export class PortfolioService {
         limit: opts.limit + 1,
       });
       const page = rows.slice(0, opts.limit);
-      const recordOf = await loadPositionRecords(
+      const positions = await loadPositions(
         tx,
-        page.map((r) => r.id),
+        page.map((r) => asOfStatus(r, opts.asOf)),
+        asked,
       );
-      const items = page.map((r) =>
-        summarizeInvestment(asOfStatus(r, opts.asOf), recordOf(r.id), opts.asOf),
-      );
+      const items = positions.map((p) => summarizeInvestment(p, opts.asOf));
       const last = page[page.length - 1];
       return {
         items,
@@ -98,7 +147,9 @@ export class PortfolioService {
   /**
    * 404 for anything the caller cannot see (docs/17 section 3); a successful open is an audited
    * sensitive read (SEC-11.1). The prior-year tolerance comes from config; without it the read is
-   * a 500 'configuration' problem before the database is touched, never a default in code.
+   * a 500 'configuration' problem before the database is touched, never a default in code. Every
+   * figure is in the position's own currency, with the book's beside it where that is another
+   * (docs/08 rule 19.2).
    */
   async detail(
     principal: Principal,
@@ -110,6 +161,8 @@ export class PortfolioService {
       this.definitions.priorYearPeriodEndToleranceDays,
       'priorYearPeriodEndToleranceDays',
     );
+    const asked = inBookCurrency(this.definitions);
+    const book = asked.currency;
     return this.db.run(principal, requestId, async (tx, audit) => {
       // Not found before its entry date as well: as of then, the position did not exist.
       const rows = await loadInvestmentRows(tx, {
@@ -126,8 +179,9 @@ export class PortfolioService {
           .where(eq(schema.portfolioCompany.id, row.companyId))
           .limit(1)
       )[0];
-      const record = (await loadPositionRecords(tx, [row.id]))(row.id);
-      const summary = summarizeInvestment(row, record, asOf);
+      const position = (await loadPositions(tx, [row], IN_ITS_OWN))[0]!;
+      const summary = summarizeInvestment(position, asOf);
+      const beside = await figuresInBookCurrency(tx, position, book, asked, asOf);
 
       const operatingRows = await tx
         .select({
@@ -138,6 +192,7 @@ export class PortfolioService {
           ebitdaLtm: schema.quarterlyPerformance.ebitdaLtm,
           ev: schema.quarterlyPerformance.ev,
           netDebt: schema.quarterlyPerformance.netDebt,
+          currency: schema.quarterlyPerformance.currency,
         })
         .from(schema.quarterlyPerformance)
         .where(eq(schema.quarterlyPerformance.investmentId, row.id));
@@ -193,6 +248,17 @@ export class PortfolioService {
                 .where(eq(schema.commitment.id, row.commitmentId))
                 .limit(1)
             )[0];
+      const inItsOwn =
+        beside.currency === undefined || row.commitmentId === null
+          ? undefined
+          : (
+              await loadCommitmentRows(
+                tx,
+                asOf,
+                IN_ITS_OWN,
+                eq(schema.commitment.id, row.commitmentId),
+              )
+            )[0];
       const heldAs =
         readsClasses(principal) && EQUITY_DEAL_TYPES.includes(row.dealType)
           ? classesHeld(await loadPositionSecurities(tx, row.id), asOf)
@@ -202,6 +268,8 @@ export class PortfolioService {
       return {
         // The summary row carries the vehicle and sponsor ids; the detail adds the rest.
         ...summary,
+        ...beside,
+        ...(inItsOwn === undefined ? {} : { commitment: inItsOwn }),
         companyId: row.companyId,
         sponsorFundId: row.sponsorFundId,
         closeDate: closing?.closeDate ?? null,
@@ -209,12 +277,12 @@ export class PortfolioService {
         closingId: closing?.id ?? null,
         companyDescription: description?.description ?? null,
         latestPeriodEnd,
-        cashFlows: record.flows.map((f) => ({
+        cashFlows: position.flows.map((f) => ({
           date: f.flowDate,
           flowType: f.flowType,
           amount: f.amount,
         })),
-        valuations: record.valuations.map((v) => ({
+        valuations: position.valuations.map((v) => ({
           periodEnd: v.periodEnd,
           version: v.version,
           state: v.state,
@@ -222,9 +290,16 @@ export class PortfolioService {
           method: v.method,
         })),
         credit,
-        operating,
+        operating:
+          operating === null
+            ? null
+            : {
+                ...quarterSaid(operating, book),
+                priorYear:
+                  operating.priorYear === null ? null : quarterSaid(operating.priorYear, book),
+              },
         statements: besideStatements(
-          { ...figuresInput({ row, ...record }), statements: record.statements },
+          { ...figuresInput(position), statements: position.statements },
           commitment?.amount ?? null,
           asOf,
         ),
@@ -284,8 +359,10 @@ export class PortfolioService {
       vintage: number | null;
       activeInvestments: number;
       lpCommitmentsTotal: string | null;
+      currency?: string;
     }[];
   }> {
+    const book = inBookCurrency(this.definitions).currency;
     return this.db.run(principal, requestId, async (tx) => {
       const rows = await tx
         .select({
@@ -295,10 +372,14 @@ export class PortfolioService {
           vintage: schema.vehicle.vintage,
           activeInvestments: vehicleActiveInvestments,
           lpCommitmentsTotal: vehicleLpCommitmentTotal,
+          currency: schema.vehicle.currency,
         })
         .from(schema.vehicle)
         .orderBy(desc(schema.vehicle.vintage), asc(schema.vehicle.name));
-      return { items: rows };
+      // What its clients committed is in the vehicle's own currency, which is said where it is another.
+      return {
+        items: rows.map(({ currency, ...row }) => (currency === book ? row : { ...row, currency })),
+      };
     });
   }
 }

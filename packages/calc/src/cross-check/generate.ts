@@ -655,6 +655,7 @@ function run(seed: number, perKind: number): Case[] {
     D(String(int(minBp, maxBp)))
       .div(10_000)
       .toString();
+  const comparisons: { base: UnderwritingCase; inputs: UnderwritingInputs }[] = [];
   for (let i = 0; i < perKind; i++) {
     const entryDate = addDays('2017-01-01', int(0, 1800));
     const points: PlanFigures[] = [];
@@ -792,6 +793,7 @@ function run(seed: number, perKind: number): Case[] {
           : null,
       yieldToMaturity: isLoan && rnd() < 0.85 ? rate(300, 2_500) : null,
     };
+    comparisons.push({ base, inputs });
     cases.push({
       id: id++,
       kind: 'underwriting',
@@ -2850,6 +2852,34 @@ function run(seed: number, perKind: number): Case[] {
       result: currencyAnswers(input),
     });
   }
+  // The same comparisons with a currency on each set of figures (docs/08 rule 19.7), last again: a
+  // company that reports in another one than its plan is in, or that changed the one it reports in.
+  const reportedIn = <T extends { currency?: string | undefined }>(
+    figures: T,
+    usual: string,
+  ): T => ({
+    ...figures,
+    currency: rnd() < 0.8 ? usual : pick(['USD', 'EUR']),
+  });
+  for (const { base, inputs } of comparisons) {
+    const usual = pick(['USD', 'EUR']);
+    const inIts = reportedIn(base, usual);
+    const { entry, current, quarters } = inputs;
+    const inTheirs: UnderwritingInputs = {
+      ...inputs,
+      entry: entry === null ? null : reportedIn(entry, usual),
+      current: current === null ? null : reportedIn(current, usual),
+      quarters: quarters.map((quarter) => reportedIn(quarter, usual)),
+    };
+    cases.push({
+      id: id++,
+      kind: 'underwriting',
+      tolerance: '1e-18',
+      input: { case: inIts, inputs: inTheirs, tolerances },
+      result: underwritingComparison(inIts, inTheirs, tolerances),
+    });
+  }
+
   return cases;
 }
 

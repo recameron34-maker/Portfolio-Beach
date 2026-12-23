@@ -1,7 +1,7 @@
 import { CalcError, EXPOSURE_REASONS, PACING_REASONS, exposureAgainstRanges } from '@pb/calc';
 import type { PacingPlan } from '@pb/calc';
 import { z } from 'zod';
-import { decimalString, isoDate, taxonomyCodeOf, uuid } from './schemas.js';
+import { decimalString, isoDate, ratesMissing, rateUsed, taxonomyCodeOf, uuid } from './schemas.js';
 
 /*
  * config/pacing.json (docs/04 M17, docs/08 section 14, decision 0033): the target ranges the
@@ -140,7 +140,7 @@ const pacingFigures = {
 export const pacingVehicle = z.object({
   vehicleId: uuid,
   vehicleName: z.string(),
-  /** The vehicle's currency: every figure of the vehicle is in it, and nothing else is added. */
+  /** The vehicle's currency: every figure of the vehicle is in it. */
   currency: z.string().length(3),
   /** Whether the vehicle has a plan: the one on record, or else the one config holds under its name. */
   hasPlan: z.boolean(),
@@ -163,11 +163,27 @@ export const pacingVehicle = z.object({
   total: z.object({ ...pacingFigures, plannedYears: z.number().int() }),
   /** Every commitment placed in a year, planned or not. */
   committedAllYears: decimalString,
-  /** What is in no year: a fund with no vintage, and a commitment in another currency (a count only). */
+  /**
+   * What is in no year: a fund with no vintage, and a commitment in another currency there is no
+   * exchange rate for (a count only).
+   */
   apart: z.object({
     noVintage: z.object({ count: z.number().int(), amount: decimalString }),
     otherCurrency: z.object({ count: z.number().int() }),
   }),
+  /**
+   * The commitments made in another currency and counted in the vehicle's at the last exchange
+   * rate by the date (docs/08 rule 19.4), and the rates that others wait for. Left out where every
+   * commitment is in the vehicle's currency.
+   */
+  converted: z
+    .object({
+      count: z.number().int(),
+      openAt: z.array(rateUsed),
+      ratesMissing: z.array(ratesMissing).optional(),
+    })
+    .strict()
+    .optional(),
 });
 export type PacingVehicle = z.infer<typeof pacingVehicle>;
 
@@ -199,6 +215,8 @@ export const pacingView = z.object({
     activePositions: z.number().int(),
     /** How many of them have no Locked mark, so they are in neither the base nor a share. */
     withoutValue: z.number().int().default(0),
+    /** How many have a value that waits for an exchange rate, in neither as well; left out at none. */
+    withoutRate: z.number().int().optional(),
     dimensions: z.array(
       z.object({
         dimension: z.enum(EXPOSURE_DIMENSIONS),

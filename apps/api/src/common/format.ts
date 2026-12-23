@@ -16,11 +16,18 @@ function group(whole: string): string {
   return grouped;
 }
 
-/** Dollars as $M with one decimal from a decimal string: "390009856.77" -> "$390.0M". */
-export function fmtMoneyM(value: string): string {
+/** What stands before an amount: the dollar's sign, or the code of any other currency. */
+const signOf = (currency: string): string => (currency === 'USD' ? '$' : `${currency} `);
+
+/**
+ * Money in millions with one decimal from a decimal string: "390009856.77" -> "$390.0M", and of
+ * another currency "EUR 390.0M". The amount is printed as it is, never converted.
+ */
+export function fmtMoneyM(value: string, currency = 'USD'): string {
   const millions = D(value).div('1000000');
   const [whole, frac] = millions.abs().toFixed(1).split('.');
-  return `${millions.isNegative() ? '-' : ''}$${group(whole ?? '0')}.${frac ?? '0'}M`;
+  const sign = millions.isNegative() ? '-' : '';
+  return `${sign}${signOf(currency)}${group(whole ?? '0')}.${frac ?? '0'}M`;
 }
 
 /** An amount in full, for a sentence about one figure: "1250000.50" -> "1,250,000.50", whole amounts without the cents. */

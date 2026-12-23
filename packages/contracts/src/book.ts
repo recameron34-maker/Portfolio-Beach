@@ -408,8 +408,15 @@ export const bookFigures = z.object({
   after: bookMoment,
   /** The book moved between the first and the last of its rows: that is in the difference too. */
   between: z.boolean(),
-  /** The vehicles in which a figure moved, by name. */
-  vehicles: z.array(bookPools.extend({ id: uuid, name: z.string() })),
+  /** The vehicles in which a figure moved, by name, each in its own currency. */
+  vehicles: z.array(
+    bookPools.extend({
+      id: uuid,
+      name: z.string(),
+      /** Left out where it is the book's. */
+      currency: z.string().optional(),
+    }),
+  ),
   /** How many other vehicles hold a position. */
   unchanged: z.number().int(),
   /** Every position of every vehicle, as Analytics counts them. */

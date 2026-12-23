@@ -34,7 +34,7 @@ export interface RollupGainParts {
    * What the exchange rate did, for a position in another currency than the row (docs/08 rule
    * 19.7): a fifth part of the gain. Left out where there is none.
    */
-  exchangeRate?: string;
+  exchangeRate?: string | undefined;
 }
 
 /**
@@ -64,7 +64,7 @@ export interface RollupPosition {
    * What the position knows in its own currency and the row leaves open, for want of a rate or of
    * the day of a payment (docs/08 rules 19.5 and 19.6); left out where that is nothing.
    */
-  openInCurrency?: OpenInCurrency;
+  openInCurrency?: OpenInCurrency | undefined;
   /** The key of the position's cohort by entry purchase multiple, and by entry net leverage. */
   entryMultipleBand: string;
   entryLeverageBand: string;

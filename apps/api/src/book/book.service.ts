@@ -42,6 +42,8 @@ import {
   receiveFile,
   writeStaged,
 } from '../intake/stage.js';
+import { inBookCurrency } from '../portfolio/money.js';
+import type { BookCurrency } from '../portfolio/money.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { ComparedAgain, approveRows, choicesOf, inputOf, stillSpeaks } from './approve.js';
 import { WAITING, refreshStatus, rejectRows, rowsFor } from './commands.js';
@@ -128,6 +130,11 @@ export class BookService {
 
   private settings(): BookSettings {
     return bookSettingsOf(this.definitions);
+  }
+
+  /** The book's currency, in which its totals beside a load are. */
+  private currency(): BookCurrency {
+    return inBookCurrency(this.definitions);
   }
 
   /** What every comparison is made with, beside the rows. */
@@ -440,7 +447,7 @@ export class BookService {
     // A form shows its one record as it is now; what a file did to the book is kept with the file.
     const before =
       loaded.source === 'book' && movesFigures(taking.map((row) => row.payload.kind))
-        ? await standingsOn(tx, asOf)
+        ? await standingsOn(tx, asOf, this.currency())
         : null;
     const every = await loadEveryRow(tx, loaded);
     const taken = await approveRows(tx, audit, {
@@ -469,7 +476,8 @@ export class BookService {
     if (held.totals !== null) await keep('expected', held.totals);
     if (before !== null) {
       const now = { at: at.toISOString(), asOf };
-      await keep('figures', keepFigures(loaded.figures, before, await standingsOn(tx, asOf), now));
+      const since = await standingsOn(tx, asOf, this.currency());
+      await keep('figures', keepFigures(loaded.figures, before, since, now));
     }
     return { rows: taking.length, details: held.details };
   }
