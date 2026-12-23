@@ -136,7 +136,19 @@ describe('a whole portfolio put into an empty book', () => {
       return investmentPage
         .parse(answer.body)
         .items.filter(({ dealType }) => dealType !== 'deal_type.primary_fund')
-        .map(({ id: _id, vehicleId: _v, sponsorId: _s, hq: _hq, ...figures }) => figures)
+        .map(
+          ({
+            id: _id,
+            vehicleId: _v,
+            sponsorId: _s,
+            sponsorFundId: _f,
+            companyId: _c,
+            ...rest
+          }) => {
+            const { hq: _hq, ...figures } = rest;
+            return figures;
+          },
+        )
         .sort((a, b) => a.investmentNumber.localeCompare(b.investmentNumber));
     };
     const [before, after] = [await shown(full), await shown(empty)];

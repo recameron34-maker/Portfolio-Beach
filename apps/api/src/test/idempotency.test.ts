@@ -417,6 +417,8 @@ describe('Idempotency-Key (docs/17 section 3)', () => {
 
   it('reads the header on every route the contract marks idempotent, and on no other', async () => {
     const holderOf = (route: RouteDefinition): string => {
+      // Open to everybody signed in: asked by whoever may do the least.
+      if (route.roles.length === 0) return 'viewer';
       const role = route.roles.find((r) =>
         h.dataset.users.some((u) => u.roles.includes(r as AppRole)),
       );
@@ -436,7 +438,7 @@ describe('Idempotency-Key (docs/17 section 3)', () => {
     const keyRefused = (res: { status: number; body: unknown }): boolean =>
       res.status === 400 &&
       problemDetails.parse(res.body).errors?.some((e) => e.path === 'Idempotency-Key') === true;
-    const writes = ROUTES.filter((r) => r.method !== 'GET' && r.roles.length > 0);
+    const writes = ROUTES.filter((r) => r.method !== 'GET');
     const idempotent = writes.filter((r) => r.idempotent === true);
     expect(idempotent.length).toBeGreaterThanOrEqual(19);
     expect(ROUTES.filter((r) => r.idempotent === true)).toEqual(idempotent);

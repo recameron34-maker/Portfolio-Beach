@@ -352,7 +352,7 @@ describe('My work', () => {
     expect(within(form).getByLabelText(/^What/)).toHaveValue('What do we hold in software?');
     // What a task is about and who asked are what it is: neither changes.
     expect(within(form).queryByLabelText(/^About/)).not.toBeInTheDocument();
-    await user.click(await within(form).findByRole('combobox', { name: 'For' }));
+    await user.click(await within(form).findByRole('combobox', { name: 'For whom' }));
     await user.click(await screen.findByRole('option', { name: 'Avery Mbeki' }));
     await user.type(within(form).getByLabelText('Due'), '2025-07-10');
     await user.click(within(form).getByRole('button', { name: 'Save the change' }));
