@@ -1,8 +1,10 @@
+import type { ReactElement, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { InvestmentDetail } from '@pb/contracts';
+import { investmentQuery } from '../../app/queries.js';
 import { clearCredential, setCredential } from '../../app/session.js';
 import { mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import type { MockResponse } from '../../test/api-mock.js';
@@ -21,11 +23,19 @@ import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { InvestmentDetailPage } from '../InvestmentDetail.js';
 import { DealWorkspace } from './DealWorkspace.js';
+import { UnderwritingCard } from './UnderwritingCard.js';
+import { readFixture, UW_INVESTMENT, UW_PATH } from './underwriting.fixtures.js';
 
+/** The position in the address when it is not the one of the fixtures, and what the open tab shows. */
+const page = vi.hoisted(() => ({ id: null as string | null, tab: (): ReactNode => null }));
 vi.mock('@tanstack/react-router', async () => {
   const { routerMock } = await import('../../test/router-mock.js');
   const { DEAL_ID: id } = await import('../../test/fixtures-deal.js');
-  return { ...routerMock(), useParams: () => ({ id }) };
+  return {
+    ...routerMock(),
+    useParams: () => ({ id: page.id ?? id }),
+    Outlet: () => <page.tab />,
+  };
 });
 
 const EM_DASH = String.fromCharCode(0x2014);
@@ -84,6 +94,8 @@ const serverError = (): MockResponse => ({
 
 describe('deal workspace', () => {
   afterEach(() => {
+    page.id = null;
+    page.tab = () => null;
     cleanup();
     vi.restoreAllMocks();
   });
@@ -812,6 +824,40 @@ describe('deal workspace', () => {
     expect(error).toHaveTextContent('Position not found or not visible to you');
     expect(screen.queryByTestId('detail-banner')).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  });
+
+  it('leaves no figure of a position under the next one it is changed for', async () => {
+    const next = 'b5d1c7a2-0000-4000-8000-00000000000b';
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [UW_PATH.replace(UW_INVESTMENT, DEAL_ID)]: ok(readFixture()),
+    });
+    // The next position was looked at before, and its base case is not here yet.
+    const answer = vi.mocked(globalThis.fetch).getMockImplementation();
+    vi.mocked(globalThis.fetch).mockImplementation((input, init) =>
+      JSON.stringify(input).includes(`${next}/underwriting`)
+        ? new Promise(() => undefined)
+        : (answer?.(input, init) ?? Promise.reject(new Error('no answer'))),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(
+      investmentQuery(next).queryKey,
+      dealDetailFixture({ id: next, companyName: 'Sample Harbor Foods' }),
+    );
+    page.tab = () => <UnderwritingCard id={page.id ?? DEAL_ID} company="the company" />;
+    const workspace = (): ReactElement => (
+      <QueryClientProvider client={client}>
+        <DealWorkspace />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(workspace());
+    expect(await screen.findByTestId('deal-underwriting-tiles')).toHaveTextContent('$65.0M');
+    page.id = next;
+    rerender(workspace());
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Sample Harbor Foods' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('deal-underwriting-tiles')).not.toBeInTheDocument();
   });
 
   it('shows any other failure as an error with its message', async () => {

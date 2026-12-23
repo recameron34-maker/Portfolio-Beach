@@ -217,6 +217,12 @@ function DealTiles({
  */
 export function DealWorkspace(): ReactNode {
   const { id } = useParams({ from: '/app/portfolio/$id' });
+  // Another position is another workspace: the router keeps this page for it, and a tab that shows
+  // its last answer until the next one is there would show this position's figures under that one.
+  return <Workspace key={id} id={id} />;
+}
+
+function Workspace({ id }: { id: string }): ReactNode {
   // Keyed by the position: a background refetch keeps the data on its own, and holding the
   // previous key's data would show one position's figures under another position's address.
   const q = useQuery(investmentQuery(id));
