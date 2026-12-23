@@ -275,6 +275,8 @@ interface Part extends Filled {
 
 /** A row being put together. */
 interface Draft extends PositionLine {
+  /** Which of the two payments of its line it is. */
+  of?: string;
   /** Where the record stands in the table, zero-based. */
   index: number;
   record: number;
@@ -927,13 +929,20 @@ class TableReader {
     const { columns } = this.read;
     if (this.days.length > 0) return this.draftsByDay(record, place);
     const shared = inOrderSaid(columns.filter(({ use }) => use.also !== 'row'));
-    const drafts = [this.draftOf(record, place, shared)];
-    for (const extra of columns) {
-      if (extra.use.also !== 'row' || (this.readingAt(record.index, extra)?.value ?? null) === null)
-        continue;
-      const others = shared.filter(({ field }) => !isMoney(field));
-      drafts.push(this.draftOf(record, place, [...others, extra]));
-    }
+    const extras = columns.filter(
+      (column) =>
+        column.use.also === 'row' && (this.readingAt(record.index, column)?.value ?? null) !== null,
+    );
+    // Interest beside a blank under "Dividend" is one cash flow, and no second one without an amount.
+    const isOnlyFurther =
+      extras.length > 0 &&
+      !shared.some((column) => {
+        const reading = this.readingAt(record.index, column);
+        return isMoney(column.field) && reading !== undefined && this.saysSomething(reading);
+      });
+    const drafts = isOnlyFurther ? [] : [this.draftOf(record, place, shared)];
+    const others = shared.filter(({ field }) => !isMoney(field));
+    for (const extra of extras) drafts.push(this.draftOf(record, place, [...others, extra]));
     return drafts;
   }
 
@@ -1018,17 +1027,21 @@ class TableReader {
     const blank: string[] = [];
     const drafts = this.days.flatMap((value) => {
       const own = columns.filter(({ use }) => use.of === value);
-      const says = own.some((column) => {
+      const says = own.filter((column) => {
         const reading = this.readingAt(record.index, column);
-        return reading !== undefined && (reading.value !== null || this.isHeld(reading));
+        return reading !== undefined && this.saysSomething(reading);
       });
-      if (!says) {
-        blank.push(...own.map(({ index }) => cellAt(table, record.index, index)));
+      // A line with two payments has the day of each in a column, and that alone is no payment.
+      const isTwo = kind === 'cash_flow';
+      if (isTwo ? !says.some((column) => this.isPaid(record.index, column)) : says.length === 0) {
+        const empty = own.filter((column) => !says.includes(column));
+        if (!isTwo || says.some(({ field }) => !isMoney(field)))
+          blank.push(...empty.map(({ index }) => cellAt(table, record.index, index)));
         return [];
       }
       const first = own.find(({ use }) => use.undated !== true);
       if (day === undefined || first === undefined)
-        return [this.draftOf(record, place, [...shared, ...own])];
+        return [{ ...this.draftOf(record, place, [...shared, ...own]), of: value }];
       const { cell, heading } = first.use.column;
       const isOpen = isUnplaced(value);
       const dated = { field: day, value: isOpen ? null : value, cell };
@@ -1044,9 +1057,17 @@ class TableReader {
     } else this.blank.push(...blank);
     return drafts;
   }
+  /** Whether a cell gives an amount that moved, or something to settle in place of one: not nought. */
+  private isPaid(row: number, column: ReadColumn): boolean {
+    const value = this.readingAt(row, column)?.value ?? null;
+    return isMoney(column.field) && (value === null || !D(value).isZero());
+  }
   /** Whether a cell without a value is still something to settle, and no mere gap. */
   private readonly isHeld = ({ problem, question }: CellReading): boolean =>
     problem !== undefined || question !== undefined;
+  /** Whether a cell gives a value, or something to settle in place of one. */
+  private readonly saysSomething = (reading: CellReading): boolean =>
+    reading.value !== null || this.isHeld(reading);
 
   private draftOf(
     record: RecordRow,
@@ -1715,7 +1736,9 @@ class TableReader {
     for (const { key, label, required } of fields) {
       if (required !== true || !lacks(key) || held.has(key)) continue;
       if (isAlone && key === DAY_OF[kind]) continue;
-      const [column] = this.fields.get(key) ?? [];
+      const column = this.fields
+        .get(key)
+        ?.find(({ use }) => draft.of === undefined || (use.of ?? draft.of) === draft.of);
       const cell = column === undefined ? null : cellAt(table, index, column.index);
       const where = cell === null ? 'Give it once for the sheet.' : `Cell ${cell} is empty.`;
       const what = upper(inSentence(label));

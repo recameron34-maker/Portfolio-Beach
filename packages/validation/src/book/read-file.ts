@@ -1,6 +1,7 @@
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { accountsOfClients } from './accounts-of-clients.js';
 import { namesAcross, onItsSide } from './across.js';
+import { AT_THE_BANK } from './bank-lines.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
@@ -281,7 +282,7 @@ const REFUSED = new Set([
   'ratios_by_date',
 ]);
 /** What a sheet is known for by all of it, whatever the names on its rows add up to. */
-const KNOWN_AS_IT_IS = new Set(['on_its_side', OTHER_LIST]);
+const KNOWN_AS_IT_IS = new Set(['on_its_side', AT_THE_BANK, OTHER_LIST]);
 
 /** How many labels are read with a row for each figure: the figures, and the facts over them. */
 function labelsRead(

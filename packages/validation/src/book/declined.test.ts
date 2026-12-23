@@ -77,10 +77,10 @@ Demo Foundry Group | Sample Beach Co-Invest I | 2026-04-20 | 2,000,000 | Liquidi
 Trial Larkspur Software | Sample Beach Co-Invest II | 2026-11-25 | 3,000,000 | Add-on | Open | |`,
     );
     expect(rowLines(reading)).toHaveLength(1);
-    expect(leftOut(reading)).toEqual(
+    expect(skippedLines(sheetOf(reading))).toEqual(
       block(`
         3: Its decision is "Declined".
-        4: Its decision is "Open".
+        4: It gives neither a day nor an amount, so nothing has been paid on it.
       `),
     );
   });

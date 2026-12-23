@@ -113,6 +113,9 @@ export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
   security_right: ['company', 'investmentNumber'],
 };
 
+/** The fields that name an investment, or the fund it is in. */
+export const NAMES_INVESTMENT: ReadonlySet<string> = new Set(IDENTITY.cash_flow);
+
 /** The field that holds the day the figures of a kind are of. */
 export const DAY_OF: Partial<Record<BookKind, string>> = {
   holding: 'asOf',

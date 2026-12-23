@@ -1,5 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import { isClientLike } from './client-names.js';
+import { arePayments, callsOfVehicles } from './client-payments.js';
 import { columnWords } from './columns.js';
 import { contentsOf, isNumbered, isOurs, mostAre } from './contents.js';
 import type { FileNames } from './names.js';
@@ -7,7 +8,8 @@ import { OTHER_LIST, plainWords } from './other-lists.js';
 import { recognize } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say, upper } from './say.js';
-import { factsAround, trustOf } from './sheet-facts.js';
+import { NAMES_INVESTMENT } from './sections.js';
+import { factsAround, tabAndFile, trustOf } from './sheet-facts.js';
 import type { NamedFact, SheetFacts } from './sheet-facts.js';
 import type { GridTable } from './table.js';
 import { notRead } from './wide.js';
@@ -20,7 +22,7 @@ import { notRead } from './wide.js';
  * people on a page of its pack were asked for their sponsor, with the client offered for it.
  */
 
-/** The kinds whose rows are figures of an investment, and the fields that name it. */
+/** The kinds whose rows are figures of an investment. */
 const OF_AN_INVESTMENT: ReadonlySet<BookKind> = new Set([
   'holding',
   'commitment',
@@ -30,11 +32,14 @@ const OF_AN_INVESTMENT: ReadonlySet<BookKind> = new Set([
   'statement',
   'notice',
 ]);
-const NAMES_IT: ReadonlySet<string> = new Set(['fund', 'company', 'investmentNumber']);
 
 const SAYS_CLIENT = /^(?:our )?(?:clients?(?: names?)?|mandanten?|kunden?)$/;
 /** Somebody who invests beside us in a company is called that too, so a name around the table says more. */
 const CAN_SAY_CLIENT = /^(?:investors?|lps?|limited partners?|anleger|investisseurs?)(?: names?)?$/;
+
+/** "Client contributions" over the amounts. "LP contributions" can be our own, to a fund. */
+const THEIR_AMOUNTS =
+  /^clients?\b.* (?:contributions?|distributions?|drawdowns?|calls?|called|payments?|paid|received|flows?|amounts?)\b/;
 
 /** "Flows between SBCI II and its clients", "Net IRR to clients": what a title says of its figures. */
 const WITH_CLIENTS =
@@ -48,10 +53,20 @@ const speaksOfClients = (text: string): boolean => {
   return THEIR_MONEY.test(plain) || (WITH_CLIENTS.test(plain) && OF_MONEY.test(plain));
 };
 
-/** The lines that speak of clients: the ones that name nobody, and the ones with a name in them. */
-const saidOfClients = ({ names, phrases = [] }: SheetFacts): NamedFact[] =>
+/**
+ * The lines that speak of clients: the ones that name nobody, and the ones with a name in them.
+ * `lines` are the tab and the file as they are called: "Calls" is taken off "Calls issued to
+ * clients", as it is no part of a name.
+ */
+const saidOfClients = (
+  { names, phrases = [] }: SheetFacts,
+  lines: ReadonlyMap<string, string>,
+): NamedFact[] =>
   [...names, ...phrases]
-    .map(({ value, whole = value, from }): NamedFact => ({ value: whole, from }))
+    .map(({ value, whole, from }): NamedFact => ({
+      value: whole ?? lines.get(from) ?? value,
+      from,
+    }))
     .filter(({ value }) => speaksOfClients(value));
 
 const NOTHING =
@@ -70,10 +85,13 @@ export function accountsOfClients(
   context: SheetContext,
   names: FileNames,
 ): Recognition | null {
-  if (kind === null || !use || context.kind !== undefined) return null;
+  if (kind === null || context.kind !== undefined) return null;
   // Where a column gives the firm of each, people-of-others.ts looks at every one of them.
-  const isPeople = kind === 'contact' && !columns.some(({ field }) => field === 'sponsor');
-  if (!isPeople && !OF_AN_INVESTMENT.has(kind)) return null;
+  const isPeople = use && kind === 'contact' && !columns.some(({ field }) => field === 'sponsor');
+  const isPromise = kind === 'client_commitment';
+  const said = [...context.titles, table.grid.name, context.fileName];
+  if (isPromise ? !arePayments(columns, said) : !(isPeople || OF_AN_INVESTMENT.has(kind)))
+    return null;
   // Whoever says what a column holds has looked at the sheet.
   if (Object.keys(context.given ?? {}).length > 0) return null;
   const contents = contentsOf(read);
@@ -84,12 +102,14 @@ export function accountsOfClients(
   const isCalled = (one: ColumnUse, words: RegExp): boolean =>
     textsOf(one).size > 0 && words.test(plainWords(one.column.heading.text));
 
-  const itsNames = columns.filter(({ field }) => field !== null && NAMES_IT.has(field));
+  const itsNames = columns.filter(({ field }) => field !== null && NAMES_INVESTMENT.has(field));
   if (itsNames.some((one) => !areClients(one))) return null;
   const around = (): SheetFacts => factsAround(table, kind, context.fileName, titleRows);
   // Whose the rows can be when nothing else names an investment: the nearest title comes first.
   const others = (): NamedFact[] =>
-    around().names.filter(({ value }) => !isOurs(value) && !isNumbered(value));
+    around().names.filter(
+      ({ value }) => !isOurs(value) && !isNumbered(value) && !WITH_CLIENTS.test(plainWords(value)),
+    );
   if (isPeople) {
     const [at] = others();
     if (at === undefined || !isClient(at.value)) return null;
@@ -111,10 +131,19 @@ export function accountsOfClients(
     return notRead(table, null, say(OTHER_LIST, 'note', message, null, column.cell));
   }
   // "Net IRR to clients" says it of a sheet where no title of the same kind names an investment.
-  const first = [...others(), ...saidOfClients(around())].sort(
+  const lines = new Map(tabAndFile(table, context.fileName).map(({ from, text }) => [from, text]));
+  const first = [...others(), ...saidOfClients(around(), lines)].sort(
     (a, b) => trustOf(a) - trustOf(b),
   )[0];
-  if (first === undefined || !(isClient(first.value) || speaksOfClients(first.value))) return null;
-  const message = `${upper(first.from)} says "${first.value}", so these are the figures of clients. ${SO}`;
-  return notRead(table, null, say(OTHER_LIST, 'note', message));
+  if (first !== undefined && (isClient(first.value) || speaksOfClients(first.value))) {
+    const message = `${upper(first.from)} says "${first.value}", so these are the figures of clients. ${SO}`;
+    return notRead(table, null, say(OTHER_LIST, 'note', message));
+  }
+  const { column: amounts } =
+    columns.find(({ column }) => THEIR_AMOUNTS.test(plainWords(column.heading.text))) ?? {};
+  if (amounts !== undefined && itsNames.length === 0) {
+    const message = `${upper(columnWords(amounts))} gives what clients paid or got back. ${SO}`;
+    return notRead(table, null, say(OTHER_LIST, 'note', message, null, amounts.cell));
+  }
+  return isPromise ? notRead(table, null, callsOfVehicles()) : null;
 }

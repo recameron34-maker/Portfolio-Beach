@@ -89,9 +89,9 @@ Sample Beach Fund of Funds III, L.P. (USD)
 Date | Fund | Total call | Investments | Fees
 2026-01-23 | Example Growth Partners IV | 2,450,000 | 2,400,000 | 50,000
 2026-05-18 | Trial Harbor Partners V | 1,800,000 | 1,750,000 | 50,000`,
-        ['contribution'],
+        ['contribution', 'fee'],
       ),
-    ).toMatchObject({ rows: ['2450000.00', '1800000.00'], left: [] });
+    ).toMatchObject({ rows: ['2400000.00 50000.00', '1750000.00 50000.00'], left: [] });
   });
 
   it('where the two say the same on every row', () => {

@@ -53,6 +53,8 @@ export interface Subject {
   holdsNoAmounts?: true;
   /** Headings with which the list is a record of the book after all. */
   unless?: RegExp;
+  /** An investment that a column names makes a record of it after all: what was lent to a company. */
+  namesNone?: true;
   /** Where only its title settles it, names of the form of our own clients say that it is of those. */
   canBeOurClients?: true;
 }
@@ -480,6 +482,41 @@ export const SUBJECTS: readonly Subject[] = [
     ],
     takes: ['paidIn', 'unfunded', 'value', 'exitDate', 'committed'],
     unless: /^(?:cost|amorti[sz]ed cost|fair value|market value|our .*|vehicle)$/,
+  },
+  {
+    // What is drawn from a credit line and paid back looks like a call and a distribution, and
+    // recorded a vehicle would have paid its lender as if it were a company it holds.
+    is: 'a list of the loans of companies or vehicles',
+    so: 'What is borrowed from a bank is no investment and no payment of one',
+    // A fund that lends has such words in its name.
+    called:
+      /\b(?:subscription|sub|capital[- ]call|credit|nav|revolving(?: credit)?|working capital|overdraft|bank)[- ](?:lines?|facilit(?:y|ies))\b(?! (?:fund|partners|capital|opportunities)\b)|\b(?:sub-?lines?|revolvers?|overdrafts?|borrowings?)\b/,
+    beside: [
+      /^(?:drawn|draws?|drawdowns?|money in)$/,
+      /^(?:repaid|repayments?|paid down|pay ?downs?|money out)$/,
+      /\bbalance\b|^outstanding$/,
+      /^(?:purpose|use|for)$/,
+      /\binterest\b|\brate\b|^margin$/,
+    ],
+    need: 1,
+    rulesOut: ['cash_flow', 'statement'],
+    takes: [
+      'flowType',
+      'contribution',
+      'distribution',
+      'recallable',
+      'fee',
+      'expense',
+      'value',
+      'opening',
+      'contributionsInPeriod',
+      'distributionsInPeriod',
+      'paidIn',
+      'distributions',
+      'committed',
+      'unfunded',
+    ],
+    namesNone: true,
   },
   {
     is: 'a list of what moved the values',

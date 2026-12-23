@@ -65,7 +65,7 @@ const COMMITTED =
 const PAID_IN =
   'paid in|paid in capital|capital paid in|contribution|contributed|contributed capital|capital contributed|capital contribution|called|called capital|capital called|drawn|drawn capital|capital drawn|drawdown|funded|funded amount|funded commitment|capital funded|funded capital|invested|invested capital|capital invested|amount invested|invested amount|equity invested|invested equity|investment amount|total investment|initial investment|cash invested|pic|eingezahltes kapital|capital appele|capital investi|capital call|call|deployed|capital deployed|deployed capital|amount deployed|equity deployed|equity funded|capital paid';
 const DISTRIBUTED =
-  'distribution|distributed|distributed capital|capital distributed|distribution received|proceeds|proceeds received|realized|realized value|realized proceeds|realization|cash distribution|cash received|capital returned|returned capital|gross proceeds|net proceeds|exit proceeds|ausschuettung|ausschuttung|distribution recue|cash returned';
+  'distribution|distributed|distributed capital|capital distributed|distribution received|proceeds|proceeds received|realized|realized value|realized proceeds|realization|cash distribution|cash received|capital returned|returned capital|gross proceeds|net proceeds|exit proceeds|ausschuettung|ausschuttung|distribution recue|cash returned|returned|amount returned|money returned';
 const RECALLABLE =
   'recallable|recallable distribution|recallable capital|recallable amount|recallable return of capital|recallable roc|recallable proceeds|callable distribution|of which recallable';
 const UNFUNDED =
@@ -76,6 +76,12 @@ const VALUE =
 /** What an account holds at one end of its period, by any of its names. */
 const ACCOUNT =
   'nav|value|fair value|fmv|market value|mv|balance|capital|partner capital|capital account|capital balance|capital account balance|partner capital balance';
+/**
+ * When money moved, as a list of payments has it over its days without the word "date". Over
+ * amounts the same words say how much, so there they are matched elsewhere (`paydays.ts`).
+ */
+export const MONEY_MOVED =
+  'paid|paid out|paid by us|day paid|payment|payment day|day of payment|payment made|payment sent|payment received|pay date|settled|settlement|day settled|date settled|settlement day|wired|wired out|day wired|date wired|wire|wire sent|wire received|wire day|date of wire transfer|bank|bank date|bank day|bank value date|date at bank|value day|money moved|money received|money sent|money in|money out|cash moved|cash received|cash paid|cash sent|funded|funding|funding day|day funded|transferred|date transferred|transfer date|date of transfer|credited|credit date|date credited|debited|debit date|date debited|cleared|clearing date|date cleared|remitted|remittance date|date remitted|disbursed|disbursement date|date of disbursement|date disbursed|received by us|valuta|valutadatum|wertstellung|zahlungsdatum|zahltag|bezahlt|date de valeur|date de paiement|date de reglement|fecha de pago|fecha valor';
 /** A gain by what it came from, and what an account adds to say of what: "on investments". */
 const REALIZED =
   'realized|net realized|unrealized|net unrealized|realized and unrealized|net realized and unrealized';
@@ -204,7 +210,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     ],
     entryDate: [
       ENTRY_DATE,
-      'closing|entry|date|invested|acquired|initial investment|original investment|inception|initial date|first investment|purchased|first invested|bought|date bought|first funded|completed|completion|completion date|date completed',
+      'closing|entry|date|invested|acquired|initial investment|original investment|inception|initial date|first investment|purchased|first invested|date first invested|bought|date bought|first funded|first funding|first purchase|completed|completion|completion date|date completed',
     ],
     exitDate: [
       'exit date|date of exit|date exited|exited|exit|realization date|date realized|realized date|disposition date|sale date|date sold|date of sale|liquidation date|exit closing date|exit closing|sale closing|sale closing date|closing date of sale|sale completed|sale completion date|exit completed|ausstieg|ausstiegsdatum|date de sortie',
@@ -237,7 +243,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   cash_flow: {
     date: [
       'date|flow date|cash flow date|date of cash flow|transaction date|effective date|value date|settlement date|payment date|date paid|paid date|funding date|posting date|trade date|activity date|wire date|cf date|process date|cash date|booking date|book date|accounting date|gl date|date funded|funded date|date of payment|datum|buchungsdatum|fecha',
-      'due date|call date|distribution date|notice date|period|quarter end|month end|as of date|entry date',
+      `due date|call date|distribution date|notice date|period|quarter end|month end|as of date|entry date|due|payable|payable date|received|received date|date received|receipt date|date of receipt|sent|sent date|date sent|day|when|${MONEY_MOVED}`,
     ],
     company: [COMPANY, 'name|deal|deal name|project|project name'],
     fund: [

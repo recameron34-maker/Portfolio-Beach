@@ -1,5 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import { foldAccents } from '../linking.js';
+import { AT_THE_BANK } from './bank-lines.js';
 import { isClientLike } from './client-names.js';
 import { cellsUnder, isMoney, namedAt } from './columns.js';
 import { contentsOf, isNumber, mostAre } from './contents.js';
@@ -15,6 +16,7 @@ import type { CellSign, Subject } from './other-list-words.js';
 import { namedKinds } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { listed, say } from './say.js';
+import { NAMES_INVESTMENT } from './sections.js';
 import { tabAndFile } from './sheet-facts.js';
 import type { GridTable, TableColumn } from './table.js';
 import { termOf, wordsOfList } from './terms.js';
@@ -43,7 +45,13 @@ const KNOWN_FOR_CERTAIN: ReadonlySet<BookKind> = new Set<BookKind>([
   'security_right',
 ]);
 /** What is said of a sheet nothing could be made of. That it is known for what it is says more. */
-const UNKNOWN: ReadonlySet<string> = new Set(['not_recognized', 'which_kind']);
+const UNKNOWN: ReadonlySet<string> = new Set([
+  'not_recognized',
+  'which_kind',
+  'which_way',
+  'no_payday',
+  AT_THE_BANK,
+]);
 
 /** The fields that prove a kind, under a heading of their own: what a list about something else has no place for. */
 const PROVEN_BY: Partial<Record<BookKind, readonly string[]>> = {
@@ -271,8 +279,10 @@ const wordsFor = ({ rows, tells, beside }: Subject): RegExp[] =>
 function weigh(subject: Subject, list: List): Found | null {
   const { table, kind, columns, lines, context } = list;
   if (kind !== null && subject.rulesOut?.includes(kind) === false) return null;
-  const { rows, tells, called, unless } = subject;
+  const { rows, tells, called, unless, namesNone } = subject;
   if (unless !== undefined && columns.some(({ heading }) => unless.test(heading))) return null;
+  if (namesNone === true && columns.some(({ use }) => NAMES_INVESTMENT.has(use?.field ?? '')))
+    return null;
 
   const line = called === undefined ? undefined : lines.find(({ plain }) => called.test(plain));
   const cell = subject.cells === undefined ? null : cellsThatTell(list, subject.cells);

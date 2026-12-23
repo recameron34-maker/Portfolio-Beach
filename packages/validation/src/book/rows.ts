@@ -7,7 +7,7 @@ import { currencyNamed } from './currencies.js';
 import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
-import { FlowSums, ledgerLineOf } from './ledger-lines.js';
+import { FlowSums, isValueNow, ledgerLineOf } from './ledger-lines.js';
 import type { Flows } from './ledger-lines.js';
 import { AS_OF_KEY, fieldOfLabel, isLabel, pairInside } from './labels.js';
 import type { LabelledText } from './labels.js';
@@ -22,6 +22,7 @@ import type { NamedLine } from './named-totals.js';
 import { isNameAlone } from './names-in-title.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
+import { NO_PAYMENT, isBroughtForward, valueAtTheEnd } from './no-payment.js';
 import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
 import { firmsFromAbove } from './people.js';
 import { NOT_ON_RECORD, isOfPlans, isPlanned, planOf } from './plan-words.js';
@@ -179,7 +180,7 @@ const TOTAL =
   /^(?:(?:grand|net|portfolio|overall|fund|group|combined) )?(?:sub ?-? ?)?totals?\b|\b(?:sub ?-? ?)?totals?\s?:?$|^(?:sum|summe|gesamt|insgesamt|zwischensumme|sous-total|totale|totaal)\s?:?$/i;
 /** Lines of figures that are worked out from the rows and are no sum of them. */
 const WORKED_OUT =
-  /^(?:(?:simple |weighted |wtd\.? )?(?:average|avg\.?|mean)|(?:gross |net )?(?:irr|xirr|moic|tvpi|dpi|rvpi)|median|min(?:imum)?|max(?:imum)?|count|check|control|difference|diff|variance|rounding|(?:% |percent |percentage )of (?:the )?(?:total|nav|portfolio|cost|fund|commitments?)|(?:number|no\.?|#) of [a-z -]+)\s?:?$/i;
+  /^(?:(?:simple |weighted |wtd\.? )?(?:average|avg\.?|mean)|(?:(?:gross|net|pooled|since inception) )?(?:irr|xirr|moic|tvpi|dpi|rvpi|multiple(?: of (?:cost|money|invested capital))?|money multiple)|median|min(?:imum)?|max(?:imum)?|count|check|control|difference|diff|variance|rounding|(?:% |percent |percentage )of (?:the )?(?:total|nav|portfolio|cost|fund|commitments?)|(?:number|no\.?|#) of [a-z -]+)\s?:?$/i;
 /** What a template says under a heading: whether the column is needed, or how to write in it. */
 const HINT =
   /^\(?(?:required|optional|mandatory|needed|not required|if (?:any|known|applicable|available)|(?:free )?text|string|number|numeric|integer|decimal|date|currency|percent|percentage|multiple|amount|yes ?\/ ?no|true ?\/ ?false|y ?\/ ?n|(?:choose |pick )?from (?:the )?list|see (?:the )?lists?|list|yyyy-mm-dd|dd\/mm\/yyyy|mm\/dd\/yyyy|0(?:\.0{1,4})?[%x]|#,##0(?:\.0{1,4})?)\)?$/i;
@@ -609,7 +610,10 @@ class Sorter {
       return this.isOpen(row, filled) ? { is: 'skip', reason: REASONS.open } : { is: 'record' };
     }
     const label = filled.find((column) => this.holdsWords(row, column));
-    if (label === undefined) return this.withoutWords(row, filled);
+    if (label === undefined)
+      return this.givesOnlyValue(row)
+        ? { is: 'skip', reason: REASONS.valueAtDate, isRecord: true }
+        : this.withoutWords(row, filled);
     const when = filled.length === 1 ? this.whenOf(row, label) : null;
     const labelled = when ?? this.labelledOn(row, filled);
     if (labelled !== null) return labelled;
@@ -620,7 +624,8 @@ class Sorter {
       return TOTAL.test(text)
         ? { is: 'total', label: text, at: label, rest: '', sure: true, beside: true }
         : { is: 'skip', reason: REASONS.notInvested, isRecord: true };
-    const line = filled.length > 1 ? this.underLedger(row, filled) : null;
+    const line =
+      filled.length > 1 ? (this.underLedger(row, filled) ?? this.noPayment(row, filled)) : null;
     if (line !== null) return line;
     if (this.isOfItsParts(row)) return { is: 'record' };
     const total = this.totalOf(row, label, text) ?? this.totalInside(row, label);
@@ -804,7 +809,7 @@ class Sorter {
   private underLedger(row: number, filled: readonly number[]): Sort | null {
     const { types, flowType } = this;
     if (types === null) return null;
-    const isTyped = flowType !== null && this.says(row, { index: flowType });
+    const isTyped = flowType !== null && this.holdsWords(row, flowType);
     if (isTyped && this.typeCalled(this.textOf(row, flowType)) !== null) return null;
     const at = isTyped ? flowType : filled.find((column) => this.holdsWords(row, column));
     if (at === undefined) return null;
@@ -826,6 +831,39 @@ class Sorter {
     if (!TOTAL.test(text) && (isTyped || !isAlone)) return null;
     const rest = line.rest || beside.map(({ index }) => this.textOf(row, index)).join(' ');
     return { is: 'total', label: text, at, rest, sure: line.rest === '', types: line.types };
+  }
+
+  /** What a line of a ledger is that names an investment and is no payment, by its remark or by what it lacks. */
+  private noPayment(row: number, filled: readonly number[]): Sort | null {
+    const { types, flowType, input } = this;
+    if (types === null) return null;
+    const isTyped = flowType !== null && this.holdsWords(row, flowType);
+    if (isTyped && this.typeCalled(this.textOf(row, flowType)) !== null) return null;
+    const named = new Set(this.identity.map(({ index }) => index));
+    const said = isTyped
+      ? [flowType]
+      : filled.filter((column) => !named.has(column) && this.holdsWords(row, column));
+    for (const column of said) {
+      const text = this.textOf(row, column);
+      if (isBroughtForward(text)) return { is: 'skip', reason: NO_PAYMENT.before, isRecord: true };
+      if (isValueNow(text)) return { is: 'skip', reason: REASONS.valueAtDate, isRecord: true };
+    }
+    const says = ({ index }: { index: number }): boolean => this.says(row, { index });
+    const days = input.columns.filter(({ field }) => field.type === 'date');
+    if (this.givesOnlyValue(row))
+      return { is: 'skip', reason: REASONS.valueAtDate, isRecord: true };
+    return days.length === 0 || [...days, ...this.money].some(says)
+      ? null
+      : { is: 'skip', reason: NO_PAYMENT.notYet, isRecord: true };
+  }
+
+  /** Whether a line of a ledger has its one amount under "Value", beside what was paid and received. */
+  private givesOnlyValue(row: number): boolean {
+    if (this.types === null || this.money.some((column) => this.says(row, column))) return false;
+    return this.input.uses.some(
+      ({ field, column }) =>
+        field === null && isValueNow(column.heading.text) && this.says(row, column),
+    );
   }
 
   /** Whether a cell holds words, and not a date or a number written as text. */
@@ -896,7 +934,8 @@ class Sorter {
     const beside = this.describing.filter(
       (column) => column.index !== at && this.says(row, column),
     );
-    if (WORKED_OUT.test(text) && beside.length === 0)
+    // The figure of "IRR" may stand under the types, and is none.
+    if (WORKED_OUT.test(text) && !beside.some(({ index }) => this.holdsWords(row, index)))
       return { is: 'skip', reason: REASONS.workedOut };
     if (!TOTAL.test(text)) return null;
     const rest = restOfTotal(text);
@@ -916,6 +955,7 @@ class Sorter {
     const sorts: { row: number; sort: Sort }[] = [];
     for (const row of rowsUnder(table)) sorts.push({ row, sort: this.sortOf(row) });
     const said = this.findSaidTotals(sorts);
+    this.leaveLastValue(sorts);
     const outline = this.outlined(sorts);
     this.findNamedTotals(sorts, said);
     if (!this.input.plain) {
@@ -1026,6 +1066,23 @@ class Sorter {
     if (outline !== null) this.fileSums(outline);
     this.sayCount();
     return this.out;
+  }
+
+  /** The last line of an IRR's working is the value of today, and no money received. */
+  private leaveLastValue(sorts: readonly { row: number; sort: Sort }[]): void {
+    const { table, columns, plain } = this.input;
+    const date = columns.find(({ field }) => field.key === 'date')?.index;
+    const { amount } = this;
+    if (plain || date === undefined || amount === undefined) return;
+    const words = table.columns
+      .map(({ index }) => index)
+      .filter((index) => index !== date && index !== amount.index);
+    const records = sorts.filter(({ sort }) => sort.is === 'record');
+    const rows = records.map(({ row }) => row);
+    const last = valueAtTheEnd(table, { date, amount: amount.index, words }, rows);
+    const found = records.find(({ row }) => row === last);
+    if (found !== undefined)
+      found.sort = { is: 'skip', reason: NO_PAYMENT.atTheEnd, isRecord: true };
   }
 
   /** A line that counts more rows than there are, left out or not: some of the list is not here. */

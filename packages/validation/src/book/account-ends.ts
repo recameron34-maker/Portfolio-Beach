@@ -1,6 +1,7 @@
 import { D } from '@pb/calc';
 import { givenAlready } from './columns.js';
 import { headingKey } from './headings.js';
+import type { Heading } from './headings.js';
 import { amountIn } from './ledger-form.js';
 import type { ColumnUse } from './recognize.js';
 import type { GridTable } from './table.js';
@@ -50,18 +51,18 @@ export function findOpening(table: GridTable, uses: readonly ColumnUse[]): void 
 }
 
 const keysOf = (words: string): ReadonlySet<string> => new Set(words.split('|').map(headingKey));
-/** What a list of investments calls what moved, which means something else without the two balances. */
+/** What a roll forward calls what moved, which means something else without the two balances. */
 const CALLED: readonly (readonly [string, ReadonlySet<string>])[] = [
   [
     'contributionsInPeriod',
     keysOf(
-      'purchase|addition|invested|funded|paid in|bought|new investment|follow on|follow on investment|further investment|new money|cost added|capital invested|investment made',
+      'purchase|addition|invested|funded|paid in|bought|new investment|follow on|follow ons|follow on investment|further investment|new money|cost added|capital invested|investment made',
     ),
   ],
   [
     'distributionsInPeriod',
     keysOf(
-      'sale|sold|disposal|exit|realized|realization|received|returned|paid out|repaid|repayment|cash received|capital returned',
+      'sale|sold|disposal|exit|realized|realization|received|returned|paid out|repaid|repayment|cash received|capital returned|proceeds from sales|sales and settlements',
     ),
   ],
   [
@@ -71,6 +72,12 @@ const CALLED: readonly (readonly [string, ReadonlySet<string>])[] = [
     ),
   ],
 ];
+
+/** The field of a statement for what moved between two balances, by the words over it alone. */
+export function moveNamed({ core, key }: Heading): string | undefined {
+  const words = [core, key].map((one) => one.replace(/^inperiod /, ''));
+  return CALLED.find(([, keys]) => words.some((one) => keys.has(one)))?.[0];
+}
 
 /**
  * Reads what stands beside the two balances of an account as what moved between them. It is sure
@@ -84,7 +91,7 @@ export function nameMoves(table: GridTable, uses: readonly ColumnUse[]): void {
   for (const use of uses) {
     const { field, unknown, column, strength } = use;
     if (field !== null || unknown !== true || strength === 'given') continue;
-    const [key] = CALLED.find(([, keys]) => keys.has(column.heading.core)) ?? [];
+    const key = moveNamed(column.heading);
     if (key === undefined || has(key)) continue;
     Object.assign(use, { field: key, strength: 'weak', reason: null });
     delete use.unknown;
