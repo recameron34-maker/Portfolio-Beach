@@ -28,6 +28,7 @@ export const calendarDay = z.enum([
   'notice_due',
   'answer_by',
   'expected_close',
+  'look_again',
   'close',
   'papers_due',
   'quarter_end',

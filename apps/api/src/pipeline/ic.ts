@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import type { IcConditionInput, IcDecisionBody } from '@pb/contracts';
 import { schema } from '@pb/db';
@@ -7,17 +7,18 @@ import {
   attempt,
   decisionRefusal,
   icConditionTasks,
-  icDecisionApproved,
+  icGateDecision,
   voteRoundMachine,
 } from '@pb/workflows';
-import type { IcConditionTaskConfig } from '@pb/workflows';
+import type { IcConditionTaskConfig, RoundDecision } from '@pb/workflows';
 import { configError } from '../common/definitions.js';
+import { grouped } from '../common/grouped.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import type { AuditEntry } from '../db/db.service.js';
 import { loadVoteRound, paperInForce, tallyKept } from './committee.js';
 import { createTask } from './diligence.js';
 import { requireVisibleDocument } from './refs.js';
-import { instantOf, loadStageMoves, requireMoney } from './rows.js';
+import { instantOf, loadMovesOf, requireMoney } from './rows.js';
 
 /*
  * The IC decision record (docs/04 M7, docs/18 section 4, migration 0013): an approver records the
@@ -39,22 +40,42 @@ const decision = schema.icDecision;
 const ENTITY = 'deal.ic_decision';
 
 /**
- * The gate as the machine reads it: the latest decision of the current IC round is an approval.
- * This loads the decisions and the stage history with their instants to the microsecond, as the
- * database holds them; the shared rule picks the round and the decision.
+ * The decision in force of each of these deals: the latest of its current IC round, and none for
+ * one the committee has not decided. This loads the decisions and the stage history with their
+ * instants to the microsecond, as the database holds them; the shared rule picks the round and
+ * the decision.
  */
-export async function latestDecisionApproved(tx: Tx, opportunityId: string): Promise<boolean> {
+export async function loadDecisionsInForce(
+  tx: Tx,
+  opportunityIds: readonly string[],
+): Promise<ReadonlyMap<string, RoundDecision>> {
+  const inForce = new Map<string, RoundDecision>();
+  if (opportunityIds.length === 0) return inForce;
   const decisions = await tx
     .select({
+      dealId: decision.opportunityId,
       id: decision.id,
       decisionDate: decision.decisionDate,
       decision: decision.decision,
       recordedAt: instantOf(decision.createdAt),
     })
     .from(decision)
-    .where(eq(decision.opportunityId, opportunityId));
-  return icDecisionApproved(decisions, await loadStageMoves(tx, opportunityId));
+    .where(inArray(decision.opportunityId, [...opportunityIds]));
+  const moves = await loadMovesOf(tx, opportunityIds);
+  for (const [dealId, made] of grouped(
+    decisions,
+    (one) => one.dealId,
+    (one) => one,
+  )) {
+    const last = icGateDecision(made, moves.get(dealId) ?? []);
+    if (last !== null) inForce.set(dealId, last);
+  }
+  return inForce;
 }
+
+/** The gate as the machine reads it: the decision in force is an approval. */
+export const latestDecisionApproved = async (tx: Tx, opportunityId: string): Promise<boolean> =>
+  (await loadDecisionsInForce(tx, [opportunityId])).get(opportunityId)?.decision === 'approved';
 
 /** `pipeline.icConditionTask` of config/definitions.json, checked here so a bad one names its key (rule 9). */
 export function icConditionTaskConfigOf(definitions: {

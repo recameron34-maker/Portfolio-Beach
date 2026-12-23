@@ -22,12 +22,13 @@ import {
   answerGiven,
   dealDue,
   fundsBefore,
+  icGateDecision,
   icRoundStart,
   isRoundDecided,
   tallyOf,
   voteRoundStart,
 } from '@pb/workflows';
-import type { CommitteeRule, DealAnswer, StageMove, VoteTally } from '@pb/workflows';
+import type { CommitteeRule, DealAnswer, RoundDecision, StageMove, VoteTally } from '@pb/workflows';
 import { dayOf } from '../../lib/day.js';
 import { problem } from '../problems.js';
 import { ensureOpportunities, eventKey } from '../state.js';
@@ -89,6 +90,18 @@ export const stageMoves = (sim: SimOpportunity): StageMove[] =>
     toStage: h.toStage,
     at: sim.order.history[i] ?? eventKey(0),
   }));
+
+/** What the committee said in the round the deal is in, as the gate from IC reads it; null before that. */
+export const decisionInForce = (sim: SimOpportunity): RoundDecision | null =>
+  icGateDecision(
+    sim.decisions.map(({ id, decisionDate, decision }) => ({
+      id,
+      decisionDate,
+      decision,
+      recordedAt: sim.order.decisions.get(id) ?? eventKey(0),
+    })),
+    stageMoves(sim),
+  );
 
 /**
  * What the deal is due first, with the days ahead of config. The dates of a recorded deal were

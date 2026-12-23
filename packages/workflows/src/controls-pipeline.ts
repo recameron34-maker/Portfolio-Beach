@@ -20,6 +20,10 @@ export function isLiveStage(stage: string): boolean {
   return !SETTLED_STAGES.includes(stage);
 }
 
+/** Whether the sponsor has our answer at this stage: from the committee's yes on, and once we passed. */
+export const hasOurAnswer = (stage: string): boolean =>
+  stage === 'Approved' || stage === 'Closing' || !isLiveStage(stage);
+
 const ENTRIES: readonly DealStage[] = DEAL_ENTRY_STAGES;
 
 /**

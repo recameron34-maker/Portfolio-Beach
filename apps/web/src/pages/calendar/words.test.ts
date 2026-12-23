@@ -35,6 +35,7 @@ const ONE: Readonly<Record<CalendarDay, CalendarEntry>> = {
     outside: 'Trial Maple',
   }),
   expected_close: calendarEntry({ kind: 'deal', what: 'expected_close', about: DEAL }),
+  look_again: calendarEntry({ kind: 'deal', what: 'look_again', about: DEAL }),
   close: calendarEntry({ kind: 'deal', what: 'close', about: DEAL }),
   papers_due: calendarEntry({
     kind: 'documents',
@@ -131,6 +132,7 @@ describe('what an entry says', () => {
       ['notice_due', 'Capital call of $2.5M', 'Capital call of $2.5M'],
       ['answer_by', 'Answer due', 'Answer was due'],
       ['expected_close', 'Expected to close', 'Was expected to close'],
+      ['look_again', 'To look at again', 'Was to be looked at again'],
       ['close', 'Closes', 'Closed'],
       [
         'papers_due',

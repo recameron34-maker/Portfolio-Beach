@@ -51,7 +51,7 @@ import type {
   WeeklyFileRenderer,
   WeeklyNotes,
 } from '@pb/report-engine';
-import { attempt, dealStageMachine, isLiveStage, weeklyIssueMachine } from '@pb/workflows';
+import { attempt, weeklyIssueMachine } from '@pb/workflows';
 import { DUE_ORDER, buildNoticeRows } from '../capital/notices.js';
 import { fmtDate } from '../common/dates.js';
 import {
@@ -72,7 +72,13 @@ import {
 } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
-import { NOT_VISIBLE, instantOf, loadOpportunities, stageOf } from '../pipeline/rows.js';
+import {
+  LIVE_STAGES,
+  NOT_VISIBLE,
+  instantOf,
+  loadOpportunities,
+  stageOf,
+} from '../pipeline/rows.js';
 import {
   figuresInput,
   heldOn,
@@ -106,9 +112,6 @@ type Position = LoadedPosition;
 type Mover = WeeklyReport['movers'][number];
 type Stale = WeeklyReport['staleValuations'][number];
 type VehicleRow = WeeklyReport['byVehicle'][number];
-
-/** The stages of a live deal in pipeline order: the pipeline section counts and ages these. */
-const LIVE_STAGES: readonly DealStage[] = dealStageMachine.states.filter(isLiveStage);
 
 /**
  * `pipeline.stageAgingDays` with a whole number of days for every live stage; a stage left out

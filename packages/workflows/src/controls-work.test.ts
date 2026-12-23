@@ -3,7 +3,9 @@ import { addDays } from '@pb/calc';
 import {
   caseWork,
   changeRequestWork,
+  checkWork,
   closingWork,
+  dealWork,
   diligenceWork,
   disclosureWork,
   documentWork,
@@ -16,6 +18,7 @@ import {
   noticeWork,
   packageWork,
   runWork,
+  splitWork,
   statisticWork,
   suggestionWork,
   taskWork,
@@ -31,10 +34,11 @@ import {
   workList,
   workShown,
 } from './controls-work.js';
-import type { WaitingRows, WorkDesk, WorkItem } from './controls-work.js';
+import type { WaitingDeal, WaitingRows, WorkDesk, WorkItem } from './controls-work.js';
 import {
   capitalNoticeMachine,
   dealChangeRequestMachine,
+  dealStageMachine,
   exceptionMachine,
   nextStepMachine,
   reportingPackageMachine,
@@ -665,6 +669,242 @@ describe('what people give each other', () => {
     expect(long.length).toBeLessThanOrEqual(163);
     expect(long).toMatch(/ word\.\.\.$/);
     expect(textOf('x'.repeat(400))).toHaveLength(163);
+  });
+});
+
+describe('a deal', () => {
+  const DEAL = { id: 'o-1', name: 'Project Heron' };
+  const deal = (over: Partial<WaitingDeal<typeof DEAL>> = {}): WaitingDeal<typeof DEAL> => ({
+    id: DEAL.id,
+    about: DEAL,
+    rowVersion: 4,
+    stage: 'Screening',
+    stageEnteredOn: '2025-08-04',
+    lead: ANA,
+    answerBy: null,
+    expectedClose: null,
+    parkedUntil: null,
+    nextStep: null,
+    unchecked: false,
+    committee: null,
+    confirmedClose: null,
+    ...over,
+  });
+  /** Each line as what it asks for, of whom and by when. */
+  const asks = (over: Partial<WaitingDeal<typeof DEAL>>): unknown[] =>
+    dealWork(deal(over), TODAY).map(({ step, with: { person, roles }, due }) => [
+      step,
+      person?.name ?? roles.join(' '),
+      due,
+    ]);
+
+  it('asks its lead for what it is due first, with the next step in words', () => {
+    const [line, ...more] = dealWork(
+      deal({ answerBy: '2025-08-22', expectedClose: '2025-10-01', nextStep: 'Ask for the model' }),
+      TODAY,
+    );
+    expect(more).toEqual([]);
+    expect(line).toMatchObject({
+      key: 'deal:o-1:next',
+      kind: 'deal',
+      step: 'answer_deal',
+      id: DEAL.id,
+      about: DEAL,
+      with: { person: ANA, roles: ['deal_team'] },
+      facts: { text: 'Ask for the model' },
+      since: '2025-08-04',
+      due: '2025-08-22',
+      rowVersion: 4,
+    });
+    expect(asks({ expectedClose: '2025-10-01' })).toEqual([['close_deal', ANA.name, '2025-10-01']]);
+    // A step in words has no day of its own, and a deal with neither asks for nothing.
+    expect(asks({ nextStep: 'Ask for the model' })).toEqual([['take_next_step', ANA.name, null]]);
+    expect(asks({})).toEqual([]);
+    // Led by nobody the reader may see, it is the deal team's.
+    expect(asks({ answerBy: '2025-08-22', lead: null })).toEqual([
+      ['answer_deal', 'deal_team', '2025-08-22'],
+    ]);
+  });
+
+  it('asks for nothing but a second look while it is set aside', () => {
+    const aside = { parkedUntil: '2025-09-15', answerBy: '2025-08-22', nextStep: 'Call them' };
+    expect(asks({ ...aside, stage: 'Diligence', unchecked: true })).toEqual([
+      ['look_again', ANA.name, '2025-09-15'],
+    ]);
+    expect(
+      asks({
+        ...aside,
+        stage: 'IC',
+        committee: { votes: null, decision: null },
+      }),
+    ).toEqual([['look_again', ANA.name, '2025-09-15']]);
+  });
+
+  it('asks somebody other than its lead whether there is a conflict, once the committee is next', () => {
+    const [line] = dealWork(
+      deal({ stage: 'Diligence', unchecked: true, answerBy: '2025-08-29' }),
+      TODAY,
+    ).filter(({ step }) => step === 'look_for_conflict');
+    expect(line).toMatchObject({
+      key: 'deal:o-1:conflict',
+      with: { person: null, roles: ['approver'] },
+      bars: [ANA.id],
+      due: '2025-08-29',
+    });
+    expect(listFor([line!], ['approver']).lines[0]).toMatchObject({ mine: null, barred: true });
+    expect(listFor([line!], ['approver'], 'ben').lines[0]).toMatchObject({
+      mine: 'role',
+      barred: false,
+    });
+    expect(asks({ stage: 'Diligence' })).toEqual([]);
+    expect(asks({ stage: 'Prescreen', unchecked: true })).toEqual([]);
+  });
+
+  describe('at the committee', () => {
+    const at = (committee: WaitingDeal<typeof DEAL>['committee']) => ({
+      stage: 'IC' as const,
+      answerBy: '2025-08-29',
+      nextStep: null,
+      committee,
+    });
+    const asked = (committee: WaitingDeal<typeof DEAL>['committee']) =>
+      asks(at(committee)).slice(1);
+
+    it('waits for one recorded decision where no committee votes', () => {
+      expect(asked({ votes: null, decision: null })).toEqual([
+        ['record_decision', 'approver', '2025-08-29'],
+      ]);
+    });
+
+    it('waits for each member who has not voted, and for the decision once the votes carry one or everybody has voted', () => {
+      const votes = { waiting: [ANA, BEN], carries: false };
+      const lines = dealWork(deal(at({ votes, decision: null })), TODAY);
+      expect(lines.map(({ key, step }) => [key, step])).toEqual([
+        ['deal:o-1:next', 'answer_deal'],
+        ['deal:o-1:vote:ana', 'cast_vote'],
+        ['deal:o-1:vote:ben', 'cast_vote'],
+      ]);
+      expect(listFor(lines, ['viewer'], 'ben').lines.filter((l) => l.mine !== null)).toMatchObject([
+        { key: 'deal:o-1:vote:ben', mine: 'owner' },
+      ]);
+      // Enough are for it already, and one may still vote.
+      expect(asked({ votes: { waiting: [BEN], carries: true }, decision: null })).toEqual([
+        ['cast_vote', BEN.name, '2025-08-29'],
+        ['record_decision', 'approver', '2025-08-29'],
+      ]);
+      // Everybody voted and it is a tie: an approver defers it, or somebody votes again.
+      expect(asked({ votes: { waiting: [], carries: false }, decision: null })).toEqual([
+        ['record_decision', 'approver', '2025-08-29'],
+      ]);
+    });
+
+    it('is moved on by whom the table names, once the committee has said yes or no', () => {
+      const decided = (decision: 'approved' | 'declined') =>
+        dealWork(deal(at({ votes: { waiting: [BEN], carries: true }, decision })), TODAY).slice(1);
+      expect(decided('approved')).toMatchObject([
+        {
+          key: 'deal:o-1:move',
+          step: 'move_deal',
+          with: { person: null, roles: ['approver'] },
+          facts: { code: 'approved' },
+        },
+      ]);
+      expect(decided('declined')).toMatchObject([
+        {
+          step: 'move_deal',
+          with: { roles: ['deal_team', 'approver'] },
+          facts: { code: 'declined' },
+        },
+      ]);
+    });
+  });
+
+  it('waits for its closing to be opened, and to be closed once operations have confirmed it', () => {
+    // The sponsor has our answer: its day asks for nothing more, and the close is the closing's.
+    expect(
+      asks({ stage: 'Approved', answerBy: '2025-08-01', expectedClose: '2025-09-30' }),
+    ).toEqual([['move_deal', 'deal_team operations', '2025-09-30']]);
+    expect(asks({ stage: 'Closing', expectedClose: '2025-09-30' })).toEqual([]);
+    expect(asks({ stage: 'Closing', confirmedClose: '2025-09-29' })).toEqual([
+      ['move_deal', 'operations', '2025-09-29'],
+    ]);
+  });
+
+  it('asks for nothing once it is over', () => {
+    const everything = {
+      answerBy: '2025-08-22',
+      expectedClose: '2025-08-22',
+      parkedUntil: '2025-09-01',
+      nextStep: 'Ask for the model',
+      unchecked: true,
+      confirmedClose: '2025-08-22',
+      committee: { votes: null, decision: null },
+    };
+    expect(asks({ ...everything, stage: 'Closed' })).toEqual([]);
+    expect(asks({ ...everything, stage: 'Passed' })).toEqual([]);
+  });
+
+  it('waits for the shares between our vehicles to be approved, never by who sent them', () => {
+    const work = splitWork({
+      id: 'p-1',
+      about: DEAL,
+      state: 'Sent',
+      amount: '12500000',
+      currency: 'USD',
+      preparedBy: BEN.id,
+      answerBy: '2025-08-29',
+      since: '2025-08-19',
+    });
+    expect(work).toMatchObject({
+      key: 'deal:p-1:split',
+      step: 'approve_split',
+      with: { roles: ['approver'] },
+      bars: [BEN.id],
+      facts: { amount: '12500000', currency: 'USD' },
+      due: '2025-08-29',
+    });
+  });
+
+  it('waits for the outcome of a background check, recorded by somebody other than who asked for it', () => {
+    const check = {
+      id: 'g-2',
+      about: DEAL,
+      dealStage: 'Diligence',
+      state: 'Open' as const,
+      title: 'Background check of the sponsor',
+      requestedBy: ANA.id,
+      answerBy: '2025-08-29',
+      since: '2025-08-19',
+    };
+    const work = checkWork(check);
+    expect(work).toMatchObject({
+      key: 'diligence:g-2',
+      step: 'record_check',
+      with: { person: null, roles: ['deal_team', 'approver'] },
+      bars: [ANA.id],
+      facts: { text: 'Background check of the sponsor' },
+      due: '2025-08-29',
+    });
+    expect(listFor([work], ['deal_team']).lines[0]).toMatchObject({ mine: null, barred: true });
+    // Recorded as not accepted, its task stays open and nobody can do it: the deal's page says so.
+    expect(checkWork({ ...check, state: 'Recorded' })).toBeNull();
+    expect(checkWork({ ...check, dealStage: 'Passed' })).toBeNull();
+  });
+
+  it('is asked of whoever holds a role of the table, at every live stage', () => {
+    for (const stage of dealStageMachine.states)
+      for (const line of dealWork(
+        deal({
+          stage,
+          answerBy: TODAY,
+          nextStep: 'Call them',
+          unchecked: true,
+          confirmedClose: TODAY,
+          committee: stage === 'IC' ? { votes: null, decision: null } : null,
+        }),
+        TODAY,
+      ))
+        expect(line.with.roles.length, `${stage}: ${line.key}`).toBeGreaterThan(0);
   });
 });
 

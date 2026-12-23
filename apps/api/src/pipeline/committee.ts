@@ -1,4 +1,4 @@
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Principal } from '@pb/adapters';
 import { icDecisionOutcome, icVoteChoice } from '@pb/contracts';
@@ -20,10 +20,11 @@ import {
   voteRoundStart,
 } from '@pb/workflows';
 import type { CommitteeRule, VoteGiven, VoteTally } from '@pb/workflows';
+import { grouped } from '../common/grouped.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import type { AuditWriter } from '../db/db.service.js';
-import { NOT_VISIBLE, instantOf, loadStageMoves } from './rows.js';
+import { NOT_VISIBLE, instantOf, loadMovesOf } from './rows.js';
 import { loadSentPapers } from './sent-papers.js';
 
 /*
@@ -148,33 +149,64 @@ export interface VoteRound {
   isDecided: boolean;
 }
 
-/** The round of votes a deal is in; null for a team without a committee. */
-export async function loadVoteRound(tx: Tx, opportunityId: string): Promise<VoteRound | null> {
-  const last = await lastSet(tx);
-  if (last === null || last.members.length === 0) return null;
+/** The round of votes each of these deals is in; none for a team without a committee. */
+export async function loadVoteRounds(
+  tx: Tx,
+  opportunityIds: readonly string[],
+): Promise<ReadonlyMap<string, VoteRound>> {
+  const last = opportunityIds.length === 0 ? null : await lastSet(tx);
+  if (last === null || last.members.length === 0) return new Map();
   const rule = { members: last.members, quorum: last.quorum };
-  const decisions = await tx
-    .select({ decision: decision.decision, at: instantOf(decision.createdAt) })
-    .from(decision)
-    .where(eq(decision.opportunityId, opportunityId));
-  const since = voteRoundStart(icRoundStart(await loadStageMoves(tx, opportunityId)), decisions);
-  const given = await tx
-    .select({
-      id: vote.id,
-      memberId: vote.memberId,
-      vote: vote.vote,
-      at: instantOf(vote.createdAt),
-    })
-    .from(vote)
-    .where(eq(vote.opportunityId, opportunityId));
-  const votes: VoteGiven[] = given.map((v) => ({ ...v, vote: icVoteChoice.parse(v.vote) }));
-  return {
-    rule,
-    since,
-    tally: tallyOf(rule, votes, since),
-    isDecided: isRoundDecided(decisions, since),
-  };
+  const ids = [...opportunityIds];
+  const moves = await loadMovesOf(tx, ids);
+  const decisions = grouped(
+    await tx
+      .select({
+        dealId: decision.opportunityId,
+        decision: decision.decision,
+        at: instantOf(decision.createdAt),
+      })
+      .from(decision)
+      .where(inArray(decision.opportunityId, ids)),
+    ({ dealId }) => dealId,
+    (made) => made,
+  );
+  const votes = grouped(
+    await tx
+      .select({
+        dealId: vote.opportunityId,
+        id: vote.id,
+        memberId: vote.memberId,
+        vote: vote.vote,
+        at: instantOf(vote.createdAt),
+      })
+      .from(vote)
+      .where(inArray(vote.opportunityId, ids)),
+    ({ dealId }) => dealId,
+    ({ dealId: _dealId, ...given }): VoteGiven => ({
+      ...given,
+      vote: icVoteChoice.parse(given.vote),
+    }),
+  );
+  return new Map(
+    ids.map((id) => {
+      const made = decisions.get(id) ?? [];
+      const since = voteRoundStart(icRoundStart(moves.get(id) ?? []), made);
+      return [
+        id,
+        {
+          rule,
+          since,
+          tally: tallyOf(rule, votes.get(id) ?? [], since),
+          isDecided: isRoundDecided(made, since),
+        },
+      ];
+    }),
+  );
 }
+
+export const loadVoteRound = async (tx: Tx, opportunityId: string): Promise<VoteRound | null> =>
+  (await loadVoteRounds(tx, [opportunityId])).get(opportunityId) ?? null;
 
 /** What a decision keeps of the votes it stood on: the rule as it was, and the vote of each member. */
 export const tallyKept = ({ rule, tally }: VoteRound): IcTally => ({

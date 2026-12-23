@@ -190,7 +190,7 @@ export function BackgroundCard({
   const open = checks.find((c) => c.id === openId && c.state === 'Open');
   const mayAnswer = closedTo(roles, 'POST', `${PATH}/{checkId}/commands`) === null;
   return (
-    <Card testId="deal-background">
+    <Card testId="deal-background" id="deal-background">
       <SectionHeader aside={isRequired ? 'Asked for before the committee' : undefined}>
         Background checks
       </SectionHeader>

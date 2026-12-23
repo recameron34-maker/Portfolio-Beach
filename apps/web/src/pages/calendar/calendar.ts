@@ -193,6 +193,7 @@ export function summaryOf(entries: readonly CalendarEntry[]): string {
 const HIDDEN: Partial<Record<CalendarDay, string>> = {
   answer_by: 'deals and their tasks',
   expected_close: 'deals and their tasks',
+  look_again: 'deals and their tasks',
   close: 'deals and their tasks',
   diligence_due: 'deals and their tasks',
   client_reports_due: 'reports to clients',

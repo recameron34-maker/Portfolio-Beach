@@ -63,6 +63,7 @@ function setup(now: () => string = env.now) {
           email: 'robin@sponsor.example',
           interactions: 0,
           lastInteractionAt: null,
+          lastInteractionOn: null,
         },
       ],
     },

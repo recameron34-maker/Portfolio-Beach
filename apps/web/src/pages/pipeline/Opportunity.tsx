@@ -32,6 +32,7 @@ import { JumpLinks } from '../deal/parts.js';
 import { DocumentsCard } from '../documents/DocumentsCard.js';
 import { NotesCard } from '../notes/NotesCard.js';
 import { RecordComments } from '../work/Comments.js';
+import { useAskedPart } from '../work/anchors.js';
 import { RecordTasks } from '../work/Tasks.js';
 import { AllocationsEditor } from './AllocationsEditor.js';
 import { opportunityQuery } from './api.js';
@@ -363,6 +364,7 @@ function Body({
   const read = useQuery(dossierQuery(detail.id));
   const dossier = read.data ?? null;
   const beside = dossier === null ? null : besideOf(detail.stage, dossier);
+  useAskedPart(dossier !== null);
   const requiredOpen = detail.gates.diligence.requiredOpen;
   const agingNote = agingHint(detail.stage, detail.daysInStage);
   const parts = { detail, dossier, roles, userId, log };

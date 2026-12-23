@@ -1,15 +1,26 @@
 import { addDays, containingQuarterEnd, daysBetween, nextQuarterEnd } from '@pb/calc';
 import { reportDueDay } from './controls-calendar.js';
 import { isSettled, weekdayOf } from './controls-capital.js';
+import { dealDue } from './controls-deal.js';
+import type { DealDates, DealDue } from './controls-deal.js';
 import { dueQuarter, quarterlyStanding } from './controls-due.js';
 import type { ReportDays } from './controls-expected.js';
+import { hasOurAnswer, isLiveStage } from './controls-pipeline.js';
 import { statisticExpired } from './controls-statistic.js';
 import type { Machine } from './machine.js';
+import {
+  backgroundCheckMachine,
+  conflictCheckMachine,
+  splitMachine,
+  voteRoundMachine,
+} from './machines-deal.js';
+import type { BackgroundCheckState, SplitState } from './machines-deal.js';
 import {
   approvedStatisticMachine,
   capitalNoticeMachine,
   closingMachine,
   dealChangeRequestMachine,
+  dealStageMachine,
   disclosureMachine,
   documentClassificationMachine,
   exceptionMachine,
@@ -29,6 +40,8 @@ import type {
   CapitalNoticeState,
   ChangeRequestState,
   ClosingState,
+  DealCommand,
+  DealStage,
   DisclosureState,
   DocumentState,
   ExceptionState,
@@ -68,6 +81,7 @@ export const WORK_KINDS = [
   'document',
   'late_documents',
   'change_request',
+  'deal',
   'closing',
   'diligence',
   'package',
@@ -105,6 +119,16 @@ export const WORK_STEPS = [
   'route_request',
   'start_request',
   'apply_request',
+  'answer_deal',
+  'look_again',
+  'close_deal',
+  'take_next_step',
+  'look_for_conflict',
+  'record_check',
+  'cast_vote',
+  'record_decision',
+  'move_deal',
+  'approve_split',
   'receive_paper',
   'settle_allocations',
   'confirm_closing',
@@ -141,7 +165,7 @@ export interface WorkPerson {
 export interface WorkFacts {
   /** The record's own words: a title, a summary, a file name, what a comment says. */
   text: string | null;
-  /** A code: the type of a notice, a paper, a change or a note, the rule of an exception, a wording's own. */
+  /** A code: the type of a notice, a paper, a change or a note, the rule of an exception, a wording's own, why a deal is to be moved. */
   code: string | null;
   /** The quarter end a value, a package or a report is for. */
   periodEnd: string | null;
@@ -707,6 +731,176 @@ export function changeRequestWork<A extends WorkAbout>(
         facts: { text: request.summary, code: request.changeType },
         since: request.since,
         due: containingQuarterEnd(request.effectiveDate),
+      });
+}
+
+/** A deal, as much of it as says what waits. */
+export interface WaitingDeal<A extends WorkAbout> extends DealDates {
+  id: string;
+  about: A | null;
+  rowVersion: number;
+  stage: DealStage;
+  /** Who leads it. */
+  lead: WorkPerson | null;
+  nextStep: string | null;
+  /** The way to the committee needs somebody to look for a conflict, and nobody has. */
+  unchecked: boolean;
+  /** Where the committee stands, while the deal is before it. */
+  committee: {
+    /** Null for a team where one recorded decision is the rule. */
+    votes: { waiting: readonly WorkPerson[]; carries: boolean } | null;
+    /** What it said in this round; null while it has not, or put it off. */
+    decision: 'approved' | 'declined' | null;
+  } | null;
+  /** The day of its closing once operations have confirmed that; null before. */
+  confirmedClose: string | null;
+}
+
+const DEAL_STEPS: Readonly<Record<DealDue['what'], WorkStep>> = {
+  answer: 'answer_deal',
+  close: 'close_deal',
+  look_again: 'look_again',
+};
+
+/** Whoever moves a new deal on sees to one that nobody leads. */
+const LEADS = movesAhead(
+  dealStageMachine,
+  dealStageMachine.initial,
+  (command) => command === 'advance',
+).flatMap(({ roles }) => roles);
+
+/**
+ * What a live deal waits for. Of whoever leads it, what it is due first (dealDue), or its next step
+ * in words where no day is on record. Of everybody else, what the tables ask before it can go on:
+ * a look for a conflict once the committee is next, the votes, the decision, and the move that only
+ * a person makes once the committee or the closing has said its word. All of that is due when the
+ * sponsor wants the answer. A deal that was set aside asks for nothing else before its day, and one
+ * with a closing leaves its papers to that.
+ */
+export function dealWork<A extends WorkAbout>(deal: WaitingDeal<A>, today: string): WorkItem<A>[] {
+  const { stage, lead, nextStep, committee, expectedClose, confirmedClose } = deal;
+  if (!isLiveStage(stage)) return [];
+  type Says = Partial<Parameters<typeof lineOf<A>>[2]>;
+  const line = (part: string, step: WorkStep, says: Says): WorkItem<A> =>
+    lineOf('deal', deal, {
+      step,
+      facts: {},
+      since: deal.stageEnteredOn,
+      due: deal.answerBy,
+      part,
+      ...says,
+    });
+  // Which day comes first does not depend on how soon it is.
+  const due = dealDue(
+    { ...deal, expectedClose: hasOurAnswer(stage) ? null : expectedClose },
+    today,
+    0,
+  );
+  const next =
+    due === null && nextStep === null
+      ? []
+      : [
+          line('next', due === null ? 'take_next_step' : DEAL_STEPS[due.what], {
+            person: lead,
+            roles: LEADS,
+            facts: { text: nextStep },
+            due: due?.on ?? null,
+          }),
+        ];
+  if (due?.isParked === true) return next;
+
+  /** A step for whoever the table names for a command. */
+  const asked = <S extends string, C extends string>(
+    part: string,
+    step: WorkStep,
+    [machine, state, command]: [Machine<S, C>, S, C],
+    says: Says = {},
+  ): WorkItem<A> =>
+    line(part, step, {
+      roles: movesAhead(machine, state, (one) => one === command).flatMap(({ roles }) => roles),
+      ...says,
+    });
+  const moveOn = (command: DealCommand, code: string, says: Says = {}): WorkItem<A> =>
+    asked('move', 'move_deal', [dealStageMachine, stage, command], { facts: { code }, ...says });
+
+  if (stage === 'Diligence' && deal.unchecked)
+    next.push(
+      asked('conflict', 'look_for_conflict', [conflictCheckMachine, 'Unchecked', 'clear'], {
+        bars: [lead?.id ?? null],
+      }),
+    );
+  if (stage === 'IC' && committee !== null) {
+    const { votes, decision } = committee;
+    if (decision !== null)
+      return [...next, moveOn(decision === 'approved' ? 'advance' : 'pass', decision)];
+    const waiting = votes?.waiting ?? [];
+    next.push(...waiting.map((person) => line(`vote:${person.id}`, 'cast_vote', { person })));
+    // The votes carry it already, or everybody has voted and an approver says what comes of a tie.
+    if (votes === null || votes.carries || waiting.length === 0)
+      next.push(asked('decision', 'record_decision', [voteRoundMachine, 'Voting', 'decide']));
+  }
+  if (stage === 'Approved') next.push(moveOn('advance', 'no_closing', { due: expectedClose }));
+  if (stage === 'Closing' && confirmedClose !== null)
+    next.push(moveOn('advance', 'closing_confirmed', { due: confirmedClose }));
+  return next;
+}
+
+/** The shares of a deal that were sent to an approver, by somebody other than who answers them. */
+export function splitWork<A extends WorkAbout>(split: {
+  id: string;
+  about: A | null;
+  state: SplitState;
+  amount: string;
+  currency: string;
+  preparedBy: string;
+  answerBy: string | null;
+  since: string | null;
+}): WorkItem<A> | null {
+  if (split.state !== 'Sent') return null;
+  const next = nextOf(
+    movesAhead(splitMachine, split.state, (command) => command !== 'withdraw'),
+    { approve: 'approve_split' },
+  );
+  return next === null
+    ? null
+    : lineOf('deal', split, {
+        ...next,
+        facts: { amount: split.amount, currency: split.currency },
+        bars: [split.preparedBy],
+        since: split.since,
+        due: split.answerBy,
+        part: 'split',
+      });
+}
+
+/**
+ * A background check that was asked for, by its task on the deal: the task is done when somebody
+ * other than who asked records the outcome, and never by hand (docs/18 section 4.4).
+ */
+export function checkWork<A extends WorkAbout>(check: {
+  /** Of its task. */
+  id: string;
+  about: A | null;
+  dealStage: string;
+  state: BackgroundCheckState;
+  title: string;
+  requestedBy: string;
+  answerBy: string | null;
+  since: string | null;
+}): WorkItem<A> | null {
+  if (check.dealStage === 'Passed') return null;
+  const next = nextOf(
+    movesAhead(backgroundCheckMachine, check.state, (command) => command === 'record'),
+    { record: 'record_check' },
+  );
+  return next === null
+    ? null
+    : lineOf('diligence', check, {
+        ...next,
+        facts: { text: check.title },
+        bars: [check.requestedBy],
+        since: check.since,
+        due: check.answerBy,
       });
 }
 

@@ -400,13 +400,14 @@ export const backgroundSubject = z.enum(['contact', 'sponsor', 'company']);
 export type BackgroundSubject = z.infer<typeof backgroundSubject>;
 export const backgroundOutcome = z.enum(['clear', 'accepted_with_conditions', 'not_accepted']);
 export type BackgroundOutcome = z.infer<typeof backgroundOutcome>;
+export const backgroundCheckState = z.enum(['Open', 'Recorded', 'Cancelled']);
 
 export const backgroundCheck = z.object({
   id: s.uuid,
   subject: backgroundSubject,
   /** Of the person, the sponsor or the company it is about. */
   name: z.string(),
-  state: z.enum(['Open', 'Recorded', 'Cancelled']),
+  state: backgroundCheckState,
   madeBy: z.string().nullable(),
   madeOn: s.isoDate.nullable(),
   outcome: backgroundOutcome.nullable(),

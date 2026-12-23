@@ -105,7 +105,8 @@ const BACKGROUND_TASKS: Record<BackgroundSubject, string> = {
   sponsor: 'Background check: sponsor',
   company: 'Background check: company',
 };
-const READS_BACKGROUND: readonly string[] = ['deal_team', 'approver', 'auditor', 'service'];
+/** Who hears of a background check: fewer people than read the deal. */
+export const READS_BACKGROUND: readonly string[] = ['deal_team', 'approver', 'auditor', 'service'];
 const READS_RESTRICTED: readonly string[] = ['approver', 'auditor', 'service'];
 /** Why a paper cannot be opened here: its writers run in the API. */
 const NO_FILE = 'The file is written by the API from the record; this preview has none to give.';

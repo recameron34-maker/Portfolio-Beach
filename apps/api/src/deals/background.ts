@@ -1,7 +1,7 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Principal } from '@pb/adapters';
-import { backgroundOutcome, backgroundSubject } from '@pb/contracts';
+import { backgroundCheckState, backgroundOutcome, backgroundSubject } from '@pb/contracts';
 import type {
   BackgroundCheckBody,
   BackgroundCheckCommandBody,
@@ -115,7 +115,7 @@ export async function loadDealBackground(
         id: r.id,
         subject,
         name: nameOf(subject, r.contactName),
-        state: r.state as DealBackground['checks'][number]['state'],
+        state: backgroundCheckState.parse(r.state),
         madeBy: r.madeBy,
         madeOn: r.madeOn,
         outcome: r.outcome === null ? null : backgroundOutcome.parse(r.outcome),
@@ -223,7 +223,7 @@ export async function backgroundCheckCommand(
       .for('update')
   )[0];
   if (held === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
-  const from = held.state as DealBackground['checks'][number]['state'];
+  const from = backgroundCheckState.parse(held.state);
   const result = attempt(backgroundCheckMachine, from, body.command, {
     actorId: principal.userId,
     actorRoles: principal.roles,

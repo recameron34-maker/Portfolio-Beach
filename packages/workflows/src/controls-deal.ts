@@ -1,7 +1,7 @@
 import { addDays } from '@pb/calc';
 import { latestReopen } from './controls-closing.js';
 import type { StageMove } from './controls-closing.js';
-import { DEAL_TAKEN, isLiveStage } from './controls-pipeline.js';
+import { DEAL_TAKEN, hasOurAnswer, isLiveStage } from './controls-pipeline.js';
 import type {
   ConflictCommand,
   ConflictState,
@@ -34,8 +34,11 @@ export interface DealDue {
   isParked: boolean;
 }
 
-/** The stages from which on the sponsor has our answer. */
-const ANSWERED: readonly string[] = ['Approved', 'Closing'];
+/** Whether a deal that was set aside was taken up again: its day has come, and its stage has moved since. */
+export const isTakenUp = (
+  { parkedUntil, stageEnteredOn }: Pick<DealDates, 'parkedUntil' | 'stageEnteredOn'>,
+  today: string,
+): boolean => parkedUntil !== null && parkedUntil <= today && stageEnteredOn >= parkedUntil;
 
 /**
  * What a live deal is due first, from the dates on its record; null when none asks for anything.
@@ -43,14 +46,14 @@ const ANSWERED: readonly string[] = ['Approved', 'Closing'];
  * until its stage has moved.
  */
 export function dealDue(deal: DealDates, today: string, soonDays: number): DealDue | null {
-  const { stage, stageEnteredOn, answerBy, expectedClose, parkedUntil } = deal;
+  const { stage, answerBy, expectedClose, parkedUntil } = deal;
   if (!isLiveStage(stage)) return null;
   if (parkedUntil !== null && parkedUntil > today)
     return { what: 'look_again', on: parkedUntil, state: 'later', isParked: true };
   const asked: { what: DealDue['what']; on: string }[] = [];
-  if (answerBy !== null && !ANSWERED.includes(stage)) asked.push({ what: 'answer', on: answerBy });
+  if (answerBy !== null && !hasOurAnswer(stage)) asked.push({ what: 'answer', on: answerBy });
   if (expectedClose !== null) asked.push({ what: 'close', on: expectedClose });
-  if (parkedUntil !== null && stageEnteredOn < parkedUntil)
+  if (parkedUntil !== null && !isTakenUp(deal, today))
     asked.push({ what: 'look_again', on: parkedUntil });
   // Of two on one day the first asked stays first: the sort is stable.
   const first = asked.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0))[0];

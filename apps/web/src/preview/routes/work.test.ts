@@ -12,6 +12,7 @@ import {
 } from '@pb/contracts';
 import type { InvestmentPage, WorkKind, WorkLine, WorkPage } from '@pb/contracts';
 import { generateDataset, generateDocuments, previewBook } from '@pb/synthetic';
+import { isLiveStage } from '@pb/workflows';
 import { commitmentListFixture } from '../../test/fixtures-capital.js';
 import { taxonomyFixture } from '../../test/fixtures-pipeline.js';
 import { parseBook } from '../book.js';
@@ -164,6 +165,14 @@ describe('the simulated list of what waits', () => {
         open.push(...deal.diligenceTasks.filter((t) => t.status === 'open').map((t) => t.id));
       }
       expect(idsOf(page.lines, 'diligence'), who).toEqual(open.toSorted());
+      const live =
+        deals === null
+          ? []
+          : opportunityPage.parse(deals).items.filter(({ stage }) => isLiveStage(stage));
+      expect(
+        live.map(({ id }) => id),
+        who,
+      ).toEqual(expect.arrayContaining(idsOf(page.lines, 'deal')));
     }
     expect(window.__pbPreviewMisses?.filter((key) => !key.includes('/underwriting'))).toEqual([]);
   });
@@ -246,6 +255,97 @@ describe('the simulated list of what waits', () => {
     );
     expect(locked.status, locked.text).toBe(200);
     expect(await line('head.one', IDS.valuation.OpsPrepared)).toBeUndefined();
+  });
+
+  describe('a deal', () => {
+    const PATH = '/api/v1/opportunities';
+    /** What waits on one deal for one person: each step with whether it is theirs. */
+    const waiting = async (f: typeof fetch, who: string, id: string) =>
+      (await work(f, who)).lines
+        .filter(({ about, kind }) => about?.id === id && (kind === 'deal' || kind === 'diligence'))
+        .filter(({ step }) => step !== 'finish_task')
+        .map(({ step, due, mine, barred, facts }) => ({
+          step,
+          due,
+          for: barred ? 'somebody else' : mine,
+          says: facts.text ?? facts.code ?? facts.amount,
+        }));
+    const post = async (f: typeof fetch, who: string, path: string, body: object) => {
+      const answer = await send(f, who, 'POST', path, body);
+      expect(answer.status, answer.text).toBeLessThan(300);
+      return answer.json;
+    };
+
+    it('says what is due next to whoever leads it, until it is over', async () => {
+      const f = setup();
+      const { id } = opportunityDetail.parse(
+        await post(f, 'deal.one', PATH, {
+          name: 'Project Heron',
+          companyName: 'Heron Holdings Co',
+          sponsorId: IDS.sponsor,
+          dealType: 'deal_type.co_invest_equity',
+          receivedDate: '2025-06-20',
+          answerBy: '2025-07-08',
+          nextStep: 'Ask for the model',
+        }),
+      );
+      const step = { step: 'answer_deal', due: '2025-07-08', says: 'Ask for the model' };
+      expect(await waiting(f, 'deal.one', id)).toEqual([{ ...step, for: 'owner' }]);
+      expect(await waiting(f, 'head.one', id)).toEqual([{ ...step, for: null }]);
+      await post(f, 'deal.one', `${PATH}/${id}/commands`, {
+        command: 'pass',
+        passReasonCode: 'pass_reason.valuation',
+      });
+      expect(await waiting(f, 'deal.one', id)).toEqual([]);
+    });
+
+    it('asks the approvers for a look at a conflict, a decision and shares that somebody else sent', async () => {
+      const f = setup();
+      const asked = (step: string, says: string | null = null) => ({ step, due: null, says });
+      expect(await waiting(f, 'deal.three', IDS.opportunity.walled)).toEqual([
+        { ...asked('look_for_conflict'), for: null },
+      ]);
+      expect(await waiting(f, 'deal.one', IDS.opportunity.ic)).toEqual([
+        { ...asked('record_decision'), for: null },
+      ]);
+      expect(await waiting(f, 'head.one', IDS.opportunity.ic)).toEqual([
+        { ...asked('record_decision'), for: 'role' },
+      ]);
+      await post(f, 'head.one', `${PATH}/${IDS.opportunity.ic}/ic-decisions`, {
+        decision: 'approved',
+        decisionDate: AS_OF,
+        conditions: [],
+      });
+      expect(await waiting(f, 'head.one', IDS.opportunity.ic)).toEqual([
+        { ...asked('move_deal', 'approved'), for: 'role' },
+      ]);
+      await post(f, 'head.one', `${PATH}/${IDS.opportunity.ic}/commands`, { command: 'advance' });
+      expect(await waiting(f, 'deal.one', IDS.opportunity.ic)).toEqual([
+        { ...asked('move_deal', 'no_closing'), for: 'role' },
+      ]);
+      // Shares other than the ones the policy gives stand once somebody else says so.
+      await post(f, USERS.all.externalId, `${PATH}/${IDS.opportunity.ic}/splits`, {
+        amount: '100.00',
+        lines: [{ vehicleId: IDS.vehicle, asked: '100.00', amount: '100.00' }],
+        reason: 'As agreed with the vehicle',
+      });
+      const shares = asked('approve_split', '100.00');
+      for (const [who, whose] of [
+        [USERS.all.externalId, 'somebody else'],
+        ['head.one', 'role'],
+      ] as const)
+        expect(await waiting(f, who, IDS.opportunity.ic)).toContainEqual({ ...shares, for: whose });
+    });
+
+    it('tells of a background check only those who read it, and never lets who asked record it', async () => {
+      const f = setup();
+      const { sourced: id } = IDS.opportunity;
+      await post(f, 'deal.one', `${PATH}/${id}/background-checks`, { subject: 'sponsor' });
+      const check = { step: 'record_check', due: null, says: 'Background check: sponsor' };
+      expect(await waiting(f, 'deal.one', id)).toEqual([{ ...check, for: 'somebody else' }]);
+      expect(await waiting(f, 'head.one', id)).toEqual([{ ...check, for: 'role' }]);
+      expect(await waiting(f, 'ops.one', id)).toEqual([]);
+    });
   });
 
   it('narrows to one position, one kind and the day of the reader', async () => {

@@ -5,18 +5,13 @@ import { conflictEntity, conflictResult } from '@pb/contracts';
 import type { ConflictCheckBody, ConflictMatch, DealConflicts } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import {
-  attempt,
-  conflictCheckMachine,
-  conflictCommandOf,
-  conflictInForce,
-  conflictStateOf,
-} from '@pb/workflows';
+import { attempt, conflictCheckMachine, conflictCommandOf, conflictStateOf } from '@pb/workflows';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import { loadInvestmentRows } from '../portfolio/loaders.js';
-import { NOT_VISIBLE, instantOf, loadStageMoves } from '../pipeline/rows.js';
+import { loadConflictAnswers } from '../pipeline/conflict-check.js';
+import { NOT_VISIBLE } from '../pipeline/rows.js';
 import type { LoadedOpportunity } from '../pipeline/rows.js';
 import { isFundDeal, loadSponsorNames, sameName, targetNames } from './names.js';
 import type { NameIndex, Names } from './names.js';
@@ -232,8 +227,9 @@ export async function loadDealConflicts(
 
 /**
  * Records what an approver who does not lead the deal said of a conflict, with the records they
- * had before them. The words of the check are read by everybody who reads the deal; the audit
- * event carries the answer and how many records there were, never a name.
+ * had before them. The words of the check are read by everybody who reads the deal, and so is what
+ * it said in the audit event: that names no record, and does not say how many there were either,
+ * because whoever sees fewer would know of one they may not see.
  */
 export async function recordConflictCheck(
   tx: Tx,
@@ -244,12 +240,7 @@ export async function recordConflictCheck(
   loadMatches: () => Promise<ConflictMatch[]>,
 ): Promise<void> {
   const opportunityId = deal.id;
-  const earlier = await tx
-    .select({ result: check.result, at: instantOf(check.createdAt) })
-    .from(check)
-    .where(eq(check.opportunityId, opportunityId));
-  const last = conflictInForce(earlier, await loadStageMoves(tx, opportunityId));
-  const before = last === null ? null : conflictResult.parse(last.result);
+  const before = (await loadConflictAnswers(tx, [opportunityId])).get(opportunityId) ?? null;
   const words = body.conditions ?? body.note;
   const result = attempt(
     conflictCheckMachine,
@@ -285,10 +276,6 @@ export async function recordConflictCheck(
     action: 'conflict_check.record',
     entity: 'deal.conflict_check',
     entityId: id,
-    details: {
-      opportunityId,
-      result: { before, after: body.result },
-      records: matches.length,
-    },
+    details: { opportunityId, result: { before, after: body.result } },
   });
 }

@@ -382,6 +382,24 @@ describe('opportunity page', () => {
     ).toBeNull();
   });
 
+  it.each(['deal-conflict', 'deal-background', 'deal-papers', 'deal-decision', 'deal-split'])(
+    'comes out at the part its address asks for, once it is there: %s',
+    async (part) => {
+      const scrolled = vi.fn();
+      Element.prototype.scrollIntoView = scrolled;
+      // As the private portal has it: the whole address stands after the first "#".
+      window.location.hash = `/pipeline/${OPP_ID}#${part}`;
+      try {
+        open(['approver'], opportunityDetailFixture());
+        await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+        expect(scrolled.mock.contexts[0]).toBe(document.getElementById(part));
+      } finally {
+        window.location.hash = '';
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    },
+  );
+
   it.each(['Screening', 'Diligence', 'IC', 'Closed', 'Passed'] as const)(
     'offers a reader nothing to change on a deal at %s',
     async (stage) => {
@@ -407,8 +425,8 @@ describe('opportunity page', () => {
         .filter((it) => !it.hasAttribute('disabled') && it.getAttribute('aria-disabled') !== 'true')
         .filter((it) => !it.hasAttribute('aria-expanded'))
         .map((it) => it.getAttribute('aria-label') ?? it.textContent ?? '');
-      // What is left opens a file or the table of a chart: it changes nothing.
-      const reads = /^(?:Download|Draft|Minute|Show table)\b/;
+      // What is left opens a file, the table of a chart or what was said of a task: it changes nothing.
+      const reads = /^(?:Download|Draft|Minute|Show table|Comment on)\b/;
       expect(offered.filter((says) => !reads.test(says))).toEqual([]);
     },
   );

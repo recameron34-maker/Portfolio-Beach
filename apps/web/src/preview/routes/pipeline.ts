@@ -56,7 +56,6 @@ import {
   fitFlagApplies,
   fundCommitmentGate,
   icConditionTasks,
-  icDecisionApproved,
   isDealEntryStage,
   largestShare,
   offSplitRefusal,
@@ -104,6 +103,7 @@ import {
 import type { SimContext } from './common.js';
 import {
   byText,
+  decisionInForce,
   dueOf,
   opportunityFor,
   opportunityVisibleTo,
@@ -209,17 +209,7 @@ const gatesOf = (ctx: SimContext, sim: SimOpportunity, actor: SimActor): Opportu
       history,
     ),
     conflict: conflictGateOf(sim),
-    icDecision: {
-      ok: icDecisionApproved(
-        sim.decisions.map((d) => ({
-          id: d.id,
-          decisionDate: d.decisionDate,
-          decision: d.decision,
-          recordedAt: sim.order.decisions.get(d.id) ?? eventKey(0),
-        })),
-        history,
-      ),
-    },
+    icDecision: { ok: decisionInForce(sim)?.decision === 'approved' },
     closing: closingGate(
       closing === undefined
         ? null

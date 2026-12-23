@@ -24,6 +24,7 @@ const KINDS: Readonly<Record<WorkKind, readonly [one: string, many: string]>> = 
   document: ['Document to classify', 'Documents to classify'],
   late_documents: ['Late documents', 'Late documents'],
   change_request: ['Change request', 'Change requests'],
+  deal: ['Deal', 'Deals'],
   closing: ['Closing', 'Closings'],
   diligence: ['Diligence task', 'Diligence tasks'],
   package: ['Client package', 'Client packages'],
@@ -62,6 +63,16 @@ const STEPS: Readonly<Record<WorkStep, string>> = {
   route_request: 'Route',
   start_request: 'Start',
   apply_request: 'Apply',
+  answer_deal: 'Answer it',
+  look_again: 'Look at it again',
+  close_deal: 'Take it further',
+  take_next_step: 'Take the next step',
+  look_for_conflict: 'Look for a conflict',
+  record_check: 'Record the outcome',
+  cast_vote: 'Vote',
+  record_decision: 'Record the decision',
+  move_deal: 'Move it on',
+  approve_split: 'Approve',
   receive_paper: 'Record it',
   settle_allocations: 'Correct the allocations',
   confirm_closing: 'Confirm the closing',
@@ -88,6 +99,24 @@ export const stepWords = (step: WorkStep): string => STEPS[step];
 const money = ({ amount, currency }: WorkLine['facts']): string =>
   formatMoneyMIn(amount, currency ?? 'USD');
 
+/** What waits on a deal, where the step alone says it. */
+const ON_DEALS: Partial<Record<WorkStep, string>> = {
+  answer_deal: 'The sponsor waits for our answer',
+  look_again: 'To look at again',
+  close_deal: 'Expected to close',
+  look_for_conflict: 'Is there a conflict?',
+  cast_vote: 'A vote on the deal',
+  record_decision: 'Decision of the committee',
+  approve_split: 'Shares between our vehicles',
+};
+/** Why a deal is to be moved on by hand. */
+const TO_MOVE: Readonly<Record<string, string>> = {
+  approved: 'The committee approved it',
+  declined: 'The committee declined it',
+  no_closing: 'Approved, with no closing yet',
+  closing_confirmed: 'Its closing is confirmed',
+};
+
 /** What waits, in words: the record and which one. */
 export function titleOf({ kind, step, facts }: Pick<WorkLine, 'kind' | 'step' | 'facts'>): string {
   const { text, code, periodEnd, version, count } = facts;
@@ -107,6 +136,8 @@ export function titleOf({ kind, step, facts }: Pick<WorkLine, 'kind' | 'step' | 
       return `${plural(count ?? 0, 'late document')} to ask for`;
     case 'change_request':
       return `${labelOf(code)}: ${words}`;
+    case 'deal':
+      return ON_DEALS[step] ?? TO_MOVE[code ?? ''] ?? words;
     case 'closing':
       return step === 'receive_paper'
         ? words
@@ -172,6 +203,9 @@ export function noteOf({
       return code === null ? 'No type yet' : `Read as ${labelOf(code)}, not sure`;
     case 'late_documents':
       return on === null ? 'Not asked for yet' : `Last asked on ${formatDate(on)}`;
+    case 'deal':
+      if (step === 'approve_split') return money(facts);
+      return text === null || step === 'take_next_step' ? null : `Next step: ${text}`;
     case 'package':
       return count === null || count === 0 ? null : `${plural(count, 'check')} failed`;
     case 'base_case':
@@ -231,13 +265,23 @@ export interface Place {
 /** The part of a record's page its notes are on, where that is not the first. */
 export const NOTES_ON: Partial<Record<string, string>> = { 'core.investment': '/activity' };
 
+/** The part of a deal's page a step of it is taken on, where that is not the first. */
+const PART_OF_DEAL: Partial<Record<WorkStep, string>> = {
+  look_for_conflict: 'deal-conflict',
+  record_check: 'deal-background',
+  cast_vote: 'deal-decision',
+  record_decision: 'deal-decision',
+  approve_split: 'deal-split',
+};
+
 /** Where a line's step is taken; null for a task about nothing in particular, which is done here. */
 export function placeOf({
   kind,
+  step,
   id,
   about,
   facts,
-}: Pick<WorkLine, 'kind' | 'id' | 'about' | 'facts'>): Place | null {
+}: Pick<WorkLine, 'kind' | 'step' | 'id' | 'about' | 'facts'>): Place | null {
   const record = about === null ? null : recordPath(about);
   const at = (to: string | null): Place | null => (to === null ? null : { to });
   switch (kind) {
@@ -283,7 +327,11 @@ export function placeOf({
       return about === null || record === null
         ? null
         : { to: `${record}${NOTES_ON[about.entity] ?? ''}` };
-    case 'diligence':
+    case 'deal':
+    case 'diligence': {
+      const part = PART_OF_DEAL[step];
+      return record === null || part === undefined ? at(record) : { to: record, hash: part };
+    }
     case 'question':
     case 'task':
       return at(record);

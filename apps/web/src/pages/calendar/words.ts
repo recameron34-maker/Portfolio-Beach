@@ -30,6 +30,7 @@ const DAYS: Readonly<Record<CalendarDay, readonly [ahead: string, behind: string
   notice_due: ['Notice', 'Notice'],
   answer_by: ['Answer due', 'Answer was due'],
   expected_close: ['Expected to close', 'Was expected to close'],
+  look_again: ['To look at again', 'Was to be looked at again'],
   close: ['Closes', 'Closed'],
   papers_due: ['Documents', 'Documents'],
   quarter_end: ['ends', 'ended'],
@@ -78,6 +79,7 @@ export function titleOf({ what, facts, done }: Said): string {
       return facts.text ?? words;
     case 'answer_by':
     case 'expected_close':
+    case 'look_again':
     case 'close':
     case 'planned_exit':
     case 'committed':
@@ -117,6 +119,7 @@ export function noteOf({ what, facts: { open, all }, done }: Said): string | nul
       return done ? 'Done' : null;
     case 'answer_by':
     case 'expected_close':
+    case 'look_again':
     case 'close':
     case 'quarter_end':
     case 'planned_exit':
@@ -159,6 +162,7 @@ export function placeOf({
     case 'diligence_due':
     case 'answer_by':
     case 'expected_close':
+    case 'look_again':
     case 'committed':
     case 'investment_period_end':
     case 'term_end':
@@ -238,6 +242,7 @@ export function fileWords(
       case 'quarter_end':
       case 'answer_by':
       case 'expected_close':
+      case 'look_again':
       case 'close':
       case 'planned_exit':
       case 'committed':

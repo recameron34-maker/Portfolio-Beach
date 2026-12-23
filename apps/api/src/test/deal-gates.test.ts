@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addDays } from '@pb/calc';
-import { committee, dealDossier, opportunityDetail, problemDetails } from '@pb/contracts';
+import {
+  calendarPage,
+  committee,
+  dealDossier,
+  opportunityDetail,
+  problemDetails,
+  workPage,
+} from '@pb/contracts';
 import type { DealDossier, OpportunityDetail } from '@pb/contracts';
 import type { Response } from 'supertest';
 import { dealKit, wordsOf } from './deal-kit.js';
@@ -12,7 +19,8 @@ import type { Harness } from './harness.js';
  * What stands between a deal and its decision (docs/18 section 4, decision 0041 D33): the look
  * for a conflict, the votes of a committee, the shares between our vehicles and that a background
  * check was made. Each is walked with and without it, by the person it is for and by the one it
- * is not for, and a book saved before any of this still moves its deals.
+ * is not for, and a book saved before any of this still moves its deals. My work and the schedule
+ * say of each what waits, for whom and by when.
  */
 
 describe('the gates of a deal', () => {
@@ -104,6 +112,9 @@ describe('the gates of a deal', () => {
       [action, id],
     );
 
+  const idOf = (externalId: string): string =>
+    h.dataset.users.find((u) => u.externalId === externalId)!.id;
+
   describe('the look for a conflict', () => {
     it('holds the committee until somebody other than the lead says there is none, whatever reason an approver gives', async () => {
       const id = await atDiligence();
@@ -164,13 +175,19 @@ describe('the gates of a deal', () => {
         'cleared_with_conditions',
       ]);
       refused(await advance('deal.one', id), 422, /somebody other than the deal lead/);
-      // The audit trail says what was answered and never which name.
+      // The audit trail says what was answered, and neither which name was found nor how many were:
+      // more people read it than may know of a restricted name.
       const events = await audited(id, 'conflict_check.record');
-      expect(events.map(({ details }) => details.result)).toEqual([
-        { before: null, after: 'cleared_with_conditions' },
-        { before: 'cleared_with_conditions', after: 'not_cleared' },
+      expect(events.map(({ details }) => details)).toEqual([
+        {
+          opportunityId: id,
+          result: { before: null, after: 'cleared_with_conditions' },
+        },
+        {
+          opportunityId: id,
+          result: { before: 'cleared_with_conditions', after: 'not_cleared' },
+        },
       ]);
-      expect(JSON.stringify(events)).not.toContain('Gate Holdings');
     });
 
     it('is asked for again after the deal was passed and came back', async () => {
@@ -221,8 +238,6 @@ describe('the gates of a deal', () => {
 
   describe('the votes of a committee', () => {
     const names = ['head.one', 'deal.one', 'ops.one'];
-    const idOf = (externalId: string): string =>
-      h.dataset.users.find((u) => u.externalId === externalId)!.id;
     const setCommittee = (members: string[], quorum?: number): Promise<Response> =>
       put('head.one', '/api/v1/committee', { memberIds: members.map(idOf), quorum });
     const vote = (who: string, id: string, choice: string, comment = 'As discussed') =>
@@ -579,6 +594,144 @@ describe('the gates of a deal', () => {
       );
       expect(task?.status).toBe('waived');
       expect((await post('head.one', id, rest, record('clear'))).status).toBe(409);
+    });
+  });
+
+  describe('what waits for whom', () => {
+    const day = (n: number): string => addDays(h.dataset.asOf, n);
+    /**
+     * What My work says waits on a deal, as somebody reads it: the step, whose it is and by when.
+     * The tasks its template gives every deal have no day and are left out.
+     */
+    const waits = async (who: string, id: string): Promise<unknown[]> =>
+      workPage
+        .parse((await kit.send(who, 'get', '/api/v1/work?who=everyone')).body)
+        .lines.filter(
+          ({ kind, about, due }) => about?.id === id && (kind === 'deal' || due !== null),
+        )
+        .map(({ step, mine, barred, due }) => [step, barred ? 'barred' : mine, due])
+        .sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+    /** The days the schedule has of a deal, in the months this file uses. */
+    const days = async (who: string, id: string): Promise<unknown[]> =>
+      calendarPage
+        .parse(
+          (await kit.send(who, 'get', `/api/v1/calendar?month=${day(0).slice(0, 7)}&months=3`))
+            .body,
+        )
+        .entries.filter(({ about }) => about?.id === id)
+        .map(({ what, on, done }) => [what, on, done]);
+
+    it('is the lead by the day the sponsor wants the answer, and nobody while the deal is set aside', async () => {
+      const { id } = await create({ answerBy: day(9), expectedClose: day(60) });
+      expect(await waits('deal.one', id)).toEqual([['answer_deal', 'owner', day(9)]]);
+      expect(await waits('deal.two', id)).toEqual([['answer_deal', null, day(9)]]);
+      expect(await days('viewer.one', id)).toEqual([
+        ['answer_by', day(9), false],
+        ['expected_close', day(60), false],
+      ]);
+      const aside = await create({ answerBy: day(9), parkedUntil: day(30), nextStep: 'Call them' });
+      expect(await waits('deal.one', aside.id)).toEqual([['look_again', 'owner', day(30)]]);
+      expect(await days('viewer.one', aside.id)).toEqual([
+        ['answer_by', day(9), false],
+        ['look_again', day(30), false],
+      ]);
+    });
+
+    it('is each in turn on the way to the committee, through its votes and to the close', async () => {
+      const members = ['head.one', 'deal.two'].map(idOf);
+      expect((await put('head.one', '/api/v1/committee', { memberIds: members })).status).toBe(200);
+      const id = await atDiligence({ answerBy: day(9), expectedClose: day(60) });
+      const answer = ['answer_deal', null, day(9)];
+      expect(await waits('head.one', id)).toEqual([answer, ['look_for_conflict', 'role', day(9)]]);
+      dossierOf(await post('head.one', id, '/conflict-checks', { result: 'none' }), 201);
+
+      // A check is asked of somebody else than who asked for it, and only its readers hear of it.
+      const asked = dossierOf(
+        await post('deal.one', id, '/background-checks', { subject: 'sponsor' }),
+        201,
+      );
+      expect(await waits('deal.one', id)).toEqual([
+        ['answer_deal', 'owner', day(9)],
+        ['record_check', 'barred', day(9)],
+      ]);
+      expect(await waits('deal.two', id)).toEqual([answer, ['record_check', 'role', day(9)]]);
+      expect(await waits('viewer.one', id)).toEqual([answer]);
+      const rest = `/background-checks/${asked.background!.checks[0]!.id}/commands`;
+      dossierOf(await post('deal.one', id, rest, { command: 'cancel' }), 200);
+
+      expect((await advance('deal.one', id)).status).toBe(200);
+      expect(await waits('deal.two', id)).toEqual([
+        answer,
+        ['cast_vote', 'owner', day(9)],
+        ['cast_vote', null, day(9)],
+      ]);
+      const vote = (who: string) => post(who, id, '/votes', { vote: 'for', comment: 'Agreed' });
+      dossierOf(await vote('deal.two'), 201);
+      expect(await waits('head.one', id)).toEqual([answer, ['cast_vote', 'owner', day(9)]]);
+      dossierOf(await vote('head.one'), 201);
+      expect(await waits('head.one', id)).toEqual([answer, ['record_decision', 'role', day(9)]]);
+
+      // The conditions of the approval are tasks of the deal like any other, with their day.
+      const decided = await post('head.one', id, '/ic-decisions', {
+        decisionDate: day(-1),
+        decision: 'approved',
+        amount: '1000000.00',
+        conditions: [{ text: 'See the letter', ownerId: idOf('deal.two'), dueDate: day(20) }],
+      });
+      expect(decided.status, JSON.stringify(decided.body)).toBe(201);
+      const condition = ['finish_task', 'owner', day(20)];
+      expect(await waits('deal.two', id)).toEqual([answer, condition, ['move_deal', null, day(9)]]);
+      expect(await waits('head.one', id)).toContainEqual(['move_deal', 'role', day(9)]);
+      expect(await days('deal.two', id)).toEqual([
+        ['answer_by', day(9), false],
+        ['diligence_due', day(20), false],
+        ['expected_close', day(60), false],
+      ]);
+
+      // The sponsor has our answer, so what is left is to open the closing, and then to close.
+      expect((await advance('head.one', id)).status).toBe(200);
+      expect(await waits('deal.two', id)).toEqual([condition, ['move_deal', 'role', day(60)]]);
+      await kit.allocate(id, [{ vehicleId: vehicles[1]!.id, received: '1000000.00' }]);
+      const opened = opportunityDetail.parse((await kit.open(id, '1000000.00')).body);
+      expect(await waits('ops.one', id)).not.toContainEqual(expect.arrayContaining(['move_deal']));
+      await kit.confirm(opened.closing!.id);
+      expect(await waits('ops.one', id)).toEqual([
+        ['finish_task', null, day(20)],
+        ['move_deal', 'role', h.dataset.asOf],
+      ]);
+      expect((await kit.close(id)).status).toBe(200);
+      expect(await waits('deal.two', id)).toEqual([condition]);
+      expect((await put('head.one', '/api/v1/committee', { memberIds: [] })).status).toBe(200);
+    });
+
+    it('is an approver who did not send them, for the shares that are not the policy', async () => {
+      const { id } = await create({ offeredAmount: '1000000.00' }, 'every.one');
+      const body = {
+        amount: '1000000.00',
+        reason: 'More for the first',
+        lines: vehicles.map((vehicle, i) => ({
+          vehicleId: vehicle.id,
+          asked: '600000.00',
+          amount: i === 0 ? '700000.00' : '300000.00',
+        })),
+      };
+      dossierOf(await post('every.one', id, '/splits', body), 201);
+      expect(await waits('every.one', id)).toEqual([['approve_split', 'barred', null]]);
+      expect(await waits('head.one', id)).toEqual([['approve_split', 'role', null]]);
+    });
+
+    it('is nobody outside the wall of the deal, on neither page', async () => {
+      const { id } = await create({ answerBy: day(5) });
+      const open = await kit.wall('opportunity', id, 'deal.one');
+      try {
+        expect(await waits('deal.one', id)).toEqual([['answer_deal', 'owner', day(5)]]);
+        for (const who of ['deal.two', 'viewer.one']) {
+          expect(await waits(who, id), who).toEqual([]);
+          expect(await days(who, id), who).toEqual([]);
+        }
+      } finally {
+        await open();
+      }
     });
   });
 });

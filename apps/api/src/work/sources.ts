@@ -4,6 +4,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { alignedQuarterEnd, dayIn } from '@pb/calc';
 import {
+  backgroundCheckState,
   changeRequestState,
   dataExceptionState,
   documentReviewStatus,
@@ -12,16 +13,19 @@ import {
   recordKind,
   rolesOfFile,
   rolesOfStep,
+  splitState,
   valuationSuggestionState,
 } from '@pb/contracts';
-import type { ClosingChecklist, RecordKind, RecordRef, WorkKind } from '@pb/contracts';
+import type { ClosingChecklist, DealStage, RecordKind, RecordRef, WorkKind } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
   VALUATION_IN_FLIGHT_STATES,
   caseWork,
   changeRequestWork,
+  checkWork,
   closingWork,
+  dealWork,
   diligenceWork,
   disclosureWork,
   documentWork,
@@ -40,6 +44,7 @@ import {
   rowsOfPosition,
   runWork,
   sourceReviewersOf,
+  splitWork,
   statisticWork,
   suggestionWork,
   taskMachine,
@@ -62,6 +67,12 @@ import { documentSettingsOf } from '../documents/settings.js';
 import { loadRuns, run } from '../extraction/rows.js';
 import { storedChangeLog } from '../packages/packages.service.js';
 import { allocationsOf, loadAllocationTotals } from '../pipeline/allocations.js';
+import { loadPeople, loadVoteRounds } from '../pipeline/committee.js';
+import type { VoteRound } from '../pipeline/committee.js';
+import { loadConflictAnswers } from '../pipeline/conflict-check.js';
+import { loadDecisionsInForce } from '../pipeline/ic.js';
+import { LIVE_STAGES, loadOpportunities, stageOf } from '../pipeline/rows.js';
+import { conflictCheckRequired } from '../pipeline/settings.js';
 import { heldOn, loadInvestmentRows } from '../portfolio/loaders.js';
 import { statedEntryDate } from '../portfolio/metrics.js';
 import { NOTE_ENTITY, occurredOn, onRecord } from '../relationships/interactions.js';
@@ -556,6 +567,96 @@ async function changeRequests(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[
 
 const { opportunity } = schema;
 
+/** What the votes of a deal at the committee still wait for; null for a team that keeps no votes. */
+const votesOf = (
+  round: VoteRound | undefined,
+  names: ReadonlyMap<string, string>,
+): { waiting: WorkPerson[]; carries: boolean } | null =>
+  round === undefined
+    ? null
+    : {
+        waiting: round.tally.waiting.flatMap((id) => personOf(id, names.get(id) ?? null) ?? []),
+        carries: round.tally.carries !== null,
+      };
+
+/** The live deals: what each is due next, and what the tables of its stage ask before it goes on. */
+async function deals(tx: Tx, { zone, today, definitions }: WorkRead): Promise<FoundWork[]> {
+  const isLive = inArray(opportunity.stage, [...LIVE_STAGES]);
+  const live = await loadOpportunities(tx, { zone, where: isLive });
+  const at = (stage: DealStage): string[] =>
+    live.flatMap((deal) => (deal.stage === stage ? [deal.id] : []));
+
+  const toLookAt = conflictCheckRequired(definitions) ? at('Diligence') : [];
+  const looked = await loadConflictAnswers(tx, toLookAt);
+  const rounds = await loadVoteRounds(tx, at('IC'));
+  const decided = await loadDecisionsInForce(tx, at('IC'));
+  const names = rounds.size === 0 ? new Map<string, string>() : await loadPeople(tx);
+  const confirmed = await confirmedCloses(tx, at('Closing'));
+  const lines = live.flatMap((deal) => {
+    const { decision = null } = decided.get(deal.id) ?? {};
+    return dealWork(
+      {
+        ...deal,
+        about: key('deal.opportunity', deal.id),
+        stage: stageOf(deal.stage),
+        stageEnteredOn: deal.stageEnteredOn ?? deal.receivedDate,
+        lead: personOf(deal.ownerId, deal.ownerName),
+        unchecked: toLookAt.includes(deal.id) && !looked.has(deal.id),
+        committee:
+          deal.stage !== 'IC'
+            ? null
+            : {
+                votes: votesOf(rounds.get(deal.id), names),
+                decision: decision === 'approved' || decision === 'declined' ? decision : null,
+              },
+        confirmedClose: confirmed.get(deal.id) ?? null,
+      },
+      today,
+    );
+  });
+
+  const { split } = schema;
+  const sent = await tx
+    .select({
+      id: split.id,
+      dealId: split.opportunityId,
+      state: split.state,
+      amount: split.amount,
+      currency: opportunity.currency,
+      preparedBy: split.preparedBy,
+      answerBy: opportunity.answerBy,
+      since: dayOnRecord(split.createdAt, zone),
+    })
+    .from(split)
+    .innerJoin(opportunity, eq(opportunity.id, split.opportunityId))
+    .where(and(eq(split.state, 'Sent'), isLive));
+  return [
+    ...lines,
+    ...sent.flatMap(
+      ({ dealId, ...one }) =>
+        splitWork({
+          ...one,
+          about: key('deal.opportunity', dealId),
+          state: splitState.parse(one.state),
+        }) ?? [],
+    ),
+  ];
+}
+
+/** The day each of these deals closes, where operations have confirmed that it did. */
+async function confirmedCloses(
+  tx: Tx,
+  dealIds: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const { closing } = schema;
+  if (dealIds.length === 0) return new Map();
+  const rows = await tx
+    .select({ dealId: closing.opportunityId, on: closing.closeDate })
+    .from(closing)
+    .where(and(eq(closing.state, 'OpsConfirmed'), inArray(closing.opportunityId, [...dealIds])));
+  return new Map(rows.flatMap(({ dealId, on }) => (dealId === null ? [] : [[dealId, on]])));
+}
+
 async function closings(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
   const { closing } = schema;
   const open = await tx
@@ -611,6 +712,7 @@ async function closings(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
 
 async function diligence(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
   const task = schema.diligenceTask;
+  const check = schema.backgroundCheck;
   const owner = alias(schema.appUser, 'diligence_owner');
   const rows = await tx
     .select({
@@ -622,18 +724,25 @@ async function diligence(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
       ownerName: owner.displayName,
       dueDate: task.dueDate,
       since: dayOnRecord(task.createdAt, at.zone),
+      answerBy: opportunity.answerBy,
+      checkId: task.backgroundCheckId,
+      checkState: check.state,
+      requestedBy: check.requestedBy,
     })
     .from(task)
     .innerJoin(opportunity, eq(opportunity.id, task.opportunityId))
     .leftJoin(owner, eq(owner.id, task.ownerId))
+    .leftJoin(check, eq(check.id, task.backgroundCheckId))
     .where(and(eq(task.status, 'open'), isPosition(opportunity.investmentId, at)));
-  return rows.map(({ dealId, ownerId, ownerName, ...row }) =>
-    diligenceWork({
-      ...row,
-      about: key('deal.opportunity', dealId),
-      owner: personOf(ownerId, ownerName),
-    }),
-  );
+  return rows.map(({ dealId, ownerId, ownerName, checkId, checkState, requestedBy, ...row }) => {
+    const about = key('deal.opportunity', dealId);
+    if (checkId === null)
+      return diligenceWork({ ...row, about, owner: personOf(ownerId, ownerName) });
+    // A check is read by fewer people than the tasks of its deal: nobody else is told that it waits.
+    return checkState === null || requestedBy === null
+      ? null
+      : checkWork({ ...row, about, state: backgroundCheckState.parse(checkState), requestedBy });
+  });
 }
 
 /* ---- Reports to clients ---- */
@@ -843,6 +952,7 @@ export const WORK_SOURCES: readonly Source[] = [
   { kinds: ['late_documents'], ofPosition: true, read: latePapers },
   { kinds: ['exception'], ofPosition: true, read: exceptions },
   { kinds: ['change_request'], ofPosition: true, read: changeRequests },
+  { kinds: ['deal'], ofPosition: false, read: deals },
   { kinds: ['closing'], ofPosition: true, read: closings },
   { kinds: ['diligence'], ofPosition: true, read: diligence },
   { kinds: ['package'], ofPosition: false, read: packages },
