@@ -7,6 +7,7 @@ import type { BookKeepAs } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { foldAccents } from '@pb/validation';
+import { isRoman } from '../book/names.js';
 import { documentDirectory } from './link.js';
 
 /*
@@ -63,6 +64,19 @@ const longestIn = (text: string, names: readonly string[], leastWords: number): 
     .filter((name) => text.includes(name))
     .reduce<string | null>((a, b) => (a !== null && a.length >= b.length ? a : b), null);
 
+/**
+ * A name as a text goes on with it, wherever a numeral follows: a paper of "Partners IV" is not one
+ * of "Partners". A number in digits may as well be a date, a version or a second copy.
+ */
+function inSeries(text: string, name: string): string[] {
+  const longer: string[] = [];
+  for (let at = text.indexOf(name); at !== -1; at = text.indexOf(name, at + 1)) {
+    const [next = ''] = text.slice(at + name.length).split(' ', 1);
+    if (isRoman(next)) longer.push(`${name}${next} `);
+  }
+  return longer;
+}
+
 /** The one record a text names, null when it names none, and `several` when it does not say which. */
 function namedIn(text: string, from: Nameable, leastWords: number): About | 'several' | null {
   const others = from.guarded.map(worded).filter((name) => text.includes(name));
@@ -71,7 +85,7 @@ function namedIn(text: string, from: Nameable, leastWords: number): About | 'sev
       const by = longestIn(text, names, leastWords);
       return by === null ? [] : [{ about, by }];
     });
-    const longer = [...others, ...found.map(({ by }) => by)];
+    const longer = [...others, ...found.flatMap(({ by }) => [by, ...inSeries(text, by)])];
     const [first, second] = found.filter(
       ({ by }) => !longer.some((name) => name.length > by.length && name.includes(by)),
     );
