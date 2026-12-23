@@ -13,7 +13,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { labelWords } from '@pb/statements';
+import { fieldsRemembered, labelWords } from '@pb/statements';
 import type { RememberedLabel as Label } from '@pb/statements';
 import { pageOfPlace } from '@pb/validation';
 import { attempt, rememberedLabelMachine } from '@pb/workflows';
@@ -79,14 +79,21 @@ export class LabelsService {
     });
   }
 
-  /** What was given by hand of a file whose rows are on record, each with the label proposed for it. */
+  /**
+   * What was given by hand of a file whose rows are on record and a label can be remembered for,
+   * each with the one proposed for it.
+   */
   async ofFile(principal: Principal, requestId: string, fileId: string): Promise<LabelsOfFile> {
     requireUuid(fileId, LABEL_REFUSALS.noFile);
     return this.db.run(principal, requestId, async (tx) => {
       const { intakeFile: f } = schema;
       const file = (await tx.select({ id: f.id }).from(f).where(eq(f.id, fileId)))[0];
       if (file === undefined) throw notFound(LABEL_REFUSALS.noFile);
-      const rows = (await loadPaperRows(tx, { fileId })).filter(({ byHand }) => byHand.length > 0);
+      const rows = (await loadPaperRows(tx, { fileId })).flatMap((row) => {
+        const able = fieldsRemembered(row.paperKind);
+        const byHand = row.byHand.filter((field) => able.includes(field));
+        return byHand.length === 0 ? [] : [{ ...row, byHand }];
+      });
       const hash = rows[0]?.file.hash ?? null;
       const documentId = hash === null ? null : await this.documents.holding(tx, hash);
       const managers = [...new Set(rows.flatMap(({ manager }) => manager?.id ?? []))];

@@ -274,7 +274,11 @@ describe('the label of a figure that was given by hand', () => {
         ['Ending balance', '$ 1,000,000'],
       ]),
     );
-    file = await onRecord('Growth IV March', FIRST, { press: { value: '$ 1,086,000' } });
+    file = await onRecord('Growth IV March', FIRST, {
+      press: { value: '$ 1,086,000' },
+      // What a person says of a statement is no figure of it.
+      type: { note: 'Sent again with the audit' },
+    });
   });
 
   it('is offered to be remembered once the row is on record, for the manager of the fund', async () => {
@@ -619,7 +623,12 @@ describe('the papers of a manager when a label is tried', () => {
     );
     const open = await onRecord('Willow March', surplus(WILLOW, 'March 31, 2025'), {
       press: { ebitdaLtm: '41.2' },
+      type: { vehicle: CO_INVEST },
     });
+    // No label tells which of our vehicles holds a company, so none is offered for it.
+    expect((await labelsOf('ops.one', open)).items.map(({ field }) => field.key)).toEqual([
+      'ebitdaLtm',
+    ]);
     expect(await why('ops.one', open, 'ebitdaLtm')).toBe(
       '"Cash trading surplus" is not remembered: 1 paper of this manager that you may not open would be read otherwise than it was approved.',
     );

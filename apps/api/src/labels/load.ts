@@ -70,10 +70,12 @@ export const BOOK_KIND_OF: Readonly<Record<PaperKind, BookKind>> = {
 };
 
 /**
- * What has no page although nobody typed it: the currency of a paper that prints none, a note made
- * of what else it says, and the client whose own account it is, whose name stands for the investor.
+ * What has no page although nobody typed it: the currency of a paper that prints none, and the
+ * client whose own account it is, whose name stands for the investor.
  */
-const BESIDE_THE_PAGE: ReadonlySet<string> = new Set(['currency', 'note', 'client']);
+const BESIDE_THE_PAGE: ReadonlySet<string> = new Set(['currency', 'client']);
+/** Words of whoever approved it, or made of what else the paper says: nothing the reader missed. */
+const SAID_OF_IT: ReadonlySet<string> = new Set(['note', 'commentary']);
 
 /**
  * The fields of a row that a person gave. A row taken in before the reader said so shows it all the
@@ -84,6 +86,7 @@ function givenByHand({ payload }: StagedBookRow): string[] {
   const said = new Set([...pointed, ...byHand]);
   return Object.keys(values).filter(
     (field) =>
+      !SAID_OF_IT.has(field) &&
       (values[field] ?? null) !== null &&
       (said.has(field) || (cells[field] === undefined && !BESIDE_THE_PAGE.has(field))),
   );
@@ -92,7 +95,9 @@ function givenByHand({ payload }: StagedBookRow): string[] {
 /** Of a row, the fields that came from its paper: read on a page, or given by a person. */
 export const figuresOf = ({ approved: { values, cells }, byHand }: PaperRow): string[] =>
   Object.keys(values).filter(
-    (field) => byHand.includes(field) || pageOfPlace(cells[field] ?? '') !== null,
+    (field) =>
+      !SAID_OF_IT.has(field) &&
+      (byHand.includes(field) || pageOfPlace(cells[field] ?? '') !== null),
   );
 
 interface Which {
