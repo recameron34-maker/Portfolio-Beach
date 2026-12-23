@@ -78,4 +78,54 @@ Date | Company | Vehicle | Type | Amount | Comment
       '2023-07-03 amount 925000.00 flowType distribution',
     ]);
   });
+
+  it('makes the working of an IRR a list of payments, with each call and the value of today by name', () => {
+    const working = `
+Example Growth Partners III
+
+Date | Description | Amount | Cumulative
+2018-05-15 | Call 1 | -4000000 | -4000000
+2018-11-20 | Call 2 | -3600000 | -7600000
+2021-12-15 | Dist 1 | 6200000 | -1400000
+2026-09-30 | NAV | 16200000 | 14800000
+
+IRR | 16.1%`;
+    const { as, rows, left, asked } = readList(working);
+    expect(as).toBe('cash_flow');
+    expect(rows).toEqual([
+      '2018-05-15 flowType contribution amount -4000000.00',
+      '2018-11-20 flowType contribution amount -3600000.00',
+      '2021-12-15 flowType distribution amount 6200000.00',
+    ]);
+    expect(left).toEqual([
+      '7: It gives a value at a date, which is no cash flow.',
+      '9: It is worked out from other rows.',
+    ]);
+    expect(asked).toEqual([]);
+  });
+
+  it('makes a ledger one of payments whose types are words of an account too', () => {
+    const { as, rows } = readList(`
+Date | Company | Vehicle | Type | Amount | Comment
+2022-04-14 | Trial Cedar Holdings | Sample Beach Co-Invest II | Capital call | (18500000) | First closing
+2023-06-30 | Trial Cedar Holdings | Sample Beach Co-Invest II | Distribution | 925000 | Dividend
+2024-10-07 | Example Rail Parts | Sample Beach Co-Invest II | Capital call | (8000000) |
+2025-03-28 | Trial Cedar Holdings | Sample Beach Co-Invest II | Sale | 3400000 | 10% of our shares`);
+    expect(as).toBe('cash_flow');
+    expect(rows).toHaveLength(4);
+    expect(rows.at(-1)).toBe('2025-03-28 flowType distribution amount 3400000.00');
+  });
+
+  it('leaves accounts at their quarter ends what they are, one line for each figure', () => {
+    const { as, rows } = readList(`
+Date | Fund | Item | Amount
+2026-06-30 | Example Growth Partners III | Contributions | 2450000
+2026-06-30 | Example Growth Partners III | Distributions | 500000
+2026-06-30 | Example Growth Partners III | NAV | 21000000
+2026-09-30 | Example Growth Partners III | Contributions | 1540000
+2026-09-30 | Example Growth Partners III | Distributions | 0
+2026-09-30 | Example Growth Partners III | NAV | 23000000`);
+    expect(as).toBe('statement');
+    expect(rows).toHaveLength(2);
+  });
 });

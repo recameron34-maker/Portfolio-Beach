@@ -62,7 +62,7 @@ const COMMITTED =
 const PAID_IN =
   'paid in|paid in capital|capital paid in|contribution|contributed|contributed capital|capital contributed|capital contribution|called|called capital|capital called|drawn|drawn capital|capital drawn|drawdown|funded|funded amount|funded commitment|capital funded|funded capital|invested|invested capital|capital invested|amount invested|invested amount|equity invested|invested equity|investment amount|total investment|initial investment|cash invested|pic|eingezahltes kapital|capital appele|capital investi|capital call|call|deployed|capital deployed|deployed capital|amount deployed|equity deployed|equity funded|capital paid';
 const DISTRIBUTED =
-  'distribution|distributed|distributed capital|capital distributed|distribution received|proceeds|proceeds received|realized|realized value|realized proceeds|realization|cash distribution|cash received|capital returned|returned capital|gross proceeds|net proceeds|exit proceeds|ausschuettung|ausschuttung|distribution recue|cash returned';
+  'distribution|distributed|distributed capital|capital distributed|distribution received|proceeds|proceeds received|realized|realized value|realized proceeds|realization|cash distribution|cash received|capital returned|returned capital|gross proceeds|net proceeds|exit proceeds|ausschuettung|ausschuttung|distribution recue|cash returned|returned|amount returned|money returned';
 const RECALLABLE =
   'recallable|recallable distribution|recallable capital|recallable amount|recallable return of capital|recallable roc|recallable proceeds|callable distribution|of which recallable';
 const UNFUNDED =

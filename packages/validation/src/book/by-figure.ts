@@ -34,7 +34,9 @@ import type { Fact, SheetFacts } from './sheet-facts.js';
 import { NOT_EVERY_GROUP } from './columns.js';
 import type { GridTable, Place, TableColumn } from './table.js';
 import { labelOf } from './table-facts.js';
+import { wordsOfList } from './terms.js';
 import type { Time } from './times.js';
+import { hasLineForEachPayment } from './types-by-cells.js';
 import { isValue, unfold } from './unfold.js';
 import type { Unfolded, Unit } from './unfold.js';
 import {
@@ -771,6 +773,10 @@ export function recognizeByFigure(
   const sections = answered(context, 'sections');
   const rows = figureRows({ table, given, names, sections, isOfNames });
   if (rows === null) return null;
+  // The working of an IRR has "Call 1" and "NAV" in a column, and is a list of payments.
+  const types = wordsOfList(context, bookField('cash_flow', 'flowType')?.domain ?? '');
+  const isOpen = kind === undefined || kind === 'cash_flow';
+  if (isOpen && !('noneLeft' in rows) && hasLineForEachPayment(table, rows, types)) return null;
   if ('noneLeft' in rows) {
     const { text, cell, why } = rows.noneLeft;
     const [code, severity, message] =

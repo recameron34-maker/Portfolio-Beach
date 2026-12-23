@@ -1,3 +1,4 @@
+import type { BookSheetChoice } from '@pb/contracts';
 import { drawnSheet, readSheets, sheetOf, skippedLines } from './fixtures.js';
 
 /*
@@ -23,9 +24,15 @@ export interface ListRead {
   said: string;
 }
 
-/** Reads one sheet, by default one whose name and file say nothing. */
-export function readList(lines: string, name = 'Sheet1', file = 'Book.xlsx'): ListRead {
-  const reading = readSheets(drawnSheet(name, `\n${lines.trim()}\n`), [], file);
+/** Reads one sheet, by default one whose name and file say nothing and of which nobody chose anything. */
+export function readList(
+  lines: string,
+  name = 'Sheet1',
+  file = 'Book.xlsx',
+  chosen?: Omit<BookSheetChoice, 'sheet'>,
+): ListRead {
+  const choices = chosen === undefined ? [] : [{ sheet: name, ...chosen }];
+  const reading = readSheets(drawnSheet(name, `\n${lines.trim()}\n`), choices, file);
   const sheet = sheetOf(reading);
   const isTop = (line: string): boolean => /: It (?:stands over the table|is empty)/.test(line);
   return {

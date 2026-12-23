@@ -163,7 +163,7 @@ const TOTAL =
   /^(?:(?:grand|net|portfolio|overall|fund|group|combined) )?(?:sub ?-? ?)?totals?\b|\b(?:sub ?-? ?)?totals?\s?:?$|^(?:sum|summe|gesamt|insgesamt|zwischensumme|sous-total|totale|totaal)\s?:?$/i;
 /** Lines of figures that are worked out from the rows and are no sum of them. */
 const WORKED_OUT =
-  /^(?:(?:simple |weighted |wtd\.? )?(?:average|avg\.?|mean)|(?:gross |net )?(?:irr|xirr|moic|tvpi|dpi|rvpi)|median|min(?:imum)?|max(?:imum)?|count|check|control|difference|diff|variance|rounding|(?:% |percent |percentage )of (?:the )?(?:total|nav|portfolio|cost|fund|commitments?)|(?:number|no\.?|#) of [a-z -]+)\s?:?$/i;
+  /^(?:(?:simple |weighted |wtd\.? )?(?:average|avg\.?|mean)|(?:(?:gross|net|pooled|since inception) )?(?:irr|xirr|moic|tvpi|dpi|rvpi|multiple(?: of (?:cost|money|invested capital))?|money multiple)|median|min(?:imum)?|max(?:imum)?|count|check|control|difference|diff|variance|rounding|(?:% |percent |percentage )of (?:the )?(?:total|nav|portfolio|cost|fund|commitments?)|(?:number|no\.?|#) of [a-z -]+)\s?:?$/i;
 /** What a template says under a heading: whether the column is needed, or how to write in it. */
 const HINT =
   /^\(?(?:required|optional|mandatory|needed|not required|if (?:any|known|applicable|available)|(?:free )?text|string|number|numeric|integer|decimal|date|currency|percent|percentage|multiple|amount|yes ?\/ ?no|true ?\/ ?false|y ?\/ ?n|(?:choose |pick )?from (?:the )?list|see (?:the )?lists?|list|yyyy-mm-dd|dd\/mm\/yyyy|mm\/dd\/yyyy|0(?:\.0{1,4})?[%x]|#,##0(?:\.0{1,4})?)\)?$/i;
@@ -757,7 +757,7 @@ class Sorter {
   private underLedger(row: number, filled: readonly number[]): Sort | null {
     const { types, flowType } = this;
     if (types === null) return null;
-    const isTyped = flowType !== null && this.says(row, { index: flowType });
+    const isTyped = flowType !== null && this.holdsWords(row, flowType);
     if (isTyped && this.typeCalled(this.textOf(row, flowType)) !== null) return null;
     const at = isTyped ? flowType : filled.find((column) => this.holdsWords(row, column));
     if (at === undefined) return null;
@@ -785,7 +785,7 @@ class Sorter {
   private noPayment(row: number, filled: readonly number[]): Sort | null {
     const { types, flowType, input } = this;
     if (types === null) return null;
-    const isTyped = flowType !== null && this.says(row, { index: flowType });
+    const isTyped = flowType !== null && this.holdsWords(row, flowType);
     if (isTyped && this.typeCalled(this.textOf(row, flowType)) !== null) return null;
     const named = new Set(this.identity.map(({ index }) => index));
     const said = isTyped
@@ -861,7 +861,8 @@ class Sorter {
     const beside = this.describing.filter(
       (column) => column.index !== at && this.says(row, column),
     );
-    if (WORKED_OUT.test(text) && beside.length === 0)
+    // The figure of "IRR" may stand under the types, and is none.
+    if (WORKED_OUT.test(text) && !beside.some(({ index }) => this.holdsWords(row, index)))
       return { is: 'skip', reason: REASONS.workedOut };
     if (!TOTAL.test(text)) return null;
     const rest = restOfTotal(text);

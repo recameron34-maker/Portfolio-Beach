@@ -2,6 +2,7 @@ import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheetChoice } from '@pb/contracts';
 import { settleLines } from './account-lines.js';
 import type { CountedAs } from './account-lines.js';
+import { movedAtBank } from './bank-lines.js';
 import { OF_A_PERIOD, givenAlready, isMoney, namedAt, placeOf } from './columns.js';
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre, readAsTerms } from './contents.js';
@@ -46,6 +47,7 @@ import type { GridTable, TableColumn } from './table.js';
 import { wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
+import { takeWays, whichWay } from './two-ways.js';
 import { typeByCells } from './types-by-cells.js';
 import { dateParts } from './values.js';
 
@@ -72,6 +74,8 @@ export interface ColumnUse {
   also?: 'row' | 'add';
   /** The amounts beside it show that it says the same payment again. */
   settled?: true;
+  /** It is money paid or money received, and nothing says which: the words alone chose. */
+  unsettled?: true;
   /** The cells are values of the field, as far as they can be looked at. */
   bears?: boolean;
   /** The names are taken for companies or funds one by one: no heading says which. */
@@ -677,6 +681,7 @@ class Trial {
       }
     }
     if (kind === 'cash_flow') {
+      takeWays(this.table, uses, ({ column }) => this.contentsOf(column));
       this.takeTypes(uses);
       readEachOnce(kind, this.table, uses, ({ column }) => this.contentsOf(column));
       this.leaveParts(uses);
@@ -1317,15 +1322,17 @@ function datedBy(columns: readonly ColumnUse[]): Recognition['dated'] {
 const confidenceOf = ({ missing, loose }: Try): 'sure' | 'likely' =>
   missing.length === 0 && loose.length === 0 ? 'sure' : 'likely';
 
-/** Why a list of payments holds none of the book: they are the clients', or no column gives their day. */
+/** Why a list of payments is not read: they are the clients' or the bank's, no column gives their day, or none says which way they went. */
 function noFlowOfOurs(
   choice: Try,
   tries: readonly Try[],
   { table, context, words }: { table: GridTable; context: SheetContext; words: readonly string[] },
 ): { kind: BookKind; finding: BookFinding } | null {
   const { kind, columns } = choice;
-  const ofClients = paidByClients(choice, words);
-  if (ofClients !== null) return { kind, finding: ofClients };
+  const ofOthers = paidByClients(choice, words) ?? movedAtBank(table, choice, words);
+  if (ofOthers !== null) return { kind, finding: ofOthers };
+  const way = kind === 'cash_flow' ? whichWay(columns) : null;
+  if (way !== null) return { kind, finding: way };
   const flow = tries.find((found) => found.kind === 'cash_flow');
   if (flow === undefined || !isLooselyCalled(kind, columns)) return null;
   const types = wordsOfList(context, bookField('cash_flow', 'flowType')?.domain ?? '');

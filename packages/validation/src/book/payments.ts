@@ -105,8 +105,12 @@ export function linesArePayments(table: GridTable, flow: readonly ColumnUse[]): 
  * Whether the days of a list are ordinary ones. An account is drawn up at the end of a month or a
  * quarter, and money moves on any day, also on those.
  */
-export function onOrdinaryDays(table: GridTable, flow: readonly ColumnUse[]): boolean {
-  const day = columnOf(flow, 'date');
+export function onOrdinaryDays(
+  table: GridTable,
+  flow: readonly ColumnUse[],
+  field: 'date' | 'asOf' = 'date',
+): boolean {
+  const day = columnOf(flow, field);
   if (day === undefined) return false;
   const rows = datedRows(table, day.column.index, placesOf(flow, ...NAMES));
   const days = new Set(rows.map((row) => row.day));
@@ -148,17 +152,35 @@ export function holdsBalance(flow: readonly ColumnUse[], account: readonly Colum
 
 /** What is said of an investment, and of no payment for it. */
 const OF_HOLDINGS: ReadonlySet<string> = new Set(['value', 'ownership', 'exitDate']);
+/** The day an investment was made, as a heading has it: a payment has a day and is not made. */
+const WAS_MADE = /\b(?:invested|investment|acquired|acquisition|closed|entry|bought|purchased)\b/;
+/** Whether some line gives what was paid and what came back, as totals to date do. */
+function giveBoth({ grid, header, end, repeats }: GridTable, uses: readonly ColumnUse[]): boolean {
+  const [paid, back] = [placesOf(uses, 'paidIn', 'cost'), placesOf(uses, 'distributions')];
+  const says = (row: number, at: readonly number[]): boolean =>
+    at.some((index) => {
+      const amount = amountIn(grid.rows[row]?.[index]);
+      return amount !== null && !D(amount).isZero();
+    });
+  for (let row = header + 1; row < end; row += 1)
+    if (!repeats.has(row) && says(row, paid) && says(row, back)) return true;
+  return false;
+}
 /**
- * Whether a list names each investment once, with what it is worth or the share of it: then the
- * day it was funded is the day it was made, and the amount is all that was paid in.
+ * Whether a list names each investment once, with what it is worth, the share of it or what came
+ * back so far: then the day it was funded is the day it was made, and the amount is all that was
+ * paid in.
  */
 export function listsHoldings(
   table: GridTable,
   flow: readonly ColumnUse[],
   holding: readonly ColumnUse[],
 ): boolean {
-  if (!holding.some(({ field, strength }) => OF_HOLDINGS.has(field ?? '') && strength !== 'weak'))
-    return false;
+  const made = columnOf(holding, 'entryDate')?.column.heading.key ?? '';
+  const saysMore = holding.some(
+    ({ field, strength }) => OF_HOLDINGS.has(field ?? '') && strength !== 'weak',
+  );
+  if (!saysMore && !(WAS_MADE.test(made) && giveBoth(table, holding))) return false;
   const day = columnOf(flow, 'date');
   if (day === undefined || placesOf(holding, 'company', 'investmentNumber').length === 0)
     return false;
