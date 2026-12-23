@@ -107,10 +107,18 @@ const holding = (
   } = more;
   return { values: { company, vehicle, paidIn, currency, asOf }, ...rest };
 };
+const keptAsOne = (code: string): Partial<BookRow> => ({
+  findings: [{ code, severity: 'warning', message: 'Kept as one.', field: null, cell: null }],
+});
 const HOLDINGS: Given[] = [
   holding('Example Cedar Holdings', '12000000.00'),
   holding('Sample Dune Foods', '5450000.00'),
   holding('Trial Maple Software', '9000000.00', { vehicle: 'Example Shore Income Fund' }),
+];
+/** Two rows that the record keeps as one with a row above them, as the API says of each. */
+const AGAIN: Given[] = [
+  holding('Sample Dune Foods', '5450000.00', keptAsOne('counts_once')),
+  holding('Example Cedar Holdings', '12000000.00', keptAsOne('same_record')),
 ];
 const file = (rows: Given[] = HOLDINGS, more: Partial<BookSheet> = {}): BookReading =>
   fileOf([sheetNamed('Holdings', 'holding', more), rows]);
@@ -269,6 +277,9 @@ describe('the lines of a file', () => {
     expect(partsHeld(mixed)).toEqual(['new', 'problem']);
     expect(wholeWords(partsHeld(mixed))).toBeNull();
     expect([isShort(partsHeld(only)), isShort(partsHeld(mixed))]).toEqual([false, true]);
+    // The book holds once what two rows of one record give, so its sum is another than the sheet's.
+    const twice = partsHeld(views(file([...HOLDINGS, ...AGAIN])));
+    expect([twice, wholeWords(twice), isShort(twice)]).toEqual([['new', 'again'], null, true]);
   });
 
   it('opens the newest date and the first vehicles, and every one that a total was given for', () => {
@@ -410,6 +421,45 @@ describe('a total held against its line', () => {
     ]);
   });
 
+  it('names the rows that give an amount again, which the book holds once', () => {
+    const [dune, cedar] = AGAIN;
+    const one = file([...HOLDINGS, dune!]);
+    expect(words(paidIn('31,900,000'), one)).toEqual([
+      '$5,450,000 less here',
+      'Row 5, Sample Dune Foods, gives $5,450,000 again: a row above it gives it for the same record, and the book holds it once.',
+      'That is the difference.',
+    ]);
+    expect(words({ sheet: 'Holdings', measure: 'rows', given: '4' }, one)).toEqual([
+      '1 row less here',
+      'Row 5, Sample Dune Foods, says again what a row above it says of the same record: the two are kept as one.',
+      'That is the difference.',
+    ]);
+    const both = file([...HOLDINGS, dune!, cedar!]);
+    expect(words(paidIn('43,900,000'), both)).toEqual([
+      '$17,450,000 less here',
+      'Rows 5 and 6 give $17,450,000 again: rows above them give it for the same records, and the book holds it once.',
+      'Together they are the difference.',
+    ]);
+    expect(words({ sheet: 'Holdings', measure: 'rows', given: '5' }, both).slice(1)).toEqual([
+      'Rows 5 and 6 say again what rows above them say of the same records: each two are kept as one.',
+      'Together they are the difference.',
+    ]);
+    // No more than a part of it, and with a row that is left out.
+    expect(words(paidIn('52,345,678'), one).slice(1)).toEqual([
+      'Row 5, Sample Dune Foods, gives $5,450,000 again: a row above it gives it for the same record, and the book holds it once. That is not all of the difference.',
+    ]);
+    const left = file([
+      ...HOLDINGS,
+      dune!,
+      holding('Sample Vale Services', '1000000.00', { status: 'rejected' }),
+    ]);
+    expect(words(paidIn('32,900,000'), left).slice(1)).toEqual([
+      'Row 6, Sample Vale Services, is left out: $1,000,000.',
+      'Row 5, Sample Dune Foods, gives $5,450,000 again: a row above it gives it for the same record, and the book holds it once.',
+      'Together they are the difference.',
+    ]);
+  });
+
   it('names a row that holds the difference, or a slip of one row', () => {
     expect(words(paidIn('17,450,000'))).toEqual([
       '$9,000,000 more here',
@@ -419,20 +469,38 @@ describe('a total held against its line', () => {
     expect(words(paidIn('35,450,000'))).toEqual([
       '$9,000,000 less here',
       'Row 4, Trial Maple Software, holds exactly this amount. The source may count it twice, or the file may lack one like it.',
-      'Row 2, Example Cedar Holdings, is $12,000,000. With two digits the other way round it is $21,000,000, which is the difference.',
+      'Row 2, Example Cedar Holdings, is $12,000,000. With two digits the other way round it is $21,000,000, which would explain the difference.',
     ]);
     expect(words(paidIn('25,550,000'))).toEqual([
       '$900,000 more here',
-      'Row 3, Sample Dune Foods, is $5,450,000. With two digits the other way round it is $4,550,000, which is the difference.',
+      'Row 3, Sample Dune Foods, is $5,450,000. With two digits the other way round it is $4,550,000, which would explain the difference.',
     ]);
     expect(words(paidIn('21,950,000'))[1]).toBe(
       'Row 4, Trial Maple Software, is $9,000,000, which is twice $4,500,000. Half of it is the difference.',
+    );
+    // The amount it would be is not the difference: that is what lies between the two.
+    expect(words(paidIn('15,550,000'))).toEqual([
+      '$10,900,000 more here',
+      'Row 3, Sample Dune Foods, is $5,450,000. With the other sign it would explain the difference.',
+    ]);
+    const small = file([...HOLDINGS, holding('Example Quartz Health', '1686.26')]);
+    expect(words(paidIn('28,136,256.25'), small)).toEqual([
+      '$1,684,569.99 less here',
+      'Row 5, Example Quartz Health, is $1,686.26. A thousand times that is $1,686,260, which would explain the difference: its cell may be in thousands.',
+    ]);
+    const large = file([...HOLDINGS, holding('Example Quartz Health', '1686256250.00')]);
+    expect(words(paidIn('28,136,256.25'), large)[1]).toBe(
+      'Row 5, Example Quartz Health, is $1,686,256,250, a thousand times $1,686,256.25, which would explain the difference.',
     );
   });
 
   it('says that one of the two is in thousands, and where that is put right', () => {
     expect(words(paidIn('26,450'))[1]).toBe(
       'The total is given in thousands: in full it is $26,450,000, as it is here.',
+    );
+    // To the million it is not the same as here, and both are given.
+    expect(words(paidIn('26'))[1]).toBe(
+      'The total is given in millions: in full it is $26,000,000, and here it is $26,450,000.',
     );
     expect(words(paidIn('26,450,000,000'))[1]).toBe(
       'The amounts of the sheet may be in thousands: then they are $26,450,000,000. Say so under How it was read.',
@@ -498,6 +566,78 @@ describe('a total held against its line', () => {
     expect(words(paidIn('52,900,000'), of)).toEqual([
       '$26,450,000 less here',
       'Row 5 of the sheet holds exactly this amount and is read as no record: a total, a note or a heading. The source may have added it in with the rows. It is listed under Left out.',
+    ]);
+  });
+
+  it('says what was added in with it: another currency, or payments of another type', () => {
+    const of = file([
+      ...HOLDINGS,
+      holding('Example Quartz Health', '4000000.00', { currency: 'EUR' }),
+      holding('Sample Vale Services', '2300000.00', { currency: 'EUR' }),
+      holding('Example Fern Clinics', '1700000.00', { currency: 'GBP' }),
+    ]);
+    expect(words(paidIn('32,750,000'), of)).toEqual([
+      '$6,300,000 less here',
+      'It is exactly what the sheet holds in EUR, so the total you gave may have both added together. Give one for each.',
+    ]);
+    expect(words(paidIn('34,450,000'), of)[1]).toBe(
+      'It is exactly what the sheet holds in EUR and GBP together, so the total you gave may have all of them added together. Give one for each.',
+    );
+    const flow = (flowType: string, amount: string): Given => ({
+      values: {
+        company: 'Example Cedar Holdings',
+        date: '2024-05-02',
+        flowType,
+        amount,
+        currency: 'USD',
+      },
+    });
+    const flows = fileOf([
+      sheetNamed('Cash flows', 'cash_flow'),
+      [
+        flow('flow_type.contribution', '10000000.00'),
+        flow('flow_type.distribution', '2000000.00'),
+        flow('flow_type.distribution', '3100000.00'),
+      ],
+    ]);
+    const calls = {
+      sheet: 'Cash flows',
+      measure: 'amount',
+      currency: 'USD',
+      type: 'flow_type.contribution',
+      given: '15,100,000',
+    };
+    expect(words(calls, flows)[1]).toBe(
+      'It is exactly what the sheet holds of the type distribution, so the total you gave may have both added together. Give one for each.',
+    );
+  });
+
+  it('names the rows whose amount could not be read', () => {
+    const unread = {
+      code: 'not_amount',
+      severity: 'error' as const,
+      message: '"8.500.00,0" is no amount.',
+      field: 'paidIn',
+      cell: 'C5',
+    };
+    const of = file([
+      ...HOLDINGS,
+      holding('Example Quartz Health', null, { ...effect('problem'), findings: [unread] }),
+    ]);
+    expect(words(paidIn('34,950,000'), of)).toEqual([
+      '$8,500,000 less here',
+      'The amount of row 5 could not be read, so it is in no sum here. Look whether it is the difference.',
+    ]);
+  });
+
+  it('says how much rounding can leave in a sheet that is in thousands', () => {
+    const paid = { letter: 'C', heading: 'Paid in (USD 000)', field: 'paidIn' };
+    const of = file(HOLDINGS, {
+      columns: [{ ...paid, scale: '1000', samples: [] }],
+    });
+    expect(words(paidIn('26,451,234'), of)).toEqual([
+      '$1,234 less here',
+      'The sheet is written in thousands, and rounding its 3 amounts can leave up to $1,500. If no row is missing, that can be all it is.',
     ]);
   });
 

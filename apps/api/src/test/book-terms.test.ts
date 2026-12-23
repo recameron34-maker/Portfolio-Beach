@@ -209,4 +209,30 @@ describe('terms that cannot be right', () => {
     ]);
     expect(said(rows[2], 'warning')).toEqual([]);
   });
+
+  it('points out a share a hundred times too small, as 0.015 is in a column of 2, 1.5 and 1.75', async () => {
+    const of = (fund: string, values: GivenRow['values']): GivenRow => fundRow({ fund, ...values });
+    const { rows } = await ops.read([
+      of('Trial Reef Fund I', {
+        managementFee: '0.00015',
+        carriedInterest: '0.002',
+        preferredReturn: '0.0008',
+      }),
+      // What a fund may well charge: a quarter of a percent, and nothing at all.
+      of('Trial Reef Fund II', {
+        managementFee: '0.0025',
+        carriedInterest: '0.05',
+        preferredReturn: '0',
+      }),
+    ]);
+    expect(problemsOf(rows)).toEqual([]);
+    expect(rows.map((row) => said(row, 'warning'))).toEqual([
+      [
+        'A management fee of 0.015% is far below the usual. If 1.5% is meant, correct the figure.',
+        'A carried interest of 0.2% is far below the usual. If 20% is meant, correct the figure.',
+        'A preferred return of 0.08% is far below the usual. If 8% is meant, correct the figure.',
+      ],
+      [],
+    ]);
+  });
 });

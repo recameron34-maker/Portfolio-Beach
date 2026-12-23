@@ -146,19 +146,20 @@ const middle = (sizes: number[]): number | null =>
   sizes.sort((a, b) => a - b)[Math.floor(sizes.length / 2)] ?? null;
 
 /**
- * How many digits half the amounts of a kind have at the least when they are whole: a company's
- * revenue is in the millions and a position in the hundreds of thousands. Below that, amounts
- * without a unit are more likely thousands or millions, so the sheet is asked.
+ * How many digits half the amounts of a kind have at the least when they are whole: a position, a
+ * commitment and a company's revenue are in the millions, and a fund raises tens of them. An
+ * amount in thousands has fewer up to a billion, so below that the sheet is asked.
  */
 const FEWEST_DIGITS: Partial<Record<BookKind, number>> = {
-  quarter: 7,
-  fund: 7,
-  cash_flow: 5,
+  fund: 8,
+  // A payment can be a small part of what was committed, and a line of a statement is.
+  cash_flow: 6,
+  statement: 6,
   notice: 5,
   // One class of several: a strip of common can cost little beside the preferred.
   security: 5,
 };
-const FEWEST = 6;
+const FEWEST = 7;
 /** And at the most: more digits than this once a stated unit is applied, and the unit is doubted. */
 const MOST_DIGITS: Partial<Record<BookKind, number>> = { quarter: 12, fund: 12 };
 const MOST = 9;

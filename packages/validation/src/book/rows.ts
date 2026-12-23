@@ -13,6 +13,7 @@ import { AS_OF_KEY, fieldOfLabel, isLabel, pairInside } from './labels.js';
 import type { LabelledText } from './labels.js';
 import { isMeasured, lineOver } from './line-over.js';
 import type { LineOver } from './line-over.js';
+import { countOfList, goesOn, partOfList } from './list-lines.js';
 import { measureOf, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { outlineRows } from './outline.js';
@@ -21,7 +22,7 @@ import { NOT_ON_RECORD, isPlanned } from './plan-words.js';
 import { namesInTitle } from './sheet-facts.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
-import { inSentence, listed, say, spans } from './say.js';
+import { counted, inSentence, listed, say, spans } from './say.js';
 import { DAY_OF, IDENTITY, isOfSums, whatSectionsGive } from './sections.js';
 import { isSecurity, withoutSecurity } from './securities.js';
 import type { AloneRow, SectionGives } from './sections.js';
@@ -162,9 +163,6 @@ const WORKED_OUT =
 /** What a template says under a heading: whether the column is needed, or how to write in it. */
 const HINT =
   /^\(?(?:required|optional|mandatory|needed|not required|if (?:any|known|applicable|available)|(?:free )?text|string|number|numeric|integer|decimal|date|currency|percent|percentage|multiple|amount|yes ?\/ ?no|true ?\/ ?false|y ?\/ ?n|(?:choose |pick )?from (?:the )?list|see (?:the )?lists?|list|yyyy-mm-dd|dd\/mm\/yyyy|mm\/dd\/yyyy|0(?:\.0{1,4})?[%x]|#,##0(?:\.0{1,4})?)\)?$/i;
-/** "12 investments", under a list. */
-const COUNT_OF_ROWS =
-  /^\d{1,5} (?:rows?|records?|items?|entries|names|investments?|companies|company|funds?|managers?|sponsors?|gps?|positions?|holdings?|vehicles?|clients?|deals?|projects?|contacts?|people|persons|transactions?|cash flows?)$/i;
 /**
  * What a schedule lists beside its investments: the vehicle's cash, what else it owns or owes, and
  * all of it together. Every word of the line must be one of these, so that a company called "Cash
@@ -224,6 +222,7 @@ const LONGEST_HEADING = 80;
 /** Whether a text on a line of its own is a remark rather than a heading. */
 export const isNote = (text: string): boolean =>
   NOTE.test(text) ||
+  partOfList(text) !== null ||
   text.length > LONGEST_HEADING ||
   (text.endsWith('.') && text.split(/\s+/).length > 6);
 
@@ -536,7 +535,8 @@ class Sorter {
     if (this.input.plain) {
       const label = filled.find((column) => this.cell(row, column)?.kind === 'text');
       const text = label === undefined ? '' : this.textOf(row, label);
-      if (filled.length === 1 && NAMED_NOTE.test(text)) return { is: 'skip', reason: REASONS.note };
+      if (filled.length === 1 && (NAMED_NOTE.test(text) || partOfList(text) !== null))
+        return { is: 'skip', reason: REASONS.note };
       if (label !== undefined && TOTAL.test(text) && restOfTotal(text) === '')
         return { is: 'total', label: text, at: label, rest: '', sure: true };
       return this.isOpen(row, filled) ? { is: 'skip', reason: REASONS.open } : { is: 'record' };
@@ -547,7 +547,7 @@ class Sorter {
     const labelled = when ?? this.labelledOn(row, filled);
     if (labelled !== null) return labelled;
     const text = this.textOf(row, label);
-    if (filled.length === 1 && COUNT_OF_ROWS.test(text))
+    if (filled.length === 1 && countOfList(text) !== null)
       return { is: 'skip', reason: REASONS.counts };
     if (this.isBeside(row))
       return TOTAL.test(text)
@@ -915,7 +915,26 @@ class Sorter {
     }
     this.fileAhead();
     if (outline !== null) this.fileSums(outline);
+    this.sayCount();
     return this.out;
+  }
+
+  /** A line that counts more rows than there are, left out or not: some of the list is not here. */
+  private sayCount(): void {
+    const { table } = this.input;
+    const there = this.out.records.length + this.out.leftOut.length;
+    for (const row of [...range(table.top, table.headerTop), ...rowsUnder(table)]) {
+      const [at, ...others] = this.filled(row);
+      if (at === undefined || others.length > 0) continue;
+      const text = this.textOf(row, at);
+      const count = countOfList(text);
+      // "2026 investments" are those of a year.
+      if (count === null || count <= there || (count >= 1990 && count < 2100)) continue;
+      const says = `"${text}" and this sheet has ${counted(there, 'row')} of them`;
+      const message = goesOn(rowAt(table, row), says);
+      this.out.findings.push(say('list_cut', 'warning', message, null, cellAt(table, row, at)));
+      return;
+    }
   }
 
   /** Marks where a heading or a total stands among the records, and gives that place. */
