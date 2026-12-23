@@ -62,6 +62,7 @@ import { totalsOf } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
 import { Unlisted } from './unlisted.js';
+import { withUnsaidTotals } from './unsaid-totals.js';
 import { LONGEST_TEXT, PLAIN_STYLE, faceAmount, isGap, isUnplaced, readCell } from './values.js';
 import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
 import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
@@ -426,16 +427,19 @@ class TableReader {
         findings: [...tableNotes(table), ...this.findings, ...sorted.findings, ...findings],
         rowCount: sorted.records.length - added.length,
       },
-      rows: lines.map(({ row, values, findings: own }) => ({
-        sheet: table.name,
-        row,
+      rows: withUnsaidTotals(
         kind,
-        values: Object.fromEntries([...values].map(([key, { value }]) => [key, value])),
-        cells: Object.fromEntries(
-          [...values].flatMap(([key, { cell }]) => (cell === null ? [] : [[key, cell]])),
-        ),
-        findings: own,
-      })),
+        lines.map(({ row, values, findings: own }) => ({
+          sheet: table.name,
+          row,
+          kind,
+          values: Object.fromEntries([...values].map(([key, { value }]) => [key, value])),
+          cells: Object.fromEntries(
+            [...values].flatMap(([key, { cell }]) => (cell === null ? [] : [[key, cell]])),
+          ),
+          findings: own,
+        })),
+      ),
     };
   }
 
