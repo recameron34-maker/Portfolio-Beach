@@ -149,6 +149,33 @@ describe('a list of share classes', () => {
     ]);
   });
 
+  it('asks whose the shares are when a sheet counts them and does not say: a table of the company has them all', () => {
+    const asks = (heads: readonly string[], cells: readonly string[]): string[] =>
+      sheetOf(
+        readSheets(
+          gridOf('Cap table', [
+            ['Company', 'Class', 'Type', 'Issue price', 'Liquidation preference', ...heads],
+            ['Trial Cedar Holdings', 'Series A Preferred', 'Preferred', '10', '1x', ...cells],
+            ['Trial Cedar Holdings', 'Series B Preferred', 'Preferred', '12', '1x', ...cells],
+          ]),
+        ),
+      )
+        .findings.filter(({ code }) => code === 'shares_of_whom')
+        .map(({ severity, message }) => `${severity}: ${message}`);
+    const words =
+      'warning: Column F, "Shares", is read as the shares we hold. In a company\'s own table of its shares they would be all there are of each class: if so, choose "Shares outstanding" for this column.';
+    expect(asks(['Shares', '% fully diluted'], ['1,000,000', '10%'])).toEqual([words]);
+    expect(asks(['Shares'], ['1,000,000'])).toEqual([words]);
+    // An amount beside it may be what every holder put in, where the whole company stands there too.
+    const raised = ['1,000,000', '10,000,000', '10%', '1'];
+    expect(asks(['Shares', 'Total cost', '% fully diluted', 'Rank'], raised)).toEqual([words]);
+    // What we paid, whose they are, or how many there are says it.
+    expect(asks(['Shares', 'Cost'], ['1,000,000', '10,000,000'])).toEqual([]);
+    expect(asks(['Shares held'], ['1,000,000'])).toEqual([]);
+    expect(asks(['Our shares', '% fully diluted'], ['1,000,000', '10%'])).toEqual([]);
+    expect(asks(['Shares', 'Shares outstanding'], ['5,000', '1,000,000'])).toEqual([]);
+  });
+
   it('takes a line that adds the shares up for a total, with its word or without one', () => {
     const heads = ['Company', 'Class', 'Shares held', 'Cost', 'Shares outstanding', 'Rank'];
     const rows = [

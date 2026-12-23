@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -12,6 +12,10 @@ vi.mock('../pages/Home.js', () => ({
   },
 }));
 vi.mock('../pages/admin/Taxonomy.js', () => ({ TaxonomyPage: () => 'The taxonomy' }));
+/** The pages of an investment, with a form that keeps what is typed in it as long as they stay. */
+vi.mock('../pages/deal/DealWorkspace.js', () => ({
+  DealWorkspace: () => <input aria-label="A reason" />,
+}));
 
 afterEach(() => {
   cleanup();
@@ -71,6 +75,24 @@ it('says in the browser tab which page is open, and of a record only what kind i
       expect(document.title).toBe(title);
     });
   }
+});
+
+it('opens the pages of a record anew for the next one, and keeps them from tab to tab', async () => {
+  openTheApp();
+  const reason = (): HTMLElement => screen.getByRole('textbox', { name: 'A reason' });
+  const goTo = async (address: string): Promise<void> => {
+    router.history.push(address);
+    await waitFor(() => {
+      expect(router.state.resolvedLocation?.pathname).toBe(address);
+      expect(reason()).toBeInTheDocument();
+    });
+  };
+  await goTo('/portfolio/6f1d/performance');
+  fireEvent.change(reason(), { target: { value: 'About the first one' } });
+  await goTo('/portfolio/6f1d/valuations');
+  expect(reason()).toHaveValue('About the first one');
+  await goTo('/portfolio/7a2e/valuations');
+  expect(reason()).toHaveValue('');
 });
 
 it('has a name for the browser tab of every page', () => {

@@ -29,7 +29,7 @@ import { irrFlagHint } from '../../lib/labels.js';
 import { chargesWords, fundEnds } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
-import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import { EditRecordButton, RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   COMMITMENT_RETURNS,
   CommitmentFigures,
@@ -544,6 +544,7 @@ function SponsorUnavailable({ error }: { error: Error }): ReactNode {
  */
 export function SponsorDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/sponsors/$id' });
+  const log = useActionLog();
   const q = useQuery(sponsorQuery(id));
   if (q.isPending) return <PageSkeleton tiles={6} rows={6} />;
   if (q.isError) return <SponsorUnavailable error={q.error} />;
@@ -565,7 +566,9 @@ export function SponsorDetailPage(): ReactNode {
             </span>
           </span>
         }
+        actions={<EditRecordButton kind="sponsor" id={s.id} name={s.name} onSaid={log.record} />}
       />
+      <RecordResult log={log} />
       {s.description !== null ? (
         <p className="pb-sponsors-lead" data-testid="sponsor-description">
           {s.description}

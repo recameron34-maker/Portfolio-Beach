@@ -28,7 +28,14 @@ import type { CapitalTableRecord, PositionSecurityRecords, SecurityRightRow } fr
 import { hasExpired, NOTE_TYPES } from '@pb/validation';
 import { positionFigures, typedFlows } from '../portfolio/metrics.js';
 import type { DatedPosition } from '../portfolio/metrics.js';
-import { interestConverts, noteLacks, onOrBefore, repaidByNoRule, termsOnDate } from './terms.js';
+import {
+  interestConverts,
+  noteLacks,
+  onOrBefore,
+  owedInCashSince,
+  repaidByNoRule,
+  termsOnDate,
+} from './terms.js';
 import type { ClassTerms } from './terms.js';
 
 /*
@@ -61,6 +68,7 @@ const PAID_IN_SHARES: readonly (string | null)[] = [
 /** The same dividend as an event of the company, and as a change to what we hold. */
 const ISSUED_AS_DIVIDEND = 'capital_event_kind.pik_shares';
 const RECEIVED_AS_DIVIDEND = 'movement_kind.pik_shares';
+const PAID_OUT = 'capital_event_kind.dividend_paid';
 
 const given = <T>(value: T | null | undefined): value is T => value !== null && value !== undefined;
 const isNought = (value: string | null): boolean => value !== null && D(value).isZero();
@@ -258,6 +266,26 @@ function issuedBy(
     ];
   });
 }
+
+/**
+ * Since when what a class pays in cash counts as owed in full (`owedInCashSince`): null once a
+ * payment of it is on record, because the rules then take off what was paid.
+ */
+export const unpaidSince = (
+  { events }: PositionSecurityRecords,
+  { id, securityType, days }: ClassTerms,
+  asOf: string,
+): string | null =>
+  events.some(
+    (event) =>
+      event.securityClassId === id && event.eventKind === PAID_OUT && event.eventDate <= asOf,
+  )
+    ? null
+    : owedInCashSince(
+        securityType,
+        days.map(({ terms }) => terms),
+        asOf,
+      );
 
 /** What counts the units of a class, and what is for each of them. */
 const COUNTS = ['units', 'outstanding', 'ours', 'shares'] as const;

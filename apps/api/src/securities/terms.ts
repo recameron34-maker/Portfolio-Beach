@@ -1,4 +1,4 @@
-import { D } from '@pb/calc';
+import { D, daysBetween } from '@pb/calc';
 import type { SecuritiesTerm } from '@pb/calc';
 import type { SecurityTerms, SettledBy, SettledTerm } from '@pb/contracts';
 import type { PositionSecurityRecords, SecurityClassVersionRow } from '@pb/db';
@@ -323,6 +323,65 @@ export function termsOnDate(records: PositionSecurityRecords, asOf: string): Cla
     const days = cls.days.map((day) => ({ ...day, ...settled(cls, day.terms, beside) }));
     return { ...cls, days, now: onOrBefore(days, asOf) };
   });
+}
+
+const CASH = 'dividend_form.cash';
+const AS_CHOSEN = 'dividend_form.election';
+/** What becomes of what has built up when a class converts, where the holder still gets it. */
+const KEPT_ON_CONVERSION: readonly (string | null | undefined)[] = [
+  'accrued_on_conversion.paid',
+  CONVERTS_WITH_THE_SHARES,
+];
+/** The days after which a payment of it is late: a quarter, the usual time between two, and a little. */
+const A_PAYMENT_LATE = 100;
+
+/** The terms that say what a dividend or an interest leaves owed, from the day they hold. */
+export type OwedBy = Pick<SecurityTerms, 'effectiveFrom'> & {
+  [
+    term in
+      | 'dividendRate'
+      | 'dividendForm'
+      | 'dividendElectionDefault'
+      | 'dividendCumulative'
+      | 'accrualStartDate'
+      | 'preferenceBase'
+      | 'accruedInPreference'
+      | 'convertible'
+      | 'accruedOnConversion'
+  ]?: SecurityTerms[term] | undefined;
+};
+
+/** Whether a sale counts what has built up: always of a note, of a preferred class where its terms say so. */
+const countsWhatBuiltUp = (kind: string, terms: OwedBy): boolean =>
+  NOTE_TYPES.includes(kind) ||
+  terms.accruedInPreference === true ||
+  terms.preferenceBase === ISSUE_PRICE_AND_ACCRUED ||
+  (terms.convertible === true && KEPT_ON_CONVERSION.includes(terms.accruedOnConversion));
+
+/**
+ * The day since which a dividend or an interest that is paid in cash, and stays owed until it is,
+ * counts as owed in full. The rules take what was paid off what is owed (docs/08 rule 15.1), and
+ * the sheet has no line for a payment: with none on record a sale pays all of it since that day,
+ * the paid part a second time. Null where nothing of it is owed, and while none is late yet.
+ */
+export function owedInCashSince(
+  kind: string,
+  days: readonly OwedBy[],
+  asOf: string,
+): string | null {
+  const inEffect = days.filter(({ effectiveFrom }) => effectiveFrom <= asOf);
+  const earning = inEffect.filter(({ dividendRate }) => !D(dividendRate ?? '0').isZero());
+  const inCash = earning.find(
+    ({ dividendForm: form, dividendElectionDefault: unlessChosen, dividendCumulative: stays }) =>
+      stays === true && (form === CASH || (form === AS_CHOSEN && unlessChosen === CASH)),
+  );
+  const start = earning[0]?.accrualStartDate ?? null;
+  const now = inEffect.at(-1);
+  if (start === null || inCash === undefined || now === undefined) return null;
+  if (!countsWhatBuiltUp(kind, now)) return null;
+  const isLater = inCash !== earning[0] && inCash.effectiveFrom > start;
+  const since = isLater ? inCash.effectiveFrom : start;
+  return daysBetween(since, asOf) > A_PAYMENT_LATE ? since : null;
 }
 
 /**

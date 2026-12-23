@@ -52,7 +52,7 @@ import { requireAsShown, rowOfForm, toCorrect } from './form.js';
 import { keepWithFile } from './keep.js';
 import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
-import { filingOf, notKept, withKnownNames } from './paper.js';
+import { filingOf, filingOnRecord, notKept, withKnownNames } from './paper.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, NOT_READ, fileProblem } from './reader.js';
 import type { BookFileReader } from './reader.js';
@@ -133,17 +133,17 @@ export class BookService {
   /** What every comparison is made with, beside the rows. */
   private against(sees: ReaderSees): Against {
     // Only what rows are compared with: the settings hold what a file may be and who answers a notice too.
-    const { currency, quarterTolerance, sameFlowDays, tie, sanity, unusualTerms, revenueBounds } =
-      this.settings();
+    const settings = this.settings();
     return {
       sees,
-      currency,
-      quarterTolerance,
-      sameFlowDays,
-      tie,
-      sanity,
-      unusualTerms,
-      revenueBounds,
+      currency: settings.currency,
+      quarterTolerance: settings.quarterTolerance,
+      sameFlowDays: settings.sameFlowDays,
+      tie: settings.tie,
+      sanity: settings.sanity,
+      unusualTerms: settings.unusualTerms,
+      revenueBounds: settings.revenueBounds,
+      irrTolerance: settings.irrTolerance,
       today: this.adapters.clock.today(),
     };
   }
@@ -197,7 +197,8 @@ export class BookService {
 
   /**
    * Reads a file with what the person said about it. Nothing is written. One without a row is a
-   * paper all the same, and comes back with what it can be kept as (D24).
+   * paper all the same, and comes back with what it can be kept as (D24). So does a paper that has
+   * nothing to add, which is kept with no figures.
    */
   async reading(
     principal: Principal,
@@ -209,16 +210,7 @@ export class BookService {
     const read = await this.readFile(body, bytes, known);
     const contentHash = contentHashOf(bytes);
     const { fileName } = body;
-    const keepAs =
-      read.rows.length > 0
-        ? null
-        : await this.documents.keepAs(principal, requestId, {
-            fileName,
-            bytes,
-            contentHash,
-            pages: read.pages,
-          });
-    return this.db.run(principal, requestId, async (tx) => {
+    const { answer, filing } = await this.db.run(principal, requestId, async (tx) => {
       const { sees } = known;
       const planned = await compareRows(tx, {
         rows: read.rows,
@@ -228,7 +220,7 @@ export class BookService {
       });
       const shown = inFileOrder(planned.rows).filter((row) => readsAll(row.about, sees));
       const cellsOf = cellsIn(read.sheets);
-      return {
+      const answer: BookReading = {
         fileName,
         contentHash,
         fileId: await takenInBefore(tx, contentHash),
@@ -254,9 +246,14 @@ export class BookService {
           ...planned.findings,
           ...rowsNotShown(planned.rows.length - shown.length),
         ],
-        ...(keepAs === null ? {} : { keepAs }),
       };
+      const isPaper = read.pages.length > 0;
+      return { answer, filing: isPaper ? filingOnRecord(planned.rows, planned.behindWalls) : null };
     });
+    if (read.rows.length > 0 && filing === null) return answer;
+    const file = { fileName, bytes, contentHash, pages: read.pages };
+    const keepAs = await this.documents.keepAs(principal, requestId, file, filing);
+    return keepAs === null ? answer : { ...answer, keepAs };
   }
 
   /**

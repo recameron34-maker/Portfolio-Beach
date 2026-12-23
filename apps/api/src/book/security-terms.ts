@@ -153,6 +153,8 @@ export function readTerms(given: TermsGiven): { terms: Facts; told: Told[] } {
   pairs(reading);
   conversion(reading);
   if (!reading.told.some(({ severity }) => severity === 'error')) {
+    sinceTheFirst(reading);
+    lostOrAdded(reading);
     missing(reading);
     ofAnotherType(reading);
   }
@@ -319,6 +321,52 @@ function pairs(r: Reading): void {
       'firstCompounding',
       `The first compounding date, ${fmtDate(first)}, must be after the day the dividend accrues from, ${fmtDate(from)}.`,
     );
+}
+
+/**
+ * What a row of a later day cannot say on its own (docs/08 rule 15.1). A class has one issue price
+ * on a day, so another one is that of the earlier shares too; and what has built up is counted from
+ * the day the first terms with a rate give, whatever a later row says. Said once, when it is new.
+ */
+function sinceTheFirst(r: Reading): void {
+  const { before, held } = r.given;
+  const [price, was] = [r.terms.issuePrice ?? null, before.issuePrice ?? null];
+  if (price !== null && was !== null && price !== held.issuePrice && !D(price).eq(was)) {
+    const now = fmtPerShare(price);
+    r.say(
+      'warning',
+      'issue_price_moves',
+      'issuePrice',
+      `The issue price of this class was ${fmtPerShare(was)} before this day and is ${now} from it on, for every share of it: a sale then owes the earlier ones by ${now} as well. After a split that is right. If only later shares were issued at ${now}, record them as a class of their own. If it is what was paid for them, give it under "${bookField('security', 'costPerShare')?.label ?? ''}" and leave the issue price empty.`,
+    );
+  }
+  const [from, first] = [r.terms.accruesFrom ?? null, before.accruesFrom ?? null];
+  if (from === null || from === held.accruesFrom || from === first || !isSome(before.dividendRate))
+    return;
+  r.say(
+    'warning',
+    'accrues_from_first_terms',
+    'accruesFrom',
+    first === null
+      ? 'What has built up is counted from the day the first terms of this class give, and they give none. Give it there: the day here is not used.'
+      : `What has built up is counted from ${fmtDate(first)}, which the first terms of this class give, at the rate of each day. The day here does not move it: if nothing was owed on ${fmtDate(from)} any more, correct the day in those terms.`,
+  );
+}
+
+const ADDED_TO_WHAT_IS_OWED = 'dividend_form.pik_accrete';
+
+/** A dividend that is lost when it is not paid, and is never paid but added: the rules read the second. */
+function lostOrAdded(r: Reading): void {
+  const gives = r.own('cumulative') !== null || r.own('dividendForm') !== null;
+  if (!gives || r.effective('cumulative') !== 'false' || !isSome(r.effective('dividendRate')))
+    return;
+  if (r.effective('dividendForm') !== ADDED_TO_WHAT_IS_OWED) return;
+  r.say(
+    'warning',
+    'lost_or_added',
+    'cumulative',
+    `"${labelOf('cumulative')}" says no, so a dividend that is not paid is lost, and "${labelOf('dividendForm')}" is ${r.choice(ADDED_TO_WHAT_IS_OWED)}, which adds each one to what is owed. A sale counts them as added. Correct one of the two.`,
+  );
 }
 
 /** One common share for how many, or at what price: one of the two, wherever the other was stated. */

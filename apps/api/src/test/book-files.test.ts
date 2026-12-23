@@ -66,13 +66,13 @@ describe('a file sent to the book', () => {
     const start = new TextEncoder().encode('%PDF-1.4\n');
     const large = new Uint8Array(JSON_BODY_LIMIT_BYTES).fill(0x20);
     large.set(start);
-    // It is read, and is no whole PDF: 422 and not 413.
-    for (const path of ['readings', 'files'] as const) {
-      const answer = await send(path, 'large.pdf', large).expect(422);
-      expect(answer.body).toMatchObject({
-        detail: 'This PDF is damaged and cannot be read. Ask the sender for it again.',
-      });
-    }
+    // It is read, and is no whole PDF: it can be kept, and nothing is taken in from it. Never a 413.
+    const words = expect.stringMatching(/^This PDF is damaged, or saved in a way/);
+    const read = bookReading.parse((await send('readings', 'large.pdf', large).expect(200)).body);
+    expect(read).toMatchObject({ rows: [], findings: [{ message: words }] });
+    expect(read.keepAs).toBeDefined();
+    const taken = await send('files', 'large.pdf', large).expect(422);
+    expect(taken.body).toMatchObject({ detail: words });
   });
 
   it('has the limit of a document, and says it', async () => {

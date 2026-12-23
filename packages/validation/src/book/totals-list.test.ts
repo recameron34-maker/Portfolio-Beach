@@ -621,6 +621,22 @@ NAV: 29,000,000
     expect(read(['Holdings', workbook, source].join('\n'))).toEqual(both);
   });
 
+  it('knows whose a sum is behind the name "paid in"', () => {
+    // "In source" says where the others are from: "Commitment in source".
+    const list = `
+Holdings commitment in source 21,000,000 USD
+Holdings paid in source 20,500,000 USD, workbook 20,000,000 USD
+`;
+    expect(read(list)).toEqual(['Holdings committed USD = 21,000,000 USD', LINES[3] + ' USD']);
+    const table = `
+| Sheet | Currency | Paid in workbook | Paid in source |
+|---|---|---|---|
+| Holdings | USD | 20,000,000 | 20,500,000 |
+`;
+    expect(read(table)).toEqual([LINES[3]]);
+    expect([...unplaced(list), ...unplaced(table)]).toEqual([]);
+  });
+
   it('takes no sentence for a total, nor what explains a difference', () => {
     const list = `
 | Sheet | Column | Currency | Workbook | Source |
@@ -2080,6 +2096,89 @@ describe('a column between the rows of a sheet and its sums', () => {
     expect(unplaced(list(lines))).toEqual([
       'Cash flows, 1, Nordics, 12,000,000: It is of "Nordics" and not of the whole sheet.',
       'Cash flows, 1, Baltics, 3,000,000: It is of "Baltics" and not of the whole sheet.',
+    ]);
+  });
+});
+
+describe('a list of what a plan has in each year', () => {
+  const planOf = (...rows: readonly string[]): ControlTotals =>
+    totalsOf([
+      drawnSheet(
+        'Commitment plan',
+        ['', 'Vehicle | Year | Planned commitments | Currency', ...rows, ''].join('\n'),
+      ),
+    ]);
+
+  it('is of every year it names, and of all of them where it names none', () => {
+    const plan = planOf(
+      'Sample Beach Primary Program | 2026 | 50,000,000 | USD',
+      'Sample Beach Primary Program | 2027 | 55,000,000 | USD',
+      'Sample Beach Credit Program  | 2026 | 20,000,000 | USD',
+      'Sample Beach Credit Program  | 2027 | 25,000,000 | USD',
+    );
+    const list = `
+| Sheet | Column | Year | Source |
+|---|---|---|---|
+| Commitment plan | Planned commitments | 2026 | 70,000,000 |
+| Commitment plan | Planned commitments | 2027 | 80,000,000 |
+| Commitment plan | Planned commitments | | 150,000,000 |
+`;
+    expect(read(list, plan)).toEqual([
+      'Commitment plan planned USD 2026 = 70,000,000',
+      'Commitment plan planned USD 2027 = 80,000,000',
+      'Commitment plan planned USD = 150,000,000',
+    ]);
+    const { given } = readTotalsList(list, plan);
+    expect(given.map((one) => plan.compare(one).agrees)).toEqual([true, true, true]);
+  });
+
+  it('does not agree where every year of the plan is one too late', () => {
+    const late = planOf(
+      'Sample Beach Primary Program | 2027 | 50,000,000 | USD',
+      'Sample Beach Credit Program  | 2027 | 20,000,000 | USD',
+    );
+    const [one] = readTotalsList(
+      'Commitment plan, planned commitments 2026: 70,000,000',
+      late,
+    ).given;
+    expect(one).toMatchObject({ measure: 'planned', date: '2026' });
+    expect(one === undefined ? null : late.compare(one)).toMatchObject({
+      agrees: false,
+      inBook: '0.00',
+    });
+  });
+
+  it('has no place on a sheet whose rows are of no year', () => {
+    const terms = totalsOf([
+      drawnSheet(
+        'Fund terms',
+        `
+        Fund                        | Sponsor        | Final fund size | Currency
+        Example Growth Partners III | Example Growth | 2,500,000,000   | USD
+        Example Growth Partners IV  | Example Growth | 3,500,000,000   | USD
+        `,
+      ),
+    ]);
+    const list = 'Fund terms, final fund size 2024: 3,500,000,000';
+    expect(read(list, terms)).toEqual([]);
+    expect(unplaced(list, terms)).toEqual([
+      `${list}: The rows of "Fund terms" are of no year here, and this is of "2024".`,
+    ]);
+  });
+
+  it('is of the year a base case was planned to end in', () => {
+    const years = totalsOf([
+      drawnSheet(
+        'Base case years',
+        `
+        Company         | Vehicle                  | Case date  | Period end | Revenue, last twelve months | Currency
+        Trial Oak Group | Sample Beach Co-Invest I | 2021-05-14 | 2022-12-31 | 61,000,000                  | USD
+        Trial Oak Group | Sample Beach Co-Invest I | 2021-05-14 | 2023-12-31 | 66,000,000                  | USD
+        `,
+      ),
+    ]);
+    expect(read('Base case years, revenue 2023: 66,000,000', years)).toEqual([
+      'Base case years revenueLtm USD 2023 = 66,000,000',
     ]);
   });
 });

@@ -67,7 +67,7 @@ import { ADAPTERS, DEFINITIONS, LOGGER, SECURITIES_CONFIG } from '../common/toke
 import { DbService } from '../db/db.service.js';
 import { loadPositionRecords } from '../portfolio/loaders.js';
 import type { DatedPosition, ValuationRow } from '../portfolio/metrics.js';
-import { costBeside, costHeld, costOf, stackOn, wordOnClasses } from './records.js';
+import { costBeside, costHeld, costOf, stackOn, unpaidSince, wordOnClasses } from './records.js';
 import type { StackOnDate } from './records.js';
 import { onOrBefore, termsOf } from './terms.js';
 
@@ -517,6 +517,7 @@ export class SecuritiesService {
             cls.securityType === SECURITY_TYPE.preferred
               ? this.preferenceOf(record, eventsOf, asOf)
               : null,
+          unpaidSince: unpaidSince(records, cls, asOf),
           conversion: CONVERTING_TYPES.includes(cls.securityType)
             ? this.conversionOf(stack, record, recordOf, eventsOf)
             : null,

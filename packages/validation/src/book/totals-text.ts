@@ -135,10 +135,11 @@ export function isOfBoth(title: string): boolean {
 
 /* ---- Whose a figure is ---- */
 
+// "Commitment in source" is said of whose it is; the "in" of "paid in" belongs to the amount.
 const OF_SOURCE =
-  /\b(?:as )?(?:per |in |from |by )?(?:the |your |our |my )?(?:(?:sources?|originals?)(?: files?| data| documents?)?|should be|expected)\b|\byour (?:files?|data)\b/gi;
+  /\b(?:as )?(?:per |(?<!\bpaid )in |from |by )?(?:the |your |our |my )?(?:(?:sources?|originals?)(?: files?| data| documents?)?|should be|expected)\b|\byour (?:files?|data)\b/gi;
 const OF_WORKBOOK =
-  /\b(?:in |from )?(?:the |this |your |our |my )?(?:(?:entry |filled )?workbook|template|output|filled(?: in)?|as read|actual)\b/gi;
+  /\b(?:(?<!\bpaid )in |from )?(?:the |this |your |our |my )?(?:(?:entry |filled )?workbook|template|output|filled(?: in)?|as read|actual)\b/gi;
 /** Words that say no more than whose figure it is. */
 export const FILLER = /^(?:sums?|totals?|files?|data|figures?|says?|has|gives?)$/i;
 

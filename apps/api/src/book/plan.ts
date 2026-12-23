@@ -100,6 +100,8 @@ export interface PlanInput {
   unusualTerms: UnusualTerms;
   /** The revenue the plan of a base case may hold. */
   revenueBounds: UnderwritingRevenueBounds;
+  /** How many points of a gross IRR make no difference. */
+  irrTolerance: string;
   /** What was said last beside each record a form gives another note, by the record's id (notes.ts). */
   notes: ReadonlyMap<string, Text>;
   figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;

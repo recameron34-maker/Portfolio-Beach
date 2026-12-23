@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { bookReading } from '@pb/contracts';
 import type { DocumentAddBody } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { fileNamed, mockBookApi } from '../../test/book-api.js';
@@ -339,6 +340,34 @@ describe('Files without figures', () => {
       within(moved).getByRole('button', { name: /^Put it back among the files to add/ }),
     );
     expect(await screen.findByRole('list', { name: 'Files to add' })).toHaveTextContent(charts);
+  });
+
+  it('offers a paper beside the files to add when all it says is on record', async () => {
+    const api = mockBookApi();
+    const body = { fileName: statement, contentBase64: 'AAAA' };
+    const read = bookReading.parse(api.answer('POST', '/api/v1/book/readings', body)?.body);
+    const rows = read.rows.map((row) => ({ ...row, effect: 'unchanged' as const, changes: [] }));
+    const counts = { new: 0, changed: 0, unchanged: rows.length, problem: 0 };
+    const keepAs = {
+      docType: 'doc_type.capital_account_statement',
+      sure: true,
+      periodEnd: '2026-06-30',
+      about: null,
+      document: null,
+    };
+    api.once(/\/book\/readings$/, () => ({ status: 200, body: { ...read, rows, counts, keepAs } }));
+    await add([statement]);
+    const files = within(await screen.findByRole('list', { name: 'Files to add' }));
+    await files.findByText('On record already');
+    expect(screen.queryByTestId('files-to-keep')).toBeNull();
+    await userEvent.click(files.getByRole('button', { name: `Keep as a document, ${statement}` }));
+    await userEvent.click(
+      within(await line(statement)).getByRole('button', { name: `Keep, ${statement}` }),
+    );
+    await waitFor(async () => expect(await line(statement)).toHaveTextContent('Kept'));
+    expect(kept()).toMatchObject([
+      { fileName: statement, filedAs: { docType: keepAs.docType, periodEnd: keepAs.periodEnd } },
+    ]);
   });
 
   it('opens how a paper was read, where it holds figures that were not found', async () => {

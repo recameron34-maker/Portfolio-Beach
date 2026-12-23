@@ -3094,3 +3094,31 @@ The second reviews of the parts that were live ended while the sales part was be
 **Checked here** on the joined branch: types, 8,530 tests (every test of the packages, of the readers and of the engine, the API's tests of the book, documents, notes and terms, and the pages these fixes touch), lint and format on the changed files, the style and employer-data checks. GitHub runs all tests, the browser journeys and the walk through the private portal in three engines before it is merged.
 
 **Not done.** The readers are not at the end of their parts. The day of the firm (D47) is planned and started on `pb/86-day`.
+
+### Session 68 (2026-12-23): issue 86, the rest of the reading by people who built none of it (decision 0041 D48)
+
+**What this is.** The six readers of session 67 went on to the end of their parts. Each fault got its failing test before its fix. There is no migration, no new column and no new setting: a book that is saved opens as before.
+
+**What could have put a wrong figure in the book.**
+
+- **A total read as a company.** On the entry workbook's own sheets a row "Subtotal" and a vehicle was opened as a company of that name: a made-up book of 110.3 million came out as 220.6. "Whole portfolio" and the total of a plan's year are told from holdings too.
+- **A list in thousands that does not say so.** It was asked about only while half its amounts were under 100,000. It is asked now up to a billion.
+- **"Year to date September 30"** was read as twelve months, and a downside case as the base case.
+- **Distributions in brackets**, a small table beside the holdings, a notice that replaces another one, and a notice due on two days are each read for what they are.
+- **A sheet with a column for each investment** gave the day an investment was bought as the day of its figures. It is known for what it is now, and left out with words that say how to turn it.
+- **Securities.** A dividend paid in shares was paid twice in a sale. A warrant past its last day was paid. A class with the word "total" in one column was left out, and a line "Total" was counted as a class. Interest paid in cash counted as never paid. A second purchase at another price moved the preference of every share. A company's own table of shares was read as ours. What the words of a table cannot settle is asked before the rows are approved.
+
+**What a page said wrongly.** A half was rounded down on some pages where the sentence beside it rounded up. After a payment was recorded, returns stood still for up to a minute. What was typed for one record stood in the form of the next. The page of values named the day a new deal was valued on as the latest quarter. A portfolio that holds nothing was called complete.
+
+**Papers and the logo.** A PDF whose program wrote a character it could not name was refused. Now no file is refused for its name or for such a character, and a PDF with a slip in it is kept and said not to be read. A report on a company that two vehicles hold counts for both. A damaged picture no longer takes the place of the firm's logo. When somebody else signs in from a second tab, the first tab no longer keeps papers under their name.
+
+**New on the pages.** "Edit vehicle" and "Edit sponsor" on their own pages. A paper whose figures are all on record already can be kept as a document. The movers of a quarter say that called money counts in the change.
+
+**How it went out.** Pull request 127 brought the first forty of these fixes at 07:38 UTC, once GitHub was green on them. The rest and these records follow in the next one.
+
+**What the readers held against something else.** 1,500 made-up tables of shares and 9,000 sales agree with a second, slower method written apart from the code. A book of sixty rows with known sums was damaged in eleven ways, and each was found by the totals or named on the page. Every write was held against the rules as they stood before migration 0068, with the same answer. 128 ways to write a number or a unit around a table are read as they are meant or asked about.
+
+**Left open.** `docs/handoff/plan-86/left.md` has what was found and not changed. Three things that went in without a word on the page were closed right after, in a pull request of their own: one amount in another unit inside a column, a downside case that only a line or a note names, and one share of ownership written as a fraction among percentages. With them a fund called past its commitment is no longer refused for the minus before its unfunded amount.
+
+**Asked by the owner this morning (07:09 UTC):** "I would also like the team schedule stuff to be functional as a part of what i can use in the morning". It is read as who does what and when: tasks for people with a day, everything that is due, and the team's own meetings, travel and time away, on one page. Two builders are at work on it (`pb/86-my-work`, `pb/86-team-schedule`).
+

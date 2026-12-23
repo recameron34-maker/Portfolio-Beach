@@ -26,6 +26,7 @@ import {
   movementWords,
   notBegunWords,
   ownedCell,
+  unpaidWords,
   whyNot,
   worthWords,
 } from './words.js';
@@ -766,6 +767,47 @@ describe('what our shares cost beside what the position has at cost', () => {
       `By the classes on record what we hold cost $12,500,000, and $10,000,000 was paid in for this position. ${TAIL}`,
     ]);
     expect(says(null)).toEqual([]);
+  });
+});
+
+describe('a dividend or an interest in cash that nobody recorded a payment of', () => {
+  const inCash = { dividendRate: '0.08', dividendForm: 'dividend_form.cash' };
+  const preference = {
+    perShare: '14.2',
+    accreted: '10',
+    accrued: '4.2',
+    reason: null,
+    missing: [],
+  };
+  const cls = { ...seriesB(inCash), preference, unpaidSince: '2019-12-31' };
+  const note = classOf({
+    n: 3,
+    shortName: 'Loan Notes',
+    securityType: 'security_type.shareholder_loan_note',
+    held: '5000000',
+    terms: { ...inCash, originalIssuePrice: '1' },
+  });
+
+  it('is said to count as owed since the day it accrues from', () => {
+    expect(say(cls)).toContain(
+      'They earn 8.00% a year, paid in cash. No payment of it is on record, so all of it since Dec 31, 2019 counts as still owed: $14.20 a share on Mar 31, 2025.',
+    );
+    expect(say({ ...note, unpaidSince: '2019-12-31' })).toContain(
+      'It earns 8.00% a year, paid in cash. No payment of it is on record, so all of it since Dec 31, 2019 counts as still owed.',
+    );
+    expect(say(note)).not.toContain('No payment of it is on record');
+  });
+
+  it('is said beside a sale, class by class, with what to put right', () => {
+    expect(
+      unpaidWords(
+        securitiesFixture({ classes: [COMMON, cls, { ...note, unpaidSince: '2021-06-30' }] }),
+      ),
+    ).toEqual([
+      'No payment of the dividend on Series B Preferred is on record, so a sale counts all of it since Dec 31, 2019 as still owed. If it was paid up to a later day, correct the day it accrues from.',
+      'No payment of the interest on Loan Notes is on record, so a sale counts all of it since Jun 30, 2021 as still owed. If it was paid up to a later day, correct the day it accrues from.',
+    ]);
+    expect(unpaidWords(securitiesFixture())).toEqual([]);
   });
 });
 

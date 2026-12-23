@@ -1157,9 +1157,12 @@ export class ReportsService {
             ),
           )}.`;
 
+    // Of no position nothing is said to be complete: the first sentence says that there is none.
     const stale =
       input.staleValuations.length === 0
-        ? `Every active position has a Locked valuation for ${fmtDate(input.periodEnd)}.`
+        ? s.activeInvestments === 0
+          ? null
+          : `Every active position has a Locked valuation for ${fmtDate(input.periodEnd)}.`
         : `Positions without a Locked valuation for ${fmtDate(input.periodEnd)}: ${joinList(
             input.staleValuations.map(
               (x) =>
@@ -1181,6 +1184,6 @@ export class ReportsService {
             open === 1 ? 'is' : 'are'
           } still open.`;
 
-    return [first.join(' '), vehicles, movers, stale, capital];
+    return [first.join(' '), vehicles, movers, stale, capital].filter((said) => said !== null);
   }
 }

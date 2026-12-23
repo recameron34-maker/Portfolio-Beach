@@ -650,6 +650,28 @@ describe('a class of shares', () => {
     expect(codesOf(preferred)).not.toContain('has_expired');
   });
 
+  it('is asked about when its rank pays shares before a loan, as ranks counted upside down do', async () => {
+    const preferred = (seniorityRank: string): GivenRow =>
+      security(HAZEL, 'Series A Preferred', { ...PREFERRED, seniorityRank });
+    const debt = (seniorityRank: string, kind = 'shareholder_loan_note'): GivenRow =>
+      security(HAZEL, 'Senior Notes', {
+        securityType: `security_type.${kind}`,
+        seniorityRank,
+        preferenceMultiple: '1',
+      });
+    const asked = async (...rows: GivenRow[]) =>
+      (await ops.read(rows)).rows.map((row) => saysOf(row, 'shares_before_loan'));
+    const words =
+      'By these ranks Series A Preferred is paid in a sale before Senior Notes, and a loan is usually repaid before any share: 1 is paid first. If the ranks were counted from the last, turn them round.';
+    // Said once, on the later of the two rows, whichever comes first.
+    expect(await asked(preferred('1'), debt('2'))).toEqual([undefined, words]);
+    expect(await asked(debt('2'), preferred('1'))).toEqual([undefined, words]);
+    expect(await asked(preferred('2'), debt('1'))).toEqual([undefined, undefined]);
+    expect(await asked(preferred('1'), debt('1'))).toEqual([undefined, undefined]);
+    // A SAFE stands beside the shares it will become, or after them.
+    expect(await asked(preferred('1'), debt('2', 'safe'))).toEqual([undefined, undefined]);
+  });
+
   it('is another class than one with a name that is close, and the row says so', async () => {
     const [row] = (
       await ops.read([
@@ -1406,4 +1428,108 @@ it('is listed with every field of its form, so that a workbook made from it has 
     const [first] = (await ops.records(kind)).items;
     expect(Object.keys(first?.values ?? {})).toEqual(bookFieldsOf(kind).map(({ key }) => key));
   }
+});
+
+describe('interest that is paid in cash, which the sheet has no line for a payment of', () => {
+  const CEDAR = 'Trial Cedar Dairies';
+  /*
+   * 10,000,000 of notes at $1.00, half of them ours, 10% a year on the days over 365, and common
+   * behind them. On Jun 30, 2026 the interest since Jun 30, 2021 is 1,826 days of it, 5,002,739.73,
+   * and since Mar 31, 2026, the last day it was paid up to, 91 days, 249,315.07.
+   */
+  const NOTES: BookValues = {
+    securityType: 'security_type.shareholder_loan_note',
+    issuePrice: '1',
+    seniorityRank: '1',
+    preferenceMultiple: '1',
+    preferenceBase: 'preference_base.issue_price_and_accrued',
+    dividendRate: '0.1',
+    cumulative: 'true',
+    dividendForm: 'dividend_form.cash',
+    compounding: 'compounding.none',
+    dayCount: 'day_count.actual_365',
+    accruesFrom: '2021-06-30',
+    convertible: 'false',
+    sharesHeld: '5000000',
+    cost: '5000000.00',
+    sharesOutstanding: '10000000',
+  };
+  const notes = (values: BookValues = {}): GivenRow =>
+    security(CEDAR, 'Loan Notes', { ...NOTES, ...values });
+  const asked = async (values: BookValues) =>
+    saysOf((await ops.read([notes(values)])).rows[0], 'owed_in_cash');
+
+  it('is asked about when it would count as owed for more than a quarter', async () => {
+    await takeAndApprove(ops, [holding('SC-023', CEDAR, { entryDate: '2021-06-30' })]);
+    expect(await asked({})).toBe(
+      'This interest is paid in cash, and a payment of it has no place in this sheet: a sale counts all of it since Jun 30, 2021 as still owed. If it was paid since, give the last day it was paid up to under "Accrues from".',
+    );
+    for (const settled of [
+      { accruesFrom: '2026-07-31' },
+      { cumulative: 'false' },
+      { dividendForm: 'dividend_form.pik_accrete' },
+      { dividendRate: '0' },
+    ])
+      expect(await asked(settled)).toBeUndefined();
+    // Added to what is owed until Jun 30, 2024, so an earlier day cannot be moved past it.
+    const { rows } = await ops.read([
+      notes({ dividendForm: 'dividend_form.pik_accrete' }),
+      security(CEDAR, 'Loan Notes', {
+        securityType: 'security_type.shareholder_loan_note',
+        termsFrom: '2024-06-30',
+        dividendForm: 'dividend_form.cash',
+      }),
+    ]);
+    expect(rows.map((row) => saysOf(row, 'owed_in_cash'))).toEqual([
+      undefined,
+      'This interest is paid in cash, and a payment of it has no place in this sheet: a sale counts all of it since Jun 30, 2024 as still owed.',
+    ]);
+  });
+
+  it('is put right in the first terms: a later row with the day it was paid up to is told so', async () => {
+    const { rows } = await ops.read([
+      notes(),
+      security(CEDAR, 'Loan Notes', {
+        securityType: 'security_type.shareholder_loan_note',
+        termsFrom: '2026-06-30',
+        accruesFrom: '2026-06-30',
+      }),
+    ]);
+    expect(saysOf(rows[1], 'accrues_from_first_terms')).toBe(
+      'What has built up is counted from Jun 30, 2021, which the first terms of this class give, at the rate of each day. The day here does not move it: if nothing was owed on Jun 30, 2026 any more, correct the day in those terms.',
+    );
+    expect(saysOf(rows[1], 'owed_in_cash')).toBe(
+      'This interest is paid in cash, and a payment of it has no place in this sheet: a sale counts all of it since Jun 30, 2021 as still owed. If it was paid since, give the last day it was paid up to under "Accrues from" in the terms from Jun 30, 2021.',
+    );
+  });
+
+  it('is named in the answer until the day it was paid up to is given', async () => {
+    await takeAndApprove(ops, [
+      notes(),
+      security(CEDAR, 'Common', { ...COMMON, sharesOutstanding: '1000000' }),
+    ]);
+    const path = `investments/${await positionOf('SC-023')}`;
+    const company = async () =>
+      positionSecurities.parse((await read('ops.one', `${path}/securities?asOf=2026-06-30`)).body)
+        .classes;
+    await h
+      .http()
+      .post(`/api/v1/${path}/securities/class-list`)
+      .set('authorization', h.as('ops.one'))
+      .set('idempotency-key', randomUUID())
+      .send({ complete: true, classIds: (await company()).map(({ classId }) => classId) });
+    /** Since when interest counts as owed, and what all the notes and ours are paid at $20,000,000. */
+    const sold = async () => {
+      const { classId, unpaidSince } = (await company()).find((c) => c.shortName === 'Loan Notes')!;
+      const { sale } = capitalStructure.parse(
+        (await read('ops.one', `${path}/capital-structure?asOf=2026-06-30&value=20000000`)).body,
+      );
+      const paid = sale.waterfall?.classes.find((row) => row.classId === classId);
+      const figures = [paid?.payout, sale.waterfall?.ourPayout];
+      return [unpaidSince, ...figures.map((figure) => Number(figure).toFixed(2))];
+    };
+    expect(await sold()).toEqual(['2021-06-30', '15002739.73', '7501369.86']);
+    await takeAndApprove(ops, [notes({ accruesFrom: '2026-03-31' })]);
+    expect(await sold()).toEqual([null, '10249315.07', '5124657.53']);
+  });
 });

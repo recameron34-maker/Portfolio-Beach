@@ -99,9 +99,10 @@ const open = async (
   await screen.findByRole('list', { name: 'Interactions' });
   return notes;
 };
+/** The notes on the list, also those behind an open form, which hides them from a screen reader. */
 const entries = (): HTMLElement[] =>
-  within(screen.getByRole('list', { name: 'Interactions' }))
-    .getAllByRole('listitem')
+  within(screen.getByRole('list', { name: 'Interactions', hidden: true }))
+    .getAllByRole('listitem', { hidden: true })
     .filter((entry) => entry.parentElement?.getAttribute('aria-label') === 'Interactions');
 const press = (name: string | RegExp): Promise<void> =>
   userEvent.click(screen.getByRole('button', { name }));

@@ -166,7 +166,9 @@ function Direction({ word }: { word: string }): ReactNode {
 function Movers({ report }: { report: ShownReport }): ReactNode {
   return (
     <Card>
-      <SectionHeader aside="Locked fair value against the prior quarter end">Movers</SectionHeader>
+      <SectionHeader aside="Locked fair value against the prior quarter end, cash paid in or received included">
+        Movers
+      </SectionHeader>
       {report.movers.length === 0 ? (
         <EmptyLine
           title="No movers"
@@ -230,7 +232,11 @@ function StaleValuations({ report }: { report: ShownReport }): ReactNode {
       >
         Stale valuations
       </SectionHeader>
-      {items.length === 0 ? (
+      {report.summary.activeInvestments === 0 ? (
+        <p className="pb-meta" data-testid="stale-none">
+          No active position is on record.
+        </p>
+      ) : items.length === 0 ? (
         <p className="pb-chips">
           <Badge tone="good">All current</Badge>
           <span className="pb-meta">

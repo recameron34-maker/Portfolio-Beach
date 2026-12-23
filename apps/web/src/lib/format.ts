@@ -23,11 +23,10 @@ export const lowerFirst = (text: string): string => text.charAt(0).toLowerCase()
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function roundHalfAwayFromZero(value: number, places: number): number {
-  const factor = 10 ** places;
-  const scaled = Math.abs(value) * factor;
-  const rounded = Math.floor(scaled + 0.5) / factor;
-  return value < 0 ? -rounded : rounded;
+/** Text that is a number as that number, digit for digit; null for a gap and for other text. */
+function numberIn(value: string | null | undefined): Decimal | null {
+  const text = value?.trim() ?? '';
+  return text === '' || !Number.isFinite(Number(text)) ? null : D(text);
 }
 
 /**
@@ -47,21 +46,25 @@ export function groupThousands(whole: string): string {
   return sign + grouped;
 }
 
-function withGrouping(value: number, places: number): string {
-  const fixed = roundHalfAwayFromZero(value, places).toFixed(places);
-  const [whole, frac] = fixed.split('.');
-  const grouped = groupThousands(whole ?? '0');
+/**
+ * A figure to the places asked, half away from zero (docs/08 section 1), its thousands grouped.
+ * Rounded from its digits and never through a float: 1.005 is a little less than itself there,
+ * and would lose its half. One that rounds to nothing carries no sign.
+ */
+function withGrouping(figure: Decimal, places: number): string {
+  const rounded = figure.toDecimalPlaces(places);
+  const fixed = (rounded.isZero() ? rounded.abs() : rounded).toFixed(places);
+  const [whole = '0', frac] = fixed.split('.');
+  const grouped = groupThousands(whole);
   return frac === undefined ? grouped : `${grouped}.${frac}`;
 }
 
 /** Dollars as $M: the sign in front, the figure grouped, to the places asked. */
 function moneyM(value: string | null | undefined, places: number): string {
-  if (value === null || value === undefined || value === '') return MISSING;
-  const n = Number(value);
-  if (!Number.isFinite(n)) return MISSING;
-  const millions = n / 1_000_000;
-  const sign = millions < 0 ? '-' : '';
-  return `${sign}$${withGrouping(Math.abs(millions), places)}M`;
+  const figure = numberIn(value);
+  if (figure === null) return MISSING;
+  const sign = figure.lt(0) ? '-' : '';
+  return `${sign}$${withGrouping(figure.abs().div(1_000_000), places)}M`;
 }
 
 /** Dollars as $M with one decimal: 12,345,678.90 -> "$12.3M". */
@@ -82,11 +85,10 @@ export function formatMoneyM2(value: string | null | undefined): string {
  * read in millions. An amount that rounds to nothing carries no sign.
  */
 export function formatWholeDollars(value: string | null | undefined): string {
-  if (value === null || value === undefined || value === '') return MISSING;
-  const n = Number(value);
-  if (!Number.isFinite(n)) return MISSING;
-  const whole = withGrouping(Math.abs(n), 0);
-  return `${n < 0 && /[1-9]/.test(whole) ? '-' : ''}$${whole}`;
+  const figure = numberIn(value);
+  if (figure === null) return MISSING;
+  const whole = withGrouping(figure.abs(), 0);
+  return `${figure.lt(0) && /[1-9]/.test(whole) ? '-' : ''}$${whole}`;
 }
 
 /** A string of digits plus one: "199" is "200", "999" is "1000". One pass from the last digit. */
@@ -187,23 +189,20 @@ export function moneyLabel(value: number): string {
 
 /** MOIC with two decimals and an "x". */
 export function formatMoic(value: string | null | undefined): string {
-  if (value === null || value === undefined || value === '') return MISSING;
-  const n = Number(value);
-  return Number.isFinite(n) ? `${withGrouping(n, 2)}x` : MISSING;
+  const figure = numberIn(value);
+  return figure === null ? MISSING : `${withGrouping(figure, 2)}x`;
 }
 
 /** Multiples (EV/EBITDA, leverage, coverage) with one decimal and an "x". */
 export function formatMultiple(value: string | null | undefined): string {
-  if (value === null || value === undefined || value === '') return MISSING;
-  const n = Number(value);
-  return Number.isFinite(n) ? `${withGrouping(n, 1)}x` : MISSING;
+  const figure = numberIn(value);
+  return figure === null ? MISSING : `${withGrouping(figure, 1)}x`;
 }
 
 /** Rates as percentages: IRR one decimal; yields and spreads two decimals (docs/06). */
 export function formatPct(value: string | null | undefined, places = 1): string {
-  if (value === null || value === undefined || value === '') return MISSING;
-  const n = Number(value);
-  return Number.isFinite(n) ? `${withGrouping(n * 100, places)}%` : MISSING;
+  const figure = numberIn(value);
+  return figure === null ? MISSING : `${withGrouping(figure.times(100), places)}%`;
 }
 
 /** "Jan 15, 2026" from an ISO date, with no time zone involved. */

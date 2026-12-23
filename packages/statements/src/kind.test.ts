@@ -151,6 +151,19 @@ describe('the kind of a paper from its title', () => {
     expect(titlesOf(contents)).toEqual([]);
   });
 
+  it('counts no time and no dash among the words of a title, and takes no sentence for one', async () => {
+    const quarter = 'for the quarter ended September 30, 2026';
+    expect(
+      await kindsOf(
+        `Capital Account Statement for Sample Beach Co-Invest I, L.P. ${quarter}`,
+        'Example Growth Partners III, L.P. - Capital Account Statement - Sample Beach Co-Invest I, L.P. - September 30, 2026',
+        `Please find enclosed the capital account statement of the Fund ${quarter} with the notes`,
+        `The capital account statement of the Fund ${quarter} together with the`,
+        `You received the capital account statement of the Fund ${quarter}, and a letter`,
+      ),
+    ).toEqual(['capital_account', 'capital_account', null, null, null]);
+  });
+
   it('reads a title broken over two lines and one set letter by letter', async () => {
     expect(await partsIn(["Statement of Partners'", 'Capital Account'])).toEqual([
       'capital_account 1-1 "Statement of Partners\' Capital Account"',

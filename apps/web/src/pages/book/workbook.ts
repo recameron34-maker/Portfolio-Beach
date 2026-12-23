@@ -72,7 +72,15 @@ export interface Column extends LaterColumn {
   need: 'needed' | 'wanted' | 'later';
   /** "Yes", "One of Cost, Value or Commitment", or nothing. */
   needed: string;
+  /** The type whose words say how it is written, where they are not those of its own. */
+  writtenAs?: LaterColumn['type'];
 }
+
+/**
+ * What is left to call is explained as the amount it nearly always is, in the words of the workbook
+ * that teams were given. A minus before it is read all the same.
+ */
+const WRITTEN_AS: Readonly<Record<string, LaterColumn['type']>> = { unfunded: 'amount' };
 
 /**
  * The columns of the sheet of a kind. What no field takes yet closes it, so its columns are the
@@ -87,8 +95,10 @@ export function columnsOf(kind: BookKind, fields: readonly BookField[]): Column[
     ...fields.map((field): Column => {
       const group = groups.find((keys) => keys.includes(field.key)) ?? [];
       const isNeeded = field.required === true || group.length === 1;
+      const writtenAs = WRITTEN_AS[field.key];
       return {
         ...field,
+        ...(writtenAs === undefined ? {} : { writtenAs }),
         label: entryHeading(kind, field),
         means: field.means ?? '',
         need: isNeeded ? 'needed' : 'wanted',

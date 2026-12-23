@@ -1,4 +1,4 @@
-import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
+import type { BookFinding, BookKind, BookRow, BookSheet } from '@pb/contracts';
 import { NAME_AT_HEAD } from '@pb/statements';
 import { EXPECTED_DOC_TYPES, pageOfPlace, pageOfRow } from '@pb/validation';
 import { FLOW_OF_NOTICE } from '@pb/workflows';
@@ -72,6 +72,19 @@ export function filingOf(
   // A file of several papers is filed as the first of them, the one it opens with.
   return { docType: typeOf(first), periodEnd: shared(periods), links };
 }
+
+/**
+ * What a paper that adds nothing would be filed as, because all of it is on record. The book keeps
+ * a paper with the figures it adds, so this one is offered to be kept by itself (D24). Null when it
+ * has something to add, when the book would not keep it, and when a record behind a wall is in it.
+ */
+export const filingOnRecord = (
+  rows: readonly (SaidRow & AboutRow & Pick<BookRow, 'effect'>)[],
+  behindWalls: BehindWalls,
+): PaperFiling | null =>
+  behindWalls.size === 0 && rows.every(({ effect }) => effect === 'unchanged')
+    ? filingOf(rows, behindWalls, () => true)
+    : null;
 
 /**
  * Said of a paper that is not kept. Behind a wall nothing is said: the note is read by everyone

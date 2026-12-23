@@ -90,12 +90,14 @@ export function isWhole(
   proofs: readonly Proof[],
   says: (whole: DecimalValue, part: DecimalValue) => boolean,
 ): boolean {
+  // Asked first, because it costs nothing: a long paper has millions of pairs in different columns.
+  if (!shareColumn(large, small)) return false;
   const [whole, part] = [sizeOf(large), sizeOf(small)];
   if (whole === null || part === null || part.isZero() || whole.lte(part)) return false;
   // One investor's account is no part of another's, whatever their proportion.
   if (large.account !== null && small.account !== null && large.account !== small.account)
     return false;
-  if ((large.scope !== null && large.scope !== 'fund') || !shareColumn(large, small)) return false;
+  if (large.scope !== null && large.scope !== 'fund') return false;
   if ([...proofs, ...percentsIn(small.label.text)].some((proves) => proves(part, whole)))
     return true;
   const isOurs = small.scope === 'ours' || (isInvestors(small) && !isInvestors(large));

@@ -1,6 +1,14 @@
 import type { BookKind } from '@pb/contracts';
-import { CLAIM_TYPES, hasExpired, normalizeName } from '@pb/validation';
+import {
+  bookField,
+  CLAIM_TYPES,
+  hasExpired,
+  normalizeName,
+  NOTE_TYPES,
+  SECURITY_TYPE,
+} from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
+import { owedInCashSince } from '../securities/terms.js';
 import { isEquity } from './finish.js';
 import { linkFigure } from './holders.js';
 import { listNames } from './links.js';
@@ -13,6 +21,7 @@ import { classesOf, everyClassLookup, typeOfClass } from './security-classes.js'
 import type { ClassHere, PositionClasses } from './security-classes.js';
 import { readClass, saidOf } from './security-days.js';
 import type { ClassRead } from './security-days.js';
+import { columnsOfTerms, isSome } from './security-terms.js';
 
 /*
  * A class of shares or notes of a company, as a row of the book gives it (decision 0041, D21): what
@@ -229,7 +238,10 @@ function mayMove(
 function settleSecurities(plan: Plan): void {
   for (const classes of everyClassLookup(plan)) {
     const read = new Map(classes.all.map((here) => [here, settleClass(plan, classes, here)]));
-    for (const here of classes.all) sideBySide(classes, here, read);
+    for (const here of classes.all) {
+      sideBySide(classes, here, read);
+      owedInCash(plan, here, read);
+    }
   }
 }
 
@@ -280,6 +292,46 @@ const byDay = (rows: readonly DraftRow[]): DraftRow[] => {
   );
 };
 
+/** What a row says of a dividend or an interest that is paid in cash. */
+const PAYS_BY = ['dividendRate', 'cumulative', 'dividendForm', 'formUnlessChosen', 'accruesFrom'];
+
+/**
+ * A dividend or an interest that is paid in cash and stays owed until it is. No row says that it was
+ * paid, so a sale would pay it a second time: whoever gives its terms is asked up to when it was.
+ */
+function owedInCash(plan: Plan, here: ClassHere, reads: ReadonlyMap<ClassHere, ClassRead>): void {
+  const { found = new Map<DraftRow, unknown>(), inEffect = [] } = reads.get(here) ?? {};
+  const row = byDay([...found.keys()])
+    .filter(({ values }) => PAYS_BY.some((field) => (values[field] ?? null) !== null))
+    .at(-1);
+  const type = typeOfClass(here.cls);
+  const days = inEffect.map(({ from, terms }) => ({
+    ...columnsOfTerms(terms),
+    effectiveFrom: from,
+  }));
+  const since = owedInCashSince(type, days, plan.input.today);
+  if (row === undefined || since === null) return;
+  const first = inEffect.find(({ terms }) => isSome(terms.dividendRate));
+  const field = 'accruesFrom';
+  const label = bookField('security', field)?.label ?? field;
+  const there =
+    first === undefined || first.from === row.values.termsFrom
+      ? ''
+      : ` in the terms from ${fmtDate(first.from)}`;
+  // Where it was added to what is owed first, the day it accrues from holds the years of that too.
+  const asks =
+    first?.terms.accruesFrom === since
+      ? ` If it was paid since, give the last day it was paid up to under "${label}"${there}.`
+      : '';
+  finding(
+    row,
+    'warning',
+    'owed_in_cash',
+    `This ${NOTE_TYPES.includes(type) ? 'interest' : 'dividend'} is paid in cash, and a payment of it has no place in this sheet: a sale counts all of it since ${fmtDate(since)} as still owed.${asks}`,
+    field,
+  );
+}
+
 /** Shares held before the investment began, or after it ended, are more often a slip in a date. */
 function withinTheHolding(row: DraftRow, position: Position): void {
   const { termsFrom = null, sharesHeld = null } = row.values;
@@ -295,6 +347,43 @@ const isRanked = (here: ClassHere): boolean => CLAIM_TYPES.includes(typeOfClass(
 
 const inEffectOn = (read: ClassRead | undefined, date: string): Facts | null =>
   read?.inEffect.filter(({ from }) => from <= date).at(-1)?.terms ?? null;
+
+/** What is lent to the company. A SAFE is not: it becomes shares, and stands beside them. */
+const LOANS: readonly string[] = [SECURITY_TYPE.loanNote, SECURITY_TYPE.convertibleNote];
+const isLoan = (here: ClassHere): boolean => LOANS.includes(typeOfClass(here.cls));
+const givesRank = (row: DraftRow): boolean => (saidOf(row, 'seniorityRank') ?? null) !== null;
+
+/**
+ * Shares that are paid before a loan: ranks that were counted from the last one paid look like
+ * that, and each class would get what another is owed. Said once, on the last row to give a rank.
+ */
+function paidBeforeLoan(
+  row: DraftRow,
+  here: ClassHere,
+  others: readonly ClassHere[],
+  rankOf: (of: ClassHere) => string | null | undefined,
+): void {
+  const mine = rankOf(here) ?? null;
+  if (mine === null || !givesRank(row)) return;
+  const turned = others.filter((other) => {
+    const theirs = rankOf(other) ?? null;
+    if (theirs === null || isLoan(other) === isLoan(here)) return false;
+    if (other.rows.some((after) => after.no > row.no && !hasError(after) && givesRank(after)))
+      return false;
+    const [loan, share] = isLoan(here) ? [mine, theirs] : [theirs, mine];
+    return Number(share) < Number(loan);
+  });
+  if (turned.length === 0) return;
+  const [loans, shares] = isLoan(here) ? [[here], turned] : [turned, [here]];
+  const names = (of: readonly ClassHere[]): string => listNames(of.map(({ cls }) => cls.name));
+  finding(
+    row,
+    'warning',
+    'shares_before_loan',
+    `By these ranks ${names(shares)} ${shares.length === 1 ? 'is' : 'are'} paid in a sale before ${names(loans)}, and a loan is usually repaid before any share: 1 is paid first. If the ranks were counted from the last, turn them round.`,
+    'seniorityRank',
+  );
+}
 
 /** Classes of one rank are paid side by side, and of several without one nobody knows the order. */
 function sideBySide(
@@ -322,8 +411,9 @@ function sideBySide(
         `${listNames(others.map(({ cls }) => cls.name))} ${others.length === 1 ? 'is' : 'are'} paid before the common shares too, and no rank says where this class stands. Give it: 1 is paid first. Until then nobody can say what each class receives in a sale.`,
         'seniorityRank',
       );
+    paidBeforeLoan(row, here, others, rankOf);
     const beside = others.filter((other) => rank !== null && rankOf(other) === rank);
-    if (beside.length > 0 && (saidOf(row, 'seniorityRank') ?? null) !== null)
+    if (beside.length > 0 && givesRank(row))
       finding(
         row,
         'note',

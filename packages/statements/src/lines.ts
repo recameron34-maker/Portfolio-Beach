@@ -111,7 +111,7 @@ function passagesIn(lines: readonly ReadLine[]): ReadLine[][] {
 }
 
 /** Words that make a sentence, which the label of a figure hardly ever has. */
-const SENTENCE =
+export const SENTENCE =
   /\b(?:is|are|was|were|will|shall|has|have|had|you|we|please|comprises|consists|represents|equals)\b/i;
 const FULL_STOP = /(?:\p{Ll}{4}|[\d)%])\.$/u;
 /** Whether lines that go on in one another are running text: one of them is, or together they make a sentence. */

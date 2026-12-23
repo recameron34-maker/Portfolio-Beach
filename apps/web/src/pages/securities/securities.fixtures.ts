@@ -123,6 +123,7 @@ export function classOf({
     ourPart: null,
     holding: { direct: held ?? '0', viaVehicle: '0', lookThrough: '0', held },
     preference: null,
+    unpaidSince: null,
     conversion: null,
     ownership: null,
     cost: {
