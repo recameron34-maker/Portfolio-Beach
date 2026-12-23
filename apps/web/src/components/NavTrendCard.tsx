@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { SeriesPoint } from '@pb/contracts';
 import { useAmounts } from '../lib/amounts.js';
-import { BOOK_CURRENCY, currencyName, ratesWords } from '../lib/currency-words.js';
+import { ratesWords } from '../lib/currency-words.js';
 import { formatQuarter, joinList, plural } from '../lib/format.js';
 import { LineChart } from './charts/index.js';
 import { Card, EmptyState, SectionHeader } from './ui.js';
@@ -27,7 +27,8 @@ function notCalculableFor(gaps: readonly SeriesPoint[]): string | null {
  * partial sum or the nearest quarter's figure (CLAUDE.md rule 10). Two calculable quarters are the
  * least that makes a trend.
  * The chart's own title is the section's heading (an h2), with no second heading over it; with no
- * trend yet, the same words head the section over the empty state.
+ * trend yet, the same words head the section over the empty state, and a trend that waits for an
+ * exchange rate says for which.
  */
 export function NavTrendCard({
   points,
@@ -38,15 +39,20 @@ export function NavTrendCard({
   testId: string;
   emptyTestId?: string | undefined;
 }): ReactNode {
-  const { currency, money, label } = useAmounts();
+  const { money, label, named } = useAmounts();
   const known = points.filter((p): p is SeriesPoint & { value: string } => p.value !== null);
   const first = known[0];
   const last = known[known.length - 1];
   const gaps = points.filter((p) => p.value === null);
   const unmarked = notCalculableFor(gaps.filter((p) => p.ratesMissing === undefined));
   const unrated = notCalculableFor(gaps.filter((p) => p.ratesMissing !== undefined));
-  const rates = ratesWords(gaps.flatMap((p) => p.ratesMissing ?? []));
-  const inCurrency = currency === BOOK_CURRENCY ? '' : `, in ${currencyName(currency)}`;
+  const waits =
+    unrated === null ? null : (
+      <p className="pb-meta" data-testid={`${testId}-rates`}>
+        {unrated}: no exchange rate for {ratesWords(gaps.flatMap((p) => p.ratesMissing ?? []))}.{' '}
+        <Link to="/data/missing">See what is missing</Link>.
+      </p>
+    );
   return (
     <Card>
       {known.length < 2 || first === undefined || last === undefined ? (
@@ -54,16 +60,17 @@ export function NavTrendCard({
           <SectionHeader>NAV by quarter</SectionHeader>
           <EmptyState
             title="No NAV trend yet"
-            detail="The trend needs at least two quarters in which every position held has a Locked mark. A position with no investment date on record counts as held."
+            detail={`The trend needs at least two quarters in which every position held has a Locked mark${waits === null ? '' : ', and an exchange rate for one in another currency'}. A position with no investment date on record counts as held.`}
             testId={emptyTestId}
           />
+          {waits}
         </>
       ) : (
         <>
           <LineChart
             title="NAV by quarter"
             heading
-            subtitle={`Each at its latest Locked mark with cash since, last ${plural(points.length, 'quarter')}${inCurrency}`}
+            subtitle={`Each at its latest Locked mark with cash since, last ${plural(points.length, 'quarter')}${named}`}
             x={points.map((p) => formatQuarter(p.periodEnd))}
             series={[
               {
@@ -82,12 +89,7 @@ export function NavTrendCard({
               Locked mark for that quarter or an earlier one.
             </p>
           )}
-          {unrated === null ? null : (
-            <p className="pb-meta" data-testid={`${testId}-rates`}>
-              {unrated}: no exchange rate for {rates}.{' '}
-              <Link to="/data/missing">See what is missing</Link>.
-            </p>
-          )}
+          {waits}
         </>
       )}
     </Card>

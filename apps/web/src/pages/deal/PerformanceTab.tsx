@@ -157,7 +157,7 @@ function LtmChart({ perf, company }: { perf: InvestmentPerformance; company: str
   const reportedIn = (q: QuarterRow | undefined): string => q?.currency ?? BOOK_CURRENCY;
   const currency = reportedIn(all[all.length - 1]);
   const quarters = all.filter((q) => reportedIn(q) === currency);
-  const { money, label } = amountsIn(currency);
+  const { money, label, named } = amountsIn(currency);
   const first = quarters[0];
   const last = quarters[quarters.length - 1];
   if (first === undefined || last === undefined) {
@@ -171,9 +171,7 @@ function LtmChart({ perf, company }: { perf: InvestmentPerformance; company: str
   const subtitle =
     quarters.length < all.length
       ? `Approved quarters reported in ${currencyName(currency)}`
-      : currency === BOOK_CURRENCY
-        ? 'Approved quarters'
-        : `Approved quarters, in ${currencyName(currency)}`;
+      : `Approved quarters${named}`;
   return (
     <AmountsCurrency value={currency}>
       <LineChart
@@ -712,14 +710,14 @@ function CreditTermsCard({ credit }: { credit: CreditBlock }): ReactNode {
 }
 
 function CreditChart({ credit, company }: { credit: CreditBlock; company: string }): ReactNode {
-  const { money, label } = useAmounts();
+  const { money, label, named } = useAmounts();
   const quarters = oldestFirst(credit.quarters);
   const last = quarters[quarters.length - 1];
   if (last === undefined) return null;
   return (
     <LineChart
       title="Par and fair value"
-      subtitle="By quarter"
+      subtitle={`By quarter${named}`}
       x={quarters.map((q) => formatMonthYearShort(q.periodEnd))}
       series={[
         { name: 'Par', values: quarters.map((q) => toNumber(q.parValue)) },

@@ -26,6 +26,8 @@ describe('the amounts of a page that is in one currency', () => {
   it('leave out the sign on the axis of a chart, whose subtitle names the currency', () => {
     expect(euros.axis(['$0', '$2.5M'])).toEqual(['0', '2.5M']);
     expect(dollars.axis(['$0', '$2.5M'])).toEqual(['$0', '$2.5M']);
+    expect(`Locked versions only${euros.named}`).toBe('Locked versions only, in EUR');
+    expect(`Locked versions only${dollars.named}`).toBe('Locked versions only');
   });
 
   it('turn every text of a cell', () => {

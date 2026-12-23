@@ -376,41 +376,54 @@ export const totalWaits = (
   return notCalculable(openNote(rows.length, [day, rate], noun));
 };
 
+type LeftOut = Pick<
+  ExposureBucket,
+  'withoutValue' | 'withoutPayments' | 'withoutRate' | 'investedWithoutRate'
+>;
+
+/** How many positions the sums of a cut leave out for one reason. A cut holds each position once. */
+const leftOutOf = (groups: readonly LeftOut[], of: keyof LeftOut): number =>
+  groups.reduce((n, group) => n + (group[of] ?? 0), 0);
+
+/** The active positions that are in no NAV because their value waits for an exchange rate. */
+export const valuesWithoutRate = ({
+  sector,
+}: Pick<AnalyticsSummary['exposures'], 'sector'>): number => leftOutOf(sector, 'withoutRate');
+
 /**
  * What sums by group leave out, for the line under them (docs/08 section 18): a position with no
- * value is in no NAV, and one with payments missing in no invested figure; nor is an amount in
- * another currency that no exchange rate is on record for (section 19). Null when every position is
- * in every sum. The groups are those of one cut, which holds each position once; `invested` is false
- * where the page shows their values alone.
+ * value is in no NAV, and one with payments missing in no invested figure; nor is a value, or what
+ * was paid in, in another currency that no exchange rate is on record for (section 19). Null when
+ * every position is in every sum. The groups are those of one cut; `invested` is false where the
+ * page shows their values alone.
  */
-export function leftOutNote(
-  groups: readonly Pick<ExposureBucket, 'withoutValue' | 'withoutPayments' | 'withoutRate'>[],
-  invested = true,
-): string | null {
-  const total = (of: 'withoutValue' | 'withoutPayments' | 'withoutRate'): number =>
-    groups.reduce((n, group) => n + (group[of] ?? 0), 0);
+export function leftOutNote(groups: readonly LeftOut[], invested = true): string | null {
   const notIn = (n: number, figure: string): string =>
     `${n === 1 ? 'it is' : 'they are'} in no ${figure} here`;
-  const [unvalued, unpaid, unrated] = [
-    total('withoutValue'),
-    invested ? total('withoutPayments') : 0,
-    total('withoutRate'),
-  ];
+  const paid = (of: keyof LeftOut): number => (invested ? leftOutOf(groups, of) : 0);
   const notes = [
-    { n: unvalued, what: 'no Locked valuation', so: notIn(unvalued, 'NAV') },
+    { n: leftOutOf(groups, 'withoutValue'), what: 'no Locked valuation', figure: 'NAV' },
     {
-      n: unpaid,
+      n: paid('withoutPayments'),
       what: 'payments missing from the record',
-      so: notIn(unpaid, 'invested figure'),
+      figure: 'invested figure',
     },
     {
-      n: unrated,
-      what: 'an amount in another currency with no exchange rate',
-      so: 'that amount is not counted here',
+      n: leftOutOf(groups, 'withoutRate'),
+      what: 'a value in another currency with no exchange rate',
+      figure: 'NAV',
+    },
+    {
+      n: paid('investedWithoutRate'),
+      what: 'payments in another currency with no exchange rate',
+      figure: 'invested figure',
     },
   ]
     .filter(({ n }) => n > 0)
-    .map(({ n, what, so }) => `${plural(n, 'active position')} ${hasOrHave(n)} ${what}, so ${so}.`);
+    .map(
+      ({ n, what, figure }) =>
+        `${plural(n, 'active position')} ${hasOrHave(n)} ${what}, so ${notIn(n, figure)}.`,
+    );
   return notes.length === 0 ? null : notes.join(' ');
 }
 

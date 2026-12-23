@@ -213,6 +213,7 @@ describe('commitments and unfunded', () => {
     mockApi({ [COMMITMENTS]: ok(commitmentListFixture()) });
     renderWithQuery(<CommitmentsPage />);
     expect(await screen.findByText('As of Jun 30, 2025')).toBeInTheDocument();
+    expect(screen.queryByText('In US dollars')).not.toBeInTheDocument();
     expect(within(tile('commitment-tiles', 'Committed')).getByText('$120.0M')).toBeInTheDocument();
     expect(within(tile('commitment-tiles', 'Called')).getByText('$108.9M')).toBeInTheDocument();
     expect(within(tile('commitment-tiles', 'Distributed')).getByText('$4.8M')).toBeInTheDocument();
@@ -368,8 +369,10 @@ describe('commitments and unfunded', () => {
     const table = await screen.findByRole('table', { name: 'Commitments' });
     const row = (fund: string): HTMLElement[] =>
       within(within(table).getByText(fund).closest('tr')!).getAllByRole('cell');
-    // Committed, with the day it was made and the currency it is kept in under it.
+    // Committed, with the day it was made and the currency it is kept in under it; what the list is
+    // in, once at the top.
     expect(row('Trial Elbow Fund')[2]).toHaveTextContent(/^\$\d+\.\dM.*\. Kept in EUR$/);
+    expect(screen.getByText('In US dollars')).toBeInTheDocument();
     const rate = 'No exchange rate for EUR on Jun 30, 2022';
     const [, , committed, called, distributed, unfunded, nav] = row('Example Dune Partners II');
     expect(committed).toHaveTextContent(/^\$21\.8M/);

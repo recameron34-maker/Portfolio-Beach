@@ -23,7 +23,14 @@ import {
   plural,
 } from './format.js';
 import { isSettled, openWords, paymentNote } from './notices.js';
-import { coverageNotes, leftOutNote, openReasons, salesInNav, stillOwed } from './value-words.js';
+import {
+  coverageNotes,
+  leftOutNote,
+  openReasons,
+  salesInNav,
+  stillOwed,
+  valuesWithoutRate,
+} from './value-words.js';
 import {
   checkedCount,
   cleanTitle,
@@ -572,7 +579,7 @@ function largest(analytics: AnalyticsSummary | null): Built {
   const shares = top.map((p) => p.navShare);
   // A share is of the NAV of the positions that have a value: how many have none comes after it.
   const withoutValue = analytics.active.coverage?.withoutValue ?? 0;
-  const withoutRate = analytics.exposures.sector.reduce((n, b) => n + (b.withoutRate ?? 0), 0);
+  const withoutRate = valuesWithoutRate(analytics.exposures);
   const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0, withoutRate }], false);
   return {
     paragraphs: [

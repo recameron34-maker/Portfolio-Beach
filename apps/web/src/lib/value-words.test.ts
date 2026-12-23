@@ -532,15 +532,20 @@ describe('figures that wait for an exchange rate (docs/08 section 19)', () => {
     );
   });
 
-  it('says of a group which of its positions is not in the sums', () => {
-    expect(
-      leftOutNote([
-        { withoutValue: 0, withoutPayments: 0, withoutRate: 1 },
-        { withoutValue: 0, withoutPayments: 0 },
-      ]),
-    ).toBe(
-      '1 active position has an amount in another currency with no exchange rate, so that amount is not counted here.',
+  it('says of a group which of its positions is not in which sum', () => {
+    const groups = [
+      { withoutValue: 0, withoutPayments: 0, withoutRate: 1 },
+      { withoutValue: 0, withoutPayments: 0, investedWithoutRate: 2 },
+      { withoutValue: 0, withoutPayments: 0 },
+    ];
+    const value =
+      '1 active position has a value in another currency with no exchange rate, so it is in no NAV here.';
+    expect(leftOutNote(groups)).toBe(
+      `${value} 2 active positions have payments in another currency with no exchange rate, so they are in no invested figure here.`,
     );
+    // Where the page shows the values alone, what was paid in is nobody's question.
+    expect(leftOutNote(groups, false)).toBe(value);
+    expect(leftOutNote(groups.slice(1), false)).toBeNull();
   });
 });
 

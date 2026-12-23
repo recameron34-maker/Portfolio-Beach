@@ -142,8 +142,9 @@ describe('analytics tabs', () => {
     await userEvent.click(within(groupBy).getByRole('button', { name: 'Currency' }));
     const table = await screen.findByRole('table', { name: 'Exposure by currency' });
     const euros = within(table).getByText('EUR').closest('tr')!;
-    // One of the two waits for a rate, so the sum says how many it is over.
-    expect(euros).toHaveTextContent('$13.3M1 of 2');
+    // The value of one of the two waits for a rate, so that sum says how many it is over; what
+    // was paid in is known for both, and the sum beside it says nothing.
+    expect(euros).toHaveTextContent('EUR2$75.4M$13.3M1 of 2 positions');
     expect(within(table).getByText('USD').closest('tr')).toHaveTextContent('$105.9M');
     // Without a position in another currency there is no such cut, and no word of dollars.
     cleanup();
@@ -163,6 +164,7 @@ describe('analytics tabs', () => {
       nav: null,
       navShare: null,
       withoutRate: 1,
+      investedWithoutRate: 1,
     };
     mockApi({
       [ANALYTICS]: ok({
@@ -285,6 +287,37 @@ describe('analytics tabs', () => {
     expect(
       screen.getByText('1 active position has no Locked valuation and is not included.'),
     ).toBeInTheDocument();
+  });
+
+  it('exposure: says of a position left out of the bars that its value has no exchange rate', async () => {
+    const base = analyticsFixture();
+    const [first, ...others] = base.exposures.vehicle;
+    const waiting = (withoutRate: number, withoutValue = 0) =>
+      ok(
+        analyticsFixture({
+          activeInvestments: base.activeInvestments + withoutRate + withoutValue,
+          exposures: {
+            ...base.exposures,
+            vehicle: [{ ...first!, withoutRate, withoutValue }, ...others],
+          },
+        }),
+      );
+    const said = async (answer: ReturnType<typeof waiting>): Promise<string | null> => {
+      cleanup();
+      vi.restoreAllMocks();
+      mockApi({ [ANALYTICS]: answer });
+      renderWithQuery(<ExposureTab />);
+      return (await screen.findByText(/not included\.$/)).textContent;
+    };
+    expect(await said(waiting(1))).toBe(
+      '1 active position has no exchange rate for its value and is not included.',
+    );
+    expect(await said(waiting(2))).toBe(
+      '2 active positions have no exchange rate for their value and are not included.',
+    );
+    expect(await said(waiting(1, 1))).toBe(
+      '2 active positions have no Locked valuation or exchange rate and are not included.',
+    );
   });
 
   it('exposure: says beside a sum how many of its positions it is over, and what the page leaves out', async () => {
@@ -600,6 +633,26 @@ describe('analytics tabs', () => {
       'Share of NAV': 'Not calculable: the NAV is zero',
     });
     expect(screen.queryByTestId('largest-left-out')).toBeNull();
+  });
+
+  it('performance: counts out of the shares only the positions whose value waits for a rate', async () => {
+    const base = analyticsFixture();
+    // Five positions wait for some rate or other, two of them for that of their value.
+    const coverage = { ...coverageFixture({ withoutPayments: 0 }), withoutRate: 5 };
+    const [first, ...others] = base.exposures.sector;
+    const sector = [{ ...first!, withoutRate: 2 }, ...others];
+    mockApi({
+      [ANALYTICS]: ok(
+        analyticsFixture({
+          active: openPooledFixture({ count: 9, coverage: { ...coverage, ratesMissing: NO_RATE } }),
+          exposures: { ...base.exposures, sector },
+        }),
+      ),
+    });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    expect(await screen.findByTestId('largest-left-out')).toHaveTextContent(
+      '2 active positions have a value in another currency with no exchange rate, so they are in no NAV here.',
+    );
   });
 
   it('performance: on a phone the largest positions hold the company, with its number under it', async () => {

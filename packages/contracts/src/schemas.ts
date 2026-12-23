@@ -781,8 +781,13 @@ export const exposureBucket = z.object({
    */
   withoutValue: z.number().int().default(0),
   withoutPayments: z.number().int().default(0),
-  /** How many are not in `nav` or `invested` for want of an exchange rate, or of a day to take one of. */
+  /**
+   * Where a position is kept in another currency (docs/08 section 19): how many are not in `nav`,
+   * and how many not in `invested`, for want of an exchange rate, or of a day to take one of. Each
+   * is left out at none.
+   */
   withoutRate: z.number().int().optional(),
+  investedWithoutRate: z.number().int().optional(),
 });
 export type ExposureBucket = z.infer<typeof exposureBucket>;
 

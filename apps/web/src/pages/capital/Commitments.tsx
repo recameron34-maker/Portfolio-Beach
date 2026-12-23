@@ -23,7 +23,7 @@ import {
   Toolbar,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, joinList, labelOf, MISSING, plural } from '../../lib/format.js';
-import { unconverted } from '../../lib/currency-words.js';
+import { anyConverted, inBookCurrency, unconverted } from '../../lib/currency-words.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { totalWaits } from '../../lib/value-words.js';
 import { useActionLog } from '../../lib/workflow.js';
@@ -261,7 +261,14 @@ export function CommitmentsPage(): ReactNode {
     <>
       <PageHeader
         title="Commitments and unfunded"
-        meta={`As of ${formatDate(list.asOf)}`}
+        meta={
+          <span className="pb-meta-list">
+            <span>As of {formatDate(list.asOf)}</span>
+            {inBookCurrency(anyConverted(list.items)).map((words) => (
+              <span key={words}>{words}</span>
+            ))}
+          </span>
+        }
         actions={
           <RecordButton kind="commitment" label="Add commitment" primary onSaid={log.record} />
         }

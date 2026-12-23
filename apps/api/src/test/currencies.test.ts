@@ -641,17 +641,20 @@ describe('the days around a rate (rule 19.3)', () => {
         multiplesOver: { count: 3, invested: '23560000', nav: '25350000' },
       },
     });
-    // A cut says what it knows and how many wait, as for a position without a value.
-    expect(exposures.vehicle.find((b) => b.label === EUROS)).toMatchObject({
+    // A cut says what it knows and how many wait, as for a position without a value: what was paid
+    // in has its rates, so no position is out of the invested figure.
+    const vehicle = exposures.vehicle.find((b) => b.label === EUROS);
+    expect(vehicle).toMatchObject({
+      invested: '12000000',
       nav: null,
       navShare: null,
       withoutValue: 0,
       withoutRate: 1,
     });
-    expect(exposures.currency!.find((b) => b.key === 'EUR')).toMatchObject({
-      nav: '13000000',
-      withoutRate: 1,
-    });
+    expect(vehicle).not.toHaveProperty('investedWithoutRate');
+    const euros = exposures.currency!.find((b) => b.key === 'EUR');
+    expect(euros).toMatchObject({ invested: '24960000', nav: '13000000', withoutRate: 1 });
+    expect(euros).not.toHaveProperty('investedWithoutRate');
     // The quarter ends the value of September stands for wait; none is filled with an older rate.
     expect(navSeries.map(({ value, ratesMissing }) => [value, ratesMissing]).slice(-3)).toEqual([
       [null, waiting],
@@ -717,7 +720,7 @@ describe('totals without the days of the payments (rule 19.5)', () => {
   });
 
   it('counts it apart in a total: no rate would close it, only the days', async () => {
-    const { totals } = await summary();
+    const { totals, exposures } = await summary();
     expect(totals).toMatchObject({
       invested: null,
       distributions: null,
@@ -725,6 +728,15 @@ describe('totals without the days of the payments (rule 19.5)', () => {
       coverage: { withoutPayments: 0, withoutDay: 1, multiplesOver: { count: 4 } },
     });
     expect(totals.coverage).not.toHaveProperty('ratesMissing');
+    // A cut leaves it out of the invested figure and out of no value.
+    const euros = exposures.currency!.find((b) => b.key === 'EUR');
+    expect(euros).toMatchObject({
+      count: 3,
+      invested: '24960000',
+      nav: '37460000',
+      investedWithoutRate: 1,
+    });
+    expect(euros).not.toHaveProperty('withoutRate');
     // What closes it is asked for where payments are, with what the days are wanted for.
     const { gaps } = await read(missingData, '/data/missing');
     const payments = gaps.find(({ need }) => need === 'payments');

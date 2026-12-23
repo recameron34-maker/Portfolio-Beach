@@ -55,22 +55,24 @@ function BucketTable({ buckets, label }: { buckets: ExposureBucket[]; label: str
         </thead>
         <tbody>
           {buckets.map((b) => {
-            const unrated = b.withoutRate ?? 0;
-            const noRate = unrated > 0 ? NO_RATE : undefined;
-            const noValue = b.withoutValue > 0 ? NO_LOCKED_VALUATION : noRate;
+            const { withoutRate: unvalued = 0, investedWithoutRate: unpaid = 0 } = b;
+            const noRate = (n: number): string | undefined => (n > 0 ? NO_RATE : undefined);
+            const noValue = b.withoutValue > 0 ? NO_LOCKED_VALUATION : noRate(unvalued);
             return (
               <tr key={b.key}>
                 <td>{b.label}</td>
                 <td className="num">{b.count}</td>
                 <ReasonCell
                   text={formatMoneyM(b.invested)}
-                  why={b.withoutPayments > 0 ? PAYMENTS_MISSING : (noRate ?? NO_CONTRIBUTION)}
-                  sub={sumOver(b.count, b.withoutPayments + unrated)}
+                  why={
+                    b.withoutPayments > 0 ? PAYMENTS_MISSING : (noRate(unpaid) ?? NO_CONTRIBUTION)
+                  }
+                  sub={sumOver(b.count, b.withoutPayments + unpaid)}
                 />
                 <ReasonCell
                   text={formatMoneyM(b.nav)}
                   why={noValue}
-                  sub={sumOver(b.count, b.withoutValue + unrated)}
+                  sub={sumOver(b.count, b.withoutValue + unvalued)}
                 />
                 <ReasonCell text={formatPct(b.navShare)} why={noValue} />
               </tr>
@@ -83,12 +85,12 @@ function BucketTable({ buckets, label }: { buckets: ExposureBucket[]; label: str
 }
 
 /** What the positions the bars leave out lack: a value, the exchange rate to add it at, or either. */
-function leftOutFor(vehicles: readonly ExposureBucket[]): string {
+function leftOutFor(vehicles: readonly ExposureBucket[], excluded: number): string {
   const some = (of: 'withoutValue' | 'withoutRate'): boolean => vehicles.some((v) => v[of]);
   if (!some('withoutRate')) return 'Locked valuation';
   return some('withoutValue')
     ? 'Locked valuation or exchange rate'
-    : 'exchange rate for their value';
+    : `exchange rate for ${excluded === 1 ? 'its' : 'their'} value`;
 }
 
 /** NAV per vehicle split by deal type: the API sums and orders it, the card only draws it. */
@@ -124,8 +126,8 @@ function VehicleDealTypeCard({ summary }: { summary: AnalyticsSummary }): ReactN
             <p className="pb-meta">
               {breakdown.excluded} active{' '}
               {breakdown.excluded === 1 ? 'position has' : 'positions have'} no{' '}
-              {leftOutFor(summary.exposures.vehicle)} and {breakdown.excluded === 1 ? 'is' : 'are'}{' '}
-              not included.
+              {leftOutFor(summary.exposures.vehicle, breakdown.excluded)} and{' '}
+              {breakdown.excluded === 1 ? 'is' : 'are'} not included.
             </p>
           ) : null}
         </>

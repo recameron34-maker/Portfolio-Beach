@@ -808,7 +808,8 @@ describe('What was read', () => {
     );
     await userEvent.click(within(notice).getByRole('button', { name: /Start over/ }));
     await waitFor(() => expect(screen.queryByTestId('not-read')).toBeNull(), { timeout: 3000 });
-    expect(bar()).toHaveFocus();
+    // The bar takes the focus once the notice is gone, a moment after it.
+    await waitFor(() => expect(bar()).toHaveFocus());
     expect(within(bar()).getByRole('button', { name: 'Add 41 rows' })).not.toHaveAttribute(
       'aria-disabled',
       'true',

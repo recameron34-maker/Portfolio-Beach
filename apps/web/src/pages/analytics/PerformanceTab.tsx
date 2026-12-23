@@ -36,6 +36,7 @@ import {
   POOLED_IRR_BASIS,
   pooledNavWords,
   salesInNav,
+  valuesWithoutRate,
 } from '../../lib/value-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -200,8 +201,10 @@ function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
 function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   const top = summary.topPositions;
   const first = top[0];
-  // How many positions have no value, and so are in no share, is said under the table.
-  const { withoutValue = 0, withoutRate } = summary.active.coverage ?? {};
+  // How many positions have no value, and so are in no share, is said under the table. What the
+  // positions together lack counts a rate for a payment too, which takes none out of a share.
+  const { withoutValue = 0 } = summary.active.coverage ?? {};
+  const withoutRate = valuesWithoutRate(summary.exposures);
   const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0, withoutRate }], false);
   // A phone holds one identity cell (the company, its number under it): two narrow columns
   // wrapped every company to a word a line and held only the number in view.

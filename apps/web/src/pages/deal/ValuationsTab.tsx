@@ -47,7 +47,7 @@ import './deal.css';
 
 /** Single series: the Locked fair value per period. Drafts, versions in review and reopened versions are left out. */
 function LockedChart({ rows }: { rows: readonly VersionPoint[] }): ReactNode {
-  const { money, label } = useAmounts();
+  const { money, label, named } = useAmounts();
   const locked = lockedSeries(rows);
   const first = locked[0];
   const last = locked[locked.length - 1];
@@ -62,7 +62,7 @@ function LockedChart({ rows }: { rows: readonly VersionPoint[] }): ReactNode {
   return (
     <LineChart
       title="Locked fair value by period"
-      subtitle="Locked versions only"
+      subtitle={`Locked versions only${named}`}
       x={locked.map((v) => formatMonthYearShort(v.periodEnd))}
       series={[{ name: 'Fair value', values: locked.map((v) => toNumber(v.fairValue)) }]}
       kind="money"

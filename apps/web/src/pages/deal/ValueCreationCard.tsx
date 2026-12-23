@@ -20,7 +20,7 @@ import {
   Toolbar,
 } from '../../components/ui.js';
 import { AmountsCurrency, amountsIn } from '../../lib/amounts.js';
-import { BOOK_CURRENCY, currencyName } from '../../lib/currency-words.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import {
   formatDate,
   formatMoneyM,
@@ -116,7 +116,7 @@ function BridgeBlock({ p, company }: { p: ValueCreationPosition; company: string
   const bridge = p.bridge;
   // A bridge stands between two quarters in one currency (docs/08 rule 19.7).
   const currency = reportedIn(p.entry);
-  const { money, words } = amountsIn(currency);
+  const { money, words, named } = amountsIn(currency);
   if (bridge === null) {
     return (
       <EmptyState
@@ -140,7 +140,7 @@ function BridgeBlock({ p, company }: { p: ValueCreationPosition; company: string
       <AmountsCurrency value={currency}>
         <BridgeChart
           title="Value creation bridge"
-          subtitle={`The company's equity value, entry to current quarter${currency === BOOK_CURRENCY ? '' : `, in ${currencyName(currency)}`}`}
+          subtitle={`The company's equity value, entry to current quarter${named}`}
           steps={companyBridgeSteps(bridge, open).map((step) => ({
             ...step,
             display: words(step.display),

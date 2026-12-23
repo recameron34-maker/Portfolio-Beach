@@ -203,16 +203,18 @@ function exposures(
         nav: sumCalculable(members, navOf),
         withoutValue: active.filter(isUnvalued).length,
         withoutPayments: active.filter((p) => p.summary.payments === 'missing').length,
-        withoutRate: active.filter((p) => waitsForARate(p.summary, 'value', 'paid_in')).length,
+        withoutRate: active.filter((p) => waitsForARate(p.summary, 'value')).length,
+        investedWithoutRate: active.filter((p) => waitsForARate(p.summary, 'paid_in')).length,
       };
     })
     .sort((a, b) => compareDecimalDesc(a.nav, b.nav) || compareText(a.label, b.label))
-    .map(({ withoutRate, ...g }) => ({
+    .map(({ withoutRate, investedWithoutRate, ...g }) => ({
       ...g,
       invested: str(g.invested),
       nav: str(g.nav),
       navShare: navShareOf(g.nav, totalNav),
       ...(withoutRate === 0 ? {} : { withoutRate }),
+      ...(investedWithoutRate === 0 ? {} : { investedWithoutRate }),
     }));
 }
 

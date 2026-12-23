@@ -33,7 +33,6 @@ import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js'
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AmountsCurrency, useAmounts } from '../../lib/amounts.js';
-import { BOOK_CURRENCY, currencyName } from '../../lib/currency-words.js';
 import { formatDate, formatMoic, formatMultiple, formatPct, MISSING } from '../../lib/format.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import {
@@ -136,7 +135,7 @@ function PlanLines({
   company: string;
 }): ReactNode {
   const pickerId = useId();
-  const { currency, money, label: amountLabel } = useAmounts();
+  const { money, label: amountLabel, named } = useAmounts();
   const [metric, setMetric] = useState<PlanMetric>('ebitda');
   const series = comparison.series.find((s) => s.metric === metric);
   const last = series?.points[series.points.length - 1];
@@ -175,7 +174,7 @@ function PlanLines({
       </Toolbar>
       <LineChart
         title={`${label}, actual and plan`}
-        subtitle={`Approved quarters and plan dates${currency === BOOK_CURRENCY ? '' : `, in ${currencyName(currency)}`}`}
+        subtitle={`Approved quarters and plan dates${named}`}
         x={chart.x}
         at={chart.at}
         series={[

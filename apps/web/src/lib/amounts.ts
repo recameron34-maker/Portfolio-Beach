@@ -25,6 +25,8 @@ export interface Amounts {
   cell: <T extends { text: string; sub?: string; why?: string }>(cell: T) => T;
   /** The figures under the gridlines of a chart, short: only dollars carry their sign. */
   axis: (ticks: readonly string[]) => string[];
+  /** What the line under a chart's title ends with, those figures being bare: ", in EUR". */
+  named: string;
 }
 
 /** The same for amounts whose own record names the currency, wherever they are shown. */
@@ -44,6 +46,7 @@ export const amountsIn = (currency: string): Amounts => {
       ...(cell.why === undefined ? {} : { why: words(cell.why) }),
     }),
     axis: (ticks) => ticks.map((tick) => (currency === 'USD' ? tick : tick.replace('$', ''))),
+    named: currency === 'USD' ? '' : `, in ${currency}`,
   };
 };
 
