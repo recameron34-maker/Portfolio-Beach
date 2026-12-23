@@ -208,10 +208,27 @@ export function isVehicleLike(name: string): boolean {
   return VEHICLE_FORM.test(plain) && /\p{L}{3}/u.test(plain.replace(VEHICLE_FORM, ''));
 }
 
+/** "Beach I", "Trial 2": the name of one of a row of vehicles or funds, and of no company. */
+export const isNumbered = (name: string): boolean => /\s(?:[ivx]{1,5}|\d{1,2})$/i.test(name);
+
 const OUR_FORM =
   /\b(?:co-?\s?invest(?:ments?)?|vehicle|spv|cv|sma|managed account|separate account|sidecar|fund of funds|fof|program(?:me)?)\b/;
 /** Whether a name can be one of our vehicles and hardly a sponsor's fund: "Sample Beach Co-Invest I, L.P." */
 export const isOurs = (name: string): boolean => OUR_FORM.test(foldAccents(name));
+
+const LEGAL_END = /,?\s(?:l\.?p\.?|llc|ltd|limited|scsp|slp|sarl)$/;
+/** "Co-Invest I", "Co-Invest 2", "Co-Invest I-A", "Vehicle B". */
+const ONE_OF_A_ROW = /\s(?:[ivx]{1,5}|\d{1,2}|[a-h])(?:-?[a-d])?$/;
+const FOR_ONE = /\b(?:spv|cv|continuation|sma|feeder|parallel|sidecar)\b/;
+/**
+ * Whether a name tells one vehicle from its sisters, and from the team that runs them all: "Sample
+ * Beach Co-Invest I" and "Trial Cedar CV, L.P." do, "Sample Beach Partners LP" does not.
+ */
+export function isOneVehicle(name: string): boolean {
+  const plain = foldAccents(name).trim();
+  const bare = plain.replace(LEGAL_END, '');
+  return ONE_OF_A_ROW.test(bare) || FOR_ONE.test(plain) || (bare !== plain && isOurs(name));
+}
 
 /** Whether most of some names have a form. */
 export function mostAre(names: Iterable<string>, form: (name: string) => boolean): boolean {

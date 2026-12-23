@@ -391,3 +391,86 @@ Trial Cedar Holdings | 104000000 | 21000000
     expect([first(companies, 'periodEnd'), needs(companies)]).toEqual(['2025-12-31', {}]);
   });
 });
+
+describe('words in a title that say what its figures are', () => {
+  /** What a title over a schedule, or over the figures of one company, gives as whose they are. */
+  const vehicleIn = (title: string): string | undefined =>
+    sheetOf(
+      readSheets(
+        drawnSheet(
+          'Sheet1',
+          `\n${title}\nCompany | Cost | FMV\nTrial Oak Holdings | 9000 | 11000\n`,
+        ),
+      ),
+    ).fixed.find(({ field }) => field === 'vehicle')?.value;
+  const companyIn = (title: string): string | undefined =>
+    sheetOf(
+      readSheets(
+        drawnSheet(
+          'Sheet1',
+          `
+${title}
+ | Q1 2026 | Q2 2026 | Q3 2026
+LTM Revenue | 9000 | 9100 | 9200
+LTM EBITDA | 900 | 910 | 920
+`,
+        ),
+      ),
+    ).fixed.find(({ field }) => field === 'company')?.value;
+
+  it.each([
+    'Sample Beach Co-Invest I, fair value by quarter',
+    'Sample Beach Co-Invest I, NAV by quarter',
+    'Sample Beach Co-Invest I, schedule of investments by company',
+    'Sample Beach Co-Invest I Fair Value by Quarter',
+    'Sample Beach Co-Invest I - Value over time',
+    'Fair value by quarter, Sample Beach Co-Invest I',
+    'Fair value by quarter for Sample Beach Co-Invest I',
+    'Sample Beach Co-Invest I Portfolio Company Valuations',
+    'Sample Beach Co-Invest I Portfolio Company Metrics',
+    'Sample Beach Co-Invest I Unrealized Investments',
+    'Sample Beach Co-Invest I Top 10 Holdings',
+    'Sample Beach Co-Invest I Cost and Fair Value',
+    'Sample Beach Co-Invest I Returns Summary',
+    'Sample Beach Co-Invest I Fund Summary',
+    'Sample Beach Co-Invest I Performance by Sector and Region',
+  ])('are no part of the vehicle: %s', (title) => {
+    expect(vehicleIn(title)).toBe('Sample Beach Co-Invest I');
+  });
+
+  it.each([
+    'Trial Cedar Holdings, revenue and EBITDA by quarter',
+    'Trial Cedar Holdings, summary P&L',
+    'Trial Cedar Holdings KPIs',
+    'Trial Cedar Holdings Key Metrics',
+    'Trial Cedar Holdings Income Statement',
+    'Trial Cedar Holdings Historical Financials',
+    'Trial Cedar Holdings Quarterly Results',
+    'Trial Cedar Holdings LTM EBITDA',
+    'Trial Cedar Holdings - Operating Metrics',
+    'Key Metrics - Trial Cedar Holdings',
+    'Revenue and EBITDA, Trial Cedar Holdings',
+  ])('are no part of the company: %s', (title) => {
+    expect(companyIn(title)).toBe('Trial Cedar Holdings');
+  });
+
+  it.each([
+    ['Trial Deep Value', 'Trial Deep Value'],
+    ['Trial Metrics', 'Trial Metrics'],
+    ['Trial Total Return', 'Trial Total Return'],
+    ['Trial Cedar Capital KPIs', 'Trial Cedar Capital'],
+    ['Cost Plus Holdings KPIs', 'Cost Plus Holdings'],
+    ['Revenue Cycle Partners', 'Revenue Cycle Partners'],
+    ['Returns, Inc.', 'Returns, Inc.'],
+  ])('leave a name that is made of such words whole: %s', (title, name) => {
+    expect(companyIn(title)).toBe(name);
+  });
+
+  it.each([
+    ['Trial Cedar Value Fund II', 'Trial Cedar Value Fund II'],
+    ['Trial Total Return Fund II Performance', 'Trial Total Return Fund II'],
+    ['Sample Beach Co-Invest Fund Summary', 'Sample Beach Co-Invest Fund'],
+  ])('leave a vehicle that is made of such words whole: %s', (title, name) => {
+    expect(vehicleIn(title)).toBe(name);
+  });
+});
