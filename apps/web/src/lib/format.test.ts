@@ -138,6 +138,28 @@ describe('number and date display (docs/06 section 3)', () => {
     expect(formatPct('0.091836', 2)).toBe('9.18%');
     expect(formatPct(null)).toBe(MISSING);
   });
+  it('rounds an exact half away from zero, where a float falls just short of it', () => {
+    expect(formatMoic('1.005')).toBe('1.01x');
+    expect(formatMoic('-1.005')).toBe('-1.01x');
+    expect(formatPct('0.0725')).toBe('7.3%');
+    expect(formatPct('-0.0295')).toBe('-3.0%');
+    expect(formatPct('0.00145', 2)).toBe('0.15%');
+    expect(formatMoneyM2('1005000')).toBe('$1.01M');
+    expect(formatMoneyM2('-1005000.00')).toBe('-$1.01M');
+    // Every half up to 20x and up to 200%, against whole numbers counted by hand.
+    const digits = (count: number, places: number): string => {
+      const text = String(count).padStart(places + 1, '0');
+      return `${text.slice(0, -places)}.${text.slice(-places)}`;
+    };
+    for (let half = 1; half < 4_000; half += 2) {
+      const up = (half + 1) / 2;
+      expect(formatMoic(digits(half * 5, 3))).toBe(`${digits(up, 2)}x`);
+      expect(formatPct(digits(half * 5, 4))).toBe(`${digits(up, 1)}%`);
+      expect(formatPct(digits(half * 5, 5), 2)).toBe(`${digits(up, 2)}%`);
+      expect(formatMoneyM(String(half * 50_000))).toBe(`$${digits(up, 1)}M`);
+      expect(formatMoneyM2(String(half * 5_000))).toBe(`$${digits(up, 2)}M`);
+    }
+  });
   it('formats dates without touching time zones', () => {
     expect(formatDate('2026-01-15')).toBe('Jan 15, 2026');
     expect(formatDate('2024-12-31')).toBe('Dec 31, 2024');
