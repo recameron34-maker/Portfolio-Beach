@@ -198,7 +198,13 @@ function PlanLines({
 }
 
 /** The planned bridge to exit, what has been earned of it and the share, with the time that has passed. */
-function Drivers({ progress }: { progress: PlanProgress }): ReactNode {
+function Drivers({
+  progress,
+  quarter,
+}: {
+  progress: PlanProgress;
+  quarter: string | null;
+}): ReactNode {
   const rows = driverRows(progress);
   const figures: readonly FileColumn<(typeof rows)[number]>[] = [
     ['Driver', 'text', (r) => r.label],
@@ -213,7 +219,7 @@ function Drivers({ progress }: { progress: PlanProgress }): ReactNode {
     <div className="pb-deal-gap" data-testid="deal-underwriting-drivers">
       <TableWrap
         label="Value creation against plan"
-        file={tableFile('deal.plan_progress', figures, rows)}
+        file={tableFile('deal.plan_progress', figures, rows, { asOf: quarter })}
       >
         <table className="pb-table pb-deal-totals" aria-label="Value creation against plan">
           <thead>
@@ -672,7 +678,7 @@ function CaseCard({
             <>
               <PlanLines comparison={comparison} company={company} />
               {comparison.valueCreation === null ? null : (
-                <Drivers progress={comparison.valueCreation} />
+                <Drivers progress={comparison.valueCreation} quarter={quarter} />
               )}
             </>
           )}

@@ -77,6 +77,20 @@ describe('the lines of the evidence', () => {
     for (const line of lines) expect(line).toHaveLength(EVIDENCE_COLUMNS.length);
   });
 
+  it('say which date a figure is for where one record has the same figure for several', () => {
+    const plan = (on: string, after: string) => ({
+      field: 'plan.revenue',
+      on,
+      before: '150000000.00',
+      after,
+    });
+    const changes = [plan('2026-12-31', '160000000.00'), plan('2027-12-31', '175000000.00')];
+    expect(evidenceLines({ ...EVENT, changes }).map((line) => line.slice(8, 11))).toEqual([
+      ['plan.revenue on 2026-12-31', '150000000.00', '160000000.00'],
+      ['plan.revenue on 2027-12-31', '150000000.00', '175000000.00'],
+    ]);
+  });
+
   it('are one for an event that keeps none, and name no record the reader may not open', () => {
     const [line, ...more] = evidenceLines({
       ...EVENT,

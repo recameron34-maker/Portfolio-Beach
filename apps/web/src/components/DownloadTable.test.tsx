@@ -150,7 +150,7 @@ describe('a table that is taken away', () => {
       ['Filter: Search', 'trial'],
       ['Filter: Vehicle', 'Sample Beach Co-Invest I'],
       ['As of', '2025-06-30'],
-      ['Currency', 'USD, amounts in full'],
+      ['Currency', 'USD unless a column says otherwise, amounts in full'],
       ['Rows', '3'],
       ['Made by', 'Avery Example'],
       ['Made at (UTC)', EXPORT_MADE.at],

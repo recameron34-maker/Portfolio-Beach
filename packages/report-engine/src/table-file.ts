@@ -1,5 +1,5 @@
 import type { ExportRecord, ValueKind } from '@pb/contracts';
-import { D } from '@pb/calc';
+import { D, isCalendarDate } from '@pb/calc';
 import { decimalProblem, writeTableWorkbook } from '@pb/xlsx';
 import type { TableCell, TableSheetInput } from '@pb/xlsx';
 
@@ -49,6 +49,14 @@ const EMPTY_CELL = 'Not on record, or not calculable. It never means zero.';
 const text = (v: string): TableCell => ({ t: 'text', v });
 const said = (v: string): TableCell => ({ t: 'text', v, style: 'fact' });
 
+/** A spreadsheet counts the days before this one wrongly, or not at all. */
+const FIRST_COUNTED = '1900-03-01';
+/**
+ * Whether a day can stand in a file as one. What is no day of the calendar stays words, as the
+ * pages show it, and so does a year that was typed as 0025.
+ */
+const isCounted = (v: string): boolean => isCalendarDate(v) && v >= FIRST_COUNTED;
+
 /** The first sheet of every file the portal hands over (SEC-2.2, SEC-5.5). */
 export function aboutSheet(facts: FileFacts): TableSheetInput {
   const { title, what, record, narrowed = [], asOf, ownCurrencies = false } = facts;
@@ -59,13 +67,15 @@ export function aboutSheet(facts: FileFacts): TableSheetInput {
     ...(narrowed?.length === 0
       ? [['Filters', said('None: every row of the list')] as const]
       : (narrowed ?? []).map(([name, words]) => [`Filter: ${name}`, said(words)] as const)),
-    asOf === undefined || asOf === null ? null : ['As of', { t: 'day', v: asOf, style: 'fact' }],
+    asOf === undefined || asOf === null
+      ? null
+      : ['As of', isCounted(asOf) ? { t: 'day', v: asOf, style: 'fact' } : said(asOf)],
     [
       CURRENCY,
       said(
         ownCurrencies
           ? 'The one beside each amount, amounts in full'
-          : `${made.currency}, amounts in full`,
+          : `${made.currency} unless a column says otherwise, amounts in full`,
       ),
     ],
     ['Rows', { t: 'number', v: String(rows), style: 'fact_count' }],
@@ -93,7 +103,6 @@ export function aboutSheet(facts: FileFacts): TableSheetInput {
 const DIGITS_KEPT = 15;
 const CENTS = 2;
 const DECIMAL = /^-?\d+(?:\.\d+)?$/;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A figure of more digits than a spreadsheet keeps is rounded to those it does, far below the cent; one so large that its cents would go is written out. */
 function figureCell(
@@ -114,9 +123,8 @@ function cellOf({ kind, value }: FileValue): TableCell {
   switch (kind) {
     case 'text':
       return text(value);
-    // A day that is written in no way a calendar has stays words, as the pages show it.
     case 'day':
-      return DAY.test(value) ? { t: 'day', v: value } : text(value);
+      return isCounted(value) ? { t: 'day', v: value } : text(value);
     case 'moment':
       return { t: 'moment', v: value };
     case 'count':

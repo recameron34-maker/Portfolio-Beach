@@ -79,8 +79,8 @@ type CreditBlock = NonNullable<InvestmentPerformance['credit']>;
 const QUARTERS: readonly FileColumn<QuarterRow>[] = [
   ['Period', 'day', (q) => q.periodEnd],
   ['Status', 'text', (q) => labelOf(q.status)],
-  ['Revenue', 'money', (q) => q.revenueLtm],
-  ['EBITDA', 'money', (q) => q.ebitdaLtm],
+  ['Revenue LTM', 'money', (q) => q.revenueLtm],
+  ['EBITDA LTM', 'money', (q) => q.ebitdaLtm],
   ['Margin', 'percent', (q) => q.ebitdaMargin],
   ['EV', 'money', (q) => q.ev],
   ['Net debt', 'money', (q) => q.netDebt],
@@ -308,8 +308,13 @@ function QuarterlyCard({
                   </th>
                 </tr>
                 <tr>
-                  <th className="num pb-deal-group-start">Revenue</th>
-                  <th className="num">EBITDA</th>
+                  {/* A group names its columns on screen; a column keeps its whole name. */}
+                  <th className="num pb-deal-group-start">
+                    Revenue <span className="pb-visually-hidden">LTM</span>
+                  </th>
+                  <th className="num">
+                    EBITDA <span className="pb-visually-hidden">LTM</span>
+                  </th>
                   <th className="num">Margin</th>
                   <th className="num pb-deal-group-start">EV</th>
                   <th className="num">Net debt</th>
@@ -318,7 +323,6 @@ function QuarterlyCard({
                   <th className="num pb-deal-group-start">EV / EBITDA</th>
                   <th className="num">Net debt / EBITDA</th>
                   <th className="num pb-deal-group-start">
-                    {/* The group names it on screen; the column keeps its whole name. */}
                     Revenue <span className="pb-visually-hidden">YoY</span>
                   </th>
                   <th className="num">

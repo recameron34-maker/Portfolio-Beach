@@ -47,7 +47,7 @@ describe('the workbook a table is taken away in', () => {
       'An empty cell',
     ]);
     expect(said[3]?.[1]).toBe('Sample Beach Co-Invest I');
-    expect(said[5]?.[1]).toBe('USD, amounts in full');
+    expect(said[5]?.[1]).toBe('USD unless a column says otherwise, amounts in full');
   });
 
   it('says that every row is there when nothing narrows them, and no date where there is none', async () => {
@@ -66,7 +66,8 @@ describe('the workbook a table is taken away in', () => {
       const { sheets } = await read(FACTS, { columns: [[heading, 'text']], lines: [] });
       return sheets[0]?.rows.find(([name]) => name === 'Currency')?.[1];
     };
-    expect(await said('Company')).toBe('USD, amounts in full');
+    for (const heading of ['Company', 'Fund currency'])
+      expect(await said(heading)).toBe('USD unless a column says otherwise, amounts in full');
     expect(await said('Currency')).toBe('The one beside each amount, amounts in full');
   });
 
@@ -110,6 +111,25 @@ describe('the workbook a table is taken away in', () => {
       'number',
     ]);
     expect(kinds.has('G2')).toBe(false);
+  });
+
+  it('writes out a day that a spreadsheet does not count right, and never stops over it', async () => {
+    const words = ['0025-06-30', '1900-02-28', '2025-02-30', 'end of June'];
+    const days = [...words, '1900-03-01', '2025-06-30'];
+    const { sheets, layout } = await read(
+      { ...FACTS, asOf: '0025-06-30' },
+      {
+        columns: [['Due', 'day']],
+        lines: days.map((value) => [{ kind: 'day', value }]),
+      },
+    );
+    expect(sheets[1]?.rows.slice(1).map(([cell]) => cell)).toEqual([...words, '61', '45838']);
+    expect(layout[1]?.cells.slice(1).map(({ kind }) => kind)).toEqual([
+      ...words.map(() => 'text'),
+      'number',
+      'number',
+    ]);
+    expect(sheets[0]?.rows.find(([name]) => name === 'As of')?.[1]).toBe('0025-06-30');
   });
 
   it('sets a heading, and what is no figure, on the side of the figures it stands with', () => {

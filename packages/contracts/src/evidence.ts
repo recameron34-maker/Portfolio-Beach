@@ -86,7 +86,10 @@ export function evidenceLines(event: AuditEventRow): string[][] {
   const { id, at, actorName, actorType, action, entity, record, entityId, reason, requestId } =
     event;
   const facts: (readonly [string, string | null, string | null])[] = [
-    ...event.changes.map(({ field, before, after }) => [field, before, after] as const),
+    ...event.changes.map(
+      ({ field, on, before, after }) =>
+        [on === undefined ? field : `${field} on ${on}`, before, after] as const,
+    ),
     ...(event.taken === null
       ? []
       : [

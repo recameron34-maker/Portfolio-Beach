@@ -2,9 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { LISTS } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { downloadOf, exportRoute } from '../../test/downloads.js';
 import { sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { MISSING } from '../../lib/format.js';
 import { UnderwritingCard } from './UnderwritingCard.js';
 import {
@@ -139,6 +142,18 @@ describe('deal workspace: the position against the base case', () => {
     expect(screen.getByTestId('deal-underwriting-drivers')).toHaveTextContent(
       '40% of the planned time has passed.',
     );
+  });
+
+  it('says in the file of the drivers up to which quarter they were earned', async () => {
+    mockApi({ [UW_PATH]: ok(readFixture()), '/api/v1/exports': exportRoute });
+    renderWithQuery(
+      <TablesOf id={UW_INVESTMENT} name="INV-0001 Saltmarsh Holdings">
+        <UnderwritingCard id={UW_INVESTMENT} company="Saltmarsh Holdings" />
+      </TablesOf>,
+    );
+    await screen.findByRole('table', { name: 'Value creation against plan' });
+    const { file } = await downloadOf(LISTS['deal.plan_progress'].title);
+    expect(file.about.get('As of')).toBe('2023-06-30');
   });
 
   it('shows the case compared: its terms, who entered and confirmed it, its source and its plan', async () => {
