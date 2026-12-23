@@ -1,3 +1,4 @@
+import { columnLetters } from '@pb/xlsx';
 import { describe, expect, it } from 'vitest';
 import { gridOfLines, SENT_EXPLAINS, SENT_SHEETS, sentWorkbook } from './entry-workbook.sent.js';
 import { columnLines, readSheets, rowLines, saidLines, sheetOf, skippedLines } from './fixtures.js';
@@ -71,6 +72,101 @@ describe('rows that are no record', () => {
     const grids = sentWorkbook();
     const said = readSheets(grids, [{ sheet: 'Holdings', use: true, headerRow: 2 }]);
     expect(said).toEqual(readSheets(grids));
+  });
+});
+
+describe('a total of some of the rows', () => {
+  const { headings } = sent('Holdings');
+  const [first, second] = ['Example Fund I', 'Example Fund II'];
+  const oak = { ...cedar, Company: 'Example Oak Logistics', Vehicle: second, Value: '6000000' };
+  const elm = { ...oak, Company: 'Example Elm Dental', Value: '2500000' };
+  /** What a holding sheet is read as: the companies on record, the totals that are none, what is said. */
+  const read = (
+    ...rows: readonly Readonly<Record<string, string>>[]
+  ): { companies: (string | null | undefined)[]; totals: string[]; said: string[] } => {
+    const reading = readSheets([...SENT_EXPLAINS, filled('Holdings', rows)]);
+    const sheet = sheetOf(reading, 'Holdings');
+    return {
+      companies: reading.rows.map(({ values }) => values.company),
+      totals: sheet.totals.map(({ row, stated, added }) => `${row}: ${stated} of ${added}`),
+      said: saidLines(sheet),
+    };
+  };
+  const names = [cedar, maple, oak, elm].map(({ Company }) => Company);
+  const day = { 'As of': '2026-09-30', Currency: 'USD' };
+
+  it.each<[string, (vehicle: string) => Readonly<Record<string, string>>]>([
+    ['beside its vehicle', (v) => ({ ...day, Company: `Subtotal ${v}`, Vehicle: v })],
+    ['with nothing beside it', (v) => ({ Company: `Total ${v}` })],
+    ['where the vehicle would be', (v) => ({ ...day, Vehicle: `${v} total` })],
+    [
+      'where the number would be',
+      (v) => ({ ...day, 'Investment number': `Total ${v}`, Vehicle: v }),
+    ],
+    ['with a note', (v) => ({ ...day, Company: `Subtotal: ${v}`, Vehicle: v, Note: 'Two rows' })],
+  ])('is no holding: by the name of a vehicle, %s', (_where, totalOf) => {
+    expect(
+      read(
+        cedar,
+        maple,
+        { ...totalOf(first), Value: '13800000' },
+        oak,
+        elm,
+        { ...totalOf(second), Value: '8500000' },
+        { Company: 'Grand total', Value: '22300000' },
+      ),
+    ).toEqual({
+      companies: names,
+      totals: [
+        '5: 13800000.00 of 13800000.00',
+        '8: 8500000.00 of 8500000.00',
+        '9: 22300000.00 of 22300000.00',
+      ],
+      said: [],
+    });
+  });
+
+  it('is no holding by what it adds up, whatever it calls the vehicle', () => {
+    const subtotal = { ...day, Company: 'Total first fund', Vehicle: first, Value: '13800000' };
+    expect(read(cedar, maple, subtotal, oak).companies).toEqual(names.slice(0, 3));
+  });
+
+  it('is compared with the rows of the vehicle it names, and says where they differ', () => {
+    const subtotal = { ...day, Company: `Total ${first}`, Vehicle: first, Value: '14000000' };
+    const { companies, said } = read(cedar, maple, subtotal, oak);
+    expect(companies).toEqual(names.slice(0, 3));
+    const at = `${columnLetters(headings.indexOf('Value'))}5`;
+    expect(said).toEqual([
+      `warning ${at}: Cell ${at} states 14,000,000.00 for the value, and the 2 rows it covers add up to 13,800,000.00. Check that no row is missing.`,
+    ]);
+  });
+
+  it('is told from a company and from a vehicle that are called so', () => {
+    // As much as the row over it, and as the two rows over it with a number of its own.
+    const access = { ...cedar, Company: 'Total Access Systems' };
+    const named = { ...access, 'Investment number': 'CI-9', Value: '9400000' };
+    expect(read(cedar, access, named).companies).toEqual([
+      'Example Cedar Holdings',
+      'Total Access Systems',
+      'Total Access Systems',
+    ]);
+    const returns = { Vehicle: 'Total Return Fund I' };
+    expect(read({ ...cedar, ...returns }, { ...maple, ...returns }).companies).toEqual(
+      names.slice(0, 2),
+    );
+  });
+
+  it('is said to be read as a company when nothing proves it', () => {
+    const { companies, said } = read(cedar, maple, {
+      ...day,
+      Company: 'Total first fund',
+      Vehicle: first,
+      Value: '14000000',
+    });
+    expect(companies).toEqual([...names.slice(0, 2), 'Total first fund']);
+    expect(said).toEqual([
+      'warning B5: "Total first fund" starts like a total and adds up no rows above it, so it is read as a name. Leave the row out if it is a total.',
+    ]);
   });
 });
 

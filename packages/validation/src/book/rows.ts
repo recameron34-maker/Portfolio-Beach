@@ -892,9 +892,11 @@ class Sorter {
         continue;
       }
       opened = false;
-      const silent = this.input.plain ? null : this.silentTotal(row, since);
+      const { plain } = this.input;
+      const silent = plain ? this.calledTotal(row, since) : this.silentTotal(row, since);
       if (silent !== null) {
-        this.skip(row, silent.total === null ? REASONS.workedOut : REASONS.silentTotal);
+        const unsaid = silent.total === null ? REASONS.workedOut : REASONS.silentTotal;
+        this.skip(row, plain ? REASONS.total : unsaid);
         if (silent.total !== null) this.out.totals.push(silent.total);
         since = this.out.records.length;
         continue;
@@ -1181,13 +1183,8 @@ class Sorter {
         this.skip(row, REASONS.totalApart);
         return 'filed';
       }
-      this.out.findings.push({
-        code: 'maybe_total',
-        severity: 'warning',
-        message: `"${label}" starts like a total and adds up no rows above it, so it is read as a name. Leave the row out if it is a total.`,
-        field: null,
-        cell: cellAt(this.input.table, row, this.filled(row)[0] ?? 0),
-      });
+      const cell = cellAt(this.input.table, row, this.filled(row)[0] ?? 0);
+      this.out.findings.push(maybeTotal(label, cell));
       return 'a record';
     }
     this.skip(row, REASONS.total);
@@ -1281,6 +1278,46 @@ class Sorter {
       if (count - from > 1 && this.addsUp(row, this.between(from, count)))
         return range(from, count);
     return [];
+  }
+
+  /**
+   * A row of the workbook that calls itself a total of something, and is one. Every row there is a
+   * record, so the word alone does not tell: it names a vehicle, or it adds up the rows it names or
+   * the ones over it. "Total Sample Beach I" is no company, and "Total Cedar Systems" is.
+   */
+  private calledTotal(row: number, since: number): { total: TotalRow | null } | null {
+    const { describing, out } = this;
+    const at = describing.find(({ index }) => TOTAL.test(this.textOf(row, index)))?.index;
+    if (at === undefined || this.isList) return null;
+    const { columns, table } = this.input;
+    const label = this.textOf(row, at);
+    const rest = restOfTotal(label);
+    const vehicle = columns.find(({ field }) => field.key === 'vehicle');
+    const names = (index: number): boolean => {
+      const text = vehicle === undefined ? '' : this.textOf(index, vehicle.index);
+      // A vehicle can be called so itself: "Total Return Fund I".
+      return normalizeName(text) !== normalizeName(label) && isTotalOf(rest, text);
+    };
+    const ofVehicle = out.records.flatMap(({ index }, place) => (names(index) ? [place] : []));
+    if (ofVehicle.length > 0) return { total: { index: row, label, covers: ofVehicle } };
+    if (names(row)) return { total: null };
+    const named = this.byName.get(normalizeName(rest));
+    if (named !== undefined && this.addsUp(row, this.over(named)))
+      return { total: { index: row, label, covers: named.slice() } };
+    const isBare = !columns.some(
+      (column) =>
+        column.index !== at &&
+        !isMoney(column.field) &&
+        !BESIDE_SUMS.has(column.field.type) &&
+        !BESIDE_TOTALS.has(column.field.key) &&
+        this.says(row, column),
+    );
+    if (!isBare || at === vehicle?.index) return null;
+    const covers = this.silentCover(row, since);
+    if (covers.length > 0) return { total: { index: row, label, covers } };
+    const doubt = maybeTotal(label, cellAt(table, row, at));
+    if (!out.findings.some(({ message }) => message === doubt.message)) out.findings.push(doubt);
+    return null;
   }
 
   /* ---- Names alone over a group ---- */
@@ -1961,6 +1998,24 @@ class Sorter {
 const SAYS_OF_WHEN = /\b(?:as (?:of|at)|end(?:ed|ing|s)?|valued|valuation)\b/i;
 
 const LINES_QUOTED = 3;
+
+/** What stands beside a total of a vehicle that is no more than its place, its day and a remark. */
+const BESIDE_TOTALS: ReadonlySet<string> = new Set([
+  'vehicle',
+  'asOf',
+  'date',
+  'periodEnd',
+  'note',
+]);
+/** What is said of a row whose name starts like a total and that nothing proves to be one. */
+const maybeTotal = (label: string, cell: string): BookFinding =>
+  say(
+    'maybe_total',
+    'warning',
+    `"${label}" starts like a total and adds up no rows above it, so it is read as a name. Leave the row out if it is a total.`,
+    null,
+    cell,
+  );
 
 /** Dates that go with a row, not with what it is of. */
 const PASSING_DATES = new Set([
