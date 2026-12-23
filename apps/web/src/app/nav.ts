@@ -92,6 +92,8 @@ export const BOOK_LINKS: { label: string; to: string }[] = [
 export const DATA_LINKS: { label: string; to: string }[] = [
   // What the record still lacks, right after the files and the records that close it.
   { label: 'What is missing', to: '/data/missing' },
+  // And where what others state is not what it says.
+  { label: 'Statement against record', to: '/data/statements' },
   { label: 'Data health', to: '/data/health' },
   { label: 'Data dictionary', to: '/data/dictionary' },
   { label: 'Taxonomy', to: '/data/taxonomy' },
@@ -118,6 +120,15 @@ export const NOT_IN_PRIVATE: ReadonlySet<string> = new Set([
   '/admin/flags',
   '/admin/access',
   '/admin/health',
+]);
+
+/**
+ * Pages the demo does not lead to: they are about files, records and statements a team keeps
+ * itself, and the demo's portfolio has none of its own.
+ */
+export const NOT_IN_DEMO: ReadonlySet<string> = new Set([
+  ...BOOK_LINKS.map(({ to }) => to),
+  '/data/statements',
 ]);
 
 /** The tab of the classes of shares and notes: for a position that holds a company of its own. */

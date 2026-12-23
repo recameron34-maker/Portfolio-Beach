@@ -39,6 +39,8 @@ import { FileTakenInPage } from '../pages/book/FileTakenIn.js';
 import { ReadingPage } from '../pages/book/Reading.js';
 import { RecordListPage } from '../pages/book/RecordList.js';
 import { MissingPage } from '../pages/book/Missing.js';
+import { AgainstRecordPage } from '../pages/book/AgainstRecord.js';
+import { parseStatementsSearch } from '../pages/book/against-record.js';
 import { RecordsPage } from '../pages/book/Records.js';
 import { IntakePage } from '../pages/intake/Intake.js';
 import { IntakeFilePage } from '../pages/intake/IntakeFile.js';
@@ -286,6 +288,13 @@ const dataFileRoute = child('/data/files/$id', FileTakenInPage);
 const dataRecordsRoute = child('/data/records', RecordsPage);
 const dataRecordListRoute = child('/data/records/$kind', RecordListPage);
 const dataMissingRoute = child('/data/missing', MissingPage);
+/** Each statement beside our record; the search names the one account whose statements are all shown. */
+const dataStatementsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/data/statements',
+  component: AgainstRecordPage,
+  validateSearch: parseStatementsSearch,
+});
 const dataHealthRoute = child('/data/health', DataHealthPage);
 const dataDictionaryRoute = child('/data/dictionary', DataDictionaryPage);
 const dataTaxonomyRoute = child('/data/taxonomy', TaxonomyPage);
@@ -433,6 +442,7 @@ const routeTree = rootRoute.addChildren([
     dataRecordsRoute,
     dataRecordListRoute,
     dataMissingRoute,
+    dataStatementsRoute,
     dataHealthRoute,
     dataDictionaryRoute,
     dataTaxonomyRoute,

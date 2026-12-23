@@ -199,7 +199,7 @@ export function InvestmentDetailPage(): ReactNode {
           <OperatingTable detail={d} />
         </Card>
       )}
-      <AsStatedCard statements={d.statements} />
+      <AsStatedCard investmentId={d.id} statements={d.statements} />
       <Card>
         <SectionHeader aside={d.valuations.length > 8 ? 'latest 8' : undefined}>
           Valuations

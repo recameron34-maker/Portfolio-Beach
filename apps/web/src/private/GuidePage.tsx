@@ -217,6 +217,18 @@ const PARTS: readonly Part[] = [
         ),
       },
       {
+        name: 'Each statement against your record',
+        does: (
+          <>
+            <Link to="/data/statements">Statement against record</Link> sets every line of the
+            latest statement of each account beside what your own payments, notices and values give.
+            Each line that differs is named, with the amount and what it is compared with. Add the
+            payment that is missing, correct a statement that was read wrongly, or ask whoever sent
+            it: nothing is corrected by itself.
+          </>
+        ),
+      },
+      {
         name: 'What is late',
         does: (
           <>

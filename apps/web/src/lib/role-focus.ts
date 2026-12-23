@@ -9,6 +9,7 @@ import {
   DATA_LINKS,
   DOCUMENTS_TABS,
   NAV_GROUPS,
+  NOT_IN_DEMO,
   NOT_IN_PRIVATE,
   PORTFOLIO_TABS,
   REPORTING_TABS,
@@ -68,9 +69,7 @@ export const ROLE_FOCUS = focusConfig.parse(focusJson);
  * private portal has none of the pages that need a system it is not connected to.
  */
 const inThisBuild = ({ to }: { to: string }): boolean =>
-  previewMode
-    ? !BOOK_LINKS.some((link) => link.to === to)
-    : !(privateMode && NOT_IN_PRIVATE.has(to));
+  previewMode ? !NOT_IN_DEMO.has(to) : !(privateMode && NOT_IN_PRIVATE.has(to));
 const DATA_GROUP = [...BOOK_LINKS, ...DATA_LINKS].filter(inThisBuild);
 
 /**

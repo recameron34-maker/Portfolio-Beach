@@ -369,6 +369,7 @@ export const FIGURE_READS: QueryKey[] = [
   ['clients'],
   ['analytics-summary'],
   ['missing'],
+  ['statements'],
   ['pacing'],
   ['watchlist'],
   ['weekly-report'],

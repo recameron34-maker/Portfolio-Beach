@@ -36,6 +36,7 @@ import {
   sponsorDetail,
   sponsorInteractionPage,
   sponsorPage,
+  statementsAgainstRecord,
   taxonomy,
   valuationPage,
   vehicleDetail,
@@ -177,6 +178,22 @@ export const missingQuery = queryOptions({
   queryFn: () => api('/api/v1/data/missing', missingData),
   staleTime: AUDITED_READ_STALE_MS,
 });
+
+/**
+ * The latest statement of every account beside our record of it, line by line (docs/08 section
+ * 28), or every statement of one account: a position, or a commitment that has none.
+ */
+export const statementsQuery = (account?: string) =>
+  queryOptions({
+    queryKey: ['statements', account ?? 'latest'],
+    queryFn: () =>
+      api(
+        `/api/v1/data/statements${account === undefined ? '' : `?${new URLSearchParams({ account }).toString()}`}`,
+        statementsAgainstRecord,
+      ),
+    retry: retryUnlessUnavailable,
+    staleTime: AUDITED_READ_STALE_MS,
+  });
 
 export const analyticsQuery = queryOptions({
   queryKey: ['analytics-summary'],

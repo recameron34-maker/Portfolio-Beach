@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import type { StatementBeside } from '@pb/contracts';
 import { Card, ReasonCell, SectionHeader, Subhead, TableWrap } from '../../components/ui.js';
 import { formatDate, formatMoic, formatMoneyM, formatPct, irrDisplay } from '../../lib/format.js';
@@ -165,11 +166,14 @@ function Statement({
  * stated multiple or IRR is theirs: it stands on the source's line and is never shown as ours.
  * The differences and the figures are the API's. A figure nobody states and the record has on none
  * of the dates has no column, a date with none of them has no lines, and a position nobody stated
- * anything of has no card.
+ * anything of has no card. Every line of each statement stands on the page of its account
+ * (decision 0041, D41), which the card leads to.
  */
 export function AsStatedCard({
+  investmentId,
   statements,
 }: {
+  investmentId: string;
   statements: readonly StatementBeside[];
 }): ReactNode {
   if (statements.length === 0) return null;
@@ -180,7 +184,14 @@ export function AsStatedCard({
   const earlier = blocks.slice(IN_VIEW);
   return (
     <Card testId="as-stated">
-      <SectionHeader aside="What each source states, over our record on its date">
+      <SectionHeader
+        aside="What each source states, over our record on its date"
+        actions={
+          <Link to="/data/statements" search={{ account: investmentId }}>
+            Line by line
+          </Link>
+        }
+      >
         As stated
       </SectionHeader>
       {blocks.slice(0, IN_VIEW)}

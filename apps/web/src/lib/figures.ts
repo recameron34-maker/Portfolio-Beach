@@ -336,8 +336,8 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
       {
         name: 'Difference',
         also: [],
-        is: 'Committed less planned: above zero is more than planned',
-        open: NO_PLAN,
+        is: 'In a commitment plan, committed less planned: above zero is more than planned. On Statement against record, by how much a statement gives more or less than our record',
+        open: `${NO_PLAN}, or our record has nothing to compare the line of the statement with`,
       },
       {
         name: 'Share of plan',
@@ -449,6 +449,17 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         also: [],
         is: 'What the source of the file says it comes to, typed or pasted by whoever loads it. Where the two differ, the page asks why',
         open: 'Nobody gave it',
+      },
+    ],
+  },
+  {
+    title: 'Beside a statement',
+    figures: [
+      {
+        name: 'Our record',
+        also: [],
+        is: 'What our own record gives for a line of a statement, for its day or its period: the payments, the commitment and the approved values on record. Where older payments are known as a total only, it is the statement before it with the payments since',
+        open: 'The record lacks what the line is compared with. The words under the line say what that is',
       },
     ],
   },

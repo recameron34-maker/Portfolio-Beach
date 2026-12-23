@@ -71,6 +71,7 @@ const ABOUT: Record<string, string> = {
   security_right: 'Right of a class',
   security_terms: 'Terms of a class',
   sponsor: 'Sponsor',
+  statement_check: 'Statements against the record',
   statistic: 'Approved statistic',
   task: 'Task',
   trade_ticket: 'Trade ticket',

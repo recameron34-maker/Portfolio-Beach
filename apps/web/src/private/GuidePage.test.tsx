@@ -79,6 +79,7 @@ describe('the guide of the private portal', () => {
     expect(steps('As things happen').slice(0, 2)).toEqual(['What waits for you', 'What is due']);
     expect(steps('Each quarter')).toEqual([
       'Statements and reports',
+      'Each statement against your record',
       'What is late',
       'Values',
       'What changed',
@@ -102,6 +103,7 @@ describe('the guide of the private portal', () => {
     ['What is due', 'a date that moves later does not move there'],
     ['Statements and reports', 'you do not open it'],
     ['Statements and reports', 'then there is no document to open'],
+    ['Each statement against your record', 'nothing is corrected by itself'],
     ['What is late', 'the portal sends nothing'],
     ['Who is where', 'Time away needs no reason'],
     ['Values', 'Locked as soon as it is added'],

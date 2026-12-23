@@ -127,10 +127,12 @@ export function mockBookApi({
   const held: Own<Promise<void>>[] = [];
   const lost: Own<true>[] = [];
   const answerTo = (method: string, url: string, body: unknown): StandInAnswer | null => {
-    const { pathname } = new URL(url, 'http://test.local');
+    const { pathname, search } = new URL(url, 'http://test.local');
     if (pathname === '/api/v1/auth/me') return { status: 200, body: rolePrincipal(signedIn) };
     if (pathname === '/api/v1/taxonomy') return { status: 200, body: bookTaxonomy() };
-    if (pathname in others) return { status: 200, body: others[pathname] };
+    // An address with its search first: the same route may be asked for one thing or for all.
+    for (const address of [`${pathname}${search}`, pathname])
+      if (address in others) return { status: 200, body: others[address] };
     return book.answer(method, url, body);
   };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {

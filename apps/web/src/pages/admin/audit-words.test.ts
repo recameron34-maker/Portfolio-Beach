@@ -47,6 +47,7 @@ describe('what an audit event says was done', () => {
     ['holding_movement.withdraw', 'Shares held withdrawn'],
     ['capital_table.update', 'Shares outstanding changed'],
     ['security_class_list.record', 'Said whether all the classes of a company are on record'],
+    ['statement_check.read', 'Statements against the record opened'],
     // Written by the engine of the private portal (apps/engine/src/seats.ts), not by the API.
     ['app_user.create', 'Person on the team added'],
     ['app_user.rename', 'Person on the team given another name'],

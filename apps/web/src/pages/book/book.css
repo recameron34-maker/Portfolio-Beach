@@ -733,6 +733,62 @@
   }
 }
 
+/* ---- A statement against our record ---- */
+
+/* One statement: whose it is and what came of it, its lines under that, then what leads on. The
+   figures stand near the name of their line, not at the far edge of the page. */
+.pb-checked {
+  display: grid;
+  gap: var(--pb-space-2);
+}
+.pb-item-list > .pb-checked {
+  padding-block: var(--pb-space-4);
+}
+.pb-item-list > .pb-checked:first-child {
+  padding-top: 0;
+}
+.pb-checked-about {
+  margin: 0 0 var(--pb-space-4);
+  max-width: 88ch;
+}
+.pb-checked-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pb-space-1) var(--pb-space-4);
+}
+.pb-checked-head > :first-child {
+  flex: 0 1 auto;
+  margin: 0;
+}
+.pb-checked-head > .pb-badge {
+  flex: none;
+}
+.pb-table.pb-checked-lines {
+  width: min(100%, 52rem);
+}
+.pb-checked-lines th[scope='row'] {
+  min-width: 26ch;
+  font-weight: 400;
+}
+/* A line and what is said of it are one: no rule between them. */
+.pb-checked-lines tr:has(+ .pb-under-row) > * {
+  border-bottom: 0;
+}
+.pb-checked-lines .pb-under-row > td {
+  padding-top: 0;
+}
+.pb-checked-lines .pb-book-under {
+  max-width: 88ch;
+}
+.pb-checked-next:empty {
+  display: none;
+}
+@media (max-width: 760px) {
+  .pb-checked-head {
+    flex-wrap: wrap;
+  }
+}
+
 /* ---- Records ---- */
 
 /* A file, a row and a sheet in at most two lines, also where the table scrolls in its frame. */

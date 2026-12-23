@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { documentPage } from '@pb/contracts';
 import type { BookFile } from '@pb/contracts';
 import { STAND_IN_FILES as FILES, standInBook } from '../src/pages/book/test-api.js';
+import { oneAccountFixture, STATED, statementsFixture } from '../src/test/fixtures-statements.js';
 import { apiCall, indexDocuments, loadDataset, seriousViolations, signInAs } from './fixtures.js';
 
 /**
@@ -491,6 +492,35 @@ for (const width of [1280, 360]) {
         .click();
       await form.waitFor();
       await look(page, 'a record as an auditor reads it');
+    });
+
+    test('a statement stands beside the record, line by line @a11y', async ({ page }) => {
+      const signIn = await openBook(page);
+      await page.route('**/api/v1/data/statements*', (route) => {
+        const one = new URL(route.request().url()).searchParams.has('account');
+        return route.fulfill({ json: one ? oneAccountFixture() : statementsFixture() });
+      });
+      await signIn('ops.one');
+      await page.goto('/data/statements');
+      const growth = page.getByTestId(`checked-${STATED.growth}`);
+      await expect(growth.getByText('$250,000 more')).toBeVisible();
+      await look(page, 'every account');
+
+      // The lines of an account that agrees are drawn once somebody asks for them.
+      const agrees = page.getByTestId('statements-agrees');
+      await expect(agrees.getByText('Contributions to date')).toHaveCount(0);
+      await agrees.getByText('Line by line').click();
+      await expect(agrees.getByText('Contributions to date')).toBeVisible();
+      await look(page, 'the lines of an account that agrees');
+
+      await growth.getByRole('link', { name: '1 other statement' }).click();
+      await expect(page.getByRole('heading', { level: 3 })).toHaveCount(2);
+      await look(page, 'one account');
+
+      await growth.getByRole('button', { name: 'Add cash flow' }).click();
+      const form = page.getByRole('dialog', { name: 'Add cash flow' });
+      await expect(form.getByRole('textbox', { name: /^Amount/ })).toHaveValue('');
+      await look(page, 'the payment that may be missing');
     });
 
     test('a book with nothing in it leads to the files that fill it @a11y', async ({ page }) => {
