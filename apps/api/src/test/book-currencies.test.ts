@@ -18,6 +18,7 @@ import {
   flowOf,
   markOf,
   rates,
+  recordsInAnotherCurrency,
 } from './currency-book.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
@@ -513,6 +514,38 @@ describe('the rest of the book', () => {
     expect(await inTable('mon.holding_movement')).toBe('GBP 1');
   });
 
+  it('says of a class in its own currency what the row leaves to work out or to correct', async () => {
+    const holds = (company: string, vehicle: string, values: BookValues): GivenRow =>
+      given(
+        'security',
+        {
+          company,
+          vehicle,
+          securityClass: 'Series A',
+          securityType: 'security_type.preferred',
+          cost: '3000000.00',
+          costPerShare: '1500.00',
+          ...values,
+        },
+        'Securities',
+      );
+    const { rows } = await ops.read([
+      holds(HEATH, DOLLARS, {}),
+      holds(OAK, DOLLARS, {}),
+      holds(ALDER, EUROS, { sharesHeld: '1500' }),
+    ]);
+    const says = rows.flatMap((row) =>
+      row.findings
+        .filter(({ code }) => code === 'shares_worked_out' || code === 'cost_disagrees')
+        .map(({ message }) => message),
+    );
+    expect(says).toEqual([
+      'The number of shares follows from the others: GBP 3,000,000 at GBP 1,500.00 a share is 2,000 shares.',
+      'The number of shares follows from the others: $3,000,000 at $1,500.00 a share is 2,000 shares.',
+      '1,500 shares that cost EUR 3,000,000 cost EUR 2,000.00 each, and the cost per share says EUR 1,500.00. Correct one of the three.',
+    ]);
+  });
+
   it('leaves the record of an investment alone when a payment moves to one in another currency', async () => {
     const flow = await recordOf('cash_flow', { company: OAK, amount: '5000000.00' });
     expect(
@@ -520,5 +553,9 @@ describe('the rest of the book', () => {
     ).toEqual([
       expect.stringContaining(`This is in USD, and ${ALDER} in ${EUROS} is kept in EUR.`),
     ]);
+  });
+
+  it('has no record in another currency than what it belongs to, whichever way it came in', async () => {
+    expect(await recordsInAnotherCurrency(h)).toEqual([]);
   });
 });

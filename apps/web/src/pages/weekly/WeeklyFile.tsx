@@ -95,7 +95,7 @@ function Tiles({ file }: { file: WeeklyFileDetail }): ReactNode {
 function PriorCell({ row }: { row: WeeklyRow }): ReactNode {
   return (
     <td className="pb-weekly-figure">
-      {exactMoney(row.priorValue)}
+      {exactMoney(row.priorValue, row.currency)}
       <span className="pb-cell-sub">{priorNote(row)}</span>
     </td>
   );
@@ -162,7 +162,7 @@ function RowsTable({ rows }: { rows: readonly WeeklyRow[] }): ReactNode {
               <NumCell>{String(row.rowNo)}</NumCell>
               <SubjectCell row={row} />
               <td className="pb-nowrap">{reportDateText(row.reportDate)}</td>
-              <td className="pb-weekly-figure">{exactMoney(row.reportedValue)}</td>
+              <td className="pb-weekly-figure">{exactMoney(row.reportedValue, row.currency)}</td>
               <PriorCell row={row} />
               <VarianceCell row={row} />
               <FindingsCell findings={row.findings} />

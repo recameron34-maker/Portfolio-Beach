@@ -16,6 +16,8 @@ import {
   valueCreation,
   vehicleDetail,
   vehicleList,
+  weeklyFileDetail,
+  weeklyImportResult,
   weeklyReport,
 } from '@pb/contracts';
 import type {
@@ -30,6 +32,7 @@ import type {
   VehicleDetail,
   WeeklyReport,
 } from '@pb/contracts';
+import { WEEKLY_COLUMNS } from '@pb/validation';
 import { valuationLockHash } from '../common/lock.js';
 import { bookAs, problemsOf, rowsReader, takeAndApprove } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
@@ -50,6 +53,7 @@ import {
   flowOf,
   markOf,
   rate,
+  recordsInAnotherCurrency,
 } from './currency-book.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
@@ -768,5 +772,62 @@ describe('one payment that comes without its rate (rule 19.6)', () => {
     const { flowsByYear } = await summary();
     expect(flowsByYear.at(-1)).toMatchObject({ distributions: '640000', net: '-12320000' });
     expect(await ratesAskedFor()).toEqual([]);
+  });
+});
+
+describe('a value of the weekly file, which names no currency', () => {
+  it('is read in the currency of its position, shown in it, and becomes a draft in it', async () => {
+    const staged = weeklyImportResult.parse(
+      (
+        await h
+          .http()
+          .post('/api/v1/intake/weekly')
+          .set('authorization', h.as('operations'))
+          .send({
+            fileName: 'weekly_values_20250627.csv',
+            csv: `${WEEKLY_COLUMNS.join(',')}\nFX-001,${ALDER},2025-06-27,13100000.00\nFX-002,${OAK},2025-06-27,6100000.00\nFX-003,${HEATH},2025-06-27,5.10\n`,
+          })
+          .expect(201)
+      ).body,
+    );
+    const path = `/api/v1/intake/weekly/files/${staged.id}`;
+    const seen = weeklyFileDetail.parse(
+      (await h.http().get(path).set('authorization', h.as('ops.one')).expect(200)).body,
+    );
+    expect(seen.rows.map((r) => [r.investmentNumber, r.currency])).toEqual([
+      ['FX-001', 'EUR'],
+      ['FX-002', undefined],
+      ['FX-003', 'GBP'],
+    ]);
+    // The value on record it is set against is in euros as well.
+    expect(seen.rows[0]).toMatchObject({ priorSource: 'locked_mark', flag: null });
+    expect(seen.rows[2]?.findings[0]).toMatchObject({
+      ruleId: 'WK-TYPE-04',
+      expected: 'about 5000000.00 GBP',
+    });
+    const approved = weeklyFileDetail.parse(
+      (
+        await h
+          .http()
+          .post(`${path}/commands`)
+          .set('authorization', h.as('deal.one'))
+          .send({ command: 'approve' })
+          .expect(200)
+      ).body,
+    );
+    const drafts = await h.runtime.db.query<{ fair_value: string; currency: string }>(
+      'select fair_value::text, currency from mon.valuation where id = any($1) order by currency',
+      [approved.rows.flatMap((r) => r.valuationId ?? [])],
+    );
+    expect(drafts).toEqual([
+      { fair_value: '13100000.00', currency: 'EUR' },
+      { fair_value: '6100000.00', currency: 'USD' },
+    ]);
+  });
+});
+
+describe('every record of the book', () => {
+  it('is in the currency of the investment, commitment or vehicle it belongs to', async () => {
+    expect(await recordsInAnotherCurrency(h)).toEqual([]);
   });
 });

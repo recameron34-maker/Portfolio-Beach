@@ -1,5 +1,6 @@
 import type { BookValues } from '@pb/contracts';
 import type { GivenRow } from './book-kit.js';
+import type { Harness } from './harness.js';
 
 /*
  * A small book in three currencies, the test bed of docs/08 section 19: two vehicles of
@@ -158,3 +159,40 @@ export const currencyBook: readonly GivenRow[] = [
   ...investments,
   ...fundCommitment,
 ];
+
+/**
+ * Every record of a book that is in another currency than the investment, commitment or vehicle it
+ * belongs to. There is none, however a book was filled: a position has one currency, and its figures
+ * are added up without a look at theirs.
+ */
+export const recordsInAnotherCurrency = (h: Harness): Promise<unknown[]> =>
+  h.runtime.db.query(`
+    with held as (
+      select id, currency from core.investment
+      union all select id, currency from core.commitment
+    ), figure as (
+      select 'cash flow' as what, id, currency, coalesce(investment_id, commitment_id) as of
+        from mon.cash_flow
+      union all select 'value', id, currency, investment_id from mon.valuation
+      union all select 'statement', id, currency, coalesce(investment_id, commitment_id)
+        from mon.position_statement
+      union all select 'notice', id, currency, coalesce(investment_id, commitment_id)
+        from mon.capital_notice
+      union all select 'position of a commitment', position_id, currency, position_id
+        from core.commitment where position_id is not null
+      union all select 'class of securities', v.id, v.currency, c.investment_id
+        from mon.security_class_version v join mon.security_class c on c.id = v.class_id
+      union all select 'movement of a holding', m.id, m.currency, c.investment_id
+        from mon.holding_movement m join mon.security_class c on c.id = m.security_class_id
+    )
+    select f.what, f.id, f.currency, h.currency as kept_in
+      from figure f join held h on h.id = f.of
+     where f.currency <> h.currency
+    union all
+    select 'order to pay', t.id, t.currency, n.currency
+      from mon.trade_ticket t join mon.capital_notice n on n.id = t.capital_notice_id
+     where t.currency <> n.currency
+    union all
+    select 'commitment of a client', l.id, l.currency, v.currency
+      from core.lp_commitment l join core.vehicle v on v.id = l.vehicle_id
+     where l.currency <> v.currency`);

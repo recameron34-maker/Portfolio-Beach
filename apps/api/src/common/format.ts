@@ -44,6 +44,19 @@ export function fmtDollars(value: string): string {
   return amount.startsWith('-') ? `-$${amount.slice(1)}` : `$${amount}`;
 }
 
+/**
+ * A sentence written of dollars, in the currency its amounts are in: the code stands where the sign
+ * or the word does ("$21,633" is "EUR 21,633", "in dollars" is "in EUR"). For the sentences about
+ * the figures of one record, told in one place. No figure is ever converted here.
+ */
+export const inItsCurrency = (text: string, currency: string): string =>
+  currency === 'USD'
+    ? text
+    : text
+        .replaceAll('$', `${currency} `)
+        .replaceAll('in dollars', `in ${currency}`)
+        .replaceAll('one dollar of', `1 ${currency} of`);
+
 /** A number of shares as it is, for a sentence: "1250000" -> "1,250,000", "250.5000" -> "250.5". */
 export function fmtQuantity(value: string): string {
   const quantity = D(value);

@@ -2345,6 +2345,11 @@ export const weeklyRow = z.object({
   reportDate: z.string().nullable(),
   /** The reported value as the file wrote it, a decimal string when it is one. */
   reportedValue: z.string().nullable(),
+  /**
+   * The currency of the two values where the position is kept in another than US dollars: the file
+   * names none, so its value is read in the position's own (docs/08 rule 19.1).
+   */
+  currency: z.string().optional(),
   priorValue: decimalString.nullable(),
   priorSource: weeklyPriorSource.nullable(),
   priorDate: isoDate.nullable(),

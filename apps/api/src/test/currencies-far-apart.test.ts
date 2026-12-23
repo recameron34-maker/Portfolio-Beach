@@ -4,7 +4,7 @@ import { investmentDetail, valueCreation, vehicleDetail, weeklyReport } from '@p
 import type { BookValues, InvestmentDetail } from '@pb/contracts';
 import { bookAs, rowsReader, takeAndApprove } from './book-kit.js';
 import type { GivenRow } from './book-kit.js';
-import { rate } from './currency-book.js';
+import { rate, recordsInAnotherCurrency } from './currency-book.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -527,5 +527,9 @@ describe('four currencies at rates far apart, and the same book in US dollars', 
       );
       expect(mixed, name).toEqual(inDollars);
     }
+  });
+
+  it('has no record in another currency than what it belongs to, the closed deals included', async () => {
+    expect(await recordsInAnotherCurrency(apart)).toEqual([]);
   });
 });

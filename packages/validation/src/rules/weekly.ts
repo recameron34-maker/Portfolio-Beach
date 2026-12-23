@@ -48,6 +48,8 @@ export interface WeeklyPrior {
   value: string;
   source: 'locked_mark' | 'weekly';
   date: string;
+  /** What the position is kept in when that is not US dollars; the file's value is read in it too. */
+  currency?: string;
 }
 
 /**
@@ -328,7 +330,7 @@ const WK_TYPE_04: WeeklyRule = {
           `ReportedValue is far from ${priorWords(prior)} but lands on it when scaled: ${slip.question}`,
           {
             field: 'ReportedValue',
-            expected: `about ${before.toFixed(2)} dollars`,
+            expected: `about ${before.toFixed(2)} ${prior.currency ?? 'dollars'}`,
             actual: value.toFixed(2),
           },
         );
