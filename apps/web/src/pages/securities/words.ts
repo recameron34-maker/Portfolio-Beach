@@ -456,7 +456,7 @@ export function heldAs(classes: readonly ClassHeld[]): string {
 
 type Answer = Pick<PositionSecurities, 'classes' | 'company'>;
 
-const nameIn = ({ classes }: Pick<Answer, 'classes'>, id: string): string =>
+const nameIn = ({ classes }: { classes: readonly SecurityHolding[] }, id: string): string =>
   classes.find((cls) => cls.classId === id)?.shortName ?? 'a class no longer on record';
 
 /** Of a class that grew by a dividend in shares since it was counted. */
@@ -583,6 +583,33 @@ export function behindWords({
     ];
   });
 }
+
+/**
+ * What our shares cost beside what the position has at cost by its own record, while the two are
+ * apart: a sale is set against the first, so a class that is missing makes its multiple wrong.
+ */
+export function costWords({ costApart }: Pick<PositionSecurities, 'costApart'>): string[] {
+  if (costApart === null) return [];
+  const { classes, onRecord, statedOn } = costApart;
+  const other =
+    statedOn === null
+      ? `${formatWholeDollars(onRecord)} was paid in for this position`
+      : `this position has ${formatWholeDollars(onRecord)} at cost as of ${formatDate(statedOn)}`;
+  return [
+    `By the classes on record what we hold cost ${formatWholeDollars(classes)}, and ${other}. A class, a purchase or a cost is missing here or wrong. Until it is put right, what we paid and the multiple of a sale are those of the classes alone.`,
+  ];
+}
+
+/** The classes a sale on a day leaves out because their terms start after it. */
+export const notBegunWords = (
+  notBegun: readonly string[],
+  classes: readonly SecurityHolding[],
+  asOf: string,
+): string[] =>
+  notBegun.map(
+    (id) =>
+      `${nameIn({ classes }, id)}: left out, since its terms on record start after ${formatDate(asOf)}. If it was there by then, the day in "Terms from" is too late.`,
+  );
 
 /** The classes a sale on a day leaves out because their last day has passed, each with that day. */
 export const expiredWords = (classes: readonly SecurityHolding[], asOf: string): string[] =>

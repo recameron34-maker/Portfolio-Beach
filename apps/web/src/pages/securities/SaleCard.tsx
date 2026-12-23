@@ -38,7 +38,7 @@ import {
 import type { ChangingRight } from './sale.js';
 import { isSomething } from './terms.js';
 import { WholeCompanyButton } from './WholeCompany.js';
-import { expiredWords, wordNeeded } from './words.js';
+import { expiredWords, notBegunWords, wordNeeded } from './words.js';
 
 type Classes = readonly SecurityHolding[];
 type OnSaid = (tone: 'good' | 'bad', words: string) => void;
@@ -447,7 +447,7 @@ export function SaleCard({
         ) : null}
         {form}
         {start === null ? null : <p className="pb-meta pb-sec-start">{start}</p>}
-        {doubts.map((words) => (
+        {[...doubts, ...notBegunWords(answer.notBegun, classes, answer.asOf)].map((words) => (
           <Notice key={words} tone="watch">
             {words}
           </Notice>

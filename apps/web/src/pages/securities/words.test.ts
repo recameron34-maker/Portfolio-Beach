@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { positionSecurities } from '@pb/contracts';
-import type { ClassHeld, SecurityTerms } from '@pb/contracts';
+import type { ClassHeld, PositionSecurities, SecurityTerms } from '@pb/contracts';
 import { SECURITY_TYPE } from '@pb/validation';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import {
@@ -17,12 +17,14 @@ import {
 import {
   behindWords,
   classRow,
+  costWords,
   expiredWords,
   findingWords,
   heldAs,
   inOrder,
   leadOf,
   movementWords,
+  notBegunWords,
   ownedCell,
   whyNot,
   worthWords,
@@ -738,6 +740,32 @@ describe('what the record says that cannot be right', () => {
       'By the record we hold more Series B Preferred than there are: check the shares held and the shares outstanding.',
     ]);
     expect(findingWords(securitiesFixture())).toEqual([]);
+  });
+});
+
+describe('the classes a sale on a day leaves out', () => {
+  it('names one whose terms start after that day', () => {
+    expect(notBegunWords([classId(1)], [COMMON, SERIES_B], '2022-03-30')).toEqual([
+      'Series B Preferred: left out, since its terms on record start after Mar 30, 2022. If it was there by then, the day in "Terms from" is too late.',
+    ]);
+    expect(notBegunWords([], [COMMON, SERIES_B], '2022-03-30')).toEqual([]);
+  });
+});
+
+describe('what our shares cost beside what the position has at cost', () => {
+  const says = (costApart: PositionSecurities['costApart']) =>
+    costWords(securitiesFixture({ costApart }));
+  const TAIL =
+    'A class, a purchase or a cost is missing here or wrong. Until it is put right, what we paid and the multiple of a sale are those of the classes alone.';
+
+  it('is said while the two are apart, with the day of the schedule that says the other', () => {
+    expect(says({ classes: '12500000', onRecord: '15000000', statedOn: '2025-03-31' })).toEqual([
+      `By the classes on record what we hold cost $12,500,000, and this position has $15,000,000 at cost as of Mar 31, 2025. ${TAIL}`,
+    ]);
+    expect(says({ classes: '12500000', onRecord: '10000000', statedOn: null })).toEqual([
+      `By the classes on record what we hold cost $12,500,000, and $10,000,000 was paid in for this position. ${TAIL}`,
+    ]);
+    expect(says(null)).toEqual([]);
   });
 });
 

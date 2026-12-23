@@ -3,8 +3,11 @@ import {
   D,
   figuresAsTheyTravel,
   holdingsOnDate,
+  isStatedTotal,
+  latestStatement,
   SECURITIES_TERMS,
   sharesOutstanding,
+  summarizeFlows,
   ZERO,
 } from '@pb/calc';
 import type {
@@ -23,6 +26,8 @@ import { SECURITIES_READ_ROLES } from '@pb/contracts';
 import type { ClassHeld } from '@pb/contracts';
 import type { CapitalTableRecord, PositionSecurityRecords, SecurityRightRow } from '@pb/db';
 import { hasExpired, NOTE_TYPES } from '@pb/validation';
+import { positionFigures, typedFlows } from '../portfolio/metrics.js';
+import type { DatedPosition } from '../portfolio/metrics.js';
 import { interestConverts, noteLacks, onOrBefore, repaidByNoRule, termsOnDate } from './terms.js';
 import type { ClassTerms } from './terms.js';
 
@@ -502,4 +507,49 @@ export function costOf<R extends string>(
     reason: why,
     valueToCostReason: why,
   };
+}
+
+/** What our shares of every class cost in all, null while one of them does not say; none is 0. */
+export function costHeld(records: PositionSecurityRecords, stack: StackOnDate): Decimal | null {
+  let cost: Decimal | null = ZERO;
+  for (const { id } of stack.classes) {
+    const held = costOf(records, stack, id, { value: null, reason: 'no_locked_mark' });
+    if (held.reason === 'no_shares_held') continue;
+    cost = held.cost === null || cost === null ? null : cost.plus(held.cost);
+  }
+  return cost;
+}
+
+/**
+ * What our shares cost beside what the position has at cost by its own record, while the two are
+ * apart (docs/08 rule 15.10): what the latest schedule or capital account says is left, with what
+ * was paid in since, else what was paid in. Money that came back takes some of the cost with it
+ * and nobody says how much, so nothing is said after it. A statement may count a payment made
+ * after its day (rule 18.2), so its cost is held against ours without the later ones as well.
+ */
+export function costBeside(
+  records: PositionSecurityRecords,
+  stack: StackOnDate,
+  position: DatedPosition,
+): { classes: Decimal; onRecord: Decimal; statedOn: string | null } | null {
+  const { asOf } = stack.byUnit;
+  const holds = holdingsOnDate(stack.byUnit).classes.some(({ held }) => held?.gt(ZERO) === true);
+  const classes = costHeld(records, stack);
+  if (!holds || classes === null) return null;
+  const said = latestStatement(position.statements, asOf, ({ cost }) => cost !== null);
+  if (said === null) {
+    const { invested, distributions } = positionFigures(position, asOf);
+    if (invested === null || distributions === null || !D(distributions).isZero()) return null;
+    const onRecord = D(invested);
+    return isStatedTotal(onRecord, classes) ? null : { classes, onRecord, statedOn: null };
+  }
+  const since = summarizeFlows(
+    typedFlows(position.flows).filter(({ date }) => said.asOf < date && date <= asOf),
+  );
+  if (!since.distributions.isZero()) return null;
+  const stated = D(said.cost ?? ZERO);
+  const onRecord = stated.plus(since.contributions);
+  return [stated, onRecord].some((cost) => isStatedTotal(cost, classes))
+    ? null
+    : { classes, onRecord, statedOn: said.asOf };
 }

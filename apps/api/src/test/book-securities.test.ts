@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { D } from '@pb/calc';
 import {
   auditPage,
+  capitalStructure,
   companyClasses,
   positionSecurities,
   problemDetails,
@@ -1151,6 +1152,99 @@ describe('a right of a class', () => {
 });
 
 /* ---- What stands around them ---- */
+
+/* ---- What the classes cost, beside the cost of the position ---- */
+
+describe('what our shares cost beside what the position has at cost', () => {
+  const POPLAR = 'Trial Poplar Rail';
+  const PINE = 'Trial Pine Dental';
+  const seriesA = (cost: string, values: BookValues = {}): GivenRow =>
+    security(POPLAR, 'Series A Preferred', {
+      ...PREFERRED,
+      sharesHeld: '1000000',
+      cost,
+      ...values,
+    });
+  const apart = async (number: string, asOf = '2025-06-30') =>
+    positionSecurities.parse(
+      (await read('ops.one', `investments/${await positionOf(number)}/securities?asOf=${asOf}`))
+        .body,
+    ).costApart;
+
+  it('is given while the two are more than 2% apart, whichever is the larger', async () => {
+    // The schedule of Mar 31, 2025 has 12.5M at cost; ten million of it is in the first class.
+    await takeAndApprove(ops, [holding('SC-020', POPLAR), seriesA('10000000.00')]);
+    expect(await apart('SC-020')).toEqual({
+      classes: '10000000',
+      onRecord: '12500000',
+      statedOn: '2025-03-31',
+    });
+    // No schedule has a cost before that day, and nobody says what was paid in by then.
+    expect(await apart('SC-020', '2024-12-31')).toBeNull();
+    // The common makes it 12.3M, which is within 2% of 12.5M.
+    const common = (cost: string | null): GivenRow =>
+      security(POPLAR, 'Common', { ...COMMON, sharesHeld: '500000', cost });
+    await takeAndApprove(ops, [common('2300000.00')]);
+    expect(await apart('SC-020')).toBeNull();
+    await takeAndApprove(ops, [common('5000000.00')]);
+    expect(await apart('SC-020')).toEqual({
+      classes: '15000000',
+      onRecord: '12500000',
+      statedOn: '2025-03-31',
+    });
+  });
+
+  it('counts what was paid in since the schedule, and says nothing once money came back', async () => {
+    const flow = (values: BookValues): GivenRow => ({
+      kind: 'cash_flow',
+      values: { investmentNumber: 'SC-021', ...values },
+    });
+    await takeAndApprove(ops, [
+      holding('SC-021', PINE),
+      flow({ date: '2025-05-15', contribution: '2500000.00' }),
+      security(PINE, 'Common', { ...COMMON, sharesHeld: '1500000', cost: '15000000.00' }),
+    ]);
+    // 12.5M at cost on Mar 31 and 2.5M paid in on May 15: the 15M that the shares cost.
+    expect(await apart('SC-021', '2025-06-30')).toBeNull();
+    // On the day of the schedule the shares, which are on record from the first day, cost more.
+    expect(await apart('SC-021', '2025-03-31')).toEqual({
+      classes: '15000000',
+      onRecord: '12500000',
+      statedOn: '2025-03-31',
+    });
+    await takeAndApprove(ops, [flow({ date: '2025-07-15', distribution: '6000000.00' })]);
+    // Part of it may have been sold for that, and nobody says what is left at cost.
+    expect(await apart('SC-021', '2025-07-31')).toBeNull();
+  });
+});
+
+describe('a class whose terms start after the day of a sale', () => {
+  const LARCH = 'Trial Larch Bakeries';
+
+  it('is left out of it, and the answer names it', async () => {
+    await takeAndApprove(ops, [
+      holding('SC-022', LARCH),
+      security(LARCH, 'Common', { ...COMMON, sharesOutstanding: '4000000' }),
+      security(LARCH, 'Series A Preferred', {
+        ...PREFERRED,
+        termsFrom: '2025-07-01',
+        sharesHeld: '1250000',
+        cost: '12500000.00',
+        sharesOutstanding: '2000000',
+      }),
+    ]);
+    const path = `investments/${await positionOf('SC-022')}`;
+    const { classes } = positionSecurities.parse(
+      (await read('ops.one', `${path}/securities`)).body,
+    );
+    const series = classes.find(({ shortName }) => shortName === 'Series A Preferred')!;
+    const leftOut = async (asOf: string) =>
+      capitalStructure.parse((await read('ops.one', `${path}/capital-structure?asOf=${asOf}`)).body)
+        .notBegun;
+    expect(await leftOut('2025-06-30')).toEqual([series.classId]);
+    expect(await leftOut('2025-07-01')).toEqual([]);
+  });
+});
 
 describe('all the classes of a company', () => {
   const classList = async (): Promise<string> =>
