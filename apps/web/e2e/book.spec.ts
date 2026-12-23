@@ -368,6 +368,55 @@ for (const width of [1280, 360]) {
       await look(page, 'a statement taken in');
     });
 
+    test('a figure is pointed at on its page, and one of a scan is typed beside it @a11y', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/add');
+      await choose(page, [FILES.statement, FILES.scan]);
+      const waiting = page.getByRole('list', { name: 'Files to add' });
+      await waiting.getByRole('button', { name: `Check and add, ${FILES.statement}` }).click();
+      await page.getByTestId('add-bar').waitFor();
+      await page.getByRole('button', { name: 'Point at figures' }).first().click();
+      const dialog = page.getByRole('dialog');
+      const drawn = dialog.getByTestId('page-to-point');
+      await drawn.waitFor();
+      await look(page, 'the page of a paper, to be pointed at');
+      await dialog.getByRole('combobox', { name: 'Goes to' }).click();
+      await page.getByRole('option', { name: /^Opening balance/ }).click();
+      await drawn.getByRole('button', { name: /^\$20,050,000/ }).click();
+      const fields = dialog.getByRole('region', { name: 'The figures of the paper' });
+      await expect(fields.getByRole('textbox', { name: 'Opening balance' })).toHaveValue(
+        '20,050,000',
+      );
+      await look(page, 'a figure that was pointed at');
+      // What cannot be the value of the field is refused, with what can.
+      await drawn.getByRole('button', { name: /^June 30, 2026/ }).first().click();
+      await expect(dialog.getByText(/takes an amount/)).toBeVisible();
+      await dialog.getByRole('button', { name: 'Done' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByRole('main')).toContainText('Pointed at on the page');
+
+      await page.getByRole('main').getByRole('link', { name: 'Add files' }).click();
+      const papers = page.getByTestId('files-to-keep');
+      await expect(papers).toContainText('It is a scan');
+      await papers.getByRole('button', { name: `Type its figures, ${FILES.scan}` }).click();
+      await page.getByRole('combobox', { name: 'This paper is' }).first().click();
+      await page.getByRole('option', { name: 'Capital account statement' }).click();
+      await page.getByRole('button', { name: 'Type it with the page beside it' }).first().click();
+      await dialog.waitFor();
+      await expect(dialog).toContainText('This page is a picture');
+      const closing = dialog.getByRole('textbox', { name: 'Closing balance' });
+      await closing.fill('12,500,000');
+      await closing.blur();
+      await expect(dialog).toContainText('You typed it');
+      await look(page, 'the figures of a scan, typed beside its page');
+      await dialog.getByRole('button', { name: 'Done' }).click();
+      await expect(dialog).toHaveCount(0);
+    });
+
     test('what was read from a document stands on its page @a11y', async ({ page }) => {
       test.setTimeout(120_000);
       const signIn = await openBook(page);

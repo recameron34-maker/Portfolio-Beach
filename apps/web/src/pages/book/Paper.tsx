@@ -7,6 +7,7 @@ import { Notice } from '../../components/ui.js';
 import { useNarrowScreen, useWideScreen } from '../../lib/media.js';
 import { whyNotDone } from './api.js';
 import { AtHand, usePaper } from './paper-at-hand.js';
+import { useKeepsFocus } from './paper-focus.js';
 import { showsPdf, useInTab } from './paper-tab.js';
 import { usePointing } from './pointing-at-hand.js';
 import './book.css';
@@ -73,14 +74,20 @@ export function PaperFrame({
         </button>
       </Notice>
     );
+  // A new frame for each page: a reader that is open already does not turn to one.
+  return <OpenPaper key={page} name={name} page={page} url={held.url} />;
+}
+
+function OpenPaper({ name, page, url }: { name: string; page: number; url: string }): ReactNode {
+  const frame = useRef<HTMLIFrameElement>(null);
+  useKeepsFocus(frame);
   return (
-    // A new frame for each page: a reader that is open already does not turn to one.
     <iframe
-      key={page}
+      ref={frame}
       className="pb-paper-frame"
       title={`${name}, page ${page}`}
       // Without its side pane: half a page has room for the paper alone.
-      src={`${held.url}#page=${page}&view=FitH&navpanes=0`}
+      src={`${url}#page=${page}&view=FitH&navpanes=0`}
     />
   );
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { PageOf, PaperBeside } from './Paper.js';
@@ -228,5 +228,46 @@ describe('A page named where no paper is at hand', () => {
     render(<PageOf page={4} words={WORDS} />);
     expect(screen.getByText('Page 4')).toBeVisible();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('the focus beside a paper that has just opened', () => {
+  /** The browser's viewer takes the focus: the page is told only that it lost it. */
+  const takes = (viewer: HTMLElement): void => {
+    act(() => {
+      viewer.tabIndex = -1;
+      viewer.focus();
+      window.dispatchEvent(new Event('blur'));
+    });
+  };
+  const aMoment = (): Promise<void> => new Promise((done) => setTimeout(done, 50));
+  const opened = async (): Promise<HTMLElement> => {
+    show(<input aria-label="Closing balance" />);
+    await waitFor(() => expect(frame()).not.toBeNull());
+    screen.getByRole('textbox').focus();
+    const viewer = frame();
+    if (viewer === null) throw new Error('No paper is shown');
+    return viewer;
+  };
+
+  it('goes back to where the person is when the viewer takes it by itself', async () => {
+    takes(await opened());
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
+  });
+
+  it('stays in the paper when the person went there', async () => {
+    const viewer = await opened();
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Tab' });
+    takes(viewer);
+    await aMoment();
+    expect(viewer).toHaveFocus();
+  });
+
+  it('is nobody\u2019s to take back once the paper has been open for a while', async () => {
+    const viewer = await opened();
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60_000);
+    takes(viewer);
+    await aMoment();
+    expect(viewer).toHaveFocus();
   });
 });
