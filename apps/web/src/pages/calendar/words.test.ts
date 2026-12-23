@@ -233,6 +233,7 @@ describe('what an entry says in a file that leaves the portal', () => {
       'Capital call due: Trial Cedar Holdings',
       'Answer due: Trial Maple',
       'Expected to close: Trial Cedar Holdings',
+      'To look at again: Trial Cedar Holdings',
       'Closes: Trial Cedar Holdings',
       'Quarterly financials for Q2 2025 due',
       'Q2 2025 ends',
