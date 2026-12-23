@@ -650,6 +650,28 @@ describe('a class of shares', () => {
     expect(codesOf(preferred)).not.toContain('has_expired');
   });
 
+  it('is asked about when its rank pays shares before a loan, as ranks counted upside down do', async () => {
+    const preferred = (seniorityRank: string): GivenRow =>
+      security(HAZEL, 'Series A Preferred', { ...PREFERRED, seniorityRank });
+    const debt = (seniorityRank: string, kind = 'shareholder_loan_note'): GivenRow =>
+      security(HAZEL, 'Senior Notes', {
+        securityType: `security_type.${kind}`,
+        seniorityRank,
+        preferenceMultiple: '1',
+      });
+    const asked = async (...rows: GivenRow[]) =>
+      (await ops.read(rows)).rows.map((row) => saysOf(row, 'shares_before_loan'));
+    const words =
+      'By these ranks Series A Preferred is paid in a sale before Senior Notes, and a loan is usually repaid before any share: 1 is paid first. If the ranks were counted from the last, turn them round.';
+    // Said once, on the later of the two rows, whichever comes first.
+    expect(await asked(preferred('1'), debt('2'))).toEqual([undefined, words]);
+    expect(await asked(debt('2'), preferred('1'))).toEqual([undefined, words]);
+    expect(await asked(preferred('2'), debt('1'))).toEqual([undefined, undefined]);
+    expect(await asked(preferred('1'), debt('1'))).toEqual([undefined, undefined]);
+    // A SAFE stands beside the shares it will become, or after them.
+    expect(await asked(preferred('1'), debt('2', 'safe'))).toEqual([undefined, undefined]);
+  });
+
   it('is another class than one with a name that is close, and the row says so', async () => {
     const [row] = (
       await ops.read([
