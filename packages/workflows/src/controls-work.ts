@@ -14,6 +14,7 @@ import {
   documentClassificationMachine,
   exceptionMachine,
   nextStepMachine,
+  rememberedLabelMachine,
   reportingPackageMachine,
   stagingMachine,
   taskMachine,
@@ -34,6 +35,7 @@ import type {
   ExceptionState,
   ExtractionState,
   NextStepState,
+  RememberedLabelState,
   ReportingPackageState,
   StagingCommand,
   StagingState,
@@ -74,6 +76,7 @@ export const WORK_KINDS = [
   'base_case',
   'disclosure',
   'statistic',
+  'label',
   'wire',
   'exception',
   'question',
@@ -118,6 +121,7 @@ export const WORK_STEPS = [
   'approve_wording',
   'approve_statistic',
   'withdraw_statistic',
+  'approve_label',
   'verify_wire',
   'settle_exception',
   'finish_task',
@@ -150,7 +154,7 @@ export interface WorkFacts {
   version: number | null;
   amount: string | null;
   currency: string | null;
-  /** How many: the late papers of a manager, the rows that wait in a file, the checks that failed. */
+  /** How many: the late papers of a manager, the rows that wait in a file, the checks that failed, the papers a label was tried on. */
   count: number | null;
   /** The day somebody last did something about it: a manager was asked, a client asked, a call was held. */
   on: string | null;
@@ -883,6 +887,27 @@ export function statisticWork<A extends WorkAbout>(
       due: statistic.expiresAt,
     },
   );
+}
+
+/**
+ * A label of a manager's papers that was tried on those on record and waits for an approver (docs/18
+ * section 29). Until then the figure beside it is given by hand on each of them.
+ */
+export function labelWork<A extends WorkAbout>(
+  label: Waiting<A> & { state: RememberedLabelState; label: string; tried: number },
+): WorkItem<A> | null {
+  if (label.state !== 'proposed') return null;
+  const next = nextOf(
+    movesAhead(rememberedLabelMachine, label.state, (command) => command === 'approve'),
+    { approve: 'approve_label' },
+  );
+  return next === null
+    ? null
+    : lineOf('label', label, {
+        ...next,
+        facts: { text: label.label, count: label.tried },
+        since: label.since,
+      });
 }
 
 /* ---- What people give each other ---- */

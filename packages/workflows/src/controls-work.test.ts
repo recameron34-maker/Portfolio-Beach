@@ -9,6 +9,7 @@ import {
   documentWork,
   exceptionWork,
   fileWork,
+  labelWork,
   lateWork,
   mentionWork,
   nextStepWork,
@@ -534,6 +535,25 @@ describe('what else waits', () => {
       ['deal_team', 'approver', 'operations'],
     ).lines;
     expect(lines.map((l) => [l.mine, l.barred])).toEqual(lines.map(() => [null, true]));
+  });
+
+  it('is a label of a manager\u2019s papers, for an approver alone and until one has decided', () => {
+    const label = {
+      ...at,
+      ...{ id: 'l-1', label: 'Your share of the fund', tried: 4, rowVersion: 1 },
+      since: '2025-08-01',
+    };
+    const line = labelWork({ ...label, state: 'proposed' });
+    expect(line).toMatchObject({
+      ...{ key: 'label:l-1', step: 'approve_label', since: '2025-08-01', due: null, bars: [] },
+      facts: { text: 'Your share of the fund', count: 4 },
+      with: { person: null, roles: ['approver'] },
+    });
+    // Whoever proposed it takes it back on its page: it is not asked of them.
+    expect(listFor([line], ['operations', 'deal_team']).lines[0]).toMatchObject({ mine: null });
+    expect(listFor([line], ['approver']).lines[0]).toMatchObject({ mine: 'role', barred: false });
+    for (const state of ['in_use', 'off'] as const)
+      expect(labelWork({ ...label, state })).toBeNull();
   });
 
   it('is a manager to ask, until it is asked, and again some days after', () => {

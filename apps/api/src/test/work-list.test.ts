@@ -18,6 +18,7 @@ import {
   openNextStepList,
   opportunityDetail,
   opportunityPage,
+  papersByManager,
   reportPackageList,
   statisticRegister,
   taskPage,
@@ -140,6 +141,20 @@ describe('My work', () => {
         [id, quarterEnd, document, run, `{${user('ops.two').id}}`],
       );
     }
+
+    // What the papers of a manager call a figure, tried on four of them.
+    await query(
+      `insert into doc.remembered_label (sponsor_id, paper_kind, label, label_words, reads_as, field, trial, proposed_by, proposed_at)
+       values ($1, 'capital_account', 'Your share of the fund', 'your share of the fund', 'Closing balance', 'value', $2, $3, now())`,
+      [
+        h.dataset.investments.find((i) => i.id === stale)!.sponsorId,
+        JSON.stringify({
+          at: `${h.dataset.asOf}T09:00:00.000Z`,
+          ...{ tried: 4, silent: 3, right: 1, same: 0, more: [], unread: 0, beyond: 0 },
+        }),
+        user('ops.one').id,
+      ],
+    );
 
     await post('ir.one', '/report-packages', {
       clientId,
@@ -350,6 +365,13 @@ describe('My work', () => {
       if (res.status === 404) return null;
       return ids(
         statisticRegister.parse(res.body).statistics.filter(({ state }) => state === 'Proposed'),
+      );
+    },
+    label: async (who) => {
+      const res = await get(who, '/data/labels');
+      if (res.status === 403) return null;
+      return ids(
+        papersByManager.parse(res.body).labels.filter(({ state }) => state === 'proposed'),
       );
     },
     question: async (who) =>

@@ -169,6 +169,16 @@ describe('the words of a line', () => {
       null,
     ],
     [
+      workLine({ kind: 'label', facts: { text: 'Your share of the fund', count: 4 } }),
+      'Read "Your share of the fund" by itself',
+      'Tried on 4 papers on record',
+    ],
+    [
+      workLine({ kind: 'label', facts: { text: 'Your share of the fund', count: 1 } }),
+      'Read "Your share of the fund" by itself',
+      'Tried on 1 paper on record',
+    ],
+    [
       workLine({
         kind: 'exception',
         about: null,
@@ -242,6 +252,7 @@ describe('where a line leads', () => {
     [{ kind: 'package' as const, about: CLIENT }, `/reporting/packages/${ID}`],
     [{ kind: 'base_case' as const }, `/portfolio/${POSITION.id}/performance`],
     [{ kind: 'disclosure' as const, about: null }, '/reporting/disclosures'],
+    [{ kind: 'label' as const, about: MANAGER }, '/data/labels'],
     [{ kind: 'wire' as const }, `/capital-activity/wires/${ID}`],
     [{ kind: 'exception' as const, about: null }, `/data/exceptions/${ID}`],
     [{ kind: 'question' as const, about: CLIENT }, `/reporting/clients/${CLIENT.id}`],

@@ -30,6 +30,7 @@ const KINDS: Readonly<Record<WorkKind, readonly [one: string, many: string]>> = 
   base_case: ['Base case', 'Base cases'],
   disclosure: ['Disclosure', 'Disclosures'],
   statistic: ['Statistic', 'Statistics'],
+  label: ['Label of a paper', 'Labels of papers'],
   wire: ['Wire instruction', 'Wire instructions'],
   exception: ['Data exception', 'Data exceptions'],
   question: ['Client question', 'Client questions'],
@@ -75,6 +76,7 @@ const STEPS: Readonly<Record<WorkStep, string>> = {
   approve_wording: 'Approve',
   approve_statistic: 'Approve',
   withdraw_statistic: 'Withdraw',
+  approve_label: 'Put it in use',
   verify_wire: 'Verify by phone',
   settle_exception: 'Settle',
   finish_task: 'Mark as done',
@@ -121,6 +123,8 @@ export function titleOf({ kind, step, facts }: Pick<WorkLine, 'kind' | 'step' | 
       return `${disclosureCodeWords(code ?? '')}, version ${String(version)}`;
     case 'statistic':
       return `${statisticLabel(words)} as of ${formatDate(periodEnd)}`;
+    case 'label':
+      return `Read "${words}" by itself`;
     case 'wire':
       return `Wire instruction of ${words}`;
     case 'exception':
@@ -181,6 +185,8 @@ export function noteOf({
       return count === null || count === 0 ? null : `${plural(count, 'check')} failed`;
     case 'base_case':
       return step === 'name_source' ? 'It names no source yet' : null;
+    case 'label':
+      return `Tried on ${plural(count ?? 0, 'paper')} on record`;
     case 'exception':
       return text;
     case 'question':
@@ -277,6 +283,8 @@ export function placeOf({
     case 'disclosure':
     case 'statistic':
       return at('/reporting/disclosures');
+    case 'label':
+      return at('/data/labels');
     case 'wire':
       return at(`/capital-activity/wires/${id}`);
     case 'exception':

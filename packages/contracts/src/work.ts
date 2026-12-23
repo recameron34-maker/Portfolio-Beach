@@ -25,6 +25,7 @@ export const workKind = z.enum([
   'base_case',
   'disclosure',
   'statistic',
+  'label',
   'wire',
   'exception',
   'question',
@@ -69,6 +70,7 @@ export const workStep = z.enum([
   'approve_wording',
   'approve_statistic',
   'withdraw_statistic',
+  'approve_label',
   'verify_wire',
   'settle_exception',
   'finish_task',
@@ -103,7 +105,7 @@ export const workLine = z
         version: z.number().int().nullable(),
         amount: decimalString.nullable(),
         currency: z.string().nullable(),
-        /** Late papers of a manager, rows that wait in a file, checks of a package that failed, what stands out about a notice. */
+        /** Late papers of a manager, rows that wait in a file, checks of a package that failed, what stands out about a notice, papers a label was tried on. */
         count: z.number().int().nullable(),
         /** The day a manager was last asked, a client asked, or a call was held. */
         on: isoDate.nullable(),

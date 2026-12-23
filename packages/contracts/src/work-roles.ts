@@ -38,6 +38,7 @@ const LIST_OF: Readonly<Record<WorkKind, string>> = {
   base_case: '/investments/{id}/underwriting',
   disclosure: '/disclosures',
   statistic: '/approved-statistics',
+  label: '/data/labels',
   wire: '/wire-instructions',
   exception: '/data-exceptions',
   question: '/tasks',

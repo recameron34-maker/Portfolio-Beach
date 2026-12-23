@@ -28,6 +28,7 @@ import {
   exceptionMachine,
   exceptionWork,
   fileWork,
+  labelWork,
   lateByManager,
   lateWork,
   mentionWork,
@@ -61,6 +62,7 @@ import { fundOfPosition, loadLate } from '../documents/expected.js';
 import { d as document, loadDocuments } from '../documents/rows.js';
 import { documentSettingsOf } from '../documents/settings.js';
 import { loadRuns, run } from '../extraction/rows.js';
+import { keptTrial } from '../labels/answer.js';
 import { storedChangeLog } from '../packages/packages.service.js';
 import { allocationsOf, loadAllocationTotals } from '../pipeline/allocations.js';
 import { heldOn, loadInvestmentRows } from '../portfolio/loaders.js';
@@ -731,6 +733,29 @@ async function statistics(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
   return rows.map((row) => statisticWork(row, at.today));
 }
 
+async function labels(tx: Tx, { zone }: WorkRead): Promise<(FoundWork | null)[]> {
+  const label = schema.rememberedLabel;
+  const rows = await tx
+    .select({
+      id: label.id,
+      state: label.state,
+      label: label.label,
+      trial: label.trial,
+      sponsorId: label.sponsorId,
+      since: dayOnRecord(label.proposedAt, zone),
+      rowVersion: label.rowVersion,
+    })
+    .from(label)
+    .where(eq(label.state, 'proposed'));
+  return rows.map(({ trial, sponsorId, ...row }) =>
+    labelWork({
+      ...row,
+      about: key('core.sponsor', sponsorId),
+      tried: keptTrial.parse(trial).tried,
+    }),
+  );
+}
+
 /* ---- What people give each other ---- */
 
 /** Whether a record is the position, or stands under it: a value of it, a notice, a base case. */
@@ -852,6 +877,7 @@ export const WORK_SOURCES: readonly Source[] = [
   { kinds: ['package'], ofPosition: false, read: packages },
   { kinds: ['disclosure'], ofPosition: false, read: disclosures },
   { kinds: ['statistic'], ofPosition: false, read: statistics },
+  { kinds: ['label'], ofPosition: false, read: labels },
   { kinds: ['question', 'task'], ofPosition: true, read: tasks },
   { kinds: ['next_step'], ofPosition: true, read: nextSteps },
   { kinds: ['mention'], ofPosition: false, read: mentions },

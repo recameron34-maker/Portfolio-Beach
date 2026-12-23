@@ -26,6 +26,7 @@ describe('what a reader is told of', () => {
       'change_request',
       'package',
       'statistic',
+      'label',
       'wire',
       'exception',
       'next_step',
