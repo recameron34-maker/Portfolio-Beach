@@ -9,7 +9,6 @@ import {
   ofKinds,
   ofPerson,
   onEachDay,
-  parseScheduleSearch,
   smallOf,
 } from './shown.js';
 
@@ -33,18 +32,6 @@ const trip = calendarEntry({
 });
 const notice = calendarEntry({ on: '2025-07-01' });
 const JULY = { from: '2025-07-01', to: '2025-07-31' };
-
-describe('the address of the schedule', () => {
-  it('says whose days are shown, and drops what is nobody', () => {
-    expect(parseScheduleSearch({ who: 'mine', view: 'list' })).toEqual({
-      who: 'mine',
-      view: 'list',
-    });
-    expect(parseScheduleSearch({ who: PERSON.deal.id })).toEqual({ who: PERSON.deal.id });
-    for (const who of ['everyone', 'Blake', 7, '', null, undefined])
-      expect(parseScheduleSearch({ who }), String(who)).toEqual({});
-  });
-});
 
 describe('whose days and which kinds', () => {
   const all = [trip, notice, task];
@@ -113,6 +100,17 @@ describe('the words of a line', () => {
     expect(smallOf(trip, '2025-06-29')).toBe('Until Jul 2, 2025');
     expect(smallOf(trip, '2025-07-01')).toBe('Since Jun 29, 2025. Until Jul 2, 2025');
     expect(smallOf(trip, '2025-07-02')).toBe('Since Jun 29, 2025');
+    // When and where, for what the team wrote: the title does not say it.
+    const call = calendarEntry({
+      kind: 'team',
+      what: 'meeting',
+      startsAt: '09:30',
+      endsAt: '10:15',
+      place: 'Room 2',
+    });
+    expect(smallOf(call, '2025-07-05')).toBe(
+      '9:30 AM to 10:15 AM. Room 2. Trial Cedar Holdings, Sample Beach Co-Invest I',
+    );
   });
 
   it('say for whom it is: the names, the whole team, or nothing', () => {

@@ -1,27 +1,15 @@
 import { addDays } from '@pb/calc';
-import { uuid } from '@pb/contracts';
 import type { CalendarEntry, CalendarKind, Person } from '@pb/contracts';
-import { weekdayOf } from '@pb/workflows';
-import { formatDate, joinList } from '../../lib/format.js';
-import { parseCalendarSearch } from './calendar.js';
-import type { CalendarSearch, Day } from './calendar.js';
-import { noteOf } from './words.js';
+import { formatDate, joinList, lowerFirst } from '../../lib/format.js';
+import type { Day } from './calendar.js';
+import { hoursWords } from './entry.js';
+import { weekdayName } from './week.js';
+import { GONE, noteOf } from './words.js';
 
 /*
  * What the team schedule shows of the months it was given: whose days, of which kinds, and under
  * which day each thing stands (decision 0041 D32). Pure.
  */
-
-/** Whose days are shown: one's own, one person's by id, or everybody's when it is left out. */
-export interface ScheduleSearch extends CalendarSearch {
-  who?: string;
-}
-export const MINE = 'mine';
-
-export function parseScheduleSearch(search: Record<string, unknown>): ScheduleSearch {
-  const who = search.who === MINE ? MINE : uuid.safeParse(search.who).data;
-  return { ...parseCalendarSearch(search), ...(who === undefined ? {} : { who }) };
-}
 
 /**
  * The days of one person, or everybody's: what names them, and what the whole team is at. What is
@@ -76,10 +64,8 @@ export function listedDays(entries: readonly CalendarEntry[], from: string, toda
 
 /* ---- Words ---- */
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** "Saturday, Jul 5, 2025". */
-export const longDay = (day: string): string =>
-  `${WEEKDAYS[weekdayOf(day)] ?? ''}, ${formatDate(day)}`;
+export const longDay = (day: string): string => `${weekdayName(day)}, ${formatDate(day)}`;
 
 /** One of each kind, as its line says it. */
 const KIND: Readonly<Record<CalendarKind, string>> = {
@@ -95,10 +81,12 @@ const KIND: Readonly<Record<CalendarKind, string>> = {
 };
 export const kindWord = (kind: CalendarKind): string => KIND[kind];
 
-/** The small print of an entry: the record it is about, how long it goes on, and how it stands. */
+/** The small print of an entry: when and where, the record it is about, how long, and how it stands. */
 export function smallOf(entry: CalendarEntry, day: string): string {
-  const { about, on, until } = entry;
+  const { about, on, until, place } = entry;
   return [
+    hoursWords(entry),
+    place,
     about === null ? null : about.name,
     until !== null && on < day ? `Since ${formatDate(on)}` : null,
     until !== null && until > day ? `Until ${formatDate(until)}` : null,
@@ -107,9 +95,6 @@ export function smallOf(entry: CalendarEntry, day: string): string {
     .filter((part) => part !== null)
     .join('. ');
 }
-
-/** Somebody who is named and has left the team since. */
-const GONE = 'somebody no longer on the team';
 
 /** Whom an entry is for, by name; null where nobody is named. */
 export function forWords(
@@ -120,7 +105,7 @@ export function forWords(
   if (wholeTeam) return 'The whole team';
   if (people.length === 0) return null;
   const names = people.map((id) => {
-    const name = team.find((person) => person.id === id)?.name ?? GONE;
+    const name = team.find((person) => person.id === id)?.name ?? lowerFirst(GONE);
     return id === me ? `${name} (you)` : name;
   });
   const words = joinList(names);

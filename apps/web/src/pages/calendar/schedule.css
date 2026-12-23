@@ -1,7 +1,7 @@
-/* The team schedule (decision 0041 D32): the months, the month as a table and the days as a list.
-   Tokens only; scoped to pb-schedule-* and pb-month-*. */
+/* The team schedule (decision 0041 D32): which days, the month as a table and the days as a list.
+   Tokens only; scoped to pb-schedule-* and pb-month-*. The week is in week.css. */
 
-/* ---- Which months ---- */
+/* ---- Which days ---- */
 .pb-schedule-steps {
   align-items: center;
 }
@@ -84,11 +84,11 @@
   padding-left: var(--pb-space-2);
   box-shadow: inset 2px 0 0 var(--pb-watch);
 }
-.pb-month li > :is(a, span):first-child,
+.pb-month li > :is(a, span, button):first-child,
 .pb-schedule-what > :first-child {
   font-weight: 500;
 }
-.pb-month li.is-done > :is(a, span):first-child,
+.pb-month li.is-done > :is(a, span, button):first-child,
 .pb-schedule-lines > li.is-done .pb-schedule-what > :first-child {
   font-weight: 400;
 }
@@ -99,6 +99,23 @@
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
   color: var(--pb-muted-strong);
+}
+/* What the team wrote opens in a panel: a button that reads like the links around it. */
+.pb-schedule-open {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pb-accent-ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline 1px rgba(var(--pb-accent-ink-rgb), 0.35);
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pb-schedule-open:hover {
+  text-decoration-color: var(--pb-accent-ink);
 }
 
 /* The month of a phone: the days say how much is on them, and the chosen one is written out below. */

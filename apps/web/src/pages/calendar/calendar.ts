@@ -1,5 +1,5 @@
 import { addDays, addMonths } from '@pb/calc';
-import { calendarKind, calendarMonth, isoDate } from '@pb/contracts';
+import { calendarKind, calendarMonth, isoDate, uuid } from '@pb/contracts';
 import type { CalendarDay, CalendarEntry, CalendarKind } from '@pb/contracts';
 import { formatMonthYear, joinList } from '../../lib/format.js';
 import { DAYS_IN_WEEK, daysFrom, mondayOf, weekWords } from './week.js';
@@ -20,7 +20,10 @@ export interface CalendarSearch {
   months?: 3 | 12;
   /** The kinds shown, a comma between them; every kind when it is left out. */
   kinds?: string;
+  /** Whose days: one's own, one person's by id, or everybody's when it is left out. */
+  who?: string;
 }
+export const MINE = 'mine';
 
 /** The kinds chosen, in the order of the kinds; none when every kind is shown. */
 export const kindsOf = ({ kinds }: Pick<CalendarSearch, 'kinds'>): CalendarKind[] => {
@@ -39,12 +42,14 @@ export function parseCalendarSearch(search: Record<string, unknown>): CalendarSe
       : null;
   const months = Number(search.months);
   const kinds = typeof search.kinds === 'string' ? kindsOf({ kinds: search.kinds }).join(',') : '';
+  const who = search.who === MINE ? MINE : uuid.safeParse(search.who).data;
   return {
     ...(view === 'week' || view === 'month' || view === 'list' ? { view } : {}),
     ...(week === null ? {} : { week }),
     ...(month.success ? { month: month.data } : {}),
     ...(months === 3 || months === 12 ? { months } : {}),
     ...(kinds === '' ? {} : { kinds }),
+    ...(who === undefined ? {} : { who }),
   };
 }
 
@@ -140,6 +145,10 @@ export function periodWords({ from, to }: Pick<Period, 'from' | 'to'>): string {
   const [first, last] = [formatMonthYear(from), formatMonthYear(to)];
   return first === last ? first : `${first} to ${last}`;
 }
+
+/** The same in the middle of a sentence: "in July 2025", "from Jun 30 to Jul 6, 2025". */
+export const duringWords = (period: Pick<Period, 'from' | 'to'>): string =>
+  `${areMonths(period) && period.from.slice(0, 7) === period.to.slice(0, 7) ? 'in' : 'from'} ${periodWords(period)}`;
 
 export interface Day {
   on: string;

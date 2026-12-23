@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import type { CalendarEntry, Person } from '@pb/contracts';
+import type { CalendarEntry } from '@pb/contracts';
 import { useNarrowScreen } from '../../lib/media.js';
-import { formatDate } from '../../lib/format.js';
-import { hoursWords, whomWords } from './entry.js';
-import type { OpenedEntry } from './EntryPanel.js';
+import { formatDate, lowerFirst } from '../../lib/format.js';
+import type { Readers } from './DayList.js';
+import { hoursWords } from './entry.js';
+import { forWords, lateWords } from './shown.js';
 import { daysFrom, weekdayName, weekRows, weekWords } from './week.js';
 import type { Bar, WeekRow } from './week.js';
 import { noteOf, placeOf, titleOf } from './words.js';
@@ -23,20 +24,18 @@ const shortDay = (day: string): string => formatDate(day).replace(/, \d{4}$/, ''
 /** An entry as one control, or as words where it leads nowhere. */
 function Entry({
   entry,
-  on,
   whom,
   bar,
-  onOpen,
+  readers: { today, onOpen },
 }: {
   entry: CalendarEntry;
-  /** The day of it that is opened. */
-  on: string;
   /** Said where the row does not say it: in the days of a phone. */
-  whom?: string | undefined;
-  bar?: Pick<Bar, 'before' | 'after'> | undefined;
-  onOpen: (opened: OpenedEntry) => void;
+  whom?: string | null;
+  bar?: Pick<Bar, 'before' | 'after'>;
+  readers: Readers;
 }): ReactNode {
   const hours = hoursWords(entry);
+  const late = lateWords(entry, today);
   const small = [
     whom,
     entry.about?.name,
@@ -44,6 +43,7 @@ function Entry({
     noteOf(entry),
     bar?.before === true ? `since ${shortDay(entry.on)}` : null,
     bar?.after === true && entry.until !== null ? `until ${shortDay(entry.until)}` : null,
+    late === null ? null : lowerFirst(late),
   ].filter((part) => part !== null && part !== undefined);
   const words = (
     <>
@@ -56,13 +56,14 @@ function Entry({
     'pb-week-entry',
     `is-${entry.kind === 'team' ? entry.what.replace('_', '-') : 'record'}`,
     entry.done ? 'is-done' : '',
+    late === null ? '' : 'is-late',
     bar?.before === true ? 'is-before' : '',
     bar?.after === true ? 'is-after' : '',
   ]
     .filter(Boolean)
     .join(' ');
   if (entry.kind === 'team' && entry.id !== null) {
-    const { id } = entry;
+    const { id, on } = entry;
     return (
       <button type="button" className={className} onClick={() => onOpen({ id, on })}>
         {words}
@@ -88,21 +89,19 @@ function Entry({
 function DayCell({
   entries,
   day,
-  isToday,
-  onOpen,
+  readers,
 }: {
   entries: readonly CalendarEntry[];
   day: string;
-  isToday: boolean;
-  onOpen: (opened: OpenedEntry) => void;
+  readers: Readers;
 }): ReactNode {
   return (
-    <td className={isToday ? 'is-today' : undefined}>
+    <td className={day === readers.today ? 'is-today' : undefined}>
       {entries.length === 0 ? null : (
         <ul>
           {entries.map((entry) => (
             <li key={entry.key}>
-              <Entry entry={entry} on={day} onOpen={onOpen} />
+              <Entry entry={entry} readers={readers} />
             </li>
           ))}
         </ul>
@@ -115,25 +114,23 @@ function DayCell({
 function Lane({
   bars,
   days,
-  today,
-  onOpen,
+  readers,
 }: {
   bars: readonly Bar[];
   days: readonly string[];
-  today: string;
-  onOpen: (opened: OpenedEntry) => void;
+  readers: Readers;
 }): ReactNode {
   const cells: ReactNode[] = [];
   const empty = (from: number, to: number): void => {
     for (let at = from; at < to; at += 1)
-      cells.push(<td key={at} className={days[at] === today ? 'is-today' : undefined} />);
+      cells.push(<td key={at} className={days[at] === readers.today ? 'is-today' : undefined} />);
   };
   let at = 0;
   for (const bar of bars) {
     empty(at, bar.from);
     cells.push(
       <td key={bar.entry.key} colSpan={bar.span} className="pb-week-bar">
-        <Entry entry={bar.entry} on={bar.entry.on} bar={bar} onOpen={onOpen} />
+        <Entry entry={bar.entry} bar={bar} readers={readers} />
       </td>,
     );
     at = bar.from + bar.span;
@@ -145,15 +142,14 @@ function Lane({
 function PersonRows({
   row: { person, lanes, days: entries },
   days,
-  today,
-  me,
-  onOpen,
+  isAll,
+  readers,
 }: {
   row: WeekRow;
   days: readonly string[];
-  today: string;
-  me: string | null;
-  onOpen: (opened: OpenedEntry) => void;
+  /** Everybody's days are shown, and with them what is due with nobody named. */
+  isAll: boolean;
+  readers: Readers;
 }): ReactNode {
   // The row of the days stands under the bars, unless there is nothing for it to say.
   const inDays = entries.some((of) => of.length > 0) || lanes.length === 0;
@@ -163,9 +159,9 @@ function PersonRows({
       {person === null ? (
         <>
           {TEAM}
-          <span className="pb-week-small"> and what is due</span>
+          {isAll ? <span className="pb-week-small"> and what is due</span> : null}
         </>
-      ) : person.id === me ? (
+      ) : person.id === readers.me ? (
         <>
           {person.name}
           <span className="pb-week-small"> (you)</span>
@@ -180,20 +176,14 @@ function PersonRows({
       {lanes.map((bars, lane) => (
         <tr key={lane}>
           {lane === 0 ? name : null}
-          <Lane bars={bars} days={days} today={today} onOpen={onOpen} />
+          <Lane bars={bars} days={days} readers={readers} />
         </tr>
       ))}
       {inDays ? (
         <tr>
           {lanes.length === 0 ? name : null}
           {days.map((day, at) => (
-            <DayCell
-              key={day}
-              entries={entries[at] ?? []}
-              day={day}
-              isToday={day === today}
-              onOpen={onOpen}
-            />
+            <DayCell key={day} entries={entries[at] ?? []} day={day} readers={readers} />
           ))}
         </tr>
       ) : null}
@@ -205,23 +195,13 @@ function PersonRows({
 function Days({
   entries,
   days,
-  today,
-  people,
-  me,
-  onOpen,
+  readers,
 }: {
   entries: readonly CalendarEntry[];
   days: readonly string[];
-  today: string;
-  people: readonly Person[];
-  me: string | null;
-  onOpen: (opened: OpenedEntry) => void;
+  readers: Readers;
 }): ReactNode {
-  const whom = (entry: CalendarEntry): string | undefined => {
-    if (entry.wholeTeam) return TEAM;
-    const named = people.filter(({ id }) => entry.people.includes(id));
-    return named.length === 0 ? undefined : whomWords(named, me);
-  };
+  const { me, team, today } = readers;
   return (
     <div className="pb-week-days">
       {days.map((day) => {
@@ -240,13 +220,9 @@ function Days({
                   <li key={entry.key}>
                     <Entry
                       entry={entry}
-                      on={entry.on}
-                      whom={whom(entry)}
-                      bar={{
-                        before: entry.on < day,
-                        after: (entry.until ?? entry.on) > day,
-                      }}
-                      onOpen={onOpen}
+                      whom={forWords(entry, team, me)}
+                      bar={{ before: entry.on < day, after: (entry.until ?? entry.on) > day }}
+                      readers={readers}
                     />
                   </li>
                 ))}
@@ -262,25 +238,19 @@ function Days({
 export function Week({
   entries,
   monday,
-  today,
-  people,
-  me,
-  onOpen,
+  person,
+  readers,
 }: {
-  /** The entries of the months the week is in, those the reader chose to see. */
+  /** What the reader chose to see of the week. */
   entries: readonly CalendarEntry[];
   monday: string;
-  today: string;
-  /** Whose rows there are: everybody, or the one that is looked at. */
-  people: readonly Person[];
-  me: string | null;
-  onOpen: (opened: OpenedEntry) => void;
+  /** Whose days they are; null for everybody's, each with a row. */
+  person: string | null;
+  readers: Readers;
 }): ReactNode {
   const days = daysFrom(monday);
-  if (useNarrowScreen())
-    return (
-      <Days entries={entries} days={days} today={today} people={people} me={me} onOpen={onOpen} />
-    );
+  const { me, team, today } = readers;
+  if (useNarrowScreen()) return <Days entries={entries} days={days} readers={readers} />;
   return (
     <div className="pb-week-frame">
       <table className="pb-week">
@@ -303,14 +273,13 @@ export function Week({
             ))}
           </tr>
         </thead>
-        {weekRows(entries, monday, people, me).map((row) => (
+        {weekRows(entries, monday, team, me, person).map((row) => (
           <PersonRows
             key={row.person?.id ?? TEAM}
             row={row}
             days={days}
-            today={today}
-            me={me}
-            onOpen={onOpen}
+            isAll={person === null}
+            readers={readers}
           />
         ))}
       </table>

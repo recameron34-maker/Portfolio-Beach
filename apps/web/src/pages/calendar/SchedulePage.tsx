@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
-import { ChevronLeft16Regular, ChevronRight16Regular } from '@fluentui/react-icons';
+import { Add16Regular, ChevronLeft16Regular, ChevronRight16Regular } from '@fluentui/react-icons';
 import type { CalendarEntry, CalendarKind, CalendarPage, Person } from '@pb/contracts';
 import { meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -19,36 +19,45 @@ import {
 } from '../../components/ui.js';
 import { today } from '../../lib/day.js';
 import { downloadBytes, downloadStartedWords } from '../../lib/download.js';
-import { useNarrowScreen } from '../../lib/media.js';
+import { lowerFirst } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { peopleQuery } from '../work/api.js';
 import { mayWriteTasks } from '../work/list.js';
 import { TaskForm } from '../work/TaskForm.js';
 import { calendarQuery } from './api.js';
 import {
+  duringWords,
+  entriesIn,
   entriesWords,
   hiddenWords,
   kindsIn,
   kindsOf,
-  monthsFrom,
+  MINE,
+  parseCalendarSearch,
+  periodOf,
   periodWords,
+  stepped,
   summaryOf,
+  turned,
 } from './calendar.js';
-import type { CalendarView } from './calendar.js';
+import type { CalendarSearch, CalendarView, Period } from './calendar.js';
 import { DayList } from './DayList.js';
 import type { Readers } from './DayList.js';
+import { EntryPanel } from './EntryPanel.js';
+import type { OpenedEntry } from './EntryPanel.js';
 import { CALENDAR_MEDIA_TYPE, calendarFile, calendarFileName, forFile } from './file.js';
 import { Month } from './Month.js';
-import { listedDays, MINE, ofKinds, ofPerson, parseScheduleSearch } from './shown.js';
-import type { ScheduleSearch } from './shown.js';
-import { kindWords } from './words.js';
+import { listedDays, ofKinds, ofPerson } from './shown.js';
+import { Week } from './Week.js';
+import { GONE, kindWords } from './words.js';
 import './schedule.css';
 
 const TITLE = 'Team schedule';
 const WHAT_STANDS_HERE =
-  'What has a day stands here, worked out from the records each time the page is opened: notices to pay, dates of deals, the papers, values and reports of each quarter, terms that end, and the tasks of each person.';
+  'What has a day stands here, worked out from the records each time the page is opened: notices to pay, dates of deals, the papers, values and reports of each quarter, terms that end, and the tasks of each person. Meetings, trips and time away are what the team adds.';
 
 const VIEWS: readonly { view: CalendarView; words: string }[] = [
+  { view: 'week', words: 'Week' },
   { view: 'month', words: 'Month' },
   { view: 'list', words: 'List' },
 ];
@@ -59,24 +68,26 @@ const SPANS = [
   { months: 12, words: '12 months' },
 ] as const;
 
-type Go = (change: Partial<Record<keyof ScheduleSearch, string | number | undefined>>) => void;
+type Go = (change: Partial<Record<keyof CalendarSearch, string | number | undefined>>) => void;
 
-/** From month to month, and between the ways to look at them. */
+/** From week to week or month to month, and between the ways to look at them. */
 function Steps({
-  page,
-  month,
+  period,
+  search,
   view,
-  months,
+  day,
   go,
 }: {
-  page: CalendarPage;
-  /** The month that was asked for last: two quick steps are two months, whatever is on screen. */
-  month: string;
+  /** The days on screen. */
+  period: Period;
+  /** Steps go on from what was asked for last: two quick ones are two weeks, whatever is on screen. */
+  search: CalendarSearch;
   view: CalendarView;
-  months: number;
+  day: string;
   go: Go;
 }): ReactNode {
-  const words = months === 1 ? 'month' : `${String(months)} months`;
+  const { months } = periodOf(search, view, day);
+  const words = view === 'week' ? 'week' : months === 1 ? 'month' : `${String(months)} months`;
   return (
     <Toolbar
       className="pb-schedule-steps"
@@ -87,7 +98,7 @@ function Steps({
               key={one.view}
               type="button"
               aria-pressed={view === one.view}
-              onClick={() => go({ view: one.view })}
+              onClick={() => go(turned(search, view, one.view, day))}
             >
               {one.words}
             </button>
@@ -101,9 +112,13 @@ function Steps({
           appearance="subtle"
           icon={<ChevronLeft16Regular />}
           aria-label={`The ${words} before`}
-          onClick={() => go({ month: monthsFrom(month, -months) })}
+          onClick={() => go(stepped(search, view, day, -1))}
         />
-        <Button size="small" appearance="secondary" onClick={() => go({ month: undefined })}>
+        <Button
+          size="small"
+          appearance="secondary"
+          onClick={() => go({ week: undefined, month: undefined })}
+        >
           Today
         </Button>
         <Button
@@ -111,11 +126,11 @@ function Steps({
           appearance="subtle"
           icon={<ChevronRight16Regular />}
           aria-label={`The ${words} after`}
-          onClick={() => go({ month: monthsFrom(month, months) })}
+          onClick={() => go(stepped(search, view, day, 1))}
         />
       </div>
       <h2 className="pb-schedule-period" aria-live="polite">
-        {periodWords(page)}
+        {periodWords(period)}
       </h2>
     </Toolbar>
   );
@@ -133,7 +148,7 @@ function Filters({
 }: {
   /** Everything of the person that is looked at: what there is of each kind. */
   entries: readonly CalendarEntry[];
-  search: ScheduleSearch;
+  search: CalendarSearch;
   kinds: readonly CalendarKind[];
   view: CalendarView;
   team: readonly Person[];
@@ -149,7 +164,7 @@ function Filters({
     // An address can name somebody who has left the team since: it is said, and can be let go.
     ...(who === '' || who === MINE || others.some(({ id }) => id === who)
       ? []
-      : [{ id: who, name: who === me ? 'Mine' : 'Somebody no longer on the team' }]),
+      : [{ id: who, name: who === me ? 'Mine' : GONE }]),
   ];
   const there = kindsIn(entries, kinds);
   const [only] = kinds;
@@ -218,25 +233,31 @@ function Filters({
   );
 }
 
-/** Nothing in these months: why, and the two ways on. */
+/** What can be put on the schedule from here; null for a reader who cannot, and while it is done. */
+interface Adds {
+  entry: (() => void) | null;
+  task: (() => void) | null;
+}
+
+/** Nothing on these days: why, and the ways on. */
 function Nothing({
   period,
   whom,
   narrowed,
   onEverything,
-  onAdd,
+  adds,
 }: {
-  period: string;
+  period: Period;
   /** Whose days were asked for, in the middle of the sentence. */
   whom: string | null;
   narrowed: boolean;
   onEverything: () => void;
-  onAdd: (() => void) | null;
+  adds: Adds;
 }): ReactNode {
   return (
     <>
       <EmptyState
-        title={`Nothing${whom === null ? '' : ` for ${whom}`} in ${period}`}
+        title={`Nothing${whom === null ? '' : ` for ${whom}`} ${duringWords(period)}`}
         detail={WHAT_STANDS_HERE}
         testId="schedule-empty"
       />
@@ -246,8 +267,13 @@ function Nothing({
             Show everybody and everything
           </Button>
         ) : null}
-        {onAdd === null ? null : (
-          <Button size="small" appearance="secondary" onClick={onAdd}>
+        {adds.entry === null ? null : (
+          <Button size="small" appearance="secondary" onClick={adds.entry}>
+            Add to the schedule
+          </Button>
+        )}
+        {adds.task === null ? null : (
+          <Button size="small" appearance="secondary" onClick={adds.task}>
             Add a task
           </Button>
         )}
@@ -256,47 +282,103 @@ function Nothing({
   );
 }
 
+/** Some days, the answer that has all of them, and how they are looked at. */
+interface Screen {
+  page: CalendarPage;
+  period: Period;
+  view: CalendarView;
+}
+
+/** The last one there was, while the next is on its way. */
+function useKept<T>(now: T | null): T | null {
+  const [kept, setKept] = useState(now);
+  if (now !== null && now !== kept) setKept(now);
+  return now ?? kept;
+}
+
 /**
- * The team schedule (decision 0041 D32): what falls on which day over the whole book, as a month
- * and as a list, of everybody or of one person, and as a file for a calendar elsewhere. The days
- * are the records' own; nothing is entered here but a task.
+ * The days that were asked for, and those on screen: they stay, under their own name, until the
+ * next ones are there. Which day today is the answer says and not the browser, so where the address
+ * names no week or month the portal is asked for its own month, and once more where the week of
+ * today goes on into another.
+ */
+function useScreen(
+  search: CalendarSearch,
+  view: CalendarView,
+): { screen: Screen | null; asked: Period; isBusy: boolean; error: unknown } {
+  const on = today();
+  const isNamed = (view === 'week' ? search.week : search.month) !== undefined;
+  const months = view === 'list' ? (search.months ?? 1) : 1;
+  const own = useQuery({ ...calendarQuery({ months, on }), enabled: !isNamed });
+  const { from, to, month, months: many } = periodOf(search, view, own.data?.asOf ?? on);
+  const isOwn = !isNamed && own.data !== undefined && own.data.from <= from && to <= own.data.to;
+  const other = useQuery({
+    ...calendarQuery({ month, months: many, on }),
+    enabled: isNamed || (own.data !== undefined && !isOwn),
+  });
+  const { data, error } = isOwn || (!isNamed && own.data === undefined) ? own : other;
+  const next = useMemo(
+    () =>
+      data === undefined ? null : { page: data, period: { from, to, month, months: many }, view },
+    [data, from, to, month, many, view],
+  );
+  return {
+    screen: useKept(next),
+    asked: { from, to, month, months: many },
+    isBusy: next === null,
+    error: data === undefined ? error : null,
+  };
+}
+
+/**
+ * The team schedule (decision 0041 D32 and D50): what falls on which day over the whole book, and
+ * what the team puts there itself, as a week with a row for each person, as a month and as a list,
+ * of everybody or of one person, and as a file for a calendar elsewhere.
  */
 export function SchedulePage(): ReactNode {
   const search = useSearch({ from: '/app/schedule' });
   const navigate = useNavigate();
-  const narrow = useNarrowScreen();
   const { userId: me = null, roles = [] } = useQuery(meQuery).data ?? {};
-  const team = useQuery(peopleQuery).data?.items ?? [];
+  const people = useQuery(peopleQuery);
+  const team = people.data?.items ?? [];
   const log = useActionLog();
   const [adding, setAdding] = useState(false);
-  const view = search.view ?? (narrow ? 'list' : 'month');
-  const months = view === 'list' ? (search.months ?? 1) : 1;
-  const q = useQuery({
-    ...calendarQuery({ month: search.month, months, on: today() }),
-    // The months on screen stay until the next ones are there, under their own name.
-    placeholderData: keepPreviousData,
-  });
-  const page = q.data;
+  const [opened, setOpened] = useState<OpenedEntry | null>(null);
+  const view = search.view ?? 'week';
+  const { screen, asked, isBusy, error } = useScreen(search, view);
   const go: Go = (change) =>
     void navigate({
       to: '/schedule',
-      search: parseScheduleSearch({ ...search, ...change }),
+      search: parseCalendarSearch({ ...search, ...change }),
       replace: true,
     });
 
   const kinds = kindsOf(search);
   const person = search.who === MINE ? me : (search.who ?? null);
-  const theirs = page === undefined ? [] : ofPerson(page.entries, person);
+  const theirs =
+    screen === null ? [] : ofPerson(entriesIn(screen.page.entries, screen.period), person);
   const entries = ofKinds(theirs, kinds);
   const open = forFile(entries);
   const writes = mayWriteTasks(roles);
+  const day = screen?.page.asOf ?? today();
+  // A new entry begins today, or on the first day on screen when today is not one of them.
+  const { from, to } = screen?.period ?? asked;
+  const adds: Adds = {
+    entry: writes ? () => setOpened({ id: null, on: from <= day && day <= to ? day : from }) : null,
+    task: writes && !adding ? () => setAdding(true) : null,
+  };
+  const failed = error ?? people.error;
 
-  const save = (shown: CalendarPage): void => {
-    const name = calendarFileName(shown);
-    downloadBytes(name, calendarFile(entries, new Date()), CALENDAR_MEDIA_TYPE);
+  const save = ({ page, period }: Screen): void => {
+    const name = calendarFileName(period);
+    downloadBytes(
+      name,
+      calendarFile(entries, { at: new Date(), zone: page.zone, team }),
+      CALENDAR_MEDIA_TYPE,
+    );
     log.record(
       'good',
-      `${downloadStartedWords(name)}. It holds the ${open.length === 1 ? 'one entry' : entriesWords(open.length)} still open, for a calendar of your own: the day and the company, fund or manager, and no amount, no client and no words of a task.`,
+      `${downloadStartedWords(name)}. It holds the ${open.length === 1 ? 'one entry' : entriesWords(open.length)} still open, for a calendar of your own. Of a record it says the day and the company, fund or manager, and no amount, no client and no words of a task; of what the team wrote the title, the place and the hours, and never the note.`,
     );
   };
 
@@ -304,19 +386,26 @@ export function SchedulePage(): ReactNode {
     <>
       <PageHeader
         title={TITLE}
-        {...(page === undefined ? {} : { meta: `${periodWords(page)}. ${summaryOf(entries)}.` })}
+        {...(screen === null
+          ? {}
+          : { meta: `${periodWords(screen.period)}. ${summaryOf(entries)}.` })}
         actions={
           <>
-            {page === undefined || open.length === 0 ? null : (
-              <Button appearance="secondary" onClick={() => save(page)}>
+            {screen === null || open.length === 0 ? null : (
+              <Button appearance="secondary" onClick={() => save(screen)}>
                 Calendar file
               </Button>
             )}
-            {writes && !adding ? (
-              <Button appearance="secondary" onClick={() => setAdding(true)}>
+            {adds.task === null ? null : (
+              <Button appearance="secondary" onClick={adds.task}>
                 Add a task
               </Button>
-            ) : null}
+            )}
+            {adds.entry === null ? null : (
+              <Button appearance="primary" icon={<Add16Regular />} onClick={adds.entry}>
+                Add to the schedule
+              </Button>
+            )}
           </>
         }
       />
@@ -324,114 +413,131 @@ export function SchedulePage(): ReactNode {
         <Card panel testId="schedule-add">
           <SectionHeader>Add a task</SectionHeader>
           <TaskForm
-            {...(page === undefined ? {} : { asOf: page.asOf })}
+            {...(screen === null ? {} : { asOf: screen.page.asOf })}
             log={log}
             onDone={() => setAdding(false)}
             onCancel={() => setAdding(false)}
           />
         </Card>
       ) : null}
-      {page === undefined ? (
-        q.isError ? (
-          <UnavailableState
-            error={q.error}
-            subject="The team schedule"
-            testId="schedule-unavailable"
-          />
-        ) : (
-          <PageSkeleton rows={6} />
-        )
+      {failed === null && (screen === null || people.isPending) ? (
+        <PageSkeleton rows={6} />
       ) : (
-        <Shown
-          page={page}
-          entries={entries}
-          theirs={theirs}
-          search={search}
-          kinds={kinds}
-          view={view}
-          months={months}
-          readers={{ me, team, today: page.asOf }}
-          busy={q.isPlaceholderData}
-          go={go}
-          onAdd={writes && !adding ? () => setAdding(true) : null}
-        />
+        <>
+          <Steps
+            period={failed === null && screen !== null ? screen.period : asked}
+            search={search}
+            view={view}
+            day={day}
+            go={go}
+          />
+          {screen === null ? null : (
+            <Filters
+              entries={theirs}
+              search={search}
+              kinds={kinds}
+              view={view}
+              team={team}
+              me={me}
+              go={go}
+            />
+          )}
+          {failed !== null || screen === null ? (
+            <UnavailableState
+              error={failed}
+              subject="The team schedule"
+              testId="schedule-unavailable"
+            />
+          ) : (
+            <Shown
+              screen={screen}
+              entries={entries}
+              search={search}
+              person={person}
+              isNarrowed={person !== null || kinds.length > 0}
+              readers={{ me, team, today: day, onOpen: setOpened }}
+              isBusy={isBusy}
+              go={go}
+              adds={adds}
+            />
+          )}
+        </>
       )}
       <div className="pb-work-status">
         <ActionStatus latest={log.latest} testId="schedule-status" />
       </div>
+      {opened === null ? null : (
+        <EntryPanel
+          key={`${opened.id ?? 'new'} ${opened.on}`}
+          opened={opened}
+          onSaid={log.record}
+          onClosed={() => setOpened(null)}
+        />
+      )}
     </>
   );
 }
 
-/** The months that were asked for, as they are looked at. */
+/** The days on screen, as they are looked at. */
 function Shown({
-  page,
+  screen: { page, period, view },
   entries,
-  theirs,
   search,
-  kinds,
-  view,
-  months,
+  person,
+  isNarrowed,
   readers,
-  busy,
+  isBusy,
   go,
-  onAdd,
+  adds,
 }: {
-  page: CalendarPage;
+  screen: Screen;
   entries: readonly CalendarEntry[];
-  theirs: readonly CalendarEntry[];
-  search: ScheduleSearch;
-  kinds: readonly CalendarKind[];
-  view: CalendarView;
-  months: number;
+  search: CalendarSearch;
+  /** Whose days; null for everybody's. */
+  person: string | null;
+  /** Something of these days is not shown, because less was asked for. */
+  isNarrowed: boolean;
   readers: Readers;
-  busy: boolean;
+  isBusy: boolean;
   go: Go;
-  onAdd: (() => void) | null;
+  adds: Adds;
 }): ReactNode {
   const { me, team, today: day } = readers;
   const hidden = hiddenWords(page.hidden);
   const whom =
-    search.who === undefined
+    person === null
       ? null
-      : search.who === MINE || search.who === me
+      : person === me
         ? 'you'
-        : (team.find(({ id }) => id === search.who)?.name ?? 'somebody no longer on the team');
+        : (team.find(({ id }) => id === person)?.name ?? lowerFirst(GONE));
   return (
     <>
-      <Steps
-        page={page}
-        month={search.month ?? page.asOf.slice(0, 7)}
-        view={view}
-        months={months}
-        go={go}
-      />
-      <Filters
-        entries={theirs}
-        search={search}
-        kinds={kinds}
-        view={view}
-        team={team}
-        me={me}
-        go={go}
-      />
-      <div aria-busy={busy} className="pb-schedule-body" data-testid="schedule-body">
+      <div aria-busy={isBusy} className="pb-schedule-body" data-testid="schedule-body">
         {entries.length === 0 ? (
           <Nothing
-            period={periodWords(page)}
+            period={period}
             whom={whom}
-            narrowed={search.who !== undefined || kinds.length > 0}
+            narrowed={isNarrowed}
             onEverything={() => go({ who: undefined, kinds: undefined })}
-            onAdd={onAdd}
+            adds={adds}
           />
+        ) : view === 'week' ? (
+          <Week entries={entries} monday={period.from} person={person} readers={readers} />
         ) : view === 'month' ? (
-          <Month month={page.from.slice(0, 7)} entries={entries} readers={readers} />
+          <Month month={period.month} entries={entries} readers={readers} />
         ) : (
-          <DayList key={page.from} days={listedDays(entries, page.from, day)} readers={readers} />
+          <DayList
+            key={period.from}
+            days={listedDays(entries, period.from, day)}
+            readers={readers}
+          />
         )}
       </div>
       {page.more === 0 ? null : (
-        <p className="pb-meta">{page.more} more are not shown. Choose fewer months to see them.</p>
+        <p className="pb-meta">
+          {page.more} more are not shown.
+          {(search.months ?? 1) > 1 ? ' Choose fewer months to see them.' : null}
+        </p>
       )}
       {hidden === null ? null : (
         <p className="pb-meta" data-testid="schedule-hidden">

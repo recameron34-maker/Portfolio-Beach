@@ -134,6 +134,9 @@ button.pb-week-entry.is-away {
   font-weight: 400;
   color: var(--pb-muted-strong);
 }
+.pb-week-entry.is-late {
+  box-shadow: inset 2px 0 0 var(--pb-watch);
+}
 
 /* The same week on a phone: one day after another. */
 .pb-week-days > section {

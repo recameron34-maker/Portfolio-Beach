@@ -9,6 +9,9 @@ import type { Place } from '../work/words.js';
  * in a calendar file. Which days there are is the rule's (controls-calendar.ts, which the API runs).
  */
 
+/** Somebody who is named and has left the team since, so that no name can be read. */
+export const GONE = 'Somebody no longer on the team';
+
 const KINDS: Readonly<Record<CalendarKind, string>> = {
   notice: 'Capital notices',
   deal: 'Deals',

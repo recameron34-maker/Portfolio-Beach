@@ -5,6 +5,7 @@ import type { CalendarEntry, Person } from '@pb/contracts';
 import { Badge, Card, SectionHeader } from '../../components/ui.js';
 import { entriesWords } from './calendar.js';
 import type { Day } from './calendar.js';
+import type { OpenedEntry } from './EntryPanel.js';
 import { forWords, kindWord, lateWords, longDay, smallOf } from './shown.js';
 import { placeOf, titleOf } from './words.js';
 
@@ -19,12 +20,24 @@ export interface Readers {
   team: readonly Person[];
   /** The day the schedule was read on. */
   today: string;
+  /** Opens what the team wrote itself, on the day of it that was chosen. */
+  onOpen: (opened: OpenedEntry) => void;
 }
 
-/** What something on the schedule is called; where it is worked on in a page, it leads there. */
-export function EntryTitle({ entry }: { entry: CalendarEntry }): ReactNode {
+/** What something on the schedule is called: what the team wrote opens, a record leads to its page. */
+export function EntryTitle({
+  entry,
+  onOpen,
+}: { entry: CalendarEntry } & Pick<Readers, 'onOpen'>): ReactNode {
+  const { kind, id, on } = entry;
   const place = placeOf(entry);
   const words = titleOf(entry);
+  if (kind === 'team' && id !== null)
+    return (
+      <button type="button" className="pb-schedule-open" onClick={() => onOpen({ id, on })}>
+        {words}
+      </button>
+    );
   return place === null ? (
     <span>{words}</span>
   ) : (
@@ -41,7 +54,7 @@ export function EntryTitle({ entry }: { entry: CalendarEntry }): ReactNode {
 /** Everything on one day, a line each: what it is, for whom, and how it stands. */
 export function DayLines({
   day: { on, entries },
-  readers: { me, team, today },
+  readers: { me, team, today, onOpen },
 }: {
   day: Day;
   readers: Readers;
@@ -60,7 +73,7 @@ export function DayLines({
           >
             <span className="pb-schedule-kind">{kindWord(entry.kind)}</span>
             <span className="pb-schedule-what">
-              <EntryTitle entry={entry} />
+              <EntryTitle entry={entry} onOpen={onOpen} />
               {small === '' ? null : <span className="pb-schedule-small">{small}</span>}
             </span>
             <span className="pb-schedule-for">{whom}</span>

@@ -2,6 +2,7 @@ import { addDays, daysBetween } from '@pb/calc';
 import type { CalendarEntry, Person } from '@pb/contracts';
 import { weekdayOf } from '@pb/workflows';
 import { formatDate } from '../../lib/format.js';
+import { GONE } from './words.js';
 
 /*
  * The week of the team (decision 0041 D50): a row for each person and a column for each day. What
@@ -84,35 +85,34 @@ function rowOf(person: Person | null, entries: readonly CalendarEntry[], monday:
   return { person, lanes, days };
 }
 
-/** Somebody an entry names who is not on the team any more, so that no name can be read. */
-const GONE = 'No longer on the team';
-
 /**
  * The rows of a week: the team's own first, then the reader, then everybody else in the order they
- * come. An entry stands in the row of each person it is for.
+ * come. An entry stands in the row of each person it is for. Of one person there is that row alone.
  */
 export function weekRows(
   entries: readonly CalendarEntry[],
   monday: string,
-  people: readonly Person[],
+  team: readonly Person[],
   me: string | null,
+  only: string | null = null,
 ): WeekRow[] {
-  const known = new Set(people.map(({ id }) => id));
+  const known = new Set(team.map(({ id }) => id));
   const inWeek = entries.filter(
     ({ on, until }) => on <= addDays(monday, DAYS_IN_WEEK - 1) && (until ?? on) >= monday,
   );
   const gone = [...new Set(inWeek.flatMap((entry) => entry.people))]
     .filter((id) => !known.has(id))
     .map((id) => ({ id, name: GONE }));
-  const mine = people.filter(({ id }) => id === me);
-  const others = people.filter(({ id }) => id !== me);
+  const mine = team.filter(({ id }) => id === me);
+  const others = team.filter(({ id }) => id !== me);
+  const people = [...mine, ...others, ...gone].filter(({ id }) => only === null || id === only);
   return [
     rowOf(
       null,
       inWeek.filter((entry) => entry.people.length === 0),
       monday,
     ),
-    ...[...mine, ...others, ...gone].map((person) =>
+    ...people.map((person) =>
       rowOf(
         person,
         inWeek.filter((entry) => entry.people.includes(person.id)),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   daysOf,
+  duringWords,
   entriesIn,
   hiddenWords,
   kindsIn,
@@ -14,6 +15,7 @@ import {
   turned,
   weeksOf,
 } from './calendar.js';
+import { PERSON } from '../../test/fixtures-valuations.js';
 import { calendarEntry, calendarPage } from './fixtures.js';
 
 describe('the address of the calendar', () => {
@@ -38,6 +40,16 @@ describe('the address of the calendar', () => {
     // Every kind is what it shows when none is named.
     expect(kindsOf({ kinds: 'task,deal' })).toEqual(['deal', 'task']);
     expect(kindsOf({})).toEqual([]);
+  });
+
+  it('says whose days are shown, and drops what is nobody', () => {
+    expect(parseCalendarSearch({ who: 'mine', view: 'list' })).toEqual({
+      who: 'mine',
+      view: 'list',
+    });
+    expect(parseCalendarSearch({ who: PERSON.deal.id })).toEqual({ who: PERSON.deal.id });
+    for (const who of ['everyone', 'Blake', 7, '', null, undefined])
+      expect(parseCalendarSearch({ who }), String(who)).toEqual({});
   });
 });
 
@@ -85,6 +97,14 @@ describe('the months around', () => {
     );
     expect(periodWords({ from: '2025-06-30', to: '2025-07-06' })).toBe('Jun 30 to Jul 6, 2025');
     expect(periodWords({ from: '2025-09-01', to: '2025-09-07' })).toBe('Sep 1 to Sep 7, 2025');
+    // In the middle of a sentence.
+    expect(duringWords({ from: '2025-07-01', to: '2025-07-31' })).toBe('in July 2025');
+    expect(duringWords({ from: '2025-11-01', to: '2026-01-31' })).toBe(
+      'from November 2025 to January 2026',
+    );
+    expect(duringWords({ from: '2025-06-30', to: '2025-07-06' })).toBe(
+      'from Jun 30 to Jul 6, 2025',
+    );
   });
 });
 

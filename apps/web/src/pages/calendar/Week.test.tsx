@@ -39,15 +39,14 @@ const AWAY = team({
 });
 const NOTICE = calendarEntry({ on: '2025-07-02' });
 
-const show = (entries: readonly CalendarEntry[], onOpen = vi.fn()) => {
+const show = (entries: readonly CalendarEntry[], person: string | null = null) => {
+  const onOpen = vi.fn();
   render(
     <Week
       entries={entries}
       monday={MONDAY}
-      today={TODAY}
-      people={[PERSON.deal, PERSON.ops]}
-      me={PERSON.ops.id}
-      onOpen={onOpen}
+      person={person}
+      readers={{ me: PERSON.ops.id, team: [PERSON.deal, PERSON.ops], today: TODAY, onOpen }}
     />,
   );
   return onOpen;
@@ -111,6 +110,21 @@ describe('the week of the team', () => {
     expect(away[0]?.at(-1)).toEqual([4, 'Away until Jul 8']);
     for (const row of [...away, ...rowsOf(/you/), ...rowsOf(/The whole team/)])
       expect(widthOf(row)).toBe(7);
+  });
+
+  it('has the row of one person alone, and names nobody as gone who is only not shown', () => {
+    show([CALL, { ...AWAY, people: [PERSON.deal.id, PERSON.ops.id] }], PERSON.deal.id);
+    expect(screen.getAllByRole('rowheader').map((head) => head.textContent)).toEqual([
+      'The whole team',
+      PERSON.deal.name,
+    ]);
+  });
+
+  it('says what is still open once its day has passed', () => {
+    show([{ ...NOTICE, on: '2025-07-01' }, NOTICE, CALL]);
+    const [ofTeam] = rowsOf(/The whole team/);
+    expect(ofTeam?.[1]?.[1]).toMatch(/Capital call of \$2\.5M .*, still open/);
+    expect(ofTeam?.[2]?.[1]).not.toContain('still open');
   });
 
   it('opens what the team wrote on the day that was chosen, and leads to a record otherwise', async () => {

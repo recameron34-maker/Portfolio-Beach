@@ -8,14 +8,13 @@ import { entriesWords, monthsFrom, weeksOf } from './calendar.js';
 import { DaySection, EntryTitle } from './DayList.js';
 import type { Readers } from './DayList.js';
 import { forWords, lateWords, onEachDay, smallOf } from './shown.js';
+import { weekdayName } from './week.js';
 
 /*
  * The team schedule as a month (decision 0041 D32): a table of its weeks, Monday to Sunday, with
  * what is on each day in the day. On a phone the days say how much is on them, and the one that is
  * chosen stands under the table in full.
  */
-
-const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 /** What a full day shows before it says how many more there are. */
 const FEW = 3;
@@ -36,7 +35,7 @@ function DayNumber({ day, isToday }: { day: string; isToday: boolean }): ReactNo
 function DayCell({
   day,
   entries,
-  readers: { me, team, today },
+  readers: { me, team, today, onOpen },
 }: {
   day: string;
   entries: readonly CalendarEntry[];
@@ -63,7 +62,7 @@ function DayCell({
                 key={entry.key}
                 className={entry.done ? 'is-done' : late === null ? undefined : 'is-late'}
               >
-                <EntryTitle entry={entry} />
+                <EntryTitle entry={entry} onOpen={onOpen} />
                 {small === '' ? null : <span className="pb-schedule-small">{small}</span>}
                 {late === null ? null : <span className="pb-visually-hidden">{late}</span>}
               </li>
@@ -100,12 +99,13 @@ function Weeks({
   short: boolean;
   children: (day: string) => ReactNode;
 }): ReactNode {
+  const weeks = weeksOf(month);
   return (
     <table className={short ? 'pb-month is-short' : 'pb-month'}>
       <caption className="pb-visually-hidden">{formatMonthYear(`${month}-01`)}</caption>
       <thead>
         <tr>
-          {WEEKDAYS.map((name) => (
+          {(weeks[0] ?? []).map(weekdayName).map((name) => (
             <th key={name} scope="col">
               {short ? (
                 <>
@@ -120,7 +120,7 @@ function Weeks({
         </tr>
       </thead>
       <tbody>
-        {weeksOf(month).map((week) => (
+        {weeks.map((week) => (
           <tr key={week[0]}>
             {week.map((day) =>
               // A day of another month says nothing: what is on it was not asked for.

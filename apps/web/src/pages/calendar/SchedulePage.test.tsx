@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { CalendarEntry, CalendarPage, Principal, TaskRow } from '@pb/contracts';
+import { addDays, addMonths } from '@pb/calc';
+import type {
+  CalendarEntry,
+  CalendarPage,
+  Principal,
+  ScheduleEntryRow,
+  TaskRow,
+} from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import { PERSON, rolePrincipal, sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
@@ -67,6 +74,34 @@ const JULY: readonly CalendarEntry[] = [
   }),
 ];
 
+/** A call of the whole team, over by the day the page is read on, and somebody away for longer. */
+const CALL = calendarEntry({
+  kind: 'team',
+  what: 'meeting',
+  id: id(6),
+  key: `team:${id(6)}:2025-07-01`,
+  on: '2025-07-01',
+  startsAt: '09:30',
+  endsAt: '10:00',
+  place: 'Room 2',
+  about: null,
+  outside: null,
+  facts: { text: 'Weekly call' },
+  wholeTeam: true,
+  done: true,
+});
+const AWAY = calendarEntry({
+  kind: 'team',
+  what: 'away',
+  id: id(7),
+  key: `team:${id(7)}:2025-07-03`,
+  on: '2025-07-03',
+  until: '2025-07-08',
+  about: null,
+  outside: null,
+  people: [PERSON.ops.id],
+});
+
 /** What the API answers: the months that are asked for, with what is on record in them. */
 let entries: readonly CalendarEntry[];
 let answer: Partial<CalendarPage>;
@@ -75,10 +110,13 @@ const routes = (more: MockRoutes = {}, roles: Principal['roles'] = ['deal_team']
   '/api/v1/people': ok({ items: [PERSON.ops, PERSON.deal] }),
   '/api/v1/calendar': (url) => {
     const asked = new URL(url, 'http://portal.test').searchParams;
-    const month = asked.get('month') ?? '2025-07';
-    const to = month === '2025-07' ? '2025-07-31' : `${month}-28`;
+    const from = `${asked.get('month') ?? '2025-07'}-01`;
+    const to = addDays(addMonths(from, Number(asked.get('months'))), -1);
     return ok(
-      calendarPage(month === '2025-07' ? entries : [], { from: `${month}-01`, to, ...answer }),
+      calendarPage(
+        entries.filter(({ on, until }) => on <= to && (until ?? on) >= from),
+        { from, to, ...answer },
+      ),
     );
   },
   ...more,
@@ -113,7 +151,139 @@ const cellOf = (day: string): HTMLElement => {
 const lines = (): string[] =>
   screen.getAllByTestId('schedule-line').map((line) => line.textContent ?? '');
 
+/** The rows of the week, each by its name, with what stands in it. */
+const rows = (): string[][] =>
+  screen
+    .getAllByRole('rowheader')
+    .map((head) => [
+      head.textContent ?? '',
+      [...(head.closest('tbody')?.querySelectorAll('li, .pb-week-bar') ?? [])]
+        .map((one) => one.textContent)
+        .join('; '),
+    ]);
+
+describe('the team schedule as a week', () => {
+  beforeEach(() => {
+    entries = [CALL, AWAY, ...JULY];
+  });
+
+  it('is what the page opens on: a row for each person, and what is due above them', async () => {
+    mockApi(routes());
+    renderWithQuery(<SchedulePage />);
+    expect(
+      await screen.findByRole('table', { name: 'The week of Jun 30 to Jul 6, 2025' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Jun 30 to Jul 6, 2025');
+    expect(screen.getByText('Jun 30 to Jul 6, 2025. 4 entries, 2 still open.')).toBeInTheDocument();
+    expect(rows()).toEqual([
+      [
+        'The whole team and what is due',
+        `9:30 AM to 10:00 AM Weekly call Room 2; Capital call of $2.5M ${POSITION.name}; Capital call of $2.5M ${POSITION.name}, Paid`,
+      ],
+      [`${PERSON.deal.name} (you)`, ''],
+      [PERSON.ops.name, 'Away until Jul 8'],
+    ]);
+    // The week of today begins in the month before: that is known once the day is, and asked then.
+    expect(asked().map((url) => url.replace(/&?on=[\d-]+/, ''))).toEqual([
+      '/api/v1/calendar?months=1',
+      '/api/v1/calendar?months=2&month=2025-06',
+    ]);
+    expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('goes from week to week, and asks for a month only once', async () => {
+    const user = userEvent.setup();
+    setSearch({ week: '2025-07-07' });
+    mockApi(routes());
+    renderWithQuery(<SchedulePage />);
+    await screen.findByRole('table', { name: 'The week of Jul 7 to Jul 13, 2025' });
+    expect(rows()[1]).toEqual([`${PERSON.deal.name} (you)`, `Ask for the budget ${POSITION.name}`]);
+    await user.click(screen.getByRole('button', { name: 'The week after' }));
+    await user.click(screen.getByRole('button', { name: 'The week after' }));
+    expect(navigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: { week: '2025-07-21' }, replace: true }),
+    );
+    expect(await screen.findByTestId('schedule-empty')).toHaveTextContent(
+      'Nothing from Jul 21 to Jul 27, 2025',
+    );
+    expect(asked()).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Today' }));
+    expect(
+      await screen.findByRole('table', { name: 'The week of Jun 30 to Jul 6, 2025' }),
+    ).toBeInTheDocument();
+  });
+
+  it('is the same time as a month and as a list', async () => {
+    const user = userEvent.setup();
+    setSearch({ week: '2025-07-28' });
+    mockApi(routes());
+    renderWithQuery(<SchedulePage />);
+    await screen.findByRole('table', { name: 'The week of Jul 28 to Aug 3, 2025' });
+    await user.click(screen.getByRole('button', { name: 'Month' }));
+    expect(await screen.findByRole('table', { name: 'July 2025' })).toBeInTheDocument();
+    expect(navigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: { view: 'month', month: '2025-07' } }),
+    );
+    // Today is in that month: from there on it is today's week that is shown.
+    await user.click(screen.getByRole('button', { name: 'List' }));
+    expect(await screen.findAllByTestId('schedule-day')).not.toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Week' }));
+    expect(
+      await screen.findByRole('table', { name: 'The week of Jun 30 to Jul 6, 2025' }),
+    ).toBeInTheDocument();
+  });
+
+  it('has the row of one person alone when only theirs is asked for', async () => {
+    setSearch({ who: PERSON.ops.id });
+    mockApi(routes());
+    renderWithQuery(<SchedulePage />);
+    await screen.findByRole('table');
+    expect(rows()).toEqual([
+      ['The whole team', '9:30 AM to 10:00 AM Weekly call Room 2'],
+      [PERSON.ops.name, 'Away until Jul 8'],
+    ]);
+  });
+
+  it('is one day after another on a phone', async () => {
+    screenIs.narrow = true;
+    mockApi(routes());
+    renderWithQuery(<SchedulePage />);
+    expect(await screen.findByRole('heading', { level: 3, name: /Today/ })).toHaveTextContent(
+      'Wednesday, Jul 2 Today',
+    );
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(7);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('keeps its steps when some days cannot be read, so that there is a way back', async () => {
+    const user = userEvent.setup();
+    setSearch({ week: '2025-07-28' });
+    const { '/api/v1/calendar': answers, ...others } = routes();
+    const unread = failing(404, '/api/v1/calendar');
+    mockApi({
+      ...others,
+      '/api/v1/calendar': (url, method) => {
+        const answer = url.searchParams.get('month') === '2025-08' ? unread : answers!;
+        return typeof answer === 'function' ? answer(url, method) : answer;
+      },
+    });
+    renderWithQuery(<SchedulePage />);
+    await screen.findByRole('table');
+    await user.click(screen.getByRole('button', { name: 'The week after' }));
+    expect(
+      await screen.findByTestId('error-state', undefined, { timeout: 4000 }),
+    ).toHaveTextContent('The team schedule could not load');
+    expect(screen.getByRole('heading', { name: 'Aug 4 to Aug 10, 2025' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'The week before' }));
+    expect(
+      await screen.findByRole('table', { name: 'The week of Jul 28 to Aug 3, 2025' }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('the team schedule as a month', () => {
+  beforeEach(() => setSearch({ view: 'month' }));
+
   it('has a table of the weeks with everything on its day, each leading to where it is worked on', async () => {
     mockApi(routes());
     renderWithQuery(<SchedulePage />);
@@ -176,7 +346,7 @@ describe('the team schedule as a month', () => {
     await user.click(screen.getByRole('button', { name: 'The month after' }));
     await user.click(screen.getByRole('button', { name: 'The month after' }));
     expect(navigate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ search: { month: '2025-09' }, replace: true }),
+      expect.objectContaining({ search: { view: 'month', month: '2025-09' }, replace: true }),
     );
     expect(await screen.findByRole('heading', { name: 'September 2025' })).toBeInTheDocument();
     expect(screen.getByTestId('schedule-empty')).toHaveTextContent('Nothing in September 2025');
@@ -184,7 +354,7 @@ describe('the team schedule as a month', () => {
     expect(await screen.findByRole('heading', { name: 'July 2025' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'The month before' }));
     expect(navigate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ search: { month: '2025-06' } }),
+      expect.objectContaining({ search: { view: 'month', month: '2025-06' } }),
     );
   });
 });
@@ -229,6 +399,7 @@ describe('the team schedule as a list', () => {
     expect(lines()[0]).toBe(`Capital noticeCapital call of $2.5M${POSITION.name}Still open`);
     // With nothing from today on, what was is all there is to show.
     cleanup();
+    setSearch({ view: 'list', month: '2025-07' });
     answer = { asOf: '2025-08-01' };
     mockApi(routes());
     renderWithQuery(<SchedulePage />);
@@ -250,9 +421,8 @@ describe('the team schedule as a list', () => {
     );
   });
 
-  it('is what a phone opens on, where the month tells each day how much is on it', async () => {
+  it('is the same on a phone, where the month tells each day how much is on it', async () => {
     const user = userEvent.setup();
-    setSearch({});
     screenIs.narrow = true;
     mockApi(routes());
     renderWithQuery(<SchedulePage />);
@@ -301,14 +471,16 @@ describe('whose days, and which kinds', () => {
 
   it('says so when somebody has nothing, and leads back to everybody', async () => {
     const user = userEvent.setup();
-    setSearch({ who: 'mine', kinds: 'deal' });
+    setSearch({ view: 'month', who: 'mine', kinds: 'deal' });
     mockApi(routes());
     renderWithQuery(<SchedulePage />);
     const empty = await screen.findByTestId('schedule-empty');
     expect(empty).toHaveTextContent('Nothing for you in July 2025');
     await user.click(screen.getByRole('button', { name: 'Show everybody and everything' }));
     expect(await screen.findByRole('table')).toBeInTheDocument();
-    expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ search: {} }));
+    expect(navigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: { view: 'month' } }),
+    );
   });
 
   it('are the kinds there is something of, one or several at a time', async () => {
@@ -357,7 +529,7 @@ describe('what is done from the schedule', () => {
     rowVersion: 1,
   };
 
-  it('offers "Add a task" where a month is empty, and adds one without leaving the page', async () => {
+  it('offers "Add a task" where a week is empty, and adds one without leaving the page', async () => {
     const user = userEvent.setup();
     entries = [];
     mockApi(
@@ -367,7 +539,7 @@ describe('what is done from the schedule', () => {
     );
     renderWithQuery(<SchedulePage />);
     const empty = await screen.findByTestId('schedule-empty');
-    expect(empty).toHaveTextContent('Nothing in July 2025');
+    expect(empty).toHaveTextContent('Nothing from Jun 30 to Jul 6, 2025');
     expect(screen.queryByRole('button', { name: 'Calendar file' })).not.toBeInTheDocument();
     const offered = screen.getAllByRole('button', { name: 'Add a task' });
     expect(offered).toHaveLength(2);
@@ -396,17 +568,87 @@ describe('what is done from the schedule', () => {
     expect(screen.queryByTestId('schedule-add')).not.toBeInTheDocument();
   });
 
-  it('offers a reader no task to add', async () => {
+  it('offers a reader nothing to add', async () => {
     entries = [];
     mockApi(routes({}, ['viewer']));
     renderWithQuery(<SchedulePage />);
     await screen.findByTestId('schedule-empty');
-    expect(screen.queryByRole('button', { name: 'Add a task' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Add/ })).not.toBeInTheDocument();
+  });
+
+  const CALL_ROW: ScheduleEntryRow = {
+    id: id(6),
+    kind: 'meeting',
+    title: 'Weekly call',
+    firstDay: '2025-07-01',
+    lastDay: '2025-07-01',
+    startsAt: '09:30',
+    endsAt: '10:00',
+    place: 'Room 2',
+    note: 'Bring the numbers of the week',
+    people: [],
+    about: null,
+    repeats: 'never',
+    repeatsUntil: null,
+    leftOut: [],
+    createdOn: '2025-06-20',
+    createdBy: PERSON.ops,
+    changedOn: '2025-06-20',
+    changedBy: PERSON.ops,
+    cancelled: null,
+    rowVersion: 1,
+  };
+
+  it('opens what the team wrote from the week, the month and the list', async () => {
+    const user = userEvent.setup();
+    entries = [{ ...CALL, done: false }, AWAY, ...JULY];
+    answer = { asOf: '2025-07-01' };
+    mockApi(routes({ [`/api/v1/schedule-entries/${id(6)}`]: ok(CALL_ROW) }));
+    renderWithQuery(<SchedulePage />);
+    for (const view of ['Week', 'Month', 'List']) {
+      await user.click(await screen.findByRole('button', { name: view }));
+      await user.click((await screen.findAllByRole('button', { name: /Weekly call/ }))[0]!);
+      const panel = await screen.findByRole('dialog', { name: '"Weekly call"' });
+      expect(within(panel).getByText('Bring the numbers of the week')).toBeInTheDocument();
+      expect(panel).toHaveTextContent('Jul 1, 2025, 9:30 AM to 10:00 AM');
+      await user.click(within(panel).getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    }
+  });
+
+  it('adds something of the team’s own, which begins today or on the first day on screen', async () => {
+    const user = userEvent.setup();
+    entries = [];
+    mockApi(
+      routes({
+        '/api/v1/schedule-entries': () => ({ status: 201, body: CALL_ROW }),
+      }),
+    );
+    renderWithQuery(<SchedulePage />);
+    await screen.findByTestId('schedule-empty');
+    expect(screen.getAllByRole('button', { name: 'Add to the schedule' })).toHaveLength(2);
+    await user.click(screen.getAllByRole('button', { name: 'Add to the schedule' })[0]!);
+    let form = await screen.findByRole('form', { name: 'Add to the schedule' });
+    expect(within(form).getByLabelText(/^From/)).toHaveValue('2025-07-02');
+    await user.type(within(form).getByLabelText(/^What/), 'Weekly call');
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Add to the schedule' }),
+    );
+    expect(await screen.findByTestId('schedule-status')).toHaveTextContent(
+      '"Weekly call" was added: Jul 1, 2025, 9:30 AM to 10:00 AM, for the whole team.',
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'The week after' }));
+    await screen.findByText('Nothing from Jul 7 to Jul 13, 2025');
+    await user.click(screen.getAllByRole('button', { name: 'Add to the schedule' })[0]!);
+    form = await screen.findByRole('form', { name: 'Add to the schedule' });
+    expect(within(form).getByLabelText(/^From/)).toHaveValue('2025-07-07');
   });
 
   it('puts what is shown and still open into a calendar file, and says what is in it', async () => {
     const user = userEvent.setup();
-    setSearch({ kinds: 'notice,task' });
+    setSearch({ view: 'month', kinds: 'notice,task,team' });
+    entries = [{ ...CALL, done: false }, AWAY, ...JULY];
     mockApi(routes());
     renderWithQuery(<SchedulePage />);
     await user.click(await screen.findByRole('button', { name: 'Calendar file' }));
@@ -416,11 +658,15 @@ describe('what is done from the schedule', () => {
       name: 'calendar-2025-07.ics',
       type: 'text/calendar;charset=utf-8',
     });
-    expect(file?.text.match(/BEGIN:VEVENT/g)).toHaveLength(3);
-    // What somebody typed and what is to be paid stay in the portal.
+    expect(file?.text.match(/BEGIN:VEVENT/g)).toHaveLength(5);
+    // What somebody typed for the portal and what is to be paid stay in it.
     expect(file?.text).not.toMatch(/budget|customers|2\.5M/);
+    // What the team wrote for its schedule is there, by the hours of the portal's own zone.
+    expect(file?.text).toMatch(/DTSTART:20250701T093000Z\r\nDTEND:20250701T100000Z/);
+    expect(file?.text).toContain('SUMMARY:Weekly call\r\nLOCATION:Room 2');
+    expect(file?.text).toContain(`SUMMARY:Away (${PERSON.ops.name})`);
     expect(screen.getByTestId('schedule-status')).toHaveTextContent(
-      'Download started: calendar-2025-07.ics. It holds the 3 entries still open',
+      'Download started: calendar-2025-07.ics. It holds the 5 entries still open',
     );
   });
 

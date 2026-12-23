@@ -163,7 +163,7 @@ describe('the week', () => {
     expect(rows.map(({ person }) => person?.name)).toEqual([
       undefined,
       'Kim Example',
-      'No longer on the team',
+      'Somebody no longer on the team',
     ]);
     // Once there is nothing of theirs in the week, nor is there a row.
     expect(
