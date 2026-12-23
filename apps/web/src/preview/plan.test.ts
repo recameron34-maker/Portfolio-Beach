@@ -52,6 +52,7 @@ import {
   VALUE_CREATION_EXPORT_PATH,
   valueCreationQuery,
 } from '../pages/analytics/value-creation-queries.js';
+import { cashFlowsQuery } from '../pages/capital/api.js';
 import { underwritingQuery, waitingCasesQuery } from '../pages/deal/underwriting-api.js';
 import { exceptionQuery, exceptionsQuery } from '../pages/exceptions/exceptions-queries.js';
 import { opsDropDropsQuery } from '../pages/intake/ops-drop.js';
@@ -68,6 +69,7 @@ import { suggestionQuery, suggestionsQuery } from '../pages/valuations/suggestio
 import { weeklyDropsQuery, weeklyFileQuery, weeklyFilesQuery } from '../pages/weekly/queries.js';
 import { commentsQuery, peopleQuery, tasksQuery, workQuery } from '../pages/work/api.js';
 import { getKey, isPublicPath, normalizeKey } from './keys.js';
+import { LEDGER_PATH } from './routes/cashFlows.js';
 import { SIM_ROUTES } from './routes/index.js';
 import { recordedCalendar, recordedFrom, recordedTasks } from './routes/schedule.js';
 import {
@@ -268,6 +270,7 @@ describe('the recording plan', () => {
       valuationsQuery({ investmentId: INV }),
       capitalNoticesQuery(),
       capitalNoticesQuery({ investmentId: INV }),
+      cashFlowsQuery({ vehicle: VEH }),
       auditQuery(),
       auditQuery({ entityId: INV }),
       investmentsQuery(CREDIT_POSITIONS),
@@ -352,6 +355,8 @@ describe('the recording plan', () => {
       // A sale of the company is recorded at the value the record starts from; the shim works
       // out another one over the recorded stack.
       `/api/v1/investments/${INV}/capital-structure`,
+      // The payments are recorded in one answer, and the shim narrows them.
+      `/api/v1/cash-flows?limit=100&vehicleId=${VEH}`,
       '/api/v1/documents?limit=200',
       '/api/v1/documents?limit=200&q=report&reviewStatus=NeedsReview',
       `/api/v1/documents?limit=200&investmentId=${INV}`,
@@ -411,13 +416,14 @@ describe('the recording plan', () => {
       `/api/v1/schedule-entries/${ENTRY}`,
     ])
       expect(planned.has(keyOf(path)), path).toBe(true);
-    // The hub's empty state, each investment's documents, its outlook, its base case and the sale
-    // of its company are recorded all the same, so the recordings hold the API's own answer before
-    // the simulation adds anything.
+    // The hub's empty state, each investment's documents, its outlook, its base case, the sale of
+    // its company and the ledger are recorded all the same, so the recordings hold the API's own
+    // answer before the simulation adds anything.
     for (const path of [
       `/api/v1/investments/${INV}/underwriting`,
       '/api/v1/underwriting-cases/waiting',
       `/api/v1/investments/${INV}/capital-structure`,
+      LEDGER_PATH,
       '/api/v1/documents?limit=200',
       '/api/v1/documents/review-queue?limit=200',
       '/api/v1/expected-documents?limit=200',

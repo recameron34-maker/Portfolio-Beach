@@ -167,6 +167,7 @@
           "/capital-activity",
           "/capital-activity/tickets",
           "/capital-activity/wires",
+          "/capital-activity/cash-flows",
           "/capital-activity/commitments"
         ],
         "/documents": [
@@ -263,6 +264,7 @@
           "/capital-activity",
           "/capital-activity/tickets",
           "/capital-activity/wires",
+          "/capital-activity/cash-flows",
           "/capital-activity/commitments"
         ],
         "/reporting": [

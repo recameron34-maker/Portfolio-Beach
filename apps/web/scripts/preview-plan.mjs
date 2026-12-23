@@ -181,6 +181,9 @@ export function buildPlan(dataset, { dealTypes }) {
         paths: [
           withQuery('/api/v1/valuations', { limit: LIST_LIMIT }),
           withQuery('/api/v1/capital-notices', { limit: LIST_LIMIT }),
+          // The ledger: every payment a reader sees, in one answer. The shim narrows it and adds up
+          // what is left (src/preview/routes/cashFlows.ts).
+          withQuery('/api/v1/cash-flows', { limit: LIST_LIMIT }),
         ],
       },
       // Intake is not recorded: its files, the weekly values files, the look-through runs and the

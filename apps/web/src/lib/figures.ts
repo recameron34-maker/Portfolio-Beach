@@ -58,9 +58,21 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         open: 'No payment and no statement is on record yet, or a call is missing and no later statement says what may still be called',
       },
       {
+        name: 'Fees and expenses',
+        also: [],
+        is: 'What was paid beside the contributions. It counts in what went out and in every IRR, never as invested',
+        open: null,
+      },
+      {
+        name: 'Paid out',
+        also: [],
+        is: 'Everything that went out: contributions, fees and expenses',
+        open: null,
+      },
+      {
         name: 'Net',
         also: ['Cumulative net'],
-        is: 'The distributions of a year less its contributions, fees and expenses. Cumulative net adds up the years so far. Only payments with a date are in either',
+        is: 'What was received less what was paid out, fees and expenses with it: of a year on Performance, of the payments listed on Cash flows. Cumulative net adds up the years so far. Only payments with a date are in any of them',
         open: null,
       },
     ],

@@ -3,20 +3,14 @@ import { and, desc, eq, gte, lt, lte, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { AdapterSet, Principal } from '@pb/adapters';
-import { D, ZERO, decimalStringOf, flowKindOf, sumOfAll, summarizeFlows } from '@pb/calc';
-import type { Decimal } from '@pb/calc';
-import type {
-  CashFlowApart,
-  CashFlowPage,
-  CashFlowRow,
-  CashFlowSums,
-  CashFlowTotals,
-  cashFlowListQuery,
-} from '@pb/contracts';
+import { D, decimalStringOf, summarizeFlows } from '@pb/calc';
+import type { CashFlowPage, CashFlowRow, CashFlowTotals, cashFlowListQuery } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { apartOf, ledgerTotals, shownTogether } from '@pb/workflows';
+import type { PaymentsOfType, PositionShown } from '@pb/workflows';
 import { notesFromRows } from '../book/notes.js';
-import { NAMES, PLACE, sourceOfFlow } from '../book/records-figures.js';
+import { NAMES, PLACE } from '../book/records-figures.js';
 import { found, originsOf } from '../book/records.js';
 import { bookSettingsOf } from '../book/settings.js';
 import type { BookDefinitions } from '../book/settings.js';
@@ -24,8 +18,7 @@ import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { loadInvestmentsWithFigures } from '../portfolio/loaders.js';
-import type { InvestmentFigures } from '../portfolio/loaders.js';
-import { str, typedFlows } from '../portfolio/metrics.js';
+import { typedFlows } from '../portfolio/metrics.js';
 import type { FlowRow } from '../portfolio/metrics.js';
 
 type Query = z.infer<typeof cashFlowListQuery>;
@@ -111,33 +104,6 @@ function afterCursor(cursor: string | undefined): SQL | undefined {
   return or(lt(cf.flowDate, date), and(eq(cf.flowDate, date), lt(cf.id, id)));
 }
 
-/** Payments of one type, added up by the database. */
-interface TypeSum {
-  /** Why no figure counts them; null for those that count. */
-  why: CashFlowApart | null;
-  flowType: string;
-  /** The day of the first of them. */
-  date: string;
-  count: number;
-  amount: string;
-}
-
-/** What some of them come to: docs/08 section 2 says which types are paid in and which received. */
-function sumsOf(types: readonly TypeSum[]): CashFlowSums {
-  const { contributions, distributions, feesAndExpenses } = summarizeFlows(
-    types.map(({ date, flowType, amount }) => ({ date, kind: flowKindOf(flowType), amount })),
-  );
-  return {
-    count: types.reduce((n, { count }) => n + count, 0),
-    paidIn: decimalStringOf(contributions),
-    received: decimalStringOf(distributions),
-    feesAndExpenses: decimalStringOf(feesAndExpenses),
-    net: decimalStringOf(types.reduce((sum, { amount }) => sum.plus(D(amount)), ZERO)),
-  };
-}
-
-const APART: readonly CashFlowApart[] = ['client_account', 'no_investment', 'after_the_day'];
-
 /**
  * The ledger (decision 0041, D27). It adds up what is on record; what a position, a vehicle and
  * Home show is asked of their own loader, so the two are compared here and never worked out twice.
@@ -216,11 +182,10 @@ type ReadRow = Pick<CashFlowRow, 'id' | 'date' | 'flowType' | 'amount' | 'curren
 async function toRows(tx: Tx, rows: readonly ReadRow[], places: Places): Promise<CashFlowRow[]> {
   const origins = await originsOf(
     tx,
-    rows.map(({ id, locator, noticeId, documentId, page, noticeDocumentId }) => ({
+    rows.map(({ id, locator, documentId, page, noticeDocumentId }) => ({
       id,
       locator,
-      ...sourceOfFlow(noticeId, locator),
-      // One that a notice booked stands on the paper of the notice.
+      // One that a notice booked says so by the notice, and stands on its paper.
       document:
         documentId === null && locator === null
           ? { id: noticeDocumentId, page: null }
@@ -257,16 +222,6 @@ async function toRows(tx: Tx, rows: readonly ReadRow[], places: Places): Promise
   });
 }
 
-/** Why no figure of the day counts a payment of a place; null for one that counts. */
-function apartOf(
-  { investmentId, clientName, entryDate }: Place,
-  later: boolean,
-  asOf: string,
-): CashFlowApart | null {
-  if (investmentId === null) return clientName === null ? 'no_investment' : 'client_account';
-  return later || (entryDate ?? asOf) > asOf ? 'after_the_day' : null;
-}
-
 /** What the payments asked for come to, by type and together, and what the pages show for the same. */
 async function totalsOf(
   tx: Tx,
@@ -287,44 +242,21 @@ async function totalsOf(
     })
     .from(cf)
     .where(paymentsOf(places, query))
-    .groupBy(sql`of_place`, sql`is_later`, cf.flowType)
-    .orderBy(cf.flowType);
-  const sums = groups.flatMap(({ of, later: isLater, ...sum }): TypeSum[] => {
+    .groupBy(sql`of_place`, sql`is_later`, cf.flowType);
+  const sums = groups.flatMap(({ of, later: isLater, ...sum }): PaymentsOfType[] => {
     const place = places.get(of);
     return place === undefined ? [] : [{ ...sum, why: apartOf(place, isLater, asOf) }];
   });
-  const byType = new Map<string, TypeSum[]>();
-  for (const sum of sums) byType.set(sum.flowType, [...(byType.get(sum.flowType) ?? []), sum]);
-  return {
-    ...sumsOf(sums),
-    currency,
-    types: [...byType].map(([flowType, parts]) => {
-      const { count, net } = sumsOf(parts);
-      const paidOut = D(net).isNegative();
-      return {
-        flowType,
-        count,
-        paidOut: paidOut ? decimalStringOf(D(net).abs()) : '0',
-        received: paidOut ? '0' : net,
-      };
-    }),
-    apart: APART.flatMap((why) => {
-      const parts = sums.filter((sum) => sum.why === why);
-      return parts.length === 0 ? [] : [{ why, ...sumsOf(parts) }];
-    }),
-    shown: await shownOf(tx, query, asOf),
-  };
+  return { currency, ...ledgerTotals(sums), shown: await shownOf(tx, query, asOf) };
 }
 
-/** The payments of a position listed by a day: what its stated totals are compared with. */
-const listedBy = (flows: FlowRow[], asOf: string): { paidIn: Decimal; received: Decimal } => {
+/** What the payments of a position listed by a day come to. */
+const listedBy = (flows: FlowRow[], asOf: string): PositionShown['listed'] => {
   const { contributions, distributions } = summarizeFlows(
     typedFlows(flows).filter(({ date }) => date <= asOf),
   );
   return { paidIn: contributions, received: distributions };
 };
-
-const given = (figure: Text): Decimal | null => (figure === null ? null : D(figure));
 
 /**
  * What the position, the vehicle and Home show as paid in and received on the last day asked for,
@@ -344,29 +276,11 @@ async function shownOf(tx: Tx, query: Query, asOf: string): Promise<CashFlowTota
     ),
   );
   if (positions.length === 0) return null;
-  const of = (basis: InvestmentFigures['payments']) =>
-    positions.filter(({ summary }) => summary.payments === basis);
-  const stated = of('stated').map(({ summary, flows }) => {
-    const listed = listedBy(flows, asOf);
-    return {
-      paidIn: given(summary.invested)?.minus(listed.paidIn) ?? null,
-      received: given(summary.distributions)?.minus(listed.received) ?? null,
-    };
-  });
-  return {
-    asOf,
-    investments: positions.length,
-    paidIn: str(sumOfAll(positions.map(({ summary }) => given(summary.invested)))),
-    received: str(sumOfAll(positions.map(({ summary }) => given(summary.distributions)))),
-    stated:
-      stated.length === 0
-        ? null
-        : {
-            investments: stated.length,
-            // Only a position nothing is known of has no paid-in, and none of those is among these.
-            paidIn: decimalStringOf(sumOfAll(stated.map(({ paidIn }) => paidIn)) ?? ZERO),
-            received: str(sumOfAll(stated.map(({ received }) => received))),
-          },
-    missing: of('missing').length,
-  };
+  const shown = positions.map(({ summary, flows }) => ({
+    payments: summary.payments,
+    invested: summary.invested,
+    distributions: summary.distributions,
+    listed: listedBy(flows, asOf),
+  }));
+  return { asOf, ...shownTogether(shown) };
 }

@@ -107,6 +107,11 @@
 .pb-work-option {
   display: grid;
 }
+/* A long list of records opens under its field and scrolls there. Fluent writes the height that is
+   left on the page into the element, so only an important rule reaches past it. */
+.pb-work-choices {
+  max-height: min(360px, 50vh) !important;
+}
 .pb-work-done {
   margin-top: var(--pb-space-3);
 }

@@ -1,12 +1,19 @@
-import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import type { QueryClient, QueryKey, UseMutationResult } from '@tanstack/react-query';
 import {
+  cashFlowPage,
   tradeTicketPage,
   tradeTicketRow,
   wireInstructionDetail,
   wireInstructionPage,
 } from '@pb/contracts';
 import type {
+  CashFlowPage,
   WireInstructionCommandBody,
   WireInstructionDetail,
   WireInstructionProposeBody,
@@ -15,6 +22,8 @@ import type {
 import { api } from '../../api/client.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
+import { cashFlowsPath } from './cash-flows.js';
+import type { CashFlowSearch } from './cash-flows.js';
 
 /*
  * The capital activity controls (docs/04 M16, SEC-12): the trade tickets and the wire instruction
@@ -30,6 +39,27 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
  * stay fresh for a minute, as queries.ts holds every audited read.
  */
 const AUDITED_READ_STALE_MS = 60_000;
+
+/** As many payments as are read down before somebody asks for more. */
+const PAYMENTS_SHOWN = 100;
+
+/** The payments after a cursor, as many as one answer holds: for whoever wants all of them. */
+export const cashFlowsAfter = (search: CashFlowSearch, cursor: string): Promise<CashFlowPage> =>
+  api(cashFlowsPath(search, LIST_LIMIT, cursor), cashFlowPage);
+
+/**
+ * The payments under some filters, newest first, a page at a time (GET /cash-flows): with the
+ * first page comes what all of them come to.
+ */
+export function cashFlowsQuery(search: CashFlowSearch) {
+  return infiniteQueryOptions({
+    queryKey: ['cash-flows', search],
+    queryFn: ({ pageParam }) => api(cashFlowsPath(search, PAYMENTS_SHOWN, pageParam), cashFlowPage),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextCursor,
+    retry: retryUnlessUnavailable,
+  });
+}
 
 /** Every visible ticket with its release blockers, latest funding date first (GET /trade-tickets). */
 export function tradeTicketsQuery() {

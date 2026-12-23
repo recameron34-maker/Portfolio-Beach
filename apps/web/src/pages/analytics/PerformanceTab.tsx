@@ -78,7 +78,10 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   }
   return (
     <Card>
-      <SectionHeader aside="Approved investment-level cash flows by calendar year">
+      <SectionHeader
+        aside="Approved investment-level cash flows by calendar year"
+        actions={<Link to="/capital-activity/cash-flows">Every payment</Link>}
+      >
         Cash flows
       </SectionHeader>
       <div className="pb-two-col">

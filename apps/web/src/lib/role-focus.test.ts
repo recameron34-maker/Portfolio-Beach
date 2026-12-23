@@ -226,6 +226,7 @@ describe('tabsFor and orderByFocus', () => {
       '/capital-activity',
       '/capital-activity/tickets',
       '/capital-activity/wires',
+      '/capital-activity/cash-flows',
       '/capital-activity/commitments',
     ]);
     const analytics = TAB_ROWS['/analytics'] ?? [];

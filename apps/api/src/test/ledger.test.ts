@@ -48,6 +48,7 @@ const addedUp = (rows: readonly CashFlowRow[]) => {
     count: rows.length,
     paidIn: of((type) => PAID_IN.has(type)),
     feesAndExpenses: of((type) => COST.has(type)),
+    paidOut: of((type) => PAID_IN.has(type) || COST.has(type)),
     received: of((type) => !PAID_IN.has(type) && !COST.has(type)),
     net: sum(rows.map((r) => r.amount)).toString(),
   };
@@ -443,6 +444,7 @@ describe('the ledger over a book with stated totals', () => {
       paidIn: '12500000',
       received: '2300000',
       feesAndExpenses: '100000',
+      paidOut: '12600000',
       net: '-10300000',
       apart: [],
       shown: {

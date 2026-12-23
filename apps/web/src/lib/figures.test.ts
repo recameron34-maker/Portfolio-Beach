@@ -59,6 +59,7 @@ const PLAIN = [
   'On record',
   'Our positions',
   'Page',
+  'Payments',
   'Positions',
   'Positions checked',
   'Promoted',

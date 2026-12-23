@@ -61,6 +61,18 @@ export async function downloadEverything(queryClient: QueryClient): Promise<stri
   return `${downloadStartedWords(fileName)}, ${count(all)} ${all === 1 ? 'record' : 'records'}.`;
 }
 
+/** The records of a list, on the sheet of their kind: added under Add files, they read back in. */
+export async function downloadRecords(
+  kind: BookKind,
+  records: readonly Pick<BookRecord, 'values'>[],
+): Promise<string> {
+  const { plural } = BOOK_KIND_SPECS[kind];
+  const fileName = `${plural.toLowerCase().replaceAll(' ', '-')}-${today()}.xlsx`;
+  const { kindWorkbook } = await import('./workbook.js');
+  downloadBytes(fileName, kindWorkbook(kind, records), WORKBOOK_MEDIA_TYPE);
+  return `${downloadStartedWords(fileName)}, ${count(records.length)} ${records.length === 1 ? 'row' : 'rows'}.`;
+}
+
 /** What is missing, a row for each record that closes a gap, to fill in and add under Add files. */
 export async function downloadGaps(gaps: readonly MissingGap[]): Promise<string> {
   const fileName = `what-is-missing-${today()}.xlsx`;

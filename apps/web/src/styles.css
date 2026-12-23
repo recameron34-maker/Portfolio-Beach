@@ -1364,6 +1364,11 @@ p:last-child {
   text-transform: none;
   color: var(--pb-muted-strong);
 }
+/* A field of Fluent's own among them: the grid sets the distance to its label, and nothing else. */
+.pb-field > .fui-Field__label {
+  margin: 0;
+  padding: 0;
+}
 /* A form's fields in a row that wraps, their controls on one bottom line; or in an even grid. */
 .pb-form-row {
   display: flex;

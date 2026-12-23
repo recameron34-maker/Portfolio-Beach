@@ -63,7 +63,7 @@ export const sortBy = (then: PgColumn | SQL): SQL =>
   sql`lower(concat_ws(' ', place.company, place.fund, place.vehicle, place.client)) || ' ' || ${then}::text`;
 
 /** Said of a payment that a notice booked, which has no file of its own (docs/18 section 3). */
-export const sourceOfFlow = (noticeId: Text, locator: Text): { source?: string } =>
+const sourceOfFlow = (noticeId: Text, locator: Text): { source?: string } =>
   noticeId === null || locator !== null ? {} : { source: 'Booked from a capital notice' };
 
 /** Read by the extraction of the document hub: a paper of the book says which file and which page. */

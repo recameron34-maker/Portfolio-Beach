@@ -244,7 +244,17 @@ export function InvestmentDetailPage(): ReactNode {
         )}
       </Card>
       <Card>
-        <SectionHeader>Cash flows</SectionHeader>
+        <SectionHeader
+          actions={
+            d.cashFlows.length === 0 ? undefined : (
+              <Link to="/capital-activity/cash-flows" search={{ investment: d.id }}>
+                Where each came from
+              </Link>
+            )
+          }
+        >
+          Cash flows
+        </SectionHeader>
         <CashFlowTable flows={d.cashFlows} />
       </Card>
       <RecordComments about={{ entity: 'core.investment', id: d.id }} />

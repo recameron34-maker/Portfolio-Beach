@@ -308,6 +308,33 @@ check('viewer: data dictionary renders', true);
   }
 }
 {
+  // The ledger (decision 0041 D27): one recorded answer holds every payment a person sees, and what
+  // the demo takes out of it for each vehicle adds up to the whole, as the API's own figures do.
+  for (const { externalId } of d.users.filter(({ roles }) => roles.length > 0)) {
+    const path = '/api/v1/cash-flows?limit=200';
+    const whole = recorded(externalId, path).json;
+    const parts = [];
+    for (const { id } of recorded(externalId, '/api/v1/vehicles').json.items)
+      parts.push((await api(externalId, 'GET', `${path}&vehicleId=${id}`)).json.totals);
+    const apart = [
+      ['count', (t) => t.count],
+      ['paid out', (t) => t.paidOut],
+      ['received', (t) => t.received],
+      ['invested on the pages', (t) => t.shown?.paidIn ?? 0],
+      ['distributed on the pages', (t) => t.shown?.received ?? 0],
+    ].filter(
+      ([, of]) =>
+        Math.abs(parts.reduce((sum, t) => sum + Number(of(t)), 0) - Number(of(whole.totals))) >
+        0.005,
+    );
+    check(
+      `ledger: ${externalId} is shown ${whole.items.length} payments, and those of each vehicle add up to them`,
+      whole.items.length > 0 && whole.nextCursor === null && apart.length === 0,
+      apart.map(([name]) => name).join(', '),
+    );
+  }
+}
+{
   // What the team writes itself, from the page: somebody away is said before it is saved, a day of
   // a meeting that comes again is left out and put back, and one that is off is gone.
   await signIn('ops.one');

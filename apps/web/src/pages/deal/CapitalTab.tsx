@@ -95,13 +95,17 @@ function RecordedCashFlows({ detail }: { detail: InvestmentDetail }): ReactNode 
   );
 }
 
-function CapitalLink(): ReactNode {
+function CapitalLink({ investmentId }: { investmentId: string }): ReactNode {
   return (
     <p className="pb-meta pb-deal-note">
       <Link to="/capital-activity">Open capital activity</Link>
       {privateMode
         ? ' to review a notice or to record its payment.'
-        : '. Review, trade tickets and funding live there.'}
+        : '. Review, trade tickets and funding live there.'}{' '}
+      <Link to="/capital-activity/cash-flows" search={{ investment: investmentId }}>
+        Every payment of this investment
+      </Link>{' '}
+      stands under Cash flows, with where it came from.
     </p>
   );
 }
@@ -192,7 +196,7 @@ export function CapitalTab(): ReactNode {
               </>
             )
           ) : null}
-          <CapitalLink />
+          <CapitalLink investmentId={id} />
         </Card>
       )}
     </>

@@ -268,6 +268,18 @@ const PARTS: readonly Part[] = [
         does: `Where something is missing the page shows "${MISSING}" and says why, never a 0 or a guess. A NAV rests on the last approved value, and the page of the investment says of which day.`,
       },
       {
+        name: 'Its payments',
+        does: (
+          <>
+            <Link to="/capital-activity/cash-flows">Cash flows</Link>, under Capital activity, lists
+            every payment with where it came from and the notice it settled. Narrow it to a vehicle,
+            an investment, a fund or a sponsor, and it says how its payments come to what that page
+            shows. One that was entered twice is taken out there, with a reason: choose{' '}
+            <b>Take out</b>.
+          </>
+        ),
+      },
+      {
         name: 'Its source',
         does: (
           <>

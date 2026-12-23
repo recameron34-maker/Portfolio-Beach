@@ -335,6 +335,11 @@ function ScheduleCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
             ? undefined
             : `${count} ${count === 1 ? 'position' : 'positions'}, ${vehicle.activeInvestments} active`
         }
+        actions={
+          <Link to="/capital-activity/cash-flows" search={{ vehicle: vehicle.id }}>
+            Its cash flows
+          </Link>
+        }
       >
         Schedule of investments
       </SectionHeader>

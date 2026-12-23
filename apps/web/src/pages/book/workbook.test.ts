@@ -21,11 +21,13 @@ import {
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import { bookTaxonomy } from '../../test/book-api.js';
 import { missingFixture } from '../../test/fixtures-missing.js';
+import { contribution, distribution, fundCall } from '../capital/cash-flow-fixtures.js';
+import { recordOf } from '../capital/cash-flows.js';
 import { gapRows } from './gaps.js';
 import type { GapRow } from './gaps.js';
 import { isOwnName } from './names.js';
 import { standInBook } from './test-api.js';
-import { bookSheets, bookWorkbook, gapSheets, gapWorkbook } from './workbook.js';
+import { bookSheets, bookWorkbook, gapSheets, gapWorkbook, kindWorkbook } from './workbook.js';
 
 const read = async (records: Parameters<typeof bookSheets>[0]): Promise<WorkbookSheet[]> =>
   (await readWorkbook(bookWorkbook(records), { inflateRaw: nodeInflateRaw })).sheets;
@@ -36,6 +38,18 @@ const rowsOf = async (
   const sheets = await read(records);
   return new Map(BOOK_KIND_ORDER.map((kind, at) => [kind, sheets[at]?.rows ?? []]));
 };
+
+/** A workbook as Add files opens it, by the reader the API has. */
+const opened = (bytes: Uint8Array): Promise<BookGrid[]> =>
+  workbookGrids(bytes, { inflateRaw: nodeInflateRaw, limits: BOOK_FILE_LIMITS });
+const readAs = (fileName: string, grids: readonly BookGrid[]): BookFileReading =>
+  readBookFile({
+    fileName,
+    grids,
+    lists: new Map(bookTaxonomy().domains.map(({ domain, terms }) => [domain, terms])),
+    bookCurrency: 'USD',
+    limits: { maxRows: 5000 },
+  });
 
 beforeEach(() => registerTaxonomyLabels(bookTaxonomy().domains.flatMap((domain) => domain.terms)));
 afterEach(clearTaxonomyLabels);
@@ -240,28 +254,35 @@ describe('the workbook of everything on record', () => {
   });
 });
 
+describe('the workbook of the records of a list', () => {
+  it('has the one sheet of their kind, and reads back in as the same records', async () => {
+    const fee = { ...contribution(), flowType: 'flow_type.fee', amount: '-1250.40' };
+    const later = { ...distribution(), flowType: 'flow_type.recallable_distribution' };
+    const own = { ...fundCall(), clientName: 'Sample Pension Plan', note: 'Paid by the client' };
+    const flows = [contribution(), fee, distribution(), later, fundCall(), own].map(recordOf);
+    const grids = await opened(kindWorkbook('cash_flow', flows));
+    expect(grids.map(({ name }) => name)).toEqual(['Cash flows']);
+    const { rows, sheets } = readAs('cash-flows.xlsx', grids);
+    expect(rows.flatMap(({ findings }) => findings)).toEqual([]);
+    expect(sheets.flatMap(({ needs }) => needs)).toEqual([]);
+    expect(rows.map(({ values }) => values)).toEqual(flows.map(({ values }) => values));
+  });
+});
+
 describe('the workbook of what is missing', () => {
   const rows = gapRows(missingFixture().gaps);
   const kinds = BOOK_KIND_ORDER.filter((kind) => rows.some((row) => row.kind === kind));
   const rowsAs = (kind: BookKind): GapRow[] => rows.filter((row) => row.kind === kind);
-  /** The workbook as Add files opens it, by the reader the API has. */
-  const opened = (): Promise<BookGrid[]> =>
-    workbookGrids(gapWorkbook(rows), { inflateRaw: nodeInflateRaw, limits: BOOK_FILE_LIMITS });
+  const handedOut = (): Promise<BookGrid[]> => opened(gapWorkbook(rows));
   const readBack = (grids: readonly BookGrid[]): BookFileReading =>
-    readBookFile({
-      fileName: 'what-is-missing.xlsx',
-      grids,
-      lists: new Map(bookTaxonomy().domains.map(({ domain, terms }) => [domain, terms])),
-      bookCurrency: 'USD',
-      limits: { maxRows: 5000 },
-    });
+    readAs('what-is-missing.xlsx', grids);
   /** What a row says, as the reader and the page give it: by field, without the gaps. */
   const said = (values: BookRecord['values']): [string, string][] =>
     Object.entries(values).flatMap(([key, value]) => (value === null ? [] : [[key, value]]));
 
   it('has the sheets that have rows alone, each under the headings of the blank workbook', async () => {
     const blank = new Map((await read({})).map((sheet) => [sheet.name, sheet.rows[1]]));
-    const sheets = await opened();
+    const sheets = await handedOut();
     expect(sheets.map(({ name }) => name)).toEqual(
       kinds.map((kind) => BOOK_KIND_SPECS[kind].plural),
     );
@@ -316,7 +337,7 @@ describe('the workbook of what is missing', () => {
   });
 
   it('comes back as it was handed out: what is on record, and rows that wait to be filled in', async () => {
-    const reading = readBack(await opened());
+    const reading = readBack(await handedOut());
     // The investment without a value has no day either: its row is of the investment alone, and
     // changes nothing of it until it is filled in.
     expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
@@ -373,7 +394,7 @@ describe('the workbook of what is missing', () => {
       const label = terms.find(({ code }) => code === text)?.label ?? '';
       return { text: label, kind: 'text', percent: false };
     };
-    const filled = (await opened()).map((grid, at) => {
+    const filled = (await handedOut()).map((grid, at) => {
       const own = rowsAs(kinds[at] ?? 'holding');
       const { fields } = BOOK_KIND_SPECS[kinds[at] ?? 'holding'];
       const [over = [], headings = [], ...lines] = grid.rows;

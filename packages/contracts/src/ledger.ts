@@ -42,7 +42,7 @@ export const cashFlowRow = z.object({
   vehicleId: uuid,
   sponsorId: uuid,
   sponsorFundId: uuid.nullable(),
-  /** The file with its row or page, the form, or the notice it was booked from; null when nobody knows. */
+  /** The file with its row or page, or the form; null where only the notice says it, or nobody does. */
   source: z.string().nullable(),
   /** The document it was read from, for whoever may open it. */
   document: z.object({ id: uuid, page: z.number().int().min(1).nullable() }).optional(),
@@ -59,6 +59,8 @@ export const cashFlowSums = z.object({
   /** Distributions, interest, principal and what may be called again. */
   received: decimalString,
   feesAndExpenses: decimalString,
+  /** Everything that went out: contributions, fees and expenses. */
+  paidOut: decimalString,
   net: decimalString,
 });
 export type CashFlowSums = z.infer<typeof cashFlowSums>;

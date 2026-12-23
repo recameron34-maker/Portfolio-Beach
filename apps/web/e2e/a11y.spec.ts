@@ -435,6 +435,8 @@ const WORKFLOW_PAGES: Visit[] = [
   { path: '/valuations', ready: heading },
   { path: '/capital-activity', ready: heading },
   { path: '/capital-activity/commitments', ready: heading },
+  // The ledger (decision 0041 D27): the title stays while the payments load.
+  { path: '/capital-activity/cash-flows', ready: (p) => p.getByTestId('cash-flow-totals') },
   { path: `/capital-activity/${notice}`, ready: heading },
   // Phase 3 W2: capital activity (M16), the wire register, one instruction and the trade tickets.
   { path: '/capital-activity/wires', ready: (p) => p.getByTestId('wire-register') },

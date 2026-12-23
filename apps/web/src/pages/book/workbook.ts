@@ -178,19 +178,28 @@ export function fieldsGiven(
   ];
 }
 
+/** A record as far as a sheet of its kind holds it. */
+export type InSheet = Pick<BookRecord, 'values'>;
+
+/** The sheet of a kind with these records of it. */
+export function sheetOf(kind: BookKind, records: readonly InSheet[]): StyledSheetInput {
+  const fields = fieldsGiven(kind, records);
+  return sheetOfKind(
+    kind,
+    fields,
+    records.map(({ values }) => fields.map((field) => cellOf(field, values[field.key] ?? null))),
+  );
+}
+
 export const bookSheets = (onRecord: OnRecord): StyledSheetInput[] =>
-  BOOK_KIND_ORDER.map((kind) => {
-    const records = onRecord[kind] ?? [];
-    const fields = fieldsGiven(kind, records);
-    return sheetOfKind(
-      kind,
-      fields,
-      records.map(({ values }) => fields.map((field) => cellOf(field, values[field.key] ?? null))),
-    );
-  });
+  BOOK_KIND_ORDER.map((kind) => sheetOf(kind, onRecord[kind] ?? []));
 
 export const bookWorkbook = (records: OnRecord): Uint8Array =>
   writeStyledWorkbook({ sheets: bookSheets(records), headings: HEADING_SHADES });
+
+/** Some records of one kind on the sheet that everything on record has for it, so they read back in. */
+export const kindWorkbook = (kind: BookKind, records: readonly InSheet[]): Uint8Array =>
+  writeStyledWorkbook({ sheets: [sheetOf(kind, records)], headings: HEADING_SHADES });
 
 /* ---- What is missing (decision 0041, D17) ---- */
 

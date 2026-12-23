@@ -33,6 +33,8 @@ import {
   CapitalNoticePage,
   CommitmentsPage,
 } from '../pages/capital/CapitalActivity.js';
+import { parseCashFlowSearch } from '../pages/capital/cash-flows.js';
+import { CashFlowsPage } from '../pages/capital/CashFlows.js';
 import { DataDictionaryPage, DataHealthPage } from '../pages/Data.js';
 import { AddFilesPage } from '../pages/book/AddFiles.js';
 import { FileTakenInPage } from '../pages/book/FileTakenIn.js';
@@ -223,6 +225,13 @@ const valuationSuggestionsRoute = createRoute({
 });
 const valuationDetailRoute = child('/valuations/$id', ValuationDetailPage);
 const capitalRoute = child('/capital-activity', CapitalActivityPage);
+/** Every payment on record (decision 0041 D27): the search says which of them. */
+const cashFlowsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/capital-activity/cash-flows',
+  component: CashFlowsPage,
+  validateSearch: parseCashFlowSearch,
+});
 const commitmentsRoute = child('/capital-activity/commitments', CommitmentsPage);
 const capitalNoticeRoute = child('/capital-activity/$id', CapitalNoticePage);
 // Phase 3: W2 capital activity (M16). Static segments outrank the notice's $id whatever the order.
@@ -398,6 +407,7 @@ const routeTree = rootRoute.addChildren([
     valuationSuggestionsRoute,
     valuationDetailRoute,
     capitalRoute,
+    cashFlowsRoute,
     commitmentsRoute,
     capitalNoticeRoute,
     // Phase 3: W2 capital activity (M16).
