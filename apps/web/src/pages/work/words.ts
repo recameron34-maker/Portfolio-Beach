@@ -256,7 +256,7 @@ export function placeOf({
     case 'document':
       return at(`/documents/${id}`);
     case 'late_documents':
-      return at('/documents/expected');
+      return about === null ? null : { to: '/documents/expected', search: { manager: about.id } };
     case 'change_request':
       return at('/valuations/changes');
     case 'closing':

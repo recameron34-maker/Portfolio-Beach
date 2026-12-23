@@ -717,6 +717,31 @@ export const rowByPosition = <R extends ExpectedRow['row']>(rows: readonly R[]):
     ),
   );
 
+/** A row by the names its manager knows it by, for the reminder and for the list of what is late. */
+export const paperOf = ({
+  docType,
+  periodEnd,
+  dueDate,
+  companyName,
+  sponsorFundName,
+  vehicleName,
+}: Pick<
+  ExpectedRow['row'],
+  'docType' | 'periodEnd' | 'dueDate' | 'companyName' | 'sponsorFundName' | 'vehicleName'
+>): ReminderLine => ({
+  docType,
+  quarterEnd: periodEnd,
+  dueDate,
+  company: companyName,
+  fund: sponsorFundName,
+  vehicle: vehicleName,
+});
+
+/** Where a paper stands among those of its manager: by the day it was due, its kind and its name. */
+const placeAmongPapers = (line: ReminderLine): string =>
+  `${line.dueDate}|${line.docType}|${paperWords(line)}`;
+const inOrder = (one: string, other: string): number => (one === other ? 0 : one < other ? -1 : 1);
+
 /** What is late, by the manager to ask: the one with the longest wait first, and so within each. */
 export function lateByManager<R extends ExpectedRow['row']>(
   rows: readonly R[],
@@ -724,11 +749,12 @@ export function lateByManager<R extends ExpectedRow['row']>(
   const managers = new Map<string, { sponsorId: string; sponsorName: string; items: R[] }>();
   const late = rows
     .filter(({ status }) => isLate(status))
-    .toSorted((a, b) => {
-      const [one, other] = [a, b].map((row) => `${row.dueDate}|${row.sponsorName}|${row.id}`);
-      return one === other ? 0 : (one ?? '') < (other ?? '') ? -1 : 1;
-    });
-  for (const row of late) {
+    .map((row) => ({
+      row,
+      at: `${row.dueDate}|${row.sponsorName}|${placeAmongPapers(paperOf(row))}|${row.id}`,
+    }))
+    .toSorted((a, b) => inOrder(a.at, b.at));
+  for (const { row } of late) {
     const { sponsorId, sponsorName } = row;
     const manager = managers.get(sponsorId);
     if (manager === undefined) managers.set(sponsorId, { sponsorId, sponsorName, items: [row] });
@@ -799,11 +825,12 @@ export function reminderText({
   lines: readonly ReminderLine[];
 }): { subject: string; body: string } {
   const papers = lines
-    .map((line) => ({ ...line, words: paperWords(line), due: dateWords(line.dueDate) }))
-    .toSorted((a, b) => {
-      const [first, second] = [a, b].map((one) => `${one.dueDate}|${one.docType}|${one.words}`);
-      return first === second ? 0 : (first ?? '') < (second ?? '') ? -1 : 1;
-    });
+    .map((line) => ({
+      words: paperWords(line),
+      due: dateWords(line.dueDate),
+      at: placeAmongPapers(line),
+    }))
+    .toSorted((a, b) => inOrder(a.at, b.at));
   const [one] = papers;
   const single = papers.length === 1;
   return {

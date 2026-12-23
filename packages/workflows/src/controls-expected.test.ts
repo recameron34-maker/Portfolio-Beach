@@ -9,6 +9,8 @@ import {
   expectedStanding,
   isLate,
   lateByManager,
+  paperOf,
+  paperWords,
   quartersFollowed,
   receiptsOf,
   reminderText,
@@ -723,6 +725,33 @@ describe('expectedRows: the rows as every page shows them', () => {
       ],
       ['manager one', 'Example Growth Partners', [[Q3, 'late']]],
     ]);
+  });
+
+  it('puts the papers of a manager in the order the reminder names them: by day, then by kind and by name', () => {
+    const [report] = rows(
+      rowsOn('2026-12-10', [Q3], { positions: [named('p')], papers: [] }),
+    ).filter(({ status }) => status === 'late');
+    if (report === undefined) throw new Error('no late report');
+    const statement = (id: string, sponsorFundName: string, dueDate: string) => ({
+      ...report,
+      id,
+      docType: STATEMENT,
+      sponsorFundName,
+      dueDate,
+    });
+    const late = [
+      statement('a', 'Example Growth Partners III', '2026-11-29'),
+      statement('b', 'Example Growth Partners II', '2026-11-29'),
+      statement('c', 'Example Growth Partners IV', '2026-10-01'),
+      report,
+    ];
+    const [manager] = lateByManager(late);
+    const items = manager?.items ?? [];
+    expect(items.map(({ id }) => id)).toEqual(['c', report.id, 'b', 'a']);
+    const { body } = reminderText({ to: null, from: 'Alex Example', lines: late.map(paperOf) });
+    expect(body.split('\n').filter((line) => line.startsWith('- '))).toEqual(
+      items.map((row) => expect.stringContaining(paperWords(paperOf(row))) as string),
+    );
   });
 });
 

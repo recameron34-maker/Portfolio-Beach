@@ -60,7 +60,7 @@ import { SecuritiesTab } from '../pages/deal/SecuritiesTab.js';
 import { SponsorTab } from '../pages/deal/SponsorTab.js';
 import { ValuationsTab } from '../pages/deal/ValuationsTab.js';
 import { DocumentDetailPage } from '../pages/documents/DocumentDetail.js';
-import { parseDocumentSearch } from '../pages/documents/documents.js';
+import { parseDocumentSearch, parseExpectedSearch } from '../pages/documents/documents.js';
 import { DocumentsPage } from '../pages/documents/Documents.js';
 import { ExpectedDocumentsPage } from '../pages/documents/ExpectedDocuments.js';
 import { ReviewQueuePage } from '../pages/documents/ReviewQueue.js';
@@ -191,7 +191,13 @@ const sponsorsRoute = child('/sponsors', SponsorsPage);
 const sponsorRoute = child('/sponsors/$id', SponsorDetailPage);
 const documentsRoute = child('/documents', DocumentsPage);
 const documentsReviewRoute = child('/documents/review', ReviewQueuePage);
-const documentsExpectedRoute = child('/documents/expected', ExpectedDocumentsPage);
+/** What each quarter waits for; the search names the manager whose reminder is open. */
+const documentsExpectedRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/documents/expected',
+  component: ExpectedDocumentsPage,
+  validateSearch: parseExpectedSearch,
+});
 /** A document; the search names the page of it a figure stands on. */
 const documentRoute = createRoute({
   getParentRoute: () => appRoute,

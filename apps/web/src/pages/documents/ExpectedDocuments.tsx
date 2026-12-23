@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
 import type { ExpectedDocument, ExpectedDocumentStatus } from '@pb/contracts';
@@ -333,6 +333,7 @@ function Tracker({ isOps }: { isOps: boolean }): ReactNode {
  * are followed.
  */
 export function ExpectedDocumentsPage(): ReactNode {
+  const { manager } = useSearch({ from: '/app/documents/expected' });
   const me = useQuery(meQuery);
   if (me.isPending) return <PageSkeleton rows={6} />;
   const roles = me.data?.roles ?? [];
@@ -340,7 +341,9 @@ export function ExpectedDocumentsPage(): ReactNode {
     <>
       <PageHeader title="Expected documents" meta={EXPECTED_META} />
       <TabNav label="Documents" items={DOCUMENTS_TABS} />
-      {mayRemind(roles) ? <LateByManager from={me.data?.displayName ?? ''} /> : null}
+      {mayRemind(roles) ? (
+        <LateByManager key={manager} from={me.data?.displayName ?? ''} named={manager ?? null} />
+      ) : null}
       <Tracker isOps={mayGenerate(roles)} />
     </>
   );

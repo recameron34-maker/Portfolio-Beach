@@ -39,6 +39,7 @@ import {
   noTextLine,
   olderQuarter,
   parseDocumentSearch,
+  parseExpectedSearch,
   quarterEndProblem,
   REMIND_ROLES,
   REVIEW_STATUSES,
@@ -305,6 +306,13 @@ describe('documents helpers', () => {
     expect(parseDocumentSearch({ page: '3', view: 'all' })).toEqual({ page: 3 });
     for (const page of [undefined, null, '', 'three', 0, -1, 1.5, '1.5', true, [2], Infinity])
       expect(parseDocumentSearch({ page }), String(page)).toEqual({});
+  });
+
+  it('opens Expected documents on the reminder to one manager, and on none for anything else', () => {
+    const manager = '0197a000-0000-7000-8000-0000000000c1';
+    expect(parseExpectedSearch({ manager, view: 'all' })).toEqual({ manager });
+    for (const other of [undefined, null, '', 'Kelpwood', 3, [manager], `${manager}x`])
+      expect(parseExpectedSearch({ manager: other }), String(other)).toEqual({});
   });
 
   it('offers the quarter before the first one followed, and opens a quarter end from before that only', () => {

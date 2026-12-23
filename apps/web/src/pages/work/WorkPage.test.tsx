@@ -143,10 +143,10 @@ describe('My work', () => {
       'Client questionWhat do we hold in software?Example Pension Trust. Asked by Alex Sample on Jun 20, 2025' +
         'Since Jun 20, 2025Blake Okafor (you)Answer',
     ]);
-    // Each line opens the page its step is taken on; a manager's late papers, the tracker.
+    // Each line opens the page its step is taken on; a manager's late papers, the reminder to it.
     expect(screen.getByRole('link', { name: '3 late documents to ask for' })).toHaveAttribute(
       'href',
-      '/documents/expected',
+      `/documents/expected?manager=${MANAGER.id}`,
     );
     expect(screen.getByRole('link', { name: 'What do we hold in software?' })).toHaveAttribute(
       'href',
