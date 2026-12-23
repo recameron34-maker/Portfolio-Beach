@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { docTypeCode, fileBase64, isoDate, pooledMetrics } from './schemas.js';
+import { docTypeCode, fileBase64, isoDate, otherPaper, pooledMetrics } from './schemas.js';
 
 /*
  * The book: the team's own records, taken in from the files they keep and from forms (decision
@@ -438,6 +438,8 @@ export const bookFile = z.object({
   duplicate: z.boolean(),
   /** The document that keeps the file, when it is one the reader may open: a statement, a notice or a report. */
   documentId: uuid.optional(),
+  /** The other papers about the same as that document (decision 0041 D39), as its own page names them. */
+  otherPapers: z.array(otherPaper).optional(),
   /** What its totals should be, for a reader of every row of it. */
   expected: z.array(bookTotalKept).optional(),
   /** Once rows of it that can move a figure of the vehicles are in the book. */

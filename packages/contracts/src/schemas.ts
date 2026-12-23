@@ -2797,6 +2797,8 @@ export const documentSummary = z.object({
   classifiedAt: z.string().nullable(),
   duplicateOfId: uuid.nullable(),
   latestRun: z.object({ id: uuid, state: extractionRunState }).nullable(),
+  /** The later paper about the same that replaces this one (decision 0041, D39), when the caller may open it. */
+  replacedById: uuid.optional(),
 });
 export type DocumentSummary = z.infer<typeof documentSummary>;
 
@@ -2810,6 +2812,54 @@ export const documentDuplicate = z.object({
 });
 export type DocumentDuplicate = z.infer<typeof documentDuplicate>;
 
+/* Two papers about the same: a statement, a report or a notice that came again (decision 0041, D39). */
+
+/** The kinds of the book a paper gives figures of. */
+export const paperKind = z.enum(['statement', 'quarter', 'fund_holding', 'notice']);
+/** A figure the later of two papers gives otherwise than the earlier one, or alone. */
+export const paperChange = z.object({
+  kind: paperKind,
+  /** What the figure is of, such as an account or a quarter of a company. */
+  about: z.string(),
+  field: z.string(),
+  earlier: z.string().nullable(),
+  later: z.string(),
+  /** What each of the two states its amounts in, as far as one of them says. */
+  currencies: z.object({ earlier: z.string().nullable(), later: z.string().nullable() }),
+});
+export type PaperChange = z.infer<typeof paperChange>;
+/** How many of the changes between two papers are listed; `figures.changed` counts them all. */
+export const PAPER_CHANGES = 50;
+
+/**
+ * How two papers about the same stand: the later one replaces the earlier one, it says the same, it
+ * waits for approval, both count because somebody said so, or nobody has said yet.
+ */
+export const paperStanding = z.enum(['replaced', 'same', 'waits', 'beside', 'open']);
+/** Another paper about the same as this one: of the same account, company or fund, and the same day. */
+export const otherPaper = z.object({
+  id: uuid,
+  title: z.string(),
+  addedAt: z.string(),
+  /** It is the later one of the two. */
+  isLater: z.boolean(),
+  stands: paperStanding,
+  /** The person who said how they stand, and when; null where their figures say it, or nobody has. */
+  saidBy: z.string().nullable(),
+  saidAt: z.string().nullable(),
+  /**
+   * How many figures the earlier one gives, how many of them the later one gives too, and how many
+   * it gives otherwise or in addition. Null where one of the two was not read, or its rows are not
+   * for this reader.
+   */
+  figures: z
+    .object({ given: z.number().int(), again: z.number().int(), changed: z.number().int() })
+    .nullable(),
+  /** The first of what changed, at most PAPER_CHANGES. */
+  changes: z.array(paperChange),
+});
+export type OtherPaper = z.infer<typeof otherPaper>;
+
 export const documentDetail = documentSummary.extend({
   /** Every other document with the same content hash the caller may see. */
   duplicates: z.array(documentDuplicate),
@@ -2819,6 +2869,8 @@ export const documentDetail = documentSummary.extend({
    * where no file is ever taken in, which is the demo.
    */
   takenInAs: z.array(z.object({ fileId: uuid, receivedAt: z.string() })).optional(),
+  /** The other papers about the same, newest first; left out where there is none. */
+  otherPapers: z.array(otherPaper).optional(),
 });
 export type DocumentDetail = z.infer<typeof documentDetail>;
 
@@ -2889,7 +2941,22 @@ export const documentFacts = documentClassifyCommand
     message: 'Say what kind of document it is.',
   });
 export type DocumentFacts = z.infer<typeof documentFacts>;
-export const documentCommandBody = z.discriminatedUnion('command', [documentClassifyCommand]);
+/**
+ * What a person says of two papers about the same where their figures do not say it (decision 0041,
+ * D39): this one replaces the other, the other replaces this one, or both count.
+ */
+const documentCompareCommand = z
+  .object({
+    command: z.literal('compare'),
+    otherId: uuid,
+    answer: z.enum(['replaces', 'replaced', 'beside']),
+  })
+  .strict();
+export type DocumentCompareCommand = z.infer<typeof documentCompareCommand>;
+export const documentCommandBody = z.discriminatedUnion('command', [
+  documentClassifyCommand,
+  documentCompareCommand,
+]);
 export type DocumentCommandBody = z.infer<typeof documentCommandBody>;
 
 /**
