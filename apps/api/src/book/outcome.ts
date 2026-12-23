@@ -16,7 +16,7 @@ import type { StagedBookRow } from './staged.js';
 type Decided = NonNullable<BookRow['decided']>;
 
 export interface Outcome {
-  file: Pick<BookFile, 'takenBack' | 'setAside' | 'sameAs'>;
+  file: Pick<BookFile, 'takenBack' | 'takeBackAsked' | 'setAside' | 'sameAs'>;
   /** The rows that were turned down, by their ids. */
   decided: ReadonlyMap<string, Decided>;
 }
@@ -34,7 +34,7 @@ async function takenBackOf(tx: Tx, fileId: string): Promise<BookFile['takenBack'
     .from(c)
     .leftJoin(person, eq(person.id, c.askedBy))
     .where(and(eq(c.intakeFileId, fileId), eq(c.state, 'Done')))
-    .orderBy(desc(c.decidedAt))
+    .orderBy(desc(c.decidedAt), desc(c.updatedAt))
     .limit(1);
   if (last === undefined || last.at === null) return undefined;
   return {
@@ -43,6 +43,16 @@ async function takenBackOf(tx: Tx, fileId: string): Promise<BookFile['takenBack'
     reason: last.reason,
     isPart: takeBackResult.parse(last.result).stayed.length > 0,
   };
+}
+
+/** Whether taking it back was asked for and waits for somebody to decide. */
+async function isAsked(tx: Tx, fileId: string): Promise<boolean> {
+  const found = await tx
+    .select({ id: c.id })
+    .from(c)
+    .where(and(eq(c.intakeFileId, fileId), eq(c.state, 'Asked')))
+    .limit(1);
+  return found.length > 0;
 }
 
 async function setAsideOf(tx: Tx, fileId: string): Promise<BookFile['setAside']> {
@@ -95,6 +105,7 @@ export async function outcomeOf(
   return {
     file: {
       ...(takenBack === undefined ? {} : { takenBack }),
+      ...((await isAsked(tx, fileId)) ? { takeBackAsked: true } : {}),
       ...(setAside === undefined ? {} : { setAside }),
       ...(same === undefined ? {} : { sameAs: same }),
     },

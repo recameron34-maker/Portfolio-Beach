@@ -32,6 +32,7 @@ describe('the routes of the book (decision 0041, D6)', () => {
       'POST /book/files/{id}/commands: operations, deal_team, approver',
       'GET /book/files/{id}/take-back: operations, deal_team, approver, auditor',
       'POST /book/files/{id}/take-back/commands: operations, deal_team, approver',
+      'GET /book/take-backs: operations, deal_team, approver, auditor',
       'POST /book/entries: operations, deal_team, approver',
       'GET /book/records: operations, deal_team, approver, auditor',
       'GET /book/records/{kind}: operations, deal_team, approver, auditor',

@@ -421,7 +421,9 @@ export const fileColumns = {
   findings: file.findings,
   templateSignature: file.templateSignature,
   rowVersion: file.rowVersion,
-  outcome: sql<'taken_back' | 'set_aside' | null>`case when ${file.takenOutBy} is not null then 'taken_back'
+  outcome: sql<IntakeFile['outcome'] | null>`case when ${file.takenOutBy} is not null then 'taken_back'
+    when exists (select 1 from core.book_correction asked
+      where asked.intake_file_id = ${file.id} and asked.state = 'Asked') then 'take_back_asked'
     when ${file.setAsideAt} is not null then 'set_aside' end`,
 };
 

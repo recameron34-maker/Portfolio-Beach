@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import { mayRecordKind } from '@pb/contracts';
@@ -49,10 +49,12 @@ import { LeftOutSection, TotalsNotice } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { PaperBeside } from './Paper.js';
-import { FILE_VIEWS, FROM_ANSWER } from './row-views.js';
+import { FILE_VIEWS, FROM_ANSWER, goTo } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { PanelRefusal } from './SidePanel.js';
+import { setAsideWords, takeBackTitle, takenBackWords } from './take-back.js';
 import { addedBefore } from './take-in.js';
+import { TAKE_BACK_ID, TakeBackSection } from './TakeBack.js';
 import { isPartial, openTotals, reasonSubject } from './totals.js';
 import type { Held } from './totals.js';
 import { TotalsSection } from './Totals.js';
@@ -311,11 +313,12 @@ function RowCommands({
 
 /* ---- Other files of the same name ---- */
 
-/** The other files of this name that were taken in, the newest first. */
+/** The other files of this name whose rows are in the book or wait for it, the newest first. */
 function useOthersOfThisName(file: BookFile, isAsked: boolean): readonly FileInList[] {
   const files = useQuery({ ...takenInQuery, enabled: isAsked });
   return (files.data?.items ?? []).filter(
-    ({ id, fileName }) => fileName === file.fileName && id !== file.id,
+    ({ id, fileName, outcome }) =>
+      fileName === file.fileName && id !== file.id && outcome !== 'taken_back',
   );
 }
 
@@ -347,6 +350,69 @@ function AddedFromAnother({
         Open the other one
       </Link>
     </Notice>
+  );
+}
+
+/* ---- What became of it ---- */
+
+/** The same file as it was taken in at other times, or under another name. */
+function SameFile({ file }: { file: BookFile }): ReactNode {
+  const same = (file.sameAs ?? []).filter(({ id }) => id !== file.setAside?.replacedBy);
+  if (same.length === 0) return null;
+  return (
+    <p className="pb-meta" data-testid="same-file">
+      The same file was also taken in on{' '}
+      {same.map(({ id, fileName, receivedAt }, at) => (
+        <Fragment key={id}>
+          {at === 0 ? '' : ', '}
+          <Link to="/data/files/$id" params={{ id }}>
+            {dayOf(receivedAt)}
+            {fileName === file.fileName ? '' : ` as ${fileName}`}
+          </Link>
+        </Fragment>
+      ))}
+      .
+    </p>
+  );
+}
+
+/** That it was taken back or set aside since it was taken in, by whom and why. */
+function WhatBecameOfIt({
+  file,
+  roles,
+}: {
+  file: BookFile;
+  roles: readonly string[];
+}): ReactNode {
+  const { takenBack, setAside } = file;
+  return (
+    <>
+      {takenBack === undefined ? null : (
+        <Notice testId="taken-back">
+          {takenBackWords(takenBack, file.source)}
+          {file.source === 'book' && canUse(roles, 'take') ? (
+            <>
+              {' '}
+              <Link to="/data/add">Add another file</Link>
+            </>
+          ) : null}
+        </Notice>
+      )}
+      {setAside === undefined ? null : (
+        <Notice testId="set-aside">
+          {setAsideWords(setAside)}
+          {setAside.replacedBy === null ? null : (
+            <>
+              {' '}
+              <Link to="/data/files/$id" params={{ id: setAside.replacedBy }}>
+                Open the newer one
+              </Link>
+            </>
+          )}
+        </Notice>
+      )}
+      <SameFile file={file} />
+    </>
   );
 }
 
@@ -446,10 +512,13 @@ function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] 
 function TakenInFile({
   file,
   roles,
+  cameToTakeBack,
   onAgain,
 }: {
   file: BookFile;
   roles: readonly string[];
+  /** The person came from a record to take back what this wrote. */
+  cameToTakeBack: boolean;
   /** Asks for it again; null while what is shown is as it stands. */
   onAgain: (() => void) | null;
 }): ReactNode {
@@ -488,6 +557,17 @@ function TakenInFile({
     say('good', words);
   };
   const onFailed = (words: string): void => say('bad', words);
+  // Also of rows that say what was on record already: they hold on to it until they are taken back.
+  const mayTakeBack =
+    canUse(roles, 'takeBack') &&
+    file.rows.some(({ status, takenBack }) => status === 'promoted' && takenBack !== true);
+  const [isTaking, setIsTaking] = useState(cameToTakeBack && mayTakeBack);
+  // A request that waits stays in sight: whoever decides on it comes here for that.
+  const waits = file.takeBackAsked === true;
+  const offersTakeBack = mayTakeBack && !waits && !isTaking;
+  useEffect(() => {
+    if (cameToTakeBack) goTo(document.getElementById(TAKE_BACK_ID));
+  }, [cameToTakeBack]);
   const { documentId } = file;
   // Asked for each time the paper is shown, so that each reading of it is on the audit trail.
   const original = useCallback(() => fetchDocumentPaper(documentId ?? ''), [documentId]);
@@ -578,13 +658,27 @@ function TakenInFile({
           )
         }
         actions={
-          file.documentId === undefined ? undefined : (
-            <FileActions
-              id={file.documentId}
-              fileName={file.fileName}
-              pdf={isPaper(file)}
-              log={log}
-            />
+          file.documentId === undefined && !offersTakeBack ? undefined : (
+            <>
+              {file.documentId === undefined ? null : (
+                <FileActions
+                  id={file.documentId}
+                  fileName={file.fileName}
+                  pdf={isPaper(file)}
+                  log={log}
+                />
+              )}
+              {offersTakeBack ? (
+                <Button
+                  onClick={() => {
+                    setIsTaking(true);
+                    requestAnimationFrame(() => goTo(document.getElementById(TAKE_BACK_ID)));
+                  }}
+                >
+                  {takeBackTitle(file)}
+                </Button>
+              ) : null}
+            </>
           )
         }
       />
@@ -596,6 +690,20 @@ function TakenInFile({
           otherwise by now.
         </MayBeBehind>
       )}
+      <WhatBecameOfIt file={file} roles={roles} />
+      {waits || isTaking ? (
+        <TakeBackSection
+          file={file}
+          roles={roles}
+          onDone={(words, { command }) => {
+            // Asked for, it waits here for somebody else; otherwise it is over.
+            if (command !== 'ask') setIsTaking(false);
+            onDone(words);
+          }}
+          onFailed={onFailed}
+          onClose={waits ? undefined : () => setIsTaking(false)}
+        />
+      ) : null}
       {isPaper(file) && documentId !== undefined ? (
         <PaperBeside name={file.fileName} read={original} hasOwnButton>
           {rows}
@@ -609,6 +717,7 @@ function TakenInFile({
 
 function FileTakenIn(): ReactNode {
   const { id } = useParams({ from: '/app/data/files/$id' });
+  const { takeBack } = useSearch({ from: '/app/data/files/$id' });
   const me = useQuery(meQuery);
   const file = useQuery(bookFileQuery(id));
   useFileDrop(null);
@@ -648,6 +757,7 @@ function FileTakenIn(): ReactNode {
       key={file.data.id}
       file={file.data}
       roles={me.data.roles}
+      cameToTakeBack={takeBack === true}
       onAgain={file.isError ? () => void file.refetch() : null}
     />
   );

@@ -446,6 +446,8 @@ export const bookFile = z.object({
   takenBack: z
     .object({ at: z.string(), by: z.string().nullable(), reason: z.string(), isPart: z.boolean() })
     .optional(),
+  /** Taking it back was asked for, and waits for somebody else to decide. */
+  takeBackAsked: z.boolean().optional(),
   /** It is not waiting any more: the same file was added again, and that reading took its place. */
   setAside: z
     .object({ at: z.string(), by: z.string().nullable(), replacedBy: uuid.nullable() })

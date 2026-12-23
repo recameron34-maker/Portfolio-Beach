@@ -17,6 +17,7 @@ import { DownloadButton } from './DownloadButton.js';
 import { downloadEverything } from './downloads.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { RecordButton } from './RecordButton.js';
+import { TakeBacksWaiting } from './TakeBacksWaiting.js';
 import './book.css';
 
 /** Who reads the records, for a role that does not. */
@@ -91,6 +92,7 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
         }
       />
       <ActionStatus latest={log.latest} testId="records-status" />
+      <TakeBacksWaiting />
       {isEmpty ? (
         <>
           <EmptyLine title="Nothing is on record yet" />

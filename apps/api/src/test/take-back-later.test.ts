@@ -1,0 +1,431 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { problemDetails } from '@pb/contracts';
+import type { BookValues, TakeBack } from '@pb/contracts';
+import {
+  CO_INVEST,
+  FUND_THREE,
+  bookAs,
+  eventsOf,
+  rowsReader,
+  smallBook,
+  takeAndApprove,
+} from './book-kit.js';
+import type { BookAs, GivenRow } from './book-kit.js';
+import { startHarness } from './harness.js';
+import type { Harness } from './harness.js';
+import {
+  differences,
+  outcomeInList,
+  takeBackAs,
+  takeItBack,
+  wholeBook,
+} from './take-back-kit.js';
+import type { TakeBackAs } from './take-back-kit.js';
+
+/*
+ * What later work does to taking a file back (decision 0041 D39, docs/18 section 28): what rests on
+ * a record of the file is named and keeps it, and nothing goes back over a value that somebody gave
+ * since. Then who may ask and decide, twice and at once.
+ */
+
+let h: Harness;
+let ops: BookAs;
+let approver: BookAs;
+let back: TakeBackAs;
+let head: TakeBackAs;
+
+const INSIDER = 'ops.inside';
+const INSIDER_ID = randomUUID();
+
+beforeAll(async () => {
+  h = await startHarness({
+    emptyBook: true,
+    bookReader: rowsReader,
+    extraUsers: () => [
+      {
+        id: INSIDER_ID,
+        externalId: INSIDER,
+        displayName: 'Test inside',
+        email: 'inside@portfolio-beach.example',
+        roles: ['operations' as const, 'deal_team' as const],
+        clientIds: [],
+      },
+    ],
+  });
+  ops = bookAs(h, 'ops.one');
+  approver = bookAs(h, 'head.one');
+  back = takeBackAs(h, 'ops.one');
+  head = takeBackAs(h, 'head.one');
+  await takeAndApprove(ops, smallBook);
+}, 120_000);
+afterAll(async () => {
+  await h.close();
+});
+
+const CEDAR = { investmentNumber: 'SB-001', vehicle: CO_INVEST };
+const mark = (values: BookValues): GivenRow => ({ kind: 'mark', values });
+const call = (values: BookValues): GivenRow => ({
+  kind: 'notice',
+  values: { noticeType: 'notice_type.capital_call', ...CEDAR, ...values },
+});
+const paid = (values: BookValues): GivenRow => ({
+  kind: 'cash_flow',
+  values: { flowType: 'flow_type.contribution', ...CEDAR, ...values },
+});
+const company = (values: BookValues): GivenRow => ({ kind: 'company', values });
+const quarter = (values: BookValues): GivenRow => ({ kind: 'quarter', values });
+
+const refusal = async (
+  test: ReturnType<TakeBackAs['send']>,
+  status: number,
+): Promise<string> => problemDetails.parse((await test.expect(status)).body).detail ?? '';
+/** What stays, in short: why, for which file, and how many of what. */
+const staysOf = ({ stays }: TakeBack): (string | null)[][] =>
+  stays.map(({ because, fileId, rows }) => [
+    because,
+    fileId,
+    rows.map(({ called, count }) => `${count} ${called}`).join(', '),
+  ]);
+const RESTED =
+  'Something rests on everything this file added. Take that back first, then this file.';
+
+describe('a later file', () => {
+  it('that paid a notice keeps it, and the notice waits again once the payment is taken back', async () => {
+    const before = await wholeBook(h);
+    const notice = await takeAndApprove(ops, [
+      call({ issueDate: '2025-02-04', dueDate: '2025-02-18', amount: '1250000.00' }),
+    ]);
+    const waiting = await wholeBook(h);
+    const payment = await takeAndApprove(ops, [paid({ date: '2025-02-18', amount: '1250000.00' })]);
+
+    const shown = await back.show(notice.id);
+    expect(shown.leaves).toEqual([]);
+    expect(staysOf(shown)).toEqual([['file', payment.id, '1 notice']]);
+    expect(shown.stays[0]?.words).toContain('holdings.xlsx, taken in on');
+    expect(shown.stops).toBe(RESTED);
+    const ask = { command: 'ask', reason: 'Not ours', digest: shown.digest } as const;
+    expect(await refusal(back.send(notice.id, ask), 422)).toBe(RESTED);
+    expect(await refusal(back.send(notice.id, { ...ask, restOnly: true }), 422)).toBe(RESTED);
+
+    // The payment settled the notice, and that goes back with it.
+    await takeItBack(h, payment.id);
+    expect(differences(waiting, await wholeBook(h))).toEqual([]);
+    await takeItBack(h, notice.id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+
+  it('that gave the same value another figure keeps both, each version with the next', async () => {
+    const before = await wholeBook(h);
+    const day = { ...CEDAR, asOf: '2024-09-30' };
+    const first = await takeAndApprove(ops, [mark({ ...day, value: '12000000.00' })]);
+    const one = await wholeBook(h);
+    const second = await takeAndApprove(
+      approver,
+      [mark({ ...day, value: '12500000.00' })],
+      undefined,
+      'The manager restated the quarter',
+    ).catch(async () => {
+      // An approver decides; the file itself is added by operations.
+      const taken = await ops.take([mark({ ...day, value: '12500000.00' })]);
+      return approver.command(taken.id, {
+        command: 'approve',
+        reason: 'The manager restated the quarter',
+      });
+    });
+    const shown = await back.show(first.id);
+    expect(shown.leaves).toEqual([]);
+    expect(staysOf(shown)).toEqual([['file', second.id, '1 value']]);
+    await takeItBack(h, second.id);
+    expect(differences(one, await wholeBook(h))).toEqual([]);
+    await takeItBack(h, first.id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+
+  it('that changed a record again leaves its own value, whichever of the two goes first', async () => {
+    const before = await wholeBook(h);
+    const cedar = { company: 'Trial Cedar Holdings' };
+    const first = await takeAndApprove(ops, [company({ ...cedar, description: 'Makes doors' })]);
+    const second = await takeAndApprove(ops, [
+      company({ ...cedar, description: 'Makes windows', headOfficeCity: 'Oslo' }),
+    ]);
+    const both = await wholeBook(h);
+    const shown = await back.show(first.id);
+    expect(shown).toMatchObject({ leaves: [], goingBack: 0, stops: null });
+    expect(staysOf(shown)).toEqual([['later', second.id, '1 company']]);
+    expect(shown.stays[0]?.words).toMatch(/gave them another value since, and that stays\.$/);
+    await takeItBack(h, first.id);
+    expect(differences(both, await wholeBook(h))).toEqual([]);
+    // The second one goes back over what the first had said, to what was there before either.
+    expect((await back.show(second.id)).goesBack[0]?.changes).toEqual(
+      expect.arrayContaining([{ label: 'Description', now: 'Makes windows', before: null }]),
+    );
+    await takeItBack(h, second.id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+
+  it('that says something of a record this one added keeps it, and the rest goes when asked', async () => {
+    const before = await wholeBook(h);
+    const added = await takeAndApprove(ops, [
+      company({ company: 'Sample Alder Tools' }),
+      company({ company: 'Sample Birch Tools' }),
+    ]);
+    const later = await takeAndApprove(ops, [
+      company({ company: 'Sample Alder Tools', headOfficeCity: 'Bergen' }),
+    ]);
+    const shown = await back.show(added.id);
+    expect(shown.leaves).toEqual([
+      { called: 'company', count: 1, titles: ['Sample Birch Tools'] },
+    ]);
+    expect(staysOf(shown)).toEqual([['file', later.id, '1 company']]);
+    expect(
+      await refusal(
+        back.send(added.id, { command: 'ask', reason: 'A test file', digest: shown.digest }),
+        422,
+      ),
+    ).toMatch(/^Something in the book rests on part of what this file added\./);
+    const done = await takeItBack(h, added.id, { restOnly: true });
+    expect(done.earlier[0]?.result).toEqual({
+      left: [{ called: 'company', count: 1 }],
+      wentBack: 0,
+      stayed: [{ called: 'company', count: 1 }],
+    });
+    const page = await ops.file(added.id);
+    expect(page.takenBack).toMatchObject({ isPart: true });
+    expect(page.rows.map(({ title, takenBack }) => [title, takenBack ?? false])).toEqual([
+      ['Sample Alder Tools', false],
+      ['Sample Birch Tools', true],
+    ]);
+    const names = (await ops.records('company', '?q=Sample')).items.map(({ title }) => title);
+    expect(names).toContain('Sample Alder Tools');
+    expect(names).not.toContain('Sample Birch Tools');
+    // Once nothing rests on it any more, what stayed of the first file goes the same way.
+    expect((await back.show(added.id)).stops).toBe(RESTED);
+    await takeItBack(h, later.id);
+    const [rest, first] = (await takeItBack(h, added.id)).earlier;
+    expect([rest?.result?.left, first?.restOnly]).toEqual([[{ called: 'company', count: 1 }], true]);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+    expect((await ops.file(added.id)).takenBack).toMatchObject({ isPart: false });
+  });
+});
+
+describe('work done in the portal since', () => {
+  const day = '2024-06-30';
+  const figures = {
+    revenueLtm: '60000000.00',
+    ebitdaLtm: '12000000.00',
+    ev: '120000000.00',
+    netDebt: '40000000.00',
+    totalEquity: '80000000.00',
+  };
+
+  it('keeps the figures a value was prepared from', async () => {
+    const file = await takeAndApprove(ops, [quarter({ ...CEDAR, periodEnd: day, ...figures })]);
+    const [held] = (await ops.records('holding', '?q=SB-001')).items;
+    await h
+      .http()
+      .post('/api/v1/valuations')
+      .set('authorization', h.as('ops.one'))
+      .send({
+        investmentId: held?.id,
+        periodEnd: day,
+        method: 'valuation_method.sponsor_mark',
+        inputs: {},
+        fairValue: '11000000.00',
+      })
+      .expect(201);
+    const shown = await back.show(file.id);
+    expect(shown.leaves).toEqual([]);
+    expect(staysOf(shown)).toEqual([['work', null, '1 company quarter']]);
+    expect(shown.stays[0]?.words).toBe('A value was prepared from them in the portal since.');
+    expect(shown.stops).toBe(RESTED);
+  });
+});
+
+describe('who asks and who decides', () => {
+  let fileId = '';
+  const say = (command: 'ask' | 'approve' | 'refuse' | 'withdraw', digest: string) => ({
+    command,
+    reason: 'Loaded by mistake',
+    digest,
+  });
+
+  beforeAll(async () => {
+    fileId = (await takeAndApprove(ops, [company({ company: 'Sample Rowan Tools' })])).id;
+  });
+
+  it('asks with a reason and for what was shown', async () => {
+    const { digest } = await back.show(fileId);
+    await back.send(fileId, { command: 'ask', digest }).expect(400);
+    await back.send(fileId, { command: 'ask', reason: 'Loaded by mistake' }).expect(400);
+    expect(await refusal(back.send(fileId, say('ask', 'another')), 409)).toBe(
+      'What the file wrote has changed since this page was opened. Open the file again.',
+    );
+    expect((await back.show(fileId)).open).toBeNull();
+  });
+
+  it('is asked once, also by two people at once', async () => {
+    const { digest } = await back.show(fileId);
+    const inside = takeBackAs(h, INSIDER);
+    const both = await Promise.all([
+      back.send(fileId, say('ask', digest)),
+      inside.send(fileId, say('ask', digest)),
+    ]);
+    expect(both.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(await refusal(back.send(fileId, say('ask', digest)), 409)).toBe(
+      'Taking this file back was asked for already, and waits for a decision.',
+    );
+  });
+
+  it('is found from the lists of files while it waits', async () => {
+    const waiting = await head.waiting();
+    expect(waiting).toEqual([
+      expect.objectContaining({
+        fileId,
+        source: 'book',
+        fileName: 'holdings.xlsx',
+        reason: 'Loaded by mistake',
+        isOwn: false,
+      }),
+    ]);
+    // Whoever asked is told that it is their own.
+    const [ops_, inside] = [await back.waiting(), await takeBackAs(h, INSIDER).waiting()];
+    expect([ops_[0]?.isOwn, inside[0]?.isOwn].filter(Boolean)).toHaveLength(1);
+    expect((await ops.file(fileId)).takeBackAsked).toBe(true);
+    expect(await outcomeInList(h, fileId)).toBe('take_back_asked');
+  });
+
+  it('is not decided by whoever asked, nor by somebody who approves nothing', async () => {
+    const { digest, open } = await back.show(fileId);
+    const [own, other] = open?.isOwn === true ? [back, INSIDER] : [takeBackAs(h, INSIDER), 'ops.one'];
+    await own.send(fileId, say('approve', digest)).expect(403);
+    await takeBackAs(h, other).send(fileId, say('approve', digest)).expect(403);
+    await takeBackAs(h, 'audit.one').send(fileId, say('approve', digest)).expect(403);
+  });
+
+  it('can be refused with a reason, and asked for again', async () => {
+    const { digest } = await head.show(fileId);
+    await head.send(fileId, { command: 'refuse', digest }).expect(422);
+    const refused = await head.command(fileId, {
+      command: 'refuse',
+      reason: 'It is the right one',
+      digest,
+    });
+    expect(refused.open).toBeNull();
+    expect(refused.earlier[0]).toMatchObject({
+      state: 'Refused',
+      decisionReason: 'It is the right one',
+      result: null,
+    });
+    expect(await head.waiting()).toEqual([]);
+    expect((await ops.file(fileId)).takeBackAsked).toBeUndefined();
+    expect(await outcomeInList(h, fileId)).toBeUndefined();
+    await back.ask(fileId);
+    expect(await refusal(head.send(fileId, say('withdraw', digest)), 422)).toContain(
+      'only whoever asked for it withdraws it',
+    );
+    const withdrawn = await back.command(fileId, { command: 'withdraw' });
+    expect(withdrawn.earlier.map(({ state }) => state)).toEqual(['Withdrawn', 'Refused']);
+  });
+
+  it('is not approved once the book says something else than what was asked for', async () => {
+    const asked = await back.ask(fileId);
+    const later = await takeAndApprove(ops, [
+      company({ company: 'Sample Rowan Tools', headOfficeCity: 'Tromso' }),
+    ]);
+    const shown = await head.show(fileId);
+    expect(shown.open).toMatchObject({ id: asked.open?.id, changed: true });
+    expect(await refusal(head.send(fileId, say('approve', shown.digest)), 422)).toContain(
+      'what it would do has changed since it was asked for',
+    );
+    await back.command(fileId, { command: 'withdraw' });
+    await takeItBack(h, later.id);
+  });
+
+  it('is approved once, also when it is pressed twice or by two people at once', async () => {
+    const { digest } = await back.ask(fileId);
+    const twice = await Promise.all([
+      head.send(fileId, say('approve', digest)),
+      head.send(fileId, say('approve', digest)),
+    ]);
+    expect(twice.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(await refusal(head.send(fileId, say('approve', digest)), 409)).toBe(
+      'Nothing waits for a decision here any more.',
+    );
+    const done = (await eventsOf(h, fileId)).filter(({ action }) => action === 'intake.take_back');
+    expect(done).toHaveLength(1);
+    expect(await outcomeInList(h, fileId)).toBe('taken_back');
+    expect(await refusal(back.send(fileId, say('ask', digest)), 422)).toBe(
+      'This file was taken back. Nothing of it is in the book.',
+    );
+  });
+});
+
+describe('a wall', () => {
+  const wall = async (name: string, entity: string, ids: readonly string[]): Promise<void> => {
+    const id = randomUUID();
+    const { query } = h.runtime.db;
+    await query('insert into core.wall (id, name) values ($1, $2)', [id, name]);
+    await query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [id, INSIDER_ID]);
+    for (const one of ids)
+      await query(
+        'insert into core.walled_record (wall_id, entity, entity_id) values ($1, $2, $3)',
+        [id, entity, one],
+      );
+  };
+  const inside = () => takeBackAs(h, INSIDER);
+  const holding = (investmentNumber: string, name: string, values: BookValues = {}): GivenRow => ({
+    kind: 'holding',
+    values: {
+      investmentNumber,
+      company: name,
+      vehicle: CO_INVEST,
+      sponsor: 'Example Growth Partners',
+      fund: FUND_THREE,
+      dealType: 'deal_type.co_invest_equity',
+      asOf: '2025-03-31',
+      cost: '3000000.00',
+      ...values,
+    },
+  });
+  const idOf = async (number: string): Promise<string> =>
+    (
+      await h.runtime.db.query<{ id: string }>(
+        'select id from core.investment where investment_number = $1',
+        [number],
+      )
+    )[0]?.id ?? '';
+
+  it('keeps a file with rows a person may not see for somebody who may', async () => {
+    const file = await takeAndApprove(ops, [
+      holding('SB-701', 'Sample Shore Clinics'),
+      holding('SB-702', 'Sample Shore Foods'),
+    ]);
+    await wall('Project Lantern', 'investment', [await idOf('SB-701')]);
+    const outside = await back.show(file.id);
+    expect(outside).toMatchObject({ leaves: [], stays: [], goesBack: [], digest: '' });
+    expect(outside.stops).toBe(
+      'Some rows of this file are not shown to you. Someone who may see all of them can take it back.',
+    );
+    expect(JSON.stringify(outside)).not.toContain('Shore Clinics');
+    expect((await inside().show(file.id)).leaves).toEqual(
+      expect.arrayContaining([
+        { called: 'investments', count: 2, titles: expect.any(Array) as string[] },
+      ]),
+    );
+  });
+
+  it('is not given away by what rests on a record behind it', async () => {
+    const file = await takeAndApprove(ops, [company({ company: 'Sample Quay Optics' })]);
+    const hidden = await takeAndApprove(bookAs(h, INSIDER), [
+      holding('SB-703', 'Sample Quay Optics'),
+    ]);
+    await wall('Project Mooring', 'investment', [await idOf('SB-703')]);
+    const outside = await back.show(file.id);
+    expect(staysOf(outside)).toEqual([['unseen', null, '1 company']]);
+    expect(outside.stays[0]?.words).toBe('Something you do not have access to rests on them.');
+    expect(outside.stops).toBe(RESTED);
+    expect(JSON.stringify(outside)).not.toContain(hidden.id);
+    expect(staysOf(await inside().show(file.id))).toEqual([['file', hidden.id, '1 company']]);
+  });
+});

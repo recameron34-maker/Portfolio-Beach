@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { Test } from 'supertest';
-import { bookOrigins, takeBack } from '@pb/contracts';
-import type { BookKind, BookOrigins, TakeBack, TakeBackCommandBody } from '@pb/contracts';
+import { bookOrigins, takeBack, takeBacksWaiting } from '@pb/contracts';
+import type {
+  BookKind,
+  BookOrigins,
+  TakeBack,
+  TakeBackCommandBody,
+  TakeBackWaiting,
+} from '@pb/contracts';
 import type { Harness } from './harness.js';
 
 /* Taking back what a file wrote, as the page does it, and what the whole database says before and after. */
@@ -15,6 +21,8 @@ export interface TakeBackAs {
   /** Approves it as it is shown now. */
   approve: (fileId: string) => Promise<TakeBack>;
   origins: (kind: BookKind, recordId: string) => Promise<BookOrigins>;
+  /** What was asked to be taken back and waits for somebody to decide. */
+  waiting: () => Promise<TakeBackWaiting[]>;
 }
 
 export function takeBackAs(h: Harness, who: string): TakeBackAs {
@@ -46,7 +54,19 @@ export function takeBackAs(h: Harness, who: string): TakeBackAs {
       command(fileId, { command: 'approve', digest: (await show(fileId)).digest }),
     origins: async (kind, recordId) =>
       bookOrigins.parse(await get(`records/${kind}/${recordId}/origins`)),
+    waiting: async () => takeBacksWaiting.parse(await get('take-backs')).items,
   };
+}
+
+/** What the list of files says became of one, beside its rows. */
+export async function outcomeInList(h: Harness, fileId: string): Promise<unknown> {
+  const { body } = await h
+    .http()
+    .get('/api/v1/intake/files?source=book&limit=100')
+    .set('authorization', h.as('ops.one'))
+    .expect(200);
+  const { items } = body as { items: { id: string; outcome?: unknown }[] };
+  return items.find(({ id }) => id === fileId)?.outcome;
 }
 
 /** Asked for by one person and approved by another. */

@@ -61,7 +61,9 @@ function mates(fresh: readonly Row[], all: readonly Row[]): (row: Row) => Row[] 
     return JSON.stringify([slot.of, ...slot.columns.map((column) => row.image[column] ?? null)]);
   };
   const put = <K>(into: Map<K, Row[]>, key: K, row: Row): void => {
-    into.set(key, [...(into.get(key) ?? []), row]);
+    const known = into.get(key);
+    if (known === undefined) into.set(key, [row]);
+    else known.push(row);
   };
   for (const row of all) {
     for (const { column, table } of tableOf(row.table).partOf ?? []) {

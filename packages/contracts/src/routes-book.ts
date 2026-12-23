@@ -100,6 +100,16 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
     response: t.takeBack,
   },
   {
+    method: 'GET',
+    path: `${API_PREFIX}/book/take-backs`,
+    summary:
+      'The files and forms somebody asked to take back that wait for a decision, the oldest first (operations, deal team, approvers and the auditor)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team', 'approver', 'auditor'],
+    auth: true,
+    response: t.takeBacksWaiting,
+  },
+  {
     method: 'POST',
     path: `${API_PREFIX}/book/entries`,
     summary:

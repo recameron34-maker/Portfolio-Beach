@@ -16,6 +16,7 @@ import { Badge, Card, EmptyLine, SectionHeader, TableWrap, Toolbar } from '../..
 import { joinList, MISSING } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import {
+  becameWords,
   cellOf,
   changeText,
   count,
@@ -579,8 +580,14 @@ function RowDetails({
         (field) => field.party === link.party && row.values[field.key] === link.name,
       ),
   );
+  const became = taken ? becameWords(row) : null;
   return (
     <>
+      {became === null ? null : (
+        <p className="pb-meta" data-testid="row-became">
+          {became}
+        </p>
+      )}
       {findings.length === 0 && waits === null ? null : (
         <ul className="pb-item-list pb-book-panel-findings" aria-label="What to look at">
           {waits === null ? null : (

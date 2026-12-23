@@ -9,10 +9,13 @@ import { z } from 'zod';
 import {
   BOOK_RECORDS_AT_ONCE,
   bookFile,
+  bookOrigins,
   bookReading,
   bookRecordCounts,
   bookRecordList,
   intakeFile,
+  takeBack,
+  takeBacksWaiting,
 } from '@pb/contracts';
 import type {
   BookCommandBody,
@@ -23,6 +26,8 @@ import type {
   BookRecord,
   BookTotalsBody,
   BookUploadBody,
+  TakeBack,
+  TakeBackCommandBody,
 } from '@pb/contracts';
 import { api, ApiError } from '../../api/client.js';
 import { describeActionError, post } from '../../app/mutations.js';
@@ -285,5 +290,73 @@ export function useGiveTotals(id: string): UseMutationResult<BookFile, Error, Bo
     scope: { id: `totals-${id}` },
     mutationFn: (body: BookTotalsBody) => giveTotals(id, body),
     onSuccess: (file) => queryClient.setQueryData(bookFileQuery(id).queryKey, file),
+  });
+}
+
+/* ---- Taking back what a file or a form wrote (decision 0041 D39) ---- */
+
+const takeBackPath = (fileId: string): string =>
+  `/api/v1/book/files/${encodeURIComponent(fileId)}/take-back`;
+
+const askTakeBack = (fileId: string): Promise<TakeBack> => api(takeBackPath(fileId), takeBack);
+
+/** What taking it back would do now. Never from memory: later work may rest on it by now. */
+export function takeBackQuery(fileId: string) {
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-file', fileId, 'take-back'],
+    queryFn: () => askTakeBack(fileId),
+    staleTime: 0,
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** What was asked to be taken back and waits for somebody else. */
+export const takeBacksQuery = queryOptions({
+  ...ASKED_AT_ONCE,
+  queryKey: ['book-take-backs'],
+  queryFn: () => api('/api/v1/book/take-backs', takeBacksWaiting),
+  retry: retryUnlessUnavailable,
+});
+
+/** The files and forms a record came from or was changed by. */
+export function originsQuery(kind: BookKind, recordId: string) {
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-records', kind, 'origins', recordId],
+    queryFn: () =>
+      api(`/api/v1/book/records/${kind}/${encodeURIComponent(recordId)}/origins`, bookOrigins),
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** How many requests there were, and whether one waits: what a command of these changes. */
+const asked = ({ open, earlier }: TakeBack): string => JSON.stringify([open?.id, earlier.length]);
+
+/**
+ * Asks, approves, refuses or withdraws. When the answer is lost it may have been done all the same,
+ * so what stands is asked for: "Nothing was done" is only said when nothing was.
+ */
+export function useTakeBackCommand(): UseMutationResult<
+  TakeBack,
+  Error,
+  { shown: TakeBack; body: TakeBackCommandBody }
+> {
+  const queryClient = useQueryClient();
+  return useBookWrite(async ({ shown, body }) => {
+    const { fileId } = shown;
+    const keep = (now: TakeBack): TakeBack => {
+      queryClient.setQueryData(takeBackQuery(fileId).queryKey, now);
+      return now;
+    };
+    try {
+      return keep(await post(`${takeBackPath(fileId)}/commands`, takeBack, body));
+    } catch (error) {
+      if (isRefused(error)) throw error;
+      const now = await askTakeBack(fileId).catch(() => null);
+      if (now === null) throw new OutcomeUnknownError();
+      if (asked(now) === asked(shown)) throw error;
+      return keep(now);
+    }
   });
 }

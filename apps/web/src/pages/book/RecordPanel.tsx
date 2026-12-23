@@ -12,6 +12,7 @@ import { oneRecordQuery, useEnterRecord } from './api.js';
 import { lowerFirst, nameKey } from './book.js';
 import { useIsHere } from './is-here.js';
 import { useLeaveQuestion } from './leave-question.js';
+import { Origins } from './Origins.js';
 import { usePanelClose } from './panel-close.js';
 import {
   enteredWords,
@@ -372,6 +373,7 @@ export function RecordPanel({
         }}
         onSubmit={submit}
       />
+      {record === null ? null : <Origins kind={kind} recordId={record.id} mayClose={mayClose} />}
     </SidePanel>
   );
 }

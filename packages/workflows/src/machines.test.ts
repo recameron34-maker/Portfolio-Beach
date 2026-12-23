@@ -140,6 +140,7 @@ const happyRecord = {
   // withdraws a request is among those who asked for it.
   askedBy: OPS,
   askers: [HEAD],
+  asAsked: true,
   asShown: true,
   nothingRestsOnIt: true,
 };
@@ -2084,7 +2085,13 @@ describe('report override (docs/18 section 19, decision 0031 D23)', () => {
 });
 
 describe('taking back what a file wrote (docs/18 section 28, decision 0041 D39)', () => {
-  const asked = { askedBy: DEAL, askers: [DEAL], asShown: true, nothingRestsOnIt: true };
+  const asked = {
+    askedBy: DEAL,
+    askers: [DEAL],
+    asAsked: true,
+    asShown: true,
+    nothingRestsOnIt: true,
+  };
   const step = (
     from: BookCorrectionState,
     command: BookCorrectionCommand,
@@ -2107,8 +2114,13 @@ describe('taking back what a file wrote (docs/18 section 28, decision 0041 D39)'
     expect(step('Asked', 'refuse', ['approver'], { reason: null }).ok).toBe(false);
   });
 
-  it('is approved for what was shown, and while nothing in the book rests on what leaves', () => {
-    for (const flags of [{ asShown: false }, { nothingRestsOnIt: false }, { asShown: undefined }])
+  it('is approved for what was asked and shown, and while nothing rests on what leaves', () => {
+    for (const flags of [
+      { asAsked: false },
+      { asShown: false },
+      { nothingRestsOnIt: false },
+      { asShown: undefined },
+    ])
       expect(step('Asked', 'approve', ['approver'], { record: { ...asked, ...flags } })).toMatchObject(
         { ok: false, code: 'precondition' },
       );

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import type { Principal } from '@pb/adapters';
 import { bookKind, takeBackCommandBody } from '@pb/contracts';
-import type { BookOrigins, TakeBack } from '@pb/contracts';
+import type { BookOrigins, TakeBack, TakeBacksWaiting } from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
 import { legible } from '../book/values.js';
@@ -35,6 +35,15 @@ export class TakeBackController {
   ): Promise<TakeBack> {
     const command = legible(parseOrProblem(takeBackCommandBody, body, 'command'));
     return this.service.command(principal, req.id ?? 'unknown', id, command);
+  }
+
+  @Get('take-backs')
+  @Roles('operations', 'deal_team', 'approver', 'auditor')
+  waiting(
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<TakeBacksWaiting> {
+    return this.service.waiting(principal, req.id ?? 'unknown');
   }
 
   @Get('records/:kind/:id/origins')

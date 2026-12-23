@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { desc, eq, sql } from 'drizzle-orm';
+import { asc, desc, eq, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { takeBackResult, takeBackState } from '@pb/contracts';
@@ -9,6 +9,7 @@ import type {
   TakeBack,
   TakeBackCommandBody,
   TakeBackRequest,
+  TakeBacksWaiting,
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -26,8 +27,10 @@ import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { NOT_FOUND, countsByFile } from '../intake/stage.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
+import { micros, named, writtenAt } from './catalog.js';
 import { planOf } from './plan.js';
 import type { Plan } from './plan.js';
+import { TABLE_OF } from './tables.js';
 import { isRestedOn, resultOf, viewOf } from './view.js';
 import { carryOut, changedMeanwhile, positionsTouched } from './write.js';
 
@@ -55,6 +58,7 @@ type Look = { file: FileFacts } & (
 );
 
 const c = schema.bookCorrection;
+const f = schema.intakeFile;
 const asker = alias(schema.appUser, 'asker');
 const decider = alias(schema.appUser, 'decider');
 
@@ -173,7 +177,8 @@ export class TakeBackService {
       record: {
         askedBy: open.askedBy,
         askers: [open.askedBy],
-        asShown: plan !== null && open.shown === plan.digest && digest === plan.digest,
+        asAsked: open.shown === plan?.digest,
+        asShown: digest === plan?.digest,
         nothingRestsOnIt: plan !== null && (open.restOnly || !isRestedOn(plan)),
       },
     });
@@ -215,6 +220,34 @@ export class TakeBackService {
     });
   }
 
+  /** What was asked to be taken back and waits for a decision, the oldest first. */
+  async waiting(principal: Principal, requestId: string): Promise<TakeBacksWaiting> {
+    const items = await this.db.run(principal, requestId, async (tx) => {
+      const found = await tx
+        .select({
+          fileId: f.id,
+          source: f.source,
+          fileName: f.fileName,
+          reason: c.reason,
+          askedBy: asker.displayName,
+          askerId: c.askedBy,
+          askedAt: c.askedAt,
+        })
+        .from(c)
+        .innerJoin(f, eq(f.id, c.intakeFileId))
+        .leftJoin(asker, eq(asker.id, c.askedBy))
+        .where(eq(c.state, 'Asked'))
+        .orderBy(asc(c.askedAt), asc(c.id));
+      return found.map(({ askerId, askedAt, source, ...one }) => ({
+        ...one,
+        source: source === 'entry' ? ('entry' as const) : ('book' as const),
+        isOwn: askerId === principal.userId,
+        askedAt: askedAt.toISOString(),
+      }));
+    });
+    return { items };
+  }
+
   /** The files and forms a record came from or was changed by, as far as the person may open them. */
   async origins(
     principal: Principal,
@@ -223,33 +256,59 @@ export class TakeBackService {
     recordId: string,
   ): Promise<BookOrigins> {
     requireUuid(recordId, 'Record not found');
-    const items = await this.db.run(principal, requestId, async (tx) => {
-      const found = await tx.execute<{
-        fileId: string;
-        source: 'book' | 'entry';
-        fileName: string;
-        at: string;
-        by: string | null;
-        added: boolean;
-        rows: number;
-      }>(sql`
-        select f.id::text as "fileId", f.source, f.file_name as "fileName",
-            to_char(f.received_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at,
-            u.display_name as by, bool_or(r.payload ->> 'effect' = 'new') as added,
-            (select count(*)::int from stg.intake_row x
-              where x.intake_file_id = f.id and x.status = 'promoted' and x.taken_out_by is null) as "rows"
-          from stg.intake_row r
-          join stg.intake_file f on f.id = r.intake_file_id and f.source in ('book', 'entry')
-          left join core.app_user u on u.id = f.received_by
-         where r.target_id = ${recordId}::uuid and r.status = 'promoted' and r.taken_out_by is null
-           and r.payload ->> 'effect' <> 'unchanged'
-         group by f.id, u.display_name
-         order by f.received_at desc, f.id
-         limit 20`);
-      return found.rows;
-    });
+    const items = await this.db.run(principal, requestId, (tx) => originsOf(tx, kind, recordId));
     return { kind, recordId, items };
   }
+}
+
+/** The newest files that said something of one record; more than a page of them helps nobody. */
+const ORIGINS = 20;
+
+/**
+ * A record comes from the row that is about it, or along with one: a holding brings its company and
+ * its sponsor, and then it is the time it was written at that says which file did.
+ */
+async function originsOf(
+  tx: Tx,
+  kind: BookKind,
+  recordId: string,
+): Promise<BookOrigins['items']> {
+  const table = TABLE_OF[kind];
+  // Read as the person who asks: of a record they may not see, nothing is said.
+  const record = await tx.execute<{ at: string }>(sql`
+    select ${micros(`t.${writtenAt(table)}`)}::text as at from ${named(table)} t
+     where t.id = ${recordId}::uuid and t.taken_out_by is null`);
+  const [written] = record.rows;
+  if (written === undefined) return [];
+  const broughtBy = await correctionStep(tx, async () => {
+    const found = await tx.execute<{ id: string }>(sql`
+      select e.entity_id::text as id from audit.event e
+       where e.entity = 'stg.intake_file' and e.entity_id is not null
+         and e.action in ('intake.approve', 'intake.enter')
+         and ${micros('e.at')} = ${written.at}::bigint
+       limit 1`);
+    return found.rows[0]?.id ?? null;
+  });
+  const found = await tx.execute<BookOrigins['items'][number]>(sql`
+    with said as (
+      select r.intake_file_id as id, r.payload ->> 'effect' = 'new' as added
+        from stg.intake_row r
+       where r.target_id = ${recordId}::uuid and r.status = 'promoted' and r.taken_out_by is null
+         and r.payload ->> 'effect' <> 'unchanged'
+      union all
+      select ${broughtBy}::uuid, true),
+    files as (select id, bool_or(added) as added from said where id is not null group by id)
+    select f.id::text as "fileId", f.source, f.file_name as "fileName",
+        to_char(f.received_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at,
+        u.display_name as by, x.added,
+        (select count(*)::int from stg.intake_row r
+          where r.intake_file_id = f.id and r.status = 'promoted' and r.taken_out_by is null) as "rows"
+      from files x
+      join stg.intake_file f on f.id = x.id and f.source in ('book', 'entry')
+      left join core.app_user u on u.id = f.received_by
+     order by f.received_at desc, f.id
+     limit ${ORIGINS}`);
+  return found.rows;
 }
 
 async function factsOf(tx: Tx, fileId: string): Promise<FileFacts> {
@@ -274,6 +333,8 @@ async function look(tx: Tx, fileId: string): Promise<Look> {
   if (file.inTheBook === 0) return { file, plan: null, stops: whyNothing(file) };
   const plan = await correctionStep(tx, () => planOf(tx, fileId));
   if (plan.written.elsewhere.length > 0) return { file, plan: null, stops: NOT_ALL_KNOWN };
+  // One that found everything as it stood moves nothing, and is taken back all the same: until then
+  // what it says holds on to the records of whichever file wrote them.
   const moves = plan.leaves.size + plan.returns.size + plan.restored.length;
   return { file, plan, stops: moves === 0 && isRestedOn(plan) ? ALL_RESTED_ON : null };
 }

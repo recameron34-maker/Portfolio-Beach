@@ -162,8 +162,16 @@ const WHOLE: Record<string, string> = {
   'intake.import': 'File received',
   'intake.reconcile': 'File compared with the book',
   'intake.revalidate': 'File checked again',
+  // A form is a file of one row, so what is said of one is said of both.
+  'intake.set_aside': 'File set aside for a newer reading of it',
+  'intake.take_back': 'What a file or a form wrote taken back',
+  'intake.take_back_ask': 'Taking back what a file or a form wrote asked for',
+  'intake.take_back_refuse': 'Taking back what a file or a form wrote refused',
+  'intake.take_back_withdraw': 'Request to take something back withdrawn',
   'intake.totals': 'Totals of a file given, to hold it against',
   'position_statement.supersede': 'Statement taken out',
+  'record.put_back': 'Given back what it said before',
+  'record.take_out': 'Taken out of the book',
   'relationships.capture': 'Relationship activity taken in',
   'relationships.opt_in': 'Capture of relationship activity switched on',
   'relationships.opt_out': 'Capture of relationship activity switched off',
@@ -227,6 +235,8 @@ const ITS_OWN = /^(?:terms|plan)\./;
 
 /** What a form calls a fact that its record keeps under another name. */
 const ON_FORM: Record<string, string> = {
+  fairValue: 'value',
+  committedAmount: 'committed',
   plannedExitDate: 'plannedExit',
   grossMoic: 'moic',
   grossIrr: 'irr',

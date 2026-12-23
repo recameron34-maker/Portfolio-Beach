@@ -184,7 +184,10 @@ const FIGURES: ReadonlySet<string> = new Set([
   'mon.valuation',
 ]);
 
-/** Values the team prepared for a position and a day after the file gave a figure of it. */
+/**
+ * Values the team made in the app for a position and a day after the file gave a figure of it. One
+ * that a file states says so by its own row, and is that file's.
+ */
 async function preparedValues(
   tx: Tx,
   about: ReadonlyMap<RowKey, About>,
@@ -197,16 +200,16 @@ async function preparedValues(
   const slots = new Set(figures.map(({ slot }) => slot));
   const found = await tx.execute<{ id: string; slot: string }>(sql`
     select v.id::text as id, v.investment_id || '|' || v.period_end as slot from mon.valuation v
-     where v.taken_out_by is null and v.prepared_by is not null
+     where v.taken_out_by is null
        and v.investment_id || '|' || v.period_end = any(${asArray(slots)}::text[])`);
   const values = found.rows.map(({ id }) => ({ table: 'mon.valuation', id }));
   const when = await writtenWhen(tx, values);
   const first = Math.min(...written.times);
   return found.rows.flatMap(({ id, slot }): Rest[] => {
-    const key = keyOf('mon.valuation', id);
-    if (written.added.has(key) || (when.get(key) ?? 0) < first) return [];
+    const at = when.get(keyOf('mon.valuation', id)) ?? 0;
+    if (at < first || written.fileAt.has(at)) return [];
     return figures
-      .filter((figure) => figure.slot === slot && figure.key !== key)
+      .filter((figure) => figure.slot === slot)
       .map(({ key: on }) => ({ on, table: 'mon.valuation', id, fileId: null }));
   });
 }

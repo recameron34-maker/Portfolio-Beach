@@ -34,6 +34,7 @@ import {
 } from './book.js';
 import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
 import { PAUSE_MS, usePaused } from './held-files.js';
+import { Origins } from './Origins.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { RecordButton } from './RecordButton.js';
 import { AboutRecord, RecordPanel } from './RecordPanel.js';
@@ -69,6 +70,7 @@ function RecordView({
           value: valueText(field, record.values[field.key], record.values.currency ?? null),
         }))}
       />
+      <Origins kind={kind} recordId={record.id} />
     </SidePanel>
   );
 }

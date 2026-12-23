@@ -118,6 +118,20 @@ export const takeBackCommandBody = z
   .strict();
 export type TakeBackCommandBody = z.infer<typeof takeBackCommandBody>;
 
+/** What was asked to be taken back and waits for a decision, the oldest first. */
+export const takeBackWaiting = z.object({
+  fileId: uuid,
+  source: z.enum(['book', 'entry']),
+  fileName: z.string(),
+  reason: z.string(),
+  askedBy: z.string().nullable(),
+  isOwn: z.boolean(),
+  askedAt: z.string(),
+});
+export type TakeBackWaiting = z.infer<typeof takeBackWaiting>;
+export const takeBacksWaiting = z.object({ items: z.array(takeBackWaiting) });
+export type TakeBacksWaiting = z.infer<typeof takeBacksWaiting>;
+
 /** The files and forms a record on file came from or was changed by, the newest first. */
 export const bookOrigin = z.object({
   fileId: uuid,

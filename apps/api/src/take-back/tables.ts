@@ -1,3 +1,5 @@
+import type { BookKind } from '@pb/contracts';
+
 /*
  * The tables an approval of the book writes (decision 0041 D39, migration 0092): what a row of each
  * is called on a page, when it was written, and what belongs together. A table that an approval
@@ -142,6 +144,31 @@ export type OutTableName = keyof typeof OUT_TABLES;
 export const OUT_TABLE_NAMES = Object.keys(OUT_TABLES) as OutTableName[];
 export const tableOf = (name: OutTableName): OutTable => OUT_TABLES[name];
 export const mayBeTakenOut = (name: string): name is OutTableName => name in OUT_TABLES;
+
+/** The table that holds the records of a kind, by the ids their pages use. */
+export const TABLE_OF: Readonly<Record<BookKind, OutTableName>> = {
+  vehicle: 'core.vehicle',
+  client: 'core.client',
+  sponsor: 'core.sponsor',
+  fund: 'core.sponsor_fund',
+  company: 'core.portfolio_company',
+  client_commitment: 'core.lp_commitment',
+  commitment: 'core.commitment',
+  holding: 'core.investment',
+  fund_holding: 'core.fund_holding',
+  cash_flow: 'mon.cash_flow',
+  mark: 'mon.valuation',
+  quarter: 'mon.quarterly_performance',
+  statement: 'mon.position_statement',
+  notice: 'mon.capital_notice',
+  contact: 'rel.contact',
+  deal: 'deal.opportunity',
+  base_case: 'mon.underwriting_case',
+  base_case_year: 'mon.underwriting_case_point',
+  commitment_plan: 'mon.pacing_plan',
+  security: 'mon.security_class',
+  security_right: 'mon.security_right',
+};
 
 /** Columns every table keeps about its rows, which say nothing of the record. */
 export const BOOKKEEPING = [

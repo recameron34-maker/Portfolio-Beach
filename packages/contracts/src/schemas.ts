@@ -2139,9 +2139,9 @@ export const intakeFile = z.object({
   rowVersion: z.number().int(),
   /**
    * What became of a file of the book beside its rows (decision 0041 D39): what it wrote was taken
-   * back, or a newer reading of the same file took its place while it waited.
+   * back or is asked to be, or a newer reading of the same file took its place while it waited.
    */
-  outcome: z.enum(['taken_back', 'set_aside']).optional(),
+  outcome: z.enum(['taken_back', 'take_back_asked', 'set_aside']).optional(),
 });
 export type IntakeFile = z.infer<typeof intakeFile>;
 

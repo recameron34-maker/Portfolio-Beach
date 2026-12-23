@@ -1554,6 +1554,11 @@ export const bookCorrectionMachine: Machine<BookCorrectionState, BookCorrectionC
       precondition: all(
         notWhoAsked,
         flag(
+          'asAsked',
+          true,
+          'what it would do has changed since it was asked for: refuse this one, and have it asked for again',
+        ),
+        flag(
           'asShown',
           true,
           'what it would do has changed since this page was opened: read it again, then decide',
