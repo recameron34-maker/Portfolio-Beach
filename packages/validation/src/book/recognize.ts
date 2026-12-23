@@ -24,6 +24,7 @@ import type { HeadingMatch } from './headings.js';
 import { areOfFigures, comesBack, datedRows } from './history.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { namesAre } from './names-alone.js';
 import type { BookQuestion } from './questions.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
@@ -891,9 +892,11 @@ class Trial {
     const isSaid =
       outright === undefined ||
       columns.some(({ field, strength }) => field === outright && strength !== 'weak');
-    const possible =
-      (isSaid && SHOWS[kind].every(gives)) || (SHOWS_TOO[kind]?.every(gives) ?? false);
-    const whenNamed = possible || (SHOWS_WHEN_NAMED[kind]?.every(gives) ?? false);
+    const shown = (isSaid && SHOWS[kind].every(gives)) || (SHOWS_TOO[kind]?.every(gives) ?? false);
+    const names = namesAre(kind, columns, ({ column }) => this.contentsOf(column));
+    const possible = shown && names === 'of the rows';
+    const whenNamed =
+      (shown && names !== 'labels') || (SHOWS_WHEN_NAMED[kind]?.every(gives) ?? false);
     return { kind, columns, missing, loose, score, possible, whenNamed, notes: [] };
   }
 
@@ -1241,6 +1244,10 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   const dates = context.dates === true;
   const tries = (dates ? DATED_KINDS : BOOK_KIND_ORDER).map((kind) => trial.of(kind));
   const [best, ...others] = rank(tries, named);
+  // A sponsor's fund has a place for the fees of our own vehicles, and a vehicle has none.
+  const vehicle = tries.find(({ kind }) => kind === 'vehicle');
+  if (best?.kind === 'fund' && vehicle?.possible === true)
+    if (!others.some(({ kind }) => kind === 'vehicle')) others.push(vehicle);
   const nothing = (confidence: 'sure' | 'unsure', finding: BookFinding): Recognition => ({
     kind: null,
     confidence,
