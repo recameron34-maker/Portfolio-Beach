@@ -57,8 +57,8 @@ const credit = position({
 });
 const BOOK = [alder, birch, cedar, dune, elm, credit];
 
-const open = (items: InvestmentSummary[] = BOOK, nextCursor: string | null = null): void => {
-  mockApi({ [LIST]: ok(investmentPageFixture(items, nextCursor)) });
+const open = (items: InvestmentSummary[] = BOOK): void => {
+  mockApi({ [LIST]: ok(investmentPageFixture(items)) });
   renderWithQuery(<MapTab />);
 };
 const markers = (): HTMLElement[] => screen.queryAllByTestId('map-marker');
@@ -512,14 +512,22 @@ describe('co-investment map', () => {
     }
   });
 
-  it('does not count what one page cannot hold, and says the list is cut', async () => {
-    open(BOOK, 'next');
+  it('counts and draws every position, however many pages of them there are', async () => {
+    open();
     await screen.findByTestId('world-map');
-    expect(screen.getByTestId('map-truncated')).toHaveTextContent(
-      'Showing the first 200 positions; more exist.',
-    );
-    expect(tile('Positions on the map')).toHaveTextContent('-');
-    expect(tile('Not on the map')).toHaveTextContent('-');
+    const all = tile('Positions on the map').textContent;
+    const drawn = markers().length;
+    cleanup();
+
+    const [first, ...rest] = BOOK;
+    mockApi({
+      [LIST]: ok(investmentPageFixture([first!], 'more')),
+      [`${LIST}&cursor=more`]: ok(investmentPageFixture(rest)),
+    });
+    renderWithQuery(<MapTab />);
+    await screen.findByTestId('world-map');
+    expect(tile('Positions on the map').textContent).toBe(all);
+    expect(markers()).toHaveLength(drawn);
   });
 
   it('says who may see the map when the read is refused, and reports a failure as one', async () => {

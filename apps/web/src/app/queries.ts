@@ -56,6 +56,8 @@ import type {
   ReportPackageFile,
 } from '@pb/contracts';
 import { api, ApiError } from '../api/client.js';
+import { everyRow } from '../lib/pages.js';
+import type { ListPage } from '../lib/pages.js';
 import { retryUnlessUnavailable } from '../lib/unavailable.js';
 import { getCredential } from './session.js';
 
@@ -106,6 +108,31 @@ export function investmentsQuery(filters: InvestmentFilters) {
   });
 }
 
+/**
+ * A list read to its end, as one page that holds all of it (docs/17 section 3: one page of a list
+ * is not the whole of it). For whatever counts, draws or offers its items.
+ */
+export async function wholeList<P extends ListPage<unknown>>(
+  ask: (cursor?: string) => Promise<P>,
+): Promise<Omit<P, 'items' | 'nextCursor'> & { items: P['items'][number][]; nextCursor: null }> {
+  const first = await ask();
+  return { ...first, items: await everyRow<P['items'][number]>([first], ask), nextCursor: null };
+}
+
+/** Every investment the filters name. */
+export function everyInvestmentQuery(filters: Omit<InvestmentFilters, 'cursor'>) {
+  return queryOptions({
+    queryKey: ['investments', 'every-page', filters],
+    queryFn: ({ client }) =>
+      wholeList((cursor) =>
+        client.fetchQuery(
+          investmentsQuery(cursor === undefined ? filters : { ...filters, cursor }),
+        ),
+      ),
+    retry: retryUnlessUnavailable,
+  });
+}
+
 export function investmentQuery(id: string) {
   return queryOptions({
     queryKey: ['investment', id],
@@ -117,6 +144,10 @@ export function investmentQuery(id: string) {
 /* Every query below sends a fixed, sorted set of parameters; scripts/preview-plan.mjs records exactly these keys. */
 
 export const LIST_LIMIT = 200;
+
+/** The address of one page of a list, as long as a page may be. */
+export const pageOf = (path: string, cursor?: string): string =>
+  `${path}?limit=${LIST_LIMIT}${cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
 
 /**
  * The API writes an audit row for every read of a position's performance, a sponsor and a vehicle
@@ -171,9 +202,10 @@ export const clientsQuery = queryOptions({
   queryKey: ['clients'],
   queryFn: () => api('/api/v1/clients', clientList),
 });
+/** Every sponsor there is: the lists and forms that offer them offer all of them. */
 export const sponsorsQuery = queryOptions({
   queryKey: ['sponsors'],
-  queryFn: () => api(`/api/v1/sponsors?limit=${LIST_LIMIT}`, sponsorPage),
+  queryFn: () => wholeList((cursor) => api(pageOf('/api/v1/sponsors', cursor), sponsorPage)),
 });
 export function sponsorQuery(id: string) {
   return queryOptions({

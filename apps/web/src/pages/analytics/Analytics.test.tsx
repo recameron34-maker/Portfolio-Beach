@@ -641,6 +641,22 @@ describe('analytics tabs', () => {
     ]);
   });
 
+  it('realizations: lists every sale, however many pages of them there are', async () => {
+    const sold = (id: string, investmentNumber: string) =>
+      investmentFixture({ id, investmentNumber, isActive: false, exitDate: '2025-05-30' });
+    mockApi({
+      [ANALYTICS]: ok(analyticsFixture()),
+      [REALIZED]: ok({
+        ...investmentPageFixture([sold(ID.inv1, 'INV-0101')]),
+        nextCursor: 'more',
+      }),
+      [`${REALIZED}&cursor=more`]: ok(investmentPageFixture([sold(ID.inv2, 'INV-0102')])),
+    });
+    renderWithQuery(<RealizationsTab />);
+    await screen.findByTestId('realizations-tiles');
+    expect(realizedColumn('Exit')).toHaveLength(2);
+  });
+
   it('realizations: leaves open what a sale brought and owes when nobody says, and says what to add', async () => {
     const sale = { isActive: false, exitDate: '2024-06-14', navDate: null, nav: '0' } as const;
     mockApi({

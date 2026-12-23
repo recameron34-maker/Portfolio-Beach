@@ -679,6 +679,9 @@ describe('the simulated document index (docs/04 M3) over the bundled set and the
     const pages = await send(f, 'deal.three', 'GET', pagesPath(id));
     expect(pages.status).toBe(422);
     expect(problemOf(pages).code).toBe('unreadable-document');
+    expect(problemOf(pages).detail).toBe(
+      'The name of this file ends in .pdf, but its content is something else.',
+    );
     for (const who of ['deal.three', 'head.one']) {
       const exception = await exceptionsAbout(f, who, id);
       expect(

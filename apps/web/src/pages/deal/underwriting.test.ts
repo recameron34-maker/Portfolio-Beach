@@ -496,6 +496,36 @@ describe('base case card: the chart and the drivers', () => {
     expect(progressNotes(progress)).toEqual(['40% of the planned time has passed.']);
   });
 
+  it('says that a share is past ten times the plan, and not how far, where the planned part is small', () => {
+    const small: PlanProgress = {
+      planned: { ebitdaGrowth: '400', multipleExpansion: '1', debtPaydown: '2', total: '403' },
+      actual: {
+        ebitdaGrowth: '4000',
+        multipleExpansion: '52.3',
+        debtPaydown: '-90',
+        total: '3962',
+      },
+      progress: {
+        ebitdaGrowth: '10',
+        multipleExpansion: '52.3',
+        debtPaydown: '-45',
+        total: '9.8313',
+      },
+      timePassed: '0.4',
+      notCalculable: null,
+    };
+    expect(driverRows(small).map((r) => r.progress)).toEqual([
+      '1,000.0%',
+      'Over 1,000%',
+      'Under -1,000%',
+      '983.1%',
+    ]);
+    expect(progressNotes(small)).toEqual([
+      '40% of the planned time has passed.',
+      'Little was planned for multiple expansion and debt paydown, so the share earned says little.',
+    ]);
+  });
+
   it('says why there is no progress, for the whole and for a driver planned at zero or less', () => {
     const noBridge = comparison({
       inputs: { bridge: null, bridgeNotCalculable: 'non_positive_ebitda' },

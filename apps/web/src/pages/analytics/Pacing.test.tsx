@@ -325,6 +325,13 @@ describe('the Pacing and targets tab (M17, decision 0033)', () => {
     expect(screen.getByTestId('pacing-sector')).not.toHaveTextContent(
       'Every share with a range is inside it',
     );
+
+    // Where no range is set there is none to be inside of.
+    await show([cut('sector', [{ key: 'sector.software', amount: '20000000.00' }], {})]);
+    expect(screen.getByTestId('pacing-sector-outside')).toHaveTextContent(
+      'No target range is set for any sector.',
+    );
+    expect(screen.getByTestId('pacing-sector')).not.toHaveTextContent(/inside|outside/);
   });
 
   it('tells every reader alike that the figures count only what that reader may read, and marks nothing as left out (SEC-5.3)', async () => {
