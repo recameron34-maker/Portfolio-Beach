@@ -17,7 +17,8 @@
 -- asks through a function then.
 -- Rollback note: give each rule below the words of the migration that last made it (0006, 0010,
 -- 0011, 0013, 0017, 0021, 0025 and 0055; the plain histories are audit.add_history's) and those of
--- stg.intake_row pb.intake_row_visible(payload) again, then drop function pb.sees_all_walled(text).
+-- stg.intake_row pb.intake_row_visible(payload) again, and those of stg.intake_file the words of
+-- migration 0060, then drop the functions pb.sees_all_walled(text) and pb.reads_row_of_file(uuid).
 
 ----------------------------------------------------------------------------------------------
 -- pb.sees_all_walled: whether every record of one kind that stands behind a wall is open to
@@ -165,6 +166,33 @@ alter policy read_visible on deal.allocation
 -- else a rule of this table says by now stays: only the question is put in the place of the
 -- function that asked it of one row.
 ----------------------------------------------------------------------------------------------
+-- A file of a securities source is read and changed by whoever reads a row of it, and a row goes
+-- only into a file its writer reads (migration 0060). With the question of the rows in the open the
+-- two would ask each other, so the file asks through a function. It runs as whoever is asking: the
+-- rules of the rows hold inside it. No other source comes to it.
+create function pb.reads_row_of_file(file_id uuid) returns boolean
+language sql stable as $$
+  select exists (select 1 from stg.intake_row r where r.intake_file_id = file_id)
+$$;
+alter policy read_review on stg.intake_file
+  using ((select pb.has_any_role(array['operations', 'deal_team', 'approver', 'auditor', 'service']))
+    and (source not in ('securities_form', 'securities_template', 'securities_reading')
+      or pb.reads_row_of_file(id)));
+alter policy write_update on stg.intake_file
+  using (pb.has_any_role(array['operations', 'service'])
+    and (source not in ('securities_form', 'securities_template', 'securities_reading')
+      or pb.reads_row_of_file(id)))
+  with check (pb.has_any_role(array['operations', 'service'])
+    and (source not in ('securities_form', 'securities_template', 'securities_reading')
+      or pb.reads_row_of_file(id)));
+alter policy review_update on stg.intake_file
+  using (pb.has_role('deal_team')
+    and (source not in ('securities_form', 'securities_template', 'securities_reading')
+      or pb.reads_row_of_file(id)))
+  with check (pb.has_role('deal_team')
+    and (source not in ('securities_form', 'securities_template', 'securities_reading')
+      or pb.reads_row_of_file(id)));
+
 alter policy read_review on stg.valuation
   using ((select pb.has_any_role(array['operations', 'deal_team', 'approver', 'auditor', 'service']))
     and (investment_id is null
