@@ -86,9 +86,14 @@ describe('rows pasted from a sheet', () => {
       whom: [AVERY.id, RENEE.id],
     });
     // Of a list of days off the reason says only that somebody is away: it is not taken over.
-    const off = read('Employee\tFrom\tTo\tReason', 'Avery\t12/28/2025\t1/3/2026\tVacation');
+    const off = read(
+      'Employee\tFrom\tTo\tReason',
+      'Avery\t12/28/2025\t1/3/2026\tVacation',
+      'Ren\u00e9e Trial\t1/5/2026\t\t',
+    );
     expect(off.unread).toEqual([]);
-    expect(off.rows.map(({ wrong }) => wrong)).toEqual([[]]);
+    expect(off.rows.map(({ wrong }) => wrong)).toEqual([[], []]);
+    expect(off.rows.map(({ draft }) => draft.kind)).toEqual(['away', 'away']);
     expect(off.rows[0]?.draft).toMatchObject({
       kind: 'away',
       title: '',

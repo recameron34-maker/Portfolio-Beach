@@ -289,7 +289,11 @@ function rowOf(
   cell: Cells,
   row: number,
   order: Order,
-  { team, today }: { team: readonly Person[]; today: string },
+  {
+    team,
+    today,
+    areDaysOff,
+  }: { team: readonly Person[]; today: string; /** Every row is time away. */ areDaysOff: boolean },
 ): PastedRow {
   const wrong: string[] = [];
   const day = (column: 'firstDay' | 'lastDay'): string | null => {
@@ -300,8 +304,7 @@ function rowOf(
     return null;
   };
   const [firstDay, lastDay] = [day('firstDay'), day('lastDay')];
-  const isOff = cell('reason') !== '' && cell('kind') === '' && cell('title') === '';
-  const kind = isOff ? 'away' : kindOf(cell('kind'), cell('title'));
+  const kind = areDaysOff ? 'away' : kindOf(cell('kind'), cell('title'));
   const isAway = kind === 'away';
   const { whom, wrong: names } = whomOf(cell('whom'), team);
   wrong.push(...names);
@@ -406,9 +409,13 @@ export function readPasted(text: string, at: { team: readonly Person[]; today: s
       (['firstDay', 'lastDay'] as const).map((column) => daysIn(cellsOf(cells)(column), at.today)),
     ),
   );
+  // A list with a reason, and with nothing that says what each of its rows is, is one of days off.
+  const areDaysOff = columns.has('reason') && !columns.has('title') && !columns.has('kind');
   return {
     says: null,
-    rows: twice(given.map(({ cells, row }) => rowOf(cellsOf(cells), row, order, at))),
+    rows: twice(
+      given.map(({ cells, row }) => rowOf(cellsOf(cells), row, order, { ...at, areDaysOff })),
+    ),
     unread,
     monthFirst: order.open && !order.dayFirst && !order.monthFirst,
   };
