@@ -471,6 +471,8 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     },
   },
   'doc.expected_document': { default: 'internal', retention: 'books_and_records' },
+  // How two papers about the same stand (migration 0099): their ids and one word.
+  'doc.paper_pair': { default: 'internal', retention: 'books_and_records' },
   // A run's bookkeeping (schema, prompt, state, tokens, cost, retries); the figures are on its values.
   'doc.extraction_run': {
     default: 'internal',

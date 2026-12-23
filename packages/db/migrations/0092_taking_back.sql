@@ -214,6 +214,26 @@ begin
   end if;
 end $$;
 
+-- The unique keys of a table, each made again as it is when this is called and over the rows in the
+-- book alone: another part may have given one of them a column since. A key that is a constraint of
+-- its table is left as it is.
+create procedure pb.keys_count_the_book(target regclass)
+language plpgsql as $$
+declare
+  key record;
+begin
+  for key in
+    select x.indexrelid::regclass as name, pg_get_indexdef(x.indexrelid) as says, x.indpred is null as is_whole
+    from pg_index x
+    where x.indrelid = target and x.indisunique and not x.indisprimary
+      and pg_get_indexdef(x.indexrelid) !~ 'taken_out_by'
+      and not exists (select 1 from pg_constraint c where c.conindid = x.indexrelid)
+  loop
+    execute format('drop index %s', key.name);
+    execute key.says || case when key.is_whole then ' where ' else ' and ' end || 'taken_out_by is null';
+  end loop;
+end $$;
+
 ----------------------------------------------------------------------------------------------
 -- The tables an approval of the book writes.
 ----------------------------------------------------------------------------------------------
@@ -416,12 +436,7 @@ create unique index underwriting_case_point_case_id_period_end_key
 drop index doc.document_source_item_key;
 create unique index document_source_item_key
   on doc.document (source_system, source_item_id, opportunity_id) nulls not distinct where taken_out_by is null;
-drop index doc.expected_document_investment_key;
-create unique index expected_document_investment_key
-  on doc.expected_document (investment_id, period_end, doc_type) where investment_id is not null and taken_out_by is null;
-drop index doc.expected_document_sponsor_fund_key;
-create unique index expected_document_sponsor_fund_key
-  on doc.expected_document (sponsor_fund_id, period_end, doc_type) where sponsor_fund_id is not null and taken_out_by is null;
+call pb.keys_count_the_book('doc.expected_document');
 
 ----------------------------------------------------------------------------------------------
 -- The guards of final records are not asked in the step of a correction: pb.guard_put_back() holds
