@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { D } from '@pb/calc';
+import { D, alignedQuarterEnd } from '@pb/calc';
 import {
   REASON_NEEDED,
+  bookReading,
   bookRecordList,
   clientList,
   commitmentList,
@@ -13,8 +14,9 @@ import {
   vehicleDetail,
 } from '@pb/contracts';
 import type { BookKind, Everything, PooledMetrics } from '@pb/contracts';
+import { aboutSheet, rowsSheet } from '@pb/report-engine';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
-import { sheetNameProblem } from '@pb/xlsx';
+import { sheetNameProblem, writeTableWorkbook } from '@pb/xlsx';
 import { EVERYTHING_VERSION, SHEETS } from '../exports/everything.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
@@ -314,6 +316,66 @@ describe('what stands in the data workbook', () => {
     expect(JSON.stringify(file.sheets.map(({ lines }) => lines))).not.toMatch(
       new RegExp(`"(?:${[...domains].join('|')})\\.[a-z0-9_]+"`),
     );
+  });
+});
+
+describe('the data workbook as a file to take in', () => {
+  /** As the page writes it (apps/web/src/lib/everything-file.ts). */
+  const workbookOf = ({ made, sheets }: Everything): Uint8Array =>
+    writeTableWorkbook({
+      sheets: [
+        aboutSheet({ title: 'Everything', what: 'A test.', rows: 0, made }),
+        ...sheets.map(({ name, columns, lines }) =>
+          rowsSheet(name, {
+            columns: columns.map((column) => [column.name, column.kind]),
+            lines: lines.map((line) =>
+              columns.map(({ kind }, i) => ({ kind, value: line[i] ?? null })),
+            ),
+          }),
+        ),
+      ],
+    });
+
+  it('gives back every record as it is, and nothing that is worked out unless somebody says what it is', async () => {
+    const file = await fileOf('ops.one');
+    const { sheets, rows } = bookReading.parse(
+      (
+        await h
+          .http()
+          .post('/api/v1/book/readings')
+          .set('authorization', h.as('ops.one'))
+          .send({
+            fileName: 'portfolio-beach-data.xlsx',
+            contentBase64: Buffer.from(workbookOf(file)).toString('base64'),
+          })
+          .expect(200)
+      ).body,
+    );
+    // Positions, flows with totals and the like would count twice beside the records themselves.
+    expect(sheets.filter(({ use }) => use).map(({ name }) => name)).toEqual(
+      file.sheets
+        .slice(-BOOK_KIND_ORDER.length)
+        .filter(({ lines }) => lines.length > 0)
+        .map(({ name }) => name),
+    );
+    for (const kind of BOOK_KIND_ORDER) {
+      const { items } = bookRecordList.parse(
+        await get('ops.one', `/book/records/${kind}?limit=2000`),
+      );
+      expect(
+        rows.filter((row) => row.kind === kind).map(({ values }) => values),
+        kind,
+      ).toEqual(
+        items.map(({ values }) =>
+          // A company may close its books some days beside the quarter's end: the quarter is read.
+          kind === 'quarter' && typeof values.periodEnd === 'string'
+            ? { ...values, periodEnd: alignedQuarterEnd(values.periodEnd, 7) }
+            : values,
+        ),
+      );
+    }
+    // Over the book it was made of it changes nothing, and nothing goes in twice.
+    expect(rows.filter(({ effect }) => effect !== 'unchanged')).toEqual([]);
   });
 });
 
