@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { SystemClock } from '@pb/adapters';
+import { SystemClock, inUtc } from '@pb/adapters';
 import type { Clock } from '@pb/adapters';
 import { createLogger } from '@pb/api/dist/common/logging.js';
 import type { Logger } from '@pb/api/dist/common/logging.js';
 import { buildRuntime } from '@pb/api/dist/composition.js';
 import { loadConfig } from '@pb/api/dist/config.js';
-import { loadMigrations } from '@pb/db';
+import { knowsTimeZone, loadMigrations } from '@pb/db';
 import type { DbHandle } from '@pb/db';
 import { openBook, packBook, readBook } from './book-file.js';
 import type { OpenBookOptions } from './book-file.js';
@@ -144,8 +144,11 @@ export class Engine {
 async function appOver(
   db: DbHandle,
   seat: Seat,
-  { configDir, clock = new SystemClock(), files, logger }: EngineParts & { files: FilePort },
+  { configDir, clock: here = new SystemClock(), files, logger }: EngineParts & { files: FilePort },
 ): Promise<PageApp> {
+  // A browser can know a place that the database it brings does not. The days are then those of
+  // UTC, as they were before the portal knew where it is, and nobody is kept out of their book.
+  const clock = (await knowsTimeZone(db, here.zone)) ? here : inUtc(here);
   const config = loadConfig({
     NODE_ENV: 'production',
     PB_MOCK_IDENTITY: 'false',

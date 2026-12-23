@@ -31,6 +31,7 @@ import {
   SYSTEM_USER_ID,
   createDb,
   dbConfigFromEnv,
+  knowsTimeZone,
   migrate,
   schema,
   withUserContext,
@@ -409,7 +410,7 @@ export async function buildRuntime(
   overrides: RuntimeOverrides = {},
 ): Promise<Runtime> {
   const logger = overrides.logger ?? createLogger(config.PB_LOG_LEVEL);
-  const clock = overrides.clock ?? new SystemClock();
+  const clock = overrides.clock ?? new SystemClock(config.PB_TIME_ZONE);
   let standIns: StandIns | undefined;
   let adapters: AdapterSet;
   if (everySlotGiven(overrides.adapters)) {
@@ -441,6 +442,13 @@ export async function buildRuntime(
       'database migrated',
     );
   }
+  // The days are counted here and in the database (decision 0041, D47): where one of the two does
+  // not know the zone, a deal would be found on another day than its page says.
+  const { zone } = adapters.clock;
+  if (!(await knowsTimeZone(db, zone)))
+    throw new Error(
+      `The database does not know the time zone ${zone} (PB_TIME_ZONE). Name one that both it and the server know, or leave it out.`,
+    );
   if (standIns?.mockUsers.length === 0 && adapters.identity.info.kind === 'mock') {
     logger.warn(
       { path: config.PB_MOCK_USERS },
