@@ -288,7 +288,7 @@ call pb.read_while_correcting('rpt.weekly_issue');
 -- Tables of which pb_app may change some columns, or none: the mark is one more.
 grant update (taken_out_by) on deal.opportunity_stage_history, mon.valuation_approval,
   mon.valuation_suggestion, mon.security_class, mon.security_class_version, mon.security_right,
-  mon.capital_table, mon.capital_table_line, mon.holding_movement to pb_app;
+  mon.capital_table, mon.capital_table_line, mon.holding_movement, ops.data_exception to pb_app;
 -- A plan year that a file took out of a draft comes back from the history of the plan.
 create policy put_back on mon.underwriting_case_point for insert to pb_app with check ((select pb.corrects()));
 -- When each row was written, and what was written with it.

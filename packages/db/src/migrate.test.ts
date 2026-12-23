@@ -139,11 +139,17 @@ describe('migrations', () => {
       { column_name: 'report_date', is_nullable: 'YES' },
       { column_name: 'reported_value', is_nullable: 'YES' },
     ]);
-    // Operations may update an exception's state, owner and ticket, and nothing else.
+    // Operations may update an exception's state, owner and ticket, and nothing else: the mark is
+    // set by a correction alone (migration 0092).
     const updatable = await handle.query<{ column_name: string }>(
       "select column_name from information_schema.column_privileges where grantee = 'pb_app' and table_schema = 'ops' and table_name = 'data_exception' and privilege_type = 'UPDATE' order by column_name",
     );
-    expect(updatable.map((c) => c.column_name)).toEqual(['external_ticket', 'owner_id', 'state']);
+    expect(updatable.map((c) => c.column_name)).toEqual([
+      'external_ticket',
+      'owner_id',
+      'state',
+      'taken_out_by',
+    ]);
     const term = await handle.query<{ label: string }>(
       "select label from core.taxonomy_term where code = 'valuation_method.weekly_report'",
     );

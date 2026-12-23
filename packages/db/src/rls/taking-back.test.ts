@@ -123,6 +123,19 @@ describe('what was taken out of the book (migration 0092)', () => {
       await refused('service', /leaves the book only by a correction/, step(APPROVED), added);
     });
 
+    it('from every table whose rows can be taken out: the application may set the mark in each', async () => {
+      const { rows } = await handle.db.execute<{ marked: string; granted: boolean }>(sql`
+        select n.nspname || '.' || c.relname as marked,
+               has_column_privilege('pb_app', c.oid, 'taken_out_by', 'UPDATE') as granted
+          from pg_attribute a
+          join pg_class c on c.oid = a.attrelid and c.relkind in ('r', 'p')
+          join pg_namespace n on n.oid = c.relnamespace
+         where a.attname = 'taken_out_by' and not a.attisdropped
+         order by 1`);
+      expect(rows.length).toBeGreaterThan(30);
+      expect(rows.filter(({ granted }) => !granted).map(({ marked }) => marked)).toEqual([]);
+    });
+
     it('and a mark is not removed again outside such a step', async () => {
       await refused(
         'service',

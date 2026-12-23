@@ -352,6 +352,20 @@ describe('a paper', () => {
     expect(differences(before, await wholeBook(h))).toEqual([]);
   });
 
+  it('takes along what was noted about its data and nobody has settled', async () => {
+    const before = await wholeBook(h);
+    const file = await take('Q3 statement.pdf', statement('September 30, 2025'));
+    expect(problemsOf(file.rows)).toEqual([]);
+    await ops.command(file.id, { command: 'approve' });
+    await h.runtime.db.query(
+      `insert into ops.data_exception (source, entity, entity_id, rule_id, severity)
+       values ('test', 'doc.document', $1, 'unreadable', 'exception_severity.medium')`,
+      [file.documentId],
+    );
+    await takeItBack(h, file.id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+
   it('that was among the documents before stays there, and is filed as it was', async () => {
     const bytes = statement('June 30, 2024');
     const added = documentAddResult.parse(
