@@ -90,9 +90,10 @@ async function byColumnsOf(
 
 /**
  * The steps that gave older tables a column, and which: what is taken back is marked in them (0092),
- * and a person keeps the addresses of the one they were joined with (0095).
+ * and a person keeps the addresses of the one they were joined with (0095). The one after them
+ * (0099) rests on the first, and gives no older table a column.
  */
-const LATER = ['0092', '0095'];
+const LATER = ['0092', '0095', '0099'];
 const THEIR_COLUMNS = [
   'taken_out_by',
   'set_aside_at',
@@ -386,11 +387,13 @@ describe('a saved book', () => {
     expect(await heldBy(opened)).toEqual(before);
     const after = await contentOf(opened);
 
-    // With the table that a later step added, for what is taken back.
+    // With the tables that later steps added, for what is taken back and for two papers about the same.
     const made = [...after.keys()].filter((table) => !tables.has(table));
     expect(made).toEqual([
       'core.book_correction',
       'core.book_correction_history',
+      'doc.paper_pair',
+      'doc.paper_pair_history',
       'mon.capital_event',
       'mon.capital_event_history',
       'mon.capital_table',

@@ -5,12 +5,21 @@ import {
   bookFile,
   bookRecordCounts,
   bookRecordList,
+  documentDetail,
   doublePair,
   doubles,
   takeBack,
 } from '@pb/contracts';
-import type { BookFile, BookKind, BookRecord, DoublePair, TakeBack } from '@pb/contracts';
+import type {
+  BookFile,
+  BookKind,
+  BookRecord,
+  DocumentDetail,
+  DoublePair,
+  TakeBack,
+} from '@pb/contracts';
 import { loadMigrations } from '@pb/db';
+import { writePdf } from '@pb/pdf';
 import { generateDataset } from '@pb/synthetic';
 import { openBook, writeBook } from './book-file.js';
 import type { BookEnvelope } from './book-file.js';
@@ -23,9 +32,10 @@ import type { Who } from './test/walk.js';
 
 /*
  * A book that was saved before anything could be taken back (migration 0092, decision 0041 D39) or
- * joined (0095): it is what a team has when this version reaches them. It opens with every row as
- * it was, a file that went in before is taken back like one that comes after, and two records that
- * are one are joined, which a saved book keeps.
+ * joined (0095), and before two papers were compared (0099): it is what a team has when this version
+ * reaches them. It opens with every row as it was, a file that went in before is taken back like one
+ * that comes after, two records that are one are joined, two papers about the same name each other,
+ * and a saved book keeps all of it.
  */
 
 /** What each of these steps brought, by its number: a book saved before it has none of it. */
@@ -41,14 +51,15 @@ const STEPS: Readonly<Record<string, { tables: readonly string[]; columns: reado
       'other_emails',
     ],
   },
+  '0099': { tables: ['doc.paper_pair', 'doc.paper_pair_history'], columns: [] },
 };
-const BOTH = Object.keys(STEPS);
+const ALL = Object.keys(STEPS);
 
 const unpacked = (book: Uint8Array): BookEnvelope =>
   JSON.parse(gunzipSync(book).toString('utf8')) as BookEnvelope;
 
 /** The same book as a version without these steps had saved it: without their tables and columns. */
-function savedBefore(book: Uint8Array, steps: readonly string[] = BOTH): BookEnvelope {
+function savedBefore(book: Uint8Array, steps: readonly string[] = ALL): BookEnvelope {
   const { tables, ...rest } = unpacked(book);
   const its = steps.flatMap((id) => STEPS[id] ?? []);
   const itsTables = its.flatMap(({ tables: names }) => names);
@@ -78,11 +89,14 @@ function savedBefore(book: Uint8Array, steps: readonly string[] = BOTH): BookEnv
       const columns = kept.map((at) => table.columns[at] ?? '');
       return { ...table, columns, rows: rows.length, copy: joined(rows) };
     });
+  const sequences = rest.sequences.filter(
+    ({ schema, name }) => !itsTables.some((table) => `${schema}.${name}`.startsWith(`${table}_`)),
+  );
   const last = loadMigrations()
     .map(({ id }) => id)
     .filter((id) => !steps.includes(id))
     .at(-1);
-  return { ...rest, migration: last ?? '', tables: earlier };
+  return { ...rest, migration: last ?? '', tables: earlier, sequences };
 }
 const packed = (book: BookEnvelope): Uint8Array => new Uint8Array(gzipSync(JSON.stringify(book)));
 
@@ -176,9 +190,9 @@ describe('a book saved before anything could be taken back', () => {
     // Nothing of it is out of the book, and the step is on record.
     const [state] = await opened.query<{ out: number; step: number }>(
       `select (select count(*)::int from core.investment where taken_out_by is not null) as out,
-              (select count(*)::int from ops.schema_migration where id in ('${BOTH.join("', '")}')) as step`,
+              (select count(*)::int from ops.schema_migration where id in ('${ALL.join("', '")}')) as step`,
     );
-    expect(state).toEqual({ out: 0, step: BOTH.length });
+    expect(state).toEqual({ out: 0, step: ALL.length });
     await opened.close();
   });
 
@@ -258,7 +272,7 @@ describe('a book saved before anything could be taken back', () => {
       digest: decided,
     });
 
-    const engine = await start(packed(savedBefore(await first.book(), ['0095'])));
+    const engine = await start(packed(savedBefore(await first.book(), ['0095', '0099'])));
     expect(bookFile.parse(await at(engine).get(`files/${form.id}`)).takenBack).toMatchObject({
       reason: 'Entered by mistake',
     });
@@ -285,5 +299,68 @@ describe('a book saved before anything could be taken back', () => {
     const last = await start(await again.book());
     expect((await records(last, 'fund', 'Sample Fund II'))[0]?.values.sponsor).toBe(TWO);
     expect(await onRecord(last)).toMatchObject({ sponsor: 2, fund: 1 });
+  });
+
+  it('has two statements that were added before name each other, and the next one replaces the last', async () => {
+    const [FUND, INVESTOR] = ['Sample Fund II', 'Sample Beach Primary Program'];
+    const statement = (value: string): string => {
+      const lines = [
+        [FUND],
+        ['Capital Account Statement'],
+        ['As of March 31, 2025'],
+        [`Investor: ${INVESTOR}`],
+        ['Ending balance', `$ ${value}`],
+        ['Contributions since inception', '$ 1,900,000'],
+      ];
+      const items = lines.flatMap((columns, line) =>
+        columns.map((text, column) => ({
+          kind: 'text' as const,
+          text,
+          x: 72 + column * 300,
+          y: 720 - line * 18,
+          size: 10,
+          font: 'Helvetica' as const,
+        })),
+      );
+      return Buffer.from(writePdf({ pages: [{ items }] })).toString('base64');
+    };
+    const add = async (of: Engine, fileName: string, value: string): Promise<BookFile> => {
+      const body = { fileName, contentBase64: statement(value) };
+      const file = bookFile.parse(await at(of).post('files', 201, body));
+      const approve = { command: 'approve', reason: 'As the manager sent it' };
+      return bookFile.parse(await at(of).post(`files/${file.id}/commands`, 200, approve));
+    };
+    const open = async (of: Engine, { documentId }: BookFile): Promise<DocumentDetail> =>
+      documentDetail.parse(
+        await (
+          await ask(of.request.bind(of), 'seat', 'GET', `/api/v1/documents/${documentId}`, 200)
+        ).json(),
+      );
+
+    const first = await start(null);
+    await load(first, 'Commitments.csv', [
+      'Vehicle,Sponsor fund,Sponsor,Commitment,Commitment date',
+      `${INVESTOR},${FUND},Sample Manager One,5000000,2022-05-31`,
+    ]);
+    const one = await add(first, 'Statement.pdf', '2,075,000');
+    const two = await add(first, 'Statement corrected.pdf', '2,080,500');
+
+    // What the team has: the same book, saved by the version before papers were compared.
+    const engine = await start(packed(savedBefore(await first.book())));
+    const page = await open(engine, one);
+    expect(page).not.toHaveProperty('replacedById');
+    expect(page.otherPapers).toMatchObject([
+      {
+        id: two.documentId,
+        isLater: true,
+        stands: 'replaced',
+        figures: { given: 2, again: 2, changed: 1 },
+        changes: [{ field: 'value', earlier: '2075000.00', later: '2080500.00' }],
+      },
+    ]);
+    const three = await add(engine, 'Statement final.pdf', '2,081,000');
+    const again = await start(await engine.book());
+    expect(await open(again, two)).toMatchObject({ replacedById: three.documentId });
+    expect(await open(again, three)).not.toHaveProperty('replacedById');
   });
 });
