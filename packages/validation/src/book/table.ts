@@ -738,13 +738,20 @@ function beginsWithName({ cells: [first] }: RowLook): boolean {
 /**
  * Whether a row right under others of a table is one of them though it has words of headings: it
  * begins with a name in its legal form where the names stand, "Sample Beach GP, LLC | GP | General
- * partner | Delaware". Where a heading stands in every cell behind the name, a new block begins.
+ * partner | Delaware". Where a heading of the table comes again behind the name, or a heading
+ * stands in every cell there, a new block begins.
  */
 function isRecordOf({ cells: [first, ...behind] }: RowLook, { columns }: Header): boolean {
   if (first === undefined || first.column !== columns[0]?.column) return false;
   if (inLaw(first.heading.text).form === null) return false;
+  const over = new Map(columns.map(({ column, heading }) => [column, heading.text]));
+  if (behind.some(({ column, heading }) => over.get(column) === heading.text)) return false;
   return behind.some(
-    (cell) => cell.known === null && dayOf(cell.heading) === null && !saysOnlyHow(cell),
+    (cell) =>
+      cell.known === null &&
+      dayOf(cell.heading) === null &&
+      !saysOnlyHow(cell) &&
+      !saysHowLong(cell),
   );
 }
 

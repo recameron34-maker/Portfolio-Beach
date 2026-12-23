@@ -343,6 +343,26 @@ describe('a name in its legal form at the head of a row', () => {
     ]);
   });
 
+  it('is over a block of its own where the headings come again, words of the team among them', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Holdings',
+        `
+        Sample Beach Co-Invest I, L.P.  | Cost  | FMV | Our colour
+        Trial Cedar Holdings            | 100   | 120 | green
+        Mock Alder Software             | 200   | 260 | amber
+        Sample Beach Co-Invest II, L.P. | Cost  | FMV | Our colour
+        Example Birch Foods             | 300   | 310 | green
+        `,
+      ),
+    );
+    expect(reading.rows.map(({ values }) => [values.vehicle, values.company])).toEqual([
+      ['Sample Beach Co-Invest I, L.P.', 'Trial Cedar Holdings'],
+      ['Sample Beach Co-Invest I, L.P.', 'Mock Alder Software'],
+      ['Sample Beach Co-Invest II, L.P.', 'Example Birch Foods'],
+    ]);
+  });
+
   it('is over a block of its own where all beside it are headings', () => {
     const reading = readSheets(
       drawnSheet(
