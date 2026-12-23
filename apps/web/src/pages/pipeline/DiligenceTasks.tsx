@@ -26,10 +26,10 @@ import { humanizeState } from '../../lib/states.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { useCreateDiligenceTask, useDiligenceTaskCommand } from './api.js';
-import { teamQuery } from './deal-api.js';
 import { ChoiceField, TextField } from './DealForm.js';
 import { DocumentField } from '../documents/DocumentField.js';
 import type { ChosenDocument } from '../documents/DocumentField.js';
+import { peopleQuery } from '../work/api.js';
 import { CommentsButton } from '../work/Comments.js';
 import {
   carriedOverNote,
@@ -116,7 +116,7 @@ function AssignDialog({
   onCancel: () => void;
   onSubmit: (ownerId: string | null, dueDate: string | null) => void;
 }): ReactNode {
-  const team = useQuery(teamQuery);
+  const team = useQuery(peopleQuery);
   const [ownerId, setOwnerId] = useState(task.owner?.id ?? '');
   const [dueDate, setDueDate] = useState(task.dueDate ?? '');
   const motion = dialogSurfaceMotion(useReducedMotion());

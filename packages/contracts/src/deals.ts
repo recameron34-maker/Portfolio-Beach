@@ -588,11 +588,6 @@ export const dealDossier = z.object({
 });
 export type DealDossier = z.infer<typeof dealDossier>;
 
-/* ---- The people a deal can be given to ---- */
-
-export const teamList = z.object({ items: z.array(c.person) });
-export type TeamList = z.infer<typeof teamList>;
-
 /* ---- The log of what each sponsor offered ---- */
 
 export const offerAmounts = z.object({

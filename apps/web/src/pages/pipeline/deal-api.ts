@@ -8,7 +8,6 @@ import {
   dealDossier,
   decisionList,
   offerLog,
-  teamList,
 } from '@pb/contracts';
 import type {
   BackgroundCheckBody,
@@ -83,8 +82,6 @@ export const comingBackQuery = read(
   comingBackList,
 );
 
-/** The people a deal can be given to. */
-export const teamQuery = read(['team'], '/api/v1/deals/team', teamList);
 export const committeeQuery = read(['committee'], '/api/v1/committee', committee);
 
 /** The closings of a month; '' for the one that asks for somebody first, which the API picks. */

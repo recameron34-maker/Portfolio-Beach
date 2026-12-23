@@ -116,7 +116,7 @@ When a deal is read, its company and, for a deal into a fund, its fund and its s
 - Only an approver and an auditor read the register of restricted names (`docs/05` SEC-5.3). The gate, the refusal and what the check leaves behind read the same for everyone else whether a name is restricted or not; the checker's own words are read by everyone who can open the deal, and the form says so.
 
 ### 4.2 The votes of a committee (`deal.committee`, `deal.ic_vote`)
-A team without a committee records one decision, as before: that is where every team starts. An approver names the members and the quorum in one place (Pipeline, Decisions), each time as a new row of `deal.committee`; naming nobody returns to one recorded decision. The quorum left unsaid is the fewest members that are more than `pipeline.committee.quorumAbove` of them.
+A team without a committee records one decision, as before: that is where every team starts. An approver names the members and the quorum in one place (Pipeline, Decisions), each time as a new row of `deal.committee`; naming nobody returns to one recorded decision. The quorum left unsaid is the fewest members that are more than `pipeline.committee.quorumAbove` of them. A person has one vote: the second look of a private portal's owner is the same person, so it is not offered and is refused as a member (400). A colleague who can only read has none, which the form says and the deal tells them, because the book does not know anybody's roles but the caller's.
 
 | From | To | Who | Preconditions |
 |---|---|---|---|

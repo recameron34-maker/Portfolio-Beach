@@ -13,7 +13,8 @@ import { dayOf } from '../../lib/day.js';
 import { formatDate, joinList, plural } from '../../lib/format.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
-import { closedTo, committeeQuery, teamQuery, useSetCommittee } from './deal-api.js';
+import { peopleQuery } from '../work/api.js';
+import { closedTo, committeeQuery, useSetCommittee } from './deal-api.js';
 import { DealForm, TextField } from './DealForm.js';
 
 const votes = (members: number): string => (members === 1 ? 'votes' : 'vote');
@@ -38,7 +39,7 @@ function CommitteeForm({
   log: ActionLog;
   onDone: () => void;
 }): ReactNode {
-  const team = useQuery(teamQuery);
+  const team = useQuery(peopleQuery);
   const save = useSetCommittee();
   const [chosen, setChosen] = useState<readonly string[]>(() => committee.members.map((m) => m.id));
   // Empty while the rule in config says how many are needed.
@@ -89,6 +90,7 @@ function CommitteeForm({
     >
       <fieldset className="pb-pipe-span-2 pb-pipe-members">
         <legend>Who votes</legend>
+        <p className="pb-note">Leave out anybody who can only read here: they cannot vote.</p>
         {people.map((p) => (
           <Checkbox
             key={p.id}

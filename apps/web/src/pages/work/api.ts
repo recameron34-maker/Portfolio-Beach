@@ -55,7 +55,7 @@ export function workQuery({ who, kind, investmentId, on }: WorkAsked) {
   });
 }
 
-/** Whom a task can be given to and a comment can name. */
+/** Whom a task or a deal can be given to, a comment can name and a committee can be made of. */
 export const peopleQuery = queryOptions({
   queryKey: ['people'],
   queryFn: () => api(`${BASE}/people`, peopleList),

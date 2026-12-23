@@ -59,17 +59,18 @@ export const refused = (
 export const noRecord = (instance: string): Response =>
   refused(instance, 404, 'not-found', 'Record not found');
 
-const peopleOf = (ctx: SimContext): PreviewUser[] =>
+/** Everybody who works here now, by name: whom a task or a deal is given to and who may vote. */
+export const peopleOf = (ctx: SimContext): PreviewUser[] =>
   ctx.recordings.users
     .filter(({ roles }) => roles.length > 0)
     .toSorted((a, b) => byText(a.displayName, b.displayName) || byText(a.userId, b.userId));
 
-const named = ({ userId, displayName }: PreviewUser): Person => ({
+export const named = ({ userId, displayName }: PreviewUser): Person => ({
   id: userId,
   name: displayName,
 });
 
-/** GET /api/v1/people: whom a task can be given to and a comment can name. */
+/** GET /api/v1/people: whom a task or a deal can be given to, and whom a comment can name. */
 export const peopleRoute = defineSimRoute({
   method: 'GET',
   path: '/api/v1/people',

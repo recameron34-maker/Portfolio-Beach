@@ -50,7 +50,10 @@ export type RecordRef = z.infer<typeof recordRef>;
 export const taskAbout = recordKey.extend({ entity: recordKind.exclude(['rel.interaction']) });
 export type TaskAbout = z.infer<typeof taskAbout>;
 
-/** The people a task can be given to and a comment can name: whoever is active, by name. */
+/**
+ * The people a task or a deal can be given to, a comment can name and a committee can be made of:
+ * whoever is active, by name.
+ */
 export const peopleList = z.object({ items: z.array(person) }).strict();
 export type PeopleList = z.infer<typeof peopleList>;
 

@@ -65,7 +65,6 @@ import {
   decisionsQuery,
   dossierQuery,
   offerLogQuery,
-  teamQuery,
 } from '../pages/pipeline/deal-api.js';
 import { reportPackageQuery, reportPackagesQuery } from '../pages/reporting/packages/api.js';
 import { weeklyIssueQuery, weeklyIssuesQuery } from '../pages/reporting/weekly-issues.js';
@@ -478,7 +477,6 @@ describe('the recording plan', () => {
       offerLogQuery(),
       offerLogQuery({ sponsorId: SPO }),
       decisionsQuery(),
-      teamQuery,
       committeeQuery,
       closingMonthQuery(''),
       closingMonthQuery('2025-06'),

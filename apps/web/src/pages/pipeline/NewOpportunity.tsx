@@ -21,8 +21,8 @@ import { formatMoneyM, labelOf } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { offered } from '../../lib/offered.js';
 import { blockedTitle, resultSuffix, useActionLog } from '../../lib/workflow.js';
+import { peopleQuery } from '../work/api.js';
 import { useCreateOpportunity } from './api.js';
-import { teamQuery } from './deal-api.js';
 import { rateOfText } from './deal-words.js';
 import { ChoiceField, TextField } from './DealForm.js';
 import {
@@ -223,7 +223,7 @@ interface PartProps {
 
 /** By when, what we do next, and who sees to it. */
 function NextPart({ draft, isTried, set }: PartProps): ReactNode {
-  const team = useQuery(teamQuery);
+  const team = useQuery(peopleQuery);
   const wrong = (text: string | null): string | null => (isTried ? text : null);
   return (
     <>

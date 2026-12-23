@@ -24,6 +24,7 @@ import type { CommitteeRule, VoteGiven, VoteTally } from '@pb/workflows';
 import { grouped } from '../common/grouped.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
+import type { Desk } from '../composition.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { isShutOut } from '../work/records.js';
 import { NOT_VISIBLE, instantOf, loadMovesOf, loadStageMoves } from './rows.js';
@@ -100,7 +101,8 @@ export async function loadCommittee(tx: Tx, share: string): Promise<Committee> {
 /**
  * Sets who votes from now on, as a row of its own: a decision keeps the rule it stood on. Nobody
  * at all means one recorded decision is the rule again. Every member is a person on record who is
- * still active; the quorum is the one given, or more than the share config names.
+ * still active and no second seat of another, who would then have two votes; the quorum is the one
+ * given, or more than the share config names.
  */
 export async function setCommittee(
   tx: Tx,
@@ -108,22 +110,26 @@ export async function setCommittee(
   body: { memberIds: readonly string[]; quorum?: number | undefined },
   actorId: string,
   share: string,
+  desk: Pick<Desk, 'isSecondSeat'>,
 ): Promise<void> {
   const refuse = (path: string, message: string): ProblemError =>
     new ProblemError(400, 'validation', 'Invalid body', [{ path, message }]);
-  const active = new Set(
+  const active = new Map(
     (
       await tx
-        .select({ id: schema.appUser.id })
+        .select({ id: schema.appUser.id, externalId: schema.appUser.externalId })
         .from(schema.appUser)
         .where(and(eq(schema.appUser.isActive, true), ne(schema.appUser.id, SYSTEM_USER_ID)))
-    ).map((r) => r.id),
+    ).map((r) => [r.id, r.externalId]),
   );
   const members = [...new Set(body.memberIds)];
   if (members.length !== body.memberIds.length)
     throw refuse('memberIds', 'A member may be named once');
-  body.memberIds.forEach((id, i) => {
-    if (!active.has(id)) throw refuse(`memberIds.${i}`, 'Not a person who works here now');
+  members.forEach((id, i) => {
+    const seatOf = active.get(id);
+    if (seatOf === undefined) throw refuse(`memberIds.${i}`, 'Not a person who works here now');
+    if (desk.isSecondSeat(seatOf))
+      throw refuse(`memberIds.${i}`, 'A second look is the same person: name the person once');
   });
   if (body.quorum !== undefined && body.quorum > members.length)
     throw refuse('quorum', 'The quorum is more than the members');

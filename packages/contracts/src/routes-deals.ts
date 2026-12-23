@@ -164,11 +164,6 @@ export const DEAL_ROUTES: readonly RouteDefinition[] = [
     response: d.comingBackList,
   }),
   reads({
-    path: `${API_PREFIX}/deals/team`,
-    summary: 'The people a deal can be given to and a committee can be made of',
-    response: d.teamList,
-  }),
-  reads({
     path: `${API_PREFIX}/committee`,
     summary: 'Who votes on a deal and how many are needed; nobody means one recorded decision',
     response: d.committee,

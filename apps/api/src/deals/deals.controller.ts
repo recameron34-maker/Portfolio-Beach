@@ -36,7 +36,6 @@ import type {
   DealDossier,
   DecisionList,
   OfferLog,
-  TeamList,
 } from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
@@ -265,15 +264,6 @@ export class DealsController {
   ): Promise<ComingBackList> {
     const { asOf } = parseOrProblem(asOfQuery, query, 'query');
     return this.lists.comingBack(principal, idOf(req), asOf);
-  }
-
-  @Get('deals/team')
-  @Roles(...READ_ROLES)
-  team(
-    @CurrentPrincipal() principal: Principal,
-    @Req() req: RequestWithPrincipal,
-  ): Promise<TeamList> {
-    return this.lists.team(principal, idOf(req));
   }
 
   @Get('committee')

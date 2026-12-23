@@ -17,7 +17,7 @@ import {
   offerLogFixture,
   passedDecisionFixture,
   PEOPLE,
-  teamFixture,
+  peopleFixture,
 } from '../../test/fixtures-dossier.js';
 import { OPP_ID, PIPE_ID, PIPE_PATHS, taxonomyFixture } from '../../test/fixtures-pipeline.js';
 import { rolePrincipal, sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
@@ -43,7 +43,7 @@ type Roles = Parameters<typeof rolePrincipal>[0];
 const routes = (roles: Roles, extra: MockRoutes = {}): MockRoutes => ({
   [PIPE_PATHS.me]: ok(rolePrincipal(roles)),
   [DEAL_PATHS.committee]: ok(NO_COMMITTEE),
-  [DEAL_PATHS.team]: ok(teamFixture()),
+  [DEAL_PATHS.people]: ok(peopleFixture()),
   ...extra,
 });
 async function choose(within_: HTMLElement, label: string, option: string | RegExp): Promise<void> {
@@ -230,6 +230,7 @@ describe('who decides on a deal', () => {
     const form = screen.getByTestId('committee-form');
     for (const who of [PEOPLE.LEAD, PEOPLE.HEAD])
       await userEvent.click(await within(form).findByRole('checkbox', { name: who.name }));
+    expect(form).toHaveTextContent('Leave out anybody who can only read here: they cannot vote.');
     // More than half of two is both.
     expect(form).toHaveTextContent('Left empty it is 2 of 2.');
     const quorum = within(form).getByRole('textbox', { name: 'How many must be there' });

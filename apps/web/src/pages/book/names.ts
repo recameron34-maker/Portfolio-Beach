@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { BookKind, BookParty, BookRecord } from '@pb/contracts';
 import type { BookField } from '@pb/validation';
-import { teamQuery } from '../pipeline/deal-api.js';
+import { peopleQuery } from '../work/api.js';
 import { everyRecordQuery } from './api.js';
 
 /** The kind whose records a name stands for. An investment and a commitment have no name of their own. */
@@ -54,7 +54,7 @@ export function useNamesOffered(
   records: readonly BookRecord[],
 ): readonly string[] | undefined {
   const suggests = party === undefined ? SUGGESTS[key] : undefined;
-  const team = useQuery({ ...teamQuery, enabled: suggests === 'people' });
+  const team = useQuery({ ...peopleQuery, enabled: suggests === 'people' });
   const funds = useKnownRecords(suggests === 'fund' ? 'fund' : undefined).records;
   return useMemo(() => {
     if (party !== undefined) return records.map((one) => nameOf(party, one));

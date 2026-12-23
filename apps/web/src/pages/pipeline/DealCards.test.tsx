@@ -514,6 +514,21 @@ describe('the votes of the committee', () => {
     );
   });
 
+  it('tells a member whose seat only reads why no vote is asked of them', () => {
+    show(card(votes({ mayVote: false }), USER_ID.deal));
+    expect(screen.queryByTestId('vote-form')).toBeNull();
+    expect(screen.getByTestId('deal-votes')).toHaveTextContent(
+      'You are named as a member, and your seat can only read. Ask an approver to name somebody else.',
+    );
+    cleanup();
+    // Whoever is no member is told nothing of the kind, nor is a member once the round is decided.
+    show(card(votes({ mayVote: false }), 'nobody-of-the-committee'));
+    expect(screen.getByTestId('deal-votes')).not.toHaveTextContent('your seat can only read');
+    cleanup();
+    show(card(votes({ mayVote: false, tally: null }), USER_ID.deal));
+    expect(screen.getByTestId('deal-votes')).not.toHaveTextContent('your seat can only read');
+  });
+
   it('says where the votes stand and who has not voted, and asks a member for a vote and why', async () => {
     show(card(votes(), USER_ID.deal), answers(DEAL_PATHS.votes(ID_OF_DEAL)));
     expect(screen.getByTestId('deal-votes')).toHaveTextContent('3 members, 2 needed to decide');

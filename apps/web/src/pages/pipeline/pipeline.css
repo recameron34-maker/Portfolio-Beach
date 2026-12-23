@@ -319,6 +319,10 @@
   padding: 0;
   font-weight: 600;
 }
+.pb-pipe-members > .pb-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 
 /* A sum in each currency that has one, one under the other. */
 .pb-pipe-sum {

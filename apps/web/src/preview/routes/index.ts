@@ -38,7 +38,6 @@ import {
   decisionsRoute,
   offersRoute,
   setCommitteeRoute,
-  teamRoute,
 } from './deal-lists.js';
 import {
   backgroundCheckCommandRoute,
@@ -247,7 +246,6 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   offersRoute,
   decisionsRoute,
   comingBackRoute,
-  teamRoute,
   committeeRoute,
   setCommitteeRoute,
   closingMonthRoute,

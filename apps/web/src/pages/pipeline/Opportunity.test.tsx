@@ -30,7 +30,7 @@ import {
   paperPartFixture,
   PEOPLE,
   splitVersionFixture,
-  teamFixture,
+  peopleFixture,
   voteFixture,
 } from '../../test/fixtures-dossier.js';
 import {
@@ -742,7 +742,7 @@ describe('opportunity page', () => {
       ),
     };
     open(['deal_team'], before, {
-      [DEAL_PATHS.team]: ok(teamFixture()),
+      [DEAL_PATHS.people]: ok(peopleFixture()),
       [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal)]: ok(given),
     });
     await screen.findByTestId('opportunity-detail');

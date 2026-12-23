@@ -192,7 +192,7 @@ describe('the form for a new record', () => {
 
   it('offers the people of the team for who leads a deal, and takes no name for a new one', async () => {
     const people = [{ id: '00000000-0000-4000-8000-00000000b001', name: 'Morgan Example' }];
-    api = mockBookApi({ others: { '/api/v1/deals/team': { items: people } } });
+    api = mockBookApi({ others: { '/api/v1/people': { items: people } } });
     const dialog = await open({ kind: 'deal' });
     await userEvent.click(within(dialog).getByText('What comes next'));
     const lead = input('Deal lead');

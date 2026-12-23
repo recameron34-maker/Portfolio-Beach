@@ -19,7 +19,6 @@ import type {
   DecisionRow,
   OfferRow,
   Person,
-  TeamList,
 } from '@pb/contracts';
 import {
   CLOSING_NOT_IN_FORCE_REFUSAL,
@@ -56,6 +55,7 @@ import {
   validation,
 } from './deal-record.js';
 import type { SimAnswer } from './deal-record.js';
+import { named, peopleOf } from './tasks.js';
 
 /**
  * What is learned from all the deals together, simulated the way apps/api/src/deals serves it
@@ -298,24 +298,7 @@ export const comingBackRoute = defineSimRoute({
   },
 });
 
-/* ---- The people, and who votes ---- */
-
-const peopleOf = (ctx: SimContext): Person[] =>
-  ctx.recordings.users
-    .map((u) => ({ id: u.userId, name: u.displayName }))
-    .sort((a, b) => byText(a.name, b.name) || byText(a.id, b.id));
-
-/** GET /api/v1/deals/team: the people a deal can be given to and a committee can be made of. */
-export const teamRoute = defineSimRoute({
-  method: 'GET',
-  path: '/api/v1/deals/team',
-  what: 'people',
-  body: null,
-  handle: (_req, ctx) => {
-    const body: TeamList = { items: peopleOf(ctx) };
-    return jsonResponse(200, body, { simulated: true });
-  },
-});
+/* ---- Who votes ---- */
 
 /** GET /api/v1/committee: who votes on a deal; nobody means one recorded decision. */
 export const committeeRoute = defineSimRoute({
@@ -336,7 +319,7 @@ export const setCommitteeRoute = defineSimRoute({
   idempotent: true,
   handle: ({ actor, body, credential, url }, ctx) => {
     const instance = url.pathname;
-    const people = peopleOf(ctx);
+    const people = peopleOf(ctx).map(named);
     if (new Set(body.memberIds).size !== body.memberIds.length)
       return validation(instance, 'memberIds', 'A member may be named once');
     const members: Person[] = [];

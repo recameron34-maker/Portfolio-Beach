@@ -1,5 +1,4 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, ne } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import type {
   ClosingChecklist,
@@ -12,13 +11,12 @@ import type {
   DecisionQuery,
   OfferLog,
   OfferLogQuery,
-  TeamList,
 } from '@pb/contracts';
-import { SYSTEM_USER_ID, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { CLOSING_ENTITY } from '../closing/summary.js';
 import type { KeptFile } from '../common/attachment.js';
-import { ADAPTERS, CLOSING_CHECKLIST, DEAL_PAPERS, DEFINITIONS } from '../common/tokens.js';
+import { ADAPTERS, CLOSING_CHECKLIST, DEAL_PAPERS, DEFINITIONS, DESK } from '../common/tokens.js';
+import type { Desk } from '../composition.js';
 import { DbService } from '../db/db.service.js';
 import { loadCommittee, setCommittee } from '../pipeline/committee.js';
 import { comingBackMonthsOf, quorumAboveOf } from '../pipeline/settings.js';
@@ -45,6 +43,7 @@ export class DealListsService {
     @Inject(DEFINITIONS) private readonly definitions: { pipeline?: unknown },
     @Inject(CLOSING_CHECKLIST) private readonly checklist: ClosingChecklist,
     @Inject(DEAL_PAPERS) private readonly papers: DealPapersSet,
+    @Inject(DESK) private readonly desk: Desk,
   ) {}
 
   private answers(tx: Tx): Promise<AnsweredDeal[]> {
@@ -78,18 +77,6 @@ export class DealListsService {
     );
   }
 
-  /** The people who work here now, without the one who stands for the system itself. */
-  team(principal: Principal, requestId: string): Promise<TeamList> {
-    const u = schema.appUser;
-    return this.db.run(principal, requestId, async (tx) => ({
-      items: await tx
-        .select({ id: u.id, name: u.displayName })
-        .from(u)
-        .where(and(eq(u.isActive, true), ne(u.id, SYSTEM_USER_ID)))
-        .orderBy(u.displayName, u.id),
-    }));
-  }
-
   committee(principal: Principal, requestId: string): Promise<Committee> {
     return this.db.run(principal, requestId, (tx) =>
       loadCommittee(tx, quorumAboveOf(this.definitions)),
@@ -99,7 +86,7 @@ export class DealListsService {
   setCommittee(principal: Principal, requestId: string, body: CommitteeBody): Promise<Committee> {
     const share = quorumAboveOf(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
-      await setCommittee(tx, audit, body, principal.userId, share);
+      await setCommittee(tx, audit, body, principal.userId, share, this.desk);
       return loadCommittee(tx, share);
     });
   }

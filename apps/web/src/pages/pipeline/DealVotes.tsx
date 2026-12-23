@@ -102,6 +102,7 @@ export function VotesCard({
   const { tally, mayVote } = votes;
   if (committee.members.length === 0 && votes.votes.length === 0) return null;
   const hasVoted = votes.votes.some((v) => v.counts && v.member.id === userId);
+  const onlyReads = tally !== null && !mayVote && committee.members.some((m) => m.id === userId);
   return (
     <Card testId="deal-votes">
       <SectionHeader
@@ -169,6 +170,12 @@ export function VotesCard({
         </TableWrap>
       )}
       {mayVote ? <VoteForm id={detail.id} hasVoted={hasVoted} log={log} /> : null}
+      {onlyReads ? (
+        <p className="pb-note">
+          You are named as a member, and your seat can only read. Ask an approver to name somebody
+          else.
+        </p>
+      ) : null}
       <p className="pb-note">
         Who votes, and how many are needed, is set on the page{' '}
         <Link to="/pipeline/decisions">Decisions</Link>.

@@ -14,8 +14,8 @@ import type {
   OfferLog,
   OfferRow,
   PaperPart,
+  PeopleList,
   SplitVersion,
-  TeamList,
 } from '@pb/contracts';
 import { ID, pooledFixture } from './fixtures.js';
 import { OPP_ID, PIPE_ID } from './fixtures-pipeline.js';
@@ -43,7 +43,7 @@ export const DEAL_PATHS = {
   offers: '/api/v1/deals/offers',
   decisions: '/api/v1/deals/decisions',
   comingBack: '/api/v1/deals/coming-back',
-  team: '/api/v1/deals/team',
+  people: '/api/v1/people',
   committee: '/api/v1/committee',
   closings: '/api/v1/closings',
   confirm: (id: string): string => `/api/v1/closings/${id}/confirmations`,
@@ -73,7 +73,7 @@ export const PEOPLE = { LEAD, OPS, HEAD } as const;
 
 const SPONSOR = { id: ID.sponsor1, name: 'Kelpwood Capital Partners' };
 
-export const teamFixture = (): TeamList => ({ items: [LEAD, HEAD, OPS] });
+export const peopleFixture = (): PeopleList => ({ items: [LEAD, HEAD, OPS] });
 
 export function committeeFixture(overrides: Partial<Committee> = {}): Committee {
   return {

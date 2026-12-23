@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createLogger } from '@pb/api/dist/common/logging.js';
-import { dealDossier, decisionList, offerLog, opportunityDetail } from '@pb/contracts';
+import {
+  committee,
+  dealDossier,
+  decisionList,
+  offerLog,
+  opportunityDetail,
+  peopleList,
+  principal,
+} from '@pb/contracts';
 import type { OpportunityDetail } from '@pb/contracts';
 import { createDb, loadMigrations, migrate } from '@pb/db';
 import { writeBook } from './book-file.js';
@@ -136,6 +144,20 @@ describe('a book saved before deals knew their next step', () => {
     await say('second-look', ID.diligence, '/conflict-checks', 201, { result: 'none' });
     await say('seat', ID.diligence, '/commands', 200, advance);
     expect((await detail(ID.diligence)).stage).toBe('IC');
+  });
+
+  it('gives the owner one vote: their second look is nobody beside them', async () => {
+    const send = engine.request.bind(engine);
+    const idOf = async (who: Who): Promise<string> =>
+      principal.parse((await ask(send, who, 'GET', '/api/v1/auth/me', 200)).json()).userId;
+    const [own, second] = [await idOf('seat'), await idOf('second-look')];
+    expect(second).not.toBe(own);
+    const { items } = peopleList.parse(await read('/api/v1/people'));
+    expect(items.map((person) => person.id)).toEqual([own]);
+    await ask(send, 'seat', 'PUT', '/api/v1/committee', 400, { memberIds: [own, second] });
+    const set = await ask(send, 'seat', 'PUT', '/api/v1/committee', 200, { memberIds: [own] });
+    expect(committee.parse(set.json())).toMatchObject({ members: [{ id: own }], quorum: 1 });
+    await ask(send, 'seat', 'PUT', '/api/v1/committee', 200, { memberIds: [] });
   });
 
   it('asks it of a deal that was brought in at the committee too, before it is approved', async () => {

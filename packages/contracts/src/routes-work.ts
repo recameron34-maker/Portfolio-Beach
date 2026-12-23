@@ -38,7 +38,8 @@ export const WORK_ROUTES: readonly RouteDefinition[] = [
   {
     method: 'GET',
     path: `${API_PREFIX}/people`,
-    summary: 'The people a task can be given to and a comment can name, by name',
+    summary:
+      'The people a task or a deal can be given to, a comment can name and a committee can be made of, by name',
     tags: ['work'],
     roles: [],
     auth: true,

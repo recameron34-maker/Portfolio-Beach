@@ -21,8 +21,9 @@ import type { ActionLog } from '../../lib/workflow.js';
 import { DownloadButton } from '../book/DownloadButton.js';
 import { DocumentField } from '../documents/DocumentField.js';
 import type { ChosenDocument } from '../documents/DocumentField.js';
+import { peopleQuery } from '../work/api.js';
 import { useRecordIcDecision } from './api.js';
-import { saveMinute, teamQuery } from './deal-api.js';
+import { saveMinute } from './deal-api.js';
 import {
   conditionsFromText,
   decisionTone,
@@ -59,7 +60,7 @@ function ConditionCharges({
   charges: readonly Charge[];
   onChange: (at: number, charge: Charge) => void;
 }): ReactNode {
-  const team = useQuery(teamQuery);
+  const team = useQuery(peopleQuery);
   const people = team.data?.items ?? [];
   return (
     <ul className="pb-pipe-span-2 pb-pipe-charges" data-testid="ic-condition-charges">

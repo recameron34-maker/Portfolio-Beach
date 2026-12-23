@@ -7,8 +7,8 @@ import {
   decisionList,
   offerLog,
   opportunityDetail,
+  peopleList,
   problemDetails,
-  teamList,
 } from '@pb/contracts';
 import type { ComingBackList } from '@pb/contracts';
 import { clientListFixture } from '../../test/fixtures-pipeline.js';
@@ -308,8 +308,8 @@ describe('who votes', () => {
   it('is nobody until an approver says so, once each and never more than are needed', async () => {
     const w = setup();
     expect(committee.parse(await w.get(USERS.viewer, '/api/v1/committee')).members).toEqual([]);
-    const team = teamList.parse(await w.get(USERS.viewer, '/api/v1/deals/team'));
-    expect(team.items.map((p) => p.id)).toContain(USERS.head.userId);
+    const people = peopleList.parse(await w.get(USERS.viewer, '/api/v1/people'));
+    expect(people.items.map((p) => p.id)).toContain(USERS.head.userId);
 
     const put = (who: PreviewUser, body: object): Promise<Answer> =>
       w.post(who, '/api/v1/committee', body, 'PUT');
