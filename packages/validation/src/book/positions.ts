@@ -45,13 +45,17 @@ const OF_WHOM = ['company', 'investmentNumber', 'vehicle', 'client', 'fund', 'sp
 const valueOf = ({ values }: PositionLine, key: string): string | null =>
   values.get(key)?.value ?? null;
 
+/** The day a line was bought: ours, or the fund's own first money into its company. */
+const boughtOn = (line: PositionLine): string | null =>
+  valueOf(line, 'entryDate') ?? valueOf(line, 'firstInvested');
+
 /** What shows that some lines are different parts: their securities, or the days they were bought. */
-function toldBy(lines: readonly PositionLine[]): 'part' | 'entryDate' | null {
+function toldBy(lines: readonly PositionLine[]): 'part' | 'day' | null {
   const areApart = (says: readonly (string | null)[]): boolean =>
     says.every((text) => text !== null) &&
     new Set(says.map((text) => normalizeName(text ?? ''))).size === says.length;
   if (areApart(lines.map(({ part }) => part))) return 'part';
-  return areApart(lines.map((line) => valueOf(line, 'entryDate'))) ? 'entryDate' : null;
+  return areApart(lines.map(boughtOn)) ? 'day' : null;
 }
 
 /** The lines of one position, with what they say together of its day and of whose it is. */
@@ -180,7 +184,7 @@ function together(
 function addUp<Line extends PositionLine>(
   lines: readonly Line[],
   first: Line,
-  by: 'part' | 'entryDate',
+  by: 'part' | 'day',
 ): Line {
   const keys = new Map(
     lines.flatMap(({ values }) => [...values].map(([key, { field }]) => [key, field])),
@@ -203,7 +207,7 @@ function addUp<Line extends PositionLine>(
       : say(
           'lines_added',
           'warning',
-          `${rows} are added up as one position, because they give ${lines.length === 2 ? 'two' : lines.length} investment dates: ${listed(lines.map((line) => valueOf(line, 'entryDate') ?? ''))}. Leave one out if it is not a purchase of its own.`,
+          `${rows} are added up as one position, because they give ${lines.length === 2 ? 'two' : lines.length} investment dates: ${listed(lines.map((line) => boughtOn(line) ?? ''))}. Leave one out if it is not a purchase of its own.`,
         );
   return {
     ...first,
@@ -307,7 +311,7 @@ export function positionsOf<Line extends PositionLine>(
   lines: readonly Line[],
 ): { lines: Line[]; added: AddedLine<Line>[] } {
   // Nothing says of any line that it is a part, as in most sheets: each is a position as it stands.
-  if (!lines.some((line) => line.part !== null || valueOf(line, 'entryDate') !== null))
+  if (!lines.some((line) => line.part !== null || boughtOn(line) !== null))
     return { lines: [...lines], added: [] };
   const kept = new Map<Line, Line>();
   const added: AddedLine<Line>[] = [];

@@ -192,6 +192,23 @@ describe('the schedule of investments of a fund in a workbook', () => {
     expect(sheetOf(reading).totals.map(({ agrees }) => agrees)).toEqual([true, true]);
   });
 
+  it('adds up what the fund bought of a company on two days, and says so', () => {
+    const reading = schedule(
+      'Company         | Initial investment | Cost      | Fair value',
+      'Trial Oak Group | 2022-03-14         | 1,000,000 | 2,500,000',
+      'Trial Oak Group | 2023-05-01         | 500,000   | 500,000',
+      'Trial Elm Foods | 2023-06-30         | 3,000,000 | 2,000,000',
+    );
+    expect(columnLines(sheetOf(reading))[1]).toBe('B Initial investment: firstInvested');
+    expect(valuesOf(reading, 'company', 'firstInvested', 'cost', 'value')).toEqual([
+      ['Trial Oak Group', '2022-03-14', '1500000.00', '3000000.00'],
+      ['Trial Elm Foods', '2023-06-30', '3000000.00', '2000000.00'],
+    ]);
+    expect(reading.rows.flatMap(({ findings }) => findings.map((f) => f.message))).toEqual([
+      'Rows 4 and 5 are added up as one position, because they give two investment dates: 2022-03-14 and 2023-05-01. Leave one out if it is not a purchase of its own.',
+    ]);
+  });
+
   it.each([
     [
       'a column',
