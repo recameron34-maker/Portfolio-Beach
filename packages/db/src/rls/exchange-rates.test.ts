@@ -43,7 +43,8 @@ describe('exchange rates and records in more than one currency (migration 0101)'
 
   it('takes a rate above zero with eight places, for a currency of three letters', async () => {
     await allowed(rate('EUR', '2024-09-30', '1.11345678'), rate('JPY', '2024-09-30', '0.00697'));
-    for (const none of ['0', '-1.1'])
+    // Not a number is above every number to the database, and would spoil every total it stands in.
+    for (const none of ['0', '-1.1', "'NaN'"])
       await refused(/dollars_check/, rate('EUR', '2024-09-30', none));
     await refused(/null value/, rate('EUR', '2024-09-30', 'null'));
     for (const word of ['eur', 'EU', 'E1R'])

@@ -96,7 +96,7 @@ export function startWords({ sale, reported, mark }: CapitalStructure): string |
     return `It starts at the equity value of the quarter ended ${formatDate(reported.periodEnd)}: enterprise value ${formatMoneyM(reported.ev)} less net debt ${formatMoneyM(reported.netDebt)}.`;
   if (sale.from === 'mark')
     return `It starts at the equity value at which our shares are worth the ${formatMoneyM(mark.mark)} they are valued at as of ${formatDate(mark.periodEnd)}.`;
-  return 'No quarter and no value of this position is on record to start from: type an equity value.';
+  return 'Nothing on record gives an equity value to start from: type one.';
 }
 
 /* ---- Where the split changes ---- */

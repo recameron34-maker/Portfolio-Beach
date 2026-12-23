@@ -326,11 +326,12 @@ export const ids = {
   fundHoldingValueWalled: 'f5700000-0000-4000-8000-000000000004',
   // What the vehicle plans to commit in a year (migration 0059, decision 0041 D22): planned twice,
   // the later plan in force.
+  pacingPlanReplaced: 'f5900000-0000-4000-8000-000000000001',
+  pacingPlanOpen: 'f5900000-0000-4000-8000-000000000002',
+  // Exchange rates (migration 0101, decision 0041 D26): the euro's stated twice, the later in force.
   exchangeRateReplaced: 'f9300000-0000-4000-8000-000000000001',
   exchangeRateOpen: 'f9300000-0000-4000-8000-000000000002',
   exchangeRateOther: 'f9300000-0000-4000-8000-000000000003',
-  pacingPlanReplaced: 'f5900000-0000-4000-8000-000000000001',
-  pacingPlanOpen: 'f5900000-0000-4000-8000-000000000002',
   // Securities held in a company (migration 0060, decision 0035, D21). A follow-on co-investment
   // in the company of the open position, walled by the fixture wall, and entered after every
   // date the position counts are asked about. Each position records its own classes, each from

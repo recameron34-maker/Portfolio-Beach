@@ -42,7 +42,7 @@ import type { ReadFigure } from './odd-figures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { cityAndCountry } from './cities.js';
-import { GIVEN_IN_REASON } from './rate-words.js';
+import { GIVEN_IN_REASON, currencyOverRates } from './rate-words.js';
 import type { BookCell, BookReadRow } from './reading.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { settleCurrencies } from './row-currency.js';
@@ -1061,7 +1061,10 @@ class TableReader {
     this.route(values);
     this.nameDeal(values);
     this.placeHeadOffice(values);
-    findings.push(...this.waiting(values, record.index), ...this.givenInAnother(record.index));
+    findings.push(
+      ...this.waiting(values, record.index),
+      ...this.givenInAnother(record.index, values),
+    );
     if (unsettledUnit)
       findings.push(
         say(
@@ -1090,22 +1093,32 @@ class TableReader {
   }
 
   /** A rate the sheet says is in another currency than the dollar is none the record keeps. */
-  private givenInAnother(row: number): BookFinding[] {
+  private givenInAnother(row: number, values: ReadonlyMap<string, Filled>): BookFinding[] {
     const { recognition, table } = this.input;
-    const use = recognition.columns.find(({ reason }) => reason === GIVEN_IN_REASON);
-    const text = use === undefined ? '' : (table.grid.rows[row]?.[use.column.index]?.text ?? '');
-    const named = currencyOfCell(text);
-    if (use === undefined || named === null || isSameCurrency(named, 'USD')) return [];
-    const cell = cellAt(table, row, use.column.index);
-    return [
+    const refused = (what: string, cell: string | null): BookFinding[] => [
       say(
         'other_currency',
         'error',
-        `Cell ${cell} says this rate is in ${named}. The book keeps what one unit was worth in US dollars, so this row cannot be taken in.`,
+        `${what}. The book keeps what one unit was worth in US dollars, so this row cannot be taken in.`,
         'dollars',
         cell,
       ),
     ];
+    const use = recognition.columns.find(({ reason }) => reason === GIVEN_IN_REASON);
+    const text = use === undefined ? '' : (table.grid.rows[row]?.[use.column.index]?.text ?? '');
+    const named = currencyOfCell(text);
+    if (use !== undefined && named !== null && !isSameCurrency(named, 'USD')) {
+      const cell = cellAt(table, row, use.column.index);
+      return refused(`Cell ${cell} says this rate is in ${named}`, cell);
+    }
+    // Under "Closing rate (EUR)" the rate of the euro is in dollars, and that of any other is in euros.
+    const heading = recognition.columns.find(({ field }) => field === 'dollars')?.column.heading;
+    const over = heading === undefined ? null : currencyOverRates(heading.text);
+    const own = values.get('currency')?.value ?? null;
+    if (recognition.kind !== 'exchange_rate' || over === null || own === null || own === over)
+      return [];
+    const cell = values.get('dollars')?.cell ?? null;
+    return refused(`The rates are headed "${heading?.text ?? ''}" and this row is of ${own}`, cell);
   }
 
   /** A currency behind a name in the cells of a row: "Sample Beach Co-Invest II (EUR)". */

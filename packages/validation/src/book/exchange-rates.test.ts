@@ -153,6 +153,72 @@ describe('a sheet of exchange rates', () => {
     ]);
   });
 
+  it.each([
+    ['USD per 100', 'more than one unit'],
+    ['US dollars per 100 yen', 'more than one unit'],
+    ['USD / 1,000 units', 'more than one unit'],
+    ['Rate per 100 units', 'more than one unit'],
+    ['Exchange rate to EUR', 'another currency than the US dollar'],
+    ['Closing rate in GBP', 'another currency than the US dollar'],
+    ['Exchange rate USD to EUR', 'another currency than the US dollar'],
+    ['FX rate vs the euro', 'another currency than the US dollar'],
+    ['Exchange rate from USD', 'how much of each currency one US dollar bought'],
+    ['Exchange rate (USD to local)', 'how much of each currency one US dollar bought'],
+  ])(
+    'takes no rate under "%s" for the dollars of one unit, and says what it is',
+    (heading, what) => {
+      const rows = ['2026-06-30 | JPY | 0.67', '2026-06-30 | EUR | 1.0832'];
+      const alone = read('FX rates', `Date | Currency | ${heading}`, ...rows);
+      expect(alone.rows).toEqual([]);
+      expect(saidLines(sheetOf(alone))).toEqual([expect.stringContaining(what)]);
+      // Beside the ones the record keeps it is left out, and those are read.
+      const beside = read(
+        'FX rates',
+        `Date | Currency | ${heading} | US dollars for one unit`,
+        '2026-06-30 | JPY | 0.67 | 0.0067',
+      );
+      expect(ratesOf(beside)).toEqual(['2026-06-30 JPY 0.0067']);
+    },
+  );
+
+  it('still knows a day, a dollar and one unit in the heading of a rate', () => {
+    for (const heading of [
+      'Exchange rate to USD',
+      'Exchange rate EUR to USD',
+      'Exchange rate (local to USD)',
+      'USD per 1.00',
+      'Exchange rate for 10 June 2026',
+    ]) {
+      const reading = read(
+        'FX rates',
+        `Date | Currency | ${heading}`,
+        '2026-06-30 | EUR | 1.0832',
+        '2026-06-30 | GBP | 1.2701',
+      );
+      expect(ratesOf(reading), heading).toEqual(['2026-06-30 EUR 1.0832', '2026-06-30 GBP 1.2701']);
+    }
+  });
+
+  it('takes a heading that names one currency for the rates of that one alone', () => {
+    // Of euros, or in euros: over a row of euros it can only be the first.
+    const reading = read(
+      'FX rates',
+      'Date       | Currency | Closing rate (EUR)',
+      '2026-06-30 | EUR      | 1.0832',
+      '2026-06-30 | GBP      | 1.1725',
+    );
+    const [euro, pound] = reading.rows;
+    expect(euro).toMatchObject({ values: { currency: 'EUR', dollars: '1.0832' }, findings: [] });
+    expect(pound?.findings).toEqual([
+      expect.objectContaining({
+        severity: 'error',
+        code: 'other_currency',
+        message:
+          'The rates are headed "Closing rate (EUR)" and this row is of GBP. The book keeps what one unit was worth in US dollars, so this row cannot be taken in.',
+      }),
+    ]);
+  });
+
   it('sets a day aside until somebody gives its rate, on a sheet of the entry workbook', () => {
     const reading = readSheets(
       drawnSheet(
@@ -188,6 +254,15 @@ describe('a sheet with a rate beside other figures', () => {
     );
     expect(sheetOf(schedule).kind).toBe('holding');
     expect(rowLines(schedule)[0]).toContain('currency EUR');
+  });
+
+  it('is told nothing of rates where a list only gives amounts in a currency', () => {
+    const list = read(
+      'Accounts',
+      'Bank         | Currency | Held in EUR | Limit per 100',
+      'Example Bank | GBP      | 1,000,000   | 25',
+    );
+    expect(saidLines(sheetOf(list)).join()).not.toMatch(/rate/);
   });
 
   it('is no sheet of rates for a list of money by day and currency', () => {

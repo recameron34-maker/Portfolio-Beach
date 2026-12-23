@@ -1,6 +1,7 @@
 import { eq, inArray, ne } from 'drizzle-orm';
 import { D, pooledFigures, pooledOnDate, poolCoverage, toDecimalString } from '@pb/calc';
 import type { Decimal, PositionOnDate } from '@pb/calc';
+import { canonicalJson } from '@pb/contracts';
 import type { BookFigures, BookKind, BookPool, BookPools } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -80,6 +81,8 @@ const MOVES_FIGURES: ReadonlySet<BookKind> = new Set([
   'mark',
   'statement',
   'notice',
+  // Of a position in another currency than its vehicle or the book.
+  'exchange_rate',
 ]);
 export const movesFigures = (kinds: readonly BookKind[]): boolean =>
   kinds.some((kind) => MOVES_FIGURES.has(kind));
@@ -160,8 +163,12 @@ export const standingsOn = (tx: Tx, asOf: string, asked: BookCurrency): Promise<
 
 const areSame = (a: Figures | undefined, b: Figures | undefined): boolean =>
   a?.paidIn === b?.paidIn && a?.received === b?.received && a?.value === b?.value;
+/** An open figure can wait for fewer rates than it did, and is open all the same. */
+const waitAlike = (a: Figures | undefined, b: Figures | undefined): boolean =>
+  canonicalJson(a?.waits ?? null) === canonicalJson(b?.waits ?? null);
 
-const isSame = (a: Standing | null, b: Standing | null): boolean =>
+/** Whether the line of its vehicle, which is in the vehicle's currency, says the same of it. */
+const isSameInVehicle = (a: Standing | null, b: Standing | null): boolean =>
   a === b ||
   (a !== null &&
     b !== null &&
@@ -169,8 +176,16 @@ const isSame = (a: Standing | null, b: Standing | null): boolean =>
     a.held === b.held &&
     a.payments === b.payments &&
     a.inVehicle?.currency === b.inVehicle?.currency &&
+    areSame(a.inVehicle ?? a, b.inVehicle ?? b));
+
+const isSame = (a: Standing | null, b: Standing | null): boolean =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    isSameInVehicle(a, b) &&
     areSame(a, b) &&
-    areSame(a.inVehicle, b.inVehicle));
+    waitAlike(a, b) &&
+    waitAlike(a.inVehicle, b.inVehicle));
 
 type KeptPosition = KeptFigures['positions'][number];
 const afterOf = ({ before, after }: KeptPosition): Standing | null =>
@@ -284,7 +299,7 @@ export async function figuresShown(tx: Tx, kept: KeptFigures): Promise<BookFigur
         [position.before, afterOf(position)].flatMap((one) => one?.vehicle ?? []),
       ),
     );
-  const moved = vehiclesOf(seen.filter(({ after }) => after !== undefined));
+  const moved = vehiclesOf(seen.filter((one) => !isSameInVehicle(one.before, afterOf(one))));
   const pools = (
     counts: (standing: Standing) => boolean,
     figuresIn?: (standing: Standing) => Figures,

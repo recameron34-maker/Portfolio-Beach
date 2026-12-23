@@ -20,7 +20,8 @@ create table core.exchange_rate (
   id uuid primary key default gen_random_uuid(),
   rate_date date not null,
   currency char(3) not null check (currency ~ '^[A-Z]{3}$' and currency <> 'USD'),
-  dollars numeric(20,8) not null check (dollars > 0),
+  -- NaN orders above every number, so the range alone would pass it.
+  dollars numeric(20,8) not null check (dollars > 0 and dollars <> 'NaN'),
   -- Who published it or where it was read, in the words of whoever gave it.
   note text,
   status text not null default 'record_status.draft' references core.taxonomy_term (code) check (status like 'record_status.%'),

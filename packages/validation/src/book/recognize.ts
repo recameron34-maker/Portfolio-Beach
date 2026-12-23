@@ -25,7 +25,7 @@ import { areOfFigures, comesBack, datedRows } from './history.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookQuestion } from './questions.js';
-import { PER_DOLLAR_REASON } from './rate-words.js';
+import { otherRates } from './rate-words.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
@@ -924,7 +924,10 @@ class Trial {
 }
 
 /** "a holding", "an entity", in the middle of a sentence. */
-const withArticle = (kind: BookKind): string => `a ${BOOK_KIND_SPECS[kind].label.toLowerCase()}`;
+const withArticle = (kind: BookKind): string => {
+  const label = BOOK_KIND_SPECS[kind].label.toLowerCase();
+  return `${/^[aeiou]/.test(label) ? 'an' : 'a'} ${label}`;
+};
 /** "holdings", "sponsor funds", in the middle of a sentence. */
 const manyOf = (kind: BookKind): string => BOOK_KIND_SPECS[kind].plural.toLowerCase();
 
@@ -1233,14 +1236,6 @@ function datedBy(columns: readonly ColumnUse[]): Recognition['dated'] {
   return latest;
 }
 
-const PER_DOLLAR =
-  'It gives how much of each currency one US dollar bought, and the record keeps what one unit was worth in US dollars. ' +
-  'Add a column headed "US dollars for one unit" with 1 divided by each rate to have this sheet read.';
-/** Whether a list of exchange rates is the other way round to the ones on record, and gives no other. */
-const isPerDollar = ({ columns }: Try): boolean =>
-  columns.some(({ field }) => field === 'currency') &&
-  columns.some(({ reason }) => reason === PER_DOLLAR_REASON);
-
 const confidenceOf = ({ missing, loose }: Try): 'sure' | 'likely' =>
   missing.length === 0 && loose.length === 0 ? 'sure' : 'likely';
 
@@ -1300,9 +1295,8 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       );
     }
     if (isAboutTheFile(table)) return nothing('sure', say('no_records', 'note', ABOUT_REASON));
-    const rates = tries.find(({ kind }) => kind === 'exchange_rate');
-    if (rates !== undefined && isPerDollar(rates))
-      return nothing('sure', say('per_dollar', 'warning', PER_DOLLAR));
+    const rates = otherRates(tries.find(({ kind }) => kind === 'exchange_rate')?.columns ?? []);
+    if (rates !== undefined) return nothing('sure', say('other_rates', 'warning', rates));
     return nothing(
       'unsure',
       say(

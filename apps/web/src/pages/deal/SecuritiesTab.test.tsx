@@ -694,7 +694,7 @@ describe('Securities tab', () => {
           sale: { ...sale, value: null, from: null, waterfall: null, multiple: null },
         },
       });
-      expect(await screen.findByText(/type an equity value/)).toBeInTheDocument();
+      expect(await screen.findByText(/an equity value to start from/)).toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Work it out' }));
       expect(screen.queryByTestId('sale-tiles')).not.toBeInTheDocument();
     });

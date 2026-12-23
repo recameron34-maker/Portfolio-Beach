@@ -1,8 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { problemDetails } from '@pb/contracts';
+import { problemDetails, sponsorDetail } from '@pb/contracts';
 import type { BookFile, BookKind, BookRecord, BookRow, BookValues } from '@pb/contracts';
-import { bookAs, changesOf, effectsOf, eventsOf, problemsOf, rowsReader } from './book-kit.js';
+import {
+  bookAs,
+  changesOf,
+  effectsOf,
+  eventsOf,
+  problemsOf,
+  rowsReader,
+  takeAndApprove,
+} from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
 import {
   ALDER,
@@ -439,6 +447,43 @@ describe('the rest of the book', () => {
     expect(await inTable('mon.fund_holding_value', "status = 'record_status.approved'")).toBe(
       'USD 1',
     );
+  });
+
+  it('lists what a fund holds by value within one currency, and adds up no two', async () => {
+    const held = (company: string, value: string, currency?: string): GivenRow =>
+      given('fund_holding', {
+        fund: DUNE_FUND,
+        company,
+        asOf: '2024-12-31',
+        cost: '8000000.00',
+        value,
+        ...(currency === undefined ? {} : { currency }),
+      });
+    await takeAndApprove(ops, [
+      held('Trial Moss Pumps', '40000000.00', 'JPY'),
+      held('Sample Fern Kilns', '9000000.00'),
+      held('Trial Vetch Yarns', '900000000.00', 'JPY'),
+      held('Sample Quill Print', '30000000.00'),
+    ]);
+    const { items } = await ops.records('sponsor', '?q=dune');
+    const page = sponsorDetail.parse(
+      (
+        await h
+          .http()
+          .get(`/api/v1/sponsors/${items[0]?.id ?? ''}`)
+          .set('authorization', h.as('ops.one'))
+          .expect(200)
+      ).body,
+    );
+    const fund = page.funds.find(({ name }) => name === DUNE_FUND);
+    expect(fund?.held.companies.map((c) => [c.companyName, c.currency, c.value])).toEqual([
+      ['Sample Quill Print', 'EUR', '30000000.00'],
+      ['Sample Fern Kilns', 'EUR', '9000000.00'],
+      ['Trial Vetch Yarns', 'JPY', '900000000.00'],
+      ['Trial Moss Pumps', 'JPY', '40000000.00'],
+      ['Trial Reed Mills', 'USD', null],
+    ]);
+    expect(fund?.held.total).toBeNull();
   });
 
   it('reads a base case like the quarters of its company, and like its investment without them', async () => {

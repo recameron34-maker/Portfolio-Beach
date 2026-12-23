@@ -16,14 +16,23 @@ import { keptAsOne } from './stated.js';
  */
 
 export const EXCHANGE_RATE_PLANNERS = {
-  exchange_rate: { link: linkRate, compare: compareRate, settle: askAboutFarOnes },
+  exchange_rate: {
+    link: linkRate,
+    compare: compareRate,
+    settle: (plan) => {
+      refuseBesideTheDollar(plan);
+      askAboutFarOnes(plan);
+    },
+  },
 } satisfies Partial<Record<BookKind, KindPlanner>>;
 
+const OF_THE_DOLLAR = 'rate_of_the_dollar';
 const WRONG_WAY = 'wrong_way_round';
+const ONE_FOR_ONE = 'one_for_one';
 const FAR_FROM_OTHERS = 'far_from_others';
 
 /** What of a rate looks like a slip: a file shows it before it is added, a form asks about it first. */
-export const RATE_DOUBTS: ReadonlySet<string> = new Set([WRONG_WAY, FAR_FROM_OTHERS]);
+export const RATE_DOUBTS: ReadonlySet<string> = new Set([WRONG_WAY, ONE_FOR_ONE, FAR_FROM_OTHERS]);
 
 function linkRate(plan: Plan, row: DraftRow): void {
   plan.notYet(row, 'date');
@@ -58,8 +67,19 @@ function compareRate(plan: Plan, row: DraftRow): void {
       `This says that one ${currency} was worth ${dollars} US dollars. It looks like how many ${currency} one US dollar bought: if it is, write 1 divided by it.`,
       'dollars',
     );
+  // A one that only fills the cell adds two currencies up as if they were one.
+  else if (D(dollars).eq('1'))
+    finding(
+      row,
+      'warning',
+      ONE_FOR_ONE,
+      `This says that one ${currency} was worth exactly one US dollar, so amounts in ${currency} would count as US dollars. Check it.`,
+      'dollars',
+    );
+  const known = exchangeRates.find((rate) => rate.currency === currency && rate.date === date);
+  // Without its currency: the trail would read it as what the rate was in, which is US dollars always.
   const replaces =
-    exchangeRates.find((rate) => rate.currency === currency && rate.date === date) ?? null;
+    known === undefined ? null : { id: known.id, date: known.date, figures: known.figures };
   row.figureIsNew = replaces === null;
   row.figure = replaces?.id ?? null;
   const twin = plan.twinOf(row, key);
@@ -92,7 +112,7 @@ function ofTheDollar(row: DraftRow, dollars: string): void {
     finding(
       row,
       'note',
-      'rate_of_the_dollar',
+      OF_THE_DOLLAR,
       'US dollars need no rate, so nothing is added for them.',
       'currency',
     );
@@ -100,10 +120,33 @@ function ofTheDollar(row: DraftRow, dollars: string): void {
     finding(
       row,
       'error',
-      'rate_of_the_dollar',
+      OF_THE_DOLLAR,
       'One US dollar is worth one US dollar on every day. Give the other currency here, such as EUR.',
       'currency',
     );
+}
+
+/**
+ * A sheet that has the dollar itself at another rate than one is in another currency, as a central
+ * bank lists its own: none of its rates is what a unit was worth in dollars, however it looks.
+ */
+function refuseBesideTheDollar(plan: Plan): void {
+  const isOtherDollar = ({ code, severity }: DraftRow['findings'][number]): boolean =>
+    code === OF_THE_DOLLAR && severity === 'error';
+  const dollars = new Map<string, DraftRow>();
+  for (const row of plan.rows)
+    if (!dollars.has(row.sheet) && row.findings.some(isOtherDollar)) dollars.set(row.sheet, row);
+  for (const row of plan.rows) {
+    const dollar = dollars.get(row.sheet);
+    if (dollar === undefined || !row.writes.some(({ what }) => what === 'rate')) continue;
+    finding(
+      row,
+      'error',
+      'not_in_dollars',
+      `Row ${dollar.row} has the US dollar itself at ${dollar.values.dollars ?? ''}, so the rates of this sheet are not in US dollars and none of them is taken. Correct that row, or give what one unit of each was worth in US dollars.`,
+      'dollars',
+    );
+  }
 }
 
 /** Rates further apart than this say little of one another. */
@@ -141,7 +184,7 @@ function askAboutFarOnes(plan: Plan): void {
     const inOrder = [...rates.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
     inOrder.forEach((rate, i) => {
       const { row } = rate;
-      if (row === null || row.findings.some(({ code }) => code === WRONG_WAY)) return;
+      if (row === null || row.findings.some(({ code }) => RATE_DOUBTS.has(code))) return;
       const beside = [inOrder[i - 1], inOrder[i + 1]].flatMap((other) =>
         other === undefined || Math.abs(daysBetween(other.date, rate.date)) > NEAR_DAYS
           ? []

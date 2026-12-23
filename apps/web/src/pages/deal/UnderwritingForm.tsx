@@ -183,7 +183,7 @@ function Review({
 
 /**
  * The form the deal team records a base case with: the case date, the planned exit and its
- * multiple, the underwritten gross MOIC and IRR, the plan date by date in US$ millions, and
+ * multiple, the underwritten gross MOIC and IRR, the plan date by date in millions, and
  * where the figures come from. A loan has no plan and no exit multiple: its form takes the
  * expected repayment, the underwritten yield and the loss rate beside the MOIC and the IRR. It
  * saves a Draft, new or in place of the one being edited, after showing every figure back in
@@ -446,7 +446,7 @@ export function UnderwritingForm({
                         <Input
                           className="pb-deal-plan-input"
                           inputMode="decimal"
-                          aria-label={`${label} in US$ millions, plan date ${i + 1}`}
+                          aria-label={`${label} in ${millions}, plan date ${i + 1}`}
                           aria-invalid={
                             errors[`rows.${i}.${key}`] !== undefined ||
                             errors[`rows.${i}.figures`] !== undefined

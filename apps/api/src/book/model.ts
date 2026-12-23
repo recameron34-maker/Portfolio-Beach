@@ -246,8 +246,8 @@ export interface RateWrite {
   date: string;
   /** The rate, and what was said beside it. */
   figures: Facts;
-  /** The rate of that day it takes the place of. */
-  replaces: RateOnRecord | null;
+  /** The rate of that day it takes the place of. Its currency is what a rate is of, never what it is in. */
+  replaces: Omit<RateOnRecord, 'currency'> | null;
 }
 
 /** A base case with its whole plan, as every row about it leaves it: written once, by one of them. */

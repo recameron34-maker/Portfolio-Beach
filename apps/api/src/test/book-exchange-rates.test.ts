@@ -134,9 +134,12 @@ describe('exchange rates from a file', () => {
     // What was said beside the rate and not said again stays with it.
     expect(now[0]?.what).toBe('EUR 2024-06-30 1.08350000 Central bank, 16:00');
     expect(await countOf(h, 'core.exchange_rate')).toBe(5);
+    // The trail says which currency it is of, and never that a rate of the euro became one of the dollar.
     expect(await eventsOf(h, now[0]?.id)).toMatchObject([
       {
         details: {
+          currency: 'EUR',
+          date: '2024-06-30',
           dollars: { before: '1.0832', after: '1.0835' },
           supersedes: before[0]?.id,
         },
@@ -173,6 +176,26 @@ describe('exchange rates from a file', () => {
     ]);
   });
 
+  it('are none of them taken from a sheet that has the dollar itself at another rate than one', async () => {
+    // Rates against the euro, as a central bank lists them: 0.9439 for a franc looks like any other.
+    const against = (currency: string, rate: string): GivenRow => ({
+      ...rateOf(currency, '2024-09-30', rate),
+      sheet: 'Against the euro',
+    });
+    const read = await ops.read([
+      against('CHF', '0.9439'),
+      against('USD', '1.1196'),
+      against('GBP', '0.83543'),
+      { ...rateOf('CHF', '2024-03-31', '1.1082'), sheet: 'In dollars' },
+    ]);
+    expect(effectsOf(read.rows)).toEqual(['problem', 'problem', 'problem', 'new']);
+    const why =
+      'Row 3 has the US dollar itself at 1.1196, so the rates of this sheet are not in US dollars and none of them is taken. Correct that row, or give what one unit of each was worth in US dollars.';
+    expect(said(read.rows[0], 'error')).toEqual([why]);
+    expect(said(read.rows[2], 'error')).toEqual([why]);
+    expect(said(read.rows[3], 'error')).toEqual([]);
+  });
+
   it('ask about one that is the wrong way round, and about one far from the others', async () => {
     const read = await ops.read([
       rateOf('EUR', '2024-08-31', '0.9102'),
@@ -182,6 +205,9 @@ describe('exchange rates from a file', () => {
       rateOf('EUR', '2024-12-31', '1.1204'),
       rateOf('SEK', '2024-06-30', '0.0948'),
       rateOf('SEK', '2024-09-30', '0.948'),
+      // At one for one the two currencies would be added up as if they were one.
+      rateOf('EUR', '2024-09-30', '1.0000'),
+      rateOf('NOK', '2024-09-30', '1'),
     ]);
     const warnings = read.rows.map((row) => said(row, 'warning'));
     expect(warnings[0]).toEqual([
@@ -199,8 +225,17 @@ describe('exchange rates from a file', () => {
     expect(warnings[5]).toEqual([
       'This is far from the nearest rate of SEK: 0.0948 on Jun 30, 2024. Check the point and the currency.',
     ]);
+    expect(warnings[6]).toEqual([
+      'This says that one EUR was worth exactly one US dollar, so amounts in EUR would count as US dollars. Check it.',
+    ]);
+    expect(warnings[7]).toEqual([
+      'This says that one NOK was worth exactly one US dollar, so amounts in NOK would count as US dollars. Check it.',
+    ]);
     // Asked about, and still the person's to say.
-    expect(effectsOf(read.rows)).toEqual(['new', 'new', 'new', 'new', 'new', 'new']);
+    expect(effectsOf(read.rows)).toEqual([
+      ...['new', 'new', 'new', 'new', 'new', 'new'],
+      ...['changed', 'new'],
+    ]);
   });
 });
 
