@@ -1045,7 +1045,8 @@ await page.getByTestId('portfolio-count').filter({ hasText: foundInAll }).waitFo
 check(
   'search: all of a kind leads to its list, searched for the same words',
   /#\/portfolio\?q=inv/.test(page.url()) &&
-    Number(foundInAll) === (await searchAs('deal.one', 'inv'))[0]?.total,
+    Number(foundInAll) ===
+      (await searchAs('deal.one', 'inv')).find(({ kind }) => kind === 'investment')?.total,
   `${foundInAll} at ${page.url()}`,
 );
 // A word of a filed document that is in none of its names, so only its text can have found it.
@@ -1083,15 +1084,21 @@ await page.goto(`${origin}/#/valuations`);
 await viewsOfList.getByRole('link', { name: 'Locked values' }).click();
 await page.waitForURL(/#\/valuations\?state=Locked$/);
 await settle();
-const lockedValues = (await api('viewer.one', 'GET', '/api/v1/valuations?limit=200&state=Locked'))
-  .json.items;
+// The page shows one quarter at a time: the latest with a value, while none is asked for.
+const valuesOnRecord = (await api('viewer.one', 'GET', '/api/v1/valuations?limit=200')).json.items;
+const valuesUntil = valuesOnRecord
+  .map((value) => value.quarterEnd)
+  .reduce((a, b) => (a > b ? a : b));
+const lockedValues = valuesOnRecord.filter(
+  ({ state, quarterEnd: until }) => state === 'Locked' && until === valuesUntil,
+);
 const lockedFile = await takenAway('Valuations');
 check(
-  'views: a shared view opens for someone else, and its file holds the rows it shows and says the filter',
+  'views: a shared view opens for someone else, and its file holds the rows it shows and says the filters',
   lockedValues.length > 0 &&
-    lockedValues.every(({ state }) => state === 'Locked') &&
     lockedFile.rows.length === lockedValues.length &&
     lockedFile.says.get('Filter: State') === 'Locked' &&
+    lockedFile.says.get('Filter: Period')?.includes(valuesUntil.slice(0, 4)) === true &&
     !lockedFile.text.includes(walledName),
   `${lockedFile.rows.length} rows of ${lockedValues.length} ${lockedFile.problem}`,
 );
@@ -2470,7 +2477,7 @@ check(
 await page.goto(`${origin}/#/data/lookthrough`);
 await page.getByTestId('lookthrough-run').waitFor();
 // The as-of input defaults to the record's as-of date (Data Health), the defects extract's date.
-await page.getByRole('button', { name: 'Reconcile' }).click();
+await page.getByRole('button', { name: 'Reconcile', exact: true }).click();
 await page.waitForURL(/#\/data\/lookthrough\/[0-9a-f-]{36}$/);
 const runUrl = page.url();
 await page.getByTestId('lookthrough-tiles').waitFor();
@@ -4805,7 +4812,10 @@ check(
     releasedPackage.releasedBy?.name === by(preparer).displayName &&
     releasedPackage.contentHash === approvedPackage.contentHash &&
     (await packageActions.count()) === 0 &&
-    (await page.getByTestId('package-gate').getByRole('button').count()) === 0 &&
+    // What was sent back can still be taken away, and nothing else is offered there.
+    isDeepStrictEqual(await page.getByTestId('package-gate').getByRole('button').allInnerTexts(), [
+      'Download',
+    ]) &&
     (await page.getByTestId('package-next').innerText()).includes(
       'Released packages are read only.',
     ) &&
@@ -4861,7 +4871,10 @@ check(
       packageCase.client.name &&
     (await startForm.getByRole('combobox', { name: 'Quarter' }).innerText()) === quarterChosen &&
     (await startForm.getByRole('combobox', { name: 'Basis' }).innerText()) === 'Gross' &&
-    (await page.getByTestId('packages-card').getByRole('button').count()) === 0,
+    // The packages of the list can be taken away meanwhile, and no other is started.
+    isDeepStrictEqual(await page.getByTestId('packages-card').getByRole('button').allInnerTexts(), [
+      'Download',
+    ]),
   oneLine(await startForm.innerText()),
 );
 await startForm.getByRole('button', { name: 'Cancel' }).click();
