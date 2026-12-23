@@ -27,6 +27,7 @@ describe('what the figures are judged by', () => {
       'A notice paid: By the payment of its whole amount, alone or with others of the same day, from the day of the notice to 45 days after its due date. Where another payment fits and is less than 7 days further from that date, the page of the notice asks which it is',
       'The same payment twice: Pointed out when a payment of the same type and amount of the same investment lies within 7 days',
       'Expected documents: Due 45 days after a quarter ends, late more than 15 days after that, missing more than 75 days after it was due',
+      'A label that is remembered: Tried on up to 24 papers of its manager on record, the newest first, before anything is read by it',
       'A deal that stands still: More than 30 days in Sourced, 30 in Screening, 45 in Prescreen, 90 in Diligence, 14 in IC, 30 in Approved and 45 in Closing',
     ]);
   });

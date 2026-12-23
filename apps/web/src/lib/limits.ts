@@ -137,6 +137,12 @@ export function limitsInWords(definitions: Readonly<Record<string, unknown>>): L
       (due, late, missing) =>
         `Due ${afterQuarter(due)}, late more than ${plural(late, 'day')} after that, missing more than ${plural(missing, 'day')} after it was due`,
     ),
+    ...limit(
+      'A label that is remembered',
+      [papers.labelTrials],
+      (most) =>
+        `Tried on up to ${plural(most, 'paper')} of its manager on record, the newest first, before anything is read by it`,
+    ),
     ...(isGroup(stages)
       ? limit('A deal that stands still', Object.values(stages), (first, ...rest) => {
           const names = Object.keys(stages);

@@ -80,6 +80,7 @@ describe('the guide of the private portal', () => {
     expect(steps('As things happen').slice(0, 2)).toEqual(['What waits for you', 'What is due']);
     expect(steps('Each quarter')).toEqual([
       'Statements and reports',
+      'A figure you give by hand each time',
       'Each statement against your record',
       'What your funds hold',
       'What is late',
@@ -112,6 +113,8 @@ describe('the guide of the private portal', () => {
     ['What is due', 'a date that moves later does not move there'],
     ['Statements and reports', 'you do not open it'],
     ['Statements and reports', 'then there is no document to open'],
+    ['A figure you give by hand each time', 'where they would read one of them otherwise'],
+    ['A figure you give by hand each time', 'An approver puts them in use'],
     ['Each statement against your record', 'nothing is corrected by itself'],
     ['What your funds hold', 'the figures of the whole fund, not your part of them'],
     ['What is late', 'the portal sends nothing'],
@@ -158,6 +161,8 @@ describe('the guide of the private portal', () => {
     ['Add to the book', 'pages/book/Reading.tsx'],
     ['Send for review', 'pages/book/Reading.tsx'],
     ['Taken in before', 'pages/book/AddFiles.tsx'],
+    ['Read it here next time', 'pages/book/ReadNextTime.tsx'],
+    ['Switch it off', 'pages/book/labels.ts'],
     ['Record the payment', 'pages/capital/NoticePayment.tsx'],
     ['New opportunity', 'pages/pipeline/Pipeline.tsx'],
     ['Edit', 'pages/book/RecordButton.tsx'],

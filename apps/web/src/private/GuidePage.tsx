@@ -221,6 +221,20 @@ const PARTS: readonly Part[] = [
         ),
       },
       {
+        name: 'A figure you give by hand each time',
+        does: (
+          <>
+            Some managers have words of their own for a line. Once a paper is added, its page lists
+            what you gave by hand: choose <b>Read it here next time</b>. The words beside the figure
+            are tried on the papers of that manager you have on record, and are refused, with the
+            paper named, where they would read one of them otherwise. An approver puts them in use.{' '}
+            <Link to="/data/labels">Papers by manager</Link> shows whose papers need a hand most and
+            every label that is remembered: choose <b>Switch it off</b> as soon as a manager means
+            something else by it.
+          </>
+        ),
+      },
+      {
         name: 'Each statement against your record',
         does: (
           <>

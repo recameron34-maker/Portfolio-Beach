@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { capitalNoticeDetail, capitalNoticePage, documentPage } from '@pb/contracts';
 import type { BookFile } from '@pb/contracts';
 import { STAND_IN_FILES as FILES, standInBook } from '../src/pages/book/test-api.js';
+import { givenOf, labelOf, papersByManagerFixture, UNFUNDED } from '../src/test/fixtures-labels.js';
 import { oneAccountFixture, STATED, statementsFixture } from '../src/test/fixtures-statements.js';
 import { apiCall, indexDocuments, loadDataset, seriousViolations, signInAs } from './fixtures.js';
 
@@ -521,6 +522,77 @@ for (const width of [1280, 360]) {
       const form = page.getByRole('dialog', { name: 'Add cash flow' });
       await expect(form.getByRole('textbox', { name: /^Amount/ })).toHaveValue('');
       await look(page, 'the payment that may be missing');
+    });
+
+    test('a figure given by hand is read by its label next time, once an approver agrees @a11y', async ({
+      page,
+    }) => {
+      test.setTimeout(180_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      // A paper on record, two figures of which somebody pointed at.
+      const taken = await page.evaluate(async (fileName) => {
+        const send = async (path: string, body: object): Promise<BookFile> => {
+          const answer = await fetch(`/api/v1/book/files${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          return (await answer.json()) as BookFile;
+        };
+        const { id } = await send('', { fileName, contentBase64: 'AAAA' });
+        return send(`/${id}/commands`, { command: 'approve' });
+      }, FILES.statement);
+      const waits = labelOf();
+      let isAsked = false;
+      await page.route('**/api/v1/book/files/*/labels', (route) => {
+        if (route.request().method() === 'POST') {
+          isAsked = true;
+          return route.fulfill({ status: 201, json: waits });
+        }
+        const closing = givenOf({ remembered: isAsked ? waits : null });
+        return route.fulfill({
+          json: { items: [closing, givenOf({ field: UNFUNDED })], kept: true },
+        });
+      });
+      await page.goto(`/data/files/${taken.id}`);
+      const card = page.getByTestId('read-next-time');
+      await card.getByRole('button', { name: 'Read it here next time: Closing balance' }).waitFor();
+      await look(page, 'what was given by hand of a paper');
+      await card.getByRole('button', { name: 'Read it here next time: Closing balance' }).click();
+      await expect(card.getByText('Waits for an approver')).toBeVisible();
+      await expect(card).toContainText('Tried on 5 papers of this manager');
+      await look(page, 'a label that was tried and waits');
+
+      let isInUse = false;
+      await page.route('**/api/v1/data/labels', (route) => {
+        const papers = papersByManagerFixture();
+        const [first, ...rest] = papers.labels;
+        const now =
+          isInUse && first !== undefined ? [{ ...first, state: 'in_use' }, ...rest] : null;
+        return route.fulfill({ json: now === null ? papers : { ...papers, labels: now } });
+      });
+      await page.route('**/api/v1/remembered-labels/*/commands', (route) => {
+        isInUse = true;
+        return route.fulfill({ json: { ...waits, state: 'in_use' } });
+      });
+      await signIn('head.one');
+      await page.goto('/data/labels');
+      const waiting = page.getByTestId('labels-waiting');
+      await waiting.getByRole('button', { name: /^Put it in use/ }).waitFor();
+      await page.getByText('1 label not in use').click();
+      await expect(page.getByText(/^Why: /)).toBeVisible();
+      await look(page, 'the papers by manager, and every label');
+      await waiting.getByRole('button', { name: /^Turn it down/ }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText('Your reason stays with it');
+      await look(page, 'why a label is turned down');
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await waiting.getByRole('button', { name: /^Put it in use/ }).click();
+      await expect(page.getByTestId('labels-status')).toContainText('is in use.');
+      await expect(waiting).toHaveCount(0);
+      await expect(page.getByTestId('labels-remembered')).toContainText('2 labels');
     });
 
     test('a notice is held against the record, and reviewed with a reason @a11y', async ({
