@@ -1,8 +1,15 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createLogger } from '@pb/api/dist/common/logging.js';
-import { bookFile, bookRecordCounts, takeBack } from '@pb/contracts';
-import type { BookFile, TakeBack } from '@pb/contracts';
+import {
+  bookFile,
+  bookRecordCounts,
+  bookRecordList,
+  doublePair,
+  doubles,
+  takeBack,
+} from '@pb/contracts';
+import type { BookFile, BookKind, BookRecord, DoublePair, TakeBack } from '@pb/contracts';
 import { loadMigrations } from '@pb/db';
 import { generateDataset } from '@pb/synthetic';
 import { openBook, writeBook } from './book-file.js';
@@ -15,46 +22,65 @@ import { ask } from './test/walk.js';
 import type { Who } from './test/walk.js';
 
 /*
- * A book that was saved before anything could be taken back (migration 0092, decision 0041 D39): it
- * is what a team has when this version reaches them. It opens with every row as it was, and a file
- * that went in before is taken back like one that comes after.
+ * A book that was saved before anything could be taken back (migration 0092, decision 0041 D39) or
+ * joined (0095): it is what a team has when this version reaches them. It opens with every row as
+ * it was, a file that went in before is taken back like one that comes after, and two records that
+ * are one are joined, which a saved book keeps.
  */
 
-const THIS = '0092';
-const ITS_TABLES = ['core.book_correction', 'core.book_correction_history'];
-const ITS_COLUMNS = ['taken_out_by', 'set_aside_at', 'set_aside_by', 'replaced_by_file_id'];
+/** What each of these steps brought, by its number: a book saved before it has none of it. */
+const STEPS: Readonly<Record<string, { tables: readonly string[]; columns: readonly string[] }>> = {
+  '0092': {
+    tables: ['core.book_correction', 'core.book_correction_history'],
+    columns: ['taken_out_by', 'set_aside_at', 'set_aside_by', 'replaced_by_file_id'],
+  },
+  '0095': {
+    tables: [],
+    columns: [
+      ...['record_kind', 'stays_id', 'leaves_id', 'takes', 'moved', 'undoes', 'apart'],
+      'other_emails',
+    ],
+  },
+};
+const BOTH = Object.keys(STEPS);
 
 const unpacked = (book: Uint8Array): BookEnvelope =>
   JSON.parse(gunzipSync(book).toString('utf8')) as BookEnvelope;
 
-/** The same book as a version without this step had saved it: without its tables and its columns. */
-function savedBefore(book: Uint8Array): BookEnvelope {
+/** The same book as a version without these steps had saved it: without their tables and columns. */
+function savedBefore(book: Uint8Array, steps: readonly string[] = BOTH): BookEnvelope {
   const { tables, ...rest } = unpacked(book);
+  const its = steps.flatMap((id) => STEPS[id] ?? []);
+  const itsTables = its.flatMap(({ tables: names }) => names);
+  const itsColumns = its.flatMap(({ columns }) => columns);
+  // An image of a row in a history has a word for each column its table had then, here with nothing in it.
+  const inAnImage = new RegExp(
+    itsColumns
+      .flatMap((name) => {
+        const said = `"${name}": (?:null|false|\\[\\])`;
+        return [`${said}, `, `, ${said}`];
+      })
+      .join('|'),
+    'g',
+  );
   const lines = (copy: string): string[] => (copy === '' ? [] : copy.slice(0, -1).split('\n'));
   const joined = (all: readonly string[]): string => all.map((line) => `${line}\n`).join('');
   const earlier = tables
-    .filter(({ schema, name }) => !ITS_TABLES.includes(`${schema}.${name}`))
+    .filter(({ schema, name }) => !itsTables.includes(`${schema}.${name}`))
     .map((table) => {
-      const kept = table.columns.flatMap((column, at) =>
-        ITS_COLUMNS.includes(column) ? [] : [at],
-      );
+      const kept = table.columns.flatMap((column, at) => (itsColumns.includes(column) ? [] : [at]));
       let rows = lines(table.copy).map((line) => {
         const values = line.split('\t');
-        // An image of a row in a history has a word for each column its table had then.
-        return kept
-          .map((at) =>
-            (values[at] ?? '').replace(/"taken_out_by": null, |, "taken_out_by": null/, ''),
-          )
-          .join('\t');
+        return kept.map((at) => (values[at] ?? '').replace(inAnImage, '')).join('\t');
       });
       if (table.name === 'schema_migration')
-        rows = rows.filter((line) => !line.split('\t').includes(THIS));
+        rows = rows.filter((line) => !steps.some((id) => line.split('\t').includes(id)));
       const columns = kept.map((at) => table.columns[at] ?? '');
       return { ...table, columns, rows: rows.length, copy: joined(rows) };
     });
   const last = loadMigrations()
     .map(({ id }) => id)
-    .filter((id) => id !== THIS)
+    .filter((id) => !steps.includes(id))
     .at(-1);
   return { ...rest, migration: last ?? '', tables: earlier };
 }
@@ -116,6 +142,10 @@ describe('a book saved before anything could be taken back', () => {
       await at(engine).post(`files/${file.id}/commands`, 200, { command: 'approve' }),
     );
   };
+  const records = async (engine: Engine, kind: BookKind, sought: string): Promise<BookRecord[]> =>
+    bookRecordList.parse(
+      await at(engine).get(`records/${kind}?q=${encodeURIComponent(sought)}&limit=50`),
+    ).items;
   const onRecord = async (engine: Engine): Promise<Record<string, number>> =>
     Object.fromEntries(
       bookRecordCounts
@@ -146,9 +176,9 @@ describe('a book saved before anything could be taken back', () => {
     // Nothing of it is out of the book, and the step is on record.
     const [state] = await opened.query<{ out: number; step: number }>(
       `select (select count(*)::int from core.investment where taken_out_by is not null) as out,
-              (select count(*)::int from ops.schema_migration where id = '${THIS}') as step`,
+              (select count(*)::int from ops.schema_migration where id in ('${BOTH.join("', '")}')) as step`,
     );
-    expect(state).toEqual({ out: 0, step: 1 });
+    expect(state).toEqual({ out: 0, step: BOTH.length });
     await opened.close();
   });
 
@@ -182,9 +212,7 @@ describe('a book saved before anything could be taken back', () => {
     const { digest } = await show('second-look');
     const refused = await at(engine).post(`${back}/commands`, 422, { command: 'approve', digest });
     expect(refused).toMatchObject({
-      detail: expect.stringContaining(
-        'whoever asked to take it back cannot decide on it',
-      ) as string,
+      detail: expect.stringContaining('whoever asked for it cannot decide on it') as string,
     });
     await at(engine, 'second-look').post(`${back}/commands`, 200, { command: 'approve', digest });
     expect(await onRecord(engine)).toEqual(right);
@@ -198,5 +226,64 @@ describe('a book saved before anything could be taken back', () => {
     });
     expect((await load(again, 'Holdings.csv', wrong)).id).not.toBe(file.id);
     expect(await onRecord(again)).toMatchObject({ holding: 2, vehicle: 1, sponsor: 2, mark: 2 });
+  });
+
+  it('has two records that are one joined from both seats, and keeps that when it is saved', async () => {
+    const [ONE, TWO] = ['Sample Manager One', 'Sample Manager One, LLC'];
+    const first = await start(null);
+    await load(first, 'Sponsors.csv', ['Name,Headquarters', `${ONE},North America`]);
+    await at(first).post('entries', 201, {
+      kind: 'sponsor',
+      values: { sponsor: TWO },
+      names: [{ party: 'sponsor', name: TWO, recordId: null }],
+    });
+    await at(first).post('entries', 201, {
+      kind: 'fund',
+      values: { fund: 'Sample Fund II', sponsor: TWO, vintage: '2021' },
+    });
+    // A book that had a form taken back under the version before this one.
+    const form = bookFile.parse(
+      await at(first).post('entries', 201, {
+        kind: 'client',
+        values: { client: 'Sample Endowment' },
+      }),
+    );
+    const back = `files/${form.id}/take-back`;
+    const { digest: shown } = takeBack.parse(await at(first).get(back));
+    const why = { command: 'ask', reason: 'Entered by mistake', digest: shown };
+    await at(first).post(`${back}/commands`, 200, why);
+    const { digest: decided } = takeBack.parse(await at(first, 'second-look').get(back));
+    await at(first, 'second-look').post(`${back}/commands`, 200, {
+      command: 'approve',
+      digest: decided,
+    });
+
+    const engine = await start(packed(savedBefore(await first.book(), ['0095'])));
+    expect(bookFile.parse(await at(engine).get(`files/${form.id}`)).takenBack).toMatchObject({
+      reason: 'Entered by mistake',
+    });
+    const [likely] = doubles.parse(await at(engine).get('doubles')).likely;
+    expect(likely).toMatchObject({ kind: 'sponsor', stays: { name: ONE }, leaves: { name: TWO } });
+    const pair = `doubles/sponsor/${likely?.stays.id ?? ''}/${likely?.leaves.id ?? ''}`;
+    const settle = async (of: Engine): Promise<DoublePair> => {
+      const { digest } = doublePair.parse(await at(of).get(pair));
+      const reason = 'One and the same';
+      await at(of).post(`${pair}/commands`, 200, { command: 'ask', reason, digest });
+      await at(of).post(`${pair}/commands`, 422, { command: 'approve', digest });
+      return doublePair.parse(
+        await at(of, 'second-look').post(`${pair}/commands`, 200, { command: 'approve', digest }),
+      );
+    };
+    expect((await settle(engine)).isJoined).toBe(true);
+
+    const again = await start(await engine.book());
+    const [fund] = await records(again, 'fund', 'Sample Fund II');
+    expect(fund?.values.sponsor).toBe(ONE);
+    expect(await records(again, 'sponsor', TWO)).toMatchObject([{ title: ONE, otherNames: [TWO] }]);
+    // Saved and opened again, it can still be undone.
+    expect((await settle(again)).isJoined).toBe(false);
+    const last = await start(await again.book());
+    expect((await records(last, 'fund', 'Sample Fund II'))[0]?.values.sponsor).toBe(TWO);
+    expect(await onRecord(last)).toMatchObject({ sponsor: 2, fund: 1 });
   });
 });

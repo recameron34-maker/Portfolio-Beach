@@ -88,9 +88,18 @@ async function byColumnsOf(
   };
 }
 
-/** The steps that gave older tables a column, and which: what is taken back is marked in them (0092). */
-const LATER = ['0092'];
-const THEIR_COLUMNS = ['taken_out_by', 'set_aside_at', 'set_aside_by', 'replaced_by_file_id'];
+/**
+ * The steps that gave older tables a column, and which: what is taken back is marked in them (0092),
+ * and a person keeps the addresses of the one they were joined with (0095).
+ */
+const LATER = ['0092', '0095'];
+const THEIR_COLUMNS = [
+  'taken_out_by',
+  'set_aside_at',
+  'set_aside_by',
+  'replaced_by_file_id',
+  'other_emails',
+];
 
 interface Lent {
   table: string;
@@ -114,9 +123,10 @@ async function earlierBook(
     all.filter((m) => !without.includes(m.id) && !LATER.includes(m.id)),
   );
   const later = await keep(await fresh()).query<{ table: string; column: string; type: string }>(
-    `select format('%I.%I', table_schema, table_name) as "table", column_name as "column",
-            data_type as type
-       from information_schema.columns where column_name = any($1) order by 1, 2`,
+    `select a.attrelid::regclass::text as "table", a.attname as "column",
+            format_type(a.atttypid, a.atttypmod) as type
+       from pg_attribute a join pg_class c on c.oid = a.attrelid
+      where c.relkind = 'r' and not a.attisdropped and a.attname = any($1) order by 1, 2`,
     [THEIR_COLUMNS],
   );
   const tables = new Set((await contentOf(db)).keys());
