@@ -438,9 +438,11 @@ create policy read_register on core.restricted_name for select to pb_app
   using ((select pb.restricted_name_readable()));
 call pb.add_write_policies('core.restricted_name', array['approver', 'service'], 'true');
 -- A name waiting to be taken in is no wider than the register it goes to. Restrictive: it narrows
--- what the policies of the table let through, whatever they are.
+-- what the policies of the table let through, whatever they are. It stands without (select ...):
+-- only a row of the register comes to the question, and a rule of the rows with a query in it is
+-- refused wherever the rules of their files ask about them in the open, as before migration 0068.
 create policy restricted_names on stg.intake_row as restrictive for select to pb_app
-  using (target_entity <> 'core.restricted_name' or (select pb.restricted_name_readable()));
+  using (target_entity <> 'core.restricted_name' or pb.restricted_name_readable());
 
 create policy read_visible on deal.conflict_check for select to pb_app
   using (exists (select 1 from deal.opportunity o where o.id = conflict_check.opportunity_id offset 0));

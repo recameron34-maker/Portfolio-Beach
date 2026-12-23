@@ -472,13 +472,20 @@ describe('a deal that is under way when it is recorded', () => {
       }),
     ]);
 
+    // Nobody said why, so no reason is made up; what somebody did say is kept in their words.
     const passed = opportunityDetail.parse((await create({ stage: 'Passed' })).json);
     expect(passed).toMatchObject({
       stage: 'Passed',
       broughtIn: true,
-      passReasonCode: 'pass_reason.other',
-      passNote: 'Passed before it was recorded here',
+      passReasonCode: null,
+      passNote: null,
       diligenceTasks: [],
+    });
+    const said = await create({ stage: 'Passed', note: 'Priced too high' });
+    expect(opportunityDetail.parse(said.json)).toMatchObject({
+      stage: 'Passed',
+      passReasonCode: 'pass_reason.other',
+      passNote: 'Priced too high',
     });
 
     // From then on the commands move it, and it has come to its stage here.

@@ -541,7 +541,7 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
               label={draft.stage === 'Passed' ? 'Why it was passed' : 'Note'}
               hint={
                 draft.stage === 'Passed'
-                  ? 'Optional. Without it the deal says that it was passed before it was recorded here.'
+                  ? 'Optional. Without it the deal says that no reason is on record.'
                   : 'Optional. Kept with this stage in the history of the deal.'
               }
             >

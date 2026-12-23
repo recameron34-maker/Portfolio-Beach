@@ -89,9 +89,9 @@ describe('a deal', () => {
       currency: 'USD',
       source: 'Sponsor call',
       stage: 'deal_stage.sourced',
-      note: null,
     });
     expect(values).toMatchObject({ sector: null, geography: null, targetCommitment: null });
+    expect(values).toMatchObject({ note: null, answerBy: null, nextStep: null, outcome: null });
     expect(effectsOf((await ops.read(rows)).rows)).toEqual(['unchanged']);
   });
 
