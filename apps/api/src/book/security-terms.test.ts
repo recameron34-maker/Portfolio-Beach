@@ -24,6 +24,8 @@ const LABELS: Record<string, string> = {
   'preference_base.stated_amount': 'Stated amount',
   'dividend_form.election': 'Chosen at each payment',
   'dividend_form.cash': 'Paid in cash',
+  'dividend_form.pik_accrete': 'Accrues to the preference',
+  'compounding.none': 'Simple',
 };
 
 const read = (
@@ -93,6 +95,30 @@ describe('what a class cannot be worked out without', () => {
       'warning rate_without_form dividendForm',
     ]);
     expect(told('preferred', { ...ONE_TO_ONE, dividendRate: '0' })).toEqual([]);
+  });
+
+  it('is said for a dividend paid in shares when nobody says how often', () => {
+    const paid = {
+      ...ONE_TO_ONE,
+      dividendRate: '0.08',
+      dividendForm: 'dividend_form.pik_shares',
+      compounding: 'compounding.none',
+    };
+    expect(read('preferred', paid).told).toEqual([
+      {
+        severity: 'warning',
+        code: 'paid_how_often',
+        field: 'compounding',
+        message:
+          'A dividend paid in shares is paid every so often, and "Simple" does not say how often. Choose that here: once the shares are counted again, a sale of the company is not worked out without it.',
+      },
+    ]);
+    expect(told('preferred', { ...paid, dividendForm: 'dividend_form.election' })).toEqual([
+      'warning paid_how_often compounding',
+    ]);
+    expect(told('preferred', { ...paid, compounding: 'compounding.quarterly' })).toEqual([]);
+    expect(told('preferred', { ...paid, dividendForm: 'dividend_form.pik_accrete' })).toEqual([]);
+    expect(told('preferred', { ...paid, dividendRate: '0' })).toEqual([]);
   });
 
   it('is said for a warrant and an option without an exercise price', () => {

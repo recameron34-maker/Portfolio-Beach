@@ -193,6 +193,18 @@ describe('the terms of a class', () => {
     );
   });
 
+  it('say of a dividend paid in shares that the count holds what was paid by its day', () => {
+    const noteOf = (terms: Partial<SecurityTerms>): string | undefined =>
+      rowsOf({ ...SERIES_B, terms: { ...SERIES_B.terms!, ...terms } }).find(
+        (row) => row.label === 'Shares outstanding',
+      )?.note;
+    const inShares = { dividendRate: '0.08', dividendForm: 'dividend_form.pik_shares' };
+    const words = 'Counted on Mar 31, 2022, with what was paid in shares by then.';
+    expect(noteOf(inShares)).toBe(words);
+    expect(noteOf({ ...inShares, dividendForm: 'dividend_form.election' })).toBe(words);
+    expect(noteOf({ ...inShares, dividendRate: '0' })).toBe('Counted on Mar 31, 2022.');
+  });
+
   it('of a class whose terms start later show only that', () => {
     expect(termGroups(classOf({ terms: null }), [])).toEqual([]);
   });

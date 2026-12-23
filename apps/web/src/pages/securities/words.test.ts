@@ -15,6 +15,7 @@ import {
   SERIES_B,
 } from './securities.fixtures.js';
 import {
+  behindWords,
   classRow,
   findingWords,
   heldAs,
@@ -585,6 +586,7 @@ describe('why a figure is not there', () => {
   it('says what is not said of the company', () => {
     const company = (over: Partial<typeof answer.company>) => ({
       ...answer,
+      classes: answer.classes.map((cls) => ({ ...cls, count: null })),
       company: { ...answer.company, complete: false, ...over },
     });
     expect(whyNot('stack_incomplete', [], company({ said: null }))).toBe(
@@ -605,6 +607,53 @@ describe('why a figure is not there', () => {
       'No class of common with shares outstanding is on record.',
     );
     expect(whyNot('no_locked_mark', [], answer)).toBe('No approved value is on record.');
+  });
+});
+
+describe('a class that pays its dividend in shares', () => {
+  const PAID = {
+    ...seriesB({ dividendRate: '0.08000000', dividendForm: 'dividend_form.pik_shares' }),
+    shortName: 'Series P Preferred',
+  };
+  const { company, ownership } = securitiesFixture();
+
+  it('and was counted before the last ones came to us has no figure made of that count', () => {
+    const cls = { ...PAID, ourPart: null };
+    const none = { total: null, ours: null, ownership: null, reason: 'stack_incomplete' as const };
+    const answer = securitiesFixture({
+      classes: [COMMON, cls],
+      company: { ...company, withoutCount: [classId(1)] },
+      ownership: { ...ownership, asConverted: none },
+    });
+    const why =
+      'Series P Preferred was last counted on Mar 31, 2022, and more of it was paid to us as a dividend since. How many are outstanding now is not on record.';
+    expect(classRow({ ...cls, ownership: null }, answer)).toMatchObject({
+      ourPart: { text: MISSING, why },
+      ownership: { text: MISSING, why },
+    });
+    // One that was never counted is named beside it.
+    const both = { ...answer, company: { ...company, withoutCount: [classId(1), classId(2)] } };
+    const common = { ...COMMON, count: null };
+    expect(whyNot('stack_incomplete', [], { ...both, classes: [common, cls] })).toBe(
+      `The number of shares outstanding is not on record for Common. ${why}`,
+    );
+  });
+
+  it('and was counted after what we hold of it was last on record asks about ours', () => {
+    const counted = { ...PAID, count: { outstanding: '2343320', countedOn: '2024-03-31' } };
+    const says = (cls: typeof SERIES_B, over: Partial<typeof counted.terms> = {}) =>
+      behindWords(
+        securitiesFixture({ classes: [COMMON, { ...cls, terms: { ...cls.terms!, ...over } }] }),
+      );
+    const words =
+      'Series P Preferred pays its dividend in shares and was counted on Mar 31, 2024. What we hold of it is on record from Mar 31, 2022: if that dividend added to ours too, give what we hold from Mar 31, 2024 on. Until then our part of a sale comes out too low.';
+    expect(says(counted)).toEqual([words]);
+    expect(says(counted, { dividendForm: 'dividend_form.election' })).toEqual([words]);
+    // Counted on the day of what we hold, paid another way, or none of it ours: nothing to ask.
+    expect(says(PAID)).toEqual([]);
+    expect(says(counted, { dividendForm: 'dividend_form.pik_accrete' })).toEqual([]);
+    expect(says(counted, { dividendRate: '0.00000000' })).toEqual([]);
+    expect(says({ ...counted, holding: { ...counted.holding, held: '0' } })).toEqual([]);
   });
 });
 

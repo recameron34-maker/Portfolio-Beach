@@ -482,8 +482,12 @@ export class SecuritiesService {
             outstanding === undefined || countedOn === undefined
               ? null
               : { outstanding, countedOn },
+          // A count of too few would make our part of the class too large.
           ourPart:
-            outstanding === undefined || ours === null || outstanding.lte(ZERO)
+            outstanding === undefined ||
+            ours === null ||
+            outstanding.lte(ZERO) ||
+            stack.counts.withoutCount.includes(cls.id)
               ? null
               : ours.div(outstanding),
           // A class with no movement on record holds nothing: rule 15.5 counts what is recorded.

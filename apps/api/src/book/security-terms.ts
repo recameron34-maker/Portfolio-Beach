@@ -379,12 +379,24 @@ function missing(r: Reading): void {
     );
   if (NOTE_TYPES.includes(r.type)) noteRepaid(r, times);
   const rate = r.effective('dividendRate');
-  if (CLAIM_TYPES.includes(r.type) && rate !== null && D(rate).gt(0) && absent('dividendForm'))
+  if (CLAIM_TYPES.includes(r.type) && isSome(rate) && absent('dividendForm'))
     r.say(
       'warning',
       'rate_without_form',
       'dividendForm',
       'A rate is given, and not whether it is paid in cash, in shares, or added to what is owed. Until then what has built up is not worked out.',
+    );
+  if (
+    CLAIM_TYPES.includes(r.type) &&
+    isSome(rate) &&
+    PAID_IN_SHARES.has(r.effective('dividendForm')) &&
+    r.effective('compounding') === NOT_COMPOUNDED
+  )
+    r.say(
+      'warning',
+      'paid_how_often',
+      'compounding',
+      `A dividend paid in shares is paid every so often, and ${r.choice(NOT_COMPOUNDED)} does not say how often. Choose that here: once the shares are counted again, a sale of the company is not worked out without it.`,
     );
   if (
     (r.type === SECURITY_TYPE.warrant || r.type === SECURITY_TYPE.option) &&
@@ -464,8 +476,14 @@ function ofAnotherType(r: Reading): void {
   );
 }
 
+export const isSome = (figure: Text | undefined): boolean =>
+  figure !== null && figure !== undefined && !D(figure).isZero();
+
 const CAPPED = 'participation.capped';
 const CHOSEN = 'dividend_form.election';
+const NOT_COMPOUNDED = 'compounding.none';
+/** What a dividend that may be paid in shares is called. */
+export const PAID_IN_SHARES: ReadonlySet<Text> = new Set(['dividend_form.pik_shares', CHOSEN]);
 const ON_ISSUE_PRICE = 'preference_base.issue_price';
 const ON_BOTH = 'preference_base.issue_price_and_accrued';
 const ON_STATED_AMOUNT = 'preference_base.stated_amount';

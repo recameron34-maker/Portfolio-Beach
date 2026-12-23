@@ -156,7 +156,10 @@ export const companyClasses = z.object({
   said: z.object({ complete: z.boolean(), by: person, at: z.string() }).nullable(),
   /** The classes added since that word. */
   addedSince: z.array(uuid),
-  /** The classes in effect on the date whose shares outstanding are not on record by then. */
+  /**
+   * The classes in effect on the date whose shares outstanding are not on record by then: nobody
+   * counted them, or their count is from before a dividend that was paid to us in more of them.
+   */
   withoutCount: z.array(uuid),
 });
 export type CompanyClasses = z.infer<typeof companyClasses>;

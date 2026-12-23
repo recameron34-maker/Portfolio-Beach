@@ -488,6 +488,23 @@ describe('Securities tab', () => {
       );
     });
 
+    it('says beside what we receive that ours may have grown by a dividend in shares', async () => {
+      const cls = {
+        ...SERIES_B,
+        terms: {
+          ...SERIES_B.terms!,
+          dividendRate: '0.08',
+          dividendForm: 'dividend_form.pik_shares',
+        },
+        count: { outstanding: '2000000', countedOn: '2024-03-31' },
+      };
+      show({ securities: { classes: [COMMON, cls] } });
+      const words = /our part of a sale comes out too low/;
+      expect(await screen.findByTestId('sale-tiles')).toBeVisible();
+      expect(within(screen.getByTestId('securities-sale')).getByText(words)).toBeVisible();
+      expect(within(screen.getByTestId('securities-held')).getByText(words)).toBeVisible();
+    });
+
     it('says of a company with common alone that nothing comes before it, at any value', async () => {
       const base = saleFixture();
       const [start, , , end] = base.curve.points;
@@ -535,6 +552,7 @@ describe('Securities tab', () => {
       const { company } = securitiesFixture();
       const { sale, curve } = saleFixture();
       show({
+        securities: { classes: [SERIES_B, { ...COMMON, count: null }] },
         sale: {
           company: { ...company, complete: false, said: null, withoutCount: [classId(2)] },
           missing: [{ record: 'class', key: classId(1), terms: ['dividendRate'] }],

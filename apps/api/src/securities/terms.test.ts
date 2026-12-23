@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { waterfallOnDate } from '@pb/calc';
+import { securityPreference, waterfallOnDate } from '@pb/calc';
 import type { PositionSecurityRecords, SecurityClassVersionRow, SecurityRightRow } from '@pb/db';
 import { costOf, stackOn, wordOnClasses } from './records.js';
 import { noteLacks, settled, termsFromEachDay, termsOf } from './terms.js';
@@ -47,7 +47,7 @@ interface Company {
   versions: SecurityClassVersionRow[];
   types?: Record<string, string>;
   counts?: [classId: string, day: string, outstanding: string, whole?: boolean][];
-  held?: [classId: string, day: string, shares: string, cost: string | null][];
+  held?: [classId: string, day: string, shares: string, cost: string | null, kind?: string][];
   all?: { complete: boolean; classIds: string[] };
   rights?: [classId: string, affects: boolean | null][];
 }
@@ -80,11 +80,11 @@ const company = (of: Company): PositionSecurityRecords =>
       lines: [{ securityClassId, outstanding }],
     })),
     events: [],
-    movements: (of.held ?? []).map(([securityClassId, movementDate, shares, cost], n) => ({
+    movements: (of.held ?? []).map(([securityClassId, movementDate, shares, cost, kind], n) => ({
       recordKey: `buy-${String(n)}`,
       securityClassId,
       movementDate,
-      movementKind: 'movement_kind.purchase',
+      movementKind: `movement_kind.${kind ?? 'purchase'}`,
       heldVia: 'held_via.direct',
       shares,
       cost,
@@ -538,6 +538,116 @@ describe('notes, counted by the note', () => {
     expect(
       barer.lacking(waterfallOnDate({ ...barer.input, value: '1' }).missing)[0]!.terms,
     ).toEqual(['originalIssuePrice', 'saleRepaymentMultiple']);
+  });
+});
+
+describe('a dividend paid in shares', () => {
+  /**
+   * 1,000.00 a share at 8% a year, 2% paid in shares each quarter: 100,000 of them, 10,000 ours, are
+   * 117,166 and 11,716 after eight quarters, by the company's own count.
+   */
+  const PAID_IN_SHARES: Stated = {
+    originalIssuePrice: '1000',
+    seniorityRank: 1,
+    preferenceMultiple: '1',
+    preferenceBase: 'preference_base.issue_price_and_accrued',
+    participation: 'participation.none',
+    dividendRate: '0.08',
+    dividendCumulative: true,
+    dividendForm: 'dividend_form.pik_shares',
+    compounding: 'compounding.quarterly',
+    dayCount: 'day_count.actual_365',
+    accrualStartDate: '2023-06-30',
+    firstCompoundingDate: '2023-09-30',
+    convertible: false,
+  };
+  const [START, COUNTED] = ['2023-06-30', '2025-06-30'];
+  type Figures = Required<Pick<Company, 'counts' | 'held'>>;
+  const records = ({ counts, held }: Figures, terms: Stated = {}) =>
+    company({
+      versions: [
+        version(COMMON, START),
+        version(PREFERRED, START, { ...PAID_IN_SHARES, ...terms }),
+      ],
+      counts: [[COMMON, START, '1000000'], ...counts],
+      held,
+      all: { complete: true, classIds: [COMMON, PREFERRED] },
+    });
+  /** What the class, one share of it and ours are paid in a sale at 200m, or why nobody can say. */
+  const sold = (of: PositionSecurityRecords, asOf: string) => {
+    const stack = stackOn(of, asOf);
+    const { reason, classes, ourPayout } = waterfallOnDate({ ...stack.input, value: '200000000' });
+    const paid = classes.find((row) => row.classId === PREFERRED);
+    return reason ?? [paid?.payout, paid?.perUnit, ourPayout].map((figure) => figure?.toFixed());
+  };
+  const FIRST: Figures = {
+    counts: [[PREFERRED, START, '100000']],
+    held: [[PREFERRED, START, '10000', '10000000']],
+  };
+  const BOTH: Figures = {
+    counts: [...FIRST.counts, [PREFERRED, COUNTED, '117166']],
+    held: [...FIRST.held, [PREFERRED, COUNTED, '1716', '0', 'pik_shares']],
+  };
+
+  it('is in a later count of the shares: it is not owed again on top of them', () => {
+    expect(sold(records(BOTH), COUNTED)).toEqual(['117166000', '1000', '11716000']);
+    // The quarter after that count is owed as it goes: 46 of its 92 days, and then all of it.
+    expect(sold(records(BOTH), '2025-08-15')).toEqual(['118337660', '1010', '11833160']);
+    expect(sold(records(BOTH), '2025-09-30')).toEqual(['119509320', '1020', '11950320']);
+  });
+
+  it('is in a count made inside a quarter, which is owed as it goes', () => {
+    const { held } = BOTH;
+    const later = records({ counts: [[PREFERRED, '2025-07-20', '117166']], held });
+    expect(sold(later, '2025-08-15')).toEqual(['118337660', '1010', '11833160']);
+  });
+
+  it('is owed for every quarter since the only count there is', () => {
+    expect(sold(records(FIRST), COUNTED)).toEqual(['116000000', '1160', '11600000']);
+    // A count of the day it starts to accrue holds none of it.
+    expect(sold(records(FIRST), START)).toEqual(['100000000', '1000', '10000000']);
+  });
+
+  it('asks for a count when ours have grown by it since the last one', () => {
+    const { counts } = FIRST;
+    const stale = records({ counts, held: BOTH.held });
+    expect(sold(stale, COUNTED)).toBe('stack_incomplete');
+    expect(stackOn(stale, COUNTED).counts.withoutCount).toEqual([PREFERRED]);
+    // What one of them is owed is known all the same: each was paid up to that day.
+    const { classes, events } = stackOn(stale, COUNTED).input;
+    const { versions } = classes.find(({ id }) => id === PREFERRED)!;
+    expect(securityPreference({ asOf: COUNTED, versions, events }).value?.toFixed()).toBe('1000');
+    // The day before that dividend, the count still stands.
+    expect(sold(stale, '2025-06-29')).not.toBe('stack_incomplete');
+    // Shares we bought since are no sign that the class has more of them.
+    const bought = records({
+      counts,
+      held: [...FIRST.held, [PREFERRED, COUNTED, '500', '500000']],
+    });
+    expect(sold(bought, COUNTED)).toEqual(['116000000', '1160', '12180000']);
+  });
+
+  it('that names no period is not worked out once the shares are counted again', () => {
+    const terms = { compounding: 'compounding.none', firstCompoundingDate: null };
+    expect(sold(records(BOTH, terms), COUNTED)).toBe('instrument_not_modeled');
+  });
+
+  it('is the same for notes paid in more notes', () => {
+    const of = company({
+      versions: [
+        version(COMMON, START),
+        version(NOTE, START, { ...PAID_IN_SHARES, preferenceBase: null, participation: null }),
+      ],
+      counts: [
+        [COMMON, START, '1000000'],
+        [NOTE, COUNTED, '117166'],
+      ],
+      held: [[NOTE, COUNTED, '11716', '10000000']],
+      all: { complete: true, classIds: [COMMON, NOTE] },
+    });
+    const answer = waterfallOnDate({ ...stackOn(of, COUNTED).input, value: '200000000' });
+    expect(answer.classes.find((row) => row.classId === NOTE)?.payout.toFixed()).toBe('117166000');
+    expect(answer.ourPayout?.toFixed()).toBe('11716000');
   });
 });
 

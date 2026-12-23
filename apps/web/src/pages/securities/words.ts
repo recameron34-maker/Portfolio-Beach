@@ -30,12 +30,15 @@ import {
   fieldOfTerm,
   FULL,
   gapWords,
+  IN_SHARES,
   isByAmount,
   isNote,
   isNothing,
+  isOutgrown,
   isSomething,
   ON_ELECTION,
   ON_STATED_AMOUNT,
+  paysInShares,
 } from './terms.js';
 
 /*
@@ -321,7 +324,7 @@ function saleOf(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
 const paidIn = (one: boolean): Readonly<Record<string, string>> => ({
   'dividend_form.cash': ', paid in cash',
   'dividend_form.pik_accrete': `, added to what ${one ? 'is' : 'they are'} owed (PIK)`,
-  'dividend_form.pik_shares': one
+  [IN_SHARES]: one
     ? ', paid in more of the same notes (PIK)'
     : ', paid in more of the same shares (PIK)',
   [ON_ELECTION]: ', in cash or in kind as chosen each time',
@@ -437,12 +440,26 @@ type Answer = Pick<PositionSecurities, 'classes' | 'company'>;
 const nameIn = ({ classes }: Pick<Answer, 'classes'>, id: string): string =>
   classes.find((cls) => cls.classId === id)?.shortName ?? 'a class no longer on record';
 
+/** Of a class that grew by a dividend in shares since it was counted. */
+const outgrownWords = ({ shortName, count }: SecurityHolding): string =>
+  `${shortName} was last counted on ${formatDate(count?.countedOn ?? null)}, and more of it was paid to us as a dividend since. How many are outstanding now is not on record.`;
+
 /** What a figure needs of the company as a whole and does not have: a word, or a count. */
 function companyWords({ classes, company }: Answer): string {
   const names = (ids: readonly string[]): string =>
     joinList(ids.map((id) => nameIn({ classes }, id)));
-  if (company.withoutCount.length > 0)
-    return `The number of shares outstanding is not on record for ${names(company.withoutCount)}.`;
+  if (company.withoutCount.length > 0) {
+    const outgrown = classes.filter((cls) => isOutgrown(cls, company));
+    const never = company.withoutCount.filter(
+      (id) => !outgrown.some(({ classId }) => classId === id),
+    );
+    return [
+      ...(never.length === 0
+        ? []
+        : [`The number of shares outstanding is not on record for ${names(never)}.`]),
+      ...outgrown.map(outgrownWords),
+    ].join(' ');
+  }
   if (company.said?.complete !== true)
     return 'Nobody has said yet that these are all the classes of the company.';
   if (company.addedSince.length > 0)
@@ -522,6 +539,30 @@ export function findingWords({
     }
   });
   return [...new Set(said)];
+}
+
+/**
+ * Of a class that pays its dividend in shares and was counted after what we hold of it was last on
+ * record: the count holds what was paid since, and ours may not.
+ */
+export function behindWords({
+  classes,
+  movements,
+}: Pick<PositionSecurities, 'classes' | 'movements'>): string[] {
+  return classes.filter(isHeld).flatMap((cls) => {
+    const { countedOn = null } = cls.count ?? {};
+    const heldFrom = movements
+      .filter(({ classId }) => classId === cls.classId)
+      .map(({ movementDate }) => movementDate)
+      .sort()
+      .at(-1);
+    if (countedOn === null || heldFrom === undefined || heldFrom >= countedOn) return [];
+    if (!paysInShares(cls)) return [];
+    const counted = formatDate(countedOn);
+    return [
+      `${cls.shortName} pays its dividend in shares and was counted on ${counted}. What we hold of it is on record from ${formatDate(heldFrom)}: if that dividend added to ours too, give what we hold from ${counted} on. Until then our part of a sale comes out too low.`,
+    ];
+  });
 }
 
 /* ---- The table of classes ---- */
@@ -652,6 +693,9 @@ export function ownedCell(
 export function classRow(cls: SecurityHolding, answer: PositionSecurities): ClassRow {
   const { ownership } = answer;
   const uncounted = unsaidWords('sharesOutstanding');
+  const noPart = isOutgrown(cls, answer.company)
+    ? outgrownWords(cls)
+    : 'No shares of this class are outstanding.';
   const part = cls.ownership?.part ?? null;
   const adds = isHeld(cls) ? OVER_A_CLASS[cls.securityType]?.adds : undefined;
   return {
@@ -669,7 +713,7 @@ export function classRow(cls: SecurityHolding, answer: PositionSecurities): Clas
     ourPart:
       cls.ourPart !== null
         ? { text: ownershipText(cls.ourPart) }
-        : gap(cls.count === null ? uncounted : 'No shares of this class are outstanding.'),
+        : gap(cls.count === null ? uncounted : noPart),
     ownership:
       part !== null
         ? { text: ownershipText(part), ...(adds === undefined ? {} : { sub: adds }) }

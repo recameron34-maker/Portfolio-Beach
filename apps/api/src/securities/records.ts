@@ -36,6 +36,8 @@ import type { ClassTerms } from './terms.js';
  * - The counts. A row of the sheet counts one class on one day, so the table the rules read is put
  *   together from the latest count of each class. It is the whole company only when a person said
  *   that these are all the classes and each of them has a count.
+ * - Dividends paid in shares. A count holds those paid by its day, so only what is earned after it is
+ *   still owed; and shares paid to us after it say that it is a count of too few.
  * - Notes. A sheet counts them by the note and the rules by what they are owed, so their counts go
  *   in at the face amount of one note and the answers come back by the note.
  */
@@ -44,9 +46,18 @@ type Table = WaterfallStackInput['tables'][number];
 
 const ON_ISSUE_PRICE = 'preference_base.issue_price';
 const SHARES_IN_FULL = 'participation.full';
+/** The forms of a dividend that is paid in more of the class, always or when that is chosen. */
+const PAID_IN_SHARES: readonly (string | null)[] = [
+  'dividend_form.pik_shares',
+  'dividend_form.election',
+];
+/** The same dividend as an event of the company, and as a change to what we hold. */
+const ISSUED_AS_DIVIDEND = 'capital_event_kind.pik_shares';
+const RECEIVED_AS_DIVIDEND = 'movement_kind.pik_shares';
 
 const given = <T>(value: T | null | undefined): value is T => value !== null && value !== undefined;
 const isNought = (value: string | null): boolean => value !== null && D(value).isZero();
+const isSome = (value: string | null): boolean => value !== null && !D(value).isZero();
 
 /** Whether a person reads classes at all: another role is told nothing of them, not that there are none. */
 export const readsClasses = ({ roles }: Pick<Principal, 'roles'>): boolean =>
@@ -75,10 +86,46 @@ interface Counts {
   record: CapitalTableRecord | null;
   /** The day each class was counted. */
   countedOn: Map<string, string>;
-  /** The classes in effect with no count by the date. */
+  /** The classes in effect with no count by the date, or one of too few (`isOutgrown`). */
   withoutCount: string[];
   /** What an event that changes a count does not say, when that is why a class has none. */
   missing: RecordLacking[];
+}
+
+/** The last day by a date on which shares of a class were paid to us as a dividend. */
+const lastPaidToUs = (
+  { movements }: PositionSecurityRecords,
+  classId: string,
+  asOf: string,
+): string | null =>
+  movements
+    .filter((m) => m.securityClassId === classId && m.movementKind === RECEIVED_AS_DIVIDEND)
+    .map((m) => m.movementDate)
+    .filter((day) => day <= asOf)
+    .sort()
+    .at(-1) ?? null;
+
+/**
+ * Whether a class has more shares than its latest count says: some were paid to us as a dividend
+ * after it, so others were to every holder, and no issue on record since says how many.
+ */
+function isOutgrown(
+  records: PositionSecurityRecords,
+  events: readonly CapitalEvent[],
+  counted: { classId: string; day: string },
+  asOf: string,
+): boolean {
+  const { classId } = counted;
+  const paid = lastPaidToUs(records, classId, asOf);
+  const isIssued = events.some(
+    (event) =>
+      event.classId === classId &&
+      event.eventKind === ISSUED_AS_DIVIDEND &&
+      paid !== null &&
+      paid <= event.eventDate &&
+      event.eventDate <= asOf,
+  );
+  return paid !== null && counted.day < paid && !isIssued;
 }
 
 /**
@@ -104,7 +151,13 @@ function countsOnDate(
   const newest = tables.at(-1);
   if (newest === undefined) return { ...counts, withoutCount: inEffect.map((cls) => cls.id) };
   const day = newest.table.asOfDate;
-  if (newest.table.isComplete && tables.at(-2)?.table.asOfDate !== day) {
+  const tooFew = (classId: string, countedOn: string): boolean =>
+    isOutgrown(records, events, { classId, day: countedOn }, asOf);
+  if (
+    newest.table.isComplete &&
+    tables.at(-2)?.table.asOfDate !== day &&
+    !newest.lines.some((line) => tooFew(line.securityClassId, day))
+  ) {
     for (const line of newest.lines) counts.countedOn.set(line.securityClassId, day);
     const { asOfDate, isComplete, reservedUnissuedOptions } = newest.table;
     const lines = newest.lines.map((line) => ({
@@ -151,6 +204,8 @@ function countsOnDate(
       counts.withoutCount.push(cls.id);
       continue;
     }
+    // A count of too few is still shown as what was counted that day, and nothing is made of it.
+    if (tooFew(cls.id, from.day)) counts.withoutCount.push(cls.id);
     counts.countedOn.set(cls.id, from.day);
     lines.push({ classId: cls.id, outstanding: count.outstanding.toFixed() });
   }
@@ -158,6 +213,36 @@ function countsOnDate(
   const isComplete = known && counts.withoutCount.length === 0;
   counts.tables = [{ asOfDate: day, isComplete, reservedUnissuedOptions: null, lines }];
   return counts;
+}
+
+/**
+ * A dividend paid in shares as the rules read it. They count what is not yet issued from the latest
+ * issue on record (rule 15.1), and a sheet has no line for one: it counts the class again, and says
+ * how many of it we hold since. So a class is given an issue on the last of those days, of no
+ * shares, since they are in the count. On the day the dividend starts, or before it, there is none.
+ */
+function issuedBy(
+  records: PositionSecurityRecords,
+  classes: readonly ClassTerms[],
+  countedOn: ReadonlyMap<string, string>,
+  asOf: string,
+): CapitalEvent[] {
+  return classes.flatMap(({ id, days }) => {
+    const known = [countedOn.get(id), lastPaidToUs(records, id, asOf)].filter(given);
+    const day = known.sort().at(-1);
+    const start = days.find(({ terms }) => isSome(terms.dividendRate))?.terms.accrualStartDate;
+    if (day === undefined || !given(start) || day <= start) return [];
+    if (!days.some(({ terms }) => PAID_IN_SHARES.includes(terms.dividendForm))) return [];
+    return [
+      {
+        key: `${id} as of ${day}`,
+        eventDate: day,
+        eventKind: ISSUED_AS_DIVIDEND,
+        classId: id,
+        shares: '0',
+      },
+    ];
+  });
 }
 
 /** What counts the units of a class, and what is for each of them. */
@@ -276,7 +361,7 @@ export function stackOn(
           outstanding: atFace(line.classId, line.outstanding),
         })),
       })),
-      events: events.map((event) => {
+      events: [...events, ...issuedBy(records, classes, counts.countedOn, asOf)].map((event) => {
         const {
           classId,
           counterClassId: received,
