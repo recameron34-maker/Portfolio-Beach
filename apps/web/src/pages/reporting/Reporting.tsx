@@ -24,7 +24,6 @@ import {
 } from '../../components/ui.js';
 import {
   formatDate,
-  formatDateTime,
   formatMoic,
   formatMoneyM,
   formatPct,
@@ -46,7 +45,7 @@ import { balanceTiles } from '../../lib/tiles.js';
 import { NAV_BASIS } from '../../lib/value-words.js';
 import { IssuedReports } from './IssuedReports.js';
 import { KeptFiles } from './packages/KeptFiles.js';
-import { ISSUE_COVERS, positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
+import { ISSUE_COVERS, issueTime, positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
 import { PipelineSection, ScheduleSection, SumCells } from './WeeklySections.js';
 import { allLines, openFiguresNote } from './weekly-open.js';
 import type { ScheduleLines } from './weekly-open.js';
@@ -470,7 +469,7 @@ function IssueRecord({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
     <Card testId="weekly-issue-record">
       <SectionHeader>This issue</SectionHeader>
       <p className="pb-issue-holds">
-        Issued {formatDateTime(issue.issuedAt)} and unchanged since. {positionsSentence(issue)}
+        Issued {issueTime(issue)} and unchanged since. {positionsSentence(issue)}
       </p>
       {issue.report.pipeline === undefined ? (
         <p className="pb-issue-holds" data-testid="issue-before-sections">
@@ -563,7 +562,7 @@ export function WeeklyIssuePage(): ReactNode {
         meta={
           <span className="pb-meta-list">
             <PeriodItems periodEnd={issue.periodEnd} asOf={issue.asOf} />
-            <span>Issue time {formatDateTime(issue.issuedAt)}</span>
+            <span>Issue time {issueTime(issue)}</span>
             <span>Issued by {issue.issuedBy}</span>
           </span>
         }

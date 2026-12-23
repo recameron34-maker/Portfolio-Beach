@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatDate,
+  formatDateTime,
   formatMoic,
   formatMoneyM,
   formatMoneyM2,
@@ -26,6 +27,29 @@ import {
   moneyLabel,
   plural,
 } from './format.js';
+
+describe('the time of day of a moment (decision 0041, D47)', () => {
+  // Eight in the evening of June 30 in Chicago.
+  const evening = '2025-07-01T01:00:05.900Z';
+
+  it('is told in a zone, with the name of the zone beside it', () => {
+    expect(formatDateTime(evening, 'UTC')).toBe('Jul 1, 2025 01:00:05 UTC');
+    expect(formatDateTime(evening, 'America/Chicago')).toBe('Jun 30, 2025 20:00:05 CDT');
+    expect(formatDateTime('2025-01-01T05:30:00.000Z', 'America/Chicago')).toBe(
+      'Dec 31, 2024 23:30:00 CST',
+    );
+    expect(formatDateTime(evening, 'Asia/Kolkata')).toBe('Jul 1, 2025 06:30:05 GMT+5:30');
+  });
+
+  it('begins a day at zero', () => {
+    expect(formatDateTime('2025-07-01T00:05:00.000Z', 'UTC')).toBe('Jul 1, 2025 00:05:00 UTC');
+  });
+
+  it('stays as it is written where the text names no moment', () => {
+    for (const text of ['soon', '2025-07-01', '2025-07-01T01:00:00', ''])
+      expect(formatDateTime(text, 'America/Chicago')).toBe(text);
+  });
+});
 
 describe('number and date display (docs/06 section 3)', () => {
   it('shows $M with one decimal and the missing placeholder for null', () => {

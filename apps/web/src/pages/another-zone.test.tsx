@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { issuedWeeklyReport } from '@pb/contracts';
 import type { BookFile } from '@pb/contracts';
 import { ControlTotals } from '@pb/validation';
 import { formatDate } from '../lib/format.js';
@@ -54,6 +55,9 @@ import { classHistory } from './securities/history.js';
 import { historyFixture, securitiesFixture, versionOf } from './securities/securities.fixtures.js';
 import { wholeWords } from './securities/words.js';
 import { SponsorRelationships } from './sponsors/Relationships.js';
+import { AuditPage } from './admin/Admin.js';
+import { auditPageFixture, weeklyReportFixture } from './assistants/test-support.js';
+import { WeeklyIssuePage, WeeklyReportPage } from './reporting/Reporting.js';
 import { approvedOn } from './valuations/board.js';
 import { ChangeRequestsPage } from './valuations/ChangeRequests.js';
 
@@ -279,6 +283,8 @@ describe('a page on a computer in Chicago', () => {
     const record = await screen.findByTestId('closing-record');
     expect(record).toHaveTextContent('Aug 19, 2025');
     expect(record).not.toHaveTextContent('Aug 20, 2025');
+    // The time of day is the one of this computer, and says which zone that is.
+    expect(within(record).getByTitle('Aug 19, 2025 20:00:00 CDT')).toBeVisible();
   });
 
   it('a change was asked for on the day it was here, and takes effect on its own', async () => {
@@ -314,5 +320,52 @@ describe('a page on a computer in Chicago', () => {
     );
     await userEvent.click(screen.getByRole('combobox', { name: 'Evidence' }));
     expect(await screen.findByRole('option')).toHaveTextContent('Aug 19, 2025');
+  });
+
+  it('the audit trail tells its times in UTC, for several people read it against each other', async () => {
+    const [event] = auditPageFixture().items;
+    if (event === undefined) throw new Error('there is an event');
+    mockApi({
+      '/api/v1/audit/events': ok({ items: [{ ...event, at: EVENING }], nextCursor: null }),
+    });
+    renderWithQuery(<AuditPage />);
+    const table = await screen.findByRole('table', { name: 'Audit events' });
+    expect(within(table).getByText('Aug 20, 2025 01:00:00 UTC')).toBeVisible();
+  });
+
+  it('an issued weekly report goes by its issue time in UTC, as its files do', async () => {
+    const issue = {
+      id: '00000000-0000-4000-8000-000000000972',
+      asOf: '2025-08-19',
+      periodEnd: '2025-06-30',
+      contentHash: 'ab12'.repeat(16),
+      positionsHeld: 3,
+      positionsReadable: 5,
+      issuedBy: 'Sample Operations One',
+      issuedAt: EVENING,
+      files: [],
+    };
+    const inUtc = 'Aug 20, 2025 01:00:00 UTC';
+    const report = weeklyReportFixture({ preparedFor: 'Sample Operations One' });
+    mockApi({
+      [ME]: ok(rolePrincipal(['viewer'])),
+      '/api/v1/reports/weekly': ok(report),
+      '/api/v1/reports/weekly/issues': ok({ items: [issue] }),
+      [`/api/v1/reports/weekly/issues/${issue.id}`]: ok({
+        ...issue,
+        report: issuedWeeklyReport.parse(report),
+      }),
+    });
+    renderWithQuery(<WeeklyReportPage />);
+    const table = await screen.findByRole('table', { name: 'Issued reports' });
+    expect(
+      within(table).getByRole('link', { name: `Aug 19, 2025, issued ${inUtc}` }),
+    ).toBeVisible();
+    expect(within(table).getByRole('cell', { name: inUtc })).toBeVisible();
+    cleanup();
+    params.id = issue.id;
+    renderWithQuery(<WeeklyIssuePage />);
+    expect(await screen.findByTestId('weekly-issue-record')).toHaveTextContent(`Issued ${inUtc}`);
+    expect(screen.getByTestId('weekly-issue-header')).toHaveTextContent(`Issue time ${inUtc}`);
   });
 });

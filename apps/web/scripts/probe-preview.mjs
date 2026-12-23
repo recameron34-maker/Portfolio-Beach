@@ -116,7 +116,8 @@ const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 const browser = await chromium.launch(
   process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {},
 );
-const page = await browser.newPage();
+// The demo tells days where its visitor is; what this probe holds against them it counts in UTC.
+const page = await browser.newPage({ timezoneId: 'UTC' });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => {
