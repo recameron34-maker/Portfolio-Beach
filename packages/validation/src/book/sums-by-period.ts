@@ -58,6 +58,18 @@ export function areSumsOfPeriods(
   return isSaid && stays === 0 && rises < RISES_OF_A_TOTAL;
 }
 
+/** Whether amounts over time are totals to date: they rise time and again, and never fall. */
+export function areTotalsToDate(series: readonly (readonly string[])[]): boolean {
+  let rises = 0;
+  for (const amounts of series)
+    for (const [i, amount] of amounts.entries()) {
+      const [now, last] = [D(amount).abs(), D(amounts[i - 1] ?? amount).abs()];
+      if (now.lt(last)) return false;
+      if (now.gt(last)) rises += 1;
+    }
+  return rises >= RISES_OF_A_TOTAL;
+}
+
 /** "YTD", "2026 so far": the sum of the periods of a year, beside the ones it adds up. */
 export const isSoFar = ({ text }: Heading): boolean => SO_FAR.test(text);
 

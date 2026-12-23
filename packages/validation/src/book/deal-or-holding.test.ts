@@ -103,6 +103,26 @@ Trial Larkspur Ventures III | Sample Beach Primaries III | 10.0 | 4.0 | 6.0 | Sc
 });
 
 describe('an investment we hold', () => {
+  it.each(['Cost', 'Paid in', 'Total'])(
+    'is one where a list has a company and its %s, and no list of companies',
+    (figure) => {
+      const reading = readSheets(
+        drawnSheet(
+          'Data',
+          `
+Sample Beach Co-Invest I: cost at September 30, 2026 (USD)
+Company | ${figure}
+Trial Cedar Holdings | 14000000
+Mock Birch Foods Inc | 3000000
+`,
+        ),
+      );
+      expect(sheetOf(reading).use).toBe(true);
+      expect(rowLines(reading)).toHaveLength(2);
+      expect(new Set(reading.rows.map(({ kind }) => kind)).has('company')).toBe(false);
+    },
+  );
+
   it.each([
     ['the stage is the one of the company', 'Stage', 'Growth', 'Buyout'],
     ['the deal is closed', 'Stage', 'Closed', 'Closed'],

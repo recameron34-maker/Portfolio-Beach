@@ -110,6 +110,10 @@ describe('readHeading', () => {
     expect(readHeading('2025A')).toMatchObject({ period: '2025-12-31', core: '' });
     expect(readHeading('Vintage 2021').period).toBeNull();
     expect(readHeading('2026E').flags.has('forecast')).toBe(true);
+    expect(readHeading('Plan commitments').flags.has('forecast')).toBe(true);
+    // The plan of a pension scheme is who it is, and no forecast.
+    expect([...readHeading('Sample Teachers Pension Plan').flags]).toEqual([]);
+    expect([...readHeading('Trial County Retirement Plan commitment').flags]).toEqual([]);
     expect(readHeading('Prior quarter NAV').flags.has('earlier')).toBe(true);
     expect(readHeading('NAV (local)').flags.has('local')).toBe(true);
   });

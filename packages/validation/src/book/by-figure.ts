@@ -63,6 +63,16 @@ import {
  * every row and column of it is there, read or left out with the reason.
  */
 
+/**
+ * What is said of the rows and not of how they are laid out: whose fund it is, that they add the
+ * book up. A list of the same rows is told that as well, and an answer has either of them read.
+ */
+export const SAID_OF_ITS_ROWS: ReadonlySet<string> = new Set([
+  'which_kind',
+  'held_by_funds',
+  'added_up',
+]);
+
 /** A sheet read as a table put together from it. */
 export interface Turned {
   /** A row for each investment and date, a column for each figure that is read. */

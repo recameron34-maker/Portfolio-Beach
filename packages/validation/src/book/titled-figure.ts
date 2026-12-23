@@ -8,17 +8,20 @@ import {
   figureAround,
   isOfFigures,
   isOnlyDay,
+  isPaid,
   keysOf,
   wordsAround,
 } from './figures.js';
-import { fieldsOfHeading, knownHeading } from './headings.js';
+import { fieldsOfHeading, knownHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
+import { closesMonth, datedRows } from './history.js';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { goBothWays } from './payments.js';
 import type { SheetContext } from './recognize.js';
 import { say, upper } from './say.js';
 import { factsAround } from './sheet-facts.js';
+import { areTotalsToDate, byDay } from './sums-by-period.js';
 import type { GridTable, TableColumn } from './table.js';
 import { wordsOfList } from './terms.js';
 import { typeOfLines } from './types-by-cells.js';
@@ -70,6 +73,21 @@ const fieldsAs = (heading: Heading, kinds: readonly BookKind[]): BookField[] =>
 /** Figures that are often below nought, where what an investment is worth is not. */
 const CAN_BE_BELOW: ReadonlySet<string> = new Set(['ebitdaLtm', 'netDebt', 'totalEquity']);
 
+/** Whether the amounts of a column are totals to date: at the end of a month each, and never less than before. */
+function isToDate(
+  table: GridTable,
+  { index: amount }: TableColumn,
+  others: readonly TableColumn[],
+): boolean {
+  const contents = contentsOf(table);
+  const day = others.find(({ index }) => hasDays(contents.get(index)))?.index;
+  if (day === undefined) return false;
+  const rows = datedRows(table, day, []);
+  if (!rows.every((row) => closesMonth(row.day))) return false;
+  const whose = others.flatMap(({ index }) => (index === day ? [] : [index]));
+  return areTotalsToDate(byDay(table, { whose, day, amount }));
+}
+
 export interface UnderTitle {
   table: GridTable;
   note: BookFinding;
@@ -111,17 +129,19 @@ export function underItsTitle(table: GridTable, context: SheetContext): UnderTit
     factsAround(table, 'mark', fileName).names.length === 0;
   const { text, unit, currency, period } = column.heading;
   const isBlank = text.trim() === '';
+  const isSoFar = kind === undefined && isPaid(heading) && isToDate(table, column, others);
+  const as = isSoFar ? readHeading(`${heading.text} to date`) : heading;
   const read: TableColumn = {
     ...column,
-    heading: { ...heading, text: isBlank ? heading.text : text, unit, currency, period },
+    heading: { ...as, text: isBlank ? heading.text : text, unit, currency, period },
     ...(isBlank ? { isMadeUp: true } : {}),
   };
   return {
     table: { ...table, columns: table.columns.map((one) => (one === column ? read : one)) },
     note: say(
       'figure_of_title',
-      'note',
-      `${upper(columnWords(column))} holds the ${label}, as ${found.from.from} says.`,
+      isSoFar ? 'warning' : 'note',
+      `${upper(columnWords(column))} holds the ${label}, as ${found.from.from} says${isSoFar ? ', and what was paid in until each day: it rises from one end of a month to the next and never falls. If each amount was paid on its own day, say that the rows are cash flows' : ''}.`,
       null,
       column.cell,
     ),

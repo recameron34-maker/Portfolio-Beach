@@ -1,10 +1,12 @@
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { accountsOfClients } from './accounts-of-clients.js';
+import { CLIENT_PARTS, partsOfClients } from './client-parts.js';
 import { namesAcross } from './across.js';
 import { AT_THE_BANK } from './bank-lines.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
+import { openCorner } from './corner-word.js';
 import { together, writingOf } from './columns.js';
 import { isNumber } from './contents.js';
 import { withCutLists } from './cut-list.js';
@@ -292,7 +294,14 @@ const REFUSED = new Set([
   'ratios_by_date',
 ]);
 /** What a sheet is known for by all of it, whatever the names on its rows add up to. */
-const KNOWN_AS_IT_IS = new Set(['on_its_side', 'by_party', AT_THE_BANK, OTHER_LIST]);
+const KNOWN_AS_IT_IS = new Set([
+  'on_its_side',
+  'by_party',
+  AT_THE_BANK,
+  CLIENT_PARTS,
+  OF_OUR_OWN,
+  OTHER_LIST,
+]);
 
 /** How many labels are read with a row for each figure: the figures, and the facts over them. */
 function labelsRead(
@@ -438,7 +447,9 @@ function leaveOthers(draft: Draft, context: SheetContext, names: FileNames): voi
   const { table, recognition, titleRows } = draft;
   const read = tableOf(draft);
   if (table === null || read === null || recognition === null) return;
-  const ofClients = accountsOfClients({ table, read, titleRows }, recognition, context, names);
+  const ofClients =
+    partsOfClients(table, recognition, context, names) ??
+    accountsOfClients({ table, read, titleRows }, recognition, context, names);
   if (ofClients !== null) draft.turned = null;
   draft.recognition = ofClients ?? withoutOthers(table, recognition, context, names);
 }
@@ -851,7 +862,11 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       draft.choice?.kind === undefined &&
       !KNOWN_AS_IT_IS.has(draft.recognition.finding?.code ?? '') &&
       !isPage(draft)
-        ? (recognizeByParty(table, names) ?? recognizeByGroup(table, draft.recognition))
+        ? (recognizeByParty(table, names) ??
+          recognizeByGroup(table, draft.recognition) ??
+          (draft.recognition.finding?.code === 'added_up'
+            ? openCorner(table, contextOf(draft), names)
+            : null))
         : null;
     const named = nameByLists(table, nameByContents(table, draft.recognition, names), names);
     draft.recognition = byGroup ?? withDifferences(table, linkIds(table, named, names));

@@ -5,11 +5,15 @@ import { blocksAt, levelsOf } from './across-blocks.js';
 import type { Beside, Block, Blocks, Part } from './across-blocks.js';
 import { apartFrom, cellOf, notTheSum, sortLabelled } from './across-parts.js';
 import type { Labelled, Row } from './across-parts.js';
-import { withoutSums } from './across-sums.js';
+import { isAmount as isAmountHeading, withoutSums } from './across-sums.js';
+import { SAID_OF_ITS_ROWS } from './by-figure.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
+import { clientParts, partsNotRead, readTheWhole } from './client-parts.js';
 import { isMeasure, isMoney } from './columns.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
+import { cornerOf, sayInTheCorner, wordOfNames } from './corner-word.js';
+import type { Corner } from './corner-word.js';
 import { wordsAround } from './figures.js';
 import { namesFigure, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
@@ -32,9 +36,17 @@ import type { GridTable, TableColumn } from './table.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
 import { isValue } from './unfold.js';
-import { CALLED, isOneCompany, isParty, partiesUnder, partyAcross, partyUnder } from './whose.js';
+import {
+  besideOthers,
+  CALLED,
+  isOneCompany,
+  isParty,
+  partiesUnder,
+  partyAcross,
+  partyUnder,
+} from './whose.js';
 import type { Party } from './whose.js';
-import { unread } from './wide.js';
+import { notRead, unread } from './wide.js';
 
 /*
  * A table with several columns under each name across the top (decision 0041, D51): the cost, the
@@ -53,11 +65,6 @@ const ONLY_NOUGHT = 'It has nothing but 0 under the names.';
 
 /** The kinds whose figures are of a company or a fund, and so of every vehicle that holds it. */
 const OF_THE_INVESTMENT: ReadonlySet<BookKind> = new Set(['quarter', 'fund']);
-/**
- * What is said of the rows and not of how they are laid out: whose fund it is, that they add the
- * book up. A list of the same rows is told that as well, and an answer has either of them read.
- */
-const SAID_OF_ITS_ROWS: ReadonlySet<string> = new Set(['which_kind', 'held_by_funds', 'added_up']);
 /** No vehicle commits an amount of 0, and no payment is one of 0. */
 const NEVER_NOUGHT: ReadonlySet<string> = new Set(['committed', 'amount']);
 
@@ -93,14 +100,21 @@ class AcrossGroups {
   private readonly nothing = new Map<Block, Map<number, string>>();
   /** What was made of the table where its rows are not read, for a reason that is theirs. */
   private told: Together | null = null;
+  /** What was made of it, whether it is read or not. */
+  private made: Together | null = null;
+  private readonly blocks: Blocks;
+  /** The word over the first column, where it says what the names are. */
+  private readonly corner: Corner | null;
 
   constructor(
-    private readonly blocks: Blocks,
+    all: Blocks,
     private readonly context: SheetContext,
     private readonly file: FileNames,
   ) {
-    this.contents = contentsOf(this.table);
-    const { shared, parts } = blocks;
+    this.contents = contentsOf(all.around);
+    this.corner = this.inTheCorner(all);
+    this.blocks = this.corner === null ? all : withCorner(all, this.corner);
+    const { shared, parts } = this.blocks;
     this.areLists = shared.size === 0 || parts.some((part) => this.partyOf(part) !== null);
     this.rows = this.sortRows();
   }
@@ -119,6 +133,22 @@ class AcrossGroups {
   }
 
   /* ---- Whose the names are ---- */
+
+  /** The word over the first column where it is one of the names across: "Vehicle" over companies. */
+  private inTheCorner(blocks: Blocks): Corner | null {
+    const column = cornerOf(blocks);
+    if (column === null) return null;
+    const cells = this.contents.get(column.index);
+    const across = blocks.names.map(({ name }) => name);
+    return wordOfNames({ column, cells, across, told: this.toldOf(column) }, this.file);
+  }
+
+  /** Whose names a person says a column of the rows has. */
+  private toldOf(column: TableColumn): Party | null {
+    const field = this.given(column) ?? '';
+    const party = bookField(this.context.kind ?? 'holding', field)?.party;
+    return isParty(party) ? party : null;
+  }
 
   /** Whose names some columns hold; "Investments" over amounts holds none. */
   private partyOf({ heading, columns }: Pick<Part, 'heading' | 'columns'>): Party | null {
@@ -156,7 +186,10 @@ class AcrossGroups {
       ],
       file,
       lists: context,
-      areOfSomebody: rows.size === 0 && this.haveDays(),
+      // Where a person says what the rows are, what they have under the names is of somebody.
+      areOfSomebody:
+        (rows.size === 0 && this.haveDays()) ||
+        [...shared.keys()].some((column) => this.toldOf(column) !== null),
       isOfOne: factsAround(table, 'mark', fileName).names.some(({ value }) => isOneCompany(value)),
     });
     if (whose === null) return null;
@@ -227,7 +260,7 @@ class AcrossGroups {
   /* ---- The table put together ---- */
 
   private put(over: Heading): Put {
-    const { table, once, blocks } = this;
+    const { table, once, blocks, file } = this;
     const width = Math.max(...table.columns.map(({ index }) => index)) + 1;
     const [first] = blocks.names;
     const names: TableColumn = {
@@ -238,9 +271,16 @@ class AcrossGroups {
       place: 'the name over each group of columns',
       isMadeUp: true,
     };
+    const party = partyUnder(over, new Set(blocks.names.map(({ name }) => name)), file);
+    const headingOf = (column: TableColumn, heading: Heading): Heading =>
+      party === null
+        ? heading
+        : besideOthers(heading, this.contents.get(column.index)?.texts ?? new Set(), party, file);
     const shared = new Map(
       [...blocks.shared].flatMap(([column, heading]) =>
-        once.has(column) ? [] : [[column, { ...column, heading }] as const],
+        once.has(column)
+          ? []
+          : [[column, { ...column, heading: headingOf(column, heading) }] as const],
       ),
     );
     const parts = new Map(
@@ -311,8 +351,8 @@ class AcrossGroups {
     const asked = { ...context, titles: titlesOf(table), given: this.givenTogether(put) };
     const found = nameByContents(together, recognizeTable(together, asked), file);
     const { kind, use, finding } = found;
-    if (!use && SAID_OF_ITS_ROWS.has(finding?.code ?? ''))
-      this.told = { put, laid, together, found };
+    this.made = { put, laid, together, found };
+    if (!use && SAID_OF_ITS_ROWS.has(finding?.code ?? '')) this.told = this.made;
     if (kind === null || !use) return null;
     const read = { put, laid, together, found, kind };
     const { party } = fieldAt(read, put.names) ?? {};
@@ -392,17 +432,11 @@ class AcrossGroups {
   /* ---- What is said of the columns ---- */
 
   private layout({ party }: Read): BookFinding {
-    const { names } = this.blocks;
-    const [first] = names;
-    const shown = names.slice(0, 3).map(({ at, name }) => `${columnLetters(at.column)} "${name}"`);
-    const more = names.length - shown.length;
-    const which = more > 0 ? `${shown.join(', ')} and ${more} more` : listed(shown);
-    const size = first?.columns.size ?? 0;
-    const isEven = names.every(({ columns }) => columns.size === size);
+    const [first] = this.blocks.names;
+    const { has, which } = this.whichNames();
     const each = this.areLists
       ? `each is read for the ${party} over it`
       : `each row is read once for every ${party} it has a figure under`;
-    const has = isEven ? counted(size, 'column') : 'several columns';
     return say(
       'by_name',
       'note',
@@ -474,6 +508,92 @@ class AcrossGroups {
     );
   }
 
+  /* ---- What each client has in each investment ---- */
+
+  /** The table by what all the clients come to, where the book does not keep the part of each. */
+  private ofClients(made: Together | null): ReadByFigure | null {
+    const { context, file, blocks, table } = this;
+    if (made === null || this.areLists) return null;
+    const { put, together, found } = made;
+    const texts = new Set(blocks.names.map(({ name }) => name));
+    if (partyUnder(put.names.heading, texts, file) !== 'client') return null;
+    const parts = context.kind === undefined ? clientParts(together, found, file) : null;
+    const isKept = context.kind !== undefined && bookField(context.kind, 'client') !== undefined;
+    if (isKept || (context.kind === undefined && parts === null)) return null;
+    const sums = blocks.beside.flatMap(({ is, columns }) =>
+      is === 'a sum'
+        ? [...columns].flatMap(([column, part]): [TableColumn, Heading][] => {
+            if (part === null) return [];
+            const { unit, currency } = column.heading;
+            const as = part.heading;
+            const said = { unit: unit ?? as.unit, currency: currency ?? as.currency };
+            return [[column, { ...as, ...said }]];
+          })
+        : [],
+    );
+    const across = this.whichNames();
+    const [rows = new Map<number, Row>()] = this.rows.values();
+    const whole =
+      sums.length === 0 || !this.addUpMost()
+        ? null
+        : readTheWhole(
+            {
+              table,
+              end: table.end,
+              parts: blocks.names.flatMap(({ columns }) => [...columns.values()]),
+              sums: new Map(sums),
+              others: put.shared,
+              ...across,
+              cell: put.names.cell,
+              why: '',
+              given: { ...context.given },
+              left: [...rows].flatMap(([row, one]) =>
+                one.is === 'left' ? [[row, one.reason] as const] : [],
+              ),
+              titles: titlesOf(table),
+              notes: sayInTheCorner(this.corner),
+            },
+            context,
+            file,
+          );
+    if (whole !== null || parts === null) return whole;
+    return { recognition: notRead(table, null, partsNotRead(parts, across)), turned: null };
+  }
+
+  /** Whether the columns called a total are those of the names, but for a slip in a row or two. */
+  private addUpMost(): boolean {
+    const { blocks } = this;
+    const [rows = new Map<number, Row>()] = this.rows.values();
+    const compared = blocks.beside.flatMap(({ is, columns }) =>
+      [...columns].flatMap(([column, part]) => {
+        if (is !== 'a sum' || part === null || !isAmountHeading(part)) return [];
+        const own = blocks.names.map((block) => block.columns.get(part));
+        return [...rows].flatMap(([row, one]) =>
+          one.is === 'record'
+            ? (apartFrom(
+                this.at(row, column),
+                own.map((of) => this.at(row, of)),
+              ) ?? [])
+            : [],
+        );
+      }),
+    );
+    return compared.filter(({ isApart }) => !isApart).length * 2 > compared.length;
+  }
+
+  /** How many columns each name has, and the names with the column each begins in. */
+  private whichNames(): { has: string; which: string } {
+    const { names } = this.blocks;
+    const shown = names.slice(0, 3).map(({ at, name }) => `${columnLetters(at.column)} "${name}"`);
+    const more = names.length - shown.length;
+    const size = names[0]?.columns.size ?? 0;
+    const isEven = names.every(({ columns }) => columns.size === size);
+    return {
+      has: isEven ? counted(size, 'column') : 'several columns',
+      which: more > 0 ? `${shown.join(', ')} and ${more} more` : listed(shown),
+    };
+  }
+
   /* ---- All of it ---- */
 
   run(): ReadByFigure | null {
@@ -486,6 +606,8 @@ class AcrossGroups {
     if (over === null) return null;
     const { heading, isGuess } = over;
     let read = this.read(heading);
+    const whole = this.ofClients(this.made);
+    if (whole !== null) return whole;
     // Without the first "FMV" of the row a second one would be taken in its place.
     while (read !== null && this.findOnce(read)) read = this.read(heading);
     if (read === null) {
@@ -499,14 +621,19 @@ class AcrossGroups {
     if (read === null) return null;
     const { put, found } = read;
     // What is only taken for granted is said, and teaches the other sheets nothing.
+    const guessed = new Set([
+      ...(isGuess ? [put.names.index] : []),
+      ...(this.corner?.isGuess === true ? [this.corner.column.index] : []),
+    ]);
     const sureOf = (use: ColumnUse): ColumnUse =>
-      isGuess && use.column.index === put.names.index ? { ...use, strength: 'weak' } : use;
+      guessed.has(use.column.index) ? { ...use, strength: 'weak' } : use;
     return {
       recognition: {
         ...found,
         columns: found.columns.filter((use) => use.field !== null).map(sureOf),
         notes: [
           this.layout(read),
+          ...sayInTheCorner(this.corner),
           ...this.columnsNotRead(read),
           ...this.sumsApart(read),
           ...values,
@@ -570,6 +697,15 @@ class AcrossGroups {
     };
   }
 }
+
+/** The parts of a table with the word over its first column given to the names. */
+const withCorner = (blocks: Blocks, { column: corner, rows, names }: Corner): Blocks => ({
+  ...blocks,
+  shared: new Map(
+    [...blocks.shared].map(([column, heading]) => [column, column === corner ? rows : heading]),
+  ),
+  called: [names],
+});
 
 /** The field a column of the table that is put together is read as. */
 function fieldAt(

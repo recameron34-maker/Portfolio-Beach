@@ -10,6 +10,7 @@ import { WHAT_IS_LEFT } from './one-payment.js';
 import { isPayday } from './paydays.js';
 import type { ColumnUse } from './recognize.js';
 import { say } from './say.js';
+import { areSumsOfPeriods, byDay } from './sums-by-period.js';
 import type { GridTable } from './table.js';
 import { termKey, termOf } from './terms.js';
 import type { TermWords } from './terms.js';
@@ -151,6 +152,16 @@ export function onOrdinaryDays(
 export const movesBalance = (table: GridTable, flow: readonly ColumnUse[]): boolean =>
   flow.some(({ reason }) => reason === RUNNING || reason === WHAT_IS_LEFT) &&
   onOrdinaryDays(table, flow);
+
+/** Whether what was paid is often less on one day than on the one before, as no total to date is. */
+export function fallsBack(table: GridTable, flow: readonly ColumnUse[]): boolean {
+  const day = columnOf(flow, 'date')?.column.index;
+  if (day === undefined) return false;
+  const whose = placesOf(flow, ...NAMES);
+  return placesOf(flow, 'contribution', 'distribution').some((amount) =>
+    areSumsOfPeriods(byDay(table, { whose, day, amount }), []),
+  );
+}
 
 /** What is so at a day, and moves on none. */
 const BALANCES: ReadonlySet<string> = new Set([

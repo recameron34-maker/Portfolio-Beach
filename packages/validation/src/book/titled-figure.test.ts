@@ -168,3 +168,54 @@ Trial Birch Holdings | Sample Beach Co-Invest I | 3300000
     expect(rowLines(told)[0]).toContain('cost 3000000.00 C3');
   });
 });
+
+describe('amounts paid in under a title, with the end of a quarter on each line', () => {
+  const list = (amounts: readonly number[]): ReturnType<typeof drawnSheet> =>
+    drawnSheet(
+      'Data',
+      `
+Capital invested (USD) | | |
+Date | Company | Vehicle | Amount
+${['2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30']
+  .map(
+    (day, i) =>
+      `${day} | Trial Cedar Holdings | Sample Beach Co-Invest I | ${String(amounts[i] ?? 0)}`,
+  )
+  .join('\n')}
+`,
+    );
+  const RISING = [1000000, 1200000, 1500000, 1600000];
+
+  it('are what was paid in until then where they rise each time and never fall', () => {
+    const reading = readSheets(list(RISING));
+    expect(rowLines(reading)).toEqual([
+      '3 holding: asOf 2025-12-31 A3, company Trial Cedar Holdings B3, vehicle Sample Beach Co-Invest I C3, paidIn 1000000.00 D3, currency USD',
+      '4 holding: asOf 2026-03-31 A4, company Trial Cedar Holdings B4, vehicle Sample Beach Co-Invest I C4, paidIn 1200000.00 D4, currency USD',
+      '5 holding: asOf 2026-06-30 A5, company Trial Cedar Holdings B5, vehicle Sample Beach Co-Invest I C5, paidIn 1500000.00 D5, currency USD',
+      '6 holding: asOf 2026-09-30 A6, company Trial Cedar Holdings B6, vehicle Sample Beach Co-Invest I C6, paidIn 1600000.00 D6, currency USD',
+    ]);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'warning D2: Column D, "Amount", holds the paid in to date, as the title in A1 says, and what was paid in until each day: it rises from one end of a month to the next and never falls. If each amount was paid on its own day, say that the rows are cash flows.',
+    );
+  });
+
+  it('are payments where a person says so', () => {
+    const reading = readSheets(list(RISING), [{ sheet: 'Data', use: true, kind: 'cash_flow' }]);
+    expect(rowLines(reading)).toEqual([
+      '3 cash_flow: date 2025-12-31 A3, company Trial Cedar Holdings B3, vehicle Sample Beach Co-Invest I C3, contribution 1000000.00 D3, currency USD',
+      '4 cash_flow: date 2026-03-31 A4, company Trial Cedar Holdings B4, vehicle Sample Beach Co-Invest I C4, contribution 1200000.00 D4, currency USD',
+      '5 cash_flow: date 2026-06-30 A5, company Trial Cedar Holdings B5, vehicle Sample Beach Co-Invest I C5, contribution 1500000.00 D5, currency USD',
+      '6 cash_flow: date 2026-09-30 A6, company Trial Cedar Holdings B6, vehicle Sample Beach Co-Invest I C6, contribution 1600000.00 D6, currency USD',
+    ]);
+  });
+
+  it('are payments where one is less than the one before it', () => {
+    const reading = readSheets(list([1000000, 300000, 1500000, 200000]));
+    expect(rowLines(reading).map((line) => line.slice(0, 11))).toEqual([
+      '3 cash_flow',
+      '4 cash_flow',
+      '5 cash_flow',
+      '6 cash_flow',
+    ]);
+  });
+});

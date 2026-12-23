@@ -76,6 +76,13 @@ export function figureOf(heading: Heading): Named | null {
   return reason === null ? null : { is: 'left out', reason };
 }
 
+/** Whether a figure is money that moved, as each payment on a day of its own is: "Distributions received". */
+export const isPaid = (heading: Heading): boolean =>
+  fieldsOfHeading('cash_flow', heading).some(
+    ({ field, strength }) =>
+      strength === 'strong' && (field === 'contribution' || field === 'distribution'),
+  );
+
 /** Whether a heading is over amounts, shares or multiples, and not over years or numbers of something. */
 export const isOfFigures = (heading: Heading): boolean =>
   BOOK_KIND_ORDER.some((kind) =>

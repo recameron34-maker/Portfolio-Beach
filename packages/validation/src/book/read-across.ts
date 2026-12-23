@@ -1,5 +1,5 @@
 import { D } from '@pb/calc';
-import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
+import type { BookFinding, BookKind } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
 import { daysDown, namesReturn, sortDays } from './across-days.js';
 import {
@@ -14,28 +14,34 @@ import {
   totalRow,
 } from './across-parts.js';
 import type { Apart, Figure, Labelled, Left, Named, Row } from './across-parts.js';
-import type { ReadByFigure } from './by-figure.js';
+import { SAID_OF_ITS_ROWS } from './by-figure.js';
+import type { ReadByFigure, Turned } from './by-figure.js';
+import { clientParts, partsNotRead, readTheWhole } from './client-parts.js';
 import { cellsUnder, isMoney, namedAt } from './columns.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
-import { figureAround, isOfFigures, wordsAround } from './figures.js';
+import { sayInTheCorner, wordOfNames } from './corner-word.js';
+import type { Corner } from './corner-word.js';
+import { figureAround, figureOf, isOfFigures, isPaid, wordsAround } from './figures.js';
 import type { Words } from './figures.js';
 import { knownHeading, namesFigure, oneDay, readHeading, wordsBeside } from './headings.js';
 import type { Heading } from './headings.js';
 import { closesMonth } from './history.js';
 import { nameByContents } from './identity.js';
-import { bookField } from './kinds.js';
+import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { amountIn } from './ledger-form.js';
 import type { FileNames } from './names.js';
 import { goBothWays } from './payments.js';
-import { cellsHeld, columnOf, whyLeftOut } from './read-table.js';
+import { cellsHeld, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
-import { noRecordsReason } from './recognize.js';
+import { noRecordsReason, withArticle } from './recognize.js';
 import type { ColumnUse, SheetContext } from './recognize.js';
 import { REASONS, rowText } from './rows.js';
+import { entryOfSheet } from './sheet-entry.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
 import { inSentence, listed, say } from './say.js';
+import { areSumsOfPeriods, byDay } from './sums-by-period.js';
 import { cellAt } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
 import { wordsOfList } from './terms.js';
@@ -47,9 +53,11 @@ import type { UnderNames } from './under-names.js';
 import { isValue } from './unfold.js';
 import { dateParts } from './values.js';
 import {
+  besideOthers,
   CALLED,
   isKnownName,
   isOneCompany,
+  isParty,
   namesNobody,
   partyAcross,
   partyUnder,
@@ -115,6 +123,8 @@ class Across {
   private readonly left: Left[] = [];
   /** The columns that say what a row is of. */
   private readonly own: TableColumn[] = [];
+  /** The word over the first of them, where it says what the names across are. */
+  private corner: Corner | null = null;
   /** The one of them with the day of each row, where it is all that the rows say. */
   private days: TableColumn | null = null;
   /** The rows of words under the names. */
@@ -217,9 +227,40 @@ class Across {
     return filled > 0 && shares * 2 > filled;
   }
 
+  /** The word over the first column where it is one of the names across: "Vehicle" over companies. */
+  private inTheCorner(): Corner | null {
+    const { context, contents, file, named } = this;
+    const [column] = this.own;
+    if (column === undefined || named.some((one) => one.column.index < column.index)) return null;
+    const party = bookField(context.kind ?? 'holding', context.given?.[column.letter] ?? '')?.party;
+    const cells = contents.get(column.index);
+    const across = named.map(({ name }) => name);
+    return wordOfNames({ column, cells, across, told: isParty(party) ? party : null }, file);
+  }
+
+  /** A column of the rows with the heading they go by. */
+  private headed(column: TableColumn): TableColumn {
+    const { corner } = this;
+    return column === corner?.column ? { ...column, heading: corner.rows } : column;
+  }
+
+  private textsOf({ index }: TableColumn): ReadonlySet<string> {
+    return this.contents.get(index)?.texts ?? new Set();
+  }
+
   /** Whose names a column has. */
-  private partyOf({ heading, index }: TableColumn): Party | null {
-    return partyUnder(heading, this.contents.get(index)?.texts ?? new Set(), this.file);
+  private partyOf(column: TableColumn): Party | null {
+    return partyUnder(this.headed(column).heading, this.textsOf(column), this.file);
+  }
+
+  /** A column of the rows with the heading it goes by beside the names across. */
+  private beside(column: TableColumn, over: Over): TableColumn {
+    const own = this.headed(column);
+    if (over === 'year') return own;
+    return {
+      ...own,
+      heading: besideOthers(own.heading, this.textsOf(column), over, this.file),
+    };
   }
 
   /** Whose names the rows have. */
@@ -247,7 +288,7 @@ class Across {
       left.push({ column, heading, reason: addsUp, isLost: false, is: 'a sum' });
   }
 
-  private isSumOf(column: TableColumn, names: readonly Named[]): boolean {
+  private isSumOf(column: TableColumn, names: readonly Pick<Named, 'column'>[]): boolean {
     let compared = 0;
     let isOfSeveral = false;
     for (let row = this.table.header + 1; row < (this.total ?? this.end); row += 1) {
@@ -324,8 +365,7 @@ class Across {
     const words = this.words(context.only);
     const found = figureAround(words);
     const asSaid = ({ from }: Words): string => `, as ${from} says`;
-    if (found?.named.is === 'figure')
-      return { ...read('', asSaid(found.from)), heading: found.named.heading };
+    if (found?.named.is === 'figure') return this.asNamed(found.named.heading, asSaid(found.from));
     if (found?.named.is === 'moved' && found.named.what === 'commitments')
       return read('Commitment', asSaid(found.from));
     const flows = found?.named.is === 'moved' ? found.from : this.flowsSaid(words);
@@ -342,7 +382,51 @@ class Across {
     const shared = words.find(({ text }) => SHARED_OUT.test(text));
     if (found === null && shared !== undefined) return read('Commitment', asSaid(shared));
     const ofKind = context.kind === undefined ? undefined : FIGURE_OF[context.kind];
-    return ofKind === undefined ? null : asField(ofKind);
+    return ofKind === undefined ? this.figureOfSum() : asField(ofKind);
+  }
+
+  /**
+   * A figure under the name it goes by. Money that moved is a payment on each ordinary day, and at
+   * the ends of quarters where it falls from one to the next, which no total to date does.
+   */
+  private asNamed(heading: Heading, why: string): Figure {
+    const { kind } = this.context;
+    const areFlows =
+      isPaid(heading) &&
+      this.hasDays() &&
+      (kind === undefined ? this.onOrdinaryDays() || this.fallBack() : kind === 'cash_flow');
+    return { heading, field: null, why, noughtIsNothing: areFlows, areFlows };
+  }
+
+  /** Whether what stands under the names falls often from one day to the next. */
+  private fallBack(): boolean {
+    const day = this.own.find(({ index }) => {
+      const { filled = 0, dates = 0 } = this.contents.get(index) ?? {};
+      return dates * 2 > filled;
+    });
+    if (day === undefined) return false;
+    const whose = this.own.flatMap(({ index }) => (index === day.index ? [] : [index]));
+    return areSumsOfPeriods(
+      this.named.flatMap(({ column: { index: amount } }) =>
+        byDay({ ...this.table, end: this.end }, { whose, day: day.index, amount }),
+      ),
+      [],
+    );
+  }
+
+  /** What the column that adds the names up is called, where nothing else says it: "Total cost". */
+  private figureOfSum(): Figure | null {
+    const { left, named } = this;
+    const others = left.filter(({ is }) => is === 'of nobody');
+    const found = left.flatMap(({ is, column, heading }) => {
+      const figure = is === 'a sum' ? figureOf(heading) : null;
+      if (figure === null || figure.is === 'left out') return [];
+      const adds = this.isSumOf(column, named) || this.isSumOf(column, [...named, ...others]);
+      return adds ? [{ column, heading }] : [];
+    });
+    const [sum, another] = found;
+    if (sum === undefined || another !== undefined) return null;
+    return this.asNamed(sum.heading, `: ${namedAt(sum.column)} adds them up`);
   }
 
   /** Whether some amounts under the names are above nought and some below. */
@@ -494,7 +578,10 @@ class Across {
     const whose = partyAcross({
       names: named,
       rows: this.partiesOfRows(),
-      said: this.words(true).map(({ text }) => text),
+      said: [
+        ...(this.corner === null ? [] : [`by ${this.corner.names}`]),
+        ...this.words(true).map(({ text }) => text),
+      ],
       file,
       lists: context,
       areOfSomebody: days !== null && figure !== null,
@@ -550,6 +637,7 @@ class Across {
     this.under = rowsUnderNames(table, this.own, this.named, file);
     this.total = totalRow(this.labelled());
     this.settleSums();
+    this.corner = this.areYears ? null : this.inTheCorner();
     const { named, left } = this;
     const names = named.map(({ name }) => normalizeName(name));
     if (named.length < 2 || new Set(names).size < names.length) return null;
@@ -562,7 +650,7 @@ class Across {
     const { over, figure, isGuess } = settled;
     this.sortRows(figure, over);
 
-    const columns = this.madeUp(over, { ...figure.heading, unit: unit ?? figure.heading.unit });
+    const columns = this.madeUp(over, figure, unit);
     const { figures } = columns;
     const together = laidOut(table, columns.all, this.laid(columns, figure));
     const given = {
@@ -572,9 +660,43 @@ class Across {
       ...(figure.field === null ? {} : { [FIGURES]: figure.field }),
     };
     const found = nameByContents(together, recognizeTable(together, { ...context, given }), file);
+    const refuse = (finding: BookFinding): ReadByFigure => ({
+      recognition: notRead(table, null, finding),
+      turned: null,
+    });
+    const parts = clientParts(together, found, file);
+    // Whoever says that these are commitments of the clients has looked at them.
+    const isParted =
+      context.kind === undefined ? parts !== null : bookField(context.kind, 'client') === undefined;
+    if (over === 'client' && isParted) {
+      const whole = this.asAWhole(figure);
+      if (whole !== null) return whole;
+      if (parts !== null)
+        return refuse(partsNotRead(parts, { has: 'a column', which: this.which() }));
+    }
     const read = found.columns.find(({ column }) => column === figures);
     const field = found.kind === null ? undefined : bookField(found.kind, read?.field ?? '');
-    if (!found.use || field === undefined || !isMoney(field)) return null;
+    const isRead = found.use && field !== undefined && isMoney(field);
+    const place = found.columns.find(({ column }) => column === columns.names)?.field ?? null;
+    // Clients commit to vehicles, which can be called like anything.
+    const isKind = isRead || (parts !== null && found.kind === 'client_commitment');
+    if (isKind && found.kind !== null && place === null && over !== 'year')
+      return refuse(this.noPlace(over, found.kind));
+    if (parts !== null && context.kind === undefined) return refuse(partsNotRead(parts, null));
+    const readAs = (column: TableColumn): TableColumn | undefined => {
+      const isTaken = context.given?.[column.letter] !== null;
+      const isNamed = named.some((one) => one.column === column);
+      return isNamed ? (isTaken ? figures : undefined) : columns.ofRows.get(column);
+    };
+    const turned: Turned = {
+      table: together,
+      // The type of some payments is in the title: "Distributions by vehicle".
+      facts: (around) => ({ ...around, titles: [...this.over, ...titlesOf(table)] }),
+      entry: (sheet) => entryOfSheet(sheet, { table, together, left: this.rowsLeft(), readAs }),
+    };
+    if (!found.use && !isGuess && SAID_OF_ITS_ROWS.has(found.finding?.code ?? ''))
+      return { recognition: found, turned };
+    if (!isRead) return null;
     const layout = say(
       'by_name',
       'note',
@@ -583,14 +705,19 @@ class Across {
       named[0]?.column.cell,
     );
     // What is only taken for granted is said, and teaches the other sheets nothing.
+    const guessed = new Set([
+      ...(isGuess ? [columns.names.index] : []),
+      ...(this.corner?.isGuess === true ? [this.corner.column.index] : []),
+    ]);
     const sureOf = (use: ColumnUse): ColumnUse =>
-      isGuess && use.column === columns.names ? { ...use, strength: 'weak' } : use;
+      guessed.has(use.column.index) ? { ...use, strength: 'weak' } : use;
     return {
       recognition: {
         ...found,
         columns: found.columns.filter((use) => use.field !== null).map(sureOf),
         notes: [
           layout,
+          ...sayInTheCorner(this.corner),
           ...this.columnsNotRead(columns, over, found.columns),
           ...this.sumsApart(over),
           ...this.ofRows,
@@ -598,18 +725,63 @@ class Across {
           ...(found.notes ?? []),
         ],
       },
-      turned: {
-        table: together,
-        // The type of some payments is in the title: "Distributions by vehicle".
-        facts: (around) => ({ ...around, titles: [...this.over, ...titlesOf(table)] }),
-        entry: (sheet) => this.entryOf(sheet, together, columns),
-      },
+      turned,
     };
   }
 
+  /** The rows nothing is read of, with the reason of each. */
+  private rowsLeft(): (readonly [number, string])[] {
+    return [...this.rows].flatMap(([row, one]) =>
+      one.is === 'left' ? [[row, one.reason] as const] : [],
+    );
+  }
+
+  /** The table with what all the clients come to, where the book does not keep the part of each. */
+  private asAWhole(figure: Figure): ReadByFigure | null {
+    const { table, context, file, left, named, end } = this;
+    const sums = left.filter(({ is, column }) => is === 'a sum' && this.addsUpMost(column));
+    const [sum, another] = sums.map(({ column }) => column);
+    if (sum === undefined || another !== undefined) return null;
+    const parts = named.map(({ column }) => column);
+    const { text, unit, currency } = sum.heading;
+    const as = figure.heading;
+    const heading = { ...as, text, unit: unit ?? as.unit, currency: currency ?? as.currency };
+    const isOther = (column: TableColumn): boolean => column !== sum && !parts.includes(column);
+    const taken = figure.field === null ? {} : { [sum.letter]: figure.field };
+    return readTheWhole(
+      {
+        table,
+        end,
+        parts,
+        sums: new Map([[sum, heading]]),
+        others: new Map(table.columns.filter(isOther).map((one) => [one, this.headed(one)])),
+        has: 'a column',
+        which: this.which(),
+        cell: parts[0]?.cell ?? '',
+        why: figure.why,
+        given: { ...context.given, ...taken },
+        left: this.rowsLeft(),
+        titles: [...this.over, ...titlesOf(table)],
+        notes: [...sayInTheCorner(this.corner), ...this.sumsApart('client')],
+      },
+      context,
+      file,
+    );
+  }
+
+  /** Whether a column that is called a total is the one of the names, but for a slip in a row or two. */
+  private addsUpMost(column: TableColumn): boolean {
+    const compared = [...this.rows].flatMap(([row, { is }]) =>
+      is === 'record' ? (this.apart(row, column, this.named) ?? []) : [],
+    );
+    const agree = compared.filter(({ isApart }) => !isApart);
+    return agree.length * 2 > compared.length;
+  }
+
   /** The columns of the table that is put together: those of the rows, and what stands over the figures. */
-  private madeUp(over: Over, heading: Heading): MadeUp {
+  private madeUp(over: Over, figure: Figure, unit: Heading['unit']): MadeUp {
     const { table, named, under, own, days } = this;
+    const heading = { ...figure.heading, unit: unit ?? figure.heading.unit };
     const width = Math.max(...table.columns.map(({ index }) => index)) + 1;
     const cell = named[0]?.column.cell ?? '';
     const names: TableColumn = {
@@ -646,29 +818,50 @@ class Across {
           ],
     );
     // A day of figures is the one they are at, whatever stands over it, and a payment has its own.
-    const asDays = readHeading(heading.key === 'amount' ? 'Date' : 'As of');
+    const asDays = readHeading(figure.areFlows ? 'Date' : 'As of');
     const ofRows = new Map(
       own.map((column) => [
         column,
-        column === days ? { ...column, heading: { ...asDays, text: column.heading.text } } : column,
+        column === days
+          ? { ...column, heading: { ...asDays, text: column.heading.text } }
+          : this.beside(column, over),
       ]),
     );
     const all = [...ofRows.values(), names, ...words.map(({ column }) => column), figures];
     return { names, figures, words, ofRows, all };
   }
 
-  /** What to say where the names are known and what stands under them is not. */
-  private noFigure(party: Party): BookFinding {
+  /** The names across, with the column of each. */
+  private which(): string {
     const { named } = this;
     const shown = named.slice(0, 3).map(({ name, column }) => `${column.letter} "${name}"`);
     const more = named.length - shown.length;
-    const which = more > 0 ? `${shown.join(', ')} and ${more} more` : listed(shown);
+    return more > 0 ? `${shown.join(', ')} and ${more} more` : listed(shown);
+  }
+
+  /** What to say where what the rows are is kept of others than the names across. */
+  private noPlace(party: Party, kind: BookKind): BookFinding {
+    const { plural } = BOOK_KIND_SPECS[kind];
+    const isOfVehicles = bookField(kind, 'vehicle') !== undefined;
+    const ask = `If these are vehicles, write it in a line over the table: "${kind === 'client_commitment' ? 'Commitments' : plural} by vehicle".`;
+    return say(
+      'by_party',
+      'warning',
+      `It has a column for each ${party} (${this.which()}), and ${withArticle(kind)} has no place for one, so it is not read.${isOfVehicles ? ` ${ask}` : ''}`,
+      null,
+      this.named[0]?.column.cell,
+    );
+  }
+
+  /** What to say where the names are known and what stands under them is not. */
+  private noFigure(party: Party): BookFinding {
+    const { named } = this;
     const arePaid = this.goBothWays() || this.onOrdinaryDays();
     const what = !this.hasDays() ? 'Commitments' : arePaid ? 'Cash flows' : 'Values';
     return say(
       'by_party',
       'warning',
-      `It has a column for each ${party} (${which}), and nothing says what the figures under them are, so it is not read. Say what the rows are, or write it in a line over the table, such as "${what} by ${party}".`,
+      `It has a column for each ${party} (${this.which()}), and nothing says what the figures under them are, so it is not read. Say what the rows are, or write it in a line over the table, such as "${what} by ${party}".`,
       null,
       named[0]?.column.cell,
     );
@@ -747,33 +940,6 @@ class Across {
       }
     }
     return rows;
-  }
-
-  /** The entry of the sheet as the file has it, from that of the table that was put together. */
-  private entryOf(sheet: BookSheet, together: GridTable, { figures, ofRows }: MadeUp): BookSheet {
-    const { table, named, context } = this;
-    const skipped = new Map<number, BookSheet['skipped'][number]>();
-    const skip = (row: number, reason: string): void => {
-      const text = rowText(table.grid.rows[row] ?? []);
-      const why = text === '' ? REASONS.empty : reason;
-      if (!skipped.has(row)) skipped.set(row, { row: row + 1, reason: why, text });
-    };
-    for (let row = table.top; row < table.headerTop; row += 1) skip(row, REASONS.title);
-    for (const [row, one] of this.rows) if (one.is === 'left') skip(row, one.reason);
-    for (const { row, reason } of sheet.skipped) skip(row - 1, reason);
-    const entries = new Map(together.columns.map((column, i) => [column, sheet.columns[i]]));
-    return {
-      ...sheet,
-      headerRow: table.header + 1,
-      columns: table.columns.map((column) => {
-        const isNamed = named.some((one) => one.column === column);
-        const isRead = isNamed && context.given?.[column.letter] !== null;
-        const read = entries.get(isRead ? figures : (ofRows.get(column) ?? column));
-        const entry = columnOf(table, column);
-        return read === undefined ? entry : { ...entry, field: read.field, scale: read.scale };
-      }),
-      skipped: [...skipped.values()].sort((a, b) => a.row - b.row),
-    };
   }
 }
 

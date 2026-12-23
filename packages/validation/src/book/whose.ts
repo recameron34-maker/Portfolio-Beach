@@ -7,6 +7,7 @@ import {
   mostAre,
   readAsTerms,
 } from './contents.js';
+import { isClientLike } from './client-names.js';
 import { coversOf } from './covers.js';
 import { currencyNamed } from './currencies.js';
 import { fieldsOfHeading, knownHeading, namesFigure, readHeading } from './headings.js';
@@ -36,7 +37,7 @@ export const CALLED: Readonly<Record<Over, { heading: string; many: string }>> =
   company: { heading: 'Company', many: 'companies' },
   year: { heading: 'Year', many: 'years' },
 };
-const PARTIES: readonly Party[] = ['vehicle', 'client', 'fund', 'company'];
+export const PARTIES: readonly Party[] = ['vehicle', 'client', 'fund', 'company'];
 export const isParty = (party: string | undefined): party is Party =>
   PARTIES.some((one) => one === party);
 
@@ -114,6 +115,22 @@ export function partyUnder(
   return parties.find((party) => party !== 'vehicle') ?? null;
 }
 
+/**
+ * The heading some rows go by beside names across that it could be over as well: "Fund" over our
+ * own vehicles is no second fund beside those of the sponsors.
+ */
+export function besideOthers(
+  heading: Heading,
+  texts: ReadonlySet<string>,
+  across: Party,
+  names: FileNames,
+): Heading {
+  const could = partiesUnder(heading);
+  const own = could.length > 1 && could.includes(across) ? partyUnder(heading, texts, names) : null;
+  if (own === null || own === across) return heading;
+  return { ...readHeading(CALLED[own].heading), text: heading.text };
+}
+
 const isOfSponsor = (name: string): boolean => isFundLike(name) && !isOurs(name);
 /** Whether a heading is the name of a vehicle of ours by its form: "Fund overhead" is not, for all its word. */
 export const isVehicleName = (heading: Heading, name = heading.text): boolean =>
@@ -127,6 +144,7 @@ export const isOneCompany = (name: string): boolean =>
   !isOurs(name) && !isFundLike(name) && !isVehicleLike(name) && !ENDS_AS_SPONSOR.test(name);
 /** The names each party can be known by where nothing but their form tells. */
 const FORMS: readonly (readonly [Party, (heading: Heading) => boolean])[] = [
+  ['client', ({ text }) => isClientLike(text)],
   ['vehicle', (heading) => isVehicleName(heading)],
   [
     'fund',
@@ -164,6 +182,12 @@ export const canBeName = (heading: Heading): boolean => {
     !isPlanned(text, true)
   );
 };
+
+/** Whether words over figures can be the names of somebody: no strategies, no periods, no cases. */
+export const couldBeNames = (names: readonly string[], lists: TermLists): boolean =>
+  !areWhich(names) &&
+  !areTerms(new Set(names), lists) &&
+  names.every((name) => canBeName(readHeading(name)));
 
 export interface NamesAcross {
   /** The names, each with the heading it is. */

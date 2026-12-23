@@ -15,6 +15,7 @@ import {
   fits,
   isFundLike,
   isOurs,
+  isSponsorsFund,
   isVehicleLike,
   mostAre,
   readAsTerms,
@@ -60,6 +61,7 @@ import { takeOwnDays } from './own-days.js';
 import { NO_VEHICLES, ownsNothing } from './owners.js';
 import { afterPayday, overDays } from './paydays.js';
 import {
+  fallsBack,
   holdsBalance,
   isLooselyCalled,
   kindNamed,
@@ -678,7 +680,11 @@ class Trial {
     if (by !== null && by !== VEHICLE) return [];
     const form = formOf(texts);
     if (form === 'fund' && this.isOfCompanies(kind)) return [];
-    const own = IDENTITY[kind].find((key) => key === form) ?? first;
+    // A deal is never called after a client, unless a person says so.
+    const isClient = form === 'client' && this.context.kind === undefined;
+    if (isClient && kind === 'deal') return [];
+    const ofClient = isClient ? bookField(kind, 'client')?.key : undefined;
+    const own = ofClient ?? IDENTITY[kind].find((key) => key === form) ?? first;
     const field = by === VEHICLE ? bookField(kind, VEHICLE)?.key : own;
     if (field === undefined) return [];
     // A unit over them says that amounts stand beside them, which a list of clients has none of.
@@ -1159,7 +1165,8 @@ class Trial {
 }
 
 /** "a holding", "an entity", in the middle of a sentence. */
-const withArticle = (kind: BookKind): string => `a ${BOOK_KIND_SPECS[kind].label.toLowerCase()}`;
+export const withArticle = (kind: BookKind): string =>
+  `a ${BOOK_KIND_SPECS[kind].label.toLowerCase()}`;
 /** "holdings", "sponsor funds", in the middle of a sentence. */
 const manyOf = (kind: BookKind): string => BOOK_KIND_SPECS[kind].plural.toLowerCase();
 
@@ -1273,6 +1280,8 @@ interface Around {
 type Rule = (first: Try, second: Try, around: Around) => BookKind | 'ask' | null;
 
 const SAYS_OF_A_PERIOD = ['opening', ...OF_A_PERIOD];
+/** What an investment cost, returned or is worth to us: no deal has it yet, and no company at all. */
+const OF_WHAT_IS_HELD = ['cost', 'paidIn', 'value', 'distributions', 'unfunded'];
 /** An account's movements over a period. A lone "Prior quarter NAV" is no more than a column to compare with. */
 const isAccount = (statement: Try): boolean =>
   SAYS_OF_A_PERIOD.filter((field) => has(statement, field)).length >= 2;
@@ -1348,6 +1357,7 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
         const isPaid =
           standApart(table, flow.columns) ||
           linesArePayments(table, flow.columns) ||
+          fallsBack(table, flow.columns) ||
           (other === 'statement' && onOrdinaryDays(table, flow.columns));
         if (isPaid) return 'cash_flow';
         // A commitment has the day it was made on, and its sheet says that they are commitments.
@@ -1363,7 +1373,26 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       const names = promise.columns.find(({ field }) => field === 'client');
       if (names?.strength !== 'weak' || names.column.heading.text !== '') return null;
       if (named === 'client_commitment' || named === 'holding') return named;
-      return formOf(trial.contentsOf(names.column).texts) === null ? 'ask' : null;
+      const form = formOf(trial.contentsOf(names.column).texts);
+      return form === null ? 'ask' : form === 'client' ? 'client_commitment' : null;
+    },
+  ],
+  // Clients commit to vehicles of ours, and those to the funds of sponsors.
+  [
+    'commitment',
+    'client_commitment',
+    (commitment, promise, { trial }) => {
+      const textsOf = ({ columns }: Try, name: string): ReadonlySet<string> =>
+        new Set(
+          columns.flatMap(({ field, column }) =>
+            field === name ? [...trial.contentsOf(column).texts] : [],
+          ),
+        );
+      const [funds, clients] = [textsOf(commitment, 'fund'), textsOf(promise, 'client')];
+      const areApart = [...funds].every((name) => !clients.has(name));
+      if (funds.size === 0 || clients.size === 0 || !areApart || mostAre(clients, isOurs))
+        return null;
+      return mostAre(funds, isSponsorsFund) ? null : 'client_commitment';
     },
   ],
   [
@@ -1412,7 +1441,7 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       'deal',
       other,
       (deal, held, { trial }) => {
-        const isHeld = has(held, 'cost', 'paidIn', 'value', 'distributions', 'unfunded');
+        const isHeld = has(held, ...OF_WHAT_IS_HELD);
         if (trial.isInPipeline(deal.columns) && !isHeld) return 'deal';
         // What a vehicle of ours put into each is held, and no sponsor's fund is called like one.
         const areInOurs = deal.columns.some(
@@ -1423,6 +1452,7 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       },
     ],
   ),
+  ['holding', 'company', (holding) => (has(holding, ...OF_WHAT_IS_HELD) ? 'holding' : null)],
   // The date of a case is on no sheet of quarters.
   ['base_case_year', 'quarter', () => 'base_case_year'],
   [

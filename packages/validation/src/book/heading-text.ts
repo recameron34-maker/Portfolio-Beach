@@ -130,9 +130,10 @@ const FLAG_WORDS: readonly (readonly [HeadingFlag, RegExp])[] = [
   ['earlier', /\b(?:prior|previous|prev|py|pq)\b/g],
   ['change', /\b(?:change|delta|variance|var|difference|qoq|yoy|movement)\b|[\u0394\u03b4\u2206]/g],
   ['entry', /\b(?:at (?:entry|acquisition|close|closing|investment)|entry)\b/g],
+  // The plan of a pension scheme is who it is: "Sample Teachers Retirement Plan".
   [
     'forecast',
-    /\b(?:(?:re)?forecast(?:s|ed)?|fcst|budget(?:s|ed)?|projected|projections?|plan|planned)\b/g,
+    /\b(?:(?:re)?forecast(?:s|ed)?|fcst|budget(?:s|ed)?|projected|projections?|(?<!\b(?:pension|retirement|superannuation|provident|benefits?|welfare|savings) )plan|planned)\b/g,
   ],
   ['estimate', /\b(?:est|estimate|estimated)\b/g],
   ['part year', /\b(?:year to date|ytd|quarterly|monthly|annualized|annualised|run rate)\b/g],

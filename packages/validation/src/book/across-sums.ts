@@ -43,7 +43,7 @@ function addsUp(
 }
 
 /** Whether what stands under the names is an amount, which a column of sums can add up. */
-const isAmount = ({ heading }: Part): boolean => {
+export const isAmount = ({ heading }: Part): boolean => {
   const named = figureOf(heading);
   return named?.is === 'figure' || named?.is === 'moved';
 };
