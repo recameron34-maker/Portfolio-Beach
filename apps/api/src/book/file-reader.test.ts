@@ -11,6 +11,8 @@ import type { BookFileInput, ReadBookFile } from './reader.js';
 const lists: BookLists = new Map([['vehicle_type', [{ code: 'vehicle_type.cv', label: 'CV' }]]]);
 const LIMITS = { maxRows: 100, maxPdfBytes: 1_000_000, maxPages: 20 };
 const text = (value: string): Uint8Array => new TextEncoder().encode(value);
+const latin1 = (value: string): Uint8Array =>
+  Uint8Array.from(value, (letter) => letter.charCodeAt(0));
 
 const read = (
   fileName: string,
@@ -119,8 +121,6 @@ describe('the reader of files', () => {
   it('says what to do about a PDF that is locked or too long, which can be kept all the same', async () => {
     const written = new TextDecoder('latin1').decode(STATEMENT);
     const locked = written.replace(/trailer\s*<</, (start) => `${start} /Encrypt 99 0 R`);
-    const latin1 = (value: string): Uint8Array =>
-      Uint8Array.from(value, (letter) => letter.charCodeAt(0));
     expect(await read('locked.pdf', latin1(locked))).toEqual({
       rows: [],
       sheets: [],
@@ -145,12 +145,21 @@ describe('the reader of files', () => {
     ]);
   });
 
-  it('refuses a PDF that is damaged: nobody could open it later', async () => {
-    await expect(read('damaged.pdf', text('%PDF-1.4\nnothing more'))).rejects.toMatchObject({
-      name: 'BookFileRefusal',
-      message: 'This PDF is damaged and cannot be read. Ask the sender for it again.',
-      tooLarge: false,
-    });
+  it('lets a PDF it cannot make out be kept: what shows a PDF passes over many a slip', async () => {
+    const written = new TextDecoder('latin1').decode(STATEMENT);
+    const slip = written.replace('\nendstream', '\n(never closed\nendstream');
+    for (const bytes of [latin1(slip), text('%PDF-1.4\nnothing more')])
+      expect(await read('slip.pdf', bytes)).toMatchObject({
+        rows: [],
+        pages: [],
+        findings: [
+          {
+            code: 'not_read',
+            message:
+              'This PDF is damaged, or saved in a way that cannot be read here. If it opens on your computer, keep it as a document, or print it to a new PDF and add that one for its figures. If it does not open, ask the sender for it again.',
+          },
+        ],
+      });
   });
 
   it('hands back the words of a paper, page by page', async () => {

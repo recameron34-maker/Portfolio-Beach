@@ -67,9 +67,11 @@ const UNREAD: Readonly<Partial<Record<PdfErrorCode, string>>> = {
   unsupported:
     'This PDF is saved in a way that cannot be read here. Keep it as a document, or print it to a new PDF and add that one for its figures.',
 };
-const DAMAGED = 'This PDF is damaged and cannot be read. Ask the sender for it again.';
+/** What shows a PDF passes over many a slip that stops the reader, and only the person can see it. */
+const DAMAGED =
+  'This PDF is damaged, or saved in a way that cannot be read here. If it opens on your computer, keep it as a document, or print it to a new PDF and add that one for its figures. If it does not open, ask the sender for it again.';
 
-/** The PDF, or why it is not read. A damaged one is refused: nobody could open it later. */
+/** The PDF, or why it is not read. */
 async function openPdf(
   bytes: Uint8Array,
   limits: BookFileInput['limits'],
@@ -81,8 +83,6 @@ async function openPdf(
     });
   } catch (error) {
     if (!(error instanceof PdfError)) throw error;
-    const unread = UNREAD[error.code];
-    if (unread === undefined) throw new BookFileRefusal(DAMAGED);
-    return unread;
+    return UNREAD[error.code] ?? DAMAGED;
   }
 }
