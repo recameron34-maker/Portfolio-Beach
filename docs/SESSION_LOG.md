@@ -3011,6 +3011,12 @@ The second reviews of the parts that were live ended while the sales part was be
 - **A deal has its own documents**, behind its wall before and after it closes, and each position finds the papers of the deal that made it.
 - **A call, a meeting or a note is written down by hand**, with who was there and what comes next. Its writer alone corrects it or takes it back.
 
+**The last of the statement reader's review** came in with it (`pb/86-statements`, D10).
+
+- **An amount with its own unit decides for itself alone.** On a statement in thousands that says "$25.0 million" once, a balance of 9,000 was taken for nine thousand dollars, for sure. It is asked about now, and the unit a person gives goes to the amounts whose unit is open.
+- **An answer stays with its figure.** It went by the figure's place among those found, so another answer could move it to the one beside it. Each figure of a kind of paper has one letter of its own.
+- **A notice says which way its money goes**: "Amount payable to you", or brackets under "Called / (distributed)". A call that comes back is no call. Where nothing says why an amount is below nought, it is asked about.
+
 **What joining it settled.** 31 files had changed on both sides. A file's page keeps the totals, the figures before and after, and the payments made from an answer, and shows all of it beside the paper when there is one. The names the audit trail gives its records are one list by table, with the classes, rights, holdings, tables of shares, plans and fund holdings in it. The panel of a record shows a source that is not in force yet, and the document it leads to.
 
-**Not done.** Papers had no reader other than its builder, like the three parts before it. The other six parts of the build stand where `docs/handoff/plan-86/README.md` says.
+**Not done.** Papers had no reader other than its builder, like the three parts before it. The other five parts of the build stand where `docs/handoff/plan-86/README.md` says.
