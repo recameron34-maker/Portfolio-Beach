@@ -4,13 +4,19 @@ import { createLogger } from '@pb/api/dist/common/logging.js';
 import {
   ROUTES,
   auditPage,
+  calendarPage,
   bookReading,
   monitoringBoard,
   noteVersionList,
   openNextStepList,
+  peopleList,
   problemDetails,
+  rowVersionEtag,
   sponsorInteraction,
   sponsorInteractionPage,
+  taskPage,
+  taskRow,
+  workPage,
 } from '@pb/contracts';
 import { loadMigrations } from '@pb/db';
 import type { DbHandle, SyntheticDataset } from '@pb/db';
@@ -492,6 +498,83 @@ describe('the engine', () => {
       // Kim has left meanwhile: what she did stays under her name, and nothing new is hers.
       await first.reopen(colleagues, team('lee'));
       expect([...(await people(first)).keys()]).not.toContain('Trial kim');
+    });
+
+    it('brings a task to whoever has it at their first sign-in, and keeps it done over a newer version', async () => {
+      const seat = (id: string) => ({
+        id: `trial-${id}`,
+        name: `Trial ${id}`,
+        role: 'editor' as const,
+      });
+      const team = (...ids: string[]): Team => ({
+        names: ids.map((id) => ({ id: seat(id).id, name: seat(id).name })),
+        current: true,
+      });
+      const everybody = team('sam', 'kim', 'lee');
+      const sam = await start({ dataset, seat: seat('sam'), team: everybody });
+      const read = async (engine: Engine, path: string): Promise<unknown> =>
+        (await ask(sending(engine), 'seat', 'GET', `/api/v1${path}`, 200)).json();
+      const lee = peopleList
+        .parse(await read(sam, '/people'))
+        .items.find(({ name }) => name === 'Trial lee')?.id;
+      const add = async (engine: Engine, title: string, ownerId: string | null, key: string) => {
+        const answer = await post(
+          engine,
+          '/api/v1/tasks',
+          { title, ownerId, dueDate: '2026-01-22' },
+          key,
+        );
+        expect(answer.status, textOf(answer)).toBe(201);
+        return taskRow.parse(jsonOf(answer));
+      };
+      const given = await add(sam, 'Ask for the lender letter', lee ?? null, 'task-for-lee-01');
+      const waits = async (engine: Engine, who: string): Promise<string[]> =>
+        workPage
+          .parse(await read(engine, `/work?who=${who}&kind=task`))
+          .lines.map(({ facts, mine }) => `${facts.text ?? ''} ${mine ?? ''}`)
+          .filter((line) => line.startsWith('Ask for'));
+      expect(await waits(sam, 'mine')).toEqual([]);
+
+      // Lee has never been here: the book Sam saved is the first one they open.
+      const saved = await sam.book();
+      const theirs = await start({ seat: seat('lee'), book: saved, team: everybody });
+      expect(await waits(theirs, 'mine')).toEqual(['Ask for the lender letter owner']);
+      const days = calendarPage.parse(await read(theirs, '/calendar?month=2026-01'));
+      expect(days.entries.filter(({ id }) => id === given.id)).toEqual([
+        expect.objectContaining({ on: '2026-01-22', people: [lee], done: false }),
+      ]);
+
+      // Kim saves a version of her own while Lee finishes it: what Lee did goes on top of hers.
+      const kim = await start({ seat: seat('kim'), book: saved, team: everybody });
+      await add(kim, 'Ask for the insurance papers', null, 'task-of-kim-001');
+      const finish = (engine: Engine, key: string): Promise<EngineResponse> =>
+        engine.request({
+          method: 'POST',
+          path: `/api/v1/tasks/${given.id}/commands`,
+          headers: {
+            authorization: 'Bearer seat',
+            'content-type': 'application/json',
+            'idempotency-key': key,
+            'if-match': rowVersionEtag(given.rowVersion),
+          },
+          body: JSON.stringify({ command: 'done', note: 'It came by post.' }),
+        });
+      expect((await finish(theirs, 'lee-is-done-001')).status).toBe(200);
+      await theirs.reopen(await kim.book(), everybody);
+      expect((await finish(theirs, 'lee-is-done-002')).status).toBe(200);
+      expect(await waits(theirs, 'everyone')).toEqual(['Ask for the insurance papers ']);
+      // Had Kim changed that very task, nothing of hers would be written over.
+      await kim.reopen(saved, everybody);
+      expect((await finish(kim, 'kim-was-first-1')).status).toBe(200);
+      await theirs.reopen(await kim.book(), everybody);
+      expect((await finish(theirs, 'lee-is-done-003')).status).toBe(412);
+
+      // Lee leaves before it is done: it waits with nobody, and says who had it.
+      await sam.reopen(saved, team('sam', 'kim'));
+      expect(await waits(sam, 'nobody')).toEqual(['Ask for the lender letter ']);
+      expect(taskPage.parse(await read(sam, '/tasks')).items).toContainEqual(
+        expect.objectContaining({ owner: { id: lee, name: 'Trial lee', gone: true } }),
+      );
     });
 
     it('puts another book in place of this one, and keeps this one when it is refused', async () => {

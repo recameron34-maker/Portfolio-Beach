@@ -7,6 +7,7 @@ import {
   committedDay,
   dealDays,
   diligenceDay,
+  loanDay,
   noticeDay,
   paperDays,
   plannedExitDay,
@@ -254,6 +255,12 @@ describe('what stands on a day', () => {
       '2030-09-30 term_end Sample Beach Co-Invest I open',
     ]);
     expect(termDays({ ...terms, investmentPeriodEnd: null, termEnd: null }, TODAY)).toEqual([]);
+    // A loan that is still held after its day has not been repaid: that stands open until it is.
+    const loan = { id: 'l', about: about('Trial Cedar Holdings') };
+    expect(['2025-06-29', '2027-03-31'].map((on) => brief(loanDay({ ...loan, on })))).toEqual([
+      '2025-06-29 loan_matures Trial Cedar Holdings open',
+      '2027-03-31 loan_matures Trial Cedar Holdings open',
+    ]);
     expect(
       termDays({ ...terms, investmentPeriodEnd: '2025-06-29', termEnd: null }, TODAY).map(brief),
     ).toEqual(['2025-06-29 investment_period_end Sample Beach Co-Invest I done']);

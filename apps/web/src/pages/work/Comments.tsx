@@ -24,7 +24,7 @@ import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { COMMENTS, commentsOn, isAskedFor } from './anchors.js';
 import { commentsQuery, openComments, peopleQuery, useAddComment } from './api.js';
-import { namedIn, namingAt, peopleFor, tooManyNamed, withName } from './mentions.js';
+import { namedIn, namesNobody, namingAt, peopleFor, tooManyNamed, withName } from './mentions.js';
 import './work.css';
 
 type Person = PeopleList['items'][number];
@@ -40,7 +40,8 @@ function Write({ about, log }: { about: RecordKey; log: ActionLog }): ReactNode 
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const add = useAddComment();
-  const people = useQuery(peopleQuery).data?.items ?? [];
+  const team = useQuery(peopleQuery).data?.items;
+  const people = team ?? [];
   const [text, setText] = useState('');
   const [caret, setCaret] = useState(0);
   const [picked, setPicked] = useState<readonly Person[]>([]);
@@ -52,6 +53,8 @@ function Write({ about, log }: { about: RecordKey; log: ActionLog }): ReactNode 
   const on = Math.min(active ?? 0, offered.length - 1);
   const named = namedIn(text, people, picked);
   const problem = tooManyNamed(named);
+  // Said while there is time to put it right: a comment is not changed later.
+  const nobody = team === undefined || offered.length > 0 ? null : namesNobody(text, team, picked);
   const said = text.trim();
   const optionId = (index: number): string => `${id}-option-${String(index)}`;
 
@@ -167,7 +170,9 @@ function Write({ about, log }: { about: RecordKey; log: ActionLog }): ReactNode 
       )}
       <p className="pb-meta" id={`${id}-hint`}>
         {problem ??
-          'Type @ to name a colleague, who then finds it in their work. A comment is not changed or deleted later: a correction is a new one.'}
+          (nobody === null
+            ? 'Type @ to name a colleague, who then finds it in their work. A comment is not changed or deleted later: a correction is a new one.'
+            : `"${nobody}" names nobody on the team, so nobody is told. Choose the name from the list after the @.`)}
       </p>
       <span className="pb-command-buttons">
         <Button

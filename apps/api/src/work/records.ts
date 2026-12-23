@@ -1,5 +1,7 @@
 import { asc, eq, inArray, sql } from 'drizzle-orm';
-import type { RecordKey, RecordKind, RecordRef } from '@pb/contracts';
+import type { SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import type { GivenTo, RecordKey, RecordKind, RecordRef } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { fmtDate } from '../common/dates.js';
@@ -360,6 +362,28 @@ export async function requireRecord(tx: Tx, { entity, id }: RecordKey): Promise<
   );
   if (found.rows[0]?.visible !== true) throw new ProblemError(404, 'not-found', 'Record not found');
 }
+
+/**
+ * Whether whoever something was given to cannot open its record any more. Before it was given to
+ * them `requireInside` said that they could; since then they may have left the team, or a wall may
+ * have gone up before the record. Then it waits with nobody, and nobody would know.
+ */
+export const isShutOut = (
+  person: { id: AnyPgColumn; isActive: AnyPgColumn },
+  entity: AnyPgColumn | string,
+  record: AnyPgColumn,
+): SQL<boolean | null> =>
+  sql<
+    boolean | null
+  >`not (${person.isActive} and pb.person_inside(${entity}, ${record}, ${person.id}))`;
+
+/** Whoever something was given to, as the lists name them; null where that is nobody. */
+export const givenToOf = (
+  id: string | null,
+  name: string | null,
+  gone: boolean | null,
+): GivenTo | null =>
+  id === null || name === null ? null : { id, name, ...(gone === true ? { gone } : {}) };
 
 /** Refuses, naming them, whoever could not open the record: they are given nothing about it. */
 export async function requireInside(

@@ -30,7 +30,8 @@ describe('the address of My work', () => {
       kind: 'notice',
     });
     expect(parseWorkSearch({ who: 'mine' })).toEqual({});
-    expect(parseWorkSearch({ who: 'nobody', kind: 'horse', on: '2020-01-01' })).toEqual({});
+    expect(parseWorkSearch({ who: 'nobody' })).toEqual({ who: 'nobody' });
+    expect(parseWorkSearch({ who: 'someone', kind: 'horse', on: '2020-01-01' })).toEqual({});
   });
 });
 

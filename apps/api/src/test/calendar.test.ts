@@ -146,6 +146,25 @@ describe('the calendar', () => {
       );
     });
 
+    it('has the day every loan we hold matures', () => {
+      const held = new Set(
+        h.dataset.investments
+          .filter(({ exitDate }) => exitDate === null || exitDate > h.dataset.asOf)
+          .map(({ id }) => id),
+      );
+      const loans = h.dataset.creditTerms.filter(({ investmentId }) => held.has(investmentId));
+      expect(loans.length).toBeGreaterThan(0);
+      const days = (entries: readonly CalendarEntry[]): string[] =>
+        of(entries, 'loan_matures')
+          .map(({ id, on, about }) => `${String(id)} ${on} ${String(about?.id)}`)
+          .toSorted();
+      expect(days(all)).toEqual(
+        loans
+          .map((loan) => `${loan.investmentId} ${loan.maturityDate} ${loan.investmentId}`)
+          .toSorted(),
+      );
+    });
+
     it('counts the papers of a quarter as Expected documents lists them', async () => {
       // The list asks for a quarter from the day after it ends; the calendar says what is ahead.
       const asked = 'periodEnd=2025-06-30&asOf=2025-07-01&limit=200';
