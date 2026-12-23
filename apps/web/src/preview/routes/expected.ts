@@ -25,6 +25,7 @@ import {
   rowsOfPosition,
 } from '@pb/workflows';
 import type { ExpectedRecord, NamedCommitment, NamedPosition, OnFile } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import definitions from '../../../../../config/definitions.json';
 import type { PreviewBook } from '../book.js';
 import { jsonResponse, problem } from '../problems.js';
@@ -123,7 +124,7 @@ function papersFor(ctx: SimContext, reader: ExpectedReader): OnFile[] {
               sponsorFundId,
               commitmentId: null,
               documentId: id,
-              receivedOn: receivedAt.slice(0, 10),
+              receivedOn: dayOf(receivedAt),
             },
           ],
     );
@@ -148,7 +149,7 @@ const figuresOf = (book: PreviewBook): OnFile[] =>
                 sponsorFundId: null,
                 commitmentId: null,
                 documentId: null,
-                receivedOn: approvedAt.slice(0, 10),
+                receivedOn: dayOf(approvedAt),
               },
             ],
       ),
@@ -307,7 +308,7 @@ export const remindRoute = defineSimRoute({
         errors: [{ path, message }],
       });
     // The page's own day may be past the day of the recordings, and it is the day it was sent.
-    const today = ctx.env.now().slice(0, 10);
+    const today = dayOf(ctx.env.now());
     if (sentOn > addDays(today > todayOf(book) ? today : todayOf(book), 1))
       return refused(REMINDER_REFUSALS.notSentYet, 'sentOn', REMINDER_REFUSALS.dayAhead);
     const asked = new Set(lines);

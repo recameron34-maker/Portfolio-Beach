@@ -126,6 +126,7 @@ The marks of record (decision 0029: the product's stamp, a fund's stamp, the sea
 - Missing or not meaningful: a single `MISSING` constant (a hyphen or "NM"); never 0, Infinity or -100%.
 - Prior Year means the same fiscal quarter one year earlier only.
 - Dates: "Jan 15, 2026"; investment dates "January 2026"; UTC-safe formatter.
+- What happened at a moment (decision 0041, D47): the day it was where the reader is, and where the time of day matters that time with the name of its zone ("Jan 15, 2026 14:05:09 CST"). The audit trail and the issue time of a weekly report are told in UTC to everybody ("Jan 15, 2026 20:05:09 UTC").
 
 ## 4. Generated documents
 Template-driven (pptx, docx, xlsx) with stable chart sizes and positions between periods; change logs stored outside the output; disclosures inserted from a disclosure library.

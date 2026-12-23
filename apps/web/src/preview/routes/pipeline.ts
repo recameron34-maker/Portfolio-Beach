@@ -57,6 +57,7 @@ import {
   vehicleShares,
 } from '@pb/workflows';
 import type { FundCommitmentGate, StageMove } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import { getKey } from '../keys.js';
 import { recordMiss } from '../monitor.js';
 import { overlayRecordedBody } from '../overlay.js';
@@ -457,7 +458,7 @@ export const createOpportunityRoute = defineSimRoute({
       targetCommitment: body.targetCommitment ?? null,
       currency: 'USD',
       // The first stage history row is written with the deal, today.
-      stageEnteredOn: now.slice(0, 10),
+      stageEnteredOn: dayOf(now),
       broughtIn: stage !== 'Sourced',
       daysInStage: 0,
       passReasonCode,
@@ -701,7 +702,7 @@ export const opportunityCommandRoute = defineSimRoute({
     const next: OpportunityRow = {
       ...sim.row,
       stage: to,
-      stageEnteredOn: ctx.env.now().slice(0, 10),
+      stageEnteredOn: dayOf(ctx.env.now()),
       broughtIn: false,
       daysInStage: 0,
       rowVersion: sim.row.rowVersion + 1,

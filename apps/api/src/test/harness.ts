@@ -65,6 +65,8 @@ export interface HarnessOptions {
   emptyBook?: boolean;
   /** Stands in for the reader of the team's own files: a test hands in rows, not a workbook. */
   bookReader?: BookFileReader;
+  /** The moment it is and the time zone its days are counted in: noon of the as-of date, in UTC, when a test does not say. */
+  clock?: (asOf: string) => FixedClock;
 }
 
 /** The dataset with its people alone, none of them entitled to a client that is not there. */
@@ -135,7 +137,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const runtime = await buildRuntime(config, {
     db,
     logger: createLogger('silent'),
-    clock: new FixedClock(`${dataset.asOf}T12:00:00Z`),
+    clock: options.clock?.(dataset.asOf) ?? new FixedClock(`${dataset.asOf}T12:00:00Z`),
     ...(options.bookReader === undefined ? {} : { bookReader: options.bookReader }),
     mockUsers: dataset.users.map((u) => ({
       id: u.id,

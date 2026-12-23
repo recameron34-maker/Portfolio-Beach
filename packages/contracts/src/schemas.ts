@@ -1049,6 +1049,8 @@ export const sponsorContact = z.object({
   interactions: z.number().int().nonnegative(),
   /** When the latest of them happened; null when there is none. */
   lastInteractionAt: z.string().nullable(),
+  /** The day of the latest, counted as each says its own (`occurredOn`). */
+  lastInteractionOn: isoDate.nullable(),
 });
 export type SponsorContact = z.infer<typeof sponsorContact>;
 
@@ -1094,6 +1096,8 @@ export const sponsorInteraction = z.object({
   id: uuid,
   type: interactionType,
   occurredAt: z.string(),
+  /** Its day: the one somebody gave for a note, or the day the portal was on for a captured one. */
+  occurredOn: isoDate,
   /** A draft a model wrote and nobody approved; null when the record holds none. */
   aiSummary: z.string().nullable(),
   /** What a person wrote about it. Null for a captured one, which never holds a message's text. */
@@ -1115,7 +1119,7 @@ export type SponsorInteraction = z.infer<typeof sponsorInteraction>;
 
 /** The interactions of a sponsor, a deal or a position, newest first. */
 export const sponsorInteractionPage = z.object({
-  /** The day of the answer (UTC). */
+  /** The day of the answer. */
   asOf: isoDate,
   items: z.array(sponsorInteraction),
   nextCursor: z.string().nullable(),

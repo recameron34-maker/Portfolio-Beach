@@ -30,6 +30,7 @@ import {
   teamDays,
 } from '@pb/workflows';
 import type { ScheduleFacts } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { jsonResponse, workflowProblem } from '../problems.js';
 import type { SimScheduleEntry } from '../state.js';
@@ -237,7 +238,7 @@ export const addScheduleEntryRoute = defineSimRoute({
     if (key !== null && about === null) return noRecord(instance);
     const people = insiders(ctx, about, asked, 'people', instance);
     if (people instanceof Response) return people;
-    const on = ctx.env.now().slice(0, 10);
+    const on = dayOf(ctx.env.now());
     const by = personOf(req.actor);
     const kept: SimScheduleEntry = {
       id: ctx.env.newId(),
@@ -296,7 +297,7 @@ export const scheduleCommandRoute = defineSimRoute({
       },
     });
     if (!moved.ok) return workflowProblem(moved, { instance, simulated: true });
-    const on = ctx.env.now().slice(0, 10);
+    const on = dayOf(ctx.env.now());
     const by = personOf(req.actor);
     let next: SimScheduleEntry = {
       ...kept,

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { UTC, dayIn } from '@pb/calc';
 import type { GeneratedDataset } from '@pb/synthetic';
 import type {
   AllocationRow,
@@ -373,6 +374,7 @@ export const contactListsOf = (dataset: GeneratedDataset): Map<string, SponsorCo
             email,
             interactions: 0,
             lastInteractionAt: null,
+            lastInteractionOn: null,
           })),
       },
     ]),
@@ -2025,7 +2027,7 @@ export function buildWorld(
       }
       const register = registerOfNotice(notice);
       const pending = pendingChange(register, AS_OF, HOLD_DAYS);
-      const changedOn = pending === null ? null : pending.proposedAt.slice(0, 10);
+      const changedOn = pending === null ? null : dayIn(pending.proposedAt, UTC);
       const until = changedOn === null ? null : '2025-07-30';
       const settled = notice.settledAmount !== null;
       const cashFlows: CapitalNoticeControlDetail['cashFlows'] = settled

@@ -1,11 +1,12 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
+import { UTC } from '@pb/calc';
 import { weeklyIssueDetail, weeklyIssueList } from '@pb/contracts';
-import type { WeeklyIssueBody, WeeklyIssueDetail } from '@pb/contracts';
+import type { WeeklyIssueBody, WeeklyIssueDetail, WeeklyIssueSummary } from '@pb/contracts';
 import { api } from '../../api/client.js';
 import { invalidate, post } from '../../app/mutations.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
-import { formatDate } from '../../lib/format.js';
+import { formatDate, formatDateTime } from '../../lib/format.js';
 
 /** The issued weekly reports (docs/04 M12, decision 0031 D29): the reads and the one write. */
 const BASE = '/api/v1/reports/weekly/issues';
@@ -42,6 +43,10 @@ export function useIssueWeeklyReport(): UseMutationResult<
     onError: () => invalidate(queryClient, [['weekly-issues']]),
   });
 }
+
+/** An issue goes by the time it was issued, in UTC for everybody: its files are named and print it so. */
+export const issueTime = ({ issuedAt }: Pick<WeeklyIssueSummary, 'issuedAt'>): string =>
+  formatDateTime(issuedAt, UTC);
 
 /**
  * What an issue tells its reader of the positions it holds: how many it holds, and of how many

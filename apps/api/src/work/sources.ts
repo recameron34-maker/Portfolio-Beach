@@ -2,7 +2,7 @@ import { and, eq, exists, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { alignedQuarterEnd } from '@pb/calc';
+import { alignedQuarterEnd, dayIn } from '@pb/calc';
 import {
   changeRequestState,
   dataExceptionState,
@@ -55,7 +55,7 @@ import { loadInstructionRows } from '../capital/register.js';
 import { noticesWithPayments, settlementRuleOf } from '../capital/settlement.js';
 import { OPEN_STATES, changeRequest, pageChangeRequests } from '../change-requests/queries.js';
 import { closingStateOf, loadClosingItems } from '../closing/summary.js';
-import { dayIn, dayOnRecord } from '../common/dates.js';
+import { dayOnRecord } from '../common/dates.js';
 import { fundOfPosition, loadLate } from '../documents/expected.js';
 import { d as document, loadDocuments } from '../documents/rows.js';
 import { documentSettingsOf } from '../documents/settings.js';

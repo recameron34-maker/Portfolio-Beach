@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FixedClock } from '@pb/adapters';
 import { createLogger } from '@pb/api/dist/common/logging.js';
 import {
   ROUTES,
   auditPage,
   bookReading,
+  monitoringBoard,
   noteVersionList,
   openNextStepList,
   problemDetails,
@@ -164,6 +166,24 @@ describe('the engine', () => {
         else if (route.responseContentType === undefined) route.response.parse(jsonOf(answer));
       }
       expect(refused).toEqual(OFF_HERE);
+    });
+
+    it('counts its days where the computer is, and in UTC where its database knows no such place', async () => {
+      const clock = new FixedClock('2025-07-01T01:00:00Z', 'America/Chicago');
+      const today = async (from: Partial<EngineParts>): Promise<string> => {
+        const there = await start({}, { ...parts, clock, ...from });
+        const answer = await ask(sending(there), 'seat', 'GET', '/api/v1/monitoring/board', 200);
+        return monitoringBoard.parse(answer.json()).asOf;
+      };
+      expect(await today({})).toBe('2025-06-30');
+      const createDatabase: EngineParts['createDatabase'] = async (steps) => {
+        const db = await parts.createDatabase!(steps);
+        const refusal = Object.assign(new Error('not recognized'), { code: '22023' });
+        const query: DbHandle['query'] = (text, asked) =>
+          asked?.[0] === clock.zone ? Promise.reject(refusal) : db.query(text, asked);
+        return { ...db, query };
+      };
+      expect(await today({ createDatabase })).toBe('2025-07-01');
     });
 
     it('says on the health page what is not connected', async () => {

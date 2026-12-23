@@ -20,6 +20,7 @@ import {
   weeklyFileRenderer,
 } from '@pb/report-engine';
 import type {
+  KeptLock,
   PackageFilesRenderer,
   ReportTemplateFile,
   WeeklyFileRenderer,
@@ -133,6 +134,12 @@ const inConfig = (renderers: ReportFileRenderers, code: string, version: number)
   renderers.templates.templates.find((t) => t.code === code && t.version === version);
 
 /**
+ * The zones whose days are all the days a moment can have: UTC, then as far behind it and as far
+ * ahead of it as zones go (their names have the sign the other way round).
+ */
+const EVERY_DAY = ['UTC', 'Etc/GMT+12', 'Etc/GMT-14'] as const;
+
+/**
  * The files of one approval made again by one call of the renderer, as the approval made them:
  * from the package's stored content, read as the contract reads it, with the lock of the
  * approval (the package's version, the content hash and approval time on the rows). Only the
@@ -140,6 +147,10 @@ const inConfig = (renderers: ReportFileRenderers, code: string, version: number)
  * nothing. The content must still hash to the approval's: after a send back and a new
  * generation it does not, and the files are checked by their hash alone; under the approval the
  * package still holds, a content that does not is a fault.
+ *
+ * A file prints the day of its approval where the portal was set to (decision 0041, D47), and no
+ * row keeps which zone that was. So the files are made with each day the approval had anywhere, at
+ * most three, and all of them are judged by the one day that the most of them were kept with.
  */
 function approvalMadeAgain(
   rows: readonly KeptRow[],
@@ -183,27 +194,45 @@ function approvalMadeAgain(
           ...content.data,
           files: recorded.filter((f) => inConfig(renderers, f.code, f.version) !== undefined),
         };
-  let files: Map<string, Uint8Array> | null = null;
-  try {
-    const result = renderers.packageFiles(
-      source,
-      templates,
-      fileLockOf({
+  const madeWith = (lock: KeptLock): Map<string, Uint8Array> => {
+    try {
+      const result = renderers.packageFiles(source, templates, lock);
+      if ('refused' in result) return new Map();
+      return new Map(
+        result.map((f) => [madeKey(f.code, f.templateVersion, f.vehicleRef), f.bytes]),
+      );
+    } catch {
+      // What the renderer could not make is named by the file's id; its message stays here.
+      return new Map();
+    }
+  };
+  const bytesFor = (files: Map<string, Uint8Array>, row: KeptRow): Uint8Array | undefined =>
+    files.get(madeKey(row.code, row.templateVersion, row.vehicleRef));
+  const isAsKept = (files: Map<string, Uint8Array>, row: KeptRow): boolean => {
+    const bytes = bytesFor(files, row);
+    return bytes !== undefined && sha256(bytes) === row.sha256;
+  };
+  const days = new Map(
+    EVERY_DAY.map((zone) => {
+      const lock = fileLockOf({
         version: record.version,
         contentHash: first.contentHash,
         approvedAt: first.lockedAt.toISOString(),
-      }),
-    );
-    if (!('refused' in result))
-      files = new Map(
-        result.map((f) => [madeKey(f.code, f.templateVersion, f.vehicleRef), f.bytes]),
-      );
-  } catch {
-    // What the renderer could not make is named by the file's id; its message stays here.
-    files = null;
+        zone,
+      });
+      return [lock.approvedOn, lock];
+    }),
+  );
+  let files = new Map<string, Uint8Array>();
+  let most = -1;
+  for (const lock of days.values()) {
+    const again = madeWith(lock);
+    const asKept = rows.filter((row) => isAsKept(again, row)).length;
+    if (asKept > most) [files, most] = [again, asKept];
+    if (most === rows.length) break;
   }
   for (const row of rows) {
-    const bytes = files?.get(madeKey(row.code, row.templateVersion, row.vehicleRef));
+    const bytes = bytesFor(files, row);
     if (inConfig(renderers, row.code, row.templateVersion) === undefined)
       made.set(row.id, { not: 'templateNotInConfig' });
     else made.set(row.id, bytes === undefined ? { not: 'notReproducible' } : { bytes });

@@ -10,8 +10,9 @@ import {
 } from '@fluentui/react-components';
 import { Add16Regular } from '@fluentui/react-icons';
 import type { ReportPackageDetail } from '@pb/contracts';
-import { mayRecordDistribution, releaseDay } from '@pb/workflows';
+import { mayRecordDistribution } from '@pb/workflows';
 import { Card, EmptyLine, SectionHeader, SimulatedBadge } from '../../../components/ui.js';
+import { dayOf } from '../../../lib/day.js';
 import { formatDate, formatDateTime } from '../../../lib/format.js';
 import type { ActionLog } from '../../../lib/workflow.js';
 import { describeDistributionError, useRecordDistribution } from './distributions-api.js';
@@ -68,7 +69,7 @@ export function DistributionCard({
       {recording ? (
         <RecordDistributionForm
           detail={detail}
-          releasedOn={releaseDay(detail.releasedAt)}
+          releasedOn={dayOf(detail.releasedAt)}
           log={log}
           onDone={() => setRecording(false)}
         />
@@ -141,7 +142,7 @@ function RecordDistributionForm({
   onDone,
 }: {
   detail: ReportPackageDetail;
-  /** The day the package was released, YYYY-MM-DD in UTC. */
+  /** The day the package was released where the person is, YYYY-MM-DD. */
   releasedOn: string;
   log: ActionLog;
   onDone: () => void;

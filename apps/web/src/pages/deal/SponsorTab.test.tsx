@@ -27,6 +27,7 @@ const CONTACTS: SponsorContactList = {
       email: 'ines.halloran@kelpwood.example',
       interactions: 1,
       lastInteractionAt: '2025-06-12T14:00:00.000Z',
+      lastInteractionOn: '2025-06-12',
     },
   ],
 };

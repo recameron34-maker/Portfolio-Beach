@@ -1,4 +1,5 @@
 export * from './client.js';
+export * from './zones.js';
 export * from './migrate.js';
 export * from './context.js';
 export * from './roles.js';

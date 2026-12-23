@@ -13,6 +13,7 @@ import { DECIMAL_PATTERN, ROUTES } from '@pb/contracts';
 import { stagingMachine } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { Tone } from '../../components/ui.js';
+import { dayOf as isoDayOf } from '../../lib/day.js';
 import { formatDate, formatMoneyM, MISSING, plural } from '../../lib/format.js';
 import { commandOptions, rolesLabel } from '../../lib/states.js';
 
@@ -146,9 +147,9 @@ export function uploadSizeProblem(bytes: number, limit: number = MAX_UPLOAD_BYTE
   return `This file is ${megabytes(bytes)}; the limit is ${megabytes(limit)}.`;
 }
 
-/** "Jul 1, 2025" from an API timestamp: the date part only, as the list and the header show it. */
+/** "Jul 1, 2025" from an API timestamp: the day alone, as the list and the header show it. */
 export function dayOf(iso: string): string {
-  return formatDate(iso.slice(0, 10));
+  return formatDate(isoDayOf(iso));
 }
 
 /** "3 validated, 2 flagged, 1 promoted": the counts that tell a reviewer what is left to do. */

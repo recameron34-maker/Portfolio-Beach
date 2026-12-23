@@ -28,7 +28,7 @@ import type {
   Truth,
   ValidationFinding,
 } from '@pb/ai';
-import { CalcError, D, isQuarterEnd, toDollars, unitSanityFlag } from '@pb/calc';
+import { CalcError, D, UTC, dayIn, isQuarterEnd, toDollars, unitSanityFlag } from '@pb/calc';
 import {
   extractionBatchBody,
   extractionDefinitions,
@@ -522,7 +522,7 @@ function start(ctx: SimContext, actor: SimActor, run: SimRun, instance: string):
   const dayTokens = dayTokensOf(
     ctx.state.runs.values(),
     run.id,
-    now.slice(0, 10),
+    dayIn(now, UTC),
     extractionSettings(),
   );
   run.state = to;

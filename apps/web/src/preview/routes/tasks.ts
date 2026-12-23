@@ -19,6 +19,7 @@ import type {
   TaskRow,
 } from '@pb/contracts';
 import { attempt, taskMachine } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import type { PreviewUser } from '../fixtures.js';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
 import type { SimComment, SimTask } from '../state.js';
@@ -187,7 +188,7 @@ export const createTaskRoute = defineSimRoute({
       about: key,
       owner: people[0] ?? null,
       dueDate,
-      createdOn: ctx.env.now().slice(0, 10),
+      createdOn: dayOf(ctx.env.now()),
       createdBy: personOf(req.actor),
       question,
       closed: null,
@@ -243,7 +244,7 @@ export const taskCommandRoute = defineSimRoute({
     }
     if (body.command === 'done')
       next.closed = {
-        on: ctx.env.now().slice(0, 10),
+        on: dayOf(ctx.env.now()),
         by: personOf(req.actor),
         note: body.note ?? null,
       };
