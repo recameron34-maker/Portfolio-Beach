@@ -451,6 +451,43 @@ describe('a document that was there before', () => {
   });
 });
 
+describe('a paper from a program that could not name one of its letters', () => {
+  /** What such a program says of "~": that it is the character zero, which no database keeps. */
+  const unnamed = (bytes: Uint8Array): Uint8Array => {
+    const says =
+      'begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <7E> <0000> endbfchar endcmap';
+    return Buffer.from(
+      Buffer.from(bytes)
+        .toString('latin1')
+        .replace('/Encoding /WinAnsiEncoding', '/ToUnicode 99 0 R')
+        .replace(
+          'xref\n',
+          `99 0 obj\n<< /Length ${says.length} >>\nstream\n${says}\nendstream\nendobj\nxref\n`,
+        ),
+      'latin1',
+    );
+  };
+
+  it('is taken in with its figures and kept, like any other', async () => {
+    const bytes = unnamed(
+      paper([
+        [FUND_FOUR],
+        ['Capital Account Statement'],
+        ['As of June 30, 2024'],
+        [`Investor: ${PROGRAM}`],
+        ['~ Not audited'],
+        ['Beginning balance', '$ 1,000,000'],
+        ['Net gain', '50,000'],
+        ['Ending balance', '$ 1,050,000'],
+      ]),
+    );
+    const file = await take('ops.one', 'Growth IV June 2024.pdf', bytes);
+    expect(problemsOf(file.rows)).toEqual([]);
+    expect(file.rows[0]?.values.value).toBe('1050000.00');
+    expect((await open('head.one', file.documentId)).title).toBe('Growth IV June 2024');
+  });
+});
+
 describe('a name that only stands at the head of a paper', () => {
   const said = async (company: string): Promise<string[]> => {
     const paperOf = reportOf(company, 'December 31, 2023', '91.0');
