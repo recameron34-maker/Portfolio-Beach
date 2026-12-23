@@ -6,6 +6,7 @@ import { analyticsQuery } from '../../app/queries.js';
 import { KeepView, KeptViews } from '../../components/KeptViews.js';
 import { HorizontalBars, SharedScale, StackedBars } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -14,7 +15,6 @@ import {
   PageSkeleton,
   ReasonCell,
   SectionHeader,
-  TableWrap,
 } from '../../components/ui.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';

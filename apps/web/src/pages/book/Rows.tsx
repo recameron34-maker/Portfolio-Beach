@@ -12,7 +12,8 @@ import type {
 } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField, pageOfPlace } from '@pb/validation';
 import type { BookField } from '@pb/validation';
-import { Badge, Card, EmptyLine, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyLine, SectionHeader, Toolbar } from '../../components/ui.js';
 import { joinList, MISSING } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import {

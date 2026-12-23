@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { InvestmentDetail } from '@pb/contracts';
-import { EmptyState, NumCell, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { EmptyState, NumCell } from '../../components/ui.js';
 import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';

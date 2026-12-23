@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { InvestmentDetail } from '@pb/contracts';
+import { TableWrap } from '../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -9,7 +10,6 @@ import {
   NumCell,
   PageSkeleton,
   SectionHeader,
-  TableWrap,
 } from '../components/ui.js';
 import {
   formatDate,

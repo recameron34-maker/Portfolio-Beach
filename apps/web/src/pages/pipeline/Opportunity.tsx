@@ -6,6 +6,7 @@ import { ApiError } from '../../api/client.js';
 import { meQuery } from '../../app/queries.js';
 import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Breadcrumbs,
@@ -18,7 +19,6 @@ import {
   SectionHeader,
   SimulatedBadge,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { StepStrip } from '../../components/StepStrip.js';
 import { ActionLogCard, ActionStatus } from '../../components/WorkflowActions.js';

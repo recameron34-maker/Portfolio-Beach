@@ -52,6 +52,7 @@ import {
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -67,7 +68,6 @@ import {
   SectionHeader,
   SimulatedBadge,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, formatPct, labelOf, MISSING, plural } from '../../lib/format.js';
 import { commandLabel, commandOptions, humanizeState, valuationTone } from '../../lib/states.js';

@@ -22,6 +22,8 @@ const KINDS: readonly { ask: typeof sources.vehicles; asOn: string }[] = [
   { ask: sources.deals, asOn: '/opportunities' },
   { ask: sources.notices, asOn: '/capital-notices' },
   { ask: sources.documents, asOn: '/documents' },
+  { ask: sources.notes, asOn: '/interactions/{id}' },
+  { ask: sources.steps, asOn: '/next-steps' },
   { ask: sources.tasks, asOn: '/opportunities/{id}' },
 ];
 

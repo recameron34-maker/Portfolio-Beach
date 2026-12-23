@@ -374,7 +374,7 @@ describe('monitoring board', () => {
   });
 
   it('takes the board away as it stands, with the quarter and the day it was judged on', async () => {
-    mockApi(routes(['viewer'], { [EXPORTS]: exportRoute() }));
+    mockApi(routes(['viewer'], { [EXPORTS]: exportRoute }));
     renderWithQuery(<MonitoringPage />);
     await screen.findByTestId('monitoring-tiles');
     fireEvent.change(dateInput(), { target: { value: '2025-08-30' } });

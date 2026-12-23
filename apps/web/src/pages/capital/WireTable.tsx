@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { WireInstructionRow, WireInstructionState } from '@pb/contracts';
-import { Badge, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge } from '../../components/ui.js';
 import { formatDate } from '../../lib/format.js';
 import { humanizeState, wireTone } from '../../lib/states.js';
 import type { TableFile } from '../../lib/table-file.js';

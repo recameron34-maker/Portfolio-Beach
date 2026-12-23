@@ -1,12 +1,13 @@
 import { z } from 'zod';
-import { dealStage, filterText, isoDate, uuid } from './schemas.js';
+import { noteKind } from './notes.js';
+import { dealStage, filterText, isoDate, nextStepState, noteSubject, uuid } from './schemas.js';
 
 /*
  * What the search box of the shell answers (decision 0041, D31): the records whose names begin
  * with the words typed, by kind, at most SEARCH_SHOWN of each beside how many there are. A kind
  * is asked the way its own list is, as the person who asks: a record past a wall is not there and
  * is not counted, and a kind the person's role does not read is not named. A document says where
- * it was found and never what it says.
+ * it was found and never what it says, and a note says what it is about, not its words.
  */
 
 /** How many records of a kind an answer shows; the kind's own list shows them all. */
@@ -33,6 +34,9 @@ const group = <K extends string, T extends z.ZodRawShape>(
     total: count,
     items: z.array(z.object({ id: uuid, ...fields })).max(SEARCH_SHOWN),
   });
+
+/** Whom a note is with, and the deal or the position it is about where it is about one. */
+const withSponsor = { sponsorId: uuid, sponsorName: z.string(), about: noteSubject.nullable() };
 
 export const searchGroup = z.discriminatedUnion('kind', [
   group('vehicle', {
@@ -74,6 +78,21 @@ export const searchGroup = z.discriminatedUnion('kind', [
     foundIn: z.enum(['name', 'text']),
     /** The page of the first of them in the text; null when it was filed before pages were kept. */
     page: z.number().int().positive().nullable(),
+  }),
+  /** What somebody wrote down about a call or a meeting; it is shown on the page of what it is about. */
+  group('note', {
+    type: noteKind,
+    occurredOn: isoDate,
+    writtenBy: z.string(),
+    ...withSponsor,
+  }),
+  /** What has to happen after one of them. */
+  group('step', {
+    title: z.string(),
+    state: nextStepState,
+    dueDate: isoDate,
+    owner: z.string(),
+    ...withSponsor,
   }),
   group('task', {
     title: z.string(),

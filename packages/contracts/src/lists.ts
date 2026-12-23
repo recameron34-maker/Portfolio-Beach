@@ -61,6 +61,8 @@ export interface ListDefinition {
   route: string;
   /** The kind of record it belongs to, as the audit trail names one, when it is a table of a record's page. */
   of?: string;
+  /** Whether it stands on a page of no record as well: the weekly report as it is, before one is issued. */
+  orOfNone?: true;
   /** The page it is the main list of, which keeps its filters in the address and the views of it. */
   page?: string;
   filters?: Readonly<Record<string, ListFilter>>;
@@ -78,7 +80,11 @@ const ofInvestment = of('core.investment', '/investments/{id}');
 const ofVehicle = of('core.vehicle', '/vehicles/{id}');
 const ofSponsor = of('core.sponsor', '/sponsors/{id}');
 const ofClient = of('core.client', '/clients');
-const ofIssue = of('weekly_issue', '/reports/weekly');
+const weekly = of('weekly_issue', '/reports/weekly');
+const ofIssue = (title: string): ReturnType<typeof weekly> => ({
+  ...weekly(title),
+  orOfNone: true,
+});
 const ofPackage = of('rpt.package', '/report-packages/{id}');
 const ofNotice = of('mon.capital_notice', '/capital-notices/{id}');
 const ofRun = of('doc.extraction_run', '/extraction/runs/{id}');
@@ -405,7 +411,7 @@ export const LISTS = {
   drops: { title: 'Waiting in the drop folders', route: '/intake/files' },
   'intake.rows': { ...ofFile('Staged rows'), filters: stagedRows },
   'file.totals': ofFile('Control totals', '/book/files/{id}'),
-  'file.figures': ofFile('The book before and after a file', '/book/files/{id}'),
+  'file.figures': ofFile('The book before and after', '/book/files/{id}'),
   weekly_files: {
     title: 'Weekly files',
     route: '/intake/files',
@@ -527,7 +533,7 @@ export const LISTS = {
   'deal.classes': ofInvestment('Classes of the company', '/investments/{id}/securities'),
   'deal.sale': ofInvestment('A sale, class by class', '/investments/{id}/capital-structure'),
   'deal.sale_changes': ofInvestment(
-    'Where the split of a sale changes',
+    'Where the split changes',
     '/investments/{id}/capital-structure',
   ),
   'deal.since_entry': ofInvestment('Entry against current', '/investments/{id}/value-creation'),

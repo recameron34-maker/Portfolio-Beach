@@ -2,7 +2,7 @@ import { conversionRatioWords, D } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import { DECIMAL_PATTERN } from '@pb/contracts';
 import { listCodeWords } from '@pb/report-engine';
-import brand from '../../../../config/brand.json';
+import brand from '../../../../config/brand.json' with { type: 'json' };
 
 /** Display rules from docs/06 section 3. Inputs are decimal strings or null; null renders the missing placeholder. */
 export const MISSING: string = brand.missingValue;

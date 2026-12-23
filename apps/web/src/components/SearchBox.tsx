@@ -241,7 +241,7 @@ function SearchPanel({ roles, words, onWords, onClose }: PanelProps): ReactNode 
         ))}
       </div>
       <p className="pb-search-note">
-        {`Every word is matched by how it begins. A document is found by its title, its file name and the first ${DOCUMENT_TEXT_SEARCHED.toLocaleString('en-US')} characters of its text.`}
+        {`Every word is matched by how it begins. A note is found by all it says, a document by its title, its file name and the first ${DOCUMENT_TEXT_SEARCHED.toLocaleString('en-US')} characters of its text.`}
       </p>
     </div>
   );

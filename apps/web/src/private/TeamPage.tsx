@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, Field, Input, Select, useRestoreFocusTarget } from '@fluentui/react-components';
+import { TableWrap } from '../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -10,7 +11,6 @@ import {
   Notice,
   PageHeader,
   SectionHeader,
-  TableWrap,
 } from '../components/ui.js';
 import { downloadBytes } from '../lib/download.js';
 import { plural } from '../lib/format.js';

@@ -11,6 +11,7 @@ import { ListBar } from '../../components/ListBar.js';
 import { freshness } from '../../components/marks/geometry.js';
 import { Postmark } from '../../components/marks/Postmark.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -21,7 +22,6 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
   TabNav,
 } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';

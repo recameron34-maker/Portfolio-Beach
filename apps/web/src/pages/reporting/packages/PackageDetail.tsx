@@ -23,6 +23,7 @@ import { LockedSeal } from '../../../components/marks/Seal.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
 import { StepStrip } from '../../../components/StepStrip.js';
 import { ActionLogCard, ActionStatus } from '../../../components/WorkflowActions.js';
+import { TableWrap } from '../../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -33,7 +34,6 @@ import {
   PageHeader,
   PageSkeleton,
   SectionHeader,
-  TableWrap,
 } from '../../../components/ui.js';
 import type { Tone } from '../../../components/ui.js';
 import {

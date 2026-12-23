@@ -25,6 +25,7 @@ import { SUGGESTIONS_PATH } from '../../app/nav.js';
 import { flagsQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
 import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -38,7 +39,6 @@ import {
   SectionHeader,
   SimulatedBadge,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { ActionLogCard, ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import {

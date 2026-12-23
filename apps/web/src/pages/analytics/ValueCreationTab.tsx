@@ -6,6 +6,7 @@ import { Dropdown, Label, Option, Switch } from '@fluentui/react-components';
 import type { ValueCreation, ValueCreationPosition } from '@pb/contracts';
 import { BridgeChart, ScatterChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -16,7 +17,6 @@ import {
   ReasonCell,
   SectionHeader,
   StatTile,
-  TableWrap,
   Toolbar,
 } from '../../components/ui.js';
 import {

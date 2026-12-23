@@ -32,7 +32,8 @@ import { opportunityVisibleTo } from './pipeline.js';
  * The search box of the shell (decision 0041, D31) over what this session shows: every kind is
  * looked for in the answers its own pages get, as the person who asks, so a record past a wall is
  * neither here nor counted. The names are those the pages carry; the other names of a record are
- * not recorded, and neither is a company with no position.
+ * not recorded, and neither is a company with no position. Nobody writes a note in the demo, so it
+ * has none to find.
  */
 
 /** What one kind of record is looked for in. */

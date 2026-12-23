@@ -7,6 +7,7 @@ import { ApiError } from '../../api/client.js';
 import { TablesOf } from '../../components/DownloadTable.js';
 import { codeWords } from '../../components/plain-words.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Breadcrumbs,
@@ -18,7 +19,6 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import { humanizeState, stagingTone } from '../../lib/states.js';

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import { previewMode, privateMode } from '../../app/env.js';
 import { LIST_LIMIT, meQuery } from '../../app/queries.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -12,7 +13,6 @@ import {
   PageHeader,
   RowsSkeleton,
   SectionHeader,
-  TableWrap,
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';

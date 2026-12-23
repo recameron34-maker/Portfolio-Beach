@@ -8,6 +8,7 @@ import { ApiError } from '../../api/client.js';
 import { REPORTING_TABS } from '../../app/nav.js';
 import { fetchWeeklyIssueFile, weeklyReportQuery } from '../../app/queries.js';
 import { ClientLookThrough } from '../../components/ClientLookThrough.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   AiDraftBadge,
   Badge,
@@ -19,7 +20,6 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
   TabNav,
 } from '../../components/ui.js';
 import {

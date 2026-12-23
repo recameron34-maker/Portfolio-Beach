@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { EntryCohort } from '@pb/contracts';
 import { HorizontalBars, ScatterChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -12,7 +13,6 @@ import {
   PageSkeleton,
   ReasonCell,
   SectionHeader,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   formatDate,

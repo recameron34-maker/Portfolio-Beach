@@ -5,6 +5,7 @@ import type { CapitalNoticePage, CapitalNoticeRow, InvestmentDetail } from '@pb/
 import { privateMode } from '../../app/env.js';
 import { capitalNoticesPage, capitalNoticesQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -14,7 +15,6 @@ import {
   RowsSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
 import { isFundPosition } from '../../lib/labels.js';

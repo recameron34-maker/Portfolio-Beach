@@ -10,6 +10,7 @@ import {
 import { TablesOf } from '../../components/DownloadTable.js';
 import { LineChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -23,7 +24,6 @@ import {
   SectionHeader,
   StatTile,
   Subhead,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   formatDate,

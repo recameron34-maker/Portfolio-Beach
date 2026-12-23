@@ -60,6 +60,15 @@ describe('the workbook a table is taken away in', () => {
     expect(said.has('Reason')).toBe(false);
   });
 
+  it('names the currency of the file, or says that each amount has its own beside it', async () => {
+    const said = async (heading: string): Promise<string | undefined> => {
+      const { sheets } = await read(FACTS, { columns: [[heading, 'text']], lines: [] });
+      return sheets[0]?.rows.find(([name]) => name === 'Currency')?.[1];
+    };
+    expect(await said('Company')).toBe('USD, amounts in full');
+    expect(await said('Currency')).toBe('The one beside each amount, amounts in full');
+  });
+
   it('keeps each figure in full, words as words, and nothing where nothing is on record', async () => {
     const line: FileLine = [
       { kind: 'text', value: '=1+1' },

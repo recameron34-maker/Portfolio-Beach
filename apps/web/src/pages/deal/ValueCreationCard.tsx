@@ -10,13 +10,13 @@ import type {
 import { ApiError } from '../../api/client.js';
 import { BridgeChart, LineChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   EmptyState,
   NumCell,
   RowsSkeleton,
   StatTile,
   Subhead,
-  TableWrap,
   Toolbar,
 } from '../../components/ui.js';
 import {

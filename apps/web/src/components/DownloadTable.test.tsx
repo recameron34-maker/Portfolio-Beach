@@ -12,7 +12,7 @@ import { sentPosts } from '../test/fixtures-valuations.js';
 import { renderWithQuery } from '../test/render.js';
 import { differences } from '../test/same-table.js';
 import { TablesOf } from './DownloadTable.js';
-import { TableWrap } from './ui.js';
+import { TableWrap } from './TableWrap.js';
 
 const EXPORTS = '/api/v1/exports';
 /** What the button says beside itself: read out when it changes, and no status of the page. */
@@ -181,7 +181,7 @@ describe('a table that is taken away', () => {
   it('asks what a large file is for, and makes none without an answer', async () => {
     const asks = 'This file has 2,001 rows. Above 2,000, say what it is for.';
     mockApi({
-      [EXPORTS]: () =>
+      [EXPORTS]: (...asked) =>
         sent().at(-1)?.reason === undefined
           ? {
               status: 422,
@@ -193,7 +193,7 @@ describe('a table that is taken away', () => {
                 request_id: 'test',
               },
             }
-          : exportRoute(),
+          : exportRoute(...asked),
     });
     const read = vi.fn(() => Promise.resolve(ROWS));
     show(tableFile('positions', COLUMNS, read));

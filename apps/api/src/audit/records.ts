@@ -107,6 +107,16 @@ export async function recordsOf(
   return named;
 }
 
+/** Whether there is a record of this kind by this id, for the person who asks. */
+export async function isOnRecord(tx: Tx, entity: string, id: string): Promise<boolean> {
+  const named = NAMES[entity];
+  if (named === undefined) throw new Error(`a record of ${entity} has no name here`);
+  const { rows } = await tx.execute(
+    sql`with ${PLACES} select 1 from (${named}) as record (id, name, day) where record.id = ${id}`,
+  );
+  return rows.length > 0;
+}
+
 /** Whether the record of an event has every word of a search in its name, for the person who asks. */
 export const recordHolds = (entityId: AnyColumn, search: string): SQL =>
   sql`${entityId} in (with ${PLACES}, ${RECORDS} select id from record where ${namesHold([sql`record.name`], search)})`;

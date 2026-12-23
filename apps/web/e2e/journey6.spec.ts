@@ -491,7 +491,13 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   await expect(inVehicle(vehicleA.name).locator(`a[href="/portfolio/${investmentId}"]`)).toHaveText(
     /^INV-\d+$/,
   );
-  await expectFilesOf(page, ['TO BE READ']);
+  await expectFilesOf(page, [
+    'Positions',
+    'Diligence tasks',
+    'IC decisions',
+    'Allocations',
+    'Stage history',
+  ]);
 
   // The new positions: in the grid by their company name, and the workspace of one carries the
   // close date on the Closing tab and the tasks and decision on the Diligence tab, read only.

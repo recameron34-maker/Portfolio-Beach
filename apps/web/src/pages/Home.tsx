@@ -23,6 +23,7 @@ import { roleWords } from '../components/people.js';
 import { PreviewGuide } from '../components/PreviewGuide.js';
 import { UnavailableState } from '../components/UnavailableState.js';
 import { WatchLimits } from '../components/WatchLimits.js';
+import { TableWrap } from '../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -34,7 +35,6 @@ import {
   RowsSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
 } from '../components/ui.js';
 import {
   formatDate,

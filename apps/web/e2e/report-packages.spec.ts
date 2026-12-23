@@ -1120,7 +1120,16 @@ test('the packages journey: a failing package is started, overridden with a reas
   await expect(page.getByTestId('package-hash')).toContainText(approved.contentHash ?? 'no hash');
   await expect(actions(page)).toHaveCount(0);
   await expect(page.getByTestId('package-correct')).toHaveCount(0);
-  await expectFilesOf(page, ['TO BE READ']);
+  await expectFilesOf(page, [
+    'Sent back',
+    'Checks',
+    'Positions',
+    'Overrides',
+    'Footnotes',
+    'Client share',
+    'Change log',
+    'Overrides set or withdrawn',
+  ]);
 
   /* ---- The weekly report keeps files of its own (decision 0031, D29): operations issue it,
      and the issue's page lists a PDF and a workbook, each the bytes that were kept ---- */

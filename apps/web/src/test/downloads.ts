@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { exportCommand } from '@pb/contracts';
 import type { ExportRecord } from '@pb/contracts';
 import type { MockResponse } from './api-mock.js';
 import { readTableFile, shownIn } from './same-table.js';
@@ -13,7 +14,21 @@ export const EXPORT_MADE: ExportRecord = {
   currency: 'USD',
   classification: 'Highly Confidential: internal data, for the investment team only.',
 };
-export const exportRoute = (): MockResponse => ({ status: 201, body: EXPORT_MADE });
+/** Holds what is asked to the contract, as the API does: a list of a record says which. */
+export function exportRoute(_url: URL, _method: string, body: unknown): MockResponse {
+  const asked = exportCommand.safeParse(body);
+  if (asked.success) return { status: 201, body: EXPORT_MADE };
+  return {
+    status: 400,
+    body: {
+      type: 'https://portfolio-beach.example/problems/validation',
+      title: 'Bad request',
+      status: 400,
+      detail: asked.error.issues.map(({ message }) => message).join('; '),
+      request_id: 'test',
+    },
+  };
+}
 
 export interface CaughtFile {
   name: string;
@@ -39,7 +54,9 @@ export async function downloadOf(title: string): Promise<CaughtFile> {
   });
   await userEvent.click(screen.getByRole('button', { name: `Download: ${title}` }));
   await waitFor(() => {
-    if (names.length === 0) throw new Error(`no file came of "Download: ${title}"`);
+    if (names.length > 0) return;
+    const why = screen.queryByText(/^Nothing was downloaded/)?.textContent ?? 'no file came of it';
+    throw new Error(`Download: ${title}: ${why}`);
   });
   click.mockRestore();
   const [blob] = blobs;

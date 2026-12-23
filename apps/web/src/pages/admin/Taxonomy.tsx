@@ -5,15 +5,8 @@ import { ADMIN_TABS } from '../../app/nav.js';
 import { taxonomyQuery } from '../../app/queries.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
-import {
-  Badge,
-  Card,
-  EmptyState,
-  PageHeader,
-  PageSkeleton,
-  TableWrap,
-  TabNav,
-} from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, PageHeader, PageSkeleton, TabNav } from '../../components/ui.js';
 import { labelOf } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';

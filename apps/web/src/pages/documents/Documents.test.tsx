@@ -270,7 +270,7 @@ describe('documents hub', () => {
     mockApi(
       routes(['viewer'], {
         [DOCUMENTS]: (url) => ok(pages[url.searchParams.get('cursor') === 'c1' ? 1 : 0]),
-        '/api/v1/exports': exportRoute(),
+        '/api/v1/exports': exportRoute,
       }),
     );
     renderWithQuery(<DocumentsPage />);

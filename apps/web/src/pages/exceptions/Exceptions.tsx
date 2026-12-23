@@ -7,6 +7,7 @@ import { LIST_LIMIT } from '../../app/queries.js';
 import { ListBar } from '../../components/ListBar.js';
 import { codeWords } from '../../components/plain-words.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -15,7 +16,6 @@ import {
   PageHeader,
   PageSkeleton,
   SectionHeader,
-  TableWrap,
 } from '../../components/ui.js';
 import { MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';

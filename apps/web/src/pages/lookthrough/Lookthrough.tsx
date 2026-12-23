@@ -7,6 +7,7 @@ import type { IntakeFile, IntakeFilePage, LookthroughReconcileResult } from '@pb
 import { describeActionError } from '../../app/mutations.js';
 import { dataHealthQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -16,7 +17,6 @@ import {
   PageSkeleton,
   SectionHeader,
   SimulatedBadge,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatDate, MISSING, plural } from '../../lib/format.js';
 import { everyRow } from '../../lib/pages.js';

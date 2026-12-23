@@ -21,6 +21,7 @@ import {
   meQuery,
 } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -30,7 +31,6 @@ import {
   PageSkeleton,
   SectionHeader,
   SimulatedBadge,
-  TableWrap,
   TabNav,
 } from '../../components/ui.js';
 import { bytesOf } from '../../lib/file-bytes.js';

@@ -39,23 +39,22 @@ export const reasonGiven = trimmedText(500).min(SHORTEST_REASON).optional();
 export const exportCommand = z
   .strictObject({
     list: z.enum(LIST_NAMES),
-    /** The record whose page holds the table; only for a list that belongs to one. */
+    /** The record whose page holds the table; of a list that belongs to one, and of no other. */
     record: uuid.optional(),
     filters: filtersTaken,
     rows: z.number().int().min(0).max(MOST_ROWS),
     reason: reasonGiven,
   })
   .superRefine(({ list, record, filters }, ctx) => {
-    const { of }: ListDefinition = LISTS[list];
-    if ((of !== undefined) !== (record !== undefined))
+    const { of, orOfNone }: ListDefinition = LISTS[list];
+    if (record === undefined && of !== undefined && orOfNone !== true)
       ctx.addIssue({
         code: 'custom',
         path: ['record'],
-        message:
-          record === undefined
-            ? 'Say which record the list is of'
-            : 'This list is of no one record',
+        message: 'Say which record the list is of',
       });
+    if (record !== undefined && of === undefined)
+      ctx.addIssue({ code: 'custom', path: ['record'], message: 'This list is of no one record' });
     checkFilters(list, filters, ctx);
   });
 export type ExportCommand = z.input<typeof exportCommand>;

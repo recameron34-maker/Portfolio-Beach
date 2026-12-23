@@ -12,7 +12,8 @@ import {
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
 import { dialogSurfaceMotion, useReducedMotion } from '../components/motion.js';
-import { EmptyLine, Notice, RowsSkeleton, TableWrap } from '../components/ui.js';
+import { TableWrap } from '../components/TableWrap.js';
+import { EmptyLine, Notice, RowsSkeleton } from '../components/ui.js';
 import type { SavedBook } from './server.js';
 import { momentOf, sizeOf, wordsOf } from './words.js';
 import './private.css';

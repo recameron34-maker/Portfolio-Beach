@@ -714,7 +714,7 @@ async function fullPortal() {
     await tab.close();
   }
   const saved = page.waitForEvent('download');
-  await main.getByRole('button', { name: 'Download' }).click();
+  await main.getByRole('button', { name: 'Download', exact: true }).click();
   const file = await saved;
   // WebKit as it is built for this check writes an underscore for each space.
   const savedAs = file.suggestedFilename();

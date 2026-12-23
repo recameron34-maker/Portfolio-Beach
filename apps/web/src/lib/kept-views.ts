@@ -5,8 +5,9 @@ import { useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import { keptViews, PAGE_FILTERS, pageAddress } from '@pb/contracts';
 import type { ChangeViewCommand, KeepViewCommand, KeptView, KeptViews } from '@pb/contracts';
 import { api } from '../api/client.js';
+import { privateMode } from '../app/env.js';
 import { post } from '../app/mutations.js';
-import { viewsQuery } from '../app/queries.js';
+import { meQuery, viewsQuery } from '../app/queries.js';
 
 /*
  * The views that are kept of a page (decision 0041, D31). A view is an address: to open one is to
@@ -100,6 +101,15 @@ export function useFirstView(): void {
       return;
     void navigate({ to: '.', search: searchOfView(first) as never, replace: true });
   }, [data, navigate, pathname, search]);
+}
+
+/**
+ * Whether a view this person keeps is there the next time. The private portal saves nothing that a
+ * seat does which only reads, so its people open what the team shares and are offered no more.
+ */
+export function useKeepsViews(): boolean {
+  const { data: me } = useQuery({ ...meQuery, enabled: privateMode });
+  return !privateMode || me?.roles.some((role) => role !== 'viewer') === true;
 }
 
 export type ViewCommand =

@@ -7,6 +7,7 @@ import { HorizontalBars, LineChart, SharedScale } from '../../components/charts/
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -16,7 +17,6 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   formatDate,

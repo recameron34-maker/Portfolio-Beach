@@ -1082,7 +1082,7 @@ describe('Analytics: Value creation tab', () => {
   });
 
   it('takes the positions away as the table has them, under the filters of the view', async () => {
-    mockApi({ [VIEW]: ok(valueCreationFixture()), [EXPORTS]: exportRoute() });
+    mockApi({ [VIEW]: ok(valueCreationFixture()), [EXPORTS]: exportRoute });
     route.search = { vehicleId: VC_ID.vehicle, entryYear: 2021 };
     renderWithQuery(<ValueCreationTab />);
     await screen.findByRole('table', { name: 'Value creation by position' });
@@ -1105,7 +1105,7 @@ describe('Analytics: Value creation tab', () => {
   });
 
   it('takes every position away in the order of the table when no filter is set', async () => {
-    mockApi({ [VIEW]: ok(valueCreationFixture()), [EXPORTS]: exportRoute() });
+    mockApi({ [VIEW]: ok(valueCreationFixture()), [EXPORTS]: exportRoute });
     renderWithQuery(<ValueCreationTab />);
     const table = await screen.findByRole('table', { name: 'Value creation by position' });
     await userEvent.click(within(table).getByRole('button', { name: /^Company/ }));

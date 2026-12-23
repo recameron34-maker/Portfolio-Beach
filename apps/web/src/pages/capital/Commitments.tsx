@@ -9,6 +9,7 @@ import { HorizontalBars } from '../../components/charts/index.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyLine,
@@ -19,7 +20,6 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
   TabNav,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, joinList, labelOf, MISSING, plural } from '../../lib/format.js';

@@ -20,6 +20,7 @@ import { ApiError } from '../../api/client.js';
 import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -31,7 +32,6 @@ import {
   PageSkeleton,
   SectionHeader,
   SimulatedBadge,
-  TableWrap,
 } from '../../components/ui.js';
 import { ActionLogCard, ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import {
@@ -80,6 +80,7 @@ import { closingTone } from '../../lib/states.js';
 import './pipeline.css';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
 import { useTitleFocus } from '../../components/title-focus.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 
@@ -293,7 +294,7 @@ const CHECKLIST: readonly FileColumn<ClosingItem>[] = [
   ['Waived because', 'text', (i) => i.waivedReason],
   ['Required', 'text', (i) => (i.required ? 'Required' : 'Optional')],
   ['Status', 'text', (i) => humanizeState(i.status)],
-  ['Document on record', 'text', (i) => (i.documentId === null ? 'No' : 'Yes')],
+  ['Document', 'text', (i) => (i.documentId === null ? null : 'On record')],
 ];
 
 function ItemsCard({
@@ -683,7 +684,7 @@ const termLines = (value: LegalTerm['value']): string[] =>
 const LEGAL_TERMS: readonly FileColumn<LegalTerm>[] = [
   ['Term', 'text', (t) => labelOf(t.termType)],
   ['Value', 'text', (t) => termLines(t.value).join('; ')],
-  ['Source on record', 'text', (t) => (t.sourceDocumentId === null ? 'No' : 'Yes')],
+  ['Source', 'text', (t) => (t.sourceDocumentId === null ? 'None recorded' : 'Document')],
   ['Status', 'text', (t) => humanizeState(t.status)],
   ['Confirmed by', 'text', (t) => personName(t.confirmedBy)],
 ];
@@ -923,9 +924,11 @@ function LegalTermsCard({
 
 function Panel({
   closing,
+  name,
   roles,
 }: {
   closing: ClosingDetail;
+  name: string;
   roles: readonly string[];
 }): ReactNode {
   const log = useActionLog();
@@ -935,12 +938,14 @@ function Panel({
   return (
     <div className="pb-page-body" data-testid="closing-panel">
       {move === null ? null : <Notice testId="closing-position-note">{move}.</Notice>}
-      <div className="pb-two-col">
-        <RecordCard closing={closing} roles={roles} log={log} />
-        <TieOutCard closing={closing} />
-      </div>
-      <ItemsCard closing={closing} roles={roles} log={log} />
-      <LegalTermsCard closing={closing} roles={roles} log={log} />
+      <TablesOf id={closing.opportunityId} name={name}>
+        <div className="pb-two-col">
+          <RecordCard closing={closing} roles={roles} log={log} />
+          <TieOutCard closing={closing} />
+        </div>
+        <ItemsCard closing={closing} roles={roles} log={log} />
+        <LegalTermsCard closing={closing} roles={roles} log={log} />
+      </TablesOf>
       <ActionLogCard entries={log.entries} />
     </div>
   );
@@ -956,9 +961,12 @@ function Panel({
  */
 export function ClosingPanel({
   closingId,
+  name,
   roles,
 }: {
   closingId: string;
+  /** What the page calls the deal, for the files of its tables: the closing itself has no name. */
+  name: string;
   roles: readonly string[];
 }): ReactNode {
   const q = useQuery(closingQuery(closingId));
@@ -985,5 +993,5 @@ export function ClosingPanel({
       />
     );
   }
-  return <Panel closing={q.data} roles={roles} />;
+  return <Panel closing={q.data} name={name} roles={roles} />;
 }

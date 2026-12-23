@@ -4,14 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '../../api/client.js';
 import { SUGGESTIONS_PATH } from '../../app/nav.js';
 import { capitalNoticesQuery, meQuery, valuationsQuery } from '../../app/queries.js';
-import {
-  Badge,
-  Card,
-  EmptyState,
-  PageSkeleton,
-  SectionHeader,
-  TableWrap,
-} from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, PageSkeleton, SectionHeader } from '../../components/ui.js';
 import { formatDate, joinList, MISSING, plural } from '../../lib/format.js';
 import { noticeState, openWords } from '../../lib/notices.js';
 import {

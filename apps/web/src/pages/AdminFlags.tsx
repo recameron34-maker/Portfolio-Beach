@@ -9,15 +9,8 @@ import { ADMIN_TABS } from '../app/nav.js';
 import { flagsQuery, meQuery } from '../app/queries.js';
 import { useJustChanged } from '../components/motion.js';
 import type { JustChangedProps } from '../components/motion.js';
-import {
-  Badge,
-  Card,
-  ErrorState,
-  PageHeader,
-  PageSkeleton,
-  TableWrap,
-  TabNav,
-} from '../components/ui.js';
+import { TableWrap } from '../components/TableWrap.js';
+import { Badge, Card, ErrorState, PageHeader, PageSkeleton, TabNav } from '../components/ui.js';
 import { useNarrowScreen } from '../lib/media.js';
 import { withoutReferences } from '../lib/references.js';
 import { tableFile } from '../lib/table-file.js';

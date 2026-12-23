@@ -12,7 +12,8 @@ import {
 import { icDecisionOutcome } from '@pb/contracts';
 import type { DealStage, IcDecision } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
-import { Badge, Card, EmptyState, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, NumCell, SectionHeader } from '../../components/ui.js';
 import { formatDate, formatMoneyM, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { tableFile } from '../../lib/table-file.js';

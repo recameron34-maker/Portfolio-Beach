@@ -17,13 +17,13 @@ import { meQuery } from '../../app/queries.js';
 import { TablesOf } from '../../components/DownloadTable.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   KeyValueTable,
   NumCell,
   SectionHeader,
   SimulatedBadge,
-  TableWrap,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, formatMoic, formatMultiple, formatPct } from '../../lib/format.js';

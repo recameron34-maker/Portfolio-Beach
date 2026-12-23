@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { TableWrap } from './TableWrap.js';
 import {
   Breadcrumbs,
   Card,
@@ -19,7 +20,6 @@ import {
   SectionHeader,
   StatTile,
   Subhead,
-  TableWrap,
   TabNav,
 } from './ui.js';
 

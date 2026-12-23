@@ -2787,9 +2787,14 @@ p:last-child {
 .pb-dict tbody + tbody > tr:first-child > * {
   border-top: 1px solid var(--pb-hairline);
 }
+/* The name of a sheet heads the group of its columns, and reads as the heading of a row does. */
 .pb-dict .pb-dict-name {
   width: 32%;
   min-width: 20ch;
+  padding: var(--pb-cell-py) var(--pb-space-2);
+  font-weight: 500;
+  text-align: left;
+  vertical-align: top;
 }
 .pb-dict .pb-dict-name[data-depth='1'] {
   padding-left: calc(var(--pb-space-2) + var(--pb-space-4));

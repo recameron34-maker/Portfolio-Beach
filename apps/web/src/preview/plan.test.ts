@@ -328,14 +328,14 @@ describe('the recording plan', () => {
       // The comparison with the base case is worked out in the shim on every read, from the
       // recorded read of the position and its other recordings.
       `/api/v1/investments/${INV}/underwriting`,
-      // The views somebody keeps are of the session, and the search asks what the session shows.
-      '/api/v1/views',
-      '/api/v1/search?q=example',
       // Those that wait for a second person are read from the same cases.
       '/api/v1/underwriting-cases/waiting',
       // A sale of the company is recorded at the value the record starts from; the shim works
       // out another one over the recorded stack.
       `/api/v1/investments/${INV}/capital-structure`,
+      // The views somebody keeps are of the session, and the search asks what the session shows.
+      '/api/v1/views',
+      '/api/v1/search?q=example',
       '/api/v1/documents?limit=200',
       '/api/v1/documents?limit=200&q=report&reviewStatus=NeedsReview',
       `/api/v1/documents?limit=200&investmentId=${INV}`,
@@ -511,7 +511,9 @@ describe('the recording plan', () => {
     expect(plan.families.filter((f) => f.recordFirst === true).map((f) => f.name)).toEqual([
       'audit trail',
     ]);
-    expect(paths('audit trail').every((p) => p.startsWith('/api/v1/audit/events?'))).toBe(true);
+    const [choices, ...trails] = paths('audit trail');
+    expect(choices).toBe('/api/v1/audit/choices');
+    expect(trails.every((p) => p.startsWith('/api/v1/audit/events?'))).toBe(true);
   });
 
   it('records the unfiltered lists the simulation seeds from', () => {

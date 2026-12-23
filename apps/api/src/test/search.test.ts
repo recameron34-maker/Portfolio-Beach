@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { SEARCH_SHOWN, searchAnswer } from '@pb/contracts';
-import type { SearchAnswer, SearchGroup, SearchHit, SearchKind } from '@pb/contracts';
+import { SEARCH_SHOWN, searchAnswer, sponsorInteraction } from '@pb/contracts';
+import type {
+  NoteBody,
+  SearchAnswer,
+  SearchGroup,
+  SearchHit,
+  SearchKind,
+  SponsorInteraction,
+} from '@pb/contracts';
 import { namesHold } from '@pb/workflows';
 import { sql } from 'drizzle-orm';
 import { namesHold as heldInDatabase } from '../common/text-search.js';
@@ -42,6 +49,30 @@ function groupOf<K extends SearchKind>(
   return { total: group?.total ?? 0, items: items as readonly SearchHit<K>[] };
 }
 const kindsOf = (answer: SearchAnswer): string[] => answer.groups.map((g) => g.kind);
+
+const personOf = (who: string) => firstOf(h.dataset.users.filter((u) => u.externalId === who));
+/** What somebody writes down about a deal or a position, with the step that comes after it. */
+async function write(
+  who: string,
+  where: string,
+  { note, title }: { note: string; title: string },
+): Promise<SponsorInteraction> {
+  const { asOf } = h.dataset;
+  const nextStep = { title, dueDate: asOf, ownerId: personOf(who).id };
+  const res = await h
+    .http()
+    .post(`/api/v1/${where}/interactions`)
+    .set('authorization', h.as(who))
+    .send({
+      type: 'call',
+      occurredOn: asOf,
+      contactIds: [],
+      note,
+      nextStep,
+    } satisfies NoteBody);
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return sponsorInteraction.parse(res.body);
+}
 
 /** The first of a part of the made-up book, which this test cannot do without. */
 function firstOf<T>(rows: readonly T[] | undefined): T {
@@ -133,6 +164,63 @@ describe('what is found', () => {
     expect(kindsOf(await search('admin.one', deal?.name ?? ''))).toEqual([]);
   });
 
+  it('finds a note by what it says and what it is about, and says neither its words nor more', async () => {
+    const deal = firstOf(h.dataset.opportunities);
+    const sponsor = h.dataset.sponsors.find((s) => s.id === deal.sponsorId);
+    const said = {
+      note: 'The covenants are reset once the quillfeather loan is repaid.',
+      title: 'Ask for the quillfeather letter',
+    };
+    const written = await write('deal.one', `opportunities/${deal.id}`, said);
+    const who = personOf('deal.one').displayName;
+    const about = {
+      sponsorId: deal.sponsorId,
+      sponsorName: sponsor?.name,
+      about: { kind: 'deal', id: deal.id, name: deal.name },
+    };
+    const note = {
+      id: written.id,
+      type: 'call',
+      occurredOn: h.dataset.asOf,
+      writtenBy: who,
+      ...about,
+    };
+    const step = {
+      id: written.nextStep?.id,
+      title: said.title,
+      state: 'open',
+      dueDate: h.dataset.asOf,
+      owner: who,
+      ...about,
+    };
+    const answer = await search('ops.one', 'reset quillf');
+    expect(answer.groups).toEqual([{ kind: 'note', total: 1, items: [note] }]);
+    expect((await search('ops.one', 'quillfeather')).groups).toEqual([
+      { kind: 'note', total: 1, items: [note] },
+      { kind: 'step', total: 1, items: [step] },
+    ]);
+    // By the deal and by the sponsor it is with, as people look for what was said about them.
+    for (const words of [deal.name, `${sponsor?.name ?? ''} quillfeather`]) {
+      const found = await search('deal.two', words);
+      expect(groupOf(found, 'note').items, words).toContainEqual(note);
+      expect(groupOf(found, 'step').items, words).toContainEqual(step);
+    }
+    // For the roles that read notes, and gone with the note once it is taken back.
+    expect((await search('viewer.one', 'quillfeather')).groups).toEqual([]);
+    await h
+      .http()
+      .delete(`/api/v1/interactions/${written.id}`)
+      .set('authorization', h.as('deal.one'))
+      .expect(200);
+    expect((await search('ops.one', 'quillfeather')).groups).toEqual([]);
+  });
+
+  it('does not take a message that was captured for a note', async () => {
+    const captured = firstOf(h.dataset.interactions);
+    const sponsor = h.dataset.sponsors.find((s) => s.id === captured.sponsorId);
+    expect(kindsOf(await search('ops.one', sponsor?.name ?? ''))).not.toContain('note');
+  });
+
   it('puts what is itself called so before what only belongs to it', async () => {
     const [sponsor] = h.dataset.sponsors;
     const own = h.dataset.sponsorFunds.filter((f) => f.sponsorId === sponsor?.id);
@@ -178,8 +266,8 @@ describe('what is found', () => {
   });
 });
 
-/** Where the list of a kind stands, for the words asked: every row of it. */
-const LISTS: Record<Exclude<SearchKind, 'task'>, (q: string) => string> = {
+/** Where the list of a kind stands, for the words asked: every row of it. The others have none. */
+const LISTS: Record<Exclude<SearchKind, 'note' | 'step' | 'task'>, (q: string) => string> = {
   vehicle: (q) => `/vehicles?q=${q}`,
   client: (q) => `/clients?q=${q}`,
   investment: (q) => `/investments?limit=200&q=${q}`,
@@ -320,6 +408,17 @@ describe('what stands behind a wall', () => {
     },
   );
 
+  it('keeps what was written about it, and what comes next, behind the same wall', async () => {
+    const walled = h.dataset.scenarios.walled_deal?.[0] ?? '';
+    const said = { note: 'The quillsedge price holds for a week.', title: 'Answer on quillsedge' };
+    await write(member(), `investments/${walled}`, said);
+    expect(kindsOf(await search(member(), 'quillsedge'))).toEqual(['note', 'step']);
+    const [name = ''] = hiddenWords();
+    for (const who of ['ops.one', 'audit.one'])
+      for (const words of ['quillsedge', `${name} quillsedge`])
+        expect((await search(who, words)).groups, `${who} ${words}`).toEqual([]);
+  });
+
   it('asks the database the same questions whatever is found or hidden', async () => {
     /** The database of a test, as far as this test looks into it. */
     interface Asking {
@@ -342,17 +441,19 @@ describe('what stands behind a wall', () => {
         }),
       ),
     );
-    const questionsFor = async (words: string): Promise<string[]> => {
+    const questionsFor = async (who: string, words: string): Promise<string[]> => {
       asked = [];
-      await search('viewer.one', words);
+      await search(who, words);
       return asked;
     };
     const [hidden = ''] = hiddenWords();
     const asMany = (words: string[]): string => words.slice(0, hidden.split(' ').length).join(' ');
-    const nowhere = await questionsFor(asMany(['zzqx', 'zzqy', 'zzqz', 'zzqa', 'zzqb']));
-    expect(nowhere.length).toBeGreaterThan(5);
-    expect(await questionsFor(hidden)).toEqual(nowhere);
-    expect(await questionsFor(asMany(['a', 'b', 'c', 'd', 'e']))).toEqual(nowhere);
+    for (const who of ['viewer.one', 'ops.one']) {
+      const nowhere = await questionsFor(who, asMany(['zzqx', 'zzqy', 'zzqz', 'zzqa', 'zzqb']));
+      expect(nowhere.length).toBeGreaterThan(5);
+      expect(await questionsFor(who, hidden)).toEqual(nowhere);
+      expect(await questionsFor(who, asMany(['a', 'b', 'c', 'd', 'e']))).toEqual(nowhere);
+    }
     spy.mockRestore();
   });
 });

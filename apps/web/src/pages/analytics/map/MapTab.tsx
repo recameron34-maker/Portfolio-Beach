@@ -9,6 +9,7 @@ import { investmentsQuery } from '../../../app/queries.js';
 import { KeepView, KeptViews } from '../../../components/KeptViews.js';
 import { MOTION, useReducedMotion } from '../../../components/motion.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
+import { TableWrap } from '../../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -19,7 +20,6 @@ import {
   PageSkeleton,
   ReasonCell,
   SectionHeader,
-  TableWrap,
   Toolbar,
 } from '../../../components/ui.js';
 import { formatDate, formatMoic, formatMoneyM, labelOf, plural } from '../../../lib/format.js';

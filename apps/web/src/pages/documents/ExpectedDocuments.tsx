@@ -17,6 +17,7 @@ import type { ExpectedDocumentFilters } from '../../app/queries.js';
 import { DayFilter } from '../../components/DayFilter.js';
 import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -28,7 +29,6 @@ import {
   SectionHeader,
   SimulatedBadge,
   TabNav,
-  TableWrap,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, MISSING, plural } from '../../lib/format.js';

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { FundCompany, SponsorDetail } from '@pb/contracts';
-import { Card, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Card, NumCell, SectionHeader } from '../../components/ui.js';
 import {
   formatDate,
   formatMoic,

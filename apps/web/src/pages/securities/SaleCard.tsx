@@ -7,6 +7,7 @@ import type { CapitalStructure, SecurityHolding } from '@pb/contracts';
 import { previewMode } from '../../app/env.js';
 import { LineChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   Notice,
@@ -15,7 +16,6 @@ import {
   SectionHeader,
   StatTile,
   Subhead,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, formatPerShare, moneyLabel } from '../../lib/format.js';
 import { balanceTiles } from '../../lib/tiles.js';

@@ -6,8 +6,6 @@ import { MISSING } from '../lib/format.js';
 import { useNarrowScreen } from '../lib/media.js';
 import { tabsFor } from '../lib/role-focus.js';
 import { useRoleFocus } from '../lib/role-focus-context.js';
-import type { NoFile, TableFile } from '../lib/table-file.js';
-import { DownloadTable } from './DownloadTable.js';
 
 /**
  * Section title (docs/06 section 2): an h2 in sentence case at the section title size, with an
@@ -488,7 +486,8 @@ export function Badge({
 const TALL_REGION = { share: 0.72, most: 760, over: 4 / 3 } as const;
 
 /**
- * The frame every table sits in. A table wider than its section (a phone) scrolls sideways inside
+ * The frame every table sits in; a table of a page has it from TableWrap (TableWrap.tsx), which
+ * also asks for its file. A table wider than its section (a phone) scrolls sideways inside
  * it, and the frame takes keyboard focus so it can be scrolled without a pointer (WCAG 2.1.1).
  * It is positioned, so visually hidden text inside the table (absolutely positioned) scrolls and
  * clips with the table instead of widening the page. The label is the table's own label. `tall`
@@ -498,21 +497,15 @@ const TALL_REGION = { share: 0.72, most: 760, over: 4 / 3 } as const;
  * when a tall region has rows below its foot (`data-more-below`: the rule at the foot), the way
  * TabNav marks the ends of its row, and when a table in a tall region runs so little past it that
  * it is shown whole (`data-whole`, TALL_REGION).
- *
- * Every table can be taken away (decision 0041, D31), so `file` has to be said: the table's file,
- * whose button stands at its foot; `above` when a page's main list has it over the table, with its
- * filters; or why the table has none.
  */
-export function TableWrap({
+export function TableFrame({
   label,
-  file,
   tall = false,
   busy = false,
   testId,
   children,
 }: {
   label: string;
-  file: TableFile | 'above' | NoFile;
   tall?: boolean;
   busy?: boolean;
   testId?: string | undefined;
@@ -547,7 +540,7 @@ export function TableWrap({
       resized?.disconnect();
     };
   });
-  const framed = (
+  return (
     <div
       ref={frame}
       className={tall ? 'pb-table-wrap is-tall' : 'pb-table-wrap'}
@@ -559,15 +552,6 @@ export function TableWrap({
     >
       {children}
     </div>
-  );
-  if (file === 'above' || 'none' in file) return framed;
-  return (
-    <>
-      {framed}
-      <div className="pb-table-foot">
-        <DownloadTable file={file} />
-      </div>
-    </>
   );
 }
 
@@ -588,7 +572,7 @@ export function KeyValueTable({
   const pairs: { label: string; value: ReactNode }[][] = [];
   for (let i = 0; i < rows.length; i += perRow) pairs.push(rows.slice(i, i + perRow));
   return (
-    <TableWrap label={label} file={{ none: 'the facts of one record' }}>
+    <TableFrame label={label}>
       <table className="pb-table pb-kv" aria-label={label}>
         <tbody>
           {pairs.map((pair, i) => (
@@ -603,7 +587,7 @@ export function KeyValueTable({
           ))}
         </tbody>
       </table>
-    </TableWrap>
+    </TableFrame>
   );
 }
 
@@ -643,7 +627,7 @@ export function CheckList({
   const inline = (r: CheckRow): ReactNode =>
     narrow && r.action !== undefined ? <span className="pb-check-command">{r.action}</span> : null;
   return (
-    <TableWrap label={label} testId={testId} file={{ none: 'the facts of one record' }}>
+    <TableFrame label={label} testId={testId}>
       <table className="pb-table pb-table-short pb-checks" aria-label={label}>
         <thead>
           <tr>
@@ -684,7 +668,7 @@ export function CheckList({
           ))}
         </tbody>
       </table>
-    </TableWrap>
+    </TableFrame>
   );
 }
 

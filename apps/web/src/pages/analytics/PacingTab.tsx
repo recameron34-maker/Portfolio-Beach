@@ -6,6 +6,7 @@ import { pacingQuery } from '../../app/queries.js';
 import { TablesOf } from '../../components/DownloadTable.js';
 import { HorizontalBars } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -14,7 +15,6 @@ import {
   PageContext,
   PageSkeleton,
   SectionHeader,
-  TableWrap,
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';

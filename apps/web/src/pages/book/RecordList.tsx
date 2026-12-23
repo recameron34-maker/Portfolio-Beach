@@ -9,13 +9,8 @@ import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
-import {
-  EmptyLine,
-  KeyValueTable,
-  PageHeader,
-  RowsSkeleton,
-  TableWrap,
-} from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { EmptyLine, KeyValueTable, PageHeader, RowsSkeleton } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, MISSING } from '../../lib/format.js';

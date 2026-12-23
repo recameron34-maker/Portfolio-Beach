@@ -7,6 +7,7 @@ import { CAPITAL_TABS } from '../../app/nav.js';
 import { capitalNoticesQuery, LIST_LIMIT } from '../../app/queries.js';
 import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -16,7 +17,6 @@ import {
   PageHeader,
   PageSkeleton,
   SectionHeader,
-  TableWrap,
   TabNav,
 } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';

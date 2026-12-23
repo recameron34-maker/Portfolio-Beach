@@ -19,6 +19,7 @@ import {
 import { ListBar } from '../../components/ListBar.js';
 import { plainWords } from '../../components/plain-words.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -30,7 +31,6 @@ import {
   RowsSkeleton,
   SectionHeader,
   SimulatedBadge,
-  TableWrap,
   TabNav,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';

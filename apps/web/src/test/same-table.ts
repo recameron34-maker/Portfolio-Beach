@@ -17,6 +17,10 @@ import {
 export interface ShownTable {
   headings: readonly string[];
   rows: readonly (readonly string[])[];
+  /** The columns that hold nothing but what can be done: a button, a box to tick. */
+  commands?: readonly number[];
+  /** Each row is one card, whose words stand under every heading. */
+  isCards?: boolean;
 }
 interface FileCell {
   text: string;
@@ -35,13 +39,20 @@ export interface TableFileRead {
 
 /**
  * A table of a page as text, each cell under its heading: under two rows of headings, the lower
- * one. A cell that spans several rows is said in each of them, which is how the file has it; a
- * line that only names the group under it is no row. It refers to nothing outside itself, so a
- * browser can be handed it.
+ * one. A cell that spans several rows is said in each of them, which is how the file has it. The
+ * line over a group, and one of a single cell that opens or explains what it stands by, is no row;
+ * a heading nobody sees is none. It refers to nothing outside itself, so a browser can be handed it.
  */
 export function shownIn(table: Element): ShownTable {
-  const gridOf = (rows: Iterable<HTMLTableRowElement>): string[][] => {
-    const grid: string[][] = [];
+  // The words of a cell that stand apart on the page stand apart here as well.
+  const wordsOf = (node: Node, leftOut: string): string =>
+    node instanceof Element && leftOut !== '' && node.matches(leftOut)
+      ? ''
+      : node.nodeType === Node.TEXT_NODE
+        ? (node.textContent ?? '')
+        : [...node.childNodes].map((child) => wordsOf(child, leftOut)).join(' ');
+  const gridOf = <T>(rows: Iterable<HTMLTableRowElement>, of: (cell: Element) => T): T[][] => {
+    const grid: T[][] = [];
     [...rows].forEach((row, r) => {
       const line = (grid[r] ??= []);
       let c = 0;
@@ -49,7 +60,9 @@ export function shownIn(table: Element): ShownTable {
         while (line[c] !== undefined) c += 1;
         for (let down = 0; down < cell.rowSpan; down += 1)
           for (let across = 0; across < cell.colSpan; across += 1)
-            (grid[r + down] ??= [])[c + across] = across === 0 ? cell.textContent : '';
+            (grid[r + down] ??= [])[c + across] = of(
+              across === 0 ? cell : document.createElement('td'),
+            );
         c += cell.colSpan;
       }
     });
@@ -58,11 +71,27 @@ export function shownIn(table: Element): ShownTable {
   const rowsIn = (part: string): HTMLTableRowElement[] => [
     ...table.querySelectorAll<HTMLTableRowElement>(`:scope > ${part} > tr`),
   ];
-  const groups = (row: HTMLTableRowElement): boolean =>
-    row.cells.length === 1 && row.cells[0]?.tagName === 'TH' && row.cells[0].colSpan > 1;
+  const isRow = ({ cells: [first, ...others] }: HTMLTableRowElement): boolean =>
+    first?.getAttribute('scope') !== 'rowgroup' && (others.length > 0 || first?.colSpan === 1);
+  const rows = [...rowsIn('tbody'), ...rowsIn('tfoot')].filter(isRow);
+  const CONTROLS = 'button, input, select, label, .fui-Switch, .fui-Checkbox';
+  const does = gridOf(rows, (cell) =>
+    wordsOf(cell, CONTROLS).trim() !== ''
+      ? 'says'
+      : cell.querySelector(CONTROLS) === null
+        ? 'nothing'
+        : 'does',
+  );
+  const headings =
+    gridOf(rowsIn('thead'), (cell) =>
+      wordsOf(cell, '.pb-visually-hidden').trim() === '' ? '' : wordsOf(cell, ''),
+    ).at(-1) ?? [];
   return {
-    headings: gridOf(rowsIn('thead')).at(-1) ?? [],
-    rows: gridOf([...rowsIn('tbody'), ...rowsIn('tfoot')].filter((row) => !groups(row))),
+    headings,
+    rows: gridOf(rows, (cell) => wordsOf(cell, '')),
+    commands: headings.flatMap((_heading, c) =>
+      does.some((row) => row[c] === 'does') && does.every((row) => row[c] !== 'says') ? [c] : [],
+    ),
   };
 }
 
@@ -105,35 +134,48 @@ export async function readTableFile(bytes: Uint8Array): Promise<TableFileRead> {
 }
 
 const UNITS: Readonly<Record<string, number>> = { K: 1e3, M: 1e6, B: 1e9 };
-const FIGURE = /(-|\()?\s*(?:US)?\$?\s*(\d[\d,]*)(?:\.(\d+))?\s*([KMB]\b)?/;
+const FIGURE = /(-|\()?\s*(?:US)?\$?\s*(\d[\d,]*)(?:\.(\d+))?\s*([KMB]\b)?/g;
 
-/** The first figure a cell of the page shows, and how far the figure in full may be from it. */
-function figureIn(shown: string): { value: number; within: number } | null {
-  const found = FIGURE.exec(shown);
-  if (found === null) return null;
-  const [, minus, whole = '', fraction = '', unit = ''] = found;
-  const times = UNITS[unit] ?? 1;
-  const value = Number(`${whole.replaceAll(',', '')}.${fraction || '0'}`) * times;
-  return {
-    value: minus === undefined ? value : -value,
-    within: (0.5 / 10 ** fraction.length) * times,
-  };
+/** The figures a cell of the page shows, and how far the figure in full may be from each. */
+function figuresIn(shown: string): { value: number; within: number }[] {
+  return [...shown.matchAll(FIGURE)].map(([, minus, whole = '', fraction = '', unit = '']) => {
+    const times = UNITS[unit] ?? 1;
+    const value = Number(`${whole.replaceAll(',', '')}.${fraction || '0'}`) * times;
+    return {
+      value: minus === undefined ? value : -value,
+      within: (0.5 / 10 ** fraction.length) * times,
+    };
+  });
 }
 
 const plain = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
+/** The words alone: two that a cell has on lines of their own stand in its text without a space. */
+const bare = (text: string): string => text.replaceAll(/\s+/g, '').toLowerCase();
 /** Words a page has where nothing is on record; no figure and no name reads like one of them. */
 const SAYS_NOTHING = /^(?:-(?: \D.*)?|)$|^(?:none|not |no |missing|open\b|never|unknown|every )/i;
 /** Which way a table is sorted, beside the heading that sorts it. */
 const SORT_MARKS = /[\u2190-\u21ff\u25b2\u25bc]/g;
+/** Where the page links to a paper, its file says that there is one. */
+const ON_RECORD = 'On record';
+const TO_A_PAPER = /\bdocument\b/i;
 
-/** What is different between a cell of the page and the cell of the file, or null when they say the same. */
-function difference(shown: string, { text, format }: FileCell): string | null {
+/**
+ * What is different between a cell of the page and the cell of the file, or null when they say the
+ * same. A cell of the page that holds more than one fact is held to one of them at a time: none of
+ * its words says which is missing, and its figure is any of those it shows.
+ */
+function difference(shown: string, { text, format }: FileCell, holdsMore: boolean): string | null {
   const seen = plain(shown);
   if (format === 'none' || text === '')
-    return SAYS_NOTHING.test(seen) ? null : `the page says "${seen}", the file nothing`;
+    return holdsMore || SAYS_NOTHING.test(seen)
+      ? null
+      : `the page says "${seen}", the file nothing`;
   if (format === 'text') {
-    const said = plain(text);
-    return seen.toLowerCase().includes(said.toLowerCase()) ? null : `"${seen}" is not "${said}"`;
+    // What the page stacks in a cell, the file has in one line.
+    const isSaid = text.split('; ').every((part) => bare(seen).includes(bare(part)));
+    return isSaid || (text === ON_RECORD && TO_A_PAPER.test(seen))
+      ? null
+      : `"${seen}" is not "${plain(text)}"`;
   }
   if (format === 'mmm d, yyyy') {
     const ways = [formatDate, formatQuarter, formatMonthYear, formatMonthYearShort];
@@ -143,18 +185,41 @@ function difference(shown: string, { text, format }: FileCell): string | null {
     return seen.includes(formatDateTime(text)) || seen.includes(formatDate(text.slice(0, 10)))
       ? null
       : `"${seen}" is not ${text}`;
-  const figure = figureIn(seen);
-  if (figure === null) return `"${seen}" shows no figure, the file has ${text}`;
   const full = Number(text) * (format.endsWith('%') ? 100 : 1);
+  const figures = figuresIn(seen);
+  if (figures.length === 0) return `"${seen}" shows no figure, the file has ${text}`;
   // The figure in full rounds to the one the page shows.
-  const off = Math.abs(figure.value - full);
-  return off <= figure.within * (1 + 1e-9) ? null : `"${seen}" is not ${text}`;
+  return (holdsMore ? figures : figures.slice(0, 1)).some(
+    ({ value, within }) => Math.abs(value - full) <= within * (1 + 1e-9),
+  )
+    ? null
+    : `"${seen}" is not ${text}`;
 }
 
 /**
+ * The columns of the page that hold more than one fact, or a fact under fewer words than the file
+ * gives it, which has no unit beside the figure: the columns of the file for each.
+ */
+const HELD_IN: Readonly<Record<string, readonly string[]>> = {
+  Document: ['Title', 'File name'],
+  'Holding period': ['Holding period in years'],
+  Notice: ['Type', 'Company or fund'],
+  Position: ['Inv #', 'Company', 'Vehicle'],
+  Submitted: ['Submitted by', 'Submitted at'],
+  'Target range': ['Target from', 'Target to'],
+  Terms: [
+    'Management fee',
+    'Carried interest',
+    'Preferred return',
+    'Investment period end',
+    'Term end',
+  ],
+};
+
+/**
  * The columns of a file that hold what a column of the page shows: the one of its name, with its
- * zone in the file where it is a time, or, where the page has two facts in a cell ("Company and
- * sponsor"), the one of each.
+ * zone in the file where it is a time, or, where the page has more than one fact in a cell
+ * ("Company and sponsor"), the one of each.
  */
 function columnsOf(heading: string, names: readonly string[]): number[] {
   const find = (name: string): number =>
@@ -163,31 +228,59 @@ function columnsOf(heading: string, names: readonly string[]): number[] {
     );
   const whole = find(heading);
   if (whole >= 0) return [whole];
-  const parts = heading.split(' and ').map(find);
-  return parts.length > 1 && !parts.includes(-1) ? parts : [];
+  const parts = (HELD_IN[heading] ?? heading.split(' and ')).map(find);
+  return parts.includes(-1) ? [] : parts;
 }
+
+/** The names a cell of several shows that the file has in none of its columns; null when it has all. */
+function unsaid(shown: string, cells: readonly FileCell[]): string | null {
+  const names = cells.filter(({ text }) => text !== '');
+  if (names.length === cells.length || names.some(({ format }) => format !== 'text')) return null;
+  const rest = plain(names.reduce((words, { text }) => words.replace(plain(text), ''), shown));
+  return SAYS_NOTHING.test(rest) || !/\p{L}/u.test(rest) ? null : rest;
+}
+
+/** Headings a file has nothing for: over what can be done, and over the way to a page of its own. */
+const HOLDS_NOTHING: readonly string[] = ['', 'Actions', 'Review'];
 
 /** Every difference between a table of a page and its file, in words; none when they are the same. */
 export function differences(
   shown: ShownTable,
   file: Pick<TableFileRead, 'headings' | 'rows'>,
 ): string[] {
-  const headings = shown.headings.map((heading) => plain(heading.replaceAll(SORT_MARKS, '')));
+  const headings = shown.headings.map((heading, c) =>
+    shown.commands?.includes(c) ? '' : plain(heading.replaceAll(SORT_MARKS, '')),
+  );
   const places = headings.map((heading) => columnsOf(heading, file.headings));
   const found: string[] = headings.flatMap((heading, c) =>
-    heading === '' || (places[c] ?? []).length > 0 ? [] : [`the file has no column "${heading}"`],
+    HOLDS_NOTHING.includes(heading) || (places[c] ?? []).length > 0
+      ? []
+      : [`the file has no column "${heading}"`],
   );
+  // What stands indented under its group on the page has a column of its own in the file.
   const kept = places.flat();
-  if (kept.some((place, i) => i > 0 && place <= (kept[i - 1] ?? -1)))
+  const own = file.headings.map((_name, c) => c).filter((c) => !kept.includes(c));
+  const firsts = places.flatMap((columns) => (columns.length === 0 ? [] : [Math.min(...columns)]));
+  if (firsts.some((place, i) => i > 0 && place <= (firsts[i - 1] ?? -1)))
     found.push(`the columns stand in another order: ${file.headings.join(', ')}`);
   if (shown.rows.length !== file.rows.length)
     found.push(`the page has ${shown.rows.length} rows, the file ${file.rows.length}`);
   shown.rows.forEach((row, r) => {
     places.forEach((columns, c) => {
-      for (const place of columns) {
-        const cell = file.rows[r]?.[place];
-        const why = cell === undefined ? null : difference(row[c] ?? '', cell);
-        if (why !== null) found.push(`row ${r + 1}, ${headings[c]}: ${why}`);
+      const says = row[c] ?? '';
+      const holdsMore = shown.isCards === true || columns.length > 1;
+      const cells = columns.flatMap((place) => file.rows[r]?.[place] ?? []);
+      const more = shown.isCards === true || columns.length < 2 ? null : unsaid(plain(says), cells);
+      if (more !== null) found.push(`row ${r + 1}, ${headings[c]}: the file has no "${more}"`);
+      for (const cell of cells) {
+        const why = difference(says, cell, holdsMore);
+        const isIndented =
+          cell.format === 'text' &&
+          own.some((at) => {
+            const beside = file.rows[r]?.[at];
+            return beside?.format === 'text' && difference(says, beside, false) === null;
+          });
+        if (why !== null && !isIndented) found.push(`row ${r + 1}, ${headings[c]}: ${why}`);
       }
     });
   });

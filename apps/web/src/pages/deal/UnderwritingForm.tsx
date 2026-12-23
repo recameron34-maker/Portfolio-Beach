@@ -5,7 +5,8 @@ import { Button, Dropdown, Field as FluentField, Input, Option } from '@fluentui
 import type { UnderwritingCaseBody, UnderwritingCaseVersion } from '@pb/contracts';
 import { previewMode } from '../../app/env.js';
 import { documentsOfQuery } from '../../app/queries.js';
-import { KeyValueTable, NumCell, SimulatedBadge, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { KeyValueTable, NumCell, SimulatedBadge } from '../../components/ui.js';
 import { formatDate, MISSING } from '../../lib/format.js';
 import { AddFile } from '../documents/AddFile.js';
 import type { FileSaid } from '../documents/AddFile.js';

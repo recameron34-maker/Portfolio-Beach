@@ -1,5 +1,5 @@
 import { mayCall } from '@pb/contracts';
-import type { SearchGroup, SearchKind } from '@pb/contracts';
+import type { SearchGroup, SearchHit, SearchKind } from '@pb/contracts';
 import { previewMode } from '../app/env.js';
 import { formatDate, labelOf, plural } from './format.js';
 import { noticeState } from './notices.js';
@@ -48,6 +48,8 @@ export const KIND_WORDS: Readonly<Record<SearchKind, { one: string; many: string
   deal: { one: 'deal', many: 'deals' },
   notice: { one: 'capital notice', many: 'capital notices' },
   document: { one: 'document', many: 'documents' },
+  note: { one: 'call, meeting or note', many: 'calls, meetings and notes' },
+  step: { one: 'next step', many: 'next steps' },
   task: { one: 'diligence task', many: 'diligence tasks' },
 };
 
@@ -62,6 +64,22 @@ const foundOn = (foundIn: 'name' | 'text', at: number | null): string =>
   foundIn === 'name' ? '' : at === null ? 'In its text' : `In its text, page ${at}`;
 const together = (...parts: (string | null)[]): string =>
   parts.filter((part) => part !== null && part !== '').join(', ');
+
+/** What a note is about and the page that shows it: a deal, a position, or the sponsor it is with. */
+function aboutOf({
+  about,
+  sponsorId,
+  sponsorName,
+}: Pick<SearchHit<'note'>, 'about' | 'sponsorId' | 'sponsorName'>): Pick<Hit, 'name' | 'place'> {
+  if (about === null) return { name: sponsorName, place: page('/sponsors', sponsorId) };
+  return {
+    name: about.name,
+    place:
+      about.kind === 'deal'
+        ? page('/pipeline', about.id)
+        : { to: '/portfolio/$id/activity', params: { id: about.id } },
+  };
+}
 
 function hitsOf(group: SearchGroup, roles: readonly string[]): Hit[] {
   switch (group.kind) {
@@ -145,6 +163,23 @@ function hitsOf(group: SearchGroup, roles: readonly string[]): Hit[] {
         detail: together(d.title === d.fileName ? null : d.fileName, foundOn(d.foundIn, d.page)),
         place: page('/documents', d.id),
       }));
+    case 'note':
+      return group.items.map((n) => ({
+        id: n.id,
+        ...aboutOf(n),
+        detail: together(`${labelOf(n.type)} of ${formatDate(n.occurredOn)}`, n.writtenBy),
+      }));
+    case 'step':
+      return group.items.map((s) => {
+        const { name, place } = aboutOf(s);
+        const due = `due ${formatDate(s.dueDate)}`;
+        return {
+          id: s.id,
+          name: s.title,
+          detail: together(name, s.owner, s.state === 'open' ? due : humanizeState(s.state)),
+          place,
+        };
+      });
     case 'task':
       return group.items.map((t) => ({
         id: t.id,
@@ -178,6 +213,8 @@ function listOf(kind: SearchKind, q: string, roles: readonly string[]): Place | 
       return { to: '/capital-activity', search: { q } };
     case 'document':
       return { to: '/documents', search: { q } };
+    case 'note':
+    case 'step':
     case 'task':
       return null;
   }

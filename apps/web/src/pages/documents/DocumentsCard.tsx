@@ -6,14 +6,8 @@ import { previewMode, privateMode } from '../../app/env.js';
 import { documentsOfQuery, documentsPage, LIST_LIMIT, meQuery } from '../../app/queries.js';
 import type { DocumentHome } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
-import {
-  Badge,
-  Card,
-  EmptyState,
-  RowsSkeleton,
-  SectionHeader,
-  TableWrap,
-} from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, RowsSkeleton, SectionHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, plural } from '../../lib/format.js';
 import { everyRow } from '../../lib/pages.js';

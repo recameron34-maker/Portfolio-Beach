@@ -3,6 +3,19 @@ import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import type { Tone } from '../components/ui.js';
 import { labelOf } from './format.js';
 
+/**
+ * The deal types a list of positions is filtered by, in the order the filter shows them: the
+ * three equity types, then a fund commitment's position, then a direct loan (decision 0027). The
+ * earlier portal's filter (ChatGPT/hosting/portal); the app offers what its positions have.
+ */
+export const POSITION_DEAL_TYPES: readonly { value: string; label: string }[] = [
+  { value: 'deal_type.co_invest_equity', label: 'Co-investment (equity)' },
+  { value: 'deal_type.cv_single_asset', label: 'CV single asset' },
+  { value: 'deal_type.cv_multi_asset', label: 'CV multi asset' },
+  { value: FUND_COMMITMENT_DEAL_TYPE, label: 'Fund commitment' },
+  { value: 'deal_type.private_credit', label: 'Direct loan' },
+];
+
 /** A fund commitment's position is known by its deal type (decision 0027), never by a flag. */
 export function isFundPosition(position: { dealType: string }): boolean {
   return position.dealType === FUND_COMMITMENT_DEAL_TYPE;

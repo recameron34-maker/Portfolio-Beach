@@ -4,10 +4,12 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import type { CapitalStructure, PositionSecurities, Principal, Taxonomy } from '@pb/contracts';
 import { SECURITY_TYPE } from '@pb/validation';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import { bookTaxonomy, mockBookApi } from '../../test/book-api.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import {
   DEAL_ID,
   DEAL_PATHS,
@@ -16,7 +18,9 @@ import {
 } from '../../test/fixtures-deal.js';
 import { rolePrincipal, sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences } from '../../test/same-table.js';
 import {
+  boughtAt,
   classId,
   classOf,
   COMMON,
@@ -25,6 +29,7 @@ import {
   rightOf,
   SALE_PATH,
   saleFixture,
+  SEC_AS_OF,
   SEC_PATH,
   securitiesFixture,
   SERIES_B,
@@ -86,7 +91,12 @@ function show({
     [HISTORY_PATH]: ok(historyFixture()),
     ...routes,
   });
-  renderWithQuery(<SecuritiesTab />);
+  // The deal's page says whose tables they are.
+  renderWithQuery(
+    <TablesOf id={DEAL_ID} name="IV-0042 Trial Cedar Holdings">
+      <SecuritiesTab />
+    </TablesOf>,
+  );
 }
 
 const requested = (path: string): string[] =>
@@ -182,6 +192,38 @@ describe('Securities tab', () => {
     expect(rowOf(table, /^All we hold/)).toHaveTextContent(
       'The number of shares outstanding is not on record for Series A Preferred.',
     );
+  });
+
+  it('gives its tables as files, with a note that is counted in dollars in dollars', async () => {
+    const note = classOf({
+      n: 3,
+      shortName: 'Convertible Note 2023',
+      securityType: SECURITY_TYPE.convertibleNote,
+      held: '750000',
+      terms: { originalIssuePrice: '1.0000000000', dividendRate: '0.08000000' },
+      cost: boughtAt('750000', '735000', '0.98'),
+    });
+    show({
+      securities: { classes: [COMMON, SERIES_B, note] },
+      routes: { '/api/v1/exports': exportRoute },
+    });
+    await screen.findByTestId('sale-tiles');
+    const { file: classes } = await downloadOf('Classes of the company');
+    expect(differences(shownTable('Classes of the company'), classes)).toEqual([]);
+    expect(classes.about.get('As of')).toBe(SEC_AS_OF);
+    const ofNote = classes.rows.find(([name]) => name?.text === note.shortName);
+    const under = (heading: string): unknown => ofNote?.[classes.headings.indexOf(heading)];
+    // Of a class it is a number of shares; of a note it is an amount, to the cent.
+    expect(under('Shares held')).toEqual({ text: '750000', format: '#,##0.00' });
+    expect(under('Cost per share')).toEqual({
+      text: '0.98',
+      format: expect.stringMatching(/%$/) as string,
+    });
+    const { file: sale } = await downloadOf('A sale, class by class');
+    expect(differences(shownTable(/class by class$/), sale)).toEqual([]);
+    expect(sale.about.get('Filter: Equity value of the company')).toBe('$60,000,000');
+    const { file: changes } = await downloadOf('Where the split changes');
+    expect(differences(shownTable('Where the split changes'), changes)).toEqual([]);
   });
 
   it('lists every term by part with why it is known, and names what nobody gave', async () => {
@@ -569,7 +611,10 @@ describe('Securities tab', () => {
           sale: { ...sale, waterfall: null },
           curve: { ...curve, points: [] },
         },
-        routes: { [alone]: ok(saleFixture({ rights: { leftOut: true, changing } })) },
+        routes: {
+          [alone]: ok(saleFixture({ rights: { leftOut: true, changing } })),
+          '/api/v1/exports': exportRoute,
+        },
       });
       const missing = await screen.findByTestId('sale-missing');
       expect(missing).toHaveTextContent('Series B Preferred: A ratchet of the managers.');
@@ -581,6 +626,8 @@ describe('Securities tab', () => {
       expect(said).toHaveTextContent('Worked out on the terms alone.');
       expect(said).toHaveTextContent('A ratchet of the managers.');
       expect(screen.getByTestId('sale-tiles')).toBeInTheDocument();
+      const { file } = await downloadOf('A sale, class by class');
+      expect(file.about.get('Filter: Rights')).toMatch(/^Left out:/);
       await userEvent.click(within(said).getByRole('button', { name: 'Count them again' }));
       expect(await screen.findByTestId('sale-missing')).toBeInTheDocument();
     });

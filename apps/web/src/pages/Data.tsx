@@ -7,6 +7,7 @@ import { dataDictionaryQuery, dataHealthQuery, meQuery } from '../app/queries.js
 import { EverythingCard } from '../components/EverythingCard.js';
 import { ListBar } from '../components/ListBar.js';
 import { ListSearch } from '../components/ListSearch.js';
+import { TableWrap } from '../components/TableWrap.js';
 import {
   Card,
   CheckList,
@@ -17,7 +18,6 @@ import {
   PageSkeleton,
   SectionHeader,
   Subhead,
-  TableWrap,
   TabNav,
 } from '../components/ui.js';
 import type { CheckRow } from '../components/ui.js';
@@ -204,18 +204,22 @@ const termsMatching = (definitions: Readonly<Record<string, unknown>>, needle: s
 type Sheet = DataDictionary['everything']['sheets'][number];
 interface HeldColumn {
   sheet: string;
+  sheetSays: string;
   name: string;
   says: string;
 }
 const COLUMNS: readonly FileColumn<HeldColumn>[] = [
   ['Sheet', 'text', ({ sheet }) => sheet],
+  ['What the sheet holds', 'text', ({ sheetSays }) => sheetSays],
   ['Column', 'text', ({ name }) => name],
   ['What it holds', 'text', ({ says }) => says],
 ];
 /** The columns of "Everything, for your own models" that hold the words, each with its sheet. */
 const columnsMatching = (sheets: readonly Sheet[], needle: string): HeldColumn[] =>
   sheets
-    .flatMap(({ name: sheet, columns }) => columns.map(({ name, says }) => ({ sheet, name, says })))
+    .flatMap(({ name: sheet, says: sheetSays, columns }) =>
+      columns.map(({ name, says }) => ({ sheet, sheetSays, name, says })),
+    )
     .filter(({ sheet, name, says }) =>
       [sheet, name, says].some((words) => words.toLowerCase().includes(needle)),
     );
@@ -243,7 +247,7 @@ function ColumnsCard({
         <table className="pb-table is-dense pb-dict" aria-label="Columns of the data file">
           <thead>
             <tr>
-              <th scope="col">Sheet and column</th>
+              <th scope="col">Column</th>
               <th scope="col">What it holds</th>
             </tr>
           </thead>
@@ -252,7 +256,7 @@ function ColumnsCard({
             return held.length === 0 ? null : (
               <tbody key={name}>
                 <tr>
-                  <th scope="row" className="pb-dict-name">
+                  <th scope="rowgroup" className="pb-dict-name">
                     {name}
                   </th>
                   <td className="pb-dict-value">{says}</td>

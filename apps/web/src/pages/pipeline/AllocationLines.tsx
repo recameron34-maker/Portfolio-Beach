@@ -1,7 +1,8 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AllocationRow, AllocationTieOut, AllocationTotals } from '@pb/contracts';
-import { NumCell, StatTile, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { NumCell, StatTile } from '../../components/ui.js';
 import { formatMoneyM } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';

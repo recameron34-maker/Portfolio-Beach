@@ -17,6 +17,7 @@ type Name = AnyColumn | SQL;
 
 const { vehicle: v, client: cl, sponsor: s, sponsorFund: f, portfolioCompany: c } = schema;
 const { investment: i, contact: ct, opportunity: o, diligenceTask: t, document: d } = schema;
+const { interaction: note, task: step } = schema;
 
 /** A column by its whole name, for a query that reads a table of its own beside it. */
 export function whole(column: PgColumn): SQL {
@@ -27,6 +28,9 @@ export function whole(column: PgColumn): SQL {
 /** The other names a record goes by, from the table that keeps them. */
 const alsoCalled = (table: string, by: string, id: PgColumn): SQL =>
   sql`(select string_agg(a.alias, ' ') from core.${sql.raw(table)} a where a.${sql.raw(by)} = ${whole(id)})`;
+
+/** What a note is about and whom it is with: people look for it, and for what came out of it, by both. */
+const ABOUT_A_NOTE: readonly Name[] = [o.name, i.investmentNumber, c.name, s.name];
 
 interface Names {
   /** What the record itself is called. */
@@ -50,6 +54,8 @@ const NAMES = {
   deal: { own: [o.name, o.companyName] },
   notice: { own: [i.investmentNumber, c.name, f.name, v.name] },
   document: { own: [d.title, d.fileName] },
+  note: { own: [note.note], under: ABOUT_A_NOTE },
+  step: { own: [step.title], under: ABOUT_A_NOTE },
   task: { own: [t.title], under: [o.name] },
 } satisfies Record<string, Names>;
 

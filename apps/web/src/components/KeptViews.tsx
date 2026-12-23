@@ -16,7 +16,7 @@ import { Link } from '@tanstack/react-router';
 import type { KeptView } from '@pb/contracts';
 import { describeActionError } from '../app/mutations.js';
 import { useFocusBack } from '../lib/focus-back.js';
-import { searchOfView, usePageViews, useViewCommand } from '../lib/kept-views.js';
+import { searchOfView, useKeepsViews, usePageViews, useViewCommand } from '../lib/kept-views.js';
 import type { ViewCommand } from '../lib/kept-views.js';
 import { dialogSurfaceMotion, useReducedMotion } from './motion.js';
 
@@ -31,6 +31,7 @@ const LONGEST_NAME = 80;
  */
 export function KeptViews({ page }: { page: string }): ReactNode {
   const { views, open, filters, whole } = usePageViews(page);
+  const keeps = useKeepsViews();
   const [isWhole, setIsWhole] = useState(false);
   const [isChanging, setIsChanging] = useState(false);
   if (views === undefined || views.length === 0) return null;
@@ -61,7 +62,7 @@ export function KeptViews({ page }: { page: string }): ReactNode {
           {views.length - shown.length} more
         </Button>
       )}
-      {open === undefined ? null : (
+      {open === undefined || !keeps ? null : (
         <Button size="small" appearance="subtle" onClick={() => setIsChanging(true)}>
           Change this view
         </Button>
@@ -113,8 +114,10 @@ function ViewLink({
 /** Offers to keep what the address says, once it says something no view does. */
 export function KeepView({ page }: { page: string }): ReactNode {
   const { views, open, filters } = usePageViews(page);
+  const keeps = useKeepsViews();
   const [isKeeping, setIsKeeping] = useState(false);
-  if (views === undefined || open !== undefined || Object.keys(filters).length === 0) return null;
+  const isKnown = open !== undefined || Object.keys(filters).length === 0;
+  if (views === undefined || isKnown || !keeps) return null;
   return (
     <>
       <Button appearance="subtle" onClick={() => setIsKeeping(true)}>

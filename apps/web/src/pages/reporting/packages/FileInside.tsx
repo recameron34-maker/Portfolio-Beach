@@ -11,7 +11,8 @@ import type { DeckLayout, Extent, LayoutShape, LayoutSlide } from '@pb/pptx';
 import { columnLetters, readWorkbook, WorkbookError } from '@pb/xlsx';
 import type { Workbook, WorkbookSheet } from '@pb/xlsx';
 import { describeActionError } from '../../../app/mutations.js';
-import { EmptyLine, Notice, TableWrap } from '../../../components/ui.js';
+import { TableWrap } from '../../../components/TableWrap.js';
+import { EmptyLine, Notice } from '../../../components/ui.js';
 import { browserInflate, browserInflateRaw } from '../../../lib/inflate.js';
 
 /*

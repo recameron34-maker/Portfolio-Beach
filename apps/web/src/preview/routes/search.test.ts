@@ -54,10 +54,13 @@ describe('the search of the demo', () => {
     expect(of(await search('deal.one', 'inv wall'), 'investment')).toBeUndefined();
   });
 
-  it('names no kind that a role does not read, and finds nothing for signs alone', async () => {
+  it('names no kind that a role does not read, and asks nothing for signs alone', async () => {
     expect(of(await search(USERS.admin.externalId, 'test'), 'deal')).toBeUndefined();
+    // Not every list is recorded in the world of these tests, so a search that asks says so here.
+    expect(window.__pbPreviewMisses).not.toEqual([]);
+    window.__pbPreviewMisses = [];
     expect((await search('ops.one', '&')).groups).toEqual([]);
-    expect(window.__pbPreviewMisses ?? []).toEqual([]);
+    expect(window.__pbPreviewMisses).toEqual([]);
   });
 
   it('says where in a document the words stand, and never what it says there', async () => {

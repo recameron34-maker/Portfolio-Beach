@@ -3,7 +3,8 @@ import { Link } from '@tanstack/react-router';
 import type { BookKind, DealPosition, OpportunityDetail } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
-import { Card, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Card, NumCell, SectionHeader } from '../../components/ui.js';
 import { formatMoneyM, plural } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
@@ -24,17 +25,24 @@ function firstOf(kind: 'cash_flow' | 'mark', amount: string, closeDate: string):
     : { asOf: closeDate, value: typed('value'), method: 'valuation_method.cost' };
 }
 
+const whether = (has: boolean): string => (has ? 'On record' : 'None yet');
+
 /** One of the two things a new position lacks: on record, or missing with the form that adds it. */
 function OnRecord({ has, children }: { has: boolean; children: ReactNode }): ReactNode {
-  return <td>{has ? 'On record' : <>None yet{children}</>}</td>;
+  return (
+    <td>
+      {whether(has)}
+      {has ? null : children}
+    </td>
+  );
 }
 
 const DEAL_POSITIONS: readonly FileColumn<DealPosition>[] = [
   ['Vehicle', 'text', (p) => p.vehicle.name],
   ['Position', 'text', (p) => p.investmentNumber],
   ['Amount', 'money', (p) => p.amount],
-  ['Payment on record', 'text', (p) => (p.hasPayments ? 'Yes' : 'No')],
-  ['Value on record', 'text', (p) => (p.hasValue ? 'Yes' : 'No')],
+  ['Payment', 'text', (p) => whether(p.hasPayments)],
+  ['Value', 'text', (p) => whether(p.hasValue)],
 ];
 
 /**

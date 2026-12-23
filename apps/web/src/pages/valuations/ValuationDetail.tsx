@@ -23,6 +23,7 @@ import { LockedSeal } from '../../components/marks/Seal.js';
 import { plainWords } from '../../components/plain-words.js';
 import { StepStrip } from '../../components/StepStrip.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Breadcrumbs,
@@ -36,7 +37,6 @@ import {
   SimulatedBadge,
   StatTile,
   Subhead,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   ActionLogCard,
@@ -500,6 +500,7 @@ const SIGN_OFFS: readonly FileColumn<SignOff>[] = [
   ['Decision', 'text', () => DECISION_WORDS.approve],
   ['By', 'text', (s) => s.by],
   ['When', 'moment', (s) => s.at],
+  ['Reason', 'text', () => null],
 ];
 
 /**

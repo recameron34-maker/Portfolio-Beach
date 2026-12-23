@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { REASON_NEEDED, exportRecord } from '@pb/contracts';
-import type { ExportCommand } from '@pb/contracts';
+import { LISTS, REASON_NEEDED, exportRecord } from '@pb/contracts';
+import type { ExportCommand, ListDefinition } from '@pb/contracts';
+import { isNamed } from '../audit/records.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -146,6 +147,23 @@ describe('POST /exports', () => {
       entity_id: wire?.id,
     });
     expect((await take('viewer.one', command)).status).toBe(403);
+  });
+
+  it('takes a table only of a record of the kind it belongs to', async () => {
+    const position = h.dataset.investments[0]?.id;
+    const deal = h.dataset.opportunities?.[0]?.id;
+    const command = { list: 'opportunity.checklist', rows: 3 };
+    await take('deal.one', { ...command, record: deal }).expect(201);
+    expect(await lastEvent()).toMatchObject({ entity: 'deal.opportunity', entity_id: deal });
+    await take('deal.one', { ...command, record: position }).expect(404);
+    // Every kind a list can belong to is one the trail can say by its name.
+    const kinds = Object.values<ListDefinition>(LISTS).flatMap(({ of = [] }) => of);
+    expect(new Set(kinds.filter((kind) => !isNamed(kind)))).toEqual(new Set());
+  });
+
+  it('takes the weekly report as it stands, before one is issued, of no record', async () => {
+    await take('viewer.one', { list: 'weekly.movers', rows: 2 }).expect(201);
+    expect(await lastEvent()).toMatchObject({ entity: 'list', entity_id: null });
   });
 
   it('refuses a list, a filter or a record it does not know', async () => {

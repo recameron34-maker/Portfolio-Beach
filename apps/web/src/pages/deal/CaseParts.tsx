@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { UnderwritingCaseVersion } from '@pb/contracts';
-import { NumCell, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { NumCell } from '../../components/ui.js';
 import { formatDate, formatMoneyM, MISSING } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';

@@ -72,7 +72,7 @@ describe('a list narrowed by its address', () => {
       ops.externalId,
       'POST',
       `/api/v1/valuations/${IDS.valuation.Draft}/commands`,
-      { command: 'submit' },
+      { command: 'prepare' },
       { 'if-match': `"${row?.rowVersion ?? 0}"` },
     );
     expect(moved.status).toBe(200);

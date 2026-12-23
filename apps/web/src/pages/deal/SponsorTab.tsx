@@ -5,6 +5,7 @@ import type { InvestmentDetail, SponsorDetail } from '@pb/contracts';
 import { sponsorQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -13,7 +14,6 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatMoic, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';

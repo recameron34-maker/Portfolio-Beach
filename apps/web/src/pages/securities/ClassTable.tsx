@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { PositionSecurities } from '@pb/contracts';
-import { ReasonCell, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { ReasonCell } from '../../components/ui.js';
 import { classesFile } from './securities-files.js';
 import { classRow, inOrder, ownedCell } from './words.js';
 

@@ -19,6 +19,7 @@ import { useJustChanged, useReducedMotion } from '../../components/motion.js';
 import type { JustChangedProps } from '../../components/motion.js';
 import { plainWords } from '../../components/plain-words.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   AiDraftBadge,
   Badge,
@@ -33,7 +34,6 @@ import {
   SectionHeader,
   SimulatedBadge,
   StatTile,
-  TableWrap,
   Toolbar,
 } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';

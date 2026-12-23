@@ -150,7 +150,7 @@ describe('the card "As stated"', () => {
   it('draws no table under a date on which there is nothing to compare', () => {
     // A schedule that gives a commitment alone, from before anything else was on record.
     const nothing = { paidIn: null, distributions: null, value: null, multiple: null, irr: null };
-    render(
+    renderWithQuery(
       <AsStatedCard
         statements={[
           statedFixture({

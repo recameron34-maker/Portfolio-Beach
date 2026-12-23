@@ -10,6 +10,7 @@ import {
   mockUsersQuery,
   wallsQuery,
 } from '../../app/queries.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -19,7 +20,6 @@ import {
   PageSkeleton,
   RowsSkeleton,
   SectionHeader,
-  TableWrap,
   TabNav,
 } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';

@@ -6,6 +6,7 @@ import { analyticsQuery, investmentsPage, investmentsQuery } from '../../app/que
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { EntryCell } from '../../components/FigureCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -13,7 +14,6 @@ import {
   PageSkeleton,
   ReasonCell,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   formatDate,

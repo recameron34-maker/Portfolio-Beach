@@ -253,7 +253,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 ## M15. Shared Services and Assistants
 **Features**
 - Task and notification hub; login digest of missed items (deterministic filter, then AI classifier).
-- One search over every list, from any page and from the keyboard, with the reader's own rights (decision 0041, D31): vehicles, clients, investments, sponsors, funds, companies, contacts, deals, documents and notices, each by its names and its other names.
+- One search over every list, from any page and from the keyboard, with the reader's own rights (decision 0041, D31): vehicles, clients, investments, sponsors, funds, companies, contacts, deals, documents, notices, notes by hand and next steps, each by its names and its other names, a note by what it says and what it is about.
 - What a list shows is in the address of its page; a person can keep it under a name, for themselves or for the team, and open a page on one of these views; and every table can be taken away as a workbook that says what it is (D31). Each file is on the audit trail, and a large one says what it is for (SEC-5.5).
 - Audit: history tables, `audit.event`, ODD evidence export. The trail names each record and shows the old and the new value of what changed, to a reader who may open that record (decision 0041, D18). It is filtered by person, action, kind of record and dates, and is taken away with the SHA-256 of its rows on the first sheet (D31).
 - Exceptions dashboard; systems issue log.

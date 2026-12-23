@@ -1,8 +1,8 @@
-import { and, desc, eq, exists, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, isNotNull, lte, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { SEARCH_SHOWN, dealStage } from '@pb/contracts';
-import type { SearchGroup } from '@pb/contracts';
+import { SEARCH_SHOWN, dealStage, nextStepState, noteKind } from '@pb/contracts';
+import type { SearchGroup, SearchHit } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { mayBeNamed } from '../book/records-parties.js';
@@ -12,6 +12,7 @@ import { d, documentHolds } from '../documents/rows.js';
 import { PAGE_MARK } from '../documents/read.js';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
 import { enteredBy, heldOn } from '../portfolio/loaders.js';
+import { NOTE_ENTITY, aboutOf, byHand, onRecord } from '../relationships/interactions.js';
 
 /*
  * One question for each kind of record the search box looks through (decision 0041, D31). Each
@@ -24,6 +25,7 @@ import { enteredBy, heldOn } from '../portfolio/loaders.js';
 const { vehicle: v, client: cl, sponsor: s, sponsorFund: f, portfolioCompany: c } = schema;
 const { investment: i, contact: ct, opportunity: o, diligenceTask: t } = schema;
 const { capitalNotice: n, commitment: k } = schema;
+const { interaction: note, task: step, appUser: person } = schema;
 
 export interface Asked {
   words: string;
@@ -254,6 +256,101 @@ export const documents: Source = async (tx, { words }) => ({
       .limit(SEARCH_SHOWN),
   ),
 });
+
+/** Whom a note is with and what it is about, as its row names them. */
+const ofNote = {
+  sponsorId: s.id,
+  sponsorName: s.name,
+  opportunityId: note.opportunityId,
+  dealName: o.name,
+  investmentId: note.investmentId,
+  investmentNumber: i.investmentNumber,
+  companyName: c.name,
+};
+const withWhom = (
+  row: { sponsorId: string; sponsorName: string } & Parameters<typeof aboutOf>[0],
+): Pick<SearchHit<'note'>, 'sponsorId' | 'sponsorName' | 'about'> => ({
+  sponsorId: row.sponsorId,
+  sponsorName: row.sponsorName,
+  about: aboutOf(row),
+});
+
+/** What a person wrote down. A message that was captured is no note, and holds no words to find. */
+export const notes: Source = async (tx, { words }) => {
+  const { total: all, items } = shown(
+    await tx
+      .select({
+        total,
+        id: note.id,
+        type: note.type,
+        occurredAt: note.occurredAt,
+        writtenBy: person.displayName,
+        ...ofNote,
+      })
+      .from(note)
+      .innerJoin(person, eq(person.id, note.capturedBy))
+      .innerJoin(s, eq(s.id, note.sponsorId))
+      .leftJoin(o, eq(o.id, note.opportunityId))
+      .leftJoin(i, eq(i.id, note.investmentId))
+      .leftJoin(c, eq(c.id, i.portfolioCompanyId))
+      .where(and(onRecord, byHand, found('note', words)))
+      .orderBy(itselfFirst('note', words), desc(note.occurredAt), desc(note.createdAt), note.id)
+      .limit(SEARCH_SHOWN),
+  );
+  return {
+    kind: 'note',
+    total: all,
+    items: items.map((row) => ({
+      id: row.id,
+      type: noteKind.parse(row.type),
+      occurredOn: row.occurredAt.toISOString().slice(0, 10),
+      writtenBy: row.writtenBy,
+      ...withWhom(row),
+    })),
+  };
+};
+
+/** What has to happen after one of them: what is still open first, soonest due first. */
+export const steps: Source = async (tx, { words }) => {
+  const { total: all, items } = shown(
+    await tx
+      .select({
+        total,
+        id: step.id,
+        title: step.title,
+        state: step.state,
+        dueDate: step.dueDate,
+        owner: person.displayName,
+        ...ofNote,
+      })
+      .from(step)
+      .innerJoin(person, eq(person.id, step.ownerId))
+      .innerJoin(note, eq(note.id, step.regardingId))
+      .innerJoin(s, eq(s.id, note.sponsorId))
+      .leftJoin(o, eq(o.id, note.opportunityId))
+      .leftJoin(i, eq(i.id, note.investmentId))
+      .leftJoin(c, eq(c.id, i.portfolioCompanyId))
+      .where(
+        and(
+          eq(step.regardingEntity, NOTE_ENTITY),
+          onRecord,
+          isNotNull(step.dueDate),
+          found('step', words),
+        ),
+      )
+      .orderBy(sql`${step.state} <> 'open'`, itselfFirst('step', words), step.dueDate, step.id)
+      .limit(SEARCH_SHOWN),
+  );
+  return {
+    kind: 'step',
+    total: all,
+    items: items.flatMap(({ id, title, state, dueDate, owner, ...row }) =>
+      dueDate === null
+        ? []
+        : [{ id, title, state: nextStepState.parse(state), dueDate, owner, ...withWhom(row) }],
+    ),
+  };
+};
 
 /** The tasks of the deals: those still open first, soonest due first. */
 export const tasks: Source = async (tx, { words }) => ({

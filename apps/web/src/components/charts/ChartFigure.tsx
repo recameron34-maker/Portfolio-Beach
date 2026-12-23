@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DataLine16Regular, Table16Regular } from '@fluentui/react-icons';
 import { MOTION, useReducedMotion } from '../motion.js';
-import { TableWrap } from '../ui.js';
+import { TableWrap } from '../TableWrap.js';
 
 export interface SeriesKey {
   name: string;

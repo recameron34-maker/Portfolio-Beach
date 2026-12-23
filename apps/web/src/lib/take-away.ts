@@ -2,6 +2,7 @@ import { LISTS, WORKBOOK_MEDIA_TYPE, exportRecord } from '@pb/contracts';
 import type { ExportCommand, ExportRecord } from '@pb/contracts';
 import type { FileFacts } from '@pb/report-engine';
 import { post } from '../app/mutations.js';
+import { dayHere } from './day.js';
 import { downloadBytes, downloadStartedWords } from './download.js';
 import { plural } from './format.js';
 import type { TableFile, TableRows } from './table-file.js';
@@ -25,9 +26,9 @@ const asFileName = (words: string): string =>
     .slice(0, LONGEST_FILE_NAME)
     .replaceAll(/^-|-$/g, '');
 
-/** "deals-2025-06-30.xlsx": what it is and the day it was made. */
+/** "deals-2025-06-30.xlsx": what it is and the day it was made, by the calendar of whoever made it. */
 export const fileNameOf = (words: string, { at }: Pick<ExportRecord, 'at'>): string =>
-  `${asFileName(words)}-${at.slice(0, 10)}.xlsx`;
+  `${asFileName(words)}-${dayHere(at.slice(0, 10))}.xlsx`;
 
 /** Makes the file of a table from its rows, hands it to the browser and says so. */
 export async function takeAway(

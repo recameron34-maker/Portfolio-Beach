@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import type { StatementBeside, ValueKind } from '@pb/contracts';
 import { DownloadTable } from '../../components/DownloadTable.js';
-import { Card, ReasonCell, SectionHeader, Subhead, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Card, ReasonCell, SectionHeader, Subhead } from '../../components/ui.js';
 import { formatDate, formatMoic, formatMoneyM, formatPct, irrDisplay } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { alsoStated, besideWords, SOURCE_NAMES } from '../../lib/stated-words.js';

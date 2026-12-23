@@ -12,7 +12,7 @@ import type {
 } from '@pb/contracts';
 import type { z } from 'zod';
 import type { Tx } from '@pb/db';
-import { recordsOf } from '../audit/records.js';
+import { isOnRecord } from '../audit/records.js';
 import { loadLists } from '../book/record.js';
 import { countRecords } from '../book/records.js';
 import { bookSettingsOf } from '../book/settings.js';
@@ -65,15 +65,16 @@ export class ExportsService {
   /**
    * One event for a list that is taken away (SEC-5.5, SEC-11.1): the list, the filters and the
    * number of rows. The rows are the page's own, given to this person under their own access; here
-   * it is settled that they may read that list and that record, and that a large file has a reason.
+   * it is settled that they may read that list and that record, which is of the kind the list
+   * belongs to, and that a large file has a reason.
    */
   async record(principal: Principal, requestId: string, input: ExportInput): Promise<ExportRecord> {
-    const { title, route }: ListDefinition = LISTS[input.list];
+    const { title, route, of }: ListDefinition = LISTS[input.list];
     if (!mayCall(principal.roles, 'GET', route))
       throw new ProblemError(403, 'forbidden', `${title}: your role does not read this list.`);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const { record } = input;
-      if (record !== undefined && !(await recordsOf(tx, [record])).has(record))
+      if (record !== undefined && of !== undefined && !(await isOnRecord(tx, of, record)))
         throw new ProblemError(404, 'not-found', 'There is no such record.');
       return this.keep(tx, audit, principal, requestId, input);
     });
@@ -158,8 +159,9 @@ export class ExportsService {
     const bulk = this.isBulk(rows, reason);
     await audit({
       action: 'list.export',
-      entity: known.of ?? 'list',
-      ...(record === undefined ? {} : { entityId: record }),
+      ...(record === undefined || known.of === undefined
+        ? { entity: 'list' }
+        : { entity: known.of, entityId: record }),
       ...(reason === undefined ? {} : { reason }),
       details: { list, filters: filtersKept(known, file.filters), rows, bulk, ...also },
     });

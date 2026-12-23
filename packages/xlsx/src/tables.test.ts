@@ -7,6 +7,12 @@ import { writeTableWorkbook } from './write.js';
 import type { TableCell } from './write.js';
 import { readZipDirectory, readZipEntry } from './zip.js';
 
+const SHADES = {
+  needed: { fill: '1A2C42', text: 'FFFFFF' },
+  wanted: { fill: 'EAE3D6', text: '1A2C42' },
+  later: { fill: 'F2F2F2', text: '565E6B' },
+} as const;
+
 const part = async (bytes: Uint8Array, name: string): Promise<string> => {
   const entry = readZipDirectory(bytes).get(name);
   if (entry === undefined) throw new Error(`no part ${name}`);
@@ -81,5 +87,47 @@ describe('writeTableWorkbook (decision 0041, D31)', () => {
     expect(refusal({ t: 'number', v: '2021', style: 'colour' })).toContain('colour');
     expect(refusal({ t: 'text', v: 'a', style: 'year' })).toContain('year');
     expect(refusal(null)).toContain('Cell A1');
+  });
+
+  it('can be filled in and brought back: its headings have their colours, its days stay days', async () => {
+    const bytes = writeTableWorkbook({
+      headings: SHADES,
+      sheets: [
+        {
+          name: 'Holdings',
+          rows: [
+            [
+              { t: 'text', v: 'Company', style: 'needed' },
+              { t: 'text', v: 'Date', style: 'later' },
+            ],
+            [
+              { t: 'text', v: 'Trial Cedar Holdings' },
+              { t: 'day', v: '2025-06-30' },
+            ],
+          ],
+        },
+      ],
+    });
+    const styles = await part(bytes, 'xl/styles.xml');
+    const formats = (/<cellXfs count="\d+">(.*)<\/cellXfs>/.exec(styles)?.[1] ?? '')
+      .split('<xf ')
+      .slice(1);
+    const fills = styles.split('<fill>').slice(1);
+    const cells = await part(bytes, 'xl/worksheets/sheet1.xml');
+    const formatOf = (cell: string): string =>
+      formats[Number(new RegExp(`<c r="${cell}" s="(\\d+)"`).exec(cells)?.[1])] ?? '';
+    const fillOf = (cell: string): string =>
+      fills[Number(/fillId="(\d+)"/.exec(formatOf(cell))?.[1])] ?? '';
+    expect(fillOf('A1')).toContain(`rgb="FF${SHADES.needed.fill}"`);
+    expect(fillOf('B1')).toContain(`rgb="FF${SHADES.later.fill}"`);
+    expect(formatOf('B2')).toContain('numFmtId="165"');
+    expect((await readWorkbook(bytes, { inflateRaw: nodeInflateRaw })).sheets[0]?.rows).toEqual([
+      ['Company', 'Date'],
+      ['Trial Cedar Holdings', '45838'],
+    ]);
+  });
+
+  it('takes the style of such a heading in no other workbook', () => {
+    expect(refusal({ t: 'text', v: 'Company', style: 'needed' })).toContain('needed');
   });
 });

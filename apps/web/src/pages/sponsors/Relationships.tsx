@@ -8,6 +8,7 @@ import { interactionsQuery, sponsorContactsQuery } from '../../app/queries.js';
 import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyLine,
@@ -16,7 +17,6 @@ import {
   RowsSkeleton,
   SectionHeader,
   Subhead,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatDate, MISSING, plural } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';

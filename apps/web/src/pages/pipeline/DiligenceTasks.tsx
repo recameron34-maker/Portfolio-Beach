@@ -20,7 +20,8 @@ import type { DiligenceTask, DiligenceTaskCommandBody } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
 import { ReasonDialog } from '../../components/WorkflowActions.js';
-import { Badge, Card, EmptyState, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, SectionHeader } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
@@ -251,7 +252,7 @@ const TASKS: readonly FileColumn<DiligenceTask>[] = [
   ['Due', 'day', (t) => t.dueDate],
   ['Status', 'text', (t) => humanizeState(t.status)],
   ['For IC', 'text', (t) => (t.requiredForIc ? 'Required' : 'Optional')],
-  ['Evidence on record', 'text', (t) => (t.evidenceDocumentId === null ? 'No' : 'Yes')],
+  ['Evidence', 'text', (t) => (t.evidenceDocumentId === null ? null : 'On record')],
 ];
 
 /**

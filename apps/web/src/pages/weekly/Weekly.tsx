@@ -8,6 +8,7 @@ import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
 import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -18,7 +19,6 @@ import {
   PageSkeleton,
   RowsSkeleton,
   SectionHeader,
-  TableWrap,
 } from '../../components/ui.js';
 import { MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';

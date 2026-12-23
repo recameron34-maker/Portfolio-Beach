@@ -128,10 +128,12 @@ export function mockBookApi({
   const held: Own<Promise<void>>[] = [];
   const lost: Own<true>[] = [];
   const answerTo = (method: string, url: string, body: unknown): StandInAnswer | null => {
-    const { pathname } = new URL(url, 'http://test.local');
+    const asked = new URL(url, 'http://test.local');
+    const { pathname } = asked;
     if (pathname === '/api/v1/auth/me') return { status: 200, body: rolePrincipal(signedIn) };
     if (pathname === '/api/v1/taxonomy') return { status: 200, body: bookTaxonomy() };
-    if (method === 'POST' && pathname === '/api/v1/exports') return exportRoute();
+    if (method === 'POST' && pathname === '/api/v1/exports')
+      return exportRoute(asked, method, body);
     if (pathname in others) return { status: 200, body: others[pathname] };
     return book.answer(method, url, body);
   };

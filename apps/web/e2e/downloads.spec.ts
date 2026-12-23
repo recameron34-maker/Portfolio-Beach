@@ -110,20 +110,20 @@ const PAGES = (run: string): string[] => [
 class Answers {
   private readonly bodies: Promise<unknown>[] = [];
   private figures: number[] = [];
-  underWay = 0;
+  readonly underWay = new Set<Request>();
 
   constructor(page: Page) {
     const isApi = (request: Request): boolean =>
       new URL(request.url()).pathname.startsWith('/api/v1/');
     page.on('request', (request) => {
-      if (isApi(request)) this.underWay += 1;
+      if (isApi(request)) this.underWay.add(request);
     });
     page.on('requestfailed', (request) => {
-      if (isApi(request)) this.underWay -= 1;
+      this.underWay.delete(request);
     });
     page.on('requestfinished', (request) => {
       if (!isApi(request)) return;
-      this.underWay -= 1;
+      this.underWay.delete(request);
       this.bodies.push(
         request
           .response()
@@ -180,7 +180,7 @@ async function open(page: Page, answers: Answers, path: string): Promise<void> {
   await expect
     .poll(
       async () => {
-        quiet = answers.underWay === 0 && (await waiting.count()) === 0 ? quiet + 1 : 0;
+        quiet = answers.underWay.size === 0 && (await waiting.count()) === 0 ? quiet + 1 : 0;
         return quiet;
       },
       { message: `${path} has all it asks for`, intervals: [100], timeout: 20_000 },
@@ -224,10 +224,11 @@ test.beforeAll(async ({ browser }) => {
 for (const { who, is, isInside } of PEOPLE)
   test(`every table that ${is} takes away is the table on the page`, async ({ page }) => {
     test.setTimeout(480_000);
+    // From before the first page asks for anything, or its figures would be nobody's.
+    const answers = new Answers(page);
     await signInAs(page, who, d);
     const me = await apiCall(page, 'GET', '/api/v1/auth/me', who, principal);
     const before = await eventsOf(page, me);
-    const answers = new Answers(page);
     const files: (Taken & { path: string })[] = [];
     const wrong: string[] = [];
     for (const path of PAGES(run)) {

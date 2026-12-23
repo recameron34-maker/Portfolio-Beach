@@ -57,6 +57,77 @@ describe('what the search says of a record it found', () => {
     ]);
   });
 
+  it('says what a note is about and never what it says, and leads to the page that shows it', () => {
+    const withThem = { sponsorId: OTHER, sponsorName: 'Trial Partners' };
+    const notes = one({
+      kind: 'note',
+      total: 23,
+      items: [
+        {
+          id: ID,
+          type: 'call',
+          occurredOn: '2026-05-12',
+          writtenBy: 'Alex Example',
+          ...withThem,
+          about: { kind: 'position', id: OTHER, name: 'Trial Cedar Holdings (INV-0007)' },
+        },
+        {
+          id: OTHER,
+          type: 'note',
+          occurredOn: '2026-05-11',
+          writtenBy: 'Alex Example',
+          ...withThem,
+          about: null,
+        },
+      ],
+    });
+    expect(notes.heading).toBe('calls, meetings and notes');
+    expect(notes.hits).toEqual([
+      {
+        id: ID,
+        name: 'Trial Cedar Holdings (INV-0007)',
+        detail: 'Call of May 12, 2026, Alex Example',
+        place: { to: '/portfolio/$id/activity', params: { id: OTHER } },
+      },
+      {
+        id: OTHER,
+        name: 'Trial Partners',
+        detail: 'Note of May 11, 2026, Alex Example',
+        place: { to: '/sponsors/$id', params: { id: OTHER } },
+      },
+    ]);
+    // There is no list of every note, so how many there are is said and leads nowhere.
+    expect(notes).toMatchObject({ total: 23, all: null });
+  });
+
+  it('names a next step with whose it is, and by when or how it ended', () => {
+    const step = (state: 'open' | 'cancelled'): SearchGroup => ({
+      kind: 'step',
+      total: 1,
+      items: [
+        {
+          id: ID,
+          title: 'Ask for the letter',
+          state,
+          dueDate: '2026-05-20',
+          owner: 'Alex Example',
+          sponsorId: OTHER,
+          sponsorName: 'Trial Partners',
+          about: { kind: 'deal', id: OTHER, name: 'Project Trial' },
+        },
+      ],
+    });
+    expect(one(step('open')).hits).toEqual([
+      {
+        id: ID,
+        name: 'Ask for the letter',
+        detail: 'Project Trial, Alex Example, due May 20, 2026',
+        place: { to: '/pipeline/$id', params: { id: OTHER } },
+      },
+    ]);
+    expect(one(step('cancelled')).hits[0]?.detail).toBe('Project Trial, Alex Example, Cancelled');
+  });
+
   it('leads to the page that shows a record without one of its own', () => {
     const company = (positions: number, investmentId: string | null): SearchGroup => ({
       kind: 'company',

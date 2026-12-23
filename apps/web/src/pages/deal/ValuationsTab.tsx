@@ -12,6 +12,7 @@ import type {
 import { meQuery, valuationsPage, valuationsQuery } from '../../app/queries.js';
 import { LineChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -19,7 +20,6 @@ import {
   NumCell,
   PageSkeleton,
   SectionHeader,
-  TableWrap,
 } from '../../components/ui.js';
 import { ActionLogCard, ActionStatus } from '../../components/WorkflowActions.js';
 import {

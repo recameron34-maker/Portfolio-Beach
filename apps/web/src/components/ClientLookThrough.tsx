@@ -16,6 +16,7 @@ import { TablesOf } from './DownloadTable.js';
 import { ListBar } from './ListBar.js';
 import { ListSearch } from './ListSearch.js';
 import { UnavailableState } from './UnavailableState.js';
+import { TableWrap } from './TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -26,7 +27,6 @@ import {
   SectionHeader,
   StatTile,
   Subhead,
-  TableWrap,
 } from './ui.js';
 import { CommitmentFigures, CommitmentHeads } from '../pages/capital/commitment-figures.js';
 import { commitmentColumns, commitmentLines } from '../pages/capital/commitment-file.js';
