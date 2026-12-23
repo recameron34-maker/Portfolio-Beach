@@ -86,7 +86,6 @@ describe('the calendar file', () => {
   it('has an hour as the moment it is anywhere, in summer and in winter', () => {
     const call = { startsAt: '09:30', endsAt: '10:15', outside: null, facts: { text: 'Call' } };
     const at = (on: string, zone: string) => event({ ...call, on }, zone).slice(0, 2);
-    expect(at('2025-07-01', 'UTC')).toEqual(['DTSTART:20250701T093000Z', 'DTEND:20250701T101500Z']);
     expect(at('2025-07-01', 'America/New_York')).toEqual([
       'DTSTART:20250701T133000Z',
       'DTEND:20250701T141500Z',
@@ -99,6 +98,16 @@ describe('the calendar file', () => {
     expect(
       event({ ...call, on: '2025-12-31', startsAt: '20:00', endsAt: null }, 'America/New_York'),
     ).toEqual(['DTSTART:20260101T010000Z', 'SUMMARY:Call']);
+  });
+
+  it("has it as it was typed from a portal that counts in UTC, which is nobody's clock on the wall", () => {
+    const call = { on: '2025-07-01', startsAt: '09:30', endsAt: '10:15', outside: null };
+    // Without a zone it is half past nine in the calendar that it is added to, wherever that is.
+    expect(event({ ...call, facts: { text: 'Call' } }, 'UTC')).toEqual([
+      'DTSTART:20250701T093000',
+      'DTEND:20250701T101500',
+      'SUMMARY:Call',
+    ]);
   });
 
   it('is named by the months it holds, and by its days for a week', () => {

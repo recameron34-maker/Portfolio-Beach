@@ -1,10 +1,11 @@
 // Walks the private portal as its people do: in a real browser, over the site's real Worker and
 // store (decision 0041). An owner signs in, takes in a made-up workbook and a made-up statement,
 // holds Home to figures worked out by hand below, takes a second look and signs out. A colleague
-// who may only read signs in and finds nothing to change. Every page of the menu is looked at on a
-// screen and on a phone, and so are the pages and the rows of the portal that came before. The owner
-// also opens every form and leaves it again, and then looks at every page once more: what one of them
-// keeps may be what the next one stumbles over.
+// who may only read signs in, finds the task and the day on the schedule that the owner gave them
+// before they came, and nothing to change. Every page of the menu is looked at on a screen and on a
+// phone, and so are the pages and the rows of the portal that came before. The owner also opens
+// every form and leaves it again, and then looks at every page once more: what one of them keeps
+// may be what the next one stumbles over.
 //   pnpm --filter @pb/site build:site-only
 //   node apps/site/scripts/check-private-app.mjs [--in=webkit] [the folder of the built site]
 // `--in` names another engine than Chromium: `webkit` is Safari's, `firefox` its own. There the
@@ -599,7 +600,8 @@ async function everyForm(person, address, opened) {
     for (const list of await lists.all()) {
       if (!(await list.isVisible()) || !(await list.isEnabled())) continue;
       await list.click();
-      const choices = page.getByRole('listbox').first();
+      // One that takes several answers opens as a menu of things to tick.
+      const choices = page.getByRole('listbox').or(page.getByRole('menu')).first();
       // What is typed freely only suggests: with nothing on record like it, no list opens.
       const isTyped = await list.evaluate((it) => it.matches('input'));
       const nothing = page.locator('[role="listbox"]:not(:has([role="option"]))');
@@ -626,6 +628,38 @@ async function everyForm(person, address, opened) {
 
 // ---- The portal ----------------------------------------------------------------------------------
 
+const COLLEAGUE = 'Colleague Example';
+const TASK = 'Read the note on the fees';
+const VISIT = 'Visit to the plant';
+/**
+ * A task and a day out for the colleague, who was invited a moment ago and has not signed in yet:
+ * the book knows the team by its seats (decision 0041 D50).
+ */
+async function giveToColleague(owner) {
+  const { page, main } = owner;
+  await go(owner, '/work');
+  await main.getByRole('button', { name: 'Add a task' }).click();
+  await main.getByLabel(/^What/).fill(TASK);
+  await main.getByRole('combobox', { name: 'For' }).click();
+  await page.getByRole('option', { name: COLLEAGUE }).click();
+  await main.getByRole('button', { name: 'Add the task' }).click();
+  await main.getByText(`"${TASK}" was added. ${COLLEAGUE} has it.`).waitFor();
+  await go(owner, '/schedule');
+  await main.getByRole('button', { name: 'Add to the schedule' }).first().click();
+  const form = page.getByRole('form', { name: 'Add to the schedule' });
+  // The keyboard comes to the first field a moment after the form is there.
+  await form.locator(':focus').waitFor();
+  await form.getByLabel(/^What/).fill(VISIT);
+  await form.getByRole('combobox', { name: /^For whom/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: COLLEAGUE }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add to the schedule' }).click();
+  await main.getByText(`"${VISIT}" was added`).waitFor();
+  // It is in the row of each of the two.
+  await main.getByRole('button', { name: VISIT }).nth(1).waitFor();
+  await look(owner, 'The week with what the team added');
+}
+
 /** The firm's logo stands in this part of the page, and its picture came: a policy could refuse it. */
 async function logoIn(place) {
   const logo = place.getByRole('img', { name: 'Example Capital' });
@@ -650,10 +684,15 @@ async function onPhone(phone) {
 
 /** A colleague who may only read: the same figures, and nothing to change on any page. */
 async function asReader(reader, office, code) {
-  const { page, context } = reader;
+  const { page, main, context } = reader;
   await signIn(reader, office, code);
   await holdHome(reader, 'a colleague who may only read');
   await logoIn(page.getByRole('banner'));
+  // What was given to them before they came is theirs: in their own work and in their own week.
+  await go(reader, '/work');
+  await main.getByText(TASK).first().waitFor();
+  await go(reader, '/schedule?who=mine');
+  await main.getByRole('button', { name: VISIT }).waitFor();
   // One page more than the menu leads them to: a form, by its address.
   const addresses = [...(await menuOf(page)), '/pipeline/new'];
   const count = await everyPage(reader, addresses, async (address) => {
@@ -746,10 +785,13 @@ async function fullPortal() {
   await go(owner, '/data/add');
   assert.ok((await waysToChange(owner)).length > 0, 'the look for ways to change sees none');
   await go(owner, '/team');
-  await main.getByRole('textbox', { name: 'Name' }).first().fill('Colleague Example');
+  await main.getByRole('textbox', { name: 'Name' }).first().fill(COLLEAGUE);
   await main.getByRole('combobox', { name: 'Role' }).selectOption('reader');
   await main.getByRole('button', { name: 'Invite' }).click();
   const code = await page.getByTestId('new-code').locator('code').nth(1).innerText();
+  await giveToColleague(owner);
+  await go(owner, '/team');
+  say('a colleague was invited, and has a task and a day on the schedule before they come');
 
   // The firm's logo: any picture will do, so it is one of the portal's own name.
   const picture = await page.getByRole('link', { name: 'Portfolio Beach' }).first().screenshot();

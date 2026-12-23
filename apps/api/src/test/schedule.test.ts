@@ -266,6 +266,9 @@ describe('the schedule of the team', () => {
     expect(
       refusal((await command('ops.one', id, change).expect(400)).body).errors?.map((e) => e.path),
     ).toEqual(['repeats']);
+    // What it is about is said once: a change that names a record is no change this route knows.
+    const moved = { command: 'change', ...weekly, about: on('core.investment', position().id) };
+    await command('ops.one', id, moved).expect(400);
   });
 
   it('about a walled record is for those inside the wall only, in the calendar too', async () => {

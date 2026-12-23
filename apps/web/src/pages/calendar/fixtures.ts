@@ -50,7 +50,7 @@ export const calendarPage = (
   asOf: TODAY,
   from: '2025-07-01',
   to: '2025-07-31',
-  zone: 'UTC',
+  zone: 'America/Chicago',
   entries: [...entries],
   more: 0,
   hidden: [],
