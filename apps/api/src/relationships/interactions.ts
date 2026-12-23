@@ -28,6 +28,13 @@ export const onRecord = isNull(interaction.removedAt);
 /** One a person wrote down: a captured one has the id its mailbox gave it. */
 export const byHand = isNull(interaction.sourceMessageId);
 
+/**
+ * The day of an interaction. A person gives a day and no more, which is kept as its noon in UTC:
+ * it is that day wherever it is read. A captured one has a moment, and the day it was in `zone`.
+ */
+export const occurredOn = (zone: string): SQL<string> =>
+  sql<string>`to_char(${interaction.occurredAt} at time zone case when ${byHand} then 'UTC' else ${zone} end, 'YYYY-MM-DD')`;
+
 /** Who asks, and on which day: what is due is counted from it. */
 export interface Reader {
   principal: Principal;
@@ -136,7 +143,7 @@ async function lastSteps(tx: Tx, ids: readonly string[]): Promise<ReadonlyMap<st
 /** The interactions that match, newest first, a page of them: by their day, then as written. */
 export async function readInteractions(
   tx: Tx,
-  reader: Reader,
+  reader: Reader & { zone: string },
   where: SQL | undefined,
   page: { limit: number; cursor?: string | undefined },
 ): Promise<{ items: SponsorInteraction[]; nextCursor: string | null }> {
@@ -146,6 +153,7 @@ export async function readInteractions(
       id: interaction.id,
       type: interaction.type,
       occurredAt: interaction.occurredAt,
+      occurredOn: occurredOn(reader.zone),
       exactAt: exact(interaction.occurredAt),
       writtenAt: exact(interaction.createdAt),
       aiSummary: interaction.aiSummary,
@@ -190,6 +198,7 @@ export async function readInteractions(
         id: row.id,
         type: interactionType.parse(row.type),
         occurredAt: row.occurredAt.toISOString(),
+        occurredOn: row.occurredOn,
         aiSummary: row.aiSummary,
         note: row.note,
         about: aboutOf(row),

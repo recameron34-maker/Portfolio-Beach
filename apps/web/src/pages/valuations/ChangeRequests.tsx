@@ -50,6 +50,7 @@ import {
   CommandButtons,
   ReasonDialog,
 } from '../../components/WorkflowActions.js';
+import { dayOf, today } from '../../lib/day.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import {
   changeRequestTone,
@@ -91,11 +92,6 @@ const FORBIDDEN = {
 
 /** How many recent quarter ends the check offers. */
 const QUARTER_ENDS_OFFERED = 12;
-
-/** The day of this machine as an ISO date: the fallback when the record's day cannot be read. */
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function PeriodDialog({
   title,
@@ -319,7 +315,7 @@ function QueueTable({
               <td className="pb-val-period">
                 <span>{r.submittedBy.name}</span>
                 <span className="pb-cell-sub">
-                  <span>{formatDate(r.createdAt.slice(0, 10))}</span>
+                  <span>{formatDate(dayOf(r.createdAt))}</span>
                 </span>
               </td>
               <td className="pb-val-state">
@@ -765,7 +761,7 @@ export function ChangeRequestsPage(): ReactNode {
       page={list.data}
       roles={me.data?.roles ?? []}
       users={users.data?.users}
-      today={health.data?.asOf ?? todayIso()}
+      today={health.data?.asOf ?? today()}
     />
   );
 }

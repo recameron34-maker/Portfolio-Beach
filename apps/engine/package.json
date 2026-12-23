@@ -30,6 +30,7 @@
     "@noble/hashes": "1.8.0",
     "@pb/adapters": "workspace:*",
     "@pb/api": "workspace:*",
+    "@pb/calc": "workspace:*",
     "@pb/db": "workspace:*",
     "drizzle-orm": "0.45.4",
     "fflate": "0.8.4",
@@ -40,7 +41,6 @@
   },
   "devDependencies": {
     "@nestjs/platform-express": "12.6.3",
-    "@pb/calc": "workspace:*",
     "@pb/contracts": "workspace:*",
     "@pb/docx": "workspace:*",
     "@pb/pdf": "workspace:*",

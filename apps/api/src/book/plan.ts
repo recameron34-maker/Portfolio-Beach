@@ -10,6 +10,7 @@ import type {
 } from '@pb/contracts';
 import { BOOK_KIND_ORDER, bookFieldsOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
+import { fmtPct, fmtShare } from '../common/format.js';
 import { Asked } from './asked.js';
 import type { Asking } from './asked.js';
 import { settleAdded, settleCurrencies } from './currency.js';
@@ -105,6 +106,8 @@ export interface PlanInput {
   askAboveTimes: string;
   /** The revenue the plan of a base case may hold. */
   revenueBounds: UnderwritingRevenueBounds;
+  /** How many points of a gross IRR make no difference. */
+  irrTolerance: string;
   /** What was said last beside each record a form gives another note, by the record's id (notes.ts). */
   notes: ReadonlyMap<string, Text>;
   figuresOf: (holders: ReadonlySet<Holder>) => Promise<FiguresOnRecord>;
@@ -387,6 +390,26 @@ export class Plan {
         `The ${labelOf(row, field).toLowerCase()} must be between 0 and 1, where 1 is all of it.`,
         field,
       );
+  }
+
+  /**
+   * A return a hundred times too large or too small is asked about: 12.5 for 12.5% would be shown as
+   * more than a thousand percent a year, and 0.22 in a column of 18 and 9.5 is read as 0.22%.
+   */
+  returnScale(row: DraftRow, field: string, name: string): void {
+    const irr = row.values[field] ?? null;
+    if (irr === null) return;
+    const size = D(irr).abs();
+    const isLarge = size.gt(1);
+    if (!isLarge && (size.isZero() || size.gte('0.01'))) return;
+    const [reads, meant] = isLarge ? [fmtPct(irr), D(irr)] : [fmtShare(irr), D(irr).times('10000')];
+    finding(
+      row,
+      'warning',
+      'irr_scale',
+      `The ${name} reads as ${reads} a year. If ${meant.toFixed()}% is meant, correct the figure.`,
+      field,
+    );
   }
 
   /**

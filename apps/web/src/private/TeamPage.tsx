@@ -16,7 +16,7 @@ import { downloadBytes } from '../lib/download.js';
 import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
 import { FirmMark } from './PrivateBar.js';
-import { SignedOutError } from './server.js';
+import { RefusedError, SignedOutError } from './server.js';
 import type { ActivityEvent, Member } from './server.js';
 import { Ask, Said, Unread, VersionTable } from './team-parts.js';
 import type { Outcome } from './team-parts.js';
@@ -61,6 +61,15 @@ function useAction<A, R>(
     },
   });
   return { run: action.mutate, busy: action.isPending };
+}
+
+/** The open book is told who is on the team, and its pages ask again for whom they can name. */
+function useTeamAgain(): () => void {
+  const desk = useDesk();
+  const queryClient = useQueryClient();
+  return () => {
+    void desk.teamChanged().then(() => queryClient.invalidateQueries());
+  };
 }
 
 function Now(): ReactNode {
@@ -291,6 +300,7 @@ function People(): ReactNode {
   const [removing, setRemoving] = useState<Member | null>(null);
   const [said, say] = useState<Outcome | null>(null);
   const opener = useRestoreFocusTarget();
+  const teamAgain = useTeamAgain();
   const invite = useAction(
     say,
     async (input: { alias: string; role: Member['role'] }) => {
@@ -298,6 +308,7 @@ function People(): ReactNode {
       setGiven({ name: input.alias, ...answer });
       setCopied(false);
       setName('');
+      teamAgain();
     },
     (_result, input) => `${input.alias} can sign in with the code below.`,
   );
@@ -308,7 +319,10 @@ function People(): ReactNode {
   );
   const remove = useAction(
     say,
-    (member: Member) => desk.server.revoke(member.id),
+    async (member: Member) => {
+      await desk.server.revoke(member.id);
+      teamAgain();
+    },
     (_result, member) => `${member.alias} no longer has access.`,
   );
   const members = list.data ?? [];
@@ -483,7 +497,7 @@ function People(): ReactNode {
             setRemoving(null);
           }}
         >
-          <p>{`${removing.alias} is signed out at once and cannot sign in again. What they recorded and approved stays, under their name.`}</p>
+          <p>{`${removing.alias} is signed out at once and cannot sign in again. What they recorded and approved stays, under their name, and nothing new can be given to them.`}</p>
         </Ask>
       )}
     </Card>
@@ -495,11 +509,15 @@ function YourName(): ReactNode {
   const { seat } = useDeskView();
   const [name, setName] = useState(seat.name === 'Owner' ? '' : seat.name);
   const [said, say] = useState<Outcome | null>(null);
+  const teamAgain = useTeamAgain();
   const rename = useAction(
     say,
-    (alias: string) => desk.server.rename(alias),
+    async (alias: string) => {
+      await desk.server.rename(alias);
+      teamAgain();
+    },
     (_result, alias) =>
-      `Your name is ${alias} from your next visit on. What is on record already keeps the name it was recorded under.`,
+      `Your name is ${alias} now, on what you did before as well. Until your next visit this page still shows the old one, and the versions saved so far keep it.`,
   );
   return (
     <Card>
@@ -538,6 +556,28 @@ function YourName(): ReactNode {
 
 /** What the store takes for a logo (apps/site/src/private/book-shelf.ts looks at the bytes). */
 const PICTURES = 'image/png,image/jpeg,image/webp';
+/** The most pixels on a side: a logo is shown small, and every page has it open at its own size. */
+const MOST_PIXELS = 4000;
+
+/**
+ * Opens a picture here before it takes the place of the logo there is. The store knows one by its
+ * first bytes, and a file that was cut off on its way has those too: the logo would be gone, and
+ * nobody would see another.
+ */
+async function openedHere(picture: File): Promise<File> {
+  const seen = await createImageBitmap(picture).catch(() => null);
+  if (seen === null)
+    throw new RefusedError(
+      `${picture.name} does not open as a picture, so nothing was changed. Use a PNG, JPEG or WebP file. If it is one, save it again where it was made.`,
+    );
+  const { width, height } = seen;
+  seen.close();
+  if (Math.max(width, height) > MOST_PIXELS)
+    throw new RefusedError(
+      `${picture.name} is ${width.toLocaleString('en-US')} by ${height.toLocaleString('en-US')} pixels, which is more than a page can open quickly, so nothing was changed. Save it 1,000 pixels wide, and use that.`,
+    );
+  return picture;
+}
 
 /** The firm's own logo (decision 0041, D46): the owner gives it, and who is signed in sees it. */
 function FirmLogo(): ReactNode {
@@ -547,7 +587,8 @@ function FirmLogo(): ReactNode {
   const input = useRef<HTMLInputElement>(null);
   const change = useAction(
     say,
-    (picture: File | null) => desk.changeLogo(picture),
+    async (picture: File | null) =>
+      desk.changeLogo(picture === null ? null : await openedHere(picture)),
     (_result, picture) =>
       picture === null
         ? 'The logo is gone. The portal shows the name in its place.'

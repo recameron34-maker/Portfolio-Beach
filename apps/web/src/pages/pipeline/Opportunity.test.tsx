@@ -441,6 +441,25 @@ describe('opportunity page', () => {
     ).toHaveAttribute('href', `/pipeline/${OPP_ID.closing}/closing`);
   }, 30_000);
 
+  it('says how much was said about each diligence task, to those who are shown it', async () => {
+    const said = (comments: number | null) =>
+      opportunityDetailFixture({
+        diligenceTasks: opportunityDetailFixture().diligenceTasks.map((t) => ({
+          ...t,
+          comments: t.id === PIPE_ID.taskLegal && comments !== null ? 2 : comments,
+        })),
+      });
+    open(['deal_team'], said(0));
+    await screen.findByTestId('opportunity-detail');
+    expect(button('2 comments on Legal due diligence summary')).toBeInTheDocument();
+    expect(button('Comment on Tax structuring memo')).toBeInTheDocument();
+    cleanup();
+    open(['viewer'], said(null));
+    const table = await screen.findByRole('table', { name: 'Diligence tasks' });
+    expect(within(table).queryByRole('columnheader', { name: 'Comments' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /omment/ })).not.toBeInTheDocument();
+  });
+
   it('completes, waives and reopens diligence tasks and adds one', async () => {
     const after = (status: 'done' | 'open' | 'waived', waivedReason: string | null = null) =>
       opportunityDetailFixture({

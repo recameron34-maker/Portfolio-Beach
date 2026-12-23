@@ -49,6 +49,7 @@ export const contactsOfNotes = (): MockResponse =>
       email: `${person.fullName.toLowerCase().replace(' ', '.')}@example.com`,
       interactions: 0,
       lastInteractionAt: null,
+      lastInteractionOn: null,
     })),
   });
 
@@ -56,21 +57,25 @@ export const contactsOfNotes = (): MockResponse =>
 export const noteFixture = (
   n: number,
   change: Partial<SponsorInteraction> = {},
-): SponsorInteraction => ({
-  id: uuid(100 + n),
-  type: 'call',
-  occurredAt: '2025-08-19T12:00:00.000Z',
-  aiSummary: null,
-  note: `What was said, number ${n}`,
-  about: null,
-  isYours: true,
-  correctedAt: null,
-  nextStep: null,
-  contacts: [],
-  colleagues: [],
-  capturedBy: READER.name,
-  ...change,
-});
+): SponsorInteraction => {
+  const occurredAt = change.occurredAt ?? '2025-08-19T12:00:00.000Z';
+  return {
+    id: uuid(100 + n),
+    type: 'call',
+    occurredAt,
+    occurredOn: occurredAt.slice(0, 10),
+    aiSummary: null,
+    note: `What was said, number ${n}`,
+    about: null,
+    isYours: true,
+    correctedAt: null,
+    nextStep: null,
+    contacts: [],
+    colleagues: [],
+    capturedBy: READER.name,
+    ...change,
+  };
+};
 
 /** One of somebody else's. */
 export const theirNote = (
@@ -145,6 +150,7 @@ export function standInNotes(
   const put = (body: NoteBody): Partial<SponsorInteraction> => ({
     type: body.type,
     occurredAt: `${body.occurredOn}T12:00:00.000Z`,
+    occurredOn: body.occurredOn,
     note: body.note,
     contacts: CONTACTS.filter(({ id }) => body.contactIds.includes(id)).map(({ id, fullName }) => ({
       id,
@@ -162,7 +168,7 @@ export function standInNotes(
               ...step,
               noteId: note.id,
               noteType: note.type === 'call' || note.type === 'meeting' ? note.type : 'note',
-              occurredOn: note.occurredAt.slice(0, 10),
+              occurredOn: note.occurredOn,
               sponsor: NOTE_SPONSOR,
               about: note.about,
             },
@@ -192,7 +198,7 @@ export function standInNotes(
       said.set(held.id, [
         {
           type: held.type === 'call' || held.type === 'meeting' ? held.type : 'note',
-          occurredOn: held.occurredAt.slice(0, 10),
+          occurredOn: held.occurredOn,
           note: held.note ?? '',
           until: `${NOTES_AS_OF}T09:30:00.000Z`,
         },

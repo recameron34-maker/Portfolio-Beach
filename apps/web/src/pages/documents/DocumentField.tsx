@@ -7,6 +7,7 @@ import { previewMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { documentsOfQuery, documentsQuery, meQuery } from '../../app/queries.js';
 import type { DocumentHome } from '../../app/queries.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate } from '../../lib/format.js';
 import { NEVER_TYPED } from '../../lib/never-typed.js';
 import { AddFile } from './AddFile.js';
@@ -36,7 +37,7 @@ function useRested(words: string): string {
 const aboutLine = (doc: DocumentSummary): string =>
   [
     doc.docType === null ? 'Type not known yet' : docTypeLabel(doc.docType),
-    formatDate(doc.periodEnd ?? doc.receivedAt.slice(0, 10)),
+    formatDate(doc.periodEnd ?? dayOf(doc.receivedAt)),
   ].join(', ');
 
 const asChosen = ({ id, title }: ChosenDocument): ChosenDocument => ({ id, title });
@@ -56,6 +57,7 @@ export function DocumentField({
   required = false,
   value,
   onChange,
+  onAdding,
   fileType,
   ...home
 }: {
@@ -64,6 +66,8 @@ export function DocumentField({
   required?: boolean;
   value: ChosenDocument | null;
   onChange: (value: ChosenDocument | null) => void;
+  /** Told while a file is on its way: sent then, the form would leave out the paper chosen for it. */
+  onAdding: (isAdding: boolean) => void;
   /**
    * What a file added here is, where the place says so. Left out, its own text is asked, which only
    * a deal allows: a file is kept with a position under a type (docs/18 section 6).
@@ -105,6 +109,7 @@ export function DocumentField({
   };
   const added = (result: DocumentAddResult): void => {
     const { document, alreadyHere } = result;
+    onAdding(false);
     if (document === null)
       return setSaid({
         tone: 'error',
@@ -183,7 +188,10 @@ export function DocumentField({
           label="Add a file"
           facts={{ ...home, ...(fileType === undefined ? {} : { docType: fileType }) }}
           onAdded={added}
-          onSaid={setSaid}
+          onSaid={(next) => {
+            setSaid(next);
+            onAdding(next.tone === 'none');
+          }}
         />
       ) : null}
     </div>

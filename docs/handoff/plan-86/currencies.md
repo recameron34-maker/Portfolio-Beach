@@ -22,3 +22,12 @@ The part is built: decision 0041, D26 says what was decided, `docs/08` section 1
 - By how much the roll forward of a client package may be out (`rollForwardToleranceUsd`) counts in the currency of the package.
 - A book whose own currency is not the US dollar: `book.currency` is read everywhere the figures are worked out, and rates are always in US dollars, so its totals would be right. Its words are not ready: some labels, the templates of the weekly report and the deck print "$" or "(USD)" for the currency of the book.
 - Direct loans keep their terms and quarters without a currency (credit is parked, `CLAUDE.md` section 4).
+
+## For the parts that join after this one
+
+These were built on a book in one currency and are not on `main` yet. Each adds up or names amounts in a way that is right in such a book alone. Whoever joins one of them settles its line and takes it out. `loadInvestments...`, `loadCommitments` and `loadCommitmentRows` ask for the currency of their answer now, so a caller that names none does not compile; a sum written in SQL or over `sumCalculable` does, and is wrong.
+
+- *One ledger* (`pb/86-ledger`): `totalsOf` in `apps/api/src/ledger/ledger.service.ts` adds up the payments of each type in the database, whatever their currency, and calls it the currency of the book. Each payment is put into that currency at the rate of its own day first (`loadExchange` of `portfolio/money.ts`, `exchanged` of `@pb/calc`) and what waits for a rate is named, or each currency gets sums of its own. `listedBy` there is in the currency of the position and is taken from figures in that of the book.
+- *Search and downloads* (`pb/86-lists`): the totals of the commitments in `apps/api/src/exports/everything.ts` leave out a commitment that waits for a rate without saying so. `commitmentTotals` of `portfolio/commitments.ts` is the one way to add them up.
+- *Deals in full* (`pb/86-deals`): `apps/api/src/deals/funds.ts` and `paper-sections.ts` name the currency of the fund for amounts that are answered in the one asked for, and an amount can be open for want of a rate.
+- *A clean record* (`pb/86-clean-record`): `OUT_TABLES` in `apps/api/src/take-back/tables.ts` has no exchange rates, and the database no rule that lets one be taken out, so a file that brought rates is not taken back at all.

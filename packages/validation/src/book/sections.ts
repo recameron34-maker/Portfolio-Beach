@@ -6,7 +6,7 @@ import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { fieldOfLabel } from './labels.js';
 import type { LineOver } from './line-over.js';
-import { canBePlanned, planOf } from './plan-words.js';
+import { canBePlanned, isOfPlans, planOf } from './plan-words.js';
 import type { BookQuestion } from './questions.js';
 import { listed, spans } from './say.js';
 import { termKey, termOf, wordsOfList } from './terms.js';
@@ -211,7 +211,7 @@ export function whatSectionsGive(
   const terms = [...open.values()].filter(({ type }) => type === 'term');
   const families = rows.map(({ line }) => family(line.name));
   const unidentified = !IDENTITY[kind].some(gives);
-  const canPlan = canBePlanned(kind);
+  const canPlan = canBePlanned(kind) || isOfPlans(kind);
   // "Estimated" is planned beside "Actual", and over payments. Over values it is how they were made.
   const isLoose =
     kind === 'cash_flow' || rows.some(({ line }) => planOf(line, kind, false) === 'actual');

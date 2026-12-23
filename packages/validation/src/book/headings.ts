@@ -20,7 +20,7 @@ import {
 } from './heading-words.js';
 import type { NamedParty } from './heading-words.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
-import type { BookFieldType } from './kinds.js';
+import type { BookField, BookFieldType } from './kinds.js';
 import { rateHeading } from './rate-words.js';
 import { lastTime } from './values.js';
 
@@ -420,6 +420,25 @@ const OVER_FIGURES: ReadonlySet<string> = new Set(
 );
 /** Whether a heading is over the names of figures: "Metric", "Line item", or nothing but their unit. */
 export const isOverFigures = ({ core }: Heading): boolean => core === '' || OVER_FIGURES.has(core);
+
+/** The kinds whose rows have days beside the one their figures are of. */
+const WITH_DAYS = ['holding', 'commitment', 'security'] as const;
+/** What a heading is for on the record of an investment, whichever kind of one it is. */
+export const fieldsOfInvestment = (heading: Heading): BookField[] =>
+  WITH_DAYS.flatMap((kind) =>
+    fieldsOfHeading(kind, heading).flatMap(({ field }) =>
+      field === null ? [] : (bookField(kind, field) ?? []),
+    ),
+  );
+
+/** "Close date", "Exit date", "Vintage": when something happened, and not the day of any figure. */
+export function isOtherDay(heading: Heading): boolean {
+  const fields = fieldsOfInvestment(heading);
+  return (
+    fields.some(({ key, type }) => type === 'date' || key === 'vintage') &&
+    !fields.some(({ key }) => key === 'asOf')
+  );
+}
 
 /** Whether a heading is over the names of those the rows are of: "Company", "Fund", "Client". */
 export const isOverParties = (heading: Heading): boolean =>

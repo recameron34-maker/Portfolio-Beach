@@ -350,11 +350,9 @@ export const withValue = <
       row.isActive || D(summary.nav ?? ZERO).gt(ZERO) || waitsForARate(summary, 'value'),
   );
 
-/** Base columns (with the vehicle and sponsor ids pages link to) and the figures worked out. */
+/** Base columns (with the ids pages link to) and the figures worked out. */
 function gridRow<Figures extends PositionFigures>(row: InvestmentBaseRow, figures: Figures) {
   const {
-    sponsorFundId: _f,
-    companyId: _c,
     entryDateBasis: _b,
     currency: _cur,
     sponsorFundStrategy,

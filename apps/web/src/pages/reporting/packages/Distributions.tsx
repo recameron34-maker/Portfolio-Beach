@@ -10,7 +10,7 @@ import {
 } from '@fluentui/react-components';
 import { Add16Regular } from '@fluentui/react-icons';
 import type { ReportPackageDetail } from '@pb/contracts';
-import { mayRecordDistribution, releaseDay } from '@pb/workflows';
+import { mayRecordDistribution } from '@pb/workflows';
 import { Card, EmptyLine, SectionHeader, SimulatedBadge } from '../../../components/ui.js';
 import { formatDate, formatDateTime } from '../../../lib/format.js';
 import type { ActionLog } from '../../../lib/workflow.js';
@@ -59,7 +59,7 @@ export function DistributionCard({
     if (!recording && wasRecording.current) openRef.current?.focus();
     wasRecording.current = recording;
   }, [recording]);
-  if (detail.state !== 'Released' || detail.releasedAt === null) return null;
+  if (detail.state !== 'Released' || detail.releasedOn === null) return null;
   // A record names a kept file, so only a package with one offers the form.
   const hasFile = detail.files.length > 0;
   const may = hasFile && mayRecordDistribution(roles, clientIds, detail.client.id);
@@ -68,7 +68,7 @@ export function DistributionCard({
       {recording ? (
         <RecordDistributionForm
           detail={detail}
-          releasedOn={releaseDay(detail.releasedAt)}
+          releasedOn={detail.releasedOn}
           log={log}
           onDone={() => setRecording(false)}
         />
@@ -141,7 +141,7 @@ function RecordDistributionForm({
   onDone,
 }: {
   detail: ReportPackageDetail;
-  /** The day the package was released, YYYY-MM-DD in UTC. */
+  /** The day the package was released as the server judges the record by it, YYYY-MM-DD. */
   releasedOn: string;
   log: ActionLog;
   onDone: () => void;

@@ -577,6 +577,11 @@ const A_TIME =
   /\b(?:to[ -]date|since inception|(?:current|prior|previous|this|last) (?:period|year|quarter))\b/i;
 const asksADate = (text: string): boolean =>
   ASKS_A_DATE.test(text) && !A_TIME.test(text) && datesIn(text, null).length === 0;
+/** "Opening", "Year to date": a time without a day answers no question, and stands over its column. */
+function isTimeAlone(text: string, label: LabelReader): boolean {
+  const { name, when, prior, asOf } = label(text);
+  return name === null && asOf === null && (when !== null || prior !== null);
+}
 
 /** Whether a line without figures stands over the columns and says something about them. */
 function isHeadingLine(line: ReadLine, region: Region, label: LabelReader): boolean {
@@ -587,7 +592,10 @@ function isHeadingLine(line: ReadLine, region: Region, label: LabelReader): bool
   if (said.length === 0) return false;
   const beside = line.pieces.filter((piece) => !over.includes(piece));
   if (beside.length === 0 || said.length > 1) return true;
-  return !beside.some((piece) => asksADate(piece.text));
+  return (
+    over.some((piece) => isTimeAlone(piece.text, label)) ||
+    !beside.some((piece) => asksADate(piece.text))
+  );
 }
 
 /** A heading has at most this many lines, and this many lines of words may stand between it and its rows. */
@@ -841,7 +849,9 @@ function answers(pieces: readonly Piece[], label: LabelReader): boolean {
   const text = textOf(pieces);
   if (first === undefined || ACCOUNT.test(text)) return false;
   if (second === undefined) return /^[^:]{2,40}: \S/.test(text);
-  return asksADate(first.text) && label(second.text).name === null;
+  return (
+    asksADate(first.text) && label(second.text).name === null && !isTimeAlone(second.text, label)
+  );
 }
 
 export const NO_SECTION: Section = {

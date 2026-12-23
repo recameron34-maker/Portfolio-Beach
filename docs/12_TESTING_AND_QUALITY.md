@@ -38,6 +38,7 @@
 - Flaky tests are quarantined within 24 hours with an issue, never ignored.
 - Every bug fix adds a regression test that fails before the fix.
 - Time is injected (a clock interface), never read directly, so date logic is testable.
+- A day is tested in more than one time zone (decision 0041, D47). A test says where it is, because its process has one zone and cannot take another: `clock` of the API's harness, `computerIn` of `apps/web/src/test/zone.ts` for a page. Every test that says nothing, every browser journey and the probe of the demo have their reader in UTC, wherever the machine stands.
 - What may not grow with the rows of a book is held by a test that counts, not one that times: the statements a step asks of the database, the calls of a function, the sums added up (decision 0041 D30; `apps/api/src/test/statements.ts`). A limit in milliseconds fails on a busy machine and passes on a quick one.
 - A component test waits for what it asserts. A status message is the page's own state and can land before the data it reports, so the assertion after a command uses `findBy` or `waitFor`, and a row action is clicked once it is offered again.
 

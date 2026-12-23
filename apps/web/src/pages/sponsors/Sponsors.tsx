@@ -38,13 +38,15 @@ import { irrFlagHint } from '../../lib/labels.js';
 import { chargesWords, fundEnds } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
-import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import { EditRecordButton, RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   COMMITMENT_RETURNS,
   CommitmentFigures,
   CommitmentHeads,
 } from '../capital/commitment-figures.js';
 import { NO_CASH_FLOW_NOTE } from '../portfolio/vehicle-ui.js';
+import { RecordComments } from '../work/Comments.js';
+import { RecordTasks } from '../work/Tasks.js';
 import {
   NAV_BASIS,
   openReasons,
@@ -109,12 +111,6 @@ function SponsorsTable({ items }: { items: SponsorSummary[] }): ReactNode {
   );
 }
 
-/** How many sponsors the directory shows, and whether more exist than one page lists. */
-function countText(shown: number, total: number, more: boolean): string {
-  const count = sponsorCountLabel(shown, total);
-  return more ? `${count}. Only the first ${total} are listed; more sponsors exist.` : count;
-}
-
 /** The sponsor directory (M6): firm-side data only until contacts and interactions arrive in Phase 5. */
 export function SponsorsPage(): ReactNode {
   const q = useQuery({ ...sponsorsQuery, placeholderData: keepPreviousData });
@@ -132,7 +128,7 @@ export function SponsorsPage(): ReactNode {
           <span className="pb-meta-list">
             {listed ? (
               <span data-testid="sponsors-count">
-                {countText(shown.length, items.length, (q.data?.nextCursor ?? null) !== null)}
+                {sponsorCountLabel(shown.length, items.length)}
               </span>
             ) : null}
             <span>Funds, positions and commitments by sponsor</span>
@@ -578,6 +574,7 @@ function SponsorUnavailable({ error }: { error: Error }): ReactNode {
  */
 export function SponsorDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/sponsors/$id' });
+  const log = useActionLog();
   const q = useQuery(sponsorQuery(id));
   if (q.isPending) return <PageSkeleton tiles={6} rows={6} />;
   if (q.isError) return <SponsorUnavailable error={q.error} />;
@@ -602,7 +599,9 @@ export function SponsorDetailPage(): ReactNode {
             ))}
           </span>
         }
+        actions={<EditRecordButton kind="sponsor" id={s.id} name={s.name} onSaid={log.record} />}
       />
+      <RecordResult log={log} />
       {s.description !== null ? (
         <p className="pb-sponsors-lead" data-testid="sponsor-description">
           {s.description}
@@ -615,6 +614,11 @@ export function SponsorDetailPage(): ReactNode {
       <CommitmentsCard sponsor={s} />
       <FundCompaniesCard sponsor={s} />
       <SponsorRelationships sponsor={s} />
+      <RecordTasks
+        about={{ entity: 'core.sponsor', id: s.id, name: s.name, under: null }}
+        empty="A task about this manager stands here until it is done."
+      />
+      <RecordComments about={{ entity: 'core.sponsor', id: s.id }} />
       <p className="pb-note" data-testid="sponsor-calc-version">
         Figures use calculation rules version {s.calcVersion}.
       </p>

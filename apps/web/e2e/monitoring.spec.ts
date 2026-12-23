@@ -12,8 +12,7 @@ import { loadDataset, signInAs, switchTo, walledDeal } from './fixtures.js';
 
 /**
  * The monitoring board (docs/04 M9, decision 0012) over the real API: after the document set is
- * indexed, the quarter's expected documents are generated and a batch has run over the quarter's
- * reports, operations reads the board under the Portfolio tabs, pins the quarter, moves the
+ * indexed and a batch has run over the quarter's reports, operations reads the board under the Portfolio tabs, pins the quarter, moves the
  * as-of day past the grace period and past the missing threshold and sees the late_financials
  * investment turn late, then missing; the rows with a run show its state, its flags and a link
  * to its review; a quarter the record approved shows as approved (with the placeholder where the
@@ -31,8 +30,8 @@ const dueDate = addDays(quarterEnd, definitions.documents.expectedDueDaysAfterQu
 const lateDay = addDays(dueDate, definitions.documents.lateAfterDays + 1);
 const missingDay = addDays(dueDate, definitions.documents.missingAfterDays + 1);
 const walled = walledDeal(d);
-const late = set.expectations.lateFinancials;
-if (late === null) throw new Error('the document set names no late_financials investment');
+const leftOut = set.expectations.lateFinancials;
+if (leftOut === null) throw new Error('the document set names no late_financials investment');
 
 /** The positions the seed holds on the quarter end, as the API's loaders judge them: entered by then and not exited by then. */
 const seededHeld = full.investments.filter(
@@ -62,6 +61,8 @@ interface IndexCounts {
 }
 
 interface BoardRow {
+  investmentId: string;
+  documentId: string | null;
   investmentNumber: string;
   companyName: string;
   documentStatus: string;
@@ -83,23 +84,16 @@ const asUser = (externalId: string): Record<string, string> => ({
 
 /**
  * What the board reads, staged through the API as the intake spec does: the document set that
- * scripts/e2e-api.mjs wrote into the store is indexed, the quarter's expected documents are
- * generated, ai.extraction is switched on (audited, as platform_admin) and a batch runs over the
- * quarter's reports so the rows carry runs. Every call is idempotent or additive, since the specs
- * share one API process: a second index finds everything unchanged, a second generation counts
- * the rows as existing, a second batch adds newer runs.
+ * scripts/e2e-api.mjs wrote into the store is indexed, ai.extraction is switched on (audited, as
+ * platform_admin) and a batch runs over the quarter's reports so the rows carry runs. Every call
+ * is idempotent or additive, since the specs share one API process: a second index finds
+ * everything unchanged, a second batch adds newer runs.
  */
 async function prepare(request: APIRequestContext): Promise<void> {
   const index = await request.post('/api/v1/documents/index', { headers: asUser('ops.one') });
   expect(index.ok(), `index answered ${index.status()}`).toBe(true);
   const counts = (await index.json()) as IndexCounts;
   expect(counts.indexed + counts.duplicates + counts.unchanged).toBe(set.expectations.total);
-
-  const generated = await request.post('/api/v1/expected-documents/generate', {
-    headers: asUser('ops.one'),
-    data: { periodEnd: quarterEnd },
-  });
-  expect(generated.status(), `generate answered ${generated.status()}`).toBe(201);
 
   const flag = await request.patch('/api/v1/flags/ai.extraction', {
     headers: asUser('admin.one'),
@@ -147,6 +141,19 @@ async function heldPositions(
   return positions.items;
 }
 
+/**
+ * A position whose report of the quarter has not come: the one the document set leaves out. A
+ * journey that ran earlier may have added its figures from the update workbook, which answers the
+ * report as well; then it is the position that a journey made of a deal, which has no report yet.
+ */
+async function withoutReport(request: APIRequestContext): Promise<BoardRow> {
+  const { rows } = await boardFor(request, 'ops.one', quarterEnd);
+  const open = rows.filter((row) => row.documentStatus === 'expected');
+  const found = open.find((row) => row.investmentId === leftOut?.investmentId) ?? open[0];
+  if (found === undefined) throw new Error('every position has its report of the quarter');
+  return found;
+}
+
 const boardTable = (page: Page) => page.getByRole('table', { name: 'Monitoring board' });
 const rowFor = (page: Page, investmentNumber: string) =>
   boardTable(page).getByRole('row').filter({ hasText: investmentNumber });
@@ -167,8 +174,9 @@ test('operations reads the board, sees the late report turn late then missing, t
   page,
 }) => {
   test.setTimeout(180_000);
-  expect(late.periodEnd, 'the absent report is the latest quarter').toBe(quarterEnd);
+  expect(leftOut.periodEnd, 'the absent report is the latest quarter').toBe(quarterEnd);
   await prepare(page.request);
+  const late = await withoutReport(page.request);
 
   // The positions each reader is served: every seeded position outside the wall reaches
   // operations and the walled one never does; the wall member is served exactly one more, the
@@ -253,10 +261,10 @@ test('operations reads the board, sees the late report turn late then missing, t
   for (const r of board.rows.filter((row) => row.documentStatus === 'received')) {
     const row = rowFor(page, r.investmentNumber);
     await expect(row).toContainText('Received');
-    await expect(row.getByRole('link', { name: `Document, ${r.companyName}` })).toHaveAttribute(
-      'href',
-      /^\/documents\/[0-9a-f-]{36}$/,
-    );
+    const paper = row.getByRole('link', { name: `Document, ${r.companyName}` });
+    // Where its figures were added without the report, there is no document to open.
+    if (r.documentId === null) await expect(paper).toHaveCount(0);
+    else await expect(paper).toHaveAttribute('href', `/documents/${r.documentId}`);
   }
 
   // A quarter the record approved reads as approved; the seed records no time, so the page says

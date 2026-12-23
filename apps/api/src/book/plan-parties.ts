@@ -158,17 +158,27 @@ function onTheMap(row: DraftRow, company: Party): void {
   );
 }
 
-/** A share of more than all of it is refused; one far above what funds charge is asked about. */
+/** A share of more than all of it is refused; one far above or below what funds charge is asked about. */
 function charges(plan: Plan, row: DraftRow): void {
   for (const field of CHARGES) {
     plan.share(row, field);
-    const share = row.values[field] ?? null;
-    if (share === null || D(share).gt(1) || D(share).lte(plan.input.unusualTerms[field])) continue;
+    const share = D(row.values[field] ?? '0');
+    if (share.isNegative() || share.isZero() || share.gt(1)) continue;
+    const usual = plan.input.unusualTerms[field];
+    const full = share.times('100');
+    // 0.015 in a column of 2, 1.5 and 1.75 is read as 0.015%, which no fund charges.
+    const says = share.gt(usual)
+      ? "is far above the usual. Check it against the fund's documents."
+      : full.lte(usual)
+        ? `is far below the usual. If ${fmtShare(full.toFixed())} is meant, correct the figure.`
+        : null;
+    if (says === null) continue;
+    const name = labelOf(row, field).toLowerCase();
     finding(
       row,
       'warning',
       'unusual_term',
-      `A ${labelOf(row, field).toLowerCase()} of ${fmtShare(share)} is far above the usual. Check it against the fund's documents.`,
+      `A ${name} of ${fmtShare(share.toFixed())} ${says}`,
       field,
     );
   }

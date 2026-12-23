@@ -24,7 +24,6 @@ import {
 } from '../../components/ui.js';
 import {
   formatDate,
-  formatDateTime,
   formatMoic,
   formatMoneyM,
   formatMoneyMIn,
@@ -48,7 +47,7 @@ import { balanceTiles } from '../../lib/tiles.js';
 import { NAV_BASIS } from '../../lib/value-words.js';
 import { IssuedReports } from './IssuedReports.js';
 import { KeptFiles } from './packages/KeptFiles.js';
-import { ISSUE_COVERS, positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
+import { ISSUE_COVERS, issueTime, positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
 import { PipelineSection, ScheduleSection, SumCells } from './WeeklySections.js';
 import { allLines, openFiguresNote } from './weekly-open.js';
 import type { ScheduleLines } from './weekly-open.js';
@@ -187,7 +186,9 @@ function Movers({ report }: { report: ShownReport }): ReactNode {
   );
   return (
     <Card>
-      <SectionHeader aside="Locked fair value against the prior quarter end">Movers</SectionHeader>
+      <SectionHeader aside="Locked fair value against the prior quarter end, cash paid in or received included">
+        Movers
+      </SectionHeader>
       {report.movers.length === 0 ? (
         <EmptyLine
           title="No movers"
@@ -252,7 +253,11 @@ function StaleValuations({ report }: { report: ShownReport }): ReactNode {
       >
         Stale valuations
       </SectionHeader>
-      {items.length === 0 ? (
+      {report.summary.activeInvestments === 0 ? (
+        <p className="pb-meta" data-testid="stale-none">
+          No active position is on record.
+        </p>
+      ) : items.length === 0 ? (
         <p className="pb-chips">
           <Badge tone="good">All current</Badge>
           <span className="pb-meta">
@@ -493,7 +498,7 @@ function IssueRecord({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
     <Card testId="weekly-issue-record">
       <SectionHeader>This issue</SectionHeader>
       <p className="pb-issue-holds">
-        Issued {formatDateTime(issue.issuedAt)} and unchanged since. {positionsSentence(issue)}
+        Issued {issueTime(issue)} and unchanged since. {positionsSentence(issue)}
       </p>
       {issue.report.pipeline === undefined ? (
         <p className="pb-issue-holds" data-testid="issue-before-sections">
@@ -586,7 +591,7 @@ export function WeeklyIssuePage(): ReactNode {
         meta={
           <span className="pb-meta-list">
             <PeriodItems periodEnd={issue.periodEnd} asOf={issue.asOf} />
-            <span>Issue time {formatDateTime(issue.issuedAt)}</span>
+            <span>Issue time {issueTime(issue)}</span>
             <span>Issued by {issue.issuedBy}</span>
             <CurrencyItem report={issue.report} />
           </span>

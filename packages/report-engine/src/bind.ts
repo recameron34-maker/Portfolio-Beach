@@ -35,7 +35,7 @@ import type { MarkState } from './words.js';
 
 /**
  * What ties a kept file to the approval it was made at: the package's version, the hash of the
- * approved content and the day of the approval (UTC), as an ISO date.
+ * approved content and the day of the approval where the portal is, as an ISO date (fileLockOf).
  */
 export interface KeptLock {
   version: number;

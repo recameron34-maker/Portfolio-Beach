@@ -1,9 +1,11 @@
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
+import { namesAcross, onItsSide } from './across.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
 import { isNumber } from './contents.js';
+import { withCutLists } from './cut-list.js';
 import { Details, OF_THE_FIGURES, WITHOUT_FIGURES, withoutFigures } from './details.js';
 import type { Opened } from './details.js';
 import { entryByHeadings, entryKindOf, entrySheetsOf } from './entry-workbook.js';
@@ -13,6 +15,7 @@ import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { FileNames } from './names.js';
+import { isOfPlans } from './plan-words.js';
 import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
 import { columnOf, readTable, tableNotes } from './read-table.js';
@@ -21,14 +24,14 @@ import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
 import { REASONS } from './rows.js';
 import { counted, say } from './say.js';
-import { factsAround, NO_FACTS, titlesOf } from './sheet-facts.js';
+import { factsAround, measuresAround, titlesOf } from './sheet-facts.js';
 import { isOfSomebody, oneAmount } from './one-amount.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
 import { withSecurities } from './securities.js';
 import { tablesOn } from './sides.js';
 import { plainTable, tableUnder } from './table.js';
 import type { GridTable } from './table.js';
-import { recognizeWide } from './wide.js';
+import { notRead, recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
 import { joinYears, withYearColumn } from './year-beside.js';
@@ -138,7 +141,7 @@ function draftsOf(
       name: own.name,
       grid: own.grid,
       table,
-      titleRows: first === own ? 0 : first.headerTop,
+      titleRows: own.titleRows ?? (first === own ? 0 : first.headerTop),
       choice,
       recognition: null,
       turned: null,
@@ -234,8 +237,10 @@ function recognizeDraft(draft: Draft, context: SheetContext, names: FileNames): 
   }
   const byFigure = recognizeByFigure(table, context, names);
   draft.turned = byFigure?.turned ?? null;
+  const across = byFigure === null ? namesAcross(table.grid, table, true) : [];
   draft.recognition =
     byFigure?.recognition ??
+    (across.length > 0 ? notRead(table, null, onItsSide(across)) : null) ??
     withSecurities(recognizeWide(table, context) ?? recognize(table, context), table);
 }
 
@@ -347,6 +352,8 @@ function withoutTable(draft: Draft): BookSheet {
     );
   const reason = noRecordsReason(name);
   if (reason !== null) return leftOut(draft, say('no_records', 'note', reason));
+  const across = namesAcross(grid, { top: 0, end: grid.rows.length });
+  if (across.length > 0) return leftOut(draft, onItsSide(across));
   if (filledRows(grid) === 1)
     return leftOut(draft, say('no_rows', 'note', 'It has one row and nothing under it.'));
   if (endsInHeadings(grid))
@@ -400,8 +407,8 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
     const none = `It has headings for ${BOOK_KIND_SPECS[kind].plural.toLowerCase()} and no rows under them.`;
     return only(leftOut(draft, say('no_rows', 'note', none)));
   }
-  const facts =
-    draft.entry === undefined ? factsAround(table, kind, file.fileName, titleRows) : NO_FACTS;
+  const around = draft.entry === undefined ? factsAround : measuresAround;
+  const facts = around(table, kind, file.fileName, titleRows);
   const { years = NO_YEARS } = draft;
   if (turned === null) return readTable({ table, kind, recognition, facts, years, choice, file });
   // Its rows are not the sheet's, so the rows a person left out are already out of it.
@@ -561,11 +568,13 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   const template = isTemplate(grids);
   const entries = entriesOf(grids, fileName);
   const isEntryWorkbook = isWorkbook(entries);
-  const drafts = grids.flatMap(
-    (grid) =>
+  const ofGrids = grids.map((grid) => ({
+    grid,
+    drafts:
       entryDraft(grid, entries.get(grid), choices.get(grid.name)) ??
       draftsOf(grid, choices, fileName).map((draft) => datedDraft(draft, fileName)),
-  );
+  }));
+  const drafts = ofGrids.flatMap((one) => one.drafts);
   const contextOf = ({ table, choice }: Draft): SheetContext => ({
     ...context,
     titles: table === null ? [] : titlesOf(table),
@@ -598,11 +607,17 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     else if (schedule && kind === 'company' && !template)
       recognizeDraft(draft, { ...contextOf(draft), schedule }, names);
     const table = tableOf(draft);
-    if (table === null || draft.recognition === null || draft.entry !== undefined) continue;
+    if (table === null || draft.recognition === null) continue;
+    if (draft.entry !== undefined) {
+      // Read as it was made, but for a column somebody added that says which case each row is.
+      if (kind !== null && isOfPlans(kind))
+        draft.recognition = withPlanned(table, draft.recognition);
+      continue;
+    }
     if (isLeftAsPlanned(draft)) continue;
     // A person who says what the rows are has the first group of several read, and is told of the rest.
     const byGroup =
-      draft.choice?.kind === undefined
+      draft.choice?.kind === undefined && draft.recognition.finding?.code !== 'on_its_side'
         ? (recognizeByParty(table, names) ?? recognizeByGroup(table, draft.recognition))
         : null;
     const named = nameByLists(table, nameByContents(table, draft.recognition, names), names);
@@ -653,7 +668,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       ? (read[i]?.rows ?? [])
       : file.details.own(more.name).map(({ row }) => row);
   });
-  const sheets = drafts.flatMap((draft, i) => {
+  const asRead = drafts.flatMap((draft, i) => {
     const more = saysMore.get(draft);
     if (more !== undefined) return asDetails(more, file, hasFigures);
     const sheet = read[i]?.sheet;
@@ -663,6 +678,11 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     const compared = controlFindings(draft.grid, holdings, context);
     return { ...sheet, findings: [...sheet.findings, ...compared] };
   });
+  const sheets = withCutLists(
+    asRead,
+    rows,
+    ofGrids.map(({ grid, drafts: own }) => ({ grid, names: own.map(({ name }) => name) })),
+  );
   if (rows.length > limits.maxRows) {
     const message = `The file has ${rows.length} rows to take in, and one file can have ${limits.maxRows}. Leave some sheets out, or split the file and add its parts one by one.`;
     return { sheets, rows: [], findings: [say('too_many_rows', 'error', message)] };

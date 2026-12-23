@@ -1,6 +1,7 @@
 import type { SecurityClassRead, SecurityHolding } from '@pb/contracts';
 import { bookField, bookFieldsOf, SECURITY_TERM_OF } from '@pb/validation';
 import type { BookField } from '@pb/validation';
+import { dayOf as dayOfMoment } from '../../lib/day.js';
 import { formatDate, labelOf } from '../../lib/format.js';
 import { isTerm, termText } from './terms.js';
 
@@ -41,7 +42,7 @@ const STATE_WORDS = {
 
 /** "Entered by A, approved by B on Jan 5, 2026", or one name when both are the same person. */
 function whoWords({ enteredBy, changedBy, approvedBy, approvedAt }: Version | Right): string {
-  const on = `on ${formatDate(approvedAt.slice(0, 10))}`;
+  const on = `on ${formatDate(dayOfMoment(approvedAt))}`;
   const others = changedBy.filter(({ id }) => id !== enteredBy.id && id !== approvedBy.id);
   const changed =
     others.length === 0 ? '' : `, changed by ${others.map(({ name }) => name).join(', ')}`;

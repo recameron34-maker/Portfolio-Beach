@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatDate,
+  formatDateTime,
   formatMoic,
   formatMoneyM,
   formatMoneyM2,
@@ -26,6 +27,29 @@ import {
   moneyLabel,
   plural,
 } from './format.js';
+
+describe('the time of day of a moment (decision 0041, D47)', () => {
+  // Eight in the evening of June 30 in Chicago.
+  const evening = '2025-07-01T01:00:05.900Z';
+
+  it('is told in a zone, with the name of the zone beside it', () => {
+    expect(formatDateTime(evening, 'UTC')).toBe('Jul 1, 2025 01:00:05 UTC');
+    expect(formatDateTime(evening, 'America/Chicago')).toBe('Jun 30, 2025 20:00:05 CDT');
+    expect(formatDateTime('2025-01-01T05:30:00.000Z', 'America/Chicago')).toBe(
+      'Dec 31, 2024 23:30:00 CST',
+    );
+    expect(formatDateTime(evening, 'Asia/Kolkata')).toBe('Jul 1, 2025 06:30:05 GMT+5:30');
+  });
+
+  it('begins a day at zero', () => {
+    expect(formatDateTime('2025-07-01T00:05:00.000Z', 'UTC')).toBe('Jul 1, 2025 00:05:00 UTC');
+  });
+
+  it('stays as it is written where the text names no moment', () => {
+    for (const text of ['soon', '2025-07-01', '2025-07-01T01:00:00', ''])
+      expect(formatDateTime(text, 'America/Chicago')).toBe(text);
+  });
+});
 
 describe('number and date display (docs/06 section 3)', () => {
   it('shows $M with one decimal and the missing placeholder for null', () => {
@@ -137,6 +161,28 @@ describe('number and date display (docs/06 section 3)', () => {
     expect(formatPct('0.14457')).toBe('14.5%');
     expect(formatPct('0.091836', 2)).toBe('9.18%');
     expect(formatPct(null)).toBe(MISSING);
+  });
+  it('rounds an exact half away from zero, where a float falls just short of it', () => {
+    expect(formatMoic('1.005')).toBe('1.01x');
+    expect(formatMoic('-1.005')).toBe('-1.01x');
+    expect(formatPct('0.0725')).toBe('7.3%');
+    expect(formatPct('-0.0295')).toBe('-3.0%');
+    expect(formatPct('0.00145', 2)).toBe('0.15%');
+    expect(formatMoneyM2('1005000')).toBe('$1.01M');
+    expect(formatMoneyM2('-1005000.00')).toBe('-$1.01M');
+    // Every half up to 20x and up to 200%, against whole numbers counted by hand.
+    const digits = (count: number, places: number): string => {
+      const text = String(count).padStart(places + 1, '0');
+      return `${text.slice(0, -places)}.${text.slice(-places)}`;
+    };
+    for (let half = 1; half < 4_000; half += 2) {
+      const up = (half + 1) / 2;
+      expect(formatMoic(digits(half * 5, 3))).toBe(`${digits(up, 2)}x`);
+      expect(formatPct(digits(half * 5, 4))).toBe(`${digits(up, 1)}%`);
+      expect(formatPct(digits(half * 5, 5), 2)).toBe(`${digits(up, 2)}%`);
+      expect(formatMoneyM(String(half * 50_000))).toBe(`$${digits(up, 1)}M`);
+      expect(formatMoneyM2(String(half * 5_000))).toBe(`$${digits(up, 2)}M`);
+    }
   });
   it('formats dates without touching time zones', () => {
     expect(formatDate('2026-01-15')).toBe('Jan 15, 2026');

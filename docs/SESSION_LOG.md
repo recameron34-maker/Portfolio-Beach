@@ -3094,3 +3094,123 @@ The second reviews of the parts that were live ended while the sales part was be
 **Checked here** on the joined branch: types, 8,530 tests (every test of the packages, of the readers and of the engine, the API's tests of the book, documents, notes and terms, and the pages these fixes touch), lint and format on the changed files, the style and employer-data checks. GitHub runs all tests, the browser journeys and the walk through the private portal in three engines before it is merged.
 
 **Not done.** The readers are not at the end of their parts. The day of the firm (D47) is planned and started on `pb/86-day`.
+
+### Session 68 (2026-12-23): issue 86, the rest of the reading by people who built none of it (decision 0041 D48)
+
+**What this is.** The six readers of session 67 went on to the end of their parts. Each fault got its failing test before its fix. There is no migration, no new column and no new setting: a book that is saved opens as before.
+
+**What could have put a wrong figure in the book.**
+
+- **A total read as a company.** On the entry workbook's own sheets a row "Subtotal" and a vehicle was opened as a company of that name: a made-up book of 110.3 million came out as 220.6. "Whole portfolio" and the total of a plan's year are told from holdings too.
+- **A list in thousands that does not say so.** It was asked about only while half its amounts were under 100,000. It is asked now up to a billion.
+- **"Year to date September 30"** was read as twelve months, and a downside case as the base case.
+- **Distributions in brackets**, a small table beside the holdings, a notice that replaces another one, and a notice due on two days are each read for what they are.
+- **A sheet with a column for each investment** gave the day an investment was bought as the day of its figures. It is known for what it is now, and left out with words that say how to turn it.
+- **Securities.** A dividend paid in shares was paid twice in a sale. A warrant past its last day was paid. A class with the word "total" in one column was left out, and a line "Total" was counted as a class. Interest paid in cash counted as never paid. A second purchase at another price moved the preference of every share. A company's own table of shares was read as ours. What the words of a table cannot settle is asked before the rows are approved.
+
+**What a page said wrongly.** A half was rounded down on some pages where the sentence beside it rounded up. After a payment was recorded, returns stood still for up to a minute. What was typed for one record stood in the form of the next. The page of values named the day a new deal was valued on as the latest quarter. A portfolio that holds nothing was called complete.
+
+**Papers and the logo.** A PDF whose program wrote a character it could not name was refused. Now no file is refused for its name or for such a character, and a PDF with a slip in it is kept and said not to be read. A report on a company that two vehicles hold counts for both. A damaged picture no longer takes the place of the firm's logo. When somebody else signs in from a second tab, the first tab no longer keeps papers under their name.
+
+**New on the pages.** "Edit vehicle" and "Edit sponsor" on their own pages. A paper whose figures are all on record already can be kept as a document. The movers of a quarter say that called money counts in the change.
+
+**How it went out.** Pull request 127 brought the first forty of these fixes at 07:38 UTC, once GitHub was green on them. The rest and these records follow in the next one.
+
+**What the readers held against something else.** 1,500 made-up tables of shares and 9,000 sales agree with a second, slower method written apart from the code. A book of sixty rows with known sums was damaged in eleven ways, and each was found by the totals or named on the page. Every write was held against the rules as they stood before migration 0068, with the same answer. 128 ways to write a number or a unit around a table are read as they are meant or asked about.
+
+**Left open.** `docs/handoff/plan-86/left.md` has what was found and not changed. Three things that went in without a word on the page were closed right after, in a pull request of their own: one amount in another unit inside a column, a downside case that only a line or a note names, and one share of ownership written as a fraction among percentages. With them a fund called past its commitment is no longer refused for the minus before its unfunded amount.
+
+**Asked by the owner this morning (07:09 UTC):** "I would also like the team schedule stuff to be functional as a part of what i can use in the morning". It is read as who does what and when: tasks for people with a day, everything that is due, and the team's own meetings, travel and time away, on one page. Two builders are at work on it (`pb/86-my-work`, `pb/86-team-schedule`).
+
+
+### Session 69 (2026-12-23): issue 86, small faults of the pages, and the browser tests in four parts
+
+**What changed.** Everything here was found by the readers of session 68 or on the way, and no figure of a book changes.
+
+- Realizations listed the first 100 sold positions, the map, the form that files a document and the parts of a package the first 200, mostly without a word. They read their list to its end now (`apps/web/src/lib/pages.ts`, `wholeList` in `app/queries.ts`).
+- What is missing asked a company for a quarter that ended before it was bought.
+- Pacing said that a year is within its range where no range is set.
+- A PDF whose text cannot be read says so in plain words on its page, with what to do.
+- A share earned against the plan reads "Over 1,000%" where little was planned, and says why that means little.
+- The browser tests run in four parts, and the scans of every page are dealt out over them one by one: the same 102 tests, the longest part in about 17 minutes where it took 30.
+
+**Verified.** Each fault was first seen in a failing test. The 388 tests of the pages touched, those of the server's list of what is missing and of documents, types, lint and format pass here; the rest runs on GitHub.
+
+
+### Session 70 (2026-12-23): issue 86, the team schedule, My work, tasks and comments (decision 0041 D32 and D50)
+
+**Asked by the owner this morning (07:09 UTC):** "I would also like the team schedule stuff to be functional as a part of what i can use in the morning". Read as in session 68: who does what and when.
+
+**What a person can do now.**
+
+- **Team schedule.** This week, with a row for each person, one for the whole team and one for what is due, as a month or as a list, for everybody, one person or some kinds. A meeting, a manager's annual meeting, a trip, time away or something else is added, once or again and again, for named people or everybody, about a record or nothing. The form says who is away on those days and stops nobody. One day of a repeated entry is left out and put back; an entry is taken off, never deleted. A schedule kept in Excel is pasted in: a table shows how each row is read, what is wrong with it and what is there already. What is shown and still open is saved as a calendar file, without amounts, clients or notes. Days with nothing on them say what comes next and what is still open before them.
+- **My work.** Everything in the book that waits for a person, by the day it is due, with one step on each line, for oneself or for everyone. A phone opens on it.
+- **Tasks and comments.** Something to do for one person or for nobody yet, with a day, about any record or none; done with a note, opened again. A comment on a record is never changed or deleted, and a colleague named with @ finds it in their work.
+- **Expected documents.** A quarter opens by itself, and what each manager owes is worked out from what is held and what is on file. Late papers stand by manager with a reminder to copy. The portal sends nothing.
+- **Names.** Everybody who was given access is a name in the book from the moment they are invited, so a colleague can be given a task before their first visit. The private area tells a signed-in person the names and nothing else.
+
+**Two migrations**, 0096 and 0097: five new tables, and new columns on the tables of tasks and of expected documents. Books saved by the live version open with them, and every list answers.
+
+**Two pages count from whole lists now** (`pb/86-small-faults-b`): Valuations reads the whole of the quarter it shows, and Capital activity takes its counts of overdue, due soon and in flight from the server.
+
+**Found on the way.** With a slow calendar the form opened before the portal had said which day it is, and the entry began on the browser's day: adding waits for it now. A week with nothing on it said "Nothing on record" on the first morning, while the next day of the book was six days off: it leads on now.
+
+**How it was made.** Two builders side by side, each on a branch of its own, then one other reader who joined both and tried to break them.
+
+**What the other reader found and mended**, each with a test that failed first.
+
+- What was given to somebody who left the team, or who was put outside a wall later, stood in nobody's own list and no page said so. It waits with nobody again, says who had it, and has a list of its own ("Nobody's") beside Mine and Everyone's.
+- The day a loan matures stood on no schedule.
+- On an empty week "Next" could name a notice that was paid already.
+- The audit trail named a task by its bare id. Whoever may read the task finds it by name now, and nobody else.
+- A name typed wrong after "@" told nobody, without a word.
+- With the keyboard alone the place on the page was lost after a form or an entry had gone.
+- The lists teams really keep could not be pasted: hours under Start and End, a list of days off with a reason, whole days from midnight to midnight, columns called Meeting, Participants or Employee.
+
+**Verified.** GitHub on 572d19a, the head the reader left: types, lint and every test (778 files, 18,669 tests), the walk through the private portal in three browsers. One of its four browser parts failed on a slip of a test, which looked at the week before it had been read again; the journeys of the schedule and of My work were then run with every answer two seconds late, two more places of that kind were mended, and that head (d891cec) is what was released. Here: the rules of the walls with an entry, a task and a comment about every walled position and deal, asked for by one person of every set of roles outside (no trace); two books saved by the version that is live, of 3 and of 19 investments, opened (all 53 lists answer) and saved again; the first morning of an owner walked in a real browser: signed in to an empty book, a filled made-up workbook loaded, Home, the schedule and My work.
+
+**Not done.** `docs/handoff/plan-86/work.md`, items 6 to 11: what changed between two dates, a day in one text, due days for one fund, what each client is owed and when, the days a security ends or a loan is repaid in part, a task its reader cannot open. A repeated entry cannot be pasted as one. In the private portal a viewer sees a task given to them without a button to finish it. The day is still counted in UTC until the next release (D47).
+
+
+### Session 71 (2026-12-23): issue 86, the day of the firm (decision 0041 D47)
+
+**What was wrong.** The whole product counted its days by UTC. In Chicago the portal said from six in the evening (seven in summer) that it was tomorrow already: on Home, on files taken in, on notices due, on the schedule, and on the last evening of a quarter.
+
+**What changed for a person.**
+
+- The portal says today until midnight where the person is. Nobody is asked for a zone: the private portal goes by the computer it runs on, as mail and calendar do.
+- Files, deals, notices, approvals and messages carry the day it was where the reader is. A time of day carries the name of its zone.
+- A note written by hand keeps the day its writer gave it, everywhere. A date of the business has no hour and is never moved.
+- A file sent on the evening its package was released can be written down. It was refused as sent before the release.
+- A client's file prints the day of its approval where it was approved.
+- The audit trail and the issue time of a weekly report stay in UTC and say so, because people in several places hold them against each other. The hold after changed wire instructions ends at the same moment as before, in every zone (SEC-12.3).
+
+**For whoever runs a server.** `PB_TIME_ZONE` takes the name of a zone (UTC when it is not given). The server does not start with one its database does not know, nor with letters alone such as IST, which a database reads as another place.
+
+**Migration 0098** replaces one function, the guard of the distribution log. No new table, no new column. The contract has three new fields: the day of an interaction, the day a contact was last spoken to, and the day a package was released.
+
+**Verified.** The other reader held the clock against the database at 5.3 million moments in 25 zones, the hold at 17,520 moments in five zones, and one saved book opened and written under five zones: the same bytes. One made-up book was opened in a real browser in UTC, Honolulu and Chicago, 69 pages each: the pages differ in the days and times of moments and in nothing else. On the tree with the schedule in it: the database's tests (4,960), the engine's (149), those of the packages (4,751), of the API (2,137) and of the pages (4,233), lint, format and classification; the private portal and the demo built and walked in Chromium (76 forms opened and left again; 324 checks of the demo); both saved books of the live version opened at migration 0098, every list answers.
+
+**Left open.** With a server, two people in different zones can read two days for one moment, each their own. The queue of exceptions counts full 24 hours. A page says the end of a hold as a day in UTC.
+
+
+### Session 72 (2026-12-23): issue 86, two releases merged and not published; branches are not built any more
+
+**What happened.** The team schedule (pull request 114, 12:57 UTC) and the day of the firm (pull request 133, 13:05 UTC) were merged with every gate green on the merged head and the merged tree equal to the tested one. The website did not follow: since 11:47 UTC the host skips every build, `main` too. What is live is still pull request 130 of 09:46 UTC, and it works.
+
+**Why.** The free plan of the host has 3,000 build minutes a month, and seven in eight of the minutes GitHub knows of went to branches, which never publish anything. The numbers and the sources are in decision 0015, amendment of this day. The dashboard, which only the owner sees, has the last word.
+
+**What changed.** `scripts/branch-build.mjs` ends the host's build of any branch but `main` within a second, before anything is installed. Tests first (6); proven with pnpm itself: with a branch named the install stops with exit 1, with `main` it goes through. Whoever releases looks at the check "Workers Builds" of the merge commit: one that failed in the second it started was skipped.
+
+**For the owner.** Either the host's paid plan (from 5 US dollars a month) and "Retry build" on the newest build of `main`, or wait for the day the free minutes are filled again. Either way "Enable Preview Builds" can go off.
+
+
+### Session 73 (2026-12-23): issue 86, three small faults of the pages
+
+**What changed for a person.**
+
+- The list of exceptions counts days by the calendar of where the reader is, as an exception's own page does. One opened at ten in the evening said "today" until ten the next evening.
+- Rows pasted into the team schedule are not said to be added before the schedule was looked at. While it is being read the panel says so. It said "Will be added" of a row that was there already, for as long as the answer took.
+- Every chart's "Show table" button says which chart it is of to someone who uses a screen reader. Performance has five of them, and they all had the same name. The button's words change with what is shown, so it no longer says "pressed" as well: with both, a reader heard "Show chart, pressed" while the table was up.
+
+**Verified.** Each has a test that failed first. The tests of the schedule, of the exceptions, of the charts and of the pages with charts (371) pass, with types, lint, format, style and employer-data checks.

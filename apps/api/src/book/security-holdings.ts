@@ -62,12 +62,12 @@ const NOTHING_HELD: Total = { shares: '0', cost: '0' };
 
 export const PURCHASE = 'movement_kind.purchase';
 export const SALE = 'movement_kind.sale';
-const IN_SHARES = 'movement_kind.pik_shares';
+export const PAID_AS_DIVIDEND = 'movement_kind.pik_shares';
 export const SPLIT = 'movement_kind.split';
 /** The movements that are read from two totals. Another kind says more than its totals do. */
-const FROM_TOTALS: ReadonlySet<string> = new Set([PURCHASE, SALE, IN_SHARES, SPLIT]);
+const FROM_TOTALS: ReadonlySet<string> = new Set([PURCHASE, SALE, PAID_AS_DIVIDEND, SPLIT]);
 /** Those that cost nothing, whatever the shares before them cost. */
-const FREE: ReadonlySet<string> = new Set([IN_SHARES, SPLIT]);
+const FREE: ReadonlySet<string> = new Set([PAID_AS_DIVIDEND, SPLIT]);
 
 const sum = (a: Text, b: Text): Text => (a === null || b === null ? null : D(a).plus(b).toFixed(2));
 const sameAmount = (a: Text, b: Text): boolean =>
@@ -173,7 +173,7 @@ function walk(
     const how = {
       date,
       since,
-      paysInShares: own?.paysInShares === true || movement?.kind === IN_SHARES,
+      paysInShares: own?.paysInShares === true || movement?.kind === PAID_AS_DIVIDEND,
       restated: own?.restated === true || movement?.kind === SPLIT,
     };
     const step: Step = said === null ? { moved: null } : stepTo(held, said, how);
@@ -270,7 +270,7 @@ function stepTo(before: Total, after: Total, how: How): Step {
         );
   const more = shares.gt(0);
   if (cost.isZero()) {
-    if (more && how.paysInShares) return moved(IN_SHARES, '0');
+    if (more && how.paysInShares) return moved(PAID_AS_DIVIDEND, '0');
     if (how.restated) return moved(SPLIT, '0');
     return ask(
       'split_or_not',

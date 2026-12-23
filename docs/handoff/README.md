@@ -1,6 +1,6 @@
 # Handoff: where the build stands and how to pick it up
 
-**Start here (2026-12-22):** `docs/handoff/wrap-up-2026-12-22.md` says what is live (the full portal on the team's own files, issue 86), how it works in five lines, what is being built and what comes next. What follows on this page is older and stands as the record of how things came about.
+**Start here (2026-12-23):** `docs/handoff/wrap-up-2026-12-23.md` says what is live (the full portal on the team's own files, issue 86), what is merged and waits for the host to build again, how it works in five lines, what is being built and what comes next. The page of the day before is `docs/handoff/wrap-up-2026-12-22.md`. What follows on this page is older and stands as the record of how things came about.
 
 **Before that (2026-12-16, evening):** `docs/handoff/wrap-up-2026-12-16.md` says what is in flight on four branches, how to finish each, what comes next, and what the builder model reviews next week.
 

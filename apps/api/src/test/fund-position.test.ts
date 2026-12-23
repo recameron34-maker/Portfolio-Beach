@@ -590,7 +590,8 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
           ).expect(200)
         ).body,
       ).items;
-      // An equity position of the quarter has its report row; the fund position has none.
+      // An equity position of the quarter waits for a report; the fund position waits for the
+      // account of its commitment, once.
       expect(rows.some((r) => r.docType === 'doc_type.quarterly_financials')).toBe(true);
       expect(
         rows.filter(
@@ -598,6 +599,13 @@ describe('a fund position is read like a position (docs/03 section 2, decision 0
             r.investmentId === fund.positionId && r.docType === 'doc_type.quarterly_financials',
         ),
       ).toEqual([]);
+      expect(
+        rows.filter(
+          (r) =>
+            r.investmentId === fund.positionId &&
+            r.docType === 'doc_type.capital_account_statement',
+        ),
+      ).toHaveLength(1);
     });
 
     it('the accounting import: a row for it is refused in words (XREF-05)', async () => {

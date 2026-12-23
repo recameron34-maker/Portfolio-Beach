@@ -50,3 +50,4 @@ export type {
   FitThresholds,
   FundCommitment,
 } from './fit.js';
+export * from './zones.js';

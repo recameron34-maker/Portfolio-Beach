@@ -1,4 +1,5 @@
 import { figureUnder } from './dated.js';
+import type { DayOrder } from './dates.js';
 import type { PaperKind } from './figures.js';
 import { isSetOver, scopeOf, wordsOver } from './headings.js';
 import type { Place } from './headings.js';
@@ -13,6 +14,7 @@ import { ended, listed } from './say.js';
 import type { Sheet } from './sheet.js';
 import { nameOver } from './strips.js';
 import type { Strip } from './strips.js';
+import { besideTimes, BREAKS, cutEnd, cutStart } from './title-times.js';
 import type { Concept } from './vocabulary.js';
 import { plainWords, together } from './words.js';
 
@@ -274,7 +276,17 @@ const PURPOSE = /^(?:for|to|by|from|with|used|per|see|pursuant|due|under) /i;
 const ADDRESS =
   /\b(?:street|avenue|road|boulevard|suite|floor|p\.?o\.? box|plaza|tel|phone|fax|email|www)\b|@|\b[A-Z]{2} \d{5}\b/i;
 
-function nameIn(text: string, { label }: Pick<Sheet, 'label'>): string | null {
+/**
+ * "Sample Beach Co-Invest I, L.P. as of September 30, 2026" without its time, where what is left
+ * ends as a name does: "Exchange rates at September 30, 2026" is a heading.
+ */
+function besideItsTime(text: string, order: DayOrder | null): string {
+  const [own = ''] = besideTimes(text, order);
+  return endsName(wordsOf(own).at(-1) ?? '') ? own : text;
+}
+
+function nameIn(whole: string, { label, manner }: Sheet): string | null {
+  const text = besideItsTime(whole, manner.order);
   const cuts = [TAIL.exec(text)?.index, ASIDE.exec(text)?.index, text.length];
   const name = cutEnd(text.slice(0, Math.min(...cuts.filter((at) => at !== undefined))), BREAKS);
   if (name.length < 2 || name.length > 100 || name.split(' ').length > 14) return null;
@@ -287,20 +299,6 @@ function nameIn(text: string, { label }: Pick<Sheet, 'label'>): string | null {
   if (said.name !== null || said.asOf !== null || said.note !== null) return null;
   const isOwner = said.scope !== null || scopeOf(name) !== null;
   return said.when !== null || isOwner || said.total ? null : name;
-}
-
-/** What parts a name from what stands beside it. */
-const BREAKS = ' ,;:|-\u2013\u2014';
-/** A text without some marks at its end, and without them at its start. */
-function cutEnd(text: string, marks: string): string {
-  let end = text.length;
-  while (end > 0 && marks.includes(text[end - 1] ?? '')) end -= 1;
-  return text.slice(0, end);
-}
-function cutStart(text: string, marks: string): string {
-  let from = 0;
-  while (from < text.length && marks.includes(text[from] ?? '')) from += 1;
-  return text.slice(from);
 }
 
 /** Words a name may end on, and so the only ones of a line that is no more than its end. */
@@ -410,8 +408,12 @@ const RUN_ON =
 
 function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): NameFound[] {
   return lines.flatMap((line, index) => {
-    if (line.prose) return [];
     const { pieces } = line;
+    // "Limited Partner: Sample Beach Co-Invest I, L.P. as of September 30, 2026": long, no sentence.
+    const isTimed = pieces.some(
+      ({ text }) => text.includes(':') && besideItsTime(text, sheet.manner.order) !== text,
+    );
+    if (line.prose && !isTimed) return [];
     return pieces.flatMap((piece, place): NameFound[] => {
       if (piece.amount !== null) return [];
       const colon = piece.text.indexOf(':');
@@ -697,9 +699,11 @@ const SUBJECT = /^(?:re|ref|reference|subject) ?[:.] ?/i;
 /** Words of a title before its phrase that are about its time and not its name. */
 const TIME =
   /^(?:q[1-4]|[1-4]q|h[12]|quarter|draft|final|revised|net|individual|quarterly|annual|interim|(?:19|20)\d{2})[,']?$/i;
-/** What a title says behind its kind before it names anybody: "Notice No. 7", "(Q2 2026)". */
+/** What a title says behind its kind before it names anybody: "Notice No. 7", "(Q2 2026)", "Activity Summary". */
 const NUMBER =
-  /^ ?(?:(?:notice|letter|request|statement)\b ?)?(?:(?:no|number)\b\.? ?|# ?)?\d*(?: ?\([^()]{2,40}\))?/i;
+  /^ ?(?:(?:(?:activity|balances?|details?|overview|report|summary) ){1,3}(?=(?:for|of) )|(?:(?:notice|letter|request|statement)\b ?)?(?:(?:no|number)\b\.? ?|# ?)?\d*(?: ?\([^()]{2,40}\))?)/i;
+/** What a title goes on with on the line under it. */
+const GOES_ON = /^(?:for|of|to) (?:the )?\p{Lu}/u;
 const ALL_OF =
   /^(?:the|all|our) (?:limited )?(?:partners|investors|members|shareholders) (?:of|in) /i;
 
@@ -719,25 +723,34 @@ function inTitle(input: NamesInput): NameFound[] {
   if (title === null) return [];
   const { text, phrase, page, kind } = title;
   const subject = SUBJECT.exec(text)?.[0].length ?? 0;
-  const before = cutEnd(text.slice(subject, phrase.from), BREAKS).split(' ');
-  while (TIME.test(before[before.length - 1] ?? '')) before.pop();
   // "Capital Account Statement (Q2 2026) for Sample Beach Co-Invest I": the time is no part of it.
-  const behind = cutStart(text.slice(phrase.end).replace(NUMBER, ''), BREAKS);
-  const [, lead = '', after = behind] = /^(for|of|to|from|in|by|under) (.*)$/i.exec(behind) ?? [];
+  const partsOf = (from: number, end: number): string[] =>
+    besideTimes(text.slice(from, end), sheet.manner.order);
+  const over = partsOf(subject, phrase.from).findLast((part) => part.trim() !== '') ?? '';
+  const before = cutEnd(over, BREAKS).split(' ');
+  while (TIME.test(before[before.length - 1] ?? '')) before.pop();
+  const [next = '', ...later] = partsOf(phrase.end, text.length);
+  const same = [next.replace(NUMBER, ''), ...later].map((part) => cutStart(part, BREAKS));
+  // "Capital Account Statement" over "for Sample Beach Co-Invest I, L.P.": the title goes on.
+  const under = sheet.lines.find(({ at }) => at === title.at + 1)?.line;
+  const goesOn =
+    under?.page === page && GOES_ON.test(under.text) && same.every((part) => part === '');
+  const behind = goesOn ? besideTimes(under.text, sheet.manner.order) : same;
   const main: Role = paper === 'company_report' ? 'company' : 'fund';
-  const role = ALL_OF.test(after) ? main : roleBehind(lead.toLowerCase(), input, title);
   // "Distribution of proceeds from Trial Cedar Holdings" names what was sold, and not who pays.
-  const sold = kind === 'distribution' && /\bfrom\b/i.test(behind);
-  const nameOf = (part: string, whose: Role | null): NameFound[] => {
+  const sold = kind === 'distribution' && behind.some((part) => /\bfrom\b/i.test(part));
+  const nameOf = (part: string, whose: Role | null, printedIn = text): NameFound[] => {
     const name = part === '' ? null : nameIn(part, sheet);
     if (name === null || (whose !== 'company' && !ENTITY.test(name))) return [];
-    const found = { page, quote: shortened(text) };
+    const found = { page, quote: shortened(printedIn) };
     return [{ role: whose ?? main, name, found, open: whose === null }];
   };
-  return [
-    ...nameOf(before.join(' '), main),
-    ...nameOf(sold ? '' : after.replace(ALL_OF, ''), role),
-  ];
+  const behindIt = (part: string): NameFound[] => {
+    const [, lead = '', after = part] = /^(for|of|on|to|from|in|by|under) (.*)$/i.exec(part) ?? [];
+    const role = ALL_OF.test(after) ? main : roleBehind(lead.toLowerCase(), input, title);
+    return nameOf(after.replace(ALL_OF, ''), role, goesOn ? under.text : text);
+  };
+  return [...nameOf(before.join(' '), main), ...(sold ? [] : behind.flatMap(behindIt))];
 }
 
 // Said by a column or a group of rows.
@@ -804,7 +817,11 @@ function atTheHead(
 ): NameFound[] {
   const first = title?.page ?? 1;
   const lines = all.filter(({ line }) => line.page === first).slice(0, HEAD_LINES);
-  const stop = lines.findIndex(({ prose, figures }) => prose || figures);
+  // The title is no sentence, however long, and nor is a line of nothing but times.
+  const isHead = ({ at, line }: ReadLine): boolean =>
+    at === title?.at ||
+    besideTimes(line.text, sheet.manner.order).every((part) => part.trim() === '');
+  const stop = lines.findIndex((line) => line.figures || (line.prose && !isHead(line)));
   const taken = new Set([...known.values()].map(({ value }) => value));
   const alone = namesAlone(stop === -1 ? lines : lines.slice(0, stop), title, sheet).filter(
     ({ name }) => !taken.has(name) && !SERVICE.test(name),

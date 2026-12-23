@@ -512,6 +512,8 @@ export const diligenceTask = z.object({
   requiredForIc: z.boolean(),
   evidenceDocumentId: s.uuid.nullable(),
   waivedReason: z.string().nullable(),
+  /** How often the team commented on it; null for a reader who is not shown what was said. */
+  comments: z.number().int().nonnegative().nullable(),
 });
 export type DiligenceTask = z.infer<typeof diligenceTask>;
 

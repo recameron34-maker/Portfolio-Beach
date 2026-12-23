@@ -197,6 +197,7 @@ describe('reporting packages: the kept file', () => {
         version: approved.version,
         contentHash: approved.contentHash!,
         approvedAt: approved.approvedAt!,
+        zone: h.runtime.adapters.clock.zone,
       }),
     );
     // Each file is the shared renderer's: a document for its vehicle, that vehicle's lines and

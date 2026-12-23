@@ -283,7 +283,7 @@ export function positionsReadableOf(
 
 /* ---- The pipeline section (decision 0031, As built: S38) ---- */
 
-/** A move of a deal's stage as its history records it, on the day (UTC) it was made. */
+/** A move of a deal's stage as its history records it, on the day it was made where the portal is. */
 export interface PipelineMove<S extends string = string> {
   on: string;
   fromStage: S | null;

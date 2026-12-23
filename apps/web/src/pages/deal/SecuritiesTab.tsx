@@ -16,7 +16,15 @@ import { ClassDetails } from '../securities/ClassDetails.js';
 import { ClassTable } from '../securities/ClassTable.js';
 import { SaleCard } from '../securities/SaleCard.js';
 import { WholeCompany } from '../securities/WholeCompany.js';
-import { findingWords, inOrder, isHeld, leadOf } from '../securities/words.js';
+import {
+  behindWords,
+  costWords,
+  findingWords,
+  inOrder,
+  isHeld,
+  leadOf,
+  unpaidWords,
+} from '../securities/words.js';
 import { useDealDetail } from './data.js';
 import { JumpLinks } from './parts.js';
 import '../securities/securities.css';
@@ -63,7 +71,7 @@ function HeldCard({
         ))
       )}
       <ClassTable answer={answer} />
-      {findingWords(answer).map((words) => (
+      {[...findingWords(answer), ...costWords(answer), ...behindWords(answer)].map((words) => (
         <Notice key={words} tone="watch">
           {inWords(words)}
         </Notice>
@@ -176,6 +184,7 @@ function Securities({
               investmentId={detail.id}
               investmentNumber={investmentNumber}
               classes={classes}
+              doubts={[...costWords(answer), ...unpaidWords(answer), ...behindWords(answer)]}
               maySay={maySay}
             />
           ) : null}

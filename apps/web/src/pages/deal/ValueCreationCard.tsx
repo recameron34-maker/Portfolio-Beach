@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Switch } from '@fluentui/react-components';
+import { D } from '@pb/calc';
 import type {
   InvestmentValueCreation,
   ValueCreationBridge,
@@ -154,7 +155,8 @@ function BridgeBlock({ p, company }: { p: ValueCreationPosition; company: string
   );
 }
 
-const indexLabel = (value: number): string => value.toFixed(1);
+/** A level with one decimal, rounded from its digits as every figure is (docs/08 section 1). */
+const indexLabel = (value: number): string => D(String(value)).toFixed(1);
 
 type SeriesPoint = InvestmentValueCreation['series'][number];
 type IndexKey = 'ebitdaIndex' | 'evIndex' | 'equityValueIndex' | 'markIndex';

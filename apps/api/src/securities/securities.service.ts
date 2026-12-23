@@ -65,8 +65,10 @@ import type { Logger } from '../common/logging.js';
 import { ProblemError } from '../common/problem.js';
 import { ADAPTERS, DEFINITIONS, LOGGER, SECURITIES_CONFIG } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
-import type { ValuationRow } from '../portfolio/metrics.js';
-import { costOf, stackOn, wordOnClasses } from './records.js';
+import { loadPositionRecords } from '../portfolio/loaders.js';
+import type { DatedPosition, ValuationRow } from '../portfolio/metrics.js';
+import { asGiven } from '../portfolio/money.js';
+import { costBeside, costHeld, costOf, stackOn, unpaidSince, wordOnClasses } from './records.js';
 import type { StackOnDate } from './records.js';
 import { onOrBefore, termsOf } from './terms.js';
 
@@ -108,7 +110,7 @@ const SOME_COMMON: StackOnDate['input']['classes'][number] = {
 };
 
 /** The position the classes are held in; every amount of theirs is in its currency. */
-interface HeldIn {
+interface HeldIn extends Pick<DatedPosition, 'entryDate' | 'entryDateBasis' | 'exitDate'> {
   id: string;
   dealType: string;
   currency: string;
@@ -116,11 +118,15 @@ interface HeldIn {
 
 /** A position that holds securities of its company, or the refusal (D1). */
 async function positionOf(tx: Tx, id: string): Promise<HeldIn> {
+  const { dealType, currency, entryDate, entryDateBasis, exitDate } = schema.investment;
   const [row] = await tx
     .select({
       id: schema.investment.id,
-      dealType: schema.investment.dealType,
-      currency: schema.investment.currency,
+      dealType,
+      currency,
+      entryDate,
+      entryDateBasis,
+      exitDate,
     })
     .from(schema.investment)
     .where(eq(schema.investment.id, id));
@@ -314,12 +320,7 @@ function partOf(
 
 /** A sale of the company at a value: who is paid what, and what we receive over what our shares cost. */
 function saleAt(records: PositionSecurityRecords, stack: StackOnDate, value: Decimal | null) {
-  let cost: Decimal | null = ZERO;
-  for (const cls of stack.classes) {
-    const held = costOf(records, stack, cls.id, { value: null, reason: 'no_locked_mark' });
-    if (held.reason === 'no_shares_held') continue;
-    cost = held.cost === null || cost === null ? null : cost.plus(held.cost);
-  }
+  const cost = costHeld(records, stack);
   if (value === null) return { waterfall: null, cost, multiple: null, multipleReason: null };
   const waterfall = allocationOf(inUnits(stack, waterfallOnDate({ ...stack.input, value }))!);
   if (waterfall.reason !== null) return { waterfall, cost, multiple: null, multipleReason: null };
@@ -401,19 +402,28 @@ export class SecuritiesService {
         entityId: position.id,
       });
       const names = await saidBy(tx, records);
-      return this.holdingsOf(position.id, asOf, records, locked, names);
+      const { flows, statements, valuations } = (await loadPositionRecords(tx, [position.id]))(
+        position.id,
+      );
+      const exchange = asGiven(position.currency);
+      const own = { ...position, flows, statements, valuations, exchange };
+      return this.holdingsOf(position.id, asOf, records, locked, names, own);
     });
     this.told('holdings', started, { result: answer.mark.reason ?? 'calculated' });
     return answer;
   }
 
-  /** What a position holds on a day, from its records alone. */
+  /**
+   * What a position holds on a day, from its records alone: those of its classes and, where they
+   * are given, those of its own cost, which the cost of its shares is set beside.
+   */
   holdingsOf(
     investmentId: string,
     asOf: string,
     records: PositionSecurityRecords,
     locked: ValuationRow | null,
     names: ReadonlyMap<string, string>,
+    own: DatedPosition | null = null,
   ): PositionSecurities {
     const stack = stackOn(records, asOf);
     const { input, byUnit } = stack;
@@ -495,8 +505,12 @@ export class SecuritiesService {
             outstanding === undefined || countedOn === undefined
               ? null
               : { outstanding, countedOn },
+          // A count of too few would make our part of the class too large.
           ourPart:
-            outstanding === undefined || ours === null || outstanding.lte(ZERO)
+            outstanding === undefined ||
+            ours === null ||
+            outstanding.lte(ZERO) ||
+            stack.counts.withoutCount.includes(cls.id)
               ? null
               : ours.div(outstanding),
           // A class with no movement on record holds nothing: rule 15.5 counts what is recorded.
@@ -513,6 +527,7 @@ export class SecuritiesService {
             cls.securityType === SECURITY_TYPE.preferred
               ? this.preferenceOf(record, eventsOf, asOf)
               : null,
+          unpaidSince: unpaidSince(records, cls, asOf),
           conversion: CONVERTING_TYPES.includes(cls.securityType)
             ? this.conversionOf(stack, record, recordOf, eventsOf)
             : null,
@@ -595,6 +610,7 @@ export class SecuritiesService {
         reason: mark.reason,
       },
       company: companyOf(records, stack, names),
+      costApart: own === null ? null : costBeside(records, stack, own),
       classes: rows,
       calcVersion: CALC_VERSION,
     });
@@ -952,6 +968,9 @@ export class SecuritiesService {
           };
         })
         .sort(bySeniority),
+      notBegun: stack.classes
+        .filter((cls) => cls.days.length > 0 && cls.now === null)
+        .map(({ id }) => id),
       ...notesOf(stack, notes),
       reason,
       curve: { points: curve.points, oursReason: curve.oursReason, reason: curve.reason },

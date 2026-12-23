@@ -17,10 +17,20 @@ import {
   expectedDocumentStatus,
   ROUTES,
   UPLOADS_FOLDER,
+  uuid,
 } from '@pb/contracts';
-import { isCalendarDate, isQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
+import { isCalendarDate, isQuarterEnd, previousQuarterEnd } from '@pb/calc';
 import { isStatementHoldReason, STATEMENT_HOLD_REASONS } from '@pb/validation';
-import { formatDate, formatPct, labelOf, MISSING } from '../../lib/format.js';
+import { ApiError } from '../../api/client.js';
+import { dayOf as isoDayOf } from '../../lib/day.js';
+import {
+  formatDate,
+  formatPct,
+  formatQuarter,
+  labelOf,
+  MISSING,
+  plural,
+} from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { previewMode, privateMode } from '../../app/env.js';
 import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
@@ -39,7 +49,7 @@ export const REVIEW_QUEUE_META = privateMode
   ? 'Documents whose type is not certain: a person names the type and the links'
   : 'Documents the classifier was not sure about: a person names the type and the links';
 export const EXPECTED_META =
-  'What each position and sponsor fund owes for a quarter, and whether it has arrived';
+  'What each quarter waits for from every company and fund, what of it came, and whom to ask for the rest';
 
 /** What the hub says while it holds nothing, to a person who can change that and to one who cannot. */
 export const NO_DOCUMENTS = privateMode
@@ -67,8 +77,19 @@ export const HUB_READ_ONLY = previewMode
     : 'The deal team and operations add documents; your role reads them.';
 export const CLASSIFY_READ_ONLY =
   'The deal team and operations classify documents; your role reads them.';
-export const GENERATE_READ_ONLY =
-  'Operations generates expected documents; your role reads the tracker.';
+/** What stands on the tracker once there is a record to ask for, and how one gets there. */
+export const NOTHING_EXPECTED = `What each company and fund owes for a quarter stands here from the day after the quarter ends, once an investment or a commitment is on record.${privateMode ? ' Add files brings them in.' : ''}`;
+
+/** From which quarter on the tracker follows them without anybody starting one. */
+export function followedText(from: string | null): string {
+  return from === null
+    ? 'A quarter is followed from the day after it ends, once an investment or a commitment is on record.'
+    : `Every quarter is followed from the day after it ends, beginning with ${formatQuarter(from)}.`;
+}
+
+/** Beside what is late of a quarter from before the book: what came for it then is not here by itself. */
+export const hadBeforeText = (from: string): string =>
+  `This book was begun after the end of ${formatQuarter(from)}. A document you already have counts as late here until you add it.`;
 
 /** docs/18 section 6, from the contract's enum: Received, Classified, NeedsReview, Duplicate. */
 export const REVIEW_STATUSES: readonly DocumentReviewStatus[] = documentReviewStatus.options;
@@ -199,6 +220,16 @@ export function noTextLine(doc: FileFacts): string | null {
   return `This is ${ending === null ? 'not a PDF' : FILE_KINDS[ending]}, and only the text of a PDF is shown here. Download it to read it.`;
 }
 
+/** Why the text of a PDF that was asked for is not one that can be shown, or null for any other failure. */
+export const unreadLine = (error: unknown): string | null =>
+  error instanceof ApiError && error.code === 'unreadable-document'
+    ? `${error.message} Download it to read it.`
+    : null;
+
+/** How many documents a list shows: said as their number only when no more of them exist. */
+export const countLine = (shown: number, more: boolean): string =>
+  `${more ? 'The first ' : ''}${plural(shown, 'document')}`;
+
 /** What came of a file a person added. Nothing here names what they may not open (SEC-5.3). */
 export function addedLine({ document, alreadyHere }: DocumentAddResult): string {
   if (document === null) return 'This file is kept already, among documents you cannot open.';
@@ -227,15 +258,21 @@ export function confidenceText(value: string | null): string {
   return formatPct(value, 0);
 }
 
-/** "Jul 1, 2025" from an API timestamp: the date part only. */
+/** "Jul 1, 2025" from an API timestamp: the day alone. */
 export function dayOf(iso: string | null): string {
-  return iso === null ? MISSING : formatDate(iso.slice(0, 10));
+  return iso === null ? MISSING : formatDate(isoDayOf(iso));
 }
 
 /** What the address of a document may say: the page it is opened for. Anything else is dropped. */
 export function parseDocumentSearch(search: Record<string, unknown>): { page?: number } {
   const page = typeof search.page === 'string' ? Number(search.page) : search.page;
   return typeof page === 'number' && Number.isInteger(page) && page >= 1 ? { page } : {};
+}
+
+/** What the address of Expected documents may say: the manager whose reminder it opens with. */
+export function parseExpectedSearch(search: Record<string, unknown>): { manager?: string } {
+  const manager = uuid.safeParse(search.manager);
+  return manager.success ? { manager: manager.data } : {};
 }
 
 /** "quarterly report, period end": the keywords the classifier matched, or the placeholder. */
@@ -284,7 +321,30 @@ export function classifiedText(label: string): string {
 }
 
 export function generateResultText(result: ExpectedDocumentGenerateResult): string {
-  return `Expected documents generated: ${result.created} created, ${result.existing} existing`;
+  const quarter = formatQuarter(result.periodEnd);
+  if (result.created + result.existing === 0) return `${quarter}: nothing was held then`;
+  return result.created === 0
+    ? `${quarter} is followed already: ${plural(result.existing, 'document')}`
+    : `${quarter} opened: ${plural(result.created, 'document')}`;
+}
+
+/** The longest link every common mail program takes whole. */
+const MAIL_LINK_MAX = 1900;
+
+/** A link that opens a new message in the person's own mail program; null when the text is too long for one. */
+export function mailLink({
+  to,
+  subject,
+  body,
+}: {
+  to: string | null;
+  subject: string;
+  body: string;
+}): string | null {
+  const address = (to ?? '').split('@').map(encodeURIComponent).join('@');
+  const text = encodeURIComponent(body.replaceAll('\n', '\r\n'));
+  const link = `mailto:${address}?subject=${encodeURIComponent(subject)}&body=${text}`;
+  return link.length > MAIL_LINK_MAX ? null : link;
 }
 
 /** Roles that may issue a write, read from its route in the contract so no page keeps its own list. */
@@ -296,6 +356,7 @@ export const ADD_ROLES: readonly string[] = routeRoles('POST', '/v1/documents');
 export const INDEX_ROLES: readonly string[] = routeRoles('POST', '/documents/index');
 export const CLASSIFY_ROLES: readonly string[] = routeRoles('POST', '/documents/{id}/commands');
 export const GENERATE_ROLES: readonly string[] = routeRoles('POST', '/expected-documents/generate');
+export const REMIND_ROLES: readonly string[] = routeRoles('POST', '/expected-documents/reminders');
 
 const holdsAny = (roles: readonly string[], allowed: readonly string[]): boolean =>
   roles.some((r) => allowed.includes(r));
@@ -304,6 +365,7 @@ export const mayAdd = (roles: readonly string[]): boolean => holdsAny(roles, ADD
 export const mayIndex = (roles: readonly string[]): boolean => holdsAny(roles, INDEX_ROLES);
 export const mayClassify = (roles: readonly string[]): boolean => holdsAny(roles, CLASSIFY_ROLES);
 export const mayGenerate = (roles: readonly string[]): boolean => holdsAny(roles, GENERATE_ROLES);
+export const mayRemind = (roles: readonly string[]): boolean => holdsAny(roles, REMIND_ROLES);
 
 /** The classify form is offered on a NeedsReview document only (docs/18 section 6), to the roles the route allows. */
 export function classifyOffered(
@@ -345,17 +407,21 @@ export function classifyBody(form: ClassifyForm): DocumentCommandBody {
   };
 }
 
-/** The quarter a generation runs for, by default: the latest quarter end on or before the record's as-of day. */
-export function defaultQuarterEnd(asOf: string | undefined): string {
-  return asOf === undefined || !isCalendarDate(asOf) ? '' : latestQuarterEndOnOrBefore(asOf);
+/** The older quarter to open, by default: the one before the first that is followed by itself. */
+export function olderQuarter(followedFrom: string | null | undefined): string {
+  return followedFrom === null || followedFrom === undefined
+    ? ''
+    : previousQuarterEnd(followedFrom);
 }
 
-/** Why a generation cannot run yet, or null: the date must be a quarter end. */
-export function quarterEndProblem(text: string): string | null {
+/** Why a quarter cannot be opened, or null: the date must be a quarter end, before those followed. */
+export function quarterEndProblem(text: string, followedFrom: string | null): string | null {
   const date = text.trim();
   if (date === '') return 'Pick a quarter end.';
   if (!isQuarterEnd(date))
     return 'The date must be a quarter end (March 31, June 30, September 30 or December 31).';
+  if (followedFrom !== null && date >= followedFrom)
+    return 'This quarter is followed by itself, from the day after it ends.';
   return null;
 }
 

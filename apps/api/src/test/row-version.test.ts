@@ -10,6 +10,7 @@ import {
   problemDetails,
   rowVersionEtag,
   statisticRegister,
+  taskPage,
 } from '@pb/contracts';
 import type { RouteDefinition } from '@pb/contracts';
 import type { AppRole } from '@pb/db';
@@ -114,6 +115,8 @@ const VALID_BODY: Readonly<Record<string, object>> = {
     reason: 'The buyer walked away from the sale',
   },
   'POST /api/v1/approved-statistics/{id}/commands': { command: 'approve' },
+  'POST /api/v1/tasks/{id}/commands': { command: 'done' },
+  'POST /api/v1/schedule-entries/{id}/commands': { command: 'cancel' },
 };
 
 /**
@@ -186,6 +189,26 @@ describe('the routes the contract marks ifMatch', () => {
         `{${reviewer.id}}`,
       ],
     );
+    // And no task and nothing the team wrote on its schedule: a person adds one of each.
+    await h
+      .http()
+      .post('/api/v1/tasks')
+      .set('authorization', h.as('operations'))
+      .set('idempotency-key', 'row-version-test-task')
+      .send({ title: 'Ask for the budget' })
+      .expect(201);
+    await h
+      .http()
+      .post('/api/v1/schedule-entries')
+      .set('authorization', h.as('operations'))
+      .set('idempotency-key', 'row-version-test-entry')
+      .send({
+        kind: 'meeting',
+        title: 'Weekly call',
+        firstDay: h.dataset.asOf,
+        lastDay: h.dataset.asOf,
+      })
+      .expect(201);
   });
   afterAll(async () => {
     await h.close();
@@ -193,9 +216,9 @@ describe('the routes the contract marks ifMatch', () => {
 
   const guarded = ROUTES.filter((route) => route.ifMatch !== undefined);
   const call = (route: RouteDefinition, ifMatch: string) => {
-    const role = route.roles.find((r) =>
-      h.dataset.users.some((u) => u.roles.includes(r as AppRole)),
-    );
+    // A route open to everybody signed in (the commands of a task) is asked by whom may do least.
+    const asked = route.roles.length === 0 ? ['viewer'] : route.roles;
+    const role = asked.find((r) => h.dataset.users.some((u) => u.roles.includes(r as AppRole)));
     if (role === undefined) throw new Error(`no synthetic user for ${route.path}`);
     const body = VALID_BODY[`${route.method} ${route.path}`];
     if (body === undefined) throw new Error(`no body for ${route.method} ${route.path}`);
@@ -237,7 +260,8 @@ describe('the routes the contract marks ifMatch', () => {
    * Where each guarded record kind is read, and the table a seeded one comes from. A base case is
    * read with the other versions of its position, so its read is found by the position
    * (`parent`) and answers the versions in a list (`list`), each with its own row version; a
-   * version of the disclosure library is read in the library (`rows` finds every version in it).
+   * version of the disclosure library is read in the library, and a task in the list of tasks
+   * (`rows` finds every version in it).
    */
   const READS: Readonly<
     Record<
@@ -278,6 +302,12 @@ describe('the routes the contract marks ifMatch', () => {
       table: 'rpt.approved_statistic',
       rows: (body) => statisticRegister.parse(body).statistics,
     },
+    task: {
+      path: '/api/v1/tasks',
+      table: 'ops.task',
+      rows: (body) => taskPage.parse(body).items,
+    },
+    schedule_entry: { path: '/api/v1/schedule-entries/{id}', table: 'ops.schedule_entry' },
   };
 
   it('tag the record they guard: its read answers the row version as the ETag a command may carry back', async () => {
@@ -335,7 +365,7 @@ describe('the routes the contract marks ifMatch', () => {
       const text = readFileSync(`${src}/${file}`, 'utf8');
       if (!text.includes('ifMatchVersions(')) continue;
       const answers = text.match(
-        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion|ApprovedStatistic)> \{/g,
+        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion|ApprovedStatistic|TaskRow|ScheduleEntryRow)> \{/g,
       );
       expect(text.split('withEtag(').length - 1, file).toBe(answers?.length ?? 0);
     }

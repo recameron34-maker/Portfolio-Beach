@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   EXPECTED_DOC_TYPES,
   STATEMENT_HOLD_REASONS,
-  expectedParentOf,
   givesFigures,
   hasPeriod,
   isStatementHoldReason,
@@ -32,8 +31,6 @@ const DIRECTORY = [
   // One company held through two vehicles: the name alone fits both positions.
   entry('INV-0004', 'Ridgeway Home Group'),
 ];
-const FUND = '20000000-0000-4000-8000-000000000002';
-const POSITION = DIRECTORY[0]!.id;
 const { quarterlyFinancials: REPORT, capitalAccountStatement: STATEMENT } = EXPECTED_DOC_TYPES;
 
 describe('hasPeriod: whether a document type speaks of a quarter or a year (decision 0041, D24)', () => {
@@ -72,45 +69,6 @@ describe('givesFigures: whether the book reads figures from a paper of this type
     // A letter has figures in it as well: nothing reads them, so nobody is told to add it for them.
     for (const docType of [null, '', 'doc_type.quarterly_letter', 'doc_type.k1', 'doc_type.other'])
       expect(givesFigures(docType), String(docType)).toBe(false);
-  });
-});
-
-describe('expectedParentOf: the expected row a classified document answers (docs/04 M3)', () => {
-  it('a quarterly report answers for its investment, and for nothing without one', () => {
-    expect(
-      expectedParentOf({ docType: REPORT, investmentId: POSITION, sponsorFundId: FUND }),
-    ).toEqual({ kind: 'investment', id: POSITION, docType: REPORT });
-    expect(
-      expectedParentOf({ docType: REPORT, investmentId: null, sponsorFundId: FUND }),
-    ).toBeNull();
-  });
-
-  it('a statement linked to no position answers for its sponsor fund', () => {
-    expect(
-      expectedParentOf({ docType: STATEMENT, investmentId: null, sponsorFundId: FUND }),
-    ).toEqual({ kind: 'sponsor_fund', id: FUND, docType: STATEMENT });
-  });
-
-  it('a statement linked to a position answers for no fund, though it carries the fund id', () => {
-    expect(
-      expectedParentOf({ docType: STATEMENT, investmentId: POSITION, sponsorFundId: FUND }),
-    ).toBeNull();
-  });
-
-  it('a statement with neither link, another type and an unclassified document answer for nothing', () => {
-    expect(
-      expectedParentOf({ docType: STATEMENT, investmentId: null, sponsorFundId: null }),
-    ).toBeNull();
-    expect(
-      expectedParentOf({
-        docType: 'doc_type.capital_call',
-        investmentId: POSITION,
-        sponsorFundId: FUND,
-      }),
-    ).toBeNull();
-    expect(
-      expectedParentOf({ docType: null, investmentId: POSITION, sponsorFundId: FUND }),
-    ).toBeNull();
   });
 });
 

@@ -61,6 +61,7 @@ function DecisionForm({
   const [amount, setAmount] = useState('');
   const [conditions, setConditions] = useState('');
   const [memo, setMemo] = useState<ChosenDocument | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const [touched, setTouched] = useState(false);
   const reasonId = useId();
   const amountText = amount.trim();
@@ -106,7 +107,7 @@ function DecisionForm({
     <Button
       appearance="secondary"
       type="submit"
-      disabled={blocked !== null || record.isPending}
+      disabled={blocked !== null || isAdding || record.isPending}
       {...(blocked === null ? {} : { title: blocked, 'aria-describedby': reasonId })}
     >
       Record decision
@@ -200,6 +201,7 @@ function DecisionForm({
           hint="Optional: the paper the committee decided on."
           value={memo}
           onChange={setMemo}
+          onAdding={setIsAdding}
           opportunityId={opportunityId}
           fileType={COMMITTEE_PAPER}
         />

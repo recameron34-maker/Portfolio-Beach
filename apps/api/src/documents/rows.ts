@@ -32,9 +32,9 @@ export const INBOX = 'inbox';
 export const d = schema.document;
 const run = schema.extractionRun;
 
-/** The calendar day (UTC) a document was received, as an expected row carries it (expected.ts receivedOn): one expression for the tracker and the board. */
-export const receivedOnSql = (): SQL<string | null> =>
-  sql<string | null>`to_char(${d.receivedAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+/** The day a document was received in a time zone, by its name, as an expected row carries it (expected.ts receivedOn): one expression for the tracker and the board. */
+export const receivedOnSql = (zone: string): SQL<string | null> =>
+  sql<string | null>`to_char(${d.receivedAt} at time zone ${zone}, 'YYYY-MM-DD')`;
 const classifier = alias(schema.appUser, 'classifier');
 
 export const documentColumns = {

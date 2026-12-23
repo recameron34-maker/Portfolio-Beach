@@ -6,6 +6,7 @@ import { Link } from '@tanstack/react-router';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate } from '../../lib/format.js';
 import { isReason, MIN_REASON_LENGTH } from '../../lib/workflow.js';
 import { oneRecordQuery, useEnterRecord } from './api.js';
@@ -83,7 +84,7 @@ export function AboutRecord({
           <SourceOf record={record} mayClose={mayClose} />
         </span>
       )}
-      {record.updatedAt === null ? null : <span>{formatDate(record.updatedAt.slice(0, 10))}</span>}
+      {record.updatedAt === null ? null : <span>{formatDate(dayOf(record.updatedAt))}</span>}
     </span>
   );
 }

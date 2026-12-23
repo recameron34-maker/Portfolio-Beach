@@ -1,16 +1,16 @@
 import { D } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { choose } from './answers.js';
-import { BALANCE_KEYS, NO_TIME, readBalances } from './balances.js';
+import { BALANCE_KEYS, NO_TIME, OPENING_TO_CLOSING, readBalances } from './balances.js';
 import { commitmentLines, readCommitment, sinceInception } from './commitment.js';
 import { startOf } from './dates.js';
-import { doubt, draftOf, isUnread } from './draft.js';
+import { doubt, draftOf, isGap, isUnread } from './draft.js';
 import type { Draft } from './draft.js';
 import { wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
-import { dateFigure, gap } from './reading.js';
+import { NOT_STATED, dateFigure, gap } from './reading.js';
 import { readReturns } from './returns.js';
-import { said } from './say.js';
+import { listed, said } from './say.js';
 import type { Sheet } from './sheet.js';
 import { stripsOf } from './strips.js';
 import type { Strip } from './strips.js';
@@ -50,6 +50,7 @@ export function readAccount(
   leaveSinceInception(proven, silent, draft);
   readRecallable(strips, draft);
   readReturns(strips, draft);
+  sayStrangers(sheet, draft);
   doubtSize(draft);
   doubtShare(sheet, draft);
   return draft;
@@ -88,6 +89,32 @@ function leaveSinceInception(
   }
 }
 const SINCE_INCEPTION = 'The paper gives it since inception and not for the period.';
+
+/**
+ * A balance or a movement that was not found may stand in the account under a name that is not
+ * known here, so the lines with such names are said with it. An account that adds up to its
+ * closing balance misses none, and a paper of balances alone has no movements to miss.
+ */
+function sayStrangers(sheet: Sheet, draft: Draft): void {
+  const { figures, checks } = draft;
+  if (checks.some(({ name, agrees }) => name === OPENING_TO_CLOSING && agrees)) return;
+  const { facts } = sheet;
+  const isOneOf = (keys: readonly string[], { found: { page, quote } }: Fact): boolean =>
+    keys.some((key) => figures[key]?.page === page && figures[key].quote === quote);
+  const read = facts.filter((fact) => isOneOf(['total_commitment', ...OF_AN_ACCOUNT], fact));
+  const known = new Set(facts.map(({ found }) => found.quote));
+  const lines = read
+    .flatMap((fact) => strangersBeside(fact, sheet))
+    .flatMap(({ found }) => (known.has(found.quote) ? [] : `"${found.quote}"`));
+  const strangers = [...new Set(lines)];
+  if (strangers.length === 0) return;
+  const what = strangers.length === 1 ? 'a line whose name is not' : 'lines whose names are not';
+  const why = `The account has ${what} known here: ${listed(strangers)}.`;
+  const moves = BALANCE_KEYS.filter((key) => key !== CLOSING);
+  const hasMoves = moves.some((key) => !isGap(draft, key));
+  for (const key of hasMoves ? BALANCE_KEYS : [CLOSING])
+    if (figures[key]?.why === NOT_STATED && isUnread(draft, key)) figures[key] = gap(why);
+}
 
 /** How many times what was committed an account may come to before one of the two is hard to believe. */
 const TIMES = '5';

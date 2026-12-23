@@ -123,6 +123,7 @@ export function classOf({
     ourPart: null,
     holding: { direct: held ?? '0', viaVehicle: '0', lookThrough: '0', held },
     preference: null,
+    unpaidSince: null,
     conversion: null,
     ownership: null,
     cost: {
@@ -297,6 +298,7 @@ export const securitiesFixture = (over: Partial<PositionSecurities> = {}): Posit
     reason: 'no_locked_mark',
   },
   company: SAID,
+  costApart: null,
   classes: [COMMON, SERIES_B],
   calcVersion: '1.0.0',
   ...over,
@@ -385,6 +387,7 @@ export const saleFixture = (over: Partial<CapitalStructure> = {}): CapitalStruct
         strike: null,
       },
     ],
+    notBegun: [],
     tableDate: '2022-03-31',
     missing: [],
     notModeled: [],

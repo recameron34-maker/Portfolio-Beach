@@ -637,7 +637,13 @@ export function UnderwritingForm({
         </p>
       )}
       <div className="pb-deal-actions">
-        <Button appearance="primary" size="small" type="submit">
+        {/* The figures name their source: it is waited for while it is on its way. */}
+        <Button
+          appearance="primary"
+          size="small"
+          type="submit"
+          disabled={fileSaid?.tone === 'none'}
+        >
           Review figures
         </Button>
         <Button appearance="secondary" size="small" onClick={onCancel}>

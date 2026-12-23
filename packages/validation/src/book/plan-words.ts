@@ -13,16 +13,29 @@ import type { LineOver } from './line-over.js';
 const PLANS: ReadonlySet<BookKind> = new Set(['base_case', 'base_case_year', 'commitment_plan']);
 /** What nobody plans, however the sheet calls it: a rate is what a bank or a custodian published. */
 const NEVER_PLANNED: ReadonlySet<BookKind> = new Set(['notice', 'exchange_rate']);
+export const isOfPlans = (kind: BookKind): boolean => PLANS.has(kind);
 
 /**
  * Whether the rows of a kind are figures that can be planned instead. A deal and a notice are on
  * record as such, and so is a plan.
  */
 export const canBePlanned = (kind: BookKind): boolean =>
-  BOOK_KIND_SPECS[kind].figures && !NEVER_PLANNED.has(kind) && !PLANS.has(kind);
+  BOOK_KIND_SPECS[kind].figures && !NEVER_PLANNED.has(kind) && !isOfPlans(kind);
 
 /** What is said of a row that some words call planned, behind the words. */
 export const NOT_ON_RECORD = 'and what is planned or expected is not on record.';
+
+/** A base case is one of several: "Downside case", "Upside", "Low". The name of a fund can have such a word in it. */
+const ITS_CASE =
+  /\b(?:downside|upside|bear|bull|stress(?:ed)?|best|worst|low|high|lender|bank)[- ](?:case|scenario)s?\b/i;
+const CALLED_SHORT =
+  /^(?:downside|upside|bear|bull|stress(?:ed)?|best|worst|low|high|lender|bank)$/i;
+const BASE = /\bbase\b/i;
+/** Whether some words name the base case, among others or by itself. */
+export const isBaseCase = (text: string): boolean => BASE.test(text);
+/** Whether some words name another case and not that one. */
+export const isOtherCase = (text: string): boolean =>
+  !isBaseCase(text) && (ITS_CASE.test(text) || CALLED_SHORT.test(text.trim()));
 
 /** Words the way headings have them, so that the plural of one is the same word. */
 export const wordSet = (words: string): ReadonlySet<string> =>
@@ -122,13 +135,21 @@ export function isActual(text: string): boolean {
 /** What a label over some rows is called whose value says which figures they are: "Scenario: Budget". */
 const OF_FIGURES = /^(?:scenario|case|version|basis|status|type|figures?|data)$/i;
 
-/** What a line alone over some rows says of whether they came true; null when it says nothing of it. */
+/** "Base case", "Base": a line over the rows of the base case. A company can have the word in its name. */
+const THE_BASE = /^(?:the )?base(?:[- ](?:case|scenario))?s?$/i;
+
+/**
+ * What a line alone over some rows says of whether they came true; null when it says nothing of
+ * it. Over the rows of a plan the base case is what is on record, and another case is not.
+ */
 export function planOf(
   { whole, label }: LineOver,
   kind: BookKind,
   isLoose: boolean,
 ): 'planned' | 'actual' | null {
   if (label !== null && !OF_FIGURES.test(label.trim())) return null;
+  if (isOfPlans(kind))
+    return THE_BASE.test(whole.trim()) ? 'actual' : isOtherCase(whole) ? 'planned' : null;
   if (isActual(whole)) return 'actual';
   return isPlanned(whole, isLoose || label !== null, kind) ? 'planned' : null;
 }

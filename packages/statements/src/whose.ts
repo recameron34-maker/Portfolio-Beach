@@ -1,7 +1,7 @@
 import { D } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { saysWhere } from './bank.js';
-import { wholeUnits } from './facts.js';
+import { isEnd, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { groupedBy } from './groups.js';
 import type { LabelReader } from './lines.js';
@@ -90,12 +90,14 @@ export function isWhole(
   proofs: readonly Proof[],
   says: (whole: DecimalValue, part: DecimalValue) => boolean,
 ): boolean {
+  // Asked first, because it costs nothing: a long paper has millions of pairs in different columns.
+  if (!shareColumn(large, small)) return false;
   const [whole, part] = [sizeOf(large), sizeOf(small)];
   if (whole === null || part === null || part.isZero() || whole.lte(part)) return false;
   // One investor's account is no part of another's, whatever their proportion.
   if (large.account !== null && small.account !== null && large.account !== small.account)
     return false;
-  if ((large.scope !== null && large.scope !== 'fund') || !shareColumn(large, small)) return false;
+  if (large.scope !== null && large.scope !== 'fund') return false;
   if ([...proofs, ...percentsIn(small.label.text)].some((proves) => proves(part, whole)))
     return true;
   const isOurs = small.scope === 'ours' || (isInvestors(small) && !isInvestors(large));
@@ -118,7 +120,7 @@ export function strangersBeside(
   { paper, tables }: Sheet,
 ): { value: DecimalValue; found: Found }[] {
   return (tables[table]?.rows ?? []).flatMap((row) =>
-    row.label.name !== null
+    row.label.name !== null || isEnd(row.label.text)
       ? []
       : row.figures.flatMap((figure) => {
           const { value, kind } = figure.amount;

@@ -9,7 +9,7 @@ import {
   joinList,
   MISSING,
 } from '../../lib/format.js';
-import { fieldOfTerm, gapWords, isByAmount, isNote, isNothing } from './terms.js';
+import { fieldOfTerm, gapWords, isByAmount, isNote, isNothing, isOutgrown } from './terms.js';
 import { inOrder, oneOf } from './words.js';
 import type { Cell } from './words.js';
 
@@ -210,6 +210,10 @@ export interface ClassNeed {
 /** What a sale lacks, class by class, in the order the classes stand. */
 export function needsOf(answer: CapitalStructure, classes: Classes): ClassNeed[] {
   return classes.flatMap((cls) => {
+    const wordsOf = (field: string): string =>
+      field === 'sharesOutstanding' && isOutgrown(cls, answer.company)
+        ? `${gapWords(field)} now (it was last counted on ${formatDate(cls.count?.countedOn ?? null)}, and more were paid to us as a dividend since)`
+        : gapWords(field);
     const uncounted = answer.company.withoutCount.includes(cls.classId);
     const terms = answer.missing
       .filter(({ record, key }) => record === 'class' && key === cls.classId)
@@ -222,7 +226,7 @@ export function needsOf(answer: CapitalStructure, classes: Classes): ClassNeed[]
       {
         classId: cls.classId,
         name: cls.shortName,
-        gaps: joinList(fields.map(gapWords)),
+        gaps: joinList(fields.map(wordsOf)),
         // A term holds from the day it is stated on, so a missing one is given where the terms
         // start; a count is of its own day.
         versionId: terms.length > 0 ? cls.firstVersionId : (cls.versionId ?? cls.firstVersionId),

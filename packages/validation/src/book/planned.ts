@@ -2,7 +2,16 @@ import type { BookFinding, BookKind } from '@pb/contracts';
 import { columnWords } from './columns.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
-import { NOT_ON_RECORD, canBePlanned, isActual, isPlanned, wordSet } from './plan-words.js';
+import {
+  NOT_ON_RECORD,
+  canBePlanned,
+  isActual,
+  isBaseCase,
+  isOfPlans,
+  isOtherCase,
+  isPlanned,
+  wordSet,
+} from './plan-words.js';
 import type { Recognition } from './recognize.js';
 import { say, upper } from './say.js';
 import { DAY_OF } from './sections.js';
@@ -15,6 +24,9 @@ import { isGap, letteredPeriod } from './values.js';
  * of a year to come. They stand in the same columns as the ones on record and look the same, so
  * what says that they are planned is looked for wherever a team writes it: in the name of a sheet,
  * in a title, in a line over some rows, in a column beside them. None of them is recorded.
+ *
+ * A plan itself is on record, the base case an investment was made on, and a model has others beside
+ * it in the same columns: a downside, an upside. Those are looked for in the same places (D22).
  */
 
 /* ---- A column that says it ---- */
@@ -89,6 +101,17 @@ function sayingOf(
     isPlanned(text, isScale || isPaidScale, awaits) || (isPaidScale && OWED.test(text));
 }
 
+/** "Case", "Scenario name": what a column is called that says which case each of its rows is. */
+const WHICH_CASE = /^(?:\w+ )?(?:case|scenario)(?: (?:name|type))?$/;
+/** What a column of a plan says of the rows of another case: any but the base case where one is called that. */
+function otherCaseOf(
+  { heading }: TableColumn,
+  texts: ReadonlySet<string>,
+): ((text: string) => boolean) | null {
+  if (!WHICH_CASE.test(heading.key)) return null;
+  return [...texts].some(isBaseCase) ? (text) => !isBaseCase(text) : isOtherCase;
+}
+
 /** A remark is of the row it stands on, however many rows under it have none. */
 const IS_REMARK = /\b(?:comment|note|remark|description|detail|memo)s?\b/i;
 
@@ -154,17 +177,26 @@ function textsIn(
 export type PlannedRows = ReadonlyMap<number, string>;
 /** Why such a column is not read itself. */
 export const SAYS_WHICH = 'it says which rows are planned, and those are left out';
+const SAYS_WHICH_CASE = 'it says which case a row is, and only the base case is kept';
+const NOT_THE_BASE_CASE = 'and only the base case is kept.';
 
-/** The columns that say of some rows that they are planned. */
+/** The columns that say of some rows that they are planned, or of a plan that they are of another case. */
 export function plannedBy(
   table: GridTable,
   columns: readonly TableColumn[],
   kind?: BookKind,
 ): Map<TableColumn, PlannedRows> {
   const found = new Map<TableColumn, PlannedRows>();
+  const isPlan = kind !== undefined && isOfPlans(kind);
+  const why = isPlan ? NOT_THE_BASE_CASE : NOT_ON_RECORD;
+  const sayingIn = (
+    column: TableColumn,
+    texts: ReadonlySet<string>,
+  ): ReturnType<typeof sayingOf> =>
+    isPlan ? otherCaseOf(column, texts) : sayingOf(column, kind, texts);
   for (const column of columns) {
     const texts = textsIn(table, column, kind);
-    const says = texts.size === 0 ? null : sayingOf(column, kind, texts);
+    const says = texts.size === 0 ? null : sayingIn(column, texts);
     if (says === null) continue;
     const said = saidBy(table, column, kind);
     const planned = new Set([...texts].filter(says));
@@ -172,7 +204,7 @@ export function plannedBy(
     const rows = new Map(
       [...said].flatMap(([row, { text, own }]) =>
         planned.has(text)
-          ? [[row, `${where} says "${text}"${own ? '' : ' over it'}, ${NOT_ON_RECORD}`] as const]
+          ? [[row, `${where} says "${text}"${own ? '' : ' over it'}, ${why}`] as const]
           : [],
       ),
     );
@@ -199,7 +231,10 @@ export function plannedPeriods(table: GridTable, column: TableColumn): PlannedRo
 /** A recognition whose columns say which rows are planned, where one of them does. */
 export function withPlanned(table: GridTable, recognition: Recognition): Recognition {
   const { kind, use, plain, columns } = recognition;
-  if (kind === null || !use || plain === true || !canBePlanned(kind)) return recognition;
+  if (kind === null || !use) return recognition;
+  // The entry workbook asks for no other case, and a person can add a column that says which one it is.
+  const isPlan = isOfPlans(kind);
+  if (!isPlan && (plain === true || !canBePlanned(kind))) return recognition;
   // One that a person left out says nothing: its rows are read.
   const could = columns.filter(({ field, strength }) =>
     field === null ? strength !== 'given' : bookField(kind, field)?.type === 'text',
@@ -221,7 +256,7 @@ export function withPlanned(table: GridTable, recognition: Recognition): Recogni
       if (planned === undefined) return one;
       if (one.field !== null) return { ...one, planned };
       const { unknown: _unknown, ...own } = one;
-      return { ...own, reason: SAYS_WHICH, planned };
+      return { ...own, reason: isPlan ? SAYS_WHICH_CASE : SAYS_WHICH, planned };
     }),
   };
 }
@@ -317,6 +352,17 @@ function tellsApart({ grid, header, end, columns }: GridTable, areBoth: boolean)
   );
 }
 
+/** A text over a table or its name, how to say where it stands, and its cell. */
+type SaidAt = readonly [text: string, says: string, cell: string | null];
+/** What to say of a sheet of plans that is called another case than the base case; the nearest text counts. */
+function otherCaseSheet(places: readonly SaidAt[]): BookFinding | null {
+  const said = places.find(([text]) => isBaseCase(text) || isOtherCase(text));
+  if (said === undefined || isBaseCase(said[0])) return null;
+  const [text, says, cell] = said;
+  const message = `${says} "${text}". Only the base case of an investment is kept, so nothing on it is read. If these figures are the base case, say what its rows are and they are read.`;
+  return say('planned', 'warning', message, null, cell);
+}
+
 /**
  * What to say of a sheet whose name or title says that its figures are planned: why none of them is
  * read (`planned`), or that they are read and some can be planned (`planned_among`, `planned_file`).
@@ -326,25 +372,25 @@ export function plannedSheet(
   { kind, use }: Recognition,
   { titleRows, fileName, only }: { titleRows: number; fileName: string; only: boolean },
 ): BookFinding | null {
-  if (kind === null || !use || !canBePlanned(kind)) return null;
+  if (kind === null || !use || !(canBePlanned(kind) || isOfPlans(kind))) return null;
   const above = Array.from({ length: Math.min(titleRows, table.top) }, (_, row) =>
     filledIn(table.grid, row),
   );
   const titles = [...titlesOver(table).reverse(), ...above.reverse()].flat();
-  const inTitle = ({
-    cell: { text },
-    at,
-  }: PlacedCell): readonly [string, string, string | null] => [
+  const inTitle = ({ cell: { text }, at }: PlacedCell): SaidAt => [
     text.trim(),
     `The title in ${at} says`,
     at,
   ];
   const name = fileName.replace(/\.[a-z]{2,5}$/i, '');
-  const said = [
+  const places = [
     ...titles.filter(({ cell }) => cell.kind === 'text').map(inTitle),
     [table.grid.name, 'Its name is', null] as const,
     [name, 'The file is called', null] as const,
-  ].find(([text]) => saysOf(text) !== null);
+  ];
+  // A file of several sheets is called by one of them, and has the base case on another.
+  if (isOfPlans(kind)) return otherCaseSheet(only ? places : places.slice(0, -1));
+  const said = places.find(([text]) => saysOf(text) !== null);
   if (said === undefined) return null;
   const [text, says, cell] = said;
   const what = saysOf(text);

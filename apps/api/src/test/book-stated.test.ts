@@ -287,6 +287,32 @@ const q1: BookValues = {
 };
 
 describe('a capital account statement', () => {
+  it('may leave less than nothing to call, which is asked about unless more was called', async () => {
+    const left = (asOf: string, more: BookValues): GivenRow =>
+      statement({ ...ACCOUNT, asOf, value: '8000000.00', ...more });
+    const reading = await ops.read([
+      left('2025-06-30', {
+        paidIn: '21500000.00',
+        recallable: '500000.00',
+        unfunded: '-1000000.00',
+      }),
+      left('2025-09-30', {
+        paidIn: '8000000.00',
+        recallable: '500000.00',
+        unfunded: '-12500000.00',
+      }),
+      left('2025-12-31', { unfunded: '-12500000.00' }),
+      left('2025-12-31', { paidIn: '20000000.00', unfunded: '0.00' }),
+    ]);
+    expect(reading.rows.map((row) => saysOf(row, 'unfunded_below_zero'))).toEqual([
+      undefined,
+      'What is left to call is below zero, as it is once more was called than was committed. Here 8,000,000 of 20,000,000 was paid in. Check its sign.',
+      'What is left to call is below zero, as it is once more was called than was committed. Check its sign.',
+      undefined,
+    ]);
+    expect(reading.rows[0]?.values.unfunded).toBe('-1000000.00');
+  });
+
   it('is kept as it is stated, and its closing balance is the value of the date', async () => {
     const reading = await ops.read([statement(q1)]);
     expect(problemsOf(reading.rows)).toEqual([]);
@@ -442,6 +468,19 @@ describe('a capital account statement', () => {
     );
     expect(codesOf(rows[1])).toEqual([]);
     expect(saysOf(rows[2], 'irr_scale')).toContain('If 17% is meant');
+    // 0.22 in a column of 18 and 9.5 is read as less than a quarter of a percent.
+    const small = await ops.read([
+      statement({ ...ACCOUNT, ...at, statedIrr: '0.0022' }),
+      statement({ ...ACCOUNT, ...at, asOf: '2024-06-30', statedIrr: '-0.005' }),
+      statement({ ...ACCOUNT, ...at, asOf: '2024-03-31', statedIrr: '0' }),
+      statement({ ...ACCOUNT, ...at, asOf: '2023-12-31', statedIrr: '0.01' }),
+    ]);
+    expect(small.rows.map((row) => saysOf(row, 'irr_scale'))).toEqual([
+      'The stated IRR reads as 0.22% a year. If 22% is meant, correct the figure.',
+      'The stated IRR reads as -0.5% a year. If -50% is meant, correct the figure.',
+      undefined,
+      undefined,
+    ]);
   });
 
   it('asks about a 0 for what was paid in beside a value or money received, whoever states it', async () => {

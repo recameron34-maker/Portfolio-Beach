@@ -1106,6 +1106,7 @@ describe('opportunity bodies', () => {
           requiredForIc: true,
           evidenceDocumentId: null,
           waivedReason: null,
+          comments: 0,
         },
       ],
       icDecisions: [

@@ -294,6 +294,18 @@ describe('what a position needs that is new, sold or half known', () => {
     });
   });
 
+  it('asks a company for no quarter that ended before it was bought', async () => {
+    const quarterOf = async (asOf: string) => {
+      const then = await missing('ops.one', asOf);
+      return { asked: itemOf(then, 'quarter', NEW) !== undefined, has: countsOf(then).quarter };
+    };
+    // Bought on May 31, 2022: no quarter ended since, so the line is of nobody, and one has on Jun 30.
+    expect(await quarterOf('2022-06-29')).toEqual({ asked: false, has: undefined });
+    expect(await quarterOf('2022-06-30')).toEqual({ asked: true, has: '0 of 6' });
+    // The one it is measured from is asked for all the same.
+    expect(itemOf(await missing('ops.one', '2022-06-29'), 'entry_quarter', NEW)).toBeDefined();
+  });
+
   it('says that a quarter at entry is later than the day asked about', async () => {
     const early = await missing('ops.one', '2022-06-15');
     expect(itemOf(early, 'entry_quarter', SOLD)).toMatchObject({

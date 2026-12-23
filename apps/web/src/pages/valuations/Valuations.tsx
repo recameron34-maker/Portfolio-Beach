@@ -28,7 +28,7 @@ import type {
   ValuationSuggestionRow,
 } from '@pb/contracts';
 import { latestQuarterEndOnOrBefore } from '@pb/calc';
-import { valuationMachine } from '@pb/workflows';
+import { latestQuarterOf, valuationMachine } from '@pb/workflows';
 import { previewMode } from '../../app/env.js';
 import {
   describeActionError,
@@ -43,9 +43,10 @@ import { ValuationTabs } from './ValuationTabs.js';
 import { suggestionsQuery } from './suggestions-api.js';
 import { canReadSuggestions, SOURCE_LABEL, suggestedForQuarter } from './suggestions.js';
 import {
-  investmentsQuery,
+  everyInvestmentQuery,
   LIST_LIMIT,
   meQuery,
+  quarterValuationsQuery,
   valuationsQuery,
   vehiclesQuery,
 } from '../../app/queries.js';
@@ -383,17 +384,44 @@ type MarksStatus =
   | { kind: 'truncated' }
   | { kind: 'ready'; missing: InvestmentSummary[] };
 
-/** Missing marks need every valuation row and every active position; a partial page would invent gaps. */
+/** The versions the board counts and lists, and whether they are all there are of the quarter. */
+interface QuarterVersions {
+  rows: readonly ValuationRow[];
+  read: 'whole' | 'loading' | 'partial';
+}
+
+/**
+ * The versions of the quarter shown. A book with some years of values, or with many positions,
+ * holds more of them than the first page of the list: then the quarter is read by itself, all of
+ * it. Until it is here, and when it cannot be read, the first page is what there is to show.
+ */
+function useQuarterVersions(page: ValuationPage, period: string | undefined): QuarterVersions {
+  const isAll = page.nextCursor === null;
+  const quarter = useQuery({
+    ...quarterValuationsQuery(period ?? ''),
+    enabled: !isAll && period !== undefined,
+  });
+  if (isAll) return { rows: page.items, read: 'whole' };
+  if (quarter.data !== undefined) return { rows: quarter.data.items, read: 'whole' };
+  return { rows: page.items, read: quarter.isError ? 'partial' : 'loading' };
+}
+
+/** Missing marks need every version of the quarter and every active position; a part would invent gaps. */
 function marksStatus(
-  active: { data: InvestmentPage | undefined; error: unknown; isError: boolean },
-  page: ValuationPage,
+  active: {
+    data: Pick<InvestmentPage, 'items'> | undefined;
+    error: unknown;
+    isError: boolean;
+  },
+  versions: QuarterVersions,
   period: string,
 ): MarksStatus {
   if (active.data === undefined) {
     return active.isError ? { kind: 'error', error: active.error } : { kind: 'loading' };
   }
-  if (active.data.nextCursor !== null || page.nextCursor !== null) return { kind: 'truncated' };
-  return { kind: 'ready', missing: missingMarks(active.data.items, page.items, period) };
+  if (versions.read === 'loading') return { kind: 'loading' };
+  if (versions.read === 'partial') return { kind: 'truncated' };
+  return { kind: 'ready', missing: missingMarks(active.data.items, versions.rows, period) };
 }
 
 function marksTile(status: MarksStatus, period: string): ReactNode {
@@ -478,7 +506,7 @@ function MissingMarksCard({
       body = (
         <EmptyLine
           title="Missing marks need the full lists"
-          detail={`More than ${LIST_LIMIT} valuation versions or active positions are visible, so a position could have a version beyond the first page. The list is not shown rather than guessed.`}
+          detail="Not every version of this quarter could be read, so a position could have one that is not shown here. The list is not shown rather than guessed."
         />
       );
       break;
@@ -739,7 +767,7 @@ function useBoardActions(log: ActionLog, mark: (id: string) => void): BoardActio
 
 function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] }): ReactNode {
   const active = useQuery({
-    ...investmentsQuery(ACTIVE_POSITIONS),
+    ...everyInvestmentQuery(ACTIVE_POSITIONS),
     placeholderData: keepPreviousData,
     retry: retryUnlessUnavailable,
   });
@@ -751,7 +779,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
   const isOps = roles.includes('operations');
   // Read for whoever may start a version, for the form alone: the board counts those held.
   const sold = useQuery({
-    ...investmentsQuery(SOLD_POSITIONS),
+    ...everyInvestmentQuery(SOLD_POSITIONS),
     enabled: isOps,
     placeholderData: keepPreviousData,
     retry: retryUnlessUnavailable,
@@ -773,7 +801,8 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
   const plans = batchPlans(roles);
   const activeItems = active.data?.items ?? [];
   // A quarter has no version until its first valuation is started, and it is started here: the
-  // last quarter that ended is offered from its first day on, the board opens on what is there.
+  // last quarter that ended is offered from its first day on, the board opens on what is there,
+  // the latest quarter and not the day a deal was bought and valued on after it.
   const onRecord = latestFirst([...page.periods, ...page.items.map((r) => r.quarterEnd)]);
   const ended = latestQuarterEndOnOrBefore(page.asOf);
   const periods =
@@ -781,24 +810,23 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
   const period =
     periodChoice !== null && periods.includes(periodChoice)
       ? periodChoice
-      : (onRecord[0] ?? periods[0]);
+      : (latestQuarterOf(onRecord) ?? periods[0]);
   // The open suggestions of the quarter shown and of no other, so the one page read holds that
   // quarter's alone.
   const suggestions = useQuery({
     ...suggestionsQuery({ periodEnd: period }),
     enabled: reader && period !== undefined,
   });
+  const versions = useQuarterVersions(page, period);
   const soldItems = sold.data?.items ?? [];
-  // The form offers the positions a version may start for; with only the first page of versions
-  // loaded that cannot be told, so every position is offered and the write decides.
+  // The form offers the positions a version may start for; without every version of the quarter
+  // that cannot be told, so every position is offered and the write decides.
   const startable = (items: readonly InvestmentSummary[]): readonly InvestmentSummary[] =>
-    page.nextCursor === null || period === undefined
-      ? startablePositions(items, page.items, period ?? '')
-      : items;
+    versions.read === 'whole' ? startablePositions(items, versions.rows, period ?? '') : items;
   const positions = startable(activeItems);
   const soldPositions = startable(soldItems);
   const noneOpen =
-    missingMarks(activeItems, page.items, period ?? '').length === 0
+    missingMarks(activeItems, versions.rows, period ?? '').length === 0
       ? `Every active position has a version for ${formatDate(period)}`
       : 'Each position under Missing marks needs its investment date first';
   const newTitle =
@@ -872,12 +900,18 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
     );
   }
 
-  const counts = periodCounts(page.items, period);
-  const partial = page.nextCursor !== null;
-  const forPeriod = page.items.filter((r) => r.quarterEnd === period).length;
-  const rows = filterRows(page.items, { period, state: stateFilter, vehicle, search });
-  const marks = marksStatus(active, page, period);
-  const names = vehicleNames(vehicles.data?.items, page.items);
+  const counts = periodCounts(versions.rows, period);
+  const isLoading = versions.read === 'loading';
+  const counted = (label: string, count: number, hint: string): ReactNode =>
+    isLoading ? (
+      <StatTile label={label} value={MISSING} hint="Loading the quarter" />
+    ) : (
+      <CountTile label={label} count={count} hint={hint} partial={versions.read === 'partial'} />
+    );
+  const forPeriod = versions.rows.filter((r) => r.quarterEnd === period).length;
+  const rows = filterRows(versions.rows, { period, state: stateFilter, vehicle, search });
+  const marks = marksStatus(active, versions, period);
+  const names = vehicleNames(vehicles.data?.items, versions.rows);
   const start = (row: ValuationRow, option: ValuationOption): void => {
     if (option.needsReason) setReasonFor({ row, option });
     else actions.issue(row, option);
@@ -896,19 +930,9 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
       <ValuationTabs />
       <Gate />
       <div ref={balanceTiles} className="pb-tiles" data-testid="valuation-tiles">
-        <CountTile label="Locked" count={counts.locked} hint="Read by reports" partial={partial} />
-        <CountTile
-          label="In flight"
-          count={counts.inFlight}
-          hint="Draft, Ops prepared or Deal team approved"
-          partial={partial}
-        />
-        <CountTile
-          label="Reopened"
-          count={counts.reopened}
-          hint="Reopened after Locked"
-          partial={partial}
-        />
+        {counted('Locked', counts.locked, 'Read by reports')}
+        {counted('In flight', counts.inFlight, 'Draft, Ops prepared or Deal team approved')}
+        {counted('Reopened', counts.reopened, 'Reopened after Locked')}
         {marksTile(marks, period)}
       </div>
       {isOps && period !== ended && !onRecord.includes(ended) ? (
@@ -921,7 +945,11 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
       ) : null}
       <Card testId="valuation-board">
         <SectionHeader
-          aside={`${rows.length} of ${plural(forPeriod, 'version')} for ${formatDate(period)}`}
+          aside={
+            isLoading
+              ? formatDate(period)
+              : `${rows.length} of ${plural(forPeriod, 'version')} for ${formatDate(period)}`
+          }
         >
           Versions
         </SectionHeader>
@@ -1007,7 +1035,9 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
             onClear={clearSelection}
           />
         ) : null}
-        {rows.length === 0 ? (
+        {isLoading ? (
+          <RowsSkeleton rows={8} label="Loading the versions of the quarter" />
+        ) : rows.length === 0 ? (
           <EmptyState
             title={
               forPeriod === 0 ? 'No versions for this period' : 'No versions match these filters'
@@ -1030,7 +1060,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
             rowProps={wash.rowProps}
           />
         )}
-        {page.nextCursor !== null ? (
+        {versions.read === 'partial' ? (
           <p className="pb-meta" data-testid="valuations-truncated">
             Showing the first {LIST_LIMIT} valuation versions; more exist.
           </p>
@@ -1070,7 +1100,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
           positions={positions}
           sold={soldPositions}
           period={period}
-          methodFor={(id) => lastMethodOf(page.items, id)}
+          methodFor={(id) => lastMethodOf([...versions.rows, ...page.items], id)}
           initialInvestmentId={newFor.investmentId}
           onCancel={() => setNewFor(null)}
           onSubmit={(body, position) => {

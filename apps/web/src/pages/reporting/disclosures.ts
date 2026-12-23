@@ -21,6 +21,7 @@ import {
   disclosurePlaceholders,
 } from '@pb/workflows';
 import type { Tone } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, joinList } from '../../lib/format.js';
 
 /*
@@ -59,7 +60,7 @@ export const versionOrigin = (v: DisclosureVersion): string =>
 export function versionApproval(v: DisclosureVersion): string | null {
   if (v.state === 'Draft') return 'Waiting for an approver who did not write it';
   if (v.approvedBy === null) return null;
-  const on = v.approvedAt === null ? '' : ` on ${formatDate(v.approvedAt.slice(0, 10))}`;
+  const on = v.approvedAt === null ? '' : ` on ${formatDate(dayOf(v.approvedAt))}`;
   return `Approved by ${v.approvedBy.name}${on}`;
 }
 

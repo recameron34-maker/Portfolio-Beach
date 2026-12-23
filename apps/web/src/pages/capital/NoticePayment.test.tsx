@@ -91,7 +91,7 @@ async function show(
   renderWithQuery(<CapitalNoticePage />);
   const block = await screen.findByTestId('notice-workflow');
   // Who is signed in is asked for beside the notice: the commands follow once it is known.
-  await waitFor(() => expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(sentRequests().map(([path]) => path)).toContain('/api/v1/auth/me'));
   await new Promise((done) => setTimeout(done, 0));
   return block;
 }

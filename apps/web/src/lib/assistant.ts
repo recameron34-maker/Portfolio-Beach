@@ -477,7 +477,11 @@ function stale(report: WeeklyReport | null, watchlist: Watchlist | null): Built 
   const items = report.staleValuations;
   if (items.length === 0) {
     return {
-      paragraphs: [`Every active position has a Locked valuation for ${period} as of ${asOf}.`],
+      paragraphs: [
+        report.summary.activeInvestments === 0
+          ? `No active position is on record as of ${asOf}.`
+          : `Every active position has a Locked valuation for ${period} as of ${asOf}.`,
+      ],
       sources,
       complete: true,
     };

@@ -31,6 +31,7 @@ import {
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import type { Tone } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import {
   formatDate,
   formatUsdExact,
@@ -359,7 +360,7 @@ export function takenWords(rows: readonly Pick<BookRow, 'status' | 'effect'>[]):
 
 /** "Holdings schedule, 42 rows: 41 added, 1 to settle. Taken in Dec 21, 2026 by Operations One." */
 export function fileSentence(file: BookFile): string {
-  const day = formatDate(file.receivedAt.slice(0, 10));
+  const day = formatDate(dayOf(file.receivedAt));
   const by = `${day}${file.receivedBy === null ? '' : ` by ${file.receivedBy}`}`;
   const [first] = file.rows;
   if (file.source === 'entry')

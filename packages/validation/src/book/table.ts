@@ -6,6 +6,7 @@ import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import {
   describesRow,
   headingUnder,
+  isOtherDay,
   isOverFigures,
   isOverParties,
   knownHeading,
@@ -66,6 +67,8 @@ export interface GridTable {
   isLonely?: true;
   /** Where its rows and cells stand on the sheet, for a table put together from one laid out another way. */
   origin?: Origin | undefined;
+  /** How many rows over the first table of the sheet are said of this one too, where that is another one. */
+  titleRows?: number | undefined;
 }
 
 /** What the column of the days is called where they stand in the headings over the figures. */
@@ -257,6 +260,10 @@ class Sheet {
     }
     if (cells.length === 0) return null;
     const look = lookOf(cells);
+    const [first, ...others] = cells;
+    // "Close date | March 15, 2021 | June 1, 2022" says when each was bought, and heads no figures.
+    const isOfOther = first !== undefined && look.dated > 0 && isOtherDay(first.heading);
+    if (isOfOther && others.every(({ known }) => known === null)) return null;
     if (look.periods < 2) return look;
     const all = this.dates(index, cells);
     const dated = runOn(all) ? all : all.filter(({ bare }) => !bare);

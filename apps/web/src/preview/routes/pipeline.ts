@@ -57,6 +57,7 @@ import {
   vehicleShares,
 } from '@pb/workflows';
 import type { FundCommitmentGate, StageMove } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import { getKey } from '../keys.js';
 import { recordMiss } from '../monitor.js';
 import { overlayRecordedBody } from '../overlay.js';
@@ -91,6 +92,7 @@ import {
   staleIfMatch,
 } from './common.js';
 import type { SimContext } from './common.js';
+import { commentsCounted } from './tasks.js';
 
 /**
  * The pipeline (docs/04 M5 skeleton, M7, docs/18 section 4, decision 0013) simulated the way
@@ -257,7 +259,10 @@ export function opportunityDetailOf(
     source: sim.source,
     passNote: sim.passNote,
     stageHistory: sim.stageHistory,
-    diligenceTasks: sim.tasks,
+    diligenceTasks: sim.tasks.map((task) => ({
+      ...task,
+      comments: commentsCounted(ctx, { entity: 'deal.diligence_task', id: task.id }, actor),
+    })),
     icDecisions: sim.decisions,
     allocations,
     allocationTotals: totalsForReader(totalsOfOpportunity(sim), allocations.length),
@@ -453,7 +458,7 @@ export const createOpportunityRoute = defineSimRoute({
       targetCommitment: body.targetCommitment ?? null,
       currency: 'USD',
       // The first stage history row is written with the deal, today.
-      stageEnteredOn: now.slice(0, 10),
+      stageEnteredOn: dayOf(now),
       broughtIn: stage !== 'Sourced',
       daysInStage: 0,
       passReasonCode,
@@ -516,6 +521,7 @@ function createTemplateTasks(ctx: SimContext, sim: SimOpportunity): number {
       requiredForIc: t.requiredForIc,
       evidenceDocumentId: null,
       waivedReason: null,
+      comments: 0,
     });
     sim.order.tasks.set(id, at);
   }
@@ -696,7 +702,7 @@ export const opportunityCommandRoute = defineSimRoute({
     const next: OpportunityRow = {
       ...sim.row,
       stage: to,
-      stageEnteredOn: ctx.env.now().slice(0, 10),
+      stageEnteredOn: dayOf(ctx.env.now()),
       broughtIn: false,
       daysInStage: 0,
       rowVersion: sim.row.rowVersion + 1,
@@ -844,6 +850,7 @@ export const createDiligenceTaskRoute = defineSimRoute({
       requiredForIc: body.requiredForIc,
       evidenceDocumentId: null,
       waivedReason: null,
+      comments: 0,
     };
     sim.tasks.push(task);
     sim.order.tasks.set(task.id, nextEventKey(sim.order));
@@ -980,6 +987,7 @@ export const icDecisionRoute = defineSimRoute({
         requiredForIc: false,
         evidenceDocumentId: null,
         waivedReason: null,
+        comments: 0,
       };
       sim.tasks.push(task);
       sim.order.tasks.set(task.id, nextEventKey(sim.order));

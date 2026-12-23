@@ -30,6 +30,12 @@ export * from './routes-notes.js';
 export * from './book.js';
 export * from './routes-book.js';
 export * from './missing.js';
+export * from './tasks.js';
+export * from './work.js';
+export * from './calendar.js';
+export * from './schedule.js';
+export * from './work-roles.js';
+export * from './routes-work.js';
 export {
   CSV_MEDIA_TYPE,
   DECK_MEDIA_TYPE,

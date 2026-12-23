@@ -45,9 +45,13 @@ export async function ask(
   return { headers: answer.headers, bytes: answer.body, json: () => jsonOf(answer) };
 }
 
-/** The lists of the route table: every GET without a parameter in its path. */
+/**
+ * The lists of the route table: every GET without a parameter in its path that a page can ask
+ * for as it stands. What has to be told of which record (the comments on one) is no list.
+ */
 export const LISTS: readonly string[] = ROUTES.filter(
-  (route) => route.method === 'GET' && !route.path.includes('{'),
+  ({ method, path, query }) =>
+    method === 'GET' && !path.includes('{') && query?.safeParse({}).success !== false,
 ).map((route) => route.path);
 
 /** What every list answers the seat, by its path: the status and the body. */

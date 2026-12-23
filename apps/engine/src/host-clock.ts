@@ -5,7 +5,7 @@ import { SystemClock } from '@pb/adapters';
  * would go by its computer's, and one that is a minute behind would record that something happened
  * before what a colleague did just ahead of it: the older of two would be taken for the latest, and
  * a step that has to follow another would fail. So the worker goes by the clock of its host, which
- * comes with every answer.
+ * comes with every answer. Its days are those of the computer it is on (decision 0041, D47).
  */
 
 /** This computer's own clock, also after `Date.now` is set to the host's (worker.ts). */
@@ -25,8 +25,8 @@ export async function hostAhead(ask: () => Promise<Response>, now = computers): 
 
 export class HostClock extends SystemClock {
   readonly #ahead: number;
-  constructor(ahead: number) {
-    super();
+  constructor(ahead: number, zone?: string) {
+    super(zone);
     this.#ahead = ahead;
   }
   override nowMs(): number {

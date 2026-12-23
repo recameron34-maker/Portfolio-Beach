@@ -6,6 +6,8 @@ import { settlementRuleOf } from '../capital/settlement.js';
 import { configDecimal, configError, configInteger, configString } from '../common/definitions.js';
 import { intakeSettingsOf } from '../intake/stage.js';
 import { suggestionSettingsOf } from '../suggestions/settings.js';
+import { tolerancesOf } from '../underwriting/comparison.js';
+import type { UnderwritingDefinitions } from '../underwriting/comparison.js';
 import { revenueBoundsOf } from '../underwriting/drafts.js';
 
 /** From where on a company's figures are more likely written in two units than true: the import's own limits. */
@@ -33,11 +35,13 @@ export interface BookSettings {
   askAboveTimes: string;
   /** The revenue the plan of a base case may hold. */
   revenueBounds: UnderwritingRevenueBounds;
+  /** How many points of a gross IRR make no difference: the tolerance a position is compared with its base case by. */
+  irrTolerance: string;
   /** Which payment on record answers a capital notice. */
   settlement: SettlementRule;
 }
 
-export interface BookDefinitions {
+export interface BookDefinitions extends UnderwritingDefinitions {
   book?: unknown;
   fx?: { askAboveTimes?: unknown };
   capitalActivity?: unknown;
@@ -69,6 +73,7 @@ export function bookSettingsOf(definitions: BookDefinitions): BookSettings {
     unusualTerms: unusualTermsOf(book.askAboutTermsAbove),
     askAboveTimes: configDecimal(definitions.fx?.askAboveTimes, 'fx.askAboveTimes').toFixed(),
     revenueBounds: revenueBoundsOf(definitions),
+    irrTolerance: tolerancesOf(definitions).irrTolerance.toFixed(),
     settlement: settlementRuleOf(definitions),
     quarterTolerance: configInteger(
       definitions.priorYearPeriodEndToleranceDays,

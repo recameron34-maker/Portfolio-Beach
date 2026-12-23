@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -10,8 +10,9 @@ import { describeActionError, useClassifyDocument } from '../../app/mutations.js
 import {
   documentPagesQuery,
   documentQuery,
+  everyInvestmentQuery,
   fetchDocumentPaper,
-  investmentsQuery,
+  LIST_LIMIT,
   meQuery,
   sponsorQuery,
   sponsorsQuery,
@@ -38,7 +39,7 @@ import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.j
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { PaperBeside } from '../book/Paper.js';
-import { opportunitiesQuery } from '../pipeline/api.js';
+import { everyOpportunityQuery } from '../pipeline/api.js';
 import {
   candidatesText,
   CLASSIFY_READ_ONLY,
@@ -56,6 +57,7 @@ import {
   keywordsText,
   mayClassify,
   noTextLine,
+  unreadLine,
   reviewWord,
   sizeText,
   statementHoldLine,
@@ -65,6 +67,7 @@ import {
 import type { ClassifyForm } from './documents.js';
 import { FileActions } from './FileActions.js';
 import { ReadFromIt } from './ReadFromIt.js';
+import { RecordComments } from '../work/Comments.js';
 import './documents.css';
 
 /** The candidate the API writes for the classifier's own suggestion: "classifier suggestion: <code>". */
@@ -297,8 +300,9 @@ function PagesView({ pages, start }: { pages: DocumentPages; start: number | nul
 
 /** The document's text page by page, read from the store on demand (audited); a file the reader refuses says so. */
 function PagesCard({ doc, start }: { doc: DocumentDetail; start: number | null }): ReactNode {
-  const without = noTextLine(doc);
-  const q = useQuery({ ...documentPagesQuery(doc.id), enabled: without === null });
+  const other = noTextLine(doc);
+  const q = useQuery({ ...documentPagesQuery(doc.id), enabled: other === null });
+  const without = other ?? unreadLine(q.error);
   return (
     <Card testId="document-pages">
       <SectionHeader aside={doc.pageCount === null ? undefined : plural(doc.pageCount, 'page')}>
@@ -342,8 +346,8 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
   const periodId = useId();
   const reasonId = useId();
   const taxonomy = useQuery(taxonomyQuery);
-  const deals = useQuery(opportunitiesQuery());
-  const investments = useQuery(investmentsQuery({ limit: 200 }));
+  const deals = useQuery(everyOpportunityQuery);
+  const investments = useQuery(everyInvestmentQuery({ limit: LIST_LIMIT }));
   const sponsors = useQuery(sponsorsQuery);
   const [sponsor, setSponsor] = useState(doc.sponsorId ?? '');
   const sponsorDetail = useQuery({ ...sponsorQuery(sponsor), enabled: sponsor !== '' });
@@ -670,5 +674,12 @@ export function DocumentDetailPage(): ReactNode {
       </>
     );
   }
-  return <DocumentBody doc={q.data} roles={me.data?.roles ?? []} page={page} />;
+  // Afresh for each document: one that was read a moment ago comes at once, and would stand beside
+  // the paper of the one before it, with what was typed about that.
+  return (
+    <Fragment key={q.data.id}>
+      <DocumentBody doc={q.data} roles={me.data?.roles ?? []} page={page} />
+      <RecordComments about={{ entity: 'doc.document', id }} />
+    </Fragment>
+  );
 }

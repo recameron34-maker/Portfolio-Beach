@@ -7,9 +7,9 @@ import { ChevronRight16Regular } from '@fluentui/react-icons';
 import type { QaFindingRow, ReportPackageContent, ReportPackageDetail } from '@pb/contracts';
 import { ApiError } from '../../../api/client.js';
 import {
+  everyInvestmentQuery,
   fetchPackageFile,
   fetchPackageReviewCopy,
-  investmentsQuery,
   LIST_LIMIT,
   meQuery,
 } from '../../../app/queries.js';
@@ -42,6 +42,7 @@ import {
 } from '../../../lib/format.js';
 import { useActionLog } from '../../../lib/workflow.js';
 import type { ActionLog } from '../../../lib/workflow.js';
+import { RecordComments } from '../../work/Comments.js';
 import { WayToCite } from '../WayToCite.js';
 import { reportPackageQuery } from './api.js';
 import { DistributionCard } from './Distributions.js';
@@ -863,7 +864,7 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
   // A package generated with names shows those beside its numbers. The reader's own positions
   // list names anything else, and every position of content stored before names; a position the
   // reader cannot list, or a list that did not load, leaves the number alone.
-  const positions = useQuery(investmentsQuery({ limit: LIST_LIMIT }));
+  const positions = useQuery(everyInvestmentQuery({ limit: LIST_LIMIT }));
   const names = useMemo(
     () => packagePositionNames(content, positionNames(positions.data?.items ?? [])),
     [content, positions.data],
@@ -985,8 +986,11 @@ export function PackageDetailPage(): ReactNode {
     );
   }
   return (
-    <AmountsCurrency value={q.data.content?.currency ?? BOOK_CURRENCY}>
-      <Body detail={q.data} />
-    </AmountsCurrency>
+    <>
+      <AmountsCurrency value={q.data.content?.currency ?? BOOK_CURRENCY}>
+        <Body detail={q.data} />
+      </AmountsCurrency>
+      <RecordComments about={{ entity: 'rpt.package', id }} />
+    </>
   );
 }

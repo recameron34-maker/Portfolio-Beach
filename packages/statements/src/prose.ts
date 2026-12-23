@@ -304,6 +304,10 @@ function amountsIn(
 const isDigit = (char: string | undefined): boolean => char !== undefined && /\d/.test(char);
 const isWord = (char: string | undefined): boolean => char !== undefined && /[\w.,-]/.test(char);
 
+/** Between two days that the same money is due on, and what ends the second. */
+const NEXT_DAY = /^,? and (?:(?:on|by) )?$/;
+const ENDS = /^ ?(?:[.;,)]|$)/;
+
 /** The day a letter says money is due or will be paid. */
 export function dueInProse(
   lines: readonly ReadLine[],
@@ -313,16 +317,21 @@ export function dueInProse(
     const { text, page } = paragraph;
     const [words, starts, dates] = [small(text), startsOf(text), datesIn(text, manner.order)];
     let edge = 0;
+    let isDue = false;
     return dates.flatMap((date, index) => {
       const sentence = starts.findLast((start) => start <= date.from) ?? 0;
       const limit = starts.find((start) => start > date.from) ?? text.length;
       const start = Math.max(sentence, edge, date.from - REACH);
       edge = date.end;
+      const [wasDue, before] = [isDue, words.slice(start, date.from)];
+      isDue = false;
       if (!date.exact) return [];
-      const before = words.slice(start, date.from);
       const behind = words.slice(date.end, Math.min(limit, dates[index + 1]?.from ?? limit));
-      const more = leadsToDue(before) ? 0 : dueBehind(before, behind);
+      // "On October 15, 2026 and on November 16, 2026": the money comes in parts.
+      const isNext = wasDue && NEXT_DAY.test(before) && ENDS.test(behind);
+      const more = isNext || leadsToDue(before) ? 0 : dueBehind(before, behind);
       if (more === null) return [];
+      isDue = true;
       return [{ date, found: { page, quote: quoted(paragraph, start, date, date.end + more) } }];
     });
   });

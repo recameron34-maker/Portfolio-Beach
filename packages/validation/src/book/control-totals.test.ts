@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { D } from '@pb/calc';
-import type { BookEffect, BookRow, BookSheetChoice, BookTotalGiven } from '@pb/contracts';
+import type {
+  BookEffect,
+  BookFinding,
+  BookRow,
+  BookSheetChoice,
+  BookTotalGiven,
+} from '@pb/contracts';
 import { ControlTotals, readTotal } from './control-totals.js';
 import type { SheetTotals, TotalLine } from './control-totals.js';
 import { drawnSheet, readSheets } from './fixtures.js';
@@ -88,6 +94,31 @@ const FLOWS = drawnSheet(
   `,
 );
 
+/** One investment on two days, and on the later one in three rows: the record holds each figure once. */
+const TWICE = drawnSheet(
+  'Holdings',
+  `
+  Company              | Vehicle                  | Paid in   | Distributions | Value     | As of      | Currency
+  Example Fern Clinics | Sample Beach Co-Invest I | 1,000,000 |               | 1,200,000 | 2026-06-30 | USD
+  Example Fern Clinics | Sample Beach Co-Invest I | 1,000,000 |               | 1,300,000 | 2026-09-30 | USD
+  Example Fern Clinics | Sample Beach Co-Invest I | 1,000,000 |               | 1,300,000 | 2026-09-30 | USD
+  Example Fern Clinics | Sample Beach Co-Invest I | 1,000,000 | 500,000       |           | 2026-09-30 | USD
+  `,
+);
+/** As the rows are answered: a row that gives a figure again carries the word that it is counted once. */
+function keptOnce(
+  code: 'counts_once' | 'same_record',
+  numbers: readonly number[],
+  effects: Readonly<Record<number, 'rejected'>> = {},
+): ControlTotals {
+  const { file } = totalsOf(TWICE, effects);
+  const again: BookFinding = { severity: 'warning', code, message: '', field: null, cell: null };
+  return new ControlTotals({
+    ...file,
+    rows: file.rows.map((row) => (numbers.includes(row.row) ? { ...row, findings: [again] } : row)),
+  });
+}
+
 describe('the control totals of a file', () => {
   it('counts the rows of a sheet and adds up each amount in its own currency', () => {
     expect(lines(totalsOf(HOLDINGS).of())).toEqual([
@@ -141,6 +172,27 @@ describe('the control totals of a file', () => {
       '    amount USD flow_type.distribution 2024: 3000000.00',
       '    rows 2021: 1',
       '    amount USD flow_type.contribution 2021: 10000000.00',
+    ]);
+  });
+
+  it('adds a commitment plan up by its years', () => {
+    const plan = drawnSheet(
+      'Commitment plan',
+      `
+      Vehicle                      | Year | Planned commitments | Currency
+      Sample Beach Primary Program | 2026 | 50,000,000          | USD
+      Sample Beach Primary Program | 2027 | 55,000,000          | USD
+      Sample Beach Credit Program  | 2027 | 25,000,000          | USD
+      `,
+    );
+    expect(lines(totalsOf(plan).of('date'))).toEqual([
+      'Commitment plan',
+      '  rows: 3',
+      '  planned USD: 130000000.00',
+      '    rows 2027: 2',
+      '    planned USD 2027: 80000000.00',
+      '    rows 2026: 1',
+      '    planned USD 2026: 50000000.00',
     ]);
   });
 
@@ -349,6 +401,38 @@ describe('the control totals of a file', () => {
       'paidIn USD Sample Beach Co-Invest I: 20000000.00 (new 12000000.00, problem 8000000.00) in the book 12000000.00',
     );
     expect(at('Trial Beach Fund')).toBe('paidIn USD Trial Beach Fund: 0.00');
+  });
+
+  it('counts once what two rows of one record both give, and says how much is given again', () => {
+    for (const code of ['counts_once', 'same_record'] as const)
+      expect(lines(keptOnce(code, [4, 5]).of('date')), code).toEqual([
+        'Holdings',
+        '  rows: 4 (new 3, again 1) in the book 3',
+        '  paidIn USD: 4000000.00 (new 2000000.00, again 2000000.00) in the book 2000000.00',
+        '  distributions USD: 500000.00',
+        '  value USD: 3800000.00 (new 2500000.00, again 1300000.00) in the book 2500000.00',
+        '    rows 2026-09-30: 3 (new 2, again 1) in the book 2',
+        '    paidIn USD 2026-09-30: 3000000.00 (new 1000000.00, again 2000000.00) in the book 1000000.00',
+        '    distributions USD 2026-09-30: 500000.00',
+        '    value USD 2026-09-30: 2600000.00 (new 1300000.00, again 1300000.00) in the book 1300000.00',
+        '    rows 2026-06-30: 1',
+        '    paidIn USD 2026-06-30: 1000000.00',
+        '    value USD 2026-06-30: 1200000.00',
+      ]);
+    // Two rows that nobody said are one are two.
+    expect(lines(totalsOf(TWICE).of()).slice(1, 3)).toEqual([
+      '  rows: 4',
+      '  paidIn USD: 4000000.00',
+    ]);
+  });
+
+  it('counts the next row that gives a figure once the first of them is turned down', () => {
+    expect(lines(keptOnce('counts_once', [4, 5], { 3: 'rejected' }).of()).slice(1)).toEqual([
+      '  rows: 4 (new 3, leftOut 1) in the book 3',
+      '  paidIn USD: 4000000.00 (new 2000000.00, leftOut 1000000.00, again 1000000.00) in the book 2000000.00',
+      '  distributions USD: 500000.00',
+      '  value USD: 3800000.00 (new 2500000.00, leftOut 1300000.00) in the book 2500000.00',
+    ]);
   });
 
   it('has nothing for a sheet that is not read', () => {
@@ -570,6 +654,31 @@ describe('what could explain a difference', () => {
     expect(why(both, paidIn('22,400,000'))).toEqual(['left out rows 3']);
   });
 
+  it('is a figure that two rows of one record give, which the book holds once', () => {
+    const twice = keptOnce('counts_once', [4, 5]);
+    const at = { date: '2026-09-30' };
+    const [why] = twice.whyApart(twice.compare(paidIn('3,000,000', at)));
+    expect(why).toMatchObject({ because: 'given again', rows: [{ row: 4 }, { row: 5 }] });
+    expect(why?.amount).toBeUndefined();
+    expect(twice.whyApart(twice.compare(paidIn('2,000,000', at)))).toMatchObject([
+      { because: 'given again', rows: [{ row: 4 }] },
+    ]);
+    const count = { sheet: 'Holdings', measure: 'rows', given: '4' };
+    expect(twice.whyApart(twice.compare(count))).toMatchObject([
+      { because: 'given again', rows: [{ row: 4 }] },
+    ]);
+    // Together with a row that is left out, and as no more than a part of it.
+    const both = keptOnce('counts_once', [4], { 5: 'rejected' });
+    expect(both.whyApart(both.compare(paidIn('3,000,000', at)))).toMatchObject([
+      { because: 'left out', rows: [{ row: 5 }] },
+      { because: 'given again', rows: [{ row: 4 }] },
+    ]);
+    expect(both.whyApart(both.compare(paidIn('9,123,456', at)))).toMatchObject([
+      { because: 'part of it', rows: [{ row: 5 }], amount: '1000000.00' },
+      { because: 'given again', rows: [{ row: 4 }], amount: '1000000.00' },
+    ]);
+  });
+
   it('says what they hold when that is only a part of it', () => {
     const totals = totalsOf(HOLDINGS, { 4: 'problem' });
     expect(why(totals, paidIn('30,000,000'))).toEqual(['part of it rows 4 hold 5310000.00']);
@@ -752,6 +861,96 @@ describe('what could explain a difference', () => {
     expect(why(twice, value('25,400,000'))).toEqual(['twice here']);
     expect(why(twice, value('101,600,000'))).toEqual(['twice there']);
     expect(why(twice, { sheet: 'Values', measure: 'rows', given: '3' })).toEqual(['twice here']);
+  });
+
+  it('is all of another currency or type, when they were added together', () => {
+    const totals = totalsOf(
+      drawnSheet(
+        'Holdings',
+        `
+        Company                | Vehicle                  | Paid in    | As of      | Currency
+        Example Cedar Holdings | Sample Beach Co-Invest I | 12,000,000 | 2026-09-30 | USD
+        Example Birch Group    | Sample Beach Co-Invest I | 8,000,000  | 2026-09-30 | USD
+        Example Maple Partners | Sample Beach Co-Invest I | 4,000,000  | 2026-09-30 | EUR
+        Example Willow Group   | Sample Beach Co-Invest I | 2,300,000  | 2026-09-30 | EUR
+        Example Aspen Company  | Sample Beach Co-Invest I | 1,700,000  | 2026-09-30 | GBP
+        `,
+      ),
+    );
+    // 6,300,000 divides by nine, which says nothing here.
+    expect(totals.whyApart(totals.compare(paidIn('26,300,000')))).toEqual([
+      { because: 'added with', by: 'currency', with: ['EUR'], amount: '6300000.00' },
+    ]);
+    expect(totals.whyApart(totals.compare(paidIn('28,000,000')))[0]).toEqual({
+      because: 'added with',
+      by: 'currency',
+      with: ['EUR', 'GBP'],
+      amount: '8000000.00',
+    });
+    const flows = totalsOf(
+      drawnSheet(
+        'Cash flows',
+        `
+        Company                | Vehicle                  | Date       | Type         | Amount     | Currency
+        Example Cedar Holdings | Sample Beach Co-Invest I | 2021-03-15 | Contribution | 10,000,000 | USD
+        Example Cedar Holdings | Sample Beach Co-Invest I | 2024-05-02 | Distribution | 2,000,000  | USD
+        Example Cedar Holdings | Sample Beach Co-Invest I | 2024-08-20 | Distribution | 3,100,000  | USD
+        `,
+      ),
+    );
+    const calls: BookTotalGiven = {
+      sheet: 'Cash flows',
+      measure: 'amount',
+      currency: 'USD',
+      type: 'flow_type.contribution',
+      given: '15,100,000',
+    };
+    expect(flows.whyApart(flows.compare(calls))).toEqual([
+      { because: 'added with', by: 'type', with: ['flow_type.distribution'], amount: '5100000.00' },
+    ]);
+  });
+
+  it('is an amount that could not be read, which may be any part of it', () => {
+    const totals = totalsOf(
+      drawnSheet(
+        'Holdings',
+        `
+        Company                | Vehicle                  | Paid in      | Value      | As of      | Currency
+        Example Cedar Holdings | Sample Beach Co-Invest I | 12,000,000   | 15,000,000 | 2026-09-30 | USD
+        Example Birch Group    | Sample Beach Co-Invest I | 8.500.00,0   | 9,250,000  | 2026-09-30 | USD
+        Example Maple Partners | Sample Beach Co-Invest I | 1,000,000    | 1,250,000  | 2026-09-30 | USD
+        `,
+      ),
+      { 4: 'problem' },
+    );
+    expect(why(totals, paidIn('21,500,000'))).toEqual([
+      'part of it rows 4 hold 1000000.00',
+      'not read rows 3',
+    ]);
+  });
+
+  it('can be rounding, in a sheet that is written in thousands', () => {
+    // 60 amounts in whole thousands: rounding each leaves up to half of 13.4 thousand.
+    const sheet = (unit: string, times: number): ControlTotals => {
+      const lines = Array.from({ length: 60 }, (_, i) =>
+        [`Example Company ${i + 1}`, 'Sample Beach Co-Invest I', (1_000 + 37 * i) * times].join(
+          ' | ',
+        ),
+      );
+      const head = `Company | Vehicle | Paid in (USD${unit}) | As of`;
+      const drawn = ['', head, ...lines.map((line) => `${line} | 2026-09-30`), ''];
+      return totalsOf(drawnSheet('Holdings', drawn.join('\n')));
+    };
+    // 60 times 1,000 and 37 times 1,770, in thousands.
+    const thousands = sheet(' 000', 1);
+    expect(thousands.compare(paidIn('125,490,000')).agrees).toBe(true);
+    const [rounding] = thousands.whyApart(thousands.compare(paidIn('125,494,321')));
+    expect(rounding).toMatchObject({ because: 'rounding', times: '1000', amount: '6708' });
+    expect(rounding?.rows).toHaveLength(60);
+    expect(why(thousands, paidIn('125,497,321'))).toEqual([]);
+    // The same amounts written in full are what they are.
+    expect(sheet('', 1_000).compare(paidIn('125,490,000')).agrees).toBe(true);
+    expect(why(sheet('', 1_000), paidIn('125,494,321'))).toEqual([]);
   });
 
   it('is a row of the sheet that is read as no record, for a count', () => {

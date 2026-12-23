@@ -220,6 +220,26 @@ describe('deal workspace: value creation card', () => {
     );
   });
 
+  it('rounds a half away from zero, where a float falls just short of it', async () => {
+    const answer = investmentValueCreationFixture();
+    mockApi({
+      [PATH]: ok({
+        ...answer,
+        // $10,035,000 for the $10,000,000 paid in.
+        series: answer.series.map((point) =>
+          point.periodEnd === '2025-06-30' ? { ...point, markIndex: '100.35' } : point,
+        ),
+      }),
+    });
+    renderWithQuery(<ValueCreationBlock id={VC_ID.saltmarsh} company="Saltmarsh Holdings" />);
+    const figure = await screen.findByTestId('deal-value-creation-index');
+    expect(figure).toHaveTextContent('and our mark 100.4 per 100 invested.');
+    await userEvent.click(within(figure).getByRole('button', { name: 'Show table' }));
+    expect(rowOf(within(figure).getByRole('table'), 'Jun 2025')).toHaveTextContent(
+      'Jun 2025162.5178.8238.0100.4',
+    );
+  });
+
   it('says why our mark has no line, where what was paid in is not on record', async () => {
     const answer = investmentValueCreationFixture();
     const open = {

@@ -102,6 +102,8 @@ function sidesOf(part: string): string[] {
   return [label, ...rest.filter((side) => speaksOfUnit || !A_THOUSAND.test(side))];
 }
 
+/** Where a sentence ends and another begins: "USD in thousands. Source: ledger.xlsx", and not "U.S. Dollars". */
+export const SENTENCE_END = /(?<=[\p{L}\d)]{3})[.!?]\s+(?=\p{Lu})/u;
 /** The parts of a line, what stands in brackets first. A rate is said of no amount, with its label or without. */
 function partsOf(text: string): string[] {
   const inside = [...text.matchAll(BRACKETED)].flatMap((found) =>
@@ -109,6 +111,7 @@ function partsOf(text: string): string[] {
   );
   return [...inside, ...text.replace(BRACKETED, ' | ').split(BETWEEN_PARTS)]
     .filter((part) => !OF_A_RATE.test(part))
+    .flatMap((part) => part.split(SENTENCE_END))
     .flatMap(sidesOf)
     .filter((part) => part.trim() !== '' && !isPairOfCurrencies(part));
 }

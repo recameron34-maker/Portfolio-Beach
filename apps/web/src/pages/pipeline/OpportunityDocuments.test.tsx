@@ -176,6 +176,67 @@ describe('the documents of a deal', () => {
     });
   }, 30_000);
 
+  /** A file as large as a committee's paper is on its way for a while. */
+  const slowly = (): (() => void) => {
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let arrive = (): void => undefined;
+    const sending = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method === 'POST' && input === DOCUMENTS) await sending;
+      return answer(input, init);
+    });
+    return arrive;
+  };
+
+  it('are waited for by the task they show to be done', async () => {
+    kept = [];
+    open(['deal_team'], opportunityDetailFixture(), {
+      [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal)]: ok(
+        opportunityDetailFixture(),
+      ),
+    });
+    const arrive = slowly();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Complete, Legal due diligence summary' }, TIMEOUT),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await addFile(dialog);
+    await within(dialog).findByText('Adding Investment memo, draft 2.docx');
+    const complete = within(dialog).getByRole('button', { name: 'Complete' });
+    await userEvent.click(complete);
+    expect(sentPosts().filter(([path]) => path !== DOCUMENTS)).toEqual([]);
+    arrive();
+    await waitFor(() => expect(complete).toBeEnabled());
+    await userEvent.click(complete);
+    await waitFor(() => expect(sentPosts()).toHaveLength(2));
+    expect(sentPosts()[1]?.[1]).toEqual({ command: 'complete', evidenceDocumentId: DOC_ID.memo });
+  }, 30_000);
+
+  it("are waited for by the committee's decision", async () => {
+    kept = [];
+    const atIc = opportunityDetailFixture({ id: OPP_ID.ic, stage: 'IC' });
+    open(['approver', 'deal_team'], atIc, { [PIPE_PATHS.decisions(OPP_ID.ic)]: ok(atIc) });
+    const arrive = slowly();
+    const form = await screen.findByTestId('ic-decision-form');
+    fireEvent.change(within(form).getByLabelText(/Decision date/), {
+      target: { value: '2025-06-20' },
+    });
+    await userEvent.click(within(form).getByRole('combobox', { name: /Decision$/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Approved' }, TIMEOUT));
+    await addFile(form);
+    await within(form).findByText('Adding Investment memo, draft 2.docx');
+    const record = within(form).getByRole('button', { name: 'Record decision' });
+    await userEvent.click(record);
+    expect(sentPosts().filter(([path]) => path !== DOCUMENTS)).toEqual([]);
+    arrive();
+    await waitFor(() => expect(record).toBeEnabled());
+    await userEvent.click(record);
+    await waitFor(() => expect(sentPosts()).toHaveLength(2));
+    expect(sentPosts()[1]?.[1]).toMatchObject({ memoDocumentId: DOC_ID.memo });
+  }, 30_000);
+
   it("hold the committee's paper, recorded with its decision and opened from it", async () => {
     kept = [memoOf(OPP_ID.ic)];
     const atIc = opportunityDetailFixture({ id: OPP_ID.ic, stage: 'IC' });

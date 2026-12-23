@@ -48,7 +48,7 @@ import { irrFlagHint } from '../../lib/labels.js';
 import { fundEnds } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
-import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import { EditRecordButton, RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   COMMITMENT_RETURNS,
   CommitmentFigures,
@@ -62,6 +62,8 @@ import {
   pooledNavWords,
   salesAmong,
 } from '../../lib/value-words.js';
+import { RecordComments } from '../work/Comments.js';
+import { RecordTasks } from '../work/Tasks.js';
 import {
   activePositionBars,
   CLIENT_DATA_VISIBILITY,
@@ -506,6 +508,7 @@ function VehicleUnavailable({ error }: { error: Error }): ReactNode {
  */
 export function VehicleDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/portfolio/vehicles/$id' });
+  const log = useActionLog();
   const q = useQuery(vehicleQuery(id));
   if (q.isPending) return <PageSkeleton tiles={8} rows={6} />;
   if (q.isError) return <VehicleUnavailable error={q.error} />;
@@ -536,7 +539,9 @@ export function VehicleDetailPage(): ReactNode {
             <span>As of {formatDate(v.asOf)}</span>
           </span>
         }
+        actions={<EditRecordButton kind="vehicle" id={v.id} name={v.name} onSaid={log.record} />}
       />
+      <RecordResult log={log} />
       {pooled ? <VehicleTiles vehicle={v} /> : null}
       {pooled ? <CoverageNote metrics={v.metrics} /> : null}
       {pooled ? (
@@ -549,6 +554,11 @@ export function VehicleDetailPage(): ReactNode {
       <ScheduleCard vehicle={v} />
       <FundCommitmentsCard vehicle={v} />
       <ClientCommitmentsCard vehicle={v} />
+      <RecordTasks
+        about={{ entity: 'core.vehicle', id: v.id, name: v.name, under: null }}
+        empty="A task about this vehicle stands here until it is done."
+      />
+      <RecordComments about={{ entity: 'core.vehicle', id: v.id }} />
       <p className="pb-meta pb-vehicles-foot" data-testid="vehicle-calc-version">
         Figures use calculation rules version {v.calcVersion}.
       </p>

@@ -33,6 +33,7 @@ export interface Against {
   unusualTerms: UnusualTerms;
   askAboveTimes: string;
   revenueBounds: UnderwritingRevenueBounds;
+  irrTolerance: string;
 }
 
 export interface Compared extends Against {

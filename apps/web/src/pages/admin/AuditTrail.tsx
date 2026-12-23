@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button, Switch } from '@fluentui/react-components';
+import { UTC } from '@pb/calc';
 import type { AuditEventRow } from '@pb/contracts';
 import { Badge, TableWrap } from '../../components/ui.js';
 import { formatDate, formatDateTime, MISSING } from '../../lib/format.js';
@@ -10,6 +11,7 @@ import type { Trail } from './use-audit-trail.js';
 /*
  * The audit trail (SEC-11.1) as two pages show it: the whole of it under Admin, and one record's
  * own on the Activity tab. It opens on what changed; what somebody only opened is one switch away.
+ * Its times are told in UTC: whoever reads it reads the same trail as everybody else.
  */
 
 export function OpenedSwitch({ opened, setOpened }: Trail): ReactNode {
@@ -74,7 +76,7 @@ export function AuditEvents({
           <tbody>
             {items.map((e) => (
               <tr key={e.id}>
-                <td className="pb-nowrap">{formatDateTime(e.at)}</td>
+                <td className="pb-nowrap">{formatDateTime(e.at, UTC)}</td>
                 <td>
                   {e.actorName ?? (
                     <Badge plain tone="neutral">

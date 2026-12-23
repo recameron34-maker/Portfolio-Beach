@@ -170,8 +170,8 @@ export function lockedSeries<T extends VersionPoint>(rows: readonly T[]): T[] {
   return oldestFirst([...byPeriod.values()]);
 }
 
-/** The date part of an ISO timestamp ("2025-07-15T09:30:00Z" to "2025-07-15"); formatDate rejects anything else. */
-export const datePart = (iso: string): string => iso.slice(0, 10);
+/** The day of an ISO timestamp ("2025-07-15T09:30:00Z" to "2025-07-15"); formatDate rejects anything else. */
+export { dayOf as datePart } from '../../lib/day.js';
 
 export type TimelineKind = 'Cash flow' | 'Valuation' | 'Notice' | 'Written down';
 
@@ -209,7 +209,7 @@ export function timelineEntries(
   const entries: TimelineEntry[] = [
     ...interactions.map((interaction, i): TimelineEntry => ({
       key: `interaction-${interaction.id}`,
-      date: datePart(interaction.occurredAt),
+      date: interaction.occurredOn,
       kind: 'Written down',
       text: '',
       interaction,

@@ -45,6 +45,8 @@ const OTHER_DEALS = memoFixture({
 let chosen: ChosenDocument | null;
 /** The searches the API was asked, as it was asked them. */
 let asked: string[];
+/** Whether a file was on its way, each time the field said so. */
+let adding: boolean[];
 
 function open({
   home = { opportunityId: DEAL.id },
@@ -64,6 +66,7 @@ function open({
 } = {}): HTMLElement {
   chosen = value;
   asked = [];
+  adding = [];
   mockApi({
     '/api/v1/auth/me': ok(rolePrincipal(roles)),
     [LIST]: (url, method) => {
@@ -90,6 +93,7 @@ function open({
           chosen = next;
           setHeld(next);
         }}
+        onAdding={(isAdding) => adding.push(isAdding)}
         {...home}
         {...(fileType === undefined ? {} : { fileType })}
       />
@@ -218,6 +222,8 @@ describe('a field that holds a document', () => {
       ],
     ]);
     expect(screen.getByText(`${MODEL.title} is added to the documents.`)).toBeVisible();
+    // The form holds its own command until then: sent before, it would leave the paper out.
+    expect(adding).toEqual([true, false]);
   });
 
   it('files it as the place says, in the main app as well: the wall of the deal is its own', async () => {
@@ -256,6 +262,7 @@ describe('a field that holds a document', () => {
       ),
     ).toBeVisible();
     expect(chosen).toBeNull();
+    expect(adding).toEqual([true, false]);
   });
 
   it('sends no empty file and no file that is too large, and says why one was refused', async () => {
@@ -282,6 +289,8 @@ describe('a field that holds a document', () => {
     await addFile(FILE);
     expect(await screen.findByText(/This is not a file the hub takes/)).toBeVisible();
     expect(chosen).toBeNull();
+    // Refused here before it is sent, twice, and then by the API.
+    expect(adding).toEqual([false, false, true, false]);
   });
 
   it('is no way to add a file for a role that adds none, nor in the demo', async () => {

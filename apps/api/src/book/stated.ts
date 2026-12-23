@@ -2,8 +2,8 @@ import { D, alignedQuarterEnd } from '@pb/calc';
 import { bookField, bookFieldsOf } from '@pb/validation';
 import { VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
-import { fmtAmount, fmtPct, joinList } from '../common/format.js';
-import { finding, hasError, holderName, positionOf, rowWords } from './model.js';
+import { fmtAmount, joinList } from '../common/format.js';
+import { factNow, finding, hasError, holderName, positionOf, rowWords } from './model.js';
 import type {
   DraftRow,
   Facts,
@@ -109,15 +109,8 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
       `It says that nothing was paid in by ${on} and ${isAbove0(value) ? `gives a value of ${fmtAmount(value)}` : `that ${fmtAmount(back ?? '0')} was received`}. If what was paid in is not known, leave it empty: a 0 says that nothing was.`,
       'paidIn',
     );
-  // 12.5 for 12.5% would be shown as more than a thousand percent a year.
-  if (irr !== null && D(irr).abs().gt(1))
-    finding(
-      row,
-      'warning',
-      'irr_scale',
-      `The stated IRR reads as ${fmtPct(irr)} a year. If ${D(irr).toFixed()}% is meant, correct the figure.`,
-      'statedIrr',
-    );
+  if (irr !== null) plan.returnScale(row, 'statedIrr', 'stated IRR');
+  askBelowZero(row, holder, given);
   if (value === null) {
     if (differs.has('value') && locked !== undefined)
       finding(
@@ -182,6 +175,33 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
     note: row.values.note ?? null,
     replaces: locked ?? null,
   });
+}
+
+/** Less than nothing is left to call only once more was called than was committed, or by a wrong sign. */
+function askBelowZero(
+  row: DraftRow,
+  holder: Holder,
+  { unfunded = null, paidIn = null, recallable = null }: Facts,
+): void {
+  if (unfunded === null || !D(unfunded).isNegative()) return;
+  const onRecord = holder.kind === 'commitment' ? factNow(holder, 'committed') : null;
+  const committed = row.values.committed ?? onRecord;
+  const isKnown = committed !== null && paidIn !== null;
+  if (
+    isKnown &&
+    D(paidIn)
+      .minus(recallable ?? '0')
+      .gt(committed)
+  )
+    return;
+  const here = isKnown ? ` Here ${fmtAmount(paidIn)} of ${fmtAmount(committed)} was paid in.` : '';
+  finding(
+    row,
+    'warning',
+    'unfunded_below_zero',
+    `What is left to call is below zero, as it is once more was called than was committed.${here} Check its sign.`,
+    'unfunded',
+  );
 }
 
 /** The statement of the date is written when the row gives more than a value, or restates one that is there. */

@@ -365,6 +365,15 @@ describe('answers assembled from the recorded figures', () => {
     });
     expect(clean.paragraphs[0]).toContain('Every active position has a Locked valuation');
     expect(clean.paragraphs).toHaveLength(1);
+    const { summary } = weeklyReportFixture();
+    const nothing = answerQuestion('stale', {
+      ...inputs(),
+      weeklyReport: weeklyReportFixture({
+        summary: { ...summary, activeInvestments: 0 },
+        staleValuations: [],
+      }),
+    });
+    expect(nothing.paragraphs).toEqual(['No active position is on record as of Jun 30, 2025.']);
   });
 
   it("says from when the report's own quarter is due, so a value nobody can have yet is not taken for late", () => {

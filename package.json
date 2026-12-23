@@ -12,7 +12,8 @@
   },
   "scripts": {
     "dev": "pnpm -r --parallel --filter \"./apps/*\" dev",
-    "build": "tsc -b && pnpm --filter @pb/web build",
+    "pnpm:devPreinstall": "node scripts/branch-build.mjs",
+    "build": "node scripts/branch-build.mjs && tsc -b && pnpm --filter @pb/web build",
     "typecheck": "tsc -b",
     "lint": "node scripts/lint.mjs",
     "format": "prettier --write .",

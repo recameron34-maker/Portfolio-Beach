@@ -1,7 +1,7 @@
 // Starts the API for end-to-end tests: fresh in-process database, small synthetic profile, mock identity.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { generateDataset, generateDocuments } from '@pb/synthetic';
+import { generateDataset, generateDocuments, withTeamWork } from '@pb/synthetic';
 import { createDb, loadSyntheticDataset, migrate } from '@pb/db';
 import { FixedClock } from '@pb/adapters';
 import { buildRuntime } from '../../api/dist/composition.js';
@@ -10,7 +10,7 @@ import { loadConfig } from '../../api/dist/config.js';
 
 const dir = process.env.PB_E2E_DIR ?? '.e2e';
 mkdirSync(dir, { recursive: true });
-const dataset = generateDataset({ profile: 'small', seed: 42 });
+const dataset = withTeamWork(generateDataset({ profile: 'small', seed: 42 }));
 writeFileSync(join(dir, 'dataset.json'), JSON.stringify(dataset));
 // The synthetic document set in the store the API reads (inbox/, both names of the duplicate pair)
 // and one truth sidecar per content hash (truth/), written before the runtime loads the truths.

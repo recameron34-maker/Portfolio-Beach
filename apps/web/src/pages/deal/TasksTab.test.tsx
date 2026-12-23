@@ -1,36 +1,21 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
-import { failing, mockApi as mockRoutes, ok } from '../../test/api-mock.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { TaskRow, WorkLine, WorkPage } from '@pb/contracts';
+import { mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
-import { capitalNoticePageFixture, noticeFixture, principalFixture } from '../../test/fixtures.js';
+import { DEAL_ID, DEAL_IDS, DEAL_PATHS, dealDetailFixture } from '../../test/fixtures-deal.js';
+import { OPP_ID } from '../../test/fixtures-pipeline.js';
+import { SUGGESTION_ID } from '../../test/fixtures-suggestions.js';
 import {
-  DEAL_ID,
-  DEAL_IDS,
-  DEAL_PATHS,
-  dealDetailFixture,
-  valuationPageFixture,
-  valuationRowFixture,
-} from '../../test/fixtures-deal.js';
-import {
-  diligenceTaskFixture,
-  OPP_ID,
-  opportunityDetailFixture,
-  PIPE_ID,
-  PIPE_PATHS,
-} from '../../test/fixtures-pipeline.js';
-import {
-  suggestionFixture,
-  SUGGESTION_ID,
-  suggestionPageFixture,
-} from '../../test/fixtures-suggestions.js';
-import {
-  changeRequestPageFixture,
-  changeRequestRowFixture,
   CR_ID,
+  PERSON,
+  rolePrincipal,
+  sentPosts,
+  sentRequests,
 } from '../../test/fixtures-valuations.js';
-import { COLLEAGUE, standInNotes, stepFixture, theirNote } from '../../test/notes-api.js';
-import type { NotesApi } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
+import { DEAL, workLine, workPage } from '../work/fixtures.js';
 import { TasksTab } from './TasksTab.js';
 
 vi.mock('@tanstack/react-router', async () => {
@@ -40,226 +25,178 @@ vi.mock('@tanstack/react-router', async () => {
 });
 
 const EM_DASH = String.fromCharCode(0x2014);
-const REQUESTS = `/api/v1/change-requests?limit=200&investmentId=${DEAL_ID}`;
-const SUGGESTIONS = `/api/v1/valuation-suggestions?investmentId=${DEAL_ID}&limit=200`;
 
-/** The page's routes, and nothing written down unless a test says so. */
-function mockApi(routes: MockRoutes, notes: NotesApi = standInNotes()): NotesApi {
-  mockRoutes(routes, notes.answer);
-  return notes;
-}
+/** A position with one open record of each kind it has a list of, as a deal team member reads it. */
+const LINES: readonly WorkLine[] = [
+  workLine({
+    kind: 'notice',
+    step: 'confirm_funding',
+    id: DEAL_IDS.notice3,
+    facts: { code: 'cashflow_type.call_for_investment', amount: '1250000.00', currency: 'USD' },
+    with: { person: null, roles: ['operations'] },
+    mine: null,
+    due: '2025-07-02',
+    when: 'this_week',
+  }),
+  workLine(),
+  workLine({
+    kind: 'suggestion',
+    step: 'decide_suggestion',
+    id: SUGGESTION_ID.statement,
+    facts: { periodEnd: '2025-06-30' },
+    with: { person: null, roles: ['operations'] },
+    mine: null,
+  }),
+  workLine({
+    kind: 'change_request',
+    step: 'start_request',
+    id: CR_ID.applied,
+    facts: { text: 'A regional competitor', code: 'change_type.add_on' },
+  }),
+  workLine({
+    kind: 'diligence',
+    step: 'finish_task',
+    id: '0197a000-0000-7000-8000-000000000c01',
+    about: { ...DEAL, id: OPP_ID.closed },
+    facts: { text: 'Legal summary' },
+    with: { person: null, roles: [] },
+    mine: null,
+  }),
+  workLine({
+    kind: 'next_step',
+    step: 'finish_step',
+    id: '0197a000-0000-7000-8000-000000000c03',
+    facts: { text: 'Send them our questions', code: 'call', on: '2025-06-12' },
+    with: { person: PERSON.ops, roles: [] },
+    mine: null,
+  }),
+];
 
-/** A deal team member on a position with one open record of each kind and one at rest. */
-function openWorld(): MockRoutes {
-  return {
-    [DEAL_PATHS.me]: ok(principalFixture()),
-    [DEAL_PATHS.detail]: ok(dealDetailFixture({ opportunityId: OPP_ID.closed })),
-    [DEAL_PATHS.valuations]: ok(
-      valuationPageFixture([
-        valuationRowFixture(),
-        valuationRowFixture({
-          id: DEAL_IDS.valuation4,
-          periodEnd: '2025-06-30',
-          state: 'OpsPrepared',
-        }),
-      ]),
-    ),
-    [DEAL_PATHS.notices]: ok(
-      capitalNoticePageFixture([
-        noticeFixture({ id: DEAL_IDS.notice2, state: 'Reconciled', daysToDue: -335 }),
-        noticeFixture({
-          id: DEAL_IDS.notice3,
-          state: 'TicketApproved',
-          dueDate: '2025-07-02',
-          amount: '1250000.00',
-          daysToDue: 2,
-        }),
-      ]),
-    ),
-    [SUGGESTIONS]: ok(suggestionPageFixture([suggestionFixture({ investmentId: DEAL_ID })])),
-    [REQUESTS]: ok(
-      changeRequestPageFixture([
-        changeRequestRowFixture({ investmentId: DEAL_ID }),
-        changeRequestRowFixture({ id: CR_ID.applied, investmentId: DEAL_ID, state: 'Applied' }),
-      ]),
-    ),
-    [PIPE_PATHS.opportunity(OPP_ID.closed)]: ok(
-      opportunityDetailFixture({
-        id: OPP_ID.closed,
-        diligenceTasks: [
-          diligenceTaskFixture(),
-          diligenceTaskFixture({
-            id: PIPE_ID.taskLegal,
-            title: 'Legal summary',
-            owner: null,
-            dueDate: null,
-            status: 'open',
-          }),
-        ],
-      }),
-    ),
-  };
-}
+let list: WorkPage;
+const routes = (more: MockRoutes = {}): MockRoutes => ({
+  [DEAL_PATHS.me]: ok({ ...rolePrincipal(['deal_team']), userId: PERSON.deal.id }),
+  [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+  '/api/v1/people': ok({ items: [PERSON.ops, PERSON.deal] }),
+  '/api/v1/work': () => ok(list),
+  ...more,
+});
 
 describe('tasks tab', () => {
+  beforeEach(() => {
+    list = workPage(LINES);
+  });
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
   });
 
-  it("lists the position's open records with who the next step is with, the reader's first", async () => {
-    mockApi(openWorld());
+  it('lists what waits on the position, whoever it waits for, with where each step is taken', async () => {
+    mockApi(routes());
     renderWithQuery(<TasksTab />);
-    const table = await screen.findByRole('table', { name: 'Open work on this position' });
-    const rows = within(table).getAllByRole('row').slice(1);
-    expect(
-      rows.map((r) =>
-        within(r)
-          .getAllByRole('cell')
-          .map((c) => c.textContent),
-      ),
-    ).toEqual([
+    expect(await screen.findByTestId('deal-tasks')).toHaveTextContent(
+      'Open work on this position6 open items, 2 with you',
+    );
+    // It is My work over one position: the same list, asked for this one and for everybody.
+    const asked = sentRequests()
+      .map(([url]) => url)
+      .filter((url) => url.startsWith('/api/v1/work'));
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(
+      new RegExp(`^/api/v1/work\\?who=everyone&investmentId=${DEAL_ID}&on=\\d{4}-\\d{2}-\\d{2}$`),
+    );
+    const lines = screen.getAllByTestId('work-line');
+    expect(lines.map((line) => within(line).getAllByRole('link')[0]?.getAttribute('href'))).toEqual(
       [
-        'Valuation for Jun 30, 2025, version 1',
-        'Valuation',
-        '-',
-        'Ops prepared',
-        'Deal team (your role)',
+        `/capital-activity/${DEAL_IDS.notice3}`,
+        `/valuations/${DEAL_IDS.valuation4}`,
+        `/valuations/suggestions?id=${SUGGESTION_ID.statement}`,
+        '/valuations/changes',
+        `/pipeline/${OPP_ID.closed}`,
+        `/portfolio/${DEAL_ID}/activity`,
       ],
-      [
-        'Add on acquisition: Add-on acquisition of a regional competitor closed',
-        'Change request',
-        '-',
-        'Submitted',
-        'Deal team (your role)',
-      ],
-      [
-        'Capital call of $1.3M',
-        'Capital notice',
-        'Jul 2, 2025Due in 2 days',
-        'Ticket approved',
-        'Operations',
-      ],
-      ['Suggested mark for Jun 30, 2025', 'Suggested mark', '-', 'Open', 'Operations'],
-      ['Legal summary', 'Diligence task', '-', 'Open', '-'],
+    );
+    expect(lines.map((line) => line.querySelector('.pb-work-with')?.textContent)).toEqual([
+      'Operations',
+      'Deal team (your role)',
+      'Operations',
+      'Deal team (your role)',
+      'Nobody yet',
+      PERSON.ops.name,
     ]);
-    expect(screen.getByTestId('deal-tasks')).toHaveTextContent('5 open items, 2 with you');
-    // Each row opens where its step is taken.
-    const hrefs = rows.map((r) => within(r).getByRole('link').getAttribute('href'));
-    expect(hrefs).toEqual([
-      `/valuations/${DEAL_IDS.valuation4}`,
-      '/valuations/changes',
-      `/capital-activity/${DEAL_IDS.notice3}`,
-      `/valuations/suggestions?id=${SUGGESTION_ID.statement}`,
-      `/pipeline/${OPP_ID.closed}`,
-    ]);
-    // The workspace header is the page's heading, and the tab no longer says it is not built.
+    // The workspace header is the page's heading, and nothing here is said not to be built.
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/not built/i);
     expect(document.body.textContent).not.toMatch(/Phase \d|\bM\d{1,2}\b/);
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
-  it('lists the next step of a note, and opens it where it is finished', async () => {
-    mockApi(
-      openWorld(),
-      standInNotes([
-        theirNote(1, {
-          nextStep: stepFixture(1, { title: 'Ask for the deck', owner: COLLEAGUE }),
-        }),
-      ]),
-    );
-    renderWithQuery(<TasksTab />);
-    const table = await screen.findByRole('table', { name: 'Open work on this position' });
-    const row = within(table).getByRole('row', { name: /Ask for the deck/ });
-    expect(
-      within(row)
-        .getAllByRole('cell')
-        .map((c) => c.textContent),
-    ).toEqual([
-      'Ask for the deck',
-      'Next step',
-      'Aug 27, 2025Due in 7 days',
-      'Open',
-      'Dana Whitlock',
-    ]);
-    expect(within(row).getByRole('link')).toHaveAttribute('href', `/portfolio/${DEAL_ID}/activity`);
-  });
-
-  it('says nothing is open when every record is at rest, and asks for no opportunity the position lacks', async () => {
-    mockApi({
-      [DEAL_PATHS.me]: ok(principalFixture()),
-      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
-      [DEAL_PATHS.valuations]: ok(valuationPageFixture([valuationRowFixture()])),
-      [DEAL_PATHS.notices]: ok(
-        capitalNoticePageFixture([noticeFixture({ state: 'Reconciled', daysToDue: -335 })]),
-      ),
-      [SUGGESTIONS]: ok(suggestionPageFixture([])),
-      [REQUESTS]: ok(changeRequestPageFixture([])),
-    });
+  it('says nothing is open when every record is at rest', async () => {
+    list = workPage([]);
+    mockApi(routes());
     renderWithQuery(<TasksTab />);
     expect(await screen.findByText('Nothing open on this position')).toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('work-line')).not.toBeInTheDocument();
     expect(screen.queryByTestId('deal-tasks-missing')).not.toBeInTheDocument();
-    const asked = vi
-      .mocked(globalThis.fetch)
-      .mock.calls.map(([input]) =>
-        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
-      );
-    expect(asked).toContain(DEAL_PATHS.valuations);
-    expect(asked.some((path) => path.includes('/opportunities/'))).toBe(false);
   });
 
-  it('lists what it can read and names a list the role may not, never as nothing open', async () => {
-    mockApi({
-      ...openWorld(),
-      [REQUESTS]: failing(403, '/api/v1/change-requests'),
-      [PIPE_PATHS.opportunity(OPP_ID.closed)]: failing(404, '/api/v1/opportunities'),
-    });
+  it('names what the role does not open, and never calls the position clear then', async () => {
+    list = workPage([], { hidden: ['suggestion', 'change_request'] });
+    mockApi(routes());
     renderWithQuery(<TasksTab />);
-    const table = await screen.findByRole('table', { name: 'Open work on this position' });
-    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(3);
-    expect(await screen.findByTestId('deal-tasks-missing')).toHaveTextContent(
-      'Not listed here: change requests and diligence tasks, which are not visible to you.',
-    );
-    expect(screen.queryByTestId('error-state')).not.toBeInTheDocument();
-  });
-
-  it('asks for no suggested marks for a role that does not read them, and does not name them', async () => {
-    mockApi({
-      [DEAL_PATHS.me]: ok({ ...principalFixture(), roles: ['investor_relations'] }),
-      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
-      [DEAL_PATHS.valuations]: ok(valuationPageFixture([valuationRowFixture()])),
-      [DEAL_PATHS.notices]: ok(capitalNoticePageFixture([])),
-      [REQUESTS]: failing(403, '/api/v1/change-requests'),
-    });
-    renderWithQuery(<TasksTab />);
-    expect(await screen.findByTestId('deal-tasks-missing')).toHaveTextContent(
-      'Not listed here: change requests, which are not visible to you.',
-    );
-    expect(document.body.textContent).not.toMatch(/suggested marks/i);
-    const asked = vi
-      .mocked(globalThis.fetch)
-      .mock.calls.map(([input]) =>
-        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
-      );
-    expect(asked.some((path) => path.includes('valuation-suggestions'))).toBe(false);
-  });
-
-  it('does not call a position clear when a list could not be read', async () => {
-    mockApi({
-      [DEAL_PATHS.me]: ok(principalFixture()),
-      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
-      [DEAL_PATHS.valuations]: ok(valuationPageFixture([valuationRowFixture()])),
-      [DEAL_PATHS.notices]: failing(403, '/api/v1/capital-notices'),
-      [SUGGESTIONS]: ok(suggestionPageFixture([])),
-      [REQUESTS]: ok(changeRequestPageFixture([])),
-    });
-    renderWithQuery(<TasksTab />);
-    expect(await screen.findByText('Nothing open in the lists you can read')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing open in what you can read')).toBeInTheDocument();
     expect(screen.getByTestId('deal-tasks-missing')).toHaveTextContent(
-      'Not listed here: capital notices, which are not visible to you.',
+      'Not listed, because your role does not open them: suggested marks and change requests.',
     );
+    expect(screen.queryByText('Nothing open on this position')).not.toBeInTheDocument();
+  });
+
+  it('adds a task about the position without asking which one', async () => {
+    const user = userEvent.setup();
+    const added: TaskRow = {
+      id: '0197a000-0000-7000-8000-000000000c02',
+      title: 'Ask for the budget',
+      state: 'open',
+      about: { entity: 'core.investment', id: DEAL_ID, name: 'x', under: null },
+      owner: PERSON.ops,
+      dueDate: '2025-07-04',
+      createdOn: '2025-06-30',
+      createdBy: PERSON.deal,
+      question: null,
+      closed: null,
+      rowVersion: 1,
+    };
+    mockApi(routes({ '/api/v1/tasks': { status: 201, body: added } }));
+    renderWithQuery(<TasksTab />);
+    await user.click(await screen.findByRole('button', { name: 'Add a task' }));
+    expect(screen.queryByLabelText(/^About/)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^What/), 'Ask for the budget');
+    await user.click(screen.getByRole('combobox', { name: 'For whom' }));
+    await user.click(await screen.findByRole('option', { name: 'Avery Mbeki' }));
+    await user.click(screen.getByRole('button', { name: 'Add the task' }));
+    await waitFor(() =>
+      expect(sentPosts()).toEqual([
+        [
+          '/api/v1/tasks',
+          {
+            title: 'Ask for the budget',
+            ownerId: PERSON.ops.id,
+            dueDate: null,
+            about: { entity: 'core.investment', id: DEAL_ID },
+            question: null,
+          },
+        ],
+      ]),
+    );
+    expect(await screen.findByTestId('work-status')).toHaveTextContent(
+      '"Ask for the budget" was added. Avery Mbeki has it, due Jul 4, 2025.',
+    );
+  });
+
+  it('says why when the list cannot be read', async () => {
+    mockApi({ [DEAL_PATHS.me]: ok(rolePrincipal(['deal_team'])) });
+    renderWithQuery(<TasksTab />);
+    // The position's own read fails too here: the tab waits for it rather than guess its name.
+    await waitFor(() => expect(screen.queryByTestId('deal-tasks')).not.toBeInTheDocument());
     expect(screen.queryByText('Nothing open on this position')).not.toBeInTheDocument();
   });
 });

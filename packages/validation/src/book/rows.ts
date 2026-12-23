@@ -13,15 +13,16 @@ import { AS_OF_KEY, fieldOfLabel, isLabel, pairInside } from './labels.js';
 import type { LabelledText } from './labels.js';
 import { isMeasured, lineOver } from './line-over.js';
 import type { LineOver } from './line-over.js';
+import { countOfList, goesOn, partOfList } from './list-lines.js';
 import { measureOf, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
-import { NOT_ON_RECORD, isPlanned } from './plan-words.js';
+import { NOT_ON_RECORD, isOfPlans, isPlanned, planOf } from './plan-words.js';
 import { namesInTitle } from './sheet-facts.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
-import { inSentence, listed, say, spans } from './say.js';
+import { counted, inSentence, listed, say, spans } from './say.js';
 import { DAY_OF, IDENTITY, isOfSums, whatSectionsGive } from './sections.js';
 import { isSecurity, withoutSecurity } from './securities.js';
 import type { AloneRow, SectionGives } from './sections.js';
@@ -136,6 +137,9 @@ export const REASONS = {
   notKnown: 'It is a heading over the rows under it, and what it names is not known.',
   plannedOver: 'It is a heading over the rows under it, and says that they are planned.',
   planned: 'It is planned or expected, and not on record.',
+  otherCaseOver:
+    'It is a heading over the rows under it, and says that they are of another case than the base case.',
+  otherCase: 'It is of another case, and only the base case is kept.',
   sumsOver:
     'It is a heading over the rows under it, and says that they add up the others in another way.',
   sums: 'It adds up other rows in another way, as the heading over it says.',
@@ -163,9 +167,6 @@ const WORKED_OUT =
 /** What a template says under a heading: whether the column is needed, or how to write in it. */
 const HINT =
   /^\(?(?:required|optional|mandatory|needed|not required|if (?:any|known|applicable|available)|(?:free )?text|string|number|numeric|integer|decimal|date|currency|percent|percentage|multiple|amount|yes ?\/ ?no|true ?\/ ?false|y ?\/ ?n|(?:choose |pick )?from (?:the )?list|see (?:the )?lists?|list|yyyy-mm-dd|dd\/mm\/yyyy|mm\/dd\/yyyy|0(?:\.0{1,4})?[%x]|#,##0(?:\.0{1,4})?)\)?$/i;
-/** "12 investments", under a list. */
-const COUNT_OF_ROWS =
-  /^\d{1,5} (?:rows?|records?|items?|entries|names|investments?|companies|company|funds?|managers?|sponsors?|gps?|positions?|holdings?|vehicles?|clients?|deals?|projects?|contacts?|people|persons|transactions?|cash flows?)$/i;
 /**
  * What a schedule lists beside its investments: the vehicle's cash, what else it owns or owes, and
  * all of it together. Every word of the line must be one of these, so that a company called "Cash
@@ -221,10 +222,13 @@ const NOTE =
 /** A line that calls itself a note, where every other line is a record. */
 const NAMED_NOTE = /^(?:(?:foot)?notes?|sources?|comments?|remarks?)\s*:/i;
 const LONGEST_HEADING = 80;
+/** The columns of plain text that say which record a row is, beside those of names and lists. */
+const NAMES_A_ROW: ReadonlySet<string> = new Set(['investmentNumber', 'securityClass']);
 
 /** Whether a text on a line of its own is a remark rather than a heading. */
 export const isNote = (text: string): boolean =>
   NOTE.test(text) ||
+  partOfList(text) !== null ||
   text.length > LONGEST_HEADING ||
   (text.endsWith('.') && text.split(/\s+/).length > 6);
 
@@ -414,6 +418,8 @@ class Sorter {
   /** The records the last total closed: the next one is often of them too, by another type. */
   private closed = { from: 0, to: 0 };
   private readonly isList: boolean;
+  /** The rows are plans themselves, so a line can say which case the ones under it are of. */
+  private readonly ofPlans: boolean;
   /** Rows that a merged cell above holds something for: what looks blank in them is not. */
   private readonly underMerge: ReadonlySet<number>;
   /** The sums of each amount column over the records so far. */
@@ -447,7 +453,7 @@ class Sorter {
     this.identity = columns.filter(({ field }) => IDENTITY[kind].includes(field.key));
     this.describing = columns.filter(
       ({ field: { type, key } }) =>
-        type === 'name' || type === 'term' || type === 'email' || key === 'investmentNumber',
+        type === 'name' || type === 'term' || type === 'email' || NAMES_A_ROW.has(key),
     );
     this.status =
       kind === 'deal'
@@ -463,6 +469,7 @@ class Sorter {
     // The companies of a fund are a list of names until a sheet has figures of them.
     this.isList =
       !BOOK_KIND_SPECS[kind].figures || (kind === 'fund_holding' && this.money.length === 0);
+    this.ofPlans = isOfPlans(kind);
     this.underMerge = new Set(
       mergedRanges(table.grid).flatMap(({ top, bottom }) => range(top + 1, bottom + 1)),
     );
@@ -511,6 +518,11 @@ class Sorter {
     return planned === null ? sort : { is: 'aside', reason: planned, isApart: true };
   }
 
+  /** Whether some words say which case of a plan the rows under them are of. */
+  private namesCase(text: string): boolean {
+    return planOf(lineOver(text), this.input.kind, false) !== null;
+  }
+
   /** Whether a row that is none by itself holds a record: one left out for what it is, or a name alone. */
   private holdsRecord(sort: Sort): boolean {
     return isLeftOut(sort) || (sort.is === 'alone' && this.isNameOfList(sort.at));
@@ -538,7 +550,11 @@ class Sorter {
     if (this.input.plain) {
       const label = filled.find((column) => this.cell(row, column)?.kind === 'text');
       const text = label === undefined ? '' : this.textOf(row, label);
-      if (filled.length === 1 && NAMED_NOTE.test(text)) return { is: 'skip', reason: REASONS.note };
+      if (filled.length === 1 && (NAMED_NOTE.test(text) || partOfList(text) !== null))
+        return { is: 'skip', reason: REASONS.note };
+      // The workbook asks for the base case alone, and a person can set another under a line of its own.
+      if (filled.length === 1 && label !== undefined && this.ofPlans && this.namesCase(text))
+        return { is: 'alone', at: label, text, label: null };
       if (label !== undefined && TOTAL.test(text) && restOfTotal(text) === '')
         return { is: 'total', label: text, at: label, rest: '', sure: true };
       return this.isOpen(row, filled) ? { is: 'skip', reason: REASONS.open } : { is: 'record' };
@@ -549,7 +565,7 @@ class Sorter {
     const labelled = when ?? this.labelledOn(row, filled);
     if (labelled !== null) return labelled;
     const text = this.textOf(row, label);
-    if (filled.length === 1 && COUNT_OF_ROWS.test(text))
+    if (filled.length === 1 && countOfList(text) !== null)
       return { is: 'skip', reason: REASONS.counts };
     if (this.isBeside(row))
       return TOTAL.test(text)
@@ -793,12 +809,30 @@ class Sorter {
 
   /** A row whose vehicle or date comes first, with the word "Total" where the name would be. */
   private totalInside(row: number, first: number): Sort | null {
-    for (const { index } of this.describing) {
+    const { context } = this.input;
+    for (const { index, field } of this.describing) {
       const text = index === first ? '' : this.textOf(row, index);
       if (text === '' || !TOTAL.test(text) || restOfTotal(text) !== '') continue;
+      // A value of the column's own list sums no rows up. What a cap counts can be the total in
+      // any words, so those are read as what they are and asked about where the list has none.
+      if (field.domain === 'cap_basis') continue;
+      if (field.domain !== undefined && termOf(text, wordsOfList(context, field.domain)) !== null)
+        continue;
+      if (field.type === 'term' && this.isOnlyLineOf(row, first)) continue;
       return this.totalOf(row, index, text);
     }
     return null;
+  }
+
+  /** Whether a row names a company or a fund that no line over or under it is of: it adds nothing up. */
+  private isOnlyLineOf(row: number, column: number): boolean {
+    if (!this.identity.some(({ index }) => index === column)) return false;
+    const name = this.textOf(row, column);
+    return [row - 1, row + 1].every((near) => {
+      const isEnd = near === this.input.table.header || near >= this.input.table.end;
+      const beside = this.textOf(near, column);
+      return isEnd || this.filled(near).length === 0 || (beside !== '' && beside !== name);
+    });
   }
 
   /** A row whose first words are a total's or an average's, or null. */
@@ -909,9 +943,11 @@ class Sorter {
         continue;
       }
       opened = false;
-      const silent = this.input.plain ? null : this.silentTotal(row, since);
+      const { plain } = this.input;
+      const silent = plain ? this.calledTotal(row, since) : this.silentTotal(row, since);
       if (silent !== null) {
-        this.skip(row, silent.total === null ? REASONS.workedOut : REASONS.silentTotal);
+        const unsaid = silent.total === null ? REASONS.workedOut : REASONS.silentTotal;
+        this.skip(row, plain ? REASONS.total : unsaid);
         if (silent.total !== null) this.out.totals.push(silent.total);
         since = this.out.records.length;
         continue;
@@ -920,7 +956,26 @@ class Sorter {
     }
     this.fileAhead();
     if (outline !== null) this.fileSums(outline);
+    this.sayCount();
     return this.out;
+  }
+
+  /** A line that counts more rows than there are, left out or not: some of the list is not here. */
+  private sayCount(): void {
+    const { table } = this.input;
+    const there = this.out.records.length + this.out.leftOut.length;
+    for (const row of [...range(table.top, table.headerTop), ...rowsUnder(table)]) {
+      const [at, ...others] = this.filled(row);
+      if (at === undefined || others.length > 0) continue;
+      const text = this.textOf(row, at);
+      const count = countOfList(text);
+      // "2026 investments" are those of a year.
+      if (count === null || count <= there || (count >= 1990 && count < 2100)) continue;
+      const says = `"${text}" and this sheet has ${counted(there, 'row')} of them`;
+      const message = goesOn(rowAt(table, row), says);
+      this.out.findings.push(say('list_cut', 'warning', message, null, cellAt(table, row, at)));
+      return;
+    }
   }
 
   /** Marks where a heading or a total stands among the records, and gives that place. */
@@ -951,7 +1006,9 @@ class Sorter {
       unit: saidOver(open, ({ unit, oddUnit }) => [unit, oddUnit]),
       names: open.flatMap(({ names }) => names),
       apart: open.some(({ plan }) => plan === 'planned')
-        ? REASONS.planned
+        ? this.ofPlans
+          ? REASONS.otherCase
+          : REASONS.planned
         : open.some((heading) => heading.isOfSums === true)
           ? REASONS.sums
           : null,
@@ -1198,13 +1255,8 @@ class Sorter {
         this.skip(row, REASONS.totalApart);
         return 'filed';
       }
-      this.out.findings.push({
-        code: 'maybe_total',
-        severity: 'warning',
-        message: `"${label}" starts like a total and adds up no rows above it, so it is read as a name. Leave the row out if it is a total.`,
-        field: null,
-        cell: cellAt(this.input.table, row, this.filled(row)[0] ?? 0),
-      });
+      const cell = cellAt(this.input.table, row, this.filled(row)[0] ?? 0);
+      this.out.findings.push(maybeTotal(label, cell));
       return 'a record';
     }
     this.skip(row, REASONS.total);
@@ -1298,6 +1350,46 @@ class Sorter {
       if (count - from > 1 && this.addsUp(row, this.between(from, count)))
         return range(from, count);
     return [];
+  }
+
+  /**
+   * A row of the workbook that calls itself a total of something, and is one. Every row there is a
+   * record, so the word alone does not tell: it names a vehicle, or it adds up the rows it names or
+   * the ones over it. "Total Sample Beach I" is no company, and "Total Cedar Systems" is.
+   */
+  private calledTotal(row: number, since: number): { total: TotalRow | null } | null {
+    const { describing, out } = this;
+    const at = describing.find(({ index }) => TOTAL.test(this.textOf(row, index)))?.index;
+    if (at === undefined || this.isList) return null;
+    const { columns, table } = this.input;
+    const label = this.textOf(row, at);
+    const rest = restOfTotal(label);
+    const vehicle = columns.find(({ field }) => field.key === 'vehicle');
+    const names = (index: number): boolean => {
+      const text = vehicle === undefined ? '' : this.textOf(index, vehicle.index);
+      // A vehicle can be called so itself: "Total Return Fund I".
+      return normalizeName(text) !== normalizeName(label) && isTotalOf(rest, text);
+    };
+    const ofVehicle = out.records.flatMap(({ index }, place) => (names(index) ? [place] : []));
+    if (ofVehicle.length > 0) return { total: { index: row, label, covers: ofVehicle } };
+    if (names(row)) return { total: null };
+    const named = this.byName.get(normalizeName(rest));
+    if (named !== undefined && this.addsUp(row, this.over(named)))
+      return { total: { index: row, label, covers: named.slice() } };
+    const isBare = !columns.some(
+      (column) =>
+        column.index !== at &&
+        !isMoney(column.field) &&
+        !BESIDE_SUMS.has(column.field.type) &&
+        !BESIDE_TOTALS.has(column.field.key) &&
+        this.says(row, column),
+    );
+    if (!isBare || at === vehicle?.index) return null;
+    const covers = this.silentCover(row, since);
+    if (covers.length > 0) return { total: { index: row, label, covers } };
+    const doubt = maybeTotal(label, cellAt(table, row, at));
+    if (!out.findings.some(({ message }) => message === doubt.message)) out.findings.push(doubt);
+    return null;
   }
 
   /* ---- Names alone over a group ---- */
@@ -1496,7 +1588,8 @@ class Sorter {
         return { text: name, reason: REASONS.howFar, open: open(null, name) };
       case 'planned':
       case 'actual': {
-        const reason = gives.is === 'planned' ? REASONS.plannedOver : REASONS.nobody;
+        const planned = this.ofPlans ? REASONS.otherCaseOver : REASONS.plannedOver;
+        const reason = gives.is === 'planned' ? planned : REASONS.nobody;
         return { text: name, reason, open: { ...open(null, name), plan: gives.is } };
       }
       case 'sums':
@@ -1978,6 +2071,24 @@ class Sorter {
 const SAYS_OF_WHEN = /\b(?:as (?:of|at)|end(?:ed|ing|s)?|valued|valuation)\b/i;
 
 const LINES_QUOTED = 3;
+
+/** What stands beside a total of a vehicle that is no more than its place, its day and a remark. */
+const BESIDE_TOTALS: ReadonlySet<string> = new Set([
+  'vehicle',
+  'asOf',
+  'date',
+  'periodEnd',
+  'note',
+]);
+/** What is said of a row whose name starts like a total and that nothing proves to be one. */
+const maybeTotal = (label: string, cell: string): BookFinding =>
+  say(
+    'maybe_total',
+    'warning',
+    `"${label}" starts like a total and adds up no rows above it, so it is read as a name. Leave the row out if it is a total.`,
+    null,
+    cell,
+  );
 
 /** Dates that go with a row, not with what it is of. */
 const PASSING_DATES = new Set([

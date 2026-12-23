@@ -1,10 +1,11 @@
 // Walks the private portal as its people do: in a real browser, over the site's real Worker and
 // store (decision 0041). An owner signs in, takes in a made-up workbook and a made-up statement,
 // holds Home to figures worked out by hand below, takes a second look and signs out. A colleague
-// who may only read signs in and finds nothing to change. Every page of the menu is looked at on a
-// screen and on a phone, and so are the pages and the rows of the portal that came before. The owner
-// also opens every form and leaves it again, and then looks at every page once more: what one of them
-// keeps may be what the next one stumbles over.
+// who may only read signs in, finds the task and the day on the schedule that the owner gave them
+// before they came, and nothing to change. Every page of the menu is looked at on a screen and on a
+// phone, and so are the pages and the rows of the portal that came before. The owner also opens
+// every form and leaves it again, and then looks at every page once more: what one of them keeps
+// may be what the next one stumbles over.
 //   pnpm --filter @pb/site build:site-only
 //   node apps/site/scripts/check-private-app.mjs [--in=webkit] [the folder of the built site]
 // `--in` names another engine than Chromium: `webkit` is Safari's, `firefox` its own. There the
@@ -196,12 +197,13 @@ async function sit(office, size, cookie) {
   });
   page.on('requestfailed', (request) => {
     open.delete(request);
-    if (!isOfViewer(request))
+    if (!isOfViewer(request) && !isManifestInWebkit(request))
       complaints.push(`${request.failure()?.errorText ?? 'failed'}: ${called(request)}`);
   });
   page.on('response', (response) => {
-    if (response.status() >= 400)
-      complaints.push(`${String(response.status())}: ${called(response.request())}`);
+    const status = response.status();
+    if (status >= 400 && !(status === 401 && isManifestInWebkit(response.request())))
+      complaints.push(`${String(status)}: ${called(response.request())}`);
   });
   const person = { page, complaints, fits, open, context, main: page.getByRole('main') };
   people.push(person);
@@ -230,6 +232,15 @@ const isOfViewer = (request) =>
   (request.url().startsWith('blob:') &&
     request.isNavigationRequest() &&
     BROKEN_OFF.includes(request.failure()?.errorText));
+
+/**
+ * What a phone reads to keep the portal on its home screen. The page asks for it with the cookie of
+ * the sign-in, and WebKit as this walk has it, on Linux, leaves the cookie out: it is refused like
+ * anybody without a sign-in, and breaks the load off. That whoever is signed in gets it is asked for
+ * by the walk itself, in every engine.
+ */
+const MANIFEST = `${AREA}/app/app.webmanifest`;
+const isManifestInWebkit = (request) => engine === 'webkit' && request.url() === MANIFEST;
 
 /**
  * Waits until the page has a heading, or says that it failed, has loaded nothing for a moment and
@@ -543,7 +554,7 @@ async function closeTheDeal(owner, title) {
 
 /** How a button begins that opens a form, or asks for a reason first. */
 const OPENS =
-  /^(?:add|edit|enter|pass|propose|record|reopen|retire|return|send back|start|withdraw|write)\b/i;
+  /^(?:add|edit|enter|pass|paste|propose|record|reopen|retire|return|send back|start|withdraw|write)\b/i;
 /** What gives a form on the page one more line. */
 const ONE_MORE = /^Add (?:field|line)$/;
 
@@ -576,12 +587,15 @@ async function everyForm(person, address, opened) {
     if (ONE_MORE.test(name) || opened.has(`${record} ${name}`)) continue;
     opened.add(`${record} ${name}`);
     const where = `"${name}" on ${address}`;
-    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    // The words of a reminder are to be copied, and nothing is lost with them: they are closed.
+    const leave = page
+      .getByRole('button', { name: 'Cancel', exact: true })
+      .or(main.getByTestId('late-reminder').getByRole('button', { name: 'Close', exact: true }));
     // What asks for a file opens a window of the browser's own instead of a form, and what has a
     // page of its own leads there.
     const patience = { timeout: 15_000 };
     const answer = Promise.any([
-      cancel.waitFor(patience).then(() => 'a form'),
+      leave.waitFor(patience).then(() => 'a form'),
       page.waitForEvent('filechooser', patience).then(() => 'a file'),
       page.waitForURL((url) => url.hash !== `#${address}`, patience).then(() => 'a page'),
     ]).catch(() => 'nothing');
@@ -599,14 +613,20 @@ async function everyForm(person, address, opened) {
     for (const list of await lists.all()) {
       if (!(await list.isVisible()) || !(await list.isEnabled())) continue;
       await list.click();
-      const choices = page.getByRole('listbox').first();
+      // One that takes several answers opens as a menu of things to tick.
+      const choices = page.getByRole('listbox').or(page.getByRole('menu')).first();
+      // What is typed freely only suggests: with nothing on record like it, no list opens.
+      const isTyped = await list.evaluate((it) => it.matches('input'));
+      const nothing = page.locator('[role="listbox"]:not(:has([role="option"]))');
+      await (isTyped ? choices.or(nothing).first() : choices).waitFor({ state: 'attached' });
+      if (isTyped && !(await choices.isVisible()) && (await nothing.count()) > 0) continue;
       await choices.waitFor();
       await look(person, `a list of ${where}`);
       await page.keyboard.press('Escape');
       await choices.waitFor({ state: 'hidden' });
     }
     try {
-      await cancel.click({ timeout: 10_000 });
+      await leave.click({ timeout: 10_000 });
     } catch (error) {
       if (error.name !== 'TimeoutError') throw error;
       wrongHere(where, `its Cancel is out of reach: ${await outOfReach(page)}`);
@@ -614,12 +634,44 @@ async function everyForm(person, address, opened) {
       await page.reload();
       continue;
     }
-    await cancel.waitFor({ state: 'hidden' });
+    await leave.waitFor({ state: 'hidden' });
     await look(person, `${address} after "${name}"`);
   }
 }
 
 // ---- The portal ----------------------------------------------------------------------------------
+
+const COLLEAGUE = 'Colleague Example';
+const TASK = 'Read the note on the fees';
+const VISIT = 'Visit to the plant';
+/**
+ * A task and a day out for the colleague, who was invited a moment ago and has not signed in yet:
+ * the book knows the team by its seats (decision 0041 D50).
+ */
+async function giveToColleague(owner) {
+  const { page, main } = owner;
+  await go(owner, '/work');
+  await main.getByRole('button', { name: 'Add a task' }).click();
+  await main.getByLabel(/^What/).fill(TASK);
+  await main.getByRole('combobox', { name: 'For' }).click();
+  await page.getByRole('option', { name: COLLEAGUE }).click();
+  await main.getByRole('button', { name: 'Add the task' }).click();
+  await main.getByText(`"${TASK}" was added. ${COLLEAGUE} has it.`).waitFor();
+  await go(owner, '/schedule');
+  await main.getByRole('button', { name: 'Add to the schedule' }).first().click();
+  const form = page.getByRole('form', { name: 'Add to the schedule' });
+  // The keyboard comes to the first field a moment after the form is there.
+  await form.locator(':focus').waitFor();
+  await form.getByLabel(/^What/).fill(VISIT);
+  await form.getByRole('combobox', { name: /^For whom/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: COLLEAGUE }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add to the schedule' }).click();
+  await main.getByText(`"${VISIT}" was added`).waitFor();
+  // It is in the row of each of the two.
+  await main.getByRole('button', { name: VISIT }).nth(1).waitFor();
+  await look(owner, 'The week with what the team added');
+}
 
 /** The firm's logo stands in this part of the page, and its picture came: a policy could refuse it. */
 async function logoIn(place) {
@@ -628,10 +680,20 @@ async function logoIn(place) {
   await logo.evaluate((picture) => picture.decode());
 }
 
+/**
+ * Opens the portal on a phone, where it begins with what waits for the person and not with Home.
+ * Which page it begins with is settled when the book is open: another address before that is lost.
+ */
+async function openOnPhone(phone) {
+  await phone.page.goto(`${AREA}/app/`);
+  await settled(phone);
+  await phone.main.getByRole('heading', { level: 1, name: 'My work' }).waitFor();
+}
+
 /** The owner on a phone, where the menu is behind a button. */
 async function onPhone(phone) {
   const { page, main } = phone;
-  await page.goto(`${AREA}/app/`);
+  await openOnPhone(phone);
   await holdHome(phone, 'the owner on a phone');
   await page.getByRole('button', { name: 'Open navigation' }).click();
   const menu = page.getByRole('navigation', { name: 'Main' });
@@ -645,10 +707,21 @@ async function onPhone(phone) {
 
 /** A colleague who may only read: the same figures, and nothing to change on any page. */
 async function asReader(reader, office, code) {
-  const { page, context } = reader;
+  const { page, main, context } = reader;
   await signIn(reader, office, code);
   await holdHome(reader, 'a colleague who may only read');
   await logoIn(page.getByRole('banner'));
+  // What was given to them before they came is theirs: in their own work and in their own week.
+  await go(reader, '/work');
+  await main.getByText(TASK).first().waitFor();
+  await go(reader, '/schedule?who=mine');
+  await main.getByRole('button', { name: VISIT }).waitFor();
+  // A week with nothing of theirs on it leads on to it.
+  const earlier = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await go(reader, `/schedule?who=mine&week=${earlier}`);
+  await main.getByRole('button', { name: `Next for you: ${VISIT}` }).click();
+  await page.getByTestId('schedule-empty').waitFor({ state: 'detached' });
+  await main.getByRole('button', { name: VISIT }).waitFor();
   // One page more than the menu leads them to: a form, by its address.
   const addresses = [...(await menuOf(page)), '/pipeline/new'];
   const count = await everyPage(reader, addresses, async (address) => {
@@ -673,6 +746,11 @@ async function fullPortal() {
   await signIn(owner, office, office.ownerCode, 'Example Capital');
   await main.getByText('The portfolio is empty').waitFor();
   await look(owner, 'Home with nothing on record');
+  const forPhone = await page.locator('link[rel="manifest"]').evaluate(async ({ href }) => {
+    const answer = await fetch(href, { credentials: 'include' });
+    return { href, status: answer.status, icons: (await answer.json()).icons.length };
+  });
+  assert.deepEqual(forPhone, { href: MANIFEST, status: 200, icons: 3 });
   say('signed in, and the book is empty');
 
   await give(owner, 'Entry workbook.xlsx', 'application/octet-stream', workbook);
@@ -741,10 +819,13 @@ async function fullPortal() {
   await go(owner, '/data/add');
   assert.ok((await waysToChange(owner)).length > 0, 'the look for ways to change sees none');
   await go(owner, '/team');
-  await main.getByRole('textbox', { name: 'Name' }).first().fill('Colleague Example');
+  await main.getByRole('textbox', { name: 'Name' }).first().fill(COLLEAGUE);
   await main.getByRole('combobox', { name: 'Role' }).selectOption('reader');
   await main.getByRole('button', { name: 'Invite' }).click();
   const code = await page.getByTestId('new-code').locator('code').nth(1).innerText();
+  await giveToColleague(owner);
+  await go(owner, '/team');
+  say('a colleague was invited, and has a task and a day on the schedule before they come');
 
   // The firm's logo: any picture will do, so it is one of the portal's own name.
   const picture = await page.getByRole('link', { name: 'Portfolio Beach' }).first().screenshot();
@@ -776,7 +857,7 @@ async function fullPortal() {
   const addresses = [...(await menuOf(page)), '/pipeline/new', position];
   // Safari is what a phone most likely has.
   const at = engine === 'webkit' ? await sit(office, PHONE, session) : owner;
-  if (at !== owner) await at.page.goto(`${AREA}/app/`);
+  if (at !== owner) await openOnPhone(at);
   await everyPage(at, addresses, async (address) => {
     await look(at, `${address}, once more`);
     await everyForm(at, address, opened);

@@ -459,6 +459,12 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     },
   },
   'doc.expected_document': { default: 'internal', retention: 'books_and_records' },
+  // That a manager was reminded of a document: which, on which day, by whom. No text, no address.
+  'doc.expected_reminder': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: { contact_id: 'confidential_personal', created_by: 'confidential_personal' },
+  },
   // A run's bookkeeping (schema, prompt, state, tokens, cost, retries); the figures are on its values.
   'doc.extraction_run': {
     default: 'internal',
@@ -474,7 +480,40 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'ops.task': {
     default: 'internal',
     retention: 'operational_2y',
-    columns: { title: 'restricted_mnpi' },
+    // A client's question names who asked at the client; what was answered can be a figure.
+    columns: {
+      title: 'restricted_mnpi',
+      asked_by: 'confidential_personal',
+      closing_note: 'restricted_mnpi',
+      closed_by: 'confidential_personal',
+    },
+  },
+  // Where somebody is, and what is said of a record, which can be anything the record holds.
+  'ops.schedule_entry': {
+    default: 'internal',
+    retention: 'operational_2y',
+    columns: {
+      title: 'restricted_mnpi',
+      place: 'confidential_personal',
+      note: 'restricted_mnpi',
+      cancelled_by: 'confidential_personal',
+    },
+  },
+  'ops.schedule_person': {
+    default: 'internal',
+    retention: 'operational_2y',
+    columns: { user_id: 'confidential_personal' },
+  },
+  // What the team says about a record can hold anything the record does.
+  'ops.comment': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: { body: 'restricted_mnpi', created_by: 'confidential_personal' },
+  },
+  'ops.comment_mention': {
+    default: 'internal',
+    retention: 'operational_2y',
+    columns: { user_id: 'confidential_personal' },
   },
   'ops.data_exception': {
     default: 'internal',

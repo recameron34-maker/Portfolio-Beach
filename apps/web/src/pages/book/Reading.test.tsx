@@ -26,8 +26,9 @@ let api: BookApi;
 async function open(name: string): Promise<void> {
   act(() => holdFiles([fileNamed(name)]));
   renderWithQuery(<ReadingPage />);
-  // A paper without figures has nothing to add, and is offered to be kept instead.
-  await screen.findByTestId(/^(?:add-bar|keep-as-document)$/);
+  // A paper without figures has nothing to add, and is offered to be kept instead; one with all of
+  // its figures on record has both.
+  await screen.findAllByTestId(/^(?:add-bar|keep-as-document)$/);
 }
 const bar = (): HTMLElement => screen.getByTestId('add-bar');
 const card = (id: string): HTMLElement => screen.getByTestId(id);
@@ -1070,6 +1071,37 @@ describe('What was read of a PDF', () => {
         ]),
       { timeout: 3000 },
     );
+  });
+
+  it('offers to keep a paper whose figures are all on record, and adds nothing of it', async () => {
+    readAs(STAND_IN_FILES.statement, (reading) => ({
+      ...reading,
+      rows: reading.rows.map((row) => ({ ...row, effect: 'unchanged', changes: [], findings: [] })),
+      sheets: reading.sheets.map((sheet) => ({ ...sheet, needs: [], findings: [] })),
+      counts: { new: 0, changed: 0, unchanged: reading.rows.length, problem: 0 },
+      opens: [],
+      keepAs: {
+        docType: 'doc_type.capital_account_statement',
+        sure: true,
+        periodEnd: '2026-06-30',
+        about: null,
+        document: null,
+      },
+    }));
+    await open(STAND_IN_FILES.statement);
+    expect(bar()).toHaveTextContent('Everything in it is on record already.');
+    const offer = card('keep-as-document');
+    expect(offer).toHaveTextContent(
+      'Its figures are on record already. It is then found under Documents, and with what it is about.',
+    );
+    await userEvent.click(within(offer).getByRole('button', { name: 'Keep as a document' }));
+    await waitFor(() =>
+      expect(sentTo('/api/v1/documents')).toMatchObject({
+        fileName: STAND_IN_FILES.statement,
+        filedAs: { docType: 'doc_type.capital_account_statement', periodEnd: '2026-06-30' },
+      }),
+    );
+    expect(sentTo('/book/files')).toBeUndefined();
   });
 
   it('asks whether figures that contradict each other stand, then for the record it lacks', async () => {

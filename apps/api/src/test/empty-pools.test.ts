@@ -78,6 +78,8 @@ describe('pooled views over a set with no visible position', () => {
     );
     expect(vehicles).toBe('No vehicle holds an active position.');
     expect(r.commentary.paragraphs.join(' ')).not.toContain('$');
+    // Of no position nothing is said to be complete.
+    expect(r.commentary.paragraphs.join(' ')).not.toContain('Every active position');
     // No figure stands for the pooled IRR, so the note says it is not calculable, never "NM".
     expect(r.footnotes).toContain(
       'The portfolio gross IRR is not calculable this quarter (too few cash flows).',

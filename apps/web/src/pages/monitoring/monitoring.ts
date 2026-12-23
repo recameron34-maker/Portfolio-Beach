@@ -7,6 +7,7 @@ import {
 import type { ExpectedDocumentStatus, MonitoringApproval, MonitoringBoardRow } from '@pb/contracts';
 import definitions from '../../../../../config/definitions.json';
 import type { Tone } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import { downloadBytes } from '../../lib/download.js';
 import { formatDate, formatQuarter, MISSING, plural } from '../../lib/format.js';
 
@@ -69,8 +70,8 @@ export function approvalTone(approval: MonitoringApproval): Tone {
 /**
  * The age of a report against its due date, in words: "due in 45 days" and "due today" before and
  * on the due date, "16 days past due" after it, and for a received report how early or late it
- * came. Null when the board has no due date for the row (the quarter's expected rows were not
- * generated): the board never invents a deadline, so the cell shows the missing placeholder.
+ * came. Null when the board has no due date for the row: it never invents a deadline, so the cell
+ * shows the missing placeholder.
  */
 export function ageLabel(status: ExpectedDocumentStatus, ageDays: number | null): string | null {
   if (ageDays === null) return null;
@@ -99,7 +100,7 @@ export function flagsText(row: Pick<MonitoringBoardRow, 'runId' | 'flagsCount'>)
  * row can be approved with no date: the placeholder, never an error (wave 2 as built).
  */
 export function approvedOnText(approvedAt: string | null): string {
-  return approvedAt === null ? MISSING : formatDate(approvedAt.slice(0, 10));
+  return approvedAt === null ? MISSING : formatDate(dayOf(approvedAt));
 }
 
 /** "Q2 2025 (Jun 30, 2025)": how the quarter picker names a quarter end. */
@@ -133,41 +134,6 @@ export function periodOptions(
   const earliest = [...entryDates].sort()[0];
   if (earliest !== undefined) for (const end of quarterEndsBetween(earliest, asOf)) ends.add(end);
   return [...ends].sort((a, b) => b.localeCompare(a));
-}
-
-/** One page of a cursor-paged list, as every list of the contract answers it. */
-export interface ListPage<T> {
-  items: T[];
-  nextCursor: string | null;
-}
-
-/**
- * The most pages a list is followed for: with the contract's largest page (200) this covers far
- * more positions than docs/17 budgets, so reaching it means the cursor is broken, not the book.
- */
-export const MAX_LIST_PAGES = 50;
-
-/**
- * Every item of a cursor-paged list, following nextCursor from the first page to the last
- * (docs/17 section 3: one page is not the whole list). A cursor that comes back again, or a
- * list that has not ended within MAX_LIST_PAGES, is refused rather than returned short, so the
- * caller never mistakes part of a list for all of it.
- */
-export async function everyPage<T>(
-  fetchPage: (cursor: string | undefined) => Promise<ListPage<T>>,
-): Promise<T[]> {
-  const items: T[] = [];
-  const seen = new Set<string>();
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
-    const result = await fetchPage(cursor);
-    items.push(...result.items);
-    if (result.nextCursor === null) return items;
-    if (seen.has(result.nextCursor)) break;
-    seen.add(result.nextCursor);
-    cursor = result.nextCursor;
-  }
-  throw new Error(`The list did not end within ${MAX_LIST_PAGES} pages`);
 }
 
 /** A complete calendar day the as-of control may send; a partial or cleared value falls back to the API's today. */

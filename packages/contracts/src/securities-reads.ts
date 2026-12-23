@@ -156,7 +156,10 @@ export const companyClasses = z.object({
   said: z.object({ complete: z.boolean(), by: person, at: z.string() }).nullable(),
   /** The classes added since that word. */
   addedSince: z.array(uuid),
-  /** The classes in effect on the date whose shares outstanding are not on record by then. */
+  /**
+   * The classes in effect on the date whose shares outstanding are not on record by then: nobody
+   * counted them, or their count is from before a dividend that was paid to us in more of them.
+   */
   withoutCount: z.array(uuid),
 });
 export type CompanyClasses = z.infer<typeof companyClasses>;
@@ -417,6 +420,13 @@ export const securityHolding = z.object({
       missing: z.array(recordLacking),
     })
     .nullable(),
+  /**
+   * The day since which a dividend or an interest that is paid in cash counts as still owed, for
+   * want of a payment on record (docs/08 section 15). Null where none of it does, and while the
+   * first payment may still be to come. It defaults to null on parse so answers recorded before
+   * the field existed still read.
+   */
+  unpaidSince: isoDate.nullable().default(null),
   /** Common shares a unit converts into (rules 15.3 and 15.6), for a class that may convert. */
   conversion: z
     .object({
@@ -522,6 +532,22 @@ export const positionSecurities = z.object({
     reason: z.enum(MARK_REASONS).nullable(),
   }),
   company: companyClasses,
+  /**
+   * What our shares of the classes cost in all, and what the position has at cost by its own record,
+   * while the two are more than 2% apart: a class, a purchase or a cost is then missing, or one of
+   * them is wrong (docs/08 rule 15.10). `statedOn` is the day of the schedule or the capital account
+   * that says it; null where it is what was paid in. Null while they agree, or while one of them is
+   * not known. It defaults to null on parse so answers recorded before the field existed still read.
+   */
+  costApart: z
+    .object({
+      classes: figure,
+      onRecord: figure,
+      statedOn: isoDate.nullable(),
+    })
+    .strict()
+    .nullable()
+    .default(null),
   classes: z.array(securityHolding),
   calcVersion: z.string(),
 });
@@ -595,6 +621,12 @@ export const capitalStructure = z.object({
    * the classes over it); empty when it gives none, and then `reason` and `missing` say why.
    */
   stack: z.array(stackClass),
+  /**
+   * The classes whose first terms start after the date: on it none of them is counted or asked for,
+   * so a sale pays the others as if they were not there. It defaults to none on parse so answers
+   * recorded before the field existed still read.
+   */
+  notBegun: z.array(uuid).default([]),
   ...stackNotes,
   reason: z.enum(WATERFALL_REASONS).nullable(),
   /** The payoff curve of the stack (rule 15.8): every breakpoint, then the end point, or none beside its reason. */
