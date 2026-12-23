@@ -13,6 +13,7 @@ import {
   DOCUMENTS_TABS,
   NAV_GROUPS,
   NOT_IN_PRIVATE,
+  PIPELINE_TABS,
   PORTFOLIO_TABS,
   REPORTING_TABS,
   VALUATION_TABS,
@@ -75,6 +76,15 @@ describe('the guide of the private portal', () => {
       'Compare the totals',
     ]);
     expect(steps('As things happen').slice(0, 2)).toEqual(['What waits for you', 'What is due']);
+    const [first, last] = ['A new deal', 'Deals you answered before'];
+    const deals = steps('As things happen');
+    expect(deals.slice(deals.indexOf(first), deals.indexOf(last) + 1)).toEqual([
+      first,
+      'Before the committee',
+      'The decision',
+      'A deal that closes',
+      last,
+    ]);
     expect(steps('Each quarter')).toEqual([
       'Statements and reports',
       'What is late',
@@ -100,6 +110,9 @@ describe('the guide of the private portal', () => {
     ['Statements and reports', 'then there is no document to open'],
     ['What is late', 'the portal sends nothing'],
     ['Who is where', 'Time away needs no reason'],
+    ['Before the committee', 'somebody other than its lead'],
+    ['The decision', 'One recorded decision is enough'],
+    ['Deals you answered before', 'each with its outcome'],
     ['Values', 'Locked as soon as it is added'],
     ['Client packages', 'an approver accepts it with a reason'],
     ['No guesses', 'the page of the investment says of which day'],
@@ -116,6 +129,7 @@ describe('the guide of the private portal', () => {
       [
         NAV_GROUPS,
         PORTFOLIO_TABS,
+        PIPELINE_TABS,
         DOCUMENTS_TABS,
         VALUATION_TABS,
         CAPITAL_TABS,
@@ -142,6 +156,7 @@ describe('the guide of the private portal', () => {
     ['Taken in before', 'pages/book/AddFiles.tsx'],
     ['Record the payment', 'pages/capital/NoticePayment.tsx'],
     ['New opportunity', 'pages/pipeline/Pipeline.tsx'],
+    ['Send to the committee', 'pages/pipeline/DealPapers.tsx'],
     ['Edit', 'pages/book/RecordButton.tsx'],
     ['Add quarter', 'pages/book/InvestmentActions.tsx'],
     ['Add a document', 'pages/documents/AddDocument.tsx'],

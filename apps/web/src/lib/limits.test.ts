@@ -27,6 +27,10 @@ describe('what the figures are judged by', () => {
       'The same payment twice: Pointed out when a payment of the same type and amount of the same investment lies within 7 days',
       'Expected documents: Due 45 days after a quarter ends, late more than 15 days after that, missing more than 75 days after it was due',
       'A deal that stands still: More than 30 days in Sourced, 30 in Screening, 45 in Prescreen, 90 in Diligence, 14 in IC, 30 in Approved and 45 in Closing',
+      'A deal due soon: From 5 days before an answer is due, before its expected close and before the day it was set aside until',
+      'The votes of a committee: More members for than against, once more than 50.0% of its members voted, or as many as were set for it',
+      'Shares of a deal: Each share is rounded down to 1,000. What is left over is given out 1,000 at a time, first to the vehicle that lost most by the rounding, so the shares add up to the cent',
+      'A fund coming back soon: Its manager is expected to raise again within 12 months',
     ]);
   });
 
@@ -58,5 +62,8 @@ describe('what the figures are judged by', () => {
   it('leaves out what is not configured', () => {
     expect(words({})).toEqual([SHORT_HOLDING]);
     expect(words({ watchlist: 'none', documents: { lateAfterDays: 15 } })).toEqual([SHORT_HOLDING]);
+    expect(words({ pipeline: { committee: { quorumAbove: 'half' }, split: 'none' } })).toEqual([
+      SHORT_HOLDING,
+    ]);
   });
 });
