@@ -4,6 +4,7 @@ import { missingData } from './missing.js';
 import { CONTROL_ROUTES } from './routes-controls.js';
 import { DISCLOSURE_ROUTES } from './routes-disclosures.js';
 import { DISTRIBUTION_ROUTES } from './routes-distributions.js';
+import { LEDGER_ROUTES } from './routes-ledger.js';
 import { NOTE_ROUTES } from './routes-notes.js';
 import { REPORTING_ROUTES } from './routes-reporting.js';
 import { SECURITIES_ROUTES } from './routes-securities.js';
@@ -786,4 +787,5 @@ export const ROUTES: readonly RouteDefinition[] = [
   ...WORK_ROUTES,
   ...SCHEDULE_ROUTES,
   ...SECURITIES_ROUTES,
+  ...LEDGER_ROUTES,
 ];

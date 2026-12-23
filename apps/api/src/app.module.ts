@@ -76,6 +76,8 @@ import { WeeklyController } from './intake/weekly/weekly.controller.js';
 import { WeeklyService } from './intake/weekly/weekly.service.js';
 import { LookthroughController } from './intake/lookthrough/lookthrough.controller.js';
 import { LookthroughService } from './intake/lookthrough/lookthrough.service.js';
+import { LedgerController } from './ledger/ledger.controller.js';
+import { LedgerService } from './ledger/ledger.service.js';
 import { MissingController } from './missing/missing.controller.js';
 import { MissingService } from './missing/missing.service.js';
 import { MonitoringController } from './monitoring/monitoring.controller.js';
@@ -156,6 +158,7 @@ export const CONTROLLERS = [
   ClosingController,
   WorkController,
   ScheduleController,
+  LedgerController,
 ] as const;
 
 @Module({})
@@ -234,6 +237,7 @@ export class AppModule implements NestModule {
         WorkService,
         CalendarService,
         ScheduleService,
+        LedgerService,
         { provide: APP_GUARD, useClass: AuthGuard },
         // Idempotency-Key on the routes the contract marks idempotent (docs/17 section 3).
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },

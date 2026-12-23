@@ -86,7 +86,7 @@ async function rowsOf(tx: Tx, kind: BookKind, ask: Ask): Promise<RecordRow[]> {
 const CURSOR = /^([^\n]*)\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 /** Every word looked for is in one of the names, whatever its case; the text is never a pattern. */
-function found(q: string | undefined, names: readonly (PgColumn | SQL)[]): SQL[] {
+export function found(q: string | undefined, names: readonly (PgColumn | SQL)[]): SQL[] {
   const all = sql`lower(concat_ws(' ', ${sql.join(
     names.map((name) => sql`${name}`),
     sql`, `,
@@ -237,8 +237,11 @@ interface Origins {
   documents: Map<string, NonNullable<BookRecord['document']>>;
 }
 
+/** What a record keeps of where it came from. */
+type Kept = Pick<RecordRow, 'id' | 'source' | 'otherwise' | 'locator' | 'document'>;
+
 /** Where each record came from last. */
-async function originsOf(tx: Tx, records: readonly RecordRow[]): Promise<Origins> {
+export async function originsOf(tx: Tx, records: readonly Kept[]): Promise<Origins> {
   const words = new Map<string, string>();
   /** The records that say in words of their own where they came from. */
   const own = new Set<string>();
@@ -317,7 +320,7 @@ async function originsOf(tx: Tx, records: readonly RecordRow[]): Promise<Origins
 /** The documents of records, those the reader may open: the one that keeps the file, or the one the record names. */
 async function documentsOf(
   tx: Tx,
-  records: readonly RecordRow[],
+  records: readonly Kept[],
   files: ReadonlyMap<string, { fileHash: string; page: number | null }>,
 ): Promise<Origins['documents']> {
   const documents: Origins['documents'] = new Map();

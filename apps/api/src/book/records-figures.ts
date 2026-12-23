@@ -19,13 +19,15 @@ const qp = schema.quarterlyPerformance;
 const cn = schema.capitalNotice;
 
 /**
- * Every investment and every fund account by its id, as a file names it. The position that
- * carries the value of a commitment is named as the commitment it belongs to. The sponsor is
- * joined for its wall: what is held with a sponsor is shown only with it, as on every page.
+ * Every investment and every fund account by its id, as a file names it, with the records it
+ * belongs to. The position that carries the value of a commitment is named as the commitment it
+ * belongs to. The sponsor is joined for its wall: what is held with a sponsor is shown only with
+ * it, as on every page.
  */
 export const PLACE = sql`(
   select i.id, i.investment_number as number, case when k.id is null then c.name end as company,
-         f.name as fund, v.name as vehicle, cl.name as client
+         f.name as fund, v.name as vehicle, cl.name as client, s.name as sponsor,
+         i.id as position_id, i.entry_date, i.vehicle_id, i.sponsor_id, i.sponsor_fund_id
     from core.investment i
     join core.portfolio_company c on c.id = i.portfolio_company_id
     join core.vehicle v on v.id = i.vehicle_id
@@ -34,7 +36,8 @@ export const PLACE = sql`(
     left join core.commitment k on k.position_id = i.id
     left join core.client cl on cl.id = k.client_id
   union all
-  select k.id, i.investment_number, null, f.name, v.name, cl.name
+  select k.id, i.investment_number, null, f.name, v.name, cl.name, s.name,
+         i.id, i.entry_date, k.vehicle_id, f.sponsor_id, k.sponsor_fund_id
     from core.commitment k
     join core.vehicle v on v.id = k.vehicle_id
     join core.sponsor_fund f on f.id = k.sponsor_fund_id
@@ -58,6 +61,10 @@ const isAt = (table: { investmentId: PgColumn; commitmentId: PgColumn }): SQL =>
 /** Sorted by where it belongs, then by its date, or by what else tells those of one place apart. */
 export const sortBy = (then: PgColumn | SQL): SQL =>
   sql`lower(concat_ws(' ', place.company, place.fund, place.vehicle, place.client)) || ' ' || ${then}::text`;
+
+/** Said of a payment that a notice booked, which has no file of its own (docs/18 section 3). */
+export const sourceOfFlow = (noticeId: Text, locator: Text): { source?: string } =>
+  noticeId === null || locator !== null ? {} : { source: 'Booked from a capital notice' };
 
 /** Read by the extraction of the document hub: a paper of the book says which file and which page. */
 const FROM_DOCUMENT = 'Read from a document';
@@ -89,8 +96,8 @@ export const FIGURE_RECORDS = {
       sort,
       updatedAt,
       locator,
-      // One that settled a notice came from its own file or form, and says so (docs/18 section 3).
-      ...(noticeId === null || locator !== null ? {} : { source: 'Booked from a capital notice' }),
+      // One that settled a notice later came from its own file or form, and says so.
+      ...sourceOfFlow(noticeId, locator),
       values,
     }));
   },
