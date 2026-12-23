@@ -40,4 +40,5 @@ Read before it went live, by somebody who built none of it (decision 0041 D31, p
 - A document is searched by its title, its file name and the first 2,000 characters of its text, and the page says so. One that was filed before this does not say on which page the word stands.
 - Letters are compared as they are written, in the search as in every list: "cafe" does not find "Café".
 - The board of the pipeline and the pass log draw the first 200 deals and say so. Their files have every deal. The page of trade tickets names a notice only while it is among the first 200 of the list of notices, and its file names each.
+- In the private portal every download is a saved version, so that the trail of it is kept. A colleague who has the portal open reads the whole book again for it, some seconds with a large one, and sees nothing new. A version that holds only downloads could wait there until one comes that changes something. The store keeps the last fifty versions, and the last of each hour for a week.
 - A workbook is not compressed: "Everything" with 14,000 rows is 9 MB, and 3 MB as files of comma-separated values.

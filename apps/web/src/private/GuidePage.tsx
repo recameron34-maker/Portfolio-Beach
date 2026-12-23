@@ -284,7 +284,8 @@ const PARTS: readonly Part[] = [
           <>
             <b>Download</b>, over a list or under a table, gives every row under its filters with
             each figure in full. The first sheet says what the file is, of which day and who made
-            it.
+            it. The book keeps who took which list, so a download makes a saved version. What a
+            viewer takes is not kept, because a viewer saves nothing.
           </>
         ),
       },
