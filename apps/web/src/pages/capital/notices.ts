@@ -23,10 +23,6 @@ export const ALERT_DAYS_BEFORE_DUE: readonly number[] =
 /** The seven states in the order of docs/18 section 3. */
 export const NOTICE_STATES: readonly CapitalNoticeState[] = capitalNoticeMachine.states;
 
-export function isNoticeState(value: string): value is CapitalNoticeState {
-  return (NOTICE_STATES as readonly string[]).includes(value);
-}
-
 /** The states a filter offers: one for each word this build has for them. */
 export function statesShown(): CapitalNoticeState[] {
   const words = NOTICE_STATES.map((state) => noticeState(state).word);
@@ -84,7 +80,7 @@ export interface NoticeFilters {
 
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The full table: client-side filters over one unfiltered page, latest due date first. */
+/** The register under its filters, latest due date first; `vehicle` is the id of one. */
 export function filterNotices(
   items: readonly CapitalNoticeRow[],
   f: NoticeFilters,
@@ -94,7 +90,7 @@ export function filterNotices(
       (n) =>
         (f.state === '' || noticeState(n.state).word === noticeState(f.state).word) &&
         (f.noticeType === '' || n.noticeType === f.noticeType) &&
-        (f.vehicle === '' || n.vehicleName === f.vehicle) &&
+        (f.vehicle === '' || n.vehicleId === f.vehicle) &&
         (f.includeReconciled || n.state !== 'Reconciled'),
     )
     .sort(
@@ -111,14 +107,19 @@ export function byDueDate(items: readonly CapitalNoticeRow[]): CapitalNoticeRow[
 }
 
 /** Distinct notice type codes, ordered by their label. */
-export function noticeTypes(items: readonly CapitalNoticeRow[]): string[] {
+export function noticeTypes(items: readonly Pick<CapitalNoticeRow, 'noticeType'>[]): string[] {
   return [...new Set(items.map((n) => n.noticeType))].sort((a, b) =>
     labelOf(a).localeCompare(labelOf(b)),
   );
 }
 
-export function distinctNames(names: readonly string[]): string[] {
-  return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+/** The vehicles the notices are of, each once, by name. */
+export function noticeVehicles(
+  items: readonly Pick<CapitalNoticeRow, 'vehicleId' | 'vehicleName'>[],
+): { id: string; name: string }[] {
+  return [...new Map(items.map((n) => [n.vehicleId, n.vehicleName]))]
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Cash flow status codes ("record_status.approved"): approved or promoted is good, rejected bad, anything else waits. */

@@ -486,6 +486,3 @@ export function leftOutText(leftOut: ValueCreation['leftOut']): string | null {
 
 /** "16 positions": the count the headline is over. */
 export const positionsText = (n: number): string => plural(n, 'position');
-
-/** The file the export saves as; the same name the API puts in its Content-Disposition. */
-export const exportFileName = (asOf: string): string => `value-creation-${asOf}.csv`;

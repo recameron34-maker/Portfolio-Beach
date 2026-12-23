@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { otherButtons } from '../../test/downloads.js';
 import {
   DEAL_ID,
   DEAL_PATHS,
@@ -154,7 +155,7 @@ describe('valuations tab', () => {
       'It becomes a mark only once operations opens a draft valuation from it and the draft is approved and Locked.',
     );
     // The panel offers no decision: that is made on the Suggestions tab.
-    expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
+    expect(otherButtons(panel)).toEqual([]);
   });
 
   it('draws no panel for a position with no open suggestion, and asks for none for a role that does not read them', async () => {

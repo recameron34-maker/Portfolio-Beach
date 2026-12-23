@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addDays, addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
-import { problemDetails, reportPackageDetail, reportPackageDistribution } from '@pb/contracts';
+import {
+  auditPage,
+  problemDetails,
+  reportPackageDetail,
+  reportPackageDistribution,
+} from '@pb/contracts';
 import type { ReportPackageDetail, ReportPackageDistribution } from '@pb/contracts';
 import type { SyntheticDataset } from '@pb/db';
 import { approveStatistic, startHarness } from './harness.js';
@@ -152,6 +157,16 @@ describe('reporting packages: the distribution log', () => {
       details: { packageId: released.id, fileId: expect.any(String) as unknown },
     });
     expect(JSON.stringify(event)).not.toContain(RECIPIENT);
+    // On the page of the trail it is the sending of that client's report, on that day.
+    const trail = await h
+      .http()
+      .get(`/api/v1/audit/events?entityId=${entry.id}`)
+      .set('authorization', h.as('ops.one'))
+      .expect(200);
+    expect(auditPage.parse(trail.body).items.map((e) => e.record)).toEqual([
+      { name: released.client.name, date: today },
+    ]);
+    expect(trail.text).not.toContain(RECIPIENT);
     expect(lines.some((line) => line.includes('distribution.recorded'))).toBe(true);
     for (const line of lines) expect(line).not.toContain(RECIPIENT);
   });

@@ -13,14 +13,14 @@ import {
 } from '../../test/fixtures-weekly.js';
 import { POSITION_ID, rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { setSearch } from '../../test/router-mock.js';
 import { WeeklyFilePage } from './WeeklyFile.js';
 
-const route = vi.hoisted(() => ({ id: '', duplicate: undefined as boolean | undefined }));
+const route = vi.hoisted(() => ({ id: '' }));
 
 vi.mock('@tanstack/react-router', async () => ({
   ...(await import('../../test/router-mock.js')).routerMock(),
   useParams: () => ({ id: route.id }),
-  useSearch: () => ({ duplicate: route.duplicate }),
 }));
 
 const ME = '/api/v1/auth/me';
@@ -34,7 +34,6 @@ function routes(
   overrides: MockRoutes = {},
 ): MockRoutes {
   route.id = WEEKLY_FILE_ID.update;
-  route.duplicate = undefined;
   return {
     [ME]: ok(rolePrincipal(roles)),
     [detailPath(WEEKLY_FILE_ID.update)]: ok(weeklyFileDetailFixture()),
@@ -203,7 +202,7 @@ describe('weekly values file', () => {
 
   it('says when the import that led here staged nothing new, and shows a refused file with no rows', async () => {
     mockApi(routes());
-    route.duplicate = true;
+    setSearch({ duplicate: true });
     renderWithQuery(<WeeklyFilePage />);
     expect(await screen.findByTestId('weekly-duplicate')).toHaveTextContent(
       'This file was staged before. Its rows are shown as they stand; nothing new was staged.',
@@ -364,13 +363,13 @@ describe('weekly values file', () => {
     expect(screen.getByText('3 of 7 rows')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('combobox', { name: 'State' }));
     await userEvent.click(await screen.findByRole('option', { name: 'All states' }));
-    await userEvent.click(screen.getByRole('textbox', { name: 'Search' }));
+    await userEvent.click(screen.getByRole('searchbox', { name: 'Search' }));
     await userEvent.paste('inv-0004');
-    expect(rows()).toHaveLength(1);
+    await waitFor(() => expect(rows()).toHaveLength(1));
     expect(rowOf('Silverline Staffing Holdings')).toBeInTheDocument();
-    await userEvent.clear(screen.getByRole('textbox', { name: 'Search' }));
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search' }));
     await userEvent.paste('nothing here');
-    expect(screen.getByText('No rows match these filters')).toBeInTheDocument();
+    expect(await screen.findByText('No rows match these filters')).toBeInTheDocument();
   });
 
   it('tells the reader when the file is not theirs to see, or the route is not for them', async () => {

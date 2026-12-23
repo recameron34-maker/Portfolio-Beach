@@ -1,3 +1,4 @@
+import { KEPT_IN_COLUMN } from '@pb/contracts';
 import type { AnalyticsSummary } from '@pb/contracts';
 import type { InvestmentFilters } from '../../app/queries.js';
 
@@ -28,6 +29,13 @@ export const DIMENSION_LABELS: Record<DimensionKey, string> = {
   vintage: 'Vintage',
   currency: 'Currency',
 };
+
+/**
+ * What stands over the names of the buckets. Under "Currency" a table has the currency of its
+ * amounts, and these are all in one: a bucket is of the positions that are kept in it.
+ */
+export const bucketHeading = (key: DimensionKey): string =>
+  key === 'currency' ? KEPT_IN_COLUMN : DIMENSION_LABELS[key];
 
 /* Investment list filters, exactly as the preview recorder expects their query keys. */
 export const CREDIT_POSITIONS: InvestmentFilters = {

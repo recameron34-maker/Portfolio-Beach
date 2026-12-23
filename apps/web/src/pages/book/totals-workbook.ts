@@ -1,6 +1,8 @@
 import { D } from '@pb/calc';
+import { aboutSheet } from '@pb/report-engine';
+import type { FileFacts } from '@pb/report-engine';
 import { ROW_COUNT, readTotal, TOTAL_PARTS } from '@pb/validation';
-import { decimalProblem, writeStyledWorkbook } from '@pb/xlsx';
+import { decimalProblem, writeTableWorkbook } from '@pb/xlsx';
 import type { StyledCell, StyledSheetInput } from '@pb/xlsx';
 import type { TotalPlace } from '@pb/validation';
 import {
@@ -144,10 +146,13 @@ const linesOf = (now: TotalsNow, cut: Cut): Line[] =>
     })),
   );
 
-export function totalsSheets(fileName: string, about: string, now: TotalsNow): StyledSheetInput[] {
+/** How many lines the file has, over all of its sheets. */
+export const totalLines = (now: TotalsNow): number =>
+  cutsOf(now.control).reduce((sum, cut) => sum + linesOf(now, cut).length, 0);
+
+export function totalsSheets(fileName: string, now: TotalsNow): StyledSheetInput[] {
   const over: StyledCell[][] = [
     [{ t: 'text', v: `Control totals of ${fileName}`, style: 'title' }],
-    [{ t: 'text', v: about, style: 'note' }],
     COLUMNS.map(({ label }) => ({ t: 'text', v: label, style: 'header' })),
   ];
   return cutsOf(now.control).map((cut) => ({
@@ -158,5 +163,7 @@ export function totalsSheets(fileName: string, about: string, now: TotalsNow): S
   }));
 }
 
-export const totalsWorkbook = (fileName: string, about: string, now: TotalsNow): Uint8Array =>
-  writeStyledWorkbook({ sheets: totalsSheets(fileName, about, now) });
+export const totalsWorkbook = (fileName: string, now: TotalsNow, facts: FileFacts): Uint8Array =>
+  writeTableWorkbook({
+    sheets: [aboutSheet({ ...facts, amounts: 'each in its own' }), ...totalsSheets(fileName, now)],
+  });

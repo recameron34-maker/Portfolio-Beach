@@ -540,6 +540,36 @@ describe('a saved book', () => {
     expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
   });
 
+  it('opens one saved before views were kept (0100) with nothing of it changed, and has the views from then on', async () => {
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(
+      db,
+      all.filter((m) => m.id !== '0100'),
+    );
+    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    const schemas = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
+    const heldBy = await byColumnsOf(db, schemas);
+    const before = await heldBy(db);
+
+    const opened = keep(await openBook(await writeBook(db), ready));
+    expect(await heldBy(opened)).toEqual(before);
+    expect(
+      await one(
+        opened,
+        `select (select count(*)::int from ops.kept_view) as kept,
+                (select count(*)::int from ops.first_view) as first`,
+      ),
+    ).toEqual({ kept: 0, first: 0 });
+
+    await opened.exec(`with kept as (
+        insert into ops.kept_view (owner_id, page, name, filters)
+        select id, '/portfolio', 'What is held', '{"status": "active"}' from core.app_user
+         order by id limit 1 returning id, page, owner_id)
+      insert into ops.first_view (user_id, page, view_id) select owner_id, page, id from kept`);
+    const again = keep(await openBook(await writeBook(opened), ready));
+    expect(await contentOf(again)).toEqual(await contentOf(opened));
+  });
+
   it('rebuilds only the steps the book was saved under, when a later version adds one before the last', async () => {
     const step = (id: string, sql: string): Migration => ({ id, name: 'trial', sql, hash: id });
     const last = step('9100', 'create table core.trial_note (n integer primary key, note text);');

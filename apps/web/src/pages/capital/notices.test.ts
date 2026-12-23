@@ -65,6 +65,8 @@ describe('capital notice helpers', () => {
 
   it('filters on the client and sorts by due date, latest first', () => {
     const all = { state: '' as const, noticeType: '', vehicle: '', includeReconciled: true };
+    const creditVehicle =
+      noticeRows().find((n) => n.vehicleName === 'Beach Credit Partners I')?.vehicleId ?? 'none';
     expect(filterNotices(noticeRows(), all).map((n) => n.dueDate)).toEqual([
       '2025-07-20',
       '2025-07-12',
@@ -77,9 +79,7 @@ describe('capital notice helpers', () => {
     expect(
       filterNotices(noticeRows(), { ...all, noticeType: 'notice_type.capital_call' }),
     ).toHaveLength(2);
-    expect(
-      filterNotices(noticeRows(), { ...all, vehicle: 'Beach Credit Partners I' }),
-    ).toHaveLength(3);
+    expect(filterNotices(noticeRows(), { ...all, vehicle: creditVehicle })).toHaveLength(3);
     expect(
       filterNotices(noticeRows(), { ...all, state: 'Reconciled', includeReconciled: false }),
     ).toEqual([]);

@@ -1,7 +1,13 @@
 import { eq } from 'drizzle-orm';
 import type { UnderwritingCaseBody } from '@pb/contracts';
 import { schema } from '@pb/db';
-import { checkEdit, checkNewDraft, insertDraft, rewriteDraft } from '../underwriting/drafts.js';
+import {
+  CASE_ENTITY,
+  checkEdit,
+  checkNewDraft,
+  insertDraft,
+  rewriteDraft,
+} from '../underwriting/drafts.js';
 import type { CaseWriter } from '../underwriting/drafts.js';
 import { dealTypeNow } from './finish.js';
 import type { BaseCase, CaseWrite, Text } from './model.js';
@@ -35,7 +41,7 @@ async function writeBaseCase(work: Work, row: ApprovedRow, write: CaseWrite): Pr
     tx,
     userId: principal.userId,
     at,
-    audit: ({ action, entity, entityId, details, reason }) => {
+    audit: ({ action, entityId, details, reason }) => {
       const from = years.map(({ values, sheet, row: line }) => ({
         periodEnd: values.periodEnd ?? null,
         sheet,
@@ -43,7 +49,7 @@ async function writeBaseCase(work: Work, row: ApprovedRow, write: CaseWrite): Pr
       }));
       work.event(
         action,
-        entity,
+        CASE_ENTITY,
         entityId ?? kase.id,
         row,
         { ...details, ...(from.length === 0 ? {} : { years: from }) },

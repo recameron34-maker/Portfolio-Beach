@@ -6,6 +6,7 @@ import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
+import { otherButtons } from '../../test/downloads.js';
 import {
   closingSummaryFixture,
   confirmedOpportunityFixture,
@@ -171,7 +172,7 @@ describe('what a closed deal became, on its page', () => {
     show(closed([position({ hasPayments: true })]));
     await waitFor(() => expect(rows()[0]).toHaveTextContent('On recordNone yet'));
     await new Promise((done) => setTimeout(done, 20));
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(otherButtons(document.body)).toEqual([]);
   });
 
   it('asks for no payment and no value of a commitment, which is called over time', async () => {
@@ -182,7 +183,7 @@ describe('what a closed deal became, on its page', () => {
     );
     expect(rows()[0]).toHaveTextContent('INV-0101$15.0MNone yetNone yet');
     await new Promise((done) => setTimeout(done, 20));
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(otherButtons(document.body)).toEqual([]);
     expect(screen.getByTestId('deal-positions')).toHaveTextContent(
       'The fund calls a commitment over time: record each call and each value as it comes.',
     );

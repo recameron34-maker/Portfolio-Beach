@@ -11,17 +11,17 @@ import type {
 import { ApiError } from '../../api/client.js';
 import { BridgeChart, LineChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   EmptyState,
   NumCell,
   RowsSkeleton,
   StatTile,
   Subhead,
-  TableWrap,
   Toolbar,
 } from '../../components/ui.js';
 import { AmountsCurrency, amountsIn } from '../../lib/amounts.js';
-import { BOOK_CURRENCY } from '../../lib/currency-words.js';
+import { BOOK_CURRENCY, headedIn } from '../../lib/currency-words.js';
 import {
   formatDate,
   formatMoneyM,
@@ -30,6 +30,8 @@ import {
   formatPct,
   lowerFirst,
 } from '../../lib/format.js';
+import { as, tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { openReasons } from '../../lib/value-words.js';
 import { investmentValueCreationQuery } from '../analytics/value-creation-queries.js';
@@ -259,76 +261,85 @@ function IndexedLines({
   );
 }
 
+const SHOWN = { money: formatMoneyM, multiple: formatMultiple };
+const SHOWN_CHANGE = {
+  percent: formatPct,
+  money: formatSignedMoneyM,
+  multiple: formatSignedTurns,
+};
+type Snapshot = NonNullable<ValueCreationPosition['entry']>;
+/** What stands beside its change since entry: a figure, how it is shown, and how the change is. */
+const ENTRY_LINES: readonly (readonly [
+  label: string,
+  kind: keyof typeof SHOWN,
+  figure: Extract<
+    keyof Snapshot,
+    'ebitdaLtm' | 'ev' | 'netDebt' | 'equityValue' | 'evToEbitda' | 'netDebtToEbitda'
+  >,
+  changeKind: keyof typeof SHOWN_CHANGE,
+  change: keyof ValueCreationPosition['growth'],
+])[] = [
+  ['EBITDA, LTM', 'money', 'ebitdaLtm', 'percent', 'ebitdaGrowth'],
+  ['Enterprise value', 'money', 'ev', 'percent', 'evGrowth'],
+  ['Net debt', 'money', 'netDebt', 'money', 'netDebtChange'],
+  ['Equity value', 'money', 'equityValue', 'percent', 'equityValueGrowth'],
+  ['EV / EBITDA', 'multiple', 'evToEbitda', 'multiple', 'multipleChange'],
+  ['Net debt / EBITDA', 'multiple', 'netDebtToEbitda', 'multiple', 'netLeverageChange'],
+];
+
 /** Entry against current: the figures of the two quarters and what changed between them. */
 function EntryCurrentTable({ p }: { p: ValueCreationPosition }): ReactNode {
   const { entry, current, growth } = p;
+  // The company's own figures, each quarter in the currency the company reported it in.
   const atEntry = amountsIn(reportedIn(entry));
-  const now = amountsIn(reportedIn(current));
-  const rows: { label: string; entry: string; current: string; change: string }[] = [
-    {
-      label: 'EBITDA, LTM',
-      entry: atEntry.money(entry?.ebitdaLtm),
-      current: now.money(current?.ebitdaLtm),
-      change: formatPct(growth.ebitdaGrowth),
-    },
-    {
-      label: 'Enterprise value',
-      entry: atEntry.money(entry?.ev),
-      current: now.money(current?.ev),
-      change: formatPct(growth.evGrowth),
-    },
-    {
-      label: 'Net debt',
-      entry: atEntry.money(entry?.netDebt),
-      current: now.money(current?.netDebt),
-      change: now.words(formatSignedMoneyM(growth.netDebtChange)),
-    },
-    {
-      label: 'Equity value',
-      entry: atEntry.money(entry?.equityValue),
-      current: now.money(current?.equityValue),
-      change: formatPct(growth.equityValueGrowth),
-    },
-    {
-      label: 'EV / EBITDA',
-      entry: formatMultiple(entry?.evToEbitda ?? null),
-      current: formatMultiple(current?.evToEbitda ?? null),
-      change: formatSignedTurns(growth.multipleChange),
-    },
-    {
-      label: 'Net debt / EBITDA',
-      entry: formatMultiple(entry?.netDebtToEbitda ?? null),
-      current: formatMultiple(current?.netDebtToEbitda ?? null),
-      change: formatSignedTurns(growth.netLeverageChange),
-    },
+  const now = amountsIn(reportedIn(current ?? entry));
+  const rows = ENTRY_LINES.map(([label, kind, figure, changeKind, change]) => ({
+    label,
+    kind,
+    entry: entry?.[figure],
+    current: current?.[figure],
+    changeKind,
+    change: growth[change],
+  }));
+  const entryHead =
+    entry === null
+      ? 'Entry'
+      : headedIn(`Entry, ${formatDate(entry.periodEnd)}`, atEntry.currency, now.currency);
+  const currentHead = current === null ? 'Current' : `Current, ${formatDate(current.periodEnd)}`;
+  const columns: readonly FileColumn<(typeof rows)[number]>[] = [
+    ['Metric', 'text', (r) => r.label],
+    [entryHead, 'money', (r) => as(r.kind, r.entry)],
+    [currentHead, 'money', (r) => as(r.kind, r.current)],
+    ['Change since entry', 'percent', (r) => as(r.changeKind, r.change)],
   ];
   return (
-    <TableWrap label="Entry against current">
-      <table className="pb-table" aria-label="Entry against current">
-        <thead>
-          <tr>
-            <th>Metric</th>
-            <th className="num">
-              {entry === null ? 'Entry' : `Entry, ${formatDate(entry.periodEnd)}`}
-            </th>
-            <th className="num">
-              {current === null ? 'Current' : `Current, ${formatDate(current.periodEnd)}`}
-            </th>
-            <th className="num">Change since entry</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.label}>
-              <td>{r.label}</td>
-              <NumCell>{r.entry}</NumCell>
-              <NumCell>{r.current}</NumCell>
-              <NumCell>{r.change}</NumCell>
+    <AmountsCurrency value={now.currency}>
+      <TableWrap
+        label="Entry against current"
+        file={tableFile('deal.since_entry', columns, rows, { asOf: current?.periodEnd })}
+      >
+        <table className="pb-table" aria-label="Entry against current">
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th className="num">{entryHead}</th>
+              <th className="num">{currentHead}</th>
+              <th className="num">Change since entry</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableWrap>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.label}>
+                <td>{r.label}</td>
+                <NumCell>{atEntry.words(SHOWN[r.kind](r.entry))}</NumCell>
+                <NumCell>{now.words(SHOWN[r.kind](r.current))}</NumCell>
+                <NumCell>{now.words(SHOWN_CHANGE[r.changeKind](r.change))}</NumCell>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </AmountsCurrency>
   );
 }
 

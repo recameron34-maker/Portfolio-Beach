@@ -2,9 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { LISTS } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import { sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences } from '../../test/same-table.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { MISSING } from '../../lib/format.js';
 import { UnderwritingCard } from './UnderwritingCard.js';
 import {
@@ -186,6 +190,36 @@ describe('deal workspace: the position against the base case', () => {
     );
     // Our own return is a ratio of our payments and our value, so it is judged as before.
     expect(tile('Gross IRR against plan')).toHaveTextContent('14.0% against 20.0% underwritten');
+  });
+
+  it('says in the file of the drivers up to which quarter they were earned', async () => {
+    mockApi({ [UW_PATH]: ok(readFixture()), '/api/v1/exports': exportRoute });
+    renderWithQuery(
+      <TablesOf id={UW_INVESTMENT} name="INV-0001 Saltmarsh Holdings">
+        <UnderwritingCard id={UW_INVESTMENT} company="Saltmarsh Holdings" />
+      </TablesOf>,
+    );
+    await screen.findByRole('table', { name: 'Value creation against plan' });
+    const { file } = await downloadOf(LISTS['deal.plan_progress'].title);
+    expect(file.about.get('As of')).toBe('2023-06-30');
+  });
+
+  it('gives every version of the base case as the table under them', async () => {
+    const versions = [
+      caseFixture(),
+      reunderwriteFixture({ state: 'Withdrawn', withdrawnReason: 'Confirmed on the wrong model' }),
+    ];
+    mockApi({ [UW_PATH]: ok(readFixture({ versions })), '/api/v1/exports': exportRoute });
+    renderWithQuery(
+      <TablesOf id={UW_INVESTMENT} name="INV-0001 Saltmarsh Holdings">
+        <UnderwritingCard id={UW_INVESTMENT} company="Saltmarsh Holdings" />
+      </TablesOf>,
+    );
+    const { title } = LISTS['deal.cases'];
+    await screen.findByRole('table', { name: title });
+    const { file } = await downloadOf(title);
+    expect(file.rows).toHaveLength(2);
+    expect(differences(shownTable(title), file)).toEqual([]);
   });
 
   it('shows the case compared: its terms, who entered and confirmed it, its source and its plan', async () => {

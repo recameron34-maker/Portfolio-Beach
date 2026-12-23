@@ -1,32 +1,33 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Input, Label } from '@fluentui/react-components';
-import { Search16Regular } from '@fluentui/react-icons';
-import type { DataHealth } from '@pb/contracts';
+import type { DataDictionary, DataHealth } from '@pb/contracts';
 import { privateMode } from '../app/env.js';
 import { ADMIN_TABS } from '../app/nav.js';
 import { dataDictionaryQuery, dataHealthQuery, meQuery } from '../app/queries.js';
+import { EverythingCard } from '../components/EverythingCard.js';
+import { ListBar } from '../components/ListBar.js';
+import { ListSearch } from '../components/ListSearch.js';
+import { TableWrap } from '../components/TableWrap.js';
 import {
   Card,
   CheckList,
   EmptyLine,
   EmptyState,
   ErrorState,
-  Field,
   PageHeader,
   PageSkeleton,
   SectionHeader,
   Subhead,
-  TableWrap,
   TabNav,
-  Toolbar,
 } from '../components/ui.js';
 import type { CheckRow } from '../components/ui.js';
 import { figuresMatching } from '../lib/figures.js';
 import { formatDate, formatPct, plural } from '../lib/format.js';
 import { limitsInWords } from '../lib/limits.js';
+import { useListAddress } from '../lib/list-address.js';
 import { seesAllClients, WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
+import { tableFile, underFilters } from '../lib/table-file.js';
+import type { FileColumn } from '../lib/table-file.js';
 import { dataCheckRows, dictionaryLines } from './data-display.js';
 
 /**
@@ -128,12 +129,36 @@ function Meanings({
   );
 }
 
+/** What the page is narrowed by, for the file of a table on it. */
+type Narrowed = ReturnType<typeof underFilters>;
+
+type Line = ReturnType<typeof dictionaryLines>[number];
+interface Term {
+  key: string;
+  lines: Line[];
+}
+/** A setting stands under its term on the page; in the file each row says which one that is. */
+const DEFINITIONS: readonly FileColumn<{ term: Line | undefined; line: Line }>[] = [
+  ['Term', 'text', ({ term }) => term?.name],
+  ['Setting', 'text', ({ term, line }) => (line === term ? null : line.name)],
+  ['Definition or setting', 'text', ({ line }) => line.value],
+];
+
 /** The configuration as it stands, for whoever runs the app: each term with its settings. */
-function Settings({ terms }: { terms: readonly Term[] }): ReactNode {
+function Settings({ terms, narrowed }: { terms: readonly Term[]; narrowed: Narrowed }): ReactNode {
   return (
     <Card>
       <SectionHeader aside={plural(terms.length, 'term')}>Settings</SectionHeader>
-      <TableWrap label="Definitions" tall>
+      <TableWrap
+        label="Definitions"
+        tall
+        file={tableFile(
+          'definitions',
+          DEFINITIONS,
+          terms.flatMap(({ lines }) => lines.map((line) => ({ term: lines[0], line }))),
+          narrowed,
+        )}
+      >
         <table className="pb-table is-dense pb-dict" aria-label="Definitions">
           <thead>
             <tr>
@@ -159,11 +184,6 @@ function Settings({ terms }: { terms: readonly Term[] }): ReactNode {
   );
 }
 
-interface Term {
-  key: string;
-  lines: ReturnType<typeof dictionaryLines>;
-}
-
 /**
  * The terms of the configuration that hold the words: in their own words, in their name as
  * configured, or in anything under them. Names starting with "_" are notes for the build and are
@@ -181,23 +201,103 @@ const termsMatching = (definitions: Readonly<Record<string, unknown>>, needle: s
         ),
     );
 
+type Sheet = DataDictionary['everything']['sheets'][number];
+interface HeldColumn {
+  sheet: string;
+  sheetSays: string;
+  name: string;
+  says: string;
+}
+const COLUMNS: readonly FileColumn<HeldColumn>[] = [
+  ['Sheet', 'text', ({ sheet }) => sheet],
+  ['What the sheet holds', 'text', ({ sheetSays }) => sheetSays],
+  ['Column', 'text', ({ name }) => name],
+  ['What it holds', 'text', ({ says }) => says],
+];
+/** The columns of "Everything, for your own models" that hold the words, each with its sheet. */
+const columnsMatching = (sheets: readonly Sheet[], needle: string): HeldColumn[] =>
+  sheets
+    .flatMap(({ name: sheet, says: sheetSays, columns }) =>
+      columns.map(({ name, says }) => ({ sheet, sheetSays, name, says })),
+    )
+    .filter(({ sheet, name, says }) =>
+      [sheet, name, says].some((words) => words.toLowerCase().includes(needle)),
+    );
+
+/** What each column of that file holds, sheet by sheet. */
+function ColumnsCard({
+  sheets,
+  columns,
+  narrowed,
+}: {
+  sheets: readonly Sheet[];
+  columns: readonly HeldColumn[];
+  narrowed: Narrowed;
+}): ReactNode {
+  return (
+    <Card>
+      <SectionHeader aside={plural(columns.length, 'column')}>
+        What stands in that file
+      </SectionHeader>
+      <TableWrap
+        label="Columns of the data file"
+        tall
+        file={tableFile('definitions.columns', COLUMNS, columns, narrowed)}
+      >
+        <table className="pb-table is-dense pb-dict" aria-label="Columns of the data file">
+          <thead>
+            <tr>
+              <th scope="col">Column</th>
+              <th scope="col">What it holds</th>
+            </tr>
+          </thead>
+          {sheets.map(({ name, says }) => {
+            const held = columns.filter(({ sheet }) => sheet === name);
+            return held.length === 0 ? null : (
+              <tbody key={name}>
+                <tr>
+                  <th scope="rowgroup" className="pb-dict-name">
+                    {name}
+                  </th>
+                  <td className="pb-dict-value">{says}</td>
+                </tr>
+                {held.map((column) => (
+                  <tr key={column.name}>
+                    <th scope="row" className="pb-dict-name" data-depth={1}>
+                      {column.name}
+                    </th>
+                    <td className="pb-dict-value">{column.says}</td>
+                  </tr>
+                ))}
+              </tbody>
+            );
+          })}
+        </table>
+      </TableWrap>
+    </Card>
+  );
+}
+
 /**
- * How each figure is worked out, what it is judged by, and, where the app is run by its own
- * administrators, the settings as configured. The figures are the page's own words (docs/08), so
- * they are there whatever the portal answers.
+ * How each figure is worked out, what it is judged by, what the file for models of one's own holds,
+ * and, where the app is run by its own administrators, the settings as configured. The figures are
+ * the page's own words (docs/08), so they are there whatever the portal answers.
  */
 export function DataDictionaryPage(): ReactNode {
   const q = useQuery(dataDictionaryQuery);
-  const [typed, setTyped] = useState('');
-  const needle = typed.trim().toLowerCase();
+  const [address, narrowBy] = useListAddress('definitions');
+  const needle = (address.q ?? '').toLowerCase();
   const definitions = q.data?.definitions ?? {};
+  const sheets = q.data?.everything.sheets ?? [];
   const groups = figuresMatching(needle);
   const limits = limitsInWords(definitions).filter(({ name, says }) =>
     `${name} ${says}`.toLowerCase().includes(needle),
   );
+  const columns = columnsMatching(sheets, needle);
   // What the build is configured with says nothing to a team that works in the private portal.
   const terms = privateMode ? [] : termsMatching(definitions, needle);
-  const found = groups.flatMap(({ figures }) => figures).length + limits.length + terms.length;
+  const found =
+    groups.flatMap(({ figures }) => figures).length + limits.length + columns.length + terms.length;
   return (
     <>
       <PageHeader
@@ -205,22 +305,21 @@ export function DataDictionaryPage(): ReactNode {
         meta="How each figure is worked out, and what it is judged by"
       />
       <TabNav label="Admin" items={ADMIN_TABS} />
+      <EverythingCard />
       <Card>
         <SectionHeader>How each figure is worked out</SectionHeader>
-        <Toolbar>
-          <Field>
-            <Label htmlFor="dict-filter">Find a figure</Label>
-            <Input
-              id="dict-filter"
-              contentBefore={<Search16Regular />}
-              value={typed}
-              onChange={(_e, d) => setTyped(d.value)}
-            />
-          </Field>
-          <p className="pb-meta pb-toolbar-count" aria-live="polite" data-testid="dictionary-count">
-            {needle === '' ? '' : found === 1 ? '1 entry matches' : `${found} entries match`}
-          </p>
-        </Toolbar>
+        <ListBar
+          views="/data/dictionary"
+          count={
+            <span aria-live="polite" data-testid="dictionary-count">
+              {needle === '' ? '' : found === 1 ? '1 entry matches' : `${found} entries match`}
+            </span>
+          }
+          file={null}
+          busy={false}
+        >
+          <ListSearch words={address.q} narrowBy={narrowBy} label="Find a figure" />
+        </ListBar>
         {groups.map(({ title, figures }) => (
           <section key={title} className="pb-meaning-group" aria-label={title}>
             <Subhead>{title}</Subhead>
@@ -248,7 +347,16 @@ export function DataDictionaryPage(): ReactNode {
           <Meanings rows={limits.map(({ name, says }) => ({ name, is: says }))} testId="limits" />
         </Card>
       )}
-      {terms.length === 0 ? null : <Settings terms={terms} />}
+      {columns.length === 0 ? null : (
+        <ColumnsCard
+          sheets={sheets}
+          columns={columns}
+          narrowed={underFilters('definitions.columns', address)}
+        />
+      )}
+      {terms.length === 0 ? null : (
+        <Settings terms={terms} narrowed={underFilters('definitions', address)} />
+      )}
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { BookKind, BookRecord } from '@pb/contracts';
+import type { FileFacts } from '@pb/report-engine';
 import {
   BOOK_FILE_LIMITS,
   BOOK_KIND_ORDER,
@@ -20,6 +21,7 @@ import {
 } from '../../../../../packages/validation/src/book/entry-workbook.sent.js';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import { bookTaxonomy } from '../../test/book-api.js';
+import { EXPORT_MADE } from '../../test/downloads.js';
 import { missingFixture } from '../../test/fixtures-missing.js';
 import { gapRows } from './gaps.js';
 import type { GapRow } from './gaps.js';
@@ -27,8 +29,12 @@ import { isOwnName } from './names.js';
 import { standInBook } from './test-api.js';
 import { bookSheets, bookWorkbook, gapSheets, gapWorkbook } from './workbook.js';
 
+const FACTS: FileFacts = { title: 'All records', what: 'A test.', rows: 1, made: EXPORT_MADE };
+const whole = async (records: Parameters<typeof bookSheets>[0]): Promise<WorkbookSheet[]> =>
+  (await readWorkbook(bookWorkbook(records, FACTS), { inflateRaw: nodeInflateRaw })).sheets;
+/** Its sheets of records; the one in front says what the file is. */
 const read = async (records: Parameters<typeof bookSheets>[0]): Promise<WorkbookSheet[]> =>
-  (await readWorkbook(bookWorkbook(records), { inflateRaw: nodeInflateRaw })).sheets;
+  (await whole(records)).slice(1);
 /** What each kind's sheet holds, line by line. */
 const rowsOf = async (
   records: Parameters<typeof bookSheets>[0],
@@ -50,6 +56,19 @@ describe('the sheets of records', () => {
   it('has one sheet for each kind, in the order of the lists, under its plain name', async () => {
     expect((await read({})).map((sheet) => sheet.name)).toEqual(
       BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural),
+    );
+  });
+
+  it('says in front what the file is, and that each amount has its own currency beside it', async () => {
+    const [about] = await whole({});
+    expect(about?.name).toBe('About this file');
+    expect(about?.rows).toEqual(
+      expect.arrayContaining([
+        ['All records'],
+        ['What it is', 'A test.'],
+        ['Currency', 'The one beside each amount, amounts in full'],
+        ['Made by', EXPORT_MADE.by],
+      ]),
     );
   });
 
@@ -257,9 +276,15 @@ describe('the workbook of what is missing', () => {
   const rows = gapRows(missingFixture().gaps);
   const kinds = BOOK_KIND_ORDER.filter((kind) => rows.some((row) => row.kind === kind));
   const rowsAs = (kind: BookKind): GapRow[] => rows.filter((row) => row.kind === kind);
-  /** The workbook as Add files opens it, by the reader the API has. */
-  const opened = (): Promise<BookGrid[]> =>
-    workbookGrids(gapWorkbook(rows), { inflateRaw: nodeInflateRaw, limits: BOOK_FILE_LIMITS });
+  /** The workbook as Add files opens it, by the reader the API has: what it is, then its sheets. */
+  const opened = async (): Promise<{ about: BookGrid; sheets: BookGrid[] }> => {
+    const [about, ...sheets] = await workbookGrids(gapWorkbook(rows, FACTS), {
+      inflateRaw: nodeInflateRaw,
+      limits: BOOK_FILE_LIMITS,
+    });
+    if (about === undefined) throw new Error('the workbook has no sheet');
+    return { about, sheets };
+  };
   const readBack = (grids: readonly BookGrid[]): BookFileReading =>
     readBookFile({
       fileName: 'what-is-missing.xlsx',
@@ -274,7 +299,8 @@ describe('the workbook of what is missing', () => {
 
   it('has the sheets that have rows alone, each under the headings of the blank workbook', async () => {
     const blank = new Map((await read({})).map((sheet) => [sheet.name, sheet.rows[1]]));
-    const sheets = await opened();
+    const { about, sheets } = await opened();
+    expect(about.name).toBe('About this file');
     expect(sheets.map(({ name }) => name)).toEqual(
       kinds.map((kind) => BOOK_KIND_SPECS[kind].plural),
     );
@@ -329,7 +355,8 @@ describe('the workbook of what is missing', () => {
   });
 
   it('comes back as it was handed out: what is on record, and rows that wait to be filled in', async () => {
-    const reading = readBack(await opened());
+    const { about, sheets } = await opened();
+    const reading = readBack([about, ...sheets]);
     // The investment without a value has no day either: its row is of the investment alone, and
     // changes nothing of it until it is filled in.
     expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
@@ -386,7 +413,8 @@ describe('the workbook of what is missing', () => {
       const label = terms.find(({ code }) => code === text)?.label ?? '';
       return { text: label, kind: 'text', percent: false };
     };
-    const filled = (await opened()).map((grid, at) => {
+    const { about, sheets } = await opened();
+    const filled = sheets.map((grid, at) => {
       const own = rowsAs(kinds[at] ?? 'holding');
       const { fields } = BOOK_KIND_SPECS[kinds[at] ?? 'holding'];
       const [over = [], headings = [], ...lines] = grid.rows;
@@ -406,7 +434,7 @@ describe('the workbook of what is missing', () => {
         ],
       };
     });
-    const reading = readBack(filled);
+    const reading = readBack([about, ...filled]);
     expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
     expect(reading.rows.map(({ kind, values }) => [kind, new Map(said(values))])).toEqual(
       rows.map(({ kind, values, open }) => [

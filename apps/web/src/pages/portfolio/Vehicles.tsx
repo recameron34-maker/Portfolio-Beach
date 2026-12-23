@@ -10,14 +10,18 @@ import type {
 } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { PORTFOLIO_TABS } from '../../app/nav.js';
-import { vehicleQuery, vehiclesQuery } from '../../app/queries.js';
+import { vehicleQuery, vehiclesFoundQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
 import { pictureFor } from '../../components/marks/fund-picture.js';
 import { FundStamp } from '../../components/marks/Stamp.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { EntryCell, FigureCells } from '../../components/FigureCells.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Breadcrumbs,
@@ -29,7 +33,6 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
   TabNav,
 } from '../../components/ui.js';
 import { AmountsCurrency, useAmounts } from '../../lib/amounts.js';
@@ -45,6 +48,11 @@ import {
   plural,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { useListAddress } from '../../lib/list-address.js';
+import { isBehind } from '../../lib/pages.js';
+import { positionColumns, positionLines } from '../../lib/position-file.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { fundEnds } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
@@ -55,6 +63,7 @@ import {
   CommitmentHeads,
   FundTermsLines,
 } from '../capital/commitment-figures.js';
+import { commitmentColumns, commitmentLines } from '../capital/commitment-file.js';
 import {
   openReasons,
   openTotals,
@@ -76,9 +85,17 @@ import { balanceTiles } from '../../lib/tiles.js';
 
 /* ---- Vehicles list (/portfolio/vehicles) ---- */
 
+const VEHICLES: readonly FileColumn<VehicleSummary>[] = [
+  ['Name', 'text', (v) => v.name],
+  ['Type', 'text', (v) => labelOf(v.vehicleType)],
+  ['Vintage', 'year', (v) => v.vintage],
+  ['Active positions', 'count', (v) => v.activeInvestments],
+  ['LP commitments', 'money', (v) => v.lpCommitmentsTotal],
+];
+
 function VehiclesTable({ items }: { items: VehicleSummary[] }): ReactNode {
   return (
-    <TableWrap label="Vehicles">
+    <TableWrap label="Vehicles" file="above">
       <table className="pb-table" aria-label="Vehicles">
         <thead>
           <tr>
@@ -143,8 +160,9 @@ function ActivePositionsCard({ items }: { items: VehicleSummary[] }): ReactNode 
   );
 }
 
-function VehiclesBody({ items }: { items: VehicleSummary[] }): ReactNode {
-  if (items.length === 0) {
+function VehiclesBody({ items, busy }: { items: VehicleSummary[]; busy: boolean }): ReactNode {
+  const [address, narrowBy] = useListAddress('vehicles');
+  if (items.length === 0 && address.q === undefined) {
     return (
       <Card>
         <EmptyState
@@ -162,12 +180,32 @@ function VehiclesBody({ items }: { items: VehicleSummary[] }): ReactNode {
     <div className="pb-two-col pb-vehicles-split">
       <Card>
         <SectionHeader aside={plural(items.length, 'vehicle')}>Funds and vehicles</SectionHeader>
-        <VehiclesTable items={items} />
-        <p className="pb-meta pb-vehicles-note" data-testid="vehicles-client-note">
-          {noClientData
-            ? `${CLIENT_DATA_VISIBILITY}.`
-            : 'LP commitments total the client commitments you are entitled to see.'}
-        </p>
+        <ListBar
+          views="/portfolio/vehicles"
+          file={
+            items.length === 0
+              ? null
+              : tableFile('vehicles', VEHICLES, items, underFilters('vehicles', address))
+          }
+          busy={busy}
+        >
+          <ListSearch words={address.q} narrowBy={narrowBy} placeholder="Search vehicles" />
+        </ListBar>
+        {items.length === 0 ? (
+          <EmptyState
+            title={`No vehicle matches "${address.q ?? ''}"`}
+            detail="Clear the search to see every vehicle."
+          />
+        ) : (
+          <>
+            <VehiclesTable items={items} />
+            <p className="pb-meta pb-vehicles-note" data-testid="vehicles-client-note">
+              {noClientData
+                ? `${CLIENT_DATA_VISIBILITY}.`
+                : 'LP commitments total the client commitments you are entitled to see.'}
+            </p>
+          </>
+        )}
       </Card>
       <ActivePositionsCard items={items} />
     </div>
@@ -176,7 +214,8 @@ function VehiclesBody({ items }: { items: VehicleSummary[] }): ReactNode {
 
 /** Every firm vehicle with its type, vintage, active positions and, for entitled roles, LP commitments (M17). */
 export function VehiclesPage(): ReactNode {
-  const q = useQuery({ ...vehiclesQuery, placeholderData: keepPreviousData });
+  const [{ q: words = '' }] = useListAddress('vehicles');
+  const q = useQuery({ ...vehiclesFoundQuery(words), placeholderData: keepPreviousData });
   const log = useActionLog();
   if (q.isPending) return <PageSkeleton rows={6} />;
   return (
@@ -191,7 +230,7 @@ export function VehiclesPage(): ReactNode {
       {q.isError ? (
         <UnavailableState card error={q.error} subject="Vehicles" testId="vehicles-unavailable" />
       ) : (
-        <VehiclesBody items={q.data.items} />
+        <VehiclesBody items={q.data.items} busy={isBehind(q)} />
       )}
     </>
   );
@@ -265,12 +304,22 @@ function VehicleTiles({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
 function ScheduleTable({
   positions,
   metrics,
+  asOf,
 }: {
   positions: InvestmentSummary[];
   metrics: PooledMetrics;
+  asOf: string;
 }): ReactNode {
   return (
-    <TableWrap label="Schedule of investments">
+    <TableWrap
+      label="Schedule of investments"
+      file={tableFile(
+        'vehicle.schedule',
+        positionColumns(['Sponsor']),
+        positionLines(positions, metrics),
+        { asOf },
+      )}
+    >
       <table className="pb-table pb-vehicles-table" aria-label="Schedule of investments">
         <thead>
           <tr>
@@ -351,7 +400,11 @@ function ScheduleCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
           {vehicle.fundCommitments.length > 0 ? null : <AddFilesLine />}
         </>
       ) : (
-        <ScheduleTable positions={vehicle.positions} metrics={vehicle.metrics} />
+        <ScheduleTable
+          positions={vehicle.positions}
+          metrics={vehicle.metrics}
+          asOf={vehicle.asOf}
+        />
       )}
     </Card>
   );
@@ -378,7 +431,17 @@ function FundCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode
         />
       ) : (
         <>
-          <TableWrap label="Fund commitments">
+          <TableWrap
+            label="Fund commitments"
+            file={tableFile(
+              'vehicle.fund_commitments',
+              commitmentColumns(['Sponsor fund', 'Sponsor', 'Vintage', 'Strategy'], {
+                withTerms: true,
+              }),
+              commitmentLines(rows),
+              { asOf: vehicle.asOf },
+            )}
+          >
             <table className="pb-table pb-cap-commitments" aria-label="Fund commitments">
               <thead>
                 <tr>
@@ -416,6 +479,15 @@ function FundCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode
   );
 }
 
+type ClientLine = NonNullable<VehicleDetail['lpCommitments']>[number] | { total: string | null };
+const CLIENT_COMMITMENTS: readonly FileColumn<ClientLine>[] = [
+  ['Client', 'text', (c) => ('total' in c ? 'Total' : c.clientName)],
+  ['Closing', 'count', (c) => ('total' in c ? null : c.closingNumber)],
+  ['Committed', 'money', (c) => ('total' in c ? c.total : c.amount)],
+  ['Ownership', 'percent', (c) => ('total' in c ? null : c.ownershipPct)],
+  ['Date', 'day', (c) => ('total' in c ? null : c.commitmentDate)],
+];
+
 function ClientCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
   const { money } = useAmounts();
   const rows = vehicle.lpCommitments;
@@ -439,7 +511,13 @@ function ClientCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNo
           testId="client-commitments-empty"
         />
       ) : (
-        <TableWrap label="Client commitments">
+        <TableWrap
+          label="Client commitments"
+          file={tableFile('vehicle.client_commitments', CLIENT_COMMITMENTS, [
+            ...rows,
+            { total: vehicle.lpCommitmentsTotal },
+          ])}
+        >
           <table className="pb-table pb-vehicles-table" aria-label="Client commitments">
             <thead>
               <tr>
@@ -551,9 +629,11 @@ export function VehicleDetailPage(): ReactNode {
           emptyTestId="vehicle-nav-empty"
         />
       ) : null}
-      <ScheduleCard vehicle={v} />
-      <FundCommitmentsCard vehicle={v} />
-      <ClientCommitmentsCard vehicle={v} />
+      <TablesOf id={v.id} name={v.name}>
+        <ScheduleCard vehicle={v} />
+        <FundCommitmentsCard vehicle={v} />
+        <ClientCommitmentsCard vehicle={v} />
+      </TablesOf>
       <RecordTasks
         about={{ entity: 'core.vehicle', id: v.id, name: v.name, under: null }}
         empty="A task about this vehicle stands here until it is done."

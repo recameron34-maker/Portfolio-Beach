@@ -5,6 +5,7 @@ import { DECK_MEDIA_TYPE, DOCUMENT_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from '@pb/c
 import type { ReportPackageDetail, ReportPackageLine } from '@pb/contracts';
 import type { MockRoutes } from '../../../test/api-mock.js';
 import { failing, mockApi, ok, okBytes } from '../../../test/api-mock.js';
+import { everyFile, exportRoute } from '../../../test/downloads.js';
 import { investmentPageFixture } from '../../../test/fixtures.js';
 import {
   CLIENT_ID,
@@ -1061,6 +1062,45 @@ describe('the cards of a reporting package', () => {
     expect(checkRow('Ties to the last released package', 'INV-0001').slice(3, 5)).toEqual([
       '$11,500,000.00',
       '$11,900,000.00',
+    ]);
+  });
+
+  it('gives every table of the package as a file that says the same (decision 0041, D31)', async () => {
+    const detail = realizedDetailFixture();
+    const explanations = { 'INV-0001': 'The March mark was restated after the release.' };
+    open(
+      {
+        ...detail,
+        content: {
+          ...detail.content!,
+          priorRelease: { endNav: { 'INV-0001': '11500000', 'INV-0002': '4200000' }, explanations },
+        },
+        tieOutExplanations: explanations,
+        sendBacks: [
+          {
+            at: '2025-08-16T10:00:00.000Z',
+            by: PKG_PERSON.approver,
+            from: 'QAPassed',
+            reason: 'A position is missing its sponsor note',
+          },
+        ],
+      },
+      { '/api/v1/exports': exportRoute },
+    );
+    await screen.findByTestId('package-banner');
+    await showPassed(26);
+    const { titles, wrong } = await everyFile();
+    expect(wrong).toEqual([]);
+    expect(titles).toEqual([
+      'Sent back',
+      'Checks',
+      'Positions',
+      'Overrides',
+      'Footnotes',
+      'Client share',
+      'Tie-out explanations',
+      'Change log',
+      'Overrides set or withdrawn',
     ]);
   });
 

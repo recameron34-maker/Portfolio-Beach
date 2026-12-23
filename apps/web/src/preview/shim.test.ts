@@ -62,14 +62,15 @@ describe('preview fetch shim: replay', () => {
 
   it('answers a request outside the recordings with a 404 problem and logs its key for the probe', async () => {
     const f = createPreviewFetch(fixtures, never);
-    const miss = await f('/api/v1/investments?limit=7', as('viewer.one'));
+    // A filter that no page has: a list narrowed by those they have is taken out of the whole one.
+    const miss = await f('/api/v1/investments?colour=blue', as('viewer.one'));
     expect(miss.status).toBe(404);
     const body = problemDetails.parse(await miss.json());
     expect(body.detail).toBe('This request is outside the recorded preview');
     const write = await f('/api/v1/valuations/whatever', { ...as('ops.one'), method: 'DELETE' });
     expect(write.status).toBe(404);
     expect(window.__pbPreviewMisses).toEqual([
-      'viewer.one|GET /api/v1/investments?limit=7',
+      'viewer.one|GET /api/v1/investments?colour=blue',
       'ops.one|DELETE /api/v1/valuations/whatever',
     ]);
   });

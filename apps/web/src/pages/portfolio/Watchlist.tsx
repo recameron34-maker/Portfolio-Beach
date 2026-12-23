@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -6,8 +5,10 @@ import { Dropdown, Label, Option } from '@fluentui/react-components';
 import type { Watchlist, WatchlistItem, WatchlistPosition } from '@pb/contracts';
 import { PORTFOLIO_TABS } from '../../app/nav.js';
 import { watchlistQuery } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { WatchLimits } from '../../components/WatchLimits.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -17,25 +18,21 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
 import { formatDate, labelOf, plural } from '../../lib/format.js';
 import { watchFlagLabel } from '../../lib/labels.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../../lib/watch-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
+import { FLAGGED, POSITION } from './watchlist-files.js';
 
-type Severity = 'all' | 'bad' | 'watch';
-
-const SEVERITY_LABELS: Record<Severity, string> = {
-  all: 'All',
-  bad: 'Needs action',
-  watch: 'Watch',
-};
+const SEVERITY_LABELS = { bad: 'Needs action', watch: 'Watch' } as const;
+type Severity = keyof typeof SEVERITY_LABELS;
 
 /**
  * What raises a flag with no limit to set. With it, and with where a limit is tested at all, the
@@ -48,10 +45,6 @@ const CHECKED_WITHOUT_A_LIMIT =
 const LOAN = 'deal_type.private_credit';
 
 const needsAction = (item: WatchlistItem): boolean => item.flags.some((f) => f.severity === 'bad');
-
-function isSeverity(value: string): value is Severity {
-  return value === 'all' || value === 'bad' || value === 'watch';
-}
 
 function PositionCell({ item }: { item: WatchlistPosition }): ReactNode {
   return (
@@ -87,7 +80,7 @@ function FlagList({ item }: { item: WatchlistItem }): ReactNode {
 function FlaggedTable({ items }: { items: WatchlistItem[] }): ReactNode {
   const narrow = useNarrowScreen();
   return (
-    <TableWrap label="Flagged positions">
+    <TableWrap label="Flagged positions" file="above">
       <table className="pb-table pb-watchlist" aria-label="Flagged positions">
         <thead>
           <tr>
@@ -143,7 +136,10 @@ function WithoutFigures({ list }: { list: Watchlist }): ReactNode {
       >
         Positions without figures
       </SectionHeader>
-      <TableWrap label="Positions without figures">
+      <TableWrap
+        label="Positions without figures"
+        file={tableFile('without_figures', POSITION, positions, { asOf: list.asOf })}
+      >
         <table className="pb-table" aria-label="Positions without figures">
           <thead>
             <tr>
@@ -172,9 +168,10 @@ function WithoutFigures({ list }: { list: Watchlist }): ReactNode {
 }
 
 function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
-  const [severity, setSeverity] = useState<Severity>('all');
+  const [address, narrowBy] = useListAddress('flagged');
+  const { severity } = address;
   const shown =
-    severity === 'all'
+    severity === undefined
       ? data.items
       : data.items.filter((i) => (severity === 'bad' ? needsAction(i) : !needsAction(i)));
   const checked = checkedCount(data);
@@ -228,19 +225,27 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
           </>
         ) : (
           <>
-            <Toolbar>
+            <ListBar
+              views="/portfolio/watchlist"
+              file={
+                shown.length === 0
+                  ? null
+                  : tableFile('flagged', FLAGGED, shown, {
+                      ...underFilters('flagged', address, { severity: (s) => SEVERITY_LABELS[s] }),
+                      asOf: data.asOf,
+                    })
+              }
+              busy={false}
+            >
               <Field>
                 <Label htmlFor="watchlist-severity">Severity</Label>
                 <Dropdown
                   id="watchlist-severity"
-                  value={SEVERITY_LABELS[severity]}
-                  selectedOptions={[severity]}
-                  onOptionSelect={(_e, d) => {
-                    if (d.optionValue !== undefined && isSeverity(d.optionValue)) {
-                      setSeverity(d.optionValue);
-                    }
-                  }}
+                  value={severity === undefined ? 'All' : SEVERITY_LABELS[severity]}
+                  selectedOptions={[severity ?? '']}
+                  onOptionSelect={(_e, d) => narrowBy({ severity: d.optionValue ?? '' })}
                 >
+                  <Option value="">All</Option>
                   {(Object.keys(SEVERITY_LABELS) as Severity[]).map((key) => (
                     <Option key={key} value={key}>
                       {SEVERITY_LABELS[key]}
@@ -248,7 +253,7 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
                   ))}
                 </Dropdown>
               </Field>
-            </Toolbar>
+            </ListBar>
             {shown.length === 0 ? (
               <EmptyState
                 title="Nothing at this severity"

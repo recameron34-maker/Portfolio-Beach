@@ -33,6 +33,7 @@ import type {
   WeeklyReport,
 } from '@pb/contracts';
 import { WEEKLY_COLUMNS } from '@pb/validation';
+import { isNamed, KEEPS_AMOUNTS } from '../audit/records.js';
 import { valuationLockHash } from '../common/lock.js';
 import { bookAs, problemsOf, rowsReader, takeAndApprove } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
@@ -108,7 +109,7 @@ const rowOf = async (company: string, asOf?: string): Promise<InvestmentSummary>
 const pageOf = async (company: string, asOf?: string): Promise<InvestmentDetail> =>
   read(investmentDetail, `/investments/${(await rowOf(company)).id}`, asOf);
 const vehicleOf = async (name: string, asOf?: string): Promise<VehicleDetail> => {
-  const { items } = await read(vehicleList, '/vehicles');
+  const { items } = await read(vehicleList, '/vehicles', null);
   return read(vehicleDetail, `/vehicles/${items.find((v) => v.name === name)!.id}`, asOf);
 };
 const sponsorOf = async (name: string): Promise<SponsorDetail> => {
@@ -590,6 +591,17 @@ describe('the trail of what was put on record', () => {
       'EUR in US dollars': undefined,
       'GBP in US dollars': undefined,
     });
+  });
+
+  it('knows it of every kind of record that keeps amounts', async () => {
+    const withCurrency = await h.runtime.db.query<{ kind: string }>(
+      `select table_schema || '.' || table_name as kind from information_schema.columns
+        where column_name = 'currency'`,
+    );
+    // The currency of a vehicle is what its figures are asked for in, and that of a rate what it is of.
+    const others = ['core.vehicle', 'core.exchange_rate'];
+    const kinds = withCurrency.map(({ kind }) => kind).filter((kind) => !others.includes(kind));
+    expect([...KEEPS_AMOUNTS].sort()).toEqual(kinds.filter(isNamed).sort());
   });
 });
 

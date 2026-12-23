@@ -31,6 +31,10 @@ export const keptIn = (converted: Converted | undefined): string | null =>
 export const anyConverted = (rows: readonly { converted?: Converted | undefined }[]): boolean =>
   rows.some(({ converted }) => converted !== undefined);
 
+/** The heading of a column whose amounts are in another currency than its table: "Entry, Jun 30, 2019, in EUR". */
+export const headedIn = (heading: string, currency: string, table: string): string =>
+  currency === table ? heading : `${heading}, in ${currency}`;
+
 /**
  * "In US dollars", said once over a page whose amounts are all in the currency of the book, and
  * only where `another` says that something on it is kept in another one.

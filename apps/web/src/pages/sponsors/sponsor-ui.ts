@@ -1,4 +1,4 @@
-import type { InvestmentSummary, SponsorSummary } from '@pb/contracts';
+import type { InvestmentSummary } from '@pb/contracts';
 import type { BarDatum } from '../../components/charts/index.js';
 import type { Tone } from '../../components/ui.js';
 import { privateMode } from '../../app/env.js';
@@ -55,12 +55,6 @@ export function tierTone(tier: string): Tone {
  */
 export function fundSizeLabel(value: string | null, currency: string): string {
   return formatMoneyMIn(value, currency);
-}
-
-/** Sponsors whose name contains the search text, ignoring case and surrounding spaces. */
-export function filterSponsors(items: readonly SponsorSummary[], search: string): SponsorSummary[] {
-  const needle = search.trim().toLowerCase();
-  return needle === '' ? [...items] : items.filter((s) => s.name.toLowerCase().includes(needle));
 }
 
 export function sponsorCountLabel(shown: number, total: number): string {

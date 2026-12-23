@@ -16,6 +16,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { configInteger } from '../common/definitions.js';
 import type { Logger } from '../common/logging.js';
+import { found } from '../common/names.js';
 import { CLIENT_REPORTS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
@@ -75,7 +76,7 @@ const pooled = (positions: readonly Position[], asOf: string): PooledMetrics =>
  * percentage is not set yet or the pooled figure is not calculable; `coverage` then says which
  * positions leave it open and what the client's share of the others comes to (docs/08 section 18).
  */
-function shareOf(
+export function shareOf(
   metrics: PooledMetrics,
   ownershipPct: string | null,
 ): Pick<
@@ -315,7 +316,12 @@ export class VehiclesService {
    * Each vehicle is pooled once per request, in the book's currency: a client's vehicles are
    * added up (docs/08 rule 19.2). The read is audited without values (SEC-11.1).
    */
-  async clients(principal: Principal, requestId: string, asOf: string): Promise<ClientList> {
+  async clients(
+    principal: Principal,
+    requestId: string,
+    asOf: string,
+    q?: string,
+  ): Promise<ClientList> {
     const asked = inBookCurrency(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
       await audit({ action: 'client.read', entity: 'core.client' });
@@ -328,11 +334,13 @@ export class VehiclesService {
             reportingCadence: schema.client.reportingCadence,
           })
           .from(schema.client)
+          .where(q === undefined ? undefined : found('client', q))
       ).sort((a, b) => compareText(a.name, b.name) || compareText(a.id, b.id));
       if (clients.length === 0) return { asOf, items: [], calcVersion: CALC_VERSION };
       // A reader entitled to every client reads them all, so the clients the report specs name
       // are checked here: the system actor that starts the API reads no client (SEC-5.2).
-      if (seesAllClients(principal.roles)) this.reportSpecsOffRecord(clients.map((c) => c.name));
+      if (q === undefined && seesAllClients(principal.roles))
+        this.reportSpecsOffRecord(clients.map((c) => c.name));
 
       const l = schema.lpCommitment;
       const lpRows = await tx

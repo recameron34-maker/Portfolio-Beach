@@ -113,8 +113,8 @@ describe('what the team writes about a record behind a wall', () => {
       const hidden = walled.filter(({ inside }) => !inside.includes(who));
       for (const path of asked) {
         const { text } = await get(who, path);
-        // A refusal says back what was asked: that is no trace.
-        const said = text.replaceAll(`q=${WORD}`, '');
+        // A refusal and the search say back what was asked: that is no trace.
+        const said = text.replaceAll(`q=${WORD}`, '').replaceAll(`"q":"${WORD}"`, '');
         if (hidden.length === walled.length && said.includes(WORD)) traces.push(`${who} ${path}`);
         for (const { about, written } of hidden) {
           if (said.includes(about.id)) traces.push(`${who} ${path}: the ${about.entity}`);

@@ -6,6 +6,8 @@ import { expectedDocumentsQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Card, SectionHeader } from '../../components/ui.js';
 import { plural } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import { EXPECTED } from '../documents/document-files.js';
 import { DocumentsCard } from '../documents/DocumentsCard.js';
 import { ExpectedTable } from '../documents/ExpectedDocuments.js';
 import { useDealId } from './data.js';
@@ -45,7 +47,12 @@ function WaitingFor({ id }: { id: string }): ReactNode {
   return (
     <Card testId="deal-expected">
       <SectionHeader>Expected documents</SectionHeader>
-      <ExpectedTable items={items.slice(0, LINES_SHOWN)} busy={false} ofOne />
+      <ExpectedTable
+        items={items.slice(0, LINES_SHOWN)}
+        busy={false}
+        file={tableFile('deal.expected', EXPECTED, items)}
+        ofOne
+      />
       <p className="pb-note">
         <Link to="/documents/expected">Every expected document</Link>
         {items.length > LINES_SHOWN

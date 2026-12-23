@@ -20,6 +20,7 @@ import { ApiError } from '../../api/client.js';
 import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -31,7 +32,6 @@ import {
   PageSkeleton,
   SectionHeader,
   SimulatedBadge,
-  TableWrap,
 } from '../../components/ui.js';
 import { ActionLogCard, ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { AmountsCurrency, useAmounts } from '../../lib/amounts.js';
@@ -75,6 +75,9 @@ import { closingTone } from '../../lib/states.js';
 import './pipeline.css';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
 import { useTitleFocus } from '../../components/title-focus.js';
+import { TablesOf } from '../../components/DownloadTable.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 
 const CLOSE_DATE_RULE =
   'The close date is the single source for every report. A change after confirmation returns the closing to Open and needs confirmation again.';
@@ -283,6 +286,14 @@ function ItemActions({
   );
 }
 
+const CHECKLIST: readonly FileColumn<ClosingItem>[] = [
+  ['Item', 'text', (i) => i.label],
+  ['Waived because', 'text', (i) => i.waivedReason],
+  ['Required', 'text', (i) => (i.required ? 'Required' : 'Optional')],
+  ['Status', 'text', (i) => humanizeState(i.status)],
+  ['Document', 'text', (i) => (i.documentId === null ? null : 'On record')],
+];
+
 function ItemsCard({
   closing,
   roles,
@@ -327,7 +338,10 @@ function ItemsCard({
       {closing.items.length === 0 ? (
         <p className="pb-meta">No checklist items.</p>
       ) : (
-        <TableWrap label="Closing checklist">
+        <TableWrap
+          label="Closing checklist"
+          file={tableFile('opportunity.checklist', CHECKLIST, closing.items)}
+        >
           <table className="pb-table" aria-label="Closing checklist">
             <thead>
               <tr>
@@ -659,19 +673,26 @@ function TieOutCard({ closing }: { closing: ClosingDetail }): ReactNode {
 }
 
 /** A legal term's fields one per line: the name in words ("Lock up months"), true and false as Yes and No. */
-function TermValue({
-  value,
-}: {
-  value: Readonly<Record<string, string | number | boolean>>;
-}): ReactNode {
-  const entries = Object.entries(value);
-  if (entries.length === 0) return MISSING;
+const termLines = (value: LegalTerm['value']): string[] =>
+  Object.entries(value).map(
+    ([key, v]) => `${humanizeState(key)}: ${v === true ? 'Yes' : v === false ? 'No' : String(v)}`,
+  );
+
+const LEGAL_TERMS: readonly FileColumn<LegalTerm>[] = [
+  ['Term', 'text', (t) => labelOf(t.termType)],
+  ['Value', 'text', (t) => termLines(t.value).join('; ')],
+  ['Source', 'text', (t) => (t.sourceDocumentId === null ? 'None recorded' : 'Document')],
+  ['Status', 'text', (t) => humanizeState(t.status)],
+  ['Confirmed by', 'text', (t) => personName(t.confirmedBy)],
+];
+
+function TermValue({ value }: { value: LegalTerm['value'] }): ReactNode {
+  const lines = termLines(value);
+  if (lines.length === 0) return MISSING;
   return (
     <ul className="pb-pipe-term-lines">
-      {entries.map(([key, v]) => (
-        <li key={key}>
-          {humanizeState(key)}: {v === true ? 'Yes' : v === false ? 'No' : String(v)}
-        </li>
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
       ))}
     </ul>
   );
@@ -838,7 +859,10 @@ function LegalTermsCard({
           testId="legal-terms-empty"
         />
       ) : (
-        <TableWrap label="Legal terms">
+        <TableWrap
+          label="Legal terms"
+          file={tableFile('opportunity.terms', LEGAL_TERMS, closing.legalTerms)}
+        >
           <table className="pb-table" aria-label="Legal terms">
             <thead>
               <tr>
@@ -899,9 +923,11 @@ function LegalTermsCard({
 
 function Panel({
   closing,
+  name,
   roles,
 }: {
   closing: ClosingDetail;
+  name: string;
   roles: readonly string[];
 }): ReactNode {
   const log = useActionLog();
@@ -911,12 +937,14 @@ function Panel({
   return (
     <div className="pb-page-body" data-testid="closing-panel">
       {move === null ? null : <Notice testId="closing-position-note">{move}.</Notice>}
-      <div className="pb-two-col">
-        <RecordCard closing={closing} roles={roles} log={log} />
-        <TieOutCard closing={closing} />
-      </div>
-      <ItemsCard closing={closing} roles={roles} log={log} />
-      <LegalTermsCard closing={closing} roles={roles} log={log} />
+      <TablesOf id={closing.opportunityId} name={name}>
+        <div className="pb-two-col">
+          <RecordCard closing={closing} roles={roles} log={log} />
+          <TieOutCard closing={closing} />
+        </div>
+        <ItemsCard closing={closing} roles={roles} log={log} />
+        <LegalTermsCard closing={closing} roles={roles} log={log} />
+      </TablesOf>
       <ActionLogCard entries={log.entries} />
     </div>
   );
@@ -932,9 +960,12 @@ function Panel({
  */
 export function ClosingPanel({
   closingId,
+  name,
   roles,
 }: {
   closingId: string;
+  /** What the page calls the deal, for the files of its tables: the closing itself has no name. */
+  name: string;
   roles: readonly string[];
 }): ReactNode {
   const q = useQuery(closingQuery(closingId));
@@ -963,7 +994,7 @@ export function ClosingPanel({
   }
   return (
     <AmountsCurrency value={q.data.currency}>
-      <Panel closing={q.data} roles={roles} />
+      <Panel closing={q.data} name={name} roles={roles} />
     </AmountsCurrency>
   );
 }

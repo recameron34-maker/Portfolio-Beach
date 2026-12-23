@@ -83,7 +83,11 @@ export function ClosingPage(): ReactNode {
           />
         </Card>
       ) : (
-        <ClosingPanel closingId={d.closing.id} roles={me.data?.roles ?? []} />
+        <ClosingPanel
+          closingId={d.closing.id}
+          name={`${d.name}: ${d.companyName}`}
+          roles={me.data?.roles ?? []}
+        />
       )}
     </>
   );

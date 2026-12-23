@@ -5,7 +5,7 @@ import { Field, Textarea } from '@fluentui/react-components';
 import type { Person } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { describeActionError } from '../../app/mutations.js';
-import { TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import { formatDate, MISSING } from '../../lib/format.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { sentence } from '../book/book.js';
@@ -60,7 +60,12 @@ function RowsRead({
   isLooking: boolean;
 }): ReactNode {
   return (
-    <TableWrap label="How each row is read" tall testId="pasted-rows">
+    <TableWrap
+      label="How each row is read"
+      tall
+      testId="pasted-rows"
+      file={{ none: 'a file shown on the page' }}
+    >
       <table className="pb-table is-dense pb-pasted" aria-label="How each row is read">
         <thead>
           <tr>

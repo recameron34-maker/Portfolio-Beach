@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query
 import type { QueryClient, QueryKey, UseMutationResult } from '@tanstack/react-query';
 import { intakeFilePage, lookthroughReconcileResult, lookthroughRunDetail } from '@pb/contracts';
 import type { LookthroughReconcileBody, LookthroughReconcileResult } from '@pb/contracts';
-import { api } from '../../api/client.js';
+import { api, withFilters } from '../../api/client.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
@@ -14,10 +14,18 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
 export const LOOKTHROUGH_SOURCE = 'lookthrough';
 
+export const lookthroughRunsPage = (cursor?: string) =>
+  api(
+    withFilters('/api/v1/intake/files', {
+      limit: String(LIST_LIMIT),
+      source: LOOKTHROUGH_SOURCE,
+      cursor,
+    }),
+    intakeFilePage,
+  );
 export const lookthroughRunsQuery = queryOptions({
   queryKey: ['lookthrough-runs'],
-  queryFn: () =>
-    api(`/api/v1/intake/files?limit=${LIST_LIMIT}&source=${LOOKTHROUGH_SOURCE}`, intakeFilePage),
+  queryFn: () => lookthroughRunsPage(),
   retry: retryUnlessUnavailable,
 });
 

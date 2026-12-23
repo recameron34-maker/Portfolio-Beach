@@ -1,11 +1,12 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Dropdown, Label, Option } from '@fluentui/react-components';
 import type { AnalyticsSummary, ExposureBucket } from '@pb/contracts';
 import { analyticsQuery } from '../../app/queries.js';
+import { KeepView, KeptViews } from '../../components/KeptViews.js';
 import { HorizontalBars, SharedScale, StackedBars } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -14,13 +15,14 @@ import {
   PageSkeleton,
   ReasonCell,
   SectionHeader,
-  TableWrap,
 } from '../../components/ui.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import { inBookCurrency } from '../../lib/currency-words.js';
 import { formatDate, formatMoneyM, formatPct, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { tableFile } from '../../lib/table-file.js';
 import {
   leftOutNote,
   NAV_BASIS,
@@ -29,7 +31,8 @@ import {
   PAYMENTS_MISSING,
   salesInNav,
 } from '../../lib/value-words.js';
-import { DIMENSION_LABELS, dimensionsOf } from './constants.js';
+import { bucketColumns } from './analytics-files.js';
+import { bucketHeading, DIMENSION_LABELS, dimensionsOf } from './constants.js';
 import type { DimensionKey } from './constants.js';
 import { bucketBars, largestByNav, vehicleDealTypeStack } from './helpers.js';
 
@@ -40,13 +43,32 @@ const sumOver = (count: number, without: number): string | undefined =>
 /** Under a sum that nothing went into, every amount of the bucket being in another currency. */
 const NO_RATE = 'No exchange rate on record for these amounts';
 
-function BucketTable({ buckets, label }: { buckets: ExposureBucket[]; label: string }): ReactNode {
+function BucketTable({
+  buckets,
+  cut,
+  asOf,
+}: {
+  buckets: ExposureBucket[];
+  cut: DimensionKey;
+  asOf: string;
+}): ReactNode {
+  const label = DIMENSION_LABELS[cut];
+  const heading = bucketHeading(cut);
+  const title = `Exposure by ${label.toLowerCase()}`;
   return (
-    <TableWrap label={`Exposure by ${label.toLowerCase()}`}>
-      <table className="pb-table" aria-label={`Exposure by ${label.toLowerCase()}`}>
+    <TableWrap
+      label={title}
+      file={tableFile('exposure', bucketColumns(heading), buckets, {
+        title,
+        filters: { by: cut },
+        narrowed: [['Grouped by', label]],
+        asOf,
+      })}
+    >
+      <table className="pb-table" aria-label={title}>
         <thead>
           <tr>
-            <th>{label}</th>
+            <th>{heading}</th>
             <th className="num">Positions</th>
             <th className="num">Invested</th>
             <th className="num">NAV</th>
@@ -190,7 +212,7 @@ function GroupBy({
 }
 
 export function ExposureTab(): ReactNode {
-  const [chosen, setDimension] = useState<DimensionKey>('sector');
+  const [{ by: chosen = 'sector' }, narrowBy] = useListAddress('exposure');
   const analytics = useQuery({ ...analyticsQuery, placeholderData: keepPreviousData });
   if (analytics.isPending) return <PageSkeleton rows={6} />;
   if (analytics.isError) {
@@ -216,13 +238,19 @@ export function ExposureTab(): ReactNode {
           NAV_BASIS,
           ...inBookCurrency(summary.exposures.currency !== undefined),
         ]}
-        controls={<GroupBy dimension={dimension} choices={choices} onChange={setDimension} />}
+        controls={
+          <>
+            <KeepView page="/analytics" />
+            <GroupBy dimension={dimension} choices={choices} onChange={(by) => narrowBy({ by })} />
+          </>
+        }
         note={
           sales === null
             ? undefined
             : `NAV includes ${sales}. Positions and invested capital are of the active positions.`
         }
       />
+      <KeptViews page="/analytics" />
       <Card>
         {buckets.length === 0 ? (
           <>
@@ -260,7 +288,7 @@ export function ExposureTab(): ReactNode {
                 {leftOut}
               </p>
             ) : null}
-            <BucketTable buckets={buckets} label={label} />
+            <BucketTable buckets={buckets} cut={dimension} asOf={summary.asOf} />
           </>
         )}
       </Card>

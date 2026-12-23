@@ -7,6 +7,7 @@ import {
   SUGGESTION_INPUT_SOURCE_KINDS,
   SUGGESTION_SUPERSEDED_REASONS,
   VALUATION_SUGGESTION_STATES,
+  auditPage,
   extractionRunDetail,
   intakeImportResult,
   investmentDetail,
@@ -399,6 +400,27 @@ describe('valuation suggestions: derivation and reads (decision 0023)', () => {
           ),
         ).toBe(1);
       }
+    });
+
+    it('is named in the audit trail with its run, so a table of either can be taken away', async () => {
+      const of = fromReport;
+      const run = reportRun(STALE, q2).id;
+      for (const [list, record] of [
+        ['suggestion.inputs', of.id],
+        ['run.values', run],
+      ] as const)
+        await k.post('ops.one', '/api/v1/exports', { list, record, rows: 1 }).expect(201);
+      const named = async (id: string): Promise<unknown> =>
+        auditPage.parse((await k.get('audit.one', `/api/v1/audit/events?entityId=${id}`)).body)
+          .items[0]?.record;
+      expect(await named(of.id)).toEqual({
+        name: `${of.companyName} in ${of.vehicleName}`,
+        date: q2,
+      });
+      expect(await named(run)).toEqual({
+        name: expect.stringMatching(/\.pdf$/) as string,
+        date: q2,
+      });
     });
 
     it('replaces it when the statement is approved: the ending balance, with the report beside it', async () => {

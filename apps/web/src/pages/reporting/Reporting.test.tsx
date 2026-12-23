@@ -13,7 +13,8 @@ import {
 import { commitmentFixture } from '../../test/fixtures-capital.js';
 import { ClientsPage, WeeklyReportPage } from './Reporting.js';
 
-vi.mock('@tanstack/react-router', () => ({
+vi.mock('@tanstack/react-router', async () => ({
+  ...(await import('../../test/router-mock.js')).routerMock(),
   Link: ({ children, to }: { children: unknown; to: string }) => (
     <a href={to}>{children as never}</a>
   ),

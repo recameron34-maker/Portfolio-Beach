@@ -6,12 +6,11 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 
 | Round | Part | File | Branch | Migration | Decision | Rests on |
 |---|---|---|---|---|---|---|
-| 5, first | Search, downloads of every list, the data workbook, kept views | `lists.md` | `pb/86-lists` | 0100 | D31 | |
 | 5, first | My work, tasks, comments, the team schedule; what changed between two dates is left | `work.md` | `pb/86-my-work`, `pb/86-team-schedule` | 0096, 0097 | D32, D50 | |
 | 5, first | Deals in full | `deals.md` | `pb/86-deals` | 0102 | D33 | |
-| 5, second | Papers read further | `read-more.md` | `pb/86-read-more` | 0079 | D41 | |
+| 5, second | Papers read further | `read-more.md` | `pb/86-read-more` | 0104 | D41 | |
 | 5, second | More than one currency | `currencies.md` | `pb/86-currencies` | 0101 | D26 | sales |
-| 5, second | One ledger, sales, companies across vehicles, capital left, limits | `ledger.md` | `pb/86-ledger` | 0084 | D27 | sales |
+| 5, second | One ledger, sales, companies across vehicles, capital left, limits | `ledger.md` | `pb/86-ledger` | 0103 | D27 | sales |
 | 5, second | Closing a quarter, tracing a figure, the cash forecast | `close.md` | `pb/86-quarter-close` | 0085 | D28 | sales |
 | 5, second | Report files a client could be sent | `reports.md` | `pb/86-report-files` | 0086 | D29 | sales |
 | 6 | Returns in depth | `returns.md` | `pb/86-returns-in-depth` | 0072 | D34 | |
@@ -25,20 +24,22 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 | 8 | Companies in depth, and what a value rests on | `companies.md` | `pb/86-companies` | 0081 | D43 | ledger |
 | 8 | A page for each fund, commitments that change, what if | `funds.md` | `pb/86-funds` | 0082 | D44 | close, ledger, rights, terms |
 
-The decisions are texts of decision 0041. Next free after these: migration 0103, golden fixture 70, `docs/08` section 27, rule 18.12 and D51. A part below that still has a number under 0099 takes the next free one when it is begun.
+The decisions are texts of decision 0041. Next free after these: migration 0105, golden fixture 71, `docs/08` section 28, rule 18.12 and D52. A part below that still has a number under 0099 takes the next free one when it is begun.
 
 **A migration goes above every one on `main`.** A saved book takes the steps it lacks after all the ones it has, so a lower number that joins later runs last there and first in an empty database. Four parts that had numbers below 0068 were given new ones for that reason (2026-12-23). A part whose number has been passed when it joins takes the next free one, or proves that the order makes no difference, as `packages/db/src/securities-order.test.ts` does.
 
 **Built since.** More than one currency (D26, `docs/08` section 19, migration 0101). Its file says what was left out of it.
 
-## Where the started parts stand (2026-12-22, 23:00 UTC)
+## Where the started parts stand (2026-12-23, 21:00 UTC)
 
-Each branch was cut from the fifth release or before it. None has been read by a second person. A last commit called "Work in progress" is what its builder had open when the work stopped: its tests were not all run.
+| Part | Branch, pull request | Where it is |
+|---|---|---|
+| Deals in full | `pb/86-deals`, 111 | Built, all checks green; a second person reads it |
+| A clean record | `pb/86-clean-record`, 131 | Being built |
+| One ledger, sales, companies across vehicles, capital left, limits | `pb/86-ledger`, 135 | Being built |
+| Papers read further | `pb/86-read-more`, 138 | Being built |
+| The reader of the team's own files (decision 0041, D51) | `pb/86-reader-join`, `pb/86-read-across` | Five parts joined, tables with names across the top on top of them; the last points and one more reading are left |
 
-| Part | Branch, pull request | What is on it | What is left |
-|---|---|---|---|
-| Deals in full | `pb/86-deals`, 111 | The tables, the rules, the API, the pages, the documents and the website's text | The last fixes, then all checks |
-| My work, tasks, team schedule | `pb/86-my-work`, 114 | All of it, on the state of the second reading: `work.md` says what (2026-12-23) | Items 6 to 9 of `work.md`, in a later release |
-| Search, downloads, kept views | `pb/86-lists`, 115 | One search, a download of every list, kept views, the data workbook, its documents | `ci` failed at 2451558: the last commit begins the repair |
+Whoever releases one of them joins `main` first and reads what the others wrote about joins: `plan-86/deals.md` on the branch of the deals, and the texts of the drafts.
 
 `gaps.md` is the comparison with other products that these parts came from, each row with the part that covers it. `left.md` is what the reading of the live parts found and did not change.

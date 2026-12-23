@@ -168,17 +168,19 @@ describe('searching the pipeline list (the pass log, decision 0033)', () => {
     expect(opportunityMatches(row, {})).toBe(true);
   });
 
-  it('finds the text anywhere in the deal name or the company name, whatever the case', () => {
+  it('finds each word by how it begins, in the deal name or the company name, whatever the case', () => {
     expect(opportunityMatches(row, { q: 'kitti' })).toBe(true);
     expect(opportunityMatches(row, { q: 'FREIGHT' })).toBe(true);
     expect(opportunityMatches(row, { q: 'Project Kittiwake' })).toBe(true);
+    expect(opportunityMatches(row, { q: 'freight kitti' })).toBe(true);
+    expect(opportunityMatches(row, { q: 'wake' })).toBe(false);
     expect(opportunityMatches(row, { q: 'heron' })).toBe(false);
   });
 
-  it('reads the text as text: a wildcard character is a character', () => {
+  it('reads the text as text: a wildcard character finds nothing of its own', () => {
     expect(opportunityMatches(row, { q: '%' })).toBe(false);
     expect(opportunityMatches(row, { q: '_' })).toBe(false);
-    expect(opportunityMatches({ ...row, name: '100% Kelp' }, { q: '0%' })).toBe(true);
+    expect(opportunityMatches({ ...row, name: '100% Kelp' }, { q: '100%' })).toBe(true);
   });
 
   it('matches the sponsor and the pass reason exactly', () => {

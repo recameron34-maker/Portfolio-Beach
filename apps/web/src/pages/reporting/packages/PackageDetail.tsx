@@ -4,7 +4,13 @@ import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import { ChevronRight16Regular } from '@fluentui/react-icons';
-import type { QaFindingRow, ReportPackageContent, ReportPackageDetail } from '@pb/contracts';
+import { isPackageRun } from '@pb/contracts';
+import type {
+  QaFindingRow,
+  ReportPackageContent,
+  ReportPackageDetail,
+  ReportPackageRun,
+} from '@pb/contracts';
 import { ApiError } from '../../../api/client.js';
 import {
   everyInvestmentQuery,
@@ -17,6 +23,7 @@ import { LockedSeal } from '../../../components/marks/Seal.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
 import { StepStrip } from '../../../components/StepStrip.js';
 import { ActionLogCard, ActionStatus } from '../../../components/WorkflowActions.js';
+import { TableWrap } from '../../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -27,7 +34,6 @@ import {
   PageHeader,
   PageSkeleton,
   SectionHeader,
-  TableWrap,
 } from '../../../components/ui.js';
 import type { Tone } from '../../../components/ui.js';
 import { AmountsCurrency, useAmounts } from '../../../lib/amounts.js';
@@ -40,6 +46,9 @@ import {
   MISSING,
   plural,
 } from '../../../lib/format.js';
+import { humanizeState } from '../../../lib/states.js';
+import { as, tableFile } from '../../../lib/table-file.js';
+import type { FileColumn, OfKind } from '../../../lib/table-file.js';
 import { useActionLog } from '../../../lib/workflow.js';
 import type { ActionLog } from '../../../lib/workflow.js';
 import { RecordComments } from '../../work/Comments.js';
@@ -70,6 +79,7 @@ import {
   LABEL_WORDS,
   markCell,
   NET_NOTICE,
+  NEW_THIS_QUARTER,
   NEXT_STEP_WORDS,
   noFileWords,
   overrideLogRows,
@@ -87,6 +97,7 @@ import {
   START_ROLES,
   WHO_READS_PACKAGES,
 } from './packages.js';
+import { TablesOf } from '../../../components/DownloadTable.js';
 import type { FigureCell, FindingResult, PositionNames } from './packages.js';
 import { PackageStateBadge } from './Packages.js';
 import './packages.css';
@@ -137,6 +148,22 @@ function PositionTh({
   );
 }
 
+/** A position in a file: its number and its company in two columns. */
+const whichPosition = <Row,>(
+  names: PositionNames,
+  refOf: (row: Row) => string,
+): FileColumn<Row>[] => [
+  ['Position', 'text', refOf],
+  ['Company', 'text', (row) => names.get(refOf(row))],
+];
+type SendBack = ReportPackageDetail['sendBacks'][number];
+const SEND_BACKS: readonly FileColumn<SendBack>[] = [
+  ['When', 'moment', (back) => back.at],
+  ['By', 'text', (back) => back.by.name],
+  ['From', 'text', (back) => humanizeState(back.from)],
+  ['Reason', 'text', (back) => back.reason],
+];
+
 /** What every card of a Draft reads: there are no figures and no checks until it is generated. */
 function NotGenerated(): ReactNode {
   return <EmptyLine title="Not generated yet" />;
@@ -153,7 +180,10 @@ function SendBacks({ detail }: { detail: ReportPackageDetail }): ReactNode {
   return (
     <div data-testid="package-send-backs">
       <p className="pb-meta pb-pkg-note">{sendBackNote(detail.state, detail.sendBacks)}</p>
-      <TableWrap label="Sent back">
+      <TableWrap
+        label="Sent back"
+        file={tableFile('package.send_backs', SEND_BACKS, [...detail.sendBacks].reverse())}
+      >
         <table className="pb-table" aria-label="Sent back">
           <thead>
             <tr>
@@ -358,6 +388,14 @@ function ValueCell({
   return <td {...(className === '' ? {} : { className })}>{text}</td>;
 }
 
+/** What a check expected or found, for a file: money and a day as what they are. */
+function foundAs(finding: QaFindingRow, value: string | null, names: PositionNames): OfKind {
+  const { kind } = ruleWords(finding.rule);
+  if (kind === 'money') return as('money', value);
+  if (kind === 'date') return as('day', value);
+  return as('text', findingValue(finding.rule, value, names));
+}
+
 function ChecksTable({
   rows,
   names,
@@ -368,8 +406,16 @@ function ChecksTable({
   // A passed check's row only exists once the reader asks for it, so it fades in as it appears.
   const shown = (finding: QaFindingRow): string | undefined =>
     findingResult(finding) === 'passed' ? 'pb-pkg-passed' : undefined;
+  const columns: readonly FileColumn<QaFindingRow>[] = [
+    ['Result', 'text', (f) => RESULT_WORDS[findingResult(f)]],
+    ['Check', 'text', (f) => ruleWords(f.rule).name],
+    ['About', 'text', (f) => entityWords(f.rule, f.entityRef, names)],
+    ['Expected', 'text', (f) => foundAs(f, f.expected, names)],
+    ['Found', 'text', (f) => foundAs(f, f.actual, names)],
+    ['Detail', 'text', (f) => f.detail],
+  ];
   return (
-    <TableWrap label="Checks">
+    <TableWrap label="Checks" file={tableFile('package.checks', columns, rows)}>
       <table className="pb-table" aria-label="Checks">
         <thead>
           <tr>
@@ -549,7 +595,41 @@ function PositionsCard({
             <EmptyLine title="No positions in this package" />
           ) : (
             <>
-              <TableWrap label="Positions">
+              <TableWrap
+                label="Positions"
+                file={tableFile(
+                  'package.positions',
+                  [
+                    ...whichPosition<(typeof lines)[number]>(names, ({ line }) => line.ref),
+                    // New in the quarter, its first figure is that word, as the page has it.
+                    [
+                      'Begin NAV',
+                      'money',
+                      ({ line, begin }) =>
+                        begin.why === undefined && begin.text === NEW_THIS_QUARTER
+                          ? begin.text
+                          : line.beginNav,
+                    ],
+                    ['Contributions', 'money', ({ line }) => line.contributions],
+                    ['Distributions', 'money', ({ line }) => line.distributions],
+                    ['Gain or loss', 'money', ({ line }) => line.gainLoss],
+                    ['End NAV', 'money', ({ line }) => line.endNav],
+                    ['Mark', 'text', ({ mark }) => mark.text],
+                    [
+                      'What is missing',
+                      'text',
+                      (row) =>
+                        [
+                          ...new Set(
+                            [row.begin, row.gain, row.end, row.mark].flatMap((c) => c.why ?? []),
+                          ),
+                        ].join(' '),
+                    ],
+                  ],
+                  lines,
+                  { asOf: content.periodEnd },
+                )}
+              >
                 <table className="pb-table" aria-label="Positions">
                   <thead>
                     <tr>
@@ -626,7 +706,17 @@ function FootnotesCard({
       ) : rows.length === 0 ? (
         <EmptyLine title="No footnotes" />
       ) : (
-        <TableWrap label="Footnotes">
+        <TableWrap
+          label="Footnotes"
+          file={tableFile(
+            'package.footnotes',
+            [
+              ...whichPosition<(typeof rows)[number]>(names, (note) => note.ref),
+              ['Footnote', 'text', (note) => note.text],
+            ],
+            rows,
+          )}
+        >
           <table className="pb-table pb-table-short" aria-label="Footnotes">
             <thead>
               <tr>
@@ -677,7 +767,19 @@ function ClientShareCard({
         />
       ) : (
         <>
-          <TableWrap label="Client share">
+          <TableWrap
+            label="Client share"
+            file={tableFile(
+              'package.client_share',
+              [
+                ...whichPosition<(typeof rows)[number]>(names, (line) => line.ref),
+                ['Ownership', 'percent', (line) => line.ownershipPct],
+                ['Client NAV', 'money', (line) => line.nav],
+              ],
+              rows,
+              { asOf: content.periodEnd },
+            )}
+          >
             <table className="pb-table pb-table-short" aria-label="Client share">
               <thead>
                 <tr>
@@ -739,7 +841,17 @@ function ExplanationsCard({
             <EmptyLine title="No explanations recorded" />
           )}
           {rows.length === 0 ? null : (
-            <TableWrap label="Tie-out explanations">
+            <TableWrap
+              label="Tie-out explanations"
+              file={tableFile(
+                'package.explanations',
+                [
+                  ...whichPosition<(typeof rows)[number]>(names, (row) => row.ref),
+                  ['Explanation', 'text', (row) => row.text],
+                ],
+                rows,
+              )}
+            >
               <table className="pb-table pb-table-short" aria-label="Tie-out explanations">
                 <thead>
                   <tr>
@@ -763,6 +875,15 @@ function ExplanationsCard({
     </Card>
   );
 }
+
+const RUNS: readonly FileColumn<ReportPackageRun>[] = [
+  ['Run', 'text', (run) => `Run ${run.runNo}`],
+  ['When', 'moment', (run) => run.at],
+  ['By', 'text', (run) => run.by.name],
+  ['Positions', 'count', (run) => run.lines],
+  ['Checks', 'count', (run) => run.findings],
+  ['Failed', 'count', (run) => run.failed],
+];
 
 /**
  * The generation runs of a package, and the overrides set or withdrawn (decision 0031, S24),
@@ -789,7 +910,14 @@ function ChangeLogCard({
               ? 'Generation runs. Every other step is in the audit trail.'
               : 'Generation runs and the overrides set or withdrawn. Every other step is in the audit trail.'}
           </p>
-          <TableWrap label="Change log">
+          <TableWrap
+            label="Change log"
+            file={tableFile(
+              'package.runs',
+              RUNS,
+              detail.changeLog.filter(isPackageRun).sort((a, b) => b.runNo - a.runNo),
+            )}
+          >
             <table className="pb-table" aria-label="Change log">
               <thead>
                 <tr>
@@ -822,7 +950,20 @@ function ChangeLogCard({
               <p className="pb-meta pb-pkg-note">
                 The overrides set or withdrawn, newest first, each with its reason.
               </p>
-              <TableWrap label="Overrides set or withdrawn">
+              <TableWrap
+                label="Overrides set or withdrawn"
+                file={tableFile(
+                  'package.override_log',
+                  [
+                    ['When', 'moment', (row) => row.iso],
+                    ['By', 'text', (row) => row.by],
+                    ...whichPosition<(typeof overrides)[number]>(names, (row) => row.ref),
+                    ['Change', 'text', (row) => row.change],
+                    ['Reason', 'text', (row) => row.reason],
+                  ],
+                  overrides,
+                )}
+              >
                 <table className="pb-table" aria-label="Overrides set or withdrawn">
                   <thead>
                     <tr>
@@ -875,76 +1016,81 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
   const held = heldStep(detail, me.data?.roles ?? [], names);
   const heldId = useId();
   return (
-    <div data-testid="package-detail">
-      <PageHeader
-        testId="package-banner"
-        crumbs={TRAIL}
-        title={
-          <>
-            {detail.client.name}
-            {/* The quarter is part of the heading; the colon is heard, a gap is seen. */}
-            <span className="pb-visually-hidden">:</span>{' '}
-            <span className="pb-title-suffix">{formatQuarter(detail.periodEnd)}</span>
-          </>
-        }
-        meta={
-          <span className="pb-meta-list">
-            <span>
-              <PackageStateBadge state={detail.state} />
+    <TablesOf
+      id={detail.id}
+      name={`${detail.client.name}, ${formatQuarter(detail.periodEnd)}, version ${detail.version}`}
+    >
+      <div data-testid="package-detail">
+        <PageHeader
+          testId="package-banner"
+          crumbs={TRAIL}
+          title={
+            <>
+              {detail.client.name}
+              {/* The quarter is part of the heading; the colon is heard, a gap is seen. */}
+              <span className="pb-visually-hidden">:</span>{' '}
+              <span className="pb-title-suffix">{formatQuarter(detail.periodEnd)}</span>
+            </>
+          }
+          meta={
+            <span className="pb-meta-list">
+              <span>
+                <PackageStateBadge state={detail.state} />
+              </span>
+              <span>{BASIS_WORDS[detail.basis]}</span>
+              <span>{LABEL_WORDS[detail.label]}</span>
+              <span>Version {detail.version}</span>
+              <span>As of {formatDate(detail.asOf)}</span>
+              {/* Said only where an amount could be in another (content version 6). */}
+              {content?.currency === undefined ? null : (
+                <span>In {currencyName(content.currency)}</span>
+              )}
             </span>
-            <span>{BASIS_WORDS[detail.basis]}</span>
-            <span>{LABEL_WORDS[detail.label]}</span>
-            <span>Version {detail.version}</span>
-            <span>As of {formatDate(detail.asOf)}</span>
-            {/* Said only where an amount could be in another (content version 6). */}
-            {content?.currency === undefined ? null : (
-              <span>In {currencyName(content.currency)}</span>
-            )}
-          </span>
-        }
-        actions={
-          <PackageActions
-            detail={detail}
-            roles={me.data?.roles ?? []}
-            names={names}
-            held={held === null ? null : { ...held, id: heldId }}
-            statusId={statusId}
-            onLog={log}
-          />
-        }
-      />
-      {held === null ? null : (
-        <p className="pb-notice pb-pkg-standing" id={heldId} data-testid="package-held-notice">
-          {held.words}
-        </p>
-      )}
-      {detail.basis === 'net' ? (
-        <p className="pb-notice pb-pkg-standing" data-testid="package-net-notice">
-          {NET_NOTICE}
-        </p>
-      ) : null}
-      <ActionStatus latest={log.latest} testId="package-action-status" id={statusId} />
-      <WayToCite latest={log.latest} then="generate the package again" />
-      <ReleaseGateCard
-        detail={detail}
-        canStart={(me.data?.roles ?? []).some((role) => START_ROLES.includes(role))}
-      />
-      <FilesCard detail={detail} log={log} />
-      <DistributionCard
-        detail={detail}
-        roles={me.data?.roles ?? []}
-        clientIds={me.data?.clientIds ?? []}
-        log={log}
-      />
-      <ChecksCard detail={detail} names={names} />
-      <PositionsCard detail={detail} content={content} names={names} />
-      <OverridesCard detail={detail} names={names} me={me.data} statusId={statusId} log={log} />
-      <FootnotesCard content={content} names={names} />
-      <ClientShareCard content={content} names={names} />
-      <ExplanationsCard detail={detail} content={content} names={names} />
-      <ChangeLogCard detail={detail} names={names} />
-      <ActionLogCard entries={log.entries} />
-    </div>
+          }
+          actions={
+            <PackageActions
+              detail={detail}
+              roles={me.data?.roles ?? []}
+              names={names}
+              held={held === null ? null : { ...held, id: heldId }}
+              statusId={statusId}
+              onLog={log}
+            />
+          }
+        />
+        {held === null ? null : (
+          <p className="pb-notice pb-pkg-standing" id={heldId} data-testid="package-held-notice">
+            {held.words}
+          </p>
+        )}
+        {detail.basis === 'net' ? (
+          <p className="pb-notice pb-pkg-standing" data-testid="package-net-notice">
+            {NET_NOTICE}
+          </p>
+        ) : null}
+        <ActionStatus latest={log.latest} testId="package-action-status" id={statusId} />
+        <WayToCite latest={log.latest} then="generate the package again" />
+        <ReleaseGateCard
+          detail={detail}
+          canStart={(me.data?.roles ?? []).some((role) => START_ROLES.includes(role))}
+        />
+        <FilesCard detail={detail} log={log} />
+        <DistributionCard
+          detail={detail}
+          roles={me.data?.roles ?? []}
+          clientIds={me.data?.clientIds ?? []}
+          log={log}
+        />
+        <ChecksCard detail={detail} names={names} />
+        <PositionsCard detail={detail} content={content} names={names} />
+        <OverridesCard detail={detail} names={names} me={me.data} statusId={statusId} log={log} />
+        <FootnotesCard content={content} names={names} />
+        <ClientShareCard content={content} names={names} />
+        <ExplanationsCard detail={detail} content={content} names={names} />
+        <ChangeLogCard detail={detail} names={names} />
+        <ActionLogCard entries={log.entries} />
+      </div>
+    </TablesOf>
   );
 }
 

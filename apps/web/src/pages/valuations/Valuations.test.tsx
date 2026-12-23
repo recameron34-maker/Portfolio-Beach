@@ -26,6 +26,7 @@ import {
   suggestionPageFixture,
 } from '../../test/fixtures-suggestions.js';
 import { renderWithQuery } from '../../test/render.js';
+import { searchNow } from '../../test/router-mock.js';
 import { clearTaxonomyLabels, registerTaxonomyLabels } from '../../lib/format.js';
 import { ValuationsPage } from './Valuations.js';
 
@@ -340,10 +341,11 @@ describe('valuation board', () => {
     expect(within(table).getByText('Summit Services Co')).toBeInTheDocument();
     await pick('Vehicle', 'All vehicles');
 
-    await userEvent.click(screen.getByRole('textbox', { name: 'Search' }));
+    await userEvent.click(screen.getByRole('searchbox', { name: 'Search' }));
     await userEvent.paste('cobalt');
-    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(2));
     expect(within(table).getByText('Cobalt Energy Group')).toBeInTheDocument();
+    expect(searchNow()).toEqual({ q: 'cobalt' });
   });
 
   it(

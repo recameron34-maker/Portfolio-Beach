@@ -7,6 +7,7 @@ import type { CapitalStructure, SecurityHolding } from '@pb/contracts';
 import { previewMode } from '../../app/env.js';
 import { LineChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   Notice,
@@ -15,7 +16,6 @@ import {
   SectionHeader,
   StatTile,
   Subhead,
-  TableWrap,
 } from '../../components/ui.js';
 import { useAmounts } from '../../lib/amounts.js';
 import { formatDate, formatPerShare } from '../../lib/format.js';
@@ -37,6 +37,7 @@ import {
   stopsSale,
 } from './sale.js';
 import type { ChangingRight } from './sale.js';
+import { changesFile, saleFile } from './securities-files.js';
 import { isSomething } from './terms.js';
 import { WholeCompanyButton } from './WholeCompany.js';
 import { expiredWords, notBegunWords, wordNeeded } from './words.js';
@@ -218,7 +219,7 @@ function SaleFigures({
           }
         />
       </div>
-      <TableWrap label={name}>
+      <TableWrap label={name} file={saleFile(answer, classes)}>
         <table className="pb-table pb-deal-totals" aria-label={name}>
           <thead>
             <tr>
@@ -297,7 +298,7 @@ function Payoff({ answer, classes }: { answer: CapitalStructure; classes: Classe
       ) : (
         <>
           <Subhead>{name}</Subhead>
-          <TableWrap label={name}>
+          <TableWrap label={name} file={changesFile(answer, classes)}>
             <table className="pb-table pb-sec-changes-table" aria-label={name}>
               <thead>
                 <tr>

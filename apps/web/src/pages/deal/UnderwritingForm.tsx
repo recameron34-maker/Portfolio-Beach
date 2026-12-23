@@ -5,7 +5,8 @@ import { Button, Dropdown, Field as FluentField, Input, Option } from '@fluentui
 import type { UnderwritingCaseBody, UnderwritingCaseVersion } from '@pb/contracts';
 import { previewMode } from '../../app/env.js';
 import { documentsOfQuery } from '../../app/queries.js';
-import { KeyValueTable, NumCell, SimulatedBadge, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { KeyValueTable, NumCell, SimulatedBadge } from '../../components/ui.js';
 import { useAmounts } from '../../lib/amounts.js';
 import { formatDate, inItsCurrency, MISSING } from '../../lib/format.js';
 import { AddFile } from '../documents/AddFile.js';
@@ -138,7 +139,7 @@ function Review({
       />
       {points.length === 0 ? null : (
         <div className="pb-deal-gap">
-          <TableWrap label={`Plan as it will be saved, in ${kept}`}>
+          <TableWrap label={`Plan as it will be saved, in ${kept}`} file={{ none: 'a form' }}>
             <table className="pb-table" aria-label={`Plan as it will be saved, in ${kept}`}>
               <thead>
                 <tr>
@@ -404,7 +405,7 @@ export function UnderwritingForm({
 
       {loan ? null : (
         <>
-          <TableWrap label={`Plan, in ${millions}`}>
+          <TableWrap label={`Plan, in ${millions}`} file={{ none: 'a form' }}>
             <table className="pb-table pb-deal-plan-form" aria-label={`Plan, in ${millions}`}>
               <thead>
                 <tr>

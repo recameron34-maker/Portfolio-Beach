@@ -1,9 +1,12 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AllocationRow, AllocationTieOut, AllocationTotals } from '@pb/contracts';
-import { NumCell, StatTile, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { NumCell, StatTile } from '../../components/ui.js';
 import { useAmounts } from '../../lib/amounts.js';
 import { MISSING } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { breakdownLabel, groupByVehicle, hiddenLinesNote, tieOutLabel } from './pipeline.js';
 import type { VehicleGroup } from './pipeline.js';
@@ -94,6 +97,42 @@ function TotalCell({ value }: { value: string | null }): ReactNode {
   );
 }
 
+interface AllocationLine {
+  vehicle: string;
+  line: string;
+  requested: string | null;
+  received: string | null;
+}
+const ALLOCATIONS: readonly FileColumn<AllocationLine>[] = [
+  ['Vehicle', 'text', (l) => l.vehicle],
+  ['Line', 'text', (l) => l.line],
+  ['Requested', 'money', (l) => l.requested],
+  ['Received', 'money', (l) => l.received],
+];
+/** The rows of a vehicle as the table shows them, with its client lines whether they are open or not. */
+function allocationLines(group: VehicleGroup): AllocationLine[] {
+  const vehicle = group.vehicle.name;
+  const withheld = group.requested === null;
+  const own = group.vehicleLine;
+  return [
+    {
+      vehicle,
+      line: withheld ? 'Total (not stated: some lines are not shown)' : 'Total',
+      requested: group.requested,
+      received: withheld ? null : group.received,
+    },
+    ...(own !== null && (group.clientLines.length > 0 || withheld)
+      ? [{ vehicle, line: 'Vehicle line', requested: own.requested, received: own.received }]
+      : []),
+    ...group.clientLines.map((line) => ({
+      vehicle,
+      line: line.client?.name ?? '',
+      requested: line.requested,
+      received: line.received,
+    })),
+  ];
+}
+
 /** One vehicle: its totals as the primary row, its own line, then its client lines behind a disclosure. */
 function VehicleRows({ group }: { group: VehicleGroup }): ReactNode {
   const { money } = useAmounts();
@@ -161,7 +200,10 @@ export function AllocationLinesTable({
   return (
     <>
       {groups.length === 0 ? null : (
-        <TableWrap label="Allocations">
+        <TableWrap
+          label="Allocations"
+          file={tableFile('opportunity.allocations', ALLOCATIONS, groups.flatMap(allocationLines))}
+        >
           <table className="pb-table pb-pipe-lines" aria-label="Allocations">
             <thead>
               <tr>

@@ -101,10 +101,6 @@ export const INTAKE_FILTER_STATES: readonly StagingState[] = [
   'rejected',
 ];
 
-export function isStagingState(value: string): value is StagingState {
-  return (stagingMachine.states as readonly string[]).includes(value);
-}
-
 /** The sample exports the preview ships (scripts/build-preview.mjs publishes preview/samples). */
 export const SAMPLE_SCENARIOS = ['clean', 'update', 'defects'] as const;
 export type SampleScenario = (typeof SAMPLE_SCENARIOS)[number];
@@ -166,7 +162,7 @@ export const DIFF_TONES: Readonly<Record<IntakeRow['diff']['kind'], Tone>> = {
 export const DIFF_WORDS: Readonly<Record<IntakeRow['diff']['kind'], string>> = {
   new: 'New',
   changed: 'Changed',
-  unchanged: 'Unchanged',
+  unchanged: 'No change',
 };
 
 /** The figures a row can change, in the words the deal team uses. */

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NO_FUND_TERMS, sponsorDetail, sponsorPage } from '@pb/contracts';
-import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { namesHold } from '@pb/workflows';
+import { failing, mockApi, narrowing, ok } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import {
   COVERAGE_LINE,
   ID,
@@ -18,8 +20,11 @@ import {
   sponsorPageFixture,
   VS_ID,
 } from '../../test/fixtures-vehicles-sponsors.js';
+import { sentPosts } from '../../test/fixtures-valuations.js';
 import { pageOfNotes } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
+import { searchNow, setSearch } from '../../test/router-mock.js';
+import { differences } from '../../test/same-table.js';
 import { SponsorDetailPage, SponsorsPage } from './Sponsors.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
@@ -30,6 +35,9 @@ vi.mock('@tanstack/react-router', async () => ({
 }));
 
 const SPONSORS = '/api/v1/sponsors?limit=200';
+const bySearch = narrowing((items) => sponsorPageFixture(items), sponsorPageFixture().items, {
+  q: (sponsor, words) => namesHold([sponsor.name], words),
+});
 const sponsorPath = (id: string): string => `/api/v1/sponsors/${id}`;
 const EM_DASH = String.fromCharCode(0x2014);
 
@@ -79,14 +87,13 @@ describe('sponsors directory', () => {
     expect(within(cliffside).getByText('Watch')).toHaveClass('pb-badge-watch');
     expect(screen.getByTestId('sponsors-count')).toHaveTextContent('3 sponsors');
     expect(screen.getByRole('heading', { name: 'Sponsors' })).toBeInTheDocument();
-    // The count is the header's meta and the search its action; the table follows the header
-    // with no section title of its own.
+    // The count is the header's meta; what narrows the table and takes it away stands over it,
+    // and the table has no section title of its own.
     const header = screen
       .getByRole('heading', { level: 1, name: 'Sponsors' })
       .closest('.pb-banner');
     expect(header).toContainElement(screen.getByTestId('sponsors-count'));
-    expect(header).toContainElement(screen.getByRole('textbox', { name: 'Search' }));
-    expect(screen.getByRole('textbox', { name: 'Search' })).toHaveAttribute(
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveAttribute(
       'placeholder',
       'Search sponsors',
     );
@@ -95,25 +102,47 @@ describe('sponsors directory', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
-  it('filters by name as the user types and says when nothing matches', async () => {
-    mockApi({ [SPONSORS]: ok(sponsorPageFixture()) });
+  it('asks the API for the words once typing stops, keeps them in the address and says when nothing matches', async () => {
+    mockApi({ '/api/v1/sponsors': bySearch });
     renderWithQuery(<SponsorsPage />);
-    const search = await screen.findByRole('textbox', { name: 'Search' });
+    const search = await screen.findByRole('searchbox', { name: 'Search' });
     await userEvent.type(search, 'KELP');
+    await waitFor(() =>
+      expect(screen.getByTestId('sponsors-count')).toHaveTextContent('1 of 3 sponsors'),
+    );
+    expect(searchNow()).toEqual({ q: 'KELP' });
     const table = screen.getByRole('table', { name: 'Sponsors' });
     expect(within(table).getAllByRole('row')).toHaveLength(2);
-    expect(screen.getByTestId('sponsors-count')).toHaveTextContent('1 of 3 sponsors');
     await userEvent.clear(search);
     await userEvent.type(search, 'harbour');
-    expect(screen.getByTestId('sponsors-no-match')).toHaveTextContent(
+    expect(await screen.findByTestId('sponsors-no-match')).toHaveTextContent(
       'No sponsor matches "harbour"',
     );
     expect(screen.queryByRole('table', { name: 'Sponsors' })).not.toBeInTheDocument();
     expect(screen.getByTestId('sponsors-count')).toHaveTextContent('0 of 3 sponsors');
+    expect(screen.queryByRole('button', { name: 'Download: Sponsors' })).toBeNull();
     await userEvent.clear(search);
-    expect(
-      within(screen.getByRole('table', { name: 'Sponsors' })).getAllByRole('row'),
-    ).toHaveLength(4);
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('table', { name: 'Sponsors' })).getAllByRole('row'),
+      ).toHaveLength(4),
+    );
+    expect(searchNow()).toEqual({});
+  });
+
+  it('takes away the sponsors the search leaves, as the table shows them', async () => {
+    setSearch({ q: 'equity' });
+    mockApi({ '/api/v1/sponsors': bySearch, '/api/v1/exports': exportRoute });
+    renderWithQuery(<SponsorsPage />);
+    await screen.findByRole('table', { name: 'Sponsors' });
+    const { name, file } = await downloadOf('Sponsors');
+    expect(name).toBe('sponsors-2025-08-15.xlsx');
+    expect(differences(shownTable('Sponsors'), file)).toEqual([]);
+    expect(file.rows).toHaveLength(2);
+    expect(file.about.get('Filter: Search')).toBe('equity');
+    expect(sentPosts()).toEqual([
+      ['/api/v1/exports', { list: 'sponsors', filters: { q: 'equity' }, rows: 2 }],
+    ]);
   });
 
   it('lists every sponsor, however many pages of them there are', async () => {
@@ -130,7 +159,7 @@ describe('sponsors directory', () => {
     mockApi({ [SPONSORS]: ok(sponsorPageFixture([])) });
     renderWithQuery(<SponsorsPage />);
     expect(await screen.findByTestId('sponsors-empty')).toHaveTextContent('No sponsors visible');
-    expect(screen.queryByRole('textbox', { name: 'Search' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: 'Search' })).not.toBeInTheDocument();
   });
 
   it('degrades a 403 or a 501 to an empty state that names the reason', async () => {

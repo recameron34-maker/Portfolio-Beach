@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { OpportunityDetail } from '@pb/contracts';
 import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import type { MockResponse, MockRoutes } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import { ID } from '../../test/fixtures.js';
 import {
   clientListFixture,
@@ -30,6 +31,7 @@ import {
 } from '../../test/fixtures-valuations.js';
 import { VS_ID } from '../../test/fixtures-vehicles-sponsors.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences } from '../../test/same-table.js';
 import { OpportunityPage } from './Opportunity.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
@@ -449,15 +451,19 @@ describe('opportunity page', () => {
           comments: t.id === PIPE_ID.taskLegal && comments !== null ? 2 : comments,
         })),
       });
-    open(['deal_team'], said(0));
+    open(['deal_team'], said(0), { '/api/v1/exports': exportRoute });
     await screen.findByTestId('opportunity-detail');
     expect(button('2 comments on Legal due diligence summary')).toBeInTheDocument();
     expect(button('Comment on Tax structuring memo')).toBeInTheDocument();
+    const told = (await downloadOf('Diligence tasks')).file;
+    expect(differences(shownTable('Diligence tasks'), told)).toEqual([]);
     cleanup();
-    open(['viewer'], said(null));
+    open(['viewer'], said(null), { '/api/v1/exports': exportRoute });
     const table = await screen.findByRole('table', { name: 'Diligence tasks' });
     expect(within(table).queryByRole('columnheader', { name: 'Comments' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /omment/ })).not.toBeInTheDocument();
+    // Their file does not say either that there is something to be shown.
+    expect((await downloadOf('Diligence tasks')).file.headings).not.toContain('Comments');
   });
 
   it('completes, waives and reopens diligence tasks and adds one', async () => {

@@ -152,7 +152,10 @@ describe('the records a request decides about', () => {
         (address) => !ROUTES.some((one) => one.method === 'GET' && fits(one.path, address)),
       ),
     );
-    expect(unread.map(nameOf)).toEqual([
+    // In a header, or for several at once beside the id of each.
+    const namesVersion = (route: (typeof ROUTES)[number]): boolean =>
+      route.ifMatch !== undefined || route.body === underwritingBatchBody;
+    expect(unread.filter(namesVersion).map(nameOf)).toEqual([
       // Their pages send the row version they show, so the API refuses a changed one itself.
       'PATCH /api/v1/underwriting-cases/{id}',
       'POST /api/v1/underwriting-cases/{id}/commands',
@@ -161,10 +164,11 @@ describe('the records a request decides about', () => {
       'POST /api/v1/approved-statistics/{id}/commands',
       'POST /api/v1/tasks/{id}/commands',
     ]);
-    // In a header, or for several at once beside the id of each.
-    const named = ({ ifMatch, body }: (typeof ROUTES)[number]): boolean =>
-      ifMatch !== undefined || body === underwritingBatchBody;
-    expect(unread.every(named)).toBe(true);
+    expect(unread.filter((route) => !namesVersion(route)).map(nameOf)).toEqual([
+      // A view is changed by nobody but the person who keeps it: the last they said stands.
+      'PATCH /api/v1/views/{id}',
+      'DELETE /api/v1/views/{id}',
+    ]);
   });
 });
 

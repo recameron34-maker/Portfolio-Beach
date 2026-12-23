@@ -1,27 +1,28 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Input, Label } from '@fluentui/react-components';
-import { Search16Regular } from '@fluentui/react-icons';
 import type { Taxonomy } from '@pb/contracts';
 import { ADMIN_TABS } from '../../app/nav.js';
 import { taxonomyQuery } from '../../app/queries.js';
-import {
-  Badge,
-  Card,
-  EmptyState,
-  Field,
-  PageHeader,
-  PageSkeleton,
-  TableWrap,
-  TabNav,
-  Toolbar,
-} from '../../components/ui.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, PageHeader, PageSkeleton, TabNav } from '../../components/ui.js';
 import { labelOf } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 
 type Domain = Taxonomy['domains'][number];
 type Term = Domain['terms'][number];
+
+const TERMS: readonly FileColumn<{ domain: Domain; term: Term }>[] = [
+  ['Domain', 'text', ({ domain }) => labelOf(domain.domain)],
+  ['Code', 'text', ({ term }) => term.code],
+  ['Label', 'text', ({ term }) => term.label],
+  ['Parent', 'text', ({ term }) => term.parentCode],
+  ['Status', 'text', ({ term }) => (term.active ? 'Active' : 'Inactive')],
+];
 
 function matches(term: Term, needle: string): boolean {
   return (
@@ -88,8 +89,8 @@ function DomainRows({ domain, shown }: { domain: Domain; shown: Term[] }): React
 /** Taxonomy domains and terms (docs/03): the codes every record carries, with their labels and parents. */
 export function TaxonomyPage(): ReactNode {
   const q = useQuery(taxonomyQuery);
-  const [filter, setFilter] = useState('');
-  const needle = filter.trim().toLowerCase();
+  const [address, narrowBy] = useListAddress('taxonomy');
+  const needle = (address.q ?? '').toLowerCase();
   const domains = q.data?.domains ?? [];
   const filtered = domains
     .map((d) => ({ domain: d, shown: d.terms.filter((t) => matches(t, needle)) }))
@@ -120,23 +121,36 @@ export function TaxonomyPage(): ReactNode {
       ) : null}
       {q.data !== undefined ? (
         <Card>
-          <Toolbar>
-            <Field>
-              <Label htmlFor="taxonomy-filter">Filter by code or label</Label>
-              <Input
-                id="taxonomy-filter"
-                contentBefore={<Search16Regular />}
-                value={filter}
-                onChange={(_e, d) => setFilter(d.value)}
-                placeholder="Deal type, credit, healthcare"
-              />
-            </Field>
-            <p className="pb-meta pb-toolbar-count" aria-live="polite" data-testid="taxonomy-count">
-              {needle === ''
-                ? `${termCount} terms across ${domains.length} domains`
-                : `${filtered.reduce((n, d) => n + d.shown.length, 0)} of ${termCount} terms match in ${filtered.length} ${filtered.length === 1 ? 'domain' : 'domains'}`}
-            </p>
-          </Toolbar>
+          <ListBar
+            views="/data/taxonomy"
+            count={
+              <span data-testid="taxonomy-count">
+                {needle === ''
+                  ? `${termCount} terms across ${domains.length} domains`
+                  : `${filtered.reduce((n, d) => n + d.shown.length, 0)} of ${termCount} terms match in ${filtered.length} ${filtered.length === 1 ? 'domain' : 'domains'}`}
+              </span>
+            }
+            file={
+              filtered.length === 0
+                ? null
+                : tableFile(
+                    'taxonomy',
+                    TERMS,
+                    filtered.flatMap(({ domain, shown }) =>
+                      shown.map((term) => ({ domain, term })),
+                    ),
+                    underFilters('taxonomy', address),
+                  )
+            }
+            busy={false}
+          >
+            <ListSearch
+              words={address.q}
+              narrowBy={narrowBy}
+              label="Filter by code or label"
+              placeholder="Deal type, credit, healthcare"
+            />
+          </ListBar>
           {filtered.length === 0 ? (
             <EmptyState
               title={domains.length === 0 ? 'No taxonomy terms' : 'No terms match'}
@@ -167,7 +181,7 @@ export function TaxonomyPage(): ReactNode {
                   ))}
                 </ul>
               </nav>
-              <TableWrap label="Taxonomy terms" tall>
+              <TableWrap label="Taxonomy terms" tall file="above">
                 <table className="pb-table pb-taxonomy-table" aria-label="Taxonomy terms">
                   <colgroup>
                     <col className="pb-taxonomy-code" />

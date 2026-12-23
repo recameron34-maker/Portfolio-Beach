@@ -33,6 +33,13 @@ export async function everyPage<T>(
   throw new Error(`The list did not end within ${MAX_LIST_PAGES} pages`);
 }
 
+/**
+ * Whether the rows a page shows are those of other filters than the ones that stand over them: its
+ * own are being read, or could not be. No file may be made of them.
+ */
+export const isBehind = (list: { data: unknown; isPlaceholderData: boolean }): boolean =>
+  list.data === undefined || list.isPlaceholderData;
+
 /** Every row of a list whose first pages are here already: those, and then the rest. */
 export async function everyRow<T>(
   shown: readonly ListPage<T>[],

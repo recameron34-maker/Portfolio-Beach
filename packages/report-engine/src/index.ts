@@ -193,3 +193,5 @@ export type {
   RenderedFile,
   StoredContent,
 } from './render.js';
+export { ABOUT_SHEET, aboutSheet, rowsSheet, tableWorkbook } from './table-file.js';
+export type { FileFacts, FileLine, FileValue, TableRows } from './table-file.js';

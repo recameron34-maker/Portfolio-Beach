@@ -7,6 +7,7 @@ import { HorizontalBars, LineChart, SharedScale } from '../../components/charts/
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -15,7 +16,6 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   formatDate,
@@ -39,9 +39,11 @@ import {
   valuesWithoutRate,
 } from '../../lib/value-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { tableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { toNumber } from '../deal/data.js';
+import { CASH_YEARS, LARGEST } from './analytics-files.js';
 
 /**
  * Whose payments the flows by year do not hold: they are totals without dates, or missing, or
@@ -139,7 +141,10 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
         summary={runningWords(years)}
         testId="performance-cumulative"
       />
-      <TableWrap label="Cash flows by year">
+      <TableWrap
+        label="Cash flows by year"
+        file={tableFile('cash_years', CASH_YEARS, years, { asOf: summary.asOf })}
+      >
         <table className="pb-table pb-analytics-flows" aria-label="Cash flows by year">
           <thead>
             <tr>
@@ -236,7 +241,10 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
             summary={largestWords(first)}
             testId="performance-top-positions"
           />
-          <TableWrap label="Largest positions">
+          <TableWrap
+            label="Largest positions"
+            file={tableFile('largest', LARGEST, top, { asOf: summary.asOf })}
+          >
             <table className="pb-table" aria-label="Largest positions">
               <thead>
                 <tr>

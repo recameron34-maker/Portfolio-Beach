@@ -8,6 +8,7 @@ import { ANALYTICS_TABS } from '../../app/nav.js';
 import { labelOf, MISSING } from '../../lib/format.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import { mockBookApi } from '../../test/book-api.js';
+import { otherButtons } from '../../test/downloads.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { PacingTab } from './PacingTab.js';
@@ -245,7 +246,7 @@ describe('the Pacing and targets tab (M17, decision 0033)', () => {
       const [first, second] = await open(['viewer']);
       await new Promise((done) => setTimeout(done, 20));
       for (const card of [first!, second!]) {
-        expect(within(card).queryByRole('button')).toBeNull();
+        expect(otherButtons(card)).toEqual([]);
         expect(within(card).queryByRole('link')).toBeNull();
       }
     });

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BookKind, BookNeed, MissingData, MissingItem, Principal } from '@pb/contracts';
+import { ABOUT_SHEET } from '@pb/report-engine';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { setCredential } from '../../app/session.js';
@@ -463,6 +464,7 @@ describe('the gaps as a workbook', () => {
     });
     // What is useful and not needed has no row: one that nobody fills in would come back as a problem.
     expect(sheets.map((sheet) => sheet.name)).toEqual([
+      ABOUT_SHEET,
       'Companies',
       'Client commitments',
       'Fund commitments',
@@ -482,8 +484,8 @@ describe('the gaps as a workbook', () => {
     const { sheets } = await readWorkbook(downloads[0]?.bytes ?? new Uint8Array(), {
       inflateRaw: nodeInflateRaw,
     });
-    expect(sheets.map(({ name }) => name)).toEqual(['Exchange rates']);
-    const [, headings, ...rows] = sheets[0]?.rows ?? [];
+    expect(sheets.map(({ name }) => name)).toEqual([ABOUT_SHEET, 'Exchange rates']);
+    const [, headings, ...rows] = sheets[1]?.rows ?? [];
     expect(headings?.slice(0, 3)).toEqual(['Date', 'Currency', 'US dollars for one unit']);
     // The rate itself is what is left to fill in, and the last one there is has no day to ask for.
     expect(rows.map((row) => row.slice(0, 3))).toEqual([

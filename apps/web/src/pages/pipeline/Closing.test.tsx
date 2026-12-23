@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import type { ClosingDetail } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockResponse, MockRoutes } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
+import { differences } from '../../test/same-table.js';
 import { dealDocumentPageFixture, DEAL_DOCUMENT_ID } from '../../test/fixtures-deal.js';
 import {
   closingDetailFixture,
@@ -365,6 +367,21 @@ describe('closing page', () => {
     expect(tieOut).toHaveTextContent(
       'The closing cannot complete until the received amounts equal the commitment.',
     );
+  });
+
+  it('is taken away table by table, each a file of the deal it closes', async () => {
+    open(['viewer'], closingDetailFixture(), { '/api/v1/exports': exportRoute });
+    await screen.findByTestId('closing-panel');
+    for (const title of ['Allocations', 'Closing checklist', 'Legal terms']) {
+      const { file } = await downloadOf(title);
+      expect(differences(shownTable(title), file), title).toEqual([]);
+      expect(file.about.get('Record')).toBe('Project Cove: Cove Health Partners');
+    }
+    expect(sentPosts().map(([, body]) => body)).toEqual([
+      { list: 'opportunity.allocations', record: OPP_ID.closing, filters: {}, rows: 3 },
+      { list: 'opportunity.checklist', record: OPP_ID.closing, filters: {}, rows: 7 },
+      { list: 'opportunity.terms', record: OPP_ID.closing, filters: {}, rows: 2 },
+    ]);
   });
 
   it("tells a reader with lines not shown how many, under the deal's own tie-out, and counts no line in the blockers", async () => {

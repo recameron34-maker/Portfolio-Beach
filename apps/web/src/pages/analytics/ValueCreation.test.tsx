@@ -2,10 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { investmentValueCreation, valueCreation } from '@pb/contracts';
-import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
+import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import { NO_RATE } from '../../test/fixtures-currency.js';
+import { sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { navigate } from '../../test/router-mock.js';
+import { differences } from '../../test/same-table.js';
 import { MISSING } from '../../lib/format.js';
 import { EntryMetricsTab } from './EntryMetricsTab.js';
 import { ValueCreationTab } from './ValueCreationTab.js';
@@ -20,7 +23,6 @@ import {
 } from './value-creation.fixtures.js';
 import {
   filterOptions,
-  filterQueryString,
   parseValueCreationSearch,
   valueCreationSearch,
   withFilter,
@@ -72,12 +74,9 @@ vi.mock('@tanstack/react-router', async () => {
 });
 
 const VIEW = '/api/v1/analytics/value-creation';
-const EXPORT = '/api/v1/analytics/value-creation/export';
+const EXPORTS = '/api/v1/exports';
 /** Dropdown journeys drive Fluent popovers; give them room on a loaded test runner. */
 const TIMEOUT = 20_000;
-
-const urlOf = (input: RequestInfo | URL): string =>
-  typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 
 /** The first column of a table's body rows, top to bottom (a table may have two header rows). */
 const firstCells = (table: HTMLElement): string[] =>
@@ -378,7 +377,7 @@ describe('value creation filters and the roll-up of a filtered view', () => {
     ).toEqual({ dealType: 'deal_type.cv_single_asset' });
   });
 
-  it('writes the filters to the address and to the export in one order, only the ones that are set', () => {
+  it('writes the filters to the address in one order, only the ones that are set', () => {
     const filters = { status: 'active', entryYear: '2021', vehicleId: VC_ID.vehicle } as const;
     expect(valueCreationSearch(filters)).toEqual({
       vehicleId: VC_ID.vehicle,
@@ -386,10 +385,6 @@ describe('value creation filters and the roll-up of a filtered view', () => {
       status: 'active',
     });
     expect(parseValueCreationSearch(valueCreationSearch(filters))).toEqual(filters);
-    expect(filterQueryString(filters)).toBe(
-      `?vehicleId=${VC_ID.vehicle}&entryYear=2021&status=active`,
-    );
-    expect(filterQueryString({})).toBe('');
     expect(withFilter(filters, 'status', '')).toEqual({
       entryYear: '2021',
       vehicleId: VC_ID.vehicle,
@@ -982,19 +977,15 @@ describe('Analytics: Value creation tab', () => {
     }
   });
 
-  it('puts the date, the scope and Export CSV in one row under the tabs, the export apart from the table', async () => {
+  it('puts the date and the scope in one row under the tabs', async () => {
     mockApi({ [VIEW]: ok(valueCreationFixture()) });
     renderWithQuery(<ValueCreationTab />);
-    const button = await screen.findByTestId('value-creation-export');
-    const context = button.closest('.pb-page-context');
+    const context = (await screen.findByText('As of Jun 30, 2025')).closest('.pb-page-context');
     expect(context).not.toBeNull();
     expect(context).toHaveTextContent('As of Jun 30, 2025');
     expect(context).toHaveTextContent('Equity and continuation vehicle positions visible to you');
     expect(context).toHaveTextContent('Active and realized');
     expect(context).not.toHaveTextContent('entitled');
-    // The result line sits beside the button, in the same row.
-    expect(context).toContainElement(screen.getByTestId('value-creation-action-status'));
-    expect(screen.getByTestId('value-creation-positions')).not.toContainElement(button);
     // The row comes first, before the headline figures.
     expect(
       context!.compareDocumentPosition(screen.getByTestId('value-creation-tiles')) &
@@ -1166,74 +1157,37 @@ describe('Analytics: Value creation tab', () => {
     expect(screen.getByRole('combobox', { name: 'Sponsor' })).toHaveTextContent('Not in this view');
   });
 
-  it('exports the positions as a CSV file fetched with the credential and the filters of the view', async () => {
-    mockApi({ [VIEW]: ok(valueCreationFixture()) });
+  it('takes the positions away as the table has them, under the filters of the view', async () => {
+    mockApi({ [VIEW]: ok(valueCreationFixture()), [EXPORTS]: exportRoute });
     route.search = { vehicleId: VC_ID.vehicle, entryYear: 2021 };
-    const csv = 'investmentNumber,companyName\nINV-0001,Saltmarsh Holdings\n';
-    const base = vi.mocked(globalThis.fetch).getMockImplementation()!;
-    vi.mocked(globalThis.fetch).mockImplementation((input, init) =>
-      urlOf(input).startsWith(EXPORT)
-        ? Promise.resolve(
-            new Response(csv, { status: 200, headers: { 'content-type': 'text/csv' } }),
-          )
-        : base(input, init),
-    );
-    const created: Blob[] = [];
-    Object.defineProperty(URL, 'createObjectURL', {
-      value: vi.fn((blob: Blob) => {
-        created.push(blob);
-        return 'blob:value-creation';
-      }),
-      configurable: true,
-    });
-    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
-    const clicked: { href: string; download: string }[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      clicked.push({ href: this.href, download: this.download });
-    });
     renderWithQuery(<ValueCreationTab />);
-    const button = await screen.findByTestId('value-creation-export');
-    expect(button).toHaveTextContent('Export CSV');
-    await userEvent.click(button);
-    expect(await screen.findByTestId('value-creation-action-status')).toHaveTextContent(
-      'Exported 1 row to value-creation-2025-06-30.csv',
-    );
-    const call = vi.mocked(globalThis.fetch).mock.calls.find(([i]) => urlOf(i).startsWith(EXPORT));
-    // The export follows the filters: the API applies the rule the page filtered its rows with.
-    expect(call === undefined ? '' : urlOf(call[0])).toBe(
-      `${EXPORT}?vehicleId=${VC_ID.vehicle}&entryYear=2021`,
-    );
-    expect(new Headers(call?.[1]?.headers).get('accept')).toBe('text/csv');
-    expect(created).toHaveLength(1);
-    expect(created[0]?.type).toBe('text/csv');
-    expect(clicked).toEqual([
-      { href: 'blob:value-creation', download: 'value-creation-2025-06-30.csv' },
+    await screen.findByRole('table', { name: 'Value creation by position' });
+    const { name, file } = await downloadOf('Value creation by position');
+    expect(name).toBe('value-creation-by-position-2025-08-15.xlsx');
+    expect(differences(shownTable('Value creation by position'), file)).toEqual([]);
+    expect(file.rows).toHaveLength(1);
+    expect(file.about.get('Filter: Vehicle')).toBe('Beach Co-Invest Fund I');
+    expect(file.about.get('Filter: Entry year')).toBe('2021');
+    expect(sentPosts()).toEqual([
+      [
+        EXPORTS,
+        {
+          list: 'value_creation',
+          filters: { vehicleId: VC_ID.vehicle, entryYear: '2021' },
+          rows: 1,
+        },
+      ],
     ]);
   });
 
-  it('exports every position when no filter is set, and words a refused export in the status region', async () => {
-    mockApi({ [VIEW]: ok(valueCreationFixture()) });
-    const base = vi.mocked(globalThis.fetch).getMockImplementation()!;
-    vi.mocked(globalThis.fetch).mockImplementation((input, init) =>
-      urlOf(input).startsWith(EXPORT)
-        ? Promise.resolve(
-            new Response(JSON.stringify(problemFixture(403, EXPORT)), {
-              status: 403,
-              headers: { 'content-type': 'application/problem+json' },
-            }),
-          )
-        : base(input, init),
-    );
+  it('takes every position away in the order of the table when no filter is set', async () => {
+    mockApi({ [VIEW]: ok(valueCreationFixture()), [EXPORTS]: exportRoute });
     renderWithQuery(<ValueCreationTab />);
-    await userEvent.click(await screen.findByTestId('value-creation-export'));
-    expect(await screen.findByTestId('value-creation-action-status')).toHaveTextContent(
-      /^Export CSV: /,
-    );
-    const call = vi.mocked(globalThis.fetch).mock.calls.find(([i]) => urlOf(i).startsWith(EXPORT));
-    expect(call === undefined ? '' : urlOf(call[0])).toBe(EXPORT);
-    expect(screen.getByRole('table', { name: 'Value creation by position' })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Value creation by position' });
+    await userEvent.click(within(table).getByRole('button', { name: /^Company/ }));
+    const { file } = await downloadOf('Value creation by position');
+    expect(differences(shownTable('Value creation by position'), file)).toEqual([]);
+    expect(file.rows).toHaveLength(valueCreationFixture().positions.length);
   });
 
   it('shows the placeholder, not a bridge of zeros, when no position can be split', async () => {
