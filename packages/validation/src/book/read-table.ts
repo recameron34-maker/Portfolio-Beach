@@ -135,7 +135,7 @@ export function columnOf(table: GridTable, column: TableColumn, read?: ReadColum
 }
 
 /** What a workbook hides of a table. It is read like the rest, so a person must know it is there. */
-export function hiddenIn({ grid, top, end, columns }: GridTable): BookFinding[] {
+function hiddenIn({ grid, top, end, columns }: GridTable): BookFinding[] {
   const { hidden } = grid;
   if (hidden === undefined) return [];
   const findings: BookFinding[] = [];
@@ -193,11 +193,16 @@ function titleInCorner(table: GridTable): BookFinding[] {
   return [say('title_in_corner', 'note', message, null, corner.at)];
 }
 
+/** What is so of the cells of a sheet in the file, whichever way it is read. */
+export const asSaved = (table: GridTable): BookFinding[] => [
+  ...hiddenIn(table),
+  ...unsavedIn(table),
+];
+
 /** What is true of the cells of a table whether they are read or not. */
 export const tableNotes = (table: GridTable): BookFinding[] => [
   ...titleInCorner(table),
-  ...hiddenIn(table),
-  ...unsavedIn(table),
+  ...asSaved(table),
 ];
 
 /* ---- Questions about how a sheet is written ---- */

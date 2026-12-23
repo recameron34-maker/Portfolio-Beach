@@ -24,7 +24,7 @@ import { amountIn } from './ledger-form.js';
 import type { FileNames } from './names.js';
 import { valueAtTheEnd } from './no-payment.js';
 import { withPlanned } from './planned.js';
-import { cellsHeld, columnOf, whyLeftOut } from './read-table.js';
+import { asSaved, cellsHeld, columnOf, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
 import { noRecordsReason } from './recognize.js';
@@ -720,6 +720,7 @@ class AcrossGroups {
           : { ...entry, field: from.field, scale: from.scale };
       }),
       skipped: [...skipped.values()].sort((a, b) => a.row - b.row),
+      findings: [...asSaved(table), ...sheet.findings],
     };
   }
 }

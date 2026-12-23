@@ -502,3 +502,6 @@ export function wordsBeside({ text, period, yearless }: Heading): string {
   const names = day === null || day.isMonth ? words : day.rest;
   return names.filter((word) => /[\p{L}\p{Nd}]/u.test(word)).join(' ');
 }
+/** The name a heading is, without the unit and the currency it says its amounts are in. */
+export const nameIn = (heading: Heading): string =>
+  heading.unit === null && heading.currency === null ? heading.text : wordsBeside(heading);

@@ -43,10 +43,10 @@ import type { Words } from './figures.js';
 import {
   fieldsOfHeading,
   knownHeading,
+  nameIn,
   namesFigure,
   oneDay,
   readHeading,
-  wordsBeside,
 } from './headings.js';
 import type { Heading } from './headings.js';
 import { closesMonth } from './history.js';
@@ -227,7 +227,7 @@ class Across {
         continue;
       }
       over.add(groups.join('\n'));
-      this.named.push({ name: nameOver(heading), at, column, heading });
+      this.named.push({ name: nameIn(heading), at, column, heading });
     }
     // Several names over the headings are of several figures each.
     const [words = '', another] = over;
@@ -663,7 +663,7 @@ class Across {
     const isSaid = named.some(({ column }) => context.given?.[column.letter] !== undefined);
     if (isSaid || left.some(({ is }) => is === 'a sum' || is === 'given once')) return;
     const cell = named[0]?.column.cell ?? null;
-    const figure = nameOver(heading);
+    const figure = nameIn(heading);
     const finding = askWhose({ party, has: 'a column', which: this.which(), figure, cell });
     this.question = notRead(table, null, finding);
   }
@@ -1147,10 +1147,6 @@ const givenOnce = (over: Over): string =>
   over === 'day'
     ? 'it is of the whole row, and of none of the days'
     : `it is given once for all the ${CALLED[over].many}, and nothing says whose it is`;
-
-/** The name a heading is, without the unit and the currency it says its amounts are in. */
-const nameOver = (heading: Heading): string =>
-  heading.unit === null && heading.currency === null ? heading.text : wordsBeside(heading);
 
 /** What a name says of the currency of the amounts under it. */
 function currencyOver(column: TableColumn): SaidOver<string> | null {

@@ -108,7 +108,7 @@ export const areOfSponsors = (funds: Iterable<string>, sponsors: Iterable<string
 };
 
 /** The question whose fund it is, for a list that would be read as `kind` if it is ours. */
-export function askWhose({ says, count, cell, beside }: OpenFund, kind: BookKind): BookFinding {
+export function askWhoseFund({ says, count, cell, beside }: OpenFund, kind: BookKind): BookFinding {
   const own = kind === 'fund_holding' ? 'holding' : kind;
   const holds = `say that the sheet holds "${BOOK_KIND_SPECS[own].plural}"`;
   const [which, ours, theirs] =

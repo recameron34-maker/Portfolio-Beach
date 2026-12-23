@@ -2,7 +2,7 @@ import { cellReference, parseCellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
 import { isCheck, isSum } from './across-parts.js';
 import { namedAt } from './columns.js';
-import { headingUnder, knownHeading, readHeading, wordsBeside } from './headings.js';
+import { headingUnder, knownHeading, nameIn, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import type { GridTable, Place, SaidOver, TableColumn } from './table.js';
 import { canBeName, namesNobody, partiesUnder } from './whose.js';
@@ -133,10 +133,6 @@ function headed(table: GridTable): { all: Headed[]; around: GridTable } {
 }
 
 /* ---- The names, and what stands under them ---- */
-
-/** The name a heading is, without the unit and the currency it says its amounts are in. */
-export const nameIn = (heading: Heading): string =>
-  heading.unit === null && heading.currency === null ? heading.text : wordsBeside(heading);
 
 /** Whether some words over columns can be a name. A year can be a part of it: "Co-Invest 2021". */
 const isNameLike = (heading: Heading): boolean =>

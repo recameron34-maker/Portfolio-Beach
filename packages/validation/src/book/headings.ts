@@ -35,6 +35,7 @@ export { firstWord, headingKey } from './heading-key.js';
 export {
   datesAmong,
   dayIn,
+  nameIn,
   namesTwo,
   oneDay,
   onlyDay,

@@ -92,7 +92,7 @@ import { dateParts } from './values.js';
 import { areWhich, isOfOneByCase } from './which-figures.js';
 import {
   areOfSponsors,
-  askWhose,
+  askWhoseFund,
   isSponsorsRecord,
   RESULTS_OF_THEIRS,
   stakeOfFund,
@@ -1766,7 +1766,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   // Whose the companies are comes before what is said of them.
   const unlessOpen = (found: Try): Recognition | null =>
     whose?.is === 'open' && LISTS_OF_COMPANIES.has(found.kind)
-      ? taken(found, { confidence: 'unsure', use: false, finding: askWhose(whose, found.kind) })
+      ? taken(found, { confidence: 'unsure', use: false, finding: askWhoseFund(whose, found.kind) })
       : null;
   for (const other of others) {
     const told = tellApart(choice, other, around);

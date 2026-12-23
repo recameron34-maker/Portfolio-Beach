@@ -1,5 +1,5 @@
 import type { BookSheet } from '@pb/contracts';
-import { columnOf } from './read-table.js';
+import { asSaved, columnOf } from './read-table.js';
 import { REASONS, rowText } from './rows.js';
 import type { GridTable, TableColumn } from './table.js';
 
@@ -42,5 +42,7 @@ export function entryOfSheet(
       return read === undefined ? entry : { ...entry, field: read.field, scale: read.scale };
     }),
     skipped: [...skipped.values()].sort((a, b) => a.row - b.row),
+    // A table on the sheet itself has said it already.
+    findings: [...(together.grid === table.grid ? [] : asSaved(table)), ...sheet.findings],
   };
 }

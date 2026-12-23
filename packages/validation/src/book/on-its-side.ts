@@ -8,7 +8,7 @@ import { headingUnder, isOverParties, knownHeading, readHeading } from './headin
 import type { Heading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { withPlanned } from './planned.js';
-import { hiddenIn } from './read-table.js';
+import { asSaved } from './read-table.js';
 import { recognizeTable } from './recognize-table.js';
 import { noRecordsReason } from './recognize.js';
 import type { SheetContext } from './recognize.js';
@@ -325,7 +325,7 @@ class Side {
       headerRow: null,
       skipped: [...out.values(), ...sheet.skipped].sort((a, b) => a.row - b.row),
       findings: [
-        ...hiddenIn(own),
+        ...asSaved(own),
         ...sheet.findings,
         ...(lost.length === 0
           ? []
