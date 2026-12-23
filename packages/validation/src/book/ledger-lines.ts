@@ -118,7 +118,11 @@ type Amount = ReturnType<typeof D>;
 const ZERO: Amount = D('0');
 
 /** Money paid in, and money paid back. A total that names one type is often of its whole side. */
-const PAID_IN = ['flow_type.contribution', 'flow_type.fee', 'flow_type.expense'];
+export const PAID_IN: readonly string[] = [
+  'flow_type.contribution',
+  'flow_type.fee',
+  'flow_type.expense',
+];
 const PAID_BACK = [
   'flow_type.distribution',
   'flow_type.recallable',

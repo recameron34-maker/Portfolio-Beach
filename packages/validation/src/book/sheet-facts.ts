@@ -1,12 +1,13 @@
 import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { datesIn, MADE, nameAmong, nameApart, spanOf, upToDay, wordsIn } from './beside-name.js';
-import { isFundLike, isVehicleLike } from './contents.js';
+import { isFundLike, isNumber, isVehicleLike } from './contents.js';
 import {
   dayIn,
   fieldsOfHeading,
   headingKey,
   kindOfSheetName,
+  namesFigure,
   oneDay,
   readHeading,
   timeAmong,
@@ -111,6 +112,10 @@ export interface SheetFacts {
   labelled: ReadonlyMap<string, LabelledFact & NamedFact>;
   /** What is left of the titles, the tab and the file once all else is taken out: names, most often. */
   names: NamedFact[];
+  /** Figures beside a label over the table, by the label: of all its rows together, most often. */
+  figures: readonly Fact[];
+  /** The titles of a table that was put together, and has none of its own. */
+  titles?: readonly string[];
 }
 
 /** For a table that says everything itself. */
@@ -126,6 +131,7 @@ export const NO_FACTS: SheetFacts = {
   unread: {},
   labelled: new Map(),
   names: [],
+  figures: [],
 };
 
 /** A unit with what another place says instead. */
@@ -196,6 +202,7 @@ function readAround(
 ): { pairs: Pair[]; lines: Line[] } {
   const pairs: Pair[] = [];
   const lines: Line[] = [];
+  const { headings } = table;
   const { over, above, notes } = rowsAround(table, titleRows);
   for (const row of [...over, ...above, ...notes]) {
     const where = notes.includes(row) ? 'note' : 'title';
@@ -208,7 +215,12 @@ function readAround(
       const next = cells[i + 1];
       if (inside !== null)
         pairs.push({ label: inside.label, value: asText(inside.value), from, cell: at, isOver });
-      else if (next !== undefined && cell.kind === 'text' && isLabel(cell.text)) {
+      else if (
+        next !== undefined &&
+        !(headings?.has(at) === true && headings.has(next.at)) &&
+        cell.kind === 'text' &&
+        isLabel(cell.text)
+      ) {
         const label = cell.text.trim();
         pairs.push({
           label: unmarked(label, ': '),
@@ -515,6 +527,7 @@ export function factsAround(
     parts: [],
   };
   const labelled = new Map<string, LabelledFact & NamedFact>();
+  const figures: Fact[] = [];
   const units: (Fact & { unit: Unit; isOver: boolean })[] = [];
   const currencies: StatedCurrency[] = [];
   const unread: SheetFacts['unread'] = {};
@@ -552,6 +565,7 @@ export function factsAround(
         continue;
       }
     }
+    if (isOver && isNumber(value) && namesFigure(heading)) figures.push({ value: label, from });
     // "Cost ($000)" beside a figure says what the figure is, not what the rows are.
     if (field === null || DAY_FIELDS.has(field.key) || labelled.has(field.key)) continue;
     if (field.type === 'amount' || field.type === 'signed') continue;
@@ -598,6 +612,7 @@ export function factsAround(
     unread,
     labelled,
     names,
+    figures,
   };
 }
 

@@ -286,6 +286,13 @@ describe('names', () => {
     ]);
     expect(names('Holdings of Sample Beach I')).toEqual(['Sample Beach I']);
     expect(names('Trial Program, Stand 30.09.2026')).toEqual(['Trial Program']);
+    // "as", "at" and "to" stand inside these names too.
+    expect(names('Sample Eastern Platform as at 30 September 2026')).toEqual([
+      'Sample Eastern Platform',
+    ]);
+    expect(names('Sample Eastern Storage, from July 1, 2026 to September 30, 2026')).toEqual([
+      'Sample Eastern Storage',
+    ]);
     expect(names('Confidential')).toEqual([]);
     expect(names('Cash flow history')).toEqual([]);
     expect(names('Capital calls and distributions log')).toEqual([]);

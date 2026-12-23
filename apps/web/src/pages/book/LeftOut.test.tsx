@@ -74,3 +74,16 @@ describe('a total that a file states', () => {
     ]);
   });
 });
+
+describe('what a page of labels says and the portal keeps nowhere', () => {
+  it('is named by the cell of its label', () => {
+    const page: BookSheet = {
+      ...sheet([], []),
+      headerRow: null,
+      columns: [{ letter: 'A7', heading: 'Hurdle', field: null, scale: '1', samples: ['8%'] }],
+    };
+    render(<LeftOutSection sheets={[page]} rows={[]} paper={false} choices={{}} />);
+    expect(screen.getByText('Cell A7')).toBeInTheDocument();
+    expect(screen.queryByText('Column A7')).toBeNull();
+  });
+});
