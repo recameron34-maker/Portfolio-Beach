@@ -10,7 +10,7 @@ import { formatDate, lowerFirst } from '../../lib/format.js';
 import { dueLabel, dueTone } from '../../lib/states.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { ALERT_DAYS_BEFORE_DUE } from '../deal/data.js';
-import { GROUP_WORDS, groupsOf, lookOf, rowsOf } from './list.js';
+import { GROUP_WORDS, groupsOf, lookOf, offersStep, rowsOf } from './list.js';
 import { Look } from './Looks.js';
 import { kindWord, kindWords, noteOf, placeOf, stepWords, titleOf, withWords } from './words.js';
 import type { Place } from './words.js';
@@ -70,8 +70,7 @@ function Line({
   const title = titleOf(line);
   const about = line.about?.name ?? null;
   const small = [about, noteOf(line)].filter((part) => part !== null).join('. ');
-  // A step of somebody else's is not offered as one's own: the record is there to be opened.
-  const step = line.mine === null ? 'Open' : stepWords(line.step);
+  const step = offersStep(line, roles) ? stepWords(line.step) : 'Open';
   const name = `${step}: ${title}${about === null ? '' : `, ${about}`}`;
   const lookId = `work-look-${line.key}`;
   return (

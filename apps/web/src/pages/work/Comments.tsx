@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -55,16 +55,21 @@ function Write({ about, log }: { about: RecordKey; log: ActionLog }): ReactNode 
   const said = text.trim();
   const optionId = (index: number): string => `${id}-option-${String(index)}`;
 
+  // With the text and not a moment later, or the next letters typed would go in the wrong place.
+  const goesTo = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (goesTo.current === null) return;
+    field.current?.focus();
+    field.current?.setSelectionRange(goesTo.current, goesTo.current);
+    goesTo.current = null;
+  }, [text, caret]);
   const take = (person: Person): void => {
     if (at === null) return;
     const next = withName(text, at, person.name);
     setPicked((was) => [...was, person]);
     setText(next.text);
     setCaret(next.caret);
-    requestAnimationFrame(() => {
-      field.current?.focus();
-      field.current?.setSelectionRange(next.caret, next.caret);
-    });
+    goesTo.current = next.caret;
   };
   const keys = (event: KeyboardEvent): void => {
     const person = offered[on];

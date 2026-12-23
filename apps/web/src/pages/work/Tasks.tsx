@@ -12,7 +12,7 @@ import { formatDate, plural } from '../../lib/format.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { describeTaskError, tasksQuery, useTaskCommand } from './api.js';
-import { mayWriteTasks } from './list.js';
+import { mayFinish, mayWriteTasks } from './list.js';
 import { TaskForm } from './TaskForm.js';
 import { WorkLines } from './WorkLines.js';
 import './work.css';
@@ -75,7 +75,7 @@ export function DoneTasks({
                   {closedWords(task)}
                 </span>
               </div>
-              {mayWriteTasks(roles) || (me !== undefined && task.owner?.id === me) ? (
+              {mayFinish(roles, me !== undefined && task.owner?.id === me) ? (
                 <div className="pb-work-do">
                   <Button
                     size="small"

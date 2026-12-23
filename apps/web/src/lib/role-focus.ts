@@ -117,7 +117,7 @@ export interface NavLink {
 export interface RoleNav {
   /** The name over the first group: the role's area, or null when there is no focus. */
   area: string | null;
-  /** Home and My work, then the areas this role works in, in its order. */
+  /** Home, My work and Team schedule, then the areas this role works in, in its order. */
   focus: NavLink[];
   /** Every other area, in the usual order. */
   more: NavLink[];
@@ -125,8 +125,11 @@ export interface RoleNav {
   data: NavLink[];
 }
 
-/** What comes first for every role, before the areas it works in: Home, and what waits for the person. */
-const FIRST: ReadonlySet<string> = new Set(['/', '/work']);
+/**
+ * What comes first for every role, before the areas it works in: Home, what waits for the person,
+ * and the schedule of the team.
+ */
+const FIRST: ReadonlySet<string> = new Set(['/', '/work', '/schedule']);
 
 /** The page an area opens on: its own, or the first of its tabs that this build has. */
 const openOn = (area: string): string =>

@@ -134,6 +134,8 @@ describe('a person who works every desk', () => {
 
 describe('navFor', () => {
   const paths = (links: { to: string }[]): string[] => links.map((link) => link.to);
+  /** What stands before the areas of every role. */
+  const FIRST = ['/', '/work', '/schedule'];
 
   it('keeps the usual order when there is no focus', () => {
     const nav = navFor(null);
@@ -148,15 +150,13 @@ describe('navFor', () => {
     if (focus === null) throw new Error(`${role} has a focus`);
     const nav = navFor(focus);
     expect(nav.area).toBe(focus.area);
-    expect(paths(nav.focus)).toEqual(['/', '/work', ...focus.nav]);
+    expect(paths(nav.focus)).toEqual([...FIRST, ...focus.nav]);
     const all = [...nav.focus, ...nav.more, ...nav.data];
     expect(paths(all).sort()).toEqual(EVERY_LINK.map((g) => g.to).sort());
     expect(new Set(paths(all)).size).toBe(all.length);
     // The rest keeps the usual order.
     expect(paths(nav.more)).toEqual(
-      NAV_GROUPS.map((g) => g.to).filter(
-        (to) => !['/', '/work'].includes(to) && !focus.nav.includes(to),
-      ),
+      NAV_GROUPS.map((g) => g.to).filter((to) => !FIRST.includes(to) && !focus.nav.includes(to)),
     );
   });
 
@@ -188,7 +188,7 @@ describe('navFor', () => {
       ]);
     // Whoever fills the book finds both in the role's own order.
     const operations = navFor(focusOf(['operations']));
-    expect(paths(operations.focus).slice(0, 3)).toEqual(['/', '/work', '/data/add']);
+    expect(paths(operations.focus).slice(0, 4)).toEqual([...FIRST, '/data/add']);
     expect(paths(operations.focus)).toContain('/data/records');
     const dealTeam = navFor(focusOf(['deal_team']));
     expect(paths(dealTeam.focus).slice(-2)).toEqual(['/data/records', '/data/add']);

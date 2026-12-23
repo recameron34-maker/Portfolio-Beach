@@ -7,7 +7,10 @@ import { isoDate, pageQuery, person, trimmedText, uuid } from './schemas.js';
  * read it finds neither. A comment is never edited and never deleted; a correction is a new one.
  */
 
-/** The records a task or a comment can be about, by the table each is kept in. */
+/**
+ * The records a task or a comment can be about, by the table each is kept in. A task is none of
+ * them: it has its own words, the note it is done with, and the comments of the record it is about.
+ */
 export const RECORD_KINDS = [
   'core.vehicle',
   'core.client',
@@ -26,7 +29,6 @@ export const RECORD_KINDS = [
   'doc.document',
   'rpt.package',
   'rel.interaction',
-  'ops.task',
 ] as const;
 export const recordKind = z.enum(RECORD_KINDS);
 export type RecordKind = z.infer<typeof recordKind>;
@@ -42,12 +44,10 @@ export const recordRef = z
 export type RecordRef = z.infer<typeof recordRef>;
 
 /**
- * A task is about any record but another task. What a note asks for next is a task the note keeps
- * (docs/18 section 27): it is given, changed and finished with the note, never here.
+ * What a note asks for next is a task the note keeps (docs/18 section 27): it is given, changed and
+ * finished with the note, never here.
  */
-export const taskAbout = recordKey.extend({
-  entity: recordKind.exclude(['ops.task', 'rel.interaction']),
-});
+export const taskAbout = recordKey.extend({ entity: recordKind.exclude(['rel.interaction']) });
 export type TaskAbout = z.infer<typeof taskAbout>;
 
 /** The people a task can be given to and a comment can name: whoever is active, by name. */

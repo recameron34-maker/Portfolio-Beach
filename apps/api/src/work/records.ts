@@ -258,13 +258,6 @@ const NAMES: Readonly<
       under: at('core.sponsor', r.sponsorId),
     }));
   },
-  'ops.task': async (tx, ids) =>
-    plain(
-      await tx
-        .select({ id: schema.task.id, name: schema.task.title })
-        .from(schema.task)
-        .where(inArray(schema.task.id, ids)),
-    ),
 };
 
 function plain(rows: { id: string; name: string }[]): Named[] {

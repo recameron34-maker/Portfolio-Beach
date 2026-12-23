@@ -1,15 +1,23 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workLine } from './fixtures.js';
 import {
   groupsOf,
   hiddenWords,
   lookOf,
+  mayFinish,
   mayWriteTasks,
+  offersStep,
   parseWorkSearch,
   rowsOf,
   secondPersonWords,
   summaryOf,
 } from './list.js';
+
+const env = vi.hoisted(() => ({ previewMode: false, privateMode: false }));
+vi.mock('../../app/env.js', () => env);
+beforeEach(() => {
+  env.privateMode = false;
+});
 
 const id = (n: number): string => `0197a000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const values = (n: number) =>
@@ -76,6 +84,39 @@ describe('the step taken from the list itself', () => {
     expect(look({ kind: 'question', step: 'answer_client', mine: null }, ['viewer'])).toBeNull();
     // A diligence task is finished on its deal, which keeps what a tick there means.
     expect(look({ kind: 'diligence', step: 'finish_task', mine: 'owner' })).toBeNull();
+  });
+
+  it('is there for one’s own task whatever one’s role, where what a reader does is saved', () => {
+    const own = { kind: 'task', step: 'finish_task', mine: 'owner' } as const;
+    expect(look(own, ['viewer'])).toBe('task');
+    expect(mayFinish(['viewer'], true)).toBe(true);
+    expect(mayFinish(['viewer'], false)).toBe(false);
+    env.privateMode = true;
+    expect(look(own, ['viewer'])).toBeNull();
+    expect(look(own, ['deal_team'])).toBe('task');
+    expect(mayFinish(['viewer'], true)).toBe(false);
+  });
+
+  it('is there for the next step of a note, for the one it was given to', () => {
+    const step = { kind: 'next_step', step: 'finish_step' } as const;
+    expect(look({ ...step, mine: 'owner' }, ['deal_team'])).toBe('step');
+    expect(look({ ...step, mine: null }, ['deal_team'])).toBeNull();
+    // Whoever reads no note writes none, and finishes no step of one.
+    expect(look({ ...step, mine: 'owner' }, ['viewer'])).toBeNull();
+  });
+
+  it('is what the line offers; where there is none, the record is there to be opened', () => {
+    const offers = (over: Parameters<typeof workLine>[0], roles = ['viewer']) =>
+      offersStep(workLine(over), roles);
+    // A step on a page of its own is offered to whom it waits for, with no look here.
+    expect(offers({ kind: 'valuation', step: 'prepare_value', mine: 'role' })).toBe(true);
+    expect(offers({ kind: 'valuation', step: 'prepare_value', mine: null })).toBe(false);
+    expect(offers({ kind: 'task', step: 'finish_task', mine: 'owner' })).toBe(true);
+    // Somebody who may finish a colleague's task still is not told that it waits for them.
+    expect(offers({ kind: 'task', step: 'finish_task', mine: null }, ['deal_team'])).toBe(false);
+    env.privateMode = true;
+    expect(offers({ kind: 'task', step: 'finish_task', mine: 'owner' })).toBe(false);
+    expect(offers({ kind: 'question', step: 'answer_client', mine: 'owner' })).toBe(false);
   });
 });
 

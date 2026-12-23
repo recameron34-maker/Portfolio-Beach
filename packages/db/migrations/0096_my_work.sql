@@ -8,7 +8,11 @@
 -- doc.expected_document are made again to let more in, and each says from where; and note_wall of
 -- migration 0064 goes, because follows_record on ops.task asks the same of a note as of every record.
 -- The read rules are written as migration 0068 says: what is the same for every row is asked once,
--- and a child is read by whoever reads its parent, asked of the parent's table.
+-- and a child is read by whoever reads its parent, asked of the parent's table. Where a rule asks a
+-- table whose own rule asks others, the question ends in "offset 0": the planner works out two
+-- plans for an "exists" without it, one for a few rows and one for many, and two for each of those
+-- inside it. A name in a comment is four of them deep, and took seconds to plan and nothing to
+-- answer. With it there is one plan, by the index: these tables are asked about a few rows.
 --
 -- Rollback note: drop the policies follows_record and finish_own and the columns asked_by, asked_on,
 -- closing_note, closed_by and closed_at of ops.task, and create the policy note_wall as migration
@@ -97,9 +101,6 @@ language sql stable as $$
         and (r.investment_id is null or pb.person_inside('core.investment', r.investment_id, person))
         and (r.opportunity_id is null or pb.person_inside('deal.opportunity', r.opportunity_id, person))
       from rel.interaction r where r.id = record)
-    when 'ops.task' then (
-      select r.regarding_entity = 'none' or pb.person_inside(r.regarding_entity, r.regarding_id, person)
-      from ops.task r where r.id = record)
     else true
   end, false)
 $$;
@@ -162,65 +163,63 @@ alter table ops.comment force row level security;
 -- Whether the caller reads the record a task or a comment is about. Each kind is asked of its own
 -- table under that table's own policy, so nothing here says a second time who reads what. A record
 -- of a sponsor asks for the sponsor too, as pb.position_readable does. A kind that is not in the
--- list, and a record that is not there, is closed. The question is written once and put into the
+-- list, and a record that is not there, is closed: a task among them, which nothing is said about
+-- but its own words and the note it is done with. The question is written once and put into the
 -- rules of both tables, where the planner can work it out for the whole query, and into
 -- pb.record_visible, which asks it of one record; pb.comment_readable asks of one record whether
--- the caller reads what is said about it. A task is about no other task, so its own rule leaves
--- that kind out: a rule that asks its own table is refused.
+-- the caller reads what is said about it.
 ----------------------------------------------------------------------------------------------
 do $$
 declare
   -- %1$s is the kind of the record and %2$s its id.
-  of_position constant text := 'join core.investment i on i.id = r.investment_id join core.sponsor s on s.id = i.sponsor_id where r.id = %2$s)';
+  of_position constant text := 'join core.investment i on i.id = r.investment_id join core.sponsor s on s.id = i.sponsor_id where r.id = %2$s offset 0)';
   reads constant text := $rule$
-    when 'core.vehicle' then exists (select 1 from core.vehicle r where r.id = %2$s)
-    when 'core.client' then exists (select 1 from core.client r where r.id = %2$s)
-    when 'core.portfolio_company' then exists (select 1 from core.portfolio_company r where r.id = %2$s)
+    when 'core.vehicle' then exists (select 1 from core.vehicle r where r.id = %2$s offset 0)
+    when 'core.client' then exists (select 1 from core.client r where r.id = %2$s offset 0)
+    when 'core.portfolio_company' then exists (select 1 from core.portfolio_company r where r.id = %2$s offset 0)
       and (((select pb.sees_all_walled('investment')) and (select pb.sees_all_walled('opportunity'))
           and (select pb.sees_all_walled('sponsor')))
         or pb.company_open(%2$s, (select pb.current_user_id())))
-    when 'core.sponsor' then exists (select 1 from core.sponsor r where r.id = %2$s)
+    when 'core.sponsor' then exists (select 1 from core.sponsor r where r.id = %2$s offset 0)
     when 'core.sponsor_fund' then exists (
-      select 1 from core.sponsor_fund r join core.sponsor s on s.id = r.sponsor_id where r.id = %2$s)
+      select 1 from core.sponsor_fund r join core.sponsor s on s.id = r.sponsor_id where r.id = %2$s offset 0)
     when 'core.investment' then exists (
-      select 1 from core.investment r join core.sponsor s on s.id = r.sponsor_id where r.id = %2$s)
+      select 1 from core.investment r join core.sponsor s on s.id = r.sponsor_id where r.id = %2$s offset 0)
     when 'core.commitment' then exists (
       select 1 from core.commitment r join core.sponsor_fund f on f.id = r.sponsor_fund_id
-        join core.sponsor s on s.id = f.sponsor_id where r.id = %2$s)
+        join core.sponsor s on s.id = f.sponsor_id where r.id = %2$s offset 0)
     when 'deal.opportunity' then exists (
-      select 1 from deal.opportunity r join core.sponsor s on s.id = r.sponsor_id where r.id = %2$s)
+      select 1 from deal.opportunity r join core.sponsor s on s.id = r.sponsor_id where r.id = %2$s offset 0)
     when 'deal.diligence_task' then exists (
       select 1 from deal.diligence_task r join deal.opportunity o on o.id = r.opportunity_id
-        join core.sponsor s on s.id = o.sponsor_id where r.id = %2$s)
+        join core.sponsor s on s.id = o.sponsor_id where r.id = %2$s offset 0)
     when 'deal.closing' then exists (
       select 1 from deal.closing r left join deal.opportunity o on o.id = r.opportunity_id
         left join core.investment i on i.id = r.investment_id
-        join core.sponsor s on s.id = coalesce(o.sponsor_id, i.sponsor_id) where r.id = %2$s)
+        join core.sponsor s on s.id = coalesce(o.sponsor_id, i.sponsor_id) where r.id = %2$s offset 0)
     when 'mon.valuation' then exists (select 1 from mon.valuation r $rule$ || of_position || $rule$
     when 'mon.deal_change_request' then exists (select 1 from mon.deal_change_request r $rule$ || of_position || $rule$
     when 'mon.underwriting_case' then exists (select 1 from mon.underwriting_case r $rule$ || of_position || $rule$
     when 'mon.capital_notice' then exists (
       select 1 from mon.capital_notice r where r.id = %2$s
         and (r.investment_id is null or exists (
-          select 1 from core.investment i join core.sponsor s on s.id = i.sponsor_id where i.id = r.investment_id))
+          select 1 from core.investment i join core.sponsor s on s.id = i.sponsor_id where i.id = r.investment_id offset 0))
         and (r.commitment_id is null or exists (
           select 1 from core.commitment c join core.sponsor_fund f on f.id = c.sponsor_fund_id
-            join core.sponsor s on s.id = f.sponsor_id where c.id = r.commitment_id)))
-    when 'doc.document' then exists (select 1 from doc.document r where r.id = %2$s)
-    when 'rpt.package' then exists (select 1 from rpt.package r where r.id = %2$s)
-    when 'rel.interaction' then exists (select 1 from rel.interaction r where r.id = %2$s)$rule$;
-  a_task constant text := $rule$
-    when 'ops.task' then exists (select 1 from ops.task r where r.id = %2$s)$rule$;
+            join core.sponsor s on s.id = f.sponsor_id where c.id = r.commitment_id offset 0)) offset 0)
+    when 'doc.document' then exists (select 1 from doc.document r where r.id = %2$s offset 0)
+    when 'rpt.package' then exists (select 1 from rpt.package r where r.id = %2$s offset 0)
+    when 'rel.interaction' then exists (select 1 from rel.interaction r where r.id = %2$s offset 0)$rule$;
   of_task constant text := format('regarding_entity = ''none'' or case %1$s' || reads || ' else false end',
     'regarding_entity', 'task.regarding_id');
   -- Who reads what is said about a deal: %1$s is the kind of the record.
   of_deal constant text := '(%1$s not in (''deal.opportunity'', ''deal.diligence_task'')'
     || ' or (select pb.has_any_role(array[''deal_team'', ''approver'', ''auditor'', ''service''])))';
-  of_comment constant text := format(of_deal || ' and case %1$s' || reads || a_task || ' else false end',
+  of_comment constant text := format(of_deal || ' and case %1$s' || reads || ' else false end',
     'comment.entity', 'comment.entity_id');
 begin
   execute format('create function pb.record_visible(entity text, record uuid) returns boolean language sql stable as %L',
-    'select ' || format('case %1$s' || reads || a_task || ' else false end', 'record_visible.entity', 'record_visible.record'));
+    'select ' || format('case %1$s' || reads || ' else false end', 'record_visible.entity', 'record_visible.record'));
   execute format('create function pb.comment_readable(entity text, record uuid) returns boolean language sql stable as %L',
     'select pb.record_visible(entity, record) and ' || format(of_deal, 'entity'));
   execute format('create policy follows_record on ops.task as restrictive for all to pb_app using (%1$s) with check (%1$s)', of_task);
@@ -246,10 +245,10 @@ grant update (opened_at) on ops.comment_mention to pb_app;
 alter table ops.comment_mention enable row level security;
 alter table ops.comment_mention force row level security;
 create policy read_with_comment on ops.comment_mention for select to pb_app
-  using (exists (select 1 from ops.comment c where c.id = comment_id));
+  using (exists (select 1 from ops.comment c where c.id = comment_id offset 0));
 create policy name_someone on ops.comment_mention for insert to pb_app
-  with check (opened_at is null
-    and exists (select 1 from ops.comment c where c.id = comment_id and c.created_by = pb.current_user_id()));
+  with check (opened_at is null and exists (
+    select 1 from ops.comment c where c.id = comment_id and c.created_by = pb.current_user_id() offset 0));
 create policy open_own on ops.comment_mention for update to pb_app
   using (user_id = pb.current_user_id() and opened_at is null)
   with check (user_id = pb.current_user_id() and opened_at is not null);

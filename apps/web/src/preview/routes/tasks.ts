@@ -226,7 +226,7 @@ export const taskCommandRoute = defineSimRoute({
     const moved = attempt(taskMachine, task.state, body.command, {
       actorId: req.actor.userId,
       actorRoles: req.actor.roles,
-      record: {},
+      record: { people: task.owner === null ? [] : [task.owner.id] },
     });
     if (!moved.ok) return workflowProblem(moved, { instance, simulated: true });
     const next: SimTask = { ...task, state: moved.to, rowVersion: task.rowVersion + 1 };

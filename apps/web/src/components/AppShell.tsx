@@ -17,6 +17,7 @@ import {
   ArrowSwap16Regular,
   BookOpen16Regular,
   Briefcase16Regular,
+  CalendarLtr16Regular,
   CalendarWorkWeek16Regular,
   ChartMultiple16Regular,
   ClipboardTask16Regular,
@@ -78,6 +79,7 @@ const PRIVATE = privateMode
 const NAV_ICONS: Record<string, ReactNode> = {
   '/': <Home16Regular />,
   '/work': <ClipboardTask16Regular />,
+  '/schedule': <CalendarLtr16Regular />,
   '/pipeline': <Flowchart16Regular />,
   '/portfolio': <Briefcase16Regular />,
   '/sponsors': <Handshake16Regular />,
