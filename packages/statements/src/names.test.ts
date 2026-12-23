@@ -352,6 +352,110 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  it.each([
+    'for Sample Beach Co-Invest I, L.P. as of September 30, 2026',
+    'of Sample Beach Co-Invest I, L.P. as at 30 September 2026',
+    'of Sample Beach Co-Invest I, L.P. at 30 September 2026',
+    'for Sample Beach Co-Invest I, L.P., September 30, 2026',
+    'for Sample Beach Co-Invest I, L.P. - 09/30/2026',
+    'for Sample Beach Co-Invest I, L.P. (September 30, 2026)',
+    'for Sample Beach Co-Invest I, L.P. (as of September 30, 2026)',
+    'for Sample Beach Co-Invest I, L.P. (Q3 2026)',
+    'for Sample Beach Co-Invest I, L.P. for the quarter ended September 30, 2026',
+    'for Sample Beach Co-Invest I, L.P. for the 9 months ended September 30, 2026',
+    'for Sample Beach Co-Invest I, L.P. from July 1, 2026 to September 30, 2026',
+    'as of September 30, 2026 for Sample Beach Co-Invest I, L.P.',
+    'for the quarter ended September 30, 2026 for Sample Beach Co-Invest I, L.P.',
+  ])('takes the name out of a title that gives the time as well: "%s"', async (rest) => {
+    const said = await names((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text(`Capital Account Statement ${rest}`);
+    });
+    expect(said.map((name) => name.split(' (')[0])).toEqual([
+      'fund: Example Growth Partners III, L.P.',
+      'investor: Sample Beach Co-Invest I, L.P.',
+    ]);
+  });
+
+  it.each([
+    [
+      'FUND',
+      'Capital Account Statement',
+      'Sample Beach Co-Invest I, L.P. as of September 30, 2026',
+    ],
+    ['FUND', 'Capital Account Statement', 'Sample Beach Co-Invest I, L.P. - September 30, 2026'],
+    ['FUND', 'Capital Account Statement', 'Sample Beach Co-Invest I, L.P. (Q3 2026)'],
+    ['FUND, September 30, 2026', 'Capital Account Statement for Sample Beach Co-Invest I, L.P.'],
+    ['FUND', 'Limited Partner: Sample Beach Co-Invest I, L.P. as of September 30, 2026'],
+    [
+      'FUND',
+      'Statement of Changes in Partner\u2019s Capital for the quarter ended September 30, 2026',
+      'Sample Beach Co-Invest I, L.P.',
+    ],
+    [
+      'FUND',
+      'Capital Account Statement',
+      'for the quarter ended September 30, 2026 and the period from January 1, 2026 to September 30, 2026',
+      'Sample Beach Co-Invest I, L.P.',
+    ],
+    ['FUND', 'Capital Account Statement', 'for Sample Beach Co-Invest I, L.P.'],
+    [
+      'FUND',
+      'Capital Account Statement as of September 30, 2026',
+      'for Sample Beach Co-Invest I, L.P.',
+    ],
+    [
+      'FUND',
+      'Capital Account Statement',
+      'for Sample Beach Co-Invest I, L.P. for the quarter ended September 30, 2026',
+    ],
+    ['FUND - Capital Account Statement - Sample Beach Co-Invest I, L.P. - September 30, 2026'],
+  ])('takes the name out of a line that gives the time as well: %s', async (...heads) => {
+    const said = await names((p) => {
+      for (const head of heads) p.text(head.replace('FUND', 'Example Growth Partners III, L.P.'));
+      p.row('Closing balance', '8,000,000');
+    });
+    expect(said.map((name) => name.replace('?', '').split(' (')[0])).toEqual([
+      'fund: Example Growth Partners III, L.P.',
+      'investor: Sample Beach Co-Invest I, L.P.',
+    ]);
+  });
+
+  it.each([
+    'Group results for the quarter ended September 30, 2026',
+    'Exchange rates at September 30, 2026',
+  ])('takes a heading with a time in it for no name: "%s"', async (heading) => {
+    const said = await names((p) => {
+      p.text('Trial Cedar Holdings');
+      p.text('Quarterly Report');
+      p.text(heading);
+    }, 'company_report');
+    expect(said.map((name) => name.replace('?', '').split(' (')[0])).toEqual([
+      'company: Trial Cedar Holdings',
+    ]);
+  });
+
+  it.each([
+    'Quarterly Report on Trial Cedar Holdings for the quarter ended September 30, 2026',
+    'Trial Cedar Holdings - Quarterly Report - September 30, 2026',
+  ])('takes the company out of the title "%s"', async (title) => {
+    const said = await names((p) => p.text(title), 'company_report');
+    expect(said.map((name) => name.split(' (')[0])).toEqual(['company: Trial Cedar Holdings']);
+  });
+
+  it.each([
+    ['Sample Beach Fund Three', 'as of September 30, 2026'],
+    ['Sample Beach Fund 9', 'as of September 30, 2026'],
+    ['Sample Beach Fund 2021, L.P.', 'as of September 30, 2026'],
+    ['Sample Beach Fund 2021, L.P.', ''],
+  ])('keeps every word of the name "%s" beside a time', async (name, time) => {
+    const said = await names((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text(`Capital Account Statement for ${name} ${time}`.trim());
+    });
+    expect(said[1]?.split(' (')[0]).toBe(`investor: ${name}`);
+  });
+
   describe('in the title of a notice', () => {
     const FUND = 'Example Growth Partners III, L.P.';
     const OURS = 'Sample Beach Co-Invest I, L.P.';
