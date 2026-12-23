@@ -346,11 +346,16 @@ function settle(money: readonly ColumnUse[], { total, parts }: Split, isTyped: b
   const own = isFlow(whole.field) || whole.field === 'amount' ? whole.field : null;
   const [sort = null] = new Set(sorts).size === 1 ? sorts : [];
   read(whole, isTyped ? 'amount' : (own ?? sort ?? 'amount'));
-  for (const use of all)
+  all.forEach((use, i) => {
+    // "SBCI I" beside "SBCI II" is whose it was and no sort of money, so the total needs a look.
+    const isOfWhom =
+      sorts[i] === null && use.unknown === true && !TAKEN_OFF.test(use.column.heading.key);
     leave(
       use,
       `it is counted in ${placeOf(whole.column)} ("${whole.column.heading.text}"), which is read`,
     );
+    if (isOfWhom) use.unknown = true;
+  });
 }
 
 /* ---- The same money twice ---- */

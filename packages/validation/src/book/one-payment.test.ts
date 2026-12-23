@@ -78,6 +78,30 @@ Date | Fund | Vehicle | Type | Investments | Fees | ROC | LT gain | Income | Tot
     expect(asked).toEqual([]);
   });
 
+  it('stays a warning where its parts have names, and are no sort of money', () => {
+    const byVehicle = readList(`
+Date | Company | Type | Co-Invest I | Co-Invest II | Total
+2022-04-14 | Sample Harbor Foods | Contribution | 6500000 | 18500000 | 25000000
+2023-06-30 | Sample Harbor Foods | Distribution | 325000 | 925000 | 1250000`);
+    expect(byVehicle.warned).toContain(
+      'Column D, "Co-Invest I", is not read: it is counted in column F ("Total"), which is read.',
+    );
+    expect(byVehicle.warned).toContain('Column E, "Co-Invest II", is not read');
+    // What each part of a payment is for needs no second look.
+    const byPart = readList(`
+Paid on | Fund | Vehicle | Return of capital | Gain | Total distribution
+2026-03-19 | Example Growth Partners III | Sample Beach Fund II | 1500000 | 400000 | 1900000
+2026-05-28 | Trial Buyout Fund IV | Sample Beach Fund II | 2000000 | 400000 | 2400000`);
+    expect(byPart.said).toContain('Column E, "Gain", is not read: it is counted in column F');
+    expect(byPart.warned).toBe('');
+    const net = readList(`
+Date | Company | Vehicle | Gross dividend | Withholding tax | Net dividend
+2023-06-30 | Sample Harbor Foods | Sample Beach Co-Invest II | 925000 | 138750 | 786250
+2024-08-22 | Example Rail Parts | Sample Beach Co-Invest I | 3050000 | 457500 | 2592500`);
+    expect(net.said).toContain('Column E, "Withholding tax", is not read: it is counted in');
+    expect(net.warned).not.toContain('Withholding tax');
+  });
+
   it('is none where a fee comes on top, or each column is a payment of its own', () => {
     const fee = readList(`
 Date | Fund | Vehicle | Contribution | Management fee

@@ -22,6 +22,8 @@ export interface ListRead {
   left: string[];
   /** All that is said of the sheet and its columns. */
   said: string;
+  /** What of it is a warning, and no mere note. */
+  warned: string;
 }
 
 /** Reads one sheet, by default one whose name and file say nothing and of which nobody chose anything. */
@@ -52,5 +54,9 @@ export function readList(
     asked: sheet.needs.map(({ field }) => field),
     left: skippedLines(sheet).filter((line) => !isTop(line)),
     said: sheet.findings.map(({ message }) => message).join('\n'),
+    warned: sheet.findings
+      .filter(({ severity }) => severity === 'warning')
+      .map(({ message }) => message)
+      .join('\n'),
   };
 }
