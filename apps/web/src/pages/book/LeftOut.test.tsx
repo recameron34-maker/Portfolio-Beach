@@ -75,6 +75,14 @@ describe('a total that a file states', () => {
   });
 });
 
+describe('a total that a paper prints', () => {
+  it('is found by its page, since no line of it has a number', () => {
+    expect(lines(sheet([total(1, { page: 3 })], []))).toEqual([
+      'Page 3Total, value: the paper says 20,000,000, the rows read from it add up to 20,000,000.They agree',
+    ]);
+  });
+});
+
 describe('what a page of labels says and the portal keeps nowhere', () => {
   it('is named by the cell of its label', () => {
     const page: BookSheet = {

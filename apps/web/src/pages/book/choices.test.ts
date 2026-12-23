@@ -206,9 +206,12 @@ describe('what a person points at on a page of a paper', () => {
     expect(takePointedBack(back, paper, 'asOf').sheets).toEqual([
       { sheet: 'Example statement', use: true },
     ]);
-    // A notice has neither a closing balance nor the end of a period.
+    // A notice has neither a closing balance nor the end of a period, and a fund's report has the
+    // end of a period alone: its values are those of its companies.
     expect(saySheetKind(choices, paper, 'notice').sheets?.[0]).not.toHaveProperty('pointed');
-    expect(saySheetKind(choices, paper, 'fund_holding').sheets?.[0]).not.toHaveProperty('pointed');
+    expect(saySheetKind(choices, paper, 'fund_holding').sheets?.[0]?.pointed).toEqual([
+      at('asOf', 'June 30, 2026'),
+    ]);
     expect(saySheetKind(choices, paper, 'statement').sheets?.[0]?.pointed).toHaveLength(2);
   });
 });

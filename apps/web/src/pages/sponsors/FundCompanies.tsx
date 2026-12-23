@@ -1,13 +1,16 @@
 import type { ReactNode } from 'react';
 import type { FundCompany, SponsorDetail } from '@pb/contracts';
+import { countryNameOf } from '@pb/validation';
 import { Card, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
 import {
   formatDate,
   formatMoic,
   formatMoneyMIn,
+  formatMonthYearShort,
   formatPct,
   labelOf,
   MISSING,
+  upperFirst,
 } from '../../lib/format.js';
 import './sponsors.css';
 
@@ -64,6 +67,21 @@ function FundRows({ fund, withFigures }: { fund: Fund; withFigures: boolean }): 
   );
 }
 
+/**
+ * What a report says of a company beside its figures. The month of the first investment is all that
+ * many of them give, so no day is shown.
+ */
+function Beside({ company, sector }: { company: FundCompany; sector: string | null }): ReactNode {
+  const { country, firstInvested } = company;
+  const said = [
+    sector === null ? null : labelOf(sector),
+    country === null ? null : countryNameOf(country),
+    firstInvested === null ? null : `since ${formatMonthYearShort(firstInvested)}`,
+  ].filter((words) => words !== null);
+  if (said.length === 0) return null;
+  return <span className="pb-sponsors-sub">{upperFirst(said.join(', '))}</span>;
+}
+
 function CompanyRow({
   company,
   latest,
@@ -77,7 +95,10 @@ function CompanyRow({
   if (!withFigures)
     return (
       <tr>
-        <td>{companyName}</td>
+        <td>
+          {companyName}
+          <Beside company={company} sector={null} />
+        </td>
         <td className={sector === null ? 'is-missing' : undefined}>{labelOf(sector)}</td>
       </tr>
     );
@@ -85,7 +106,7 @@ function CompanyRow({
     <tr>
       <td>
         {companyName}
-        {sector === null ? null : <span className="pb-sponsors-sub">{labelOf(sector)}</span>}
+        <Beside company={company} sector={sector} />
       </td>
       <AsOfCell of={company.asOf} latest={latest} />
       <NumCell>{amount(company.cost, company.currency)}</NumCell>

@@ -81,6 +81,10 @@ function totalOf(sheet: BookSheet, { label, field }: BookSheet['totals'][number]
   return words === '' || words === column ? column : `${words}, ${lowerFirst(column)}`;
 }
 
+/** A total of a paper has a page. The lines of a page have no numbers a person could count by. */
+const whereItStands = ({ row, page }: BookSheet['totals'][number]): string =>
+  page === undefined ? `row ${count(row)}` : `page ${count(page)}`;
+
 /** A stated total beside what its rows add up to, and by how much the two differ. */
 function TotalLine({
   where,
@@ -99,7 +103,7 @@ function TotalLine({
     <li className="pb-book-left">
       <span className="pb-book-left-where">{where}</span>
       <span>
-        {totalOf(sheet, total)}: the file says {stated}
+        {totalOf(sheet, total)}: the {total.page === undefined ? 'file' : 'paper'} says {stated}
         {mixed
           ? '. Its rows are in more than one currency, so there is no one sum to hold it against.'
           : `, the rows read from it add up to ${added}.`}
@@ -283,7 +287,7 @@ export function LeftOutSection({
     ({ sheet, total }) => (
       <TotalLine
         key={`${sheet.name}|${total.row}|${total.field}`}
-        where={at(sheet, `row ${count(total.row)}`)}
+        where={at(sheet, whereItStands(total))}
         sheet={sheet}
         total={total}
       />

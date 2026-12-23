@@ -15,6 +15,8 @@ const company = (companyName: string, stated: Partial<FundCompany> = {}): FundCo
   id: `00000000-0000-4000-8000-${String((count += 1)).padStart(12, '0')}`,
   companyName,
   sector: 'sector.software',
+  country: null,
+  firstInvested: null,
   asOf: null,
   currency: null,
   cost: null,
@@ -113,6 +115,33 @@ describe('what the funds of a sponsor hold', () => {
     expect(screen.getByTestId('fund-companies')).toHaveTextContent(
       'What a fund paid for a company and what it is worth show here once its report, or the sheet Fund holdings, gives them.',
     );
+  });
+
+  it('says where a company is and since when the fund holds it, as far as its report gives them', () => {
+    show({
+      asOf: JUNE,
+      companies: [
+        company('Trial Oak Group', {
+          country: 'DE',
+          firstInvested: '2022-03-31',
+          asOf: JUNE,
+          currency: 'USD',
+          value: '2000000',
+        }),
+        company('Trial Elm Foods', { sector: null, firstInvested: '2021-06-08' }),
+      ],
+    });
+    expect(
+      lines()
+        .slice(2)
+        .map(([name]) => name),
+    ).toEqual([
+      'Trial Oak GroupSoftware, Germany, since Mar 2022',
+      'Trial Elm FoodsSince Jun 2021',
+    ]);
+    cleanup();
+    show({ companies: [company('Trial Oak Group', { country: 'CA' })] });
+    expect(lines().at(-1)).toEqual(['Trial Oak GroupCanada', 'Software']);
   });
 
   it('leaves out a fund with no company on record, and says so when no fund has one', () => {
