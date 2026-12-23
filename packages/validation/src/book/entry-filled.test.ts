@@ -1,6 +1,13 @@
 import { columnLetters } from '@pb/xlsx';
 import { describe, expect, it } from 'vitest';
-import { gridOfLines, SENT_EXPLAINS, SENT_SHEETS, sentWorkbook } from './entry-workbook.sent.js';
+import {
+  gridOfLines,
+  lineNow,
+  SENT_EXPLAINS,
+  SENT_SHEETS,
+  sentWorkbook,
+} from './entry-workbook.sent.js';
+import { measureIn, SENTENCE_END } from './measures.js';
 import { columnLines, readSheets, rowLines, saidLines, sheetOf, skippedLines } from './fixtures.js';
 import { csvGrids } from './grids.js';
 import type { BookFileReading, BookGrid } from './reading.js';
@@ -308,6 +315,17 @@ describe('a line over the headings that says what the amounts are in', () => {
           `note: Amounts are read in ${first === '4.7' ? 'millions' : 'thousands'}, as the title in A1 says.`,
         ],
       });
+  });
+
+  it('is none of the lines the workbook has there itself', () => {
+    const own = SENT_SHEETS.flatMap((sheet) => [sheet.over, lineNow(sheet)]);
+    const says = (line: string): boolean =>
+      line.split(SENTENCE_END).some((sentence) => {
+        const { unit, currency, oddUnit, noCurrency } = measureIn(sentence);
+        return [unit, currency, oddUnit, noCurrency].some((one) => one !== null);
+      });
+    expect(own.filter(says)).toEqual([]);
+    expect(says('All amounts in USD thousands. Source: Cash ledger.xlsx')).toBe(true);
   });
 
   it('is asked about when the amounts could be whole, as the workbook asks for', () => {
