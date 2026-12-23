@@ -7,7 +7,7 @@ import type { Writing } from './columns.js';
 import { contentsOf, isFundLike, isNumbered, isOurs, isVehicleLike } from './contents.js';
 import { firstWord } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
-import type { BookField } from './kinds.js';
+import type { BookField, BookFieldType } from './kinds.js';
 import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
 import { answerTo } from './questions.js';
@@ -16,6 +16,7 @@ import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { tabAndFile, titlesOf, trustOf } from './sheet-facts.js';
 import type { Fact, NamedFact, OpenDay, SheetFacts } from './sheet-facts.js';
+import { filledIn, rowsUnder } from './table.js';
 import type { GridTable } from './table.js';
 import { termIn, wordsOfList } from './terms.js';
 import type { Unlisted } from './unlisted.js';
@@ -76,6 +77,15 @@ const WANTED_WHEN_NEW: Partial<Record<BookKind, string>> = {
   deal: 'receivedDate',
 };
 
+/** What is measured, and so is of one record alone, or of all of them together. */
+const OF_FIGURES: ReadonlySet<BookFieldType> = new Set([
+  'amount',
+  'signed',
+  'percent',
+  'multiple',
+  'quantity',
+]);
+
 /** Longer than this a text says something about an investment, and does not name it. */
 const LONGEST_NAME = 60;
 
@@ -101,9 +111,14 @@ class Taker {
   private readonly out: FactsTaken = { taken: new Map(), needs: [], findings: [] };
   /** The fields nothing gives yet. */
   private readonly open: readonly BookField[];
+  /** Whether the table has one record, so that a figure over it can be one of it. */
+  private readonly isOne: boolean;
 
   constructor(private readonly input: FactsInput) {
     this.open = BOOK_KIND_SPECS[input.kind].fields.filter(({ key }) => !input.gives(key));
+    const { table } = input;
+    this.isOne =
+      rowsUnder(table).filter((row) => filledIn(table.grid, row).length > 0).length === 1;
   }
 
   run(): FactsTaken {
@@ -118,6 +133,7 @@ class Taker {
     const type = this.wants('noticeType') ?? this.wants('flowType');
     if (type !== undefined) this.takeType(type);
     this.ask();
+    this.sayFigures();
     return this.out;
   }
 
@@ -220,6 +236,8 @@ class Taker {
     for (const field of this.open) {
       const labelled = facts.labelled.get(field.key);
       if (labelled === undefined || field.type === 'currency') continue;
+      // "Net IRR" over a list is of all its rows together, and of none of them.
+      if (OF_FIGURES.has(field.type) && !this.isOne) continue;
       const { value, problem } = readCell(field, labelled.cell, PLAIN_STYLE, file);
       const { whole } = labelled;
       const isListed =
@@ -233,6 +251,41 @@ class Taker {
           say('label_unread', 'warning', `${upper(labelled.from)}: ${problem.message}`, field.key),
         );
     }
+  }
+
+  /** Says of the figures over the table that no row has them, and why. */
+  private sayFigures(): void {
+    const { facts, kind } = this.input;
+    const taken = new Set([...this.out.taken.values()].map(({ from }) => from));
+    const left = facts.figures.filter(({ from }) => !taken.has(from));
+    const [first] = left;
+    if (first === undefined) return;
+    const [is, it] = left.length === 1 ? ['is', 'it'] : ['are', 'them'];
+    const shown = left.slice(0, 2).map(({ value }) => quoted(value));
+    if (left.length > 2) shown.push(`${left.length - 2} more`);
+    const [severity, why] =
+      kind === 'quarter'
+        ? ([
+            'warning',
+            `these rows are the accounts of a company, which keep no cost and no value. Put ${it} on a sheet with the name of the company, the day and what was paid.`,
+          ] as const)
+        : this.isOne
+          ? (['warning', `put ${it} among its rows to have ${it} read.`] as const)
+          : ([
+              'note',
+              left.length === 1
+                ? 'it is a figure of all its rows together.'
+                : 'they are figures of all its rows together.',
+            ] as const);
+    this.out.findings.push(
+      say(
+        'figures_over',
+        severity,
+        `${listed(shown)} over the table ${is} not read: ${why}`,
+        null,
+        /^[A-Z]+\d+/.exec(first.from.replace('the title in ', ''))?.[0] ?? null,
+      ),
+    );
   }
 
   /** The names nothing is taken from yet; what is only a shorter way to write a taken one is none. */
@@ -300,11 +353,14 @@ class Taker {
 
   /** What the notices or the flows are, from what the sheet is called: "Capital calls 2026". */
   private takeType({ key, domain = '' }: BookField): void {
-    const { table, file, hasColumn } = this.input;
+    const { table, facts, file, hasColumn } = this.input;
     if (key === 'flowType' && !hasColumn('amount')) return;
     const words = wordsOfList(file, domain);
     const named: Fact[] = [
-      ...titlesOf(table).map((value) => ({ value, from: 'the title over the table' })),
+      ...(facts.titles ?? titlesOf(table)).map((value) => ({
+        value,
+        from: 'the title over the table',
+      })),
       ...tabAndFile(table, file.fileName).map(({ text, from }) => ({ value: text, from })),
     ];
     for (const { value, from } of named) {

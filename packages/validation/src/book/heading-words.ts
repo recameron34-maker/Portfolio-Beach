@@ -710,6 +710,10 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
 
 export const WORKED_OUT = 'it is worked out from other figures';
 export const COUNTS_ROWS = 'it only counts the rows';
+/** "Number of deals" says how many there are; "Deal number" says which one it is. */
+export const COUNTS_THEM =
+  /^(?:(?:total|current|active)\s+)?(?:(?:number|no\.?|nr\.?|count|#)\s+of|#)\s+(?:(?:total|portfolio|active|current|unrealized|realized|exited|underlying)\s+)*(?:investments?|companies|company|deals?|positions?|holdings?|assets?|funds?|commitments?|vehicles?|clients?|investors?|partners|lps|exits)\b/i;
+export const HOW_MANY = 'it says how many there are, which the portal counts itself';
 export const EXCHANGE_RATE =
   'it is an exchange rate, and amounts are kept in the currency they are given in';
 export const FORECAST = 'it is a forecast, not a figure on record';
