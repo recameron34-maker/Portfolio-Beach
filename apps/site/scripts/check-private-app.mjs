@@ -554,7 +554,7 @@ async function closeTheDeal(owner, title) {
 
 /** How a button begins that opens a form, or asks for a reason first. */
 const OPENS =
-  /^(?:add|edit|enter|pass|propose|record|reopen|retire|return|send back|start|withdraw|write)\b/i;
+  /^(?:add|edit|enter|pass|paste|propose|record|reopen|retire|return|send back|start|withdraw|write)\b/i;
 /** What gives a form on the page one more line. */
 const ONE_MORE = /^Add (?:field|line)$/;
 

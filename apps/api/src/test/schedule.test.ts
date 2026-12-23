@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { calendarPage, problemDetails, scheduleEntryRow } from '@pb/contracts';
+import {
+  calendarPage,
+  problemDetails,
+  scheduleEntriesAdded,
+  scheduleEntryRow,
+} from '@pb/contracts';
 import type { CalendarEntry, RecordKey, ScheduleEntryRow } from '@pb/contracts';
 import { TASK_ROLES, forbiddenPairs, scheduleEntryMachine } from '@pb/workflows';
 import { startHarness } from './harness.js';
@@ -382,5 +387,55 @@ describe('the schedule of the team', () => {
     const first = await post('ops.one', '/schedule-entries', once, key).expect(201);
     const second = await post('ops.one', '/schedule-entries', once, key).expect(201);
     expect(scheduleEntryRow.parse(second.body).id).toBe(scheduleEntryRow.parse(first.body).id);
+  });
+
+  it('takes several in one go, each with an event of its own', async () => {
+    const entries = [
+      { ...once, title: 'Lunch', people: [user('deal.two').id] },
+      { kind: 'away', firstDay: '2025-07-10', lastDay: '2025-07-11', people: [user('ops.one').id] },
+    ];
+    const answer = await post('ops.one', '/schedule-entries/batch', { entries }).expect(201);
+    const { ids } = scheduleEntriesAdded.parse(answer.body);
+    expect(ids).toHaveLength(2);
+    const rows = await Promise.all(
+      ids.map(async (id) =>
+        scheduleEntryRow.parse(
+          (await get('viewer.one', `/schedule-entries/${id}`).expect(200)).body,
+        ),
+      ),
+    );
+    expect(rows).toMatchObject([
+      { title: 'Lunch', people: [person('deal.two')], createdBy: person('ops.one') },
+      { title: null, firstDay: '2025-07-10', lastDay: '2025-07-11', people: [person('ops.one')] },
+    ]);
+    for (const id of ids)
+      expect((await events(id)).map(({ action }) => action)).toEqual(['schedule_entry.add']);
+  });
+
+  it('adds none of several when one is wrong, and says which', async () => {
+    const written = async (): Promise<unknown> =>
+      (
+        await h.runtime.db.query<{ entries: string; events: string }>(
+          `select (select count(*) from ops.schedule_entry) as entries,
+             (select count(*) from audit.event where action = 'schedule_entry.add') as events`,
+        )
+      )[0];
+    const before = await written();
+    const refused = async (who: string, status: number, ...entries: object[]) =>
+      refusal((await post(who, '/schedule-entries/batch', { entries }).expect(status)).body);
+    expect((await refused('ops.one', 400, once, { ...once, title: null })).errors).toEqual([
+      { path: 'entries.1.title', message: 'Say what it is.' },
+    ]);
+    // The first is written by then, and is gone with the second.
+    const nobody = { ...once, people: ['00000000-0000-4000-8000-000000000099'] };
+    expect((await refused('ops.one', 400, once, nobody)).errors).toEqual([
+      { path: 'entries.1.people', message: 'Unknown user' },
+    ]);
+    const walled = { ...once, about: on('core.investment', walledId()) };
+    await refused(ofDealTeam(false), 404, once, walled);
+    await refused('viewer.one', 403, once);
+    await refused('ops.one', 400);
+    await refused('ops.one', 400, ...Array.from({ length: 201 }, () => once));
+    expect(await written()).toEqual(before);
   });
 });

@@ -112,9 +112,10 @@ const PARTS: readonly Part[] = [
         does: (
           <>
             Meetings, trips and time away are yours to add there, with <b>Add to the schedule</b>:
-            for one person, for several or for the whole team, once or every week. Everybody you
-            invited can be named from the start. Time away needs no reason, and whoever plans a
-            meeting is told who is away that day.
+            for one person, for several or for the whole team, once or every week. A schedule you
+            keep in Excel comes over with <b>Paste from Excel</b>. Everybody you invited can be
+            named from the start. Time away needs no reason, and whoever plans a meeting is told who
+            is away that day.
           </>
         ),
       },
