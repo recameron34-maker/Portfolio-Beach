@@ -879,7 +879,11 @@ export const OF_NO_INVESTMENT: readonly (readonly [string, string])[] = [
   ],
   ['status|investment status|realization status', 'status'],
   ['state|province|continent', 'region'],
-  ['year of entry|entry year|year of investment|investment year|year invested', 'year'],
+  [
+    'year|calendar year|year of entry|entry year|year of investment|investment year|year invested',
+    'year',
+  ],
+  ['role|our role', 'role'],
   ['account|account name|account number|bank account|bank account name|bank|iban', 'account'],
   [
     'customer|customer name|customer group|top customer|key customer|client of the company|channel|end customer',
@@ -892,7 +896,7 @@ export const OF_NO_INVESTMENT: readonly (readonly [string, string])[] = [
   ['product|product line|product group|product type|brand|service|service line', 'product'],
   ['segment|business line|business unit|division|site|store|clinic|plant', 'part of the business'],
   [
-    'person|employee|employee name|staff|staff member|team member|colleague|member of staff',
+    'person|employee|employee name|staff|staff member|team member|colleague|member of staff|deal lead|deal team|deal owner|deal captain|analyst|associate|responsible',
     'person',
   ],
   [

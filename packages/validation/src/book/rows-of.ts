@@ -50,6 +50,7 @@ const SUMMED_BY: Readonly<Record<string, string>> = {
 const CURRENCY = 'currency';
 export const VEHICLE = 'vehicle';
 export const CLIENT = 'client';
+export const YEAR = 'year';
 const byWord: ReadonlyMap<string, string> = new Map(
   OF_NO_INVESTMENT.flatMap(([words, what]) =>
     words.split('|').map((word): [string, string] => [headingKey(word), what]),
@@ -84,7 +85,7 @@ const namesAmong = ({ texts }: Contents): string[] =>
   [...texts].filter((text) => !isTotalName(text) && !/^(?:of which|thereof|incl)/i.test(text));
 
 /** What a column without a heading tells the rows apart by, from its cells. */
-function byCells(contents: Contents, lists: TermLists): string | null {
+export function byCells(contents: Contents, lists: TermLists): string | null {
   if (contents.currencies * 2 > contents.filled) return CURRENCY;
   const names = namesAmong(contents);
   if (names.length === 0) return null;
@@ -170,7 +171,7 @@ export function rowsOf(
         ? byHeading(column, contents)
         : byCells(contents, lists);
     if (!isHeaded && by === null) return null;
-    if (isOfFigures && !(by === 'vintage' && years * 2 > filled)) continue;
+    if (isOfFigures && !((by === 'vintage' || by === YEAR) && years * 2 > filled)) continue;
     said.push({ column, by, names: namesAmong(contents).length });
   }
   const [first] = said;

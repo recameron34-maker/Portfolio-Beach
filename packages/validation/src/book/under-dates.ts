@@ -121,12 +121,7 @@ export function rowsByDate(under: UnderDates): BookFinding | 'cash flows' | null
   if (figures !== null) return figures;
   if (rows === null) return null;
   if (rows.is === 'flows') return 'cash flows';
-  if (rows.is === 'currencies')
-    return say(
-      'added_up',
-      'note',
-      `It has a row for each currency and none for an investment, ${NOTHING}`,
-    );
+  if (rows.is === 'currencies') return NO_INVESTMENT_BY_CURRENCY;
   if (rows.is === 'unknown') {
     // Several rows cannot each give the figure of the one company a title names.
     if (rowsOfFigures(under) < 2 || !canTakeAName(table, context.fileName)) return null;
@@ -163,6 +158,13 @@ export function rowsByDate(under: UnderDates): BookFinding | 'cash flows' | null
       )
     : null;
 }
+
+/** What is said of a table that has a rate or a sum for each currency. */
+export const NO_INVESTMENT_BY_CURRENCY: BookFinding = say(
+  'added_up',
+  'note',
+  `It has a row for each currency and none for an investment, ${NOTHING}`,
+);
 
 /** What is said of a table that has sums and no line for an investment. */
 export const addedUp = (by: string): BookFinding =>

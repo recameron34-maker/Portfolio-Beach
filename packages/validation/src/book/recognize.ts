@@ -6,6 +6,7 @@ import { OF_A_PERIOD, givenAlready, isMoney, namedAt, placeOf } from './columns.
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre, readAsTerms } from './contents.js';
 import type { Contents } from './contents.js';
+import { cutOfBook, isHowMany } from './cuts.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { DATED_KINDS } from './figures.js';
@@ -26,6 +27,7 @@ import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js'
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { namesAre } from './names-alone.js';
 import type { BookQuestion } from './questions.js';
+import { byCells, VEHICLE } from './rows-of.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
@@ -455,9 +457,12 @@ class Trial {
           use.reason = COUNTS_ROWS;
           continue;
         }
-        // A name that is a number is a count: "Positions" over 12.
-        const isCount = field.type === 'name' && !fitting && contents.numbers === contents.filled;
-        if (!fitting && (!certain || isCount)) {
+        // A name that is a number is a count: "Positions" over 12, and "Deals" over 2, 2 and 3.
+        const isCount =
+          field.type === 'name'
+            ? !fitting && contents.numbers === contents.filled
+            : kind === 'deal' && field.key === 'name' && isHowMany(heading, contents);
+        if (isCount || (!fitting && !certain)) {
           if (!oneFits)
             use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
           continue;
@@ -529,7 +534,11 @@ class Trial {
   private namesWithoutHeading(kind: BookKind, { column }: ColumnUse): Claim[] {
     const { filled, numbers, dates, texts } = this.contentsOf(column);
     if (texts.size === 0 || numbers + dates > 0 || filled === 0) return [];
-    const [field] = IDENTITY[kind];
+    const [first] = IDENTITY[kind];
+    // Sectors and regions are nobody's names, and our own vehicles are no company.
+    const by = byCells(this.contentsOf(column), this.context);
+    if (by !== null && by !== VEHICLE) return [];
+    const field = by === VEHICLE ? bookField(kind, VEHICLE)?.key : first;
     if (field === undefined) return [];
     return [{ at: 0, match: { field, strength: 'weak' }, rank: RANK.near, yields: 0 }];
   }
@@ -1220,6 +1229,38 @@ function addedUpBy(holding: Try, contents: ReadonlyMap<number, Contents>): strin
   return field === undefined ? null : (bookField('holding', field)?.label.toLowerCase() ?? null);
 }
 
+/** Amounts of an investment that a cut of the book adds up. */
+const ADDED_UP: ReadonlySet<string> = new Set([
+  'committed',
+  'cost',
+  'paidIn',
+  'distributions',
+  'value',
+]);
+/** Kinds with a name in every cut of the book, which are known by it alone. */
+const NAMED_IN_CUTS: ReadonlySet<BookKind> = new Set<BookKind>(['vehicle', 'sponsor']);
+
+/** Why a table is a cut of the book, when nothing fits it or it would be read for its names alone. */
+function cutOf(
+  table: GridTable,
+  context: SheetContext,
+  holding: Try,
+  best: Try | undefined,
+): BookFinding | null {
+  const read = best?.columns.filter(({ field }) => field !== null) ?? [];
+  const names = read.filter(({ field }) => IDENTITY[best?.kind ?? 'holding'].includes(field ?? ''));
+  if (best !== undefined && names.length > 0 && !NAMED_IN_CUTS.has(best.kind)) return null;
+  const figures = holding.columns.filter(({ field }) => field !== null && ADDED_UP.has(field));
+  const columns = (uses: readonly ColumnUse[]): TableColumn[] => uses.map(({ column }) => column);
+  return cutOfBook(
+    table,
+    columns(figures),
+    best === undefined ? null : { names: columns(names), saysMore: read.length > names.length },
+    context,
+    context.fileName,
+  );
+}
+
 /** The day the figures are of, from the headings over the ones that are read. */
 function datedBy(columns: readonly ColumnUse[]): Recognition['dated'] {
   let latest: Recognition['dated'] = null;
@@ -1281,6 +1322,8 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   const holding = tries.find(({ kind }) => kind === 'holding');
   if (!dates && holding !== undefined && isDetails(holding, best, context.schedule === true))
     return taken(holding, { confidence: 'likely', details: true });
+  const cut = dates || holding === undefined ? null : cutOf(table, context, holding, best);
+  if (cut !== null) return nothing('sure', cut);
   if (best === undefined) {
     const by = holding === undefined ? null : addedUpBy(holding, contentsOf(table));
     if (by !== null) {
