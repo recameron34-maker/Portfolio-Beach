@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOOK_KINDS,
+  bookChoices,
   bookCommandBody,
   bookEntryBody,
   bookTotalsBody,
@@ -42,6 +43,15 @@ describe('the routes of the book (decision 0041, D6)', () => {
       for (const role of ['viewer', 'investor_relations', 'platform_admin', 'service'])
         expect(route.roles).not.toContain(role);
     }
+  });
+
+  it('take what a column holds by its letter, and what a label on a page gives by its cell', () => {
+    const isTaken = (place: string): boolean =>
+      bookChoices.safeParse({
+        sheets: [{ sheet: 'Cedar', use: true, columns: { [place]: 'committed' } }],
+      }).success;
+    expect(['A', 'XFD', 'A7', 'AB120', 'A1048576'].filter((place) => !isTaken(place))).toEqual([]);
+    expect(['', 'a', 'A0', '7', '7A', 'ABCD', 'A7B', 'A10000000'].filter(isTaken)).toEqual([]);
   });
 
   it('take a form of every kind, and refuse a field nobody knows and an empty reason', () => {

@@ -646,9 +646,17 @@ export function fixedFrom(sheet: BookSheet | undefined, field: string): string |
   return from.charAt(0).toUpperCase() + from.slice(1);
 }
 
+/** On a page that has a label and its value on each row, the place of a label is its own cell: "A7". */
+const isLabelCell = (letter: string): boolean => /\d$/.test(letter);
+
+/** The words for the place of a column: "column B", or "cell A7" for a label on a page of labels. */
+export const columnPlace = (letter: string): string =>
+  `${isLabelCell(letter) ? 'cell' : 'column'} ${letter}`;
+
 /** What the reader says of a column: findings on the cell of its heading ("H4"), not on a figure under it. */
 export const columnFindings = (sheet: BookSheet, letter: string): BookFinding[] =>
   sheet.findings.filter(({ cell }) => {
+    if (isLabelCell(letter)) return cell === letter;
     const row = cell?.startsWith(letter) === true ? cell.slice(letter.length) : '';
     return /^\d+$/.test(row) && Number(row) <= (sheet.headerRow ?? 0);
   });

@@ -14,6 +14,7 @@ import {
   cellOf,
   changesLocked,
   columnFindings,
+  columnPlace,
   changeText,
   countOf,
   countsWords,
@@ -104,6 +105,14 @@ const near = (name: string, party: 'fund' | 'sponsor' = 'fund') => ({
   recordId: null,
   recordName: null,
   candidates: [{ id: '00000000-0000-4000-8000-000000000001', name: 'Example Growth Partners III' }],
+});
+
+describe('the place of a column', () => {
+  it('is its letter, and the cell of a label on a page of labels', () => {
+    expect(columnPlace('B')).toBe('column B');
+    expect(columnPlace('XFD')).toBe('column XFD');
+    expect(columnPlace('A7')).toBe('cell A7');
+  });
 });
 
 describe('who may do what', () => {
@@ -752,6 +761,25 @@ describe('what is said of a column', () => {
       'Of another column.',
       'Of a figure under the heading.',
     ]);
+  });
+
+  it('is the finding on the cell of a label, on a page of labels', () => {
+    const of = sheet({
+      headerRow: null,
+      columns: ['A7', 'A70'].map((letter) => ({
+        letter,
+        heading: 'Hurdle',
+        field: null,
+        scale: '1',
+        samples: ['8%'],
+      })),
+      findings: [note('A7', 'A holding has no place for it.'), note('B7', 'Of the value.')],
+    });
+    expect(columnFindings(of, 'A7').map((finding) => finding.message)).toEqual([
+      'A holding has no place for it.',
+    ]);
+    expect(columnFindings(of, 'A70')).toEqual([]);
+    expect(sheetFindings(of).map((finding) => finding.message)).toEqual(['Of the value.']);
   });
 
   it('leaves what is said of a total to the total, and tells rounding from a missing row', () => {

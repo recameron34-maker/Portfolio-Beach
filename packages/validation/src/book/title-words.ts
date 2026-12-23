@@ -40,7 +40,7 @@ export const WHAT_IT_IS = new Set(
 /** Words that end the names of companies too: "Trial Cedar Holdings" against "Sample Beach Co-Invest I Holdings". */
 const ENDS_A_NAME = new Set(['holding', 'investment']);
 /** A version, or the number a copy of a file is given. */
-export const VERSION = /^(?:v\d+(?:\.\d+)*|\(\d+\)|(?:sheet|tab|table|book)\d+)$/i;
+export const VERSION = /^(?:v\d+(?:\.\d+)*|\(\d+\)|(?:sheet|tab|table|book|page) ?\d+)$/i;
 export const JOINS = /^(?:of|for|by|in|at|and|&)$/i;
 /** How far the investments or the deals of a group are, which is said of them elsewhere. */
 const HOW_FAR =
@@ -55,6 +55,8 @@ const OF_FIGURES = keysOf(
     'income statement|balance sheet|statement of operations|statement of financial position',
     'realized|unrealized|portfolio company|capital activity|value creation|roll forward|rollforward',
     'fact sheet|tear sheet|dashboard|snapshot|breakdown|key performance indicators',
+    'page|one pager|profile',
+    pairsOf('fact|company|investment|position|fund|deal|summary|title|front|cover', 'page|profile'),
     'ltm|ttm|ytd|itd|year to date|inception to date|since inception|historical',
     pairsOf('gross|net', 'return|irr|moic|performance|value|proceeds'),
     pairsOf('realized|unrealized', 'value|gain|return|investment|position|performance|proceeds'),
