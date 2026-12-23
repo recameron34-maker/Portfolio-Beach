@@ -78,6 +78,7 @@ export const isPartial = ({ findings }: Pick<Counted, 'findings'>): boolean =>
 export const PART_WORDS: Readonly<Record<TotalPart, string>> = {
   ...EFFECT_WORDS,
   leftOut: 'Left out',
+  again: 'Given again',
 };
 
 /* ---- A line and its figures ---- */
@@ -249,6 +250,10 @@ function otherWords(place: TotalPlace, { kind, values, vehicles }: CountedRow): 
 const UNIT_WORDS = { '1000': 'thousands', '1000000': 'millions' } as const;
 const TIMES_WORDS = { '1000': 'a thousand times', '1000000': 'a million times' } as const;
 
+/** What some rows hold together. */
+const amountsOf = (rows: readonly CountedRow[], measure: string): string =>
+  rows.reduce((sum, { values }) => sum.plus(values[measure] ?? '0'), D('0')).toFixed(2);
+
 /** Rows that do not go into the book, each kind in its own words. */
 const NOT_ADDED = {
   problem: ['has a problem and is not added', 'have a problem and are not added'],
@@ -292,6 +297,24 @@ function reasonWords(
           one(first, `${single}${place.measure === ROW_COUNT ? '' : `: ${amountOf(first)}`}.`),
         ];
       return [`${numbersOf(rows)} ${several}.`];
+    }
+    case 'given again': {
+      const [first, another] = rows;
+      if (first === undefined) return [];
+      const isOne = another === undefined;
+      const who = isOne ? rowWords(first) : numbersOf(rows);
+      const all = place.measure === ROW_COUNT ? null : (amount ?? amountsOf(rows, place.measure));
+      const said =
+        all === null
+          ? isOne
+            ? 'says again what a row above it says of the same record: the two are kept as one.'
+            : 'say again what rows above them say of the same records: each two are kept as one.'
+          : `${isOne ? 'gives' : 'give'} ${text(all)} again: ${
+              isOne
+                ? 'a row above it gives it for the same record'
+                : 'rows above them give it for the same records'
+            }, and the book holds it once.`;
+      return [`${who} ${said}${amount === undefined ? '' : ' That is not all of the difference.'}`];
     }
     case 'part of it':
       return [
@@ -425,7 +448,12 @@ export function whyWords(
   if (compared.value === null) return ['It is not a number. Write 412,000,000 or 412m.'];
   const reasons = control.whyApart(compared);
   const words = reasons.flatMap((reason) => reasonWords(reason, compared, where));
-  const holdsAll = reasons.filter(({ because }) => because === 'problem' || because === 'left out');
+  const holdsAll = reasons.filter(
+    ({ because, amount }) =>
+      because === 'problem' ||
+      because === 'left out' ||
+      (because === 'given again' && amount === undefined),
+  );
   if (holdsAll.length > 0)
     return [
       ...words,
@@ -552,9 +580,9 @@ export function partsHeld(views: readonly SheetView[]): TotalPart[] {
   );
 }
 
-/** Whether anything of a file does not go into the book, so that its sheets add up to more. */
+/** Whether anything of a file adds nothing to the book, so that its sheets add up to more. */
 export const isShort = (parts: readonly TotalPart[]): boolean =>
-  parts.includes('problem') || parts.includes('leftOut');
+  parts.includes('problem') || parts.includes('leftOut') || parts.includes('again');
 
 /** Which cuts tell anything apart in a file. */
 export const cutsOf = (control: ControlTotals): Cut[] => [
@@ -718,6 +746,7 @@ const EVERY_ROW: Readonly<Record<TotalPart, readonly [string, string]>> = {
   unchanged: ['is on record already', 'was on record already'],
   problem: ['is left to settle', 'is left to settle'],
   leftOut: ['is left out', 'is left out'],
+  again: ['is given again', 'was given again'],
 };
 
 /** "Every row is new.": said once where there is nothing to split the sums by. */

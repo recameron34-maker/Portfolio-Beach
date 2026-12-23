@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { D } from '@pb/calc';
-import type { BookEffect, BookRow, BookSheetChoice, BookTotalGiven } from '@pb/contracts';
+import type {
+  BookEffect,
+  BookFinding,
+  BookRow,
+  BookSheetChoice,
+  BookTotalGiven,
+} from '@pb/contracts';
 import { ControlTotals, readTotal } from './control-totals.js';
 import type { SheetTotals, TotalLine } from './control-totals.js';
 import { drawnSheet, readSheets } from './fixtures.js';
@@ -87,6 +93,31 @@ const FLOWS = drawnSheet(
   Example Cedar Holdings | Sample Beach Co-Invest I | 2024-08-20 | Distribution | 3,000,000  | USD
   `,
 );
+
+/** One investment on two days, and on the later one in three rows: the record holds each figure once. */
+const TWICE = drawnSheet(
+  'Holdings',
+  `
+  Company              | Vehicle                  | Paid in   | Distributions | Value     | As of      | Currency
+  Example Fern Clinics | Sample Beach Co-Invest I | 1,000,000 |               | 1,200,000 | 2026-06-30 | USD
+  Example Fern Clinics | Sample Beach Co-Invest I | 1,000,000 |               | 1,300,000 | 2026-09-30 | USD
+  Example Fern Clinics | Sample Beach Co-Invest I | 1,000,000 |               | 1,300,000 | 2026-09-30 | USD
+  Example Fern Clinics | Sample Beach Co-Invest I | 1,000,000 | 500,000       |           | 2026-09-30 | USD
+  `,
+);
+/** As the rows are answered: a row that gives a figure again carries the word that it is counted once. */
+function keptOnce(
+  code: 'counts_once' | 'same_record',
+  numbers: readonly number[],
+  effects: Readonly<Record<number, 'rejected'>> = {},
+): ControlTotals {
+  const { file } = totalsOf(TWICE, effects);
+  const again: BookFinding = { severity: 'warning', code, message: '', field: null, cell: null };
+  return new ControlTotals({
+    ...file,
+    rows: file.rows.map((row) => (numbers.includes(row.row) ? { ...row, findings: [again] } : row)),
+  });
+}
 
 describe('the control totals of a file', () => {
   it('counts the rows of a sheet and adds up each amount in its own currency', () => {
@@ -351,6 +382,38 @@ describe('the control totals of a file', () => {
     expect(at('Trial Beach Fund')).toBe('paidIn USD Trial Beach Fund: 0.00');
   });
 
+  it('counts once what two rows of one record both give, and says how much is given again', () => {
+    for (const code of ['counts_once', 'same_record'] as const)
+      expect(lines(keptOnce(code, [4, 5]).of('date')), code).toEqual([
+        'Holdings',
+        '  rows: 4 (new 3, again 1) in the book 3',
+        '  paidIn USD: 4000000.00 (new 2000000.00, again 2000000.00) in the book 2000000.00',
+        '  distributions USD: 500000.00',
+        '  value USD: 3800000.00 (new 2500000.00, again 1300000.00) in the book 2500000.00',
+        '    rows 2026-09-30: 3 (new 2, again 1) in the book 2',
+        '    paidIn USD 2026-09-30: 3000000.00 (new 1000000.00, again 2000000.00) in the book 1000000.00',
+        '    distributions USD 2026-09-30: 500000.00',
+        '    value USD 2026-09-30: 2600000.00 (new 1300000.00, again 1300000.00) in the book 1300000.00',
+        '    rows 2026-06-30: 1',
+        '    paidIn USD 2026-06-30: 1000000.00',
+        '    value USD 2026-06-30: 1200000.00',
+      ]);
+    // Two rows that nobody said are one are two.
+    expect(lines(totalsOf(TWICE).of()).slice(1, 3)).toEqual([
+      '  rows: 4',
+      '  paidIn USD: 4000000.00',
+    ]);
+  });
+
+  it('counts the next row that gives a figure once the first of them is turned down', () => {
+    expect(lines(keptOnce('counts_once', [4, 5], { 3: 'rejected' }).of()).slice(1)).toEqual([
+      '  rows: 4 (new 3, leftOut 1) in the book 3',
+      '  paidIn USD: 4000000.00 (new 2000000.00, leftOut 1000000.00, again 1000000.00) in the book 2000000.00',
+      '  distributions USD: 500000.00',
+      '  value USD: 3800000.00 (new 2500000.00, leftOut 1300000.00) in the book 2500000.00',
+    ]);
+  });
+
   it('has nothing for a sheet that is not read', () => {
     const notes = drawnSheet(
       'Notes',
@@ -568,6 +631,31 @@ describe('what could explain a difference', () => {
     expect(why(both, paidIn('27,710,000'))).toEqual(['problem rows 4', 'left out rows 3']);
     // One of the two alone, and then they are no longer said together.
     expect(why(both, paidIn('22,400,000'))).toEqual(['left out rows 3']);
+  });
+
+  it('is a figure that two rows of one record give, which the book holds once', () => {
+    const twice = keptOnce('counts_once', [4, 5]);
+    const at = { date: '2026-09-30' };
+    const [why] = twice.whyApart(twice.compare(paidIn('3,000,000', at)));
+    expect(why).toMatchObject({ because: 'given again', rows: [{ row: 4 }, { row: 5 }] });
+    expect(why?.amount).toBeUndefined();
+    expect(twice.whyApart(twice.compare(paidIn('2,000,000', at)))).toMatchObject([
+      { because: 'given again', rows: [{ row: 4 }] },
+    ]);
+    const count = { sheet: 'Holdings', measure: 'rows', given: '4' };
+    expect(twice.whyApart(twice.compare(count))).toMatchObject([
+      { because: 'given again', rows: [{ row: 4 }] },
+    ]);
+    // Together with a row that is left out, and as no more than a part of it.
+    const both = keptOnce('counts_once', [4], { 5: 'rejected' });
+    expect(both.whyApart(both.compare(paidIn('3,000,000', at)))).toMatchObject([
+      { because: 'left out', rows: [{ row: 5 }] },
+      { because: 'given again', rows: [{ row: 4 }] },
+    ]);
+    expect(both.whyApart(both.compare(paidIn('9,123,456', at)))).toMatchObject([
+      { because: 'part of it', rows: [{ row: 5 }], amount: '1000000.00' },
+      { because: 'given again', rows: [{ row: 4 }], amount: '1000000.00' },
+    ]);
   });
 
   it('says what they hold when that is only a part of it', () => {

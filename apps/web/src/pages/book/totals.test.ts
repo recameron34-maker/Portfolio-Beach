@@ -107,10 +107,18 @@ const holding = (
   } = more;
   return { values: { company, vehicle, paidIn, currency, asOf }, ...rest };
 };
+const keptAsOne = (code: string): Partial<BookRow> => ({
+  findings: [{ code, severity: 'warning', message: 'Kept as one.', field: null, cell: null }],
+});
 const HOLDINGS: Given[] = [
   holding('Example Cedar Holdings', '12000000.00'),
   holding('Sample Dune Foods', '5450000.00'),
   holding('Trial Maple Software', '9000000.00', { vehicle: 'Example Shore Income Fund' }),
+];
+/** Two rows that the record keeps as one with a row above them, as the API says of each. */
+const AGAIN: Given[] = [
+  holding('Sample Dune Foods', '5450000.00', keptAsOne('counts_once')),
+  holding('Example Cedar Holdings', '12000000.00', keptAsOne('same_record')),
 ];
 const file = (rows: Given[] = HOLDINGS, more: Partial<BookSheet> = {}): BookReading =>
   fileOf([sheetNamed('Holdings', 'holding', more), rows]);
@@ -269,6 +277,9 @@ describe('the lines of a file', () => {
     expect(partsHeld(mixed)).toEqual(['new', 'problem']);
     expect(wholeWords(partsHeld(mixed))).toBeNull();
     expect([isShort(partsHeld(only)), isShort(partsHeld(mixed))]).toEqual([false, true]);
+    // The book holds once what two rows of one record give, so its sum is another than the sheet's.
+    const twice = partsHeld(views(file([...HOLDINGS, ...AGAIN])));
+    expect([twice, wholeWords(twice), isShort(twice)]).toEqual([['new', 'again'], null, true]);
   });
 
   it('opens the newest date and the first vehicles, and every one that a total was given for', () => {
@@ -407,6 +418,45 @@ describe('a total held against its line', () => {
     ]);
     expect(words(paidIn('32,450,000'), both).slice(1)).toEqual([
       'Rows 5 and 6 do not go into the book and hold $5,000,000, which is not all of it.',
+    ]);
+  });
+
+  it('names the rows that give an amount again, which the book holds once', () => {
+    const [dune, cedar] = AGAIN;
+    const one = file([...HOLDINGS, dune!]);
+    expect(words(paidIn('31,900,000'), one)).toEqual([
+      '$5,450,000 less here',
+      'Row 5, Sample Dune Foods, gives $5,450,000 again: a row above it gives it for the same record, and the book holds it once.',
+      'That is the difference.',
+    ]);
+    expect(words({ sheet: 'Holdings', measure: 'rows', given: '4' }, one)).toEqual([
+      '1 row less here',
+      'Row 5, Sample Dune Foods, says again what a row above it says of the same record: the two are kept as one.',
+      'That is the difference.',
+    ]);
+    const both = file([...HOLDINGS, dune!, cedar!]);
+    expect(words(paidIn('43,900,000'), both)).toEqual([
+      '$17,450,000 less here',
+      'Rows 5 and 6 give $17,450,000 again: rows above them give it for the same records, and the book holds it once.',
+      'Together they are the difference.',
+    ]);
+    expect(words({ sheet: 'Holdings', measure: 'rows', given: '5' }, both).slice(1)).toEqual([
+      'Rows 5 and 6 say again what rows above them say of the same records: each two are kept as one.',
+      'Together they are the difference.',
+    ]);
+    // No more than a part of it, and with a row that is left out.
+    expect(words(paidIn('52,345,678'), one).slice(1)).toEqual([
+      'Row 5, Sample Dune Foods, gives $5,450,000 again: a row above it gives it for the same record, and the book holds it once. That is not all of the difference.',
+    ]);
+    const left = file([
+      ...HOLDINGS,
+      dune!,
+      holding('Sample Vale Services', '1000000.00', { status: 'rejected' }),
+    ]);
+    expect(words(paidIn('32,900,000'), left).slice(1)).toEqual([
+      'Row 6, Sample Vale Services, is left out: $1,000,000.',
+      'Row 5, Sample Dune Foods, gives $5,450,000 again: a row above it gives it for the same record, and the book holds it once.',
+      'Together they are the difference.',
     ]);
   });
 
@@ -583,7 +633,7 @@ describe('a total held against its line', () => {
   it('says how much rounding can leave in a sheet that is in thousands', () => {
     const paid = { letter: 'C', heading: 'Paid in (USD 000)', field: 'paidIn' };
     const of = file(HOLDINGS, {
-      columns: [{ ...paid, scale: '1000', reason: null, samples: [] }],
+      columns: [{ ...paid, scale: '1000', samples: [] }],
     });
     expect(words(paidIn('26,451,234'), of)).toEqual([
       '$1,234 less here',
