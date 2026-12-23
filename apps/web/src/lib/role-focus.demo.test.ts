@@ -10,8 +10,8 @@ describe('the navigation of the demo', () => {
   const kept = DATA_LINKS.filter(({ to }) => !NOT_IN_DEMO.has(to));
   const paths = (links: readonly { to: string }[]): string[] => links.map(({ to }) => to);
 
-  it('keeps the usual order without the files, the records and the statements', () => {
-    expect(own).toEqual([...paths(BOOK_LINKS), '/data/statements']);
+  it('keeps the usual order without the files, the records, the statements and the papers', () => {
+    expect(own).toEqual([...paths(BOOK_LINKS), '/data/statements', '/data/labels']);
     expect(paths(navFor(null).data)).toEqual(paths(kept));
   });
 

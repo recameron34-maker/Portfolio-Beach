@@ -94,6 +94,8 @@ export const DATA_LINKS: { label: string; to: string }[] = [
   { label: 'What is missing', to: '/data/missing' },
   // And where what others state is not what it says.
   { label: 'Statement against record', to: '/data/statements' },
+  // How well the papers of each manager are read, and what is remembered for them.
+  { label: 'Papers by manager', to: '/data/labels' },
   { label: 'Data health', to: '/data/health' },
   { label: 'Data dictionary', to: '/data/dictionary' },
   { label: 'Taxonomy', to: '/data/taxonomy' },
@@ -123,12 +125,13 @@ export const NOT_IN_PRIVATE: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Pages the demo does not lead to: they are about files, records and statements a team keeps
- * itself, and the demo's portfolio has none of its own.
+ * Pages the demo does not lead to: they are about files, records, statements and papers a team
+ * keeps itself, and the demo's portfolio has none of its own.
  */
 export const NOT_IN_DEMO: ReadonlySet<string> = new Set([
   ...BOOK_LINKS.map(({ to }) => to),
   '/data/statements',
+  '/data/labels',
 ]);
 
 /** The tab of the classes of shares and notes: for a position that holds a company of its own. */

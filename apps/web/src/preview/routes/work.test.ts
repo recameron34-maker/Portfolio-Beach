@@ -117,10 +117,11 @@ beforeEach(() => {
 
 describe('the simulated list of what waits', () => {
   it('asks every area the API asks: each kind has its source, once', () => {
-    // The demo keeps no notes, so nothing in it can have a next step.
-    expect([...WORK_SOURCES.flatMap(({ kinds }) => kinds), 'next_step'].toSorted()).toEqual(
-      [...workKind.options].toSorted(),
-    );
+    // The demo keeps no notes, so nothing in it can have a next step, and no papers of managers,
+    // so no label of theirs waits.
+    expect(
+      [...WORK_SOURCES.flatMap(({ kinds }) => kinds), 'label', 'next_step'].toSorted(),
+    ).toEqual([...workKind.options].toSorted());
   });
 
   it("shows each person what the area's own page shows them, none twice", async () => {

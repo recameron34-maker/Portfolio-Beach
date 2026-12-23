@@ -509,7 +509,8 @@ interface Source {
 
 /**
  * The sources of the API's list (apps/api/src/work/sources.ts), each from the area's own page. The
- * next steps of notes are not among them: the demo keeps no notes (pages/notes/api.ts).
+ * next steps of notes and the labels of a manager's papers are not among them: the demo keeps no
+ * notes (pages/notes/api.ts) and no papers of its own.
  */
 export const WORK_SOURCES: readonly Source[] = [
   { kinds: ['notice'], ofPosition: true, read: notices },

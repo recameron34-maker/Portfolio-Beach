@@ -412,6 +412,7 @@ export const LISTS = {
     /** Absent, the latest statement of every account. */
     filters: { account: record('Account') },
   },
+  papers_by_manager: { title: 'Papers by manager', route: '/data/labels' },
   files_taken_in: { title: 'Files taken in', route: '/intake/files' },
   intake_files: { title: 'Intake files', route: '/intake/files' },
   drops: { title: 'Waiting in the drop folders', route: '/intake/files' },

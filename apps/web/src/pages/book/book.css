@@ -783,6 +783,21 @@
 .pb-checked-next:empty {
   display: none;
 }
+/* A label of a manager's papers: what it is read as, what came of trying it, and its steps. */
+.pb-label {
+  display: grid;
+  gap: var(--pb-space-2);
+}
+.pb-label .pb-book-under {
+  max-width: 88ch;
+}
+.pb-label p,
+.pb-label-more {
+  margin: 0;
+}
+.pb-label-more {
+  padding-inline-start: var(--pb-space-4);
+}
 @media (max-width: 760px) {
   .pb-checked-head {
     flex-wrap: wrap;

@@ -51,6 +51,7 @@ import { LeftOutSection, TotalsNotice } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { PaperBeside } from './Paper.js';
+import { ReadNextTime } from './ReadNextTime.js';
 import { FILE_VIEWS, FROM_ANSWER } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { PanelRefusal } from './SidePanel.js';
@@ -529,6 +530,7 @@ function TakenInFile({
           {finding.message}
         </Notice>
       ))}
+      <ReadNextTime file={file} log={log} />
       <FiguresSection file={file} />
       {totals === null ? null : (
         <TotalsSection

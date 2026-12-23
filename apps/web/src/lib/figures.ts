@@ -464,6 +464,23 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
     ],
   },
   {
+    title: "How a manager's papers were read",
+    figures: [
+      {
+        name: 'Fields filled',
+        also: [],
+        is: 'How many figures, names and days on record came from those papers, whether they were read by themselves or given by a person',
+        open: null,
+      },
+      {
+        name: 'By hand',
+        also: ['Given by hand'],
+        is: 'How many of the fields filled a person pointed at on the page, typed, or moved to another field than the one it was read as',
+        open: null,
+      },
+    ],
+  },
+  {
     title: 'In reports and for clients',
     figures: [
       {

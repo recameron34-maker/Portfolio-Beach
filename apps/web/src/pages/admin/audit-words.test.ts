@@ -48,6 +48,12 @@ describe('what an audit event says was done', () => {
     ['capital_table.update', 'Shares outstanding changed'],
     ['security_class_list.record', 'Said whether all the classes of a company are on record'],
     ['statement_check.read', 'Statements against the record opened'],
+    ['label.read', 'Papers by manager opened'],
+    ['label.propose', 'Label of a paper proposed'],
+    ['label.approve', 'Label of a paper put in use'],
+    ['label.turn_down', 'Label of a paper turned down'],
+    ['label.switch_off', 'Label of a paper taken out of use'],
+    ['label.switch_on', 'Label of a paper put back in use'],
     // Written by the engine of the private portal (apps/engine/src/seats.ts), not by the API.
     ['app_user.create', 'Person on the team added'],
     ['app_user.rename', 'Person on the team given another name'],

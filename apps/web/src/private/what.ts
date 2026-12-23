@@ -30,6 +30,7 @@ const SUBJECTS: readonly (readonly [string, string])[] = [
   ['/monitoring', 'Monitoring'],
   ['/next-steps', 'Next steps'],
   ['/opportunities', 'Pipeline'],
+  ['/remembered-labels', 'Papers by manager'],
   ['/report-packages', 'Client packages'],
   ['/reports', 'Weekly report'],
   ['/schedule-entries', 'Team schedule'],
@@ -92,6 +93,7 @@ export function subjectWithRecord(subject: string, answer: unknown): string {
     formRow(answer)?.title,
     ...NAMES.map((key) => valueAt(answer, key)),
     valueAt(valueAt(answer, 'client'), 'name'),
+    valueAt(valueAt(answer, 'manager'), 'name'),
   ];
   const periodEnd = valueAt(answer, 'periodEnd');
   const words = [

@@ -165,7 +165,7 @@ export const LIST_LIMIT = 200;
  * (SEC-11.1), and the deal tabs ask for them again on each tab visit. They stay fresh for a minute,
  * so a tab switch within it reads the cache instead of writing another audit row.
  */
-const AUDITED_READ_STALE_MS = 60_000;
+export const AUDITED_READ_STALE_MS = 60_000;
 
 export function investmentPerformanceQuery(id: string) {
   return queryOptions({

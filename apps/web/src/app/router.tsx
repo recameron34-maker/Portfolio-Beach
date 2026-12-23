@@ -42,6 +42,7 @@ import { ReadingPage } from '../pages/book/Reading.js';
 import { RecordListPage } from '../pages/book/RecordList.js';
 import { MissingPage } from '../pages/book/Missing.js';
 import { AgainstRecordPage } from '../pages/book/AgainstRecord.js';
+import { PapersByManagerPage } from '../pages/book/PapersByManager.js';
 import { parseStatementsSearch } from '../pages/book/against-record.js';
 import { RecordsPage } from '../pages/book/Records.js';
 import { IntakePage } from '../pages/intake/Intake.js';
@@ -300,6 +301,7 @@ const dataStatementsRoute = createRoute({
   component: AgainstRecordPage,
   validateSearch: parseStatementsSearch,
 });
+const dataLabelsRoute = child('/data/labels', PapersByManagerPage);
 const dataHealthRoute = child('/data/health', DataHealthPage);
 const dataDictionaryRoute = child('/data/dictionary', DataDictionaryPage);
 const dataTaxonomyRoute = child('/data/taxonomy', TaxonomyPage);
@@ -448,6 +450,7 @@ const routeTree = rootRoute.addChildren([
     dataRecordListRoute,
     dataMissingRoute,
     dataStatementsRoute,
+    dataLabelsRoute,
     dataHealthRoute,
     dataDictionaryRoute,
     dataTaxonomyRoute,

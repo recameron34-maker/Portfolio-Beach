@@ -162,6 +162,7 @@ describe('the records a request decides about', () => {
       'POST /api/v1/underwriting-cases/batch-commands',
       'POST /api/v1/disclosures/{id}/commands',
       'POST /api/v1/approved-statistics/{id}/commands',
+      'POST /api/v1/remembered-labels/{id}/commands',
       'POST /api/v1/tasks/{id}/commands',
     ]);
     expect(unread.filter((route) => !namesVersion(route)).map(nameOf)).toEqual([
