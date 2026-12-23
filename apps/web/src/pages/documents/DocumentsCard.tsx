@@ -119,9 +119,9 @@ export function DocumentsCard({
           adds ? (
             <AddDocument
               home={home}
-              onSaid={(words) => {
-                log.record('good', words);
-                onSaid?.('good', words);
+              onSaid={(tone, words) => {
+                log.record(tone, words);
+                onSaid?.(tone, words);
               }}
             />
           ) : undefined

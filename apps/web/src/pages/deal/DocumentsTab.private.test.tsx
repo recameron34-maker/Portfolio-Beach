@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DocumentSummary } from '@pb/contracts';
-import { mockApi, ok } from '../../test/api-mock.js';
+import { mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import type { MockResponse } from '../../test/api-mock.js';
 import { DEAL_ID, dealDocumentFixture, dealDocumentPageFixture } from '../../test/fixtures-deal.js';
 import { rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
@@ -137,6 +137,48 @@ describe('the documents of a position in the private portal', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'This file is kept already, among documents you cannot open.',
     );
+  });
+
+  it.each([
+    ['was not taken', false, /not a file the portal can keep/],
+    ['is added after all', true, /^Trial operating model is added to the documents\.$/],
+  ])('says beside the list what came of a file that %s once the form is closed', async (...is) => {
+    const [, isTaken, words] = is;
+    open(['deal_team'], () => {
+      if (isTaken) onRecord = [MODEL];
+      return isTaken
+        ? { status: 201, body: { document: { ...MODEL, duplicates: [] }, alreadyHere: false } }
+        : {
+            status: 422,
+            body: {
+              ...problemFixture(501, LIST),
+              status: 422,
+              title: 'Not taken',
+              detail: 'This is not a file the portal can keep.',
+            },
+          };
+    });
+    // A large file on a slow line: the person does not wait for it with the form open.
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let arrive = (): void => undefined;
+    const sending = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method === 'POST') await sending;
+      return answer(input, init);
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a document' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What it is' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Other' }, TIMEOUT));
+    await choose(dialog, new File(['cells'], 'Trial operating model.xlsx'));
+    await within(dialog).findByText('Adding Trial operating model.xlsx');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    arrive();
+    const said = await screen.findByTestId('deal-documents-status');
+    await waitFor(() => expect(said).toHaveTextContent(words));
   });
 
   it('is read by a viewer, who adds nothing', async () => {
