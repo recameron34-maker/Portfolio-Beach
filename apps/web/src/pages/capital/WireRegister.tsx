@@ -13,7 +13,7 @@ import { Add16Regular } from '@fluentui/react-icons';
 import type { WireInstructionState } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { CAPITAL_TABS } from '../../app/nav.js';
-import { commitmentsQuery, investmentsQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
+import { commitmentsQuery, everyInvestmentQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionLogCard, ActionStatus } from '../../components/WorkflowActions.js';
 import {
@@ -82,7 +82,7 @@ function ProposeForm({
   onProposed: (id: string) => void;
 }): ReactNode {
   const propose = useProposeWireInstruction();
-  const positions = useQuery(investmentsQuery(ACTIVE_POSITIONS));
+  const positions = useQuery(everyInvestmentQuery(ACTIVE_POSITIONS));
   const commitments = useQuery(commitmentsQuery);
   const [form, setForm] = useState<ProposeForm>(EMPTY_PROPOSE_FORM);
   const [touched, setTouched] = useState(false);

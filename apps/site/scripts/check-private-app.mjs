@@ -600,6 +600,11 @@ async function everyForm(person, address, opened) {
       if (!(await list.isVisible()) || !(await list.isEnabled())) continue;
       await list.click();
       const choices = page.getByRole('listbox').first();
+      // What is typed freely only suggests: with nothing on record like it, no list opens.
+      const isTyped = await list.evaluate((it) => it.matches('input'));
+      const nothing = page.locator('[role="listbox"]:not(:has([role="option"]))');
+      await (isTyped ? choices.or(nothing).first() : choices).waitFor({ state: 'attached' });
+      if (isTyped && !(await choices.isVisible()) && (await nothing.count()) > 0) continue;
       await choices.waitFor();
       await look(person, `a list of ${where}`);
       await page.keyboard.press('Escape');

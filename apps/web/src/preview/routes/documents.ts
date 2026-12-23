@@ -30,7 +30,7 @@ import type {
   DocumentPages,
   DocumentSummary,
 } from '@pb/contracts';
-import { PdfError, readPdf } from '@pb/pdf';
+import { PdfError, WHY_UNREAD, readPdf } from '@pb/pdf';
 import type { PdfDocument } from '@pb/pdf';
 import { isNearMiss, linkInvestment, normalizeName, statementHold } from '@pb/validation';
 import { EXPECTED_DOC_TYPES, attempt, documentClassificationMachine } from '@pb/workflows';
@@ -792,12 +792,10 @@ export const documentPagesRoute = defineSimRoute({
     const doc = visibleDocument(ctx, req.credential, req.params.id ?? '');
     if (doc === undefined) return notFound(instance);
     if (doc.pages === null)
-      return problem(
-        422,
-        'unreadable-document',
-        `unreadable document (${doc.unreadableCode ?? 'corrupt'}): the reader refused this item`,
-        { instance, simulated: true },
-      );
+      return problem(422, 'unreadable-document', WHY_UNREAD[doc.unreadableCode ?? 'corrupt'], {
+        instance,
+        simulated: true,
+      });
     const body: DocumentPages = {
       documentId: doc.id,
       pageCount: doc.pages.length,

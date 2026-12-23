@@ -88,6 +88,10 @@ describe('weekly report page', () => {
 
     const movers = screen.getByRole('table', { name: 'Movers' });
     expect(movers).toHaveTextContent('12.0%');
+    // A fund that called capital is worth more without a gain: the page says what the change counts.
+    expect(screen.getByRole('heading', { name: /^Movers/ })).toHaveTextContent(
+      'Locked fair value against the prior quarter end, cash paid in or received included',
+    );
     // Up and Down in neutral words after a drawn mark: a fall is reported, not alarmed.
     for (const word of ['Up', 'Down']) {
       const direction = within(movers).getByText(word);

@@ -20,7 +20,7 @@ import type {
 import type { OpportunitySearch } from '@pb/workflows';
 import { api } from '../../api/client.js';
 import { FIGURE_READS } from '../../app/mutations.js';
-import { LIST_LIMIT } from '../../app/queries.js';
+import { LIST_LIMIT, pageOf, wholeList } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
 /*
@@ -56,6 +56,14 @@ export function opportunitiesQuery(filters: OpportunityFilters = {}) {
     retry: retryUnlessUnavailable,
   });
 }
+
+/** Every deal there is, for a form that offers them. */
+export const everyOpportunityQuery = queryOptions({
+  queryKey: ['opportunities', 'every-page'],
+  queryFn: () =>
+    wholeList((cursor) => api(pageOf('/api/v1/opportunities', cursor), opportunityPage)),
+  retry: retryUnlessUnavailable,
+});
 
 const opportunityPath = (id: string): string => `/api/v1/opportunities/${encodeURIComponent(id)}`;
 const closingPath = (id: string): string => `/api/v1/closings/${encodeURIComponent(id)}`;

@@ -265,7 +265,10 @@ describe('document hub (M3, docs/18 section 6): index, classify, search under th
     const refused = await get('viewer', `/api/v1/documents/${broken.id}/pages`).expect(422);
     const problem = problemDetails.parse(refused.body);
     expect(problem.type).toBe(`${PROBLEM}unreadable-document`);
-    expect(problem.detail).toContain('not_pdf');
+    // In words for whoever opened it: the reader's own code stands with the evidence above.
+    expect(problem.detail).toBe(
+      'The name of this file ends in .pdf, but its content is something else.',
+    );
   });
 
   it('hides the walled investment documents from a non-member (list, search, detail) and shows them to a wall member', async () => {

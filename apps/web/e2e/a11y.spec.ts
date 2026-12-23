@@ -30,6 +30,10 @@ const full = generateDataset({ profile: 'small', seed: 42 });
 const weeklyDefects = weeklyValues(full, { scenario: 'defects' });
 const cleanExtract = lookthroughExtract(full, { scenario: 'clean' });
 
+// Each of these tests signs in and stages what it needs by itself. Marked so, Playwright may deal
+// them out over the parts CI runs side by side: the file alone takes 22 minutes there.
+test.describe.configure({ mode: 'parallel' });
+
 test.beforeAll(() => {
   // The e2e API reads the look-through folder under its scratch (scripts/e2e-api.mjs sets
   // PB_DROP_ROOT there); the folder provider reads <asOf>.json at request time.

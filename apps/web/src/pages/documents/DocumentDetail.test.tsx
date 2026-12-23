@@ -207,7 +207,7 @@ describe('a document', () => {
             type: 'https://portfolio-beach.example/problems/unreadable-document',
             title: 'Unprocessable',
             status: 422,
-            detail: 'unreadable document (encrypted): the file is encrypted',
+            detail: 'This PDF is locked, so its text cannot be shown here.',
             instance: pagesPath(doc.id),
             request_id: 'test',
           },
@@ -216,9 +216,11 @@ describe('a document', () => {
     );
     renderWithQuery(<DocumentDetailPage />);
     await screen.findByTestId('document-banner');
-    expect(await screen.findByTestId('document-pages-unavailable')).toHaveTextContent(
-      "The document's text could not load: unreadable document (encrypted): the file is encrypted",
+    expect((await screen.findByTestId('document-no-text')).textContent).toBe(
+      'This PDF is locked, so its text cannot be shown here. Download it to read it.',
     );
+    // Nothing failed: the paper is kept, and its text is not one that can be read.
+    expect(screen.queryByTestId('document-pages-unavailable')).not.toBeInTheDocument();
     expect(metadata()).toBeInTheDocument();
   });
 
@@ -457,6 +459,42 @@ describe('a document', () => {
       ).toHaveAttribute('href', `/pipeline/${DEAL.id}`);
     },
   );
+
+  it('offers every position, deal and sponsor, however many pages of them there are', async () => {
+    const scan = scanDetailFixture();
+    const other = investmentFixture({
+      id: POSITION_ID.silverline,
+      investmentNumber: 'INV-0004',
+      companyName: 'Silverline Staffing Holdings',
+    });
+    const late = opportunityRowFixture({ id: DEAL.id, name: DEAL.name });
+    const passed = opportunityRowFixture({
+      id: OPP_ID.passed,
+      name: 'Project Over',
+      stage: 'Passed',
+    });
+    const listed = (url: URL, items: object[], after: object[]) => {
+      const isRest = url.searchParams.get('cursor') === 'more';
+      return { items: isRest ? after : items, nextCursor: isRest ? null : 'more' };
+    };
+    mockApi(
+      routes(['deal_team'], scan, {
+        [INVESTMENTS]: (url) =>
+          ok({
+            ...investmentPageFixture([]),
+            ...listed(url, [investmentFixture()], [other]),
+          }),
+        [DEALS]: (url) =>
+          ok(listed(url, [{ ...passed, fitFlags: null }], [{ ...late, fitFlags: null }])),
+        [SPONSORS]: (url) => ok(listed(url, [], sponsorPageFixture().items)),
+      }),
+    );
+    renderWithQuery(<DocumentDetailPage />);
+    await screen.findByTestId('document-classify');
+    await pick('Investment', 'INV-0004 Silverline Staffing Holdings');
+    await pick('Deal', DEAL.name);
+    await pick('Sponsor', 'Kelpwood Capital Partners');
+  });
 
   it('tells the reviewer what to choose for a held statement, in place of the general line', async () => {
     const held = scanDetailFixture({

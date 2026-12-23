@@ -67,6 +67,7 @@ import type {
   WeeklyPriorSource,
   WireInstructionRow,
 } from '@pb/contracts';
+import type { PdfErrorCode } from '@pb/pdf';
 import type { AllocationTotals, WorkingInput } from '@pb/workflows';
 import type { z } from 'zod';
 import { LIST_LIMIT } from '../app/queries.js';
@@ -535,7 +536,7 @@ export interface SimDocument {
   /** The pages as read; null for an item the reader refused. */
   pages: SimDocumentPage[] | null;
   /** The reader's refusal code for an unreadable item (PdfErrorCode), else null. */
-  unreadableCode: string | null;
+  unreadableCode: PdfErrorCode | null;
   rowVersion: number;
 }
 

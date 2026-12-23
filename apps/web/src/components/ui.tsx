@@ -82,13 +82,13 @@ export function CountTile({
   count,
   hint,
   tone,
-  partial,
+  partial = false,
 }: {
   label: string;
   count: number;
   hint: string;
   tone?: 'good' | 'watch' | 'bad' | undefined;
-  partial: boolean;
+  partial?: boolean | undefined;
 }): ReactNode {
   return partial ? (
     <StatTile label={label} value={MISSING} hint={PARTIAL_PAGE_HINT} />

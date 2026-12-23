@@ -6,19 +6,19 @@ import { rolesOfRoute } from '@pb/contracts';
 import {
   clientsQuery,
   commitmentsQuery,
-  investmentsQuery,
+  everyInvestmentQuery,
   LIST_LIMIT,
   meQuery,
   sponsorsQuery,
   vehiclesQuery,
 } from '../../app/queries.js';
 import { NEVER_TYPED } from '../../lib/never-typed.js';
-import { opportunitiesQuery } from '../pipeline/api.js';
+import { everyOpportunityQuery } from '../pipeline/api.js';
 import { mayUse } from '../pipeline/pipeline.js';
 import { matching, recordChoices } from './records.js';
 import type { RecordChoice } from './records.js';
 
-/** What a task is about, found by its name in the lists the reader opens anyway. */
+/** What a task is about, found by its name in the lists the reader opens anyway, each to its end. */
 export function RecordField({
   value,
   onChange,
@@ -36,9 +36,9 @@ export function RecordField({
   const sponsors = useQuery({ ...sponsorsQuery, enabled: asked });
   const clients = useQuery({ ...clientsQuery, enabled: asked });
   const commitments = useQuery({ ...commitmentsQuery, enabled: asked });
-  const investments = useQuery({ ...investmentsQuery({ limit: LIST_LIMIT }), enabled: asked });
+  const investments = useQuery({ ...everyInvestmentQuery({ limit: LIST_LIMIT }), enabled: asked });
   const deals = useQuery({
-    ...opportunitiesQuery({}),
+    ...everyOpportunityQuery,
     enabled: asked && mayUse(roles, rolesOfRoute('GET', '/opportunities')),
   });
   const lists = [vehicles, sponsors, clients, commitments, investments, deals];

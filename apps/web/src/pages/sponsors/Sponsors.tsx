@@ -101,12 +101,6 @@ function SponsorsTable({ items }: { items: SponsorSummary[] }): ReactNode {
   );
 }
 
-/** How many sponsors the directory shows, and whether more exist than one page lists. */
-function countText(shown: number, total: number, more: boolean): string {
-  const count = sponsorCountLabel(shown, total);
-  return more ? `${count}. Only the first ${total} are listed; more sponsors exist.` : count;
-}
-
 /** The sponsor directory (M6): firm-side data only until contacts and interactions arrive in Phase 5. */
 export function SponsorsPage(): ReactNode {
   const q = useQuery({ ...sponsorsQuery, placeholderData: keepPreviousData });
@@ -124,7 +118,7 @@ export function SponsorsPage(): ReactNode {
           <span className="pb-meta-list">
             {listed ? (
               <span data-testid="sponsors-count">
-                {countText(shown.length, items.length, (q.data?.nextCursor ?? null) !== null)}
+                {sponsorCountLabel(shown.length, items.length)}
               </span>
             ) : null}
             <span>Funds, positions and commitments by sponsor</span>

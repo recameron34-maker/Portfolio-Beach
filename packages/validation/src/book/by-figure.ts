@@ -1,6 +1,7 @@
 import { isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
 import { cellReference } from '@pb/xlsx';
+import { areTheirs, namesAcross, onItsSide } from './across.js';
 import { withDifferences } from './by-group.js';
 import { placeOf } from './columns.js';
 import { isFundLike, isOurs, isVehicleLike, mostAre } from './contents.js';
@@ -10,7 +11,7 @@ import { GIVES_NAME, figureRows, isSomebody, sentence } from './figure-rows.js';
 import type { FigureRows, OverRows } from './figure-rows.js';
 import { OVER_A_YEAR, figureOf, saysLtm, wordsAround } from './figures.js';
 import { ONE_QUARTER } from './heading-words.js';
-import { readHeading, wordsBeside } from './headings.js';
+import { isOtherDay, readHeading, wordsBeside } from './headings.js';
 import { bookField } from './kinds.js';
 import { fieldOfLabel } from './labels.js';
 import type { FileNames } from './names.js';
@@ -765,7 +766,10 @@ export function recognizeByFigure(
 ): ReadByFigure | null {
   const { kind, given = {} } = context;
   if (kind !== undefined && DAY_OF[kind] === undefined && kind !== 'cash_flow') return null;
-  const rows = figureRows({ table, given, names, sections: answered(context, 'sections') });
+  const across = namesAcross(table.grid, table);
+  const isOfNames = across.length === 1;
+  const sections = answered(context, 'sections');
+  const rows = figureRows({ table, given, names, sections, isOfNames });
   if (rows === null) return null;
   if ('noneLeft' in rows) {
     const { text, cell, why } = rows.noneLeft;
@@ -788,6 +792,20 @@ export function recognizeByFigure(
               `All its figures stand under "${text}", and nothing on it is read: ${why.reason}.`,
             ] as const);
     const finding = say(code, severity, message, null, cell);
+    return { recognition: notRead(table, kind ?? null, finding), turned: null };
+  }
+  if (
+    across.length > 0 &&
+    !areTheirs(
+      across,
+      rows.values.flatMap(({ name }) => name ?? []),
+    )
+  )
+    return { recognition: notRead(table, kind ?? null, onItsSide(across)), turned: null };
+  const { heading, cell } = rows.label;
+  if (isOtherDay(heading) && rows.values.some(({ column }) => column.heading.period !== null)) {
+    const message = `The dates over its figures are those of "${heading.text}", and not the day the figures are of. Nothing says that day, or whose they are, so nothing on it is read.`;
+    const finding = say('not_their_day', 'warning', message, null, cell);
     return { recognition: notRead(table, kind ?? null, finding), turned: null };
   }
   const all = new ByFigure(table, context, names, rows);
