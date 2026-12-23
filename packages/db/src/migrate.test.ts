@@ -81,8 +81,10 @@ describe('migrations', () => {
     // role, which would read no row of them if forced: enabled keeps pb_app bound (migration
     // 0009). pb.client_position_counts reads the positions and the client commitments the same
     // way (migrations 0035, 0044 and 0056), and pb.taken_out asks whether a position or a deal was
-    // taken out of the book (migration 0092).
+    // taken out of the book (migration 0092). A sponsor that was joined with another stands behind the
+    // walls of that one, which pb.can_see_walled reads in the join (migration 0095).
     expect(tables.filter((t) => !t.forced).map((t) => t.name)).toEqual([
+      'core.book_correction',
       'core.investment',
       'core.lp_commitment',
       'core.wall_member',
@@ -140,11 +142,12 @@ describe('migrations', () => {
       { column_name: 'reported_value', is_nullable: 'YES' },
     ]);
     // Operations may update an exception's state, owner and ticket, and nothing else: the mark is
-    // set by a correction alone (migration 0092).
+    // set by a correction alone (migration 0092), and so is the record it is about (migration 0095).
     const updatable = await handle.query<{ column_name: string }>(
       "select column_name from information_schema.column_privileges where grantee = 'pb_app' and table_schema = 'ops' and table_name = 'data_exception' and privilege_type = 'UPDATE' order by column_name",
     );
     expect(updatable.map((c) => c.column_name)).toEqual([
+      'entity_id',
       'external_ticket',
       'owner_id',
       'state',
@@ -579,12 +582,14 @@ describe('migrations', () => {
       `select policyname, coalesce(qual, with_check) as roles from pg_policies
        where schemaname = 'deal' and tablename = 'allocation' and cmd <> 'SELECT' order by policyname`,
     );
+    // "corrected" lets a join of two clients give a line to the one that stays (migration 0095).
     expect(writes.map((w) => w.policyname)).toEqual([
+      'corrected',
       'write_delete',
       'write_insert',
       'write_update',
     ]);
-    for (const w of writes)
+    for (const w of writes.filter((one) => one.policyname !== 'corrected'))
       expect(w.roles, w.policyname).toContain('{deal_team,operations,service}');
     // Row-level security stays forced on the table and no definer function reads it.
     const forced = await handle.query<{ forced: boolean }>(

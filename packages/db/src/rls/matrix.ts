@@ -424,6 +424,11 @@ export interface WriteCase {
    */
   before?: string;
   allowed: ActorName[];
+  /**
+   * What a guard trigger says to an actor whose rules let it write the row, where the column itself
+   * is open to the application for the step of an approved correction alone (migration 0095).
+   */
+  guardSays?: Partial<Record<ActorName, RegExp>>;
 }
 
 /** The claim an edit of a Draft makes: its sender becomes the last person to change the figures. */
@@ -1632,6 +1637,9 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'move a class to another company',
     sql: `update mon.security_class set portfolio_company_id = '${ids.company2}' where id = '${ids.classPreferred}'`,
     allowed: [],
+    guardSays: {
+      service: /correcting a security class changes its name or its type and nothing else/,
+    },
   },
   {
     name: 'delete a class',

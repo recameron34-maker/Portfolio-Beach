@@ -103,14 +103,15 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'core.commitment': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'core.lp_commitment': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'core.match_guard': { default: 'internal', retention: 'permanent' },
-  // Why something was taken back is in a person's own words and may name a deal; who asked and who
-  // decided is personal.
+  // Why something was taken back or joined is in a person's own words and may name a deal; what a
+  // join did holds what the record said before (moved); who asked and who decided is personal.
   'core.book_correction': {
     default: 'internal',
     retention: 'books_and_records',
     columns: {
       reason: 'restricted_mnpi',
       decision_reason: 'restricted_mnpi',
+      moved: 'restricted_mnpi',
       asked_by: 'confidential_personal',
       decided_by: 'confidential_personal',
     },

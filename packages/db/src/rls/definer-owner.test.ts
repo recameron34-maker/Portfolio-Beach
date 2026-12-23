@@ -24,7 +24,8 @@ import type { ActorName } from './matrix.js';
  * core.investment and core.lp_commitment the same way (migrations 0035, 0044 and 0056): the same role
  * owns them and the function, and its answer must still take in the walled positions. pb.taken_out
  * reads the positions and the deals: a staged row asks it whether what it is about was taken out of
- * the book (migration 0092).
+ * the book (migration 0092). pb.can_see_walled reads the joins of core.book_correction too: a sponsor
+ * that was joined with another one stands behind the walls of the one that stays (migration 0095).
  */
 describe('walls with a definer owner that is neither superuser nor bypassrls', () => {
   let handle: DbHandle;
@@ -37,6 +38,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       grant usage, create on schema pb to pb_migrator;
       alter table core.walled_record owner to pb_migrator;
       alter table core.wall_member owner to pb_migrator;
+      alter table core.book_correction owner to pb_migrator;
       alter function pb.can_see_walled(text, uuid) owner to pb_migrator;
       alter function pb.sees_all_walled(text) owner to pb_migrator;
       alter function pb.user_inside_wall(text, uuid, uuid) owner to pb_migrator;
@@ -89,11 +91,12 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       `select c.relname as "table", c.relrowsecurity as enabled, c.relforcerowsecurity as forced
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where (n.nspname = 'core'
-         and c.relname in ('wall', 'wall_member', 'walled_record', 'investment', 'lp_commitment'))
+         and c.relname in ('wall', 'wall_member', 'walled_record', 'investment', 'lp_commitment', 'book_correction'))
          or (n.nspname = 'deal' and c.relname = 'opportunity')
        order by 1`,
     );
     expect(rows).toEqual([
+      { table: 'book_correction', enabled: true, forced: false },
       { table: 'investment', enabled: true, forced: false },
       { table: 'lp_commitment', enabled: true, forced: false },
       { table: 'opportunity', enabled: true, forced: false },
@@ -181,6 +184,35 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     expect(await asks('deal_team')).toEqual({ open: true, walled: false });
     expect(await asks('wall_member(deal_team)')).toEqual({ open: true, walled: true });
     expect(await asks('service')).toEqual({ open: true, walled: true });
+  });
+
+  it('answers for a sponsor that was joined with another one as for the one that stays (migration 0095)', async () => {
+    const twin = '95000000-0000-4000-8000-000000000001';
+    const join = '95000000-0000-4000-8000-000000000011';
+    const asks = async (name: ActorName): Promise<boolean | undefined> =>
+      withUserContext(
+        handle.db,
+        contextOf(actorByName(name)),
+        async (tx) =>
+          (
+            await tx.execute<{ open: boolean }>(
+              sql`select pb.can_see_walled('sponsor', ${twin}::uuid) as open`,
+            )
+          ).rows[0]?.open,
+      );
+    await handle.exec(`
+      insert into core.sponsor (id, name, canonical_name, tier)
+        values ('${twin}', 'Sample Twin Capital', 'sampletwincapital', 'sponsor_tier.core');
+      insert into core.book_correction (id, kind, record_kind, stays_id, leaves_id, reason, shown, asked_by, asked_at)
+        values ('${join}', 'join', 'sponsor', '${ids.sponsorWalled}', '${twin}', 'One and the same.', 'digest', '${ids.users.operations}', now());`);
+    // Asked for, and not yet carried out: they are two, and only the one is behind the wall.
+    expect(await asks('deal_team')).toBe(true);
+    await handle.exec(`
+      update core.book_correction set state = 'Approved', decided_by = '${ids.users.approver}', decided_at = now() where id = '${join}';
+      update core.book_correction set state = 'Done', result = '{}', moved = '{}' where id = '${join}';`);
+    expect(await asks('deal_team')).toBe(false);
+    expect(await asks('wall_member(deal_team)')).toBe(true);
+    expect(await asks('service')).toBe(true);
   });
 
   it('answers for a whole kind of record at once: yes when no wall of it keeps anything from them (migration 0068)', async () => {

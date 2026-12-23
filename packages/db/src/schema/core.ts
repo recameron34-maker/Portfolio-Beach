@@ -208,14 +208,15 @@ export const matchGuard = core.table('match_guard', {
 });
 
 /**
- * A request to take back what a file or a form wrote (migration 0092, docs/18 section 28), with the
- * second person who decided and what came of it. A row it took out of the book names it in
- * taken_out_by.
+ * A request to take back what a file or a form wrote (migration 0092, docs/18 section 28), to join
+ * two records that are one, or to undo that (migration 0095), with the second person who decided and
+ * what came of it. A row it took out of the book names it in taken_out_by.
  */
 export const bookCorrection = core.table('book_correction', {
   id: uuid('id').primaryKey().defaultRandom(),
   kind: text('kind').notNull().default('take_back'),
-  intakeFileId: uuid('intake_file_id').notNull(),
+  /** What is taken back; empty for a pair of records. */
+  intakeFileId: uuid('intake_file_id'),
   restOnly: boolean('rest_only').notNull().default(false),
   state: text('state').notNull().default('Asked'),
   reason: text('reason').notNull(),
@@ -226,6 +227,18 @@ export const bookCorrection = core.table('book_correction', {
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   decisionReason: text('decision_reason'),
   result: jsonb('result'),
+  /** A pair: which kind of record, the one that stays and the one that closes. */
+  recordKind: text('record_kind'),
+  staysId: uuid('stays_id'),
+  leavesId: uuid('leaves_id'),
+  /** The fields the one that stays takes from the other although it has a value itself. */
+  takes: text('takes').array().notNull().default([]),
+  /** What a join did, by table and id, so that it can be undone. */
+  moved: jsonb('moved'),
+  /** The join that is undone. */
+  undoes: uuid('undoes'),
+  /** Said of the pair: they are two. */
+  apart: boolean('apart').notNull().default(false),
   ...standardColumns,
 });
 
