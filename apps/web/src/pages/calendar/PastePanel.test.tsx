@@ -57,6 +57,14 @@ const refused = (path: string, message: string) => ({
 const HEADINGS = 'First day\tLast day\tWho\tWhat\tPlace';
 const VISIT = `7/8/2025\t7/9/2025\t${PERSON.deal.name}\tSite visit\tLisbon`;
 const LUNCH = '7/11/2025\t\teveryone\tTeam lunch\t';
+/** The lunch, on the schedule already. */
+const LUNCH_THERE = calendarEntry({
+  kind: 'team',
+  what: 'meeting',
+  on: '2025-07-11',
+  wholeTeam: true,
+  facts: { text: 'Team lunch' },
+});
 
 beforeEach(() => {
   there = [];
@@ -68,13 +76,13 @@ describe('rows pasted from Excel', () => {
     mockApi(routes());
     const { onSaid, onClosed } = open();
     paste(HEADINGS, VISIT, LUNCH);
+    expect(await screen.findByText('2 rows can be added.')).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'How each row is read' });
     const [, visit, lunch] = within(table).getAllByRole('row');
     expect(visit?.textContent).toBe(
       `2Will be addedJul 8, 2025 to Jul 9, 2025Site visitTravel, Lisbon${PERSON.deal.name}`,
     );
     expect(lunch?.textContent).toBe('3Will be addedJul 11, 2025Team lunchMeetingThe whole team');
-    expect(screen.getByText('2 rows can be added.')).toBeInTheDocument();
 
     await userEvent.click(await button('Add 2 entries'));
     await waitFor(() => expect(onClosed).toHaveBeenCalled());
@@ -102,16 +110,33 @@ describe('rows pasted from Excel', () => {
     ]);
   });
 
+  it('are not said to be added before the schedule was looked at', async () => {
+    there = [LUNCH_THERE];
+    mockApi(routes());
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let look = (): void => undefined;
+    const looked = new Promise<void>((done) => {
+      look = done;
+    });
+    vi.mocked(fetch).mockImplementation(async (...asked) => {
+      await looked;
+      return answer(...asked);
+    });
+    open();
+    paste(HEADINGS, VISIT, LUNCH, '7/14/2025\t\tCasey\tCall\t');
+    const casey = 'Nobody on the team is called "Casey".';
+    expect(comesOf()).toEqual(['Looking at the schedule', 'Looking at the schedule', casey]);
+    expect(screen.getByText('Looking at what is on the schedule already.')).toBeInTheDocument();
+    expect(screen.queryByText(/can be added/)).not.toBeInTheDocument();
+    look();
+    await waitFor(() =>
+      expect(comesOf()).toEqual(['Will be added', 'It is on the schedule already.', casey]),
+    );
+    expect(screen.queryByText(/^Looking at/)).not.toBeInTheDocument();
+  });
+
   it('are left out where something is wrong or is there already, and the page says how many', async () => {
-    there = [
-      calendarEntry({
-        kind: 'team',
-        what: 'meeting',
-        on: '2025-07-11',
-        wholeTeam: true,
-        facts: { text: 'Team lunch' },
-      }),
-    ];
+    there = [LUNCH_THERE];
     mockApi(routes({ [BATCH]: () => ({ status: 201, body: { ids: [ID] } }) }));
     const { onSaid } = open();
     paste(HEADINGS, VISIT, LUNCH, '7/14/2025\t\tCasey\tCall\t');
