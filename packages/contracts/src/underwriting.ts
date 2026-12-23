@@ -338,8 +338,8 @@ export const underwritingPointBody = z
   );
 
 /**
- * A base case as the deal team records it, in US dollars: the body of a new Draft, and of an
- * edit, which replaces the Draft and its plan points whole. The form is the position's (equity
+ * A base case as the deal team records it, in full and in one currency: the body of a new Draft,
+ * and of an edit, which replaces the Draft and its plan points whole. The form is the position's (equity
  * or credit) and is never sent; what each form needs is judged by underwritingBodyIssues. A
  * source is not needed while the case is a Draft: it is before a second person confirms it. The
  * reason for a revision is needed from version 2 and kept from there; a first version has none.
@@ -359,10 +359,7 @@ export const underwritingCaseBody = z
     annualLossRate: lossRate.optional(),
     /** Equity: the plan by date, in order and none past the planned exit; left out when there is none. */
     points: z.array(underwritingPointBody).max(UNDERWRITING_MAX_POINTS).optional(),
-    /**
-     * The currency of every figure; US dollars when left out. A code is accepted here so that
-     * another currency is refused in words (422), since the prototype keeps US dollars only.
-     */
+    /** The currency of every figure; the one of the investment when left out. */
     currency: z
       .string()
       .regex(/^[A-Z]{3}$/, 'A three-letter currency code')
@@ -414,7 +411,8 @@ export interface UnderwritingRevenueBounds {
  * What a body lacks or should not carry for the form of its position, as validation issues (400).
  * Equity: an exit multiple, no plan date past the planned exit, revenue inside the bounds (a figure
  * typed in millions, 200 for 200,000,000, is refused and never guessed), and no yield or loss
- * rate. The plan may stop before the exit or be missing: what it does not say is not calculable
+ * rate. The upper bound is an amount in US dollars and holds for them alone: it says nothing of a
+ * revenue in yen. The plan may stop before the exit or be missing: what it does not say is not calculable
  * (docs/08 section 11), and is never asked for as if it were on record (decision 0041, D22).
  * Credit: an underwritten yield, and no exit multiple or plan points. An empty list means the body
  * is good for the form.
@@ -451,13 +449,18 @@ export function underwritingBodyIssues(
         message: 'A plan date is no later than the planned exit',
       });
   });
+  const { currency = 'USD' } = body;
   const min = D(bounds.revenueMin);
-  const max = D(bounds.revenueMax);
+  const max = currency === 'USD' ? D(bounds.revenueMax) : null;
   // The bounds in full and in the millions a person types, so the sentence reads on a form that
-  // takes US$ millions as well as to a caller that sends dollars.
-  const message = `Revenue is in US dollars, between ${grouped(min)} and ${grouped(max)} (${grouped(min.div(MILLION))} to ${grouped(max.div(MILLION))} in US$ millions)`;
+  // takes millions as well as to a caller that sends the amount in full.
+  const message =
+    max === null
+      ? `Revenue is in ${currency} and in full, from ${grouped(min)} up (from ${grouped(min.div(MILLION))} in ${currency} millions)`
+      : `Revenue is in US dollars, between ${grouped(min)} and ${grouped(max)} (${grouped(min.div(MILLION))} to ${grouped(max.div(MILLION))} in US$ millions)`;
   points.forEach((p, i) => {
-    if (p.revenueLtm !== null && (D(p.revenueLtm).lt(min) || D(p.revenueLtm).gt(max)))
+    if (p.revenueLtm === null) return;
+    if (D(p.revenueLtm).lt(min) || (max !== null && D(p.revenueLtm).gt(max)))
       issues.push({ path: `points.${i}.revenueLtm`, message });
   });
   return issues;
@@ -500,8 +503,6 @@ export const UNDERWRITING_REFUSALS = {
   /** 409: only a Draft is edited; `state` is where the case stands. */
   notDraft: (state: UnderwritingCaseState): string =>
     `underwriting_case: edit is not allowed from ${state}; only a Draft can be edited`,
-  /** 422: the prototype keeps US dollars only (docs/03 section 1). */
-  currency: 'underwriting_case: a base case is recorded in US dollars',
   /** 422: from version 2. */
   reasonRequired: 'underwriting_case: a revision of the base case needs a reason',
   /** 422. */

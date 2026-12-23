@@ -14,7 +14,7 @@ import { PositionLinks } from './positions.js';
  * of the companies, and a continuation fund's own name means the one company it holds.
  */
 
-/** Links the row, checks its currency, and answers where its figures belong; null with the reason on the row. */
+/** Links the row, and answers where its figures belong; null with the reason on the row. */
 export function linkFigure(plan: Plan, row: DraftRow, at: Text): Holder | null {
   const held = plan.heldFigure(row);
   // A form that names nothing anew is about the investment the figure stands on.
@@ -22,7 +22,6 @@ export function linkFigure(plan: Plan, row: DraftRow, at: Text): Holder | null {
     held !== null && !NAMING.some((field) => row.given.has(field))
       ? asHeld(row, held)
       : namedHolder(plan, row, at);
-  plan.currency(row, holder?.vehicle ?? row.named.get('vehicle') ?? null);
   row.subject = holder;
   if (holder !== null) row.holders.push(holder);
   // Where the figure stands now is part of what the row is about.

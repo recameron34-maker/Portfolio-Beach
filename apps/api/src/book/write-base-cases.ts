@@ -82,6 +82,8 @@ async function newDraft(
     id: position.id,
     investmentNumber: afterwards(work, position, 'investmentNumber') ?? '',
     dealType: dealTypeNow(position),
+    // One in another currency says so (currency.ts).
+    currency: work.approval.currency,
   };
   const checked = await checkNewDraft(writer.tx, of, body, work.approval.revenueBounds);
   return (await insertDraft(writer, of, checked, body)).id;

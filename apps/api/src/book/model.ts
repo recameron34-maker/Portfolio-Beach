@@ -276,6 +276,8 @@ export interface QuarterWrite {
   periodEnd: string;
   /** What the record does not hold yet, by field key, the commentary among them. */
   figures: Facts;
+  /** What its figures are in from here on, when its own form puts that right; null while it stays. */
+  currency: Text;
   existing: QuarterOnRecord | null;
   /** Whether it is the quarter the investment is measured from, from here on. */
   atEntry: boolean;
@@ -361,6 +363,7 @@ export interface FlowOnRecord {
   date: string;
   type: string;
   amount: string;
+  currency: string;
   /** The capital notice it is the cash flow of. */
   noticeId: Text;
   /** It settled that notice (docs/18 section 3), which is open again once the two do not agree. */
@@ -378,6 +381,7 @@ export interface StatementOnRecord {
 export interface HeldOnRecord {
   id: string;
   asOf: string;
+  currency: string;
   /** Cost, value and ownership, by field key: the whole fund's (mon.fund_holding_value). */
   figures: Facts;
 }
@@ -386,6 +390,7 @@ export interface PlanOnRecord {
   id: string;
   vehicleId: string;
   year: string;
+  currency: string;
   /** The amount, by the name of its column (mon.pacing_plan). */
   figures: Facts;
 }
@@ -412,6 +417,7 @@ export interface ValueOnRecord {
 export interface QuarterOnRecord {
   id: string;
   periodEnd: string;
+  currency: string;
   /** Every figure by field key, with the commentary. */
   figures: Facts;
   status: string;
@@ -424,6 +430,7 @@ export interface NoticeOnRecord {
   issueDate: string;
   dueDate: string;
   amount: string;
+  currency: string;
   /** How far its workflow has taken it (docs/18 section 3). */
   state: string;
   /** It was paid through its trade ticket, so it is never open again. */
@@ -512,6 +519,8 @@ export interface DraftRow {
   title: string;
   /** What the row is about; null when it could not be linked. */
   subject: Entity | null;
+  /** What its amounts are in (currency.ts). Null where it has none, and where nobody can tell. */
+  currency: Text;
   /** Where the row's figures belong: one investment or commitment, or every one that holds a company. */
   readonly holders: Holder[];
   /** A figure the row gives is not on record yet, or is. Null while the row is not about a figure. */

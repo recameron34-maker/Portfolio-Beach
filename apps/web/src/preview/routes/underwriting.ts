@@ -470,10 +470,10 @@ function columnsOf(
 
 /**
  * What a create and an edit refuse alike once the form of the case is known, in the API's order:
- * what the body lacks for the form (400), a currency other than US dollars (422), a revision
- * without its reason (422), a case date that neither corrects a Confirmed case nor follows them
- * all (422), a source document that is not one of the position's that the caller can see (422,
- * one sentence for both). Null when the body may be written, with the name of its source document.
+ * what the body lacks for the form (400), a revision without its reason (422), a case date that
+ * neither corrects a Confirmed case nor follows them all (422), a source document that is not one
+ * of the position's that the caller can see (422, one sentence for both). Null when the body may be
+ * written, with the name of its source document.
  */
 function refusedBody(
   ctx: SimContext,
@@ -486,7 +486,7 @@ function refusedBody(
     body: UnderwritingCaseBody;
     others: readonly UnderwritingCaseVersion[];
     bounds: UnderwritingRevenueBounds;
-    /** A create refuses a second Draft between the currency and the reason. */
+    /** A create refuses a second Draft before it asks for the reason. */
     draftExists: boolean;
   },
 ): { refused: Response } | { refused: null; documentName: string | null } {
@@ -499,8 +499,6 @@ function refusedBody(
         errors: issues,
       }),
     };
-  if (body.currency !== undefined && body.currency !== 'USD')
-    return { refused: precondition(UNDERWRITING_REFUSALS.currency, instance) };
   if (input.draftExists)
     return { refused: transition(UNDERWRITING_REFUSALS.draftExists, instance) };
   if (input.version > 1 && body.revisionReason === undefined)
@@ -564,7 +562,8 @@ export const createUnderwritingCaseRoute = defineSimRoute({
       state: 'Draft',
       kind: 'entry',
       ...columnsOf(recorded.form, req.body, checked.documentName),
-      currency: 'USD',
+      // Every position of the demo is in US dollars.
+      currency: req.body.currency ?? 'USD',
       revisionReason: version === 1 ? null : (req.body.revisionReason ?? null),
       withdrawnReason: null,
       enteredBy: personOf(req.actor),
@@ -640,6 +639,7 @@ export const editUnderwritingCaseRoute = defineSimRoute({
     const next: UnderwritingCaseVersion = {
       ...row,
       ...columnsOf(row.form, req.body, checked.documentName),
+      currency: req.body.currency ?? row.currency,
       revisionReason: row.version === 1 ? null : (req.body.revisionReason ?? null),
       enteredBy: personOf(req.actor),
       enteredAt: ctx.env.now(),

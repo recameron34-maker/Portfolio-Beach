@@ -17,7 +17,8 @@ import type { ApprovedRow, Work } from './work.js';
 /** What a row gives of the figures of a date, and those on record that it restates. */
 interface Restating {
   figures: Facts;
-  replaces: { id: string; figures: Facts } | null;
+  /** With what they were in, where a row may say that they are in another currency. */
+  replaces: { id: string; figures: Facts; currency?: string } | null;
 }
 
 /** A table of such figures. */
@@ -46,6 +47,8 @@ interface Gathered<W> {
   /** Null once a form has emptied every figure: then there is nothing left to state. */
   figures: Facts | null;
   write: W;
+  /** What all of them are in: the rows about one date agree on it. */
+  currency: string;
   /** Each figure with the first row that gives it, for the audit trail. */
   given: Map<ApprovedRow, Record<string, { before: string | null; after: string | null }>>;
 }
@@ -53,6 +56,7 @@ interface Gathered<W> {
 /** One for everything the approved rows speak of. */
 function gather<W extends Restating>(work: Work, to: StatedTable<W>): Gathered<W>[] {
   const all = new Map<string, Gathered<W>>();
+  const book = work.approval.currency;
   for (const row of work.approval.rows)
     for (const any of row.writes) {
       const write = to.of(any);
@@ -61,6 +65,7 @@ function gather<W extends Restating>(work: Work, to: StatedTable<W>): Gathered<W
         id: randomUUID(),
         figures: { ...write.replaces?.figures },
         write,
+        currency: row.currency ?? book,
         given: new Map(),
       };
       all.set(to.keyOf(write), one);
@@ -72,6 +77,9 @@ function gather<W extends Restating>(work: Work, to: StatedTable<W>): Gathered<W
         if ((before[field] ?? null) !== after && !said.has(field))
           mine[field] = { before: before[field] ?? null, after };
       }
+      const was = write.replaces?.currency ?? one.currency;
+      if (was !== one.currency && one.given.size === 0)
+        mine.currency = { before: was, after: one.currency };
       one.given.set(row, mine);
       if (to.isRow?.(row) === true) work.figures.set(row, one.id);
     }
@@ -88,7 +96,7 @@ export async function writeRestated<W extends Restating>(
   work: Work,
   to: StatedTable<W>,
 ): Promise<void> {
-  const { tx, currency, principal, at, reason } = work.approval;
+  const { tx, principal, at, reason } = work.approval;
   const gathered = gather(work, to);
   const superseded = gathered.flatMap(({ write }) => write.replaces?.id ?? []);
   const changed = await updateEach(
@@ -109,7 +117,7 @@ export async function writeRestated<W extends Restating>(
   for (const batch of inChunks(kept))
     // The columns come from the table's own list above, so they are the table's.
     await tx.insert<PgTable>(to.table).values(
-      batch.map(({ id, write, figures, given }) => {
+      batch.map(({ id, write, figures, currency, given }) => {
         const [first] = given.keys();
         return {
           ...figures,

@@ -3,6 +3,7 @@ import type { BookKind } from '@pb/contracts';
 import { bookFieldsOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount, plural } from '../common/format.js';
+import { currencyOf } from './currency.js';
 import { FLOW_FIELDS, LedgerSigns, asKept, isTotal, partsOf, sortOf } from './flows.js';
 import type { Part } from './flows.js';
 import { linkFigure } from './holders.js';
@@ -288,8 +289,13 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): v
   const moved = from !== holder;
   compareFields(
     row,
-    { date: flow.date, flowType: flow.type, amount: unsigned(flow.amount) },
-    { date, flowType: type, amount: unsigned(amount) },
+    {
+      date: flow.date,
+      flowType: flow.type,
+      amount: unsigned(flow.amount),
+      currency: flow.currency,
+    },
+    { date, flowType: type, amount: unsigned(amount), currency: row.currency },
     { from, to: holder },
   );
   const isChanged = row.changes.length > 0;
@@ -532,9 +538,15 @@ function sameMoney(plan: Plan, sheets: ReadonlyMap<string, Sheet>): Set<string> 
     const money = byMoney.get(moneyOf({ date, amount })) ?? [];
     return (
       money.find((left) => left.holder === holder) ??
-      // Paid out of one investment and into another on one day is two flows. And one that stands
-      // behind a wall is never brought up beside another investment.
-      money.find((left) => left.flow.amount === amount && !isWalled(record, left.holder))
+      // Paid out of one investment and into another on one day is two flows, and so are as many
+      // euros as dollars. And one that stands behind a wall is never brought up beside another
+      // investment.
+      money.find(
+        (left) =>
+          left.flow.amount === amount &&
+          currencyOf(plan, left.holder) === currencyOf(plan, holder) &&
+          !isWalled(record, left.holder),
+      )
     );
   };
   const asked = new Set<string>();

@@ -12,6 +12,7 @@ import { BOOK_KIND_ORDER, bookFieldsOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { Asked } from './asked.js';
 import type { Asking } from './asked.js';
+import { settleAdded, settleCurrencies } from './currency.js';
 import { NO_FIGURES } from './figures.js';
 import type { FiguresOnRecord } from './figures.js';
 import { finishRows } from './finish.js';
@@ -82,8 +83,10 @@ export interface PlanInput {
   sees: ReaderSees;
   /** What the person said about names that are close to one on record. */
   names: readonly BookNameChoice[];
-  /** The one currency the book holds for now. */
+  /** The currency of the book: what an amount is in when neither the file nor the record says. */
   currency: string;
+  /** Which of some records have amounts on record already, by id: those stay in their currency. */
+  withAmounts: (records: readonly Entity[]) => Promise<ReadonlySet<string>>;
   /** Today, for a date that has not come yet. */
   today: string;
   /** How far a date may sit from a quarter end and still report for that quarter, in days. */
@@ -220,6 +223,7 @@ export class Plan {
     const added = inputs.map(draftOf);
     this.rows = inFillOrder([...this.rows, ...added]);
     for (const row of added) this.link(row);
+    settleAdded(this, added);
   }
 
   /** The planners of the kinds there are rows of. */
@@ -372,24 +376,6 @@ export class Plan {
     return (id === null ? undefined : this.parties.find(id)) ?? fund.sponsor;
   }
 
-  /**
-   * The currency of a row is the one it gives, else its vehicle's. Another than the book's is held
-   * until the book can carry it.
-   */
-  currency(row: DraftRow, vehicle: Party | null = null): void {
-    const given = row.values.currency ?? null;
-    const kept = vehicle?.onRecord === true ? (vehicle.facts.currency ?? null) : null;
-    const currency = given ?? kept;
-    if (currency === null || currency === this.input.currency) return;
-    finding(
-      row,
-      'error',
-      'currency',
-      `${given === null ? `${vehicle?.name ?? 'The vehicle'} is kept in ${currency}` : `This is in ${currency}`}. The book holds ${this.input.currency} only for now, so the row cannot be taken in yet.`,
-      'currency',
-    );
-  }
-
   /** A share is some part of the whole: 12.5 for 12.5% would be kept as twelve times all of it. */
   share(row: DraftRow, field: string): void {
     const share = row.values[field] ?? null;
@@ -474,6 +460,7 @@ function draftOf(input: RowInput): DraftRow {
     named: new Map(),
     title: '',
     subject: null,
+    currency: null,
     holders: [],
     figureIsNew: null,
     figure: null,
@@ -508,6 +495,7 @@ export async function planBook(input: PlanInput): Promise<Planned> {
       ...(asked?.alsoRead() ?? []),
     ]),
   );
+  await settleCurrencies(plan, plan.rows);
   await asked?.take();
   // Rows already taken in go first: what is on record because of them is theirs.
   for (const done of [true, false])

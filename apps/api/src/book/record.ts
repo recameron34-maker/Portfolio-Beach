@@ -412,9 +412,11 @@ export function loadRecord(
         otherNames,
         positions,
         commitments,
-        clientCommitments: kinds.has('client_commitment')
-          ? await loadClientCommitments(stx, find)
-          : [],
+        // They are in the currency of their vehicle, and follow it to another one (currency.ts).
+        clientCommitments:
+          kinds.has('client_commitment') || kinds.has('vehicle')
+            ? await loadClientCommitments(stx, find)
+            : [],
         fundHoldings: kinds.has('fund_holding') ? await loadFundHoldings(stx, find) : [],
         baseCases:
           kinds.has('base_case') || kinds.has('base_case_year')
@@ -493,12 +495,13 @@ async function loadFundHoldings(tx: Tx, find: Find): Promise<FundHolding[]> {
   const x = schema.fundHoldingValue;
   const pair = (fundId: string, companyId: string): string => `${fundId}|${companyId}`;
   const dated = new Map<string, HeldOnRecord[]>();
-  for (const { id, fundId, companyId, asOf, cost, value, ownership } of await tx
+  for (const { id, fundId, companyId, asOf, currency, cost, value, ownership } of await tx
     .select({
       id: x.id,
       fundId: x.sponsorFundId,
       companyId: x.portfolioCompanyId,
       asOf: x.asOf,
+      currency: x.currency,
       cost: x.cost,
       value: x.value,
       ownership: x.ownership,
@@ -506,7 +509,7 @@ async function loadFundHoldings(tx: Tx, find: Find): Promise<FundHolding[]> {
     .from(x)
     .where(eq(x.status, 'record_status.approved'))) {
     const held = dated.get(pair(fundId, companyId)) ?? [];
-    held.push({ id, asOf, figures: { cost, value, ownership: plain(ownership) } });
+    held.push({ id, asOf, currency, figures: { cost, value, ownership: plain(ownership) } });
     dated.set(pair(fundId, companyId), held);
   }
   return (
@@ -568,6 +571,7 @@ async function loadBaseCases(
       ...kept({
         caseDate: kase.caseDate,
         plannedExit: kase.plannedExitDate,
+        currency: kase.currency,
         exitMultiple: plain(kase.exitMultiple),
         moic: plain(kase.grossMoic),
         irr: plain(kase.grossIrr),
@@ -584,7 +588,13 @@ async function loadCommitmentPlans(tx: Tx): Promise<PlanOnRecord[]> {
   const p = schema.pacingPlan;
   return (
     await tx
-      .select({ id: p.id, vehicleId: p.vehicleId, year: p.year, planned: p.targetCommitments })
+      .select({
+        id: p.id,
+        vehicleId: p.vehicleId,
+        year: p.year,
+        currency: p.currency,
+        planned: p.targetCommitments,
+      })
       .from(p)
       .where(eq(p.status, 'record_status.approved'))
       .orderBy(asc(p.year), asc(p.id))

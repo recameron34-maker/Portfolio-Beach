@@ -109,7 +109,6 @@ export const PARTY_PLANNERS = {
 } satisfies Partial<Record<BookKind, KindPlanner>>;
 
 function linkParty(plan: Plan, row: DraftRow, kind: PartyKind): void {
-  plan.currency(row);
   const party = row.recordId === null ? plan.party(row, kind) : renamed(plan, row, kind);
   row.subject = party;
   // The sponsor is linked even when the fund's own name is a question, so both are asked at once.
@@ -348,7 +347,6 @@ export function fundSponsor(
 function linkClientCommitment(plan: Plan, row: DraftRow): void {
   const client = plan.party(row, 'client');
   const vehicle = plan.party(row, 'vehicle');
-  plan.currency(row, vehicle);
   if (client === null || vehicle === null) return;
   const all = plan.input.record.clientCommitments;
   const found =
@@ -398,8 +396,6 @@ function made(plan: Plan, row: DraftRow, client: Party, vehicle: Party): ClientC
 function linkFundHolding(plan: Plan, row: DraftRow): void {
   plan.notYet(row, 'asOf');
   plan.share(row, 'ownership');
-  // A list of names is in no currency, and neither is a share.
-  if (['cost', 'value'].some((field) => (row.values[field] ?? null) !== null)) plan.currency(row);
   const fund = plan.party(row, 'fund');
   const company = plan.party(row, 'company');
   const sponsor = plan.party(row, 'sponsor');
@@ -478,7 +474,6 @@ function linkContact(plan: Plan, row: DraftRow): void {
 
 /** A deal is known by its name and its sponsor. A file adds what it knows of one, and never moves it. */
 function linkDeal(plan: Plan, row: DraftRow): void {
-  plan.currency(row);
   plan.notYet(row, 'receivedDate');
   const sponsor = plan.party(row, 'sponsor');
   const fund = plan.party(row, 'fund');

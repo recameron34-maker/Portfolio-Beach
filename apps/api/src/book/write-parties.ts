@@ -80,10 +80,12 @@ const DEAL: To<typeof schema.opportunity> = {
   geography: (v) => ({ geography: v }),
   receivedDate: (v) => ({ receivedDate: sure(v) }),
   targetCommitment: (v) => ({ targetCommitment: v }),
+  currency: (v) => ({ currency: sure(v) }),
   source: (v) => ({ source: v }),
 };
 const CLIENT_COMMITMENT: To<typeof schema.lpCommitment> = {
   committed: (v) => ({ amount: sure(v) }),
+  currency: (v) => ({ currency: sure(v) }),
   commitmentDate: (v) => ({ commitmentDate: sure(v) }),
   closingNumber: (v) => ({ closingNumber: Number(v ?? '1') }),
   ownership: (v) => ({ ownershipPct: v }),
@@ -297,7 +299,7 @@ export async function writeRelations(work: Work): Promise<void> {
         geography: entity.facts.geography ?? null,
         receivedDate: sure(entity.facts.receivedDate ?? null),
         targetCommitment: entity.facts.targetCommitment ?? null,
-        currency,
+        currency: entity.facts.currency ?? currency,
         source: entity.facts.source ?? null,
         stage: startOf(entity.facts.stage ?? null),
         note: entity.facts.note ?? null,

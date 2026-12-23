@@ -713,11 +713,6 @@ describe('preview: recording a base case (docs/18 section 13)', () => {
     ]);
     const send422 = (overrides: Partial<UnderwritingCaseBody>): Promise<Answer> =>
       send(f, DEAL.externalId, 'POST', readOf(IDS.open), body(overrides));
-    refused(
-      await send422({ currency: 'EUR', revisionReason: 'A correction' }),
-      422,
-      UNDERWRITING_REFUSALS.currency,
-    );
     // From version 2 a case says why it revises.
     refused(await send422({}), 422, UNDERWRITING_REFUSALS.reasonRequired);
     // Neither the Confirmed case's date nor later than it.

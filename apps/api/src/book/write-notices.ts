@@ -71,7 +71,7 @@ async function addNotices(work: Work, notices: readonly NoticeToWrite[]): Promis
         issueDate: write.issueDate,
         dueDate: write.dueDate,
         amount: write.amount,
-        currency,
+        currency: row.currency ?? currency,
         state,
       })),
     );
@@ -96,13 +96,13 @@ async function correctNotices(work: Work, notices: readonly Correction[]): Promi
       update mon.capital_notice n
          set investment_id = x.investment_id, commitment_id = x.commitment_id,
              vehicle_id = x.vehicle_id, notice_type = x.notice_type, issue_date = x.issue_date,
-             due_date = x.due_date, amount = x.amount
+             due_date = x.due_date, amount = x.amount, currency = x.currency
         from jsonb_to_recordset(${list})
           as x(id uuid, investment_id uuid, commitment_id uuid, vehicle_id uuid, notice_type text,
-               issue_date date, due_date date, amount numeric, state text)
+               issue_date date, due_date date, amount numeric, currency text, state text)
        where n.id = x.id and n.state::text = x.state
       returning n.id`,
-    notices.map(({ write, corrects }) => {
+    notices.map(({ write, row, corrects }) => {
       const { investmentId, commitmentId } = keyOf(write.holder);
       return {
         id: corrects.id,
@@ -113,6 +113,7 @@ async function correctNotices(work: Work, notices: readonly Correction[]): Promi
         issue_date: write.issueDate,
         due_date: write.dueDate,
         amount: write.amount,
+        currency: row.currency ?? corrects.currency,
         state: corrects.state,
       };
     }),
@@ -131,6 +132,9 @@ async function correctNotices(work: Work, notices: readonly Correction[]): Promi
             : [[key, { before: corrects[key], after: write[key] }] as const],
         ),
       ),
+      ...(row.currency === null || row.currency === corrects.currency
+        ? {}
+        : { currency: { before: corrects.currency, after: row.currency } }),
       ...noted(row),
     });
 }

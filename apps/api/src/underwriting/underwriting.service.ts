@@ -234,6 +234,7 @@ export class UnderwritingService {
             id: schema.investment.id,
             investmentNumber: schema.investment.investmentNumber,
             dealType: schema.investment.dealType,
+            currency: schema.investment.currency,
           })
           .from(schema.investment)
           .where(eq(schema.investment.id, investmentId))
