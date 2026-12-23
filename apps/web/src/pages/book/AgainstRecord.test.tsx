@@ -253,7 +253,7 @@ describe('every line as a file', () => {
     const growth =
       'Example Growth Partners IV | SB-001 | Trial Primary Program 2021 |  | 2026-09-30 | capital account statement | USD';
     const fern =
-      'Trial Fern Logistics | SB-003 | Sample Beach Co-Invest I |  | 2026-09-30 | schedule | USD';
+      'Trial Fern Logistics | SB-003 | Sample Beach Co-Invest I |  | 2026-09-30 | holdings schedule | USD';
     const rows = textOf(caught);
     expect(rows).toHaveLength(10);
     expect(rows.slice(0, 4)).toEqual([
