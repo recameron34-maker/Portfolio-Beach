@@ -2,6 +2,7 @@ import { D, isQuarterEnd } from '@pb/calc';
 import { foldAccents } from '../linking.js';
 import { oneDay } from './headings.js';
 import { amountIn } from './ledger-form.js';
+import type { BookCell } from './reading.js';
 import type { GridTable } from './table.js';
 import { dateParts } from './values.js';
 
@@ -36,18 +37,27 @@ export interface PaymentColumns {
   amount: number;
   /** Every column that could say what a line is. */
   words: readonly number[];
+  /** All its columns, where other lists stand beside it. */
+  within?: readonly number[];
 }
 
 /** Whether a return is worked out beside the lines of a table, or its sheet is called after one. */
-function worksOutReturn({ grid, header, end, top }: GridTable): boolean {
+function worksOutReturn(
+  { grid, header, end, top }: GridTable,
+  within: PaymentColumns['within'],
+): boolean {
+  const says = (cells: readonly BookCell[]): boolean =>
+    cells.some(({ kind, text }) => kind === 'text' && RETURN_WORDS.test(text));
   return (
     RETURN_WORDS.test(grid.name) ||
-    grid.rows.some(
-      (cells, row) =>
-        row >= top &&
-        (row <= header || row >= end || cells.filter(({ kind }) => kind !== 'empty').length <= 2) &&
-        cells.some(({ kind, text }) => kind === 'text' && RETURN_WORDS.test(text)),
-    )
+    grid.rows.some((cells, row) => {
+      if (row < top) return false;
+      if (row <= header || row >= end) return says(cells);
+      const own = cells.filter(
+        ({ kind }, column) => kind !== 'empty' && within?.includes(column) !== false,
+      );
+      return own.length <= 2 && says(own);
+    })
   );
 }
 
@@ -58,11 +68,11 @@ function worksOutReturn({ grid, header, end, top }: GridTable): boolean {
  */
 export function valueAtTheEnd(
   table: GridTable,
-  { date, amount, words }: PaymentColumns,
+  { date, amount, words, within }: PaymentColumns,
   rows: readonly number[],
 ): number | null {
   const last = rows.at(-1);
-  if (last === undefined || rows.length < 3 || !worksOutReturn(table)) return null;
+  if (last === undefined || rows.length < 3 || !worksOutReturn(table, within)) return null;
   const cellsOf = (row: number): readonly { text: string }[] => table.grid.rows[row] ?? [];
   const dayOf = (row: number): string | null => {
     const parts = dateParts(cellsOf(row)[date]?.text ?? '');

@@ -668,7 +668,9 @@ export const totalFinding = (sheet: BookSheet, total: StatedTotal): BookFinding 
     ({ code, field, cell }) =>
       code.startsWith('total_') &&
       field === total.field &&
-      cell?.replace(/^[A-Z]+/, '') === String(total.row),
+      (total.cell === undefined
+        ? cell?.replace(/^[A-Z]+/, '') === String(total.row)
+        : cell === total.cell),
   );
 
 /** What the reader says of a sheet that is not about one of its columns or totals. */

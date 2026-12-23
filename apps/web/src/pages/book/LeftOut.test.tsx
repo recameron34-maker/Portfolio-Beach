@@ -73,6 +73,27 @@ describe('a total that a file states', () => {
       'Row 6Total, value: the file says 20,000,000, the rows read from it add up to 20,000,000.They agree',
     ]);
   });
+
+  it('is told from the total of the next vehicle on the same row', () => {
+    const of = (cell: string, name: string, added: string): Total =>
+      total(4, { cell, label: `Total (${name})`, added, agrees: false });
+    const own = sheet(
+      [
+        of('C4', 'Sample Beach Co-Invest I', '19995000.00'),
+        of('F4', 'Sample Beach Co-Invest II', '15000000.00'),
+      ],
+      [said(4, 'total_rounded', 'note'), { ...said(4, 'total_disagrees', 'warning'), cell: 'F4' }],
+    );
+    expect(lines(own)).toEqual([
+      'Row 4Total (Sample Beach Co-Invest II), value: the file says 20,000,000, the rows read from it add up to 15,000,000.5,000,000 apart',
+      'Row 4Total (Sample Beach Co-Invest I), value: the file says 20,000,000, the rows read from it add up to 19,995,000.5,000 apart, which rounding can explain',
+    ]);
+    cleanup();
+    render(<TotalsNotice sheets={[own]} />);
+    expect(screen.getByTestId('totals-apart').textContent).toContain(
+      'A total in the file is not what its rows add up to.',
+    );
+  });
 });
 
 describe('what a page of labels says and the portal keeps nowhere', () => {

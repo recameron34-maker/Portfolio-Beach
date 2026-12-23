@@ -22,6 +22,8 @@ export interface Laid {
   cells: ReadonlyMap<number, Placed>;
   /** What the heading over its figures says of their currency. */
   currency?: SaidOver<string> | null;
+  /** The name its figures stand under, where the row of the sheet has those of several. */
+  under?: string;
 }
 
 const EMPTY: BookCell = { text: '', kind: 'empty', percent: false };
@@ -62,6 +64,7 @@ export function laidOut(
       row: rowOf,
       cell: (row, column) => rows[row - 1]?.cells.get(column)?.at ?? { row: rowOf(row), column },
       currency: (row) => rows[row - 1]?.currency ?? null,
+      under: (row) => rows[row - 1]?.under ?? null,
     },
   };
 }

@@ -37,7 +37,8 @@ export const CALLED: Readonly<Record<Over, { heading: string; many: string }>> =
   year: { heading: 'Year', many: 'years' },
 };
 const PARTIES: readonly Party[] = ['vehicle', 'client', 'fund', 'company'];
-const isParty = (party: string | undefined): party is Party => PARTIES.some((one) => one === party);
+export const isParty = (party: string | undefined): party is Party =>
+  PARTIES.some((one) => one === party);
 
 /** What stands among names and is no name: "Unallocated", "Other", "Available". */
 const NOBODY =
@@ -86,11 +87,13 @@ const LISTS = [
 const areTerms = (names: ReadonlySet<string>, lists: TermLists): boolean =>
   LISTS.some((domain) => readAsTerms(names, domain, lists) * 2 >= names.size);
 
-/** The parties a heading can stand over the names of. */
-function partiesUnder(heading: Heading): Party[] {
+/** The parties a heading can stand over the names of. A deal goes by the name of its company. */
+export function partiesUnder(heading: Heading): Party[] {
   const parties = BOOK_KIND_ORDER.flatMap((kind) =>
     fieldsOfHeading(kind, heading).flatMap(({ field, strength }) => {
-      const party = strength === 'strong' ? bookField(kind, field ?? '')?.party : undefined;
+      if (field === null || strength !== 'strong') return [];
+      const isDeal = kind === 'deal' && field === 'name';
+      const party = isDeal ? 'company' : bookField(kind, field)?.party;
       return isParty(party) ? [party] : [];
     }),
   );

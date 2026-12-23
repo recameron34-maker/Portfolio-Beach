@@ -324,6 +324,8 @@ export const bookSheet = z.object({
   totals: z.array(
     z.object({
       row: z.number().int(),
+      /** Where it stands: a row can state one for each vehicle. Books saved before that lack it. */
+      cell: z.string().optional(),
       field: z.string(),
       label: z.string(),
       stated: z.string(),

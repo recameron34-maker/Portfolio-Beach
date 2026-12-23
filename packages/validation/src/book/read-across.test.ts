@@ -63,6 +63,11 @@ describe('a column for each vehicle', () => {
   it('checks the total under each vehicle against its own rows', () => {
     const wrong = CLIENTS.replace('Total | 65.0', 'Total | 70.0');
     const reading = readSheets(drawnSheet('Matrix', wrong));
+    expect(sheetOf(reading).totals.map(({ label, stated }) => `${label}: ${stated}`)).toEqual([
+      'Total (Sample Beach FoF IV): 70000000.00',
+      'Total (Sample Beach FoF V): 75000000.00',
+      'Total (Sample Beach Co-Invest II): 10000000.00',
+    ]);
     expect(codesOf(reading)).toContain('total_disagrees');
     expect(saidLines(sheetOf(reading)).join('\n')).toContain(
       'Cell B6 states 70,000,000.00 for the commitment, and the 2 rows it covers add up to 65,000,000.00.',

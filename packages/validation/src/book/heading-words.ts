@@ -225,7 +225,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   commitment: {
     fund: [
       `${SPONSOR_FUND}|fund|fund name|commitment name|name of fund|limited partnership|primary fund|fonds|nom du fonds`,
-      'investment|investment name|name|holding|asset|asset name|commitment|fund commitment|lp interest|legal name|fund legal name|underlying investment',
+      'investment|investment name|name|holding|asset|asset name|commitment|fund commitment|lp interest|legal name|fund legal name|underlying investment|deal|deal name',
     ],
     value: [VALUE, 'balance|unrealized|book value|net book value'],
     note: [`${NOTE}|${NEWS}`, 'description|detail|status note|purpose|reason|summary|outlook'],

@@ -2,10 +2,20 @@ import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
 import { daysDown, namesReturn, sortDays } from './across-days.js';
-import { A_TOTAL, cellOf, isTotal } from './across-parts.js';
-import type { Figure, Left, Named, Row } from './across-parts.js';
+import {
+  apartFrom,
+  cellOf,
+  isCheck,
+  isOfWhich,
+  isSum,
+  isTotal,
+  notTheSum,
+  sortLabelled,
+  totalRow,
+} from './across-parts.js';
+import type { Apart, Figure, Labelled, Left, Named, Row } from './across-parts.js';
 import type { ReadByFigure } from './by-figure.js';
-import { cellsUnder, columnWords, isMoney, namedAt } from './columns.js';
+import { cellsUnder, isMoney, namedAt } from './columns.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
 import { figureAround, isOfFigures, wordsAround } from './figures.js';
@@ -23,13 +33,12 @@ import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
 import { noRecordsReason } from './recognize.js';
 import type { ColumnUse, SheetContext } from './recognize.js';
-import { REASONS, isTotalName, rowText } from './rows.js';
+import { REASONS, rowText } from './rows.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
-import { inSentence, listed, say, spans, upper } from './say.js';
+import { inSentence, listed, say } from './say.js';
 import { cellAt } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
 import { wordsOfList } from './terms.js';
-import { roundingOf } from './totals.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
 import { typeOfLines } from './types-by-cells.js';
@@ -77,9 +86,6 @@ const SHARED_OUT = /\ballocat(?:ions?|ed)\b/i;
 /** What is planned, where a table with years across is a plan. */
 const OF_COMMITMENTS = /\b(?:commitments?|pacing)\b/i;
 
-const CHECKS = /^(?:check|control|diff(?:erence)?|variance|rounding)\b/i;
-const ALL = /^(?:all|both|combined|together|sum)\b/i;
-
 /** The columns of a table that is put together. */
 interface MadeUp {
   names: TableColumn;
@@ -99,12 +105,7 @@ interface Settled {
   isGuess: boolean;
 }
 
-const NO_FIGURE = 'It has no figure under any name.';
-const UNDER_THE_TOTAL = 'It stands under the total.';
 const OF_ANOTHER = 'It belongs to a second table.';
-/** What begins a line that says more of the ones over it: "of which signed". */
-const OF_WHICH = /^(?:(?:there)?of which|o\/w)\b/i;
-const A_PART = 'It is a part of the rows over it.';
 
 class Across {
   private readonly contents: ReadonlyMap<number, Contents>;
@@ -199,10 +200,10 @@ class Across {
       isLost,
       is,
     });
-    if (CHECKS.test(words)) return left('a check', () => 'it is a check of the others');
+    if (isCheck(words)) return left('a check', () => 'it is a check of the others');
     if (heading.percent || this.areShares(column, filled))
       return left('a share', () => 'it is a share, which is worked out');
-    if (isTotalName(words) || ALL.test(words)) return left('a sum', addsUp);
+    if (isSum(words)) return left('a sum', addsUp);
     if (namesNobody(words)) return left('of nobody', (over) => `it names no ${over}`, true);
     if (knownHeading(heading) !== null || namesFigure(heading))
       return left('given once', givenOnce, true);
@@ -265,17 +266,11 @@ class Across {
     row: number,
     column: TableColumn,
     names: readonly Pick<Named, 'column'>[],
-  ): { stated: string; sum: string; figures: string[]; isApart: boolean } | null {
-    const stated = amountIn(this.at(row, column));
-    const figures = names.flatMap((one) => amountIn(this.at(row, one.column)) ?? []);
-    if (stated === null || figures.length === 0) return null;
-    const sum = figures.reduce((all, figure) => all.plus(figure), D('0'));
-    const isApart = sum
-      .minus(stated)
-      .abs()
-      .gt(roundingOf([...figures, stated], '1'));
-    const places = Math.max(...[...figures, stated].map(placesOf));
-    return { stated, sum: sum.toFixed(places), figures, isApart };
+  ): Apart | null {
+    return apartFrom(
+      this.at(row, column),
+      names.map((one) => this.at(row, one.column)),
+    );
   }
 
   /* ---- What the figures are ---- */
@@ -448,15 +443,15 @@ class Across {
     return [];
   }
 
-  /** The row that adds all the others up: what stands under it is no row of the table. */
-  private findTotal(): void {
-    let records = 0;
-    for (let row = this.table.header + 1; row < this.end; row += 1) {
-      const label = this.label(row);
-      if (A_TOTAL.test(label)) {
-        if (records > 0 && !/\bsub/i.test(label)) this.total = row;
-      } else if (this.named.some(({ column }) => isValue(this.at(row, column)))) records += 1;
-    }
+  /** The rows of the table, by what they begin with. */
+  private labelled(): Labelled {
+    return {
+      table: this.table,
+      end: this.end,
+      label: (row) => this.label(row),
+      wordsOf: (row) => this.wordsOf(row),
+      cells: (row) => this.named.map(({ column }) => this.at(row, column)),
+    };
   }
 
   private sortRows(figure: Figure, over: Over): void {
@@ -477,22 +472,9 @@ class Across {
       this.ofRows.push(...findings);
       return;
     }
-    const total = this.total ?? end;
-    const sort = (row: number): Row => {
-      const label = this.label(row);
-      const words = this.wordsOf(row);
-      // A line that names one thing under the total of all rows says more of the columns, not of a row.
-      if (row > total && words < 2 && rowText(table.grid.rows[row] ?? []) !== '')
-        return { is: 'left', reason: isTotalName(label) ? REASONS.workedOut : UNDER_THE_TOTAL };
-      if (isTotal(label)) return { is: 'every' };
-      if (OF_WHICH.test(label)) return { is: 'left', reason: A_PART };
-      const cells = named.map(({ column }) => this.at(row, column));
-      if (cells.some((cell) => !this.isNothing(cell, figure))) return { is: 'record' };
-      const isBlank = cells.every((cell) => (cell?.kind ?? 'empty') === 'empty');
-      return isBlank && words < 2 ? { is: 'every' } : { is: 'left', reason: NO_FIGURE };
-    };
-    for (let row = table.header + 1; row < end; row += 1)
-      this.rows.set(row, settled.get(row) ?? sort(row));
+    const isNothing = (cell: BookCell | undefined): boolean => this.isNothing(cell, figure);
+    for (const [row, one] of sortLabelled(this.labelled(), settled, isNothing))
+      this.rows.set(row, one);
   }
 
   /* ---- The table put together ---- */
@@ -551,7 +533,7 @@ class Across {
     const seen = new Set<string>();
     for (let row = this.table.header + 1; row < (this.total ?? this.end); row += 1) {
       const label = this.label(row);
-      if (isTotal(label) || OF_WHICH.test(label) || column === undefined) continue;
+      if (isTotal(label) || isOfWhich(label) || column === undefined) continue;
       if (!this.named.some((one) => isValue(this.at(row, one.column)))) continue;
       const name = normalizeName(this.at(row, column)?.text ?? '');
       if (name === '' || seen.has(name)) return true;
@@ -566,7 +548,7 @@ class Across {
     const second = this.findSecond();
     this.days = this.areYears ? null : daysDown(table, this.own, this.named);
     this.under = rowsUnderNames(table, this.own, this.named, file);
-    this.findTotal();
+    this.total = totalRow(this.labelled());
     this.settleSums();
     const { named, left } = this;
     const names = named.map(({ name }) => normalizeName(name));
@@ -737,19 +719,7 @@ class Across {
         if (said?.isApart === true && this.apart(row, column, all)?.isApart === true)
           rows.push({ row, ...said });
       }
-      const [first] = rows;
-      if (first === undefined) return [];
-      const where = `row${rows.length > 1 ? 's' : ''} ${spans(rows.map(({ row }) => row + 1))}`;
-      const there = rows.length > 1 ? `in row ${first.row + 1}` : 'there';
-      return [
-        say(
-          'total_disagrees',
-          'warning',
-          `${upper(columnWords(column))} is not the sum of the columns of the ${CALLED[over].many} in ${where}: it states ${first.stated} ${there}, and they add up to ${first.sum}. Check that no ${over} is missing.`,
-          null,
-          cellAt(this.table, first.row, column.index),
-        ),
-      ];
+      return notTheSum(this.table, column, over, rows);
     });
   }
 
@@ -773,7 +743,7 @@ class Across {
             cells.set(said.column.index, { at: { row: said.row, column: column.index } });
         }
         cells.set(figures.index, { at: { row, column: column.index } });
-        rows.push({ row, cells, currency });
+        rows.push({ row, cells, currency, under: name });
       }
     }
     return rows;
@@ -816,12 +786,6 @@ const saysOfNames = (heading: Heading | null): string =>
 const addsUp = (over: Over): string => `it adds up the columns of the ${CALLED[over].many}`;
 const givenOnce = (over: Over): string =>
   `it is given once for all the ${CALLED[over].many}, and nothing says whose it is`;
-
-/** How many places a figure shows behind its point. */
-function placesOf(figure: string): number {
-  const point = figure.indexOf('.');
-  return point < 0 ? 0 : figure.length - point - 1;
-}
 
 /** The name a heading is, without the unit and the currency it says its amounts are in. */
 const nameOver = (heading: Heading): string =>

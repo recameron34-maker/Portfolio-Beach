@@ -268,7 +268,7 @@ export function LeftOutSection({
   const totals = [...stated.filter(isOff), ...stated.filter((one) => !isOff(one))].map(
     ({ sheet, total }) => (
       <TotalLine
-        key={`${sheet.name}|${total.row}|${total.field}`}
+        key={`${sheet.name}|${total.cell ?? total.row}|${total.field}|${total.label}`}
         where={at(sheet, `row ${count(total.row)}`)}
         sheet={sheet}
         total={total}

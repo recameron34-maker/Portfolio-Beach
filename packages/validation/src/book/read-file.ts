@@ -27,6 +27,7 @@ import { withoutOthers } from './people-of-others.js';
 import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
 import { recognizeAcross } from './read-across.js';
+import { recognizeGroups } from './across-groups.js';
 import { columnOf, readTable, tableNotes } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
@@ -398,7 +399,9 @@ function recognizeDraft(
   const { table, findings } = byItsYear(draft.table, context.fileName);
   draft.table = table;
   const byFigure =
-    recognizeByFigure(table, context, names) ?? recognizeAcross(table, context, names);
+    recognizeByFigure(table, context, names) ??
+    recognizeAcross(table, context, names) ??
+    recognizeGroups(table, context, names);
   const onSide = byFigure === null ? readOnItsSide(table, context) : null;
   const isTurned = onSide !== null && onSide.turned !== null;
   draft.turned = (byFigure ?? onSide)?.turned ?? null;
@@ -815,19 +818,21 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     const { kind = null } = draft.recognition ?? {};
     // A name alone over some figures is whose they are once another sheet lists it.
     const isOpen = draft.turned !== null || draft.recognition?.finding?.code === 'by_party';
+    // Whose fund a list is of can be known from another sheet that names it.
+    const isAgain = AGAIN.has(draft.recognition?.finding?.code ?? '');
+    const again = isAgain ? { ...contextOf(draft), known: names } : contextOf(draft);
     if (isOpen || (draft.page !== undefined && !isEntryWorkbook)) {
       const own = ofGrids.find((one) => one.drafts.includes(draft))?.drafts;
-      recognizeDraft(draft, contextOf(draft), names, own);
-    }
-    // Whose fund a list is of can be known from another sheet that names it.
-    else if (AGAIN.has(draft.recognition?.finding?.code ?? ''))
-      recognizeDraft(draft, { ...contextOf(draft), known: names }, names);
+      recognizeDraft(draft, again, names, own);
+    } else if (isAgain) recognizeDraft(draft, again, names);
     // Companies with a date they were bought say more about the investments of the schedule.
     else if (schedule && kind === 'company' && !template)
       recognizeDraft(draft, { ...contextOf(draft), schedule }, names);
     // Names across a table can be known from another sheet alone.
     else if (draft.table !== null && mayHoldNames(draft)) {
-      const across = recognizeAcross(draft.table, contextOf(draft), names);
+      const across =
+        recognizeAcross(draft.table, contextOf(draft), names) ??
+        recognizeGroups(draft.table, contextOf(draft), names);
       if (across !== null) [draft.turned, draft.recognition] = [across.turned, across.recognition];
     }
     // The sheet that lists the sponsors knows them better than the words in their names.

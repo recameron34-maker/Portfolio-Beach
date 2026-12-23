@@ -223,16 +223,19 @@ export function whoseFund(
     if (table.columns.some(({ heading }) => OF_OUR_MARKS.test(heading.text))) return null;
     if (housesOf(named).length < 2 && !isBesideSponsor && !isKnown) return null;
     const shown = quoted([...new Set(named)].slice(0, NAMES_SHOWN));
-    const where =
-      holder === undefined
+    const { column } = holder ?? company;
+    const isInColumn = holder !== undefined && column.isMadeUp !== true;
+    const where = isInColumn
+      ? `Column ${column.letter}, "${column.heading.text}", names`
+      : holder === undefined
         ? 'The headings over the rows name'
-        : `Column ${holder.column.letter}, "${holder.column.heading.text}", names`;
-    const { cell } = (holder ?? company).column;
+        : 'The names over the columns are';
+    const { cell } = column;
     const isOurFigure = uses.some(
-      ({ field, column }) =>
-        (field === 'cost' || field === 'value') && /^our\b/i.test(column.heading.text),
+      ({ field, column: { heading } }) =>
+        (field === 'cost' || field === 'value') && /^our\b/i.test(heading.text),
     );
-    const beside = isOurFigure && holder !== undefined ? `column ${holder.column.letter}` : null;
+    const beside = isOurFigure && isInColumn ? `column ${column.letter}` : null;
     return { is: 'open', says: `${where} ${shown}`, count: new Set(named).size, cell, beside };
   }
   if (holder !== undefined) return null;

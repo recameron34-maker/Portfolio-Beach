@@ -716,6 +716,13 @@ class Trial {
       claim.rank = -1;
       claim.match = { ...claim.match, strength: 'strong' };
     }
+    // Of two columns that can each name the fund, the one with our own vehicles says whose it is.
+    const funds = claimsOf('fund');
+    for (const claim of claimsOf('vehicle')) {
+      const isBeside = funds.some(({ at }) => at !== claim.at && !mostAre(texts(at), isOurs));
+      const isEither = funds.some(({ at }) => at === claim.at);
+      if (isBeside && isEither && mostAre(texts(claim.at), isOurs)) claim.rank = -0.5;
+    }
     if (kind === 'cash_flow' || kind === 'mark' || kind === 'statement' || kind === 'notice') {
       // "Investment" over the names of funds is the fund.
       for (const claim of claimsOf('fund')) {
@@ -723,12 +730,15 @@ class Trial {
         const any = EITHER_INVESTMENT.has(uses[claim.at]?.column.heading.key ?? '');
         if (rival !== undefined && any && mostAre(texts(claim.at), isFundLike)) claim.rank = -1;
       }
-      // Beside the companies "Fund" is whose investments they are, unless a sponsor shares its name.
-      const companies = claimsOf('company').filter(({ match }) => match.strength === 'strong');
+      // Beside the companies "Fund" is whose investments they are, unless a sponsor shares its
+      // name. "Deal" can head other things, and does not beside the names of our own vehicles.
       const vehicles = claimsOf('vehicle').filter(({ match }) => match.strength !== 'strong');
       if (vehicles.length < claimsOf('vehicle').length) return;
       for (const claim of vehicles) {
-        const beside = companies.some(({ at }) => at !== claim.at);
+        const areOurs = mostAre(texts(claim.at), isOurs);
+        const beside = claimsOf('company').some(
+          ({ at, match: { strength } }) => at !== claim.at && (strength === 'strong' || areOurs),
+        );
         if (beside && !this.isOfSponsor(claim.at, claimsOf('sponsor'), texts)) claim.rank = -0.5;
       }
     }
@@ -1277,7 +1287,9 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       if (names?.strength !== 'weak' || !has(holding, 'company')) return null;
       const texts = [...trial.contentsOf(names.column).texts];
       if (mostAre(texts, isFundLike)) return 'commitment';
-      return texts.some(isFundLike) ? 'ask' : 'holding';
+      // A deal is of a company unless its names say otherwise, and an investment can be of either.
+      const isDeal = /\bdeal\b/.test(names.column.heading.key);
+      return texts.some(isFundLike) && !isDeal ? 'ask' : 'holding';
     },
   ],
   ...(['statement', 'commitment', 'holding', 'mark'] as const).map(
@@ -1351,7 +1363,13 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       other,
       (deal, held, { trial }) => {
         const isHeld = has(held, 'cost', 'paidIn', 'value', 'distributions', 'unfunded');
-        return trial.isInPipeline(deal.columns) && !isHeld ? 'deal' : null;
+        if (trial.isInPipeline(deal.columns) && !isHeld) return 'deal';
+        // What a vehicle of ours put into each is held, and no sponsor's fund is called like one.
+        const areInOurs = deal.columns.some(
+          ({ field, column }) =>
+            field === 'fund' && mostAre([...trial.contentsOf(column).texts], isOurs),
+        );
+        return other === 'holding' && areInOurs ? 'holding' : null;
       },
     ],
   ),

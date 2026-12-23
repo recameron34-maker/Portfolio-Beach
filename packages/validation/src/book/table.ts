@@ -75,6 +75,8 @@ export interface GridTable {
   headings?: ReadonlySet<string> | undefined;
   /** How many rows over the first table of the sheet are said of this one too, where that is another one. */
   titleRows?: number | undefined;
+  /** What stands over it on the sheet, where it was put together from a table laid out another way. */
+  titles?: readonly (readonly PlacedCell[])[];
 }
 
 /** What the column of the days is called where they stand in the headings over the figures. */
@@ -97,6 +99,8 @@ export interface Origin {
   cell: (row: number, column: number) => Place;
   /** What the heading over its figures says of their currency, as the headings of a sheet do. */
   currency: (row: number) => SaidOver<string> | null;
+  /** The name its figures stand under, where the row of the sheet has those of several. */
+  under?: (row: number) => string | null;
 }
 
 /** The reference on the sheet of a cell of a table: "F12". */
@@ -104,6 +108,11 @@ export const cellAt = ({ origin }: GridTable, row: number, column: number): stri
   cellReference(origin?.cell(row, column) ?? { row, column });
 /** The row of the sheet a row of a table stands on, as the spreadsheet counts. */
 export const rowAt = ({ origin }: GridTable, row: number): number => (origin?.row(row) ?? row) + 1;
+/** The label of a row, with the name its figures stand under where the row holds those of several. */
+export function labelAt({ origin }: GridTable, row: number, label: string): string {
+  const name = origin?.under?.(row) ?? null;
+  return name === null ? label : `${label} (${name})`;
+}
 
 /** The rows of a table from its first one, with the headings of its first block where they begin with words about it. */
 export function rowsUnder({ header, end, lines }: GridTable): number[] {
@@ -131,6 +140,7 @@ function placedAt(grid: BookGrid, place: Place | undefined): PlacedCell | null {
 export const cornerOf = ({ grid, corner }: GridTable): PlacedCell | null => placedAt(grid, corner);
 /** The titles over a table, row by row, with what stands among its headings and is said of it all. */
 export function titlesOver(table: GridTable): PlacedCell[][] {
+  if (table.titles !== undefined) return table.titles.map((cells) => [...cells]);
   const rows: PlacedCell[][] = [];
   for (let row = table.top; row < table.headerTop; row += 1) rows.push(filledIn(table.grid, row));
   const among = [cornerOf(table), placedAt(table.grid, table.aside)];
@@ -441,8 +451,8 @@ interface Over {
  * text. Without a merge the row can also be the first line of headings written on two lines, and
  * then a word stands for its own column only: one of them is left hanging, or over most columns
  * there is one and the column after it says enough by itself. Two dates in a row are each over
- * their group; and where some headings stand in the upper row, over nothing, one in the lower row
- * would stand there too if it were in no group.
+ * their group, and so are two words over the same headings; and where some headings stand in the
+ * upper row, over nothing, one in the lower row would stand there too if it were in no group.
  */
 function spread(sheet: Sheet, upper: number, under: Under, last: number): string[] {
   const above = sheet.row(upper);
@@ -450,7 +460,8 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
   const after = [...under.keys()].filter(
     (column) => column > (tops[0] ?? last) && !isFilled(above[column]),
   ).length;
-  const firstLine = isFirstLine(sheet, upper, under);
+  const areGroups = startsAgain(sheet, upper, under);
+  const firstLine = !areGroups && isFirstLine(sheet, upper, under);
   const isTime = (column: number): boolean => {
     const { heading } = sheet.read(above[column]?.text ?? '');
     return dayOf(heading) !== null || heading.flags.size > 0;
@@ -492,7 +503,8 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
     const heading = under.get(column);
     if (heading === undefined) return found.text;
     if (found.isTime && describesRow(heading)) return '';
-    const isSure = !found.isGroup && after < tops.length && knownHeading(heading) === 'certain';
+    const isSure =
+      !(found.isGroup || areGroups) && after < tops.length && knownHeading(heading) === 'certain';
     return isSure ? '' : found.text;
   });
   // A year stands over the quarters after it only while they run on: "2025" over "Q4 | Q1" does not.

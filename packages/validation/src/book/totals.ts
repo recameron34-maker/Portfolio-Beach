@@ -5,7 +5,7 @@ import type { ReadColumn } from './columns.js';
 import { HALF_A_CENT, roundingLeft } from './rounding.js';
 import type { SortedRows } from './rows.js';
 import { inSentence, listed, moneyWords, say } from './say.js';
-import { cellAt, rowAt } from './table.js';
+import { cellAt, labelAt, rowAt } from './table.js';
 import type { GridTable } from './table.js';
 
 /*
@@ -96,9 +96,16 @@ export function totalsOf(
       const isMixed = currencies.length > 1;
       const agrees = !isMixed && apart.lt(HALF_A_CENT);
       const total = { stated: D(stated).toFixed(2), added: added.toFixed(2) };
-      compared.push({ row: rowAt(table, index), field: column.field.key, label, ...total, agrees });
-      if (agrees) continue;
       const cell = cellAt(table, index, column.index);
+      compared.push({
+        row: rowAt(table, index),
+        cell,
+        field: column.field.key,
+        label: labelAt(table, index, label),
+        ...total,
+        agrees,
+      });
+      if (agrees) continue;
       const what = `Cell ${cell} states ${moneyWords(total.stated)} for the ${inSentence(column.field.label)}, and ${rowsSay(counted.length, moneyWords(total.added))}.`;
       const key = column.field.key;
       if (isMixed) {
