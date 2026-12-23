@@ -379,14 +379,14 @@ interface Named {
   fact: NamedFact;
 }
 
-/** Whose names the labels of a page give. */
-function partiesOf({ columns }: GridTable): ReadonlySet<BookParty> {
+/** Whose names the labels of a page give, or could: "Deal" and "Name" are said of more than one. */
+function partiesOf({ columns }: GridTable, { orCould }: { orCould: boolean }): Set<BookParty> {
   const parties = new Set<BookParty>();
   for (const { heading } of columns)
     for (const kind of BOOK_KIND_ORDER)
       for (const { field, strength } of fieldsOfHeading(kind, heading)) {
         const party = field === null ? undefined : bookField(kind, field)?.party;
-        if (party !== undefined && strength === 'strong') parties.add(party);
+        if (party !== undefined && (orCould || strength === 'strong')) parties.add(party);
       }
   return parties;
 }
@@ -398,7 +398,7 @@ function partiesOf({ columns }: GridTable): ReadonlySet<BookParty> {
 function partyOf(
   { value, whole }: NamedFact,
   names: FileNames,
-  isNamed: boolean,
+  isGuessed: boolean,
 ): BookParty | null {
   const isListed = (party: BookParty): boolean =>
     names.has(party, value) || (whole !== undefined && names.has(party, whole));
@@ -408,13 +408,15 @@ function partyOf(
   if (isFundLike(value)) return 'fund';
   if (isCompanyLike(value)) return 'company';
   // Over a table a name of no form is as often what the table is called.
-  return !isNamed || knownHeading(readHeading(value)) !== null ? null : 'company';
+  return !isGuessed || knownHeading(readHeading(value)) !== null ? null : 'company';
 }
 
 /** The names around a page that no label gives, the surest place first. */
 function namesOver(page: FactsPage, fileName: string, names: FileNames, isNamed: boolean): Named[] {
   const { table, row } = page;
-  const given = partiesOf(row);
+  const given = partiesOf(row, { orCould: false });
+  // A name of no form is a guess, and a label that can name the company goes before it.
+  const isGuessed = isNamed && !partiesOf(row, { orCould: true }).has('company');
   const values = (row.grid.rows[1] ?? []).map(({ text }) => new Set(wordsOfName(text)));
   const isGiven = ({ value }: NamedFact): boolean => {
     const words = wordsOfName(value);
@@ -423,8 +425,13 @@ function namesOver(page: FactsPage, fileName: string, names: FileNames, isNamed:
   const found: Named[] = [];
   const facts = [...factsAround(table, 'holding', fileName).names];
   for (const fact of facts.sort((a, b) => trustOf(a) - trustOf(b))) {
-    const party = partyOf(fact, names, isNamed);
-    if (party === null || given.has(party) || isGiven(fact)) continue;
+    const party = partyOf(fact, names, isGuessed);
+    if (party === null || given.has(party)) continue;
+    // The sheet is called "Ivy" and a label says "Demo Ivy Packaging": that is its name.
+    if (isGiven(fact)) {
+      given.add(party);
+      continue;
+    }
     const isKnown = found.some(
       (one) => one.party === party || normalizeName(one.fact.value) === normalizeName(fact.value),
     );

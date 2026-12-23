@@ -159,6 +159,46 @@ As of | 2026-09-30
   });
 });
 
+describe('the company of a page', () => {
+  /** What a page called "Fact pages" says of one investment, with a first row of its own. */
+  const page = (first: string, tab: string): string[] =>
+    rowLines(
+      readSheets(
+        drawnSheet(
+          tab,
+          `
+${first}
+Vehicle | Sample Beach Co-Invest I
+Sponsor | Mock Lantern Capital
+Cost ($m) | 13.2
+Value ($m) | 15.8
+Valued at | 2026-09-30
+`,
+        ),
+        [],
+        'Fact pages Q3 2026.xlsx',
+      ),
+    );
+  const REST =
+    'vehicle Sample Beach Co-Invest I B2, sponsor Mock Lantern Capital B3, cost 13200000.00 B4, value 15800000.00 B5, asOf 2026-09-30 B6';
+
+  it('is what a label says, whatever word it has for it, and not the name of the file', () => {
+    for (const label of ['Deal', 'Investment', 'Position', 'Asset', 'Name'])
+      for (const tab of ['Ivy', 'Sheet1', 'Fact page'])
+        expect(page(`${label} | Demo Ivy Packaging`, tab), `${label} on ${tab}`).toEqual([
+          `1 holding: company Demo Ivy Packaging B1, ${REST}, currency USD`,
+        ]);
+  });
+
+  it('is the name of the sheet where no label gives it, and never what pages are called', () => {
+    expect(page('Stage | Held', 'Demo Ivy Packaging')).toEqual([
+      `1 holding: ${REST}, company Demo Ivy Packaging, currency USD`,
+    ]);
+    for (const tab of ['Sheet1', 'Fact page', 'Tear sheet', 'Page 1', 'Company profile'])
+      expect(page('Stage | Held', tab), tab).toEqual([]);
+  });
+});
+
 describe('a page about something else', () => {
   it('is one vehicle', () => {
     const reading = readSheets(
