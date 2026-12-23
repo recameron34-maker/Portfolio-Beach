@@ -66,8 +66,11 @@ export type BookScale = z.infer<typeof bookScale>;
 const uuid = z.uuid();
 /** Text a person typed or a file held: bounded, never empty. */
 const words = (max: number): z.ZodString => z.string().trim().min(1).max(max);
-/** A column as a spreadsheet names it: A to XFD. */
-const columnLetters = z.string().regex(/^[A-Z]{1,3}$/);
+/**
+ * A column as a spreadsheet names it, A to XFD, or the cell of a label on a page that has a label
+ * and its value on each row: A7.
+ */
+const columnPlace = z.string().regex(/^[A-Z]{1,3}(?:[1-9]\d{0,6})?$/);
 /** Values by field key: canonical text, or null where the source gives none. Never a zero for a gap. */
 export const bookValues = z.record(z.string().max(60), z.string().max(4000).nullable());
 export type BookValues = z.infer<typeof bookValues>;
@@ -158,8 +161,8 @@ export const bookSheetChoice = z
     kind: bookKind.optional(),
     /** The row that holds the headings, as the spreadsheet counts rows. */
     headerRow: z.number().int().min(1).max(1_048_576).optional(),
-    /** The field each column holds, by column letter; null leaves the column out. */
-    columns: z.record(columnLetters, z.string().max(60).nullable()).optional(),
+    /** The field each column, or each label of a page, holds, by its place; null leaves it out. */
+    columns: z.record(columnPlace, z.string().max(60).nullable()).optional(),
     /** Facts that hold for every row of the sheet, by field key, as typed: a date, a currency, a vehicle. */
     fixed: z.record(z.string().max(60), z.string().max(400)).optional(),
     scale: bookScale.optional(),
@@ -354,6 +357,7 @@ export const bookRow = z.object({
 export type BookRow = z.infer<typeof bookRow>;
 
 export const bookColumn = z.object({
+  /** "B"; "A7", the cell of the label, on a page that has a label and its value on each row. */
   letter: z.string(),
   heading: z.string(),
   /** The field the column is read as; null when it is left out. */

@@ -32,7 +32,7 @@ const WHICH = new Set(
 const NUMERAL = /^(?:[ivx]+|\d+)$/;
 
 /** Whether some words are the name of somebody by their form, with a word of their own in them. */
-function isName(text: string): boolean {
+export function isName(text: string): boolean {
   if (HEADS.test(text) || ![isCompanyLike, isFundLike, isVehicleLike].some((is) => is(text)))
     return false;
   return wordsOf(text).some(

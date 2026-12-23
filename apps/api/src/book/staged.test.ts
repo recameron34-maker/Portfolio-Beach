@@ -57,6 +57,25 @@ describe('where the values of a row stand', () => {
     });
   });
 
+  it('is the cell beside its label for a value of a page of labels', () => {
+    const at = cellsIn([
+      sheet([
+        column('A7', 'Invested capital', 'paidIn'),
+        column('A70', 'Fair value', 'value'),
+        column('A8', 'Hurdle', null),
+      ]),
+    ]);
+    expect(
+      at({ sheet: 'Holdings', row: 7, cells: { paidIn: 'B7', value: 'B70', asOf: 'A2' } }),
+    ).toEqual({
+      cells: {
+        paidIn: { column: 'Invested capital', page: null, cell: 'B7', words: null },
+        value: { column: 'Fair value', page: null, cell: 'B70', words: null },
+        asOf: { column: null, page: null, cell: 'A2', words: null },
+      },
+    });
+  });
+
   it('is a page of a paper, with what the figure is called there and its words', () => {
     const at = cellsIn([
       sheet([

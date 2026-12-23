@@ -6,7 +6,9 @@ import { dayIn, piecesOf, readHeading } from './heading-text.js';
 import type { Heading } from './heading-text.js';
 import {
   BY_KIND,
+  COUNTS_THEM,
   FLAG_REASONS,
+  HOW_MANY,
   ID_OF,
   IGNORABLE,
   IGNORABLE_ON_STATEMENTS,
@@ -245,6 +247,7 @@ function sinceStart(
 const ESTIMATED = new Set(['value', 'unfunded', 'targetCommitment']);
 
 function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
+  if (COUNTS_THEM.test(heading.text)) return [leftOut(HOW_MANY)];
   const words = dictionaryOf(kind);
   const whole = heading.key === '' ? undefined : words.get(heading.key);
   if (whole !== undefined) return whole;
@@ -395,6 +398,15 @@ export function describesRow(heading: Heading): boolean {
     named.length > 0 && named.every(({ key, type }) => !OF_A_DAY.has(type) && !REMARKS.has(key))
   );
 }
+
+/** Whether a heading is for certain that of a figure: an amount, a share, a multiple or a number of something. */
+export const namesFigure = (heading: Heading): boolean =>
+  BOOK_KIND_ORDER.some((kind) =>
+    fieldsOfHeading(kind, heading).some(
+      ({ field, strength }) =>
+        field !== null && strength === 'strong' && OF_A_DAY.has(bookField(kind, field)?.type ?? ''),
+    ),
+  );
 
 /** Headings over the names of figures. */
 const OVER_FIGURES: ReadonlySet<string> = new Set(

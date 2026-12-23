@@ -51,7 +51,7 @@ const AS_OF =
   `${each(OF_FIGURES, 'date|as of|as of date')}|` +
   'as of|as of date|reporting date|report date|valuation date|period end|period end date|quarter end|quarter end date|statement date|nav date|mark date|measurement date|date of valuation|balance date|position date|effective date|fair value date|fmv date|value as of|data as of|reporting period|reporting quarter|stichtag|date de valorisation';
 const AS_OF_LOOSE =
-  'date|quarter|period|snapshot date|end|last statement|last valuation|last mark|last nav';
+  'date|quarter|period|snapshot date|end|last statement|last valuation|last mark|last nav|valued at|valued on|date valued|last valued';
 const YEARS = 'year|year end|fiscal year|financial year|reporting year|calendar year|fy';
 const SECTOR =
   'sector|sector name|industry|industry sector|industry group|gics sector|gics industry|vertical|primary sector|industry vertical|gics|industry classification|sector classification|primary industry|sector focus|industry focus|gics industry group|sektor|branche|secteur|sector economico';
@@ -71,7 +71,7 @@ const RECALLABLE =
 const UNFUNDED =
   'unfunded|unfunded commitment|unfunded capital|unfunded balance|remaining commitment|remaining capital commitment|commitment remaining|uncalled|uncalled capital|uncalled commitment|undrawn|undrawn capital|undrawn commitment|open commitment|outstanding commitment|available commitment|remaining unfunded|remaining unfunded commitment|remaining to fund|unpaid commitment|offene zusage|engagement non appele|available for drawdown|remaining to be called|to be called|left to call|left to fund|callable capital|remaining uncalled|outstanding unfunded';
 const VALUE =
-  'fair value|value|nav|fmv|fv|market value|mv|carrying value|holding value|investment value|unrealized value|unrealized fair value|unrealized nav|remaining value|residual value|adjusted nav|valuation|mark|capital account|capital account balance|capital account value|capital balance|partner capital|closing balance|end balance|end nav|end value|end capital|end capital balance|end capital account|closing nav|closing value|nav balance|zeitwert|marktwert|verkehrswert|nettoinventarwert|juste valeur|valeur|valeur liquidative|valor razonable';
+  'fair value|value|nav|fmv|fv|market value|mv|carrying value|holding value|investment value|unrealized value|unrealized fair value|unrealized nav|remaining value|residual value|adjusted nav|valuation|mark|capital account|capital account balance|capital account value|capital balance|partner capital|closing balance|end balance|end nav|end value|end capital|end capital balance|end capital account|closing nav|closing value|nav balance|zeitwert|marktwert|verkehrswert|nettoinventarwert|juste valeur|valeur|valeur liquidative|valor razonable|valued at';
 /** What an account holds at one end of its period, by any of its names. */
 const ACCOUNT =
   'nav|value|fair value|fmv|market value|mv|balance|capital|partner capital|capital account|capital balance|capital account balance|partner capital balance';
@@ -725,6 +725,10 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
 
 export const WORKED_OUT = 'it is worked out from other figures';
 export const COUNTS_ROWS = 'it only counts the rows';
+/** "Number of deals" says how many there are; "Deal number" says which one it is. */
+export const COUNTS_THEM =
+  /^(?:(?:total|current|active)\s+)?(?:(?:number|no\.?|nr\.?|count|#)\s+of|#)\s+(?:(?:total|portfolio|active|current|unrealized|realized|exited|underlying)\s+)*(?:investments?|companies|company|deals?|positions?|holdings?|assets?|funds?|commitments?|vehicles?|clients?|investors?|partners|lps|exits)\b/i;
+export const HOW_MANY = 'it says how many there are, which the portal counts itself';
 export const EXCHANGE_RATE =
   'it is an exchange rate, and amounts are kept in the currency they are given in';
 export const FORECAST = 'it is a forecast, not a figure on record';

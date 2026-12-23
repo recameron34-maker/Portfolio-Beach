@@ -128,6 +128,7 @@ function lineName(kind: BookKind, place: TotalPlace, among: readonly TotalPlace[
     ...(isSaid ? [currencyWords(currency)] : []),
   ].join(', ');
 }
+
 /** A type of cash as the name of a line: "Contribution". */
 export const typeName = (type: string): string => upperFirst(typeWords(type));
 

@@ -9,7 +9,7 @@ import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
 import { Badge, Card, SectionHeader } from '../../components/ui.js';
-import { joinList } from '../../lib/format.js';
+import { joinList, upperFirst } from '../../lib/format.js';
 import { sayable } from '../../lib/offered.js';
 import { termsOf } from '../pipeline/pipeline.js';
 import { calledAs, sharesAnswer } from './accounts.js';
@@ -24,6 +24,7 @@ import {
 } from './answers.js';
 import { AnswerGave, AskedRows } from './AskedRows.js';
 import {
+  columnPlace,
   count,
   INVESTMENT_NUMBER,
   isPaper,
@@ -193,7 +194,7 @@ function FactAnswer({
 
 const headingOf = (column: BookSheet['columns'][number], paper: boolean): string => {
   const heading = column.heading.trim();
-  if (heading === '') return `Column ${column.letter}`;
+  if (heading === '') return upperFirst(columnPlace(column.letter));
   return paper ? heading : `${column.letter}, ${heading}`;
 };
 
@@ -402,7 +403,7 @@ function NeedQuestion({
     ) : misread !== undefined && sheet.kind !== null ? (
       <div>
         <span className="pb-book-answers-label" aria-hidden="true">
-          Column {misread.letter} holds
+          {upperFirst(columnPlace(misread.letter))} holds
         </span>
         <ColumnChoice
           sheet={sheet}

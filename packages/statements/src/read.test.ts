@@ -359,22 +359,26 @@ describe('a long report', () => {
 
   it('is read as nothing it knows, and takes no longer for the many totals in its tables', async () => {
     // A board paper: no title says what it is, so it is held against each kind, a notice among them.
-    const rows = ['Sales by region', 'Personnel costs', 'Working capital', 'Total'];
-    const sheets = Array.from({ length: 30 }, (_none, sheet) =>
-      page((p) => {
-        p.text('Trial Cedar Holdings, board of directors');
-        p.stops([left(72), right(300), right(370), right(440), right(510)]);
-        for (let at = 0; at < 44; at += 1) {
-          const own = 1000 + sheet * 44 + at;
-          const cells = [own, own * 2, own * 3, own * 4].map((amount) => `${String(amount)},000`);
-          p.row(rows[at % rows.length] ?? '', ...cells);
-        }
-      }),
-    );
-    const paper = paperOfPdf(await pdfOf(...sheets));
+    const boardPaper = async (last: string): Promise<Paper> => {
+      const rows = ['Sales by region', 'Personnel costs', 'Working capital', last];
+      const sheets = Array.from({ length: 30 }, (_none, sheet) =>
+        page((p) => {
+          p.text('Trial Cedar Holdings, board of directors');
+          p.stops([left(72), right(300), right(370), right(440), right(510)]);
+          for (let at = 0; at < 44; at += 1) {
+            const own = 1000 + sheet * 44 + at;
+            const cells = [own, own * 2, own * 3, own * 4].map((amount) => `${String(amount)},000`);
+            p.row(rows[at % rows.length] ?? '', ...cells);
+          }
+        }),
+      );
+      return paperOfPdf(await pdfOf(...sheets));
+    };
+    const paper = await boardPaper('Total');
     expect(readPaper(paper).kind).toBeNull();
-    // It took several times as long while each total was held against every figure of the paper.
-    expect(timeOf(paper)).toBeLessThan(3000);
+    // It took more than seven times as long while each total was held against every figure of the
+    // paper. The same paper with no totals is the measure: a slow machine is slow with both.
+    expect(timeOf(paper) / timeOf(await boardPaper('Other costs'))).toBeLessThan(4);
   }, 120_000);
 });
 
