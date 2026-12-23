@@ -1,6 +1,6 @@
 import { ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
-import { choose, sameFigure } from './answers.js';
+import { alsoSays, choose, doubted, sameFigure } from './answers.js';
 import type { Candidate } from './answers.js';
 import { meets, sumOf } from './balances.js';
 import { readDays } from './days.js';
@@ -176,9 +176,29 @@ function readAmount(
     draft.figures.amount = gap(OF_THE_WHOLE, answer.fact.found);
     return null;
   }
-  draft.figures.amount = answer.figure;
+  const less = isLeft === null ? lesserThan(answer.fact, gross) : null;
+  draft.figures.amount =
+    less === null ? answer.figure : doubted(answer.figure, alsoSays(answer.fact, less));
   return answer.fact;
 }
+
+/**
+ * An amount that is less than the one a sentence calls ours, on a line that does not say whose it
+ * is: the whole fund's is never less than ours, so the two are both ours and one of them is old.
+ */
+function lesserThan(answer: Fact, amounts: readonly Stated[]): Fact | null {
+  const size = sizeOf(answer);
+  const own = amounts.find(({ fact }) => fact === answer);
+  if (size === null || own?.written !== true || own.owner !== 'ours') return null;
+  const less = amounts.find(({ fact, owner, written }) => {
+    const other = sizeOf(fact);
+    const isOpen = owner === 'unknown' && !written && isDueTotal(fact);
+    return isOpen && other?.lt(size) === true && !sameFigure(fact, answer);
+  });
+  return less?.fact ?? null;
+}
+/** "Total amount due", and not one line of what it is made of. */
+const isDueTotal = ({ label, total }: Fact): boolean => total || label.total;
 
 /** "Capital call" beside "Amount payable to you": the second is money that goes the other way, and is said. */
 function sayWhatGoesBack(able: readonly Stated[], draft: Draft, payment: boolean): Stated[] {

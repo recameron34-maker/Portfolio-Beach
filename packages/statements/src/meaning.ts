@@ -110,6 +110,7 @@ export function meaningOf(
   const then = from?.then;
   if (then?.words.test(before) === true) return as(then.concept, { ...then, then: null });
   if (UNDONE.test(behind) || A_RATE.test(behind) || TAKEN_OFF.test(before)) return as(null);
+  if (isOfAnother(before)) return as(null);
   // "A refund of $400,000, together with interest of $12,000": no part of what is called.
   if (goesOn && beside?.concept === null && WITH_IT.test(before)) return as(null);
   const rest = isRest
@@ -156,6 +157,9 @@ export function meaningOf(
   if (payment && /\bgross (?:distribution|amount|proceeds|payment)s?\b/.test(before))
     return as('gross');
   if (!isAmount(told, last, payment)) return as(null);
+  // "Your share is reduced from $1,350,000 to $1,305,750": the second is what is asked for now.
+  if (CHANGED_FROM.test(before))
+    return as(null, { then: { concept: 'amount', scope, call: null, span: null, words: TO_NOW } });
   // "A payment of $1,000,000 is due": it asks the reader, where no word says whose it is.
   const amount = as('amount', { used: due?.length ?? 0 });
   return scope === null ? { ...amount, quoted: due?.length ?? 0 } : { ...amount, quoted: words };
@@ -171,6 +175,23 @@ const UNDONE =
 /** "An offset of $6,250 for transaction fees": it is off the sum already. */
 const TAKEN_OFF = /\b(?:offset|credit|discount|rebate|reduction|waiver)s? of $/;
 const WITH_IT = /(?:^|, ?)(?:together with|plus|with|including|less) [^,;]*$/;
+const CHANGED_FROM =
+  /\b(?:reduc|lower|increas|rais|correct|chang|amend|revis|adjust|updat)(?:ed|es|e|s)(?: [a-z]+)? from $/;
+/** "The original notice", which another one took the place of. */
+const REPLACED_NOTICE =
+  /\b(?:original|old|former|superseded|replaced|incorrect|erroneous) (?:[a-z]+ ){0,3}(?:notice|version|letter|request)\b/g;
+/** "The notice dated October 2, 2026, which called": one that is spoken of in the past. */
+const SOME_NOTICE =
+  /\b(?:the|our|your|a|another|that) (?:[a-z]+ ){0,3}(?:notice|version|letter|request)\b/g;
+const IN_THE_PAST =
+  /(?<!\b(?:has|have|is|are|been|being|hereby|now) )\b(?:called|asked|requested|stated|showed|was|were|had)\b[^,;]*$/;
+/** "This notice", and not "the first version of this notice". */
+const THIS_NOTICE = /(?<!\bof )\bthis (?:[a-z]+ ){0,3}(?:notice|version|letter|request)\b/g;
+/** Whether the words before an amount speak of another notice and not of this one. */
+function isOfAnother(before: string): boolean {
+  const spokenOf = IN_THE_PAST.test(before) ? lastOf(before, SOME_NOTICE) : -1;
+  return Math.max(spokenOf, lastOf(before, REPLACED_NOTICE)) > lastOf(before, THIS_NOTICE);
+}
 /** "$500,000 was called from you in July": it has moved already. */
 const PAST_BEHIND =
   /^ (?:was|were|had been) (?:[a-z]+ ){0,2}(?:called|drawn|contributed|funded|paid|distributed|received|returned|wired)\b/;

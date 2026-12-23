@@ -260,6 +260,31 @@ describe('what a letter says in sentences', () => {
       'By this notice we call 4.0% of commitments, which in your case comes to $1,000,000.',
       'amount 1000000 ours',
     ],
+    // What another notice asked for is none of this one's, and what a change leaves is.
+    ['This notice replaces the notice dated October 2, 2026, which called $1,350,000 from you.'],
+    [
+      'This notice supersedes our notice of October 2, 2026, in which you were asked to pay $1,350,000.',
+    ],
+    ['Please disregard the notice dated October 2, 2026, under which your share was $1,350,000.'],
+    ['In the original notice your share of the call was $1,350,000.'],
+    ['The first version of this notice asked you to pay $1,350,000.'],
+    [
+      'This notice amends the notice dated October 2, 2026. Your share under that notice was $1,350,000.',
+    ],
+    [
+      'The original notice asked you for $1,350,000, and this notice asks you for $1,305,750.',
+      'amount 1305750 ours',
+    ],
+    [
+      'This notice replaces the notice dated October 2, 2026 and calls $1,305,750 from you.',
+      'amount 1305750 ours',
+    ],
+    [
+      'The original notice is replaced by this notice, which calls $1,305,750 from you.',
+      'amount 1305750 ours',
+    ],
+    ['The amount due from you is reduced from $1,350,000 to $1,305,750.', 'amount 1305750 ours'],
+    ['Your share has been corrected from $1,350,000 to $1,305,750.', 'amount 1305750 ours'],
     // Where the commitment stands.
     [
       'After this call $9,500,000 of your commitment will remain unfunded.',
