@@ -501,8 +501,14 @@ const REGISTERS: ReadonlySet<BookKind> = new Set([
 ]);
 /** "By vehicle" says what the figures of a sheet are parted by, and not what it holds. */
 const PARTED_BY = /(?:^| )by [^:(|_,]+?(?= - |[:(|_,]|$)/gi;
-/** A numbered name or one with its legal form, a colon, and what is said of it. */
-const NAME_AND_WHAT = /\s(?:[IVX]{1,5}|\d{1,2}|L\.?P\.?|LLC|Ltd|Inc)\.?: (.+)$/;
+/** The end of a numbered name or of one with its legal form, with a colon before what is said of it. */
+const ENDS_NAME = /\s(?:[IVX]{1,5}|\d{1,2}|L\.?P\.?|LLC|Ltd|Inc)\.?: /g;
+/** What is said of a name behind a colon, the last where there are several; empty when nothing is. */
+function saidOfName(text: string): string {
+  let from: number | null = null;
+  for (const end of text.matchAll(ENDS_NAME)) from = end.index + end[0].length;
+  return from === null ? '' : text.slice(from).trim();
+}
 /**
  * What a sheet's name says it holds, or null. The whole name counts first, then the last words of
  * each part of it: "Trial Fund II - Holdings", "Holdings by sector", "Deal pipeline Q3".
@@ -519,8 +525,8 @@ export function kindOfSheetName(name: string): BookKind | null {
   const isParted = name.replace(PARTED_BY, '') !== name;
   if (whole !== null && !(isParted && REGISTERS.has(whole))) return whole;
   // "Sample Beach Fund of Funds I: fund commitments" has a name first, and then what it holds.
-  const [, named = ''] = NAME_AND_WHAT.exec(name) ?? [];
-  const held = named === '' ? null : kindOfSheetName(named);
+  const said = saidOfName(name);
+  const held = said === '' ? null : kindOfSheetName(said);
   if (held !== null) return held;
   // Before a comma only a whole name counts: "Commitment pacing, plan against actual".
   const [before = '', ...behind] = name.split(', ');

@@ -11,6 +11,7 @@ describe('what the rows are', () => {
   it.each([
     ['Sample Beach Fund of Funds I: fund commitments', 'commitment'],
     ['Sample Beach Fund of Funds I, L.P.: capital calls', 'notice'],
+    ['Sample Beach Fund of Funds I: Example Growth Partners III, L.P.: capital calls', 'notice'],
     ['Commitment pacing, plan against actual', 'commitment_plan'],
     ['Fund commitments', 'commitment'],
   ])('"%s" says %s', (title, kind) => {
