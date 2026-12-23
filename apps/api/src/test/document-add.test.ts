@@ -38,6 +38,24 @@ const page = (text: string): Uint8Array =>
     pages: [{ items: [{ kind: 'text', x: 72, y: 720, size: 12, font: 'Helvetica', text }] }],
   });
 
+/** A page whose own table of characters says that "~" is the one no text of the database takes. */
+const pageWithNul = (text: string): Uint8Array => {
+  const stream = (body: string): string =>
+    `<< /Length ${String(body.length)} >>\nstream\n${body}\nendstream`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    stream(`BT /F1 12 Tf 72 720 Td (${text}) Tj ET`),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>',
+    stream(
+      'begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <7E> <0000> endbfchar endcmap',
+    ),
+  ];
+  const body = objects.map((object, at) => `${String(at + 1)} 0 obj\n${object}\nendobj\n`);
+  return Buffer.from(`%PDF-1.7\n${body.join('')}trailer\n<< /Root 1 0 R >>\n%%EOF\n`);
+};
+
 describe('a document added by hand (docs/04 M3)', () => {
   let h: Harness;
 
@@ -418,6 +436,22 @@ describe('a document added by hand (docs/04 M3)', () => {
     });
     expect(said).toMatchObject({ reviewStatus: 'Classified', docType: 'doc_type.lpa' });
     expect(await exceptions(said.id)).toHaveLength(0);
+  });
+
+  it('keeps a paper whose words hold a character that no text of the database takes', async () => {
+    const document = await added('operations', {
+      fileName: 'Trial Cedar memo.pdf',
+      contentBase64: base64(pageWithNul('Sample Cedarwood~memorandum')),
+      filedAs: { docType: LETTER },
+    });
+    expect(document).toMatchObject({ title: 'Trial Cedar memo', reviewStatus: 'Classified' });
+    // Its words are found, and its page is read, as those of any other paper.
+    const found = documentPage.parse(
+      (await get('operations', '/api/v1/documents?q=cedarwood').expect(200)).body,
+    );
+    expect(found.items.map(({ id }) => id)).toEqual([document.id]);
+    const pages = await get('operations', `/api/v1/documents/${document.id}/pages`).expect(200);
+    expect(JSON.stringify(pages.body)).toContain('Sample Cedarwood');
   });
 
   it('keeps a file that names a walled position inside the wall, whoever adds it', async () => {

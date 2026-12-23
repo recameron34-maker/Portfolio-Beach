@@ -54,6 +54,7 @@ function EvidenceDialog({
   onSubmit: (evidenceDocumentId: string | null) => void;
 }): ReactNode {
   const [evidence, setEvidence] = useState<ChosenDocument | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const motion = dialogSurfaceMotion(useReducedMotion());
   return (
     <Dialog
@@ -80,6 +81,7 @@ function EvidenceDialog({
                 hint="Optional: the document that shows the task is done."
                 value={evidence}
                 onChange={setEvidence}
+                onAdding={setIsAdding}
                 opportunityId={opportunityId}
               />
             </DialogContent>
@@ -87,7 +89,7 @@ function EvidenceDialog({
               <Button appearance="secondary" onClick={onCancel}>
                 Cancel
               </Button>
-              <Button appearance="primary" type="submit">
+              <Button appearance="primary" type="submit" disabled={isAdding}>
                 Complete
               </Button>
             </DialogActions>

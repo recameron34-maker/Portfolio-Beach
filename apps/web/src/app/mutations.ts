@@ -49,6 +49,7 @@ import type { z as zod } from 'zod';
 import { api, ApiError } from '../api/client.js';
 import { MACHINES } from '@pb/workflows';
 import { base64Of, bytesOf } from '../lib/file-bytes.js';
+import { nameToSend } from '../lib/file-name.js';
 import { commandLabel, humanizeState } from '../lib/states.js';
 import { withoutReferences } from '../lib/references.js';
 import { whyFailed } from '../lib/unavailable.js';
@@ -551,7 +552,7 @@ export function useAddDocument(): UseMutationResult<
   return useMutation({
     mutationFn: async ({ file, filedAs }) =>
       postDocument({
-        fileName: file.name,
+        fileName: nameToSend(file.name),
         contentBase64: base64Of(await bytesOf(file)),
         ...(filedAs === undefined ? {} : { filedAs }),
       }),

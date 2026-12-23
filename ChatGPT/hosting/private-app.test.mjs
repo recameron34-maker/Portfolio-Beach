@@ -356,6 +356,19 @@ test('a page saves as the person who opened it, or not at all', async (t) => {
   browser.cookie = (await at.signIn(code)).cookie;
   await assert.rejects(page.save(1, new Uint8Array(book('second')), ''), SignedOutError);
   await assert.rejects(page.restore(1, 1), SignedOutError);
+  // Nor is a paper kept or shown for it: the engine says whose page it works for, as the page does.
+  const paper = Buffer.from('%PDF-1.7 made up');
+  const address = '/secret/team/files/' + digest(paper);
+  const send = (method, seat, body) =>
+    at.ask(method, address, { cookie: browser.cookie, headers: { 'x-pb-seat': seat }, body });
+  const { id } = (await page.state()).seat;
+  for (const [seat, status] of [
+    ['owner', 401],
+    [id, 200],
+  ]) {
+    assert.equal((await send('PUT', seat, paper)).status, status, `PUT for ${seat}`);
+    assert.equal((await send('GET', seat)).status, status, `GET for ${seat}`);
+  }
   // The page can still ask who is signed in now, and that person's own page saves.
   const now = await page.state();
   assert.deepEqual([now.seat.name, now.book.version], ['Robin Sample', 1]);

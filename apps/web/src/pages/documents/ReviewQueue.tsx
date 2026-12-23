@@ -11,8 +11,7 @@ import {
   SectionHeader,
   TabNav,
 } from '../../components/ui.js';
-import { plural } from '../../lib/format.js';
-import { REVIEW_QUEUE_EMPTY, REVIEW_QUEUE_META } from './documents.js';
+import { countLine, REVIEW_QUEUE_EMPTY, REVIEW_QUEUE_META } from './documents.js';
 import { DocumentsTable } from './DocumentsTable.js';
 import './documents.css';
 
@@ -33,7 +32,7 @@ export function ReviewQueuePage(): ReactNode {
           aside={
             q.data === undefined || q.data.items.length === 0
               ? undefined
-              : plural(q.data.items.length, 'document')
+              : countLine(q.data.items.length, q.data.nextCursor !== null)
           }
         >
           Waiting for a person

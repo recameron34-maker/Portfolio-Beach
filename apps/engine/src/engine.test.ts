@@ -100,6 +100,26 @@ describe('the engine', () => {
       body: JSON.stringify(body),
     });
 
+  it('keeps a paper where the page said, for the person whose page it is', async () => {
+    const { files: _none, ...kept } = parts;
+    const send = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 201 })));
+    vi.stubGlobal('fetch', send);
+    try {
+      const engine = await start({ role: 'editor' }, kept);
+      const contentBase64 = Buffer.from('Name,Units\nTrial Cedar,10\n').toString('base64');
+      const table = { fileName: 'Trial units.csv', contentBase64 };
+      const added = await post(engine, '/api/v1/documents', table, 'a-paper');
+      expect(added.status, textOf(added)).toBe(201);
+      const [address, init] = send.mock.calls[0]!;
+      expect(address).toMatch(/^\/files\/[0-9a-f]{64}$/);
+      expect(init?.method).toBe('PUT');
+      expect(new Headers(init?.headers).get('x-pb-seat')).toBe('trial-editor');
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   describe('over an empty book', () => {
     let engine: Engine;
     beforeAll(async () => {

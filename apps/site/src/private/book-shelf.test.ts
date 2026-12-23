@@ -374,6 +374,33 @@ describe('the shelf of the private store', () => {
     expect((await ask(seat(), 'PUT', '/files/..%2fbook', { body: pdf })).status).toBe(404);
     expect((await ask(seat(), 'DELETE', address)).status).toBe(404);
   });
+
+  it('takes no more files than there is room for, and says what can be done without one', async () => {
+    const kept = storage();
+    const shelf = new BookShelf(kept);
+    const ask = asker(shelf);
+    kept.sql.exec(
+      "INSERT INTO files VALUES('of many papers',?,?,'Alex Example','Alex Example')",
+      FILES_BUDGET - 10,
+      NOW,
+    );
+    const put = (words: string): Promise<Response> => {
+      const body = new TextEncoder().encode(words);
+      return ask(seat(), 'PUT', `/files/${shaOf(body)}`, { body });
+    };
+    const refused = await put('eleven byte');
+    expect(refused.status).toBe(507);
+    // A paper that is not kept is not read into the book either: its figures have another way in.
+    expect(((await refused.json()) as { error: string }).error).toMatch(
+      /no room for this file.*by hand or from a workbook/,
+    );
+    expect(shelf.used().files).toBe(FILES_BUDGET - 10);
+    expect((await put('ten bytes.')).status).toBe(200);
+    // One that is there takes no room a second time; the book is kept beside the files as before.
+    expect((await put('ten bytes.')).status).toBe(200);
+    expect((await put('x')).status).toBe(507);
+    expect((await save(ask, seat(), 0, 'one')).status).toBe(200);
+  });
 });
 
 /** A made-up picture of one point, and the first bytes of the two other kinds a logo can be. */

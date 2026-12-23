@@ -421,6 +421,27 @@ describe('two people at once', () => {
     expect(desk.view.logo?.sha).toBe('of new.png');
   });
 
+  it('does not bring back a logo that was taken away while an answer was on its way', async () => {
+    const { store, desk } = await opened();
+    let arrive = (): void => undefined;
+    vi.spyOn(store, 'state').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          arrive = () => {
+            resolve(between);
+          };
+        }),
+    );
+    const asked = desk.check();
+    // There was none when this was asked, and there is none now: in between there was one.
+    await desk.changeLogo(new File(['png'], 'wrong.png'));
+    const between = await store.state();
+    await desk.changeLogo(null);
+    arrive();
+    await asked;
+    expect(desk.view.logo).toBeNull();
+  });
+
   it('opens a newer version by itself when nothing is unsaved', async () => {
     const { desk, store, engines, onNewBook } = await opened();
     store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs' }]);

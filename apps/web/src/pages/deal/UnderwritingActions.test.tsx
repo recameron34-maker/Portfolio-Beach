@@ -753,6 +753,46 @@ describe('base case card: actions', () => {
     expect(screen.getByLabelText(/^Page/)).toBeEnabled();
   });
 
+  it('shows no figures to be saved while the model they come from is on its way', async () => {
+    const model = documentFixture({
+      id: UW_ID.document,
+      title: 'Saltmarsh Holdings entry model',
+      investmentId: UW_INVESTMENT,
+      docType: 'doc_type.other',
+    });
+    open('entered', readFixture(), {
+      [`POST /api/v1/documents`]: {
+        status: 201,
+        body: { document: { ...model, duplicates: [] }, alreadyHere: false },
+      },
+    });
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let arrive = (): void => undefined;
+    const sending = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method === 'POST') await sending;
+      return answer(input, init);
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Revise' }));
+    await screen.findByRole('button', { name: 'Add the model' });
+    type(/^Reason for the revision/, 'The exit multiple was mistyped');
+    await userEvent.upload(
+      document.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['cells'], 'Entry model.xlsx'),
+    );
+    await screen.findByText('Adding Entry model.xlsx');
+    await userEvent.click(button('Review figures'));
+    expect(screen.queryByTestId('underwriting-review')).toBeNull();
+    arrive();
+    await waitFor(() => expect(button('Review figures')).toBeEnabled());
+    await userEvent.click(button('Review figures'));
+    expect(
+      await screen.findByRole('table', { name: 'Terms as they will be saved' }),
+    ).toHaveTextContent('SourceSaltmarsh Holdings entry model');
+  });
+
   it("records a loan's case with its yield and loss rate: no exit multiple and no plan to type", async () => {
     const draft = loanCaseFixture({
       state: 'Draft',

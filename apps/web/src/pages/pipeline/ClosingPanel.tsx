@@ -185,6 +185,7 @@ function ReceiveDialog({
   onSubmit: (documentId: string) => void;
 }): ReactNode {
   const [document, setDocument] = useState<ChosenDocument | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const motion = dialogSurfaceMotion(useReducedMotion());
   return (
     <Dialog
@@ -211,6 +212,7 @@ function ReceiveDialog({
                 required
                 value={document}
                 onChange={setDocument}
+                onAdding={setIsAdding}
                 opportunityId={opportunityId}
                 fileType={CLOSING_PAPER}
               />
@@ -219,7 +221,7 @@ function ReceiveDialog({
               <Button appearance="secondary" onClick={onCancel}>
                 Cancel
               </Button>
-              <Button appearance="primary" type="submit" disabled={document === null}>
+              <Button appearance="primary" type="submit" disabled={document === null || isAdding}>
                 Receive
               </Button>
             </DialogActions>
@@ -696,6 +698,7 @@ function LegalTermForm({
   const [termType, setTermType] = useState('');
   const [fields, setFields] = useState<TermField[]>([{ ...EMPTY_FIELD }]);
   const [source, setSource] = useState<ChosenDocument | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const types = termsOf(taxonomy.data, 'legal_term_type');
   const value = termValueOf(fields);
   const ready = termType !== '' && Object.keys(value).length > 0;
@@ -754,6 +757,7 @@ function LegalTermForm({
         hint="The document the term is read from."
         value={source}
         onChange={setSource}
+        onAdding={setIsAdding}
         opportunityId={closing.opportunityId}
       />
       {fields.map((f, i) => (
@@ -782,7 +786,7 @@ function LegalTermForm({
         <Button
           appearance="secondary"
           type="submit"
-          disabled={blocked !== null || !ready || create.isPending}
+          disabled={blocked !== null || !ready || isAdding || create.isPending}
           {...(blocked === null ? {} : { title: blocked, 'aria-describedby': reasonId })}
         >
           Add term
