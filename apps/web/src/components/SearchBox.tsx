@@ -8,6 +8,7 @@ import { DOCUMENT_TEXT_SEARCHED } from '@pb/contracts';
 import { searchQuery } from '../app/queries.js';
 import { useFocusBack } from '../lib/focus-back.js';
 import { plural } from '../lib/format.js';
+import { isBehind } from '../lib/pages.js';
 import { usePaused } from '../lib/paused.js';
 import { hitGroups } from '../lib/search.js';
 import type { Hit, HitGroup, Place } from '../lib/search.js';
@@ -44,9 +45,9 @@ interface Line {
   place: Place;
 }
 
-function statusOf(q: string, pending: boolean, groups: readonly HitGroup[] | null): string {
+function statusOf(q: string, behind: boolean, groups: readonly HitGroup[] | null): string {
   if (q.length < FEWEST) return '';
-  if (pending || groups === null) return 'Searching';
+  if (behind || groups === null) return 'Searching';
   const found = groups.reduce((sum, group) => sum + group.total, 0);
   return found === 0 ? `Nothing starts with "${q}"` : plural(found, 'result');
 }
@@ -143,7 +144,8 @@ function SearchDialog(props: PanelProps): ReactNode {
 
 function SearchPanel({ roles, words, onWords, onClose }: PanelProps): ReactNode {
   const id = useId();
-  const q = usePaused(words.trim(), PAUSE_MS);
+  const typed = words.trim();
+  const q = usePaused(typed, PAUSE_MS);
   const asking = q.length >= FEWEST;
   const answer = useQuery({
     ...searchQuery(q),
@@ -161,7 +163,9 @@ function SearchPanel({ roles, words, onWords, onClose }: PanelProps): ReactNode 
   const [at, setAt] = useState<{ of: readonly Line[]; index: number }>({ of: lines, index: 0 });
   // New results start from their first line again.
   if (at.of !== lines) setAt({ of: lines, index: 0 });
-  const active = lines[at.of === lines ? at.index : 0];
+  // What is listed can still be of the words before; Enter opens none of those.
+  const behind = q !== typed || isBehind(answer);
+  const active = behind ? undefined : lines[at.of === lines ? at.index : 0];
   const optionId = (line: string): string => `${id}-${line}`;
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -221,7 +225,7 @@ function SearchPanel({ roles, words, onWords, onClose }: PanelProps): ReactNode 
         />
       </div>
       <p className="pb-search-status" role="status">
-        {answer.isError ? 'The search could not be done.' : statusOf(q, answer.isPending, groups)}
+        {answer.isError ? 'The search could not be done.' : statusOf(typed, behind, groups)}
         {answer.isError ? (
           <Button size="small" disabled={answer.isFetching} onClick={() => void answer.refetch()}>
             Search again

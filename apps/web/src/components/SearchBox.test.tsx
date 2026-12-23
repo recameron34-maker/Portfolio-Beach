@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SearchAnswer } from '@pb/contracts';
@@ -140,6 +140,51 @@ describe('the search of the shell', () => {
     await user.keyboard('{Enter}');
     expect(opened).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('opens nothing of the words before while those that stand there are being looked for', async () => {
+    const second = {
+      id: id(9),
+      name: 'Trial Beach Co-Invest II',
+      vehicleType: 'vehicle_type.co_invest',
+      vintage: 2024,
+    };
+    const LATER = { q: 'trial ii', groups: [{ kind: 'vehicle', total: 1, items: [second] }] };
+    mockApi({ [SEARCH]: (url) => ok(url.searchParams.get('q') === 'trial' ? FOUND : LATER) });
+    let answer = (): void => undefined;
+    const portal = vi.mocked(globalThis.fetch);
+    const answered = portal.getMockImplementation();
+    portal.mockImplementation(async (input, init) => {
+      if (typeof input === 'string' && input.endsWith('ii'))
+        await new Promise<void>((done) => (answer = done));
+      return answered?.(input, init) ?? Response.error();
+    });
+    show();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    const box = await screen.findByRole('combobox', { name: 'Search' });
+    await user.type(box, 'trial');
+    await screen.findByRole('listbox', { name: 'Results' });
+    const opened: string[] = [];
+    const onClick = (event: Event): void => {
+      const link = (event.target as HTMLElement).closest('a');
+      if (link !== null) opened.push(link.textContent ?? '');
+      event.preventDefault();
+    };
+    document.addEventListener('click', onClick);
+    onTestFinished(() => document.removeEventListener('click', onClick));
+
+    await user.type(box, ' ii{Enter}');
+    expect(screen.getByRole('status').textContent).toBe('Searching');
+    await new Promise((done) => setTimeout(done, 300));
+    await user.keyboard('{Enter}');
+    expect(opened).toEqual([]);
+    expect(screen.getByRole('dialog', { name: 'Search' })).toBeTruthy();
+
+    answer();
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('1 result'));
+    await user.keyboard('{Enter}');
+    expect(opened).toEqual([expect.stringContaining('Trial Beach Co-Invest II')]);
   });
 
   it('asks once typing stops, from the second character on, and says when nothing is there', async () => {
