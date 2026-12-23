@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@fluentui/react-components": "9.75.3",
-    "@fluentui/react-icons": "2.0.347",
+    "@fluentui/react-icons": "2.0.348",
     "@pb/ai": "workspace:*",
     "@pb/calc": "workspace:*",
     "@pb/contracts": "workspace:*",
@@ -30,7 +30,7 @@
     "@pb/validation": "workspace:*",
     "@pb/workflows": "workspace:*",
     "@pb/xlsx": "workspace:*",
-    "@tanstack/react-query": "5.108.6",
+    "@tanstack/react-query": "5.108.9",
     "@tanstack/react-router": "1.171.0",
     "ag-grid-community": "36.3.0",
     "ag-grid-react": "36.3.0",
@@ -43,15 +43,15 @@
     "@pb/adapters": "workspace:*",
     "@pb/db": "workspace:*",
     "@pb/synthetic": "workspace:*",
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.1",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.14",
-    "@types/react": "19.3.3",
+    "@testing-library/user-event": "14.6.15",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
-    "jsdom": "31.0.1",
-    "vite": "8.4.1",
+    "jsdom": "31.3.0",
+    "vite": "8.4.4",
     "world-atlas": "2.0.2"
   }
 }
