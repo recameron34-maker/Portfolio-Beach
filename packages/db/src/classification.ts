@@ -466,6 +466,18 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
     retention: 'books_and_records',
     columns: { contact_id: 'confidential_personal', created_by: 'confidential_personal' },
   },
+  // A rule of reading: words that stand on a manager's confidential papers, and no figure of one.
+  'doc.remembered_label': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: {
+      label: 'restricted_mnpi',
+      label_words: 'restricted_mnpi',
+      proposed_by: 'confidential_personal',
+      decided_by: 'confidential_personal',
+      decision_reason: 'restricted_mnpi',
+    },
+  },
   // A run's bookkeeping (schema, prompt, state, tokens, cost, retries); the figures are on its values.
   'doc.extraction_run': {
     default: 'internal',

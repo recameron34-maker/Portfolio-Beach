@@ -141,3 +141,40 @@ export const extractionRun = doc.table('extraction_run', {
   promotedRecordId: uuid('promoted_record_id'),
   ...standardColumns,
 });
+
+/** The kinds of paper a figure is read from by its label (packages/statements/src/figures.ts). */
+const PAPER_KINDS = [
+  'capital_account',
+  'capital_call',
+  'distribution',
+  'company_report',
+  'fund_report',
+] as const;
+
+/**
+ * What the papers of a manager call a figure, by the words the reader has for it (migration 0104,
+ * decision 0041 D41, docs/18 section 29). `trial` says what came of trying it on the papers of the
+ * manager that are on record: it names a paper by its id and says no figure.
+ */
+export const rememberedLabel = doc.table('remembered_label', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  sponsorId: uuid('sponsor_id').notNull(),
+  paperKind: text('paper_kind', { enum: PAPER_KINDS }).notNull(),
+  /** As the page prints it, and what it is found by on another page. */
+  label: text('label').notNull(),
+  labelWords: text('label_words').notNull(),
+  readsAs: text('reads_as').notNull(),
+  field: text('field').notNull(),
+  documentId: uuid('document_id'),
+  page: integer('page'),
+  state: text('state', { enum: ['proposed', 'in_use', 'off'] })
+    .notNull()
+    .default('proposed'),
+  trial: jsonb('trial').notNull(),
+  proposedBy: uuid('proposed_by').notNull(),
+  proposedAt: timestamp('proposed_at', { withTimezone: true }).notNull(),
+  decidedBy: uuid('decided_by'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decisionReason: text('decision_reason'),
+  ...standardColumns,
+});

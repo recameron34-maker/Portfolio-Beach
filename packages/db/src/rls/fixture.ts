@@ -62,7 +62,9 @@ import type { AppRole } from '../roles.js';
  * open position, on the walled one, on the open deal and on client Alpha, two of them naming
  * somebody, the statement the walled commitment waits for, and one reminder inside and one outside
  * the wall; two views that are kept (migration 0100): one of the deal team's own, which its page
- * shows the deal team first, and one operations shares. Loaded as the owner, outside RLS.
+ * shows the deal team first, and one operations shares; what the papers of a manager call a figure
+ * (migration 0104): of the open sponsor one label in use and one that waits, and one in use of the
+ * sponsor behind the wall. Loaded as the owner, outside RLS.
  */
 export const ids = {
   users: {
@@ -78,6 +80,9 @@ export const ids = {
   },
   viewOwn: '11000000-0000-4000-8000-000000000001',
   viewShared: '11000000-0000-4000-8000-000000000002',
+  labelInUse: '12000000-0000-4000-8000-000000000001',
+  labelProposed: '12000000-0000-4000-8000-000000000002',
+  labelWalled: '12000000-0000-4000-8000-000000000003',
   sponsor: '20000000-0000-4000-8000-000000000001',
   sponsorFund: '20000000-0000-4000-8000-000000000002',
   company1: '20000000-0000-4000-8000-000000000003',
@@ -1210,5 +1215,12 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.scheduleOpen}', '${u.dealTeam}'),
       ('${ids.scheduleWalled}', '${u.wallMember}'),
       ('${ids.scheduleClientB}', '${u.operations}');
+  `);
+  // What the papers of a manager call a figure (migration 0104).
+  await handle.exec(`
+    insert into doc.remembered_label (id, sponsor_id, paper_kind, label, label_words, reads_as, field, document_id, page, state, trial, proposed_by, proposed_at, decided_by, decided_at) values
+      ('${ids.labelInUse}', '${ids.sponsor}', 'capital_account', 'Funded to date', 'funded to date', 'Contributions to date', 'paidIn', '${ids.documentOpenStatement}', 1, 'in_use', '{"tried": 1}', '${u.operations}', '2024-11-20T09:00:00Z', '${u.approver}', '2024-11-20T10:00:00Z'),
+      ('${ids.labelProposed}', '${ids.sponsor}', 'capital_account', 'Still to be drawn', 'still to be drawn', 'Unfunded commitment', 'unfunded', '${ids.documentOpenStatement}', 1, 'proposed', '{"tried": 1}', '${u.dealTeam}', '2024-11-21T09:00:00Z', null, null),
+      ('${ids.labelWalled}', '${ids.sponsorWalled}', 'capital_account', 'Funded to date', 'funded to date', 'Contributions to date', 'paidIn', null, null, 'in_use', '{"tried": 0}', '${u.wallMember}', '2024-11-20T09:00:00Z', '${u.approver}', '2024-11-20T10:00:00Z');
   `);
 }

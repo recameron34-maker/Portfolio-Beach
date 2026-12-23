@@ -240,6 +240,11 @@ describe('migrations', () => {
       { table: 'doc.extraction_run', policyname: 'review_update', cmd: 'UPDATE' },
       { table: 'doc.extraction_run', policyname: 'write_insert', cmd: 'INSERT' },
       { table: 'doc.extraction_run', policyname: 'write_update', cmd: 'UPDATE' },
+      // What the papers of a manager call a figure (migration 0104) follows its manager.
+      { table: 'doc.remembered_label', policyname: 'decide_own', cmd: 'UPDATE' },
+      { table: 'doc.remembered_label', policyname: 'propose_own', cmd: 'INSERT' },
+      { table: 'doc.remembered_label', policyname: 'read_visible', cmd: 'SELECT' },
+      { table: 'doc.remembered_label_history', policyname: 'history_read', cmd: 'SELECT' },
       { table: 'stg.extracted_value', policyname: 'follows_document', cmd: 'ALL' },
       { table: 'stg.extracted_value', policyname: 'read_visible', cmd: 'SELECT' },
       { table: 'stg.extracted_value', policyname: 'review_update', cmd: 'UPDATE' },

@@ -152,6 +152,10 @@ export const READ_MATRIX: Record<string, Row> = {
   'ops.comment': row(1, 3, 2, 3, 2, 1, 3, 4, 3),
   'ops.comment_mention': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'doc.expected_reminder': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  // What the papers of a manager call a figure (migration 0104) is read by whoever reads the
+  // manager: two of the open sponsor, one of the walled one. The history is no wider.
+  'doc.remembered_label': row(2, 2, 2, 2, 2, 2, 2, 3, 3),
+  'doc.remembered_label_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
   'doc.extraction_run': row(3, 3, 3, 3, 3, 3, 3, 5, 5),
   'stg.extracted_value': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
   // The Phase 3 controls (migration 0013). The wire register is an operations control read by
@@ -1675,6 +1679,59 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'keep another name for Client Alpha',
     sql: `insert into core.record_alias (client_id, alias) values ('${ids.clientA}', 'Alpha Pension Fund')`,
     allowed: ['operations', 'service'],
+  },
+  // What the papers of a manager call a figure (migration 0104) is proposed by whoever adds papers,
+  // in their own name and inside the wall of the manager, and put in use by an approver alone.
+  {
+    name: 'propose a label for the papers of the open sponsor',
+    sql: `insert into doc.remembered_label (sponsor_id, paper_kind, label, label_words, reads_as, field, trial, proposed_by, proposed_at) values ('${ids.sponsor}', 'capital_account', 'Return after costs', 'return after costs', 'Net IRR', 'statedIrr', '{}', pb.current_user_id(), now())`,
+    allowed: ['deal_team', 'operations', 'wall_member(deal_team)'],
+  },
+  {
+    name: 'propose a label for the papers of the walled sponsor',
+    sql: `insert into doc.remembered_label (sponsor_id, paper_kind, label, label_words, reads_as, field, trial, proposed_by, proposed_at) values ('${ids.sponsorWalled}', 'capital_account', 'Return after costs', 'return after costs', 'Net IRR', 'statedIrr', '{}', pb.current_user_id(), now())`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'propose a label in the name of operations',
+    sql: `insert into doc.remembered_label (sponsor_id, paper_kind, label, label_words, reads_as, field, trial, proposed_by, proposed_at) values ('${ids.sponsor}', 'capital_account', 'Return after costs', 'return after costs', 'Net IRR', 'statedIrr', '{}', '${ids.users.operations}', now())`,
+    allowed: ['operations'],
+  },
+  {
+    name: 'propose a label that is in use at once',
+    sql: `insert into doc.remembered_label (sponsor_id, paper_kind, label, label_words, reads_as, field, trial, proposed_by, proposed_at, state, decided_by, decided_at) values ('${ids.sponsor}', 'capital_account', 'Return after costs', 'return after costs', 'Net IRR', 'statedIrr', '{}', pb.current_user_id(), now(), 'in_use', pb.current_user_id(), now())`,
+    allowed: [],
+  },
+  {
+    name: 'put the label that waits in use',
+    sql: `update doc.remembered_label set state = 'in_use', decided_by = pb.current_user_id(), decided_at = now() where id = '${ids.labelProposed}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'switch off the label in use of the open sponsor',
+    sql: `update doc.remembered_label set state = 'off', decided_by = pb.current_user_id(), decided_at = now() where id = '${ids.labelInUse}'`,
+    allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: 'switch off the label in use of the walled sponsor',
+    sql: `update doc.remembered_label set state = 'off', decided_by = pb.current_user_id(), decided_at = now() where id = '${ids.labelWalled}'`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'switch a label off in the name of operations',
+    sql: `update doc.remembered_label set state = 'off', decided_by = '${ids.users.operations}', decided_at = now() where id = '${ids.labelInUse}'`,
+    allowed: ['operations'],
+  },
+  {
+    name: 'change what a label is read as',
+    sql: `update doc.remembered_label set reads_as = 'Net IRR' where id = '${ids.labelProposed}'`,
+    // Another reading is another label (column grant).
+    allowed: [],
+  },
+  {
+    name: 'delete a label',
+    sql: `delete from doc.remembered_label where id = '${ids.labelProposed}'`,
+    allowed: [],
   },
   // The terms of a vehicle and of a fund (migration 0057) are written by whoever writes the
   // record itself, and what a fund holds at a date by whoever writes a statement, inside the wall

@@ -1632,6 +1632,81 @@ export const nextStepMachine: Machine<NextStepState, NextStepCommand> = {
   ],
 };
 
+// ---- 29. What the papers of a manager call a figure (docs/18 section 29, decision 0041 D41) ----
+export type RememberedLabelState = 'none' | 'proposed' | 'in_use' | 'off';
+export type RememberedLabelCommand =
+  'propose' | 'approve' | 'turn_down' | 'switch_off' | 'switch_on';
+
+/**
+ * It was tried on the papers of the manager that are on record a moment ago (readsWrong), and gives
+ * no figure of them otherwise than it was approved. One that was not tried is not used.
+ */
+const readsNoneWrong = flag(
+  'readsWrong',
+  false,
+  'a label is remembered only while it reads every paper on record as it was approved',
+);
+const PAPER_ADDERS = ['operations', 'deal_team'];
+
+/**
+ * doc.remembered_label.state (none is the label before its row exists): whoever adds papers
+ * proposes the label beside a figure they pointed at, and an approver puts it in use. Each time it
+ * comes into use it is tried again, because papers were approved in between. The person who proposed
+ * it may be the approver: it is a rule of reading, and every figure read by it is held against its
+ * page by a person before it is on record. In use it can be switched off by whoever adds papers, at
+ * once and without asking; what was read by it stays, for a person approved it.
+ */
+export const rememberedLabelMachine: Machine<RememberedLabelState, RememberedLabelCommand> = {
+  name: 'remembered_label',
+  states: ['none', 'proposed', 'in_use', 'off'],
+  commands: ['propose', 'approve', 'turn_down', 'switch_off', 'switch_on'],
+  initial: 'none',
+  terminal: [],
+  transitions: [
+    {
+      from: 'none',
+      to: 'proposed',
+      command: 'propose',
+      roles: PAPER_ADDERS,
+      precondition: readsNoneWrong,
+    },
+    {
+      from: 'proposed',
+      to: 'in_use',
+      command: 'approve',
+      roles: ['approver'],
+      precondition: readsNoneWrong,
+      note: 'From then on it reads the papers of this manager; those on record stay as they are.',
+    },
+    { from: 'proposed', to: 'off', command: 'turn_down', roles: ['approver'] },
+    {
+      from: 'proposed',
+      to: 'off',
+      command: 'turn_down',
+      roles: PAPER_ADDERS,
+      precondition: isAmong(
+        'people',
+        'only whoever proposed a label takes it back; an approver turns it down',
+      ),
+    },
+    {
+      from: 'in_use',
+      to: 'off',
+      command: 'switch_off',
+      roles: [...PAPER_ADDERS, 'approver'],
+      note: 'The next paper is read without it. What was read by it stays.',
+    },
+    {
+      from: 'off',
+      to: 'in_use',
+      command: 'switch_on',
+      roles: ['approver'],
+      precondition: readsNoneWrong,
+      note: 'Also one that was turned down.',
+    },
+  ],
+};
+
 export const MACHINES = {
   valuation: valuationMachine,
   statedValue: statedValueMachine,
@@ -1654,4 +1729,5 @@ export const MACHINES = {
   task: taskMachine,
   scheduleEntry: scheduleEntryMachine,
   nextStep: nextStepMachine,
+  rememberedLabel: rememberedLabelMachine,
 } as const;

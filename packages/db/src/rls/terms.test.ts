@@ -14,8 +14,9 @@ import { ids, loadFixture } from './fixture.js';
  * Migrations 0057 and 0059 (decision 0041 D22): the terms of a vehicle and of a fund, a head office
  * without its coordinates, the stages of a deal as a list, what a fund holds at a date, what a
  * vehicle plans to commit, and the history of the four records every other one names. With what
- * migration 0104 added for a notice of a call (D41): the days its fund's agreement gives, and who
- * reviewed it. Who reads and writes is in the matrix; here is what the tables themselves hold to.
+ * migration 0104 added (D41): for a notice of a call the days its fund's agreement gives and who
+ * reviewed it, and what the papers of a manager call a figure. Who reads and writes is in the
+ * matrix; here is what the tables themselves hold to.
  */
 describe('terms, fund holdings, plans and the history of the reference records (migrations 0057 and 0059)', () => {
   let handle: DbHandle;
@@ -98,6 +99,49 @@ describe('terms, fund holdings, plans and the history of the reference records (
         /foreign key/,
         notice(`reviewed_by = '00000000-0000-4000-8000-0000000000ff', ${at}`),
       );
+    });
+  });
+
+  describe('what the papers of a manager call a figure', () => {
+    const label = (more: Record<string, string> = {}): string => {
+      const row = {
+        sponsor_id: `'${ids.sponsor}'`,
+        paper_kind: "'capital_account'",
+        label: "'Return after costs'",
+        label_words: "'return after costs'",
+        reads_as: "'Net IRR'",
+        field: "'statedIrr'",
+        trial: "'{}'",
+        proposed_by: `'${ids.users.operations}'`,
+        proposed_at: 'now()',
+        ...more,
+      };
+      return `insert into doc.remembered_label (${Object.keys(row).join(', ')}) values (${Object.values(row).join(', ')})`;
+    };
+    const decided = { decided_by: `'${ids.users.approver}'`, decided_at: 'now()' };
+
+    it('says of which kind of paper, by which words, and who decided it on which day', async () => {
+      await allowed(label());
+      await allowed(label({ state: "'in_use'", ...decided }));
+      await refused(/remembered_label_paper_kind_check/, label({ paper_kind: "'side_letter'" }));
+      await refused(/remembered_label_label_check/, label({ label: "' '" }));
+      await refused(/remembered_label_label_words_check/, label({ label_words: "''" }));
+      await refused(/remembered_label_trial_check/, label({ trial: "'[]'" }));
+      await refused(/remembered_label_decided/, label({ state: "'in_use'" }));
+      await refused(/remembered_label_decided/, label(decided));
+    });
+
+    it('reads the same words one way at a time, on one kind of paper of one manager', async () => {
+      const other = { reads_as: "'TVPI'", field: "'statedMultiple'" };
+      await refused(/remembered_label_live_key/, label(), label(other));
+      await allowed(label(), label({ ...other, paper_kind: "'distribution'" }));
+      await allowed(label(), label({ ...other, sponsor_id: `'${ids.sponsorWalled}'` }));
+      // One that is off leaves its words to another, and does not come back beside it.
+      const off = "update doc.remembered_label set state = 'off', decided_by = proposed_by,";
+      const isOff = `${off} decided_at = now() where label = 'Return after costs'`;
+      await allowed(label(), isOff, label(other));
+      const back = "update doc.remembered_label set state = 'in_use' where state = 'off'";
+      await refused(/remembered_label_live_key/, label(), isOff, label(other), back);
     });
   });
 

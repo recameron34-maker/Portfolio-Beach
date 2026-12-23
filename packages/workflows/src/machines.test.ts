@@ -28,6 +28,7 @@ import {
   exceptionMachine,
   extractionRunMachine,
   nextStepMachine,
+  rememberedLabelMachine,
   reportOverrideMachine,
   reportingPackageMachine,
   scheduleEntryMachine,
@@ -138,6 +139,8 @@ const happyRecord = {
   people: [HEAD, DEAL],
   // A day of a repeated entry of the schedule that can be left out, or put back.
   dayFault: null,
+  // A label that was tried on the papers on record and reads each as it was approved.
+  readsWrong: false,
 };
 
 interface CtxOverrides {
@@ -1218,6 +1221,86 @@ describe('entry of the team schedule (docs/18 section 26)', () => {
         ok: false,
         code: 'forbidden',
       });
+  });
+});
+
+describe('what the papers of a manager call a figure (docs/18 section 29)', () => {
+  const MOVES = [
+    ['none', 'propose', 'proposed'],
+    ['proposed', 'approve', 'in_use'],
+    ['proposed', 'turn_down', 'off'],
+    ['proposed', 'turn_down', 'off'],
+    ['in_use', 'switch_off', 'off'],
+    ['off', 'switch_on', 'in_use'],
+  ];
+  const of = (roles: string[], record: TransitionContext['record'], actorId = OPS) =>
+    ctx(roles, { actorId, record, reason: null });
+
+  it('is proposed, put in use, switched off and on again, and nothing else', () => {
+    expect(MACHINES.rememberedLabel).toBe(rememberedLabelMachine);
+    expect(rememberedLabelMachine.transitions.map((t) => [t.from, t.command, t.to])).toEqual(MOVES);
+    expect(forbiddenPairs(rememberedLabelMachine)).toHaveLength(4 * 5 - 5);
+    for (const { from, command } of forbiddenPairs(rememberedLabelMachine))
+      expect(attempt(rememberedLabelMachine, from, command, ctx(EVERY_ROLE))).toMatchObject({
+        ok: false,
+        code: 'forbidden',
+      });
+  });
+
+  it('is proposed by whoever adds papers and put in use by an approver alone', () => {
+    const allowed = (from: (typeof rememberedLabelMachine.states)[number], command: string) =>
+      EVERY_ROLE.filter(
+        (role) =>
+          attempt(
+            rememberedLabelMachine,
+            from,
+            command as (typeof rememberedLabelMachine.commands)[number],
+            of([role], { readsWrong: false, people: [OPS] }),
+          ).ok,
+      );
+    expect(allowed('none', 'propose')).toEqual(['deal_team', 'operations']);
+    expect(allowed('proposed', 'approve')).toEqual(['approver']);
+    expect(allowed('proposed', 'turn_down')).toEqual(['deal_team', 'operations', 'approver']);
+    expect(allowed('in_use', 'switch_off')).toEqual(['deal_team', 'operations', 'approver']);
+    expect(allowed('off', 'switch_on')).toEqual(['approver']);
+  });
+
+  it('comes into use only when it was tried and reads no paper on record otherwise', () => {
+    for (const [from, command] of [
+      ['none', 'propose'],
+      ['proposed', 'approve'],
+      ['off', 'switch_on'],
+    ] as const)
+      for (const record of [{ readsWrong: true }, {}, { readsWrong: null }])
+        expect(
+          attempt(rememberedLabelMachine, from, command, of(EVERY_ROLE, record)),
+        ).toMatchObject({ ok: false, code: 'precondition' });
+    // Taking it out of use asks for nothing.
+    expect(attempt(rememberedLabelMachine, 'in_use', 'switch_off', of(['deal_team'], {})).ok).toBe(
+      true,
+    );
+  });
+
+  it('is taken back by whoever proposed it, and by nobody else who adds papers', () => {
+    const takenBack = (actorId: string, roles: string[]) =>
+      attempt(
+        rememberedLabelMachine,
+        'proposed',
+        'turn_down',
+        of(roles, { people: [OPS] }, actorId),
+      );
+    expect(takenBack(OPS, ['operations']).ok).toBe(true);
+    expect(takenBack(OPS2, ['operations'])).toMatchObject({ ok: false, code: 'precondition' });
+    expect(takenBack(OPS2, ['operations', 'approver']).ok).toBe(true);
+    // Whoever proposed it may put it in use, when they approve what goes on record as well.
+    expect(
+      attempt(
+        rememberedLabelMachine,
+        'proposed',
+        'approve',
+        of(['operations', 'approver'], { people: [OPS], readsWrong: false }),
+      ).ok,
+    ).toBe(true);
   });
 });
 
