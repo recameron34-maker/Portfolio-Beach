@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
@@ -11,6 +11,7 @@ import { today } from '../../lib/day.js';
 import { formatDate, plural } from '../../lib/format.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { useNextPlace } from '../book/next-place.js';
 import { describeTaskError, tasksQuery, useTaskCommand } from './api.js';
 import { mayFinish, mayWriteTasks } from './list.js';
 import { TaskForm } from './TaskForm.js';
@@ -40,6 +41,9 @@ export function DoneTasks({
   const command = useTaskCommand();
   const me = useQuery(meQuery).data?.userId;
   const tasks = q.data?.items ?? [];
+  // One that is opened again leaves the list, and its button goes with it.
+  const show = useId();
+  useNextPlace(tasks.length, [show]);
   const reopen = (task: TaskRow): void =>
     command.mutate(
       { id: task.id, rowVersion: task.rowVersion, body: { command: 'reopen' } },
@@ -51,6 +55,7 @@ export function DoneTasks({
   return (
     <div className="pb-work-done" data-testid="work-done">
       <Button
+        id={show}
         size="small"
         appearance="subtle"
         aria-expanded={open}
@@ -114,6 +119,8 @@ export function RecordTasks({
   const q = useQuery(tasksQuery(about, 'open'));
   const log = useActionLog();
   const [adding, setAdding] = useState(false);
+  const add = useId();
+  useNextPlace(adding ? 1 : 0, [add]);
   const roles = me?.roles ?? [];
   const writes = mayWriteTasks(roles);
   // The portal's own list says what the reader may not see; here there is nothing to say of it.
@@ -128,7 +135,7 @@ export function RecordTasks({
         {...(writes && !adding
           ? {
               actions: (
-                <Button size="small" onClick={() => setAdding(true)}>
+                <Button id={add} size="small" onClick={() => setAdding(true)}>
                   Add a task
                 </Button>
               ),

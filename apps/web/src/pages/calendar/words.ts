@@ -19,7 +19,7 @@ const KINDS: Readonly<Record<CalendarKind, string>> = {
   quarter: 'Quarters, values and reports',
   base_case: 'Planned exits',
   commitment: 'Commitments made',
-  term: 'Terms that end',
+  term: 'Terms and loans that end',
   task: 'Tasks and questions',
   team: 'Meetings, trips and days away',
 };
@@ -40,6 +40,7 @@ const DAYS: Readonly<Record<CalendarDay, readonly [ahead: string, behind: string
   committed: ['Commitment to be made', 'Commitment made'],
   investment_period_end: ['Investment period ends', 'Investment period ended'],
   term_end: ['Term ends', 'Term ended'],
+  loan_matures: ['Loan matures', 'Loan matured'],
   task_due: ['Task', 'Task'],
   question_due: ['Question of a client', 'Question of a client'],
   diligence_due: ['Diligence task', 'Diligence task'],
@@ -85,6 +86,7 @@ export function titleOf({ what, facts, done }: Said): string {
     case 'committed':
     case 'investment_period_end':
     case 'term_end':
+    case 'loan_matures':
       return words;
   }
 }
@@ -126,6 +128,7 @@ export function noteOf({ what, facts: { open, all }, done }: Said): string | nul
     case 'committed':
     case 'investment_period_end':
     case 'term_end':
+    case 'loan_matures':
     case 'meeting':
     case 'annual_meeting':
     case 'travel':
@@ -155,6 +158,7 @@ export function placeOf({
     case 'client_reports_due':
       return at('/reporting/packages');
     case 'planned_exit':
+    case 'loan_matures':
       return at(record === null ? null : `${record}/performance`);
     case 'task_due':
       return at(record) ?? { to: '/work', search: { who: 'everyone', kind: 'task' } };
@@ -246,6 +250,7 @@ export function fileWords(
       case 'close':
       case 'planned_exit':
       case 'committed':
+      case 'loan_matures':
         return titleOf({ what, facts, done });
       case 'investment_period_end':
       case 'term_end':

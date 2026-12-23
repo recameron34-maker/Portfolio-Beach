@@ -159,6 +159,8 @@ export type WorkPayment = 'to_confirm' | 'other_amount' | 'none';
 export interface WorkPerson {
   id: string;
   name: string;
+  /** They cannot open it any more: they left, or a wall stands before its record now. */
+  gone?: boolean | undefined;
 }
 
 /** What the page writes a line's title and its small print from. */
@@ -833,7 +835,8 @@ export function dealWork<A extends WorkAbout>(deal: WaitingDeal<A>, today: strin
     const { votes, decision } = committee;
     if (decision !== null)
       return [...next, moveOn(decision === 'approved' ? 'advance' : 'pass', decision)];
-    const waiting = votes?.waiting ?? [];
+    // Nobody waits for a member who cannot open the deal: an approver sets the committee anew.
+    const waiting = (votes?.waiting ?? []).filter(({ gone }) => gone !== true);
     next.push(...waiting.map((person) => line(`vote:${person.id}`, 'cast_vote', { person })));
     // The votes carry it already, or everybody has voted and an approver says what comes of a tie.
     if (votes === null || votes.carries || waiting.length === 0)
@@ -1175,7 +1178,7 @@ export interface WorkCounts {
   everyone: number;
   /** Lines the reader is barred from: a second person has to take them. */
   secondPerson: number;
-  /** Lines no person and no role was given. */
+  /** Lines that wait with nobody (`isNobodys`): somebody has to take them first. */
   nobody: number;
 }
 
@@ -1183,7 +1186,7 @@ export interface WorkList<A extends WorkAbout> {
   lines: WorkLine<A>[];
   counts: WorkCounts;
   /** Each kind there is something of, in the order of the kinds. */
-  kinds: { kind: WorkKind; mine: number; everyone: number }[];
+  kinds: { kind: WorkKind; mine: number; everyone: number; nobody: number }[];
 }
 
 /** Earliest first, and a missing day before every other. */
@@ -1212,12 +1215,13 @@ export function workList<A extends WorkAbout>(
     keys.add(item.key);
     const { bars, ...line } = item;
     const { person, roles } = item.with;
+    const holder = holderOf(item);
     const asked =
-      person === null
+      holder === null
         ? roles.some((role) => reader.roles.includes(role))
           ? 'role'
           : null
-        : reader.is.includes(person.id)
+        : reader.is.includes(holder.id)
           ? 'owner'
           : null;
     const barred = asked !== null && bars.some((one) => reader.is.includes(one));
@@ -1245,30 +1249,42 @@ export function workList<A extends WorkAbout>(
       mine: count((line) => line.mine !== null),
       everyone: lines.length,
       secondPerson: count((line) => line.barred),
-      nobody: count((line) => line.with.person === null && isNobodys(line)),
+      nobody: count(isNobodys),
     },
     kinds: WORK_KINDS.map((kind) => ({
       kind,
       mine: count((line) => line.kind === kind && line.mine !== null),
       everyone: count((line) => line.kind === kind),
+      nobody: count((line) => line.kind === kind && isNobodys(line)),
     })).filter(({ everyone }) => everyone > 0),
   };
 }
 
+/** The reader's own lines, everybody's, or those that wait with nobody. */
+export type WorkWhose = 'mine' | 'everyone' | 'nobody';
+
 /** The lines asked for, the most urgent first, and how many of them are left out over a limit. */
 export function workShown<A extends WorkAbout>(
   { lines }: WorkList<A>,
-  asked: { who: 'mine' | 'everyone'; kind?: WorkKind | undefined },
+  asked: { who: WorkWhose; kind?: WorkKind | undefined },
   most: number,
 ): { lines: WorkLine<A>[]; more: number } {
   const all = lines.filter(
     (line) =>
-      (asked.who === 'everyone' || line.mine !== null) &&
+      (asked.who === 'everyone' ||
+        (asked.who === 'nobody' ? isNobodys(line) : line.mine !== null)) &&
       (asked.kind === undefined || line.kind === asked.kind),
   );
   return { lines: all.slice(0, most), more: Math.max(0, all.length - most) };
 }
 
-/** Given to no person and asked of no role: somebody has to take it first. The system's is not. */
+/** Whoever it was given to, for as long as they can open it: what is with somebody who left is with nobody. */
+const holderOf = ({ with: { person } }: Pick<WorkItem<WorkAbout>, 'with'>): WorkPerson | null =>
+  person === null || person.gone === true ? null : person;
+
+/**
+ * With no person who can open it and asked of no role: somebody has to take it first. The system's
+ * is not. What was given to somebody who has left since would else stand in no list of anybody's.
+ */
 export const isNobodys = (line: Pick<WorkItem<WorkAbout>, 'step' | 'with'>): boolean =>
-  line.with.person === null && line.with.roles.length === 0 && line.step !== 'wait';
+  holderOf(line) === null && line.with.roles.length === 0 && line.step !== 'wait';

@@ -430,6 +430,15 @@ describe('the votes of the committee', () => {
     expect(screen.queryByTestId('deal-votes')).toBeNull();
   });
 
+  it('waits for no vote of a member who cannot open the deal', () => {
+    const [lead, ops] = tallyFixture().waiting;
+    const waiting = [{ ...lead!, gone: true }, ops!];
+    show(card(votes({ tally: tallyFixture({ waiting }) }), USER_ID.deal));
+    expect(screen.getByTestId('vote-tally')).toHaveTextContent(
+      'No vote yet from Rowan Castellanos. Blake Mbeki cannot open this deal, so that vote is not waited for.',
+    );
+  });
+
   it('says where the votes stand and who has not voted, and asks a member for a vote and why', async () => {
     show(card(votes(), USER_ID.deal), answers(DEAL_PATHS.votes(ID_OF_DEAL)));
     expect(screen.getByTestId('deal-votes')).toHaveTextContent('3 members, 2 needed to decide');

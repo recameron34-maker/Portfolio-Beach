@@ -23,4 +23,6 @@ Six readers who built none of it read the parts that went live on 2026-12-22 and
 - The movers of a quarter compare values, so money that was called counts as a rise. The words say so; the rule net of cash is written (`docs/08` 13.9) and nothing reads it yet.
 - The weekly report shows 0 days in stage for a deal that came in at a later stage, where the pipeline says "0+ days". A change touches the versioned templates.
 - The list of versions says "Files and records (2)" and not which.
+- The queue of exceptions counts full 24 hours: one opened at ten in the evening still says "today" at nine the next morning, while its own page gives the day before.
+- The end of the hold on changed wire instructions is told as a day in UTC. The moment is right in every zone; only the words could name the hour where the reader is.
 - Figures travel with ten decimals: one that lies less than 0.00000000005 under a half would round up.

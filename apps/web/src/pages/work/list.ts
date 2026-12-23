@@ -16,8 +16,9 @@ export interface WorkSearch {
 /** A value the page does not know is dropped, never an error page. */
 export function parseWorkSearch(search: Record<string, unknown>): WorkSearch {
   const kind = workKind.safeParse(search.kind);
+  const { who } = search;
   return {
-    ...(search.who === 'everyone' ? { who: 'everyone' as const } : {}),
+    ...(who === 'everyone' || who === 'nobody' ? { who } : {}),
     ...(kind.success ? { kind: kind.data } : {}),
   };
 }
@@ -68,14 +69,26 @@ export function rowsOf(lines: readonly WorkLine[], opened: ReadonlySet<WorkKind>
   });
 }
 
+/** Said when there is nothing to show, whosever it is. */
+export const NOTHING: Readonly<Record<WorkWho, string>> = {
+  mine: 'Nothing waits for you',
+  everyone: 'Nothing waits for anybody',
+  nobody: 'Everything that waits has somebody',
+};
+/** What is said of one line and of several. */
+const WAITS: Readonly<Record<WorkWho, readonly [one: string, several: string]>> = {
+  mine: ['waits for you', 'wait for you'],
+  everyone: ['waits for somebody', 'wait for somebody'],
+  nobody: ['is with nobody', 'are with nobody'],
+};
+
 /** "12 items wait for you, 3 overdue": what the page says under its name, of the lines asked for. */
 export function summaryOf({ lines, more }: Pick<WorkPage, 'lines' | 'more'>, who: WorkWho): string {
   const count = lines.length + more;
-  if (count === 0) return who === 'mine' ? 'Nothing waits for you' : 'Nothing waits for anybody';
-  const verb = count === 1 ? 'waits' : 'wait';
-  const whom = who === 'mine' ? 'for you' : 'for somebody';
+  if (count === 0) return NOTHING[who];
+  const [one, several] = WAITS[who];
   const overdue = lines.filter((line) => line.when === 'overdue').length;
-  return `${plural(count, 'item')} ${verb} ${whom}${overdue === 0 ? '' : `, ${String(overdue)} overdue`}`;
+  return `${plural(count, 'item')} ${count === 1 ? one : several}${overdue === 0 ? '' : `, ${String(overdue)} overdue`}`;
 }
 
 /** What the reader worked on and somebody else has to look at; null when there is none. */

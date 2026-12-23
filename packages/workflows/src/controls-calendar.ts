@@ -56,6 +56,7 @@ export const CALENDAR_DAYS = [
   'committed',
   'investment_period_end',
   'term_end',
+  'loan_matures',
   'task_due',
   'question_due',
   'diligence_due',
@@ -330,6 +331,13 @@ export function termDays<A extends CalendarAbout>(
     ...day('term_end', record.termEnd),
   ];
 }
+
+/** The day a loan we hold matures. While we hold it after that day it has not been repaid. */
+export const loanDay = <A extends CalendarAbout>(loan: {
+  id: string;
+  about: A;
+  on: string;
+}): CalendarEntry<A> => entryOf('term', 'loan_matures', loan.on, loan, { done: false });
 
 /** A task, or a question of a client, on the day it is due. */
 export const taskDay = <A extends CalendarAbout>(task: {

@@ -2,6 +2,7 @@ import { addDays, addMonths } from '@pb/calc';
 import { calendarKind, calendarMonth, isoDate, uuid } from '@pb/contracts';
 import type { CalendarDay, CalendarEntry, CalendarKind } from '@pb/contracts';
 import { formatMonthYear, joinList } from '../../lib/format.js';
+import { MONTHS_ASKED } from './entry.js';
 import { DAYS_IN_WEEK, daysFrom, mondayOf, weekWords } from './week.js';
 
 /* How the calendar shows its entries: its address, its months and weeks, and what it counts. Pure. */
@@ -110,6 +111,24 @@ export function stepped(
     : { month: monthsFrom(month, way * months) };
 }
 
+/** How far back something still open is looked for from days with nothing on them. */
+const WEEKS_BACK = 12;
+export const lookedBackTo = (from: string): string => addDays(from, -WEEKS_BACK * DAYS_IN_WEEK);
+
+/**
+ * The months around days with nothing on them, which are asked for once more and no further: the
+ * weeks before them and the rest of a year. A year on screen leaves no room for both, and what
+ * comes after it is asked for.
+ */
+export const aroundOf = ({
+  from,
+  to,
+  months,
+}: Pick<Period, 'from' | 'to' | 'months'>): Pick<Period, 'month' | 'months'> => ({
+  month: (months < MONTHS_ASKED ? lookedBackTo(from) : addDays(to, 1)).slice(0, 7),
+  months: MONTHS_ASKED,
+});
+
 /** The day most of a week's days are around: which month it belongs to. */
 const MIDWEEK = 3;
 
@@ -184,7 +203,7 @@ export const entriesWords = (count: number): string =>
 
 /** "23 entries, 9 still open": what the page says under its name. */
 export function summaryOf(entries: readonly CalendarEntry[]): string {
-  if (entries.length === 0) return 'Nothing on record';
+  if (entries.length === 0) return 'Nothing on these days';
   const open = entries.filter(({ done }) => !done).length;
   return `${entriesWords(entries.length)}, ${open === 0 ? 'none' : String(open)} still open`;
 }

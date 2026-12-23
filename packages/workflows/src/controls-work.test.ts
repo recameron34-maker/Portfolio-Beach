@@ -601,6 +601,54 @@ describe('what people give each other', () => {
     expect(seen.counts).toEqual({ mine: 0, everyone: 1, secondPerson: 0, nobody: 1 });
   });
 
+  it('is nobody’s again once whoever has it cannot open it any more, and says who that was', () => {
+    const left = { ...ANA, gone: true };
+    const given = [
+      taskWork(task({ owner: left })),
+      diligenceWork({
+        id: 'd-1',
+        about: COMPANY,
+        dealStage: 'Diligence',
+        title: 'Read the lease',
+        owner: left,
+        dueDate: null,
+        since: null,
+      }),
+      taskWork(task({ id: 't-2', owner: BEN })),
+    ];
+    const seen = listFor(given, ['operations'], BEN.id);
+    expect(seen.lines.map(({ key, mine, with: { person } }) => [key, mine, person])).toEqual([
+      ['task:t-1', null, left],
+      ['task:t-2', 'owner', BEN],
+      ['diligence:d-1', null, left],
+    ]);
+    expect(seen.counts).toEqual({ mine: 1, everyone: 3, secondPerson: 0, nobody: 2 });
+    expect(seen.kinds).toEqual([
+      { kind: 'diligence', mine: 0, everyone: 1, nobody: 1 },
+      { kind: 'task', mine: 1, everyone: 2, nobody: 1 },
+    ]);
+    // They can be asked for by themselves, so that somebody takes them.
+    const shown = (kind?: 'task') => workShown(seen, { who: 'nobody', kind }, 100).lines;
+    expect(shown().map(({ key }) => key)).toEqual(['task:t-1', 'diligence:d-1']);
+    expect(shown('task').map(({ key }) => key)).toEqual(['task:t-1']);
+    // What a role may take as well waits for that role, as if nobody had been named.
+    const request = changeRequestWork({
+      id: 'c-1',
+      about: COMPANY,
+      state: 'Routed',
+      changeType: 'change_type.other',
+      summary: 'A new share',
+      owner: left,
+      effectiveDate: '2025-08-05',
+      since: null,
+      rowVersion: 1,
+    });
+    expect(listFor([request], ['operations'], BEN.id)).toMatchObject({
+      lines: [{ mine: 'role', with: { person: left, roles: ['operations'] } }],
+      counts: { mine: 1, nobody: 0 },
+    });
+  });
+
   it('is the next step of a note, for the one it was given to', () => {
     const step = {
       id: 's-1',
@@ -740,6 +788,16 @@ describe('a deal', () => {
     ).toEqual([['look_again', ANA.name, '2025-09-15']]);
   });
 
+  it('asks the deal team once its lead cannot open it any more, and says who that was', () => {
+    const lines = dealWork(deal({ answerBy: '2025-08-22', lead: { ...ANA, gone: true } }), TODAY);
+    const seen = listFor(lines, ['deal_team'], BEN.id);
+    expect(seen.lines).toMatchObject([
+      { step: 'answer_deal', mine: 'role', with: { person: { ...ANA, gone: true } } },
+    ]);
+    expect(seen.counts).toMatchObject({ mine: 1, nobody: 0 });
+    expect(listFor(lines, ['investor_relations'], BEN.id).counts).toMatchObject({ mine: 0 });
+  });
+
   it('asks somebody other than its lead whether there is a conflict, once the committee is next', () => {
     const [line] = dealWork(
       deal({ stage: 'Diligence', unchecked: true, answerBy: '2025-08-29' }),
@@ -794,6 +852,16 @@ describe('a deal', () => {
       ]);
       // Everybody voted and it is a tie: an approver defers it, or somebody votes again.
       expect(asked({ votes: { waiting: [], carries: false }, decision: null })).toEqual([
+        ['record_decision', 'approver', '2025-08-29'],
+      ]);
+    });
+
+    it('waits for no member who cannot open the deal, and then for an approver to say what comes of it', () => {
+      const left = { ...BEN, gone: true };
+      expect(asked({ votes: { waiting: [ANA, left], carries: false }, decision: null })).toEqual([
+        ['cast_vote', ANA.name, '2025-08-29'],
+      ]);
+      expect(asked({ votes: { waiting: [left], carries: false }, decision: null })).toEqual([
         ['record_decision', 'approver', '2025-08-29'],
       ]);
     });
@@ -954,9 +1022,9 @@ describe('the list', () => {
     const list = listFor(many, ['operations']);
     expect(list.counts).toEqual({ mine: 6, everyone: 7, secondPerson: 0, nobody: 0 });
     expect(list.kinds).toEqual([
-      { kind: 'notice', mine: 4, everyone: 4 },
-      { kind: 'valuation', mine: 0, everyone: 1 },
-      { kind: 'exception', mine: 2, everyone: 2 },
+      { kind: 'notice', mine: 4, everyone: 4, nobody: 0 },
+      { kind: 'valuation', mine: 0, everyone: 1, nobody: 0 },
+      { kind: 'exception', mine: 2, everyone: 2, nobody: 0 },
     ]);
     expect(listFor(many, ['viewer']).counts.mine).toBe(0);
   });

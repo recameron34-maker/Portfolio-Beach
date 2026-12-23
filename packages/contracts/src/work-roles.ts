@@ -80,6 +80,7 @@ const LIST_OF_DAY: Readonly<Record<CalendarDay, string | null>> = {
   committed: '/commitments',
   investment_period_end: '/vehicles',
   term_end: '/vehicles',
+  loan_matures: '/investments/{id}/performance',
   task_due: '/tasks',
   question_due: '/tasks',
   diligence_due: '/opportunities',

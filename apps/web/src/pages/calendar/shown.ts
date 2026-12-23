@@ -1,10 +1,11 @@
 import { addDays } from '@pb/calc';
 import type { CalendarDay, CalendarEntry, CalendarKind, Person } from '@pb/contracts';
 import { formatDate, joinList, lowerFirst } from '../../lib/format.js';
+import { lookedBackTo } from './calendar.js';
 import type { Day } from './calendar.js';
 import { hoursWords } from './entry.js';
 import { weekdayName } from './week.js';
-import { GONE, noteOf } from './words.js';
+import { GONE, noteOf, titleOf } from './words.js';
 
 /*
  * What the team schedule shows of the months it was given: whose days, of which kinds, and under
@@ -70,6 +71,24 @@ export function listedDays(entries: readonly CalendarEntry[], from: string, toda
   return [...days].map(([on, of]) => ({ on, entries: of })).sort((a, b) => (a.on < b.on ? -1 : 1));
 }
 
+/**
+ * What is nearest to days with nothing on them: the next entry that is still to come, and what of
+ * the weeks before is still open. A notice that was paid early is not what comes next, unless
+ * everything after these days is done, as it is after days long gone.
+ */
+export function nearestTo(
+  entries: readonly CalendarEntry[],
+  { from, to }: { from: string; to: string },
+): { next: CalendarEntry | null; open: CalendarEntry[] } {
+  const after = entries.filter(({ on }) => on > to);
+  return {
+    next: after.find(({ done }) => !done) ?? after[0] ?? null,
+    open: entries.filter(
+      (entry) => !entry.done && lastDay(entry) < from && lastDay(entry) >= lookedBackTo(from),
+    ),
+  };
+}
+
 /* ---- Words ---- */
 
 /** "Saturday, Jul 5, 2025". */
@@ -128,8 +147,24 @@ export function forWords(
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** An entry on a day that is not on screen: what it is, of which record or whose, and when. */
+export const nextWords = (
+  entry: CalendarEntry,
+  team: readonly Person[],
+  me: string | null,
+): string =>
+  [
+    titleOf(entry),
+    entry.what === 'away' ? forWords(entry, team, me) : (entry.about?.name ?? null),
+    longDay(entry.on),
+  ]
+    .filter((part) => part !== null)
+    .join(', ');
+
 /** What is said of a day that has passed with something still to do; null for everything else. */
 export function lateWords(entry: CalendarEntry, today: string): string | null {
   if (entry.done || lastDay(entry) >= today) return null;
-  return entry.what === 'planned_exit' ? 'Still held' : 'Still open';
+  return entry.what === 'planned_exit' || entry.what === 'loan_matures'
+    ? 'Still held'
+    : 'Still open';
 }

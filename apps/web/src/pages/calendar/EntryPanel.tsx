@@ -229,10 +229,13 @@ export function EntryPanel({
   opened: { id, on },
   onSaid,
   onClosed,
+  onFocusLost,
 }: {
   opened: OpenedEntry;
   onSaid: ActionLog['record'];
   onClosed: () => void;
+  /** The entry that opened the panel is off the page: the page gives the keyboard a place. */
+  onFocusLost?: () => void;
 }): ReactNode {
   const formId = useId();
   const queryClient = useQueryClient();
@@ -377,6 +380,7 @@ export function EntryPanel({
       {...(entry === null || writing !== null ? {} : { meta: kindChoice(entry.kind) })}
       mayClose={mayClose}
       onClosed={onClosed}
+      onFocusLost={onFocusLost}
       foot={
         writing === null ? (
           entry === null || !writes || entry.cancelled !== null ? undefined : (

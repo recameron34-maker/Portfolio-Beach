@@ -124,7 +124,7 @@ A team without a committee records one decision, as before: that is where every 
 | Decided | Decided | Approver | `decide`: puts right the date, the amount or the conditions, on the same votes |
 
 - A vote is never changed. A member who votes again leaves a second row, and the later one counts. A vote after the decision is refused (409).
-- The votes carry a decision once the quorum is there and more members are for than against, or more against than for. An abstention counts for being there and for neither side. A member who stands aside is not there. A tie decides nothing.
+- The votes carry a decision once the quorum is there and more members are for than against, or more against than for. An abstention counts for being there and for neither side. A member who stands aside is not there. A tie decides nothing. A member who cannot open the deal, because they have left or stand outside its wall, is named as such and not waited for: an approver sets the committee anew where the quorum needs them.
 - A round begins when the deal comes to IC and again with each deferral. The decision keeps the count it stood on (`deal.ic_decision.tally`) and the version of the paper that was before the committee. The minute is a Word file made from them on request.
 - The comment of a vote is read with the deal and is not copied into the audit trail.
 
@@ -500,23 +500,23 @@ A task is read where its record is read, by row-level security (`follows_record`
 
 Forbidden, each with a rejection test: a change to a task that is done; `done` on one that is done; `reopen` on one that is open; `change` by a viewer, the auditor or a platform admin (403), also of their own; `done` or `reopen` by one of them on a task that is somebody else's (422); a task about a record the person does not read (404), or given to somebody outside its wall (422); and any of the three on the next step of a note (404), which has its own moves (section 27).
 
-**What waits for a person** (`packages/workflows/src/controls-work.ts`, shared by the API and the static preview) is worked out from the tables of this document each time it is read, and no list of it is kept: the roles that may take a record's next step are read from its table, so a list and a button never disagree. The next step of a note waits for whom it was given to and is finished there with its own command.
+**What waits for a person** (`packages/workflows/src/controls-work.ts`, shared by the API and the static preview) is worked out from the tables of this document each time it is read, and no list of it is kept: the roles that may take a record's next step are read from its table, so a list and a button never disagree. The next step of a note waits for whom it was given to and is finished there with its own command. What was given to somebody who cannot open it any more, because they left the team or a wall was put before its record, waits with nobody again, or with the roles of its own table where that names some: its line says who had it, and the list shows it under "Nobody's" until somebody else is given it. The record itself is not changed by that.
 
 **What waits on a live deal** is one kind of line (`deal`, `dealWork`) and leads to the part of the deal's page where the step is taken:
 
 | Step | Of whom | When |
 |---|---|---|
-| `answer_deal`, `close_deal`, `look_again` | Whoever leads the deal, else the deal team | What the deal is due first: the day the sponsor wants an answer, the day it is expected to close, the day it was set aside until. The next step in words stands under it |
+| `answer_deal`, `close_deal`, `look_again` | Whoever leads the deal, else (also once they cannot open it any more) the deal team | What the deal is due first: the day the sponsor wants an answer, the day it is expected to close, the day it was set aside until. The next step in words stands under it |
 | `take_next_step` | The same | The next step in words, when no day is on record |
 | `look_for_conflict` | An approver who does not lead the deal | At Diligence, while nobody has looked (4.1) |
-| `cast_vote` | Each member who has not voted in this round | At IC, for a team with a committee (4.2) |
-| `record_decision` | An approver | At IC: at once without a committee; with one, when the votes carry it or everybody has voted |
+| `cast_vote` | Each member who can open the deal and has not voted in this round | At IC, for a team with a committee (4.2) |
+| `record_decision` | An approver | At IC: at once without a committee; with one, when the votes carry it or everybody who can has voted |
 | `move_deal` | Whoever the table of section 4 lets take the step | The committee approved or declined it; it is approved and has no closing; its closing is confirmed |
 | `approve_split` | An approver who did not send it | Shares other than the policy's (4.3) |
 
 A deal that was set aside asks for nothing else before its day. A background check that was asked for (`record_check`) stands among the deal's tasks, for those alone who read checks, and never waits for whoever asked for it. A condition of an approval is a task of the deal like any other, with its owner and its day. The lines of a deal are read inside its walls, and by nobody whose role does not read deals.
 
-**The team schedule** (`packages/workflows/src/controls-calendar.ts`, shared the same way) is worked out like the list: the days the record names, each once, with whom it is for. A task and a question of a client stand on their due day, a task of a deal and the next step of a note on theirs; a cancelled step has no day. A deal stands on the day the sponsor wants an answer, the day it is expected to close (until it has a closing, whose date then counts) and the day it is looked at again after it was set aside. Nothing on it is moved, not even off a weekend, and nothing is stored. The one thing on it that is a record of its own is what the team adds itself.
+**The team schedule** (`packages/workflows/src/controls-calendar.ts`, shared the same way) is worked out like the list: the days the record names, each once, with whom it is for. A task and a question of a client stand on their due day, a task of a deal and the next step of a note on theirs; a cancelled step has no day. A deal stands on the day the sponsor wants an answer, the day it is expected to close (until it has a closing, whose date then counts) and the day it is looked at again after it was set aside. The day a loan matures stands there for as long as the position is held, so one that has passed says so. Nothing on it is moved, not even off a weekend, and nothing is stored. The one thing on it that is a record of its own is what the team adds itself.
 
 **The team's own entries** (`ops.schedule_entry`, decision 0041 D50): a meeting, a manager's annual meeting, travel, time away or something else. `scheduleEntryMachine` in `packages/workflows/src/machines.ts`; an entry is planned until it is cancelled. The page says "take it off the schedule" for `cancel`.
 

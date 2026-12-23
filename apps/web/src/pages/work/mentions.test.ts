@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { namedIn, namingAt, peopleFor, tooManyNamed, withName } from './mentions.js';
+import { namedIn, namesNobody, namingAt, peopleFor, tooManyNamed, withName } from './mentions.js';
 
 const person = (name: string) => ({ id: name.toLowerCase().replaceAll(' ', '-'), name });
 const people = ['Riley Alder', 'Riley Alder-Beech', 'Sam Cedar'].map(person);
@@ -39,6 +39,15 @@ describe('naming a colleague in a comment', () => {
       namedIn('@Sam Cedar and @Riley Alder, see this', people).map(({ name }) => name),
     ).toEqual(['Sam Cedar', 'Riley Alder']);
     expect(namedIn('Riley Alder said so', people)).toEqual([]);
+  });
+
+  it('finds the first name typed by hand that nobody on the team has', () => {
+    expect(namesNobody('Ask @riley about it', people)).toBe('@riley');
+    expect(namesNobody('(@Sam, please)', people)).toBe('@Sam');
+    expect(namesNobody('@Riley Alder-Beech and @Sam Cedar, please', people)).toBeNull();
+    expect(namesNobody('@Sam Cedar’s list, and @robin', people)).toBe('@robin');
+    // Neither an address nor a rate is a name.
+    expect(namesNobody('Write to desk@example.com, 200 units @ 5.00 or @5', people)).toBeNull();
   });
 
   it('means the one who was picked where two share a name', () => {

@@ -92,6 +92,7 @@ const ONE: Readonly<Record<CalendarDay, CalendarEntry>> = {
     outside: 'Example Growth Partners III',
   }),
   term_end: calendarEntry({ kind: 'term', what: 'term_end', about: VEHICLE, outside: null }),
+  loan_matures: calendarEntry({ kind: 'term', what: 'loan_matures', id: POSITION.id }),
   task_due: calendarEntry({
     kind: 'task',
     what: 'task_due',
@@ -150,6 +151,7 @@ describe('what an entry says', () => {
       ['committed', 'Commitment to be made', 'Commitment made'],
       ['investment_period_end', 'Investment period ends', 'Investment period ended'],
       ['term_end', 'Term ends', 'Term ended'],
+      ['loan_matures', 'Loan matures', 'Loan matured'],
       [
         'task_due',
         'Send Example Pension Trust the table of $2.5M',
@@ -208,6 +210,7 @@ describe('what an entry says', () => {
     expect(place('committed')).toBe('/capital-activity/commitments');
     expect(place('investment_period_end')).toBe(`/sponsors/${MANAGER.id}`);
     expect(place('term_end')).toBe(`/portfolio/vehicles/${VEHICLE.id}`);
+    expect(place('loan_matures')).toBe(`/portfolio/${POSITION.id}/performance`);
     expect(place('task_due')).toBe(`/portfolio/${POSITION.id}`);
     expect(place('question_due')).toBe(`/reporting/clients/${CLIENT.id}`);
     // The notes of a position are on a part of its page; those of a deal on the page itself.
@@ -243,6 +246,7 @@ describe('what an entry says in a file that leaves the portal', () => {
       'Commitment to be made: Example Growth Partners III',
       'Investment period ends: Example Growth Partners III',
       'Term of one of our vehicles ends',
+      'Loan matures: Trial Cedar Holdings',
       'Task due: Trial Cedar Holdings',
       'Answer to a client due',
       'Diligence task due: Trial Maple',

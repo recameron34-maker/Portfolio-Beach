@@ -379,6 +379,20 @@ check('viewer: data dictionary renders', true);
     (await weekly.count()) === 1 &&
       (await page.getByRole('button', { name: /^Add (to the schedule|a task)$/ }).count()) === 0,
   );
+  // Between two quarters nothing of them is on the days of most weeks: the page leads on.
+  await page.goto(`${origin}/#/schedule?week=2025-07-07&kinds=quarter`);
+  const nearest = page.getByTestId('schedule-nearest');
+  await nearest.waitFor();
+  const leads = (await nearest.getByRole('button').allInnerTexts()).join('; ');
+  await nearest.getByRole('button', { name: /^Next: / }).click();
+  await main.getByRole('heading', { name: 'Sep 8 to Sep 14, 2025' }).waitFor();
+  await nearest.waitFor({ state: 'detached' });
+  check(
+    'team schedule: a week with nothing on it says what comes next and what before it is still open, and goes there',
+    leads ===
+      'Next: Values for Q2 2025 due, Saturday, Sep 13, 2025; 1 entry before these days is still open',
+    leads,
+  );
 }
 
 // A client allocation line follows the client's entitlement (review finding D1-06). The deal at

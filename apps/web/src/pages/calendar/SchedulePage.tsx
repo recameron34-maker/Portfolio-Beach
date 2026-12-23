@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -19,13 +19,15 @@ import {
 } from '../../components/ui.js';
 import { today } from '../../lib/day.js';
 import { downloadBytes, downloadStartedWords } from '../../lib/download.js';
-import { lowerFirst } from '../../lib/format.js';
+import { formatDate, lowerFirst } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { useNextPlace } from '../book/next-place.js';
 import { peopleQuery } from '../work/api.js';
 import { mayWriteTasks } from '../work/list.js';
 import { TaskForm } from '../work/TaskForm.js';
 import { calendarQuery } from './api.js';
 import {
+  aroundOf,
   duringWords,
   entriesIn,
   entriesWords,
@@ -49,14 +51,14 @@ import type { OpenedEntry } from './EntryPanel.js';
 import { CALENDAR_MEDIA_TYPE, calendarFile, calendarFileName, forFile } from './file.js';
 import { Month } from './Month.js';
 import { PastePanel } from './PastePanel.js';
-import { listedDays, ofKinds, ofPerson } from './shown.js';
+import { listedDays, nearestTo, nextWords, ofKinds, ofPerson } from './shown.js';
 import { Week } from './Week.js';
 import { GONE, kindWords } from './words.js';
 import './schedule.css';
 
 const TITLE = 'Team schedule';
 const WHAT_STANDS_HERE =
-  'What has a day stands here, worked out from the records each time the page is opened: notices to pay, dates of deals, the papers, values and reports of each quarter, terms that end, and the tasks of each person. Meetings, trips and time away are what the team adds.';
+  'What has a day stands here, worked out from the records each time the page is opened: notices to pay, dates of deals, the papers, values and reports of each quarter, terms and loans that end, and the tasks of each person. Meetings, trips and time away are what the team adds.';
 
 const VIEWS: readonly { view: CalendarView; words: string }[] = [
   { view: 'week', words: 'Week' },
@@ -69,6 +71,9 @@ const SPANS = [
   { months: 3, words: '3 months' },
   { months: 12, words: '12 months' },
 ] as const;
+
+/** The days on screen by their name: where the keyboard goes on when what it was on is gone. */
+const PERIOD_ID = 'schedule-period';
 
 type Go = (change: Partial<Record<keyof CalendarSearch, string | number | undefined>>) => void;
 
@@ -131,7 +136,7 @@ function Steps({
           onClick={() => go(stepped(search, view, day, 1))}
         />
       </div>
-      <h2 className="pb-schedule-period" aria-live="polite">
+      <h2 id={PERIOD_ID} className="pb-schedule-period" aria-live="polite" tabIndex={-1}>
         {periodWords(period)}
       </h2>
     </Toolbar>
@@ -242,13 +247,50 @@ interface Adds {
   task: (() => void) | null;
 }
 
-/** Nothing on these days: why, and the ways on. */
+/** What is nearest to days with nothing on them, each a button that goes to its day. */
+function Nearest({
+  around,
+  period,
+  whom,
+  readers: { team, me },
+  onDay,
+}: {
+  /** The months around these days, and of them what was asked for. */
+  around: Pick<CalendarPage, 'to' | 'entries'>;
+  period: Period;
+  whom: string | null;
+  readers: Readers;
+  onDay: (day: string) => void;
+}): ReactNode {
+  const { next, open } = nearestTo(around.entries, period);
+  const [first] = open;
+  const whose = whom === null ? '' : ` for ${whom}`;
+  return (
+    <div className="pb-schedule-nearest" data-testid="schedule-nearest">
+      {next === null ? (
+        <p>{`Nothing${whose} in the months after these days either, up to ${formatDate(around.to)}.`}</p>
+      ) : (
+        <button type="button" className="pb-btn-quiet" onClick={() => onDay(next.on)}>
+          {`Next${whose}: ${nextWords(next, team, me)}`}
+        </button>
+      )}
+      {first === undefined ? null : (
+        <button type="button" className="pb-btn-quiet" onClick={() => onDay(first.on)}>
+          {`${entriesWords(open.length)}${whose} before these days ${open.length === 1 ? 'is' : 'are'} still open`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Nothing on these days: what is nearest to them, why, and the ways on. */
 function Nothing({
   period,
   whom,
   narrowed,
   onEverything,
   adds,
+  children,
 }: {
   period: Period;
   /** Whose days were asked for, in the middle of the sentence. */
@@ -256,6 +298,7 @@ function Nothing({
   narrowed: boolean;
   onEverything: () => void;
   adds: Adds;
+  children: ReactNode;
 }): ReactNode {
   return (
     <>
@@ -263,7 +306,9 @@ function Nothing({
         title={`Nothing${whom === null ? '' : ` for ${whom}`} ${duringWords(period)}`}
         detail={WHAT_STANDS_HERE}
         testId="schedule-empty"
-      />
+      >
+        {children}
+      </EmptyState>
       <span className="pb-command-buttons">
         {narrowed ? (
           <Button size="small" appearance="secondary" onClick={onEverything}>
@@ -363,10 +408,21 @@ export function SchedulePage(): ReactNode {
     screen === null ? [] : ofPerson(entriesIn(screen.page.entries, screen.period), person);
   const entries = ofKinds(theirs, kinds);
   const open = forFile(entries);
-  const writes = mayWriteTasks(roles);
+  // Which day today is the portal says: nothing is begun from here before it has, or cannot.
+  const writes = mayWriteTasks(roles) && (screen !== null || error !== null);
   const day = screen?.page.asOf ?? today();
   // A new entry begins today, or on the first day on screen when today is not one of them.
   const { from, to } = screen?.period ?? asked;
+  const isEmpty = screen !== null && entries.length === 0;
+  const addTask = useId();
+  useNextPlace(adding ? 1 : 0, [addTask]);
+  // An entry can go after its panel has closed and given the keyboard back to it.
+  useNextPlace(entries.length, [PERIOD_ID]);
+  const around = useQuery({
+    ...calendarQuery({ ...aroundOf(screen?.period ?? asked), on: today() }),
+    enabled: isEmpty,
+  });
+  const isBare = isEmpty && screen.page.entries.length + (around.data?.entries.length ?? 1) === 0;
   const adds: Adds = {
     entry: writes ? () => setOpened({ id: null, on: from <= day && day <= to ? day : from }) : null,
     task: writes && !adding ? () => setAdding(true) : null,
@@ -390,7 +446,9 @@ export function SchedulePage(): ReactNode {
     <>
       <PageHeader
         title={TITLE}
-        {...(screen === null ? {} : { meta: `${summaryOf(entries)}.` })}
+        {...(screen === null
+          ? {}
+          : { meta: `${isBare ? 'Nothing on record' : summaryOf(entries)}.` })}
         actions={
           <>
             {screen === null || open.length === 0 ? null : (
@@ -404,7 +462,7 @@ export function SchedulePage(): ReactNode {
               </Button>
             ) : null}
             {adds.task === null ? null : (
-              <Button appearance="secondary" onClick={adds.task}>
+              <Button id={addTask} appearance="secondary" onClick={adds.task}>
                 Add a task
               </Button>
             )}
@@ -459,6 +517,7 @@ export function SchedulePage(): ReactNode {
             <Shown
               screen={screen}
               entries={entries}
+              around={around}
               search={search}
               person={person}
               isNarrowed={person !== null || kinds.length > 0}
@@ -479,6 +538,7 @@ export function SchedulePage(): ReactNode {
           opened={opened}
           onSaid={log.record}
           onClosed={() => setOpened(null)}
+          onFocusLost={() => document.getElementById(PERIOD_ID)?.focus({ preventScroll: true })}
         />
       )}
       {pasting ? (
@@ -497,6 +557,7 @@ export function SchedulePage(): ReactNode {
 function Shown({
   screen: { page, period, view },
   entries,
+  around: { data: around, isPending: isLooking },
   search,
   person,
   isNarrowed,
@@ -507,6 +568,8 @@ function Shown({
 }: {
   screen: Screen;
   entries: readonly CalendarEntry[];
+  /** The months around these days, which are asked for when there is nothing on them. */
+  around: { data: CalendarPage | undefined; isPending: boolean };
   search: CalendarSearch;
   /** Whose days; null for everybody's. */
   person: string | null;
@@ -535,7 +598,22 @@ function Shown({
             narrowed={isNarrowed}
             onEverything={() => go({ who: undefined, kinds: undefined })}
             adds={adds}
-          />
+          >
+            {around !== undefined ? (
+              <Nearest
+                around={{
+                  to: around.to,
+                  entries: ofKinds(ofPerson(around.entries, person), kindsOf(search)),
+                }}
+                period={period}
+                whom={whom}
+                readers={readers}
+                onDay={(on) => go(view === 'week' ? { week: on } : { month: on.slice(0, 7) })}
+              />
+            ) : isLooking ? (
+              <p className="pb-meta pb-schedule-looking">Looking for what comes next</p>
+            ) : null}
+          </Nothing>
         ) : view === 'week' ? (
           <Week entries={entries} monday={period.from} person={person} readers={readers} />
         ) : view === 'month' ? (

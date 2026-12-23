@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Principal } from '@pb/adapters';
 import { icDecisionOutcome, icVoteChoice } from '@pb/contracts';
-import type { Committee, DealVotes, IcVoteBody, Person } from '@pb/contracts';
+import type { Committee, DealVotes, GivenTo, IcVoteBody, Person } from '@pb/contracts';
 import { SYSTEM_USER_ID, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
@@ -24,6 +24,7 @@ import { grouped } from '../common/grouped.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import type { AuditWriter } from '../db/db.service.js';
+import { isShutOut } from '../work/records.js';
 import { NOT_VISIBLE, instantOf, loadMovesOf } from './rows.js';
 import { loadSentPapers } from './sent-papers.js';
 
@@ -38,6 +39,7 @@ type IcTally = schema.IcTally;
 const seat = schema.committee;
 const vote = schema.icVote;
 const decision = schema.icDecision;
+const { opportunity } = schema;
 const setter = alias(schema.appUser, 'setter');
 const member = alias(schema.appUser, 'member');
 
@@ -147,6 +149,8 @@ export interface VoteRound {
   since: string | null;
   tally: VoteTally;
   isDecided: boolean;
+  /** The members who cannot open the deal: they have left, or stand outside its wall. */
+  shutOut: ReadonlySet<string>;
 }
 
 /** The round of votes each of these deals is in; none for a team without a committee. */
@@ -188,6 +192,17 @@ export async function loadVoteRounds(
       vote: icVoteChoice.parse(given.vote),
     }),
   );
+  const shutOut = grouped(
+    await tx
+      .select({ dealId: opportunity.id, memberId: member.id })
+      .from(opportunity)
+      .innerJoin(member, inArray(member.id, rule.members))
+      .where(
+        and(inArray(opportunity.id, ids), isShutOut(member, 'deal.opportunity', opportunity.id)),
+      ),
+    ({ dealId }) => dealId,
+    ({ memberId }) => memberId,
+  );
   return new Map(
     ids.map((id) => {
       const made = decisions.get(id) ?? [];
@@ -199,6 +214,7 @@ export async function loadVoteRounds(
           since,
           tally: tallyOf(rule, votes.get(id) ?? [], since),
           isDecided: isRoundDecided(made, since),
+          shutOut: new Set(shutOut.get(id)),
         },
       ];
     }),
@@ -207,6 +223,16 @@ export async function loadVoteRounds(
 
 export const loadVoteRound = async (tx: Tx, opportunityId: string): Promise<VoteRound | null> =>
   (await loadVoteRounds(tx, [opportunityId])).get(opportunityId) ?? null;
+
+/** The members with no vote yet, each with whether they can give one at all. */
+export const waitedFor = (
+  { tally, shutOut }: VoteRound,
+  names: ReadonlyMap<string, string>,
+): GivenTo[] =>
+  tally.waiting.map((id) => ({
+    ...named(names, id),
+    ...(shutOut.has(id) ? { gone: true } : {}),
+  }));
 
 /** What a decision keeps of the votes it stood on: the rule as it was, and the vote of each member. */
 export const tallyKept = ({ rule, tally }: VoteRound): IcTally => ({
@@ -266,7 +292,7 @@ export async function loadDealVotes(
           against: round.tally.against,
           abstain: round.tally.abstain,
           aside: round.tally.aside,
-          waiting: round.tally.waiting.map((id) => named(names, id)),
+          waiting: waitedFor(round, names),
           carries: round.tally.carries,
           says: tallyWords(round.rule, round.tally),
         },
@@ -287,10 +313,13 @@ export async function castVote(
   body: IcVoteBody,
   principal: Principal,
 ): Promise<void> {
-  const o = schema.opportunity;
   const locked = (
     await systemStep(tx, principal, () =>
-      tx.select({ stage: o.stage }).from(o).where(eq(o.id, opportunityId)).for('update'),
+      tx
+        .select({ stage: opportunity.stage })
+        .from(opportunity)
+        .where(eq(opportunity.id, opportunityId))
+        .for('update'),
     )
   )[0];
   const round = await loadVoteRound(tx, opportunityId);

@@ -21,6 +21,7 @@ import {
   committedDay,
   dealDays,
   diligenceDay,
+  loanDay,
   noticeDay,
   paperDays,
   plannedExitDay,
@@ -46,7 +47,7 @@ import { loadRecordRefs, outsideNames, recordKeyText } from './records.js';
 import { loadTeamEntries } from './schedule.service.js';
 import { workDaysOf } from './settings.js';
 import type { WorkDays, WorkSettings } from './settings.js';
-import { aboutNotice, key, loadSteps, personOf } from './sources.js';
+import { aboutNotice, key, loadSteps } from './sources.js';
 import { loadTasks } from './tasks.service.js';
 
 /*
@@ -333,6 +334,17 @@ async function terms(tx: Tx, at: CalendarRead): Promise<Entry[]> {
   ].flatMap((row) => termDays(row, at.today));
 }
 
+/** The day each loan we hold matures, by its terms on record. */
+async function loans(tx: Tx, at: CalendarRead): Promise<Entry[]> {
+  const { creditTerms, investment } = schema;
+  const rows = await tx
+    .select({ id: investment.id, on: creditTerms.maturityDate })
+    .from(creditTerms)
+    .innerJoin(investment, eq(investment.id, creditTerms.investmentId))
+    .where(and(within(creditTerms.maturityDate, at), heldOn(at.today)));
+  return rows.map((row) => loanDay({ ...row, about: key('core.investment', row.id) }));
+}
+
 /* ---- Tasks ---- */
 
 async function tasks(tx: Tx, at: CalendarRead): Promise<(Entry | null)[]> {
@@ -347,26 +359,23 @@ const steps = async (tx: Tx, at: CalendarRead): Promise<(Entry | null)[]> =>
 
 async function diligence(tx: Tx, at: CalendarRead): Promise<(Entry | null)[]> {
   const task = schema.diligenceTask;
-  const { appUser } = schema;
   const rows = await tx
     .select({
       id: task.id,
       dealId: task.opportunityId,
       title: task.title,
       ownerId: task.ownerId,
-      ownerName: appUser.displayName,
       dueDate: task.dueDate,
       status: task.status,
       dealStage: opportunity.stage,
     })
     .from(task)
     .innerJoin(opportunity, eq(opportunity.id, task.opportunityId))
-    .leftJoin(appUser, eq(appUser.id, task.ownerId))
     .where(within(task.dueDate, at));
-  return rows.map(({ dealId, ownerId, ownerName, ...row }) =>
+  return rows.map(({ dealId, ownerId, ...row }) =>
     diligenceDay({
       ...row,
-      owner: personOf(ownerId, ownerName),
+      owner: ownerId === null ? null : { id: ownerId },
       open: row.status === 'open',
       about: key('deal.opportunity', dealId),
     }),
@@ -399,6 +408,7 @@ const SOURCES: readonly Source[] = [
   { kind: 'base_case', days: ['planned_exit'], read: plannedExits },
   { kind: 'commitment', days: ['committed'], read: commitments },
   { kind: 'term', days: ['investment_period_end', 'term_end'], read: terms },
+  { kind: 'term', days: ['loan_matures'], read: loans },
   { kind: 'task', days: ['task_due', 'question_due'], read: tasks },
   { kind: 'task', days: ['diligence_due'], read: diligence },
   { kind: 'task', days: ['step_due'], read: steps },

@@ -67,7 +67,7 @@ import { documentSettingsOf } from '../documents/settings.js';
 import { loadRuns, run } from '../extraction/rows.js';
 import { storedChangeLog } from '../packages/packages.service.js';
 import { allocationsOf, loadAllocationTotals } from '../pipeline/allocations.js';
-import { loadPeople, loadVoteRounds } from '../pipeline/committee.js';
+import { loadPeople, loadVoteRounds, waitedFor } from '../pipeline/committee.js';
 import type { VoteRound } from '../pipeline/committee.js';
 import { loadConflictAnswers } from '../pipeline/conflict-check.js';
 import { loadDecisionsInForce } from '../pipeline/ic.js';
@@ -79,6 +79,7 @@ import { NOTE_ENTITY, occurredOn, onRecord } from '../relationships/interactions
 import { aboutSubject } from '../relationships/subject.js';
 import { pageSuggestions, suggestion } from '../suggestions/rows.js';
 import { loadComments } from './comments.service.js';
+import { givenToOf, isShutOut } from './records.js';
 import type { WorkDays, WorkSettings } from './settings.js';
 import { loadTasks } from './tasks.service.js';
 
@@ -132,9 +133,6 @@ const isPosition = (column: AnyPgColumn, { position: id }: WorkRead): SQL | unde
 /** The day a line has been open since, where the time is on record. */
 const sinceDay = (at: Date | null, { zone }: WorkRead): string | null =>
   at === null ? null : dayIn(at, zone);
-
-export const personOf = (id: string | null, name: string | null): WorkPerson | null =>
-  id === null || name === null ? null : { id, name };
 
 /* ---- Capital ---- */
 
@@ -557,7 +555,7 @@ async function changeRequests(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[
       state: changeRequestState.parse(row.state),
       changeType: row.changeType,
       summary: row.summary,
-      owner: personOf(row.ownerId, row.ownerName),
+      owner: givenToOf(row.ownerId, row.ownerName, row.ownerGone),
       effectiveDate: row.effectiveDate,
       since: sinceDay(row.createdAt, at),
       rowVersion: row.rowVersion,
@@ -574,10 +572,18 @@ const votesOf = (
 ): { waiting: WorkPerson[]; carries: boolean } | null =>
   round === undefined
     ? null
-    : {
-        waiting: round.tally.waiting.flatMap((id) => personOf(id, names.get(id) ?? null) ?? []),
-        carries: round.tally.carries !== null,
-      };
+    : { waiting: waitedFor(round, names), carries: round.tally.carries !== null };
+
+/** The deals of these whose lead cannot open them any more. */
+async function ledByNobody(tx: Tx, where: SQL): Promise<ReadonlySet<string>> {
+  const { appUser } = schema;
+  const rows = await tx
+    .select({ id: opportunity.id })
+    .from(opportunity)
+    .innerJoin(appUser, eq(appUser.id, opportunity.ownerId))
+    .where(and(where, isShutOut(appUser, 'deal.opportunity', opportunity.id)));
+  return new Set(rows.map(({ id }) => id));
+}
 
 /** The live deals: what each is due next, and what the tables of its stage ask before it goes on. */
 async function deals(tx: Tx, { zone, today, definitions }: WorkRead): Promise<FoundWork[]> {
@@ -592,6 +598,7 @@ async function deals(tx: Tx, { zone, today, definitions }: WorkRead): Promise<Fo
   const decided = await loadDecisionsInForce(tx, at('IC'));
   const names = rounds.size === 0 ? new Map<string, string>() : await loadPeople(tx);
   const confirmed = await confirmedCloses(tx, at('Closing'));
+  const alone = await ledByNobody(tx, isLive);
   const lines = live.flatMap((deal) => {
     const { decision = null } = decided.get(deal.id) ?? {};
     return dealWork(
@@ -600,7 +607,7 @@ async function deals(tx: Tx, { zone, today, definitions }: WorkRead): Promise<Fo
         about: key('deal.opportunity', deal.id),
         stage: stageOf(deal.stage),
         stageEnteredOn: deal.stageEnteredOn ?? deal.receivedDate,
-        lead: personOf(deal.ownerId, deal.ownerName),
+        lead: givenToOf(deal.ownerId, deal.ownerName, alone.has(deal.id)),
         unchecked: toLookAt.includes(deal.id) && !looked.has(deal.id),
         committee:
           deal.stage !== 'IC'
@@ -722,6 +729,7 @@ async function diligence(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
       title: task.title,
       ownerId: task.ownerId,
       ownerName: owner.displayName,
+      ownerGone: isShutOut(owner, 'deal.opportunity', task.opportunityId),
       dueDate: task.dueDate,
       since: dayOnRecord(task.createdAt, at.zone),
       answerBy: opportunity.answerBy,
@@ -734,15 +742,17 @@ async function diligence(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
     .leftJoin(owner, eq(owner.id, task.ownerId))
     .leftJoin(check, eq(check.id, task.backgroundCheckId))
     .where(and(eq(task.status, 'open'), isPosition(opportunity.investmentId, at)));
-  return rows.map(({ dealId, ownerId, ownerName, checkId, checkState, requestedBy, ...row }) => {
-    const about = key('deal.opportunity', dealId);
-    if (checkId === null)
-      return diligenceWork({ ...row, about, owner: personOf(ownerId, ownerName) });
-    // A check is read by fewer people than the tasks of its deal: nobody else is told that it waits.
-    return checkState === null || requestedBy === null
-      ? null
-      : checkWork({ ...row, about, state: backgroundCheckState.parse(checkState), requestedBy });
-  });
+  return rows.map(
+    ({ dealId, ownerId, ownerName, ownerGone, checkId, checkState, requestedBy, ...row }) => {
+      const about = key('deal.opportunity', dealId);
+      if (checkId === null)
+        return diligenceWork({ ...row, about, owner: givenToOf(ownerId, ownerName, ownerGone) });
+      // A check is read by fewer people than the tasks of its deal: nobody else is told that it waits.
+      return checkState === null || requestedBy === null
+        ? null
+        : checkWork({ ...row, about, state: backgroundCheckState.parse(checkState), requestedBy });
+    },
+  );
 }
 
 /* ---- Reports to clients ---- */
@@ -864,6 +874,7 @@ export async function loadSteps(
       state: task.state,
       ownerId: task.ownerId,
       ownerName: appUser.displayName,
+      ownerGone: isShutOut(appUser, NOTE_ENTITY, interaction.id),
       dueDate: task.dueDate,
       since: dayOnRecord(task.createdAt, zone),
       type: interaction.type,
@@ -876,13 +887,13 @@ export async function loadSteps(
     .innerJoin(interaction, eq(interaction.id, task.regardingId))
     .leftJoin(appUser, eq(appUser.id, task.ownerId))
     .where(and(eq(task.regardingEntity, NOTE_ENTITY), onRecord, where));
-  return rows.map(({ state, ownerId, ownerName, type, on, ...row }) => ({
+  return rows.map(({ state, ownerId, ownerName, ownerGone, type, on, ...row }) => ({
     id: row.id,
     title: row.title,
     dueDate: row.dueDate,
     since: row.since,
     state: state as NextStepState,
-    owner: personOf(ownerId, ownerName),
+    owner: givenToOf(ownerId, ownerName, ownerGone),
     note: { type, on },
     about:
       keyOf('core.investment', row.investmentId) ??

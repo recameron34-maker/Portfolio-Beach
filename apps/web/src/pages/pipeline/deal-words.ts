@@ -241,6 +241,21 @@ export function voteCounts(
   return given.length === 0 ? 'No votes' : given.join(', ');
 }
 
+/** Which members have still to vote, and which of those cannot, because they do not open the deal. */
+export function waitingWords(waiting: IcTallyAnswer['waiting']): string[] {
+  const names = (gone: boolean): string[] =>
+    waiting.filter((one) => (one.gone === true) === gone).map(({ name }) => name);
+  const [asked, shut] = [names(false), names(true)];
+  return [
+    ...(asked.length === 0 ? [] : [`No vote yet from ${joinList(asked)}.`]),
+    ...(shut.length === 0
+      ? []
+      : [
+          `${joinList(shut)} cannot open this deal, so ${shut.length === 1 ? 'that vote is' : 'those votes are'} not waited for.`,
+        ]),
+  ];
+}
+
 export const DECISION: Readonly<Record<DecisionWord, Said>> = {
   approved: { text: 'Approved', tone: 'good' },
   declined: { text: 'Declined', tone: 'bad' },

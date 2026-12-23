@@ -2,6 +2,7 @@ import { z } from 'zod';
 import * as c from './controls.js';
 import { offerTerm } from './deal-next.js';
 import * as s from './schemas.js';
+import { givenTo } from './tasks.js';
 
 /*
  * A deal from the first word to the decision, and what is learned from it (docs/04 M5, decision
@@ -280,8 +281,8 @@ export const icTally = z.object({
   against: z.number().int(),
   abstain: z.number().int(),
   aside: z.number().int(),
-  /** Members with no vote yet. */
-  waiting: z.array(c.person),
+  /** Members with no vote yet, and which of them cannot open the deal, so cannot vote on it. */
+  waiting: z.array(givenTo),
   /** What the votes allow: approve, decline, or neither yet. */
   carries: z.enum(['approved', 'declined']).nullable(),
   /** The same in words, for the page and for a refusal. */

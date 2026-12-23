@@ -87,6 +87,10 @@ export function followedText(from: string | null): string {
     : `Every quarter is followed from the day after it ends, beginning with ${formatQuarter(from)}.`;
 }
 
+/** Beside what is late of a quarter from before the book: what came for it then is not here by itself. */
+export const hadBeforeText = (from: string): string =>
+  `This book was begun after the end of ${formatQuarter(from)}. A document you already have counts as late here until you add it.`;
+
 /** docs/18 section 6, from the contract's enum: Received, Classified, NeedsReview, Duplicate. */
 export const REVIEW_STATUSES: readonly DocumentReviewStatus[] = documentReviewStatus.options;
 

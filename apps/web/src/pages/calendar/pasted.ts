@@ -1,4 +1,4 @@
-import { addMonths, daysBetween } from '@pb/calc';
+import { addDays, addMonths, daysBetween } from '@pb/calc';
 import type { CalendarEntry, Person, ScheduleEntryKind } from '@pb/contracts';
 import {
   SCHEDULE_NOTE_MAX,
@@ -19,7 +19,16 @@ import type { EntryDraft } from './entry.js';
  */
 
 type Column =
-  'firstDay' | 'lastDay' | 'startsAt' | 'endsAt' | 'whom' | 'title' | 'kind' | 'place' | 'note';
+  | 'firstDay'
+  | 'lastDay'
+  | 'startsAt'
+  | 'endsAt'
+  | 'whom'
+  | 'title'
+  | 'kind'
+  | 'place'
+  | 'note'
+  | 'reason';
 
 /** What people write over each column, in small letters and without marks. */
 const HEADINGS: Readonly<Record<Column, readonly string[]>> = {
@@ -36,12 +45,16 @@ const HEADINGS: Readonly<Record<Column, readonly string[]>> = {
     'person',
     'people',
     'team member',
+    'employee',
     'attendees',
+    'participants',
   ],
-  title: ['what', 'title', 'event', 'subject', 'description', 'item'],
+  title: ['what', 'title', 'event', 'meeting', 'activity', 'subject', 'description', 'item'],
   kind: ['kind', 'type', 'category'],
   place: ['place', 'location', 'where', 'city'],
   note: ['note', 'notes', 'comment', 'comments'],
+  // Of a list of days off: it says that somebody is away, and why stays in the sheet.
+  reason: ['reason', 'reason for absence', 'reason for leave'],
 };
 /** The lines in which the headings are looked for: a sheet can have its title above them. */
 const LINES_ABOVE = 10;
@@ -56,6 +69,11 @@ const plain = (text: string): string =>
 const columnOf = (heading: string): Column | null => {
   const words = plain(heading);
   return (Object.keys(HEADINGS) as Column[]).find((one) => HEADINGS[one].includes(words)) ?? null;
+};
+/** "Start" and "End" are of days or of hours: what stands under them says which. */
+const OF_HOURS: Partial<Readonly<Record<Column, Column>>> = {
+  firstDay: 'startsAt',
+  lastDay: 'endsAt',
 };
 
 /** One pasted row: what was read of it, and what is wrong with it in sentences. */
@@ -148,6 +166,7 @@ function dayOf(text: string, order: Order, today: string): { day: string } | { w
 
 /* ---- Hours ---- */
 
+const MIDNIGHT = '00:00';
 const NO_HOUR = new Set(['', 'all day', 'tbd', 'n a']);
 const HOUR = /^(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})? ?(?:([ap])\.?m?\.?)?$/i;
 
@@ -183,6 +202,11 @@ function hoursOf(text: string): { startsAt: string; endsAt: string } | null {
       : same;
   return startsAt === null || endsAt === null ? null : { startsAt, endsAt };
 }
+
+/** Whether hours stand in a column, and nothing else does. */
+const areHours = (cells: readonly string[]): boolean =>
+  cells.every((cell) => hoursOf(cell) !== null) &&
+  cells.some((cell) => hoursOf(cell)?.startsAt !== '');
 
 /* ---- Who and what ---- */
 
@@ -265,7 +289,11 @@ function rowOf(
   cell: Cells,
   row: number,
   order: Order,
-  { team, today }: { team: readonly Person[]; today: string },
+  {
+    team,
+    today,
+    areDaysOff,
+  }: { team: readonly Person[]; today: string; /** Every row is time away. */ areDaysOff: boolean },
 ): PastedRow {
   const wrong: string[] = [];
   const day = (column: 'firstDay' | 'lastDay'): string | null => {
@@ -276,7 +304,7 @@ function rowOf(
     return null;
   };
   const [firstDay, lastDay] = [day('firstDay'), day('lastDay')];
-  const kind = kindOf(cell('kind'), cell('title'));
+  const kind = areDaysOff ? 'away' : kindOf(cell('kind'), cell('title'));
   const isAway = kind === 'away';
   const { whom, wrong: names } = whomOf(cell('whom'), team);
   wrong.push(...names);
@@ -298,6 +326,11 @@ function rowOf(
   ] as const)
     if (cell(column).length > most) wrong.push(`${called} has more than ${String(most)} letters.`);
 
+  const startsAt = hours?.startsAt ?? '';
+  const endsAt = end === null || end.startsAt === '' ? (hours?.endsAt ?? '') : end.startsAt;
+  const until = lastDay === '' ? (firstDay ?? '') : (lastDay ?? '');
+  // A calendar program writes whole days as from midnight to the midnight after the last of them.
+  const isWhole = startsAt === MIDNIGHT && endsAt === MIDNIGHT;
   const draft: EntryDraft = {
     ...newDraft(null, firstDay ?? ''),
     kind,
@@ -305,9 +338,9 @@ function rowOf(
     title: isAway ? '' : cell('title').replaceAll(/\s+/g, ' '),
     note: isAway ? '' : cell('note'),
     place: isAway ? '' : cell('place').replaceAll(/\s+/g, ' '),
-    lastDay: lastDay === '' ? (firstDay ?? '') : (lastDay ?? ''),
-    startsAt: hours?.startsAt ?? '',
-    endsAt: end === null || end.startsAt === '' ? (hours?.endsAt ?? '') : end.startsAt,
+    lastDay: isWhole && until > (firstDay ?? until) ? addDays(until, -1) : until,
+    startsAt: isWhole ? '' : startsAt,
+    endsAt: isWhole ? '' : endsAt,
     whom,
   };
   // What a day that could not be read leaves behind is not said a second time.
@@ -345,17 +378,23 @@ export function readPasted(text: string, at: { team: readonly Person[]; today: s
     .findIndex((row) => row.some((heading) => columnOf(heading) === 'firstDay'));
   const headings = lines[top];
   if (headings === undefined) return nothing(`No column of days was found. ${HOW}`);
-  const columns = new Map<Column, number>();
-  const unread: string[] = [];
-  for (const [place, heading] of headings.entries()) {
-    const column = columnOf(heading);
-    if (column !== null && !columns.has(column)) columns.set(column, place);
-    else if (heading !== '') unread.push(heading);
-  }
   const given = lines
     .map((cells, at) => ({ cells, row: at + 1 }))
     .slice(top + 1)
     .filter(({ cells }) => cells.some((cell) => cell !== ''));
+  const columns = new Map<Column, number>();
+  const unread: string[] = [];
+  for (const [place, heading] of headings.entries()) {
+    const named = columnOf(heading);
+    const ofHours = named === null ? undefined : OF_HOURS[named];
+    const column =
+      ofHours !== undefined && areHours(given.map(({ cells }) => cells[place] ?? ''))
+        ? ofHours
+        : named;
+    if (column !== null && !columns.has(column)) columns.set(column, place);
+    else if (heading !== '') unread.push(heading);
+  }
+  if (!columns.has('firstDay')) return nothing(`No column of days was found. ${HOW}`);
   if (given.length === 0) return nothing('There is no row under the headings.');
   if (given.length > SCHEDULE_ROWS_MAX)
     return nothing(
@@ -370,9 +409,13 @@ export function readPasted(text: string, at: { team: readonly Person[]; today: s
       (['firstDay', 'lastDay'] as const).map((column) => daysIn(cellsOf(cells)(column), at.today)),
     ),
   );
+  // A list with a reason, and with nothing that says what each of its rows is, is one of days off.
+  const areDaysOff = columns.has('reason') && !columns.has('title') && !columns.has('kind');
   return {
     says: null,
-    rows: twice(given.map(({ cells, row }) => rowOf(cellsOf(cells), row, order, at))),
+    rows: twice(
+      given.map(({ cells, row }) => rowOf(cellsOf(cells), row, order, { ...at, areDaysOff })),
+    ),
     unread,
     monthFirst: order.open && !order.dayFirst && !order.monthFirst,
   };

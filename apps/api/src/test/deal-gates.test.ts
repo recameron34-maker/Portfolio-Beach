@@ -720,6 +720,43 @@ describe('the gates of a deal', () => {
       expect(await waits('head.one', id)).toEqual([['approve_split', 'role', null]]);
     });
 
+    it('is nobody who cannot open the deal any more: its lead is named as such, and their vote is not waited for', async () => {
+      const members = ['head.one', 'deal.one'].map(idOf);
+      expect((await put('head.one', '/api/v1/committee', { memberIds: members })).status).toBe(200);
+      const id = await atIc({ answerBy: day(9) });
+      const open = await kit.wall('opportunity', id, 'head.one');
+      try {
+        const { lines } = workPage.parse(
+          (await kit.send('head.one', 'get', '/api/v1/work?who=everyone')).body,
+        );
+        const shut = {
+          id: idOf('deal.one'),
+          name: h.dataset.users.find((u) => u.externalId === 'deal.one')!.displayName,
+          gone: true,
+        };
+        expect(
+          lines.find(({ about, step }) => about?.id === id && step === 'answer_deal')?.with.person,
+        ).toEqual(shut);
+        expect(await waits('head.one', id)).toEqual([
+          ['answer_deal', null, day(9)],
+          ['cast_vote', 'owner', day(9)],
+        ]);
+        const { votes } = dossierOf(
+          await post('head.one', id, '/votes', { vote: 'for', comment: 'Agreed' }),
+          201,
+        );
+        expect(votes.tally).toMatchObject({ waiting: [shut], carries: null });
+        // Two are needed and one can vote: the approver defers it, or sets the committee anew.
+        expect(await waits('head.one', id)).toEqual([
+          ['answer_deal', null, day(9)],
+          ['record_decision', 'role', day(9)],
+        ]);
+      } finally {
+        await open();
+        await put('head.one', '/api/v1/committee', { memberIds: [] });
+      }
+    });
+
     it('is nobody outside the wall of the deal, on neither page', async () => {
       const { id } = await create({ answerBy: day(5) });
       const open = await kit.wall('opportunity', id, 'deal.one');

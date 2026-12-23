@@ -1,5 +1,5 @@
 import { disclosureCodeWords, statisticLabel } from '@pb/contracts';
-import type { WorkKind, WorkLine, WorkStep } from '@pb/contracts';
+import type { GivenTo, WorkKind, WorkLine, WorkStep } from '@pb/contracts';
 import { SUGGESTIONS_PATH } from '../../app/nav.js';
 import { formatDate, formatMoneyMIn, labelOf, plural } from '../../lib/format.js';
 import { OTHER_AMOUNT, TO_CONFIRM } from '../../lib/notices.js';
@@ -232,6 +232,10 @@ export function noteOf({
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** Whoever has something, by name, and that they can do nothing about it where that is so. */
+export const givenToWords = ({ name, gone }: GivenTo): string =>
+  gone === true ? `${name}, who cannot open it any more` : name;
+
 /** Whom a line waits for. */
 export function withWords({
   with: { person, roles },
@@ -240,7 +244,7 @@ export function withWords({
   barred,
 }: Pick<WorkLine, 'with' | 'step' | 'mine' | 'barred'>): string {
   if (barred) return 'A second person, because you worked on it';
-  if (person !== null) return mine === 'owner' ? `${person.name} (you)` : person.name;
+  if (person !== null) return mine === 'owner' ? `${person.name} (you)` : givenToWords(person);
   if (step === 'wait') return 'The system';
   if (roles.length === 0) return 'Nobody yet';
   return `${capital(rolesLabel(roles))}${mine === 'role' ? ' (your role)' : ''}`;

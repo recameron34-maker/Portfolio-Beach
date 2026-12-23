@@ -92,7 +92,8 @@ const PARTS: readonly Part[] = [
           <>
             Open <Link to="/work">My work</Link> first: it lists what waits for you over the whole
             book, by day, and each line leads to the page where it is done. Add your own with{' '}
-            <b>Add a task</b>, for yourself or for a colleague, about any record or none.
+            <b>Add a task</b>, for yourself or for a colleague, about any record or none. What
+            nobody has yet, or somebody had who left, stands under <b>Nobody&apos;s</b>.
           </>
         ),
       },
@@ -207,7 +208,8 @@ const PARTS: readonly Part[] = [
             <Link to="/documents/expected">Expected documents</Link> lists it by manager. Choose{' '}
             <b>Write a reminder</b>, copy the text or open it in your own mail program, and send it
             there: the portal sends nothing. Then choose <b>Record that you sent it</b>, so that
-            your colleagues see it was asked for.
+            your colleagues see it was asked for. Documents you had before you began this book stand
+            there too, until you add them.
           </>
         ),
       },

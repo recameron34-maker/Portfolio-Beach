@@ -6,10 +6,10 @@ import type { DealDossier, IcVoteChoice, OpportunityDetail } from '@pb/contracts
 import { VOTE_WORDS } from '@pb/report-engine';
 import { Badge, Card, EmptyLine, SectionHeader, TableWrap } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
-import { formatDateTime, joinList, plural } from '../../lib/format.js';
+import { formatDateTime, plural } from '../../lib/format.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { dealCommand, useSay } from './deal-api.js';
-import { voteCounts } from './deal-words.js';
+import { voteCounts, waitingWords } from './deal-words.js';
 import { ChoiceField, DealForm, LongField } from './DealForm.js';
 
 const CHOICES = icVoteChoice.options.map((value) => ({
@@ -126,10 +126,7 @@ export function VotesCard({
           >
             {voteCounts(tally)}
           </Badge>{' '}
-          {tally.says}
-          {tally.waiting.length === 0
-            ? ''
-            : ` No vote yet from ${joinList(tally.waiting.map((m) => m.name))}.`}
+          {[tally.says, ...waitingWords(tally.waiting)].join(' ')}
         </p>
       )}
       {votes.votes.length === 0 ? (
