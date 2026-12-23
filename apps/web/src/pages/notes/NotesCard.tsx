@@ -50,7 +50,7 @@ export function NotesCard({
       <ActionStatus latest={log.latest} testId={`${testId}-status`} />
       {notes.isPending ? (
         <RowsSkeleton rows={2} label="Loading the notes" />
-      ) : notes.isError ? (
+      ) : notes.isLoadingError ? (
         <UnavailableState
           inline
           error={notes.error}

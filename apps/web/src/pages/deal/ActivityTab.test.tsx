@@ -138,6 +138,16 @@ describe('activity tab', () => {
     await waitFor(() => expect(timelineTexts()).toHaveLength(9));
     expect(notes.sent[0]?.[0]).toBe(`POST investments/${dealDetailFixture().id}/interactions`);
     expect(screen.getByTestId('deal-timeline-status')).toHaveTextContent(/^Note of .+ added\.$/);
+    // And one of the reader's own put right.
+    await userEvent.click(screen.getByRole('button', { name: 'Correct, Call of Aug 19, 2025' }));
+    const words = within(await screen.findByRole('dialog')).getByLabelText(/^What was said/);
+    await userEvent.type(words, ' From the outside.');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(notes.sent[1]).toMatchObject([
+      `PATCH interactions/${noteFixture(1).id}`,
+      { note: 'The new CFO starts in May. From the outside.' },
+    ]);
   });
 
   it('asks for no notes for a role that reads none', async () => {

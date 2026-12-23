@@ -83,6 +83,31 @@ describe('calls, meetings and notes on the page of a deal', () => {
     expect(onSaid.mock.calls).toEqual([['good', screen.getByTestId('notes-status').textContent]]);
   });
 
+  it.each(['Add a note', /^Correct/])(
+    'keeps what was typed when neither the note nor the list gets through (%s)',
+    async (opener) => {
+      signIn([noteFixture(1)]);
+      card();
+      await userEvent.click(await screen.findByRole('button', { name: opener }));
+      const form = await screen.findByRole('dialog');
+      const words = within(form).getByLabelText(/^What was said/);
+      await userEvent.clear(words);
+      await userEvent.type(words, 'They raised 450 so far.');
+      vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'));
+      await userEvent.click(
+        within(form).getByRole('button', { name: /^(Add a note|Save changes)$/ }),
+      );
+      // The list is asked for again after a write, whatever came of it.
+      await waitFor(() =>
+        expect(asked().filter((url) => url.includes('/interactions?'))).toHaveLength(2),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(words).toBeInTheDocument();
+      expect(words).toHaveValue('They raised 450 so far.');
+      expect(within(form).getByTestId('panel-refusal')).not.toBeEmptyDOMElement();
+    },
+  );
+
   it('is read by whom a wall keeps from the sponsor as a card without a form', async () => {
     signIn([], ['deal_team'], { people: [] });
     card();
