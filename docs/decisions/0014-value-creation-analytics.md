@@ -48,4 +48,4 @@ SEC-5.1 and SEC-5.3 (the views read under row-level security and the walls), SEC
 - Whether the seed should be varied so some marks trail earnings and "Mark and timing" is smaller.
 - The stake counts all capital invested by the as-of date (follow-ons included) over entry equity.
 - Entry metrics has no headline tile of its own (a pooled MOIC and IRR for the filtered set would be a small addition).
-- The export's audit entry records the as-of date and row count, not which filters were set.
+- The export's audit entry records the as-of date and row count, not which filters were set. (Answered by decision 0041, D31: the page has the one "Download" of every list, whose event names the filters.)

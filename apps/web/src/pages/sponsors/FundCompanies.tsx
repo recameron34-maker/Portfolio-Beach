@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { FundCompany, SponsorDetail } from '@pb/contracts';
-import { Card, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Card, NumCell, SectionHeader } from '../../components/ui.js';
 import {
   formatDate,
   formatMoic,
@@ -9,6 +10,8 @@ import {
   labelOf,
   MISSING,
 } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import './sponsors.css';
 
 /*
@@ -21,6 +24,22 @@ type Fund = SponsorDetail['funds'][number];
 
 const amount = (value: string | null, currency: string | null): string =>
   formatMoneyMIn(value, currency ?? 'USD');
+
+/** A company in the file of the table, with the fund that its heading names on the page. */
+type HeldCompany = FundCompany & { fund: string };
+const COMPANIES: readonly FileColumn<HeldCompany>[] = [
+  ['Fund', 'text', (company) => company.fund],
+  ['Company', 'text', (company) => company.companyName],
+  ['Sector', 'text', (company) => labelOf(company.sector)],
+];
+const THEIR_FIGURES: readonly FileColumn<HeldCompany>[] = [
+  ['As of', 'day', (company) => company.asOf],
+  ['Currency', 'text', (company) => company.currency],
+  ["Fund's cost", 'money', (company) => company.cost],
+  ["Fund's value", 'money', (company) => company.value],
+  ['Value / cost', 'multiple', (company) => company.multiple],
+  ["Fund's ownership", 'percent', (company) => company.ownership],
+];
 
 /** The date a figure is for, and that the fund has given newer ones of others since. */
 function AsOfCell({ of, latest }: { of: string | null; latest: string | null }): ReactNode {
@@ -117,7 +136,17 @@ export function FundCompaniesCard({ sponsor }: { sponsor: SponsorDetail }): Reac
         </p>
       ) : (
         <>
-          <TableWrap label="What its funds hold">
+          <TableWrap
+            label="What its funds hold"
+            file={tableFile(
+              'sponsor.fund_companies',
+              withFigures ? [...COMPANIES, ...THEIR_FIGURES] : COMPANIES,
+              funds.flatMap(({ name, held }) =>
+                held.companies.map((company) => ({ ...company, fund: name })),
+              ),
+              { asOf: sponsor.asOf },
+            )}
+          >
             <table className="pb-table pb-sponsors-held" aria-label="What its funds hold">
               <thead>
                 <tr>

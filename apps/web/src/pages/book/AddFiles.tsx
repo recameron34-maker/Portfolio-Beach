@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import { previewMode, privateMode } from '../../app/env.js';
 import { LIST_LIMIT, meQuery } from '../../app/queries.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -12,16 +13,17 @@ import {
   PageHeader,
   RowsSkeleton,
   SectionHeader,
-  TableWrap,
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
 import { MISSING } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { dayOf } from '../intake/intake.js';
-import { takenInQuery } from './api.js';
+import { takenInFiles, takenInQuery } from './api.js';
 import type { TakenInFile } from './api.js';
 import {
   addable,
@@ -354,7 +356,20 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
       ) : items.length === 0 ? (
         <EmptyLine title="No file has been taken in yet" />
       ) : (
-        <TableWrap label="Taken in before">
+        <TableWrap
+          label="Taken in before"
+          file={tableFile(
+            'files_taken_in',
+            [
+              ['File', 'text', (file) => file.fileName],
+              ['State', 'text', (file) => leftWords(file.counts).words],
+              ['Taken in', 'moment', (file) => file.receivedAt],
+              ['By', 'text', (file) => file.receivedBy],
+              ['Rows', 'count', (file) => file.rowCount],
+            ],
+            () => everyRow(files.data === undefined ? [] : [files.data], takenInFiles),
+          )}
+        >
           <table className="pb-table" aria-label="Taken in before">
             <thead>
               <tr>

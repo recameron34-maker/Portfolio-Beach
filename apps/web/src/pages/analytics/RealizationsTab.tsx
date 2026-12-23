@@ -6,6 +6,7 @@ import { analyticsQuery, everyInvestmentQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { EntryCell } from '../../components/FigureCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -13,7 +14,6 @@ import {
   PageSkeleton,
   ReasonCell,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   formatDate,
@@ -24,9 +24,11 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { tableFile } from '../../lib/table-file.js';
 import { openReasons, owedOn, saleBasis, stillOwed } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
+import { realizedColumns, somethingOwed } from './analytics-files.js';
 import { REALIZED_POSITIONS } from './constants.js';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -94,10 +96,12 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
       </>
     );
   }
-  // Once every sale is paid in full the column would hold nothing but zeros.
-  const owed = page.items.some((i) => i.nav === null || stillOwed(i.nav) !== null);
+  const owed = somethingOwed(page.items);
   return (
-    <TableWrap label="Realized positions">
+    <TableWrap
+      label="Realized positions"
+      file={tableFile('realized', realizedColumns, page.items, { asOf: page.asOf })}
+    >
       <table
         className={owed ? 'pb-table pb-analytics-dense' : 'pb-table'}
         aria-label="Realized positions"

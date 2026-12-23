@@ -338,7 +338,7 @@ describe('the portfolio with nothing on it', () => {
     expect(await screen.findByText('No positions on record yet')).toBeInTheDocument();
     expect(await screen.findByRole('link', LINK)).toHaveAttribute('href', '/data/add');
     expect(screen.queryByTestId('portfolio-grid')).toBeNull();
-    expect(screen.queryByRole('switch', { name: 'Active only' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Status' })).toBeNull();
     // There is no row to open.
     expect(screen.getByText(/^As of/)).not.toHaveTextContent('Open a row');
   });
@@ -349,7 +349,7 @@ describe('the portfolio with nothing on it', () => {
       expect(sentRequests().some(([url]) => url.includes('/book/records/holding'))).toBe(true),
     );
     await new Promise((done) => setTimeout(done, 30));
-    expect(screen.getByRole('switch', { name: 'Active only' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Status' })).toBeInTheDocument();
     expect(screen.getByTestId('portfolio-grid')).toBeInTheDocument();
     expect(screen.queryByRole('link', LINK)).toBeNull();
   });

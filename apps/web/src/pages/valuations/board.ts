@@ -15,15 +15,20 @@ import type {
   ValuationRow,
   ValuationState,
   ValuationStoredInputs,
-  VehicleSummary,
+  ValuationSuggestionRow,
 } from '@pb/contracts';
 import { atOrAboveVarianceFlag } from '@pb/calc';
 import { VALUATION_IN_FLIGHT_STATES, valuationMachine } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { InvestmentFilters } from '../../app/queries.js';
 import { dayOf } from '../../lib/day.js';
-import { formatDate, formatPct, MISSING } from '../../lib/format.js';
+import { formatDate, formatPct, labelOf, MISSING } from '../../lib/format.js';
+import { foundBy } from '../../lib/list-address.js';
 import { offered } from '../../lib/offered.js';
+import { humanizeState } from '../../lib/states.js';
+import type { FileColumn } from '../../lib/table-file.js';
+import { NO_INVESTMENT_DATE } from '../../lib/value-words.js';
+import { SOURCE_LABEL } from './source-labels.js';
 
 /** Fair value change at or above this share of the prior Locked mark is flagged (config/definitions.json). */
 export const VARIANCE_FLAG: number = definitions.valuationVarianceFlag;
@@ -49,10 +54,6 @@ export const IN_FLIGHT_STATES: readonly ValuationState[] = VALUATION_IN_FLIGHT_S
 /** Period ends latest first (ISO dates sort as text), whatever order they arrive in. */
 export function latestFirst(periods: readonly string[]): string[] {
   return [...new Set(periods)].sort().reverse();
-}
-
-export function isValuationState(value: string): value is ValuationState {
-  return (VALUATION_STATES as readonly string[]).includes(value);
 }
 
 /**
@@ -172,23 +173,21 @@ export function startablePositions(
 
 export interface BoardFilters {
   period: string;
-  state: ValuationState | '';
-  vehicle: string;
-  search: string;
+  state?: ValuationState | undefined;
+  /** The name of one vehicle. */
+  vehicle?: string | undefined;
+  q?: string | undefined;
 }
 
 /** The rows the table shows: one quarter, then state, vehicle and a search over number and company. */
 export function filterRows(rows: readonly ValuationRow[], f: BoardFilters): ValuationRow[] {
-  const needle = f.search.trim().toLowerCase();
   return rows
     .filter(
       (r) =>
         r.quarterEnd === f.period &&
-        (f.state === '' || r.state === f.state) &&
-        (f.vehicle === '' || r.vehicleName === f.vehicle) &&
-        (needle === '' ||
-          r.investmentNumber.toLowerCase().includes(needle) ||
-          r.companyName.toLowerCase().includes(needle)),
+        (f.state === undefined || r.state === f.state) &&
+        (f.vehicle === undefined || r.vehicleName === f.vehicle) &&
+        foundBy(f.q, [r.investmentNumber, r.companyName]),
     )
     .sort((a, b) => a.investmentNumber.localeCompare(b.investmentNumber) || b.version - a.version);
 }
@@ -226,15 +225,50 @@ export function lastMethodOf(rows: readonly ValuationRow[], investmentId: string
   return best === null ? null : best.method;
 }
 
-/** Vehicle names for the filter: the vehicle list when it loaded, otherwise the names on the rows. */
-export function vehicleNames(
-  vehicles: readonly VehicleSummary[] | undefined,
-  rows: readonly ValuationRow[],
-): string[] {
-  const names =
-    vehicles === undefined ? rows.map((r) => r.vehicleName) : vehicles.map((v) => v.name);
-  return [...new Set(names)].sort((a, b) => a.localeCompare(b));
-}
+/** The rows as the board shows them, with what a cell stacks in a column of its own. */
+export const VERSIONS_FILE: readonly FileColumn<ValuationRow>[] = [
+  ['Inv #', 'text', (r) => r.investmentNumber],
+  ['Company', 'text', (r) => r.companyName],
+  ['Vehicle', 'text', (r) => r.vehicleName],
+  ['Period', 'day', (r) => r.periodEnd],
+  ['Quarter', 'day', (r) => r.quarterEnd],
+  ['Version', 'count', (r) => r.version],
+  ['Method', 'text', (r) => labelOf(r.method)],
+  ['State', 'text', (r) => humanizeState(r.state)],
+  ['Approved at', 'moment', (r) => r.approvedAt],
+  ['Prior fair value', 'money', (r) => r.priorFairValue],
+  ['Fair value', 'money', (r) => r.fairValue],
+  ['Change', 'percent', (r) => r.changePct],
+  ['Above the variance flag', 'text', (r) => (aboveVarianceFlag(r.changePct) ? 'Yes' : 'No')],
+];
+
+type MissingMark = Pick<
+  InvestmentSummary,
+  'id' | 'investmentNumber' | 'companyName' | 'vehicleName' | 'entryDate'
+>;
+/** The positions without a mark; the suggested ones only for a reader who is shown them. */
+export const missingMarksFile = (
+  period: string,
+  suggested: ReadonlyMap<string, ValuationSuggestionRow> | null,
+): readonly FileColumn<MissingMark>[] => [
+  ['Inv #', 'text', (p) => p.investmentNumber],
+  ['Company', 'text', (p) => p.companyName],
+  ['Vehicle', 'text', (p) => p.vehicleName],
+  ['Held at the quarter end', 'text', (p) => (p.entryDate > period ? NO_INVESTMENT_DATE : 'Yes')],
+  ...(suggested === null
+    ? []
+    : ([
+        ['Suggested', 'money', (p) => suggested.get(p.id)?.suggestedValue],
+        [
+          'Suggested from',
+          'text',
+          (p) => {
+            const found = suggested.get(p.id);
+            return found === undefined ? null : SOURCE_LABEL[found.basis];
+          },
+        ],
+      ] satisfies FileColumn<MissingMark>[])),
+];
 
 /**
  * A decimal amount as a form takes it: digits with an optional decimal point (the decimalString

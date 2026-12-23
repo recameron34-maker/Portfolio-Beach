@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
 import type {
   BookChoices,
@@ -15,6 +15,7 @@ import { getCredential } from '../../app/session.js';
 import { bytesFrom, bytesOf } from '../../lib/file-bytes.js';
 import { nameToSend } from '../../lib/file-name.js';
 import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
+import { usePaused } from '../../lib/paused.js';
 import { base64Of, EMPTY_FILE_PROBLEM } from '../intake/intake.js';
 import { withSubjects } from './about-paper.js';
 import { ASKED_AT_ONCE, readBook } from './api.js';
@@ -383,18 +384,7 @@ function readingQuery(file: HeldFile, choices: BookChoices) {
 }
 
 /** Long enough to take several answers given in a row as one, short enough not to be waited for. */
-export const PAUSE_MS = 450;
-
-/** A value once it has stood still for a moment. */
-export function usePaused<T>(value: T, ms: number): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    if (settled === value) return undefined;
-    const timer = setTimeout(() => setSettled(value), ms);
-    return () => clearTimeout(timer);
-  }, [settled, value, ms]);
-  return settled;
-}
+const PAUSE_MS = 450;
 
 /** Why a file could not be read, in words that say what to do. */
 export interface NotRead {

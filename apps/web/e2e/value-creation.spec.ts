@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -6,14 +5,15 @@ import { D, valueCreationRollup } from '@pb/calc';
 import { investmentValueCreation, matchesValueCreationFilters, valueCreation } from '@pb/contracts';
 import type { InvestmentValueCreation, ValueCreation } from '@pb/contracts';
 import { generateDataset } from '@pb/synthetic';
+import { differences, downloadOf, shownTable } from './downloads.js';
 import { apiCall, loadDataset, settled, signInAs, switchTo, walledDeal } from './fixtures.js';
 
 /**
  * Value creation and entry metric analytics (docs/04 M13 and M20) over the real API: the Value
  * creation tab leads with our gain, its three drivers and mark and timing, and its bridge sums
  * to that headline exactly; the valuation chart compares our mark, the company equity value or
- * the enterprise value with EBITDA growth; the positions sort, open their deal and export as
- * CSV; the filters live in the address, recompute every figure and narrow the export; a wall
+ * the enterprise value with EBITDA growth; the positions sort, open their deal and are taken
+ * away as a file; the filters live in the address, recompute every figure and narrow the file; a wall
  * member sees one position more than a viewer (SEC-5.3); the Entry metrics tab shows performance
  * by entry purchase multiple and entry net leverage band, pooled again under a filter; and the
  * deal workspace shows a position's own bridge (to its exit when realized), indexed lines and
@@ -253,22 +253,14 @@ test('value creation: the headline, a bridge that sums to it, the positions and 
   await expect(moicHeader).toHaveAttribute('aria-sort', 'ascending');
   await expect(bodyRows(table).first()).toContainText(byMoic[byMoic.length - 1]!.investmentNumber);
 
-  // The export is the same rows as CSV: the header line plus one line per position.
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Export CSV' }).click(),
-  ]);
-  expect(download.suggestedFilename()).toBe(`value-creation-${view.asOf}.csv`);
-  const lines = readFileSync(await download.path(), 'utf8').split('\n');
-  expect(lines[0]).toMatch(/^investmentNumber,companyName,vehicleName,sponsorName,/);
-  expect(lines[lines.length - 1]).toBe('');
-  expect(lines).toHaveLength(view.positions.length + 2);
-  expect(lines.some((line) => line.includes(walled.companyName))).toBe(false);
-  for (const position of view.positions)
-    expect(lines.some((line) => line.startsWith(`${position.investmentNumber},`))).toBe(true);
-  await expect(page.getByTestId('value-creation-action-status')).toContainText(
-    `Exported ${view.positions.length} rows to value-creation-${view.asOf}.csv`,
-  );
+  // The file is the table as it stands, in the order it was just sorted into.
+  const { name, file } = await downloadOf(page, 'Value creation by position');
+  expect(name).toMatch(/^value-creation-by-position-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  expect(differences(await shownTable(page, 'Value creation by position'), file)).toEqual([]);
+  expect(file.rows).toHaveLength(view.positions.length);
+  expect(file.about.get('As of')).toBe(view.asOf);
+  expect(file.about.get('Filters')).toBe('None: every row of the list');
+  expect(JSON.stringify(file)).not.toContain(walled.companyName);
 
   // A company opens its deal, on the tab that carries its own bridge.
   await table.getByRole('link', { name: top.companyName, exact: true }).click();
@@ -346,22 +338,11 @@ test('filters: one vehicle recomputes every figure, lives in the address, carrie
   ).toBeVisible();
   await expect(bodyRows(positions(page))).toHaveCount(rows.length);
 
-  // The export carries the filter: the header line and the rows the view shows, no others.
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Export CSV' }).click(),
-  ]);
-  const lines = readFileSync(await download.path(), 'utf8')
-    .trimEnd()
-    .split('\n');
-  expect(lines).toHaveLength(rows.length + 1);
-  for (const x of view.positions)
-    expect(lines.some((line) => line.startsWith(`${x.investmentNumber},`))).toBe(
-      rows.some((r) => r.id === x.id),
-    );
-  await expect(page.getByTestId('value-creation-action-status')).toContainText(
-    `Exported ${rows.length} rows to value-creation-${view.asOf}.csv`,
-  );
+  // The file carries the filter: the rows the view shows, no others, and says so.
+  const { file } = await downloadOf(page, 'Value creation by position');
+  expect(differences(await shownTable(page, 'Value creation by position'), file)).toEqual([]);
+  expect(file.rows).toHaveLength(rows.length);
+  expect(file.about.get('Filter: Vehicle')).toBe(vehicleName);
 
   // The filter carries to the Entry metrics tab, where each cohort is pooled over these rows.
   await page.getByRole('navigation', { name: 'Analytics' }).getByText('Entry metrics').click();

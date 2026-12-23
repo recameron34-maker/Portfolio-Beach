@@ -11,7 +11,8 @@ import type { DeckLayout, Extent, LayoutShape, LayoutSlide } from '@pb/pptx';
 import { columnLetters, readWorkbook, WorkbookError } from '@pb/xlsx';
 import type { Workbook, WorkbookSheet } from '@pb/xlsx';
 import { describeActionError } from '../../../app/mutations.js';
-import { EmptyLine, Notice, TableWrap } from '../../../components/ui.js';
+import { TableWrap } from '../../../components/TableWrap.js';
+import { EmptyLine, Notice } from '../../../components/ui.js';
 import { browserInflate, browserInflateRaw } from '../../../lib/inflate.js';
 
 /*
@@ -98,7 +99,7 @@ function SheetTable({ sheet }: { sheet: WorkbookSheet }): ReactNode {
   if (width === 0) return <EmptyLine title="This sheet holds no cell" />;
   const columns = Array.from({ length: width }, (_, c) => c);
   return (
-    <TableWrap label={sheet.name}>
+    <TableWrap label={sheet.name} file={{ none: 'a file shown on the page' }}>
       <table className="pb-table pb-pkg-grid" aria-label={sheet.name}>
         <thead>
           <tr>
@@ -148,7 +149,7 @@ const PX_PER_POINT = 4 / 3;
 function PageSheet({ page, fileName }: { page: PdfPage; fileName: string }): ReactNode {
   const label = `Page ${page.number} of ${fileName}`;
   return (
-    <TableWrap label={`Page ${page.number}`}>
+    <TableWrap label={`Page ${page.number}`} file={{ none: 'a file shown on the page' }}>
       <svg
         className="pb-pkg-page"
         role="group"
@@ -263,7 +264,7 @@ function SlideSheet({
   fileName: string;
 }): ReactNode {
   return (
-    <TableWrap label={`Slide ${number}`}>
+    <TableWrap label={`Slide ${number}`} file={{ none: 'a file shown on the page' }}>
       <svg
         className="pb-pkg-page pb-pkg-slide"
         role="group"
@@ -327,7 +328,7 @@ function DocumentTable({ block, name }: { block: LayoutTable; name: string }): R
   const body = block.rows.slice(block.headerRows);
   const side = (align: string): string | undefined => (align === 'right' ? 'num' : undefined);
   return (
-    <TableWrap label={name}>
+    <TableWrap label={name} file={{ none: 'a file shown on the page' }}>
       <table className="pb-table pb-pkg-doc-table" aria-label={name}>
         {head.length === 0 ? null : (
           <thead>

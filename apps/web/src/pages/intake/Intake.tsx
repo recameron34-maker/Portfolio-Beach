@@ -13,8 +13,15 @@ import type {
 import { previewMode } from '../../app/env.js';
 import { describeActionError, useIntakeImport } from '../../app/mutations.js';
 import { ADMIN_TABS } from '../../app/nav.js';
-import { intakeExportsQuery, intakeFilesQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
+import {
+  intakeExportsQuery,
+  intakeFilesPage,
+  intakeFilesQuery,
+  LIST_LIMIT,
+  meQuery,
+} from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -24,12 +31,14 @@ import {
   PageSkeleton,
   SectionHeader,
   SimulatedBadge,
-  TableWrap,
   TabNav,
 } from '../../components/ui.js';
 import { bytesOf } from '../../lib/file-bytes.js';
 import { MISSING, plural } from '../../lib/format.js';
 import { humanizeState, stagingTone } from '../../lib/states.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn, TableFile } from '../../lib/table-file.js';
 import {
   base64Of,
   countsLine,
@@ -99,6 +108,12 @@ export interface DropRow {
   stage: () => void;
 }
 
+const DROPS: readonly FileColumn<DropRow>[] = [
+  ['File', 'text', (row) => row.name],
+  ['Folder', 'text', (row) => row.folder],
+  ['Received', 'moment', (row) => row.receivedAt],
+];
+
 /**
  * The files waiting in the drop folders, as one table: the file, its folder, when it arrived and
  * the command that stages it (named "Stage, <file>"). Shared by Intake and Weekly values.
@@ -113,7 +128,7 @@ export function DropFolderTable({
   return (
     <>
       <SectionHeader aside={plural(rows.length, 'file')}>Waiting in the drop folders</SectionHeader>
-      <TableWrap label="Waiting in the drop folders">
+      <TableWrap label="Waiting in the drop folders" file={tableFile('drops', DROPS, rows)}>
         <table
           className="pb-table pb-intake-drops"
           aria-label="Waiting in the drop folders"
@@ -404,9 +419,23 @@ function FileName({ file }: { file: IntakeFile }): ReactNode {
   );
 }
 
-function FilesTable({ files }: { files: readonly IntakeFile[] }): ReactNode {
+const INTAKE_FILES: readonly FileColumn<IntakeFile>[] = [
+  ['File', 'text', (file) => file.fileName],
+  ['Source', 'text', (file) => sourceWord(file.source)],
+  ['Template', 'text', templateLine],
+  ['Received', 'moment', (file) => file.receivedAt],
+  ['Received by', 'text', (file) => file.receivedBy],
+  ['Rows', 'count', (file) => file.rowCount],
+  ['Status', 'text', (file) => humanizeState(file.status)],
+  ['Validated', 'count', (file) => file.counts.validated],
+  ['Flagged', 'count', (file) => file.counts.flagged],
+  ['Promoted', 'count', (file) => file.counts.promoted],
+  ['Exceptions', 'text', exceptionsText],
+];
+
+function FilesTable({ files, file }: { files: readonly IntakeFile[]; file: TableFile }): ReactNode {
   return (
-    <TableWrap label="Intake files">
+    <TableWrap label="Intake files" file={file}>
       <table
         className="pb-table pb-intake-files"
         aria-label="Intake files"
@@ -470,7 +499,10 @@ function FilesCard({ page, isOps }: { page: IntakeFilePage; isOps: boolean }): R
           }
         />
       ) : (
-        <FilesTable files={page.items} />
+        <FilesTable
+          files={page.items}
+          file={tableFile('intake_files', INTAKE_FILES, () => everyRow([page], intakeFilesPage))}
+        />
       )}
       {page.nextCursor !== null ? (
         <p className="pb-meta" data-testid="intake-files-truncated">

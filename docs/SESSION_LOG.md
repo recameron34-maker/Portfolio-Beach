@@ -3246,4 +3246,29 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **Verified.** Ten names with each of six ways to write the day, in a title, behind a comma, in brackets and behind a label, all failed first. The page with two blocks failed first too. All tests of the reader pass.
 
+**A speed test that measured the machine.** On GitHub a test of the reader of papers failed by one part in a hundred: a long board paper had to be read in 3,000 ms of work, and a slow machine took 3,035. It compares two papers on the same machine now, one with totals in its tables and one without: 1.4 times as long today, and more than six times with the code it was written against.
+
 **For whoever loaded files before this was live.** Look through the companies, vehicles and funds for a name that stops in the middle of a word. The name can be changed under Records.
+
+
+### Session 76 (2026-12-23): issue 86, find a record, take every list away, keep a view (decision 0041 D31, pull request 115)
+
+**What was asked.** The owner's team loads its own files. It needs to find a record from anywhere by a few letters, take any list away as a file, keep the view of a list and share it, hand the audit trail to somebody as evidence, and have the whole book in one file for its own models.
+
+**What a person can do now.**
+
+- Press / or Ctrl K on any page and type how a name begins, with or without its accents. The answer holds what that person may see and nothing else.
+- Press Download on any table: a workbook of every row under the filters, with figures as figures, behind a sheet that says what it is. A file of more than 2,000 rows asks what it is for, and the trail keeps the answer.
+- Keep a view of a list on 27 pages under a name, for oneself or for the team, and have one open first.
+- Filter the audit trail and take it away with a hash of its rows (operations, approvers, auditors, platform admins).
+- Take "Everything, for your own models" as one workbook, or as CSV files for Power BI: 28 sheets whose names and columns do not change from one release to the next.
+
+**Read before release** by somebody who built none of it: 28 faults, all fixed. The gravest showed people outside a wall a name from behind it (the company of a deal in the search, a word of a name in a shared view, a reason typed on the trail). Two could give a file the rows of one filter under the name of another.
+
+**Joined with what comes before it.** The file reader's first two parts (137, 139). A sheet that says itself that it holds no records ("About this file", "Cover", "Read me") is no page of one record until a person says so, because the files made here begin with such a sheet.
+
+**The walk of the private portal in two parts.** It took 25 of its 30 minutes on GitHub, and once a slow download of the browsers alone took 20 of them. Chrome's engine with the demo and the engines of Safari and Firefox run side by side now.
+
+**Verified.** The numbers of the last run are in the pull request. Every cell of 102 files was compared with its page, and the data workbook with the portal's own answers: no difference. Loaded into an empty book, the data workbook comes back equal but for approved or closed deals and second base cases, which wait for a decision, and quarters whose books close some days early, which are read as the quarter end.
+
+**Left open.** The files were not opened in Excel or Power BI, which are not available here. My work has no download, and notes, tasks, documents and the steps of a deal are not in the file of everything. The words of a document's own text are searched in its first 2,000 characters. Two brochures and the tour video still speak of a CSV export. The other points are in `docs/handoff/plan-86/left.md`.

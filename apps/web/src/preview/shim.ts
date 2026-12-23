@@ -6,15 +6,16 @@
  *
  * Order for each request: the credential check (401), the simulated routes (routes/: the writes
  * and the intake reads), the recorded response with this session's simulated changes laid over it
- * (overlay.ts), and finally a 404 problem for anything the recordings do not cover, which is also
- * logged for the probe.
+ * (overlay.ts), a list that was recorded whole and is asked for in part (narrow.ts), and finally a
+ * 404 problem for anything the recordings do not cover, which is also logged for the probe.
  */
 import { parseBook } from './book.js';
 import type { PreviewBook } from './book.js';
 import { Recordings, parseFixtures } from './fixtures.js';
-import type { PreviewFixtures } from './fixtures.js';
+import type { PreviewFixtures, Recording } from './fixtures.js';
 import { isApiPath, isPublicPath, normalizeKey } from './keys.js';
 import { recordMiss, requestFinished, requestStarted } from './monitor.js';
+import { narrowedList } from './narrow.js';
 import { overlayRecordedBody } from './overlay.js';
 import { problem } from './problems.js';
 import { findSimRoute, runSimRoute } from './routes/index.js';
@@ -71,6 +72,17 @@ export function createPreviewFetch(
   openTeamWork(ctx);
   const known = new Set(fixtures.users.filter((u) => u.roles.length > 0).map((u) => u.externalId));
 
+  /** A recorded answer as it stands in this session: a 200 has the simulated changes laid over it. */
+  function recordedNow(credential: string, url: URL): Recording | undefined {
+    const recorded = ctx.recordings.byKey(
+      normalizeKey(credential, 'GET', url.pathname, url.search),
+    );
+    if (recorded?.status !== 200 || credential === '') return recorded;
+    const { recordings, state } = ctx;
+    const text = overlayRecordedBody(url, recorded.text, { credential, recordings, state });
+    return { ...recorded, text };
+  }
+
   async function answer(
     input: RequestInfo | URL,
     init: RequestInit | undefined,
@@ -98,23 +110,19 @@ export function createPreviewFetch(
       return runSimRoute(sim.route, sim.params, { credential, url, headers, bodyText }, ctx);
     }
 
-    const key = normalizeKey(isPublic ? '' : credential, method, url.pathname, url.search);
-    const recorded = ctx.recordings.byKey(key);
+    const reader = isPublic ? '' : credential;
+    const recorded =
+      method === 'GET'
+        ? (recordedNow(reader, url) ??
+          narrowedList(url, (path) => recordedNow(reader, new URL(path, url))))
+        : undefined;
     if (recorded === undefined) {
-      recordMiss(key);
+      recordMiss(normalizeKey(reader, method, url.pathname, url.search));
       return problem(404, 'not-found', 'This request is outside the recorded preview', {
         instance: url.pathname,
       });
     }
-    const text =
-      method === 'GET' && recorded.status === 200 && !isPublic
-        ? overlayRecordedBody(url, recorded.text, {
-            credential,
-            recordings: ctx.recordings,
-            state: ctx.state,
-          })
-        : recorded.text;
-    return new Response(text, {
+    return new Response(recorded.text, {
       status: recorded.status,
       headers: { 'content-type': recorded.contentType, 'x-request-id': 'preview' },
     });

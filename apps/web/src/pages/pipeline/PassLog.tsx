@@ -1,25 +1,33 @@
-import { useState } from 'react';
+import { useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
+import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
 import type { OpportunityRow } from '@pb/contracts';
+import { DayFilter } from '../../components/DayFilter.js';
+import { FilterField } from '../../components/FilterFields.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
-import { Card, EmptyState, Field, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Card, EmptyState, Field, SectionHeader } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
-import { opportunitiesQuery } from './api.js';
-import { broughtInHint, passLogOptions, passLogSearch, PASS_LOG_EMPTY } from './pipeline.js';
-import type { PassLogFilters } from './pipeline.js';
-
-function sponsorText(row: OpportunityRow): string {
-  return row.sponsorFund === null
-    ? row.sponsor.name
-    : `${row.sponsor.name}, ${row.sponsorFund.name}`;
-}
+import { useListAddress } from '../../lib/list-address.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import { opportunitiesPage, opportunitiesQuery } from './api.js';
+import {
+  broughtInHint,
+  PASS_LOG_EMPTY,
+  PASS_LOG_FILE,
+  passLogOptions,
+  passLogSearch,
+  sponsorText,
+} from './pipeline.js';
 
 function Rows({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
   return (
-    <TableWrap label="Pass log">
+    <TableWrap label="Pass log" file="above">
       <table className="pb-table" aria-label="Pass log">
         <thead>
           <tr>
@@ -66,21 +74,36 @@ function Rows({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
  * is on the deal, one click away.
  */
 export function PassLog(): ReactNode {
-  const [filters, setFilters] = useState<PassLogFilters>(PASS_LOG_EMPTY);
+  const [address, narrowBy] = useListAddress('passed');
+  const search = { stage: 'Passed', ...passLogSearch(address) } as const;
+  const narrowByWords = useCallback(({ q }: { q: string }) => narrowBy({ passed: q }), [narrowBy]);
   // Every passed deal, unsearched: with no search set, the read below is this one, asked once.
   const all = useQuery(opportunitiesQuery({ stage: 'Passed' }));
   const found = useQuery({
-    ...opportunitiesQuery({ stage: 'Passed', ...passLogSearch(filters) }),
+    ...opportunitiesQuery(search),
     placeholderData: keepPreviousData,
   });
-  const options = passLogOptions(all.data?.items ?? []);
+  const page = found.data;
+  const rows = page?.items ?? [];
+  const everyPass = all.data?.items ?? [];
+  const options = passLogOptions(everyPass);
+  // The sponsor searched for can stand past that read; the deals it finds name it then.
+  const { sponsors } = passLogOptions([...everyPass, ...rows]);
   const none = all.data !== undefined && options.passed === 0;
   // More passed deals than one read holds: their number is not known, so none is stated.
   const more = all.data !== undefined && all.data.nextCursor !== null;
-  const set = (patch: Partial<PassLogFilters>): void => setFilters((f) => ({ ...f, ...patch }));
-  const sponsor = options.sponsors.find((s) => s.id === filters.sponsorId);
-  const searching = Object.values(passLogSearch(filters)).some((v) => v !== undefined);
-  const rows = found.data?.items ?? [];
+  const searching = Object.keys(address).length > 0;
+  const file =
+    page === undefined || rows.length === 0
+      ? null
+      : tableFile(
+          'passed',
+          PASS_LOG_FILE,
+          () => everyRow([page], (cursor) => opportunitiesPage(search, cursor)),
+          underFilters('passed', address, {
+            sponsor: (id) => sponsors.find((s) => s.id === id)?.name,
+          }),
+        );
   return (
     <Card testId="pass-log">
       <SectionHeader
@@ -100,47 +123,38 @@ export function PassLog(): ReactNode {
         />
       ) : (
         <>
-          <Toolbar
-            end={
-              <Button size="small" disabled={!searching} onClick={() => setFilters(PASS_LOG_EMPTY)}>
+          <ListBar
+            file={file}
+            busy={isBehind(found)}
+            action={
+              <Button size="small" disabled={!searching} onClick={() => narrowBy(PASS_LOG_EMPTY)}>
                 Clear search
               </Button>
             }
           >
-            <Field>
-              <Label htmlFor="pass-log-q">Deal or company</Label>
-              <Input
-                id="pass-log-q"
-                className="pb-pipe-filter"
-                value={filters.q}
-                onChange={(_e, d) => set({ q: d.value })}
-              />
-            </Field>
-            <Field>
-              <Label htmlFor="pass-log-sponsor">Sponsor</Label>
-              <Dropdown
-                id="pass-log-sponsor"
-                className="pb-pipe-filter"
-                value={sponsor === undefined ? 'All sponsors' : sponsor.name}
-                selectedOptions={[filters.sponsorId]}
-                onOptionSelect={(_e, d) => set({ sponsorId: d.optionValue ?? '' })}
-              >
-                <Option value="">All sponsors</Option>
-                {options.sponsors.map((s) => (
-                  <Option key={s.id} value={s.id} text={s.name}>
-                    {s.name}
-                  </Option>
-                ))}
-              </Dropdown>
-            </Field>
+            <ListSearch
+              label="Deal or company"
+              className="pb-pipe-filter"
+              words={address.passed}
+              narrowBy={narrowByWords}
+            />
+            <FilterField
+              id="pass-log-sponsor"
+              className="pb-pipe-filter"
+              label="Sponsor"
+              all="All sponsors"
+              options={sponsors.map((s) => ({ value: s.id, label: s.name }))}
+              value={address.sponsor ?? ''}
+              onPick={(sponsor) => narrowBy({ sponsor })}
+            />
             <Field>
               <Label htmlFor="pass-log-reason">Reason</Label>
               <Dropdown
                 id="pass-log-reason"
                 className="pb-pipe-filter"
-                value={filters.reason === '' ? 'All reasons' : labelOf(filters.reason)}
-                selectedOptions={[filters.reason]}
-                onOptionSelect={(_e, d) => set({ reason: d.optionValue ?? '' })}
+                value={address.reason === undefined ? 'All reasons' : labelOf(address.reason)}
+                selectedOptions={[address.reason ?? '']}
+                onOptionSelect={(_e, d) => narrowBy({ reason: d.optionValue ?? '' })}
               >
                 <Option value="">All reasons</Option>
                 {options.reasons.map((code) => (
@@ -150,25 +164,19 @@ export function PassLog(): ReactNode {
                 ))}
               </Dropdown>
             </Field>
-            <Field>
-              <Label htmlFor="pass-log-from">Passed from</Label>
-              <Input
-                id="pass-log-from"
-                type="date"
-                value={filters.from}
-                onChange={(_e, d) => set({ from: d.value })}
-              />
-            </Field>
-            <Field>
-              <Label htmlFor="pass-log-to">Passed to</Label>
-              <Input
-                id="pass-log-to"
-                type="date"
-                value={filters.to}
-                onChange={(_e, d) => set({ to: d.value })}
-              />
-            </Field>
-          </Toolbar>
+            <DayFilter
+              id="pass-log-from"
+              label="Passed from"
+              day={address.from}
+              onDay={(from) => narrowBy({ from })}
+            />
+            <DayFilter
+              id="pass-log-to"
+              label="Passed to"
+              day={address.to}
+              onDay={(to) => narrowBy({ to })}
+            />
+          </ListBar>
           {found.isError ? (
             <UnavailableState
               inline

@@ -172,3 +172,29 @@ export const idempotencyKey = ops.table(
   },
   (t) => [primaryKey({ columns: [t.userId, t.method, t.path, t.key] })],
 );
+
+/**
+ * The views people keep of a page's list (migration 0100, decision 0041 D31): the filters of its
+ * address under a name. A shared one is the whole team's to open and its owner's to change.
+ */
+export const keptView = ops.table('kept_view', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  ownerId: uuid('owner_id').notNull(),
+  page: text('page').notNull(),
+  name: text('name').notNull(),
+  filters: jsonb('filters').$type<Readonly<Record<string, string>>>().notNull(),
+  isShared: boolean('is_shared').notNull().default(false),
+  ...standardColumns,
+});
+
+/** The kept view a page shows a person first (migration 0100). */
+export const firstView = ops.table(
+  'first_view',
+  {
+    userId: uuid('user_id').notNull(),
+    page: text('page').notNull(),
+    viewId: uuid('view_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.page] })],
+);

@@ -5,6 +5,7 @@ import { columnLines, gridOf, LISTS, readSheets, saidLines, sheetOf } from './fi
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookFieldsOf } from './kinds.js';
 import type { BookField } from './kinds.js';
 import type { BookCell, BookGrid } from './reading.js';
+import { valueKindOf } from './value-kinds.js';
 
 /*
  * The workbook the portal itself gives out, blank or with everything on record: a sheet for each
@@ -123,5 +124,45 @@ describe('the workbook the portal gives out', () => {
     expect(reading.rows.map(({ kind }) => kind)).toEqual(
       BOOK_KIND_ORDER.filter((kind) => filled.has(kind)),
     );
+  });
+
+  it('takes nothing from the sheet in front that says what the file is', () => {
+    const vehicles = sheetFor('vehicle', [fieldsOf('vehicle').map((field) => exampleOf(field)[1])]);
+    const about = gridOf('About this file', [
+      ['Everything on record'],
+      ['What it is', 'Every record of the portal, a sheet for each kind.'],
+      ['As of', 'Sep 30, 2026'],
+      ['Currency', 'USD'],
+      ['Rows', number('1')],
+      ['Made by', 'Avery Example'],
+    ]);
+    const reading = readSheets([about, vehicles]);
+    expect(saidLines(sheetOf(reading, 'About this file'))).toEqual([
+      'note: It explains the workbook and holds no records.',
+    ]);
+    expect(reading.rows).toEqual(readSheets(vehicles).rows);
+  });
+});
+
+describe('what the value of a field is in a file that is taken away', () => {
+  it('is a figure, a day or a year for each field that holds one, and words for the rest', () => {
+    const kinds = new Map(
+      BOOK_KIND_ORDER.flatMap((kind) =>
+        fieldsOf(kind).map((field) => [field.type, valueKindOf(field)] as const),
+      ),
+    );
+    expect(Object.fromEntries(kinds)).toMatchObject({
+      amount: 'money',
+      percent: 'percent',
+      multiple: 'multiple',
+      quantity: 'number',
+      year: 'year',
+      date: 'day',
+      quarter_end: 'day',
+      name: 'text',
+      term: 'text',
+      country: 'text',
+      flag: 'text',
+    });
   });
 });

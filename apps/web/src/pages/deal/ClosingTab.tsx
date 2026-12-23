@@ -15,7 +15,7 @@ export function ClosingTab(): ReactNode {
   const detail = useDealDetail();
   const me = useQuery(meQuery);
   if (detail.isPending) return <PageSkeleton rows={4} />;
-  const closingId = detail.data?.closingId ?? null;
+  const { closingId = null, investmentNumber = '', companyName = '' } = detail.data ?? {};
   if (closingId === null) {
     return (
       <Card testId="deal-closing">
@@ -28,5 +28,11 @@ export function ClosingTab(): ReactNode {
       </Card>
     );
   }
-  return <ClosingPanel closingId={closingId} roles={me.data?.roles ?? []} />;
+  return (
+    <ClosingPanel
+      closingId={closingId}
+      name={`${investmentNumber} ${companyName}`}
+      roles={me.data?.roles ?? []}
+    />
+  );
 }

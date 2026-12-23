@@ -11,6 +11,7 @@ import {
   exceptionPageFixture,
   exceptions,
 } from '../test/fixtures-exceptions.js';
+import { dictionaryFixture } from '../test/fixtures-everything.js';
 import { rolePrincipal } from '../test/fixtures-valuations.js';
 import { BUILD_PATHS, REFERENCE } from '../test/copy-patterns.js';
 import { renderWithQuery } from '../test/render.js';
@@ -136,7 +137,7 @@ describe('rendered page copy', () => {
 
   it('the data dictionary shows the configured terms in words, with no key or file', async () => {
     mockApi({
-      '/api/v1/data-dictionary': ok({ source: 'config/definitions.json', definitions }),
+      '/api/v1/data-dictionary': ok(dictionaryFixture(definitions)),
     });
     renderWithQuery(<DataDictionaryPage />);
     await screen.findByRole('table', { name: 'Definitions' });

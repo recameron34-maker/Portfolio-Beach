@@ -6,6 +6,7 @@ import { clearTaxonomyLabels, registerTaxonomyLabels } from '../../lib/format.js
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import { ID } from '../../test/fixtures.js';
 import type { MockRoutes } from '../../test/api-mock.js';
+import { downloadOf, exportRoute } from '../../test/downloads.js';
 import {
   OPP_ID,
   opportunityBoardRows,
@@ -15,7 +16,7 @@ import {
 } from '../../test/fixtures-pipeline.js';
 import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
-import { navigate } from '../../test/router-mock.js';
+import { navigate, setSearch } from '../../test/router-mock.js';
 import { PipelinePage } from './Pipeline.js';
 
 // Actions are live in the preview today and in every build once W1's workflow.ts lands.
@@ -222,11 +223,11 @@ describe('pipeline board', () => {
     expect(asked.at(-1)).toBe('?limit=200&stage=Passed');
 
     // The name, typed: the route is asked, and what matches nothing says so.
-    await userEvent.type(within(log).getByRole('textbox', { name: 'Deal or company' }), 'heron');
+    await userEvent.type(within(log).getByRole('searchbox', { name: 'Deal or company' }), 'heron');
     expect(await within(log).findByText('No passed deal matches this search')).toBeInTheDocument();
     expect(asked.at(-1)).toBe('?limit=200&stage=Passed&q=heron');
     expect(within(log).getByText('0 of 1 passed deal')).toBeInTheDocument();
-    await userEvent.clear(within(log).getByRole('textbox', { name: 'Deal or company' }));
+    await userEvent.clear(within(log).getByRole('searchbox', { name: 'Deal or company' }));
     await within(log).findByTestId(`pass-log-row-${OPP_ID.passed}`);
 
     // The sponsor and the reason are the ones on record among the passed deals.
@@ -294,7 +295,7 @@ describe('pipeline board', () => {
     renderWithQuery(<PipelinePage />);
     const log = await screen.findByTestId('pass-log');
     expect(await within(log).findByText('No deal has been passed')).toBeInTheDocument();
-    expect(within(log).queryByRole('textbox', { name: 'Deal or company' })).toBeNull();
+    expect(within(log).queryByRole('searchbox', { name: 'Deal or company' })).toBeNull();
   });
 
   it('reads the passed deals themselves, never the page the board loaded', async () => {
@@ -335,6 +336,35 @@ describe('pipeline board', () => {
     expect(within(long).getByTestId('pass-log-choices')).toHaveTextContent(
       'The sponsors and reasons offered are those of the first 1 passed deal.',
     );
+  });
+
+  it('names the sponsor searched for though its passed deals stand past the first read', async () => {
+    const [first] = opportunityBoardRows().filter((r) => r.stage === 'Passed');
+    const later = {
+      ...first!,
+      id: '20000000-0000-4000-8000-0000000000e1',
+      sponsor: { id: '20000000-0000-4000-8000-0000000000e2', name: 'Trial Quarry Partners' },
+    };
+    mockApi(
+      routes(['viewer'], {
+        '/api/v1/opportunities': (url) =>
+          ok(
+            url.searchParams.has('sponsorId')
+              ? opportunityPageFixture([later])
+              : opportunityPageFixture([first!], 'next'),
+          ),
+        '/api/v1/exports': exportRoute,
+      }),
+    );
+    setSearch({ sponsor: later.sponsor.id });
+    renderWithQuery(<PipelinePage />);
+    const log = await screen.findByTestId('pass-log');
+    await within(log).findByTestId(`pass-log-row-${later.id}`);
+    expect(within(log).getByRole('combobox', { name: 'Sponsor' })).toHaveValue(
+      'Trial Quarry Partners',
+    );
+    const { file } = await downloadOf('Pass log');
+    expect(file.about.get('Filter: Sponsor')).toBe('Trial Quarry Partners');
   });
 
   it('lets the deal team start a new opportunity and names the role others need', async () => {
