@@ -1,7 +1,7 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb, loadMigrations, loadSyntheticDataset, migrate, withUserContext } from '@pb/db';
-import type { DbHandle, Migration } from '@pb/db';
+import type { DbHandle, Migration, SyntheticDataset } from '@pb/db';
 import { generateDataset } from '@pb/synthetic';
 import { BookRefusal, openBook, writeBook } from './book-file.js';
 import type { OpenBookOptions } from './book-file.js';
@@ -65,6 +65,29 @@ async function contentOf(db: DbHandle): Promise<Map<string, string>> {
   );
   content.set('the sequences', sequences.map((s) => s.line).join('\n'));
   return content;
+}
+
+/**
+ * Loads the made-up dataset into a book of an earlier version. The loader writes the columns of
+ * today, so each table has the ones it lacks while it runs.
+ */
+async function loadInto(db: DbHandle, dataset: SyntheticDataset): Promise<void> {
+  const columnsOf = (of: DbHandle): Promise<{ table: string; column: string; type: string }[]> =>
+    of.query(`select a.attrelid::regclass::text as table, quote_ident(a.attname) as column,
+        format_type(a.atttypid, a.atttypmod) as type
+      from pg_attribute a join pg_class c on c.oid = a.attrelid
+      where c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+        and c.relnamespace::regnamespace::text not in ('pg_catalog', 'information_schema')
+      order by a.attrelid, a.attnum`);
+  const held = await columnsOf(db);
+  const tables = new Set(held.map(({ table }) => table));
+  const names = new Set(held.map(({ table, column }) => `${table}.${column}`));
+  const later = (await columnsOf(keep(await fresh()))).filter(
+    ({ table, column }) => tables.has(table) && !names.has(`${table}.${column}`),
+  );
+  await db.exec(later.map((c) => `alter table ${c.table} add ${c.column} ${c.type};`).join('\n'));
+  await loadSyntheticDataset(db, dataset);
+  await db.exec(later.map((c) => `alter table ${c.table} drop ${c.column};`).join('\n'));
 }
 
 /**
@@ -378,14 +401,7 @@ describe('a saved book', () => {
   it('opens one saved before the papers of a deal and the notes by hand (0064) with nothing of it changed', async () => {
     const db = keep(await createDb({ kind: 'pglite' }));
     await migrate(db, allBut('0064'));
-    // The loader writes the columns of today, so the two tables have them while it runs.
-    await db.exec(`alter table doc.document add column opportunity_id uuid;
-      alter table rel.interaction add column note text, add column opportunity_id uuid,
-        add column investment_id uuid;`);
-    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
-    await db.exec(`alter table doc.document drop column opportunity_id;
-      alter table rel.interaction drop column note, drop column opportunity_id,
-        drop column investment_id;`);
+    await loadInto(db, generateDataset({ profile: 'small', seed: 42 }));
     // A paper of a position, one of a fund, and one about nothing on record.
     await db.exec(`insert into doc.document (source_system, source_item_id, file_name, folder, title,
         doc_type, investment_id, sponsor_fund_id, content_hash, size_bytes, received_at)
@@ -424,7 +440,7 @@ describe('a saved book', () => {
     const db = keep(await createDb({ kind: 'pglite' }));
     // Every other step, as a book has them that was saved by a version without this one.
     await migrate(db, allBut('0068'));
-    await loadSyntheticDataset(db, book);
+    await loadInto(db, book);
     const [wall] = book.walls;
     const kept = wall?.records.find((r) => r.entity === 'investment')?.entityId ?? '';
     /** What each of them reads of the position behind the wall, and of everything. */
@@ -503,6 +519,44 @@ describe('a saved book', () => {
         from pg_policies order by 1, 2, 3`);
     expect(await rules(opened)).toEqual(await rules(keep(await fresh())));
     expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
+  });
+
+  it('opens one saved before papers were read further (0104) with nothing of it changed, and has the places from then on', async () => {
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(
+      db,
+      all.filter((m) => m.id !== '0104'),
+    );
+    await loadInto(db, generateDataset({ profile: 'small', seed: 42 }));
+    // A notice somebody has confirmed, and what a fund holds: rows of the tables that get columns.
+    await db.exec(`insert into core.fund_holding (sponsor_fund_id, portfolio_company_id)
+      select f.id, c.id from (select id from core.sponsor_fund order by id limit 1) f
+        cross join (select id from core.portfolio_company order by id limit 2) c;`);
+    const schemas = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
+    const heldBy = await byColumnsOf(db, schemas);
+    const before = await heldBy(db);
+    expect(before.get('core.fund_holding')!.length).toBeGreaterThanOrEqual(2);
+    expect(before.get('mon.capital_notice')!.length).toBeGreaterThan(5);
+
+    const opened = keep(await openBook(await writeBook(db), ready));
+    expect(await heldBy(opened)).toEqual(before);
+    // Nobody is said to have given a notice period, reviewed a notice or dated a first investment.
+    expect(
+      await one(
+        opened,
+        `select (select count(*)::int from core.sponsor_fund where notice_days is not null) as periods,
+                (select count(*)::int from mon.capital_notice
+                  where reviewed_by is not null or reviewed_at is not null
+                     or review_reason is not null) as reviewed,
+                (select count(*)::int from core.fund_holding
+                  where first_invested_on is not null) as dated`,
+      ),
+    ).toEqual({ periods: 0, reviewed: 0, dated: 0 });
+
+    await opened.exec(`update core.sponsor_fund set notice_days = 10;
+      update core.fund_holding set first_invested_on = '2022-03-14';`);
+    const again = keep(await openBook(await writeBook(opened), ready));
+    expect(await contentOf(again)).toEqual(await contentOf(opened));
   });
 
   it('rebuilds only the steps the book was saved under, when a later version adds one before the last', async () => {
