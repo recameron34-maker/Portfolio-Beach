@@ -9,6 +9,7 @@ import { REPORTING_ROUTES } from './routes-reporting.js';
 import { SECURITIES_ROUTES } from './routes-securities.js';
 import { STATISTIC_ROUTES } from './routes-statistics.js';
 import { UNDERWRITING_ROUTES } from './routes-underwriting.js';
+import { SCHEDULE_ROUTES } from './routes-schedule.js';
 import { WORK_ROUTES } from './routes-work.js';
 import { pacingView } from './pacing.js';
 import { reportFileBytes } from './reporting.js';
@@ -783,5 +784,6 @@ export const ROUTES: readonly RouteDefinition[] = [
   ...NOTE_ROUTES,
   ...BOOK_ROUTES,
   ...WORK_ROUTES,
+  ...SCHEDULE_ROUTES,
   ...SECURITIES_ROUTES,
 ];

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calendarDay, calendarKind } from '@pb/contracts';
 import type { CalendarDay, CalendarEntry } from '@pb/contracts';
+import { PERSON } from '../../test/fixtures-valuations.js';
 import { CLIENT, DEAL, MANAGER, POSITION } from '../work/fixtures.js';
 import { calendarEntry } from './fixtures.js';
 import { fileWords, kindWords, noteOf, placeOf, titleOf } from './words.js';
@@ -226,7 +227,7 @@ describe('what an entry says', () => {
 
 describe('what an entry says in a file that leaves the portal', () => {
   it('names the company, the fund or the manager and nobody else', () => {
-    expect(calendarDay.options.map((what) => fileWords(ONE[what]))).toEqual([
+    expect(calendarDay.options.map((what) => fileWords(ONE[what], []))).toEqual([
       'Capital call due: Trial Cedar Holdings',
       'Answer due: Trial Maple',
       'Expected to close: Trial Cedar Holdings',
@@ -243,22 +244,51 @@ describe('what an entry says in a file that leaves the portal', () => {
       'Answer to a client due',
       'Diligence task due: Trial Maple',
       'Next step due: Trial Cedar Holdings',
-      `Meeting: ${MANAGER.name}`,
-      `Annual meeting: ${MANAGER.name}`,
-      `Travel: ${MANAGER.name}`,
-      `Away: ${MANAGER.name}`,
-      `On the schedule: ${MANAGER.name}`,
+      `Quarterly call: ${MANAGER.name}`,
+      `Annual meeting in the south: ${MANAGER.name}`,
+      `Two days on site: ${MANAGER.name}`,
+      `A week off: ${MANAGER.name}`,
+      `Papers for the committee: ${MANAGER.name}`,
     ]);
   });
 
-  it('holds no amount, no name of a client or of a vehicle, and nothing somebody typed', () => {
+  it('says who is on the way and who is away, by the names there still are', () => {
+    const team = [PERSON.ops, PERSON.deal];
+    const away = {
+      ...ONE.away,
+      about: null,
+      outside: null,
+      facts: { ...ONE.away.facts, text: null },
+    };
+    const gone = '0197a000-0000-7000-8000-0000000000ff';
+    expect(fileWords({ ...away, people: [PERSON.ops.id, PERSON.deal.id] }, team)).toBe(
+      'Away (Avery Mbeki and Blake Okafor)',
+    );
+    expect(fileWords({ ...away, people: [gone, PERSON.deal.id] }, team)).toBe(
+      'Away (Blake Okafor)',
+    );
+    expect(fileWords({ ...away, people: [gone] }, team)).toBe('Away');
+    expect(fileWords({ ...away, wholeTeam: true }, team)).toBe('Away (the whole team)');
+    expect(fileWords({ ...ONE.travel, people: [PERSON.deal.id] }, team)).toBe(
+      `Two days on site: ${MANAGER.name} (Blake Okafor)`,
+    );
+    // A meeting says what it is, and a task never whose it is.
+    for (const what of ['meeting', 'other', 'task_due'] as const)
+      expect(fileWords({ ...ONE[what], people: [PERSON.deal.id] }, team), what).not.toContain(
+        'Okafor',
+      );
+  });
+
+  it('holds no amount, no name of a client or of a vehicle, and nothing somebody typed elsewhere', () => {
     for (const what of calendarDay.options)
       for (const entry of [ONE[what], { ...ONE[what], outside: null }]) {
-        const words = fileWords(entry);
+        const words = fileWords(entry, []);
         expect(words, what).not.toMatch(/\$|\d[.,]\d|2\.5/);
         for (const kept of [CLIENT.name, VEHICLE.name, DEAL.name, POSITION.name])
           expect(words, what).not.toContain(kept);
-        if (entry.facts.text !== null) expect(words, what).not.toContain(entry.facts.text);
+        // The title of the team's own entry was written for a calendar, and its form says so.
+        if (entry.facts.text !== null && entry.kind !== 'team')
+          expect(words, what).not.toContain(entry.facts.text);
       }
   });
 });

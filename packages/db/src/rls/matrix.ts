@@ -142,6 +142,11 @@ export const READ_MATRIX: Record<string, Row> = {
   // which one is about a company only the walled position and deal stand for. The next steps of the
   // two notes (migration 0064) are read where their note is, by the roles that read notes.
   'ops.task': row(2, 4, 4, 4, 2, 2, 4, 7, 6),
+  // Migration 0097. What the team wrote on its schedule is read as a task is: about the open
+  // position, about nothing, about client Beta, and one inside the wall. Whom it is for is read by
+  // whoever reads it; the one about nothing is the whole team's and names nobody.
+  'ops.schedule_entry': row(2, 3, 3, 3, 2, 2, 3, 4, 3),
+  'ops.schedule_person': row(1, 2, 2, 2, 1, 1, 2, 3, 2),
   // A comment is read with its record; on a deal by the roles decision 0040 D8 names: the deal
   // team, approvers, the auditor and the system actor.
   'ops.comment': row(1, 3, 2, 3, 2, 1, 3, 4, 3),
@@ -514,6 +519,56 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'take a task about the walled value',
     sql: `update ops.task set owner_id = pb.current_user_id() where id = '${ids.taskWalled}'`,
     allowed: ['wall_member(deal_team)', 'service'],
+  },
+  // The schedule of the team (migration 0097): whoever writes a task writes on it, and the
+  // system writes nothing there.
+  {
+    name: 'put a meeting about nothing on the schedule',
+    sql: `insert into ops.schedule_entry (kind, title, first_day, last_day) values ('meeting', 'Weekly call', '2024-10-07', '2024-10-07')`,
+    allowed: [
+      'deal_team',
+      'operations',
+      'approver',
+      'investor_relations(A)',
+      'wall_member(deal_team)',
+    ],
+  },
+  {
+    name: 'put a meeting about the walled position on the schedule',
+    sql: `insert into ops.schedule_entry (kind, title, first_day, last_day, regarding_entity, regarding_id) values ('meeting', 'Weekly call', '2024-10-07', '2024-10-07', 'core.investment', '${ids.investmentWalled}')`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'move the walled meeting to another day',
+    sql: `update ops.schedule_entry set first_day = '2024-10-11', last_day = '2024-10-11' where id = '${ids.scheduleWalled}'`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: "take somebody else's time away off the schedule",
+    sql: `update ops.schedule_entry set cancelled_at = now(), cancelled_by = '${ids.users.operations}' where id = '${ids.scheduleAboutNothing}'`,
+    allowed: [
+      'deal_team',
+      'operations',
+      'approver',
+      'investor_relations(A)',
+      'wall_member(deal_team)',
+    ],
+  },
+  {
+    name: 'name somebody for the open entry of the schedule',
+    sql: `insert into ops.schedule_person (entry_id, user_id) values ('${ids.scheduleOpen}', '${ids.users.auditor}')`,
+    allowed: [
+      'deal_team',
+      'operations',
+      'approver',
+      'investor_relations(A)',
+      'wall_member(deal_team)',
+    ],
+  },
+  {
+    name: 'take somebody off the walled entry of the schedule',
+    sql: `delete from ops.schedule_person where entry_id = '${ids.scheduleWalled}'`,
+    allowed: ['wall_member(deal_team)'],
   },
   {
     name: 'comment on the open position',

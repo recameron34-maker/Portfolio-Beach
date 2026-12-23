@@ -1,0 +1,187 @@
+/* The week of the team, and the panel of one of its entries (decision 0041 D50). Tokens only;
+   scoped to pb-week-* and pb-entry-*. */
+
+/* A row for each person and a column for each day. The names keep their width and the days share
+   the rest alike, so a column stands where it stood the week before. */
+.pb-week-frame {
+  overflow-x: auto;
+}
+.pb-week {
+  width: 100%;
+  min-width: 860px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.pb-week th:first-child {
+  width: 9.5rem;
+}
+.pb-week thead th {
+  padding: 0 var(--pb-space-2) var(--pb-space-2);
+  text-align: left;
+  vertical-align: bottom;
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  font-weight: 500;
+  color: var(--pb-muted-strong);
+  border-bottom: 1px solid var(--pb-border-strong);
+}
+.pb-week-day {
+  display: block;
+  font-weight: 600;
+}
+.pb-week tbody th {
+  padding: var(--pb-space-2) var(--pb-space-2) var(--pb-space-2) 0;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--pb-border);
+}
+.pb-week tbody th .pb-week-small {
+  font-weight: 400;
+}
+.pb-week td {
+  padding: var(--pb-space-1);
+  vertical-align: top;
+  border-left: 1px solid var(--pb-hairline);
+}
+/* A person can take several lines of the table: one rule under all of them. */
+.pb-week tbody tr:last-child td {
+  height: 44px;
+  padding-bottom: var(--pb-space-2);
+  border-bottom: 1px solid var(--pb-border);
+}
+/* A bar joins the days it takes, so nothing is drawn between them. */
+.pb-week td.pb-week-bar {
+  border-left-color: transparent;
+}
+
+/* Today: a tint down its column, and the accent under its name. */
+.pb-week td.is-today {
+  background: var(--pb-primary-tint-4);
+}
+.pb-week thead th.is-today {
+  color: var(--pb-text);
+  box-shadow: inset 0 -2px 0 var(--pb-brand-accent);
+}
+
+.pb-week ul,
+.pb-week-days ul {
+  display: grid;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* One entry. What the team wrote is a button that opens it, what a record names is a link to it. */
+.pb-week-entry {
+  display: block;
+  width: 100%;
+  padding: 2px var(--pb-space-2);
+  border: 0;
+  border-radius: var(--pb-radius-sm);
+  background: transparent;
+  color: var(--pb-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+button.pb-week-entry {
+  cursor: pointer;
+  background: var(--pb-primary-tint-8);
+}
+button.pb-week-entry:hover,
+a.pb-week-entry:hover {
+  background: var(--pb-primary-tint-12);
+}
+.pb-week-entry:focus-visible {
+  outline-offset: 0;
+}
+.pb-week-what {
+  font-weight: 500;
+}
+.pb-week-hours,
+.pb-week-small {
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+}
+.pb-week-hours {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+/* Time away is drawn, not filled: the days are not taken by work. */
+button.pb-week-entry.is-away {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--pb-primary-tint-8) 0 6px,
+    transparent 6px 12px
+  );
+  box-shadow: inset 0 0 0 1px var(--pb-border-strong);
+}
+/* Where a bar goes on past the week its end is cut straight. */
+.pb-week-entry.is-before {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.pb-week-entry.is-after {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.pb-week-entry.is-done .pb-week-what {
+  font-weight: 400;
+  color: var(--pb-muted-strong);
+}
+
+/* The same week on a phone: one day after another. */
+.pb-week-days > section {
+  padding: var(--pb-space-3) 0;
+  border-top: 1px solid var(--pb-border);
+}
+.pb-week-days > section:first-child {
+  border-top: 0;
+}
+.pb-week-days h3 {
+  margin: 0 0 var(--pb-space-2);
+  font-size: var(--pb-text-lg);
+  line-height: var(--pb-text-lg-lh);
+  font-weight: 600;
+}
+.pb-week-days > section.is-today h3 {
+  box-shadow: inset 2px 0 0 var(--pb-brand-accent);
+  padding-left: var(--pb-space-2);
+}
+.pb-week-days .pb-week-entry {
+  padding: var(--pb-space-2);
+  min-height: 44px;
+}
+.pb-week-days .pb-week-small {
+  display: block;
+}
+.pb-week-days h3 .pb-week-small {
+  display: inline;
+}
+
+/* The panel of an entry. */
+.pb-entry-note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.pb-entry-left-out {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pb-entry-left-out > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pb-space-3);
+  min-height: 36px;
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-entry-left-out > li:first-child {
+  border-top: 0;
+}

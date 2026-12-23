@@ -50,6 +50,7 @@ import type {
   ReportPackageDetail,
   ReportFile,
   ReportPackageFile,
+  ScheduleEntryRow,
   StageHistoryEntry,
   StagingState,
   SuggestionBasis,
@@ -478,6 +479,7 @@ export interface SimAuditEvent {
     | 'approved_statistic'
     | 'distribution_log'
     | 'task'
+    | 'schedule_entry'
     | 'comment';
   entityId: string;
   reason: string | null;
@@ -550,6 +552,9 @@ export interface SimReminder {
 
 /** A task (ops.task) with what it is about by its key: the name is the reader's to be told or not. */
 export type SimTask = Omit<TaskRow, 'about'> & { about: RecordKey | null };
+
+/** What the team wrote on its schedule (ops.schedule_entry), with what it is about by its key. */
+export type SimScheduleEntry = Omit<ScheduleEntryRow, 'about'> & { about: RecordKey | null };
 
 /** A comment on a record (ops.comment), with the people it names who have had the record open since. */
 export type SimComment = Omit<CommentRow, 'waitsForYou'> & {
@@ -796,8 +801,10 @@ export interface PreviewState {
   openedQuarters: Set<string>;
   /** The reminders recorded this session, in the order they were. */
   reminders: SimReminder[];
-  /** Tasks added this session, by id: nothing is recorded, so there is none before. */
+  /** Tasks by id: those of the made-up book, laid in when the demo opens, and those added since. */
   tasks: Map<string, SimTask>;
+  /** The team's own entries on its schedule by id, as the tasks are. */
+  scheduleEntries: Map<string, SimScheduleEntry>;
   /** What was said about records this session, in the order it was. */
   comments: SimComment[];
   /** Extraction batches started this session, by id. */
@@ -908,6 +915,7 @@ export function createPreviewState(): PreviewState {
     openedQuarters: new Set(),
     reminders: [],
     tasks: new Map(),
+    scheduleEntries: new Map(),
     comments: [],
     batches: new Map(),
     runs: new Map(),
@@ -946,6 +954,7 @@ export function resetPreviewState(state: PreviewState): void {
   state.openedQuarters.clear();
   state.reminders.length = 0;
   state.tasks.clear();
+  state.scheduleEntries.clear();
   state.comments.length = 0;
   state.batches.clear();
   state.runs.clear();

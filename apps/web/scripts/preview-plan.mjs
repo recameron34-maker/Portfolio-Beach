@@ -31,6 +31,19 @@ export const PUBLIC_PATHS = ['/health/live', '/health/ready', '/api/v1/auth/mock
  */
 export const VALUATION_DETAIL_INVESTMENTS = 10;
 
+/** How many years of the team schedule are recorded: the one the book ends in and the two after it. */
+export const CALENDAR_YEARS = 3;
+/** A year in one answer, the most the calendar gives; recordedFrom of src/preview/routes/schedule.ts. */
+const CALENDAR_MONTHS = 12;
+
+/** The first month of each recorded year: the first of them ends with the month of the book's day. */
+function calendarYears(asOf) {
+  const [year, month] = asOf.split('-').map(Number);
+  return Array.from({ length: CALENDAR_YEARS }, (_, i) =>
+    new Date(Date.UTC(year + i - 1, month, 1)).toISOString().slice(0, 7),
+  );
+}
+
 /**
  * `${credential}|${METHOD} ${pathname}?${sorted query}`. Parameters are sorted by name in code
  * point order (not locale order, so every runtime agrees) and re-encoded, so the order a page
@@ -332,6 +345,21 @@ export function buildPlan(dataset, { dealTypes }) {
       // stands (src/preview/routes/work.ts). The API's own answer is recorded beside it, so the
       // probe can hold the demo's opening list against it, line by line.
       { name: 'my work', paths: [withQuery('/api/v1/work', { who: 'everyone' })] },
+      // The team schedule (docs/18 section 26): the days of the records, a year in each answer,
+      // which the shim cuts to the months asked for, and the made-up tasks and entries the
+      // session opens on (src/preview/routes/schedule.ts), each as its reader is shown it.
+      {
+        name: 'team schedule',
+        paths: [
+          ...calendarYears(dataset.asOf).map((month) =>
+            withQuery('/api/v1/calendar', { month, months: CALENDAR_MONTHS }),
+          ),
+          ...['open', 'done'].map((state) =>
+            withQuery('/api/v1/tasks', { state, limit: LIST_LIMIT }),
+          ),
+          ...idsOf(dataset.scheduleEntries).map((id) => segment('/api/v1/schedule-entries', id)),
+        ],
+      },
     ],
   };
 }

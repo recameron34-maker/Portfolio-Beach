@@ -30,6 +30,7 @@ import {
   nextStepMachine,
   reportOverrideMachine,
   reportingPackageMachine,
+  scheduleEntryMachine,
   stagingMachine,
   underwritingCaseMachine,
   valuationMachine,
@@ -134,6 +135,8 @@ const happyRecord = {
   lockedVersionReopened: true,
   // The person a next step is given to, and who wrote its note.
   people: [HEAD, DEAL],
+  // A day of a repeated entry of the schedule that can be left out, or put back.
+  dayFault: null,
 };
 
 interface CtxOverrides {
@@ -1127,6 +1130,62 @@ describe('task (docs/18 section 26)', () => {
     ]);
     for (const { from, command } of forbiddenPairs(taskMachine))
       expect(attempt(taskMachine, from, command, ctx(EVERY_ROLE))).toMatchObject({
+        ok: false,
+        code: 'forbidden',
+      });
+  });
+});
+
+describe('entry of the team schedule (docs/18 section 26)', () => {
+  const of = (record: TransitionContext['record']): TransitionContext =>
+    ctx(['operations'], { record });
+
+  it('is changed, loses one day, gets it back and is cancelled by whoever works on the book', () => {
+    expect(MACHINES.scheduleEntry).toBe(scheduleEntryMachine);
+    for (const t of scheduleEntryMachine.transitions) {
+      for (const role of ['deal_team', 'operations', 'approver', 'investor_relations'])
+        expect(attempt(scheduleEntryMachine, t.from, t.command, ctx([role]))).toEqual({
+          ok: true,
+          to: t.to,
+        });
+      for (const role of ['viewer', 'auditor', 'platform_admin', 'service'])
+        expect(attempt(scheduleEntryMachine, t.from, t.command, ctx([role])), role).toMatchObject({
+          ok: false,
+          code: 'role',
+        });
+    }
+  });
+
+  it('leaves out and puts back only a day that was looked up, and says what is wrong with it', () => {
+    for (const command of ['leave_out', 'put_back'] as const) {
+      expect(
+        attempt(
+          scheduleEntryMachine,
+          'planned',
+          command,
+          of({ dayFault: 'It is not on that day.' }),
+        ),
+      ).toMatchObject({
+        ok: false,
+        code: 'precondition',
+        message: expect.stringContaining('It is not on that day.') as string,
+      });
+      expect(attempt(scheduleEntryMachine, 'planned', command, of({}))).toMatchObject({
+        ok: false,
+        code: 'precondition',
+      });
+    }
+    // A change and a cancelling are of every day: no day is asked for.
+    for (const command of ['change', 'cancel'] as const)
+      expect(attempt(scheduleEntryMachine, 'planned', command, of({})).ok).toBe(true);
+  });
+
+  it('refuses everything of one that was cancelled', () => {
+    expect(forbiddenPairs(scheduleEntryMachine)).toEqual(
+      scheduleEntryMachine.commands.map((command) => ({ from: 'cancelled', command })),
+    );
+    for (const { from, command } of forbiddenPairs(scheduleEntryMachine))
+      expect(attempt(scheduleEntryMachine, from, command, ctx(EVERY_ROLE))).toMatchObject({
         ok: false,
         code: 'forbidden',
       });

@@ -76,6 +76,8 @@ const securityTerms = z
   .strict();
 /** The staged row a record came from, and the words its page says that with. */
 const fromRow = { intakeRowId: uuid, sourceNote: z.string().min(1) };
+/** The record a task or an entry of the schedule is about, by its table; null for none. */
+const aboutRecord = z.object({ entity: z.string().min(1), id: uuid }).nullable();
 
 export const syntheticDatasetSchema = z.object({
   version: z.literal(1),
@@ -760,6 +762,47 @@ export const syntheticDatasetSchema = z.object({
       }),
     )
     .default([]),
+  /** What the team has to do (migration 0096); only in a dataset that was given it (docs/14 section 17). */
+  tasks: z
+    .array(
+      z.object({
+        id: uuid,
+        title: z.string().min(1),
+        about: aboutRecord,
+        ownerId: uuid.nullable(),
+        dueDate: isoDate.nullable(),
+        /** Who asked at the client, and when, for a question of theirs. */
+        askedBy: z.string().nullable(),
+        askedOn: isoDate.nullable(),
+        done: z.object({ by: uuid, on: isoDate, note: z.string().nullable() }).nullable(),
+        createdBy: uuid,
+        createdAt: instant,
+      }),
+    )
+    .optional(),
+  /** What the team wrote on its schedule (migration 0097); as above. */
+  scheduleEntries: z
+    .array(
+      z.object({
+        id: uuid,
+        kind: z.enum(['meeting', 'annual_meeting', 'travel', 'away', 'other']),
+        title: z.string().min(1).nullable(),
+        firstDay: isoDate,
+        lastDay: isoDate,
+        startsAt: z.string().nullable(),
+        endsAt: z.string().nullable(),
+        place: z.string().nullable(),
+        note: z.string().nullable(),
+        about: aboutRecord,
+        people: z.array(uuid),
+        repeats: z.enum(['never', 'weekly', 'two_weekly', 'monthly']),
+        repeatsUntil: isoDate.nullable(),
+        leftOut: z.array(isoDate),
+        createdBy: uuid,
+        createdAt: instant,
+      }),
+    )
+    .optional(),
 });
 
 /** The dataset after parse: every array present (the later arrays fill in as []). */
@@ -819,6 +862,14 @@ function chunks<T>(items: readonly T[], size = 500): T[][] {
  * local databases only; production data never arrives this way). Idempotent: rows are inserted
  * with `on conflict do nothing` keyed on their stable ids.
  */
+/** What a task or an entry is about, by the two columns that say so. */
+const regarding = (
+  about: { entity: string; id: string } | null,
+): { regardingEntity: string; regardingId: string | null } => ({
+  regardingEntity: about?.entity ?? 'none',
+  regardingId: about?.id ?? null,
+});
+
 export async function loadSyntheticDataset(
   handle: DbHandle,
   raw: unknown,
@@ -1032,6 +1083,43 @@ export async function loadSyntheticDataset(
       sequence: 1,
     })),
   );
+  if (data.tasks !== undefined)
+    await insert(
+      'tasks',
+      schema.task,
+      data.tasks.map(({ about, done, createdAt, ...row }) => ({
+        ...row,
+        ...regarding(about),
+        ...(done === null
+          ? {}
+          : {
+              state: 'done',
+              closedBy: done.by,
+              closedAt: toDate(`${done.on}T12:00:00Z`),
+              closingNote: done.note,
+            }),
+        createdAt: toDate(createdAt),
+      })),
+    );
+  if (data.scheduleEntries !== undefined) {
+    await insert(
+      'scheduleEntries',
+      schema.scheduleEntry,
+      data.scheduleEntries.map(({ about, people: _people, createdAt, ...row }) => ({
+        ...row,
+        ...regarding(about),
+        createdAt: toDate(createdAt),
+        updatedAt: toDate(createdAt),
+      })),
+    );
+    await insert(
+      'schedulePeople',
+      schema.schedulePerson,
+      data.scheduleEntries.flatMap(({ id, people }) =>
+        people.map((userId) => ({ entryId: id, userId })),
+      ),
+    );
+  }
   return counts;
 }
 

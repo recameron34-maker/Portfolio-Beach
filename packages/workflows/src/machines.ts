@@ -1521,6 +1521,57 @@ export const taskMachine: Machine<TaskState, TaskCommand> = {
   ],
 };
 
+// ---- 26. What the team writes on its schedule (docs/18 section 26, decision 0041 D50) ----------
+export type ScheduleEntryState = 'planned' | 'cancelled';
+export type ScheduleEntryCommand = 'change' | 'leave_out' | 'put_back' | 'cancel';
+
+/** Which days it has is worked out from all it says (controls-schedule.ts): a fault it was not asked for refuses. */
+const dayIsOne = ({ record: { dayFault } }: TransitionContext): string | null =>
+  dayFault === null
+    ? null
+    : typeof dayFault === 'string'
+      ? dayFault
+      : 'whether it has that day was not looked up';
+
+/**
+ * ops.schedule_entry (decision 0041 D50): a meeting, a trip, time away. Whoever may write a task
+ * may write one, change it on all its days, leave out one day of a repeated one and take it off;
+ * a day left out by mistake is put back. Nothing of it is deleted, and one that was taken off is
+ * added again as a new one. Being on or off is all its state there is.
+ */
+export const scheduleEntryMachine: Machine<ScheduleEntryState, ScheduleEntryCommand> = {
+  name: 'schedule_entry',
+  states: ['planned', 'cancelled'],
+  commands: ['change', 'leave_out', 'put_back', 'cancel'],
+  initial: 'planned',
+  terminal: ['cancelled'],
+  transitions: [
+    {
+      from: 'planned',
+      to: 'planned',
+      command: 'change',
+      roles: TASK_ROLES,
+      note: 'On every day it comes on. What it is about never changes.',
+    },
+    {
+      from: 'planned',
+      to: 'planned',
+      command: 'leave_out',
+      roles: TASK_ROLES,
+      precondition: dayIsOne,
+      note: 'One day of an entry that repeats; its other days stay.',
+    },
+    {
+      from: 'planned',
+      to: 'planned',
+      command: 'put_back',
+      roles: TASK_ROLES,
+      precondition: dayIsOne,
+    },
+    { from: 'planned', to: 'cancelled', command: 'cancel', roles: TASK_ROLES },
+  ],
+};
+
 // ---- 27. Next step of a note (docs/18 section 27, decision 0041 D24) -------------------------
 export type NextStepState = 'open' | 'done' | 'cancelled';
 export type NextStepCommand = 'complete' | 'cancel' | 'reopen';
@@ -1589,5 +1640,6 @@ export const MACHINES = {
   approvedStatistic: approvedStatisticMachine,
   weeklyIssue: weeklyIssueMachine,
   task: taskMachine,
+  scheduleEntry: scheduleEntryMachine,
   nextStep: nextStepMachine,
 } as const;

@@ -4,7 +4,13 @@ import type { SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { CALENDAR_ENTRIES_MAX, hiddenDays } from '@pb/contracts';
-import type { CalendarDay, CalendarPage, CalendarQuery, RecordRef } from '@pb/contracts';
+import type {
+  CalendarDay,
+  CalendarKind,
+  CalendarPage,
+  CalendarQuery,
+  RecordRef,
+} from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
@@ -23,6 +29,7 @@ import {
   readersDay,
   stepDay,
   taskDay,
+  teamDays,
   termDays,
 } from '@pb/workflows';
 import type { CalendarEntry, CalendarWindow, OpenOf } from '@pb/workflows';
@@ -35,6 +42,7 @@ import { loadExpected, loadFollowed } from '../documents/expected.js';
 import { heldOn, loadInvestmentRows } from '../portfolio/loaders.js';
 import { statedEntryDate } from '../portfolio/metrics.js';
 import { loadRecordRefs, outsideNames, recordKeyText } from './records.js';
+import { loadTeamEntries } from './schedule.service.js';
 import { workDaysOf } from './settings.js';
 import type { WorkDays, WorkSettings } from './settings.js';
 import { aboutNotice, key, loadSteps, personOf } from './sources.js';
@@ -61,6 +69,7 @@ interface CalendarRead {
 }
 
 interface Source {
+  kind: CalendarKind;
   days: readonly CalendarDay[];
   read: (tx: Tx, at: CalendarRead) => Promise<(Entry | null)[]>;
 }
@@ -354,20 +363,40 @@ async function diligence(tx: Tx, at: CalendarRead): Promise<(Entry | null)[]> {
   );
 }
 
+/* ---- What the team wrote itself ---- */
+
+const teamEntries = async (tx: Tx, { window, today }: CalendarRead): Promise<Entry[]> =>
+  (await loadTeamEntries(tx, window)).flatMap(({ about, ...entry }) =>
+    teamDays(
+      { ...entry, about: about === null ? null : key(about.entity, about.id) },
+      window,
+      today,
+    ),
+  );
+
 /* ---- All of them ---- */
 
 const SOURCES: readonly Source[] = [
-  { days: ['notice_due'], read: notices },
-  { days: ['answer_by', 'expected_close'], read: deals },
-  { days: ['close'], read: closings },
-  { days: ['papers_due'], read: papers },
-  { days: ['quarter_end', 'values_due', 'client_reports_due'], read: quarters },
-  { days: ['planned_exit'], read: plannedExits },
-  { days: ['committed'], read: commitments },
-  { days: ['investment_period_end', 'term_end'], read: terms },
-  { days: ['task_due', 'question_due'], read: tasks },
-  { days: ['diligence_due'], read: diligence },
-  { days: ['step_due'], read: steps },
+  { kind: 'notice', days: ['notice_due'], read: notices },
+  { kind: 'deal', days: ['answer_by', 'expected_close'], read: deals },
+  { kind: 'deal', days: ['close'], read: closings },
+  { kind: 'documents', days: ['papers_due'], read: papers },
+  {
+    kind: 'quarter',
+    days: ['quarter_end', 'values_due', 'client_reports_due'],
+    read: quarters,
+  },
+  { kind: 'base_case', days: ['planned_exit'], read: plannedExits },
+  { kind: 'commitment', days: ['committed'], read: commitments },
+  { kind: 'term', days: ['investment_period_end', 'term_end'], read: terms },
+  { kind: 'task', days: ['task_due', 'question_due'], read: tasks },
+  { kind: 'task', days: ['diligence_due'], read: diligence },
+  { kind: 'task', days: ['step_due'], read: steps },
+  {
+    kind: 'team',
+    days: ['meeting', 'annual_meeting', 'travel', 'away', 'other'],
+    read: teamEntries,
+  },
 ];
 
 const recordsOf = (entries: readonly Entry[]): RecordRef[] =>
@@ -396,7 +425,8 @@ export class CalendarService {
     return this.db.run(principal, requestId, async (tx) => {
       const found: Entry[] = [];
       // One statement at a time on the transaction's connection, as every service does.
-      for (const { days, read } of SOURCES) {
+      for (const { kind, days, read } of SOURCES) {
+        if (asked.kind !== undefined && kind !== asked.kind) continue;
         if (days.every((day) => hidden.includes(day))) continue;
         for (const entry of await read(tx, at)) if (entry !== null) found.push(entry);
       }
@@ -414,6 +444,7 @@ export class CalendarService {
       return {
         asOf: today,
         ...window,
+        zone: at.zone,
         entries: shown.slice(0, CALENDAR_ENTRIES_MAX).map((entry) => ({
           ...entry,
           outside: entry.about === null ? null : (outside.get(recordKeyText(entry.about)) ?? null),

@@ -14,6 +14,7 @@ import {
   reportDueDay,
   stepDay,
   taskDay,
+  teamDays,
   termDays,
 } from './controls-calendar.js';
 import type { CalendarAbout, CalendarEntry } from './controls-calendar.js';
@@ -318,6 +319,72 @@ describe('what stands on a day', () => {
     // One that was dropped is nothing to do and was not done.
     expect(stepDay({ ...step, state: 'cancelled' })).toBeNull();
     expect(stepDay({ ...step, state: 'open', dueDate: null })).toBeNull();
+  });
+
+  it('is what the team wrote down, once for each time it comes on', () => {
+    const call = {
+      id: 'e',
+      about: null,
+      kind: 'meeting' as const,
+      title: 'Weekly call',
+      firstDay: '2025-06-02',
+      lastDay: '2025-06-02',
+      startsAt: '09:30',
+      endsAt: '10:00',
+      place: 'Room 2',
+      people: [],
+      repeats: 'weekly' as const,
+      repeatsUntil: null,
+      leftOut: ['2025-07-07'],
+    };
+    const july = { from: '2025-07-01', to: '2025-07-31' };
+    const days = teamDays(call, july, TODAY);
+    expect(days.map(({ key, on }) => [key, on])).toEqual([
+      ['team:e:2025-07-14', '2025-07-14'],
+      ['team:e:2025-07-21', '2025-07-21'],
+      ['team:e:2025-07-28', '2025-07-28'],
+    ]);
+    expect(days[0]).toMatchObject({
+      kind: 'team',
+      what: 'meeting',
+      id: 'e',
+      until: null,
+      startsAt: '09:30',
+      endsAt: '10:00',
+      place: 'Room 2',
+      people: [],
+      wholeTeam: true,
+      facts: { text: 'Weekly call', code: null },
+      done: false,
+    });
+
+    // Over several days it says its last one, and it is behind once that one is.
+    const away = {
+      ...call,
+      kind: 'away' as const,
+      title: null,
+      firstDay: '2025-06-27',
+      lastDay: '2025-07-02',
+      startsAt: null,
+      endsAt: null,
+      place: null,
+      people: ['u'],
+      repeats: 'never' as const,
+      leftOut: [],
+    };
+    expect(teamDays(away, july, '2025-07-02')).toMatchObject([
+      {
+        what: 'away',
+        on: '2025-06-27',
+        until: '2025-07-02',
+        people: ['u'],
+        wholeTeam: false,
+        facts: { text: null },
+        done: false,
+      },
+    ]);
+    expect(teamDays(away, july, '2025-07-03')[0]?.done).toBe(true);
+    expect(teamDays(away, { from: '2025-07-03', to: '2025-07-31' }, TODAY)).toEqual([]);
   });
 });
 

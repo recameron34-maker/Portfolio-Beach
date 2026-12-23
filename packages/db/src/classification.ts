@@ -486,6 +486,22 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       closed_by: 'confidential_personal',
     },
   },
+  // Where somebody is, and what is said of a record, which can be anything the record holds.
+  'ops.schedule_entry': {
+    default: 'internal',
+    retention: 'operational_2y',
+    columns: {
+      title: 'restricted_mnpi',
+      place: 'confidential_personal',
+      note: 'restricted_mnpi',
+      cancelled_by: 'confidential_personal',
+    },
+  },
+  'ops.schedule_person': {
+    default: 'internal',
+    retention: 'operational_2y',
+    columns: { user_id: 'confidential_personal' },
+  },
   // What the team says about a record can hold anything the record does.
   'ops.comment': {
     default: 'internal',

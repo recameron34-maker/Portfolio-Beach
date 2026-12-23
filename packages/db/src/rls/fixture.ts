@@ -137,6 +137,12 @@ export const ids = {
   expectedDocumentWalledCommitment: 'd7000000-0000-4000-8000-000000000021',
   reminderOpen: 'd7000000-0000-4000-8000-000000000022',
   reminderWalled: 'd7000000-0000-4000-8000-000000000023',
+  // What the team wrote on its schedule (migration 0097): about an open and a walled position,
+  // about a client and about nothing.
+  scheduleOpen: 'd7000000-0000-4000-8000-000000000031',
+  scheduleWalled: 'd7000000-0000-4000-8000-000000000032',
+  scheduleClientB: 'd7000000-0000-4000-8000-000000000033',
+  scheduleAboutNothing: 'd7000000-0000-4000-8000-000000000034',
   // The Phase 3 controls (migration 0013). The walled opportunity is walled through the same wall as
   // the walled investment, so the wall member sees both.
   opportunityOpen: 'b0000000-0000-4000-8000-000000000001',
@@ -1182,5 +1188,17 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into doc.expected_reminder (id, sending_id, sponsor_id, investment_id, commitment_id, period_end, doc_type, sent_on, created_by) values
       ('${ids.reminderOpen}', gen_random_uuid(), '${ids.sponsor}', '${ids.investment1}', null, '2024-06-30', 'doc_type.quarterly_financials', '2024-09-02', '${u.operations}'),
       ('${ids.reminderWalled}', gen_random_uuid(), '${ids.sponsor}', null, '${ids.commitmentFundWalled}', '2024-06-30', 'doc_type.capital_account_statement', '2024-09-16', '${u.wallMember}');
+  `);
+  // What the team wrote on its schedule itself (migration 0097).
+  await handle.exec(`
+    insert into ops.schedule_entry (id, kind, title, first_day, last_day, regarding_entity, regarding_id, created_by) values
+      ('${ids.scheduleOpen}', 'annual_meeting', 'Annual meeting', '2024-10-08', '2024-10-09', 'core.investment', '${ids.investment1}', '${u.dealTeam}'),
+      ('${ids.scheduleWalled}', 'meeting', 'Terms with the seller', '2024-10-10', '2024-10-10', 'core.investment', '${ids.investmentWalled}', '${u.wallMember}'),
+      ('${ids.scheduleClientB}', 'meeting', 'Quarterly call', '2024-10-11', '2024-10-11', 'core.client', '${ids.clientB}', '${u.operations}'),
+      ('${ids.scheduleAboutNothing}', 'away', null, '2024-10-14', '2024-10-18', 'none', null, '${u.investorRelationsA}');
+    insert into ops.schedule_person (entry_id, user_id) values
+      ('${ids.scheduleOpen}', '${u.dealTeam}'),
+      ('${ids.scheduleWalled}', '${u.wallMember}'),
+      ('${ids.scheduleClientB}', '${u.operations}');
   `);
 }

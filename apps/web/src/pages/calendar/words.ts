@@ -1,5 +1,5 @@
-import type { CalendarDay, CalendarEntry, CalendarKind } from '@pb/contracts';
-import { formatMoneyMIn, formatQuarter, labelOf } from '../../lib/format.js';
+import type { CalendarDay, CalendarEntry, CalendarKind, Person } from '@pb/contracts';
+import { formatMoneyMIn, formatQuarter, joinList, labelOf } from '../../lib/format.js';
 import { recordPath } from '../../lib/record-path.js';
 import { NOTES_ON } from '../work/words.js';
 import type { Place } from '../work/words.js';
@@ -180,17 +180,38 @@ const UNNAMED: Partial<Record<CalendarDay, string>> = {
   term_end: 'Term of one of our vehicles ends',
 };
 
+/** Of these a calendar has to say who: the others say what happens. */
+const SAYS_WHO: ReadonlySet<CalendarDay> = new Set(['travel', 'away']);
+
+/** " (Example Person and Sample Person)", for the days that say who. */
+function whoWords(
+  { what, people, wholeTeam }: Pick<CalendarEntry, 'what' | 'people' | 'wholeTeam'>,
+  team: readonly Person[],
+): string {
+  if (!SAYS_WHO.has(what)) return '';
+  const names = wholeTeam
+    ? ['the whole team']
+    : people.flatMap((id) => team.find((person) => person.id === id)?.name ?? []);
+  return names.length === 0 ? '' : ` (${joinList(names)})`;
+}
+
 /**
  * What an entry is called in a calendar file. The file leaves the portal and is read by whoever
  * shares the calendar, so it holds no amount, no client, no vehicle of ours and nothing that
  * somebody typed: only what the day is, and the company, the fund or the manager it concerns.
+ * What the team put on its schedule itself was written for a calendar and is there by its title;
+ * its form says so and asks to name no client.
  */
-export function fileWords({
-  what,
-  facts,
-  done,
-  outside,
-}: Said & { outside: string | null }): string {
+export function fileWords(
+  {
+    what,
+    facts,
+    done,
+    outside,
+    ...whom
+  }: Said & Pick<CalendarEntry, 'outside' | 'people' | 'wholeTeam'>,
+  team: readonly Person[],
+): string {
   const words = ((): string => {
     switch (what) {
       case 'notice_due':
@@ -208,7 +229,6 @@ export function fileWords({
       case 'travel':
       case 'away':
       case 'other':
-        return DAYS[what][0];
       case 'papers_due':
       case 'values_due':
       case 'client_reports_due':
@@ -226,5 +246,6 @@ export function fileWords({
           : titleOf({ what, facts, done });
     }
   })();
-  return outside === null || what === 'question_due' ? words : `${words}: ${outside}`;
+  const named = outside === null || what === 'question_due' ? words : `${words}: ${outside}`;
+  return `${named}${whoWords({ what, ...whom }, team)}`;
 }

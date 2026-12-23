@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   daysOf,
+  entriesIn,
   hiddenWords,
   kindsIn,
   kindsOf,
   monthsFrom,
   parseCalendarSearch,
+  periodOf,
   periodWords,
+  stepped,
   summaryOf,
+  turned,
   weeksOf,
 } from './calendar.js';
 import { calendarEntry, calendarPage } from './fixtures.js';
@@ -21,8 +25,15 @@ describe('the address of the calendar', () => {
     // The address holds text: a number typed into it is one as well.
     expect(parseCalendarSearch({ months: '12' })).toEqual({ months: 12 });
     expect(
-      parseCalendarSearch({ view: 'week', month: '2025-13', months: 5, kinds: 'invoice', x: 1 }),
+      parseCalendarSearch({ view: 'day', month: '2025-13', months: 5, kinds: 'invoice', x: 1 }),
     ).toEqual({});
+    // A week is known by its Monday, whichever day of it the address names.
+    expect(parseCalendarSearch({ view: 'week', week: '2025-07-06' })).toEqual({
+      view: 'week',
+      week: '2025-06-30',
+    });
+    for (const week of ['2025-02-30', '1850-01-01', 'July', 7])
+      expect(parseCalendarSearch({ week })).toEqual({});
     expect(parseCalendarSearch({ kinds: 'invoice,task,task' })).toEqual({ kinds: 'task' });
     // Every kind is what it shows when none is named.
     expect(kindsOf({ kinds: 'task,deal' })).toEqual(['deal', 'task']);
@@ -72,6 +83,79 @@ describe('the months around', () => {
     expect(periodWords({ from: '2025-11-01', to: '2026-01-31' })).toBe(
       'November 2025 to January 2026',
     );
+    expect(periodWords({ from: '2025-06-30', to: '2025-07-06' })).toBe('Jun 30 to Jul 6, 2025');
+    expect(periodWords({ from: '2025-09-01', to: '2025-09-07' })).toBe('Sep 1 to Sep 7, 2025');
+  });
+});
+
+describe('the days on screen', () => {
+  const TODAY = '2025-06-30';
+
+  it('are a week from Monday to Sunday, a month, or the months of the list', () => {
+    expect(periodOf({}, 'week', '2025-07-02')).toEqual({
+      from: '2025-06-30',
+      to: '2025-07-06',
+      month: '2025-06',
+      months: 2,
+    });
+    expect(periodOf({ week: '2025-07-07' }, 'week', TODAY)).toEqual({
+      from: '2025-07-07',
+      to: '2025-07-13',
+      month: '2025-07',
+      months: 1,
+    });
+    expect(periodOf({}, 'month', TODAY)).toMatchObject({ from: '2025-06-01', to: '2025-06-30' });
+    // How far the list goes is of the list alone.
+    const far = { month: '2025-11', months: 3 } as const;
+    expect(periodOf(far, 'list', TODAY)).toMatchObject({ from: '2025-11-01', to: '2026-01-31' });
+    expect(periodOf(far, 'month', TODAY)).toMatchObject({ to: '2025-11-30', months: 1 });
+  });
+
+  it('step by as much as is shown', () => {
+    expect(stepped({}, 'week', TODAY, 1)).toEqual({ week: '2025-07-07' });
+    expect(stepped({ week: '2025-12-29' }, 'week', TODAY, -1)).toEqual({ week: '2025-12-22' });
+    expect(stepped({}, 'month', TODAY, 1)).toEqual({ month: '2025-07' });
+    expect(stepped({ months: 12 }, 'list', TODAY, -1)).toEqual({ month: '2024-06' });
+  });
+
+  it('stay the same time when they are looked at another way', () => {
+    const at = { week: undefined, month: undefined };
+    // Today is on screen: it stays there.
+    expect(turned({}, 'month', 'week', TODAY)).toEqual({ ...at, view: 'week' });
+    expect(turned({ week: '2025-06-30' }, 'week', 'month', TODAY)).toEqual({
+      ...at,
+      view: 'month',
+    });
+    // A month ahead: the week its first day is in. A week ahead: the month most of it is in.
+    expect(turned({ month: '2025-09' }, 'month', 'week', TODAY)).toEqual({
+      ...at,
+      view: 'week',
+      week: '2025-09-01',
+    });
+    expect(turned({ week: '2025-07-28' }, 'week', 'list', TODAY)).toEqual({
+      ...at,
+      view: 'list',
+      month: '2025-07',
+    });
+    expect(turned({ week: '2025-09-29' }, 'week', 'month', TODAY)).toEqual({
+      ...at,
+      view: 'month',
+      month: '2025-10',
+    });
+    expect(turned({ month: '2025-09' }, 'month', 'list', TODAY)).toEqual({
+      ...at,
+      view: 'list',
+      month: '2025-09',
+    });
+  });
+
+  it('hold what has one of its days there', () => {
+    const [before, over, after] = [
+      calendarEntry({ on: '2025-06-29' }),
+      calendarEntry({ on: '2025-06-27', until: '2025-06-30' }),
+      calendarEntry({ on: '2025-07-07' }),
+    ];
+    expect(entriesIn([before, over, after], periodOf({}, 'week', TODAY))).toEqual([over]);
   });
 });
 
@@ -122,13 +206,7 @@ describe('what is shown', () => {
       'Not shown, because your role does not open them: reports to clients.',
     );
     expect(
-      hiddenWords([
-        'answer_by',
-        'expected_close',
-        'close',
-        'client_reports_due',
-        'diligence_due',
-      ]),
+      hiddenWords(['answer_by', 'expected_close', 'close', 'client_reports_due', 'diligence_due']),
     ).toBe(
       'Not shown, because your role does not open them: deals and their tasks and reports to clients.',
     );

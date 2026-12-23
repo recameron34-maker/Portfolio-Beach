@@ -1,5 +1,8 @@
 import { addDays } from '@pb/calc';
-import type { CalendarEntry, CalendarPage } from '@pb/contracts';
+import type { CalendarEntry, Person } from '@pb/contracts';
+import { areMonths } from './calendar.js';
+import type { Period } from './calendar.js';
+import { momentIn } from './moment.js';
 import { fileWords } from './words.js';
 
 /*
@@ -37,24 +40,50 @@ function folded(line: string): string {
 
 /** Text as a value: its own marks are written so that they are read as text, on one line. */
 const asText = (text: string): string =>
-  text.replaceAll(/\s+/g, ' ').trim().replaceAll(/[\\;,]/g, '\\$&');
+  text
+    .replaceAll(/\s+/g, ' ')
+    .trim()
+    .replaceAll(/[\\;,]/g, '\\$&');
 
 const asDate = (iso: string): string => iso.replaceAll('-', '');
 /** 20250630T123456Z: the moment the file was made. */
-const asMoment = (at: Date): string =>
-  `${at.toISOString().slice(0, 19).replaceAll(/[-:]/g, '')}Z`;
+const asMoment = (at: Date): string => `${at.toISOString().slice(0, 19).replaceAll(/[-:]/g, '')}Z`;
 
 /** What an entry is known by in a calendar; the ids in it say nothing outside the portal. */
 const identity = (key: string): string => `${key.replaceAll(/[^\w.-]/g, '-')}@portfolio-beach`;
 
-const eventOf = (entry: CalendarEntry, at: Date): string[] => [
+/** What the file is made with, beside its entries. */
+export interface FileOf {
+  /** The moment it is made. */
+  at: Date;
+  /** The zone the hours of its entries are of. */
+  zone: string;
+  team: readonly Person[];
+}
+
+/**
+ * When it is: whole days, the last one named by the day after it; or from an hour, as the moment
+ * it is anywhere, so that a calendar in another place shows the hour it is there. One that says no
+ * end has none.
+ */
+function whenOf({ on, until, startsAt, endsAt }: CalendarEntry, zone: string): string[] {
+  if (startsAt === null)
+    return [
+      `DTSTART;VALUE=DATE:${asDate(on)}`,
+      `DTEND;VALUE=DATE:${asDate(addDays(until ?? on, 1))}`,
+    ];
+  const moment = (hour: string): string => asMoment(momentIn(on, hour, zone));
+  return [`DTSTART:${moment(startsAt)}`, ...(endsAt === null ? [] : [`DTEND:${moment(endsAt)}`])];
+}
+
+const eventOf = (entry: CalendarEntry, { at, zone, team }: FileOf): string[] => [
   'BEGIN:VEVENT',
   `UID:${identity(entry.key)}`,
   `DTSTAMP:${asMoment(at)}`,
-  `DTSTART;VALUE=DATE:${asDate(entry.on)}`,
-  `DTEND;VALUE=DATE:${asDate(addDays(entry.on, 1))}`,
-  `SUMMARY:${asText(fileWords(entry))}`,
-  // A day to know of, not an hour that is taken.
+  ...whenOf(entry, zone),
+  `SUMMARY:${asText(fileWords(entry, team))}`,
+  ...(entry.place === null ? [] : [`LOCATION:${asText(entry.place)}`]),
+  // To know of, not an hour that is taken: most of it is somebody else's.
   'TRANSP:TRANSPARENT',
   'END:VEVENT',
 ];
@@ -63,22 +92,23 @@ const eventOf = (entry: CalendarEntry, at: Date): string[] => [
 export const forFile = (entries: readonly CalendarEntry[]): CalendarEntry[] =>
   entries.filter(({ done }) => !done);
 
-export const calendarFile = (entries: readonly CalendarEntry[], at: Date): string =>
+export const calendarFile = (entries: readonly CalendarEntry[], of: FileOf): string =>
   [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//Portfolio Beach//Calendar//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    ...forFile(entries).flatMap((entry) => eventOf(entry, at)),
+    ...forFile(entries).flatMap((entry) => eventOf(entry, of)),
     'END:VCALENDAR',
     '',
   ]
     .map(folded)
     .join(END);
 
-/** calendar-2025-07.ics, or calendar-2025-07-to-2025-09.ics. */
-export function calendarFileName({ from, to }: Pick<CalendarPage, 'from' | 'to'>): string {
-  const [first, last] = [from.slice(0, 7), to.slice(0, 7)];
+/** calendar-2025-07.ics, calendar-2025-07-to-2025-09.ics, or by its days for a week. */
+export function calendarFileName({ from, to }: Pick<Period, 'from' | 'to'>): string {
+  const length = areMonths({ from, to }) ? 'YYYY-MM'.length : from.length;
+  const [first, last] = [from.slice(0, length), to.slice(0, length)];
   return `calendar-${first === last ? first : `${first}-to-${last}`}.ics`;
 }

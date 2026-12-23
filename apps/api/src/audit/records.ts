@@ -80,6 +80,7 @@ const NAMES: Readonly<Record<string, SQL>> = {
   'doc.document': sql`select id, file_name, null from doc.document`,
   'stg.intake_file': sql`select id, file_name, null from stg.intake_file`,
   'rpt.package': sql`select p.id, c.name, p.period_end from rpt.package p join core.client c on c.id = p.client_id`,
+  'ops.schedule_entry': sql`select id, coalesce(title, 'Time away'), first_day from ops.schedule_entry`,
   weekly_issue: sql`select id, 'Weekly report', as_of from rpt.weekly_issue`,
 };
 

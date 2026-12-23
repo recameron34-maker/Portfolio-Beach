@@ -60,12 +60,15 @@ import {
 } from '../pages/lookthrough/lookthrough-queries.js';
 import { reportPackageQuery, reportPackagesQuery } from '../pages/reporting/packages/api.js';
 import { weeklyIssueQuery, weeklyIssuesQuery } from '../pages/reporting/weekly-issues.js';
+import { calendarQuery } from '../pages/calendar/api.js';
+import { entryQuery } from '../pages/calendar/entry-api.js';
 import { classesQuery, classHistoryQuery, saleQuery } from '../pages/securities/api.js';
 import { suggestionQuery, suggestionsQuery } from '../pages/valuations/suggestions-api.js';
 import { weeklyDropsQuery, weeklyFileQuery, weeklyFilesQuery } from '../pages/weekly/queries.js';
 import { commentsQuery, peopleQuery, tasksQuery, workQuery } from '../pages/work/api.js';
 import { getKey, isPublicPath, normalizeKey } from './keys.js';
 import { SIM_ROUTES } from './routes/index.js';
+import { recordedCalendar, recordedFrom, recordedTasks } from './routes/schedule.js';
 import {
   CHANGE_REQUESTS_PATH,
   NOTICES_PATH,
@@ -83,10 +86,12 @@ interface PlanFamily {
 }
 interface PlanModule {
   ACTIVE_FILTERS: readonly (string | undefined)[];
+  CALENDAR_YEARS: number;
   INVESTMENT_LIMITS: readonly number[];
   VALUATION_DETAIL_INVESTMENTS: number;
   buildPlan: (
     dataset: Record<'vehicles' | 'sponsors' | 'capitalNotices', { id: string }[]> & {
+      asOf: string;
       investments: { id: string; investmentNumber: string; exitDate?: string | null }[];
       valuations?: { id: string; investmentId: string }[];
       wireInstructions?: { id: string }[];
@@ -95,6 +100,7 @@ interface PlanModule {
       opportunities?: { id: string }[];
       closings?: { id: string }[];
       securityClasses?: { id: string }[];
+      scheduleEntries?: { id: string }[];
     },
     options: { dealTypes: readonly string[] },
   ) => { public: string[]; families: PlanFamily[] };
@@ -106,6 +112,7 @@ interface PlanModule {
 }
 const {
   ACTIVE_FILTERS,
+  CALENDAR_YEARS,
   INVESTMENT_LIMITS,
   VALUATION_DETAIL_INVESTMENTS,
   buildPlan,
@@ -127,6 +134,8 @@ const CLOSING = '30000000-0000-4000-8000-000000000010';
 /** A position past the first ten by number: its versions are not recorded in detail. */
 const LATER = '30000000-0000-4000-8000-000000000011';
 const CLASS = '30000000-0000-4000-8000-000000000013';
+const ENTRY = '30000000-0000-4000-8000-000000000014';
+const AS_OF = '2025-06-30';
 const EXIT_DATE = '2024-12-31';
 const DEAL_TYPES = ['deal_type.co_invest_equity', 'deal_type.private_credit'];
 
@@ -142,6 +151,7 @@ const INVESTMENTS = [
 ];
 const plan = buildPlan(
   {
+    asOf: AS_OF,
     investments: INVESTMENTS,
     vehicles: [{ id: VEH }],
     sponsors: [{ id: SPO }],
@@ -156,6 +166,7 @@ const plan = buildPlan(
     opportunities: [{ id: OPP }],
     closings: [{ id: CLOSING }],
     securityClasses: [{ id: CLASS }],
+    scheduleEntries: [{ id: ENTRY }],
   },
   { dealTypes: DEAL_TYPES },
 );
@@ -293,6 +304,9 @@ describe('the recording plan', () => {
       tasksQuery(null, 'done'),
       tasksQuery({ entity: 'core.sponsor', id: SPO }, 'open'),
       commentsQuery({ entity: 'core.investment', id: INV }),
+      calendarQuery({ months: 1, on: AS_OF }),
+      calendarQuery({ month: '2025-06', months: 2, on: AS_OF, kind: 'team' }),
+      entryQuery(ENTRY),
     ];
     for (const limit of [undefined, ...INVESTMENT_LIMITS])
       for (const dealType of [undefined, ...DEAL_TYPES])
@@ -377,9 +391,24 @@ describe('the recording plan', () => {
       '/api/v1/tasks?state=done&limit=200',
       `/api/v1/tasks?entity=core.sponsor&entityId=${SPO}&state=open&limit=200`,
       `/api/v1/comments?entity=core.investment&entityId=${INV}&limit=200`,
+      // The team schedule is cut from the recorded years, with the session's own laid over it.
+      '/api/v1/calendar?months=1&on=2025-06-30',
+      '/api/v1/calendar?months=2&on=2025-06-30&month=2025-06&kind=team',
+      `/api/v1/schedule-entries/${ENTRY}`,
     ]);
     // The API's own list of what waits is recorded for the probe to hold the demo's against.
     expect(planned.has(keyOf('/api/v1/work?who=everyone'))).toBe(true);
+    // The simulation asks for the recorded years, tasks and entries under the plan's own keys.
+    for (let year = 0; year < CALENDAR_YEARS; year += 1) {
+      const path = recordedCalendar(recordedFrom(AS_OF, year));
+      expect(planned.has(keyOf(path)), path).toBe(true);
+    }
+    for (const path of [
+      recordedTasks('open'),
+      recordedTasks('done'),
+      `/api/v1/schedule-entries/${ENTRY}`,
+    ])
+      expect(planned.has(keyOf(path)), path).toBe(true);
     // The hub's empty state, each investment's documents, its outlook, its base case and the sale
     // of its company are recorded all the same, so the recordings hold the API's own answer before
     // the simulation adds anything.

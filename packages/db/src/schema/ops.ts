@@ -7,6 +7,7 @@ import {
   pgSchema,
   primaryKey,
   text,
+  time,
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -70,6 +71,37 @@ export const commentMention = ops.table(
     openedAt: timestamp('opened_at', { withTimezone: true }),
   },
   (t) => [primaryKey({ columns: [t.commentId, t.userId] })],
+);
+
+/**
+ * What the team wrote on its schedule itself: the first time of it and how it comes again; the days
+ * are worked out when it is read (controls-schedule.ts of @pb/workflows).
+ */
+export const scheduleEntry = ops.table('schedule_entry', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: text('kind').notNull(),
+  title: text('title'),
+  firstDay: date('first_day').notNull(),
+  lastDay: date('last_day').notNull(),
+  startsAt: time('starts_at'),
+  endsAt: time('ends_at'),
+  place: text('place'),
+  note: text('note'),
+  regardingEntity: text('regarding_entity').notNull().default('none'),
+  regardingId: uuid('regarding_id'),
+  repeats: text('repeats').notNull().default('never'),
+  repeatsUntil: date('repeats_until'),
+  leftOut: date('left_out').array().notNull().default([]),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  cancelledBy: uuid('cancelled_by'),
+  ...standardColumns,
+});
+
+/** Whom an entry of the schedule is for. None: the whole team. */
+export const schedulePerson = ops.table(
+  'schedule_person',
+  { entryId: uuid('entry_id').notNull(), userId: uuid('user_id').notNull() },
+  (t) => [primaryKey({ columns: [t.entryId, t.userId] })],
 );
 
 export const dataException = ops.table('data_exception', {

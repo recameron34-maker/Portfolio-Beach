@@ -981,6 +981,44 @@ describe('migrations', () => {
     expect(strategy).toEqual([{ label: 'Fund of funds' }]);
   });
 
+  it('0097: an entry of the schedule is cancelled and never deleted, and what it is about cannot be changed (decision 0041 D50)', async () => {
+    const grants = await handle.query<{ table: string; privileges: string }>(`
+      select table_schema || '.' || table_name as "table", string_agg(privilege_type, ',' order by privilege_type) as privileges
+      from information_schema.role_table_grants
+      where grantee = 'pb_app' and table_name in ('schedule_entry', 'schedule_person')
+      group by table_schema, table_name order by 1`);
+    expect(grants).toEqual([
+      { table: 'ops.schedule_entry', privileges: 'INSERT,SELECT' },
+      { table: 'ops.schedule_person', privileges: 'DELETE,INSERT,SELECT' },
+    ]);
+    const kept = await handle.query<{ column: string }>(`
+      select column_name as column from information_schema.columns c
+      where table_schema = 'ops' and table_name = 'schedule_entry' and not exists (
+        select 1 from information_schema.column_privileges p
+        where p.grantee = 'pb_app' and p.table_schema = c.table_schema and p.table_name = c.table_name
+          and p.column_name = c.column_name and p.privilege_type = 'UPDATE')
+      order by 1`);
+    expect(kept.map(({ column }) => column)).toEqual([
+      'created_at',
+      'created_by',
+      'id',
+      'regarding_entity',
+      'regarding_id',
+      'row_version',
+      'updated_at',
+      'updated_by',
+    ]);
+    const policies = await handle.query<{ policyname: string; permissive: string }>(`
+      select policyname, permissive from pg_policies
+      where schemaname = 'ops' and tablename = 'schedule_entry' order by 1`);
+    expect(policies).toEqual([
+      { policyname: 'follows_record', permissive: 'RESTRICTIVE' },
+      { policyname: 'read_all', permissive: 'PERMISSIVE' },
+      { policyname: 'write_insert', permissive: 'PERMISSIVE' },
+      { policyname: 'write_update', permissive: 'PERMISSIVE' },
+    ]);
+  });
+
   it('never grant DELETE on financial tables or UPDATE/DELETE on the audit trail to the application role', async () => {
     const grants = await handle.query<{ table: string; privilege: string }>(`
       select table_schema || '.' || table_name as "table", privilege_type as privilege
