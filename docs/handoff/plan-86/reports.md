@@ -1,6 +1,6 @@
 # Report files a client could be sent
 
-Read `common.md`, `wave2.md` and `wave3.md` first. **Worktree `/home/user/pb-rep`, branch `pb/86-report-files`.** Yours: migration **0067** (the change log between periods, if the branch below needs it: it calls it 0043 or another number, renumber it), decision text **D29** in decision 0041 and a note in decision 0031.
+Read `common.md`, `wave2.md` and `wave3.md` first. **Worktree `/home/user/pb-rep`, branch `pb/86-report-files`.** Yours: migration **0086** (the change log between periods, if the branch below needs it: it calls it 0043 or another number, renumber it), decision text **D29** in decision 0041 and a note in decision 0031.
 
 **What there is.** A client package makes an Excel workbook, a Word report for each vehicle and a PowerPoint deck; the weekly report makes an Excel and a PDF. They are right, checked and dull: black text, thin lines, no totals, no return figures in the Word report, a page with an empty Notes table, "Stale valuations" with headings over nothing. Pictures of what a made-up book gives: `<scratch>/walk/files/` (`look/weekly-*.png`, `pdf-*/page-*.png`). Templates are versioned and a released file must read back as it was (decision 0031): every change is a **new version** of a template beside the old one; content that is already kept never changes its shape or hash.
 

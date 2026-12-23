@@ -3035,3 +3035,19 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **Not done.** This part had no reader other than its builder and the one who joined it. The other four parts of the build stand where `docs/handoff/plan-86/README.md` says.
 - **Found by the walk in WebKit, and fixed (01:30).** Safari's engine refused the paper beside its figures: what a page shows from its own memory takes over the page's rules, and one of them said that nothing may frame it. The page now lets this site frame it, and lets a PDF be an object, which older Safari asks for; no other site can put the portal in a frame. The walk also no longer counts what a browser's own PDF viewer asks for itself. Test first in `portal-routes.test.ts`; the proof in WebKit is the walk of the pull request.
+
+### Session 65 (2026-12-23): issue 86, the tenth release (pull request 124; decision 0041 D30)
+
+**What changed.** The portal stays quick with a book of a real size, built on `pb/86-speed` and joined with the ninth release. Migration 0068 makes the read rules again and adds no table and no column. Nothing of what anyone sees, of what is recorded or of what a figure comes to changed.
+
+- **A read rule is worked out once for a query**, not once for a row.
+- **A file is taken in with a few statements**: 219 for 8,016 rows, where it took 2,839.
+- **A position is worked out once for a page.**
+- **A saved book opens into a database that is ready.**
+- **Measured by its builder** on a made-up workbook of 8,016 rows, in a real browser on this machine: to add it 84 and 34 seconds, the 34 pages opened after it 172 and 56.
+
+**A file that is read better now is taken in again.** What makes a file the same is its content, what was said about it and, new, what was read of it. A paper loaded before a fault of the reader was put right was answered "This file was taken in before. Nothing was added again.", although the page showed the right figures. It is taken in now, once, and its rows say what they would change. Test first.
+
+**What joining it settled.** Twelve files had changed on both sides. The rules of the securities (0060) and the new read rules asked each other, and Postgres refused every row of every file as a circle: a file of a securities source asks about its rows through a function now, which runs as whoever is asking. The test that reads a whole book as everybody in it, before and after the migration, has such files in it now and finds no difference. The test of the order of 0060 to 0062 keeps to the steps up to them. Four parts of the plan that are not built had migration numbers below 0068 and got new ones, because a saved book takes what it lacks last.
+
+**Not done.** This part had no reader other than its builder and the one who joined it. The other three parts that were started stand where `docs/handoff/plan-86/README.md` says.
