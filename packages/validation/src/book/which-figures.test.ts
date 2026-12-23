@@ -267,6 +267,30 @@ describe('what stands side by side and is no investment', () => {
   });
 });
 
+describe('one figure from two sources', () => {
+  it.each([
+    ['Our book', 'Administrator'],
+    ['Per our books', 'Per GP statement'],
+  ])('is left out with a word on what to keep: %s, %s', (ours, theirs) => {
+    const reading = readSheets([
+      drawnSheet(
+        'Rec',
+        `
+        NAV reconciliation, 30 September 2026 (USD)
+        Fund | ${ours} | ${theirs} | Difference
+        Example Ridgeline Fund VII | 17,800,000 | 17,800,000 | 0
+        Mock Alder Growth III | 9,900,000 | 9,100,000 | 800,000
+        Total | 27,700,000 | 26,900,000 | 800,000
+        `,
+      ),
+    ]);
+    expect(rowLines(reading)).toEqual([]);
+    expect(saidLines(sheetOf(reading))).toEqual([
+      `warning: It gives one figure from two sources (B "${ours}" and C "${theirs}"), and nothing says which of them to keep, so nothing on it is read. Leave only the column to keep, under a heading that says what it is, such as "NAV", and load the file again.`,
+    ]);
+  });
+});
+
 describe('names that hold such words, and tables that stay as they were', () => {
   it.each([
     [['Common Ground Software', 'Preferred Dental', 'Upside Foods']],

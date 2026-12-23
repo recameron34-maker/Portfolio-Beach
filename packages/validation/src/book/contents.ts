@@ -220,6 +220,8 @@ const LEGAL_END = /,?\s(?:l\.?p\.?|llc|ltd|limited|scsp|slp|sarl)$/;
 /** "Co-Invest I", "Co-Invest 2", "Co-Invest I-A", "Vehicle B". */
 const ONE_OF_A_ROW = /\s(?:[ivx]{1,5}|\d{1,2}|[a-h])(?:-?[a-d])?$/;
 const FOR_ONE = /\b(?:spv|cv|continuation|sma|feeder|parallel|sidecar)\b/;
+/** The year a fund began, behind its name: "Example Ridgeline Fund VI (2021)". */
+const ITS_YEAR = /\s\((?:19|20)\d{2}\)$/;
 /**
  * Whether a name is that of a sponsor's fund, and of no vehicle of ours. "L.P." alone does not say
  * so: a partnership that holds one company has it too.
@@ -231,7 +233,7 @@ export const isSponsorsFund = (name: string): boolean =>
  * Beach Co-Invest I" and "Trial Cedar CV, L.P." do, "Sample Beach Partners LP" does not.
  */
 export function isOneVehicle(name: string): boolean {
-  const plain = foldAccents(name).trim();
+  const plain = foldAccents(name).trim().replace(ITS_YEAR, '');
   const bare = plain.replace(LEGAL_END, '');
   return ONE_OF_A_ROW.test(bare) || FOR_ONE.test(plain) || (bare !== plain && isOurs(name));
 }

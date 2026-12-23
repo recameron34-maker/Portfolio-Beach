@@ -10,8 +10,10 @@ import {
   isOnlyDay,
   isPaid,
   keysOf,
+  sharesOut,
   wordsAround,
 } from './figures.js';
+import type { Named, Words } from './figures.js';
 import { fieldsOfHeading, knownHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { closesMonth, datedRows } from './history.js';
@@ -88,6 +90,15 @@ function isToDate(
   return areTotalsToDate(byDay(table, { whose, day, amount }));
 }
 
+/** What the amounts under "Allocations" are: what each vehicle or client is to put into a deal. */
+function sharedOut(words: readonly Words[]): { named: Named; from: Words } | null {
+  const from = words.find(({ text }) => sharesOut(text));
+  const heading = readHeading('Commitment');
+  return from === undefined
+    ? null
+    : { named: { is: 'figure', heading, label: 'commitment' }, from };
+}
+
 export interface UnderTitle {
   table: GridTable;
   note: BookFinding;
@@ -103,7 +114,8 @@ export function underItsTitle(table: GridTable, context: SheetContext): UnderTit
   if (amounts === null) return null;
   const { column, parts } = amounts;
   if (given?.[column.letter] !== undefined) return null;
-  const found = figureAround(wordsAround(table, fileName, only));
+  const words = wordsAround(table, fileName, only);
+  const found = figureAround(words) ?? sharedOut(words);
   if (found?.named.is !== 'figure') return null;
   const { heading, label } = found.named;
   const fields = fieldsAs(heading, kind === undefined ? DATED_KINDS : [kind]);

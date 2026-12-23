@@ -95,6 +95,9 @@ export const isOfFigures = (heading: Heading): boolean =>
 const LONGEST_PHRASE = 5;
 /** Words over several dates that say which of them is meant, and nothing of the figure. */
 const WHICH_DATE = /^(?:current|latest|prior|previous)$/i;
+/** Costs that are expenses: those of a deal or of a fund, and not what an investment cost. */
+const ARE_EXPENSES =
+  /\b(?:(?:transaction|legal|advis[eo]r|advisory|professional|diligence|operating|running|organi[sz]ation(?:al)?|set-?up|formation|financing|audit|admin(?:istration)?|tax|insurance|travel|partnership|broken[ -]deal) costs?|(?:deal|fund|closing|holding|exit) costs)\b/i;
 /** What a line of words says the figures are; null when it names none, or more than one. */
 function figureIn(text: string): Named | null {
   const words = piecesOf(text).flatMap(({ word }) => (WHICH_DATE.test(word) ? [] : [word]));
@@ -113,7 +116,14 @@ function figureIn(text: string): Named | null {
     }
   }
   const [only] = found.values();
-  return found.size === 1 && only !== undefined ? only : null;
+  if (found.size !== 1 || only === undefined) return null;
+  const isCost = only.is === 'figure' && only.label === 'cost';
+  return isCost && ARE_EXPENSES.test(text)
+    ? {
+        is: 'left out',
+        reason: 'costs of a deal or of a fund are expenses, and no cost of an investment',
+      }
+    : only;
 }
 
 /** A line of words around a table, and where it stands. */
@@ -135,6 +145,14 @@ export function wordsAround(table: GridTable, fileName: string, only: boolean): 
     if (where === 'sheet' || only) words.push({ text, from, loose: true });
   return words;
 }
+
+/** What a deal is shared out in, among the vehicles or the clients: "Allocations". */
+const SHARED_OUT = /\ballocat(?:ions?|ed)\b/i;
+/** What is shared out besides deals: what a portfolio is made of, and what is borne or earned. */
+const NO_DEALS =
+  /\b(?:portfolio|asset|target|sector|expenses?|costs?|fees?|income|gains?|profits?|loss(?:es)?|tax(?:es)?|interest|carry|returns?)\b/i;
+/** Whether some words say that deals are shared out: the amounts are what each is to put in. */
+export const sharesOut = (text: string): boolean => SHARED_OUT.test(text) && !NO_DEALS.test(text);
 
 /** The first of some lines that says what the figures are, with where it stands. */
 export function figureAround(words: readonly Words[]): { named: Named; from: Words } | null {

@@ -294,7 +294,7 @@ export interface DayNamed {
   rest: string[];
 }
 
-const ONLY_YEAR = /^(?:fy|cy)? ?'?(?:\d{4}|\d{2})[abefp]?$/i;
+const ONLY_YEAR = /^(?:(?:fy|cy)? ?'?(?:\d{4}|\d{2})|year \d{4})[abefp]?$/i;
 
 /** The date or period with its year among some words. */
 function periodAmong(words: readonly string[]): DayNamed | null {

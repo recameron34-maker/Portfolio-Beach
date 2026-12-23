@@ -22,7 +22,7 @@ import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
 import { sayInTheCorner, wordOfNames } from './corner-word.js';
 import type { Corner } from './corner-word.js';
-import { figureAround, figureOf, isOfFigures, isPaid, wordsAround } from './figures.js';
+import { figureAround, figureOf, isOfFigures, isPaid, sharesOut, wordsAround } from './figures.js';
 import type { Words } from './figures.js';
 import { knownHeading, namesFigure, oneDay, readHeading, wordsBeside } from './headings.js';
 import type { Heading } from './headings.js';
@@ -36,7 +36,7 @@ import { cellsHeld, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
 import { noRecordsReason, withArticle } from './recognize.js';
-import type { ColumnUse, SheetContext } from './recognize.js';
+import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { REASONS, rowText } from './rows.js';
 import { entryOfSheet } from './sheet-entry.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
@@ -53,9 +53,12 @@ import type { UnderNames } from './under-names.js';
 import { isValue } from './unfold.js';
 import { dateParts } from './values.js';
 import {
+  areYearsOfOne,
+  askWhose,
   besideOthers,
   CALLED,
   isKnownName,
+  isNameWithYear,
   isOneCompany,
   isParty,
   namesNobody,
@@ -88,8 +91,6 @@ const FIGURE_OF: Partial<Record<BookKind, string>> = {
 };
 /** Payments, in words that sum nothing up: "Flows by vehicle". */
 const OF_FLOWS = /\b(?:cash ?)?flows?\b/i;
-/** How a deal is shared out: what each vehicle is to put in. */
-const SHARED_OUT = /\ballocat(?:ions?|ed)\b/i;
 
 /** What is planned, where a table with years across is a plan. */
 const OF_COMMITMENTS = /\b(?:commitments?|pacing)\b/i;
@@ -139,6 +140,8 @@ class Across {
   private end: number;
   /** The row with the total of them all, or null. */
   private total: number | null = null;
+  /** What to ask of the names where nothing on the sheet is read, and only a person can tell. */
+  question: Recognition | null = null;
 
   constructor(
     private readonly table: GridTable,
@@ -174,12 +177,14 @@ class Across {
         continue;
       }
       const at = { row: table.header, column: column.index };
-      if (heading.isYear && heading.period !== null && groups.length === 0) {
-        years.push({ name: heading.period.slice(0, 4), at, column, heading });
+      const isName = isNameWithYear(heading, this.file);
+      const year = isName || groups.length > 0 ? null : yearOf(heading);
+      if (year !== null) {
+        years.push({ name: year, at, column, heading });
         continue;
       }
       // Figures at several dates are of the row, and are read elsewhere.
-      if (heading.period !== null || heading.yearless !== null) return false;
+      if (!isName && (heading.period !== null || heading.yearless !== null)) return false;
       const left = this.leftOut(column, heading, filled);
       if (left !== null) {
         this.left.push(left);
@@ -192,6 +197,7 @@ class Across {
     const [words = '', another] = over;
     if (another !== undefined) return false;
     this.over = words === '' ? [] : words.split('\n');
+    if (areYearsOfOne(this.named.map(({ heading }) => heading))) return false;
     if (years.length > 0) {
       if (this.named.length > 0) return false;
       this.named = years;
@@ -379,7 +385,7 @@ class Across {
         `: ${back.from} names a return, and money paid in and money received are what one is worked out from`,
         true,
       );
-    const shared = words.find(({ text }) => SHARED_OUT.test(text));
+    const shared = words.find(({ text }) => sharesOut(text));
     if (found === null && shared !== undefined) return read('Commitment', asSaid(shared));
     const ofKind = context.kind === undefined ? undefined : FIGURE_OF[context.kind];
     return ofKind === undefined ? this.figureOfSum() : asField(ofKind);
@@ -575,24 +581,41 @@ class Across {
   private settleNames(): Settled | ReadByFigure | null {
     const { table, context, file, named, left, days } = this;
     const figure = this.figure();
+    const rows = this.partiesOfRows();
+    const isAnswered = rows.size > 0 && context.choice?.kind !== undefined;
     const whose = partyAcross({
       names: named,
-      rows: this.partiesOfRows(),
+      rows,
       said: [
         ...(this.corner === null ? [] : [`by ${this.corner.names}`]),
         ...this.words(true).map(({ text }) => text),
       ],
       file,
       lists: context,
-      areOfSomebody: days !== null && figure !== null,
+      areOfSomebody: figure !== null && (days !== null || isAnswered),
       isOfOne: this.isOfOneCompany(),
     });
     if (whose === null) return null;
-    const { party, isSaid, isGuess = false } = whose;
+    const { party, isSaid, isGuess = false, isOpen = false } = whose;
+    if (isOpen) {
+      if (figure !== null) this.askWhose(party, figure);
+      return null;
+    }
     // By their form alone, names are none beside a figure that is given for the row as a whole.
     if (!isSaid && left.some(({ is }) => is === 'given once')) return null;
     if (figure !== null) return { over: party, figure, isGuess };
     return { recognition: notRead(table, null, this.noFigure(party)), turned: null };
+  }
+
+  /** Asks of names that nothing explains, unless something else on the sheet can be read. */
+  private askWhose(party: Party, { heading }: Figure): void {
+    const { table, context, named, left } = this;
+    const isSaid = named.some(({ column }) => context.given?.[column.letter] !== undefined);
+    if (isSaid || left.some(({ is }) => is === 'a sum' || is === 'given once')) return;
+    const cell = named[0]?.column.cell ?? null;
+    const figure = nameOver(heading);
+    const finding = askWhose({ party, has: 'a column', which: this.which(), figure, cell });
+    this.question = notRead(table, null, finding);
   }
 
   /** A plan of commitments has a row for each vehicle, and one alone. */
@@ -858,10 +881,15 @@ class Across {
     const { named } = this;
     const arePaid = this.goBothWays() || this.onOrdinaryDays();
     const what = !this.hasDays() ? 'Commitments' : arePaid ? 'Cash flows' : 'Values';
+    const said = figureAround(this.words(this.context.only));
     return say(
       'by_party',
       'warning',
-      `It has a column for each ${party} (${this.which()}), and nothing says what the figures under them are, so it is not read. Say what the rows are, or write it in a line over the table, such as "${what} by ${party}".`,
+      `It has a column for each ${party} (${this.which()}), and ${
+        said?.named.is === 'left out'
+          ? `${said.from.from} names figures that are not recorded: ${said.named.reason}.`
+          : `nothing says what the figures under them are, so it is not read. Say what the rows are, or write it in a line over the table, such as "${what} by ${party}".`
+      }`,
       null,
       named[0]?.column.cell,
     );
@@ -949,6 +977,12 @@ const saysOfNames = (heading: Heading | null): string =>
     ? 'It says something of each name, and no heading says what.'
     : `It gives the ${inSentence(heading.text)} of each name.`;
 
+/** A year with the word that says it is one, where no period is read from it. */
+const NAMED_YEAR = /^(?:(?:fiscal|financial|calendar) year|vintage) ((?:19|20)\d{2})$/i;
+/** The year a heading stands for: "FY 2027", "Commitments 2027", "Vintage 2027". */
+const yearOf = ({ isYear, period, text }: Heading): string | null =>
+  isYear && period !== null ? period.slice(0, 4) : (NAMED_YEAR.exec(text)?.[1] ?? null);
+
 const addsUp = (over: Over): string => `it adds up the columns of the ${CALLED[over].many}`;
 const givenOnce = (over: Over): string =>
   `it is given once for all the ${CALLED[over].many}, and nothing says whose it is`;
@@ -976,3 +1010,13 @@ export const recognizeAcross = (
   context.kind === undefined && noRecordsReason(table.grid.name) !== null
     ? null
     : new Across(table, context, names).run();
+
+/** What to ask of names over columns of figures that only a person can tell; null for every other table. */
+export function askOfNames(
+  table: GridTable,
+  context: SheetContext,
+  names: FileNames,
+): Recognition | null {
+  const across = new Across(table, context, names);
+  return across.run() === null ? across.question : null;
+}

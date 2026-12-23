@@ -1,7 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
 import {
-  codesOf,
   columnLines,
   drawnSheet,
   gridOf,
@@ -220,7 +219,7 @@ describe('the cost, the value and the multiple of each vehicle', () => {
     // Nothing says it: the sheet is left out, as before.
     const open = readSheets(drawnSheet('Data', table));
     expect(open.rows).toEqual([]);
-    expect(codesOf(open)).toContain('by_group');
+    expect(saidLines(sheetOf(open)).join(' ')).toContain('nothing says whose names they are');
   });
 
   it('can have another figure under one of the names, and a column of the row beside them', () => {
@@ -264,6 +263,29 @@ describe('the cost, the value and the multiple of each vehicle', () => {
       expect(reading.rows, one).toEqual([]);
       expect(sheetOf(reading), one).toMatchObject({ use: false });
     }
+  });
+
+  it.each([
+    ['EV/EBITDA', ''],
+    ['Exit EV/EBITDA', 'Exit EV/EBITDA'],
+  ])('are nobody over multiples, and the case that was approved is read', (first, second) => {
+    const now = (multiple: string): string => (second === '' ? '' : `${multiple} |`);
+    const reading = readSheets(
+      drawnSheet(
+        'Underwriting',
+        `
+        Underwriting against actual
+                |            | Case approved by the committee | | | | Where we are now | | ${now('')}
+        Company | Case date  | Exit | ${first} | MOIC | IRR | Exit expected | ${now(second)} MOIC | IRR | Gap
+        Trial Cedar Holdings | 2021-02-24 | 2026-03-31 | 13.0x | 2.4x | 19.5% | 2027-06-30 | ${now('12.0x')} 2.1x | 14.0% | -0.3x
+        Trial Birch Holdings | 2021-10-13 | 2026-12-31 | 11.0x | 2.2x | 17.0% | 2026-12-31 | ${now('11.5x')} 2.3x | 18.0% | 0.1x
+        `,
+      ),
+    );
+    expect(records(reading, 'company', 'plannedExit', 'exitMultiple', 'moic', 'irr')).toEqual([
+      'Trial Cedar Holdings | 2026-03-31 | 13 | 2.4 | 0.195',
+      'Trial Birch Holdings | 2026-12-31 | 11 | 2.2 | 0.17',
+    ]);
   });
 
   it('say so where a name among them is none', () => {

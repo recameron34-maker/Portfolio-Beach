@@ -169,6 +169,57 @@ Trial Birch Holdings | Sample Beach Co-Invest I | 3300000
   });
 });
 
+describe('the costs of a deal or of a fund', () => {
+  it.each([
+    'Deal costs',
+    'Transaction costs',
+    'Broken deal costs',
+    'Legal cost',
+    'Set-up costs of our vehicles',
+  ])('are expenses, and not what an investment cost: %s', (title) => {
+    const list = `
+${title} at September 30, 2026, USD | |
+Company | Vehicle | Amount
+Trial Cedar Holdings | Sample Beach Co-Invest I | 90000
+Trial Birch Holdings | Sample Beach Co-Invest II | 75000
+`;
+    const across = `
+${title} at September 30, 2026, USD | |
+Deal | Sample Beach Co-Invest I | Sample Beach Co-Invest II
+Trial Cedar Holdings | 90000 | 40000
+Trial Birch Holdings | 75000 | 35000
+`;
+    for (const lines of [list, across]) {
+      const reading = readSheets(drawnSheet('Data', lines));
+      expect(rowLines(reading).filter((line) => !/^\d+ vehicle: /.test(line))).toEqual([]);
+    }
+    expect(saidLines(sheetOf(readSheets(drawnSheet('Data', across))))).toEqual([
+      'warning B2: It has a column for each vehicle (B "Sample Beach Co-Invest I" and C "Sample Beach Co-Invest II"), and the title in A1 names figures that are not recorded: costs of a deal or of a fund are expenses, and no cost of an investment.',
+    ]);
+  });
+
+  it.each(['Cost', 'Costs by vehicle', 'Investment cost', 'Deal cost'])(
+    'are told from what the investments cost: %s',
+    (title) => {
+      const reading = readSheets(
+        drawnSheet(
+          'Data',
+          `
+${title} at September 30, 2026, USD | |
+Company | Vehicle | Amount
+Trial Cedar Holdings | Sample Beach Co-Invest I | 9000000
+Trial Birch Holdings | Sample Beach Co-Invest II | 7500000
+`,
+        ),
+      );
+      expect(rowLines(reading)).toEqual([
+        expect.stringMatching(/^3 holding: .*cost 9000000\.00 C3/),
+        expect.stringMatching(/^4 holding: .*cost 7500000\.00 C4/),
+      ]);
+    },
+  );
+});
+
 describe('amounts paid in under a title, with the end of a quarter on each line', () => {
   const list = (amounts: readonly number[]): ReturnType<typeof drawnSheet> =>
     drawnSheet(

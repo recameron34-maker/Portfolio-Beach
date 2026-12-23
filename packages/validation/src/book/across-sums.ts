@@ -2,7 +2,12 @@ import { D } from '@pb/calc';
 import { parseCellReference } from '@pb/xlsx';
 import type { Beside, Block, Blocks, Part } from './across-blocks.js';
 import { apartFrom, cellOf } from './across-parts.js';
+import { cellsUnder, isMoney } from './columns.js';
+import { isNumber } from './contents.js';
 import { figureOf } from './figures.js';
+import { fieldsOfHeading } from './headings.js';
+import type { Heading } from './headings.js';
+import { BOOK_KIND_ORDER, bookField } from './kinds.js';
 import type { FileNames } from './names.js';
 import type { GridTable, TableColumn } from './table.js';
 import { isKnownName } from './whose.js';
@@ -42,11 +47,24 @@ function addsUp(
   return agreed > 1 && agreed * 4 >= compared * 3 && isOfSeveral;
 }
 
-/** Whether what stands under the names is an amount, which a column of sums can add up. */
-export const isAmount = ({ heading }: Part): boolean => {
+/** Whether a heading is of something else than money wherever it is known: "EV/EBITDA", "Exit". */
+function isOfNoMoney(heading: Heading): boolean {
+  const fields = BOOK_KIND_ORDER.flatMap((kind) =>
+    fieldsOfHeading(kind, heading).flatMap(({ field }) => bookField(kind, field ?? '') ?? []),
+  );
+  return fields.length > 0 && !fields.some(isMoney);
+}
+/**
+ * Whether what stands under the names is an amount, which a column of sums can add up. Where its
+ * word names no figure, as "Allocation" does, its cells tell: they are numbers and no percentages.
+ */
+export function isAmount(table: GridTable, { heading, columns }: Part): boolean {
   const named = figureOf(heading);
-  return named?.is === 'figure' || named?.is === 'moved';
-};
+  if (named !== null) return named.is !== 'left out';
+  if (isOfNoMoney(heading)) return false;
+  const cells = columns.flatMap((column) => [...cellsUnder(table, column)]);
+  return cells.filter(isNumber).length * 2 > cells.length && !cells.some(({ percent }) => percent);
+}
 const isRatio = ({ heading }: Part): boolean => figureOf(heading)?.is === 'left out';
 
 /**
@@ -65,7 +83,7 @@ export function withoutSums(blocks: Blocks, file: FileNames): Blocks | null {
 
   const isSum = (block: Block): boolean => {
     const others = blocks.names.filter((one) => one !== block);
-    const amounts = parts.filter((part) => isAmount(part) && block.columns.has(part));
+    const amounts = parts.filter((part) => isAmount(table, part) && block.columns.has(part));
     return (
       amounts.length > 0 &&
       // A vehicle that takes half of every deal is as much as the others together, and has a name.
@@ -90,7 +108,7 @@ export function withoutSums(blocks: Blocks, file: FileNames): Blocks | null {
   for (const [column, part] of twins) {
     if (isRatio(part)) continue;
     const at = parseCellReference(column.cell);
-    if (!isAmount(part) || at === null) return null;
+    if (!isAmount(table, part) || at === null) return null;
     if (!addsUp(table, column, under(names, part), ofNobody(part), true)) return null;
     beside.push({ is: 'a sum', text: column.heading.text, at, columns: new Map([[column, part]]) });
   }

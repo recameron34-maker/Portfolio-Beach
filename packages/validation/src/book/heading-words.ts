@@ -62,6 +62,9 @@ const GEOGRAPHY =
   'geography|region|country|location|geographic region|geographic focus|headquarters country|headquarters region|headquarters location|headquarters|country region|country headquarters|country of operation|geografie|geographie|land|pays|region geographique|primary geography|primary region';
 const COMMITTED =
   'commitment|commitment amount|committed|committed capital|capital commitment|capital committed|original commitment|commitment size|our commitment|amount committed|subscription|subscription amount|subscribed|subscribed capital|total capital commitment|zusage|kapitalzusage|engagement';
+/** What a vehicle was given of a deal, or a client of a vehicle. Over percentages "Allocation" is a share. */
+const ALLOCATED =
+  'allocated|allocated amount|amount allocated|our allocation|final allocation|allocation amount|allocated commitment|commitment allocation|allocation to vehicle|vehicle allocation';
 const PAID_IN =
   'paid in|paid in capital|capital paid in|contribution|contributed|contributed capital|capital contributed|capital contribution|called|called capital|capital called|drawn|drawn capital|capital drawn|drawdown|funded|funded amount|funded commitment|capital funded|funded capital|invested|invested capital|capital invested|amount invested|invested amount|equity invested|invested equity|investment amount|total investment|initial investment|cash invested|pic|eingezahltes kapital|capital appele|capital investi|capital call|call|deployed|capital deployed|deployed capital|amount deployed|equity deployed|equity funded|capital paid';
 const DISTRIBUTED =
@@ -216,7 +219,10 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'exit date|date of exit|date exited|exited|exit|realization date|date realized|realized date|disposition date|sale date|date sold|date of sale|liquidation date|exit closing date|exit closing|sale closing|sale closing date|closing date of sale|sale completed|sale completion date|exit completed|ausstieg|ausstiegsdatum|date de sortie',
       'sold|realized|disposed|divested',
     ],
-    committed: [COMMITTED, 'approved amount|amount approved|approved investment'],
+    committed: [
+      `${COMMITTED}|${ALLOCATED}`,
+      'approved amount|amount approved|approved investment|allocation',
+    ],
     note: [
       `${NOTE}|${NEWS}`,
       'description|detail|status note|purpose|reason|summary|outlook|next step|business description|company description|thesis|investment thesis',
@@ -230,7 +236,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     value: [VALUE, 'balance|unrealized|book value|net book value'],
     note: [`${NOTE}|${NEWS}`, 'description|detail|status note|purpose|reason|summary|outlook'],
     // "Fund commitment" is what is committed to it, or over names the commitment itself.
-    committed: [COMMITTED, 'amount|size|fund commitment'],
+    committed: [`${COMMITTED}|${ALLOCATED}`, 'amount|size|fund commitment|allocation'],
     commitmentDate: [
       'commitment date|date of commitment|date committed|subscription date|date of subscription|signing date|date signed|admission date|closing date|initial closing|initial closing date|first closing|first closing date|date closed|closing|commitment closing date|commitment closing|our closing|our closing date',
       `date|inception|inception date|effective date|start date|investment date|${SIGNED_ON}`,
@@ -469,7 +475,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   client: { client: [`name|${CLIENT}|account name`, 'account|plan|plan name'] },
   client_commitment: {
     vehicle: [`${VEHICLE}|fund|fund name`, 'product|portfolio|account'],
-    committed: [COMMITTED, 'amount'],
+    committed: [`${COMMITTED}|${ALLOCATED}`, 'amount|allocation'],
     commitmentDate: [
       'commitment date|date of commitment|closing date|date closed|subscription date|admission date|date signed|signing date|date committed',
       `date|effective date|${SIGNED_ON}`,

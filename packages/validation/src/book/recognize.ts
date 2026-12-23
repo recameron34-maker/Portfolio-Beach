@@ -1369,9 +1369,11 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
   [
     'client_commitment',
     'holding',
-    (promise, _, { named, trial }) => {
+    (promise, holding, { named, trial }) => {
       const names = promise.columns.find(({ field }) => field === 'client');
-      if (names?.strength !== 'weak' || names.column.heading.text !== '') return null;
+      // A list that names no client and says which deal each amount is of is one of holdings.
+      if (names === undefined) return has(holding, 'company') ? 'holding' : null;
+      if (names.strength !== 'weak' || names.column.heading.text !== '') return null;
       if (named === 'client_commitment' || named === 'holding') return named;
       const form = formOf(trial.contentsOf(names.column).texts);
       return form === null ? 'ask' : form === 'client' ? 'client_commitment' : null;

@@ -1,4 +1,4 @@
-import type { BookParty } from '@pb/contracts';
+import type { BookFinding, BookParty } from '@pb/contracts';
 import {
   isFundLike,
   isOneVehicle,
@@ -10,11 +10,18 @@ import {
 import { isClientLike } from './client-names.js';
 import { coversOf } from './covers.js';
 import { currencyNamed } from './currencies.js';
-import { fieldsOfHeading, knownHeading, namesFigure, readHeading } from './headings.js';
+import {
+  fieldsOfHeading,
+  knownHeading,
+  namesFigure,
+  readHeading,
+  wordsBeside,
+} from './headings.js';
 import type { Heading } from './headings.js';
 import { BOOK_KIND_ORDER, bookField } from './kinds.js';
 import type { FileNames } from './names.js';
 import { isBaseCase, isOtherCase, isPlanned } from './plan-words.js';
+import { say } from './say.js';
 import type { TermLists } from './terms.js';
 import { areWhich } from './which-figures.js';
 
@@ -156,6 +163,19 @@ const FORMS: readonly (readonly [Party, (heading: Heading) => boolean])[] = [
 export const isKnownName = (heading: Heading, name: string, file: FileNames): boolean =>
   FORMS.some(([party, is]) => is(heading) || file.has(party, name)) || file.has('client', name);
 
+/** Whether the year in a heading is part of a name: "Sample Harbor Co-Invest 2021". */
+export function isNameWithYear(heading: Heading, file: FileNames): boolean {
+  if (!heading.isYear || knownHeading(heading) !== null) return false;
+  const words = readHeading(wordsBeside(heading));
+  return isKnownName(heading, heading.text, file) || isKnownName(words, words.text, file);
+}
+
+/** Whether headings give one name with several years: "Sample Beach Co-Invest I 2025" beside 2026. */
+export function areYearsOfOne(headings: readonly Heading[]): boolean {
+  const names = headings.filter(({ isYear }) => isYear).map(wordsBeside);
+  return new Set(names).size < names.length && names.every(isOneVehicle);
+}
+
 /** Whose some names are, by the lists of the file or by the form of every one of them. */
 export function partyOfNames(names: readonly string[], file: FileNames): Party | null {
   const listed = PARTIES.find((party) => mostAre(names, (name) => file.has(party, name)));
@@ -209,6 +229,8 @@ export interface Whose {
   isSaid: boolean;
   /** Nothing says it, and not even the form of the names does. */
   isGuess?: true;
+  /** The same where only a person can tell: until one says what the rows are, they are asked about. */
+  isOpen?: true;
 }
 
 /** Whose the names across a table are, and whether more than their form tells; null when nothing does. */
@@ -239,12 +261,34 @@ export function partyAcross({
     ([one, is]) => free.includes(one) && all.every(({ heading }) => is(heading)),
   );
   if (formed !== undefined) return { party: formed[0], isSaid: false };
-  if (!areOfSomebody || !all.every(({ heading }) => canBeName(heading))) return null;
+  if (!all.every(({ heading }) => canBeName(heading))) return null;
   if (isOfOne || said.some(partsByOther)) return null;
-  const guess = mostAre(names, isOurs)
-    ? 'vehicle'
-    : mostAre(names, isFundLike)
-      ? 'fund'
-      : 'company';
-  return { party: guess, isSaid: false, isGuess: true };
+  // Beside companies, clients or funds stand the vehicles that hold them, and beside those companies.
+  const areTheirs = !areOurs && mostAre(names, isFundLike);
+  const areHolders = areOurs || (!areTheirs && rows.size > 0 && !rows.has('vehicle'));
+  const guess = areHolders ? 'vehicle' : areTheirs ? 'fund' : 'company';
+  if (rows.has(guess) || (rows.size === 0 && !areOfSomebody)) return null;
+  return { party: guess, isSaid: false, ...(areOfSomebody ? { isGuess: true } : { isOpen: true }) };
+}
+
+/** What to ask of names across a table that nothing explains; `figure` is what stands under them. */
+export function askWhose({ party, has, which, figure, cell }: OpenNames): BookFinding {
+  const by = figure === '' ? `By ${party}` : `${figure} by ${party}`;
+  return say(
+    'by_party',
+    'warning',
+    `It has ${has} for each name (${which}), and nothing says whose names they are, so nothing on it is read. Say what the rows are to have the names read as ${CALLED[party].many}, or write whose they are in a line over the table: "${by}".`,
+    null,
+    cell,
+  );
+}
+export interface OpenNames {
+  party: Party;
+  /** How many columns each of them has: "a column". */
+  has: string;
+  /** The names, with the column of each. */
+  which: string;
+  figure: string;
+  /** The cell of the first of them. */
+  cell: string | null;
 }

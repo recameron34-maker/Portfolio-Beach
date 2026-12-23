@@ -5,7 +5,7 @@ import { blocksAt, levelsOf } from './across-blocks.js';
 import type { Beside, Block, Blocks, Part } from './across-blocks.js';
 import { apartFrom, cellOf, notTheSum, sortLabelled } from './across-parts.js';
 import type { Labelled, Row } from './across-parts.js';
-import { isAmount as isAmountHeading, withoutSums } from './across-sums.js';
+import { isAmount as isAmountUnder, withoutSums } from './across-sums.js';
 import { SAID_OF_ITS_ROWS } from './by-figure.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
 import { clientParts, partsNotRead, readTheWhole } from './client-parts.js';
@@ -37,6 +37,7 @@ import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
 import { isValue } from './unfold.js';
 import {
+  askWhose,
   besideOthers,
   CALLED,
   isOneCompany,
@@ -102,6 +103,8 @@ class AcrossGroups {
   private told: Together | null = null;
   /** What was made of it, whether it is read or not. */
   private made: Together | null = null;
+  /** What to ask of the names where nothing on the sheet is read, and only a person can tell. */
+  question: Recognition | null = null;
   private readonly blocks: Blocks;
   /** The word over the first column, where it says what the names are. */
   private readonly corner: Corner | null;
@@ -160,8 +163,8 @@ class AcrossGroups {
     return partyUnder(heading, new Set(texts), this.file);
   }
 
-  /** The heading the names are read under, and whether that is only taken for granted; null where nothing says it. */
-  private over(): { heading: Heading; isGuess: boolean } | null {
+  /** The heading the names are read under, and how sure that is; null where nothing says it. */
+  private over(): { heading: Heading; isGuess: boolean; open: Party | null } | null {
     const { table, context, file, blocks } = this;
     const { names, shared, parts, called } = blocks;
     const ofRows = [...shared].map(([column, heading]) => ({ heading, columns: [column] }));
@@ -174,8 +177,9 @@ class AcrossGroups {
       const could = partiesUnder(heading);
       const [party, other] = could.filter((one) => !rows.has(one));
       const isOne = party !== undefined && other === undefined && could.length > 1;
-      if (isOne) return { heading: readHeading(CALLED[party].heading), isGuess: false };
-      if (party !== undefined) return { heading, isGuess: false };
+      const sure = { isGuess: false, open: null };
+      if (isOne) return { heading: readHeading(CALLED[party].heading), ...sure };
+      if (party !== undefined) return { heading, ...sure };
     }
     const whose = partyAcross({
       names,
@@ -189,12 +193,28 @@ class AcrossGroups {
       // Where a person says what the rows are, what they have under the names is of somebody.
       areOfSomebody:
         (rows.size === 0 && this.haveDays()) ||
+        (rows.size > 0 && context.choice?.kind !== undefined) ||
         [...shared.keys()].some((column) => this.toldOf(column) !== null),
       isOfOne: factsAround(table, 'mark', fileName).names.some(({ value }) => isOneCompany(value)),
     });
     if (whose === null) return null;
-    const { party, isGuess = false } = whose;
-    return { heading: readHeading(CALLED[party].heading), isGuess };
+    const { party, isGuess = false, isOpen = false } = whose;
+    const heading = readHeading(CALLED[party].heading);
+    return { heading, isGuess, open: isOpen ? party : null };
+  }
+
+  /** Asks of names that nothing explains, where the same amount stands under several of them. */
+  private askWhose(party: Party): void {
+    const { blocks, table } = this;
+    const isSaid = Object.keys(this.context.given ?? {}).length > 0;
+    const isOfSeveral = (part: Part): boolean =>
+      blocks.names.filter(({ columns }) => columns.has(part)).length > 1;
+    const isAsked = blocks.parts.some((part) => isOfSeveral(part) && isAmountUnder(table, part));
+    if (isSaid || this.areLists || !isAsked) return;
+    const [first] = blocks.names;
+    const cell = first === undefined ? null : cellReference(first.at);
+    const finding = askWhose({ party, ...this.whichNames(), figure: '', cell });
+    this.question = notRead(table, null, finding);
   }
 
   /** Whether each name has days of its own under it, as its payments have. */
@@ -566,7 +586,7 @@ class AcrossGroups {
     const [rows = new Map<number, Row>()] = this.rows.values();
     const compared = blocks.beside.flatMap(({ is, columns }) =>
       [...columns].flatMap(([column, part]) => {
-        if (is !== 'a sum' || part === null || !isAmountHeading(part)) return [];
+        if (is !== 'a sum' || part === null || !isAmountUnder(this.table, part)) return [];
         const own = blocks.names.map((block) => block.columns.get(part));
         return [...rows].flatMap(([row, one]) =>
           one.is === 'record'
@@ -604,7 +624,11 @@ class AcrossGroups {
     );
     const over = isWhole ? null : this.over();
     if (over === null) return null;
-    const { heading, isGuess } = over;
+    const { heading, isGuess, open } = over;
+    if (open !== null) {
+      this.askWhose(open);
+      return null;
+    }
     let read = this.read(heading);
     const whole = this.ofClients(this.made);
     if (whole !== null) return whole;
@@ -756,12 +780,36 @@ export function recognizeGroups(
 ): ReadByFigure | null {
   // One that checks the others is known by its name.
   if (context.kind === undefined && noRecordsReason(table.grid.name) !== null) return null;
-  if (table.headerTop === table.header) return null;
-  for (const level of levelsOf(table)) {
-    const all = blocksAt(table, level);
-    const blocks = all === null ? null : withoutSums(all, names);
-    const read = blocks === null ? null : new AcrossGroups(blocks, context, names).run();
+  for (const groups of groupsOf(table, context, names)) {
+    const read = groups.run();
     if (read !== null) return read;
   }
   return null;
+}
+
+/** What to ask of names over several columns each that only a person can tell; null for every other table. */
+export function askOfGroups(
+  table: GridTable,
+  context: SheetContext,
+  names: FileNames,
+): Recognition | null {
+  for (const groups of groupsOf(table, context, names)) {
+    if (groups.run() !== null) return null;
+    if (groups.question !== null) return groups.question;
+  }
+  return null;
+}
+
+/** The groups of columns a table has, by each row of its headings. */
+function* groupsOf(
+  table: GridTable,
+  context: SheetContext,
+  names: FileNames,
+): Generator<AcrossGroups> {
+  if (table.headerTop === table.header) return;
+  for (const level of levelsOf(table)) {
+    const all = blocksAt(table, level);
+    const blocks = all === null ? null : withoutSums(all, names);
+    if (blocks !== null) yield new AcrossGroups(blocks, context, names);
+  }
 }

@@ -819,6 +819,20 @@ function isOverRows({ columns }: Header, { cells: [only, another] }: RowLook): b
   return isFirst && saysWhich && (unit ?? currency) === null;
 }
 
+/**
+ * Whether the row under some headings has the same words again under each of several names, and
+ * nothing under the headings beside those: "Allocation | %" under two clients, blank under "Deal".
+ */
+function isUnderNames(sheet: Sheet, upper: number, { cells }: RowLook): boolean {
+  const row = sheet.row(upper);
+  const under = new Map(cells.map(({ column, heading }) => [column, heading]));
+  if (!startsAgain(sheet, upper, under)) return false;
+  const first = sheet.filled(upper).filter((column) => !isFilled(row[column + 1]));
+  const words = new Set(first.flatMap((column) => under.get(column)?.key ?? []));
+  // "Total" can have one column alone, with the word that the first of each name has.
+  return cells.every(({ column, heading }) => !isFilled(row[column]) || words.has(heading.key));
+}
+
 /** The headings that stand on or around one row, at their fullest. */
 function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   const single: Header = {
@@ -835,7 +849,12 @@ function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   const below = sheet.look(row + 1);
   if (below === null || isFacts(below, sheet.row(row + 1)) || yearsAreAmounts(below, single))
     return header;
-  if (areOneDate(look, below) || goesOnUnderDates(look, below) || hasDaysOf(look, below))
+  if (
+    areOneDate(look, below) ||
+    goesOnUnderDates(look, below) ||
+    hasDaysOf(look, below) ||
+    isUnderNames(sheet, row, below)
+  )
     return withRowAbove(sheet, paired(sheet, row, row + 1));
   if (isOverRows(header, below)) return header;
   if (below.cells.every(saysOnlyHow))

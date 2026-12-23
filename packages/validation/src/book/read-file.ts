@@ -7,7 +7,7 @@ import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
 import { openCorner } from './corner-word.js';
-import { together, writingOf } from './columns.js';
+import { isMoney, together, writingOf } from './columns.js';
 import { isNumber } from './contents.js';
 import { withCutLists } from './cut-list.js';
 import { Details, OF_THE_FIGURES, WITHOUT_FIGURES, withoutFigures } from './details.js';
@@ -28,8 +28,8 @@ import { isOfPlans } from './plan-words.js';
 import { withoutOthers } from './people-of-others.js';
 import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
-import { recognizeAcross } from './read-across.js';
-import { recognizeGroups } from './across-groups.js';
+import { askOfNames, recognizeAcross } from './read-across.js';
+import { askOfGroups, recognizeGroups } from './across-groups.js';
 import { columnOf, readTable, tableNotes } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
@@ -302,6 +302,23 @@ const KNOWN_AS_IT_IS = new Set([
   OF_OUR_OWN,
   OTHER_LIST,
 ]);
+
+/** What to ask of a sheet of which only a person can tell whose names stand over its figures. */
+function openNames(
+  { kind, use, columns, finding }: Recognition,
+  table: GridTable,
+  context: SheetContext,
+  names: FileNames,
+): Recognition | null {
+  if (finding?.code === 'added_up') return openCorner(table, context, names);
+  // Where some amount of each row is read, what is said of the others is enough.
+  const isAmount = (field: string | null): boolean => {
+    const one = kind === null ? undefined : bookField(kind, field ?? '');
+    return one !== undefined && isMoney(one);
+  };
+  const isRead = use && columns.some(({ field }) => isAmount(field));
+  return (isRead ? null : askOfNames(table, context, names)) ?? askOfGroups(table, context, names);
+}
 
 /** How many labels are read with a row for each figure: the figures, and the facts over them. */
 function labelsRead(
@@ -863,10 +880,8 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       !KNOWN_AS_IT_IS.has(draft.recognition.finding?.code ?? '') &&
       !isPage(draft)
         ? (recognizeByParty(table, names) ??
-          recognizeByGroup(table, draft.recognition) ??
-          (draft.recognition.finding?.code === 'added_up'
-            ? openCorner(table, contextOf(draft), names)
-            : null))
+          openNames(draft.recognition, table, contextOf(draft), names) ??
+          recognizeByGroup(table, draft.recognition))
         : null;
     const named = nameByLists(table, nameByContents(table, draft.recognition, names), names);
     draft.recognition = byGroup ?? withDifferences(table, linkIds(table, named, names));

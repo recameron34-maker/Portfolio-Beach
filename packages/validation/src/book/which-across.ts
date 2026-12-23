@@ -15,7 +15,8 @@ import { notRead } from './wide.js';
  * on record: "Downside | Base | Upside", "Common | Series A Preferred", "QTD | YTD | Since
  * inception". They were taken for investments, and a person was told to turn the table, which made
  * a company of each. The words say what stands there, and where such figures go. The partners of a
- * fund stand side by side the same way: "Limited partners | General partner | Total".
+ * fund stand side by side the same way: "Limited partners | General partner | Total", and so does
+ * one figure from two sides: "Our books | Administrator".
  */
 
 /** So many of the words are said; the rest are counted. */
@@ -48,6 +49,12 @@ function sideBySide(over: readonly { letter: string; words: string }[]): BookFin
       'on_its_side',
       'warning',
       `It has a column for each case (${which}) and none for an investment, so nothing on it is read. The portal keeps the base case of an investment: add it on a list with a row for each, under "Company", "Case date" and the figures.`,
+    );
+  if (only('source'))
+    return say(
+      'on_its_side',
+      'warning',
+      `It gives one figure from ${over.length === 2 ? 'two' : 'several'} sources (${which}), and nothing says which of them to keep, so nothing on it is read. Leave only the column to keep, under a heading that says what it is, such as "NAV", and load the file again.`,
     );
   return say(
     'on_its_side',
