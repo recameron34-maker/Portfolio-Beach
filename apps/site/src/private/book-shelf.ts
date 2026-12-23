@@ -402,7 +402,7 @@ export class BookShelf {
     );
   }
   removeLogo(): void {
-    this.all('DELETE FROM firm_logo');
+    this.storage.sql.exec('DELETE FROM firm_logo');
   }
 
   /** The bytes the shelf holds. */
@@ -494,9 +494,9 @@ const mayChange = (seat: ShelfSeat): void => {
 };
 
 /**
- * Answers one request about the book, a file or the logo. `who` checks the sign-in and names the person, or
- * throws. It is asked again when a body has arrived: what took its time is kept only for someone
- * who is still signed in by then.
+ * Answers one request about the book, a file or the logo. `who` checks the sign-in and names the
+ * person, or throws. It is asked again when a body has arrived: what took its time is kept only for
+ * someone who is still signed in by then.
  */
 export async function serveShelf(
   request: Request,
