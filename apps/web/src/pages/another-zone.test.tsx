@@ -178,28 +178,37 @@ describe('a page on a computer in Chicago', () => {
     expect(said.join()).not.toContain('Aug 20');
   });
 
-  it('a file is recorded as sent from the evening its package was released', async () => {
-    const detail = overriddenDetailFixture({
-      id: PKG_ID.released,
-      state: 'Released',
-      reviewer: PKG_PERSON.approver,
-      approvedAt: '2025-08-18T14:05:00.000Z',
-      releasedBy: PKG_PERSON.operations,
-      releasedAt: EVENING,
-      contentHash: 'a1b2c3d4'.repeat(8),
-      rowVersion: 7,
-      files: [packageFileFixture()],
-    });
-    params.id = detail.id;
-    mockApi({
-      [`/api/v1/report-packages/${detail.id}`]: ok(detail),
-      '/api/v1/auth/me': ok(rolePrincipal(['operations'])),
-    });
-    renderWithQuery(<PackageDetailPage />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Record a distribution' }));
-    const form = await screen.findByTestId('package-distribution-form');
-    expect(within(form).getByLabelText(/^Sent on/)).toHaveValue('2025-08-19');
-  });
+  it.each([
+    ['a portal in the same zone', '2025-08-19', 'Aug 19, 2025'],
+    // A server in UTC would refuse the day it was here: a file is not sent before its release.
+    ['a server that was a day ahead', '2025-08-20', 'Aug 20, 2025'],
+  ])(
+    'offers the day %s says a package was released as the day its file was sent',
+    async (_where, releasedOn, words) => {
+      const detail = overriddenDetailFixture({
+        id: PKG_ID.released,
+        state: 'Released',
+        reviewer: PKG_PERSON.approver,
+        approvedAt: '2025-08-18T14:05:00.000Z',
+        releasedBy: PKG_PERSON.operations,
+        releasedAt: EVENING,
+        releasedOn,
+        contentHash: 'a1b2c3d4'.repeat(8),
+        rowVersion: 7,
+        files: [packageFileFixture()],
+      });
+      params.id = detail.id;
+      mockApi({
+        [`/api/v1/report-packages/${detail.id}`]: ok(detail),
+        '/api/v1/auth/me': ok(rolePrincipal(['operations'])),
+      });
+      renderWithQuery(<PackageDetailPage />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Record a distribution' }));
+      const form = await screen.findByTestId('package-distribution-form');
+      expect(within(form).getByLabelText(/^Sent on/)).toHaveValue(releasedOn);
+      expect(form).toHaveTextContent(`Not before the release on ${words}, and not after today.`);
+    },
+  );
 
   it('what was said is on the day the answer gives, and put right on the day it was here', async () => {
     const sponsor = { id: ID.sponsor1, name: 'Trial Sponsor' };

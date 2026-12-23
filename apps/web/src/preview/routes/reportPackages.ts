@@ -90,7 +90,7 @@ import type {
   PackagePriorRelease,
   ReportingPackageCommand,
 } from '@pb/workflows';
-import { zoneOfPerson } from '../../lib/day.js';
+import { dayOf, zoneOfPerson } from '../../lib/day.js';
 import { sha256Hex, subtleCrypto } from '../hash.js';
 import { versionsNow } from '../overlay.js';
 import {
@@ -396,6 +396,7 @@ const detailOf = ({
 }: SimReportPackage): ReportPackageDetail => ({
   ...sim,
   qa: qaOf(sim),
+  releasedOn: sim.releasedAt === null ? null : dayOf(sim.releasedAt),
   files: sim.files.map(({ body: _body, ...file }) => file),
   fileRefusal: fileRefusalFor(sim),
   reviewCopies: reviewCopiesOf(sim),
