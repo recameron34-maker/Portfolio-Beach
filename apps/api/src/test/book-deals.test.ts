@@ -400,7 +400,7 @@ describe('a deal that was over before it was brought in', () => {
           .set('authorization', h.as('deal.one'))
           .expect(200)
       ).body;
-    const { items } = decisionList.parse(await read('decisions?limit=500'));
+    const { items } = decisionList.parse(await read('decisions?limit=200'));
     const decided = (name: string) => items.find(({ dealName }) => dealName === name);
     const { id } = await only('deal', 'shoal');
     const [entry] = await h.runtime.db.query<{ day: string }>(
