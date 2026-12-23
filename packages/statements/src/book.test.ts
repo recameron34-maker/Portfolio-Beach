@@ -128,6 +128,7 @@ describe('a capital account statement', () => {
       scale: '1',
       samples: ['Ending capital account balance, June 30, 2026 $20,050,000'],
       page: 1,
+      place: { left: 484.4, right: 540, up: 544, size: 10 },
     });
   });
 

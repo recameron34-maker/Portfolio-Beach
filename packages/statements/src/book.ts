@@ -4,6 +4,7 @@ import type {
   BookColumn,
   BookFinding,
   BookKind,
+  BookPlace,
   BookScale,
   BookSheet,
   BookSheetChoice,
@@ -19,10 +20,14 @@ import {
 import type { BookFileReading, BookLists, BookReadRow } from '@pb/validation';
 import { doubtsOf } from './answers.js';
 import { PAPER_KINDS } from './figures.js';
-import type { FigureKind, PaperKind } from './figures.js';
+import type { PaperKind } from './figures.js';
 import { titlesOf } from './kind.js';
 import { AT_THE_HEAD } from './names.js';
 import type { Paper } from './paper.js';
+import { placesOn, samePlace } from './pieces.js';
+import type { PaperPlace } from './pieces.js';
+import { readPointed } from './pointed.js';
+import type { PointedFigure, PointedType } from './pointed.js';
 import { blankNotes, papersIn, readPaper } from './read.js';
 import { NOT_STATED, gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
@@ -35,7 +40,8 @@ import { plainWords } from './words.js';
  * the record, approved by a person, written. Each value keeps the page it stands on, and the sheet
  * keeps the words it was read from. A figure that something on the paper speaks against is shown
  * and holds the row until a person says to take it as printed or to leave it out. A figure the
- * paper does not give is a gap, with the reason when there is one.
+ * paper does not give is a gap, with the reason when there is one. A person who sees it on the page
+ * points at it, and it goes to its field from there (D41).
  */
 
 export interface BookPaperInput {
@@ -56,7 +62,7 @@ export function readBookPaper(input: BookPaperInput): BookFileReading {
   const read = papers.map((paper) => {
     const name = papers.length === 1 ? file : `${file}, ${pageWords(pagesOf(paper))}`;
     const choice = input.choices?.sheets?.find(({ sheet }) => sheet === name);
-    return readOne({ ...input, name, paper, choice });
+    return readOne({ ...input, name, paper, file: input.paper, choice });
   });
   return {
     sheets: read.map(({ sheet }) => sheet),
@@ -107,6 +113,8 @@ const NOTICE_TYPES = {
 
 interface SheetInput extends BookPaperInput {
   name: string;
+  /** The whole file the paper is in: what a person points at may stand on a page of none. */
+  file: Paper;
   choice: BookSheetChoice | undefined;
 }
 
@@ -177,14 +185,19 @@ interface Fact {
   /** The figure's own key, or the party's for a name. */
   key: string;
   heading: string;
-  type: FigureKind | 'name' | 'term';
+  type: PointedType;
   figure: ReadFigure;
   field: string | null;
   /** The letter it goes by in what a person says of the paper; null for a gap. */
   letter: string | null;
   /** A person put it where it is, or left it out. */
   moved: boolean;
+  /** Where it stands on its page, as far as that is known. */
+  place: PaperPlace | null;
+  /** A person pointed at it there. */
+  pointed?: true;
 }
+type Said = Omit<Fact, 'letter' | 'moved' | 'place'>;
 
 /** What a notice says its money is for: the record keeps it as a note. */
 const PARTS = new Set(
@@ -217,6 +230,17 @@ function lettersOf(kind: BookKind): ReadonlyMap<string, string> {
   return new Map([...new Set([...NAMED, ...keys])].map((key, index) => [key, letterAt(index)]));
 }
 
+/** A value of the row with where it was read. */
+interface Placed {
+  value: string;
+  page: number | null;
+  words: string[];
+  place: PaperPlace | null;
+  pointed?: true | undefined;
+}
+/** A value that is said of the paper as a whole, or by a person. */
+const unplaced = (value: string): Placed => ({ value, page: null, words: [], place: null });
+
 class PaperSheet {
   private readonly kind: BookKind;
   private readonly findings: BookFinding[] = [];
@@ -224,6 +248,7 @@ class PaperSheet {
   private readonly beside: BookFinding[] = [];
   private readonly needs: BookSheet['needs'] = [];
   private readonly given = new Map<string, string>();
+  private readonly pointed: PointedFigure[];
   private readonly facts: Fact[];
   private readonly unit: BookScale | null;
   /** The unit of some of its amounts is open. */
@@ -241,7 +266,8 @@ class PaperSheet {
     this.asPrinted = answerTo(input.choice, 'asPrinted');
     this.sayKind();
     this.takeAnswers();
-    this.facts = this.place(this.said());
+    this.pointed = this.takePointed();
+    this.facts = this.withPointed(this.place(this.said()));
     this.isUnitOpen = this.facts.some(
       ({ field, figure }) => field !== null && doubtsOf(figure.why).unit !== null,
     );
@@ -310,15 +336,40 @@ class PaperSheet {
     }
   }
 
+  /** What a person pointed at on its pages. What they typed for the same field goes before it. */
+  private takePointed(): PointedFigure[] {
+    const { file, lists, bookCurrency, choice } = this.input;
+    const asked = (choice?.pointed ?? []).filter(({ field }) => !this.given.has(field));
+    const { figures, inVain } = readPointed({
+      file,
+      kind: this.kind,
+      paperKind: this.paperKind,
+      pointed: asked,
+      lists,
+      bookCurrency,
+    });
+    for (const { field, page, why } of inVain) {
+      const label = inSentence(bookField(this.kind, field)?.label ?? field);
+      const message = `What you pointed at for the ${label} was not used: ${why}`;
+      this.findings.push(say('pointed_unread', 'warning', message, field, page));
+    }
+    return figures;
+  }
+
   /** The currency of its amounts, with what says so. */
   private settleCurrency(): { value: string; from: string } {
-    const { currency } = this.reading;
     const { bookCurrency } = this.input;
-    if (currency !== null) return { value: currency, from: 'the paper' };
+    const [currency, ...others] = new Set(
+      [this.reading.currency, ...this.pointed.map((one) => one.currency)].filter(
+        (one) => one !== null,
+      ),
+    );
+    const isMixed = others.length > 0 && !this.given.has('currency');
+    if (currency !== undefined && !isMixed) return { value: currency, from: 'the paper' };
     const from = 'the currency of the book, because the paper names none';
     const amounts = this.facts.filter(({ type, figure }) => type === 'money' && figure.value);
     if (amounts.length === 0 || this.given.has('currency')) return { value: bookCurrency, from };
-    if (amounts.some(({ figure }) => !doubtsOf(figure.why).currency)) {
+    if (isMixed || amounts.some(({ figure }) => !doubtsOf(figure.why).currency)) {
       const reason = 'The paper\u2019s figures are in more than one currency.';
       this.need('currency', 'Currency', reason);
       this.beside.push(
@@ -340,13 +391,9 @@ class PaperSheet {
   /* ---- Its figures ---- */
 
   /** Everything the paper is read for, in the order the record has it. */
-  private said(): Omit<Fact, 'letter' | 'moved'>[] {
+  private said(): Said[] {
     const { fund, investor, company, manager, figures } = this.reading;
-    const name = (
-      field: string,
-      figure: ReadFigure,
-      goes = true,
-    ): Omit<Fact, 'letter' | 'moved'>[] => {
+    const name = (field: string, figure: ReadFigure, goes = true): Said[] => {
       const spec = bookField(this.kind, field);
       if (spec === undefined) return [];
       return [
@@ -354,7 +401,11 @@ class PaperSheet {
       ];
     };
     // What a fund calls for a company is still a call of the fund; a quarter is the company's own.
-    const ofFund = this.kind !== 'quarter' && (fund.value !== null || this.given.has('fund'));
+    const ofFund =
+      this.kind !== 'quarter' &&
+      (fund.value !== null ||
+        this.given.has('fund') ||
+        this.pointed.some(({ field }) => field === 'fund'));
     const parties = [
       ...name('fund', fund),
       // A company's quarter is the same for every vehicle that holds it.
@@ -376,7 +427,7 @@ class PaperSheet {
     return all.toSorted((a, b) => placeOf(a) - placeOf(b));
   }
 
-  private noticeType(): Omit<Fact, 'letter' | 'moved'>[] {
+  private noticeType(): Said[] {
     if (this.paperKind !== 'capital_call' && this.paperKind !== 'distribution') return [];
     const code = NOTICE_TYPES[this.paperKind];
     const listedIn = this.input.lists.get('notice_type')?.some((term) => term.code === code);
@@ -392,21 +443,50 @@ class PaperSheet {
     return [{ key: 'type', heading: 'Type', type: 'term', figure, field: 'noticeType' }];
   }
 
-  private place(facts: readonly Omit<Fact, 'letter' | 'moved'>[]): Fact[] {
+  private place(facts: readonly Said[]): Fact[] {
     const letters = lettersOf(this.kind);
-    return facts.map((fact): Fact => {
-      const letter = fact.figure.value === null ? undefined : letters.get(fact.key);
-      if (letter === undefined) return { ...fact, letter: null, moved: false };
+    const placeOf = placesOn(this.input.file);
+    return facts.map((said): Fact => {
+      const letter = said.figure.value === null ? undefined : letters.get(said.key);
+      if (letter === undefined) return { ...said, letter: null, moved: false, place: null };
+      const fact = { ...said, letter, place: placeOf(said.figure) };
       const to = this.input.choice?.columns?.[letter];
       const known = to === null || (to !== undefined && bookField(this.kind, to) !== undefined);
-      return known
-        ? { ...fact, letter, field: to, moved: true }
-        : { ...fact, letter, moved: false };
+      return known ? { ...fact, field: to, moved: true } : { ...fact, moved: false };
     });
   }
 
+  /**
+   * The figures with those a person pointed at, each in its field. What the reader had for the
+   * field is left out and stays listed; what it had at the same place under no field is the same
+   * figure, and is told once.
+   */
+  private withPointed(facts: readonly Fact[]): Fact[] {
+    if (this.pointed.length === 0) return [...facts];
+    const { fields } = BOOK_KIND_SPECS[this.kind];
+    const first = lettersOf(this.kind).size;
+    const taken = new Set(this.pointed.map(({ field }) => field));
+    const own = facts.flatMap((fact): Fact[] => {
+      if (fact.field !== null && taken.has(fact.field))
+        return [{ ...fact, field: null, moved: true }];
+      const isTold =
+        fact.field === null &&
+        this.pointed.some(
+          ({ figure, place }) =>
+            figure.page === fact.figure.page && fact.place !== null && samePlace(place, fact.place),
+        );
+      return isTold ? [] : [fact];
+    });
+    const pointed = this.pointed.map(({ field, heading, type, figure, place }): Fact => {
+      const letter = letterAt(first + fields.findIndex(({ key }) => key === field));
+      const key = `pointed ${field}`;
+      return { key, heading, type, figure, field, letter, moved: true, place, pointed: true };
+    });
+    return [...own, ...pointed];
+  }
+
   private columns(): BookColumn[] {
-    return this.facts.flatMap(({ letter, heading, field, type, figure }) =>
+    return this.facts.flatMap(({ letter, heading, field, type, figure, place, pointed }) =>
       letter === null
         ? []
         : [
@@ -417,6 +497,8 @@ class PaperSheet {
               scale: type === 'money' ? (this.givenUnit(figure) ?? unitOf(figure) ?? '1') : '1',
               samples: figure.quote === null ? [] : [figure.quote],
               ...(figure.page === null ? {} : { page: figure.page }),
+              ...(place === null ? {} : { place }),
+              ...(pointed === undefined ? {} : { pointed }),
             },
           ],
     );
@@ -458,7 +540,7 @@ class PaperSheet {
   /* ---- A statement, a notice, a company's quarter ---- */
 
   private oneRow(currency: string): BookReadRow[] {
-    const values = new Map<string, { value: string; page: number | null; words: string[] }>();
+    const values = new Map<string, Placed>();
     const kept = this.lookAt(this.facts.filter(({ field }) => !this.given.has(field ?? '')));
     const added = new Map<string, Fact[]>();
     for (const fact of kept) {
@@ -467,7 +549,8 @@ class PaperSheet {
       const before = values.get(fact.field);
       const { page, quote } = fact.figure;
       const words = quote === null ? [] : [quote];
-      if (before === undefined) values.set(fact.field, { value, page, words });
+      const { place, pointed } = fact;
+      if (before === undefined) values.set(fact.field, { value, page, words, place, pointed });
       else if (fact.type === 'money')
         values.set(fact.field, {
           ...before,
@@ -477,11 +560,6 @@ class PaperSheet {
       else continue;
       added.set(fact.field, [...(added.get(fact.field) ?? []), fact]);
     }
-    const unplaced = (value: string): { value: string; page: null; words: string[] } => ({
-      value,
-      page: null,
-      words: [],
-    });
     values.set('currency', unplaced(currency));
     const note = this.note(kept);
     if (note !== null) values.set('note', unplaced(note));
@@ -493,26 +571,40 @@ class PaperSheet {
     this.askMissing(values);
     this.sayGaps(kept);
     this.sayOthers(this.beside);
+    return [this.row(1, values, this.beside)];
+  }
+
+  /** A row of the record from its values, in the order the record has its fields. */
+  private row(
+    row: number,
+    values: ReadonlyMap<string, Placed>,
+    findings: BookFinding[],
+  ): BookReadRow {
     const fields = BOOK_KIND_SPECS[this.kind].fields.flatMap(({ key }) => {
       const said = values.get(key);
       return said === undefined ? [] : [{ key, ...said }];
     });
-    return [
-      {
-        sheet: this.input.name,
-        row: 1,
-        kind: this.kind,
-        values: Object.fromEntries(fields.map(({ key, value }) => [key, value])),
-        cells: Object.fromEntries(
-          fields.flatMap(({ key, page }) => (page === null ? [] : [[key, pageCell(page)]])),
+    const pointed = fields.flatMap(({ key, pointed: is }) => (is === undefined ? [] : [key]));
+    return {
+      sheet: this.input.name,
+      row,
+      kind: this.kind,
+      values: Object.fromEntries(fields.map(({ key, value }) => [key, value])),
+      cells: Object.fromEntries(
+        fields.flatMap(({ key, page }) => (page === null ? [] : [[key, pageCell(page)]])),
+      ),
+      // Two figures that are added up are checked against the words of both.
+      words: Object.fromEntries(
+        fields.flatMap(({ key, words }) => (words.length === 0 ? [] : [[key, words.join('; ')]])),
+      ),
+      places: Object.fromEntries(
+        fields.flatMap(({ key, place }): [string, BookPlace][] =>
+          place === null ? [] : [[key, place]],
         ),
-        // Two figures that are added up are checked against the words of both.
-        words: Object.fromEntries(
-          fields.flatMap(({ key, words }) => (words.length === 0 ? [] : [[key, words.join('; ')]])),
-        ),
-        findings: this.beside,
-      },
-    ];
+      ),
+      ...(pointed.length === 0 ? {} : { pointed }),
+      findings,
+    };
   }
 
   /** Says what is not certain, asks once about the figures, and gives back what goes on the row. */
@@ -665,44 +757,36 @@ class PaperSheet {
     const fund = stated('fund');
     const sponsor = stated('sponsor');
     const named = [fund, sponsor].flatMap((fact) => fact ?? []);
-    for (const { key, heading, figure } of named) {
+    for (const { field, heading, figure } of named) {
       const { why, page } = figure;
-      if (why !== null && !this.given.has(key))
-        this.findings.push(say(doubtCode(why), 'warning', `${heading}: ${why}`, key, page));
+      if (why !== null && field !== null && !this.given.has(field))
+        this.findings.push(say(doubtCode(why), 'warning', `${heading}: ${why}`, field, page));
     }
     const companies = new Map(
       this.reading.holdings
         .toReversed()
         .map(({ company, cost, value }) => [
           plainWords(company).join(' '),
-          { company, page: cost.page ?? value.page, words: cost.quote ?? value.quote },
+          { company, page: cost.page ?? value.page, quote: cost.quote ?? value.quote },
         ]),
     );
-    const rows = [...companies.values()].toReversed().map(({ company, page, words }, index) => {
-      const said: Record<string, { value: string; page: number | null; words: string | null }> = {
-        company: { value: company, page, words },
-      };
-      for (const { key, figure } of named)
-        if (figure.value !== null)
-          said[key] = { value: figure.value, page: figure.page, words: figure.quote };
-      for (const [key, value] of this.given) said[key] = { value, page: null, words: null };
-      const fields = BOOK_KIND_SPECS.fund_holding.fields.flatMap(({ key }) => {
-        const one = said[key];
-        return one === undefined ? [] : [{ key, ...one }];
-      });
-      return {
-        sheet: this.input.name,
-        row: index + 1,
-        kind: this.kind,
-        values: Object.fromEntries(fields.map(({ key, value }) => [key, value])),
-        cells: Object.fromEntries(
-          fields.flatMap((one) => (one.page === null ? [] : [[one.key, pageCell(one.page)]])),
-        ),
-        words: Object.fromEntries(
-          fields.flatMap(({ key, words }) => (words === null ? [] : [[key, words]])),
-        ),
-        findings: [],
-      };
+    const placeOf = placesOn(this.input.file);
+    const rows = [...companies.values()].toReversed().map(({ company, page, quote }, index) => {
+      const words = quote === null ? [] : [quote];
+      const said = new Map<string, Placed>([
+        ['company', { value: company, page, words, place: placeOf({ page, quote }) }],
+      ]);
+      for (const { field, figure, place, pointed } of named)
+        if (figure.value !== null && field !== null)
+          said.set(field, {
+            value: figure.value,
+            page: figure.page,
+            words: figure.quote === null ? [] : [figure.quote],
+            place,
+            pointed,
+          });
+      for (const [key, value] of this.given) said.set(key, unplaced(value));
+      return this.row(index + 1, said, []);
     });
     if (rows.length === 0)
       this.findings.push(

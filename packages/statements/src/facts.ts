@@ -557,11 +557,15 @@ const ABOUT_FIGURES =
   /\b(?:amounts?|figures?|values?|balances?|dollars|stated|expressed|presented|shown|reported|denominated|unless)\b/i;
 
 /** The scale and the currency of every figure: its own, its label's, its column's, its group's, the page's. */
-function unitsOf(
+export function unitsOf(
   lines: readonly ReadLine[],
   tables: readonly Table[],
   manner: Manner,
-): { of: (table: number, figure: Figure, row: Row) => Unit } {
+): {
+  of: (table: number, figure: Figure, row: Row) => Unit;
+  /** The unit of an amount that stands in no table: what is written with it, or what its page says. */
+  loose: (amount: Amount, at: { page: number; line: number }) => Unit;
+} {
   const notes = notesIn(lines);
   const named = (code: string | null | undefined): string | null =>
     code === '$' ? manner.dollar : (code ?? null);
@@ -592,6 +596,16 @@ function unitsOf(
       const assumed = said || page?.currency ? 'currency' : 'size';
       return { scale: 'ones', currency, assumed };
     },
+    loose: (amount, { page, line }) => {
+      const place = { page, rows: [{ at: line }] };
+      const currency =
+        named(amount.currency) ?? named(nearest(notes, place, (note) => note.currency)) ?? paper;
+      const scale = amount.scale ?? nearest(notes, place, (note) => note.scale);
+      if (scale !== null) return { scale, currency, assumed: null };
+      return isWhole([amount])
+        ? { scale: 'ones', currency, assumed: 'size' }
+        : { scale: null, currency, assumed: null };
+    },
   };
 }
 
@@ -610,7 +624,7 @@ function notesIn(lines: readonly ReadLine[]): PlacedNote[] {
 /** What the notes of a paper say for one table: the nearest above on its page, then below, then what all the others agree on. */
 function nearest<T>(
   notes: readonly PlacedNote[],
-  table: Table,
+  table: { page: number; rows: readonly Pick<Row, 'at'>[] },
   of: (note: MoneyNote) => T | null,
 ): T | null {
   const first = table.rows[0]?.at ?? 0;
@@ -650,12 +664,11 @@ function paperCurrency(
 
 /** Amounts this large, or printed with cents, are whole units where no scale is named. */
 const LARGE = 6;
-function areWholeUnits(table: Table): boolean {
-  const amounts = table.rows.flatMap(({ figures }) =>
-    figures
-      .map(({ amount }) => amount)
-      .filter(({ kind, value }) => kind === 'plain' && value !== null),
-  );
+const areWholeUnits = (table: Table): boolean =>
+  isWhole(table.rows.flatMap(({ figures }) => figures.map(({ amount }) => amount)));
+
+function isWhole(all: readonly Amount[]): boolean {
+  const amounts = all.filter(({ kind, value }) => kind === 'plain' && value !== null);
   const digits = amounts.map(
     ({ value }) => (value ?? '').replace('-', '').split('.')[0]?.length ?? 0,
   );

@@ -72,6 +72,71 @@ const columnLetters = z.string().regex(/^[A-Z]{1,3}$/);
 export const bookValues = z.record(z.string().max(60), z.string().max(4000).nullable());
 export type BookValues = z.infer<typeof bookValues>;
 
+/* ---- The page of a paper, and what a person points at on it (decision 0041, D41) ---- */
+
+/** A place on a page, in the page's own units from its lower left corner: its two ends, its line, the size of its letters. */
+export const bookPlace = z.object({
+  left: z.number(),
+  right: z.number(),
+  up: z.number(),
+  size: z.number(),
+});
+export type BookPlace = z.infer<typeof bookPlace>;
+
+/** What one press on a page means: an amount, a date, or words that belong together. */
+export const bookPiece = bookPlace.extend({
+  text: z.string(),
+  kind: z.enum(['amount', 'date', 'words']),
+});
+export type BookPiece = z.infer<typeof bookPiece>;
+
+/** A page of a paper as it is drawn to be pointed at. */
+export const bookPage = z.object({
+  page: z.number().int().min(1),
+  width: z.number(),
+  height: z.number(),
+  /** A picture has nothing on it that can be pointed at; the words of a recognized one are a machine's reading. */
+  state: z.enum(['read', 'recognized', 'picture']),
+  pieces: z.array(bookPiece),
+});
+export type BookPage = z.infer<typeof bookPage>;
+
+/** How many pages of a paper are drawn in one answer. */
+export const BOOK_PAGES_AT_ONCE = 5;
+
+/** Some pages of a paper. Nothing is written by drawing them. */
+export const bookPages = z.object({ pageCount: z.number().int(), pages: z.array(bookPage) });
+export type BookPages = z.infer<typeof bookPages>;
+
+/** A paper, and the page to begin at. The limit is config, so the body is built with it. */
+export function bookPagesBody(maxBase64Chars?: number): z.ZodObject<{
+  fileName: z.ZodString;
+  contentBase64: z.ZodString;
+  from: z.ZodNumber;
+}> {
+  return z
+    .object({
+      fileName: words(200),
+      contentBase64: fileBase64(maxBase64Chars),
+      from: z.number().int().min(1),
+    })
+    .strict();
+}
+export type BookPagesBody = z.infer<ReturnType<typeof bookPagesBody>>;
+
+/** What a person pointed at for one field: its pieces in the order they are read, each by its place and its words. */
+export const bookPointed = z
+  .object({
+    field: z.string().max(60),
+    page: z.number().int().min(1),
+    pieces: z
+      .array(z.object({ left: z.number(), up: z.number(), words: words(400) }).strict())
+      .min(1)
+      .max(20),
+  })
+  .strict();
+export type BookPointed = z.infer<typeof bookPointed>;
+
 /* ---- What the person says about a file before it is taken in ---- */
 
 export const bookSheetChoice = z
@@ -94,6 +159,8 @@ export const bookSheetChoice = z
      * of forty holdings were paid in once.
      */
     except: z.record(z.string().max(60), z.array(z.number().int().min(1)).max(10_000)).optional(),
+    /** Figures and words of a paper that a person pointed at on its page, one for a field. */
+    pointed: z.array(bookPointed).max(60).optional(),
   })
   .strict();
 export type BookSheetChoice = z.infer<typeof bookSheetChoice>;
@@ -242,6 +309,10 @@ export const bookCell = z.object({
   cell: z.string().nullable(),
   /** The words it was read from; null where the cell alone leads to them. */
   words: z.string().nullable(),
+  /** Where it stands on its page, when that is known. */
+  place: bookPlace.optional(),
+  /** A person pointed at it there: the reader had not found it, or had found another. */
+  pointed: z.literal(true).optional(),
 });
 export type BookCell = z.infer<typeof bookCell>;
 
@@ -281,6 +352,10 @@ export const bookColumn = z.object({
   samples: z.array(z.string()),
   /** The page of a paper the figure stands on. A column of a sheet has none. */
   page: z.number().int().min(1).optional(),
+  /** Where it stands on that page, when it is known. */
+  place: bookPlace.optional(),
+  /** A person pointed at it there. */
+  pointed: z.literal(true).optional(),
 });
 export type BookColumn = z.infer<typeof bookColumn>;
 

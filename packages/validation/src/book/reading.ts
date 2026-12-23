@@ -1,4 +1,11 @@
-import type { BookChoices, BookFinding, BookKind, BookSheet, BookValues } from '@pb/contracts';
+import type {
+  BookChoices,
+  BookFinding,
+  BookKind,
+  BookPlace,
+  BookSheet,
+  BookValues,
+} from '@pb/contracts';
 
 /*
  * What passes between the parts that take a file in (decision 0041): a workbook or a CSV becomes
@@ -65,6 +72,10 @@ export interface BookReadRow {
   cells: Readonly<Record<string, string>>;
   /** The words each value was read from, by field key, where its place is a page and not a cell. */
   words?: Readonly<Record<string, string>>;
+  /** Where on its page each value stands, by field key, as far as that is known. */
+  places?: Readonly<Record<string, BookPlace>>;
+  /** The fields a person pointed at on the page. */
+  pointed?: readonly string[];
   findings: BookFinding[];
 }
 

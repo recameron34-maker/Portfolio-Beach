@@ -24,9 +24,9 @@ export interface Candidate {
   doubt?: string | null;
 }
 
-const SCALE_UNKNOWN =
+export const SCALE_UNKNOWN =
   'The paper does not say whether its amounts are whole, in thousands or in millions.';
-const CURRENCY_UNKNOWN = 'The paper does not name its currency.';
+export const CURRENCY_UNKNOWN = 'The paper does not name its currency.';
 
 /** A reason with an amount in the middle of it, to say and to find again. */
 interface Around {

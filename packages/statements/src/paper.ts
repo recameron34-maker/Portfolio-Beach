@@ -32,6 +32,8 @@ export interface PaperLine {
   /** What the page's text has instead of `text`, where its letters are set apart for looks. */
   printed?: string;
   cells: PaperCell[];
+  /** How high its text stands on the page, and how large it is, in the page's units. A sheet has neither. */
+  set?: { up: number; size: number };
 }
 
 export interface Paper {
@@ -149,9 +151,10 @@ function linesOfPage(page: PdfPage, groups: readonly (readonly PdfRun[])[]): Pap
     const text = said.includes(LOST) || printed.printed !== undefined ? said : own;
     return [{ line: index + 1, text, ...printed, cells, up: first.up, size: first.size }];
   });
-  return withWrapped(lines).map(({ up: _, size: __, ...line }) => ({
+  return withWrapped(lines).map(({ up, size, ...line }) => ({
     page: page.number,
     ...line,
+    set: { up, size },
   }));
 }
 
