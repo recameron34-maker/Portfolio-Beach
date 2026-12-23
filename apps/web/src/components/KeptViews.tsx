@@ -156,14 +156,18 @@ function ViewDialog({
 }): ReactNode {
   const command = useViewCommand();
   const [name, setName] = useState(view?.name ?? '');
-  const [shared, setShared] = useState(view?.shared ?? false);
-  const [first, setFirst] = useState(view?.first ?? false);
+  const [saidShared, setShared] = useState<boolean>();
+  const [saidFirst, setFirst] = useState<boolean>();
   const [isTouched, setIsTouched] = useState(false);
   const motion = dialogSurfaceMotion(useReducedMotion());
   useFocusBack();
   const isMine = view === undefined || view.keptBy === null;
   const isNamed = name.trim() !== '';
   const same = own.find((kept) => nameKey(kept.name) === nameKey(name));
+  // What the person says nothing of stays as it was, of a view this one takes the place of too.
+  const was = view ?? same;
+  const shared = saidShared ?? was?.shared ?? false;
+  const first = saidFirst ?? was?.first ?? false;
   const send = (what: ViewCommand): void => command.mutate(what, { onSuccess: onClose });
   const submit = (): void => {
     if (!isNamed) {

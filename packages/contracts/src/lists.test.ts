@@ -76,6 +76,13 @@ describe('the lists of the portal', () => {
       }
   });
 
+  it('are each called by what can name the sheet of their rows', () => {
+    const refused = Object.values(LISTS).filter(
+      ({ title }) => title.length > 31 || /[\\/?*[\]:]/.test(title),
+    );
+    expect(refused).toEqual([]);
+  });
+
   it('say what each filter is called, and the values of a choice', () => {
     for (const [name, { filters = {} }] of lists)
       for (const [key, filter] of Object.entries(filters)) {

@@ -277,6 +277,37 @@ describe('changing a view', () => {
     );
   });
 
+  it('leaves a view that takes new filters with the team and first, unless its person says otherwise', async () => {
+    const user = userEvent.setup();
+    items = [{ ...OWN, shared: true, first: true }];
+    setSearch({ status: 'all', sort: '-nav' });
+    await open();
+    await user.click(await screen.findByRole('button', { name: 'Keep this view' }));
+    const dialog = screen.getByRole('dialog');
+    const shared = within(dialog).getByRole('checkbox', { name: 'Share it with the team' });
+    expect(shared).not.toBeChecked();
+    await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Ever held');
+    expect(shared).toBeChecked();
+    await user.click(
+      within(dialog).getByRole('checkbox', { name: 'Show it first when I open this page' }),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Replace' }));
+    await waitFor(() =>
+      expect(changes()).toEqual([
+        [
+          `/api/v1/views/${id(1)}`,
+          'PATCH',
+          {
+            name: 'Ever held',
+            filters: { status: 'all', sort: '-nav' },
+            shared: true,
+            first: false,
+          },
+        ],
+      ]),
+    );
+  });
+
   it('says in the dialog why a view was not kept, and keeps what was typed', async () => {
     const user = userEvent.setup();
     setSearch({ q: 'cedar' });
