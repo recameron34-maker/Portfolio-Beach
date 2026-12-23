@@ -71,6 +71,34 @@ describe('rows pasted from a sheet', () => {
     });
   });
 
+  it('are read by the words teams write over their columns', () => {
+    const meeting = read(
+      'Date\tTime\tMeeting\tParticipants\tLocation',
+      '1/14/2026\t9:00 AM - 10:00 AM\tPipeline review call\tAvery; Ren\u00e9e Trial\tRoom 4',
+    );
+    expect(meeting.unread).toEqual([]);
+    expect(meeting.rows.map(({ wrong }) => wrong)).toEqual([[]]);
+    expect(meeting.rows[0]?.draft).toMatchObject({
+      kind: 'meeting',
+      title: 'Pipeline review call',
+      startsAt: '09:00',
+      endsAt: '10:00',
+      whom: [AVERY.id, RENEE.id],
+    });
+    // Of a list of days off the reason says only that somebody is away: it is not taken over.
+    const off = read('Employee\tFrom\tTo\tReason', 'Avery\t12/28/2025\t1/3/2026\tVacation');
+    expect(off.unread).toEqual([]);
+    expect(off.rows.map(({ wrong }) => wrong)).toEqual([[]]);
+    expect(off.rows[0]?.draft).toMatchObject({
+      kind: 'away',
+      title: '',
+      note: '',
+      firstDay: '2025-12-28',
+      lastDay: '2026-01-03',
+      whom: [AVERY.id],
+    });
+  });
+
   it('are said to be nothing in a sentence that tells what to do', () => {
     expect(read('').says).toBeNull();
     expect(read('Avery\tCall', 'Blake\tLunch').says).toMatch(/^No column of days was found\. Its/);
@@ -173,6 +201,59 @@ describe('the hours of a pasted row', () => {
     ).toMatchObject({ startsAt: '09:00', endsAt: '10:30' });
     expect(wrongOf('From\tTo\tTime\tWhat', '1/12/2026\t1/13/2026\t9:00 AM\tCall')).toEqual([
       'A time is for something on one day. Leave it out, or give one day only.',
+    ]);
+  });
+});
+
+describe('a column called Start or End', () => {
+  const HEADINGS = 'Date\tStart\tEnd\tEvent\tAttendees';
+
+  it('is of hours where hours stand in it, beside the column with the day', () => {
+    const { rows, unread } = read(
+      HEADINGS,
+      '1/14/2026\t9:00 AM\t10:30 AM\tPipeline call\tAvery',
+      '1/15/2026\t14:00\t\tCall with a lender\teveryone',
+    );
+    expect(unread).toEqual([]);
+    expect(rows.map(({ wrong }) => wrong)).toEqual([[], []]);
+    expect(
+      rows.map(({ draft }) => [draft.firstDay, draft.lastDay, draft.startsAt, draft.endsAt]),
+    ).toEqual([
+      ['2026-01-14', '2026-01-14', '09:00', '10:30'],
+      ['2026-01-15', '2026-01-15', '14:00', ''],
+    ]);
+  });
+
+  it('is of days where a day stands in it, and says what is no day', () => {
+    const { rows } = read(
+      'Start\tEnd\tWhat',
+      '1/14/2026\t1/16/2026\tSite visit',
+      '1/20/2026\t5 PM\tSite visit',
+    );
+    expect(rows[0]?.draft).toMatchObject({ firstDay: '2026-01-14', lastDay: '2026-01-16' });
+    expect(rows[1]?.wrong).toEqual([
+      '"5 PM" is no day: write it as Jan 5, 2026, and a last day in a column of its own.',
+    ]);
+    // Hours alone are no day to put anything on.
+    expect(read('Start\tEnd\tWhat', '9:00 AM\t10:00 AM\tCall').says).toMatch(
+      /^No column of days was found\./,
+    );
+  });
+
+  it('is of whole days from midnight to midnight, as a calendar program writes them', () => {
+    const { rows } = read(
+      'Subject\tStart Date\tStart Time\tEnd Date\tEnd Time\tLocation',
+      'Offsite\t1/18/2026\t12:00:00 AM\t1/20/2026\t12:00:00 AM\tLisbon',
+      'Office closed\t1/19/2026\t12:00:00 AM\t1/20/2026\t12:00:00 AM\t',
+      'Quarterly call\t1/14/2026\t9:00:00 AM\t1/14/2026\t10:00:00 AM\tRoom 4',
+    );
+    expect(rows.map(({ wrong }) => wrong)).toEqual([[], [], []]);
+    expect(
+      rows.map(({ draft }) => [draft.firstDay, draft.lastDay, draft.startsAt, draft.endsAt]),
+    ).toEqual([
+      ['2026-01-18', '2026-01-19', '', ''],
+      ['2026-01-19', '2026-01-19', '', ''],
+      ['2026-01-14', '2026-01-14', '09:00', '10:00'],
     ]);
   });
 });
