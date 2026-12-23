@@ -316,6 +316,7 @@ export function DataDictionaryPage(): ReactNode {
             </span>
           }
           file={null}
+          busy={false}
         >
           <ListSearch words={address.q} narrowBy={narrowBy} label="Find a figure" />
         </ListBar>

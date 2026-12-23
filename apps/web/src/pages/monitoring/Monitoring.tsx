@@ -26,10 +26,10 @@ import {
 } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
+import { isBehind } from '../../lib/pages.js';
 import { expectedStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
-
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import { waitingCasesQuery } from '../deal/underwriting-api.js';
@@ -308,7 +308,7 @@ export function MonitoringPage(): ReactNode {
           <ListBar
             views="/portfolio/monitoring"
             file={
-              data.rows.length === 0 || board.isPlaceholderData
+              data.rows.length === 0
                 ? null
                 : tableFile('monitoring', BOARD, data.rows, {
                     // The quarter and the day are said whether they were chosen or are the API's.
@@ -316,6 +316,7 @@ export function MonitoringPage(): ReactNode {
                     asOf: data.asOf,
                   })
             }
+            busy={isBehind(board)}
           >
             <Field>
               <Label htmlFor="monitoring-period">Quarter</Label>
@@ -350,7 +351,6 @@ export function MonitoringPage(): ReactNode {
             <SectionHeader aside={plural(data.rows.length, 'position')}>
               Positions for the quarter
             </SectionHeader>
-
             {data.rows.length === 0 ? (
               <>
                 <EmptyState

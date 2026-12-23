@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
 import type { OpportunityRow } from '@pb/contracts';
 import { DayFilter } from '../../components/DayFilter.js';
+import { FilterField } from '../../components/FilterFields.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
@@ -12,7 +13,7 @@ import { TableWrap } from '../../components/TableWrap.js';
 import { Card, EmptyState, Field, SectionHeader } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
-import { everyRow } from '../../lib/pages.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import { opportunitiesPage, opportunitiesQuery } from './api.js';
 import {
@@ -82,14 +83,16 @@ export function PassLog(): ReactNode {
     ...opportunitiesQuery(search),
     placeholderData: keepPreviousData,
   });
-  const options = passLogOptions(all.data?.items ?? []);
+  const page = found.data;
+  const rows = page?.items ?? [];
+  const everyPass = all.data?.items ?? [];
+  const options = passLogOptions(everyPass);
+  // The sponsor searched for can stand past that read; the deals it finds name it then.
+  const { sponsors } = passLogOptions([...everyPass, ...rows]);
   const none = all.data !== undefined && options.passed === 0;
   // More passed deals than one read holds: their number is not known, so none is stated.
   const more = all.data !== undefined && all.data.nextCursor !== null;
-  const sponsor = options.sponsors.find((s) => s.id === address.sponsor);
   const searching = Object.keys(address).length > 0;
-  const page = found.data;
-  const rows = page?.items ?? [];
   const file =
     page === undefined || rows.length === 0
       ? null
@@ -97,7 +100,9 @@ export function PassLog(): ReactNode {
           'passed',
           PASS_LOG_FILE,
           () => everyRow([page], (cursor) => opportunitiesPage(search, cursor)),
-          underFilters('passed', address, { sponsor: () => sponsor?.name }),
+          underFilters('passed', address, {
+            sponsor: (id) => sponsors.find((s) => s.id === id)?.name,
+          }),
         );
   return (
     <Card testId="pass-log">
@@ -120,6 +125,7 @@ export function PassLog(): ReactNode {
         <>
           <ListBar
             file={file}
+            busy={isBehind(found)}
             action={
               <Button size="small" disabled={!searching} onClick={() => narrowBy(PASS_LOG_EMPTY)}>
                 Clear search
@@ -132,23 +138,15 @@ export function PassLog(): ReactNode {
               words={address.passed}
               narrowBy={narrowByWords}
             />
-            <Field>
-              <Label htmlFor="pass-log-sponsor">Sponsor</Label>
-              <Dropdown
-                id="pass-log-sponsor"
-                className="pb-pipe-filter"
-                value={sponsor === undefined ? 'All sponsors' : sponsor.name}
-                selectedOptions={[address.sponsor ?? '']}
-                onOptionSelect={(_e, d) => narrowBy({ sponsor: d.optionValue ?? '' })}
-              >
-                <Option value="">All sponsors</Option>
-                {options.sponsors.map((s) => (
-                  <Option key={s.id} value={s.id} text={s.name}>
-                    {s.name}
-                  </Option>
-                ))}
-              </Dropdown>
-            </Field>
+            <FilterField
+              id="pass-log-sponsor"
+              className="pb-pipe-filter"
+              label="Sponsor"
+              all="All sponsors"
+              options={sponsors.map((s) => ({ value: s.id, label: s.name }))}
+              value={address.sponsor ?? ''}
+              onPick={(sponsor) => narrowBy({ sponsor })}
+            />
             <Field>
               <Label htmlFor="pass-log-reason">Reason</Label>
               <Dropdown

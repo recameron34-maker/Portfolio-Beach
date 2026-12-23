@@ -142,6 +142,7 @@ export function TaxonomyPage(): ReactNode {
                     underFilters('taxonomy', address),
                   )
             }
+            busy={false}
           >
             <ListSearch
               words={address.q}

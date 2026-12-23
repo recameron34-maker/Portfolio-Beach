@@ -959,8 +959,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
         <ListBar
           views="/valuations"
           file={
-            // A part of a quarter is no file of it.
-            rows.length === 0 || versions.read !== 'whole'
+            rows.length === 0
               ? null
               : tableFile('valuations', VERSIONS_FILE, rows, {
                   // The quarter is said whether it was chosen or is the one the board opens on.
@@ -972,6 +971,8 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
                   asOf: page.asOf,
                 })
           }
+          // A part of a quarter is no file of it.
+          busy={versions.read !== 'whole'}
         >
           <Field>
             <Label htmlFor="valuation-period">Period</Label>
@@ -1016,7 +1017,9 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
             <Dropdown
               id="valuation-vehicle"
               className="pb-val-filter is-wide"
-              value={vehicle?.name ?? 'All vehicles'}
+              value={
+                address.vehicle === undefined ? 'All vehicles' : (vehicle?.name ?? 'One vehicle')
+              }
               selectedOptions={[address.vehicle ?? '']}
               onOptionSelect={(_e, d) => narrowBy({ vehicle: d.optionValue ?? '' })}
             >

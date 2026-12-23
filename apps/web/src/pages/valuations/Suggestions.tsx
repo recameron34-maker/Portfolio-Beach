@@ -92,7 +92,7 @@ import { ValuationTabs } from './ValuationTabs.js';
 import { SUGGESTIONS } from './suggestion-file.js';
 import './valuations.css';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
-import { everyRow } from '../../lib/pages.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 
 const TITLE = 'Valuation suggestions';
@@ -748,7 +748,7 @@ function Queue({
         <ListBar
           views="/valuations/suggestions"
           file={
-            page === undefined || page.items.length === 0 || list.isPlaceholderData
+            page === undefined || page.items.length === 0
               ? null
               : tableFile(
                   'suggestions',
@@ -757,6 +757,7 @@ function Queue({
                   underFilters('suggestions', { state }, { state: suggestionStateWord }),
                 )
           }
+          busy={isBehind(list)}
         >
           <Field>
             <Label htmlFor="suggestion-state">State</Label>

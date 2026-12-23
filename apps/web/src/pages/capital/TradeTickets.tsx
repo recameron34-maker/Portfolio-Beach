@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Dropdown, Label, Option } from '@fluentui/react-components';
 import type { CapitalNoticeRow, TradeTicketRow } from '@pb/contracts';
 import { CAPITAL_TABS } from '../../app/nav.js';
-import { capitalNoticesQuery, LIST_LIMIT } from '../../app/queries.js';
+import { capitalNoticesPage, capitalNoticesQuery, LIST_LIMIT } from '../../app/queries.js';
 import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { TableWrap } from '../../components/TableWrap.js';
@@ -32,10 +32,10 @@ import {
   blockerLabel,
   filterTickets,
   instructionWithheld,
+  noticeStandIn,
   nothingToRelease,
   REGISTER_RESTRICTED,
   TICKET_STATES,
-  ticketNoticeLabel,
 } from './tickets.js';
 import { ticketTone } from '../../lib/states.js';
 import './capital.css';
@@ -80,7 +80,7 @@ function NoticeCell({
     return (
       <td>
         <Link to="/capital-activity/$id" params={{ id: ticket.capitalNoticeId }}>
-          {ticketNoticeLabel(ticket, notices)}
+          {noticeStandIn(ticket)}
         </Link>
       </td>
     );
@@ -110,27 +110,30 @@ const releaseWords = (t: TradeTicketRow): string =>
       ? 'Allowed'
       : t.release.blockers.map(blockerLabel).join('; ');
 
-const ticketColumns = (
-  notices: ReadonlyMap<string, CapitalNoticeRow>,
-): FileColumn<TradeTicketRow>[] => [
+/** A ticket and the notice it pays, for the file; none where the notice list is not at hand. */
+interface TicketLine {
+  ticket: TradeTicketRow;
+  notice: CapitalNoticeRow | undefined;
+}
+const TICKETS: readonly FileColumn<TicketLine>[] = [
   [
     'Notice',
     'text',
-    (t) => {
-      const notice = notices.get(t.capitalNoticeId);
-      return notice === undefined ? ticketNoticeLabel(t, notices) : noticeSubject(notice);
-    },
+    ({ ticket, notice }) => (notice === undefined ? noticeStandIn(ticket) : noticeSubject(notice)),
   ],
-  ['Notice type', 'text', (t) => labelOf(notices.get(t.capitalNoticeId)?.noticeType ?? null)],
-  ['Currency', 'text', (t) => t.currency],
-  ['Amount', 'money', (t) => t.amount],
-  ['Funding date', 'day', (t) => t.fundingDate],
-  ['Prepared by', 'text', (t) => t.preparedBy.name],
-  ['Approved by', 'text', (t) => t.approvedBy?.name],
-  ['Instruction', 'text', instructionWords],
-  ['State', 'text', (t) => humanizeState(t.state)],
-  ['Release', 'text', releaseWords],
+  ['Notice type', 'text', ({ notice }) => labelOf(notice?.noticeType ?? null)],
+  ['Currency', 'text', ({ ticket }) => ticket.currency],
+  ['Amount', 'money', ({ ticket }) => ticket.amount],
+  ['Funding date', 'day', ({ ticket }) => ticket.fundingDate],
+  ['Prepared by', 'text', ({ ticket }) => ticket.preparedBy.name],
+  ['Approved by', 'text', ({ ticket }) => ticket.approvedBy?.name],
+  ['Instruction', 'text', ({ ticket }) => instructionWords(ticket)],
+  ['State', 'text', ({ ticket }) => humanizeState(ticket.state)],
+  ['Release', 'text', ({ ticket }) => releaseWords(ticket)],
 ];
+
+const byId = (notices: readonly CapitalNoticeRow[]): Map<string, CapitalNoticeRow> =>
+  new Map(notices.map((notice) => [notice.id, notice]));
 
 function TicketsTable({
   rows,
@@ -219,7 +222,20 @@ export function TradeTicketsPage(): ReactNode {
   }
   const page = q.data;
   const rows = filterTickets(page.items, { state });
-  const byNotice = new Map((notices.data?.items ?? []).map((n) => [n.id, n] as const));
+  /** Every ticket and every notice, past what the page shows of either. */
+  const everyLine = async (): Promise<TicketLine[]> => {
+    const [tickets, named] = await Promise.all([
+      everyRow([page], tradeTicketsPage),
+      everyRow(notices.data === undefined ? [] : [notices.data], (cursor) =>
+        capitalNoticesPage({}, cursor),
+      ),
+    ]);
+    const paid = byId(named);
+    return filterTickets(tickets, { state }).map((ticket) => ({
+      ticket,
+      notice: paid.get(ticket.capitalNoticeId),
+    }));
+  };
   return (
     <>
       {header}
@@ -232,11 +248,13 @@ export function TradeTicketsPage(): ReactNode {
               ? null
               : tableFile(
                   'tickets',
-                  ticketColumns(byNotice),
-                  async () => filterTickets(await everyRow([page], tradeTicketsPage), { state }),
+                  TICKETS,
+                  everyLine,
                   underFilters('tickets', address, { state: humanizeState }),
                 )
           }
+          // Without the notices the file would name each by a piece of its id.
+          busy={notices.isPending}
         >
           <Field>
             <Label htmlFor="ticket-state">State</Label>
@@ -266,7 +284,7 @@ export function TradeTicketsPage(): ReactNode {
             }
           />
         ) : (
-          <TicketsTable rows={rows} notices={byNotice} />
+          <TicketsTable rows={rows} notices={byId(notices.data?.items ?? [])} />
         )}
         <p className="pb-meta" data-testid="ticket-count">
           {plural(rows.length, 'ticket')} shown.

@@ -32,6 +32,7 @@ import {
 import { CommitmentFigures, CommitmentHeads } from '../pages/capital/commitment-figures.js';
 import { commitmentColumns, commitmentLines } from '../pages/capital/commitment-file.js';
 import { useListAddress } from '../lib/list-address.js';
+import { isBehind } from '../lib/pages.js';
 import { WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
 import { tableFile, underFilters } from '../lib/table-file.js';
 import type { FileColumn } from '../lib/table-file.js';
@@ -306,6 +307,7 @@ export function ClientLookThrough({
             ? null
             : tableFile('clients', CLIENTS, items, { ...underFilters('clients', address), asOf })
         }
+        busy={isBehind(q)}
       >
         <ListSearch words={address.q} narrowBy={narrowBy} placeholder="Search clients" />
       </ListBar>

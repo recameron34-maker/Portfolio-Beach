@@ -12,6 +12,7 @@ import type {
 } from '@pb/contracts';
 import { dealStageMachine } from '@pb/workflows';
 import { meQuery } from '../../app/queries.js';
+import { FilterField } from '../../components/FilterFields.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -32,7 +33,7 @@ import { WorkflowSpec } from '../../components/WorkflowSpec.js';
 import { formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState } from '../../lib/states.js';
-import { everyRow } from '../../lib/pages.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import { blockedTitle } from '../../lib/workflow.js';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -338,7 +339,9 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
         <CountTile label="Passed" count={c.passed} hint="With a reason code" partial={partial} />
       </div>
       <Card testId="pipeline-card">
-        <SectionHeader aside={`${rows.length} of ${plural(drawn.length, 'deal')}`}>
+        <SectionHeader
+          aside={found.isError ? undefined : `${rows.length} of ${plural(drawn.length, 'deal')}`}
+        >
           Board
         </SectionHeader>
         <ListBar
@@ -358,25 +361,18 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
                   underFilters('deals', address, { lead: () => owner?.name }),
                 )
           }
+          busy={isBehind(found)}
         >
           <ListSearch words={address.q} narrowBy={narrowBy} placeholder="Search deals" />
-          <Field>
-            <Label htmlFor="pipeline-owner">Deal lead</Label>
-            <Dropdown
-              id="pipeline-owner"
-              className="pb-pipe-filter"
-              value={owner === undefined ? 'All deal leads' : owner.name}
-              selectedOptions={[address.lead ?? '']}
-              onOptionSelect={(_e, d) => narrowBy({ lead: d.optionValue ?? '' })}
-            >
-              <Option value="">All deal leads</Option>
-              {owners.map((o) => (
-                <Option key={o.id} value={o.id} text={o.name}>
-                  {o.name}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
+          <FilterField
+            id="pipeline-owner"
+            className="pb-pipe-filter"
+            label="Deal lead"
+            all="All deal leads"
+            options={owners.map((o) => ({ value: o.id, label: o.name }))}
+            value={address.lead ?? ''}
+            onPick={(lead) => narrowBy({ lead })}
+          />
           <Field>
             <Label htmlFor="pipeline-deal-type">Deal type</Label>
             <Dropdown

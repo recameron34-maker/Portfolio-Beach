@@ -336,6 +336,7 @@ export function CommitmentsPage(): ReactNode {
                   },
                 )
           }
+          busy={false}
         >
           <ListSearch
             words={address.q}

@@ -30,6 +30,7 @@ import { previewMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { ValuationTabs } from './ValuationTabs.js';
 import { dataHealthQuery, LIST_LIMIT, meQuery, mockUsersQuery } from '../../app/queries.js';
+import { FilterField } from '../../components/FilterFields.js';
 import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { TableWrap } from '../../components/TableWrap.js';
@@ -665,6 +666,7 @@ function Queue({
                   }),
                 )
           }
+          busy={false}
         >
           <Field>
             <Label htmlFor="change-request-state">State</Label>
@@ -683,23 +685,15 @@ function Queue({
               ))}
             </Dropdown>
           </Field>
-          <Field>
-            <Label htmlFor="change-request-position">Position</Label>
-            <Dropdown
-              id="change-request-position"
-              className="pb-val-filter is-wide"
-              value={position?.name ?? 'All positions'}
-              selectedOptions={[investmentId]}
-              onOptionSelect={(_e, d) => narrowBy({ position: d.optionValue ?? '' })}
-            >
-              <Option value="">All positions</Option>
-              {positions.map((p) => (
-                <Option key={p.id} value={p.id} text={p.name}>
-                  {p.name}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
+          <FilterField
+            id="change-request-position"
+            className="pb-val-filter is-wide"
+            label="Position"
+            all="All positions"
+            options={positions.map((p) => ({ value: p.id, label: p.name }))}
+            value={investmentId}
+            onPick={(picked) => narrowBy({ position: picked })}
+          />
         </ListBar>
         <ActionStatus latest={log.latest} testId="change-request-action-status" />
         {rows.length === 0 ? (

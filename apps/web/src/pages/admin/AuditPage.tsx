@@ -86,6 +86,7 @@ export function AuditPage(): ReactNode {
             views="/admin/audit"
             count={eventCount(page)}
             file={null}
+            busy={false}
             action={<DownloadEvidence address={address} names={names} />}
           >
             <ListSearch

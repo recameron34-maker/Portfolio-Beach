@@ -321,6 +321,7 @@ export function WireRegisterPage(): ReactNode {
                   underFilters('wires', address, { state: humanizeState }),
                 )
           }
+          busy={false}
           action={
             <Button
               size="small"

@@ -37,7 +37,7 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, formatDateTime, labelOf, MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { runStateTone, runStateWord } from '../../lib/states.js';
-import { everyRow } from '../../lib/pages.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import type { FileColumn, TableFile } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
@@ -388,6 +388,7 @@ function RunsCard(): ReactNode {
                 }),
               )
         }
+        busy={isBehind(runs)}
       >
         <Field>
           <Label htmlFor={stateId}>State</Label>

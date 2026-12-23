@@ -64,7 +64,7 @@ function Page() {
   // Something is added to the book, as a form on the page does it.
   const { mutate } = useBookWrite(() => Promise.resolve('added'));
   return (
-    <ListBar views="/portfolio" file={null}>
+    <ListBar views="/portfolio" file={null} busy={false}>
       <button onClick={() => mutate(undefined)}>Add to the book</button>
     </ListBar>
   );

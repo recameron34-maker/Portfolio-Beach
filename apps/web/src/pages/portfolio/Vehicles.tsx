@@ -47,6 +47,7 @@ import {
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { useListAddress } from '../../lib/list-address.js';
+import { isBehind } from '../../lib/pages.js';
 import { positionColumns, positionLines } from '../../lib/position-file.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
@@ -157,7 +158,7 @@ function ActivePositionsCard({ items }: { items: VehicleSummary[] }): ReactNode 
   );
 }
 
-function VehiclesBody({ items }: { items: VehicleSummary[] }): ReactNode {
+function VehiclesBody({ items, busy }: { items: VehicleSummary[]; busy: boolean }): ReactNode {
   const [address, narrowBy] = useListAddress('vehicles');
   if (items.length === 0 && address.q === undefined) {
     return (
@@ -184,6 +185,7 @@ function VehiclesBody({ items }: { items: VehicleSummary[] }): ReactNode {
               ? null
               : tableFile('vehicles', VEHICLES, items, underFilters('vehicles', address))
           }
+          busy={busy}
         >
           <ListSearch words={address.q} narrowBy={narrowBy} placeholder="Search vehicles" />
         </ListBar>
@@ -226,7 +228,7 @@ export function VehiclesPage(): ReactNode {
       {q.isError ? (
         <UnavailableState card error={q.error} subject="Vehicles" testId="vehicles-unavailable" />
       ) : (
-        <VehiclesBody items={q.data.items} />
+        <VehiclesBody items={q.data.items} busy={isBehind(q)} />
       )}
     </>
   );

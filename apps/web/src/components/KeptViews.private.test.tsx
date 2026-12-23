@@ -28,7 +28,7 @@ const SHARED: KeptView = {
 function Page() {
   useFirstView();
   return (
-    <ListBar views="/portfolio" file={null}>
+    <ListBar views="/portfolio" file={null} busy={false}>
       <span>The filters</span>
     </ListBar>
   );

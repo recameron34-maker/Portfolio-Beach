@@ -7,6 +7,7 @@ import { Add16Regular } from '@fluentui/react-icons';
 import type { ReportPackageRow, ReportPackageState } from '@pb/contracts';
 import { REPORTING_TABS } from '../../../app/nav.js';
 import { meQuery } from '../../../app/queries.js';
+import { FilterField } from '../../../components/FilterFields.js';
 import { ListBar } from '../../../components/ListBar.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
 import { ActionLogCard, ActionStatus } from '../../../components/WorkflowActions.js';
@@ -207,6 +208,7 @@ export function PackagesPage(): ReactNode {
                   }),
                 )
           }
+          busy={false}
           action={
             // While the form is open its own button starts the package: a second one here would
             // only be a disabled twin. A reader who may not start a package reads why beside the
@@ -235,23 +237,15 @@ export function PackagesPage(): ReactNode {
             )
           }
         >
-          <Field>
-            <Label htmlFor="package-client">Client</Label>
-            <Dropdown
-              id="package-client"
-              className="pb-pkg-filter is-wide"
-              value={clientName ?? 'All clients'}
-              selectedOptions={[clientId]}
-              onOptionSelect={(_e, d) => narrowBy({ client: d.optionValue ?? '' })}
-            >
-              <Option value="">All clients</Option>
-              {clients.map((c) => (
-                <Option key={c.id} value={c.id}>
-                  {c.name}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
+          <FilterField
+            id="package-client"
+            className="pb-pkg-filter is-wide"
+            label="Client"
+            all="All clients"
+            options={clients.map((c) => ({ value: c.id, label: c.name }))}
+            value={clientId}
+            onPick={(client) => narrowBy({ client })}
+          />
           <Field>
             <Label htmlFor="package-state">State</Label>
             <Dropdown

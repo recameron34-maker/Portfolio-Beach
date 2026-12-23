@@ -28,6 +28,7 @@ import {
 import { formatMoic, formatMoneyM, irrDisplay, labelOf, MISSING } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { useListAddress } from '../../lib/list-address.js';
+import { isBehind } from '../../lib/pages.js';
 import { positionColumns, positionLines } from '../../lib/position-file.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
@@ -160,7 +161,7 @@ export function SponsorsPage(): ReactNode {
         </Card>
       ) : (
         <Card>
-          <ListBar views="/sponsors" file={file}>
+          <ListBar views="/sponsors" file={file} busy={isBehind(found)}>
             <ListSearch words={address.q} narrowBy={narrowBy} placeholder="Search sponsors" />
           </ListBar>
           {found.isError ? (

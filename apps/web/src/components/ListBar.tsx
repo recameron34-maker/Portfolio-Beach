@@ -16,6 +16,7 @@ export function ListBar({
   view,
   views,
   file,
+  busy,
   action,
   className,
 }: {
@@ -29,6 +30,8 @@ export function ListBar({
   views?: ViewPage | undefined;
   /** Null while there is no row to take away. */
   file: TableFile | null;
+  /** The rows are still those of other filters (`isBehind`): nothing is made of them. */
+  busy: boolean;
   /** The one thing a page starts from its list, last. */
   action?: ReactNode;
   className?: string | undefined;
@@ -43,7 +46,7 @@ export function ListBar({
             {count === undefined ? null : <span className="pb-meta">{count}</span>}
             {view}
             {views === undefined ? null : <KeepView page={views} />}
-            {file === null ? null : <DownloadTable file={file} />}
+            {file === null ? null : <DownloadTable file={file} busy={busy} />}
             {action}
           </>
         }

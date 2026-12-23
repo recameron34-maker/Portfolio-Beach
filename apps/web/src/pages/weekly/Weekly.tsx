@@ -23,7 +23,7 @@ import {
 import { MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState, stagingTone } from '../../lib/states.js';
-import { everyRow } from '../../lib/pages.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import {
@@ -221,6 +221,7 @@ function FilesCard({ isOps }: { isOps: boolean }): ReactNode {
                 underFilters('weekly_files', address, { status: humanizeState }),
               )
         }
+        busy={isBehind(files)}
       >
         <Field>
           <Label htmlFor="weekly-status">Status</Label>

@@ -36,7 +36,7 @@ import { formatDate, labelOf, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { isSettled, noticeState, openWords, paymentNote } from '../../lib/notices.js';
 import { dueLabel, dueTone } from '../../lib/states.js';
-import { everyRow } from '../../lib/pages.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
@@ -276,7 +276,7 @@ function NoticesCard({ all }: { all: CapitalNoticePage }): ReactNode {
   return (
     <Card testId="notice-board">
       <SectionHeader aside="Latest due date first">All notices</SectionHeader>
-      <ListBar views="/capital-activity" file={file}>
+      <ListBar views="/capital-activity" file={file} busy={isBehind(found)}>
         <ListSearch words={q} narrowBy={narrowBy} label="Search" placeholder="Company or fund" />
         <Field>
           <Label htmlFor="notice-state">State</Label>
@@ -378,42 +378,44 @@ function NoticesCard({ all }: { all: CapitalNoticePage }): ReactNode {
           </table>
         </TableWrap>
       )}
-      <Toolbar
-        end={
-          pages > 1 ? (
-            <>
-              <Button
-                size="small"
-                appearance="subtle"
-                icon={<ChevronLeft16Regular />}
-                disabled={current === 0}
-                onClick={() => setPageIndex(current - 1)}
-              >
-                Previous
-              </Button>
-              <Button
-                size="small"
-                appearance="subtle"
-                icon={<ChevronRight16Regular />}
-                iconPosition="after"
-                disabled={current >= pages - 1}
-                onClick={() => setPageIndex(current + 1)}
-              >
-                Next
-              </Button>
-            </>
-          ) : undefined
-        }
-      >
-        <p className="pb-meta" data-testid="notice-count">
-          {pages > 1
-            ? `Notices ${from + 1} to ${from + shown.length} of ${rows.length}`
-            : rows.length === 1
-              ? '1 notice shown'
-              : `${rows.length} notices shown`}
-          {page.nextCursor === null ? null : `. Showing the first ${LIST_LIMIT}; more exist.`}
-        </p>
-      </Toolbar>
+      {found.isError ? null : (
+        <Toolbar
+          end={
+            pages > 1 ? (
+              <>
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  icon={<ChevronLeft16Regular />}
+                  disabled={current === 0}
+                  onClick={() => setPageIndex(current - 1)}
+                >
+                  Previous
+                </Button>
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  icon={<ChevronRight16Regular />}
+                  iconPosition="after"
+                  disabled={current >= pages - 1}
+                  onClick={() => setPageIndex(current + 1)}
+                >
+                  Next
+                </Button>
+              </>
+            ) : undefined
+          }
+        >
+          <p className="pb-meta" data-testid="notice-count">
+            {pages > 1
+              ? `Notices ${from + 1} to ${from + shown.length} of ${rows.length}`
+              : rows.length === 1
+                ? '1 notice shown'
+                : `${rows.length} notices shown`}
+            {page.nextCursor === null ? null : `. Showing the first ${LIST_LIMIT}; more exist.`}
+          </p>
+        </Toolbar>
+      )}
     </Card>
   );
 }

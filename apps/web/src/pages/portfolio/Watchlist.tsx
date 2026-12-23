@@ -235,6 +235,7 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
                       asOf: data.asOf,
                     })
               }
+              busy={false}
             >
               <Field>
                 <Label htmlFor="watchlist-severity">Severity</Label>

@@ -22,6 +22,7 @@ export function TablesOf({ id, name, children }: TableRecord & { children: React
 export function DownloadButton<Rows>({
   title,
   label = 'Download',
+  busy = false,
   read,
   make,
 }: {
@@ -29,6 +30,8 @@ export function DownloadButton<Rows>({
   title: string;
   /** What the button says, where one stands beside another. */
   label?: string;
+  /** What is taken away is being replaced: the button waits for it. */
+  busy?: boolean | undefined;
   read: () => Promise<Rows>;
   make: (rows: Rows, reason: string | undefined) => Promise<string>;
 }): ReactNode {
@@ -43,7 +46,7 @@ export function DownloadButton<Rows>({
         appearance="subtle"
         icon={<ArrowDownload16Regular />}
         aria-label={`Download: ${title}`}
-        disabledFocusable={isMaking}
+        disabledFocusable={busy || isMaking}
         onClick={start}
       >
         {isMaking ? 'Making the file' : label}
@@ -57,11 +60,18 @@ export function DownloadButton<Rows>({
  * Takes a table away as a workbook: every row under its filters, figures as figures, behind a
  * sheet that says what it is (decision 0041, D31).
  */
-export function DownloadTable({ file }: { file: TableFile }): ReactNode {
+export function DownloadTable({
+  file,
+  busy,
+}: {
+  file: TableFile;
+  busy?: boolean | undefined;
+}): ReactNode {
   const record = useContext(RecordOfTables);
   return (
     <DownloadButton
       title={file.title ?? LISTS[file.list].title}
+      busy={busy}
       read={file.read}
       make={(rows, reason) => takeAway(file, rows, record, reason)}
     />

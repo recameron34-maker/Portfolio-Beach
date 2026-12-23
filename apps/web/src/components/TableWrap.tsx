@@ -21,7 +21,7 @@ export function TableWrap({
     <>
       <TableFrame {...frame} />
       <div className="pb-table-foot">
-        <DownloadTable file={file} />
+        <DownloadTable file={file} busy={frame.busy} />
       </div>
     </>
   );

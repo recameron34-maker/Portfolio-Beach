@@ -203,6 +203,7 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
                   },
                 )
           }
+          busy={isSearching}
           count={
             <span aria-live="polite">
               {list.isPending || list.isError

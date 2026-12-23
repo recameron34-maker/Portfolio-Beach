@@ -31,7 +31,7 @@ import {
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useListAddress } from '../../lib/list-address.js';
-import { everyRow } from '../../lib/pages.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import {
@@ -83,7 +83,7 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
   const items = pages.flatMap((p) => p.items);
   const narrowed = Object.keys(address).length > 0;
   const file =
-    items.length === 0 || docs.isPlaceholderData
+    items.length === 0
       ? null
       : tableFile(
           'documents',
@@ -111,6 +111,7 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
       <ListBar
         views="/documents"
         file={file}
+        busy={isBehind(docs)}
         action={
           may.add || may.index ? (
             <>

@@ -200,6 +200,7 @@ function QueueCard({
                 }),
               )
         }
+        busy={busy}
       >
         <Field>
           <Label htmlFor="exceptions-state">State</Label>

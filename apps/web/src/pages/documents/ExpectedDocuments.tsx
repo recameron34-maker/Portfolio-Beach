@@ -32,7 +32,7 @@ import {
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
-import { everyRow } from '../../lib/pages.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
 import { expectedStatusTone } from '../../lib/states.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
@@ -248,7 +248,7 @@ function Tracker({ isOps }: { isOps: boolean }): ReactNode {
   const narrowed = address.period !== undefined || address.status !== undefined;
   const page = q.data;
   const file =
-    page === undefined || page.items.length === 0 || q.isPlaceholderData
+    page === undefined || page.items.length === 0
       ? null
       : tableFile(
           'expected',
@@ -268,7 +268,7 @@ function Tracker({ isOps }: { isOps: boolean }): ReactNode {
         >
           Tracker
         </SectionHeader>
-        <ListBar views="/documents/expected" file={file}>
+        <ListBar views="/documents/expected" file={file} busy={isBehind(q)}>
           <DayFilter
             label="Period end"
             className="pb-documents-filter"

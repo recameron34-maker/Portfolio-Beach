@@ -55,6 +55,7 @@ export const IN_FLIGHT_STATES: readonly ValuationState[] = VALUATION_IN_FLIGHT_S
 export function latestFirst(periods: readonly string[]): string[] {
   return [...new Set(periods)].sort().reverse();
 }
+
 /**
  * True when the change against the prior Locked mark is at or above the configured flag. The rule
  * is the calculation library's, so the board, a suggested mark and a cross-check between two

@@ -384,13 +384,14 @@ export function PortfolioPage(): ReactNode {
         views="/portfolio"
         className="pb-grid-bar"
         file={
-          all.isWhole && found.isWhole && left.length > 0 && all.first !== undefined
+          left.length > 0 && all.first !== undefined
             ? tableFile('positions', POSITION_LIST, left, {
                 ...positionsUnder(address, all.items),
                 asOf: all.first.asOf,
               })
             : null
         }
+        busy={!all.isWhole || !found.isWhole}
         count={
           <span data-testid="portfolio-count">
             {found.first === undefined
