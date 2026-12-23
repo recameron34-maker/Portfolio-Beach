@@ -300,7 +300,10 @@ function NoticesBody({ page }: { page: CapitalNoticePage }): ReactNode {
   }
   return (
     <>
-      <TableWrap label="Capital activity in flight or due soon" file={attentionFile(due, page)}>
+      <TableWrap
+        label="Capital activity in flight or due soon"
+        file={attentionFile(due, page, 'notice')}
+      >
         <table className="pb-table" aria-label="Capital activity in flight or due soon">
           <thead>
             <tr>

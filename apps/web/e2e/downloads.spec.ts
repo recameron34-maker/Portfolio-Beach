@@ -3,9 +3,10 @@ import type { Page, Request } from '@playwright/test';
 import { LISTS, auditPage, mayCall, principal } from '@pb/contracts';
 import type { ListDefinition, Principal } from '@pb/contracts';
 import { generateDataset } from '@pb/synthetic';
+import { z } from 'zod';
 import { ANALYTICS_TABS, DEAL_TABS } from '../src/app/nav.js';
 import type { TableFileRead } from '../src/test/same-table.js';
-import { takeTables } from './downloads.js';
+import { hasItsOwnTest, takeTables } from './downloads.js';
 import type { Taken } from './downloads.js';
 import {
   apiCall,
@@ -100,6 +101,8 @@ const PAGES = (run: string): string[] => [
   '/admin/access',
   '/admin/health',
   '/data/missing',
+  '/data/exceptions',
+  '/data/weekly',
   '/data/dictionary',
   '/data/taxonomy',
   '/data/records',
@@ -188,6 +191,16 @@ async function open(page: Page, answers: Answers, path: string): Promise<void> {
     .toBeGreaterThanOrEqual(QUIET_CHECKS);
 }
 
+/** The page of the weekly files shows those alone of all that were given to the intake. */
+const PART_SHOWN: Readonly<Record<string, string>> = { '/intake/files': '?source=weekly' };
+
+/** Whether a list holds anything for a person: one that does not has no table to take away. */
+async function holdsAny(page: Page, who: string, route: string): Promise<boolean> {
+  const asked = `/api/v1${route}${PART_SHOWN[route] ?? ''}`;
+  const list = z.object({ items: z.array(z.unknown()) });
+  return (await apiCall(page, 'GET', asked, who, list)).items.length > 0;
+}
+
 /** How many files the trail says a person took. */
 async function eventsOf(page: Page, { userId }: Principal): Promise<number> {
   let count = 0;
@@ -250,12 +263,13 @@ for (const { who, is, isInside } of PEOPLE)
     expect(wrong).toEqual([]);
 
     // Every page's own list was among them, of those this person reads and that hold anything.
-    const titles = new Set(files.map(({ title }) => title));
-    const missed = Object.values<ListDefinition>(LISTS).filter(
-      ({ title, page: at, route }) =>
-        at !== undefined && mayCall(me.roles, 'GET', route) && !titles.has(title),
-    );
-    expect(missed.map(({ title }) => title)).toEqual([]);
+    const missed: string[] = [];
+    for (const { title, page: at, route } of Object.values<ListDefinition>(LISTS)) {
+      if (at === undefined || hasItsOwnTest(title) || !mayCall(me.roles, 'GET', route)) continue;
+      if (files.some((file) => file.title.startsWith(title))) continue;
+      if (await holdsAny(page, who, route)) missed.push(title);
+    }
+    expect(missed).toEqual([]);
 
     const names = files.filter(({ file }) =>
       file.rows.flat().some(({ text }) => text.includes(walled.companyName)),

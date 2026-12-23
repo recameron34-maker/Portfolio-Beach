@@ -140,7 +140,7 @@ const MOVES: readonly FileColumn<Move>[] = [
   ['Date', 'day', (m) => m.movedOn],
   ['Pass reason', 'text', (m) => (m.toStage === 'Passed' ? m.passReason : null)],
 ];
-/** A row of the schedule: a vehicle with the report's sums for it, a position under it, or the total. */
+/** A row of the schedule's file: a position, or the total. What a vehicle comes to is the file by vehicle. */
 interface ScheduleRow extends Pick<Line, 'invested' | 'distributions' | 'nav' | 'grossMoic'> {
   what: string;
   vehicle: string | null;
@@ -156,18 +156,14 @@ const SCHEDULE: readonly FileColumn<ScheduleRow>[] = [
   ['Gross IRR', 'percent', (r) => r.grossIrr],
 ];
 const scheduleRows = (report: ShownReport): ScheduleRow[] => [
-  ...(report.schedule ?? []).flatMap((v) => {
-    const sums = report.byVehicle.find((b) => b.vehicleId === v.vehicleId) ?? NO_SUMS;
-    return [
-      { ...sums, what: v.vehicleName, vehicle: v.vehicleName, grossIrr: null },
-      ...v.lines.map((line) => ({
-        ...line,
-        what: `${line.investmentNumber} ${line.companyName}`,
-        vehicle: v.vehicleName,
-        grossIrr: irrValue(line),
-      })),
-    ];
-  }),
+  ...(report.schedule ?? []).flatMap((v) =>
+    v.lines.map((line) => ({
+      ...line,
+      what: `${line.investmentNumber} ${line.companyName}`,
+      vehicle: v.vehicleName,
+      grossIrr: irrValue(line),
+    })),
+  ),
   { ...report.summary, what: 'Total', vehicle: null, grossIrr: irrValue(report.summary) },
 ];
 

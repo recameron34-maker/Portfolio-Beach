@@ -929,16 +929,17 @@ describe('extraction engine (M4, docs/18 section 7): batches, runs, review by ex
       const text = JSON.stringify(events);
       expect(text, who).not.toContain(walledRun.fileName);
       expect(text, who).not.toContain(company);
-      const approval = events.find(
-        (e) => e.requestId === 'req-ext-approve-walled' && e.action === 'extraction_run.approve',
-      );
-      expect(approval?.reason, who).toBe(DEFAULT_APPROVAL_REASON);
-      // The quarter is past their wall: that it was promoted is said, and why is not (SEC-5.3).
-      const promotion = events.find(
-        (e) =>
-          e.requestId === 'req-ext-approve-walled' && e.action === 'quarterly_performance.promote',
-      );
-      expect(promotion, who).toMatchObject({ record: null, changes: [], reason: null });
+      // The run and the quarter are past their wall: what was done is said, and why is not (SEC-5.3).
+      for (const action of ['extraction_run.approve', 'quarterly_performance.promote']) {
+        const event = events.find(
+          (e) => e.requestId === 'req-ext-approve-walled' && e.action === action,
+        );
+        expect(event, `${who}, ${action}`).toMatchObject({
+          record: null,
+          changes: [],
+          reason: null,
+        });
+      }
     }
   });
 

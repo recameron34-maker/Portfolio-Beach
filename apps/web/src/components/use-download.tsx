@@ -1,15 +1,11 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { REASON_NEEDED } from '@pb/contracts';
 import { ApiError } from '../api/client.js';
 import { describeActionError } from '../app/mutations.js';
 import { lowerFirst } from '../lib/format.js';
-
-/** Asked for now and then, and it draws on the frame this button stands in. */
-const ReasonDialog = lazy(async () => ({
-  default: (await import('./WorkflowActions.js')).ReasonDialog,
-}));
+import { DownloadReason } from './DownloadReason.js';
 
 /**
  * The making of a file when somebody asks for one: what it holds is read, and then written, handed
@@ -55,21 +51,18 @@ export function useDownload<Rows>({
       download.data ?? (download.error === null || asked !== null ? '' : notMade(download.error)),
     question:
       asked === null ? null : (
-        <Suspense fallback={null}>
-          <ReasonDialog
-            title="Download"
-            subject={asked}
-            onCancel={() => {
-              setAsked(null);
-              held.current = null;
-              download.reset();
-            }}
-            onSubmit={(reason) => {
-              setAsked(null);
-              download.mutate(reason);
-            }}
-          />
-        </Suspense>
+        <DownloadReason
+          asked={asked}
+          onCancel={() => {
+            setAsked(null);
+            held.current = null;
+            download.reset();
+          }}
+          onSubmit={(reason) => {
+            setAsked(null);
+            download.mutate(reason);
+          }}
+        />
       ),
   };
 }

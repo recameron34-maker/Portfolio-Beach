@@ -65,6 +65,18 @@ const META =
 /** The stages drawn as columns, Sourced through Closing; Closed and Passed follow the board as a table. */
 const BOARD_STAGES: readonly DealStage[] = STAGES.filter((s) => s !== 'Closed' && s !== 'Passed');
 
+/** The deals as the page draws them, and as its file lists them: stage by stage, then the closed ones. */
+function drawnOf(rows: readonly OpportunityBoardRow[]): {
+  columns: Map<DealStage, OpportunityBoardRow[]>;
+  closed: OpportunityBoardRow[];
+} {
+  const byStage = groupByStage(rows);
+  return {
+    columns: new Map(BOARD_STAGES.map((stage) => [stage, byStage.get(stage) ?? []])),
+    closed: rows.filter((r) => r.stage === 'Closed'),
+  };
+}
+
 /** The target commitment; a deal with none says so to a screen reader and shows the placeholder. */
 function Target({ value }: { value: string | null }): ReactNode {
   return value === null ? (
@@ -269,8 +281,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
       address,
     );
   const rows = board(shown.items);
-  const columns = groupByStage(rows);
-  const closed = rows.filter((r) => r.stage === 'Closed');
+  const { columns, closed } = drawnOf(rows);
   const owners = ownerOptions(drawn);
   const dealTypes = dealTypeOptions(drawn);
   const owner = owners.find((o) => o.id === address.lead);
@@ -338,14 +349,12 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
               : tableFile(
                   'deals',
                   BOARD_FILE,
-                  async () =>
-                    [
-                      ...groupByStage(
-                        board(
-                          await everyRow([shown], (cursor) => opportunitiesPage(search, cursor)),
-                        ),
-                      ).values(),
-                    ].flat(),
+                  async () => {
+                    const every = drawnOf(
+                      board(await everyRow([shown], (cursor) => opportunitiesPage(search, cursor))),
+                    );
+                    return [...every.columns.values(), every.closed].flat();
+                  },
                   underFilters('deals', address, { lead: () => owner?.name }),
                 )
           }
@@ -418,8 +427,8 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
         ) : (
           <>
             <ol className="pb-pipe-board" data-testid="pipeline-board" aria-label="Pipeline board">
-              {BOARD_STAGES.map((stage, i) => (
-                <Column key={stage} stage={stage} rows={columns.get(stage) ?? []} index={i} />
+              {[...columns].map(([stage, deals], i) => (
+                <Column key={stage} stage={stage} rows={deals} index={i} />
               ))}
             </ol>
             {rows.some((r) => fitFlagText(r.fitFlags) !== null) ? (

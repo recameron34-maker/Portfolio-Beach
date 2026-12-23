@@ -6,18 +6,26 @@
  * read by the API and the demo's own answer never differ.
  */
 
+/**
+ * The signs of printed text, by their numbers alone: what builds the pages would write out a string
+ * made of them, and no page of the portal may hold a long dash.
+ */
 const TYPOGRAPHIC = [
   0x00a0, 0x00ab, 0x00b7, 0x00bb, 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2018, 0x2019,
   0x201c, 0x201d, 0x2022, 0x2026,
 ];
 
-/** Every sign and space at which a word ends, each once. */
-export const WORD_ENDS = `\t\n\v\f\r !"#$%&'()*+,-./:;<=>?@[\\]^_\`{|}~${String.fromCharCode(...TYPOGRAPHIC)}`;
+/** Every sign and space at which a word ends, each once, by its number. */
+export const WORD_ENDS: readonly number[] = [
+  ...Array.from(`\t\n\v\f\r !"#$%&'()*+,-./:;<=>?@[\\]^_\`{|}~`, (sign) => sign.charCodeAt(0)),
+  ...TYPOGRAPHIC,
+];
 
 const ends = new Set(WORD_ENDS);
+const isEnd = (sign: string): boolean => ends.has(sign.codePointAt(0) ?? 0);
 
 const wordsOf = (text: string): string[] => {
-  const cut = Array.from(text, (sign) => (ends.has(sign) ? ' ' : sign)).join('');
+  const cut = Array.from(text, (sign) => (isEnd(sign) ? ' ' : sign)).join('');
   return cut.split(' ').filter((word) => word !== '');
 };
 

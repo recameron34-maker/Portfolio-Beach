@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { EVERYTHING } from '@pb/contracts';
+import { EVERYTHING, LISTS } from '@pb/contracts';
 import { differences, readTableFile, shownIn } from '../src/test/same-table.js';
 import type { ShownTable, TableFileRead } from '../src/test/same-table.js';
 
@@ -124,7 +124,8 @@ export interface Taken {
 }
 
 /** The file of everything and the audit trail as evidence (lists.spec.ts): neither is a table of a page. */
-const HAS_ITS_OWN_TEST: readonly string[] = [EVERYTHING.title, 'Audit trail'];
+export const hasItsOwnTest = (title: string): boolean =>
+  title.startsWith(EVERYTHING.title) || title === LISTS.audit.title;
 
 /**
  * Takes every table of the page away and holds each file to its table. The positions stand in a
@@ -144,7 +145,7 @@ export async function takeTables(page: Page): Promise<Taken[]> {
   for (let at = 0; at < (await buttons.count()); at += 1) {
     const button = buttons.nth(at);
     const title = ((await button.getAttribute('aria-label')) ?? '').slice(LABEL.length);
-    if (HAS_ITS_OWN_TEST.some((name) => title.startsWith(name))) continue;
+    if (hasItsOwnTest(title)) continue;
     const table = (await cardsOf(page, title)) ?? (await tableOf(button));
     const made = await press(page, button);
     const shown = table === null ? null : await throughPages(page, table, button);

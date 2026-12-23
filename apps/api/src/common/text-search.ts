@@ -2,11 +2,11 @@ import { sql } from 'drizzle-orm';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import { WORD_ENDS, searchWords } from '@pb/workflows';
 
-const SPACES = ' '.repeat(WORD_ENDS.length);
+const SIGNS = String.fromCharCode(...WORD_ENDS);
+const SPACES = ' '.repeat(SIGNS.length);
 
 /** Names as one text in which every word stands after a space, cut where namesHold of @pb/workflows cuts them. */
-const cutAtSigns = (names: SQL): SQL =>
-  sql`' ' || translate(lower(${names}), ${WORD_ENDS}, ${SPACES})`;
+const cutAtSigns = (names: SQL): SQL => sql`' ' || translate(lower(${names}), ${SIGNS}, ${SPACES})`;
 
 /** Where a word of the search begins a word of the text, or 0; the word is never a pattern. */
 const placeIn = (text: SQL, word: string): SQL =>

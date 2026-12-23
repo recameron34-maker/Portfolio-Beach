@@ -13,9 +13,10 @@ const { fixtures } = buildWorld();
 const NOW = '2025-06-30T12:00:00.000Z';
 const asked: string[] = [];
 const files: typeof fetch = (input) => {
-  asked.push(String(input));
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  asked.push(url);
   return Promise.resolve(
-    input === everythingPath('ops.one')
+    url === everythingPath('ops.one')
       ? new Response(JSON.stringify(everythingFixture()), { status: 200 })
       : new Response('', { status: 404 }),
   );

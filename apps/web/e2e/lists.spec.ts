@@ -101,6 +101,8 @@ test('the search of a phone leads to the whole list', async ({ page }) => {
 test('a view is kept, shared and opened by someone else, who is told nothing past a wall', async ({
   page,
 }) => {
+  // Three people and fourteen pages, each loaded in full.
+  test.setTimeout(180_000);
   await signInAs(page, 'deal.three', d);
   await page.goto('/valuations?state=Locked');
   await page.getByRole('main').getByRole('searchbox', { name: 'Search' }).waitFor();
