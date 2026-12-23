@@ -118,6 +118,8 @@ export const fundHolding = core.table('fund_holding', {
   id: uuid('id').primaryKey().defaultRandom(),
   sponsorFundId: uuid('sponsor_fund_id').notNull(),
   portfolioCompanyId: uuid('portfolio_company_id').notNull(),
+  /** When the fund first put money into it, as its report states it (migration 0104). */
+  firstInvestedOn: date('first_invested_on'),
   ...standardColumns,
 });
 

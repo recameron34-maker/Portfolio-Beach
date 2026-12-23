@@ -1,13 +1,16 @@
--- 0104 A notice checked before it is paid (issue 86, docs/03 sections 2 and 4, docs/05 SEC-2.1 and
--- SEC-9.2, docs/18 section 3, decision 0041 D41).
--- What our record says of a notice is worked out when it is asked and kept nowhere. Two things have
--- to be on record for it: how many days a fund's agreement gives between a notice and its due date,
--- and who reviewed a notice, when, and why it is right where something about it stood out.
+-- 0104 Papers read further (issue 86, docs/03 sections 2 and 4, docs/05 SEC-2.1 and SEC-9.2,
+-- docs/18 section 3, decision 0041 D41).
+-- A notice checked before it is paid: what our record says of it is worked out when it is asked and
+-- kept nowhere. Two things have to be on record for it: how many days a fund's agreement gives
+-- between a notice and its due date, and who reviewed a notice, when, and why it is right where
+-- something about it stood out.
+-- A schedule of investments: it says when the fund first put money into each company.
 -- No table is made and no policy, function or column that exists is changed: a book saved before
 -- this migration takes it after every other, and what it holds reads as before.
 -- Rollback note: drop the constraint capital_notice_review_whole and the three columns of
--- mon.capital_notice, then the column of core.sponsor_fund. What was recorded in them is lost; the
--- audit trail keeps who reviewed a notice and why.
+-- mon.capital_notice, then the column of core.sponsor_fund and the one of core.fund_holding. What
+-- was recorded in them is lost; the audit trail keeps who reviewed a notice and why, and what a
+-- fund first invested when.
 
 ----------------------------------------------------------------------------------------------
 -- Business days, as an agreement counts them; null until somebody gives them, and then a notice is
@@ -32,3 +35,10 @@ alter table mon.capital_notice
 comment on column mon.capital_notice.reviewed_by is 'Who reviewed the notice; empty again once it is opened again.';
 comment on column mon.capital_notice.reviewed_at is 'When it was reviewed.';
 comment on column mon.capital_notice.review_reason is 'Why it is right, where something about it stood out when it was reviewed.';
+
+----------------------------------------------------------------------------------------------
+-- When the fund first put money into the company, as its report states it: a fact of what the fund
+-- holds and of no quarter. A report that gives the month alone is kept by the last day of it.
+----------------------------------------------------------------------------------------------
+alter table core.fund_holding add column first_invested_on date;
+comment on column core.fund_holding.first_invested_on is 'The day the fund first put money into the company; the last day of its month where the report gives the month alone.';

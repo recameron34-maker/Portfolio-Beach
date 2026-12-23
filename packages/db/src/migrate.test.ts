@@ -1019,15 +1019,17 @@ describe('migrations', () => {
     ]);
   });
 
-  it('0104: a fund says how many days a call gives, and a notice who reviewed it, when and why (decision 0041 D41)', async () => {
+  it('0104: a fund says how many days a call gives and since when it holds a company, and a notice who reviewed it, when and why (decision 0041 D41)', async () => {
     const added = await handle.query<{ column: string; type: string; nullable: string }>(`
       select table_schema || '.' || table_name || '.' || column_name as column, data_type as type, is_nullable as nullable
       from information_schema.columns
-      where (table_schema, table_name, column_name) in (('core', 'sponsor_fund', 'notice_days'),
+      where (table_schema, table_name, column_name) in (
+        ('core', 'sponsor_fund', 'notice_days'), ('core', 'fund_holding', 'first_invested_on'),
         ('mon', 'capital_notice', 'reviewed_by'), ('mon', 'capital_notice', 'reviewed_at'), ('mon', 'capital_notice', 'review_reason'))
       order by 1`);
     // A record made before it says none of them, and stands.
     expect(added).toEqual([
+      { column: 'core.fund_holding.first_invested_on', type: 'date', nullable: 'YES' },
       { column: 'core.sponsor_fund.notice_days', type: 'integer', nullable: 'YES' },
       { column: 'mon.capital_notice.review_reason', type: 'text', nullable: 'YES' },
       {
