@@ -92,14 +92,14 @@ const heldLines = (tx: Tx, opportunityId: string): Promise<LineOnDeal[]> =>
 /** The vehicles on a deal, by name, with what was asked for on behalf of each and what it has left. */
 async function vehiclesOf(
   tx: Tx,
-  opportunityId: string,
+  deal: DealToSplit,
 ): Promise<{ id: string; name: string; asked: string; capitalLeft: string | null }[]> {
   const asked = new Map<string, { name: string; sum: typeof ZERO }>();
-  for (const held of await heldLines(tx, opportunityId)) {
+  for (const held of await heldLines(tx, deal.id)) {
     const { name, sum } = asked.get(held.vehicleId) ?? { name: held.vehicleName, sum: ZERO };
     asked.set(held.vehicleId, { name, sum: sum.plus(held.requested) });
   }
-  const left = await loadCapitalLeft(tx, [...asked.keys()]);
+  const left = await loadCapitalLeft(tx, [...asked.keys()], deal.currency);
   return [...asked]
     .map(([id, { name, sum }]) => ({
       id,
@@ -200,7 +200,7 @@ export async function loadDealSplit(
     policy,
     amount: amount?.amount ?? null,
     amountFrom: amount?.from ?? null,
-    vehicles: await vehiclesOf(tx, deal.id),
+    vehicles: await vehiclesOf(tx, deal),
     versions: await loadVersions(tx, deal.id),
   };
 }
@@ -281,8 +281,8 @@ export async function sendSplit(
   if (difference !== null) throw refuse('lines', difference);
   const missing = missingVehicleRefusal(await heldLines(tx, deal.id), body.lines);
   if (missing !== null) throw precondition(missing);
-  const onDeal = new Map((await vehiclesOf(tx, deal.id)).map((v) => [v.id, v]));
-  const left = await loadCapitalLeft(tx, [...seen]);
+  const onDeal = new Map((await vehiclesOf(tx, deal)).map((v) => [v.id, v]));
+  const left = await loadCapitalLeft(tx, [...seen], deal.currency);
   const vehicles = body.lines.map((l, i): SplitVehicle & { asked: string } => {
     const asked = l.asked ?? onDeal.get(l.vehicleId)?.asked;
     if (asked === undefined)

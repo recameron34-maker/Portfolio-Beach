@@ -147,8 +147,14 @@ describe('what comes next, and what is offered', () => {
     const [, update] = await eventsOf(h, id);
     expect(update).toMatchObject({
       action: 'opportunity.update',
-      details: { offeredFee: { before: '0.01', after: '0.0075' } },
+      details: {
+        offeredFee: { before: '0.01', after: '0.0075' },
+        // A deal keeps no history of its own, so the trail says what went with the facts as well.
+        termSources: { before: { offeredFee: { from: 'Term sheet, page 3' } }, after: sources },
+      },
     });
+    await ops.enter({ kind: 'deal', recordId: id, values: { source: 'Sponsor call' } });
+    expect((await eventsOf(h, id)).at(-1)?.details).not.toHaveProperty('termSources');
   });
 
   it('gives the words alone to the terms that had none, when only the words are added later', async () => {
@@ -591,6 +597,13 @@ describe('a deal that was over before it was brought in', () => {
       pass_reason_code: null,
       pass_note: null,
       decided_on: expect.anything(),
+    });
+    expect((await eventsOf(h, id)).at(-1)).toMatchObject({
+      action: 'opportunity.update',
+      details: {
+        stage: { before: 'Passed', after: 'Closed' },
+        passNote: { before: 'Too early for the fund', after: null },
+      },
     });
     await ops.enter({ kind: 'deal', recordId: id, values: { receivedAmount: '4000000.00' } });
     expect(await put('deal_outcome.passed')).toEqual([

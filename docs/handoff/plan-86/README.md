@@ -35,7 +35,7 @@ Each branch was cut from the fifth release or before it. None has been read by a
 
 | Part | Branch, pull request | What is on it | What is left |
 |---|---|---|---|
-| Deals in full | `pb/86-deals`, 111 | All of it, on the state of main of 2026-12-23: `deals.md` says what | The three points of `deals.md`: what a vehicle has left to invest (it comes with the ledger), which client was offered a deal and said no, and the currency of a deal (it comes with currencies) |
+| Deals in full | `pb/86-deals`, 111 | All of it, on the state of main of 2026-12-23: `deals.md` says what | The three points of `deals.md`: what a vehicle has left to invest (it comes with the ledger), which client was offered a deal and said no, and a new deal in another currency (once the part about currencies is in) |
 | My work, tasks, team schedule | `pb/86-my-work`, 114 | All of it, on the state of the second reading: `work.md` says what (2026-12-23) | Items 6 to 9 of `work.md`, in a later release |
 | Search, downloads, kept views | `pb/86-lists`, 115 | One search, a download of every list, kept views, the data workbook, its documents | `ci` failed at 2451558: the last commit begins the repair |
 

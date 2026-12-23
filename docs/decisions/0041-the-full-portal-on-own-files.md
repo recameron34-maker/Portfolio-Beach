@@ -376,7 +376,7 @@ Set aside: a row for each day of a meeting that comes again, which would make on
 
 *What a page and a list count.* The board, the lists that offer a deal and the log of offers read every deal, not the first page of them. In the entry workbook the new columns of a sheet stand at its end and the sheet Restricted names stands behind every sheet a team has already been given, so a workbook filled before loads as before.
 
-*Read rules.* Each rule of the new tables has the form of D30 and was measured with `explain (analyze)` on a book of 212 deals: between 0.1 and 35 ms for all but two. The papers take 87 ms, because each asks for every record it names, and the names that were compared 114 to 273 ms, for 3,392 of them. Four times the rows take four times as long.
+*Read rules.* Each rule of the new tables has the form of D30 and was measured with `explain (analyze)` on a book of 212 deals: between 0.1 and 35 ms for all but two. The papers take up to 87 ms, because each asks for every record it names, and the names that were compared 114 to 273 ms, for 3,392 of them. Four times the rows take four times as long.
 
 *Closing.* Who signed a paper and when are on its checklist item, and may be added after operations confirmed. The closing memo and the committee's minute are written on request under the reader's own access and not kept: they say what the record says. The new deals of a month are confirmed one by one, and a confirmation says the date and the amount it was given for, so a later change shows.
 

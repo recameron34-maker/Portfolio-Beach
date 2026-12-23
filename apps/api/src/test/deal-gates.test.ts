@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addDays } from '@pb/calc';
 import {
   calendarPage,
@@ -12,6 +12,7 @@ import {
 import type { DealDossier, OpportunityDetail } from '@pb/contracts';
 import type { Response } from 'supertest';
 import { fmtDate } from '../common/dates.js';
+import type * as CapitalLeft from '../pipeline/capital-left.js';
 import { dealKit, wordsOf } from './deal-kit.js';
 import type { DealKit } from './deal-kit.js';
 import { startHarness } from './harness.js';
@@ -24,6 +25,21 @@ import type { Harness } from './harness.js';
  * is not for, and a book saved before any of this still moves its deals. My work and the schedule
  * say of each what waits, for whom and by when.
  */
+
+/** What the vehicles have left to invest. No record says it yet, so the test that needs it does. */
+const capital = vi.hoisted(() => ({
+  left: null as ReadonlyMap<string, string> | null,
+  askedIn: [] as string[],
+}));
+vi.mock('../pipeline/capital-left.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof CapitalLeft>();
+  const loadCapitalLeft: typeof actual.loadCapitalLeft = (tx, vehicleIds, currency) => {
+    if (capital.left === null) return actual.loadCapitalLeft(tx, vehicleIds, currency);
+    capital.askedIn.push(currency);
+    return Promise.resolve(capital.left);
+  };
+  return { loadCapitalLeft };
+});
 
 describe('the gates of a deal', () => {
   let h: Harness;
@@ -448,6 +464,9 @@ describe('the gates of a deal', () => {
   });
 
   describe('the shares between our vehicles', () => {
+    afterEach(() => {
+      capital.left = null;
+    });
     const lines = (a: string, b: string, asked: [string, string] = ['600000.00', '600000.00']) => [
       { vehicleId: vehicles[0]!.id, asked: asked[0], amount: a },
       { vehicleId: vehicles[1]!.id, asked: asked[1], amount: b },
@@ -490,6 +509,40 @@ describe('the gates of a deal', () => {
         422,
         /the split in force gives/,
       );
+    });
+
+    it('go by what each vehicle has left once every one of them says so, in the currency of the deal', async () => {
+      const { id } = await create({ offeredAmount: '1000000.00' });
+      await h.runtime.db.query(`update deal.opportunity set currency = 'EUR' where id = $1`, [id]);
+      const [first, second] = [vehicles[0]!.id, vehicles[1]!.id];
+      const send = (a: string, b: string): Promise<Response> =>
+        post('deal.one', id, '/splits', { amount: '1000000.00', lines: lines(a, b) });
+      // One of the two does not say, so the policy goes on to what was asked for.
+      capital.left = new Map([[first, '3000000.00']]);
+      const byAsked = dossierOf(await send('500000.00', '500000.00'), 201);
+      expect(byAsked.split.versions[0]).toMatchObject({ basis: 'asked', state: 'Approved' });
+      capital.left = new Map([
+        [first, '3000000.00'],
+        [second, '1000000.00'],
+      ]);
+      refused(await send('500000.00', '500000.00'), 422, /reason/);
+      const { split } = dossierOf(await send('750000.00', '250000.00'), 201);
+      expect(split.versions[0]).toMatchObject({ basis: 'capital_left', state: 'Approved' });
+      expect(
+        new Map(
+          split.versions[0]!.lines.map((l) => [
+            l.vehicle.id,
+            [l.capitalLeft, l.proposed, l.amount],
+          ]),
+        ),
+      ).toEqual(
+        new Map([
+          [first, ['3000000.00', '750000.00', '750000.00']],
+          [second, ['1000000.00', '250000.00', '250000.00']],
+        ]),
+      );
+      expect(new Map(split.vehicles.map((v) => [v.id, v.capitalLeft]))).toEqual(capital.left);
+      expect(new Set(capital.askedIn)).toEqual(new Set(['EUR']));
     });
 
     it('leave the lines of a client to a person: a client is never given a share by the app', async () => {

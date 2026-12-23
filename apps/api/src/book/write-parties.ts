@@ -12,7 +12,7 @@ import { TO_DEAL_COLUMNS } from './deal-columns.js';
 import type { AliasWrite, Deal, Facts, Party, PartyKind, Text } from './model.js';
 import { asNew, notWritten } from './work.js';
 import type { ApprovedRow, NewFact, Work } from './work.js';
-import { answerPutRight, sourcesPatch, termSource } from './write-deals.js';
+import { goesAlong, termSource } from './write-deals.js';
 
 /* The records that say who and what there is, written once each (work.ts). */
 
@@ -371,15 +371,12 @@ async function writeRestrictedNames(work: Work): Promise<void> {
 async function writeDeal(work: Work, deal: Deal, facts: readonly NewFact[]): Promise<void> {
   const { tx } = work.approval;
   const o = schema.opportunity;
-  const patch = {
-    ...patchOf(DEAL, facts),
-    ...(await sourcesPatch(work, deal, facts)),
-    ...(await answerPutRight(work, deal, facts)),
-  };
+  const along = await goesAlong(work, deal, facts);
+  const patch = { ...patchOf(DEAL, facts), ...along.patch };
   // Only a lead's name changes when a member is renamed: there is no column to write.
   if (Object.keys(patch).length > 0) {
     const written = await tx.update(o).set(patch).where(eq(o.id, deal.id)).returning();
     if (written.length !== 1) throw notWritten('A deal');
   }
-  work.changeEvents('opportunity.update', 'deal.opportunity', deal.id, facts);
+  work.changeEvents('opportunity.update', 'deal.opportunity', deal.id, facts, along.told);
 }

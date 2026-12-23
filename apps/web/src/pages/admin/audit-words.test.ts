@@ -98,6 +98,23 @@ describe('what an audit event says of a change', () => {
     ).toEqual(['Due date: none, was Mar 15, 2024', 'Applied period: 2024-Q2, was 2024-Q1']);
   });
 
+  it('says where a deal stands once its answer is put right, and what was noted of it before', () => {
+    expect(
+      changeLines({
+        entity: 'deal.opportunity',
+        changes: [
+          { field: 'outcome', before: 'deal_outcome.passed', after: 'deal_outcome.taken' },
+          { field: 'stage', before: 'Passed', after: 'Closed' },
+          { field: 'passNote', before: 'Too early for the fund', after: null },
+        ],
+      }),
+    ).toEqual([
+      'Outcome: Taken, was Passed',
+      'Stage: Closed, was Passed',
+      'Pass note: none, was Too early for the fund',
+    ]);
+  });
+
   it('says what changed in a base case by the names of its form, and in its plan on which date', () => {
     expect(
       changeLines({

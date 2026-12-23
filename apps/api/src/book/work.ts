@@ -166,15 +166,26 @@ export class Work {
     });
   }
 
-  /** One event for each row that brings facts of the record, with each fact before and after. */
-  changeEvents(action: string, entity: string, id: string, facts: readonly NewFact[]): void {
+  /**
+   * One event for each row that brings facts of the record, with each fact before and after. What
+   * was written with them and stands in no row is told with the last of them.
+   */
+  changeEvents(
+    action: string,
+    entity: string,
+    id: string,
+    facts: readonly NewFact[],
+    along: Readonly<Record<string, unknown>> = {},
+  ): void {
     const byRow = new Map<ApprovedRow, Record<string, unknown>>();
     for (const { write, row } of facts) {
       const details = byRow.get(row) ?? {};
       details[write.field] = { before: write.before, after: write.after };
       byRow.set(row, details);
     }
-    for (const [row, details] of byRow) this.event(action, entity, id, row, details);
+    const last = facts.at(-1)?.row;
+    for (const [row, details] of byRow)
+      this.event(action, entity, id, row, row === last ? { ...details, ...along } : details);
   }
 
   /** For what is written by a part of the app that has its own events: they join the others, with the reason. */
