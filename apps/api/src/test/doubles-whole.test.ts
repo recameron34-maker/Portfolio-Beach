@@ -103,16 +103,26 @@ const ONE_MORE: Readonly<Record<string, string>> = {
          source_note, intake_row_id, entered_by, approved_by, approved_at)
       select u, u, 1, i.id, $1::uuid, '2016-03-31', 0.5, 'A test', u, u, u, now()
         from core.investment i, gen_random_uuid() u where i.portfolio_company_id = $1::uuid limit 1`,
-  'ops.task.regarding_id': `(regarding_entity, regarding_id, title) values ('record', $1, 'Ask about it')`,
-  'ops.data_exception.entity_id': `(source, entity, entity_id, rule_id, severity) values ('test', 'record', $1, 'a-test', 'exception_severity.low')`,
+  'ops.task.regarding_id': `(regarding_entity, regarding_id, title) values ('{table}', $1, 'Ask about it')`,
+  'ops.data_exception.entity_id': `(source, entity, entity_id, rule_id, severity) values ('test', '{table}', $1, 'a-test', 'exception_severity.low')`,
+};
+/** The table of each kind, as what is noted about a record names it. */
+const TABLE_OF: Readonly<Record<DoubleKind, string>> = {
+  sponsor: 'core.sponsor',
+  fund: 'core.sponsor_fund',
+  company: 'core.portfolio_company',
+  client: 'core.client',
+  contact: 'rel.contact',
 };
 async function fillLinks(kind: DoubleKind, id: string): Promise<Record<string, number>> {
   const held = await linksHeld(kind, id);
   await rowsOf(`set session_replication_role = replica`);
   for (const link of linksOf(kind)) {
     const more = ONE_MORE[linkName(link)];
-    if (held[linkName(link)] === undefined && more !== undefined)
-      await rowsOf(`insert into ${link.table} ${more}`, [id]);
+    // Nothing is noted about a person: what there is to do is noted about the sponsor or the deal.
+    if (more === undefined || (kind === 'contact' && more.includes('{table}'))) continue;
+    if (held[linkName(link)] === undefined)
+      await rowsOf(`insert into ${link.table} ${more.replace('{table}', TABLE_OF[kind])}`, [id]);
   }
   await rowsOf(`set session_replication_role = origin`);
   return linksHeld(kind, id);
@@ -156,7 +166,7 @@ describe.each(['sponsor', 'fund', 'company', 'client', 'contact'] as const)(
         await rowsOf<{ id: string }>(
           kind === 'contact'
             ? `select id::text from rel.contact where email like 'again.%'`
-            : `select id::text from ${kind === 'sponsor' ? 'core.sponsor' : kind === 'fund' ? 'core.sponsor_fund' : kind === 'company' ? 'core.portfolio_company' : 'core.client'} where name = $1`,
+            : `select id::text from ${TABLE_OF[kind]} where name = $1`,
           kind === 'contact' ? [] : [`${first.name} Again`],
         )
       )[0];
@@ -177,13 +187,7 @@ describe.each(['sponsor', 'fund', 'company', 'client', 'contact'] as const)(
         (line) => !line.endsWith(`: "${leaves}" became "${stays}"`),
       );
       // Beside the links: the record that closed, the name it had, and what the other one took.
-      const table = {
-        sponsor: 'core.sponsor',
-        fund: 'core.sponsor_fund',
-        company: 'core.portfolio_company',
-        client: 'core.client',
-        contact: 'rel.contact',
-      }[kind];
+      const table = TABLE_OF[kind];
       for (const line of moves)
         expect(line).toMatch(
           new RegExp(
