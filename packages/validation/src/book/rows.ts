@@ -1703,11 +1703,15 @@ class Sorter {
     const groups = this.input.columns
       .filter((column) => names.includes(column) || column.field.type === 'term')
       .sort((a, b) => a.index - b.index);
+    // A name on a row that is left out stands over the rows under it like any other.
+    const naming = sorts.flatMap(({ row, sort }) =>
+      records.has(row) || isLeftOut(sort) ? [row] : [],
+    );
     let isOutline = false;
     for (const column of groups) {
       let outside: ReadonlySet<number> | undefined;
       const begins = (row: number): boolean =>
-        (outside ??= this.nextOutside(column, groups, records)).has(row);
+        (outside ??= this.nextOutside(column, groups, naming)).has(row);
       const isProven = this.isClosedByTotals(column, sorts, records);
       const how = this.isWrittenOnce(column, rows, isFilled, {
         asides,
@@ -1746,13 +1750,13 @@ class Sorter {
   private nextOutside(
     column: ReadColumn,
     groups: readonly ReadColumn[],
-    records: ReadonlySet<number>,
+    rows: readonly number[],
   ): Set<number> {
     const begins = new Set<number>();
     for (const { index } of groups) {
       if (index >= column.index) continue;
       let last: string | undefined;
-      for (const row of records) {
+      for (const row of rows) {
         const text = this.cell(row, index)?.text;
         if (text === undefined) continue;
         if (last !== undefined && last !== text) begins.add(row);
@@ -1786,8 +1790,8 @@ class Sorter {
       }
       if (begins(row)) from = null;
       if (this.cell(row, column.index) !== undefined) {
-        // A name on a row that is left out still stands over the ones under it; "Cash" is no name.
-        if (isRecord || !this.isBeside(row)) from = row;
+        // "Cash" is no name, and the vehicle beside it is one.
+        if (isRecord || !isBesideInvestments(this.textOf(row, column.index))) from = row;
       } else if (isRecord && this.isOfOneCompany(column) && this.namesCompany(row)) from = null;
       else if (from !== null) found.push([row, from]);
     }

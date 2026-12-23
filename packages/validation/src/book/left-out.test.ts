@@ -150,6 +150,35 @@ describe('a row that is left out', () => {
     ]);
   });
 
+  it.each([
+    ['Cash', []],
+    ['Example Willow Group', [5]],
+  ])('ends the sector over it where it names the next vehicle: %s', (company, leaveOut) => {
+    const lines = `
+      Vehicle                   | Sector     | Company                | Cost       | Value      | As of      | Currency
+      Sample Beach Co-Invest I  | Healthcare | Example Cedar Holdings | 12,000,000 | 15,000,000 | 2026-09-30 | USD
+                                |            | Example Birch Group    | 8,000,000  | 9,250,000  | 2026-09-30 | USD
+                                | Software   | Example Maple Partners | 5,000,000  | 5,500,000  | 2026-09-30 | USD
+      Sample Beach Co-Invest II |            | ${company}             | 1,000,000  | 1,100,000  | 2026-09-30 | USD
+                                |            | Example Aspen Group    | 2,000,000  | 2,200,000  | 2026-09-30 | USD
+                                | Healthcare | Example Linden Group   | 3,000,000  | 3,300,000  | 2026-09-30 | USD
+    `;
+    const reading = readSheets(drawnSheet('Holdings', lines), [
+      { sheet: 'Holdings', use: true, leaveOut },
+    ]);
+    expect(
+      reading.rows.map(({ row, values }) =>
+        [String(row), values.vehicle ?? 'none', values.sector ?? 'none'].join(' | '),
+      ),
+    ).toEqual([
+      '2 | Sample Beach Co-Invest I | sector.healthcare',
+      '3 | Sample Beach Co-Invest I | sector.healthcare',
+      '4 | Sample Beach Co-Invest I | sector.software',
+      '6 | Sample Beach Co-Invest II | none',
+      '7 | Sample Beach Co-Invest II | sector.healthcare',
+    ]);
+  });
+
   it('is a cash flow with its type, and the value at the end of a ledger is left out with its amount', () => {
     const reading = readSheets(
       drawnSheet(
