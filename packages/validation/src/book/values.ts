@@ -45,6 +45,8 @@ export interface ColumnStyle {
   flip?: true;
   /** Two names of the column differ only by a mark such as "(1)", so the mark is part of the name. */
   keepMarks?: true;
+  /** Marks behind a name in free text that the sheet has a note to, so they are none of the name. */
+  noteMarks?: ReadonlySet<string>;
   /** The day that "Q3" in a cell is counted back from, where the sheet gives one. */
   upTo?: UpTo | undefined;
   /** The day a year, or a part of one, ends on where the sheet states the financial year. */
@@ -1224,10 +1226,16 @@ function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
   return { value: name, notes: [{ code: 'mark_dropped', message }] };
 }
 
-function readText({ text, kind }: BookCell): CellReading {
+function readText({ text, kind }: BookCell, { noteMarks }: ColumnStyle): CellReading {
   if (kind === 'error') return errorCell(text);
   if (isGap(text) && !BY_SOMEONE.test(tidy(text).toLowerCase())) return GAP;
   const whole = text.trim();
+  const mark = noteMarks === undefined ? null : footnoteMark(whole);
+  const name = mark === null ? '' : whole.slice(0, -mark.length).trimEnd();
+  if (mark !== null && name !== '' && noteMarks?.has(mark.toLowerCase()) === true) {
+    const message = `The mark "${mark}" after "${name}" is taken for a footnote and left off the name.`;
+    return { value: name, notes: [{ code: 'mark_dropped', message }] };
+  }
   if (whole.length <= LONGEST_TEXT) return { value: whole };
   return {
     value: whole.slice(0, LONGEST_TEXT),
@@ -1355,6 +1363,6 @@ export function readCell(
     case 'name':
       return readName(cell, style);
     case 'text':
-      return readText(cell);
+      return readText(cell, style);
   }
 }

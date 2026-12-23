@@ -11,6 +11,7 @@ import { OF_A_PERIOD, cellsUnder, givenAlready, isMoney, namedAt, placeOf } from
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre, readAsTerms } from './contents.js';
 import type { Contents } from './contents.js';
+import { areCurrencies } from './corner-units.js';
 import { oursAlone } from './deal-amounts.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
@@ -39,6 +40,7 @@ import { whyNoAmount } from './no-amounts.js';
 import { areNoVintages } from './one-vintage.js';
 import { takeOurShare } from './our-share.js';
 import { NO_VEHICLES, ownsNothing } from './owners.js';
+import { partsOfNames } from './people.js';
 import type { BookQuestion } from './questions.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
@@ -569,9 +571,14 @@ class Trial {
   /** The first column often holds the names and no heading, because everybody knows what they are. */
   private namesWithoutHeading(kind: BookKind, { column }: ColumnUse): Claim[] {
     const { filled, numbers, dates, texts } = this.contentsOf(column);
-    if (texts.size === 0 || numbers + dates > 0 || filled === 0) return [];
+    if (texts.size === 0 || numbers + dates > 0 || filled === 0 || areCurrencies(texts)) return [];
     const [field] = IDENTITY[kind];
     if (field === undefined) return [];
+    // A unit over them says that amounts stand beside them, which a list of clients has none of.
+    const isBesideAmounts = this.table.aside?.column === column.index;
+    if (isBesideAmounts && kind !== 'deal' && !BOOK_KIND_SPECS[kind].figures) return [];
+    // Nor are companies with an opening and a closing value the accounts of funds.
+    if (isBesideAmounts && field === 'fund' && ![...texts].some(isFundLike)) return [];
     return [{ at: 0, match: { field, strength: 'weak' }, rank: RANK.near, yields: 0 }];
   }
 
@@ -854,18 +861,25 @@ class Trial {
       money.field = 'amount';
   }
 
-  /** First and last names in two columns are one name. */
+  /** First, middle and last names in columns of their own are one name. */
   private joinNames(uses: ColumnUse[]): void {
-    const by = (...keys: string[]): ColumnUse | undefined =>
-      uses.find(({ column }) => keys.some((key) => headingKey(key) === column.heading.key));
-    const first = by('first name', 'given name', 'forename');
-    const last = by('last name', 'surname', 'family name');
-    if (first === undefined || last === undefined) return;
-    for (const use of uses) if (use.field === 'fullName' && use !== first && use !== last) return;
-    Object.assign(first, { field: 'fullName', strength: 'strong', reason: null });
-    Object.assign(last, { field: 'fullName', strength: 'strong', reason: null, also: 'add' });
-    delete first.unknown;
-    delete last.unknown;
+    const places = partsOfNames(
+      uses.map(({ column }) => ({
+        key: column.heading.key,
+        texts: this.contentsOf(column).texts,
+      })),
+    );
+    // What a person has chosen for one of them stands, and the others are the name without it.
+    const isChosen = ({ strength, field }: ColumnUse): boolean =>
+      strength === 'given' && field !== 'fullName';
+    const parts = (places ?? []).flatMap((at) => uses[at] ?? []).filter((use) => !isChosen(use));
+    for (const use of uses) if (use.field === 'fullName' && !parts.includes(use)) return;
+    for (const [place, use] of parts.entries()) {
+      Object.assign(use, { field: 'fullName', reason: null });
+      if (use.strength !== 'given') use.strength = 'strong';
+      if (place > 0) use.also = 'add';
+      delete use.unknown;
+    }
   }
 
   /** Of two columns for one figure at two dates, the later one is read. */

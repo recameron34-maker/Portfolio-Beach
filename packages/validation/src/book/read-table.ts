@@ -47,8 +47,9 @@ import type { BookCell, BookReadRow } from './reading.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
-import { rowText, sortRows } from './rows.js';
+import { isTotalName, rowText, sortRows } from './rows.js';
 import type { RecordRow, SortedRows } from './rows.js';
+import { inOrderSaid } from './people.js';
 import { cellsOf, positionsOf, takeFromParts } from './positions.js';
 import type { Filled, PositionLine } from './positions.js';
 import { counted, inSentence, listed, say, spans, upper } from './say.js';
@@ -922,7 +923,7 @@ class TableReader {
   private draftsOf(record: RecordRow, place: number): Draft[] {
     const { columns } = this.read;
     if (this.days.length > 0) return this.draftsByDay(record, place);
-    const shared = columns.filter(({ use }) => use.also !== 'row');
+    const shared = inOrderSaid(columns.filter(({ use }) => use.also !== 'row'));
     const drafts = [this.draftOf(record, place, shared)];
     for (const extra of columns) {
       if (extra.use.also !== 'row' || (this.readingAt(record.index, extra)?.value ?? null) === null)
@@ -1171,7 +1172,8 @@ class TableReader {
     const use = recognition.columns.find(({ part }) => part === 'own');
     const cell = use === undefined ? undefined : table.grid.rows[row]?.[use.column.index];
     if (cell === undefined || cell.kind === 'empty' || isGap(cell.text)) return null;
-    return cell.text.trim().replace(/\s+/g, ' ');
+    // "Total" among the tranches of a company is the line of the company, and no tranche.
+    return isTotalName(cell.text) ? null : cell.text.trim().replace(/\s+/g, ' ');
   }
 
   /** What other sheets say of the investment of a row. */
@@ -1409,7 +1411,8 @@ class TableReader {
       return;
     }
     // Two remarks are two sentences, and a first and a last name are one name.
-    const between = field.type !== 'text' ? ' ' : /[.!?;:]$/.test(before.value) ? ' ' : '; ';
+    const isName = field.type !== 'text' || field.key === 'fullName';
+    const between = isName || /[.!?;:]$/.test(before.value) ? ' ' : '; ';
     const value = `${before.value}${between}${next.value}`;
     if (value.length <= LONGEST_TEXT) values.set(field.key, { ...before, value });
     else

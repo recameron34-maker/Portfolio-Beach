@@ -33,10 +33,11 @@ import {
   unmarked,
 } from './measures.js';
 import type { Measure } from './measures.js';
+import { namesInPart, withoutOthers } from './names-in-title.js';
+import type { NameInTitle } from './names-in-title.js';
 import type { BookCell } from './reading.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
-import { namesApart } from './title-parts.js';
 import { WHAT_IT_IS } from './title-words.js';
 import { dayOfNoYear, lastTime } from './values.js';
 import type { Unit } from './values.js';
@@ -113,6 +114,8 @@ export interface SheetFacts {
   labelled: ReadonlyMap<string, LabelledFact & NamedFact>;
   /** What is left of the titles, the tab and the file once all else is taken out: names, most often. */
   names: NamedFact[];
+  /** What is left of them and only says what a sheet is: a name where the file lists it, and else none. */
+  phrases?: readonly NamedFact[];
   /** Figures beside a label over the table, by the label: of all its rows together, most often. */
   figures: readonly Fact[];
   /** The titles of a table that was put together, and has none of its own. */
@@ -412,8 +415,8 @@ const LONGEST_NAME = 80;
 const MOST_WORDS = 9;
 
 /** The names left in a line once its dates, units and what the sheet is are taken out of it. */
-function namesIn(line: Line): string[] {
-  let text = line.where === 'title' ? line.text : line.text.replace(/_+/g, ' ');
+function namesIn(line: Line): NameInTitle[] {
+  let text = line.where === 'title' ? withoutOthers(line.text) : line.text.replace(/_+/g, ' ');
   text = text.replace(/[([][^()[\]]*[)\]]/g, (inside) => (/^.\d+.$/.test(inside) ? '' : ' - '));
   const words = wordsIn(text);
   const time = timeAmong(words);
@@ -430,10 +433,9 @@ function namesIn(line: Line): string[] {
   if (year !== null) text = text.replace(year, ' - ');
   return text
     .split(/ [-\u2013\u2014] |[|;:\n]|\s-$|^-\s/)
-    .flatMap(namesApart)
-    .map((name) => nameAmong(name))
+    .flatMap((part) => namesInPart(nameAmong(part)))
     .filter(
-      (part) =>
+      ({ name: part }) =>
         /\p{L}{2}/u.test(part) &&
         // A title that names somebody has a capital in it; a tab or a file may do without.
         (line.where !== 'title' || /\p{Lu}|\p{Lo}/u.test(part)) &&
@@ -454,7 +456,9 @@ export const isSaidIn = ({ from }: Pick<Fact, 'from'>, cells: readonly string[])
 
 /** The names a title holds, for telling one that is the heading of the first group of rows. */
 export const namesInTitle = (text: string): string[] =>
-  namesIn({ text, from: '', cell: null, where: 'title' });
+  namesIn({ text, from: '', cell: null, where: 'title' }).flatMap(({ name, isOfSheet }) =>
+    isOfSheet === true ? [] : [name],
+  );
 
 /** The name with the unit or the currency right behind it, as a list of the file can have it. */
 function wholeOf(name: string, { text }: Line): { whole?: string } {
@@ -589,12 +593,19 @@ export function factsAround(
     readDays({ ...line, text: words }, kind, '', found);
   }
   const names: NamedFact[] = [];
+  const phrases: NamedFact[] = [];
   for (const line of lines) {
     measure(measureIn(line.text), line.text, line.from, line.isOver);
     readDays(line, kind, '', found);
-    if (line.where !== 'note')
-      for (const value of namesIn(line))
-        names.push({ value, from: line.from, ...wholeOf(value, line) });
+    if (line.where === 'note') continue;
+    for (const { name: value, whole, isOfSheet } of namesIn(line)) {
+      const fact = {
+        value,
+        from: line.from,
+        ...(whole === undefined ? wholeOf(value, line) : { whole }),
+      };
+      (isOfSheet === true ? phrases : names).push(fact);
+    }
   }
   joinParts(found, unread);
   if (found.year !== null) unread.day ??= found.year;
@@ -620,6 +631,7 @@ export function factsAround(
     unread,
     labelled,
     names,
+    phrases,
     figures,
   };
 }

@@ -2,7 +2,7 @@ import type { BookFinding, BookKind, BookParty, BookSheet } from '@pb/contracts'
 import { cellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
 import type { ReadByFigure } from './by-figure.js';
-import { isCompanyLike, isDay, isFundLike, isNumber, isOurs } from './contents.js';
+import { isCompanyLike, isDay, isFundLike, isNumber, isNumbered, isOurs } from './contents.js';
 import { coversOf } from './covers.js';
 import { COUNTS_THEM } from './heading-words.js';
 import { fieldsOfHeading, headingKey, knownHeading, namesFigure, readHeading } from './headings.js';
@@ -407,6 +407,8 @@ function partyOf(
   if (isOurs(value)) return 'vehicle';
   if (isFundLike(value)) return 'fund';
   if (isCompanyLike(value)) return 'company';
+  // "SBCI II" is one of a row of vehicles or funds, whatever its letters stand for.
+  if (isNumbered(value)) return null;
   // Over a table a name of no form is as often what the table is called.
   return !isGuessed || knownHeading(readHeading(value)) !== null ? null : 'company';
 }

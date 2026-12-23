@@ -32,6 +32,7 @@ import type { Recognition, SheetContext } from './recognize.js';
 import { REASONS } from './rows.js';
 import { counted, say } from './say.js';
 import { factsAround, measuresAround, titlesOf } from './sheet-facts.js';
+import { ofWorkbook } from './of-workbook.js';
 import { isOfSomebody, oneAmount } from './one-amount.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
 import { withSecurities } from './securities.js';
@@ -830,6 +831,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     details: new Details(names),
     unlisted,
     isTemplate: template,
+    workbook: template || isEntryWorkbook ? new Map() : ofWorkbook(grids),
     writing: together(
       drafts.flatMap((draft) => {
         const { recognition } = draft;
