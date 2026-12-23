@@ -88,3 +88,18 @@ While the site was being built, the owner connected this repository to the host'
 **SEC IDs.** SEC-6.1 (encryption in transit, HSTS): the site now sends HSTS and sends no page over plain http.
 
 **When it takes effect.** Only when the owner merges pull request 26 into `main`; the host's build then publishes it. Nothing was deployed from this session.
+
+## Amendment, 2026-12-23: the month's build minutes, and branches that are not built
+
+**What was seen.** From 11:47 UTC on the host skipped every build. On GitHub its check fails in the second it starts, and its comment on the pull request says "Skipped" where it said "Build failed" before. At 12:57 UTC the merge of the team schedule (pull request 114) was the first of `main` that was not published. What was live before stayed live, and works.
+
+**Why, as far as it can be told from here.** The host's free plan has 3,000 build minutes a month for the whole account (its page "Limits & pricing", read that day). GitHub counts 1,019 builds of this repository since December 1; 72 of them were of `main`. The times GitHub knows, from December 15 on, add up to 1,912 minutes, of which 241 were for `main`: seven minutes in eight went to branches, whose builds have failed every time since the first one and publish nothing. That the allowance is used up, and the day it is filled again, stands only in the host's dashboard.
+
+**What was built.** `scripts/branch-build.mjs` ends the host's build of any branch but `main` before anything is installed. pnpm asks it first (`pnpm:devPreinstall` in the root `package.json`), and `pnpm build` asks it again. It goes by the two variables the host sets in a build, `WORKERS_CI` and `WORKERS_CI_BRANCH` (its page "Configuration", read that day). Where no branch is named the build goes on: a build too many costs minutes, `main` not built costs a release. Such a build ended after 0.9 seconds here, where the host took about two and a half minutes for one. Its check on GitHub stays red on a branch, as it always was, and is no gate. The tests are in `tools/dependency-check/src/branch-build.test.mjs`.
+
+**What only the owner can do**, in the host's dashboard:
+
+- Have builds again before the allowance is filled: the host's paid plan (from 5 US dollars a month for the account, with 6,000 build minutes a month). Then the newest build of `main` is started again there ("Retry build"), or the next merge starts one.
+- Spend nothing at all on branches: Settings, Build, Branch control, "Enable Preview Builds" off. The builds of `main` alone take about five minutes each and fit the free plan many times over.
+
+**Set aside.** Publishing from GitHub Actions: it needs a key of the host among this repository's secrets, and it would be a second way to publish beside the one there is. It stays open to the owner.
