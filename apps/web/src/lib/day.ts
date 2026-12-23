@@ -21,9 +21,10 @@ export function dayOf(moment: string, zone = zoneOfPerson()): string {
 export const today = (): string => dayOf(new Date().toISOString());
 
 /**
- * The day a person means by today when they write something down. The API goes by the day in UTC,
- * which can be the one before theirs or the one after; a machine whose clock is further off than
- * that is wrong, and the day of the answer stands.
+ * The day a person means by today when they write something down. In the private portal the API
+ * runs on their own machine and says the same day. A server says the day of its own zone, which can
+ * be the one before theirs or the one after; a machine whose clock is further off than that is
+ * wrong, and the day of the answer stands.
  */
 export function dayHere(asOf: string, here = today()): string {
   return Math.abs(daysBetween(asOf, here)) <= 1 ? here : asOf;
