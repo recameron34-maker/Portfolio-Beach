@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, max, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, max, or } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { CALC_VERSION, underwritingComparison } from '@pb/calc';
 import {

@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookChoices, BookFile, BookLink, BookRow, UnderwritingWaitingCase } from '@pb/contracts';
+import type {
+  BookChoices,
+  BookFile,
+  BookLink,
+  BookRow,
+  UnderwritingWaitingCase,
+} from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';

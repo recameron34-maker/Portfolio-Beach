@@ -34,7 +34,6 @@ Each branch was cut from the fifth release or before it. None has been read by a
 
 | Part | Branch, pull request | What is on it | What is left |
 |---|---|---|---|
-| Papers and notes (round 4, D24, migration 0064) | `pb/86-papers`, 105 | All of it, with its documents and tests | Join it: 27 files changed on both sides since; then the second reading |
 | Deals in full | `pb/86-deals`, 111 | The tables, the rules, the API, the pages, the documents and the website's text | The last fixes, then all checks |
 | My work, tasks, calendar | `pb/86-my-work`, 114 | Tasks and comments on any record, what is awaited from each manager, the list of what waits, in the API and on most pages | The pages of my work and the calendar, documents, all checks |
 | Search, downloads, kept views | `pb/86-lists`, 115 | One search, a download of every list, kept views, the data workbook, its documents | `ci` failed at 2451558: the last commit begins the repair |

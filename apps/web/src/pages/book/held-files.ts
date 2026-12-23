@@ -8,7 +8,6 @@ import type {
   BookTotalGiven,
   DocumentAddResult,
 } from '@pb/contracts';
-import definitions from '../../../../../config/definitions.json';
 import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';

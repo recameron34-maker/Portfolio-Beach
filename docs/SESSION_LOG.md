@@ -3001,3 +3001,16 @@ The second reviews of the parts that were live ended while the sales part was be
 **Verified.** Types, lint and the rules of the repository over the joined tree. The tests of all packages before the last merge, and after it those of everything it touched: 182 of the API, 17 of the engine (a book saved before these migrations opens, with nothing in it changed), 1,881 of the reader, 811 of the pages. The entry workbook as it was sent, rewritten in 72 ways by other programs and as 23 sets of text files, is read as given, its later sheets too. The full run and the walk in three browsers are in the checks of the pull request.
 
 **Not done.** None of the three parts had a reader other than its builder; the plan asks for one, and it is still owed. The papers (`pb/86-papers`, D24) are built and not joined. Six more parts were being built when the owner wrote "At 94% usage so sometime soon make sure all complete work is merged": they were stopped, what they had is on their branches, and `docs/handoff/plan-86/README.md` says where each stands.
+
+### Session 63 (2026-12-23): issue 86, the eighth release (pull request 122; decision 0041 D24)
+
+**What changed.** Papers and notes (D24, migration 0064), built on a branch of its own and joined with the seventh release.
+
+- **Any paper on "Add files" can be kept**: a memo, a letter, an agreement or a scan holds no figures and was turned away. It is offered as a document with its type, its deal, position or fund and its date filled in from what it says of itself. Word and PowerPoint files go in too.
+- **A paper stands beside its figures**, at the page of the figure in hand, with the words each was read from. A document lists what was read from it, and a record leads to the document at its page.
+- **A deal has its own documents**, behind its wall before and after it closes, and each position finds the papers of the deal that made it.
+- **A call, a meeting or a note is written down by hand**, with who was there and what comes next. Its writer alone corrects it or takes it back.
+
+**What joining it settled.** 31 files had changed on both sides. A file's page keeps the totals, the figures before and after, and the payments made from an answer, and shows all of it beside the paper when there is one. The names the audit trail gives its records are one list by table, with the classes, rights, holdings, tables of shares, plans and fund holdings in it. The panel of a record shows a source that is not in force yet, and the document it leads to.
+
+**Not done.** Papers had no reader other than its builder, like the three parts before it. The other six parts of the build stand where `docs/handoff/plan-86/README.md` says.
