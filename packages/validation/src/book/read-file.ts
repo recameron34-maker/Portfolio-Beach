@@ -19,6 +19,7 @@ import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { FileNames } from './names.js';
 import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
 import { isOfPlans } from './plan-words.js';
+import { withoutOthers } from './people-of-others.js';
 import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
 import { columnOf, readTable, tableNotes } from './read-table.js';
@@ -392,6 +393,13 @@ function recognizeDraft(
   draft.recognition = other;
 }
 
+/** Leaves the people of others out of a list of people. The portal's own workbook asks for none. */
+function leaveOthers(draft: Draft, context: SheetContext, names: FileNames): void {
+  const { table, recognition } = draft;
+  if (table !== null && recognition !== null)
+    draft.recognition = withoutOthers(table, recognition, context, names);
+}
+
 /**
  * A sheet someone added to the entry workbook: what was summed up, left out or not sure. It is
  * read only once a person says what it is, because the workbook's own sheets have its records.
@@ -739,6 +747,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   for (const draft of drafts) {
     recognizeDraft(draft, contextOf(draft), new FileNames());
     if (isEntryWorkbook) keepApart(draft);
+    else leaveOthers(draft, contextOf(draft), new FileNames());
     if (!template) leavePlanned(draft, contextOf(draft));
   }
   const known = drafts.flatMap((draft) => {
@@ -761,6 +770,8 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     // Companies with a date they were bought say more about the investments of the schedule.
     else if (schedule && kind === 'company' && !template)
       recognizeDraft(draft, { ...contextOf(draft), schedule }, names);
+    // The sheet that lists the sponsors knows them better than the words in their names.
+    if (!isEntryWorkbook) leaveOthers(draft, contextOf(draft), names);
     const table = tableOf(draft);
     if (table === null || draft.recognition === null) continue;
     if (draft.entry !== undefined) {

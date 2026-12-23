@@ -601,6 +601,36 @@ export const SUBJECTS: readonly Subject[] = [
     unless: /^(?:cost|value|fair value)$/,
   },
   {
+    is: 'a list of people at clients',
+    so: 'The people in the book are those at sponsors',
+    rows: /^(?:(?:clients?|investors?|lps?|limited partners?)(?: name)?|mandanten?|kunden?|anleger|investisseurs?)$/,
+    beside: [
+      /^(?:(?:main |primary |key )?contacts?(?: name| person)?|names?|full name|person|attention|attn|ansprechpartner\w*)$/,
+      /^(?:contact )?e-?mails?(?: address(?:es)?)?$/,
+      /^(?:contact )?(?:title|position|role|job title|function)$/,
+      /^(?:phone|telephone|mobile|direct line|tel)(?: no| number)?$/,
+      /^(?:reports? to receive|receives?|gets|notices?(?: sent| to)?|distribution list|copied on)$/,
+    ],
+    rulesOut: ['contact'],
+    unless: /^(?:sponsor|gp|manager|fund manager|general partner|firm)$/,
+  },
+  {
+    is: 'a list of people at firms that are no sponsors',
+    so: 'The people in the book are those at sponsors',
+    called:
+      /\b(?:intermediaries|(?:service )?providers|counterparties|law firms|lawyers|auditors)\b|^(?:our )?(?:advis[eo]rs|brokers|banks|vendors|suppliers|lenders)\b|\bportfolio compan(?:y|ies) (?:contacts|people|management)\b|\bmanagement contacts\b/,
+    beside: [
+      /^(?:(?:main |primary |key )?contacts?(?: name| person)?|names?|full name|person)$/,
+      /^(?:firm|company|organi[sz]ation|provider|adviser|advisor|bank)$/,
+      /^(?:contact )?e-?mails?(?: address(?:es)?)?$/,
+      /^(?:title|position|role|job title|function|what they do|service)$/,
+      /^(?:phone|telephone|mobile|direct line|tel)(?: no| number)?$/,
+    ],
+    rulesOut: ['contact', 'sponsor', 'deal', 'company'],
+    takes: ['sponsor'],
+    unless: /^(?:sponsor|gp|manager|fund manager|general partner|stage)$/,
+  },
+  {
     is: 'a list of staff',
     so: 'The people in the book are those at sponsors, and neither our own nor those of a company',
     tells:

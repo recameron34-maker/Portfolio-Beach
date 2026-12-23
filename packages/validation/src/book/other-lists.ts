@@ -124,7 +124,7 @@ interface Found {
 }
 
 /** Words without case and accents, what stands in brackets and the marks around them. */
-const plainWords = (text: string): string =>
+export const plainWords = (text: string): string =>
   unmarked(
     foldAccents(text)
       .replace(/\([^()]*\)/g, ' ')
