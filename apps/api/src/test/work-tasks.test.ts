@@ -249,6 +249,35 @@ describe('tasks and comments', () => {
       await post('viewer.one', `/tasks/${id}/commands`, { command: 'done' }).expect(422);
     });
 
+    it('leaves the next step of a note to its note: it is in no list here and takes no command', async () => {
+      const position = h.dataset.investments.find((i) => i.investmentNumber === 'INV-0002')!;
+      const nextStep = {
+        title: 'Read the plan',
+        ownerId: user('deal.two').id,
+        dueDate: h.dataset.asOf,
+      };
+      await post(
+        'deal.two',
+        `/investments/${position.id}/interactions`,
+        {
+          type: 'meeting',
+          occurredOn: h.dataset.asOf,
+          contactIds: [],
+          note: 'They send the plan.',
+          nextStep,
+        },
+        { 'idempotency-key': 'a-note-with-a-step' },
+      ).expect(201);
+      const [step] = await h.runtime.db.query<{ id: string }>(
+        `select id from ops.task where title = $1`,
+        [nextStep.title],
+      );
+      for (const query of ['limit=200', 'limit=200&state=done', `limit=200&${about(open())}`])
+        expect((await tasksOf('deal.two', query)).map(({ id }) => id)).not.toContain(step!.id);
+      for (const command of taskMachine.commands)
+        await post('deal.two', `/tasks/${step!.id}/commands`, { command }).expect(404);
+    });
+
     it('lists open tasks by the day they are due, those without one last, page by page', async () => {
       const vehicle = on('core.vehicle', h.dataset.vehicles[0]!.id);
       const days = ['2025-08-01', null, '2025-07-02', '2025-07-02', null];

@@ -87,6 +87,26 @@ const PARTS: readonly Part[] = [
     inOrder: false,
     steps: [
       {
+        name: 'What waits for you',
+        does: (
+          <>
+            Open <Link to="/work">My work</Link> first: it lists what waits for you over the whole
+            book, by day, and each line leads to the page where it is done. Add your own with{' '}
+            <b>Add a task</b>, for yourself or for a colleague, about any record or none.
+          </>
+        ),
+      },
+      {
+        name: 'What is due',
+        does: (
+          <>
+            <Link to="/schedule">Team schedule</Link> shows the days the book names, by month or as
+            a list, for one person or for everyone. <b>Calendar file</b> takes them along to your
+            own calendar as they stand that day: a date that moves later does not move there.
+          </>
+        ),
+      },
+      {
         name: 'A call or distribution',
         does: (
           <>
@@ -157,13 +177,24 @@ const PARTS: readonly Part[] = [
         name: 'Statements and reports',
         does: (
           <>
-            Choose <b>Generate expected documents</b> under{' '}
-            <Link to="/documents/expected">Expected documents</Link>, then add the statements and
-            reports as PDF as they come: the list there marks each as received, late or missing.{' '}
+            The day after a quarter ends, <Link to="/documents/expected">Expected documents</Link>{' '}
+            lists what it waits for: you do not open it. Add the statements and reports as PDF as
+            they come, and each line is marked as received, late or missing. Figures from a workbook
+            answer the line of a report too, and then there is no document to open: file the report
+            on the page of the investment, under Documents, with <b>Add a document</b>.{' '}
             <Link to="/portfolio/monitoring">Monitoring</Link> also shows whether the figures of an
-            investment are approved. A workbook with the figures fills the quarter but does not
-            bring the report in: file that on the page of the investment, under Documents, with{' '}
-            <b>Add a document</b>.
+            investment are approved.
+          </>
+        ),
+      },
+      {
+        name: 'What is late',
+        does: (
+          <>
+            <Link to="/documents/expected">Expected documents</Link> lists it by manager. Choose{' '}
+            <b>Write a reminder</b>, copy the text or open it in your own mail program, and send it
+            there: the portal sends nothing. Then choose <b>Record that you sent it</b>, so that
+            your colleagues see it was asked for.
           </>
         ),
       },

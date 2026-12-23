@@ -9,7 +9,7 @@
 }
 .pb-work-line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 15rem) minmax(0, 14rem) 9.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 17rem) minmax(0, 14rem) 9.5rem;
   gap: var(--pb-space-1) var(--pb-space-4);
   align-items: baseline;
   padding: var(--pb-space-3) 0;

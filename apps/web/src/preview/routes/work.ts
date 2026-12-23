@@ -505,7 +505,10 @@ interface Source {
   read: (at: At) => (Found | null)[] | Promise<(Found | null)[]>;
 }
 
-/** The sources of the API's list (apps/api/src/work/sources.ts), each from the area's own page. */
+/**
+ * The sources of the API's list (apps/api/src/work/sources.ts), each from the area's own page. The
+ * next steps of notes are not among them: the demo keeps no notes (pages/notes/api.ts).
+ */
 export const WORK_SOURCES: readonly Source[] = [
   { kinds: ['notice'], ofPosition: true, read: notices },
   { kinds: ['wire'], ofPosition: false, read: wires },

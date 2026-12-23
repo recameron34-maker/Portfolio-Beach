@@ -117,7 +117,8 @@ beforeEach(() => {
 
 describe('the simulated list of what waits', () => {
   it('asks every area the API asks: each kind has its source, once', () => {
-    expect(WORK_SOURCES.flatMap(({ kinds }) => kinds).toSorted()).toEqual(
+    // The demo keeps no notes, so nothing in it can have a next step.
+    expect([...WORK_SOURCES.flatMap(({ kinds }) => kinds), 'next_step'].toSorted()).toEqual(
       [...workKind.options].toSorted(),
     );
   });

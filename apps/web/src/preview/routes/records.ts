@@ -36,7 +36,7 @@ import { visibleDocument } from './documents.js';
 
 export interface ReaderRecords {
   /** What the reader's own page is answered as the session stands; null where they are refused it. */
-  ask<T>(path: string, schema: z.ZodType<T>): Promise<T | null>;
+  ask: <T>(path: string, schema: z.ZodType<T>) => Promise<T | null>;
   /** The record by name, or null for one the reader does not read. */
   ref(key: RecordKey): Promise<RecordRef | null>;
 }
