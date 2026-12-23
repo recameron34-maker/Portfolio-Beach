@@ -143,9 +143,13 @@ Total closed                |                           |          | 40.0   |   
       ),
     );
     expect(sheetOf(reading).kind).toBe('commitment');
-    expect(reading.rows).toHaveLength(4);
+    // What the committee declined was never committed.
+    expect(reading.rows).toHaveLength(3);
     expect(warnings(reading)).toEqual([]);
-    expect(leftOut(reading)).toEqual([[7, A_TOTAL]]);
+    expect(leftOut(reading)).toEqual([
+      [5, 'Its decision is "Declined".'],
+      [7, A_TOTAL],
+    ]);
   });
 
   it('are compared with nothing where no column tells the rows apart', () => {

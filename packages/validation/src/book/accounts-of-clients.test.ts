@@ -84,6 +84,15 @@ Date | Client contributions | Client distributions | NAV after carry | Net flow
 2026-09-30 | | | 118,400,000 | 118,400,000`,
   ],
   [
+    'payments both ways that only the title gives to clients',
+    'Payments',
+    `Flows between SBCI II and its clients (USD) | |
+ | |
+Date | Type | Amount
+2022-04-01 | Contribution | 7,500,000
+2025-04-15 | Distribution | 1,280,000`,
+  ],
+  [
     'the payments of one client, whose name only the file has',
     'Flows',
     `Calls and distributions of the last twelve months (US$) | | | |
@@ -129,7 +138,8 @@ describe('the accounts of clients', () => {
     expect(saidLines(sheetOf(read(OF_CLIENTS[1]!)))[0]).toMatch(
       /^note A3: Column A, "Client", names clients, such as "Sample Teachers Pension Plan"\. /,
     );
-    expect(saidLines(sheetOf(read(OF_CLIENTS[6]!)))[0]).toMatch(
+    const ofNetReturn = OF_CLIENTS.find(([, tab]) => tab === 'Net IRR');
+    expect(saidLines(sheetOf(read(ofNetReturn!)))[0]).toMatch(
       /^note: The title .* says "net IRR to clients", so these are the figures of clients\. /,
     );
   });
@@ -271,6 +281,16 @@ Net debt | 228,100,000`,
 Date | Type | Amount
 2022-04-14 | Capital call | 18,500,000
 2025-03-28 | Distribution | 3,400,000`,
+  ],
+  [
+    'cash_flow',
+    2,
+    'what one company paid its investors, and we are one of them',
+    'Payments',
+    `Trial Cedar Holdings: distributions to investors | |
+Date | Type | Amount
+2025-03-28 | Distribution | 3,400,000
+2026-03-27 | Distribution | 1,100,000`,
   ],
   [
     'client_commitment',

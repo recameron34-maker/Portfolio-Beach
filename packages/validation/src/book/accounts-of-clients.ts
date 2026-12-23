@@ -7,8 +7,8 @@ import { OTHER_LIST, plainWords } from './other-lists.js';
 import { recognize } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say, upper } from './say.js';
-import { factsAround } from './sheet-facts.js';
-import type { NamedFact } from './sheet-facts.js';
+import { factsAround, trustOf } from './sheet-facts.js';
+import type { NamedFact, SheetFacts } from './sheet-facts.js';
 import type { GridTable } from './table.js';
 import { notRead } from './wide.js';
 
@@ -48,6 +48,12 @@ const speaksOfClients = (text: string): boolean => {
   return THEIR_MONEY.test(plain) || (WITH_CLIENTS.test(plain) && OF_MONEY.test(plain));
 };
 
+/** The lines that speak of clients: the ones that name nobody, and the ones with a name in them. */
+const saidOfClients = ({ names, phrases = [] }: SheetFacts): NamedFact[] =>
+  [...names, ...phrases]
+    .map(({ value, whole = value, from }): NamedFact => ({ value: whole, from }))
+    .filter(({ value }) => speaksOfClients(value));
+
 const NOTHING =
   'so nothing on it is read. If its rows are a record all the same, say what they are.';
 const SO = `The book keeps what a client has committed to a vehicle, and neither the value nor the payments of one, ${NOTHING}`;
@@ -80,11 +86,10 @@ export function accountsOfClients(
 
   const itsNames = columns.filter(({ field }) => field !== null && NAMES_IT.has(field));
   if (itsNames.some((one) => !areClients(one))) return null;
+  const around = (): SheetFacts => factsAround(table, kind, context.fileName, titleRows);
   // Whose the rows can be when nothing else names an investment: the nearest title comes first.
   const others = (): NamedFact[] =>
-    factsAround(table, kind, context.fileName, titleRows).names.filter(
-      ({ value }) => !isOurs(value) && !isNumbered(value),
-    );
+    around().names.filter(({ value }) => !isOurs(value) && !isNumbered(value));
   if (isPeople) {
     const [at] = others();
     if (at === undefined || !isClient(at.value)) return null;
@@ -105,7 +110,10 @@ export function accountsOfClients(
     const message = `${upper(columnWords(column))} names clients, such as "${name}". ${SO}`;
     return notRead(table, null, say(OTHER_LIST, 'note', message, null, column.cell));
   }
-  const [first] = others();
+  // "Net IRR to clients" says it of a sheet where no title of the same kind names an investment.
+  const first = [...others(), ...saidOfClients(around())].sort(
+    (a, b) => trustOf(a) - trustOf(b),
+  )[0];
   if (first === undefined || !(isClient(first.value) || speaksOfClients(first.value))) return null;
   const message = `${upper(first.from)} says "${first.value}", so these are the figures of clients. ${SO}`;
   return notRead(table, null, say(OTHER_LIST, 'note', message));
