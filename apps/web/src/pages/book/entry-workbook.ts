@@ -205,7 +205,7 @@ function fieldGuide(sheets: readonly Sheet[], lists: Lists): StyledSheetInput {
     const how =
       column.type !== 'flag' && values.length > 0
         ? `One of: ${values.join('; ')}.`
-        : HOW_TO_WRITE[column.type];
+        : HOW_TO_WRITE[column.writtenAs ?? column.type];
     return [
       text(name),
       text(column.label, 'label'),
