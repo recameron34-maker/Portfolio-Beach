@@ -409,7 +409,7 @@ A note shows one next step, the last one given. While it is open its title, day 
 
 Forbidden, each with a rejection test: a command on a step by a person who neither owns it nor wrote its note, or in a role that writes no note; `complete` or `cancel` of one that is not open, and `reopen` of one that is; a step for a person who is not on the list; a step due before the day of the note; a correction or a removal by anybody but the writer (404); a note with no words, of more than 4,000 characters or of a day that has not come; and in SQL, words on a captured message, a message id on a note, a note in another person's name, and any change of whose it is or what it is about.
 
-## 28. Taking back a file or a form (`core.book_correction.state`, decision 0041 D39)
+## 28. Taking back a file or a form, and joining two records that are one (`core.book_correction.state`, decision 0041 D39)
 What an approved file of the book or an approved form wrote can be taken back as a whole, or as far as nothing rests on it. It is asked for by one person and decided by another, so it has a record of its own. `bookCorrectionMachine` in `packages/workflows/src/machines.ts` (name `book_correction`).
 
 | From | To | Who | Preconditions |
@@ -434,3 +434,23 @@ Done, Refused and Withdrawn are terminal. A file of which something stayed can b
 Every move writes `audit.event` about the file: `intake.take_back_ask`, `intake.take_back`, `intake.take_back_refuse`, `intake.take_back_withdraw`, with the reason and the counts by kind. Each row that left has `record.take_out` with its figures, and each that went back `record.put_back` with each value before and after.
 
 Forbidden, each with a rejection test: a decision by whoever asked, or by a role that does not approve; a withdrawal by somebody else; a refusal without a reason; a second request while one is open; an approval of something else than was asked for or shown; any command on a request that was decided; a request or a decision about a file with rows the person is not shown; and in SQL, a mark on a row by anyone but the system inside an approved correction, a mark that is changed or taken off, a record put back to a value it never had, and deleting a record of a correction.
+
+### Two records that are one (`kind` `join`), and undoing it (`kind` `part`)
+The same request, machine and two people, for a pair of sponsors, funds, companies, clients or people. A vehicle is never joined.
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| (none) | Asked, to join | Operations, the deal team or an approver | A reason. Both records are on record and the person reads both, else 404. No other request for the two is open, whichever of them is named first. What would happen is what the person was shown (`digest`, else 409); fields to take from the one that closes are among those in which the two differ (`takes`, else 400). Nothing stands in the way (below), else 422 with the first of it in words |
+| (none) | Asked, to make them two again | The same | The two are joined. A reason, and what was shown. Nothing new names the one that stayed, neither was joined with another one since, no other record took the name of the one that was closed, the one that stays does not go by its name or address by now, and both still stand behind the same wall |
+| Asked | Approved, then Done | `approve`: an approver who is not whoever asked | As for a file: it is worked out once more and is what was asked for and what was shown, and still nothing stands in the way. Done in the same transaction |
+| Asked | Refused | `refuse`: an approver who is not whoever asked | A reason |
+| Asked | Withdrawn | `withdraw`: whoever asked | |
+| (none), or Asked to join | Refused or Withdrawn, marked `apart` | "They are two": who may ask, of a pair nobody asked about; of one that waits, whoever asked or an approver | Not of two that are joined: those are parted |
+
+**What stops a join.** The two do not stand behind the same wall. Two funds, or two people, are with two sponsors. Both have a commitment to the same fund in the same vehicle, a commitment of the same client, or a share of the same deal; or they say two different things for one day. The name of the one that closes is another name of a third record. A client package was made for the one that closes, or payment details are kept for it: neither is ever changed. A row names it in a column that is not known to be movable.
+
+**What an approval of a join does**, in one transaction or not at all: every row that names the one that closes names the one that stays; of two rows that say one thing, one leaves the book; the name of the one that closes becomes another name of the one that stays (for a person, the address); that one takes what it does not say itself and what was chosen; and the other one leaves the book, marked with the join. The join keeps what it moved, by table and id. **Undoing it** gives each row back that it moved and that still names the one that stayed, brings back what it took out, takes off the names it added, and lets a value go back that nobody changed since.
+
+It writes `record.join_ask`, `record.join`, `record.join_refuse`, `record.join_withdraw`, the same for `part`, and `record.apart`; and for each row `record.move` with the record it named before and names now, `record.close` and `record.reopen` for the one that closes and opens again, and `record.take_out` and `record.put_back` as above. No event holds the name or the address of a person (SEC-9.3).
+
+Forbidden, each with a rejection test: a decision by whoever asked or by a role that does not approve; a withdrawal by somebody else; a refusal without a reason; a second request for the two, in either order; an approval after the book changed; joining a record with itself, with one of another kind, with one the person may not read, or two that are joined already; "They are two" of two that are joined; undoing it twice, or after something new was added; and in SQL, a link moved outside the step of an approved join, or to any record but the one that stays.

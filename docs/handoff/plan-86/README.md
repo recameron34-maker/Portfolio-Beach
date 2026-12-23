@@ -18,7 +18,7 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 | 5, second | Report files a client could be sent | `reports.md` | `pb/86-report-files` | 0086 | D29 | sales |
 | 6 | Returns in depth | `returns.md` | `pb/86-returns-in-depth` | 0072 | D34 | |
 | 6 | Fees, the parts of a call, the ILPA templates | `fees.md` | `pb/86-fees` | 0073 | D35 | |
-| 6 | A clean record: taking back a file is built; merge doubles, the same paper twice, own checks, as it was known on a day, own fields, kept for good | `clean.md` | `pb/86-clean-record` | 0092, built; the next free one for what is left | D39 | |
+| 6 | A clean record: taking back a file or a form and joining two records that are one are built; the same paper twice, own checks, as it was known on a day, own fields, kept for good | `clean.md` | `pb/86-clean-record` | 0092 and 0095, built; the next free one for what is left | D39 | |
 | 6 | People and clients | `people.md` | `pb/86-people` | 0078 | D40 | papers, my work |
 | 6 | A quarter of client packs | `packs.md` | `pb/86-client-packs` | 0080 | D42 | report files |
 | 7 | Client net returns with dated shares | `net.md` | `pb/86-client-net` | 0074 | D36 | fees |
@@ -27,7 +27,7 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 | 8 | Companies in depth, and what a value rests on | `companies.md` | `pb/86-companies` | 0081 | D43 | ledger |
 | 8 | A page for each fund, commitments that change, what if | `funds.md` | `pb/86-funds` | 0082 | D44 | close, ledger, rights, terms |
 
-The decisions are texts of decision 0041. Next free after these: migration 0095 (0092 is taking back a file, 0093 currencies, 0094 the lists), golden fixture 70, `docs/08` section 27, `docs/18` section 29, rule 18.12 and D49. A table that an approval of the book writes also says that its rows can be taken back: `clean.md` says how.
+The decisions are texts of decision 0041. Next free after these: a migration above every one on `main` and in a branch (0092 and 0095 are the clean record, 0093 currencies, 0094 the lists), golden fixture 70, `docs/08` section 27, `docs/18` section 29, rule 18.12 and D49. A table that an approval of the book writes also says that its rows can be taken back: `clean.md` says how.
 
 **A migration goes above every one on `main`.** A saved book takes the steps it lacks after all the ones it has, so a lower number that joins later runs last there and first in an empty database. Four parts that had numbers below 0068 were given new ones for that reason (2026-12-23). A part whose number has been passed when it joins takes the next free one, or proves that the order makes no difference, as `packages/db/src/securities-order.test.ts` does.
 
