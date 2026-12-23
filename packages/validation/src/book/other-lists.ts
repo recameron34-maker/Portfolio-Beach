@@ -1,7 +1,8 @@
 import type { BookKind } from '@pb/contracts';
 import { foldAccents } from '../linking.js';
+import { isClientLike } from './client-names.js';
 import { cellsUnder, isMoney, namedAt } from './columns.js';
-import { contentsOf, isNumber } from './contents.js';
+import { contentsOf, isNumber, mostAre } from './contents.js';
 import type { Contents } from './contents.js';
 import { COUNTS_ROWS } from './heading-words.js';
 import { namesFigure } from './headings.js';
@@ -234,25 +235,39 @@ function readsAs(field: BookField, { texts }: Contents, context: SheetContext): 
   return isSaid && codes.length * 2 >= texts.size;
 }
 
+const BARE_DAY = /^(?:date|day|datum|jour|fecha)$/;
+
+/** Whether a column has what only a record of the kind has, under a heading of its own. */
+export function isProof(
+  { column, use, holds }: Omit<Looked, 'heading'>,
+  kind: BookKind,
+  context: SheetContext,
+): boolean {
+  const field = use?.field ?? null;
+  if (field === null || use?.strength !== 'strong' || PROVEN_BY[kind]?.includes(field) !== true)
+    return false;
+  const spec = bookField(kind, field);
+  if (spec?.type === 'term') return readsAs(spec, holds, context);
+  // Every list has a day, and under a date alone stands whatever the list is about.
+  if (spec?.type === 'date' && BARE_DAY.test(column.heading.key)) return false;
+  return spec === undefined || !isMoney(spec) || namesFigure(column.heading);
+}
+
 /**
- * Whether a column proves that the rows are a record of the kind. A heading the subject has itself
- * proves nothing, unless what stands under it are the words of the book.
+ * Whether a column proves it against a subject. A heading the subject has itself proves nothing,
+ * unless what stands under it are the words of the book.
  */
 function proves(
-  { column, use, holds }: Looked,
+  one: Looked,
   kind: BookKind,
   subject: Subject,
   isSign: boolean,
   context: SheetContext,
 ): boolean {
-  const field = use?.field ?? null;
-  if (field === null || use?.strength !== 'strong') return false;
-  if (PROVEN_BY[kind]?.includes(field) !== true || subject.takes?.includes(field) === true)
-    return false;
-  const spec = bookField(kind, field);
-  if (spec?.type === 'term') return readsAs(spec, holds, context);
-  // Under a date alone stands whatever the list is about.
-  return !isSign && (spec === undefined || !isMoney(spec) || namesFigure(column.heading));
+  const field = one.use?.field ?? null;
+  if (field === null || subject.takes?.includes(field) === true) return false;
+  const isOfTheBook = bookField(kind, field)?.type === 'term';
+  return (isOfTheBook || !isSign) && isProof(one, kind, context);
 }
 
 const wordsFor = ({ rows, tells, beside }: Subject): RegExp[] =>
@@ -272,6 +287,9 @@ function weigh(subject: Subject, list: List): Found | null {
       (rows?.test(heading) === true && isOfWords(holds)) || tells?.test(heading) === true,
   );
   if (line === undefined && cell === null && settles.length === 0) return null;
+  const isOfOurs = ({ holds }: Looked): boolean => mostAre(holds.texts, isClientLike);
+  if (subject.canBeOurClients === true && settles.length === 0 && columns.some(isOfOurs))
+    return null;
 
   // Each sign counts once, and so does each column.
   const by = new Set<Looked>();
@@ -329,7 +347,7 @@ function saidOf({ subject, by, line, cell }: Found): string {
 }
 
 /** What a table is called: by the lines over it, by its tab, and by the file it is all of. */
-const calledBy = (table: GridTable, { titles, fileName, only }: SheetContext): Line[] =>
+export const calledBy = (table: GridTable, { titles, fileName, only }: SheetContext): Line[] =>
   [
     ...titles.map((text) => ({ text, from: 'the title' })),
     ...tabAndFile(table, fileName).flatMap(({ text, from, where }) =>

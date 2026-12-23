@@ -507,7 +507,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     // "Status" says "Hot" or "Active" as often as it names a stage, so its cells decide.
     stage: [
       'stage|deal stage|deal status|pipeline stage|pipeline status|current stage|stage of deal|deal phase|process stage',
-      'status|current status|phase',
+      'status|current status|phase|decision|ic decision|committee decision|our decision|outcome|ic outcome',
     ],
     note: [
       `${NOTE}|reason passed|reason for passing|pass reason|passed reason|why passed|reason declined|reason for decline|reason dead|reason for pass`,

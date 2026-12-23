@@ -1,4 +1,5 @@
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
+import { accountsOfClients } from './accounts-of-clients.js';
 import { namesAcross, onItsSide } from './across.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
@@ -16,6 +17,7 @@ import { knownHeading, readHeading } from './headings.js';
 import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { knownByLittle } from './known-by-little.js';
 import { FileNames } from './names.js';
 import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
 import { isOfPlans } from './plan-words.js';
@@ -387,17 +389,25 @@ function recognizeDraft(
     byFigure?.recognition ??
     (across.length > 0 ? notRead(table, null, onItsSide(across)) : null) ??
     withSecurities(recognizeWide(table, context) ?? recognize(table, context), table);
-  const other = otherList(table, draft.recognition, context);
+  const other =
+    otherList(table, draft.recognition, context) ??
+    knownByLittle(table, draft.recognition, context);
   if (other === null) return;
   draft.turned = null;
   draft.recognition = other;
 }
 
-/** Leaves the people of others out of a list of people. The portal's own workbook asks for none. */
+/**
+ * Leaves out what is of others: people who are at no sponsor, and the accounts of our clients.
+ * The portal's own workbook asks for neither.
+ */
 function leaveOthers(draft: Draft, context: SheetContext, names: FileNames): void {
-  const { table, recognition } = draft;
-  if (table !== null && recognition !== null)
-    draft.recognition = withoutOthers(table, recognition, context, names);
+  const { table, recognition, titleRows } = draft;
+  const read = tableOf(draft);
+  if (table === null || read === null || recognition === null) return;
+  const ofClients = accountsOfClients({ table, read, titleRows }, recognition, context, names);
+  if (ofClients !== null) draft.turned = null;
+  draft.recognition = ofClients ?? withoutOthers(table, recognition, context, names);
 }
 
 /**

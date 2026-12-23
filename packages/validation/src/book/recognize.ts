@@ -25,6 +25,7 @@ import { areOfFigures, comesBack, datedRows } from './history.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { namesAre } from './names-alone.js';
+import { NO_VEHICLES, ownsNothing } from './owners.js';
 import type { BookQuestion } from './questions.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
@@ -440,6 +441,10 @@ class Trial {
         return;
       }
       const contents = this.contentsOf(use.column);
+      if (first.field === 'vehicle' && ownsNothing(heading, contents)) {
+        Object.assign(use, { unknown: true, reason: NO_VEHICLES });
+        return;
+      }
       const isId = idsUnder(heading) !== null;
       const tried = matches.flatMap((match, order) => {
         const field = match.field === null ? undefined : bookField(kind, match.field);

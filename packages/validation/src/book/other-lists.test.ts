@@ -17,6 +17,109 @@ const read = (tab: string, lines: string, file?: string): BookFileReading =>
   readSheets(drawnSheet(tab, `\n${lines.trim()}\n`), [], file ?? 'Sample file.xlsx');
 
 const OTHER: readonly Drawn[] = [
+  // The accounts of a whole vehicle, its bank and what it borrows.
+  [
+    'a statement of accounts',
+    'BS',
+    `Sample Beach Co-Invest II, L.P. | |
+Statement of Assets, Liabilities and Partners' Capital | |
+ | 2026-09-30 | 2025-12-31
+Investments, at fair value | 127,750,000 | 120,297,665
+Cash | 1,204,330 | 2,410,220
+Accrued expenses | (142,600) | (118,250)
+Partners' capital | 128,811,730 | 122,589,635`,
+  ],
+  [
+    'a statement of accounts',
+    'Balance sheet',
+    `Sample Beach Co-Invest II, L.P. | |
+ | 2026-09-30 | 2026-06-30
+Investments | 127,750,000 | 124,150,000
+Net assets | 128,468,255 | 125,002,118`,
+  ],
+  [
+    'a statement of accounts',
+    'Level 3',
+    `Sample Beach Co-Invest II, L.P. | | |
+Level 3 investments, nine months ended 30 September 2026 (USD) | | |
+ | | |
+ | Common | Preferred | Total
+Balance at 1 January 2026 | 58,100,000 | 9,400,000 | 67,500,000
+Purchases | 4,000,000 | 0 | 4,000,000
+Change in unrealised gains | 8,150,000 | 1,100,000 | 9,250,000
+Balance at 30 September 2026 | 70,250,000 | 10,500,000 | 80,750,000`,
+  ],
+  [
+    'a list of the loans of companies or vehicles',
+    'Sub line',
+    `Subscription line - Sample Beach Co-Invest II, L.P. | | | | | |
+Lender: Sample National Bank. Limit 25,000,000. Margin 1.85%. | | | | | |
+ | | | | | |
+Date | Draw | Repayment | Balance | Purpose | Rate set | Interest paid
+2025-06-10 | 6,000,000 | | 6,000,000 | Bridge to an add-on | 6.31% |
+2025-08-29 | | 6,000,000 | 0 | Repaid from call 5 | | 84,133.33`,
+  ],
+  [
+    'a list of bank accounts',
+    'Balances',
+    `Cash by account, USD | | | |
+ | | | |
+Account | Bank | 2026-09-11 | 2026-09-18 | 2026-09-25
+SBCI I operating | Sample National Bank | 1,310,220 | 1,298,410 | 1,284,511
+SBCI II operating | Sample National Bank | 1,688,204 | 1,240,330 | 1,204,330`,
+  ],
+  [
+    'a list of what moved on a bank account',
+    'Rec',
+    `Bank reconciliation | | |
+As of 30 September 2026 | | |
+ | | |
+Date | Payee | Reference | Amount
+2026-09-29 | Placeholder Audit LLP | PA-11021 | (36,000.00)
+2026-09-30 | Trial Cedar Holdings | Wire 4471 | (64,000.00)`,
+  ],
+  [
+    'a list of what moved on a bank account',
+    'Cash book',
+    `Sample Beach Co-Invest II, L.P. - cash book, operating account (USD) | | | | |
+ | | | | |
+Date | Paid to / received from | For | Money in | Money out | Balance
+2026-01-12 | Sample National Bank | Draw on the line | 4,000,000.00 | | 5,410,220.14
+2026-01-28 | Sample Beach Capital LLC | Management fee Q1 | | 361,875.00 | 5,048,345.14
+2026-02-17 | Trial Pinecone Logistics | Follow-on | | 4,000,000.00 | 1,048,345.14`,
+  ],
+  [
+    'a list of what moved on a bank account',
+    'Bank statement 2026-09',
+    `Date | Description | Debit | Credit | Balance
+2026-09-01 | Opening balance | | | 2,410,220.14
+2026-09-04 | WIRE OUT SAMPLE BEACH CAPITAL LLC | 361,875.00 | | 2,048,345.14
+2026-09-15 | WIRE IN MOCK LANTERN HEALTH | | 839,806.80 | 2,888,151.94`,
+  ],
+  [
+    'a list of what moved on a bank account',
+    'Kontoauszug',
+    `Datum | Buchungstext | Soll | Haben | Saldo
+2026-09-04 | Gebühr | 361,875.00 | | 2,048,345.14
+2026-09-15 | Dividende | | 839,806.80 | 2,888,151.94`,
+  ],
+  [
+    'a list of names to watch',
+    'Watch list',
+    `Watch list | | | | | | |
+Company | Vehicle | Date added | Reason | Action | Owner | Next review | Rating
+Sample Birch Dental | Sample Beach Co-Invest II | 2025-11-12 | Covenant reset | Monthly call | ST | 2026-11-30 | Red
+Trial Dogwood Foods | Sample Beach Co-Invest I | 2026-02-03 | Input costs | Ask for a reforecast | MR | 2026-12-15 | Amber`,
+  ],
+  [
+    'a list of the customers of a company',
+    'Customers',
+    `Trial Birch - top five customers | | | | |
+ | | | | |
+Customer | FY24 ($m) | FY25 ($m) | Growth | % of FY25 | Contract end
+Demo Grocers | 18.8 | 21.0 | 11.7% | 8.0% | 2028-12-31
+Example Parcel Co | 14.0 | 16.3 | 16.4% | 6.2% | 2027-06-30`,
+  ],
   // Tasks, questions and open points, whoever they are for.
   [
     'a list of tasks',
@@ -187,7 +290,7 @@ Date | Company | Vehicle | Request | Our answer | Signed by | Effective
 2026-06-22 | Trial Larkspur Software | Sample Beach Co-Invest II | New term loan | Agreed | MJ | 2026-07-01`,
   ],
   [
-    'a list of the loans of companies',
+    'a list of the loans of companies or vehicles',
     'Maturities',
     `Leverage and maturities at 30-Sep-26 ($m) | | | | | | | |
 Company | Vehicle | Facility | Drawn | Undrawn | Margin | Maturity | Net leverage | Comment
@@ -195,14 +298,14 @@ Trial Cedar Holdings | Sample Beach Co-Invest I | Term loan B | 245.0 | - | S + 
 Trial Cedar Holdings | Sample Beach Co-Invest I | RCF | 34.7 | 15.3 | S + 425 | 2027-09-15 | |`,
   ],
   [
-    'a list of the loans of companies',
+    'a list of the loans of companies or vehicles',
     'Sheet1',
     `Company | Facility | Lender | Drawn ($m) | Undrawn ($m) | Margin | Maturity | Hedged
 Trial Cedar Holdings | Term loan B | Syndicated | 245.0 | | S + 475 | 2028-03-15 | 60%
 Trial Larkspur Software | RCF | Club of 4 banks | 34.7 | 15.3 | S + 425 | 2027-09-15 |`,
   ],
   [
-    'a list of the loans of companies',
+    'a list of the loans of companies or vehicles',
     'Debt',
     `Borrower | Lender | Commitment | Outstanding | Spread | Matures
 Trial Cedar Holdings | Mock Direct Lending | 245.0 | 200.0 | 4.75% | 2028-03-15
@@ -518,7 +621,9 @@ describe('a list about something else', () => {
       expect(rowLines(reading)).toEqual([]);
       expect(sheetOf(reading)).toMatchObject({ use: false, kind: null, confidence: 'sure' });
       expect(saidLines(sheetOf(reading))).toEqual([
-        expect.stringMatching(/^note [A-Z]+\d+: By .+ this is .+, so nothing on it is read\. If /),
+        expect.stringMatching(
+          /^note(?: [A-Z]+\d+)?: By .+ this is .+, so nothing on it is read\. If /,
+        ),
       ]);
       expect(saidLines(sheetOf(reading))[0]).toContain(`this is ${is}. `);
     },
@@ -537,7 +642,7 @@ Trial Larkspur Software | RCF | Club of 4 banks | 34.7 | 15.3 | S + 425 | 2027-0
         code: 'other_list',
         severity: 'note',
         message:
-          'By its headings "Facility", "Drawn ($m)" and "Undrawn ($m)" this is a list of the loans of companies. What a company owes to its lenders is no investment of ours, so nothing on it is read. If its rows are a record all the same, say what they are.',
+          'By its headings "Facility", "Drawn ($m)" and "Undrawn ($m)" this is a list of the loans of companies or vehicles. What is borrowed from a bank is no investment and no payment of one, so nothing on it is read. If its rows are a record all the same, say what they are.',
         field: null,
         cell: 'B1',
       },
@@ -587,6 +692,104 @@ Meet the new finance director | MJ | 2026-12-10 | Open`;
 type Kept = readonly [kind: BookKind, tab: string, lines: string];
 
 const RECORDS: readonly Kept[] = [
+  [
+    'quarter',
+    'Income statement',
+    `Trial Cedar Holdings: income statement (USD) | |
+ | LTM Sep-26 | LTM Jun-26
+Revenue | 310,000,000 | 301,000,000
+EBITDA | 42,000,000 | 40,500,000`,
+  ],
+  [
+    'holding',
+    'SOI',
+    `Sample Beach Co-Invest II, L.P.: balance sheet, schedule of investments | | |
+Company | Cost | Fair value | As of
+Trial Cedar Holdings | 16,500,000 | 29,800,000 | 2026-09-30
+Trial Larkspur Software | 14,500,000 | 21,450,000 | 2026-09-30`,
+  ],
+  [
+    'holding',
+    'Level 3',
+    `Level 3 investments at 30 September 2026 | |
+Name | Cost | Fair value
+Trial Cedar Holdings | 16,500,000 | 29,800,000
+Trial Larkspur Software | 14,500,000 | 21,450,000`,
+  ],
+  [
+    'quarter',
+    'Cash',
+    `Cash balances at portfolio companies | | | |
+Company | Currency | Net debt | Cash balance | As of
+Trial Cedar Holdings | USD | 84,000,000 | 12,000,000 | 2026-09-30
+Trial Larkspur Software | USD | 20,000,000 | 8,000,000 | 2026-09-30`,
+  ],
+  [
+    'cash_flow',
+    'Cash book',
+    `Cash book, payments with investments | | | | |
+Date | Company | Vehicle | Type | Amount | Reference
+2026-02-17 | Trial Pinecone Logistics | Sample Beach Co-Invest II | Capital call | 4,000,000 | W-0217
+2026-06-12 | Mock Lantern Health | Sample Beach Co-Invest II | Distribution | 839,807 | W-0612`,
+  ],
+  [
+    'deal',
+    'Watchlist',
+    `Company | Sponsor | Stage | Reason | Next review | Owner
+Trial Birch Holdings | Example Growth Partners | Screening | Waits for the audit | 2027-01-15 | DA
+Trial Heron Foods | Trial Maple Capital | Diligence | Price | 2027-01-20 | MJ`,
+  ],
+  [
+    'holding',
+    'Watch list',
+    `Company | Vehicle | Cost | Fair value | As of | Reason | Rating | Next review
+Sample Birch Dental | Sample Beach Co-Invest II | 25,000,000 | 17,200,000 | 2026-09-30 | Covenant reset | Red | 2026-11-30
+Trial Dogwood Foods | Sample Beach Co-Invest I | 16,000,000 | 12,100,000 | 2026-09-30 | Input costs | Amber | 2026-12-15`,
+  ],
+  [
+    'client',
+    'Clients',
+    `Top ten clients | |
+Client | Type | Region
+Sample Teachers Pension Plan | Public pension | Midwest
+Demo University Endowment | Endowment | Northeast`,
+  ],
+  [
+    'client',
+    'Sheet1',
+    `Our largest clients | | |
+Client | Industry | Since | Share
+Sample Teachers Pension Plan | Public pension | 2015 | 40%
+Demo University Endowment | Endowment | 2018 | 60%`,
+  ],
+  [
+    'client_commitment',
+    'Clients',
+    `Top five clients by commitment | | |
+Client | Vehicle | Commitment | Share
+Sample Teachers Retirement Plan | Sample Beach Co-Invest II | 75,000,000 | 39.5%
+Mock County Pension Fund | Sample Beach Co-Invest II | 30,000,000 | 15.8%`,
+  ],
+  [
+    'cash_flow',
+    'SCF',
+    `Statement of cash flows by investment | | | |
+Date | Company | Vehicle | Type | Amount
+2026-02-17 | Trial Pinecone Logistics | Sample Beach Co-Invest II | Capital call | 4,000,000
+2026-05-31 | Trial Cedar Holdings | Sample Beach Co-Invest II | Distribution | 1,200,000`,
+  ],
+  [
+    'statement',
+    'Account',
+    `Example Growth Partners IV, L.P. | |
+Statement of changes in partners' capital for Sample Beach Fund of Funds III, 30 September 2026 | |
+ | Quarter | Since inception
+Opening balance | 12,000,000 |
+Contributions | 500,000 | 13,900,000
+Distributions | (250,000) | (1,750,000)
+Net gain | 640,000 | 740,000
+Closing balance | 12,890,000 | 12,890,000`,
+  ],
   [
     'deal',
     'Pipeline',

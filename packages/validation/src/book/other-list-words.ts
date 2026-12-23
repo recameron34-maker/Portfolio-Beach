@@ -53,6 +53,8 @@ export interface Subject {
   holdsNoAmounts?: true;
   /** Headings with which the list is a record of the book after all. */
   unless?: RegExp;
+  /** Where only its title settles it, names of the form of our own clients say that it is of those. */
+  canBeOurClients?: true;
 }
 
 /* ---- Headings that go with many subjects ---- */
@@ -155,12 +157,26 @@ export const SUBJECTS: readonly Subject[] = [
     holdsNoAmounts: true,
   },
   {
+    is: 'a statement of accounts',
+    so: 'The book keeps the figures of each investment, and no accounts of a whole vehicle or firm',
+    called:
+      /\bbalance sheets?\b|\bassets(?:,| and) liabilities\b|\bstatements? of (?:financial (?:position|condition)|operations|net assets|income|cash ?flows?)\b|\btrial balance\b|\bgeneral ledger\b|\bgl (?:detail|export|accounts?)\b|\bchart of accounts\b|\bincome statement\b|\bprofit (?:and|&) loss\b|\bp ?& ?l\b|\blevel (?:1|2|3|i{1,3})\b.*\b(?:investments?|assets|securities|inputs)\b|\bfair value hierarchy\b|\bbilanz\b|\bsaldenliste\b|\bgewinn- und verlust\w*|\bbilan\b|\bcompte de resultat\b/,
+    beside: [],
+    need: 1,
+    // A company has an income statement too, and its revenue and EBITDA are on record.
+    rulesOut: ['mark', 'statement', 'holding', 'commitment', 'company', 'sponsor', 'client'],
+    takes: ['value', 'opening', 'cost', 'committed', 'paidIn', 'distributions', 'vehicle'],
+    // With a column of names, or what each cost, it is the schedule that belongs to the statement.
+    unless:
+      /^(?:portfolio )?(?:compan(?:y|ies)|investments?|positions?|holdings?|issuers?|funds?|sponsors?|managers?|deals?|securit(?:y|ies)|beteiligung(?:en)?|fonds|societes?)(?: names?)?$|^names?$|^cost(?: basis)?$/,
+  },
+  {
     is: 'a list of bank accounts',
     so: 'The book keeps no bank accounts and not what is in them',
     tells:
       /^(?:bank|bank name|bank accounts?|account (?:name|no|number|holder)|beneficiary bank|iban|bic|swift|aba|sort code|routing|routing number|signator(?:y|ies)|kontonummer|konto|banque)$|\biban\b|\bswift\b|\baba\b/,
     called:
-      /\bbank (?:accounts?|details?)\b|\b(?:wire|payment) instructions?\b|\b(?:authori[sz]ed )?sign(?:ers|atories)\b|\bcash by account\b|\baccounts? (?:we|to close|list)\b|\bbankverbindung(?:en)?\b|\bbankkonten\b|\bcomptes bancaires\b/,
+      /\bbank (?:accounts?|details?)\b|\b(?:wire|payment) instructions?\b|\b(?:authori[sz]ed )?sign(?:ers|atories)\b|\bcash by account\b|\b(?:bank|cash) balances?\b|\baccounts? (?:we|to close|list)\b|\bbankverbindung(?:en)?\b|\bbankkonten\b|\bcomptes bancaires\b/,
     beside: [
       /^accounts?$/,
       /^account name$|^account holder$/,
@@ -174,6 +190,20 @@ export const SUBJECTS: readonly Subject[] = [
     ],
     rulesOut: ['holding', 'vehicle', 'fund', 'client', 'company', 'sponsor', 'mark', 'statement'],
     takes: ['value', 'opening', 'currency'],
+  },
+  {
+    is: 'a list of bank accounts',
+    so: 'The book keeps no bank accounts and not what is in them',
+    called: /\bcash by account\b|\b(?:bank|cash) balances?\b/,
+    beside: [
+      /^accounts?$|^account name$/,
+      /^banks?$|^bank name$/,
+      /^(?:currency|ccy)$/,
+      /\bbalance\b/,
+    ],
+    rulesOut: ['quarter'],
+    // The cash of a company is on record with its quarter.
+    unless: /^(?:portfolio )?compan(?:y|ies)(?: names?)?$/,
   },
   {
     is: 'a list of the entities of a group',
@@ -194,6 +224,52 @@ export const SUBJECTS: readonly Subject[] = [
     ],
     need: 4,
     takes: ['vehicleType', 'finalCloseDate', 'ownership'],
+  },
+  {
+    is: 'a list of what moved on a bank account',
+    so: 'The book keeps what is paid to an investment and received from it, and not all that goes through a bank account',
+    called:
+      /\bcash ?books?\b|^bank statements?\b|\b(?:our|account|operating) bank statements?\b|\b(?:bank|cash) rec(?:s|on(?:ciliations?)?)?\b|\bkontoausz(?:ug|uge)\b|\bkassenbuch\b|\breleves? (?:de compte|bancaires?)\b/,
+    beside: [
+      /^(?:payees?|beneficiary|counterparty|paid to|received from|from|to|name)$|^paid to\b.*\breceived from$|^empfanger$|^beneficiaire$/,
+      /^(?:description|details|narrative|for|purpose|memo|particulars|buchungstext|verwendungszweck|libelle)$/,
+      /^(?:reference|ref|(?:bank|wire|check|cheque) (?:ref|reference|no|number))$/,
+      /^(?:debits?|money out|paid out|out|withdrawals?|payments?|soll|ausgang)$/,
+      /^(?:credits?|money in|paid in|in|deposits?|receipts?|haben|eingang)$/,
+      /\bbalance\b|^saldo$|^solde$/,
+      /^(?:cleared|cleared on|value date|booking date)$/,
+    ],
+    rulesOut: ['cash_flow', 'statement', 'mark', 'quarter', 'notice'],
+    takes: [
+      'date',
+      'asOf',
+      'amount',
+      'value',
+      'opening',
+      'contribution',
+      'distribution',
+      'investmentNumber',
+      'paidIn',
+    ],
+    // Payments that each name their investment are cash flows, whatever book they were taken from.
+    unless:
+      /^(?:portfolio )?(?:company|investment|position|fund|deal)(?: name)?$|^(?:(?:cash )?flow |transaction )?type$/,
+  },
+  {
+    is: 'a list of names to watch',
+    so: 'The portal works out its own Watchlist from the figures on record',
+    called: /\bwatch ?lists?\b|\bnames to watch\b|\bbeobachtungsliste\b/,
+    beside: [
+      /^(?:reasons?|why|concerns?|issues?|triggers?|risks?|grund)$/,
+      /^(?:date added|added|added on|since|on (?:the )?(?:watch ?)?list since)$/,
+      /^(?:rating|rag|status|colou?r|severity|level|flag|ampel)$/,
+      /^plan$/,
+      NEXT,
+      WHO,
+      /\breview(?:ed)?\b/,
+    ],
+    rulesOut: ['deal', 'holding', 'company'],
+    takes: ['receivedDate', 'entryDate'],
   },
   {
     is: 'a list of payments still to come',
@@ -245,7 +321,7 @@ export const SUBJECTS: readonly Subject[] = [
     rows: /^(?:customers?|customer name|end customers?|kunden?|kundenname)$/,
     tells: /^% of (?:revenues?|sales|turnover)$|^contract (?:end|expiry|term|until)$|\bchurn\b/,
     called:
-      /\b(?:largest|biggest|top|key|main|major) (?:\d+ )?(?:customers?|clients?|accounts?)\b|\bcustomer (?:list|concentration|base|overview)\b|\b(?:grosste|top)[ -]?kunden\b|\bprincipaux clients\b/,
+      /\b(?:largest|biggest|top|key|main|major) (?:(?:\d+|five|ten|twenty) )?(?:customers?|clients?|accounts?)\b|\bcustomer (?:list|concentration|base|overview)\b|\b(?:grosste|top)[ -]?kunden\b|\bprincipaux clients\b/,
     beside: [
       /^clients?(?: name)?$/,
       /\b(?:revenues?|sales|turnover|arr|umsatz|chiffre d'affaires)\b/,
@@ -256,6 +332,8 @@ export const SUBJECTS: readonly Subject[] = [
     ],
     rulesOut: ['client', 'client_commitment', 'company', 'quarter', 'holding', 'mark'],
     unless: /\baum\b|\bmandates?\b|\bcommit|\bvehicles?\b|\bmanagement fees?\b/,
+    // "Largest clients" says it of the customers of a company and of the pension plans we work for.
+    canBeOurClients: true,
   },
   {
     is: 'a list of the investors in a company or a deal',
@@ -344,15 +422,16 @@ export const SUBJECTS: readonly Subject[] = [
       /^(?:cost|fair value|proceeds|moic|irr|total cost|follow-? ?ons?|initial(?: .*)?|vehicle)$/,
   },
   {
-    is: 'a list of the loans of companies',
-    so: 'What a company owes to its lenders is no investment of ours',
+    is: 'a list of the loans of companies or vehicles',
+    so: 'What is borrowed from a bank is no investment and no payment of one',
     tells:
       /^(?:facility|facility (?:name|type|size)|facilities|tranche|loan|loan type|debt instrument|instrument|kredit|darlehen|kreditlinie)$/,
     called:
-      /\bdebt (?:schedule|overview|list|maturit\w+|of)\b|^debt$|\bmaturit(?:y|ies)\b|\brefinanc\w+\b|\bloans? of\b|\bborrowings\b|\bcredit facilities\b|\bleverage\b|\bkredite\b/,
+      /\b(?:subscription|credit|capital call) (?:line|facility)\b|\bsub ?lines?\b|\bdebt (?:schedule|overview|list|maturit\w+|of)\b|^debt$|\bmaturit(?:y|ies)\b|\brefinanc\w+\b|\bloans? of\b|\bborrowings\b|\bcredit facilities\b|\bleverage\b|\bkredite\b/,
     cellsToo: 'loans',
     beside: [
-      /^(?:drawn|outstanding|amount drawn|principal|balance|drawn amount|gezogen)$/,
+      /^(?:drawn|draws?|drawdowns?|outstanding|amount drawn|principal|balance|drawn amount|gezogen)$/,
+      /^(?:repaid|repayments?|paid down|pay ?downs?|tilgung|remboursement)$/,
       /^(?:undrawn|available|availability|undrawn amount|nicht gezogen)$/,
       /^(?:margin|spread|coupon|interest|interest rate|rate|pricing|all-in|marge|zins)$/,
       /^(?:maturity|matures|maturity date|expiry|falligkeit|laufzeit|echeance)$/,
@@ -377,8 +456,8 @@ export const SUBJECTS: readonly Subject[] = [
       /^(?:cost|amorti[sz]ed cost|fair value|market value|our .*|commitments?|par|par amount)$/,
   },
   {
-    is: 'a list of the loans of companies',
-    so: 'What a company owes to its lenders is no investment of ours',
+    is: 'a list of the loans of companies or vehicles',
+    so: 'What is borrowed from a bank is no investment and no payment of one',
     tells: /^(?:lenders?|agent|agent bank|lead bank|kreditgeber|preteurs?|banks?)$/,
     beside: [
       /^(?:facility|facility (?:name|type|size)|tranche|loan|instrument)$/,
