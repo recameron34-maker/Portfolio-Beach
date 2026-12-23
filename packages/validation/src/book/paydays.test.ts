@@ -33,6 +33,10 @@ describe('a heading of a payment over days', () => {
       'Transferred',
       'Valuta',
       'Fecha de pago',
+      'Contribution date',
+      'Drawdown date',
+      'Date distributed',
+      'Repayment date',
     ]) {
       const { as, rows, asked } = readList(listOf(heading));
       expect(as, heading).toBe('cash_flow');

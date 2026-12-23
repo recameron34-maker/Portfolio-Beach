@@ -30,6 +30,7 @@ import { isValueNow } from './ledger-lines.js';
 import { leaveMoved, movedBetween } from './moved-between.js';
 import type { Moved } from './moved-between.js';
 import { NUMBERS_THEM, TICKS, areTicks, numbersThem, readEachOnce } from './one-payment.js';
+import { takeOwnDays } from './own-days.js';
 import { paidByClients } from './client-payments.js';
 import { afterPayday, overDays } from './paydays.js';
 import {
@@ -694,6 +695,7 @@ class Trial {
     if (kind === 'cash_flow') {
       takeWays(this.table, uses, ({ column }) => this.contentsOf(column));
       this.takeTypes(uses);
+      notes.push(...takeOwnDays(uses, ({ column }) => this.contentsOf(column)));
       readEachOnce(kind, this.table, uses, ({ column }) => this.contentsOf(column));
       this.leaveParts(uses);
       this.goByTypes(uses);

@@ -19,6 +19,16 @@ const PAYDAYS: ReadonlySet<string> = new Set(
     .split('|')
     .map(headingKey),
 );
+/** What moved, with the word "date": the day of that payment, and in no other kind of sheet a day. */
+const DAYS_OF_MOVES: ReadonlySet<string> = new Set(
+  'contribution date|contributed date|capital contribution date|drawdown date|date drawn|draw date|distribution date|distributed date|distribution payment date|repayment date|date repaid'
+    .split('|')
+    .map(headingKey),
+);
+/** A call has the day it was asked for and the one it was paid on, and this can be either. */
+const DAYS_OF_CALLS: ReadonlySet<string> = new Set(
+  'called date|capital call date|capital called date'.split('|').map(headingKey),
+);
 /** Whether a heading over days says for certain that they are those on which money moved. */
 export const isPayday = (key: string): boolean => MOVED.has(key) || PAYDAYS.has(key);
 
@@ -52,7 +62,8 @@ export function overDays(
   if (kind !== 'cash_flow' || !areDays(contents)) return matches;
   const date = matches.find(({ field }) => field === 'date');
   if (date?.strength === 'strong') return matches;
-  if (MOVED.has(key)) return [{ field: 'date', strength: 'strong' }];
+  if (MOVED.has(key) || DAYS_OF_MOVES.has(key)) return [{ field: 'date', strength: 'strong' }];
+  if (DAYS_OF_CALLS.has(key)) return [{ field: 'date', strength: 'weak' }];
   if (date !== undefined || !matches.some(({ field }) => MOVES.has(field ?? ''))) return matches;
   return [{ field: 'date', strength: 'weak' }];
 }

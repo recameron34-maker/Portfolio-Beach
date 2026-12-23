@@ -23,7 +23,7 @@ import { dateParts } from './values.js';
  * words mostly mean, the person is asked.
  */
 
-type Way = 'paid' | 'back';
+export type Way = 'paid' | 'back';
 
 /** Whose or what money it is, before the word that says which way it went. */
 const OF_WHAT = new Set(
@@ -81,7 +81,7 @@ function wordsIn(text: string): string {
 }
 
 /** Which way a heading says the money went, whoever wrote it. */
-function wayOf(text: string): Way | null {
+export function wayOf(text: string): Way | null {
   const words = wordsIn(text).split(' ');
   if (words.length > 1 && OF_WHAT.has(words[0] ?? '')) words.shift();
   const rest = words.join(' ');
@@ -188,7 +188,7 @@ function pairAmong(
   return null;
 }
 
-const FIELDS = { paid: 'contribution', back: 'distribution' } as const;
+export const FIELDS = { paid: 'contribution', back: 'distribution' } as const;
 const FLOWS: ReadonlySet<string> = new Set(Object.values(FIELDS));
 
 /** Reads two columns that are the two ways money went as what was paid and what came back. */
