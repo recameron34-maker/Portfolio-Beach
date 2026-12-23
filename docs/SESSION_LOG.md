@@ -3232,3 +3232,16 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **Left open.** The other faults of the three reports, and the fourth report. Tables with the investments, the vehicles or the years across the top are still left out with words. In the version that is live until this one is published, all of the above is as it was: look at what each sheet "is read as" before adding it.
 
+
+
+### Session 75 (2026-12-23): issue 86, a name is not cut where a word of its day stands inside it
+
+**What was wrong.** A title or a label often gives a name and a day: "Trial Eastern Holdings as of September 30, 2026". The reader takes the day off and keeps the name. It looked for the words of the day letter by letter, so the "as" was found in "Eastern", and the company went on record as "Trial E", with nothing asked. "at" stands in "Platform" and "Water", "per" in "Harper", "to" in "Storage". It was so since the first release that reads the team's own files, and is so in the version that is live until this one is published. A vehicle cut like that was asked for, because "Trial E" has not the form of a vehicle; behind the label "Vehicle:" it was taken as it was.
+
+**What changed.** The words of a day are found as whole words, one right after the other, in titles, labels and the names of tabs and files.
+
+**How it was found.** While tables on their side were built (the next part of this issue): the page of one company had "Valuation at 30-Sep-26" beside the word "Investment", and came in as a company called "Valu".
+
+**Verified.** Ten names with each of six ways to write the day, in a title, behind a comma, in brackets and behind a label, all failed first. All tests of the reader pass.
+
+**For whoever loaded files before this was live.** Look through the companies, vehicles and funds for a name that stops in the middle of a word. The name can be changed under Records.

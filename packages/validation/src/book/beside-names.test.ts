@@ -34,6 +34,52 @@ const HOLDINGS = [
   'Trial Oak Holdings | 80000 | 85000',
 ];
 
+describe('a day beside a name', () => {
+  // Each has a word that leads up to a day inside one of its own: "as", "at", "per", "to", "of".
+  const names = [
+    'Trial Eastern Co-Invest',
+    'Sample Coast Co-Invest II',
+    'Trial Platform Fund of Funds I',
+    'Mock Water Co-Invest III, L.P.',
+    'Example Harper Co-Invest I',
+    'Trial Storage Co-Invest IV',
+    'Sample Profile Co-Invest V',
+  ];
+  const days = [
+    'as of September 30, 2026',
+    'as at 30 September 2026',
+    'at 30-Sep-26',
+    'at 9/30/2026',
+    'per 30.09.2026',
+    'for the quarter ended September 30, 2026',
+  ];
+
+  it.each(names)('leaves the whole of it: %s', (name) => {
+    const titles = days.flatMap((day) => [`${name} ${day}`, `${name}, ${day}`, `${name} (${day})`]);
+    for (const title of [...titles, ...titles.map((one) => `Vehicle: ${one}`)]) {
+      const reading = readSheets(
+        sheet(title, 'Company | Cost | FMV', 'Trial Cedar Holdings | 90000000 | 120000000'),
+      );
+      expect([title, ...values(reading, 'vehicle', 'asOf')]).toEqual([
+        title,
+        `${name} | 2026-09-30`,
+      ]);
+    }
+  });
+});
+
+describe('a day beside the name of a company', () => {
+  it.each(['Trial Eastern Holdings', 'Trial Platform Services', 'Sample Coast Tools, Inc.'])(
+    'leaves the whole of it: %s',
+    (name) => {
+      for (const day of ['as of September 30, 2026', 'as at 30 September 2026', 'at 30-Sep-26']) {
+        const reading = readSheets(sheet(`${name} ${day}`, ...IN_WHOLE));
+        expect(values(reading, 'company')).toEqual([name, name]);
+      }
+    },
+  );
+});
+
 describe('a unit beside a name in a title', () => {
   it.each([
     'Trial Cedar Holdings, USD in thousands',
