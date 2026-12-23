@@ -81,7 +81,7 @@ import {
   toSummary,
 } from './rows.js';
 import { classifierThresholdOf, documentSettingsOf } from './settings.js';
-import { aboutOf, nameable, typeOf } from './suggest.js';
+import { aboutOf, filedFor, nameable, typeOf } from './suggest.js';
 import type { DocumentDefinitions } from '@pb/contracts';
 
 /*
@@ -752,15 +752,17 @@ export class DocumentsService {
   }
 
   /**
-   * What a file no figure was found in can be kept as, for the person to confirm (decision 0041,
-   * D24); null for one the hub does not keep. Nothing is written, and nothing is said that this
-   * person may not know: not of a deal or a position behind a wall, nor that a document of one has
-   * this content (SEC-5.3).
+   * What a file that adds nothing can be kept as, for the person to confirm (decision 0041, D24): as
+   * its own words say, or as the book files a paper whose figures are all on record. Null for one
+   * the hub does not keep. Nothing is written, and nothing is said that this person may not know:
+   * not of a deal or a position behind a wall, nor that a document of one has this content
+   * (SEC-5.3).
    */
   async keepAs(
     principal: Principal,
     requestId: string,
     file: UnreadFile,
+    filing: PaperFiling | null = null,
   ): Promise<BookKeepAs | null> {
     if ((await whyNotKept(file.fileName, file.bytes)) !== null) return null;
     const words = {
@@ -769,9 +771,12 @@ export class DocumentsService {
     };
     return this.db.run(principal, requestId, async (tx) => {
       const kept = await originalOf(tx, file.contentHash);
+      const from = await nameable(tx);
       return {
-        ...typeOf(words, classifierThresholdOf(this.definitions)),
-        about: aboutOf(words, await nameable(tx)),
+        ...(filing === null
+          ? typeOf(words, classifierThresholdOf(this.definitions))
+          : { docType: filing.docType, sure: true, periodEnd: filing.periodEnd }),
+        about: filing === null ? aboutOf(words, from) : filedFor(filing.links, from),
         document: kept === null ? null : { id: kept.id, title: kept.title },
       };
     });

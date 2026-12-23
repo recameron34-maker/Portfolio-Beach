@@ -351,8 +351,10 @@ export function KeepCard({ file }: { file: HeldFile }): ReactNode {
       ) : (
         <>
           <p className="pb-meta">
-            Its figures are not taken from it. It is then found under Documents, and with what it is
-            about.
+            {file.reading?.rows.length === 0
+              ? 'Its figures are not taken from it.'
+              : 'Its figures are on record already.'}{' '}
+            It is then found under Documents, and with what it is about.
           </p>
           <div className="pb-keep-form">
             <TypeField file={file} as={as} labelled />
