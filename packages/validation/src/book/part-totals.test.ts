@@ -324,6 +324,7 @@ ${lines.join('\n')}
       'Subtotal Phase 2',
       'Total new deals',
       'Total number of deals',
+      'Total USD accounts',
     ]) {
       const reading = pipeline(
         'Trial Birch Holdings   | Example Growth Partners | 60 | 2026-08-14',

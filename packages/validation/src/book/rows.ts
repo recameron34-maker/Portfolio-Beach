@@ -19,6 +19,7 @@ import { measureOf, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { namedTotals } from './named-totals.js';
 import type { NamedLine } from './named-totals.js';
+import { isNameAlone } from './names-in-title.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
 import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
@@ -32,6 +33,8 @@ import { counted, inSentence, listed, say, spans } from './say.js';
 import { DAY_OF, IDENTITY, isOfSums, whatSectionsGive } from './sections.js';
 import { isSecurity, withoutSecurity } from './securities.js';
 import type { AloneRow, SectionGives } from './sections.js';
+import { sumsBySign } from './sign-totals.js';
+import type { LedgerLine } from './sign-totals.js';
 import { cellAt, mergedRanges, rowAt, rowsUnder } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
 import { listQuestion, termOf, wordsOfList } from './terms.js';
@@ -243,7 +246,7 @@ export const isNote = (text: string): boolean =>
   NOTE.test(text) ||
   partOfList(text) !== null ||
   text.length > LONGEST_HEADING ||
-  (text.endsWith('.') && text.split(/\s+/).length > 6);
+  (text.endsWith('.') && text.split(/\s+/).length > 6 && !isNameAlone(text));
 
 /** What a total's label names, without the words every total has: "Sample Beach I" of "Total Sample Beach I". */
 function restOfTotal(label: string): string {
@@ -889,6 +892,7 @@ class Sorter {
     this.findNamedTotals(sorts, said);
     if (!this.input.plain) {
       this.closeTotals(sorts);
+      this.findSumsBySign(sorts);
       const lines = sorts.filter(({ sort: { is } }) => is === 'total' || is === 'record');
       this.besideOther = totalsBeside(
         lines.map(({ row, sort }) => ({ row, total: sort.is === 'total' ? sort.label : null })),
@@ -1298,6 +1302,26 @@ class Sorter {
     const message = `${rows} ${numbers} (${names}) ${stand} under the total on row ${rowAt(table, total)}, which does not count ${them}. Leave ${them} out if ${they}.`;
     const cell = cellAt(table, first, own.index);
     this.out.findings.push(say('under_total', 'warning', message, null, cell));
+  }
+
+  /** Leaves out the lines under a ledger that add up what was paid, and what came back. */
+  private findSumsBySign(sorts: { row: number; sort: Sort }[]): void {
+    const { own, amount } = this;
+    const day = this.input.columns.find(({ field }) => field.key === 'date');
+    if (own === undefined || amount === undefined || day === undefined) return;
+    const lines = sorts.flatMap(({ row, sort }): LedgerLine[] => {
+      const exact = sort.is === 'total' ? null : this.input.exactOf(row, amount);
+      const isBare = !this.says(row, own) && !this.says(row, day);
+      // A line that is left out already is a movement where it has its day, and no sum.
+      if (exact === null || (isBare && sort.is !== 'record')) return [];
+      return [{ row, amount: D(exact), isBare }];
+    });
+    const found = sumsBySign(lines);
+    for (const one of sorts) {
+      const sign = found.get(one.row);
+      if (sign !== undefined)
+        one.sort = { is: 'skip', reason: `It adds up the ${sign} amounts over it.` };
+    }
   }
 
   /** Whether a row states what some others add up to, in every amount it has. */
@@ -2076,12 +2100,9 @@ class Sorter {
       const begins = (row: number): boolean =>
         (outside ??= this.nextOutside(column, groups, naming)).has(row);
       const isProven = this.isClosedByTotals(column, sorts, records);
-      const how = this.isWrittenOnce(column, rows, isFilled, {
-        asides,
-        begins,
-        isProven,
-        isOutline,
-      });
+      const how = this.isOfNobody(column, rows)
+        ? null
+        : this.isWrittenOnce(column, rows, isFilled, { asides, begins, isProven, isOutline });
       if (how === null) {
         this.carryFirm(column, rows, put);
         continue;
@@ -2112,6 +2133,16 @@ class Sorter {
     return carried;
   }
 
+  /** Whether a row without the name of a person has an address of its own: a mailbox, and not the person over it. */
+  private isOfNobody({ field, index }: ReadColumn, rows: readonly number[]): boolean {
+    if (this.input.kind !== 'contact' || field.key !== 'fullName') return false;
+    const email = this.input.columns.find((column) => column.field.key === 'email');
+    return (
+      email !== undefined &&
+      rows.some((row) => this.cell(row, index) === undefined && this.says(row, email))
+    );
+  }
+
   /** A firm written once over its people, found by where their addresses are. */
   private carryFirm(
     { field, index, letter }: ReadColumn,
@@ -2122,17 +2153,18 @@ class Sorter {
     if (this.input.kind !== 'contact' || field.key !== 'sponsor' || email === undefined) return;
     const people = rows.map((row) => ({
       row,
-      hasFirm: this.cell(row, index) !== undefined,
+      firm: this.textOf(row, index),
       email: this.textOf(row, email.index),
     }));
-    const from = firmsFromAbove(people);
+    const { from, sure } = firmsFromAbove(people);
     for (const [row, above] of from) put(row, index, above);
     if (from.size === 0) return;
+    const where = sure ? ' where the address is at the same place.' : '. Check that this is right.';
     this.out.findings.push(
       say(
         'carried_down',
-        'note',
-        `Column ${letter} gives a ${inSentence(field.label)} once over its people: a blank cell is read as the one above it where the address is at the same place.`,
+        sure ? 'note' : 'warning',
+        `Column ${letter} gives a ${inSentence(field.label)} once over its people: a blank cell is read as the one above it${where}`,
         field.key,
       ),
     );

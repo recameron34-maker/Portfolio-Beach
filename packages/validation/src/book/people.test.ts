@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { drawnSheet, readSheets, saidLines, sheetOf } from './fixtures.js';
 import { firmsFromAbove, hostOf } from './people.js';
+import type { PersonLine } from './people.js';
 import type { BookFileReading } from './reading.js';
 
 /*
@@ -110,6 +111,8 @@ describe('a first and a last name in two columns', () => {
 });
 
 describe('a firm written once over its people', () => {
+  const line = (row: number, firm: string, email: string): PersonLine => ({ row, firm, email });
+
   it('is found by where their addresses are', () => {
     expect(hostOf('D.BRATT@DEMOKESTREL.EXAMPLE')).toBe('demokestrel.example');
     expect(hostOf('m.ferrante@mockalder.example; office@mockalder.example')).toBe(
@@ -118,21 +121,68 @@ describe('a firm written once over its people', () => {
     for (const text of ['', 'n/a', '@example.com']) expect(hostOf(text), text).toBe('');
     // Anybody can have an address there, whatever firm they are at.
     for (const host of ['gmail.com', 'yahoo.co.uk']) expect(hostOf(`person@${host}`)).toBe('');
-    const line = (row: number, hasFirm: boolean, email: string) => ({ row, hasFirm, email });
-    expect([
-      ...firmsFromAbove([
-        line(1, false, 'nobody@example.com'),
-        line(2, true, 'one@example.com'),
-        line(3, false, 'two@example.com'),
-        line(4, false, ''),
-        line(5, false, 'three@example.org'),
-        line(6, false, 'four@example.com'),
-        line(7, true, ''),
-        line(8, false, 'five@example.com'),
-      ]),
-    ]).toEqual([
-      [3, 2],
-      [6, 2],
+    const { from, sure } = firmsFromAbove([
+      line(1, '', 'nobody@example.com'),
+      line(2, 'Example Partners', 'one@example.com'),
+      line(3, '', 'two@example.com'),
+      line(4, '', ''),
+      line(5, '', 'three@example.org'),
+      line(6, '', 'four@example.com'),
+      line(7, 'Sample Capital', ''),
+      line(8, '', 'five@example.com'),
+    ]);
+    expect([[...from], sure]).toEqual([
+      [
+        [3, 2],
+        [6, 2],
+      ],
+      true,
+    ]);
+  });
+
+  it('has to be written so where the people of two firms have their addresses at one place', () => {
+    const lines = (...more: string[]): PersonLine[] => [
+      line(1, 'Example Partners', 'one@example.com'),
+      line(2, '', 'two@example.com'),
+      ...more.map((firm, i) => line(i + 3, firm, `more${String(i)}@example.com`)),
+    ];
+    // Each firm is written once: the blank cell is one of the firm over it, to be checked.
+    const once = firmsFromAbove(lines('Sample Capital', 'Trial Equity'));
+    expect([[...once.from], once.sure]).toEqual([[[2, 1]], false]);
+    // A firm is written on each row of its people: the blank cell is a gap.
+    const each = firmsFromAbove(lines('Sample Capital', 'Sample Capital'));
+    expect([...each.from]).toEqual([]);
+    // The people of one firm alone are at that place, however it is written.
+    const own = firmsFromAbove(lines('Example Partners', 'Example Partners'));
+    expect([[...own.from], own.sure]).toEqual([[[2, 1]], true]);
+  });
+
+  it('is said to be checked where the addresses do not tell the firms apart', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Contacts',
+        `
+        Sponsor                 | Contact       | Role                | Email
+        Example Ridge Partners  | Sample Taylor | Portfolio reporting | taylor@example.com
+                                | Sample Jordan | CFO                 | jordan@example.com
+        Example Harbor Capital  | Sample Morgan | Investor relations  | morgan@example.com
+        Mock Lantern Capital    | Sample Casey  | Associate           | casey@example.com
+                                |               | Shared mailbox      | reporting@example.com
+        Example Tidewater       | Demo Avery    | Associate           |
+        `,
+      ),
+    );
+    expect(valuesOf(reading, 'fullName', 'sponsor')).toEqual([
+      ['Sample Taylor', 'Example Ridge Partners'],
+      ['Sample Jordan', 'Example Ridge Partners'],
+      ['Sample Morgan', 'Example Harbor Capital'],
+      ['Sample Casey', 'Mock Lantern Capital'],
+      // A mailbox is no second address of the person over it.
+      [null, 'Mock Lantern Capital'],
+      ['Demo Avery', 'Example Tidewater'],
+    ]);
+    expect(saidLines(sheetOf(reading))).toEqual([
+      'warning: Column A gives a sponsor once over its people: a blank cell is read as the one above it. Check that this is right.',
     ]);
   });
 

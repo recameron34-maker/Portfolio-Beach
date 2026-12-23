@@ -1,3 +1,4 @@
+import { normalizeName } from '../linking.js';
 import { headingKey } from './headings.js';
 
 /*
@@ -74,23 +75,45 @@ export function hostOf(text: string): string {
 
 export interface PersonLine {
   row: number;
-  /** Whether the row names a firm itself. */
-  hasFirm: boolean;
+  /** The firm the row names itself, or nothing. */
+  firm: string;
   email: string;
 }
 
+export interface FirmsAbove {
+  /** The rows without a firm that are of the firm over them, each with the row that names it. */
+  from: ReadonlyMap<number, number>;
+  /** Whether each stands at a place where one firm alone has its people. */
+  sure: boolean;
+}
+
 /**
- * The rows without a firm that are of the firm over them, each with the row that names it. A blank
- * cell alone does not tell: in a list out of a mail program it is a person nobody wrote a firm for.
- * The address does, where it is at the same place as the one over it.
+ * The people of a firm that is written once over them. A blank cell alone does not tell: in a list
+ * out of a mail program it is a person nobody wrote a firm for. The address does, where it is at
+ * the same place as the one over it. Where several firms are at that place the way the list is
+ * written has to bear it out: none of them is written on two rows in turn.
  */
-export function firmsFromAbove(lines: readonly PersonLine[]): ReadonlyMap<number, number> {
+export function firmsFromAbove(lines: readonly PersonLine[]): FirmsAbove {
   const from = new Map<number, number>();
-  let last: { row: number; host: string } | null = null;
-  for (const { row, hasFirm, email } of lines) {
-    const host = hostOf(email);
-    if (hasFirm) last = { row, host };
-    else if (last !== null && host !== '' && host === last.host) from.set(row, last.row);
+  const firmsAt = new Map<string, Set<string>>();
+  let [isRepeated, before] = [false, ''];
+  for (const { firm, email } of lines) {
+    const [host, name] = [hostOf(email), normalizeName(firm)];
+    isRepeated ||= name !== '' && name === before;
+    before = name;
+    if (name !== '') firmsAt.set(host, (firmsAt.get(host) ?? new Set()).add(name));
   }
-  return from;
+  let sure = true;
+  let last: { row: number; host: string } | null = null;
+  for (const { row, firm, email } of lines) {
+    const host = hostOf(email);
+    if (firm !== '') last = { row, host };
+    else if (last !== null && host !== '' && host === last.host) {
+      const isTheirs = firmsAt.get(host)?.size === 1;
+      if (!isTheirs && isRepeated) continue;
+      sure &&= isTheirs;
+      from.set(row, last.row);
+    }
+  }
+  return { from, sure };
 }

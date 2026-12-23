@@ -142,3 +142,10 @@ export function namesInPart(text: string): NameInTitle[] {
   if (names.length === 0) return [{ ...whole, isOfSheet: true }];
   return names.map((name) => ({ name, whole: text }));
 }
+
+/** Whether a line is a name to its last letter: the period of "Sample Beach Fund II, L.P." ends no sentence. */
+export function isNameAlone(text: string): boolean {
+  if (inLaw(text).form === null) return false;
+  const [only, another] = namesInPart(text);
+  return only?.name === text && only.isOfSheet !== true && another === undefined;
+}

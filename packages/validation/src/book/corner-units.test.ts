@@ -122,6 +122,36 @@ describe('what stands there and is no unit of the table', () => {
       expect(isUnitAlone(readHeading(text)), text).toBe(false);
   });
 
+  it('stands over days as it does over names', () => {
+    const flows = read(`
+      Sample Beach Co-Invest I in Trial Elm Insurance Services
+      $          | Contributions | Distributions
+      2021-03-15 | 5,000,000     |
+      2022-03-15 |               | 1,000,000
+      `);
+    expect(sheetOf(flows).kind).toBe('cash_flow');
+    expect(valuesOf(flows, 'date', 'contribution', 'distribution')).toEqual([
+      ['2021-03-15', '5000000.00', null],
+      ['2022-03-15', null, '1000000.00'],
+    ]);
+  });
+
+  it('is the heading of what the figures are called, and stays it', () => {
+    const page = read(`
+      Trial Cedar Holdings
+      $m          | FY2025 | LTM Q3 2026
+      Net revenue | 153.0  | 158.9
+      Adj. EBITDA | 31.2   | 33.0
+      Net debt    | 160.0  | 151.5
+      Capex       | 4.0    | 4.2
+      `);
+    expect(sheetOf(page).columns[0]?.heading).toBe('$m');
+    expect(valuesOf(page, 'company', 'revenueLtm')).toContainEqual([
+      'Trial Cedar Holdings',
+      '158900000.00',
+    ]);
+  });
+
   it('makes no list of vehicles or clients of figures that are kept nowhere', () => {
     const reading = read(`
       Expected proceeds, base case

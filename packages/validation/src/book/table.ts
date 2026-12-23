@@ -1,4 +1,5 @@
 import { cellReference, columnLetters, parseCellReference } from '@pb/xlsx';
+import { inLaw } from '../legal-form.js';
 import { isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
 import { saidOfRows } from './corner.js';
 import { isUnitAlone } from './corner-units.js';
@@ -735,6 +736,19 @@ function beginsWithName({ cells: [first] }: RowLook): boolean {
 }
 
 /**
+ * Whether a row right under others of a table is one of them though it has words of headings: it
+ * begins with a name in its legal form where the names stand, "Sample Beach GP, LLC | GP | General
+ * partner | Delaware". Where a heading stands in every cell behind the name, a new block begins.
+ */
+function isRecordOf({ cells: [first, ...behind] }: RowLook, { columns }: Header): boolean {
+  if (first === undefined || first.column !== columns[0]?.column) return false;
+  if (inLaw(first.heading.text).form === null) return false;
+  return behind.some(
+    (cell) => cell.known === null && dayOf(cell.heading) === null && !saysOnlyHow(cell),
+  );
+}
+
+/**
  * Whether the row under a row of dates is headings too: a word stands under every date, and before
  * them the heading of the names or nothing. "Trial Cedar | Strong | Stable" is a row of the table.
  */
@@ -821,6 +835,18 @@ function isOverWords(
   return words > others;
 }
 
+/** Whether a column says what the figures beside it are called, and has no names. */
+function namesFigures(sheet: Sheet, column: number, from: number, until: number): boolean {
+  let [figures, names] = [0, 0];
+  for (let row = from; row < until && figures + names < CELLS_UNDER_A_CORNER; row += 1) {
+    const cell = sheet.row(row)[column];
+    if (cell?.kind !== 'text' || sheet.filled(row).length < 2) continue;
+    if (sheet.read(cell.text).known === null) names += 1;
+    else figures += 1;
+  }
+  return figures > 0 && figures >= names;
+}
+
 /**
  * A header whose first heading is none, but a name or a day said of the rows under it: "Sample
  * Beach Co-Invest I | Cost | FMV". That is a title, and the names under it have no heading.
@@ -833,7 +859,10 @@ function withCorner(sheet: Sheet, header: Header, until: number): Header {
   const text = sheet.row(row)[column]?.text ?? '';
   // The words of two rows put together are a heading, whatever each of them is.
   if (first.heading.text !== sheet.read(text).heading.text) return header;
-  const isUnit = header.aside === undefined && isUnitAlone(first.heading);
+  const isUnit =
+    header.aside === undefined &&
+    isUnitAlone(first.heading) &&
+    !namesFigures(sheet, column, header.bottom + 1, until);
   const said = isUnit ? 'surely' : saidOfRows(text);
   const canBeDays = dayOf(first.heading) === null;
   if (said === null || !isOverWords(sheet, column, header.bottom + 1, until, canBeDays))
@@ -927,6 +956,7 @@ function headersOf(sheet: Sheet): Header[] {
     // Past a blank row or a title another table can begin with its years; a name before them is a row.
     const goesOn = last !== undefined && (!isApart || beginsWithName(look));
     if (goesOn && yearsAreAmounts(look, last)) continue;
+    if (last !== undefined && !isApart && isRecordOf(look, last)) continue;
     const header = headerAt(sheet, row, look);
     if (last !== undefined && header.top <= last.bottom) {
       // The same rows seen again from the row below: the fuller reading stays.

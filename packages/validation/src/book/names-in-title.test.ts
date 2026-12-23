@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { drawnSheet, readSheets, saidLines, sheetOf } from './fixtures.js';
-import { namesInPart } from './names-in-title.js';
+import { isNameAlone, namesInPart } from './names-in-title.js';
 import { isOfSheet } from './sheet-words.js';
 
 /*
@@ -219,5 +219,147 @@ describe('a sheet under such a title', () => {
       ),
     ]);
     expect(reading.rows.at(-1)?.values.vehicle).toBe('Demo Lakeshore SMA, what others gave us');
+  });
+});
+
+describe('a vehicle over its rows, with its legal form', () => {
+  it('is a name and no sentence, whatever its last letter is', () => {
+    for (const name of [
+      'Sample Beach Fund of Funds III, L.P.',
+      'Sample Beach Single Asset Continuation Fund II, L.P.',
+      'Trial Harbor Primary Program of the Lakes, Ltd.',
+      'Mock Lantern Holdings of the Great Lakes, Inc.',
+    ])
+      expect(isNameAlone(name), name).toBe(true);
+    for (const text of [
+      'All figures are unaudited and can still change before the audit.',
+      'Prepared by the administrator for Sample Beach Fund of Funds III, L.P.',
+      'Values are those stated by Example Growth Partners III, L.P.',
+      'Mock Harbor and Trial Cedar are held at cost.',
+      'Example Growth Partners III called more in July, see the notice.',
+      'Total',
+    ])
+      expect(isNameAlone(text), text).toBe(false);
+  });
+
+  it('gives the vehicle of the commitments and the cash flows under it', () => {
+    for (const [one, other] of [
+      ['Sample Beach Fund of Funds II, L.P.', 'Sample Beach Fund of Funds III, L.P.'],
+      ['Sample Beach Fund of Funds II', 'Sample Beach Fund of Funds III'],
+    ] as const) {
+      const table = readSheets(
+        drawnSheet(
+          '30 Sep 2026',
+          `
+          Fund commitments by vehicle, USD m
+          Fund                            | Committed | Paid in | NAV
+          ${one}
+          Example Growth Partners III     | 15.0      | 14.4    | 9.8
+          Mock Harbor Equity Partners II  | 20.0      | 19.1    | 5.5
+          Subtotal                        | 35.0      | 33.5    | 15.3
+          ${other}
+          Example Growth Partners IV      | 25.0      | 21.4    | 27.1
+          Subtotal                        | 25.0      | 21.4    | 27.1
+          `,
+        ),
+      );
+      expect(sheetOf(table).needs, one).toEqual([]);
+      expect(
+        table.rows.map(({ values }) => [values.vehicle, values.fund]),
+        one,
+      ).toEqual([
+        [one, 'Example Growth Partners III'],
+        [one, 'Mock Harbor Equity Partners II'],
+        [other, 'Example Growth Partners IV'],
+      ]);
+      const flows = readSheets(
+        drawnSheet(
+          '2026',
+          `
+          Cash flows 2026 by vehicle, USD
+          Date       | Fund                           | Paid    | Received
+          ${one}
+          2026-02-11 | Example Growth Partners III    | 300,000 |
+          2026-05-29 | Mock Harbor Equity Partners II |         | 1,250,000
+          ${other}
+          2026-01-22 | Example Growth Partners IV     | 2,450,000 |
+          `,
+        ),
+        [],
+        'FoF cash flows 2026.xlsx',
+      );
+      expect(
+        flows.rows.map(({ values }) => [values.vehicle, values.fund]),
+        one,
+      ).toEqual([
+        [one, 'Example Growth Partners III'],
+        [one, 'Mock Harbor Equity Partners II'],
+        [other, 'Example Growth Partners IV'],
+      ]);
+    }
+  });
+
+  it('is still a remark where a sentence ends with it', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Commitments',
+        `
+        Sample Beach Primary Program II, USD m, 30 Sep 2026
+        Fund                           | Committed | Paid in | NAV
+        Example Growth Partners III    | 15.0      | 14.4    | 9.8
+        Mock Harbor Equity Partners II | 20.0      | 19.1    | 5.5
+        Values are those stated by Example Growth Partners III, L.P.
+        `,
+      ),
+    );
+    expect(reading.rows.map(({ values }) => values.vehicle)).toEqual([
+      'Sample Beach Primary Program II',
+      'Sample Beach Primary Program II',
+    ]);
+    expect(sheetOf(reading).skipped.at(-1)?.reason).toBe('It is a note, not a row.');
+  });
+});
+
+describe('a name in its legal form at the head of a row', () => {
+  it('makes a record of it, whatever words of headings stand beside it', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Entities',
+        `
+        Entity                               | Short     | Type                 | Formed in | Final close | Base ccy
+        Sample Beach Co-Invest I, L.P.       | SBCI I    | Co-investment fund   | Delaware  | 2019-12-13  | USD
+        Sample Beach CV I, L.P.              | SB CV I   | Continuation vehicle | Delaware  | 2023-10-16  | USD
+        Sample Beach GP, LLC                 | GP        | General partner      | Delaware  | n/a         | USD
+        Sample Beach Fund of Funds III, L.P. | SB FoF III | Fund of funds       | Delaware  | 2022-02-28  | USD
+        `,
+      ),
+    );
+    expect(reading.sheets.length).toBe(1);
+    expect(reading.rows.map(({ values }) => values.vehicle)).toEqual([
+      'Sample Beach Co-Invest I, L.P.',
+      'Sample Beach CV I, L.P.',
+      'Sample Beach GP, LLC',
+      'Sample Beach Fund of Funds III, L.P.',
+    ]);
+  });
+
+  it('is over a block of its own where all beside it are headings', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Holdings',
+        `
+        Sample Beach Co-Invest I, L.P.  | Cost  | FMV
+        Trial Cedar Holdings            | 100   | 120
+        Mock Alder Software             | 200   | 260
+        Sample Beach Co-Invest II, L.P. | Cost  | FMV
+        Example Birch Foods             | 300   | 310
+        `,
+      ),
+    );
+    expect(reading.rows.map(({ values }) => [values.vehicle, values.company])).toEqual([
+      ['Sample Beach Co-Invest I, L.P.', 'Trial Cedar Holdings'],
+      ['Sample Beach Co-Invest I, L.P.', 'Mock Alder Software'],
+      ['Sample Beach Co-Invest II, L.P.', 'Example Birch Foods'],
+    ]);
   });
 });

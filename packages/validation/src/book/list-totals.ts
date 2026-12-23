@@ -14,7 +14,7 @@ const OF_A_LIST = new Set(
   (
     'pipeline deal opportunity transaction proposal live open closed won lost passed declined new ' +
     'sponsor manager gp client investor lp contact people person member team entry record item row ' +
-    'line name count number amount ask size allocation expected available requested approved stage ' +
+    'line name account count number amount ask size allocation expected available requested approved stage ' +
     'status quarter year month week in of by for all and vehicle fund company investment'
   )
     .split(' ')
