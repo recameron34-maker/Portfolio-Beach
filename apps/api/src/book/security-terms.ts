@@ -14,6 +14,7 @@ import {
 import type { SecurityTermField } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { fmtPerShare, fmtPct, joinList } from '../common/format.js';
+import { SHARES_IN_WHAT_IS_LEFT } from '../securities/terms.js';
 import type { Facts, Text } from './model.js';
 import { plain } from './record.js';
 
@@ -312,12 +313,24 @@ function conversion(r: Reading): void {
   if (price !== null && ratio === null) r.terms.conversionRatio = null;
   if (ratio !== null && price === null) r.terms.conversionPrice = null;
   const given = (['conversionPrice', 'conversionRatio'] as const).find((f) => r.own(f) !== null);
-  if (given !== undefined && r.own('convertible') === 'false')
+  const isShared = onlyShares(r);
+  if (given !== undefined && r.own('convertible') === 'false') {
+    const says = `"${labelOf('convertible')}" says no, and a ${inSentence(given)} is given.`;
+    if (!isShared) r.say('error', 'not_convertible', given, `${says} Correct one of the two.`);
+    else if (given === 'conversionPrice')
+      r.say(
+        'error',
+        'not_convertible',
+        given,
+        `${says} This class shares in what is left all the same: give as how many common shares each of its own counts under "${labelOf('conversionRatio')}" instead.`,
+      );
+  }
+  if (isShared && ratio !== null)
     r.say(
-      'error',
-      'not_convertible',
-      given,
-      `"${labelOf('convertible')}" says no, and a ${inSentence(given)} is given. Correct one of the two.`,
+      'note',
+      'ratio_to_share',
+      'conversionRatio',
+      'This class does not convert, so its ratio is read as how many common shares each of its own counts as while it shares in what is left.',
     );
   if (TYPES_OVER_A_CLASS.includes(r.type) && ratio !== null && !D(ratio).eq(1))
     // The rules count these by the shares they buy, so another ratio would be read as if it were one.
@@ -333,9 +346,17 @@ function conversion(r: Reading): void {
       'warning',
       'ratio_below_one',
       'conversionRatio',
-      `One share converts into ${D(ratio).toFixed()} of a common share. If it is one common share that takes that many of these, write ${short(D('1').div(ratio))}.`,
+      `One share ${isShared ? 'counts as' : 'converts into'} ${D(ratio).toFixed()} of a common share. If it is one common share that takes that many of these, write ${short(D('1').div(ratio))}.`,
     );
 }
+
+/**
+ * Whether a class shares in what is left and is never converted: its documents still say as how
+ * many common shares each of its own counts, and the ratio is the term that holds it (docs/08 15.7).
+ */
+const onlyShares = (r: Reading): boolean =>
+  r.effective('convertible') === 'false' &&
+  SHARES_IN_WHAT_IS_LEFT.includes(r.effective('participation'));
 
 /** A price and a ratio on one row say one thing twice: they are held against what the class was issued at. */
 function priceAndRatio(r: Reading, price: string, ratio: string): void {
@@ -419,6 +440,13 @@ function missing(r: Reading): void {
       'no_conversion_terms',
       'conversionRatio',
       'The class converts, and neither a conversion price nor a ratio is given. Until then what it converts into is not worked out.',
+    );
+  if (onlyShares(r) && absent('conversionRatio'))
+    r.say(
+      'warning',
+      'no_ratio_to_share',
+      'conversionRatio',
+      `This class shares in what is left and does not convert, and nothing says as how many common shares each of its own counts. Give that under "${labelOf('conversionRatio')}", 1 when it counts as one: until then nobody can say what each class receives in a sale.`,
     );
 }
 

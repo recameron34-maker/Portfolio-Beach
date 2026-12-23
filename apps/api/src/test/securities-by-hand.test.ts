@@ -34,6 +34,8 @@ const COMPANIES = {
   accruing: 'Trial Rowan Foods',
   /** A preferred that pays its dividend in more of its shares, counted again after two years. */
   inShares: 'Trial Aspen Tools',
+  /** A preferred that shares in the rest up to three times its price, and can never be converted. */
+  shares: 'Trial Linden Works',
 } as const;
 type Company = keyof typeof COMPANIES;
 
@@ -155,6 +157,22 @@ const CLASSES: Readonly<Record<Company, readonly Row[]>> = {
     },
     { ...COMMON, 'Terms from': '2023-06-30', 'Shares outstanding': 1_000_000 },
   ],
+  shares: [
+    {
+      ...PREFERRED,
+      Class: 'Series D Preferred',
+      'Shares held': 500_000,
+      Cost: 5_000_000,
+      'Issue price': 10,
+      Participation: 'Capped participation',
+      'Participation cap': 3,
+      'What the cap counts': 'Cap on the total',
+      Convertible: 'No',
+      'Conversion ratio': 1,
+      'Shares outstanding': 1_000_000,
+    },
+    { ...COMMON, 'Shares outstanding': 4_000_000 },
+  ],
 };
 const seniorFirst = CLASSES.equal.map((row) =>
   row.Class === 'Series A Preferred' ? { ...row, 'Rank in a sale': 2 } : row,
@@ -274,6 +292,25 @@ async function paidAt(company: Company, value: string) {
     multiple: multiple === null ? null : D(multiple).toFixed(4),
   };
 }
+
+describe('a preferred that shares in the rest up to a cap and can never be converted', () => {
+  /*
+   * 1,000,000 Series D at $10.00, once, then beside 4,000,000 common as one share each up to $30.00
+   * in all; ours 500,000 for $5.0M. After its 10M each of the five million takes (V - 10M) / 5M, and
+   * the cap leaves $20.00 of that: reached at 110M. Converted, a share would be worth $40.00 at 200M.
+   */
+  it.each([
+    ['30000000', '14000000.00', '16000000.00', '7000000.00', '1.4000'],
+    ['110000000', '30000000.00', '80000000.00', '15000000.00', '3.0000'],
+    ['200000000', '30000000.00', '170000000.00', '15000000.00', '3.0000'],
+  ])('sold for %s', async (value, preferred, common, ours, multiple) => {
+    expect(await paidAt('shares', value)).toMatchObject({
+      paid: { 'Series D Preferred': preferred, Common: common },
+      ours,
+      multiple,
+    });
+  });
+});
 
 describe('a senior preferred that does not participate, beside the common', () => {
   /*
