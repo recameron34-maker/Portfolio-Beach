@@ -1015,6 +1015,13 @@
 .pb-book-means dd {
   margin: 0;
 }
+/* Where a record came from, under its form. The link at the head of the panel leads here. */
+.pb-book-origins {
+  margin-top: var(--pb-space-6);
+}
+.pb-book-origins:focus {
+  outline: none;
+}
 /* Numbered, because the order is what the list says. The names share one column on a wide screen. */
 .pb-start-list {
   margin: 0;
