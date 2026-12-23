@@ -243,6 +243,8 @@ function factOf(
     kind: 'plain',
     places: amount.places,
     scale: amount.scale ?? 'ones',
+    // A sentence prints an amount in full or with its unit, whatever a table is printed in.
+    ownUnit: true,
     assumed: null,
     currency: amount.currency === '$' ? place.dollar : amount.currency,
     moment: null,

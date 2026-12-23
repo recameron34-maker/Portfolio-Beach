@@ -45,11 +45,29 @@ export function shownFor(facts: readonly Pick<Fact, 'scale' | 'places'>[]): Show
 /** The end of a sentence, without a second stop behind "L.P.". */
 export const ended = (text: string): string => (text.endsWith('.') ? text : `${text}.`);
 
+const joined = (parts: readonly string[]): string =>
+  parts.length < 2
+    ? (parts[0] ?? '')
+    : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1] ?? ''}`;
+
 /** "a", "a and b", "a, b and c", and of a hundred the first few: "a, b, c, d, e, f, g and 93 more". */
 export function listed(parts: readonly string[]): string {
-  if (parts.length < 2) return parts[0] ?? '';
   const more = parts.length - MOST_LISTED;
-  if (more > 1) return `${parts.slice(0, MOST_LISTED).join(', ')} and ${String(more)} more`;
-  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1] ?? ''}`;
+  return joined(more > 1 ? [...parts.slice(0, MOST_LISTED), `${String(more)} more`] : parts);
 }
 const MOST_LISTED = 7;
+
+/** Pages to turn to, every one of them: "2", "1 and 2", "1, 3 to 9 and 12". */
+export function pagesSaid(pages: readonly number[]): string {
+  const runs: number[][] = [];
+  for (const page of pages) {
+    const run = runs.at(-1);
+    if (run?.at(-1) === page - 1) run.push(page);
+    else runs.push([page]);
+  }
+  return joined(
+    runs.flatMap((run) =>
+      run.length > 2 ? `${String(run[0])} to ${String(run.at(-1))}` : run.map(String),
+    ),
+  );
+}

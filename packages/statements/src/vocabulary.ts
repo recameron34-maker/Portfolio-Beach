@@ -1732,8 +1732,14 @@ const PAYMENT = {
       'net gain',
       'profit',
       'realized profit',
+      'net realized loss',
+      'realized loss',
+      'realized capital loss',
+      'net capital loss',
+      'capital loss',
     ]),
     'gain on sale',
+    'loss on sale',
     'lt capital gain',
     'st capital gain',
     'section 1231 gain',
@@ -1880,7 +1886,11 @@ const LOSS_NAMES = new Set(
       'net change in unrealized depreciation',
       'realized and unrealized loss',
       'net realized and unrealized loss',
+      'realized capital loss',
+      'net capital loss',
+      'capital loss',
     ]),
+    'loss on sale',
     ...fromOperations(['net decrease']),
     ...CAPITALS.map((capital) => `net decrease in ${capital}`),
   ].map((name) => plainWords(name).join(' ')),
@@ -1990,6 +2000,24 @@ export const CALL_WORDS = layered(
     ACCOUNT_WORDS,
   ),
 );
+/** What a name may be that has "/ (distributed)" or the like behind it: the money that moves, either way. */
+export const EITHER_WAY = vocabularyOf({
+  amount: [
+    ...['', 'net '].flatMap((net) => [
+      ...['amount', 'cash', 'capital', ''].flatMap((what) =>
+        ['called', 'contributed', 'distributed', 'due', 'payable', 'paid', 'drawn'].map(
+          (moved) => `${net}${what} ${moved}`,
+        ),
+      ),
+      ...['call', 'contribution', 'distribution'].flatMap((what) => [
+        `${net}${what}`,
+        `${net}capital ${what}`,
+        `${net}cash ${what}`,
+      ]),
+      ...['drawdown', 'payment', 'amount', 'cash flow'].map((what) => `${net}${what}`),
+    ]),
+  ],
+});
 /** What a distribution notice names for the payment itself, and behind it the balances of the account. */
 export const PAYMENT_WORDS = layered(
   layered(vocabularyOf(PAYMENT_ROWS, PAYMENT), vocabularyOf(EFFECTS)),
