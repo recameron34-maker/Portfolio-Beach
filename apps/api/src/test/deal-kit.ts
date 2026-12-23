@@ -58,6 +58,8 @@ export interface DealKit {
   ): Promise<() => Promise<void>>;
   detail(who: string, id: string): Promise<OpportunityDetail>;
   create(deal: NewDeal): Promise<OpportunityDetail>;
+  /** An approver looks for a conflict and finds none. */
+  noConflict(id: string): Promise<void>;
   /** From Sourced to Approved, the decision dated the day before the made-up book's own day. */
   toApproved(id: string, amount: string): Promise<OpportunityDetail>;
   allocate(id: string, lines: readonly Line[]): Promise<void>;
@@ -71,16 +73,22 @@ export interface DealKit {
   closed(deal: NewDeal, lines: readonly Line[], requestId?: string): Promise<OpportunityDetail>;
 }
 
-/** The words of a Word file, one line for each run of them. */
+/** Where a Word file keeps its words, and a PowerPoint file those of each slide. */
+const WORDS_IN = /^(?:word\/document|ppt\/slides\/slide\d+)\.xml$/;
+
+/** The words of a Word or a PowerPoint file, one line for each run of them. */
 export async function wordsOf(res: Response): Promise<string> {
   expect(res.status).toBe(200);
   const bytes = new Uint8Array(res.body as Buffer);
-  const entry = readZipDirectory(bytes).get('word/document.xml');
-  if (entry === undefined) throw new Error('the file is not a Word document');
-  const xml = new TextDecoder().decode(
-    await readZipEntry(bytes, entry, nodeInflateRaw, 10_000_000),
-  );
-  return [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('\n');
+  const parts = [...readZipDirectory(bytes)].filter(([name]) => WORDS_IN.test(name));
+  if (parts.length === 0) throw new Error('the file is neither a Word nor a PowerPoint file');
+  const words: string[] = [];
+  for (const [, entry] of parts) {
+    const xml = await readZipEntry(bytes, entry, nodeInflateRaw, 10_000_000);
+    const runs = new TextDecoder().decode(xml).matchAll(/<([wa]:t)(?: [^>]*)?>([^<]*)<\/\1>/g);
+    words.push(...[...runs].map((run) => run[2] ?? ''));
+  }
+  return words.join('\n');
 }
 
 const total = (lines: readonly Line[]): string =>
@@ -150,6 +158,15 @@ export function dealKit(h: Harness, cast: Cast = CAST): DealKit {
         send(cast.team, 'post', '/api/v1/opportunities', { ...deal, receivedDate: h.dataset.asOf }),
         201,
       ),
+    async noConflict(id) {
+      const looked = await send(
+        cast.approver,
+        'post',
+        `/api/v1/opportunities/${id}/conflict-checks`,
+        { result: 'none' },
+      );
+      expect(looked.status, JSON.stringify(looked.body)).toBe(201);
+    },
     async toApproved(id, amount) {
       for (const stage of ['Screening', 'Prescreen', 'Diligence'])
         expect((await read(advance(cast.team, id))).stage).toBe(stage);
@@ -163,13 +180,7 @@ export function dealKit(h: Harness, cast: Cast = CAST): DealKit {
             { command: 'complete' },
           ),
         );
-      const looked = await send(
-        cast.approver,
-        'post',
-        `/api/v1/opportunities/${id}/conflict-checks`,
-        { result: 'none' },
-      );
-      expect(looked.status, JSON.stringify(looked.body)).toBe(201);
+      await kit.noConflict(id);
       expect((await read(advance(cast.team, id))).stage).toBe('IC');
       await read(
         send(cast.approver, 'post', `/api/v1/opportunities/${id}/ic-decisions`, {

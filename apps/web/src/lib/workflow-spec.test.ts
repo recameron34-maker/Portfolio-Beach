@@ -4,6 +4,9 @@ import { commandLabel, humanizeState } from './states.js';
 import { ruleOf, stepRows } from './workflow-spec.js';
 
 const EM_DASH = String.fromCharCode(0x2014);
+/** What each step of a deal from diligence to the close asks besides its own rules. */
+const NO_CONFLICT =
+  'Somebody other than the deal lead records first that there is no conflict, or one that is cleared.';
 
 describe('a workflow as a table of steps', () => {
   it('folds the steps that differ only in where they start into one row', () => {
@@ -25,9 +28,9 @@ describe('a workflow as a table of steps', () => {
   it('names each rule in the words of the transition table, and a step without one as null', () => {
     const rows = stepRows(dealStageMachine);
     const step = (from: string, to: string) => rows.find((r) => r.from[0] === from && r.to === to);
-    expect(step('IC', 'Approved')?.rule).toBe('An IC decision record is required.');
+    expect(step('IC', 'Approved')?.rule).toBe(`An IC decision record is required. ${NO_CONFLICT}`);
     expect(step('Diligence', 'IC')?.rule).toBe(
-      'Required diligence tasks are open; an Approver may override with a reason. Somebody other than the deal lead records first that there is no conflict, or one that is cleared.',
+      `Required diligence tasks are open; an Approver may override with a reason. ${NO_CONFLICT}`,
     );
     expect(step('Passed', 'Screening')?.rule).toBe('A reason is required.');
     expect(step('Sourced', 'Screening')?.rule).toBeNull();
@@ -36,7 +39,7 @@ describe('a workflow as a table of steps', () => {
   it('lists every check of a combined rule, not just the first that fails', () => {
     const close = stepRows(dealStageMachine).find((r) => r.to === 'Closed');
     expect(close?.rule).toBe(
-      'The closing checklist is incomplete. Allocations do not tie to the closing commitment.',
+      `The closing checklist is incomplete. Allocations do not tie to the closing commitment. ${NO_CONFLICT}`,
     );
   });
 
