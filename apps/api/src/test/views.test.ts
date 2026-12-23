@@ -78,6 +78,8 @@ describe('keeping a view', () => {
       { ...view, filters: { severity: 'high' } },
       { ...view, filters: { status: 'Active' } },
       { ...view, filters: { vehicle: 'Sample Beach Co-Invest I' } },
+      // Half of a character that takes two: the column of the filters does not take it.
+      { ...view, page: '/sponsors', filters: { q: 'Cedar \u{1f332}'.slice(0, -1) } },
       { ...view, name: '   ' },
       { ...view, owner: h.dataset.users[0]?.id },
     ])

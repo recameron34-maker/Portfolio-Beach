@@ -35,8 +35,14 @@ export interface CaughtFile {
   file: TableFileRead;
 }
 
-/** Presses the button of a table and reads back the file the page hands to the browser. */
-export async function downloadOf(title: string): Promise<CaughtFile> {
+/**
+ * Presses the button of a table and reads back the file the page hands to the browser. `then` is
+ * what is done while the file is made: a reason is given, or the page goes on to other rows.
+ */
+export async function downloadOf(
+  title: string,
+  then: () => Promise<void> = () => Promise.resolve(),
+): Promise<CaughtFile> {
   const blobs: Blob[] = [];
   const names: string[] = [];
   Object.defineProperty(URL, 'createObjectURL', {
@@ -53,6 +59,7 @@ export async function downloadOf(title: string): Promise<CaughtFile> {
     names.push(this.download);
   });
   await userEvent.click(screen.getByRole('button', { name: `Download: ${title}` }));
+  await then();
   await waitFor(() => {
     if (names.length > 0) return;
     const why = screen.queryByText(/^Nothing was downloaded/)?.textContent ?? 'no file came of it';

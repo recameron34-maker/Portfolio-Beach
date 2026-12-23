@@ -715,6 +715,8 @@ describe('audit trail (SEC-11)', () => {
         await take(who, { filters: { action: 'test.never' } }).expect(201);
       await take('auditor', { filters: { actorId: userId('ops.one') } }).expect(400);
       await take('auditor', { filters: { person: 'somebody' } }).expect(400);
+      // Half of a character that takes two: the event of the file could not keep it.
+      await take('auditor', { filters: { action: 'opened \u{1f332}'.slice(0, -1) } }).expect(400);
     });
 
     it('says what a large one is for, and is taken in parts when it is larger still', async () => {

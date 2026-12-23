@@ -10,7 +10,8 @@ import { DownloadReason } from './DownloadReason.js';
 /**
  * The making of a file when somebody asks for one: what it holds is read, and then written, handed
  * to the browser and told. Where the portal needs to know what a large one is for (SEC-5.5), the
- * person is asked, and what was read waits for the answer.
+ * person is asked, and the file waits for the answer as it was asked for: the page may show other
+ * rows by then, under other filters.
  */
 export function useDownload<Rows>({
   read,
@@ -24,15 +25,19 @@ export function useDownload<Rows>({
 }): { start: () => void; isMaking: boolean; said: string; question: ReactNode } {
   /** Why a reason is needed, while it is asked for. */
   const [asked, setAsked] = useState<string | null>(null);
-  const held = useRef<{ rows: Rows } | null>(null);
+  /** Writes what was read, once it is known what for. */
+  const held = useRef<((reason: string | undefined) => Promise<string>) | null>(null);
   const notMade = (error: Error): string =>
     `Nothing was downloaded: ${lowerFirst(describeActionError(error))}`;
   const download = useMutation({
     // With no connection it fails and says so, and does not wait for one.
     networkMode: 'always',
     mutationFn: async (reason: string | undefined) => {
-      held.current ??= { rows: await read() };
-      return make(held.current.rows, reason);
+      if (held.current === null) {
+        const rows = await read();
+        held.current = (known) => make(rows, known);
+      }
+      return held.current(reason);
     },
     onError: (error) => {
       if (error instanceof ApiError && error.code === REASON_NEEDED) return setAsked(error.message);

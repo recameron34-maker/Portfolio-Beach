@@ -69,12 +69,16 @@ export const trimmedText = (max: number): z.ZodString =>
     .max(max)
     .refine((value) => !FORBIDDEN_CONTROL.test(value), CONTROL_MESSAGE);
 
+/** One half of a character that is written as two, which no JSON column of the database takes. */
+const HALF_CHARACTER = /\p{Cs}/u;
+
 /** A code or name a list is filtered by: one bounded line of text, matched exactly, never empty. */
 export const filterText = z
   .string()
   .min(1)
   .max(200)
-  .refine((value) => !FORBIDDEN_CONTROL.test(value), CONTROL_MESSAGE);
+  .refine((value) => !FORBIDDEN_CONTROL.test(value), CONTROL_MESSAGE)
+  .refine((value) => !HALF_CHARACTER.test(value), 'Half of a character is not allowed');
 
 export const appRole = z.enum([
   'viewer',

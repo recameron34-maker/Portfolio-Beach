@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -7,11 +9,12 @@ import { everyRow } from '../lib/pages.js';
 import { filterWords, tableFile } from '../lib/table-file.js';
 import type { FileColumn, TableFile } from '../lib/table-file.js';
 import { mockApi } from '../test/api-mock.js';
+import type { MockResponse } from '../test/api-mock.js';
 import { EXPORT_MADE, downloadOf, exportRoute, shownTable } from '../test/downloads.js';
 import { sentPosts } from '../test/fixtures-valuations.js';
 import { renderWithQuery } from '../test/render.js';
 import { differences } from '../test/same-table.js';
-import { TablesOf } from './DownloadTable.js';
+import { DownloadTable, TablesOf } from './DownloadTable.js';
 import { TableWrap } from './TableWrap.js';
 
 const EXPORTS = '/api/v1/exports';
@@ -92,6 +95,17 @@ const show = (file: TableFile): void => {
 
 const sent = (): ExportCommand[] =>
   sentPosts().flatMap(([url, body]) => (url === EXPORTS ? [body as ExportCommand] : []));
+/** How the portal asks what a large file is for. */
+const asksWhy = (detail: string): MockResponse => ({
+  status: 422,
+  body: {
+    type: `https://portfolio-beach.example/problems/${REASON_NEEDED}`,
+    title: 'Unprocessable',
+    status: 422,
+    detail,
+    request_id: 'test',
+  },
+});
 
 afterEach(() => {
   cleanup();
@@ -182,18 +196,7 @@ describe('a table that is taken away', () => {
     const asks = 'This file has 2,001 rows. Above 2,000, say what it is for.';
     mockApi({
       [EXPORTS]: (...asked) =>
-        sent().at(-1)?.reason === undefined
-          ? {
-              status: 422,
-              body: {
-                type: `https://portfolio-beach.example/problems/${REASON_NEEDED}`,
-                title: 'Unprocessable',
-                status: 422,
-                detail: asks,
-                request_id: 'test',
-              },
-            }
-          : exportRoute(...asked),
+        sent().at(-1)?.reason === undefined ? asksWhy(asks) : exportRoute(...asked),
     });
     const read = vi.fn(() => Promise.resolve(ROWS));
     show(tableFile('positions', COLUMNS, read));
@@ -215,22 +218,12 @@ describe('a table that is taken away', () => {
   });
 
   it('asks again, in the words of the portal, for a reason it cannot keep', async () => {
-    const asks = (detail: string) => ({
-      status: 422,
-      body: {
-        type: `https://portfolio-beach.example/problems/${REASON_NEEDED}`,
-        title: 'Unprocessable',
-        status: 422,
-        detail,
-        request_id: 'test',
-      },
-    });
     const NAMED = 'This reason names Trial Cedar Holdings, which is behind a wall.';
     mockApi({
       [EXPORTS]: (...asked) => {
         const reason = sent().at(-1)?.reason;
-        if (reason === undefined) return asks('This file has 2,001 rows.');
-        return String(reason).includes('Cedar') ? asks(NAMED) : exportRoute(...asked);
+        if (reason === undefined) return asksWhy('This file has 2,001 rows.');
+        return String(reason).includes('Cedar') ? asksWhy(NAMED) : exportRoute(...asked);
       },
     });
     const read = vi.fn(() => Promise.resolve(ROWS));
@@ -245,6 +238,48 @@ describe('a table that is taken away', () => {
     await answer('For the sale');
     await waitFor(() => expect(said()).toHaveTextContent('3 rows'));
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('is of the rows and the filters it was asked for, though the page has gone on to others', async () => {
+    mockApi({
+      [EXPORTS]: (...asked) =>
+        sent().at(-1)?.reason === undefined
+          ? asksWhy('This file has 2,001 rows.')
+          : exportRoute(...asked),
+    });
+    let arrive = (_rows: readonly Row[]): void => undefined;
+    const all = tableFile(
+      'positions',
+      COLUMNS,
+      () => new Promise<readonly Row[]>((resolve) => (arrive = resolve)),
+    );
+    const trial = tableFile('positions', COLUMNS, ROWS.slice(1, 2), {
+      filters: { q: 'trial' },
+      narrowed: [['Search', 'trial']],
+    });
+    function Page(): ReactNode {
+      const [file, setFile] = useState(all);
+      return (
+        <>
+          <button onClick={() => setFile(trial)}>Search</button>
+          <DownloadTable file={file} />
+        </>
+      );
+    }
+    renderWithQuery(<Page />);
+    const { name, file } = await downloadOf('Positions', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+      arrive(ROWS);
+      await userEvent.type(await screen.findByRole('textbox', { name: /Reason/ }), 'Year end');
+      await userEvent.click(screen.getByRole('button', { name: 'Download' }));
+    });
+    expect(name).toBe('positions-2025-08-15.xlsx');
+    expect(file.rows).toHaveLength(3);
+    expect(file.about.get('Filters')).toBe('None: every row of the list');
+    expect(sent()).toEqual([
+      { list: 'positions', filters: {}, rows: 3 },
+      { list: 'positions', filters: {}, rows: 3, reason: 'Year end' },
+    ]);
   });
 
   it('says that nothing was downloaded when the list cannot be read, or may not be taken away', async () => {
