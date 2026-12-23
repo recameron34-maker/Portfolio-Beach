@@ -13,7 +13,8 @@ import { icDecisionOutcome } from '@pb/contracts';
 import type { DealStage, IcDecision } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { Badge, Card, EmptyState, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
-import { formatDate, formatMoneyM, plural } from '../../lib/format.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { formatDate, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
@@ -54,6 +55,7 @@ function DecisionForm({
   log: ActionLog;
 }): ReactNode {
   const record = useRecordIcDecision();
+  const { money, unit } = useAmounts();
   const [decisionDate, setDecisionDate] = useState('');
   const [decision, setDecision] = useState<Outcome | ''>('');
   const [amount, setAmount] = useState('');
@@ -169,17 +171,14 @@ function DecisionForm({
         </Dropdown>
       </FluentField>
       <FluentField
-        label="Amount (dollars)"
+        label={`Amount (${unit})`}
         {...(touched && !amountOk
           ? {
               validationState: 'error' as const,
               validationMessage: 'Digits with an optional decimal point, above zero.',
             }
           : {
-              hint:
-                amountText !== '' && amountOk
-                  ? `Reads as ${formatMoneyM(amountText)}.`
-                  : 'Optional.',
+              hint: amountText !== '' && amountOk ? `Reads as ${money(amountText)}.` : 'Optional.',
             })}
       >
         <Input inputMode="decimal" value={amount} onChange={(_e, d) => setAmount(d.value)} />
@@ -232,6 +231,7 @@ export function IcDecisionsCard({
   log: ActionLog | null;
   readOnly?: boolean;
 }): ReactNode {
+  const { money } = useAmounts();
   const rows = [...decisions].sort((a, b) => b.decisionDate.localeCompare(a.decisionDate));
   return (
     <Card testId="ic-decisions">
@@ -272,7 +272,7 @@ export function IcDecisionsCard({
                       </span>
                     )}
                   </td>
-                  <NumCell>{formatMoneyM(d.amount)}</NumCell>
+                  <NumCell>{money(d.amount)}</NumCell>
                   <td>
                     {d.conditions.length === 0 ? (
                       <span className="pb-meta">None</span>

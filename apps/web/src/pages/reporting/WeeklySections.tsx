@@ -21,9 +21,15 @@ import {
   MISSING,
   plural,
 } from '../../lib/format.js';
+import { keptIn, unconverted } from '../../lib/currency-words.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { humanizeState } from '../../lib/states.js';
-import { notCalculable, PAYMENTS_MISSING, RECEIVED_NOT_ON_RECORD } from '../../lib/value-words.js';
+import {
+  noIrrReason,
+  notCalculable,
+  PAYMENTS_MISSING,
+  RECEIVED_NOT_ON_RECORD,
+} from '../../lib/value-words.js';
 import { allLines, openMultiple, openSum } from './weekly-open.js';
 
 /*
@@ -279,14 +285,18 @@ function noPayments(line: Line): string {
  * the NAV empty, and any of them leaves the MOIC uncalculable.
  */
 function LineCells({ line }: { line: Line }): ReactNode {
-  const paid = noPayments(line);
+  // A figure that is known in the currency the position is kept in waits for an exchange rate.
+  const waits = unconverted(line.converted, 'paid_in');
+  const paid = waits ?? noPayments(line);
+  const received = unconverted(line.converted, 'received') ?? RECEIVED_NOT_ON_RECORD;
+  const value = unconverted(line.converted, 'value') ?? NO_VALUATION;
   const input =
     line.invested === null
       ? paid
       : line.distributions === null
-        ? RECEIVED_NOT_ON_RECORD
+        ? received
         : line.nav === null
-          ? NO_VALUATION
+          ? value
           : undefined;
   return (
     <>
@@ -298,21 +308,18 @@ function LineCells({ line }: { line: Line }): ReactNode {
         text={formatMoneyM(line.distributions)}
         why={
           line.invested !== null
-            ? RECEIVED_NOT_ON_RECORD
-            : paid === PAYMENTS_MISSING
+            ? received
+            : paid === PAYMENTS_MISSING || waits !== undefined
               ? paid
               : notCalculable(paid)
         }
       />
-      <ReasonCell
-        text={formatMoneyM(line.nav)}
-        why={line.nav === null ? NO_VALUATION : undefined}
-      />
+      <ReasonCell text={formatMoneyM(line.nav)} why={line.nav === null ? value : undefined} />
       <ReasonCell
         text={formatMoic(line.grossMoic)}
         why={input === undefined ? undefined : notCalculable(input)}
       />
-      <ReasonCell text={irrDisplay(line)} why={irrFlagHint(line.irrFlag)} />
+      <ReasonCell text={irrDisplay(line)} why={noIrrReason(line)} />
     </>
   );
 }
@@ -369,6 +376,9 @@ function VehicleRows({
             <Link to="/portfolio/$id" params={{ id: line.investmentId }}>
               {line.investmentNumber} {line.companyName}
             </Link>
+            {line.converted === undefined ? null : (
+              <span className="pb-cell-sub">{keptIn(line.converted)}</span>
+            )}
           </th>
           <LineCells line={line} />
         </tr>

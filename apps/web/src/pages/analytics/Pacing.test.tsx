@@ -137,6 +137,45 @@ describe('the Pacing and targets tab (M17, decision 0033)', () => {
     expect(second).toHaveTextContent('2 commitments of $28.0M are to funds with no vintage');
   });
 
+  it('says at which exchange rate a commitment in another currency counts, and which has none', async () => {
+    const view = pacingFixture();
+    const [planned, alone] = view.vehicles;
+    if (planned === undefined || alone === undefined) throw new Error('two vehicles are expected');
+    const used = (currency: string, dollars: string) => ({
+      currency,
+      day: '2025-06-30',
+      date: '2025-06-27',
+      dollars,
+    });
+    const converted = { count: 1, openAt: [used('EUR', '1.0900000000')] };
+    const waiting = {
+      count: 0,
+      openAt: [],
+      ratesMissing: [{ currency: 'GBP', days: ['2025-06-30'] }],
+    };
+    mockApi({
+      [PACING]: ok({
+        ...view,
+        vehicles: [
+          { ...planned, converted },
+          {
+            ...alone,
+            apart: { ...alone.apart, otherCurrency: { count: 1 } },
+            converted: waiting,
+          },
+        ],
+      }),
+    });
+    renderWithQuery(<PacingTab />);
+    const [first, second] = await screen.findAllByTestId('pacing-vehicle');
+    expect(first).toHaveTextContent(
+      'Commitments in another currency are counted at 1.0900 US dollars for 1 EUR on Jun 27, 2025, the last before Jun 30, 2025.',
+    );
+    expect(second).toHaveTextContent(
+      '1 commitment in another currency than the vehicle is not added: no exchange rate for GBP on Jun 30, 2025.',
+    );
+  });
+
   it('shows a vehicle with no plan with every plan figure missing and says why', async () => {
     mockApi({ [PACING]: ok(pacingFixture()) });
     renderWithQuery(<PacingTab />);

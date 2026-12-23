@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Dropdown, Label, Option } from '@fluentui/react-components';
-import type { CommitmentList, FundCommitmentRow } from '@pb/contracts';
+import type { CommitmentList, ConvertedFigure, FundCommitmentRow } from '@pb/contracts';
 import { CAPITAL_TABS } from '../../app/nav.js';
 import { commitmentsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
@@ -13,9 +13,9 @@ import {
   EmptyLine,
   EmptyState,
   Field,
-  NumCell,
   PageHeader,
   PageSkeleton,
+  ReasonCell,
   SectionHeader,
   StatTile,
   TableWrap,
@@ -23,7 +23,9 @@ import {
   Toolbar,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, joinList, labelOf, MISSING, plural } from '../../lib/format.js';
+import { unconverted } from '../../lib/currency-words.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
+import { totalWaits } from '../../lib/value-words.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
@@ -62,7 +64,7 @@ function UnfundedCard({ list, noted }: { list: CommitmentList; noted: number }):
   // The note under the tiles names the commitments with no recorded cash flow: when they are the
   // ones the chart leaves out, the visible caveats do not say so again. The summary keeps it all.
   const shown =
-    chart.omitted + chart.missing === noted
+    chart.omitted + chart.missing + chart.unrated === noted
       ? unfundedCaveats({ ...chart, omitted: 0, missing: 0 })
       : caveats;
   const largest = chart.bars[0];
@@ -117,6 +119,12 @@ function CommitmentsTable({
   showTotal: boolean;
 }): ReactNode {
   const t = list.totals;
+  const totals = [
+    { text: formatMoneyM(t.amount), of: 'committed' },
+    { text: formatMoneyM(t.called), of: 'paid_in' },
+    { text: formatMoneyM(t.distributed), of: 'received' },
+    { text: formatMoneyM(t.unfunded), of: 'unfunded' },
+  ] as const;
   return (
     <TableWrap label="Commitments">
       <table className="pb-table pb-cap-commitments" aria-label="Commitments">
@@ -154,10 +162,9 @@ function CommitmentsTable({
             <tr>
               <th scope="row">Total</th>
               <td />
-              <NumCell>{formatMoneyM(t.amount)}</NumCell>
-              <NumCell>{formatMoneyM(t.called)}</NumCell>
-              <NumCell>{formatMoneyM(t.distributed)}</NumCell>
-              <NumCell>{formatMoneyM(t.unfunded)}</NumCell>
+              {totals.map(({ text, of }) => (
+                <ReasonCell key={of} text={text} why={totalWaits(rows, of, 'commitment')} />
+              ))}
               {/* The API totals no NAV and no return, and the page never works one out. */}
               <td />
               <td />
@@ -172,11 +179,17 @@ function CommitmentsTable({
 
 /**
  * The commitments whose calls are not known, in words: those with no cash flow yet, and those with
- * payments missing from the record. They count in what was committed and in nothing else.
+ * payments missing from the record. They count in what was committed and in nothing else. One that
+ * only waits for an exchange rate is not among them: its figures are known, and leave the totals
+ * open.
  */
 function countOutside(rows: readonly FundCommitmentRow[]): { count: number; words: string } {
   const outside = rows.filter(
-    (r) => r.called === null && r.distributed === null && r.unfunded === null,
+    (r) =>
+      r.called === null &&
+      r.distributed === null &&
+      r.unfunded === null &&
+      unconverted(r.converted, 'paid_in') === undefined,
   );
   const missing = outside.filter((r) => r.payments === 'missing').length;
   const none = outside.length - missing;
@@ -232,9 +245,16 @@ export function CommitmentsPage(): ReactNode {
   // out says how many it covers (a count of rows, never a sum), so Committed less Called is not
   // read as Unfunded.
   const all = list.items.length;
-  const basis = (hint: string, field: 'called' | 'distributed' | 'unfunded'): string => {
+  const basis = (
+    hint: string,
+    field: 'called' | 'distributed' | 'unfunded',
+    of: ConvertedFigure,
+  ): string => {
     const known = list.items.filter((r) => r[field] !== null).length;
-    return known === all ? hint : `${hint}, ${known} of ${plural(all, 'commitment')}`;
+    return (
+      totalWaits(list.items, of, 'commitment') ??
+      (known === all ? hint : `${hint}, ${known} of ${plural(all, 'commitment')}`)
+    );
   };
   const left = countOutside(list.items);
   const header = (
@@ -270,22 +290,22 @@ export function CommitmentsPage(): ReactNode {
         <StatTile
           label="Committed"
           value={formatMoneyM(t.amount)}
-          hint={plural(all, 'commitment')}
+          hint={totalWaits(list.items, 'committed', 'commitment') ?? plural(all, 'commitment')}
         />
         <StatTile
           label="Called"
           value={formatMoneyM(t.called)}
-          hint={basis('Contributions to date', 'called')}
+          hint={basis('Contributions to date', 'called', 'paid_in')}
         />
         <StatTile
           label="Distributed"
           value={formatMoneyM(t.distributed)}
-          hint={basis('Distributions to date', 'distributed')}
+          hint={basis('Distributions to date', 'distributed', 'received')}
         />
         <StatTile
           label="Unfunded"
           value={formatMoneyM(t.unfunded)}
-          hint={basis('Committed less called, plus recallable', 'unfunded')}
+          hint={basis('Committed less called, plus recallable', 'unfunded', 'unfunded')}
         />
       </div>
       {left.count === 0 ? null : (

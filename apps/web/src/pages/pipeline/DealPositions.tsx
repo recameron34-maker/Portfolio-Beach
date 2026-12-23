@@ -1,25 +1,35 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import type { BookKind, DealPosition, OpportunityDetail } from '@pb/contracts';
+import type { BookKind, ClosingSummary, DealPosition, OpportunityDetail } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { Card, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
-import { formatMoneyM, plural } from '../../lib/format.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
+import { plural } from '../../lib/format.js';
 import { asTyped } from '../book/form-values.js';
 import { useMay } from '../book/may.js';
 import { ofInvestment } from '../book/of-investment.js';
 import { RecordButton } from '../book/RecordButton.js';
 import type { Typed } from '../book/record-entry.js';
 
-/** What the closing says of a position's first payment or first value, as its form begins. */
-function firstOf(kind: 'cash_flow' | 'mark', amount: string, closeDate: string): Typed {
+/**
+ * What the closing says of a position's first payment or first value, as its form begins. A deal in
+ * another currency than the book's names it, so nobody reads the amount as US dollars.
+ */
+function firstOf(
+  kind: 'cash_flow' | 'mark',
+  amount: string,
+  { closeDate, currency }: Pick<ClosingSummary, 'closeDate' | 'currency'>,
+): Typed {
   const typed = (key: string): string => {
     const field = bookField(kind, key);
     return field === undefined ? '' : asTyped(field, amount);
   };
+  const kept: Typed = currency === BOOK_CURRENCY ? {} : { currency };
   return kind === 'cash_flow'
-    ? { date: closeDate, flowType: 'flow_type.contribution', amount: typed('amount') }
-    : { asOf: closeDate, value: typed('value'), method: 'valuation_method.cost' };
+    ? { date: closeDate, flowType: 'flow_type.contribution', amount: typed('amount'), ...kept }
+    : { asOf: closeDate, value: typed('value'), method: 'valuation_method.cost', ...kept };
 }
 
 /** One of the two things a new position lacks: on record, or missing with the form that adds it. */
@@ -42,6 +52,7 @@ export function DealPositionsCard({
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
   const mayEnter = useMay('enter');
+  const { money } = useAmounts();
   const { positions, closing } = detail;
   if (positions.length === 0) return null;
   const isFund = detail.dealType === FUND_COMMITMENT_DEAL_TYPE;
@@ -57,7 +68,7 @@ export function DealPositionsCard({
             : `Set the value of ${p.investmentNumber} at cost`
         }
         fixed={ofInvestment(kind, p.investmentNumber)}
-        begin={firstOf(kind, p.amount, closing.closeDate)}
+        begin={firstOf(kind, p.amount, closing)}
         about={`${detail.companyName} in ${p.vehicle.name}`}
         onSaid={onSaid}
       />
@@ -87,7 +98,7 @@ export function DealPositionsCard({
                     {p.investmentNumber}
                   </Link>
                 </td>
-                <NumCell>{formatMoneyM(p.amount)}</NumCell>
+                <NumCell>{money(p.amount)}</NumCell>
                 <OnRecord has={p.hasPayments}>{offer('cash_flow', p)}</OnRecord>
                 <OnRecord has={p.hasValue}>{offer('mark', p)}</OnRecord>
               </tr>

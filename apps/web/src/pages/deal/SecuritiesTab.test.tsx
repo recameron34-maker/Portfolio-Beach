@@ -4,6 +4,8 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import type { CapitalStructure, PositionSecurities, Principal, Taxonomy } from '@pb/contracts';
 import { SECURITY_TYPE } from '@pb/validation';
+import { AmountsCurrency } from '../../lib/amounts.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
@@ -71,11 +73,14 @@ function show({
   securities = {},
   sale = {},
   routes = {},
+  currency = BOOK_CURRENCY,
 }: {
   roles?: Principal['roles'];
   securities?: Partial<PositionSecurities>;
   sale?: Partial<CapitalStructure>;
   routes?: MockRoutes;
+  /** What the page of the position says its investment is kept in. */
+  currency?: string;
 } = {}): void {
   mockApi({
     [DEAL_PATHS.me]: ok(rolePrincipal(roles)),
@@ -86,7 +91,11 @@ function show({
     [HISTORY_PATH]: ok(historyFixture()),
     ...routes,
   });
-  renderWithQuery(<SecuritiesTab />);
+  renderWithQuery(
+    <AmountsCurrency value={currency}>
+      <SecuritiesTab />
+    </AmountsCurrency>,
+  );
 }
 
 const requested = (path: string): string[] =>
@@ -151,6 +160,24 @@ describe('Securities tab', () => {
     ]);
     expect(common).toHaveTextContent('Common');
     expect(total).toHaveTextContent('All we hold25.0%');
+  });
+
+  it('is in the currency the investment is kept in: the classes, a sale and what each class is paid', async () => {
+    show({ currency: 'EUR' });
+    const held = await screen.findByTestId('securities-held');
+    expect(within(held).getAllByTestId('securities-lead')[0]).toHaveTextContent(
+      'We hold 1,250,000 Series B Preferred, bought at EUR 10.00 a share.',
+    );
+    const [, preferred] = within(
+      within(held).getByRole('table', { name: 'Classes of the company' }),
+    ).getAllByRole('row');
+    expect(preferred).toHaveTextContent('1,250,000EUR 12,500,000EUR 10.00');
+    const sale = await screen.findByTestId('securities-sale');
+    const tiles = await within(sale).findByTestId('sale-tiles');
+    expect(within(tiles).getByRole('group', { name: 'We receive' })).toHaveTextContent('EUR 15.0M');
+    expect(sale).toHaveTextContent('In EUR, against the equity value of the company');
+    expect(screen.getByTestId('securities-held').textContent).not.toContain('$');
+    expect(sale.textContent).not.toContain('$');
   });
 
   it('says why a figure is not there, and leaves it a gap', async () => {

@@ -21,6 +21,7 @@ import {
   TableWrap,
   Toolbar,
 } from '../../../components/ui.js';
+import { keptIn } from '../../../lib/currency-words.js';
 import { formatDate, formatMoic, formatMoneyM, labelOf, plural } from '../../../lib/format.js';
 import { headOfficeText, whyUnplaced } from '../../../lib/head-office.js';
 import { useNarrowScreen } from '../../../lib/media.js';
@@ -97,7 +98,8 @@ function PositionLine({ position }: { position: InvestmentSummary }): ReactNode 
         {position.companyName}
       </Link>
       <span className="pb-map-position-meta">
-        {position.sponsorName}, {position.vehicleName}
+        {[position.sponsorName, position.vehicleName].join(', ')}
+        {position.converted === undefined ? null : `. ${keptIn(position.converted)}`}
       </span>
       <span className="pb-map-position-figures">
         <Badge tone="neutral" plain>

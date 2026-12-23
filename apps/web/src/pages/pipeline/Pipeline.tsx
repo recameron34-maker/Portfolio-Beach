@@ -28,7 +28,7 @@ import {
   Toolbar,
 } from '../../components/ui.js';
 import { WorkflowSpec } from '../../components/WorkflowSpec.js';
-import { formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { formatMoneyMIn, labelOf, MISSING, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { blockedTitle } from '../../lib/workflow.js';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -67,7 +67,11 @@ function sponsorText(row: OpportunityRow): string {
 }
 
 /** The target commitment; a deal with none says so to a screen reader and shows the placeholder. */
-function Target({ value }: { value: string | null }): ReactNode {
+function Target({
+  deal: { targetCommitment: value, currency },
+}: {
+  deal: Pick<OpportunityRow, 'targetCommitment' | 'currency'>;
+}): ReactNode {
   return value === null ? (
     <span className="pb-pipe-target is-missing">
       <span aria-hidden="true">{MISSING}</span>
@@ -76,7 +80,7 @@ function Target({ value }: { value: string | null }): ReactNode {
   ) : (
     <span className="pb-pipe-target">
       <span className="pb-visually-hidden">Target </span>
-      {formatMoneyM(value)}
+      {formatMoneyMIn(value, currency)}
     </span>
   );
 }
@@ -131,7 +135,7 @@ function OpportunityCard({ row }: { row: OpportunityBoardRow }): ReactNode {
         {row.owner === null ? 'No deal lead' : row.owner.name}
       </span>
       <span className="pb-pipe-card-row">
-        <Target value={row.targetCommitment} />
+        <Target deal={row} />
         <DaysInStage row={row} />
       </span>
       {flag === null ? null : (
@@ -216,7 +220,7 @@ function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
                     <span className="pb-cell-sub">Not recorded</span>
                   </td>
                 ) : (
-                  <NumCell>{formatMoneyM(r.targetCommitment)}</NumCell>
+                  <NumCell>{formatMoneyMIn(r.targetCommitment, r.currency)}</NumCell>
                 )}
                 <td className="pb-nowrap">{r.owner === null ? 'No deal lead' : r.owner.name}</td>
                 <NumCell>{String(r.daysInStage)}</NumCell>

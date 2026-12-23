@@ -219,6 +219,18 @@ const PARTS: readonly Part[] = [
         does: `Where something is missing the page shows "${MISSING}" and says why, never a 0 or a guess. A NAV rests on the last approved value, and the page of the investment says of which day.`,
       },
       {
+        name: 'Another currency',
+        does: (
+          <>
+            A record keeps the currency it was given in. What adds up several vehicles is in US
+            dollars, each amount at the exchange rate of its own day. The rates go on the sheet
+            Exchange rates of the entry workbook, or one at a time under{' '}
+            <Link to="/data/records">Records</Link>. <Link to="/data/missing">What is missing</Link>{' '}
+            lists the days one is needed for, and until it is there the figure stays open.
+          </>
+        ),
+      },
+      {
         name: 'Its source',
         does: (
           <>

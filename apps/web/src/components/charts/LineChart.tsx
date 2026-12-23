@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import { useAmounts } from '../../lib/amounts.js';
 import { MISSING } from '../../lib/format.js';
 import { ChartFigure } from './ChartFigure.js';
 import type { TooltipState } from './ChartFigure.js';
@@ -93,13 +94,14 @@ export function LineChart({
   marked?: { index: number; label: string } | undefined;
   testId?: string | undefined;
 }): ReactNode {
+  const { axis } = useAmounts();
   const [ref, width, measured] = useWidth();
   const [active, setActive] = useState<number | null>(null);
   const all = series.flatMap((s) => s.values).filter((v): v is number => v !== null);
   const ticks = baselineZero
     ? niceTicks(Math.min(...all, 0), Math.max(...all, 0), 4, true)
     : niceTicks(Math.min(...all), Math.max(...all), 4, false);
-  const tickText = axisLabels(ticks, kind);
+  const tickText = axis(axisLabels(ticks, kind));
   const lo = ticks[0] ?? 0;
   const hi = ticks[ticks.length - 1] ?? 1;
   const labelled = series.length >= 2 && series.length <= 4;

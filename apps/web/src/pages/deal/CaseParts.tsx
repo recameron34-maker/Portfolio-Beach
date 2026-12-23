@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import type { UnderwritingCaseVersion } from '@pb/contracts';
 import { NumCell, TableWrap } from '../../components/ui.js';
-import { formatDate, formatMoneyM, MISSING } from '../../lib/format.js';
+import { amountsIn } from '../../lib/amounts.js';
+import { formatDate, MISSING } from '../../lib/format.js';
 import { documentHref } from './data.js';
 import { HubLink } from './parts.js';
 import { sourcePlace } from './underwriting.js';
@@ -33,6 +34,7 @@ export function PlanTable({
   label: string;
 }): ReactNode {
   if (version.points.length === 0) return null;
+  const { money } = amountsIn(version.currency);
   return (
     <TableWrap label={label}>
       <table className="pb-table" aria-label={label}>
@@ -48,9 +50,9 @@ export function PlanTable({
           {version.points.map((p) => (
             <tr key={p.periodEnd}>
               <td className="pb-nowrap">{formatDate(p.periodEnd)}</td>
-              <NumCell>{formatMoneyM(p.revenueLtm)}</NumCell>
-              <NumCell>{formatMoneyM(p.ebitdaLtm)}</NumCell>
-              <NumCell>{formatMoneyM(p.netDebt)}</NumCell>
+              <NumCell>{money(p.revenueLtm)}</NumCell>
+              <NumCell>{money(p.ebitdaLtm)}</NumCell>
+              <NumCell>{money(p.netDebt)}</NumCell>
             </tr>
           ))}
         </tbody>

@@ -16,7 +16,8 @@ import {
   StatTile,
   TableWrap,
 } from '../../components/ui.js';
-import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { formatDate, formatMoneyMIn, labelOf } from '../../lib/format.js';
 import { isFundPosition } from '../../lib/labels.js';
 import { isSettled, noticeState, paymentNote } from '../../lib/notices.js';
 import { dueLabel, dueTone } from '../../lib/states.js';
@@ -61,8 +62,8 @@ function NoticesTable({ page }: { page: CapitalNoticePage }): ReactNode {
                   </span>
                 </td>
                 <td>{labelOf(n.noticeType)}</td>
-                <NumCell>{formatMoneyM(n.amount)}</NumCell>
-                <NumCell>{formatMoneyM(n.settledAmount)}</NumCell>
+                <NumCell>{formatMoneyMIn(n.amount, n.currency)}</NumCell>
+                <NumCell>{formatMoneyMIn(n.settledAmount, n.currency)}</NumCell>
                 <td>
                   <Badge tone={tone}>{word}</Badge>
                 </td>
@@ -116,6 +117,7 @@ export function CapitalTab(): ReactNode {
   const id = useDealId();
   const detail = useDealDetail();
   const q = useQuery(capitalNoticesQuery({ investmentId: id }));
+  const { money } = useAmounts();
   const d = detail.data;
   if (d === undefined) return detail.isPending ? <PageSkeleton tiles={2} rows={4} /> : null;
   const n = q.data?.items.length ?? 0;
@@ -129,12 +131,12 @@ export function CapitalTab(): ReactNode {
       <div className="pb-tiles pb-deal-tiles is-compact" data-testid="deal-capital-tiles">
         <StatTile
           label={isFund ? 'Called' : d.credit !== null ? 'Funded' : 'Invested capital'}
-          value={formatMoneyM(d.invested)}
+          value={money(d.invested)}
           hint={why.invested ?? basis ?? 'Contributions to date'}
         />
         <StatTile
           label="Distributions"
-          value={formatMoneyM(d.distributions)}
+          value={money(d.distributions)}
           hint={why.distributions ?? basis ?? 'Received to date'}
         />
       </div>

@@ -168,6 +168,29 @@ describe('performance tab, equity position', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
+  it('gives each quarter in the currency the company reported it in, and charts those of the latest one', async () => {
+    const perf = equityPerformanceFixture();
+    const [first, ...later] = perf.quarters;
+    if (first === undefined) throw new Error('the fixture has quarters');
+    // The company went over to euros after its first quarter.
+    const quarters = [first, ...later.map((q) => ({ ...q, currency: 'EUR' }))];
+    mockApi(routes(['deal_team'], { [DEAL_PATHS.performance]: ok({ ...perf, quarters }) }));
+    renderWithQuery(<PerformanceTab />);
+    const table = await screen.findByRole('table', { name: 'Quarterly financials' });
+    const [draft, latest, earlier] = bodyRows(table);
+    expect(draft).toHaveTextContent('EUR 14.1M');
+    expect(latest).toHaveTextContent('EUR 13.9M');
+    expect(latest!.textContent).not.toContain('$');
+    expect(earlier).toHaveTextContent('$13.6M');
+    // One line needs one currency: the quarter in dollars is left out of it, and that is said.
+    const chart = screen.getByTestId('deal-ltm-chart');
+    expect(chart).toHaveTextContent('Approved quarters reported in EUR');
+    expect(chart).toHaveTextContent(
+      /over 1 approved quarter: revenue from EUR 13\.9M to EUR 13\.9M/,
+    );
+    expect(chart.textContent).not.toContain('$');
+  });
+
   it('shows the missing placeholder as the source of a quarter whose figures have no document', async () => {
     mockApi(routes());
     renderWithQuery(<PerformanceTab />);

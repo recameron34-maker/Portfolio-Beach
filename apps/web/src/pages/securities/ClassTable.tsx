@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { PositionSecurities } from '@pb/contracts';
 import { ReasonCell, TableWrap } from '../../components/ui.js';
+import { useAmounts } from '../../lib/amounts.js';
 import { classRow, inOrder, ownedCell } from './words.js';
 
 const TITLE = 'Classes of the company';
@@ -22,6 +23,7 @@ const COLUMNS = [
  * figure that is not there says why under the pointer and to a screen reader.
  */
 export function ClassTable({ answer }: { answer: PositionSecurities }): ReactNode {
+  const { cell } = useAmounts();
   const rows = inOrder(answer.classes).map((cls) => classRow(cls, answer));
   return (
     <TableWrap label={TITLE}>
@@ -44,7 +46,7 @@ export function ClassTable({ answer }: { answer: PositionSecurities }): ReactNod
                 <span className="pb-cell-sub">{row.type}</span>
               </th>
               {COLUMNS.map(([head, key]) => (
-                <ReasonCell key={head} {...row[key]} />
+                <ReasonCell key={head} {...cell(row[key])} />
               ))}
             </tr>
           ))}
@@ -54,7 +56,7 @@ export function ClassTable({ answer }: { answer: PositionSecurities }): ReactNod
             <tr>
               <th scope="row">All we hold</th>
               <td colSpan={COLUMNS.length - 1} />
-              <ReasonCell {...ownedCell(answer)} />
+              <ReasonCell {...cell(ownedCell(answer))} />
             </tr>
           </tfoot>
         ) : null}

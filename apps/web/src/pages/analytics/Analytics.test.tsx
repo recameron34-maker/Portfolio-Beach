@@ -18,6 +18,7 @@ import {
   performanceFixture,
   reasonsIn,
 } from '../../test/fixtures.js';
+import { NO_RATE } from '../../test/fixtures-currency.js';
 import { renderWithQuery } from '../../test/render.js';
 import {
   ClientAnalyticsTab,
@@ -117,6 +118,74 @@ describe('analytics tabs', () => {
     expect(screen.getByRole('table', { name: 'Exposure by vehicle' })).toHaveTextContent(
       'Beach CV Opportunities I',
     );
+  });
+
+  it('exposure: is in US dollars throughout, with a cut by currency where a position is kept in another', async () => {
+    const summary = analyticsFixture();
+    const cut = (key: string, nav: string, more = {}) => ({
+      ...CV_BUCKET,
+      key,
+      label: key,
+      nav,
+      ...more,
+    });
+    const currency = [
+      cut('USD', '105893922.44'),
+      cut('EUR', '13310000', { count: 2, withoutRate: 1 }),
+    ];
+    mockApi({
+      [ANALYTICS]: ok({ ...summary, exposures: { ...summary.exposures, currency } }),
+    });
+    renderWithQuery(<ExposureTab />);
+    const groupBy = await screen.findByRole('group', { name: 'Group by' });
+    expect(document.querySelector('.pb-page-context')).toHaveTextContent('In US dollars');
+    await userEvent.click(within(groupBy).getByRole('button', { name: 'Currency' }));
+    const table = await screen.findByRole('table', { name: 'Exposure by currency' });
+    const euros = within(table).getByText('EUR').closest('tr')!;
+    // One of the two waits for a rate, so the sum says how many it is over.
+    expect(euros).toHaveTextContent('$13.3M1 of 2');
+    expect(within(table).getByText('USD').closest('tr')).toHaveTextContent('$105.9M');
+    // Without a position in another currency there is no such cut, and no word of dollars.
+    cleanup();
+    vi.restoreAllMocks();
+    mockApi({ [ANALYTICS]: ok(summary) });
+    renderWithQuery(<ExposureTab />);
+    await screen.findByRole('group', { name: 'Group by' });
+    expect(screen.queryByRole('button', { name: 'Currency' })).not.toBeInTheDocument();
+    expect(document.querySelector('.pb-page-context')).not.toHaveTextContent('In US dollars');
+  });
+
+  it('exposure: says why a sum is open that every position waits for a rate in, and what the bars leave out', async () => {
+    const summary = analyticsFixture();
+    const open = {
+      ...CV_BUCKET,
+      invested: null,
+      nav: null,
+      navShare: null,
+      withoutRate: 1,
+    };
+    mockApi({
+      [ANALYTICS]: ok({
+        ...summary,
+        exposures: {
+          ...summary.exposures,
+          currency: [open],
+          sector: [{ ...open, label: 'Software' }],
+          vehicle: [{ ...open, key: ID.vehicle1, label: 'Beach CV Opportunities I' }],
+          vehicleByDealType: [
+            { key: ID.vehicle1, label: 'Beach CV Opportunities I', segments: [open] },
+          ],
+        },
+      }),
+    });
+    renderWithQuery(<ExposureTab />);
+    const table = await screen.findByRole('table', { name: 'Exposure by sector' });
+    const why = 'No exchange rate on record for these amounts';
+    expect(reasonsIn(table, 'Software')).toEqual({
+      Invested: why,
+      NAV: why,
+      'Share of NAV': why,
+    });
   });
 
   it('exposure: says what the figures are over once, under the tabs, and titles the one-chart section with its chart', async () => {
@@ -363,6 +432,78 @@ describe('analytics tabs', () => {
     renderWithQuery(<PerformanceAnalyticsTab />);
     expect(await screen.findByTestId('performance-contributions')).toBeInTheDocument();
     expect(screen.queryByTestId('flows-left-out')).not.toBeInTheDocument();
+  });
+
+  it('performance: leaves a year open for want of a rate, and the running total from then on, and names it', async () => {
+    const summary = analyticsFixture();
+    const years = [
+      {
+        period: '2021',
+        contributions: '12000000',
+        distributions: '0',
+        net: '-12000000',
+        cumulativeNet: '-12000000',
+      },
+      {
+        period: '2022',
+        contributions: '0',
+        distributions: null,
+        net: null,
+        cumulativeNet: null,
+        ratesMissing: NO_RATE,
+      },
+      {
+        period: '2023',
+        contributions: '0',
+        distributions: '5000000',
+        net: '5000000',
+        cumulativeNet: null,
+      },
+    ];
+    mockApi({ [ANALYTICS]: ok({ ...summary, flowsByYear: years }) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    const table = await screen.findByRole('table', { name: 'Cash flows by year' });
+    const rate = 'No exchange rate for EUR on Jun 30, 2022';
+    expect(reasonsIn(table, '2021')).toEqual({});
+    expect(reasonsIn(table, '2022')).toEqual({
+      Distributions: rate,
+      Net: rate,
+      'Cumulative net': rate,
+    });
+    expect(reasonsIn(table, '2023')).toEqual({ 'Cumulative net': rate });
+    expect(screen.getByTestId('flows-wait-for-rates')).toHaveTextContent(
+      `${rate}. See what is missing.`,
+    );
+    expect(document.body.textContent).toContain(
+      'Cumulative net cash flow is not calculable from 2022 on: no exchange rate for EUR on Jun 30, 2022.',
+    );
+  });
+
+  it('performance: says which currency a large position is kept in, and what its figures wait for', async () => {
+    const summary = analyticsFixture();
+    const [first, second] = summary.topPositions;
+    mockApi({
+      [ANALYTICS]: ok({
+        ...summary,
+        topPositions: [
+          { ...first!, converted: { from: 'EUR' } },
+          {
+            ...second!,
+            grossMoic: null,
+            distributions: null,
+            converted: { from: 'GBP', open: ['received', 'irr'], ratesMissing: NO_RATE },
+          },
+        ],
+      }),
+    });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    const top = await screen.findByRole('table', { name: 'Largest positions' });
+    expect(within(top).getByText('Ashby Renewables Group').closest('tr')).toHaveTextContent(
+      'Kept in EUR',
+    );
+    expect(reasonsIn(top, 'Meridian Data Partners')).toEqual({
+      'Gross MOIC': 'No exchange rate for EUR on Jun 30, 2022',
+    });
   });
 
   it('performance: totals, the NAV series, flows by year and the largest positions', async () => {

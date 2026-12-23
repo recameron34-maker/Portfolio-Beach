@@ -4,6 +4,7 @@ import type { InvestmentDetail, PositionSecurities } from '@pb/contracts';
 import { meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Card, EmptyState, Notice, PageSkeleton, SectionHeader } from '../../components/ui.js';
+import { useAmounts } from '../../lib/amounts.js';
 import { formatDate } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
@@ -35,6 +36,7 @@ function HeldCard({
   maySay: boolean;
   onSaid: OnSaid;
 }): ReactNode {
+  const { words: inWords } = useAmounts();
   const held = inOrder(answer.classes).filter(isHeld);
   return (
     <Card id="securities-held" testId="securities-held">
@@ -56,14 +58,14 @@ function HeldCard({
       ) : (
         held.map((cls) => (
           <p key={cls.classId} className="pb-deal-narrative" data-testid="securities-lead">
-            {leadOf(cls, answer).join(' ')}
+            {inWords(leadOf(cls, answer).join(' '))}
           </p>
         ))
       )}
       <ClassTable answer={answer} />
       {findingWords(answer).map((words) => (
         <Notice key={words} tone="watch">
-          {words}
+          {inWords(words)}
         </Notice>
       ))}
       <WholeCompany

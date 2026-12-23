@@ -23,6 +23,7 @@ import {
   irrDisplay,
   labelOf,
 } from '../../lib/format.js';
+import { anyConverted, inBookCurrency, keptIn } from '../../lib/currency-words.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { openReasons, owedOn, saleBasis, stillOwed } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
@@ -128,6 +129,9 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
                 <Link to="/portfolio/$id" params={{ id: i.id }}>
                   {i.companyName}
                 </Link>
+                {i.converted === undefined ? null : (
+                  <span className="pb-cell-sub">{keptIn(i.converted)}</span>
+                )}
               </td>
               <td className="pb-col-text">{i.vehicleName}</td>
               <td className="pb-col-text">{labelOf(i.dealType)}</td>
@@ -156,7 +160,11 @@ export function RealizationsTab(): ReactNode {
       {asOf === undefined ? null : (
         <PageContext
           heading="Realized positions"
-          items={[`As of ${formatDate(asOf)}`, 'Realized positions visible to you']}
+          items={[
+            `As of ${formatDate(asOf)}`,
+            'Realized positions visible to you',
+            ...inBookCurrency(anyConverted(realized.data?.items ?? [])),
+          ]}
           note="A holding period runs to the exit from the first contribution, or from the investment date where payments are not all on record, in 365-day years."
         />
       )}

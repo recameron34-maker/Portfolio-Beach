@@ -103,6 +103,69 @@ describe('deal workspace: value creation card', () => {
     );
   });
 
+  it('is in the currency the company reports in, and our gain in the one we hold it in', async () => {
+    const p = saltmarsh();
+    if (p.entry === null || p.current === null) throw new Error('the fixture has both quarters');
+    const position = {
+      ...p,
+      entry: { ...p.entry, currency: 'GBP' },
+      current: { ...p.current, currency: 'GBP' },
+    };
+    mockApi({ [PATH]: ok(investmentValueCreationFixture({ position, currency: 'EUR' })) });
+    renderWithQuery(<ValueCreationBlock id={VC_ID.saltmarsh} company="Saltmarsh Holdings" />);
+    const tiles = await screen.findByTestId('deal-value-creation-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Equity value change' })).toHaveTextContent(
+      '+GBP 345.0MGBP 250.0M at entry to GBP 595.0M now',
+    );
+    const bridge = screen.getByTestId('deal-value-creation-bridge');
+    expect(bridge).toHaveTextContent(
+      "The company's equity value, entry to current quarter, in GBP",
+    );
+    expect(
+      within(bridge).getByRole('img', { name: 'EBITDA growth: +GBP 250.0M' }),
+    ).toBeInTheDocument();
+    const ours = screen.getByTestId('deal-value-creation-ours');
+    expect(ours).toHaveTextContent(
+      'Our gain on this position is EUR 14.5M: at our entry stake of 4.0%, +EUR 10.0M from EBITDA growth',
+    );
+    // Nothing on the card is left in dollars, and no exchange rate has a part in it.
+    expect(card().textContent).not.toContain('$');
+    expect(card()).not.toHaveTextContent(/exchange rate/i);
+  });
+
+  it('says that a bridge between quarters in two currencies cannot be drawn', async () => {
+    const p = saltmarsh();
+    if (p.current === null) throw new Error('the fixture has a current quarter');
+    const position = {
+      ...p,
+      current: { ...p.current, currency: 'EUR' },
+      growth: {
+        ebitdaGrowth: null,
+        evGrowth: null,
+        equityValueGrowth: null,
+        multipleChange: '1',
+        netLeverageChange: '-1.9',
+        netDebtChange: null,
+      },
+      bridge: null,
+      notCalculable: 'other_currency' as const,
+      gainByDriver: null,
+      gainNotCalculable: 'other_currency' as const,
+    };
+    mockApi({ [PATH]: ok(investmentValueCreationFixture({ position })) });
+    renderWithQuery(<ValueCreationBlock id={VC_ID.saltmarsh} company="Saltmarsh Holdings" />);
+    const table = await screen.findByRole('table', { name: 'Entry against current' });
+    expect(card()).toHaveTextContent(
+      /The company reports the entry snapshot and the current quarter in two currencies/i,
+    );
+    // Each of the two quarters is shown in its own currency, and the ratios of the two stand.
+    expect(rowOf(table, 'EBITDA, LTM')).toHaveTextContent('EBITDA, LTM$40.0MEUR 65.0M');
+    expect(rowOf(table, 'EV / EBITDA')).toHaveTextContent('EV / EBITDA10.0x11.0x+1.0x');
+    expect(screen.getByTestId('deal-value-creation-ours')).toHaveTextContent(
+      /^Our gain on this position is \$14\.5M\. It is not split by driver/,
+    );
+  });
+
   it('charts the indexed lines by quarter, with a gap where a figure is missing', async () => {
     mockApi({ [PATH]: ok(investmentValueCreationFixture()) });
     renderWithQuery(<ValueCreationBlock id={VC_ID.saltmarsh} company="Saltmarsh Holdings" />);

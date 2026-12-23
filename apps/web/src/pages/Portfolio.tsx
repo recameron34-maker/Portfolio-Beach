@@ -27,13 +27,15 @@ import { investmentsQuery } from '../app/queries.js';
 import { derived, tokens } from '../app/theme.js';
 import { Badge, Card, EmptyState, ErrorState, PageHeader, TabNav } from '../components/ui.js';
 import { gridThemes } from '../lib/grid.js';
-import { irrFlagHint, POSITION_DEAL_TYPES } from '../lib/labels.js';
+import { BOOK_CURRENCY, currencyName } from '../lib/currency-words.js';
+import { POSITION_DEAL_TYPES } from '../lib/labels.js';
 import { useNarrowScreen } from '../lib/media.js';
 import {
   entryDay,
   irrBasis,
   navBasis,
   NO_INVESTMENT_DATE,
+  noIrrReason,
   openReasons,
   paidInBasis,
   paymentsBasis,
@@ -137,13 +139,20 @@ const amountBasis =
 const NOTES = 'notes';
 
 /**
+ * The currency a position is kept in, where the list has one in another than the book's: every
+ * amount beside it is in the book's all the same (docs/08 rule 19.2).
+ */
+const KEPT_IN = 'keptIn';
+
+/**
  * Identity first and pinned, then the figures, then the state, then the details: every column the
  * grid has always had, in the order a row is read. Long names clip with their whole text in a
  * tooltip. On a phone only the number stays pinned and the company is narrower, so the first
- * figure column fits whole beside it.
+ * figure column fits whole beside it. A list with positions in more than one currency has one
+ * column more, after the figures.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- its own test reads the columns
-export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
+export const columnsFor = (narrow: boolean, mixed = false): ColDef<InvestmentSummary>[] => [
   { field: 'investmentNumber', headerName: 'Inv #', width: 88, pinned: 'left' },
   // A pinned column keeps its width (the grid flexes only the unpinned ones).
   {
@@ -200,9 +209,19 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
       'pb-cell-nm': (p) => p.data?.irrFlag === 'short_period' || p.data?.irrFlag === 'multiple_irr',
     },
     valueFormatter: (p) => (p.data === undefined ? MISSING : irrDisplay(p.data)),
-    tooltipValueGetter: (p) =>
-      said(p.data, (row) => irrFlagHint(row.irrFlag) ?? irrBasis(row.reported)),
+    tooltipValueGetter: (p) => said(p.data, (row) => noIrrReason(row) ?? irrBasis(row.reported)),
   },
+  ...(mixed
+    ? [
+        {
+          colId: KEPT_IN,
+          headerName: 'Kept in',
+          width: 92,
+          valueGetter: (p: ValueGetterParams<InvestmentSummary>) =>
+            p.data === undefined ? null : (p.data.converted?.from ?? BOOK_CURRENCY),
+        },
+      ]
+    : []),
   {
     field: 'isActive',
     headerName: 'Status',
@@ -254,7 +273,7 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
  * ends with what the figures of a row rest on.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- its own test reads the file
-export const EXPORT_COLUMNS: (keyof InvestmentSummary | typeof NOTES)[] = [
+export const EXPORT_COLUMNS: (keyof InvestmentSummary | typeof NOTES | typeof KEPT_IN)[] = [
   'investmentNumber',
   'companyName',
   'sponsorName',
@@ -269,6 +288,12 @@ export const EXPORT_COLUMNS: (keyof InvestmentSummary | typeof NOTES)[] = [
   'isActive',
   NOTES,
 ];
+
+/** The same for a list with positions in more than one currency: it says which each is kept in. */
+// eslint-disable-next-line react-refresh/only-export-components -- its own test reads the columns
+export const MIXED_EXPORT_COLUMNS: typeof EXPORT_COLUMNS = EXPORT_COLUMNS.flatMap((column) =>
+  column === NOTES ? [KEPT_IN, NOTES] : [column],
+);
 
 /** "12 positions shown", or "3 of 12 positions shown" while a filter hides some of the page. */
 function shownLabel(displayed: number | null, loaded: number): string {
@@ -322,7 +347,8 @@ export function PortfolioPage(): ReactNode {
   const page = useQuery(investmentsQuery(filters));
   const log = useActionLog();
   const narrow = useNarrowScreen();
-  const columns = useMemo(() => columnsFor(narrow), [narrow]);
+  const mixed = page.data?.items.some((p) => p.converted !== undefined) === true;
+  const columns = useMemo(() => columnsFor(narrow, mixed), [narrow, mixed]);
   const isEmpty = page.data?.items.length === 0 && dealType === '' && cursors.length === 0;
   const start = useNoneOnRecord(POSITIONS, isEmpty);
   if (page.isError) return <ErrorState title="Portfolio unavailable" detail={page.error.message} />;
@@ -334,7 +360,7 @@ export function PortfolioPage(): ReactNode {
         title="Portfolio"
         meta={
           page.data !== undefined
-            ? `As of ${formatDate(page.data.asOf)}.${isEmpty ? '' : ' Open a row for the one-pager.'}`
+            ? `As of ${formatDate(page.data.asOf)}.${mixed ? ` Every amount is in ${currencyName(BOOK_CURRENCY)}.` : ''}${isEmpty ? '' : ' Open a row for the one-pager.'}`
             : undefined
         }
         actions={<RecordButton kind="holding" primary onSaid={log.record} />}
@@ -421,7 +447,7 @@ export function PortfolioPage(): ReactNode {
             onClick={() =>
               gridRef.current?.api.exportDataAsCsv({
                 fileName: privateMode ? 'portfolio.csv' : 'portfolio-synthetic.csv',
-                columnKeys: EXPORT_COLUMNS,
+                columnKeys: mixed ? MIXED_EXPORT_COLUMNS : EXPORT_COLUMNS,
               })
             }
           >

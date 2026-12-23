@@ -16,15 +16,14 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { ActionLogCard, ActionStatus } from '../../components/WorkflowActions.js';
+import { useAmounts } from '../../lib/amounts.js';
 import {
   formatDate,
-  formatMoneyM,
   formatMonthYear,
   formatMonthYearShort,
   formatPct,
   labelOf,
   MISSING,
-  moneyLabel,
   plural,
 } from '../../lib/format.js';
 import { changeRequestTone, humanizeState, valuationTone } from '../../lib/states.js';
@@ -48,6 +47,7 @@ import './deal.css';
 
 /** Single series: the Locked fair value per period. Drafts, versions in review and reopened versions are left out. */
 function LockedChart({ rows }: { rows: readonly VersionPoint[] }): ReactNode {
+  const { money, label } = useAmounts();
   const locked = lockedSeries(rows);
   const first = locked[0];
   const last = locked[locked.length - 1];
@@ -66,8 +66,8 @@ function LockedChart({ rows }: { rows: readonly VersionPoint[] }): ReactNode {
       x={locked.map((v) => formatMonthYearShort(v.periodEnd))}
       series={[{ name: 'Fair value', values: locked.map((v) => toNumber(v.fairValue)) }]}
       kind="money"
-      format={moneyLabel}
-      summary={`Locked fair value over ${locked.length} ${locked.length === 1 ? 'period' : 'periods'}, from ${formatMoneyM(first.fairValue)} at ${formatMonthYear(first.periodEnd)} to ${formatMoneyM(last.fairValue)} at ${formatMonthYear(last.periodEnd)}. Only Locked versions are plotted; drafts, versions in review and reopened versions are left out.`}
+      format={label}
+      summary={`Locked fair value over ${locked.length} ${locked.length === 1 ? 'period' : 'periods'}, from ${money(first.fairValue)} at ${formatMonthYear(first.periodEnd)} to ${money(last.fairValue)} at ${formatMonthYear(last.periodEnd)}. Only Locked versions are plotted; drafts, versions in review and reopened versions are left out.`}
       testId="deal-valuation-chart"
     />
   );
@@ -85,6 +85,7 @@ function BoardLink(): ReactNode {
 const COLUMNS = 8;
 
 function VersionsTable({ page }: { page: ValuationPage }): ReactNode {
+  const { money } = useAmounts();
   const rows = versionsNewestFirst(page.items);
   return (
     <TableWrap label="Valuation versions">
@@ -111,8 +112,8 @@ function VersionsTable({ page }: { page: ValuationPage }): ReactNode {
                   <Badge tone={valuationTone(v.state)}>{humanizeState(v.state)}</Badge>
                 </td>
                 <td>{labelOf(v.method)}</td>
-                <NumCell>{formatMoneyM(v.priorFairValue)}</NumCell>
-                <NumCell>{formatMoneyM(v.fairValue)}</NumCell>
+                <NumCell>{money(v.priorFairValue)}</NumCell>
+                <NumCell>{money(v.fairValue)}</NumCell>
                 <NumCell>{formatPct(v.changePct)}</NumCell>
                 <td className="pb-nowrap">
                   {v.approvedAt === null ? MISSING : formatDate(datePart(v.approvedAt))}
@@ -168,6 +169,7 @@ function VersionsCard({ page }: { page: ValuationPage }): ReactNode {
 
 /** What the one-pager already carries: period, version, state, method and fair value per version. */
 function RecordedVersionsCard({ detail }: { detail: InvestmentDetail }): ReactNode {
+  const { money } = useAmounts();
   const rows = versionsNewestFirst(detail.valuations);
   return (
     <Card testId="deal-valuations-recorded">
@@ -205,7 +207,7 @@ function RecordedVersionsCard({ detail }: { detail: InvestmentDetail }): ReactNo
                       <Badge tone={valuationTone(v.state)}>{humanizeState(v.state)}</Badge>
                     </td>
                     <td>{labelOf(v.method)}</td>
-                    <NumCell>{formatMoneyM(v.fairValue)}</NumCell>
+                    <NumCell>{money(v.fairValue)}</NumCell>
                   </tr>
                 ))}
               </tbody>

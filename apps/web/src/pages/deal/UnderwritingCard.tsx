@@ -32,15 +32,9 @@ import {
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
-import {
-  formatDate,
-  formatMoic,
-  formatMoneyM,
-  formatMultiple,
-  formatPct,
-  MISSING,
-  moneyLabel,
-} from '../../lib/format.js';
+import { AmountsCurrency, useAmounts } from '../../lib/amounts.js';
+import { BOOK_CURRENCY, currencyName } from '../../lib/currency-words.js';
+import { formatDate, formatMoic, formatMultiple, formatPct, MISSING } from '../../lib/format.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import {
   byLine,
@@ -97,6 +91,7 @@ function Tiles({
   comparison: UnderwritingComparison;
   compared: UnderwritingCaseVersion;
 }): ReactNode {
+  const { words } = useAmounts();
   const tiles: PlanTile[] =
     compared.form === 'credit'
       ? [
@@ -120,7 +115,7 @@ function Tiles({
           key={tile.label}
           label={tile.label}
           value={tile.value}
-          hint={tile.hint}
+          hint={words(tile.hint)}
           figure={
             tile.status === null ? undefined : (
               <Badge tone={planStatusTone(tile.status)}>{PLAN_STATUS_LABEL[tile.status]}</Badge>
@@ -141,6 +136,7 @@ function PlanLines({
   company: string;
 }): ReactNode {
   const pickerId = useId();
+  const { currency, money, label: amountLabel } = useAmounts();
   const [metric, setMetric] = useState<PlanMetric>('ebitda');
   const series = comparison.series.find((s) => s.metric === metric);
   const last = series?.points[series.points.length - 1];
@@ -150,10 +146,11 @@ function PlanLines({
   const label = METRIC_LABEL[metric];
   const chart = planChart(series, comparison.series);
   const row = comparison.metrics.find((m) => m.metric === metric);
+  // A quarter in another currency than the plan is not set against it: the tile says so.
   const now =
-    comparison.quarter === null || row === undefined
+    comparison.quarter === null || row === undefined || row.notCalculable === 'other_currency'
       ? ''
-      : ` At ${formatDate(comparison.quarter)} the actual is ${formatMoneyM(row.actual)} against a plan of ${formatMoneyM(row.plan)}.`;
+      : ` At ${formatDate(comparison.quarter)} the actual is ${money(row.actual)} against a plan of ${money(row.plan)}.`;
   return (
     <div className="pb-deal-gap">
       <Toolbar>
@@ -178,7 +175,7 @@ function PlanLines({
       </Toolbar>
       <LineChart
         title={`${label}, actual and plan`}
-        subtitle="Approved quarters and plan dates"
+        subtitle={`Approved quarters and plan dates${currency === BOOK_CURRENCY ? '' : `, in ${currencyName(currency)}`}`}
         x={chart.x}
         at={chart.at}
         series={[
@@ -186,7 +183,7 @@ function PlanLines({
           { name: 'Plan', values: chart.plan },
         ]}
         kind="money"
-        format={moneyLabel}
+        format={amountLabel}
         summary={`${label} of ${company} against the base case over ${chart.x.length} dates to ${formatDate(last.periodEnd)}.${now}`}
         testId="deal-underwriting-chart"
       />
@@ -197,6 +194,7 @@ function PlanLines({
 
 /** The planned bridge to exit, what has been earned of it and the share, with the time that has passed. */
 function Drivers({ progress }: { progress: PlanProgress }): ReactNode {
+  const { words } = useAmounts();
   const rows = driverRows(progress);
   const body = rows.filter((r) => r.key !== 'total');
   const total = rows.find((r) => r.key === 'total');
@@ -217,8 +215,8 @@ function Drivers({ progress }: { progress: PlanProgress }): ReactNode {
             {body.map((r) => (
               <tr key={r.key}>
                 <td>{r.label}</td>
-                <NumCell>{r.planned}</NumCell>
-                <NumCell>{r.earned}</NumCell>
+                <NumCell>{words(r.planned)}</NumCell>
+                <NumCell>{words(r.earned)}</NumCell>
                 <NumCell>{r.progress}</NumCell>
               </tr>
             ))}
@@ -227,8 +225,8 @@ function Drivers({ progress }: { progress: PlanProgress }): ReactNode {
             <tfoot>
               <tr>
                 <th scope="row">{total.label}</th>
-                <NumCell>{total.planned}</NumCell>
-                <NumCell>{total.earned}</NumCell>
+                <NumCell>{words(total.planned)}</NumCell>
+                <NumCell>{words(total.earned)}</NumCell>
                 <NumCell>{total.progress}</NumCell>
               </tr>
             </tfoot>
@@ -606,6 +604,7 @@ function CaseCard({
         <UnderwritingForm
           investmentId={id}
           form={caseForm}
+          currency={from?.currency}
           title={FORM_TITLE[form.kind]}
           initial={
             from === undefined ? emptyDraft() : draftOf(from, { keepReason: form.kind === 'edit' })
@@ -637,7 +636,7 @@ function CaseCard({
       {header}
       {status}
       {comparison !== null && compared !== undefined ? (
-        <>
+        <AmountsCurrency value={compared.currency}>
           <VersionPicker data={data} labels={labels} onPick={onPick} />
           <Tiles comparison={comparison} compared={compared} />
           {compared.form === 'credit' ? (
@@ -683,7 +682,7 @@ function CaseCard({
               </div>
             ) : null}
           </CaseBlock>
-        </>
+        </AmountsCurrency>
       ) : data.versions.length === 0 ? (
         <EmptyState
           title={NO_CASE}

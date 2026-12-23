@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react';
 import type { FundCommitmentRow, FundTerms } from '@pb/contracts';
 import { Badge, ReasonCell } from '../../components/ui.js';
-import { formatDate, formatMoic, formatMoneyM, irrDisplay } from '../../lib/format.js';
-import { irrFlagHint, noMarkTitle } from '../../lib/labels.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { keptIn, unconverted } from '../../lib/currency-words.js';
+import { formatDate, formatMoic, irrDisplay } from '../../lib/format.js';
+import { noMarkTitle } from '../../lib/labels.js';
 import { statedValueBasis } from '../../lib/stated-words.js';
 import { chargesWords, fundEnds } from '../../lib/terms.js';
 import {
   NO_COMMITMENT_DATE,
+  noIrrReason,
   noMoicReason,
   paidInBasis,
   valueBasis,
@@ -52,13 +55,14 @@ function UnfundedCell({
   row: FundCommitmentRow;
   why: string | undefined;
 }): ReactNode {
-  if (!isOverCalled(row)) return <ReasonCell text={formatMoneyM(row.unfunded)} why={why} />;
+  const { money } = useAmounts();
+  if (!isOverCalled(row)) return <ReasonCell text={money(row.unfunded)} why={why} />;
   return (
     <td className="num">
       <span className="pb-cap-overcalled" title="Called beyond the commitment amount">
         <Badge tone="watch">Over-called</Badge>
       </span>
-      {formatMoneyM(row.unfunded)}
+      {money(row.unfunded)}
     </td>
   );
 }
@@ -72,11 +76,15 @@ function UnfundedCell({
  * states, and the line says which and when (rule 18.9). The multiple and the IRR are our account's
  * own (docs/08 rule 13.2). A figure that is not there shows the placeholder, never a zero, and says
  * why where there is more to say than that nothing was called yet: payments are missing (all of
- * them, or only what came back), it has no position, its position has no Locked mark, or no
- * statement of a client's own commitment gives a value.
+ * them, or only what came back), it has no position, its position has no Locked mark, no
+ * statement of a client's own commitment gives a value, or a commitment kept in another currency
+ * waits for an exchange rate (docs/08 section 19).
  */
 export function CommitmentFigures({ row }: { row: FundCommitmentRow }): ReactNode {
-  const noValue = noMarkTitle(row.markReason) ?? 'No value on record.';
+  const { money, words } = useAmounts();
+  const { converted } = row;
+  const noValue =
+    unconverted(converted, 'value') ?? noMarkTitle(row.markReason) ?? 'No value on record.';
   // One reason for every figure that needs the payments: what was called, what came back, what is
   // left to call (some of what came back may be called again) and the multiple.
   const noPayments =
@@ -85,34 +93,39 @@ export function CommitmentFigures({ row }: { row: FundCommitmentRow }): ReactNod
       invested: row.called,
       distributions: row.distributed,
       grossMoic: row.tvpi,
+      ...(converted === undefined ? {} : { converted }),
     }) ?? undefined;
+  const made = row.commitmentDateKnown ? formatDate(row.commitmentDate) : NO_COMMITMENT_DATE;
   const again = row.recallable === null || Number(row.recallable) === 0 ? null : row.recallable;
   return (
     <>
       <ReasonCell
-        text={formatMoneyM(row.amount)}
-        sub={row.commitmentDateKnown ? formatDate(row.commitmentDate) : NO_COMMITMENT_DATE}
+        text={money(row.amount)}
+        why={unconverted(converted, 'committed')}
+        sub={converted === undefined ? made : `${made}. ${keptIn(converted) ?? ''}`}
       />
       <ReasonCell
-        text={formatMoneyM(row.called)}
-        why={noPayments}
+        text={money(row.called)}
+        why={unconverted(converted, 'paid_in') ?? noPayments}
         sub={paidInBasis(row, [row.called, row.distributed]) ?? undefined}
       />
       <ReasonCell
-        text={formatMoneyM(row.distributed)}
-        why={noPayments}
-        sub={again === null ? undefined : `${formatMoneyM(again)} recallable`}
+        text={money(row.distributed)}
+        why={unconverted(converted, 'received') ?? noPayments}
+        sub={again === null ? undefined : `${money(again)} recallable`}
       />
-      <UnfundedCell row={row} why={noPayments} />
+      <UnfundedCell row={row} why={unconverted(converted, 'unfunded') ?? noPayments} />
       <ReasonCell
-        text={formatMoneyM(row.nav)}
+        text={money(row.nav)}
         why={noValue}
         sub={
           row.navDate === null
             ? 'Realized'
-            : row.navSource === null || row.reported === null
-              ? valueBasis(row.reported)
-              : statedValueBasis(row.reported, row.navSource)
+            : words(
+                row.navSource === null || row.reported === null
+                  ? valueBasis(row.reported)
+                  : statedValueBasis(row.reported, row.navSource),
+              )
         }
       />
       <ReasonCell
@@ -122,7 +135,14 @@ export function CommitmentFigures({ row }: { row: FundCommitmentRow }): ReactNod
       />
       <ReasonCell
         text={irrDisplay({ grossIrr: row.irr, irrFlag: row.irrFlag })}
-        why={row.nav === null ? noValue : irrFlagHint(row.irrFlag)}
+        why={
+          row.nav === null
+            ? noValue
+            : noIrrReason({
+                irrFlag: row.irrFlag,
+                ...(converted === undefined ? {} : { converted }),
+              })
+        }
       />
     </>
   );

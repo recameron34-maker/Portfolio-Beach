@@ -158,6 +158,24 @@ describe('valuation board', () => {
     expect(screen.queryByRole('button', { name: 'Reset preview' })).not.toBeInTheDocument();
   });
 
+  it('shows a value in the currency its position is kept in', async () => {
+    const euros = valuationRowFixture({
+      id: '00000000-0000-4000-8000-0000000001f2',
+      investmentId: POSITION_ID.summitCare,
+      companyName: 'Summit Care Holdings',
+      fairValue: '12100000.00',
+      priorFairValue: '11000000.00',
+      currency: 'EUR',
+    });
+    mockApi(routes({ [BOARD]: ok(valuationPageFixture([...valuationRows(), euros])) }));
+    renderWithQuery(<ValuationsPage />);
+    const table = await screen.findByRole('table', { name: 'Valuations' });
+    const row = within(table).getByRole('link', { name: 'Summit Care Holdings' }).closest('tr')!;
+    expect(within(row).getByText('EUR 12.1M')).toBeInTheDocument();
+    expect(within(row).getByText('EUR 11.0M')).toBeInTheDocument();
+    expect(row).not.toHaveTextContent('$');
+  });
+
   it('offers operations its own commands live, names the roles the others need, and shows no batch bar', async () => {
     mockApi(routes());
     renderWithQuery(<ValuationsPage />);

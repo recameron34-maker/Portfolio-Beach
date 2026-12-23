@@ -21,6 +21,7 @@ import { atOrAboveVarianceFlag } from '@pb/calc';
 import { VALUATION_IN_FLIGHT_STATES, valuationMachine } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { InvestmentFilters } from '../../app/queries.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { formatDate, formatPct, MISSING } from '../../lib/format.js';
 import { offered } from '../../lib/offered.js';
 
@@ -44,6 +45,10 @@ export const VALUATION_STATES: readonly ValuationState[] = valuationMachine.stat
 
 /** Versions on their way to Locked: someone still has to prepare, approve or lock them. */
 export const IN_FLIGHT_STATES: readonly ValuationState[] = VALUATION_IN_FLIGHT_STATES;
+
+/** The currency the amounts of a version are in: the answer names it where it is not the book's. */
+export const currencyOf = ({ currency }: Pick<ValuationRow, 'currency'>): string =>
+  currency ?? BOOK_CURRENCY;
 
 /** Period ends latest first (ISO dates sort as text), whatever order they arrive in. */
 export function latestFirst(periods: readonly string[]): string[] {

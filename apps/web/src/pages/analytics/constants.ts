@@ -5,14 +5,19 @@ import type { InvestmentFilters } from '../../app/queries.js';
 export type DimensionKey = Exclude<keyof AnalyticsSummary['exposures'], 'vehicleByDealType'>;
 
 /** The exposure dimensions the API buckets, in the order the selector lists them. */
-export const DIMENSION_KEYS: readonly DimensionKey[] = [
+const DIMENSION_KEYS: readonly DimensionKey[] = [
   'sector',
   'geography',
   'dealType',
   'vehicle',
   'sponsor',
   'vintage',
+  'currency',
 ];
+
+/** The same for one answer: by currency is a cut only where a position is kept in another than the book's. */
+export const dimensionsOf = (exposures: AnalyticsSummary['exposures']): readonly DimensionKey[] =>
+  DIMENSION_KEYS.filter((key) => exposures[key] !== undefined);
 
 export const DIMENSION_LABELS: Record<DimensionKey, string> = {
   sector: 'Sector',
@@ -21,11 +26,8 @@ export const DIMENSION_LABELS: Record<DimensionKey, string> = {
   vehicle: 'Vehicle',
   sponsor: 'Sponsor',
   vintage: 'Vintage',
+  currency: 'Currency',
 };
-
-export function isDimensionKey(value: string): value is DimensionKey {
-  return (DIMENSION_KEYS as readonly string[]).includes(value);
-}
 
 /* Investment list filters, exactly as the preview recorder expects their query keys. */
 export const CREDIT_POSITIONS: InvestmentFilters = {

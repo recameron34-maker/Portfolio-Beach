@@ -9,6 +9,7 @@ import {
   filledRows,
   formatDollars,
   formatRatePct,
+  millionsOf,
   planFieldLabel,
   planGapNote,
 } from './underwriting-form.js';
@@ -229,6 +230,33 @@ describe('base case form: what is typed becomes what the API takes', () => {
     });
     // What is sent is what the contract takes.
     if (checked.ok) expect(underwritingCaseBody.safeParse(checked.body).success).toBe(true);
+  });
+
+  it('sends the currency of the figures only where it is another than the one of the investment', () => {
+    const sent = (figures: string, position: string): Record<string, unknown> => {
+      const checked = bodyOf(typed(), { needsReason: false, currency: { figures, position } });
+      if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+      expect(underwritingCaseBody.safeParse(checked.body).success).toBe(true);
+      return checked.body;
+    };
+    expect(sent('EUR', 'EUR')).not.toHaveProperty('currency');
+    expect(sent('EUR', 'USD')).toMatchObject({ currency: 'EUR' });
+    expect(sent('USD', 'EUR')).toMatchObject({ currency: 'USD' });
+  });
+
+  it('names the millions a figure is typed in by their currency', () => {
+    expect([millionsOf('USD'), millionsOf('EUR')]).toEqual(['US$ millions', 'EUR millions']);
+    const wrong = typed({
+      rows: [{ periodEnd: '2021-06-30', revenue: 'many', ebitda: '40', netDebt: '150' }],
+    });
+    const checked = bodyOf(wrong, {
+      needsReason: false,
+      currency: { figures: 'EUR', position: 'EUR' },
+    });
+    if (checked.ok) throw new Error('expected the entry to be refused');
+    expect(Object.values(checked.errors)).toContain(
+      'Use digits with an optional decimal point, in EUR millions.',
+    );
   });
 
   it('keeps every digit: a fraction of a million, a loss, net cash and an empty figure', () => {

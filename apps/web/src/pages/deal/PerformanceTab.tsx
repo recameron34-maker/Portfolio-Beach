@@ -27,17 +27,18 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
+import { AmountsCurrency, amountsIn, useAmounts } from '../../lib/amounts.js';
+import { BOOK_CURRENCY, currencyName } from '../../lib/currency-words.js';
 import {
   formatDate,
   formatDateTime,
-  formatMoneyM,
+  formatMoneyMIn,
   formatMonthYear,
   formatMonthYearShort,
   formatMultiple,
   formatPct,
   labelOf,
   MISSING,
-  moneyLabel,
   plural,
 } from '../../lib/format.js';
 import { creditStatusTone, isFundPosition } from '../../lib/labels.js';
@@ -151,7 +152,12 @@ function SinceEntrySection({
 }
 
 function LtmChart({ perf, company }: { perf: InvestmentPerformance; company: string }): ReactNode {
-  const quarters = approvedQuarters(perf);
+  const all = approvedQuarters(perf);
+  // One line needs one currency: the one of the latest quarter, where the company changed it.
+  const reportedIn = (q: QuarterRow | undefined): string => q?.currency ?? BOOK_CURRENCY;
+  const currency = reportedIn(all[all.length - 1]);
+  const quarters = all.filter((q) => reportedIn(q) === currency);
+  const { money, label } = amountsIn(currency);
   const first = quarters[0];
   const last = quarters[quarters.length - 1];
   if (first === undefined || last === undefined) {
@@ -162,20 +168,28 @@ function LtmChart({ perf, company }: { perf: InvestmentPerformance; company: str
       />
     );
   }
+  const subtitle =
+    quarters.length < all.length
+      ? `Approved quarters reported in ${currencyName(currency)}`
+      : currency === BOOK_CURRENCY
+        ? 'Approved quarters'
+        : `Approved quarters, in ${currencyName(currency)}`;
   return (
-    <LineChart
-      title="Revenue and EBITDA, LTM"
-      subtitle="Approved quarters"
-      x={quarters.map((q) => formatMonthYearShort(q.periodEnd))}
-      series={[
-        { name: 'Revenue', values: quarters.map((q) => toNumber(q.revenueLtm)) },
-        { name: 'EBITDA', values: quarters.map((q) => toNumber(q.ebitdaLtm)) },
-      ]}
-      kind="money"
-      format={moneyLabel}
-      summary={`LTM revenue and EBITDA for ${company} over ${quarters.length} approved quarters: revenue from ${formatMoneyM(first.revenueLtm)} to ${formatMoneyM(last.revenueLtm)} and EBITDA from ${formatMoneyM(first.ebitdaLtm)} to ${formatMoneyM(last.ebitdaLtm)}, ${formatMonthYear(first.periodEnd)} to ${formatMonthYear(last.periodEnd)}.`}
-      testId="deal-ltm-chart"
-    />
+    <AmountsCurrency value={currency}>
+      <LineChart
+        title="Revenue and EBITDA, LTM"
+        subtitle={subtitle}
+        x={quarters.map((q) => formatMonthYearShort(q.periodEnd))}
+        series={[
+          { name: 'Revenue', values: quarters.map((q) => toNumber(q.revenueLtm)) },
+          { name: 'EBITDA', values: quarters.map((q) => toNumber(q.ebitdaLtm)) },
+        ]}
+        kind="money"
+        format={label}
+        summary={`LTM revenue and EBITDA for ${company} over ${plural(quarters.length, 'approved quarter')}: revenue from ${money(first.revenueLtm)} to ${money(last.revenueLtm)} and EBITDA from ${money(first.ebitdaLtm)} to ${money(last.ebitdaLtm)}, ${formatMonthYear(first.periodEnd)} to ${formatMonthYear(last.periodEnd)}.`}
+        testId="deal-ltm-chart"
+      />
+    </AmountsCurrency>
   );
 }
 
@@ -209,6 +223,10 @@ function SourceCell({ q }: { q: QuarterRow }): ReactNode {
     </td>
   );
 }
+
+/** An amount of a quarter in the currency the company reported it in. */
+const moneyOf = (q: QuarterRow, value: string | null): string =>
+  formatMoneyMIn(value, q.currency ?? BOOK_CURRENCY);
 
 function QuarterlyCard({
   perf,
@@ -290,13 +308,13 @@ function QuarterlyCard({
                     <td>
                       <RecordStatusBadge status={q.status} />
                     </td>
-                    <NumCell className="pb-deal-group-start">{formatMoneyM(q.revenueLtm)}</NumCell>
-                    <NumCell>{formatMoneyM(q.ebitdaLtm)}</NumCell>
+                    <NumCell className="pb-deal-group-start">{moneyOf(q, q.revenueLtm)}</NumCell>
+                    <NumCell>{moneyOf(q, q.ebitdaLtm)}</NumCell>
                     <NumCell>{formatPct(q.ebitdaMargin)}</NumCell>
-                    <NumCell className="pb-deal-group-start">{formatMoneyM(q.ev)}</NumCell>
-                    <NumCell>{formatMoneyM(q.netDebt)}</NumCell>
-                    <NumCell>{formatMoneyM(q.cash)}</NumCell>
-                    <NumCell>{formatMoneyM(q.totalEquity)}</NumCell>
+                    <NumCell className="pb-deal-group-start">{moneyOf(q, q.ev)}</NumCell>
+                    <NumCell>{moneyOf(q, q.netDebt)}</NumCell>
+                    <NumCell>{moneyOf(q, q.cash)}</NumCell>
+                    <NumCell>{moneyOf(q, q.totalEquity)}</NumCell>
                     <NumCell className="pb-deal-group-start">
                       {formatMultiple(q.evToEbitda)}
                     </NumCell>
@@ -640,6 +658,7 @@ function EquityPerformance({
 
 /** The facility terms in two single-column tables: side by side on a laptop, stacked on a phone. */
 function CreditTermsCard({ credit }: { credit: CreditBlock }): ReactNode {
+  const { money } = useAmounts();
   const t = credit.terms;
   return (
     <Card testId="deal-credit-terms">
@@ -653,7 +672,7 @@ function CreditTermsCard({ credit }: { credit: CreditBlock }): ReactNode {
             rows={[
               { label: 'Facility', value: labelOf(t.facilityType) },
               { label: 'Seniority', value: `Rank ${t.seniorityRank}` },
-              { label: 'Commitment', value: formatMoneyM(t.commitmentAmount) },
+              { label: 'Commitment', value: money(t.commitmentAmount) },
               { label: 'Base rate', value: labelOf(t.baseRate) },
               { label: 'Floor', value: formatPct(t.floor, 2) },
               { label: 'Spread', value: formatPct(t.spread, 2) },
@@ -693,6 +712,7 @@ function CreditTermsCard({ credit }: { credit: CreditBlock }): ReactNode {
 }
 
 function CreditChart({ credit, company }: { credit: CreditBlock; company: string }): ReactNode {
+  const { money, label } = useAmounts();
   const quarters = oldestFirst(credit.quarters);
   const last = quarters[quarters.length - 1];
   if (last === undefined) return null;
@@ -706,9 +726,9 @@ function CreditChart({ credit, company }: { credit: CreditBlock; company: string
         { name: 'Fair value', values: quarters.map((q) => toNumber(q.fairValue)) },
       ]}
       kind="money"
-      format={moneyLabel}
+      format={label}
       baselineZero={false}
-      summary={`Par and fair value for ${company} over ${plural(quarters.length, 'quarter')}; at ${formatMonthYear(last.periodEnd)} fair value is ${formatMoneyM(last.fairValue)} against par of ${formatMoneyM(last.parValue)}.`}
+      summary={`Par and fair value for ${company} over ${plural(quarters.length, 'quarter')}; at ${formatMonthYear(last.periodEnd)} fair value is ${money(last.fairValue)} against par of ${money(last.parValue)}.`}
       testId="deal-credit-chart"
     />
   );
@@ -721,6 +741,7 @@ function CreditQuartersCard({
   credit: CreditBlock;
   company: string;
 }): ReactNode {
+  const { money } = useAmounts();
   const rows = newestFirst(credit.quarters);
   return (
     <Card testId="deal-credit-quarters">
@@ -781,16 +802,14 @@ function CreditQuartersCard({
                 {rows.map((q) => (
                   <tr key={q.periodEnd}>
                     <td className="pb-nowrap">{formatDate(q.periodEnd)}</td>
-                    <NumCell className="pb-deal-group-start">{formatMoneyM(q.parValue)}</NumCell>
-                    <NumCell>{formatMoneyM(q.costBasis)}</NumCell>
-                    <NumCell>{formatMoneyM(q.fairValue)}</NumCell>
-                    <NumCell>{formatMoneyM(q.accruedInterest)}</NumCell>
-                    <NumCell>{formatMoneyM(q.fundedAmount)}</NumCell>
-                    <NumCell className="pb-deal-group-start">
-                      {formatMoneyM(q.cashInterestLtm)}
-                    </NumCell>
-                    <NumCell>{formatMoneyM(q.pikCapitalizedLtm)}</NumCell>
-                    <NumCell>{formatMoneyM(q.principalRepaidLtm)}</NumCell>
+                    <NumCell className="pb-deal-group-start">{money(q.parValue)}</NumCell>
+                    <NumCell>{money(q.costBasis)}</NumCell>
+                    <NumCell>{money(q.fairValue)}</NumCell>
+                    <NumCell>{money(q.accruedInterest)}</NumCell>
+                    <NumCell>{money(q.fundedAmount)}</NumCell>
+                    <NumCell className="pb-deal-group-start">{money(q.cashInterestLtm)}</NumCell>
+                    <NumCell>{money(q.pikCapitalizedLtm)}</NumCell>
+                    <NumCell>{money(q.principalRepaidLtm)}</NumCell>
                     <NumCell className="pb-deal-group-start">
                       {formatPct(q.currentYield, 2)}
                     </NumCell>
@@ -826,6 +845,7 @@ function CreditQuartersCard({
 }
 
 function AmortizationCard({ credit }: { credit: CreditBlock }): ReactNode {
+  const { money } = useAmounts();
   const schedule = credit.terms.amortization;
   return (
     <Card testId="deal-amortization">
@@ -848,7 +868,7 @@ function AmortizationCard({ credit }: { credit: CreditBlock }): ReactNode {
               {schedule.map((a, i) => (
                 <tr key={`${a.date}-${i}`}>
                   <td>{formatDate(a.date)}</td>
-                  <NumCell>{formatMoneyM(a.amount)}</NumCell>
+                  <NumCell>{money(a.amount)}</NumCell>
                 </tr>
               ))}
             </tbody>

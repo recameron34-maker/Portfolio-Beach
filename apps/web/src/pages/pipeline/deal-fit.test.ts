@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { dealFit, toDecimalString } from '@pb/calc';
 import { FIT_MEASURE_KEYS } from '@pb/contracts';
+import type { OpportunityFit } from '@pb/contracts';
+import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import { coverageFixture } from '../../test/fixtures.js';
 import { opportunityFitFixture } from '../../test/fixtures-pipeline.js';
@@ -248,15 +250,23 @@ describe('deal fit: what the card says about each measure', () => {
       DEAL,
     );
     expect(row(noTarget, 'size_fit').basis).toBe('No target commitment is recorded on the deal.');
-    const otherCurrency = fitRows(
+    const noRate = fitRows(
       opportunityFitFixture({
         measures: none('size_fit', 'no_target_commitment'),
-        inputs: { currency: 'EUR', sizeRatio: null },
+        inputs: {
+          currency: 'EUR',
+          sizeRatio: null,
+          converted: {
+            targetCommitment: null,
+            openAt: [],
+            ratesMissing: [{ currency: 'EUR', days: ['2025-06-30'] }],
+          },
+        },
       }),
       DEAL,
     );
-    expect(row(otherCurrency, 'size_fit').basis).toBe(
-      'The target of EUR 15.0M is not in the currency the positions are held in, and nothing is converted.',
+    expect(row(noRate, 'size_fit').basis).toBe(
+      'The target of EUR 15.0M is not compared: no exchange rate for EUR on Jun 30, 2025.',
     );
     const noPeers = fitRows(
       opportunityFitFixture({
@@ -282,6 +292,49 @@ describe('deal fit: what the card says about each measure', () => {
     );
     expect(row(unknownPeers, 'size_fit').basis).toBe(
       'There is no median to compare the target with: 2 held Co invest equity positions have payments missing from the record.',
+    );
+  });
+
+  it('compares a target in another currency at the rate it names', () => {
+    const inEuros = (inputs: Partial<OpportunityFit['inputs']> = {}, deal: FitDeal = DEAL) =>
+      row(
+        fitRows(
+          opportunityFitFixture({
+            inputs: {
+              currency: 'EUR',
+              converted: {
+                targetCommitment: '16350000.0000000000',
+                openAt: [
+                  { currency: 'EUR', day: '2025-06-30', date: '2025-06-27', dollars: '1.09000000' },
+                ],
+              },
+              ...inputs,
+            },
+          }),
+          deal,
+        ),
+        'size_fit',
+      ).basis;
+    const target =
+      'The target of EUR 15.0M, which is $16.4M at 1.0900 US dollars for 1 EUR on Jun 27, 2025, the last before Jun 30, 2025, is ';
+    expect(inEuros()).toContain(target);
+    // What is held in another currency and waits for a rate is left out of the median, and counted.
+    expect(inEuros({ comparableWithoutRate: 1 })).toMatch(
+      /\)\. 1 more has no exchange rate for what was paid in\.$/,
+    );
+    expect(inEuros({ comparableMissing: 2, comparableWithoutRate: 1 })).toMatch(
+      /\)\. 2 more have payments missing from the record and 1 has no exchange rate for what was paid in\.$/,
+    );
+    const open = { comparablePositions: 0, medianPosition: null, sizeRatio: null };
+    expect(inEuros({ ...open, comparableWithoutRate: 2 })).toBe(
+      'There is no median to compare the target with: 2 held Co invest equity positions have no exchange rate for what was paid in.',
+    );
+    const toFund = { ...DEAL, dealType: FUND_COMMITMENT_DEAL_TYPE };
+    expect(inEuros({ comparableWithoutRate: 1 }, toFund)).toMatch(
+      /^Against the median of our fund commitments\. .*\)\. 1 more has no exchange rate\.$/,
+    );
+    expect(inEuros({ ...open, comparableWithoutRate: 1 }, toFund)).toBe(
+      'Not calculable: 1 fund commitment has no exchange rate.',
     );
   });
 
@@ -341,12 +394,20 @@ describe('deal fit: what the card says about each measure', () => {
     const otherCurrency = fitRows(
       opportunityFitFixture({
         measures: none('size_fit', 'no_target_commitment'),
-        inputs: { currency: 'EUR', sizeRatio: null },
+        inputs: {
+          currency: 'EUR',
+          sizeRatio: null,
+          converted: {
+            targetCommitment: null,
+            openAt: [],
+            ratesMissing: [{ currency: 'EUR', days: ['2025-06-30'] }],
+          },
+        },
       }),
       FUND_DEAL,
     );
     expect(row(otherCurrency, 'size_fit').basis).toBe(
-      'The target of EUR 15.0M is not in the currency our fund commitments are in, and nothing is converted.',
+      'The target of EUR 15.0M is not compared: no exchange rate for EUR on Jun 30, 2025.',
     );
     // No sentence of a fund commitment deal speaks of a held position's invested capital.
     for (const rows of [sized, noPeers, otherCurrency])

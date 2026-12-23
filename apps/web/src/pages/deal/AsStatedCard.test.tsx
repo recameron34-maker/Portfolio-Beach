@@ -44,6 +44,16 @@ describe('the card "As stated"', () => {
     );
   });
 
+  it('is in the currency of the position, what sets the two apart included', () => {
+    render(<AsStatedCard statements={[statedFixture({ currency: 'EUR' })]} />);
+    const [, theirs, ours] = linesOf('Stated for Mar 31, 2025, holdings schedule');
+    expect(theirs?.slice(1, 4)).toEqual(['EUR 8.0M', 'EUR 1.0M', 'EUR 9.1M']);
+    expect(ours?.slice(1, 4)).toEqual(['EUR 6.0M', 'EUR 1.0M', 'EUR 9.1M']);
+    expect(screen.getByTestId('beside-2025-03-31-schedule')).toHaveTextContent(
+      'EUR 2.0M of what it states as paid in is not on record.',
+    );
+  });
+
   it('says nothing under two lines that agree', () => {
     render(<AsStatedCard statements={[statedFixture({ ...HELD, ours: { paidIn: '8000000' } })]} />);
     expect(screen.queryByTestId('beside-2025-03-31-schedule')).not.toBeInTheDocument();

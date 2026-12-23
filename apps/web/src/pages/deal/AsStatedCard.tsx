@@ -1,7 +1,14 @@
 import type { ReactNode } from 'react';
 import type { StatementBeside } from '@pb/contracts';
 import { Card, ReasonCell, SectionHeader, Subhead, TableWrap } from '../../components/ui.js';
-import { formatDate, formatMoic, formatMoneyM, formatPct, irrDisplay } from '../../lib/format.js';
+import {
+  formatDate,
+  formatMoic,
+  formatMoneyM,
+  formatPct,
+  inItsCurrency,
+  irrDisplay,
+} from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { alsoStated, besideWords, SOURCE_NAMES } from '../../lib/stated-words.js';
 import { PAYMENTS_MISSING } from '../../lib/value-words.js';
@@ -99,10 +106,14 @@ function Statement({
   const source = SOURCE_NAMES[said.source];
   const name = `Stated for ${date}, ${source}`;
   const id = `${said.asOf}-${said.source}`;
-  const beside = besideWords(said);
-  const also = [alsoStated(said), said.note === null ? null : `Note: ${said.note}`].filter(
-    (words) => words !== null,
-  );
+  // A statement is in the currency of its position, and so is our record beside it.
+  const inIts = (text: string): string => inItsCurrency(text, said.currency);
+  const beside = besideWords(said).map(inIts);
+  const states = alsoStated(said);
+  const also = [
+    states === null ? null : inIts(states),
+    said.note === null ? null : `Note: ${said.note}`,
+  ].filter((words) => words !== null);
   return (
     <div className="pb-as-stated">
       <Subhead>
@@ -127,14 +138,14 @@ function Statement({
               <tr>
                 <th scope="row">Stated</th>
                 {figures.map(({ head, stated, show }) => (
-                  <ReasonCell key={head} text={show(stated(said))} why="Not stated" />
+                  <ReasonCell key={head} text={inIts(show(stated(said)))} why="Not stated" />
                 ))}
               </tr>
               <tr>
                 <th scope="row">Our record</th>
                 {figures.map(({ head, ours }) => {
                   const { text, why } = ours(said);
-                  return <ReasonCell key={head} text={text} why={why} />;
+                  return <ReasonCell key={head} text={inIts(text)} why={why} />;
                 })}
               </tr>
             </tbody>

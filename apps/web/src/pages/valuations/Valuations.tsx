@@ -68,7 +68,15 @@ import {
   TableWrap,
   Toolbar,
 } from '../../components/ui.js';
-import { formatDate, formatMoneyM, formatPct, labelOf, MISSING, plural } from '../../lib/format.js';
+import {
+  formatDate,
+  formatMoneyM,
+  formatMoneyMIn,
+  formatPct,
+  labelOf,
+  MISSING,
+  plural,
+} from '../../lib/format.js';
 import { commandLabel, commandOptions, humanizeState, valuationTone } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
@@ -85,6 +93,7 @@ import {
   batchLabel,
   batchPlanFor,
   batchPlans,
+  currencyOf,
   filterRows,
   isValuationState,
   lastMethodOf,
@@ -258,9 +267,11 @@ function VersionTable({
                     <span className="pb-cell-sub">No Locked mark for the quarter before</span>
                   </td>
                 ) : (
-                  <NumCell key="prior">{formatMoneyM(row.priorFairValue)}</NumCell>
+                  <NumCell key="prior">
+                    {formatMoneyMIn(row.priorFairValue, currencyOf(row))}
+                  </NumCell>
                 ),
-              fair: <NumCell key="fair">{formatMoneyM(row.fairValue)}</NumCell>,
+              fair: <NumCell key="fair">{formatMoneyMIn(row.fairValue, currencyOf(row))}</NumCell>,
               change: <ChangeCell key="change" changePct={row.changePct} />,
             };
             return (

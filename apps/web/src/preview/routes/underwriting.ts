@@ -46,6 +46,7 @@ import type {
 import { attempt, underwritingCaseMachine } from '@pb/workflows';
 import type { TransitionResult } from '@pb/workflows';
 import type { z } from 'zod';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { getKey } from '../keys.js';
 import { overlayRecordedBody } from '../overlay.js';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
@@ -215,8 +216,12 @@ function bridgeOf(
   };
 }
 
+/** What a quarter is reported in, which its answer leaves out where it is the book's currency. */
+const currencyOf = (q: Quarter): string => q.currency ?? BOOK_CURRENCY;
+
 const figuresOf = (q: Quarter): UnderwritingInputs['quarters'][number] => ({
   periodEnd: q.periodEnd,
+  currency: currencyOf(q),
   revenueLtm: q.revenueLtm,
   ebitdaLtm: q.ebitdaLtm,
   netDebt: q.netDebt,
@@ -267,6 +272,7 @@ export function comparisonInputs(
         ? null
         : {
             periodEnd: entry.periodEnd,
+            currency: currencyOf(entry),
             ebitdaLtm: entry.ebitdaLtm,
             ev: entry.ev,
             netDebt: entry.netDebt,
@@ -356,6 +362,7 @@ export const underwritingReadRoute = defineSimRoute({
       comparison: underwritingComparison(
         {
           form: compared.form,
+          currency: compared.currency,
           plannedExitDate: compared.plannedExitDate,
           exitMultiple: compared.exitMultiple,
           grossMoic: compared.grossMoic,

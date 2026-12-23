@@ -15,7 +15,16 @@ import {
   StatTile,
   TableWrap,
 } from '../../components/ui.js';
-import { formatMoic, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { AmountsCurrency } from '../../lib/amounts.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
+import {
+  formatMoic,
+  formatMoneyM,
+  formatMoneyMIn,
+  labelOf,
+  MISSING,
+  plural,
+} from '../../lib/format.js';
 import { SponsorRelationships } from '../sponsors/Relationships.js';
 import { useDealDetail } from './data.js';
 import './deal.css';
@@ -78,13 +87,14 @@ function MetricsCard({ sponsor: s }: { sponsor: SponsorDetail }): ReactNode {
   );
 }
 
-/** Final size when the fund has closed; otherwise the target, marked as such. */
+/** Final size when the fund has closed; otherwise the target, marked as such. In the fund's own currency. */
 function SizeCell({ fund }: { fund: SponsorFund }): ReactNode {
-  if (fund.sizeFinal !== null) return <NumCell>{formatMoneyM(fund.sizeFinal)}</NumCell>;
-  if (fund.sizeTarget === null) return <NumCell>{MISSING}</NumCell>;
+  const { sizeFinal, sizeTarget, currency } = fund;
+  if (sizeFinal !== null) return <NumCell>{formatMoneyMIn(sizeFinal, currency)}</NumCell>;
+  if (sizeTarget === null) return <NumCell>{MISSING}</NumCell>;
   return (
     <td className="num">
-      {formatMoneyM(fund.sizeTarget)} <span className="pb-meta">target</span>
+      {formatMoneyMIn(sizeTarget, currency)} <span className="pb-meta">target</span>
     </td>
   );
 }
@@ -218,12 +228,13 @@ export function SponsorTab(): ReactNode {
   }
   const s = q.data;
   return (
-    <>
+    // Everything we hold with a manager, whatever the currency of this position.
+    <AmountsCurrency value={BOOK_CURRENCY}>
       <SponsorCard sponsor={s} />
       <MetricsCard sponsor={s} />
       <SponsorRelationships sponsor={s} brief />
       <FundsCard sponsor={s} detail={d} />
       <OtherPositionsCard sponsor={s} detail={d} />
-    </>
+    </AmountsCurrency>
   );
 }

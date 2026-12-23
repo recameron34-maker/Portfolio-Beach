@@ -2,6 +2,7 @@ import type { InvestmentSummary, SponsorSummary } from '@pb/contracts';
 import type { BarDatum } from '../../components/charts/index.js';
 import type { Tone } from '../../components/ui.js';
 import { privateMode } from '../../app/env.js';
+import { unconverted } from '../../lib/currency-words.js';
 import { formatMoneyM, formatMoneyMIn, plural } from '../../lib/format.js';
 import { NOTES_TITLE } from '../notes/notes.js';
 
@@ -74,6 +75,8 @@ export interface NavBars {
   sold: number;
   /** Active positions left out because they have no Locked valuation. */
   withoutNav: number;
+  /** Active positions left out because their value waits for an exchange rate (docs/08 rule 19.6). */
+  withoutRate: number;
 }
 
 /**
@@ -102,10 +105,13 @@ export function navByPosition(positions: readonly InvestmentSummary[]): NavBars 
       };
     })
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
+  const open = positions.filter((p) => p.isActive && p.nav === null);
+  const withoutRate = open.filter((p) => unconverted(p.converted, 'value') !== undefined).length;
   return {
     bars,
     sold: withNav.filter((p) => !p.isActive).length,
-    withoutNav: positions.filter((p) => p.isActive && p.nav === null).length,
+    withoutNav: open.length - withoutRate,
+    withoutRate,
   };
 }
 

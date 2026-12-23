@@ -9,6 +9,7 @@ import definitions from '../../../../../config/definitions.json';
 import { privateMode } from '../../app/env.js';
 import type { BarDatum } from '../../components/charts/index.js';
 import type { Tone } from '../../components/ui.js';
+import { unconverted } from '../../lib/currency-words.js';
 import { formatMoneyM, formatMoneyMIn, labelOf, plural } from '../../lib/format.js';
 import { isSettled, noticeState } from '../../lib/notices.js';
 
@@ -140,9 +141,15 @@ export interface UnfundedChart {
   omitted: number;
   /** Commitments left out because payments are missing from the record. */
   missing: number;
+  /** Commitments left out because they are kept in another currency, with no exchange rate for it. */
+  unrated: number;
   /** Labels of the bars that read below zero: called beyond the commitment. */
   overCalled: string[];
 }
+
+/** Whether what is left to call of a commitment is known in its own currency alone. */
+const isUnrated = (row: FundCommitmentRow): boolean =>
+  unconverted(row.converted, 'unfunded') !== undefined;
 
 /**
  * Unfunded per commitment for the chart, largest first. Number is used for bar geometry only; each
@@ -152,7 +159,8 @@ export interface UnfundedChart {
 export function unfundedChart(rows: readonly FundCommitmentRow[]): UnfundedChart {
   const known = rows.filter((r) => r.unfunded !== null);
   const open = rows.filter((r) => r.unfunded === null);
-  const missing = open.filter((r) => r.payments === 'missing').length;
+  const unrated = open.filter(isUnrated).length;
+  const missing = open.filter((r) => r.payments === 'missing' && !isUnrated(r)).length;
   const perFund = new Map<string, number>();
   for (const r of known) perFund.set(r.sponsorFundName, (perFund.get(r.sponsorFundName) ?? 0) + 1);
   const used = new Set<string>();
@@ -175,8 +183,9 @@ export function unfundedChart(rows: readonly FundCommitmentRow[]): UnfundedChart
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
   return {
     bars,
-    omitted: open.length - missing,
+    omitted: open.length - missing - unrated,
     missing,
+    unrated,
     overCalled: labelled.filter(({ row }) => isOverCalled(row)).map(({ label }) => label),
   };
 }
@@ -194,6 +203,7 @@ export function unfundedCaveats(chart: UnfundedChart): string[] {
   };
   leftOut(chart.omitted, 'no recorded cash flow');
   leftOut(chart.missing, 'payments missing from the record');
+  leftOut(chart.unrated, 'no exchange rate for its currency');
   if (chart.overCalled.length > 0) {
     const names = chart.overCalled.join(', ');
     out.push(

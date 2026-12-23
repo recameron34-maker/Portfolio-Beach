@@ -72,8 +72,11 @@ function FitBody({ fit, detail }: { fit: OpportunityFit; detail: OpportunityDeta
     dealType: detail.dealType,
   });
   const summary = fitSummary(rows);
-  const { withoutValue } = fit.inputs;
-  const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0 }], false);
+  const { withoutValue, withoutRate } = fit.inputs;
+  const leftOut = leftOutNote(
+    [{ withoutValue, withoutPayments: 0, ...(withoutRate === undefined ? {} : { withoutRate }) }],
+    false,
+  );
   return (
     <>
       <p className="pb-meta pb-fit-lead" data-testid="opportunity-fit-lead">

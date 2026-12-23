@@ -18,14 +18,16 @@ export function bucketBars(
 export function largestByNav(buckets: readonly ExposureBucket[]): string {
   const first = buckets[0];
   return first === undefined || first.nav === null
-    ? 'no active position has a Locked valuation'
+    ? buckets.some((b) => b.withoutRate)
+      ? 'no active position has a value here'
+      : 'no active position has a Locked valuation'
     : `the largest is ${first.label} at ${formatMoneyM(first.nav)}`;
 }
 
 export interface VehicleDealTypeStack {
   data: StackDatum[];
   segmentNames: string[];
-  /** Active positions left out because they have no Locked valuation. */
+  /** Active positions left out: they have no Locked valuation, or no exchange rate for it. */
   excluded: number;
 }
 

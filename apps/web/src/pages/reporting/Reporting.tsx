@@ -27,6 +27,7 @@ import {
   formatDateTime,
   formatMoic,
   formatMoneyM,
+  formatMoneyMIn,
   formatPct,
   irrDisplay,
   labelOf,
@@ -36,6 +37,7 @@ import {
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { anyConverted, inBookCurrency, keptIn } from '../../lib/currency-words.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { isSettled, noticeState } from '../../lib/notices.js';
 import { dueLabel } from '../../lib/states.js';
@@ -163,7 +165,26 @@ function Direction({ word }: { word: string }): ReactNode {
   );
 }
 
+/** "In US dollars" beside the dates of a report that holds a position kept in another currency. */
+function CurrencyItem({ report }: { report: ShownReport }): ReactNode {
+  return inBookCurrency(anyConverted(allLines(report.schedule))).map((words) => (
+    <span key={words}>{words}</span>
+  ));
+}
+
+/** "Kept in EUR" under a company, and nothing where it is kept in the currency of the report. */
+function KeptLine({ words }: { words: string | undefined }): ReactNode {
+  return words === undefined ? null : <span className="pb-cell-sub">{words}</span>;
+}
+
 function Movers({ report }: { report: ShownReport }): ReactNode {
+  // A position held is a line of the schedule, which says so where it is kept in another currency.
+  const kept = new Map(
+    allLines(report.schedule).flatMap((line) => {
+      const words = keptIn(line.converted);
+      return words === null ? [] : [[line.investmentId, words] as const];
+    }),
+  );
   return (
     <Card>
       <SectionHeader aside="Locked fair value against the prior quarter end">Movers</SectionHeader>
@@ -193,6 +214,7 @@ function Movers({ report }: { report: ShownReport }): ReactNode {
                   <tr key={m.investmentId}>
                     <td className="pb-col-text">
                       <span className="pb-key">{m.investmentNumber}</span> {m.companyName}
+                      <KeptLine words={kept.get(m.investmentId)} />
                     </td>
                     <td className="pb-nowrap">{formatDate(m.periodEnd)}</td>
                     <NumCell>{formatMoneyM(m.priorFairValue)}</NumCell>
@@ -298,7 +320,7 @@ function CapitalActivity({ report }: { report: ShownReport }): ReactNode {
                       </span>
                     ) : null}
                   </td>
-                  <NumCell>{formatMoneyM(n.amount)}</NumCell>
+                  <NumCell>{formatMoneyMIn(n.amount, n.currency)}</NumCell>
                   <td>
                     <Badge tone={noticeState(n.state).tone}>{noticeState(n.state).word}</Badge>
                   </td>
@@ -442,6 +464,7 @@ export function WeeklyReportPage(): ReactNode {
           <span className="pb-meta-list">
             <PeriodItems periodEnd={r.periodEnd} asOf={r.asOf} />
             <span>Prepared for {r.preparedFor}</span>
+            <CurrencyItem report={r} />
           </span>
         }
         actions={<PrintAction />}
@@ -565,6 +588,7 @@ export function WeeklyIssuePage(): ReactNode {
             <PeriodItems periodEnd={issue.periodEnd} asOf={issue.asOf} />
             <span>Issue time {formatDateTime(issue.issuedAt)}</span>
             <span>Issued by {issue.issuedBy}</span>
+            <CurrencyItem report={issue.report} />
           </span>
         }
         actions={<PrintAction />}

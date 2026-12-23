@@ -38,6 +38,7 @@ describe('what an audit event says was done', () => {
     ['company.keep_name', 'Company: another name for it kept'],
     ['underwriting_case.edit', 'Base case changed'],
     ['pacing_plan.create', 'Commitment plan added'],
+    ['exchange_rate.create', 'Exchange rate added'],
     ['investment.securities.read', 'Securities of an investment opened'],
     ['security_terms.update', 'Terms of a class changed'],
     ['holding_movement.withdraw', 'Shares held withdrawn'],
@@ -126,6 +127,26 @@ describe('what an audit event says of a change', () => {
         changes: [{ field: 'targetCommitments', before: '50000000.00', after: '60000000.00' }],
       }),
     ).toEqual(['Planned commitments: $60,000,000, was $50,000,000']);
+  });
+
+  it('writes an amount in the currency its record is kept in', () => {
+    expect(
+      changeLines({
+        entity: 'mon.cash_flow',
+        record: { name: 'Trial Alder Works in Vehicle A', date: '2021-03-15', currency: 'EUR' },
+        changes: [{ field: 'amount', before: '-10000000.00', after: '-12500000.00' }],
+      }),
+    ).toEqual(['Amount: EUR 12,500,000, was EUR 10,000,000']);
+  });
+
+  it('writes a rate as a rate, and not as an amount of anything', () => {
+    expect(
+      changeLines({
+        entity: 'core.exchange_rate',
+        record: { name: 'EUR in US dollars', date: '2021-03-15' },
+        changes: [{ field: 'dollars', before: '1.19000000', after: '1.19240000' }],
+      }),
+    ).toEqual(['US dollars for one unit: 1.1924, was 1.1900']);
   });
 
   it('says of which record beside it a fact is, and leaves out what is only an id', () => {

@@ -11,9 +11,11 @@ import {
   SectionHeader,
   TableWrap,
 } from '../components/ui.js';
+import { useAmounts } from '../lib/amounts.js';
+import { BOOK_CURRENCY } from '../lib/currency-words.js';
 import {
   formatDate,
-  formatMoneyM,
+  formatMoneyMIn,
   formatMultiple,
   formatPct,
   labelOf,
@@ -33,16 +35,15 @@ function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
   if (o === null) return <p>No approved quarterly financials for this position.</p>;
   // The prior year is the same fiscal quarter a year earlier, exactly, or nothing (docs/08 section 5).
   const p = o.priorYear;
+  // The company's own figures, each quarter in the currency the company reported it in.
+  const now = (value: string | null): string => formatMoneyMIn(value, o.currency ?? BOOK_CURRENCY);
+  const then = (value: string | null | undefined): string =>
+    formatMoneyMIn(value, p?.currency ?? BOOK_CURRENCY);
   const rows: [string, string, string, string][] = [
-    [
-      'Revenue (LTM)',
-      formatMoneyM(o.revenueLtm),
-      formatMoneyM(p?.revenueLtm),
-      formatPct(o.revenueYoy),
-    ],
-    ['EBITDA (LTM)', formatMoneyM(o.ebitdaLtm), formatMoneyM(p?.ebitdaLtm), formatPct(o.ebitdaYoy)],
+    ['Revenue (LTM)', now(o.revenueLtm), then(p?.revenueLtm), formatPct(o.revenueYoy)],
+    ['EBITDA (LTM)', now(o.ebitdaLtm), then(p?.ebitdaLtm), formatPct(o.ebitdaYoy)],
     ['EBITDA margin', formatPct(o.ebitdaMargin), formatPct(p?.ebitdaMargin), MISSING],
-    ['Enterprise value', formatMoneyM(o.ev), formatMoneyM(p?.ev), MISSING],
+    ['Enterprise value', now(o.ev), then(p?.ev), MISSING],
     ['EV / EBITDA', formatMultiple(o.evToEbitda), formatMultiple(p?.evToEbitda), MISSING],
     [
       'Net debt / EBITDA',
@@ -81,7 +82,11 @@ function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
         <p className="pb-meta">
           Year on year growth is not calculable: the same quarter a year earlier is not on record.
         </p>
-      ) : null}
+      ) : p.currency === o.currency ? null : (
+        <p className="pb-meta">
+          Growth is not calculable: the two quarters were reported in different currencies.
+        </p>
+      )}
     </>
   );
 }
@@ -142,6 +147,7 @@ function CreditTerms({ detail }: { detail: InvestmentDetail }): ReactNode {
  */
 export function InvestmentDetailPage(): ReactNode {
   const q = useDealDetail();
+  const { money } = useAmounts();
   if (q.data === undefined) return q.isPending ? <PageSkeleton rows={6} /> : null;
   const d = q.data;
   const isCredit = d.credit !== null;
@@ -232,7 +238,7 @@ export function InvestmentDetailPage(): ReactNode {
                         <Badge tone={valuationTone(v.state)}>{humanizeState(v.state)}</Badge>
                       </td>
                       <td>{labelOf(v.method)}</td>
-                      <NumCell>{formatMoneyM(v.fairValue)}</NumCell>
+                      <NumCell>{money(v.fairValue)}</NumCell>
                     </tr>
                   ))}
               </tbody>

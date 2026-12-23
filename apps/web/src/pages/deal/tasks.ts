@@ -16,7 +16,7 @@ import {
 } from '@pb/workflows';
 import type { Machine } from '@pb/workflows';
 import { privateMode } from '../../app/env.js';
-import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
+import { formatDate, formatMoneyMIn, labelOf } from '../../lib/format.js';
 import { isSettled, paymentNote } from '../../lib/notices.js';
 import type { PaymentsBeside } from '../../lib/notices.js';
 import { rolesLabel } from '../../lib/states.js';
@@ -180,7 +180,7 @@ export function openItems(input: OpenWorkInput, reader: Reader): OpenItem[] {
     items.push({
       key: `notice-${n.id}`,
       kind: 'Capital notice',
-      title: `${labelOf(n.noticeType)} of ${formatMoneyM(n.amount)}`,
+      title: `${labelOf(n.noticeType)} of ${formatMoneyMIn(n.amount, n.currency)}`,
       recordId: n.id,
       state: n.state,
       dueDate: n.dueDate,

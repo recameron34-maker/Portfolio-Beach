@@ -32,6 +32,7 @@ const ABOUT: Record<string, string> = {
   'document.pages': 'Document pages',
   documents: 'Documents',
   expected_documents: 'List of expected documents',
+  exchange_rate: 'Exchange rate',
   extraction_batch: 'Reading of documents',
   extraction_run: 'Reading of a document',
   extraction_value: 'Figure read from a document',
@@ -201,6 +202,7 @@ const FORM: Record<string, BookKind> = {
   'core.lp_commitment': 'client_commitment',
   'core.commitment': 'commitment',
   'core.investment': 'holding',
+  'core.exchange_rate': 'exchange_rate',
   'core.fund_holding': 'fund_holding',
   'mon.fund_holding_value': 'fund_holding',
   'mon.cash_flow': 'cash_flow',
@@ -254,12 +256,14 @@ const NOT_ASKED: Readonly<Record<string, Worded>> = {
  * One line for each fact that was written over; what a new record says for the first time is on
  * the record, and an id says nothing to a reader. The ledger keeps money paid out below zero, and
  * the type of a flow says which way it went: its amount is shown as its form shows it, without the
- * sign.
+ * sign. An amount is in the currency its record is kept in.
  */
 export function changeLines({
   entity,
   changes,
-}: Pick<AuditEventRow, 'entity' | 'changes'>): string[] {
+  record,
+}: Pick<AuditEventRow, 'entity' | 'changes'> & Partial<Pick<AuditEventRow, 'record'>>): string[] {
+  const currency = record?.currency ?? 'USD';
   return changes
     .filter(
       ({ before, after }) => before !== null && !IS_ID.test(before) && !IS_ID.test(after ?? ''),
@@ -278,7 +282,7 @@ export function changeLines({
       const shown = (value: string | null): string =>
         value === null
           ? 'none'
-          : valueText(field, unsigned ? value.replace(/^-/, '') : value, 'USD');
+          : valueText(field, unsigned ? value.replace(/^-/, '') : value, currency);
       return `${label}${on === undefined ? '' : `, on ${formatDate(on)}`}: ${shown(after)}, was ${shown(before)}`;
     });
 }

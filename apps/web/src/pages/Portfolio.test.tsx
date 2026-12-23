@@ -5,7 +5,8 @@ import { parseCsv } from '@pb/validation';
 import type { InvestmentSummary } from '@pb/contracts';
 import { MISSING } from '../lib/format.js';
 import { investmentFixture, openPositions } from '../test/fixtures.js';
-import { columnsFor, EXPORT_COLUMNS } from './Portfolio.js';
+import { euroRow, waitingRow } from '../test/fixtures-currency.js';
+import { columnsFor, EXPORT_COLUMNS, MIXED_EXPORT_COLUMNS } from './Portfolio.js';
 
 /** What the pointer is told over a figure of one position's row; null when nothing is. */
 const told = (field: keyof InvestmentSummary, row: InvestmentSummary): string | null => {
@@ -20,12 +21,12 @@ const told = (field: keyof InvestmentSummary, row: InvestmentSummary): string | 
 };
 
 /** The file of a set of positions, read back: its header and one line per position. */
-const fileOf = (rows: InvestmentSummary[]): ReturnType<typeof parseCsv> => {
+const fileOf = (rows: InvestmentSummary[], mixed = false): ReturnType<typeof parseCsv> => {
   const api = createGrid(document.createElement('div'), {
-    columnDefs: columnsFor(false),
+    columnDefs: columnsFor(false, mixed),
     rowData: rows,
   });
-  const text = api.getDataAsCsv({ columnKeys: EXPORT_COLUMNS });
+  const text = api.getDataAsCsv({ columnKeys: mixed ? MIXED_EXPORT_COLUMNS : EXPORT_COLUMNS });
   api.destroy();
   return parseCsv(text ?? '');
 };
@@ -96,6 +97,24 @@ describe('the positions grid', () => {
     expect(told('invested', neverValued!)).toBeNull();
     expect(told('nav', neverValued!)).toBe('No Locked valuation');
     expect(told('grossMoic', neverValued!)).toBe('No Locked valuation');
+  });
+
+  it('names over a figure the exchange rate it waits for, and leaves the others alone', () => {
+    const row = waitingRow();
+    const waits = 'No exchange rate for EUR on Jun 30, 2022';
+    for (const field of ['distributions', 'grossMoic', 'grossIrr'] as const)
+      expect(told(field, row), field).toBe(waits);
+    expect(told('invested', row)).toBeNull();
+    expect(told('nav', row)).not.toContain('exchange rate');
+  });
+
+  it('says in its file which currency each position is kept in, only where one is in another', () => {
+    const { header, rows } = fileOf([euroRow(), investmentFixture()], true);
+    const kept = header.indexOf('Kept in');
+    expect(rows.map((row) => row[kept])).toEqual(['EUR', 'USD']);
+    // The amounts of both are in US dollars.
+    expect(rows.map((row) => row[header.indexOf('Invested')])).toEqual(['$12.0M', '$6.9M']);
+    expect(fileOf([investmentFixture()]).header).not.toContain('Kept in');
   });
 
   it('shows no investment date where none is on record, and sorts it last either way', () => {
