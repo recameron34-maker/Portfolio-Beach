@@ -122,6 +122,16 @@ export const isOverRemarks = (title: string): boolean =>
 const GENERAL =
   /^(?:by|per) |\b(?:totals?|sums?|amounts?|figures?|check(?:s|ed)?|control|summary|overview|results?|reconcil\w*|proof|lists?|tables?|workbook|(?:all|each|every|per) sheets?)\b/i;
 export const isGeneral = (title: string): boolean => GENERAL.test(title);
+/**
+ * Whether a title is over counts and sums both, "Row counts and column totals by sheet": it says of
+ * no figure which of the two it is.
+ */
+export function isOfBoth(title: string): boolean {
+  const [counts, others] = [true, false].map((isOne) =>
+    title.split(/ (?:and|plus) |[&+/,]/i).filter((words) => isCount(words) === isOne),
+  );
+  return (counts ?? []).length > 0 && (others ?? []).flatMap(formsOf).some(isOfFigures);
+}
 
 /* ---- Whose a figure is ---- */
 
