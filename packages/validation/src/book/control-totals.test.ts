@@ -175,6 +175,27 @@ describe('the control totals of a file', () => {
     ]);
   });
 
+  it('adds a commitment plan up by its years', () => {
+    const plan = drawnSheet(
+      'Commitment plan',
+      `
+      Vehicle                      | Year | Planned commitments | Currency
+      Sample Beach Primary Program | 2026 | 50,000,000          | USD
+      Sample Beach Primary Program | 2027 | 55,000,000          | USD
+      Sample Beach Credit Program  | 2027 | 25,000,000          | USD
+      `,
+    );
+    expect(lines(totalsOf(plan).of('date'))).toEqual([
+      'Commitment plan',
+      '  rows: 3',
+      '  planned USD: 130000000.00',
+      '    rows 2027: 2',
+      '    planned USD 2027: 80000000.00',
+      '    rows 2026: 1',
+      '    planned USD 2026: 50000000.00',
+    ]);
+  });
+
   it('gives each vehicle its own on request, by the name on record', () => {
     const { sheets, rows } = readSheets(HOLDINGS);
     const vehicle = 'Sample Beach Co-Invest II, L.P.';
