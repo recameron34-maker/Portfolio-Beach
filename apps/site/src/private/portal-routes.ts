@@ -10,11 +10,13 @@
 export const PRIVATE_FOLDER = 'pb-private';
 /** The addresses under /secret/team that belong to the full portal. */
 const APP = '/app/';
-const BOOK_ROUTES: Record<string, string> = {
+const STORE_ROUTES: Record<string, string> = {
   '/book': '/book',
   '/book/state': '/state',
   '/book/versions': '/versions',
   '/book/restore': '/restore',
+  '/logo': '/logo',
+  '/logo/remove': '/logo/remove',
 };
 const FILE_ROUTE = /^\/files\/[0-9a-f]{64}$/;
 /** What a save may say about itself; nothing else of the browser's headers goes on. */
@@ -168,8 +170,8 @@ export async function servePortal(input: PortalRequest): Promise<Response | null
   if (reading && route === '/app')
     return input.reply(null, 308, 'text/plain', { location: '/secret/team/app/' });
   if (reading && route.startsWith(APP)) return appFile(input, route.slice(APP.length));
-  const path = Object.hasOwn(BOOK_ROUTES, route)
-    ? BOOK_ROUTES[route]
+  const path = Object.hasOwn(STORE_ROUTES, route)
+    ? STORE_ROUTES[route]
     : FILE_ROUTE.test(route)
       ? route
       : undefined;

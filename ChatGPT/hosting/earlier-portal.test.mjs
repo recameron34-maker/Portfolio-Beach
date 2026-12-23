@@ -185,7 +185,8 @@ test('the versions and the papers of the full portal open as they were saved', a
   const at = open(t, full.tables);
   const browser = await inPortal(at, signIn.ownerCode);
   const page = pageOf(at, browser);
-  assert.deepEqual(lasting(await page.state()), full.answers.state);
+  // The store was saved before it could keep a logo.
+  assert.deepEqual(lasting(await page.state()), { ...full.answers.state, logo: null });
   const { versions, used } = await page.versions();
   assert.deepEqual({ versions, used }, full.answers.versions);
   for (const [version, , body] of full.tables.book_parts.rows)
@@ -196,7 +197,7 @@ test('the versions and the papers of the full portal open as they were saved', a
   }
 });
 
-test('the next versions and papers join them, and the oldest version gives way', async (t) => {
+test('the next versions, papers and a logo join them, and the oldest version gives way', async (t) => {
   // A table that is there is not made again, so what only a new store has would stop a save here.
   const at = open(t, full.tables);
   const browser = await inPortal(at, signIn.ownerCode);
@@ -215,4 +216,6 @@ test('the next versions and papers join them, and the oldest version gives way',
     body: paper,
   });
   assert.equal(kept.status, 200);
+  const logo = await page.changeLogo(new Blob([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1')]));
+  assert.deepEqual((await page.state()).logo, logo);
 });

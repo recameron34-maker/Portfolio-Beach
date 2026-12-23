@@ -220,10 +220,14 @@ describe('the book and the files', () => {
     await ask('GET', '/book?version=3');
     const sha = 'a'.repeat(64);
     await ask('PUT', `/files/${sha}`, { body: 'pdf' });
+    await ask('GET', `/logo?v=${sha}`);
+    await ask('POST', '/logo/remove');
     expect(store.map((asked) => asked.url)).toEqual([
       'https://book.internal/restore?version=3',
       'https://book.internal/book?version=3',
       `https://book.internal/files/${sha}`,
+      `https://book.internal/logo?v=${sha}`,
+      'https://book.internal/logo/remove',
     ]);
   });
 

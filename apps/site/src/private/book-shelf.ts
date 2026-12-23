@@ -1,7 +1,8 @@
 /*
- * The shelf of the private store (decision 0041, D3): every saved version of the book and every
- * uploaded file. It lives in the Durable Object that already holds the seats (TeamBook in
- * ChatGPT/hosting/team/store.mjs), adds five tables and changes none of those that are there.
+ * The shelf of the private store (decision 0041, D3): every saved version of the book, every
+ * uploaded file, and the firm's own logo (D46). It lives in the Durable Object that already holds
+ * the seats (TeamBook in ChatGPT/hosting/team/store.mjs), adds six tables and changes none of those
+ * that are there.
  *
  * It keeps bytes and never reads them: what a book says is the engine's business. A body is kept
  * in parts of 1 MB (one value may hold at most 8 MB, Cloudflare's limits page of 2026-11-13).
@@ -50,12 +51,23 @@ export interface SaveAnswer {
   newest: SavedBook | null;
 }
 
+/** The firm's own logo, by the hash of its picture: who gave it, and when. */
+export interface FirmLogo {
+  sha: string;
+  /** When, in milliseconds since 1970. */
+  at: number;
+  by: string;
+  bytes: number;
+}
+
 /** A megabyte as a file manager counts it, so a file that reads "24 MB" there fits a limit of 25. */
 const MB = 1024 * 1024;
 const PART = MB;
 /** A compressed book. A made-up one of 60 positions is 0.2 MB. */
 export const BOOK_LIMIT = 40 * MB;
 export const FILE_LIMIT = 25 * MB;
+/** A logo is kept whole, in one value of the size that the parts of the other bodies have. */
+export const LOGO_LIMIT = PART;
 /**
  * The store holds 1 GB on the host's free plan, and once that is full nobody can sign in either.
  * The shelf stays inside it even when each of the versions it always keeps is of the largest size.
@@ -157,7 +169,8 @@ export class BookShelf {
         // What is left of a version that is no longer kept: its line in books, without a body.
         'CREATE TABLE IF NOT EXISTS thinned_books(version INTEGER PRIMARY KEY, base INTEGER, at INTEGER, seat TEXT, actor TEXT, note TEXT, bytes INTEGER, sha TEXT); ' +
         'CREATE TABLE IF NOT EXISTS files(sha TEXT PRIMARY KEY, bytes INTEGER, at INTEGER, seat TEXT, actor TEXT); ' +
-        'CREATE TABLE IF NOT EXISTS file_parts(sha TEXT, part INTEGER, body BLOB, PRIMARY KEY(sha,part));',
+        'CREATE TABLE IF NOT EXISTS file_parts(sha TEXT, part INTEGER, body BLOB, PRIMARY KEY(sha,part)); ' +
+        'CREATE TABLE IF NOT EXISTS firm_logo(id INTEGER PRIMARY KEY, sha TEXT, type TEXT, bytes INTEGER, at INTEGER, seat TEXT, actor TEXT, body BLOB);',
     );
   }
   private all(query: string, ...values: unknown[]): Record<string, unknown>[] {
@@ -357,6 +370,41 @@ export class BookShelf {
     return this.bodyOf(parts, sha, number(row.bytes));
   }
 
+  /** The firm's own logo, or null while there is none. */
+  logo(): FirmLogo | null {
+    const [row] = this.all('SELECT sha,bytes,at,actor FROM firm_logo');
+    if (row === undefined) return null;
+    const { sha, bytes, at, actor } = row;
+    return { sha: text(sha), at: number(at), by: text(actor), bytes: number(bytes) };
+  }
+  /** Its picture, with the kind that its first bytes said it is. */
+  logoPicture(): { type: string; body: ArrayBuffer } | null {
+    const [row] = this.all('SELECT type,body FROM firm_logo');
+    return row === undefined ? null : { type: text(row.type), body: row.body as ArrayBuffer };
+  }
+  /** Keeps a logo in the place of the one before it. */
+  putLogo(input: {
+    sha: string;
+    type: string;
+    body: Uint8Array;
+    seat: ShelfSeat;
+    now: number;
+  }): void {
+    this.storage.sql.exec(
+      'INSERT OR REPLACE INTO firm_logo VALUES(1,?,?,?,?,?,?,?)',
+      input.sha,
+      input.type,
+      input.body.length,
+      input.now,
+      input.seat.id,
+      input.seat.name,
+      input.body,
+    );
+  }
+  removeLogo(): void {
+    this.all('DELETE FROM firm_logo');
+  }
+
   /** The bytes the shelf holds. */
   used(): { books: number; files: number } {
     const total = (table: 'books' | 'files'): number =>
@@ -429,12 +477,24 @@ const bytesAnswer = (
 const saveAnswer = (answer: SaveAnswer): Response =>
   Response.json(answer, { status: answer.saved === null ? 409 : 200 });
 
+/**
+ * The kinds of picture a logo can be, by their first bytes. None of them can carry a program, as a
+ * drawing in SVG can, and what a file calls itself counts for nothing.
+ */
+function pictureType(body: Uint8Array): string | null {
+  const reads = (words: string, at = 0): boolean =>
+    [...words].every((letter, index) => body[at + index] === letter.charCodeAt(0));
+  if (reads('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (reads('\xff\xd8\xff')) return 'image/jpeg';
+  return reads('RIFF') && reads('WEBP', 8) ? 'image/webp' : null;
+}
+
 const mayChange = (seat: ShelfSeat): void => {
   if (seat.role === 'reader') throw new ShelfError(403, 'Your access is to read only.');
 };
 
 /**
- * Answers one request about the book or a file. `who` checks the sign-in and names the person, or
+ * Answers one request about the book, a file or the logo. `who` checks the sign-in and names the person, or
  * throws. It is asked again when a body has arrived: what took its time is kept only for someone
  * who is still signed in by then.
  */
@@ -461,7 +521,33 @@ export async function serveShelf(
         organization: seat.organization,
         remaining: seat.remaining,
         book: shelf.newest(),
+        logo: shelf.logo(),
       });
+    if (asked === 'GET /logo') {
+      const picture = shelf.logoPicture();
+      return picture === null
+        ? Response.json({ error: 'There is no logo.' }, { status: 404 })
+        : new Response(picture.body, { headers: { 'content-type': picture.type } });
+    }
+    if (asked === 'POST /logo' || asked === 'POST /logo/remove') {
+      if (seat.role !== 'owner') throw new ShelfError(403, 'Only the owner can change the logo.');
+      if (asked === 'POST /logo/remove') shelf.removeLogo();
+      else {
+        const body = await bodyWithin(
+          request,
+          LOGO_LIMIT,
+          'The picture is larger than the private store takes for a logo (1 MB).',
+        );
+        const type = pictureType(body);
+        if (type === null)
+          throw new ShelfError(
+            422,
+            'This is not a picture the portal can show. Use a PNG, JPEG or WebP file.',
+          );
+        shelf.putLogo({ sha: await sha256(body), type, body, ...person() });
+      }
+      return Response.json({ logo: shelf.logo() });
+    }
     if (asked === 'GET /book') {
       const named = url.searchParams.get('version');
       if (named !== null) mayChange(seat);

@@ -12,6 +12,11 @@ import { handleRequest } from '../../apps/site/src/worker/handler.ts';
 import { RefusedError, SignedOutError } from '../../apps/web/src/private/server.ts';
 
 const book = (words) => gzipSync(words);
+/** A made-up picture of one point. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
 const save = (at, cookie, base, words) =>
   at.ask('POST', '/secret/team/book', {
     cookie,
@@ -30,6 +35,7 @@ test('the full portal opens after sign-in, and its files and data stay behind it
     '/book',
     '/book/state',
     '/book/versions',
+    '/logo',
     '/files/' + 'a'.repeat(64),
   ]) {
     const refused = await at.ask('GET', '/secret/team' + path);
@@ -224,6 +230,7 @@ test('the book is saved, read back and refused when someone saved in between', a
     seat: { id: 'owner', name: 'Owner', role: 'owner' },
     organization: 'Example Capital',
     book: null,
+    logo: null,
   });
   assert.equal((await at.ask('GET', '/secret/team/book', { cookie })).status, 204);
   assert.equal((await save(at, cookie, 0, 'first')).status, 200);
@@ -306,6 +313,18 @@ test('the page and the store understand each other, from opening to signing out'
   );
   assert.ok(used.books > 0 && used.books < room.books);
   assert.deepEqual((await owner.open(2)).bytes, new Uint8Array(book('second')));
+
+  // The firm's logo, which the owner gives: the colleague's page hears of it the next time it asks.
+  assert.equal((await robin.state()).logo, null);
+  const logo = await owner.changeLogo(new Blob([PNG]));
+  assert.deepEqual([logo.by, logo.bytes], ['Owner', PNG.length]);
+  assert.deepEqual((await robin.state()).logo, logo);
+  await assert.rejects(robin.changeLogo(null), {
+    message: 'Only the owner can change the logo.',
+  });
+  await assert.rejects(owner.changeLogo(new Blob(['<svg/>'])), RefusedError);
+  assert.equal(await owner.changeLogo(null), null);
+  assert.equal((await robin.state()).logo, null);
 
   const [seat] = await owner.members();
   assert.deepEqual([seat.alias, seat.role, seat.enrolled], ['Robin Sample', 'editor', 1]);
@@ -481,6 +500,8 @@ test('every address answers each person as their access says, and nobody else at
   const file = '/files/' + digest(pdf);
   assert.equal((await save(at, admin, 0, 'first')).status, 200);
   await at.ask('PUT', '/secret/team' + file, { cookie: admin, body: pdf });
+  const logo = { cookie: admin, body: PNG };
+  assert.equal((await at.ask('POST', '/secret/team/logo', logo)).status, 200);
   const everyone = [200, 200, 200, 200];
   const changing = [403, 200, 200, 200];
   /** What a reader, a reviewer, an editor and the owner are answered. */
@@ -497,6 +518,9 @@ test('every address answers each person as their access says, and nobody else at
     ['POST', '/book/restore?version=1', [403, 403, 403, 409]],
     ['GET', file, everyone],
     ['PUT', file, changing],
+    ['GET', '/logo', everyone],
+    ['POST', '/logo', [403, 403, 403, 422]],
+    ['POST', '/logo/remove', [403, 403, 403, 200]],
     ['GET', '/state', everyone],
     ['GET', '/published', everyone],
     ['GET', '/pulse', everyone],

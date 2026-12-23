@@ -29,7 +29,8 @@ const PARTS: readonly Part[] = [
         does: (
           <>
             The owner gives a name under <Link to="/team">Versions and team</Link>. The audit trail
-            and the approvals show it, where they would only say Owner.
+            and the approvals show it, where they would only say Owner. The firm&apos;s logo is
+            given there too, and stands at the top of every page.
           </>
         ),
       },

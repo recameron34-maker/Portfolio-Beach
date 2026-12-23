@@ -38,6 +38,32 @@ describe('the private store as the page speaks to it', () => {
     });
   });
 
+  it('gives the store a logo as the person whose page it is, and takes it away again', async () => {
+    const logo = { sha: 'ab', at: 1_000, by: 'Zoë Sample', bytes: 3 };
+    const { server, send } = answering(() => json(200, { logo }));
+    send.mockResolvedValueOnce(
+      json(200, {
+        seat: { id: 'seat-1', name: 'Zoë Sample', role: 'owner' },
+        organization: 'Example Capital',
+        remaining: 1_000,
+        book: null,
+      }),
+    );
+    // For a moment after a release the store can still be the version that knows of no logo.
+    expect((await server.state()).logo).toBeNull();
+    const picture = new File(['png'], 'logo.png');
+    expect(await server.changeLogo(picture)).toEqual(logo);
+    expect(send.mock.lastCall).toMatchObject([
+      `${area}logo`,
+      { method: 'POST', body: picture, headers: { 'x-pb-seat': 'seat-1' } },
+    ]);
+    // The address changes with the picture, so that a page shows the new one at once.
+    expect(server.logoUrl(logo)).toBe(`${area}logo?v=ab`);
+    send.mockResolvedValueOnce(json(200, { logo: null }));
+    expect(await server.changeLogo(null)).toBeNull();
+    expect(send.mock.lastCall?.[0]).toBe(`${area}logo/remove`);
+  });
+
   it('takes a book that arrived short for no answer, never for the book', async () => {
     const { server } = answering(
       () =>

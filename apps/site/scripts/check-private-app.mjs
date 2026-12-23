@@ -621,6 +621,13 @@ async function everyForm(person, address, opened) {
 
 // ---- The portal ----------------------------------------------------------------------------------
 
+/** The firm's logo stands in this part of the page, and its picture came: a policy could refuse it. */
+async function logoIn(place) {
+  const logo = place.getByRole('img', { name: 'Example Capital' });
+  await logo.waitFor();
+  await logo.evaluate((picture) => picture.decode());
+}
+
 /** The owner on a phone, where the menu is behind a button. */
 async function onPhone(phone) {
   const { page, main } = phone;
@@ -629,6 +636,7 @@ async function onPhone(phone) {
   await page.getByRole('button', { name: 'Open navigation' }).click();
   const menu = page.getByRole('navigation', { name: 'Main' });
   await menu.waitFor();
+  await logoIn(page.getByRole('dialog', { name: 'Navigation' }));
   const addresses = await menuOf(page);
   await menu.getByRole('link', { name: 'Portfolio', exact: true }).click();
   await main.getByRole('heading', { level: 1, name: 'Portfolio' }).waitFor();
@@ -640,6 +648,7 @@ async function asReader(reader, office, code) {
   const { page, context } = reader;
   await signIn(reader, office, code);
   await holdHome(reader, 'a colleague who may only read');
+  await logoIn(page.getByRole('banner'));
   // One page more than the menu leads them to: a form, by its address.
   const addresses = [...(await menuOf(page)), '/pipeline/new'];
   const count = await everyPage(reader, addresses, async (address) => {
@@ -736,6 +745,15 @@ async function fullPortal() {
   await main.getByRole('combobox', { name: 'Role' }).selectOption('reader');
   await main.getByRole('button', { name: 'Invite' }).click();
   const code = await page.getByTestId('new-code').locator('code').nth(1).innerText();
+
+  // The firm's logo: any picture will do, so it is one of the portal's own name.
+  const picture = await page.getByRole('link', { name: 'Portfolio Beach' }).first().screenshot();
+  await main
+    .getByLabel('Add the logo')
+    .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: picture });
+  await main.getByText('logo.png is the logo now.').waitFor();
+  await logoIn(page.getByRole('banner'));
+  say('the logo that the owner gave stands at the top');
 
   // Three look at every page at the same time, each in a browser of their own: what the phone
   // and the colleague see comes from the store alone.
