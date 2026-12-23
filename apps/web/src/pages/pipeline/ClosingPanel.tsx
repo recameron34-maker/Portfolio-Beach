@@ -34,6 +34,7 @@ import {
   TableWrap,
 } from '../../components/ui.js';
 import { ActionLogCard, ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
+import { dayOf } from '../../lib/day.js';
 import {
   formatDate,
   formatDateTime,
@@ -520,7 +521,7 @@ function RecordCard({
                 MISSING
               ) : (
                 <span title={formatDateTime(closing.opsConfirmedAt)}>
-                  {formatDate(closing.opsConfirmedAt.slice(0, 10))}
+                  {formatDate(dayOf(closing.opsConfirmedAt))}
                 </span>
               ),
           },
