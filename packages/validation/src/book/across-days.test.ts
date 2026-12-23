@@ -1,0 +1,285 @@
+import { describe, expect, it } from 'vitest';
+import {
+  columnLines,
+  drawnSheet,
+  readSheets,
+  rowLines,
+  saidLines,
+  sheetOf,
+  skippedLines,
+} from './fixtures.js';
+
+/*
+ * A table with a day on each row and names across the top (decision 0041, D7 and D51): the values
+ * behind a chart, the payments behind an IRR. What stands at the foot of such a table is of no day.
+ */
+
+describe('values by day, with names across', () => {
+  it('are read once for every name and day', () => {
+    const sheet = `
+Value history, $m | | |
+Quarter end | Sample Alder Software | Sample Birch Dental | Mock Larch Aerospace
+2025-12-31 | 33.9 | 23.1 | 54.0
+2026-03-31 | 34.8 | | 0
+`;
+    const reading = readSheets(drawnSheet('History', sheet));
+    expect(rowLines(reading)).toEqual([
+      '3 mark: asOf 2025-12-31 A3, company Sample Alder Software B2, value 33900000.00 B3, currency USD',
+      '4 mark: asOf 2026-03-31 A4, company Sample Alder Software B2, value 34800000.00 B4, currency USD',
+      '3 mark: asOf 2025-12-31 A3, company Sample Birch Dental C2, value 23100000.00 C3, currency USD',
+      '3 mark: asOf 2025-12-31 A3, company Mock Larch Aerospace D2, value 54000000.00 D3, currency USD',
+      '4 mark: asOf 2026-03-31 A4, company Mock Larch Aerospace D2, value 0.00 D4, currency USD',
+    ]);
+    // Nothing but their place says whose names they are.
+    expect(saidLines(sheetOf(reading))).toEqual([
+      'note B2: It has a column for each company: each row is read once for every company it has a figure under. Each figure is read as "Value", as the title in A1 says.',
+      'note B2: The name over each column is read as the company. Check that this is right.',
+      'note: Amounts are read in millions, as the title in A1 says.',
+    ]);
+  });
+
+  it('take the vehicle from the words under each name, and leave out what stands at the foot', () => {
+    const sheet = `
+History of marks | | | |
+USD | | | |
+Date | Sample Alder Software | Sample Birch Dental | Mock Larch Aerospace | All three
+ | Sample Beach Co-Invest II | Sample Beach Co-Invest II | Sample Beach Co-Invest III |
+31/12/2025 | 33,900,000 | 23,100,000 | 54,000,000 | 111,000,000
+31/03/2026 | 34,800,000 | 22,000,000 | 56,100,000 | 112,900,000
+Cost | 22,000,000 | 25,000,000 | 28,000,000 | 75,000,000
+MOIC | 1.58x | 0.88x | 2.00x | 1.51x
+`;
+    const reading = readSheets(drawnSheet('Marks', sheet));
+    expect(rowLines(reading)).toEqual([
+      '5 mark: asOf 2025-12-31 A5, company Sample Alder Software B3, vehicle Sample Beach Co-Invest II B4, value 33900000.00 B5, currency USD',
+      '6 mark: asOf 2026-03-31 A6, company Sample Alder Software B3, vehicle Sample Beach Co-Invest II B4, value 34800000.00 B6, currency USD',
+      '5 mark: asOf 2025-12-31 A5, company Sample Birch Dental C3, vehicle Sample Beach Co-Invest II C4, value 23100000.00 C5, currency USD',
+      '6 mark: asOf 2026-03-31 A6, company Sample Birch Dental C3, vehicle Sample Beach Co-Invest II C4, value 22000000.00 C6, currency USD',
+      '5 mark: asOf 2025-12-31 A5, company Mock Larch Aerospace D3, vehicle Sample Beach Co-Invest III D4, value 54000000.00 D5, currency USD',
+      '6 mark: asOf 2026-03-31 A6, company Mock Larch Aerospace D3, vehicle Sample Beach Co-Invest III D4, value 56100000.00 D6, currency USD',
+    ]);
+    expect(columnLines(sheetOf(reading))).toEqual([
+      'A Date: asOf',
+      'B Sample Alder Software: value',
+      'C Sample Birch Dental: value',
+      'D Mock Larch Aerospace: value',
+      'E All three: none',
+    ]);
+    expect(skippedLines(sheetOf(reading))).toEqual([
+      '1: It stands over the table.',
+      '2: It stands over the table.',
+      '4: It gives the vehicle of each name.',
+      '7: It gives no date, and every line of this table is of one.',
+      '8: It is worked out from other rows.',
+    ]);
+  });
+
+  it('leave out words under the names that say nothing known', () => {
+    const sheet = `
+Value history, $m | |
+Quarter end | Trial Cedar Holdings | Trial Oak Group
+ | watch | steady
+2025-12-31 | 33.9 | 23.1
+2026-03-31 | 34.8 | 24.0
+`;
+    const reading = readSheets(drawnSheet('History', sheet));
+    expect(reading.rows).toHaveLength(4);
+    expect(skippedLines(sheetOf(reading))).toEqual([
+      '1: It stands over the table.',
+      '3: It says something of each name, and no heading says what.',
+    ]);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'warning B3: Row 3 says "watch" and "steady" under the names, and no heading says what that is, so it is not read.',
+    );
+  });
+
+  it('are none where a scenario, a currency or a figure stands across', () => {
+    const across = (names: string): string => `
+Value history, $m | |
+Quarter end | ${names}
+2025-12-31 | 33.9 | 23.1
+2026-03-31 | 34.8 | 24.0
+`;
+    for (const names of [
+      'Base case | Downside',
+      'EUR | GBP',
+      'Gross | Net',
+      'Realized | Unrealized',
+      'Software | Healthcare',
+      'Cost | Fair value',
+    ]) {
+      const { findings } = sheetOf(readSheets(drawnSheet('History', across(names))));
+      expect(
+        findings.map(({ code }) => code),
+        names,
+      ).not.toContain('by_name');
+    }
+  });
+});
+
+describe('payments by day, with names across', () => {
+  const FLOWS = `
+Sample Harbor Fund of Funds IV: flows by fund, USD (calls negative) | | |
+ | | |
+Date | Example Ridgeline Fund VI | Trial Northgate Buyout IV | Mock Alder Growth II
+2018-05-15 | -4000000 | -2250000 |
+2018-11-20 | -3600000 | | -2500000
+2021-12-15 | 6200000 | 5900000 | 0
+NAV 2026-09-30 | 16200000 | 8100000 | 10900000
+IRR | 16.1% | 14.7% | 18.4%
+TVPI | 1.76x | 1.71x | 1.77x
+`;
+
+  it('are read once for every name with an amount on the day, by their sign', () => {
+    const reading = readSheets(drawnSheet('Flows', FLOWS));
+    expect(rowLines(reading)).toEqual([
+      '4 cash_flow: date 2018-05-15 A4, fund Example Ridgeline Fund VI B3, amount -4000000.00 B4, vehicle Sample Harbor Fund of Funds IV, currency USD',
+      '5 cash_flow: date 2018-11-20 A5, fund Example Ridgeline Fund VI B3, amount -3600000.00 B5, vehicle Sample Harbor Fund of Funds IV, currency USD',
+      '6 cash_flow: date 2021-12-15 A6, fund Example Ridgeline Fund VI B3, amount 6200000.00 B6, vehicle Sample Harbor Fund of Funds IV, currency USD',
+      '4 cash_flow: date 2018-05-15 A4, fund Trial Northgate Buyout IV C3, amount -2250000.00 C4, vehicle Sample Harbor Fund of Funds IV, currency USD',
+      '6 cash_flow: date 2021-12-15 A6, fund Trial Northgate Buyout IV C3, amount 5900000.00 C6, vehicle Sample Harbor Fund of Funds IV, currency USD',
+      '5 cash_flow: date 2018-11-20 A5, fund Mock Alder Growth II D3, amount -2500000.00 D5, vehicle Sample Harbor Fund of Funds IV, currency USD',
+    ]);
+    // The title says what a minus is, so nothing is asked.
+    expect(sheetOf(reading).needs).toEqual([]);
+  });
+
+  it('take their type from the title where it names one', () => {
+    const sheet = `
+Distributions by vehicle, USD | |
+ | |
+Date | Sample Beach Co-Invest I | Sample Beach Co-Invest II
+2023-06-30 | 925000 | 325000
+2024-06-28 | | 410000
+`;
+    expect(rowLines(readSheets(drawnSheet('Sheet1', sheet)))).toEqual([
+      '4 cash_flow: date 2023-06-30 A4, vehicle Sample Beach Co-Invest I B3, amount 925000.00 B4, flowType flow_type.distribution, currency USD',
+      '4 cash_flow: date 2023-06-30 A4, vehicle Sample Beach Co-Invest II C3, amount 325000.00 C4, flowType flow_type.distribution, currency USD',
+      '5 cash_flow: date 2024-06-28 A5, vehicle Sample Beach Co-Invest II C3, amount 410000.00 C5, flowType flow_type.distribution, currency USD',
+    ]);
+  });
+
+  it('do not take a value for one, and say where it stands', () => {
+    const sheet = sheetOf(readSheets(drawnSheet('Flows', FLOWS)));
+    expect(skippedLines(sheet)).toEqual([
+      '1: It stands over the table.',
+      '2: It is empty.',
+      '7: It gives a value at a date, which is no cash flow.',
+      '8: It is worked out from other rows.',
+      '9: It is worked out from other rows.',
+    ]);
+    expect(saidLines(sheet)).toEqual([
+      'note B3: It has a column for each fund: each row is read once for every fund it has a figure under. Each figure is read as "Amount", as the title in A1 says.',
+      'warning A7: Row 7, "NAV 2026-09-30", gives what each fund is worth and is no payment, so it is not read. Add those values on a sheet of their own, with the fund, the date and the value.',
+    ]);
+  });
+
+  const WORKING = `
+Gross IRR by investment - Sample Beach Co-Invest II, L.P. | | |
+USD, money paid in is negative. Last line = fair value at 30 September 2026. | | |
+ | | |
+ | Trial Cedar Holdings | Trial Larkspur Software | All
+2022-04-14 | -18500000 | | -18500000
+2022-11-03 | | -12000000 | -12000000
+2023-06-30 | 925000 | | 925000
+2026-09-30 | 29800000 | 21450000 | 51250000
+ | | |
+XIRR | 15.7% | 11.2% | 12.6%
+MOIC | 1.84x | 1.48x | 1.46x
+`;
+
+  it('are read from the working of an IRR, without the value of today at its end', () => {
+    const reading = readSheets(drawnSheet('XIRR', WORKING));
+    expect(rowLines(reading)).toEqual([
+      '5 cash_flow: date 2022-04-14 A5, company Trial Cedar Holdings B4, amount -18500000.00 B5, vehicle Sample Beach Co-Invest II, L.P., currency USD',
+      '7 cash_flow: date 2023-06-30 A7, company Trial Cedar Holdings B4, amount 925000.00 B7, vehicle Sample Beach Co-Invest II, L.P., currency USD',
+      '6 cash_flow: date 2022-11-03 A6, company Trial Larkspur Software C4, amount -12000000.00 C6, vehicle Sample Beach Co-Invest II, L.P., currency USD',
+    ]);
+    const sheet = sheetOf(reading);
+    expect(sheet.needs).toEqual([]);
+    expect(columnLines(sheet)).toEqual([
+      'A : date',
+      'B Trial Cedar Holdings: amount',
+      'C Trial Larkspur Software: amount',
+      'D All: none',
+    ]);
+    expect(skippedLines(sheet)).toEqual([
+      '1: It stands over the table.',
+      '2: It stands over the table.',
+      '3: It is empty.',
+      '8: It gives a value at a date, which is no cash flow.',
+      '9: It is empty.',
+      '10: It is worked out from other rows.',
+      '11: It is worked out from other rows.',
+    ]);
+    expect(saidLines(sheet)).toEqual([
+      'note B4: It has a column for each company: each row is read once for every company it has a figure under. Each figure is read as "Amount": the title in A1 names a return, and money paid in and money received are what one is worked out from.',
+      'note D4: Column D, "All", is not read: it adds up the columns of the companies.',
+      'warning A8: Row 8, 2026-09-30, gives what each company is worth and is no money received, as the title in A2 says, so it is not read. Add those values on a sheet of their own, with the company, the date and the value.',
+    ]);
+  });
+
+  it('know the value of today by the return worked out under it', () => {
+    const silent = WORKING.replace(' Last line = fair value at 30 September 2026.', '');
+    const sheet = sheetOf(readSheets(drawnSheet('XIRR', silent)));
+    expect(sheet.rowCount).toBe(3);
+    expect(saidLines(sheet).at(-1)).toBe(
+      'warning A8: Row 8, 2026-09-30, gives what each company is worth and is no money received: it is the last line, at the end of a quarter, above zero for them all, and a return is worked out from it. So it is not read. Add those values on a sheet of their own, with the company, the date and the value.',
+    );
+  });
+
+  it('are read to the end where nothing says that the last is a value, with a word', () => {
+    const sheet = `
+Cash flows by deal, USD | |
+Date | Trial Cedar Holdings | Trial Oak Group
+2022-04-14 | -18500000 |
+2022-11-03 | | -12000000
+2026-09-30 | 29800000 | 21450000
+`;
+    const reading = readSheets(drawnSheet('Flows', sheet));
+    expect(reading.rows).toHaveLength(4);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'warning A5: Row 5, 2026-09-30, is the last line, at the end of a quarter, and has an amount above zero for every company. If those are values and no money received, leave the row out.',
+    );
+  });
+
+  it('keep the company and the type each line has', () => {
+    const sheet = `
+Flows by vehicle (USD) | | | | |
+ | | | | |
+Date | Company | Type | SBCI I | SBCI II | Total
+2022-04-14 | Trial Cedar Holdings | Contribution | 6,500,000 | 18,500,000 | 25,000,000
+2023-06-30 | Trial Cedar Holdings | Distribution | 325,000 | 925,000 | 1,250,000
+2023-09-18 | Demo Foundry Group | Contribution | 0 | 15,250,000 | 15,250,000
+`;
+    const reading = readSheets(drawnSheet('Flows', sheet));
+    expect(rowLines(reading)).toEqual([
+      '4 cash_flow: date 2022-04-14 A4, company Trial Cedar Holdings B4, flowType flow_type.contribution C4, vehicle SBCI I D3, amount 6500000.00 D4, currency USD',
+      '5 cash_flow: date 2023-06-30 A5, company Trial Cedar Holdings B5, flowType flow_type.distribution C5, vehicle SBCI I D3, amount 325000.00 D5, currency USD',
+      '4 cash_flow: date 2022-04-14 A4, company Trial Cedar Holdings B4, flowType flow_type.contribution C4, vehicle SBCI II E3, amount 18500000.00 E4, currency USD',
+      '5 cash_flow: date 2023-06-30 A5, company Trial Cedar Holdings B5, flowType flow_type.distribution C5, vehicle SBCI II E3, amount 925000.00 E5, currency USD',
+      '6 cash_flow: date 2023-09-18 A6, company Demo Foundry Group B6, flowType flow_type.contribution C6, vehicle SBCI II E3, amount 15250000.00 E6, currency USD',
+    ]);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'note F3: Column F, "Total", is not read: it adds up the columns of the vehicles.',
+    );
+  });
+
+  it('are asked about where the sign says nothing, and read where a person says what they are', () => {
+    const sheet = `
+Date | Trial Cedar Holdings | Trial Oak Group
+2022-04-14 | -18500000 |
+2022-11-03 | | -12000000
+2023-06-30 | 925000 |
+`;
+    const open = readSheets(drawnSheet('Sheet1', sheet));
+    expect(open.rows).toEqual([]);
+    expect(saidLines(sheetOf(open))).toEqual([
+      'warning B1: It has a column for each company (B "Trial Cedar Holdings" and C "Trial Oak Group"), and nothing says what the figures under them are, so it is not read. Say what the rows are, or write it in a line over the table, such as "Cash flows by company".',
+    ]);
+    const told = readSheets(drawnSheet('Sheet1', sheet), [
+      { sheet: 'Sheet1', use: true, kind: 'cash_flow' },
+    ]);
+    expect(told.rows).toHaveLength(3);
+  });
+});

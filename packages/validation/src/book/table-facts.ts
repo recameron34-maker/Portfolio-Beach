@@ -99,6 +99,15 @@ const SUBJECTS: ReadonlySet<string> = new Set(
 const whyBothSigns = (from: string, title: string): string =>
   `${upper(from)} says ${quoted(title)}, and some of the amounts are above zero and some below, so not all of them are one thing. If they are, say which. If the sign tells money paid in from money that came back, choose for the column of a comment what it holds, or put the type of each in a column of its own.`;
 
+const PAID =
+  '(?:calls?|contributions?|drawdowns?|draw downs?|investments?|invested|outflows?|paid)';
+const MINUS = '(?:negatives?|minus|below (?:zero|nought)|in (?:brackets|parentheses|red))';
+/** What a sign means, as a title says it: "calls negative", "money paid in is negative", "(-) contributions". */
+const OF_SIGNS = new RegExp(
+  `\\b${PAID}\\b[^.;]{0,40}?(?:\\b${MINUS}\\b|\\(-\\))|(?:\\b${MINUS}\\b|\\(-\\))[^.;]{0,20}?\\b${PAID}\\b`,
+  'i',
+);
+
 /** Longer than this a text says something about an investment, and does not name it. */
 const LONGEST_NAME = 60;
 
@@ -378,11 +387,13 @@ class Taker {
       })),
       ...tabAndFile(table, file.fileName).map(({ text, from }) => ({ value: text, from })),
     ];
+    // Where the title says what a minus is, the sign of each amount is its type.
+    const areSigned = key === 'flowType' && this.hasBothSigns();
+    if (areSigned && named.some(({ value }) => OF_SIGNS.test(value))) return;
     for (const { value, from } of named) {
       const term = termIn(value, own);
       if (term === null) continue;
-      if (key !== 'flowType' || !this.hasBothSigns())
-        this.out.taken.set(key, { value: term.code, from });
+      if (!areSigned) this.out.taken.set(key, { value: term.code, from });
       // Under "Distributions" what went out is below zero. Under "Capital calls" either can be.
       else if (PAID_IN.includes(term.code)) this.need(field, whyBothSigns(from, value));
       return;

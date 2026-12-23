@@ -66,6 +66,21 @@ Date | Amount | Comment
     });
   });
 
+  it('asks nothing where the title says what a minus is', () => {
+    for (const title of [
+      'Calls and distributions by fund, USD (calls negative)',
+      'Capital calls 2018 to 2025; money paid in is negative',
+      'Contributions (-) and distributions (+)',
+      'Contributions, negative = paid in',
+      'Capital calls in brackets',
+    ])
+      expect(typesOf(`${title} | | | |\n${FLOWS}`), title).toEqual({
+        kind: 'cash_flow',
+        rows: UNTYPED,
+        asked: [],
+      });
+  });
+
   it('asks where "Capital calls" stands over amounts above and below zero', () => {
     const { rows, asked } = typesOf(`Capital calls 2018 to 2025 | | | |\n${FLOWS}`);
     expect(rows).toEqual(UNTYPED);

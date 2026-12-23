@@ -37,6 +37,8 @@ export interface TableColumn {
   holds?: number;
   /** The cell that names its currency, when that is another than the one of its heading. */
   currencyCell?: string;
+  /** Its heading stands nowhere on the sheet, and is of no use to a person. */
+  isMadeUp?: true;
 }
 
 export interface GridTable {

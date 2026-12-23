@@ -7,10 +7,12 @@ import {
   mostAre,
   readAsTerms,
 } from './contents.js';
-import { fieldsOfHeading, namesFigure } from './headings.js';
+import { currencyNamed } from './currencies.js';
+import { fieldsOfHeading, knownHeading, namesFigure, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { BOOK_KIND_ORDER, bookField } from './kinds.js';
 import type { FileNames } from './names.js';
+import { isBaseCase, isOtherCase, isPlanned } from './plan-words.js';
 import type { TermLists } from './terms.js';
 
 /*
@@ -116,6 +118,30 @@ const FORMS: readonly (readonly [Party, (heading: Heading) => boolean])[] = [
 export const isKnownName = (heading: Heading, name: string, file: FileNames): boolean =>
   FORMS.some(([party, is]) => is(heading) || file.has(party, name)) || file.has('client', name);
 
+/** Whose some names are, by the lists of the file or by the form of every one of them. */
+export function partyOfNames(names: readonly string[], file: FileNames): Party | null {
+  const listed = PARTIES.find((party) => mostAre(names, (name) => file.has(party, name)));
+  if (listed !== undefined) return listed;
+  const headings = names.map(readHeading);
+  return FORMS.find(([, is]) => headings.every((heading) => is(heading)))?.[0] ?? null;
+}
+
+/** What parts a figure and names nobody: "Gross" beside "Net", "Base case", "Senior". */
+const OF_A_FIGURE =
+  /^(?:gross|net|(?:un)?reali[sz]ed|opening|closing|high|low|mid|mean|median|average|min(?:imum)?|max(?:imum)?|ours?|theirs?|gp|lp|sponsor|manager|client|investor|level \d|debt|equity|common|preferred|senior|junior|mezzanine|principal|interest|public|private|direct|indirect|onshore|offshore|local|usd|current|prior|previous|new|old|before|after)$/i;
+const canBeName = (heading: Heading): boolean => {
+  const { text } = heading;
+  return (
+    knownHeading(heading) === null &&
+    !namesFigure(heading) &&
+    currencyNamed(text) === null &&
+    !OF_A_FIGURE.test(text.trim()) &&
+    !isBaseCase(text) &&
+    !isOtherCase(text) &&
+    !isPlanned(text, true)
+  );
+};
+
 export interface NamesAcross {
   /** The names, each with the heading it is. */
   names: readonly { name: string; heading: Heading }[];
@@ -125,6 +151,15 @@ export interface NamesAcross {
   said: readonly string[];
   file: FileNames;
   lists: TermLists;
+  /** The rows are days and what stands under the names is known, so it is of somebody. */
+  areOfSomebody: boolean;
+}
+export interface Whose {
+  party: Party;
+  /** The file or a title says it: "by vehicle". */
+  isSaid: boolean;
+  /** Nothing says it, and not even the form of the names does. */
+  isGuess?: true;
 }
 
 /** Whose the names across a table are, and whether more than their form tells; null when nothing does. */
@@ -134,7 +169,8 @@ export function partyAcross({
   said,
   file,
   lists,
-}: NamesAcross): { party: Party; isSaid: boolean } | null {
+  areOfSomebody,
+}: NamesAcross): Whose | null {
   const names = all.map(({ name }) => name);
   const free = PARTIES.filter((party) => !rows.has(party));
   const listed = free.find((party) => mostAre(names, (name) => file.has(party, name)));
@@ -150,5 +186,12 @@ export function partyAcross({
   const formed = FORMS.find(
     ([one, is]) => free.includes(one) && all.every(({ heading }) => is(heading)),
   );
-  return formed === undefined ? null : { party: formed[0], isSaid: false };
+  if (formed !== undefined) return { party: formed[0], isSaid: false };
+  if (!areOfSomebody || !all.every(({ heading }) => canBeName(heading))) return null;
+  const guess = mostAre(names, isOurs)
+    ? 'vehicle'
+    : mostAre(names, isFundLike)
+      ? 'fund'
+      : 'company';
+  return { party: guess, isSaid: false, isGuess: true };
 }
