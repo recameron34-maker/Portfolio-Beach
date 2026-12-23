@@ -2,6 +2,7 @@ import { D } from '@pb/calc';
 import { readAccount } from './account.js';
 import { doubted, mayBeInFull, mayBeInThousands } from './answers.js';
 import { bankLines } from './bank.js';
+import { sameName } from './companies.js';
 import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Assumed, Fact } from './facts.js';
@@ -22,6 +23,7 @@ import { gap } from './reading.js';
 import type { PaperAccount, PaperReading, ReadFigure } from './reading.js';
 import { readCompany, readFund } from './report.js';
 import { grouped, listed, pagesSaid } from './say.js';
+import { listsOf } from './schedules.js';
 import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
 import { noticeSheet } from './stated.js';
@@ -221,6 +223,7 @@ function readNamed(
       ...(bank.size > 0 ? [PAYMENT_DETAILS] : []),
     ],
     holdings: draft.holdings,
+    totals: draft.totals,
     accounts: [],
   };
 }
@@ -258,6 +261,7 @@ function unread(notes: readonly string[]): PaperReading {
     checks: [],
     notes: [...notes],
     holdings: [],
+    totals: [],
     accounts: [],
   };
 }
@@ -501,6 +505,9 @@ function reportKind(sheets: Sheets, title: Title | null): Settled {
     .flatMap((strip) => strip.facts);
   const kind = namedIn(ofFund, FUND_FIGURES).length === 0 ? 'capital_account' : 'fund_report';
   if (fund.length >= 3) return { kind, evidence: fund.slice(0, 3), why: null };
+  const held = companiesHeld(sheets);
+  if (held > 1 || (held === 1 && OF_COMPANIES.test(title?.text ?? '')))
+    return { kind: 'fund_report', evidence: [costAndValue(held)], why: null };
   const company = namedIn(sheets.company_report().facts, COMPANY_FIGURES);
   if (company.length >= 2)
     return { kind: 'company_report', evidence: company.slice(0, 3), why: null };
@@ -514,6 +521,18 @@ function reportKind(sheets: Sheets, title: Title | null): Settled {
     return { kind: 'company_report', evidence: company, why: null };
   return { kind: null, evidence: [], why: null };
 }
+
+/** How many companies a paper gives a cost and a value for, in a list of what a fund holds. */
+function companiesHeld(sheets: Sheets): number {
+  const lists = listsOf(sheets.company_report(), null).filter(({ why }) => why === null);
+  const names = lists.flatMap((list) => list.names.map(sameName));
+  return new Set(names).size;
+}
+const OF_COMPANIES = /\b(?:investments|holdings|companies|track record)\b/i;
+const costAndValue = (count: number): string =>
+  count === 1
+    ? 'what one company cost and what it is worth'
+    : `what each of ${String(count)} companies cost and what it is worth`;
 
 const NO_KIND =
   'Nothing on this paper says that it is a capital account statement, a capital call, a distribution or a quarterly report, so no figure was read. Choose what it is, or enter its figures by hand.';

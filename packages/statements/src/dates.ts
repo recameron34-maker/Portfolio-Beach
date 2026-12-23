@@ -88,6 +88,9 @@ function dayOf(year: number, month: number, day: number): IsoDate | null {
   return isCalendarDate(iso) ? iso : null;
 }
 
+/** The last day of a month, or null for a month or a year that is none here. */
+export const lastDayOf = (year: number, month: number): IsoDate | null =>
+  dayOf(year, month, 1) === null ? null : endOfMonth(year, month);
 const endOfMonth = (year: number, month: number): IsoDate =>
   formatIso({ year, month, day: daysInMonth(year, month) });
 

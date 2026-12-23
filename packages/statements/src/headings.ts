@@ -580,6 +580,28 @@ function lost(first: Heading, second: Heading, joined: Heading): boolean {
   );
 }
 
+const HELD: Name = { concept: 'fund_fair_value', loss: false, bare: true };
+/** What came back from a company, by the words over a column. */
+export const CAME_BACK = /^(?:total |cumulative )?reali[sz]ed(?: (?:value|proceeds|amount))?$/i;
+const STILL_HELD = /^un-?reali[sz]ed$/i;
+
+/**
+ * "Invested | Realized | Unrealized | Total value": beside what a fund put into its companies and
+ * what came back from them, what is not realized is what it still holds, and the total of the two
+ * is not. Under "Gain" it is neither.
+ */
+export function besideCost(headings: readonly Heading[], label: LabelReader): Heading[] {
+  if (!headings.some(({ name }) => name?.concept === 'fund_cost')) return [...headings];
+  const isBeside = headings.some(({ text }) => CAME_BACK.test(text));
+  return headings.map((heading) => {
+    const { name, text } = heading;
+    if (name === null)
+      return isBeside && STILL_HELD.test(text) ? { ...heading, name: HELD, named: text } : heading;
+    const whole = heading.total ? label(text).name : null;
+    return whole?.concept === 'total_value' ? { ...heading, name: whole, named: text } : heading;
+  });
+}
+
 /** What each column's headings say, for the lines over a table and its columns, both left to right. */
 export function headingsOver(
   lines: readonly (readonly Placed[])[],

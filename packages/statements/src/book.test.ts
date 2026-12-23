@@ -631,11 +631,16 @@ describe('a quarterly report', () => {
   it('on a fund gives the companies it holds', async () => {
     const reading = await read(REPORTS.fund());
     expect(reading.sheets[0]).toMatchObject({ kind: 'fund_holding', rowCount: 4 });
-    expect(rowsOf(reading).slice(0, 7)).toEqual([
+    expect(rowsOf(reading).slice(0, 12)).toEqual([
       '1 fund_holding',
       'fund EXAMPLE GROWTH PARTNERS III, L.P. (page 1)',
       'company Trial Cedar Holdings (page 2)',
       'sponsor Example Growth Management LLC (page 1)',
+      'asOf 2026-06-30 (page 1)',
+      'cost 120000000.00 (page 2)',
+      'value 195900000.00 (page 2)',
+      'ownership 0.625 (page 2)',
+      'currency USD',
       '2 fund_holding',
       'fund EXAMPLE GROWTH PARTNERS III, L.P. (page 1)',
       'company Sample Juniper Foods (page 2)',

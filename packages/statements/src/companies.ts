@@ -103,6 +103,24 @@ const SORTS = setOf(
     'and other non percent',
 );
 
+/** Those of them that are places, and those that say how a fund came by its companies and how large they are. */
+const PLACES = setOf(
+  'north south east west northern southern eastern western central america american latin europe ' +
+    'european asia asian pacific apac emea africa middle australia oceania united state kingdom us ' +
+    'usa uk canada germany france italy spain netherland nordic scandinavia switzerland sweden ' +
+    'norway denmark finland belgium austria ireland poland japan china india korea singapore ' +
+    'brazil mexico israel international domestic global rest world developed emerging and other ' +
+    'non percent',
+);
+const STAGES = setOf(
+  'early late seed venture stage growth buyout expansion mezzanine distressed secondary primary ' +
+    'public private listed unlisted quoted control minority majority mid large cap diversified ' +
+    'multi and other non percent',
+);
+
+/** A company's name by its words alone, to find it again where a paper writes it otherwise. */
+export const sameName = (company: string): string => plainWords(company).join(' ');
+
 /** The words of a name or a title, without its numbers and dates. */
 const lettersOf = (text: string): string[] =>
   plainWords(withoutDates(text, datesIn(text, null))).filter((word) => /[a-z]/.test(word));
@@ -120,6 +138,36 @@ const OWNERS_CAPITAL =
 /** "Healthcare", "Class A", "2021", "Q3 2026". */
 const isSort = (name: string): boolean =>
   isMadeOf(name, SORTS) || isPart(name) || lettersOf(name).length === 0;
+
+/** Whether some words over companies say that they are sold or still held, or null when they say neither. */
+export function isSold(text: string): boolean | null {
+  const words = lettersOf(text);
+  if (!words.some((word) => SOLD.has(word) || HELD.has(word))) return null;
+  if (
+    !words.every(
+      (word) => SOLD.has(word) || HELD.has(word) || BESIDE_THEM.has(word) || COMPANIES.has(word),
+    )
+  )
+    return null;
+  // "Realized and unrealized investments", "Partially realized": some of it is held.
+  return !words.some((word) => HELD.has(word));
+}
+const SOLD = setOf('realized exited sold former disposed divested prior');
+const HELD = setOf('unrealized partially partly current active existing remaining held');
+
+/** "Net assets", "Partners' capital", "Cash": a total of what a fund has beside its companies. */
+export const isOfElse = (text: string): boolean =>
+  OWNERS_CAPITAL.test(text) || /\b(?:assets?|liabilit\w*|cash|capital|receivables?)\b/i.test(text);
+
+/** What the words over some companies sort them by, and those words alone: "Healthcare (continued)". */
+export function sortedBy(text: string): { by: 'place' | 'sector'; text: string } | null {
+  const own = text.replace(GOES_ON, ' ').replace(SHARE, ' ').replace(/ {2,}/g, ' ').trim();
+  if (!isMadeOf(own, SORTS) || isMadeOf(own, STAGES)) return null;
+  return { by: isMadeOf(own, PLACES) ? 'place' : 'sector', text: own };
+}
+const GOES_ON = /[(,-]? ?\b(?:continued|cont['\u2019.]?d?)\b\.?\)?/i;
+/** "Healthcare (18.6%)": how much of the fund they are. */
+const SHARE = /[(,-]? ?\d{1,3}(?:\.\d{1,4})? ?%(?: of [a-z' \u2019]{3,40})?\)?/i;
 
 const NUMERAL = /^(?:[ivx]{1,5}|\d{1,3})$/;
 

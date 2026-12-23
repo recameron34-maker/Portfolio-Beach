@@ -10,6 +10,8 @@ import {
   listsIn,
 } from './companies.js';
 import type { Before, Held } from './companies.js';
+import { cameBack, detailsOf, groupsOf, NO_GROUPS } from './details.js';
+import type { Details } from './details.js';
 import type { Fact } from './facts.js';
 import { groupedBy } from './groups.js';
 import { isName } from './headings.js';
@@ -42,9 +44,16 @@ export interface List {
 /** One row: a company or one of its securities, a total, or what else the fund has. */
 export interface Line {
   list: List;
+  row: Row;
   isTotal: boolean;
   held: Held | null;
   cells: Record<Key, Cell | null>;
+  /** How much of the company is the fund's, where a column says it. */
+  owned: Cell | null;
+  /** Since when the fund holds it, what it does and where it is. */
+  details: Details;
+  /** The fund has sold it. */
+  sold: boolean;
 }
 
 /** A figure of a row, the one in another column that may be meant as well, and what is open about its column. */
@@ -57,10 +66,12 @@ export interface Cell {
 export function listsOf(sheet: Sheet, fund: string | null): List[] {
   const lists: List[] = [];
   const money = sheet.facts.filter((fact) => fact.kind === 'plain' && keyOf(fact) !== null);
+  const shares = groupedBy(sheet.facts.filter(isShare), ({ table }) => table);
   for (const [index, facts] of groupedBy(money, ({ table }) => table)) {
     const table = sheet.tables[index];
     if (table === undefined) continue;
     const byRow = groupedBy(facts, ({ row }) => table.rows[row]);
+    const owned = groupedBy(shares.get(index) ?? [], ({ row }) => table.rows[row]);
     const parts = listsIn(table.rows.filter((row) => byRow.has(row)));
     parts.forEach((rows, place) => {
       const [first] = rows;
@@ -68,7 +79,8 @@ export function listsOf(sheet: Sheet, fund: string | null): List[] {
         place === 0
           ? [...wordsOver(sheet, first), ...(first?.section.texts ?? []), table.naming ?? '']
           : (first?.section.texts ?? []);
-      const list = listOf({ table, rows, facts, byRow, over, before: lists.at(-1) ?? null, fund });
+      const before = lists.at(-1) ?? null;
+      const list = listOf({ sheet, table, rows, facts, byRow, owned, over, before, fund });
       if (list !== null) lists.push(list);
     });
   }
@@ -76,11 +88,14 @@ export function listsOf(sheet: Sheet, fund: string | null): List[] {
 }
 
 interface ListInput {
+  sheet: Sheet;
   table: Table;
   rows: readonly Row[];
   /** The figures of the whole table that are a cost or a value, and those of each row. */
   facts: readonly Fact[];
   byRow: ReadonlyMap<Row | undefined, readonly Fact[]>;
+  /** How much of each company is the fund's, by its row. */
+  owned: ReadonlyMap<Row | undefined, readonly Fact[]>;
   /** What stands over it and over its names, the nearest last. */
   over: readonly string[];
   /** The list of companies before it. */
@@ -88,7 +103,8 @@ interface ListInput {
   fund: string | null;
 }
 
-function listOf({ table, rows, facts, byRow, over, before, fund }: ListInput): List | null {
+function listOf(input: ListInput): List | null {
+  const { sheet, table, rows, facts, byRow, owned, over, before, fund } = input;
   const columns = { cost: columnsOf(facts, 'cost', fund), value: columnsOf(facts, 'value', fund) };
   const missing = KEYS.filter((key) => columns[key].length === 0);
   const list: List = {
@@ -99,8 +115,11 @@ function listOf({ table, rows, facts, byRow, over, before, fund }: ListInput): L
     why: whyUnread(facts, missing),
   };
   const share = over.find((text) => OF_ONE.test(text)) ?? null;
-  for (const row of rows) {
-    const isSum = isTotal(row.label.text.trim(), fund);
+  const isSumOf = ({ label }: Row): boolean => isTotal(label.text.trim(), fund);
+  const groups = groupsOf(rows, isSumOf);
+  const shares = bestOf([...owned.values()].flat(), fund);
+  for (const [place, row] of rows.entries()) {
+    const isSum = isSumOf(row);
     const held = isSum ? 'nobody' : heldIn(row, list.last, fund);
     if (held === 'unnamed') list.why ??= 'a row of it does not say whose security it is';
     else if (held !== 'nobody') {
@@ -111,9 +130,13 @@ function listOf({ table, rows, facts, byRow, over, before, fund }: ListInput): L
       cellIn(columns[key], byRow.get(row) ?? [], { share, fund });
     list.lines.push({
       list,
+      row,
       isTotal: isSum,
       held: typeof held === 'string' ? null : held,
       cells: { cost: cellOf('cost'), value: cellOf('value') },
+      owned: cellIn(shares, owned.get(row) ?? [], { share: null, fund }),
+      details: detailsOf(row, groups[place] ?? NO_GROUPS, table.page, sheet),
+      sold: groups[place]?.sold === true || cameBack(row, cellOf('value')),
     });
   }
   const goesOn =
@@ -156,6 +179,13 @@ function wordsOver({ lines }: Sheet, row: Row | undefined): string[] {
 const keyOf = ({ heading }: Fact): Key | null =>
   KEYS.find((key) => heading.name?.concept === CONCEPTS[key]) ?? null;
 
+/** "Fund ownership 62.0%" at the end of the paper's time, and not on the day of the deal or by plan. */
+export const isShare = (fact: Fact): boolean =>
+  fact.kind === 'percent' &&
+  fact.heading.name?.concept === 'ownership' &&
+  fact.basis === null &&
+  !isOfOtherDay(fact);
+
 const isOfOtherDay = ({ prior, heading }: Fact): boolean =>
   prior !== null || heading.when === 'opening';
 
@@ -176,14 +206,17 @@ function whyUnread(facts: readonly Fact[], missing: readonly Key[]): string | nu
  */
 function columnsOf(facts: readonly Fact[], key: Key, fund: string | null): number[] {
   const own = facts.filter(
-    (fact) =>
-      keyOf(fact) === key &&
-      !isOfOtherDay(fact) &&
-      fact.basis === null &&
-      fact.heading.scope !== 'gp',
+    (fact) => keyOf(fact) === key && !isOfOtherDay(fact) && fact.basis === null,
   );
+  return bestOf(
+    own.filter(({ heading }) => heading.scope !== 'gp'),
+    fund,
+  );
+}
+/** The columns of some figures that are most likely the fund's own. */
+function bestOf(facts: readonly Fact[], fund: string | null): number[] {
   const ranks = groupedBy(
-    own,
+    facts,
     ({ aside, heading }) => (aside === null ? 0 : 3) + rankOf(heading, fund),
   );
   const best = ranks.get(Math.min(...ranks.keys())) ?? [];

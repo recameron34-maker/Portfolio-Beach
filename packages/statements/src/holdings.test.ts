@@ -52,6 +52,10 @@ async function held(...pages: (readonly string[])[][]): Promise<string[]> {
 const BOTH = ['Trial Cedar Holdings, Inc.: 61200, 94800', 'Trial Birch Foods, LLC: 55400, 71900'];
 const ADDS =
   'The 2 rows add up to the totals it prints: 116,600 of cost and 166,700 of value (in thousands).';
+const NO_TOTAL = 'The paper prints no total to hold it against.';
+/** A company of a list without a total: read, and for a person to look at. */
+const loose = (company: string, cost: string, value: string): string =>
+  `${company}: ${cost} ? ${NO_TOTAL}, ${value} ? ${NO_TOTAL}`;
 const unread = (why: string, on = 1): string =>
   `The paper has a schedule of investments on page ${String(on)} that was seen and not read: ${why}.`;
 
@@ -251,10 +255,12 @@ describe('the columns of a schedule', () => {
   });
 
   it('are said to be missing where none is known to be the value', async () => {
-    const want = [unread('no column is known to give the value')];
     expect(
       await held([['Schedule of Investments', 'Company | Cost | Board Mark', CEDAR, BIRCH, TOTAL]]),
-    ).toEqual(want);
+    ).toEqual([unread('no column is known to give the value')]);
+  });
+
+  it('are what is left beside what came back, and not the two together', async () => {
     expect(
       await held([
         [
@@ -264,7 +270,7 @@ describe('the columns of a schedule', () => {
           'Total | 116,600 | 2,000 | 166,700 | 168,700',
         ],
       ]),
-    ).toEqual(want);
+    ).toEqual([...BOTH, ADDS]);
   });
 });
 
@@ -405,15 +411,16 @@ describe('several lists of companies in one report', () => {
     expect(await held([old])).toEqual([unread('its figures are of another day than the paper')]);
   });
 
-  it('say so when one of them could not be read', async () => {
+  it('are read where one of them has no total, and that is said of its rows', async () => {
     const other = [
       ...['Follow-on Investments', HEADS, 'Trial Alder Tools, Inc. | 10,000 | 12,000'],
       'Trial Fern Clinics, Inc. | 20,000 | 21,000',
     ];
     expect(await held([SCHEDULE], [other])).toEqual([
       ...BOTH,
+      loose('Trial Alder Tools, Inc.', '10000', '12000'),
+      loose('Trial Fern Clinics, Inc.', '20000', '21000'),
       ADDS,
-      unread('it prints no total to hold its rows against', 2),
     ]);
   });
 });
@@ -520,7 +527,7 @@ describe('a fund with one company', () => {
       'Its one row is the total it prints: 61,200 of cost and 94,800 of value (in thousands).',
     ]);
   });
-  it('has it seen without one', async () => {
-    expect(await held([list])).toEqual([unread('it prints no total to hold its rows against')]);
+  it('has it read without one, for a person to look at', async () => {
+    expect(await held([list])).toEqual([loose('Trial Cedar Holdings, Inc.', '61200', '94800')]);
   });
 });

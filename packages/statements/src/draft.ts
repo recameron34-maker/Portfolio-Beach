@@ -3,7 +3,7 @@ import type { Fact } from './facts.js';
 import { PAPER_KINDS } from './figures.js';
 import type { PaperKind } from './figures.js';
 import { gap } from './reading.js';
-import type { PaperCheck, PaperHolding, ReadFigure } from './reading.js';
+import type { PaperCheck, PaperHolding, PaperTotal, ReadFigure } from './reading.js';
 
 /** A reading while it is put together: every figure of its kind, all gaps at first. */
 export interface Draft {
@@ -11,6 +11,7 @@ export interface Draft {
   checks: PaperCheck[];
   notes: string[];
   holdings: PaperHolding[];
+  totals: PaperTotal[];
   /** The amounts of its sentences, which stand in no table. */
   said: Fact[];
 }
@@ -20,6 +21,7 @@ export const draftOf = (kind: PaperKind): Draft => ({
   checks: [],
   notes: [],
   holdings: [],
+  totals: [],
   said: [],
 });
 

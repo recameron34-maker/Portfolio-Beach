@@ -349,7 +349,13 @@ describe('a quarterly report on a fund', () => {
     ]);
   });
 
-  it('says that a schedule was seen when its rows do not make its total', async () => {
+  it('says by how much the rows of a schedule miss its total', async () => {
+    const why =
+      '"Total" on page 1 does not add up: the 3 rows over it come to 75,000 of cost, 3,000 less than the 78,000 it says, and to 91,500 of value, 4,000 less than the 95,500 it says (in thousands).';
+    const row = (company: string, cost: string, value: string): string => {
+      const [first, both] = [`${company} ${cost},000`, `${company} ${cost},000 ${value}`];
+      return `${company}: cost ?= ${cost}000 USD_K, p1 "${first}". ${why}; value ?= ${value.replace(',', '')} USD_K, p1 "${both}". ${why}`;
+    };
     expect(await told(REPORTS.fundOff())).toEqual({
       kind: 'fund_report in USD: Fund Report: Second Quarter 2026 | Committed capital | Paid-in capital | Cumulative distributions',
       names: [
@@ -363,14 +369,16 @@ describe('a quarterly report on a fund', () => {
         'distributed_to_date = 12000 USD_K, p1 "Cumulative distributions 12,000"',
         'net_irr = 0.097 PCT, p1 "Net IRR 9.7%"',
         'tvpi = 1.32, p1 "Net TVPI 1.32x"',
+        row('Example Birch Labs', '30', '41,000'),
+        row('Sample Tide Energy', '25', '22,500'),
+        row('Trial Quill Media', '20', '28,000'),
       ],
       missing: 'unfunded gross_irr dpi rvpi',
       checks: [
         'yes Multiples from the amounts: 1.32 distributed and left for each 1 called, and the paper says TVPI 1.32.',
+        `NO Schedule of investments: ${why}`,
       ],
-      notes: [
-        'The paper has a schedule of investments on page 1 that was seen and not read: its rows do not add up to its total.',
-      ],
+      notes: [],
     });
   });
 });

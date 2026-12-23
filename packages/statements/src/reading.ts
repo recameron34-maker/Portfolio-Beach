@@ -25,6 +25,8 @@ export interface ReadFigure {
   amount: string | null;
   /** Its unit is printed with it, as in "$25.0 million": what the paper or a person says of the others does not change it. */
   ownUnit?: true;
+  /** A date of which only the month is printed, kept by the last day of it. */
+  monthOnly?: true;
 }
 
 export interface PaperCheck {
@@ -42,6 +44,29 @@ export interface PaperHolding {
   security: string | null;
   cost: ReadFigure;
   value: ReadFigure;
+  /** How much of the company is the fund's. */
+  ownership: ReadFigure;
+  /** The day the fund first invested in it. */
+  since: ReadFigure;
+  /** What the company does and where it is, in the paper's own words. */
+  sector: ReadFigure;
+  place: ReadFigure;
+  /** The paper lists it among those the fund has sold, or gives it no value and what came back. */
+  sold: boolean;
+  /** Which of the paper's schedules the row is of, counted from 0. */
+  schedule: number;
+}
+
+/** A total that a schedule prints, against the rows it stands under. */
+export interface PaperTotal {
+  page: number;
+  /** Its own words on the paper, which may be none. */
+  label: string;
+  of: 'cost' | 'value';
+  stated: ReadFigure;
+  /** What the rows come to, in the unit of the total. */
+  added: ReadFigure;
+  agrees: boolean;
 }
 
 /** An account a statement or a notice gives figures of its own for, by the name the paper has for it. */
@@ -70,8 +95,10 @@ export interface PaperReading {
   checks: PaperCheck[];
   /** What a person should know: a page is a scan, two columns could both be ours, a figure appears twice with different values. */
   notes: string[];
-  /** The companies of a fund report's schedule of investments, when cost and value add to its totals. */
+  /** The companies of a fund report's schedule of investments. Their figures are sure where they add up to its totals. */
   holdings: PaperHolding[];
+  /** What its schedules print as the total of their rows. */
+  totals: PaperTotal[];
   /** The accounts a statement or a notice gives apart, by name; none where it is for one. */
   accounts: PaperAccount[];
 }

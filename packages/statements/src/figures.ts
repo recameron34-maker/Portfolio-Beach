@@ -45,6 +45,7 @@ const into =
 const statement = into('statement');
 const notice = into('notice');
 const quarter = into('quarter');
+const held = into('fund_holding');
 
 /** What the schema of a statement asks for. */
 const STATEMENT: readonly PaperFigure[] = [
@@ -173,7 +174,7 @@ export const PAPER_KINDS: Readonly<Record<PaperKind, PaperKindSpec>> = {
     label: 'Quarterly report on a fund',
     schema: null,
     figures: [
-      figure('period_end', 'Period end', 'date'),
+      figure('period_end', 'Period end', 'date', held('asOf')),
       figure('net_asset_value', 'Net asset value', 'money'),
       figure('total_commitments', 'Total commitments', 'money'),
       figure('called_to_date', 'Called to date', 'money'),

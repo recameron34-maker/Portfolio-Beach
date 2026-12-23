@@ -12,6 +12,7 @@ import {
   feesOf,
   basisOver,
   headingsOver,
+  besideCost,
   isInTurns,
   isRemark,
   isSetOver,
@@ -78,10 +79,21 @@ export interface Section {
   indented: boolean;
 }
 
+/** Words of a row in a column of their own, with all that stands over it: "Austin, TX" under "Location". */
+export interface Beside {
+  heading: string;
+  text: string;
+  /** Where they start and end in their line's own text. */
+  from: number;
+  end: number;
+}
+
 export interface Row {
   label: Label;
   /** Whom a row of a list is about, where its fields stand across: its words without those of the other columns. */
   who: string | null;
+  /** The words of those other columns, left of the figures, between them and right of them. */
+  beside: readonly Beside[];
   parts: LabelPart[];
   figures: Figure[];
   section: Section;
@@ -674,9 +686,10 @@ function tableOf(
   const areAlike = own.every(({ text, name }) => name === null && text === own[0]?.text);
   const others = areAlike ? headingsBefore(before, stream, stretch) : null;
   const above = others?.map((heading, index) => withOwn(heading, own[index])) ?? own;
-  const { headings, taken } = above.every((heading) => heading.name === null)
+  const { headings: read, taken } = above.every((heading) => heading.name === null)
     ? namesBelow(stream, stretch, above, label)
     : { headings: above, taken: 0 };
+  const headings = besideCost(read, label);
   const top = Math.max((over[0] ?? stretch.first - LINES_BETWEEN) - 2, 0);
   const words: Loose[] = [];
   for (let index = top; index < stretch.first; index += 1) {
@@ -693,6 +706,7 @@ function tableOf(
   const heads = over
     .map((index) => at(stream, index).pieces.filter((piece) => !standsOver(piece, region)))
     .findLast((pieces) => pieces.length > 0);
+  const worded = wordedColumns(stream, stretch, over);
   const table = {
     page: at(stream, stretch.first).line.page,
     headings,
@@ -700,13 +714,112 @@ function tableOf(
     rows: rowsOf(
       stream,
       stretch,
-      { top: over[0] ?? 0, headings, heads: heads ?? [] },
+      { top: over[0] ?? 0, headings, heads: heads ?? [], worded },
       words,
       label,
     ),
   };
   return { table, taken };
 }
+
+/** A column of words in a table, by all that stands over it. */
+type Worded = Place & { text: string };
+
+/** How many lines of a heading may stand over those that name a figure: "Date of" over "initial". */
+const OVER_THEM = 2;
+
+/**
+ * The columns of words of a table, from the lowest line of its headings up: "Date of initial" over
+ * "investment" is one heading. What stands over several columns says nothing of one of them, and
+ * a line with one piece alone is a title unless it is set as the heading under it is.
+ */
+function wordedColumns(
+  stream: readonly ReadLine[],
+  { columns }: Stretch,
+  over: readonly number[],
+): Worded[] {
+  const [top, bottom] = [over[0], over[over.length - 1]];
+  if (top === undefined || bottom === undefined) return [];
+  const under = at(stream, bottom).pieces;
+  const isOfFigures = (piece: Piece): boolean =>
+    columns.some((column) => overlap(column, piece) > 0);
+  const made: Worded[] = under
+    .filter((piece) => !isOfFigures(piece))
+    .map(({ left, right, text }) => ({ left, right, text }));
+  for (let index = bottom - 1; index >= Math.max(top - OVER_THEM, 0); index -= 1) {
+    const { prose, figures, pieces } = at(stream, index);
+    if (prose || figures) break;
+    const isHeading = over.includes(index);
+    for (const piece of pieces) {
+      const own = made.filter((column) => overlap(column, piece) > 0);
+      const [column] = own;
+      const isWide = under.filter((other) => overlap(other, piece) > 0).length > 1;
+      if (isWide || own.length > 1 || isOfFigures(piece)) continue;
+      if (column === undefined) {
+        if (isHeading) made.push({ left: piece.left, right: piece.right, text: piece.text });
+      } else if (pieces.length > 1 || isHeading || isSetAs(piece, column)) {
+        column.text = together([piece.text, column.text]);
+        column.left = Math.min(column.left, piece.left);
+        column.right = Math.max(column.right, piece.right);
+      }
+    }
+  }
+  return made;
+}
+/** Whether two lines of one heading start, end or are centered at one place. */
+const isSetAs = (piece: Place, column: Place): boolean =>
+  Math.abs(piece.left - column.left) <= FLUSH || isSetOver(piece, column);
+
+/** The column of words that a piece stands in. */
+function columnOf(piece: Piece, worded: readonly Worded[]): Worded | null {
+  const [own] = worded.toSorted((a, b) => overlap(b, piece) - overlap(a, piece));
+  return own === undefined || overlap(own, piece) <= 0 ? null : own;
+}
+
+/**
+ * The words of a row that stand in columns of their own, without those that say whom it is about,
+ * and how many of the lines under it are the rest of them: "Business" over "Services".
+ */
+function besideRow(
+  stream: readonly ReadLine[],
+  index: number,
+  worded: readonly Worded[],
+  who: readonly Piece[],
+): { beside: Beside[]; below: number } {
+  const cells = at(stream, index).pieces.flatMap((piece) => {
+    const column = piece.amount !== null || who.includes(piece) ? null : columnOf(piece, worded);
+    return column === null ? [] : [{ column, piece, text: piece.text }];
+  });
+  const naming = worded.find((column) => who.some((piece) => overlap(column, piece) > 0));
+  const next = stream.slice(index + 1).find((line) => line.figures || line.prose);
+  let below = 0;
+  for (let on = 1; on <= LINES_UNDER && cells.length > 0; on += 1) {
+    const line = stream[index + on];
+    if (line === undefined || line.figures || line.prose) break;
+    const rest = line.pieces.map((piece) => {
+      const column = columnOf(piece, worded);
+      // Over a row without words in that column they are the first of its own.
+      const isNext = next?.figures === true && !next.pieces.some((own) => isIn(own, column));
+      const cell = cells.find((one) => one.column === column);
+      return column === naming || isNext || cell === undefined ? null : { cell, text: piece.text };
+    });
+    if (rest.includes(null)) break;
+    for (const more of rest)
+      if (more !== null) more.cell.text = together([more.cell.text, more.text]);
+    below = on;
+  }
+  const beside = cells.map(({ column, piece: { from, end }, text }) => ({
+    heading: column.text,
+    text,
+    from,
+    end,
+  }));
+  return { beside, below };
+}
+const isIn = (piece: Piece, column: Place | null): boolean =>
+  column !== null && overlap(column, piece) > 0;
+/** On so many lines under a row its words may go on. */
+const LINES_UNDER = 2;
 
 /**
  * The lines over a table that are the head of the paper: its title with all above it, and below it
@@ -744,6 +857,10 @@ function headOf(
     const { pieces } = at(stream, index);
     const [only, second] = pieces;
     if (title === -1 || only === undefined || pieces.every(isPlaced)) return null;
+    // "Company | Country | Year | capital | proceeds | Fair value": words over several columns of
+    // figures head them, though the first of them asks for a name and the third for a date.
+    const isOverThem = pieces.filter(isPlaced).length > 2;
+    if (isOverThem && pieces.every(({ text }) => !/[\d:]/.test(text))) return null;
     if (second !== undefined)
       return isField(pieces, label) && !headsTurns(index, pieces.length) ? 'field' : null;
     const text = withoutDates(only.text, datesIn(only.text, null));
@@ -763,6 +880,8 @@ const PARTY_FIELD =
 function isField(pieces: readonly Piece[], label: LabelReader): boolean {
   const [first, second, third] = pieces;
   if (first === undefined || second === undefined) return false;
+  // "Company | Head office | Entry date | Stake | Cost": what names several figures heads a table.
+  if (pieces.filter(({ text }) => label(text).name !== null).length > 1) return false;
   if (answers(pieces, label)) return true;
   const isNext = third === undefined || PARTY_FIELD.test(third.text) || asksADate(third.text);
   return (
@@ -894,16 +1013,14 @@ const DAY_OF_DEAL =
 const namingIn = (heads: readonly Piece[]): Piece | undefined =>
   heads.find(({ text }) => NAMING.test(text) && !NOT_NAMING.test(text)) ?? heads[0];
 
-/** Whom a row is about: its words under the heading of names, or the first of them. */
-function whoOf(words: readonly Piece[], heads: readonly Piece[]): string | null {
+/** The words that say whom a row is about: those under the heading of names, or the first of them. */
+function whoIn(words: readonly Piece[], heads: readonly Piece[]): readonly Piece[] {
   const naming = namingIn(heads);
   const near = (piece: Piece): Piece | undefined =>
     heads.toSorted((a, b) => overlap(b, piece) - overlap(a, piece))[0];
-  const own =
-    naming === undefined || heads.length < 2
-      ? words.slice(0, 1)
-      : words.filter((piece) => near(piece) === naming);
-  return own.length === 0 ? null : textOf(own);
+  return naming === undefined || heads.length < 2
+    ? words.slice(0, 1)
+    : words.filter((piece) => near(piece) === naming);
 }
 
 /**
@@ -943,12 +1060,14 @@ interface Heads {
   headings: readonly Heading[];
   /** The headings of the columns of words, left of the figures. */
   heads: readonly Piece[];
+  /** Every column of words with its whole heading. */
+  worded: readonly Worded[];
 }
 
 function rowsOf(
   stream: readonly ReadLine[],
   stretch: Stretch,
-  { top, headings, heads }: Heads,
+  { top, headings, heads, worded }: Heads,
   before: readonly Loose[],
   label: LabelReader,
 ): Row[] {
@@ -981,10 +1100,16 @@ function rowsOf(
       const around =
         groups.length === 1 && !listed ? linesAround(stream, index, waiting) : NOTHING_AROUND;
       const own = nameRow({ at: line.at, words }, around, label);
-      const who = own.label.name === null && across ? wholeWho(whoOf(words, heads), around) : null;
+      const names = whoIn(words, heads);
+      const called = names.length === 0 ? null : textOf(names);
+      const who = own.label.name === null && across ? wholeWho(called, around) : null;
       const named = who === null ? own : { ...own, above: who.above, below: who.below };
       waiting = waiting.slice(0, waiting.length - named.above);
-      spent = index + named.below;
+      const { beside, below } =
+        across && names.length > 0
+          ? besideRow(stream, index, worded, names)
+          : { beside: [], below: 0 };
+      spent = index + Math.max(named.below, below);
       const start = words[0]?.left ?? line.pieces[0]?.left ?? 0;
       if (waiting.length > 0) {
         edge = waiting[waiting.length - 1]?.left ?? 0;
@@ -1000,7 +1125,8 @@ function rowsOf(
       }
       rows.push({
         label: recall === null ? named.label : { ...named.label, recall },
-        who: who?.name ?? whoOf(words, heads),
+        who: who?.name ?? called,
+        beside,
         parts: named.parts,
         figures: figures.map((piece) => figureOf(piece, stretch.columns, headings)),
         section,
