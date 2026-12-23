@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import { NO_FUND_HOLDINGS } from '@pb/contracts';
 import type { FundCompany, FundHoldings } from '@pb/contracts';
+import { TablesOf } from '../../components/DownloadTable.js';
+import { mockApi } from '../../test/api-mock.js';
+import { downloadOf, exportRoute } from '../../test/downloads.js';
 import { sponsorDetailFixture } from '../../test/fixtures-vehicles-sponsors.js';
+import { renderWithQuery } from '../../test/render.js';
 import { FundCompaniesCard } from './FundCompanies.js';
 
 vi.mock('@tanstack/react-router', async () =>
@@ -32,16 +36,18 @@ const company = (companyName: string, stated: Partial<FundCompany> = {}): FundCo
 const show = (...held: Partial<FundHoldings>[]): void => {
   const sponsor = sponsorDetailFixture();
   const funds = sponsor.funds.slice(0, held.length);
-  render(
-    <FundCompaniesCard
-      sponsor={{
-        ...sponsor,
-        funds: funds.map((fund, i) => ({
-          ...fund,
-          held: { ...NO_FUND_HOLDINGS, ...held[i] },
-        })),
-      }}
-    />,
+  renderWithQuery(
+    <TablesOf id={sponsor.id} name={sponsor.name}>
+      <FundCompaniesCard
+        sponsor={{
+          ...sponsor,
+          funds: funds.map((fund, i) => ({
+            ...fund,
+            held: { ...NO_FUND_HOLDINGS, ...held[i] },
+          })),
+        }}
+      />
+    </TablesOf>,
   );
 };
 
@@ -161,6 +167,43 @@ describe('what the funds of a sponsor hold', () => {
     expect(screen.getByTestId('fund-companies')).toHaveTextContent(
       'Kelpwood Fund I also has figures for Jun 30, 2025, which is after the date of this page.',
     );
+  });
+
+  it('is taken away with the fund beside each company, and each figure in full', async () => {
+    mockApi({ '/api/v1/exports': exportRoute });
+    const stated = { asOf: JUNE, currency: 'USD', cost: '120000000.00', value: '200000000.50' };
+    show(
+      { asOf: JUNE, companies: [company('Trial Oak Group', { ...stated, multiple: '1.66667' })] },
+      { companies: [company('=1+1', { sector: null })] },
+    );
+    const { file } = await downloadOf('What its funds hold');
+    expect(file.headings).toEqual([
+      'Fund',
+      'Company',
+      'Sector',
+      'As of',
+      'Currency',
+      "Fund's cost",
+      "Fund's value",
+      'Value / cost',
+      "Fund's ownership",
+    ]);
+    // The row of a fund is a heading with a sum, so the file has its companies alone.
+    expect(file.rows.map((row) => row.map(({ text }) => text))).toEqual([
+      [
+        'Kelpwood Fund I',
+        'Trial Oak Group',
+        'Software',
+        JUNE,
+        'USD',
+        '120000000.00',
+        '200000000.50',
+        '1.66667',
+        '',
+      ],
+      ['Kelpwood Fund III', '=1+1', '', '', '', '', '', '', ''],
+    ]);
+    expect(file.rows[1]?.[1]?.format).toBe('text');
   });
 
   it('is not there for a sponsor without a fund', () => {

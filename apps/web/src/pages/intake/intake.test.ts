@@ -31,7 +31,6 @@ import {
   INTAKE_COMMANDS_ROUTE,
   INTAKE_FILTER_STATES,
   intakeActions,
-  isStagingState,
   linkNote,
   MAX_UPLOAD_BYTES,
   MAX_WORKBOOK_BYTES,
@@ -102,8 +101,6 @@ describe('intake helpers', () => {
     for (const s of INTAKE_FILTER_STATES) expect(stagingMachine.states).toContain(s);
     expect(INTAKE_FILTER_STATES).not.toContain('new');
     expect(INTAKE_FILTER_STATES).not.toContain('approved');
-    expect(isStagingState('flagged')).toBe(true);
-    expect(isStagingState('Locked')).toBe(false);
   });
 
   it('shows the date part of a timestamp and the counts a reviewer needs', () => {

@@ -2,6 +2,7 @@ import type { Principal } from '@pb/adapters';
 import type { DiligenceTemplates, IntakeFile, UnderwritingRevenueBounds } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import type { SettlementRule } from '@pb/workflows';
+import type { NamedKind } from '../audit/records.js';
 import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
@@ -150,7 +151,7 @@ export class Work {
 
   event(
     action: string,
-    entity: string,
+    entity: NamedKind,
     entityId: string,
     row: ApprovedRow,
     details: Record<string, unknown>,
@@ -167,7 +168,7 @@ export class Work {
   }
 
   /** One event for each row that brings facts of the record, with each fact before and after. */
-  changeEvents(action: string, entity: string, id: string, facts: readonly NewFact[]): void {
+  changeEvents(action: string, entity: NamedKind, id: string, facts: readonly NewFact[]): void {
     const byRow = new Map<ApprovedRow, Record<string, unknown>>();
     for (const { write, row } of facts) {
       const details = byRow.get(row) ?? {};

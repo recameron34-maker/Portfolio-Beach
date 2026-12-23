@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query
 import type { QueryClient, QueryKey, UseMutationResult } from '@tanstack/react-query';
 import { dataException, dataExceptionPage } from '@pb/contracts';
 import type { DataException, DataExceptionCommandBody } from '@pb/contracts';
-import { api } from '../../api/client.js';
+import { api, withFilters } from '../../api/client.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
@@ -21,16 +21,25 @@ export interface ExceptionFilters {
   intakeFileId?: string | undefined;
 }
 
+export const exceptionsPage = (
+  { intakeFileId, severity, source, state }: ExceptionFilters,
+  cursor?: string,
+) =>
+  api(
+    withFilters('/api/v1/data-exceptions', {
+      limit: String(LIST_LIMIT),
+      intakeFileId,
+      severity,
+      source,
+      state,
+      cursor,
+    }),
+    dataExceptionPage,
+  );
 export function exceptionsQuery(filters: ExceptionFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  if (filters.intakeFileId) params.set('intakeFileId', filters.intakeFileId);
-  if (filters.severity) params.set('severity', filters.severity);
-  if (filters.source) params.set('source', filters.source);
-  if (filters.state) params.set('state', filters.state);
   return queryOptions({
     queryKey: ['data-exceptions', filters],
-    queryFn: () => api(`/api/v1/data-exceptions?${params.toString()}`, dataExceptionPage),
+    queryFn: () => exceptionsPage(filters),
     retry: retryUnlessUnavailable,
   });
 }

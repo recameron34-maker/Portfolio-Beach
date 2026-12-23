@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { Principal } from '@pb/contracts';
 import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import type { MockResponse, MockRoutes } from '../../test/api-mock.js';
+import { downloadOf, exportRoute } from '../../test/downloads.js';
 import {
   creditDetailFixture,
   creditPerformanceFixture,
@@ -20,6 +21,7 @@ import {
   outlookFixture,
 } from '../../test/fixtures-deal.js';
 import { rolePrincipal, sentRequests } from '../../test/fixtures-valuations.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { MISSING } from '../../lib/format.js';
 import { renderWithQuery } from '../../test/render.js';
 import { investmentValueCreationFixture } from '../analytics/value-creation.fixtures.js';
@@ -166,6 +168,22 @@ describe('performance tab, equity position', () => {
     expect(within(outlookCard()).getByTestId('outlook-form')).toBeInTheDocument();
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('names the figures of twelve months as that, on the page and in the file', async () => {
+    mockApi(routes(['deal_team'], { '/api/v1/exports': exportRoute }));
+    renderWithQuery(
+      <TablesOf id={DEAL_ID} name="INV-0001 Trial Cedar Holdings">
+        <PerformanceTab />
+      </TablesOf>,
+    );
+    const table = await screen.findByRole('table', { name: 'Quarterly financials' });
+    const { file } = await downloadOf('Quarterly financials');
+    // The page has the twelve months over both columns; a file has one line of headings.
+    for (const name of ['Revenue LTM', 'EBITDA LTM']) {
+      expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument();
+      expect(file.headings).toContain(name);
+    }
   });
 
   it('shows the missing placeholder as the source of a quarter whose figures have no document', async () => {

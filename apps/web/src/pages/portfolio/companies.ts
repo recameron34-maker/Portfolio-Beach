@@ -1,6 +1,10 @@
-import { filterText, uuid } from '@pb/contracts';
-import type { CompanyFund, CompanyList, CompanyNoPart, CompanyRow } from '@pb/contracts';
-import { namesHold } from '@pb/workflows';
+import type {
+  CompanyFund,
+  CompanyList,
+  CompanyNoPart,
+  CompanyRow,
+  ListAddress,
+} from '@pb/contracts';
 import {
   formatDate,
   formatMoneyM,
@@ -10,62 +14,60 @@ import {
   plural,
   withSign,
 } from '../../lib/format.js';
+import type { FilterOption } from '../../lib/filter-options.js';
+import { foundBy } from '../../lib/list-address.js';
+import { underFilters } from '../../lib/table-file.js';
+import type { TableFile } from '../../lib/table-file.js';
 
 /*
  * Companies across our vehicles and the funds they are in, as their pages show them (docs/08 rule
- * 27.3; decision 0041, D27): what the address of the list may say, which companies that is, and
- * the words for who holds one. Every figure is the API's. Pure.
+ * 27.3; decision 0041, D27): which companies the address of the list means, and the words for who
+ * holds one. Every figure is the API's. Pure.
  */
 
 /* ---- Which companies ---- */
 
-/** The ways to hold a company, as the list offers them. */
-export const SHOWS = {
-  held: 'Held now',
+/** What the list is narrowed by, as its address has it. */
+export type CompaniesAddress = ListAddress<'companies'>;
+export type Show = NonNullable<CompaniesAddress['show']>;
+
+/** What the list has when nothing else is asked for. */
+export const HELD_NOW = 'Held now';
+/** The other ways to hold a company, as the list offers them. */
+export const SHOWS: Readonly<Record<Show, string>> = {
   direct: 'Held by our vehicles',
   funds: 'Held by funds we are in',
   flagged: 'On the watchlist',
   sold: 'Sold',
   all: 'Every company',
-} as const;
-export type Show = keyof typeof SHOWS;
-export const isShow = (value: unknown): value is Show =>
-  typeof value === 'string' && value in SHOWS;
+};
 
-/** What the list is narrowed by, by the words of its address. */
-export interface CompanySearch {
-  q?: string;
-  /** Absent, those held now. */
-  show?: Exclude<Show, 'held'>;
-  vehicle?: string;
-  sector?: string;
+export const isNarrowed = (address: CompaniesAddress): boolean => Object.keys(address).length > 0;
+
+/**
+ * What the list is narrowed to, for the first sheet of its file, the ones it opens on included:
+ * what is not held now is not in it.
+ */
+export function companiesUnder(
+  address: CompaniesAddress,
+  vehicles: readonly FilterOption[],
+): Pick<TableFile, 'filters' | 'narrowed'> {
+  const under = underFilters('companies', address, {
+    show: (show) => SHOWS[show],
+    vehicle: (id) => vehicles.find(({ value }) => value === id)?.label ?? 'One vehicle',
+  });
+  return address.show === undefined
+    ? { ...under, narrowed: [['Show', HELD_NOW], ...under.narrowed] }
+    : under;
 }
-
-/** A value the address cannot mean is dropped, never an error page. */
-export function parseCompanySearch(search: Record<string, unknown>): CompanySearch {
-  const { show } = search;
-  const [q, vehicle, sector] = [
-    filterText.safeParse(search.q),
-    uuid.safeParse(search.vehicle),
-    filterText.safeParse(search.sector),
-  ];
-  return {
-    ...(q.success ? { q: q.data } : {}),
-    ...(isShow(show) && show !== 'held' ? { show } : {}),
-    ...(vehicle.success ? { vehicle: vehicle.data } : {}),
-    ...(sector.success ? { sector: sector.data } : {}),
-  };
-}
-
-export const isNarrowed = (address: CompanySearch): boolean => Object.keys(address).length > 0;
 
 /** Held by a vehicle, or sold and still owed for: what is still to come is in the NAV (docs/08 section 2). */
 export const isDirect = ({ direct }: CompanyRow): boolean =>
   direct.held > 0 || direct.value !== null;
 export const isThroughFunds = ({ through }: CompanyRow): boolean => through.funds.length > 0;
 
+const isHeld = (company: CompanyRow): boolean => isDirect(company) || isThroughFunds(company);
 const IS: Readonly<Record<Show, (company: CompanyRow) => boolean>> = {
-  held: (company) => isDirect(company) || isThroughFunds(company),
   direct: isDirect,
   funds: isThroughFunds,
   flagged: ({ flags }) => flags.bad + flags.watch > 0,
@@ -84,12 +86,12 @@ const namesOf = ({ name, sponsors, direct, through }: CompanyRow): string[] => [
 /** The companies an address means, in the order they came. */
 export const companiesShown = (
   items: readonly CompanyRow[],
-  { q, show, vehicle, sector }: CompanySearch,
+  { q, show, vehicle, sector }: CompaniesAddress,
 ): CompanyRow[] =>
   items.filter(
     (company) =>
-      IS[show ?? 'held'](company) &&
-      (q === undefined || namesHold(namesOf(company), q)) &&
+      (show === undefined ? isHeld : IS[show])(company) &&
+      foundBy(q, namesOf(company)) &&
       (vehicle === undefined || company.direct.vehicles.some(({ id }) => id === vehicle)) &&
       (sector === undefined || company.sector === sector),
   );
@@ -171,6 +173,16 @@ export function openDirectWords({ direct, through }: CompanyRow): {
         : 'Only a fund holds it: its quarters are kept with a position of ours',
   };
 }
+
+/** What the watchlist says of the positions held in it, by how serious it is. */
+export const flagWords = ({
+  flags: { bad, watch },
+}: Pick<CompanyRow, 'flags'>): { tone: 'bad' | 'watch'; words: string }[] => [
+  ...(bad === 0
+    ? []
+    : [{ tone: 'bad' as const, words: `${String(bad)} ${bad === 1 ? 'needs' : 'need'} action` }]),
+  ...(watch === 0 ? [] : [{ tone: 'watch' as const, words: `${String(watch)} to watch` }]),
+];
 
 /** "+12.5% YoY" under a figure of the twelve months; nothing where the year before is open. */
 export const yoyText = (growth: string | null | undefined): string | undefined =>

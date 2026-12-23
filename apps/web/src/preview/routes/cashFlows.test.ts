@@ -10,7 +10,7 @@ import {
   fundCall,
 } from '../../pages/capital/cash-flow-fixtures.js';
 import { cashFlowsPath } from '../../pages/capital/cash-flows.js';
-import type { CashFlowSearch } from '../../pages/capital/cash-flows.js';
+import type { LedgerAddress } from '../../pages/capital/cash-flows.js';
 import { investmentFixture, investmentPageFixture } from '../../test/fixtures.js';
 import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
@@ -81,7 +81,7 @@ beforeEach(() => {
 });
 
 const ask = async (
-  search: CashFlowSearch,
+  search: LedgerAddress,
   limit = 200,
   cursor: string | null = null,
 ): Promise<CashFlowPage> => {

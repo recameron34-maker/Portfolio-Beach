@@ -1,9 +1,5 @@
 /* Companies (pages/portfolio/Companies.tsx, CompanyPage.tsx). Tokens only; scoped to pb-companies-* classes. */
 
-.pb-companies-filter {
-  min-width: 180px;
-}
-
 /* Eleven columns: their names wrap as they do on a phone, so the flags stay on the page. */
 .pb-table.pb-companies thead th {
   white-space: normal;
@@ -36,9 +32,6 @@
 }
 
 @media (max-width: 760px) {
-  .pb-companies-filter {
-    min-width: 0;
-  }
   .pb-companies tr > :first-child {
     min-width: 140px;
   }

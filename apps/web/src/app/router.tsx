@@ -11,8 +11,10 @@ import {
 } from '@tanstack/react-router';
 import { AppShell } from '../components/AppShell.js';
 import { PageFailed, PageNotFound, PageSkeleton } from '../components/ui.js';
+import { useFirstView } from '../lib/kept-views.js';
 import { AdminFlagsPage } from '../pages/AdminFlags.js';
-import { AccessPage, AuditPage, HealthPage } from '../pages/admin/Admin.js';
+import { AccessPage, HealthPage } from '../pages/admin/Admin.js';
+import { AuditPage } from '../pages/admin/AuditPage.js';
 import { TaxonomyPage } from '../pages/admin/Taxonomy.js';
 import {
   AnalyticsLayout,
@@ -33,7 +35,6 @@ import {
   CapitalNoticePage,
   CommitmentsPage,
 } from '../pages/capital/CapitalActivity.js';
-import { parseCashFlowSearch } from '../pages/capital/cash-flows.js';
 import { CashFlowsPage } from '../pages/capital/CashFlows.js';
 import { DataDictionaryPage, DataHealthPage } from '../pages/Data.js';
 import { AddFilesPage } from '../pages/book/AddFiles.js';
@@ -79,7 +80,6 @@ import { ClosingTab } from '../pages/deal/ClosingTab.js';
 import { DiligenceTab } from '../pages/deal/DiligenceTab.js';
 import { PortfolioPage } from '../pages/Portfolio.js';
 import { CompaniesPage } from '../pages/portfolio/Companies.js';
-import { parseCompanySearch } from '../pages/portfolio/companies.js';
 import { CompanyPage } from '../pages/portfolio/CompanyPage.js';
 import { VehicleDetailPage, VehiclesPage } from '../pages/portfolio/Vehicles.js';
 import { WatchlistPage } from '../pages/portfolio/Watchlist.js';
@@ -132,7 +132,10 @@ const signInRoute = createRoute({
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
-  component: AppShell,
+  component: function App() {
+    useFirstView();
+    return <AppShell />;
+  },
   notFoundComponent: PageNotFound,
   beforeLoad: ({ location, preload }) => {
     // TanStack Router signals a redirect by throwing its redirect object.
@@ -162,13 +165,7 @@ const scheduleRoute = createRoute({
   validateSearch: parseCalendarSearch,
 });
 const portfolioRoute = child('/portfolio', PortfolioPage);
-/** Every company once, whoever holds it (decision 0041 D27): the search says which of them. */
-const companiesRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/portfolio/companies',
-  component: CompaniesPage,
-  validateSearch: parseCompanySearch,
-});
+const companiesRoute = child('/portfolio/companies', CompaniesPage);
 const companyRoute = child('/portfolio/companies/$id', CompanyPage);
 const vehiclesRoute = child('/portfolio/vehicles', VehiclesPage);
 const vehicleRoute = child('/portfolio/vehicles/$id', VehicleDetailPage);
@@ -236,13 +233,7 @@ const valuationSuggestionsRoute = createRoute({
 });
 const valuationDetailRoute = child('/valuations/$id', ValuationDetailPage);
 const capitalRoute = child('/capital-activity', CapitalActivityPage);
-/** Every payment on record (decision 0041 D27): the search says which of them. */
-const cashFlowsRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/capital-activity/cash-flows',
-  component: CashFlowsPage,
-  validateSearch: parseCashFlowSearch,
-});
+const cashFlowsRoute = child('/capital-activity/cash-flows', CashFlowsPage);
 const commitmentsRoute = child('/capital-activity/commitments', CommitmentsPage);
 const capitalNoticeRoute = child('/capital-activity/$id', CapitalNoticePage);
 // Phase 3: W2 capital activity (M16). Static segments outrank the notice's $id whatever the order.

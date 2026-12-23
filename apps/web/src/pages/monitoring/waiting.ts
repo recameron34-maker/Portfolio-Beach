@@ -2,6 +2,8 @@ import type { UnderwritingHeld, UnderwritingWaitingCase } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { describeActionError } from '../../app/mutations.js';
 import { formatDate, plural } from '../../lib/format.js';
+import type { FileColumn } from '../../lib/table-file.js';
+import { byLine } from '../deal/underwriting.js';
 
 /*
  * The words of the base cases that wait for a second person (docs/04 M9, docs/18 section 13).
@@ -77,6 +79,22 @@ export function whatItIs({ kind, caseDate }: UnderwritingWaitingCase['case']): s
     ? `Corrects the case of ${formatDate(caseDate)}`
     : 'A new underwriting';
 }
+
+/** The list as a file: a row for each case, with how many dates its plan has. */
+export const WAITING_FILE: readonly FileColumn<UnderwritingWaitingCase>[] = [
+  ['Company', 'text', (one) => one.companyName],
+  ['Investment', 'text', (one) => one.investmentNumber],
+  ['Vehicle', 'text', (one) => one.vehicleName],
+  ['Case date', 'day', (one) => one.case.caseDate],
+  ['What it is', 'text', (one) => whatItIs(one.case) ?? 'The first case'],
+  ['Planned exit', 'day', (one) => one.case.plannedExitDate],
+  ['Exit multiple', 'multiple', (one) => one.case.exitMultiple],
+  ['Gross MOIC', 'multiple', (one) => one.case.grossMoic],
+  ['Gross IRR', 'percent', (one) => one.case.grossIrr],
+  ['Dates of its plan', 'count', (one) => one.case.points.length],
+  ['Entered by', 'text', (one) => byLine(one.case.enteredBy, one.case.enteredAt)],
+  ['What it waits for', 'text', (one) => (one.held === null ? null : HELD_WORDS[one.held])],
+];
 
 /** What opens or closes the plans of the whole list, which may be a list of one. */
 export const plansLabel = (isOpen: boolean, cases: number): string =>

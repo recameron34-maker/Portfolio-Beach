@@ -615,6 +615,23 @@ describe('extraction engine (M4, docs/18 section 7): batches, runs, review by ex
       editedValue: null,
       editedUnit: null,
     });
+    // Whoever may open the report is told on the trail which figure it was, and what was put.
+    const told = auditPage.parse(
+      (
+        await get('auditor', '/api/v1/audit/events?action=extraction_value.edit&limit=1').expect(
+          200,
+        )
+      ).body,
+    );
+    expect(told.items[0]).toMatchObject({
+      record: { name: `ebitda_ltm in ${run.fileName}`, date: quarterEnd() },
+      reason: 'the report shows 4.10 in the table footnote',
+      changes: [
+        { field: 'decision', before: null, after: 'edited' },
+        { field: 'editedUnit', before: null, after: 'USD_M' },
+        { field: 'editedValue', before: null, after: '4.10' },
+      ],
+    });
     expect(valueOf(edited, 'ebitda_ltm')).toMatchObject({
       unit: truth.fields.ebitda_ltm!.unit,
       editedUnit: 'USD_M',
@@ -882,6 +899,18 @@ describe('extraction engine (M4, docs/18 section 7): batches, runs, review by ex
     const walledRun = firstRuns.find((r) => r.investmentId === walledId())!;
     const company = docOf(walledRun.fileName).truth.companyName!;
     expect(walledRun.fileName).toContain(company);
+    // What somebody inside the wall says of one figure names the company, as people do.
+    await command(
+      'deal.three',
+      walledRun.id,
+      {
+        command: 'edit',
+        field: 'headcount',
+        value: '120',
+        reason: `${company} corrected the count`,
+      },
+      'req-ext-edit-walled',
+    ).expect(200);
     await command('deal.three', walledRun.id, { command: 'acceptClean' }).expect(200);
     const d = await detail('deal.three', walledRun.id);
     for (const v of d.values) {
@@ -931,16 +960,20 @@ describe('extraction engine (M4, docs/18 section 7): batches, runs, review by ex
       const text = JSON.stringify(events);
       expect(text, who).not.toContain(walledRun.fileName);
       expect(text, who).not.toContain(company);
-      const approval = events.find(
-        (e) => e.requestId === 'req-ext-approve-walled' && e.action === 'extraction_run.approve',
-      );
-      expect(approval?.reason, who).toBe(DEFAULT_APPROVAL_REASON);
-      // The quarter is past their wall: that it was promoted is said, and why is not (SEC-5.3).
-      const promotion = events.find(
-        (e) =>
-          e.requestId === 'req-ext-approve-walled' && e.action === 'quarterly_performance.promote',
-      );
-      expect(promotion, who).toMatchObject({ record: null, changes: [], reason: null });
+      // The run, its figures and the quarter are past their wall: what was done is said, and why is
+      // not (SEC-5.3).
+      for (const [action, requestId] of [
+        ['extraction_value.edit', 'req-ext-edit-walled'],
+        ['extraction_run.approve', 'req-ext-approve-walled'],
+        ['quarterly_performance.promote', 'req-ext-approve-walled'],
+      ]) {
+        const event = events.find((e) => e.requestId === requestId && e.action === action);
+        expect(event, `${who}, ${action}`).toMatchObject({
+          record: null,
+          changes: [],
+          reason: null,
+        });
+      }
     }
   });
 

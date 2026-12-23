@@ -5,6 +5,7 @@ import type { FundCommitmentRow, InvestmentDetail } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { DEAL_TABS, SECURITIES_TAB } from '../../app/nav.js';
 import { commitmentsQuery, investmentQuery, meQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import {
   Badge,
   ErrorState,
@@ -273,7 +274,9 @@ export function DealWorkspace(): ReactNode {
           exact: t.path === '',
         }))}
       />
-      <Outlet />
+      <TablesOf id={d.id} name={`${d.investmentNumber} ${d.companyName}`}>
+        <Outlet />
+      </TablesOf>
     </>
   );
 }

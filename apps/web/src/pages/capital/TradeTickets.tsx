@@ -1,12 +1,13 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Dropdown, Label, Option } from '@fluentui/react-components';
-import type { CapitalNoticeRow, TradeTicketRow, TradeTicketState } from '@pb/contracts';
+import type { CapitalNoticeRow, TradeTicketRow } from '@pb/contracts';
 import { CAPITAL_TABS } from '../../app/nav.js';
-import { capitalNoticesQuery, LIST_LIMIT } from '../../app/queries.js';
+import { capitalNoticesPage, capitalNoticesQuery, LIST_LIMIT } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -16,24 +17,25 @@ import {
   PageHeader,
   PageSkeleton,
   SectionHeader,
-  TableWrap,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState } from '../../lib/states.js';
-import { tradeTicketsQuery } from './api.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
+import { tradeTicketsPage, tradeTicketsQuery } from './api.js';
 import { noticeAmount, noticeSubject } from './notices.js';
 import {
   BLOCKER_WORDS,
   blockerLabel,
   filterTickets,
   instructionWithheld,
-  isTicketState,
+  noticeStandIn,
   nothingToRelease,
   REGISTER_RESTRICTED,
   TICKET_STATES,
-  ticketNoticeLabel,
 } from './tickets.js';
 import { ticketTone } from '../../lib/states.js';
 import './capital.css';
@@ -78,7 +80,7 @@ function NoticeCell({
     return (
       <td>
         <Link to="/capital-activity/$id" params={{ id: ticket.capitalNoticeId }}>
-          {ticketNoticeLabel(ticket, notices)}
+          {noticeStandIn(ticket)}
         </Link>
       </td>
     );
@@ -95,6 +97,44 @@ function NoticeCell({
   );
 }
 
+const instructionWords = (t: TradeTicketRow): string =>
+  t.wireInstruction !== null
+    ? `Version ${t.wireInstruction.version}: ${t.wireInstruction.bankDetailsMasked}`
+    : instructionWithheld(t)
+      ? REGISTER_RESTRICTED
+      : MISSING;
+const releaseWords = (t: TradeTicketRow): string =>
+  nothingToRelease(t.state)
+    ? 'Nothing to release'
+    : t.release.allowed
+      ? 'Allowed'
+      : t.release.blockers.map(blockerLabel).join('; ');
+
+/** A ticket and the notice it pays, for the file; none where the notice list is not at hand. */
+interface TicketLine {
+  ticket: TradeTicketRow;
+  notice: CapitalNoticeRow | undefined;
+}
+const TICKETS: readonly FileColumn<TicketLine>[] = [
+  [
+    'Notice',
+    'text',
+    ({ ticket, notice }) => (notice === undefined ? noticeStandIn(ticket) : noticeSubject(notice)),
+  ],
+  ['Notice type', 'text', ({ notice }) => labelOf(notice?.noticeType ?? null)],
+  ['Currency', 'text', ({ ticket }) => ticket.currency],
+  ['Amount', 'money', ({ ticket }) => ticket.amount],
+  ['Funding date', 'day', ({ ticket }) => ticket.fundingDate],
+  ['Prepared by', 'text', ({ ticket }) => ticket.preparedBy.name],
+  ['Approved by', 'text', ({ ticket }) => ticket.approvedBy?.name],
+  ['Instruction', 'text', ({ ticket }) => instructionWords(ticket)],
+  ['State', 'text', ({ ticket }) => humanizeState(ticket.state)],
+  ['Release', 'text', ({ ticket }) => releaseWords(ticket)],
+];
+
+const byId = (notices: readonly CapitalNoticeRow[]): Map<string, CapitalNoticeRow> =>
+  new Map(notices.map((notice) => [notice.id, notice]));
+
 function TicketsTable({
   rows,
   notices,
@@ -103,7 +143,7 @@ function TicketsTable({
   notices: ReadonlyMap<string, CapitalNoticeRow>;
 }): ReactNode {
   return (
-    <TableWrap label="Trade tickets" tall>
+    <TableWrap label="Trade tickets" tall file="above">
       <table className="pb-table" aria-label="Trade tickets">
         <thead>
           <tr>
@@ -125,13 +165,7 @@ function TicketsTable({
               <td className="pb-nowrap">{formatDate(t.fundingDate)}</td>
               <td className="pb-nowrap">{t.preparedBy.name}</td>
               <td className="pb-nowrap">{t.approvedBy === null ? MISSING : t.approvedBy.name}</td>
-              <td className="pb-nowrap pb-wire-masked">
-                {t.wireInstruction !== null
-                  ? `Version ${t.wireInstruction.version}: ${t.wireInstruction.bankDetailsMasked}`
-                  : instructionWithheld(t)
-                    ? REGISTER_RESTRICTED
-                    : MISSING}
-              </td>
+              <td className="pb-nowrap pb-wire-masked">{instructionWords(t)}</td>
               <td className="pb-nowrap">
                 <Badge tone={ticketTone(t.state)}>{humanizeState(t.state)}</Badge>
               </td>
@@ -154,7 +188,8 @@ function TicketsTable({
 export function TradeTicketsPage(): ReactNode {
   const q = useQuery({ ...tradeTicketsQuery(), placeholderData: keepPreviousData });
   const notices = useQuery(capitalNoticesQuery({}));
-  const [state, setState] = useState<TradeTicketState | ''>('');
+  const [address, narrowBy] = useListAddress('tickets');
+  const { state = '' } = address;
   const header = (
     <>
       <PageHeader title="Trade tickets" />
@@ -187,13 +222,40 @@ export function TradeTicketsPage(): ReactNode {
   }
   const page = q.data;
   const rows = filterTickets(page.items, { state });
-  const byNotice = new Map((notices.data?.items ?? []).map((n) => [n.id, n] as const));
+  /** Every ticket and every notice, past what the page shows of either. */
+  const everyLine = async (): Promise<TicketLine[]> => {
+    const [tickets, named] = await Promise.all([
+      everyRow([page], tradeTicketsPage),
+      everyRow(notices.data === undefined ? [] : [notices.data], (cursor) =>
+        capitalNoticesPage({}, cursor),
+      ),
+    ]);
+    const paid = byId(named);
+    return filterTickets(tickets, { state }).map((ticket) => ({
+      ticket,
+      notice: paid.get(ticket.capitalNoticeId),
+    }));
+  };
   return (
     <>
       {header}
       <Card testId="trade-tickets">
         <SectionHeader aside="Latest funding date first">Tickets</SectionHeader>
-        <Toolbar>
+        <ListBar
+          views="/capital-activity/tickets"
+          file={
+            rows.length === 0
+              ? null
+              : tableFile(
+                  'tickets',
+                  TICKETS,
+                  everyLine,
+                  underFilters('tickets', address, { state: humanizeState }),
+                )
+          }
+          // Without the notices the file would name each by a piece of its id.
+          busy={notices.isPending}
+        >
           <Field>
             <Label htmlFor="ticket-state">State</Label>
             <Dropdown
@@ -201,10 +263,7 @@ export function TradeTicketsPage(): ReactNode {
               className="pb-cap-filter"
               value={state === '' ? 'All states' : humanizeState(state)}
               selectedOptions={[state]}
-              onOptionSelect={(_e, d) => {
-                const v = d.optionValue ?? '';
-                setState(isTicketState(v) ? v : '');
-              }}
+              onOptionSelect={(_e, d) => narrowBy({ state: d.optionValue ?? '' })}
             >
               <Option value="">All states</Option>
               {TICKET_STATES.map((s) => (
@@ -214,7 +273,7 @@ export function TradeTicketsPage(): ReactNode {
               ))}
             </Dropdown>
           </Field>
-        </Toolbar>
+        </ListBar>
         {rows.length === 0 ? (
           <EmptyState
             title={page.items.length === 0 ? 'No trade tickets yet' : 'No tickets in this state'}
@@ -225,7 +284,7 @@ export function TradeTicketsPage(): ReactNode {
             }
           />
         ) : (
-          <TicketsTable rows={rows} notices={byNotice} />
+          <TicketsTable rows={rows} notices={byId(notices.data?.items ?? [])} />
         )}
         <p className="pb-meta" data-testid="ticket-count">
           {plural(rows.length, 'ticket')} shown.

@@ -542,6 +542,22 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       response_body: 'restricted_payment',
     },
   },
+  // A view that is kept (migration 0100) holds what an address says. The words of its search and its
+  // name are a person's own and may name a company or a client.
+  'ops.kept_view': {
+    default: 'internal',
+    retention: 'operational_2y',
+    columns: {
+      owner_id: 'confidential_personal',
+      name: 'restricted_mnpi',
+      filters: 'restricted_mnpi',
+    },
+  },
+  'ops.first_view': {
+    default: 'internal',
+    retention: 'operational_2y',
+    columns: { user_id: 'confidential_personal' },
+  },
   'ops.systems_issue': { default: 'internal', retention: 'operational_2y' },
   'ops.outbox': {
     default: 'internal',

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '../../api/client.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Card, EmptyState, ErrorState, PageSkeleton, SectionHeader } from '../../components/ui.js';
 import { opportunityQuery } from '../pipeline/api.js';
@@ -41,7 +42,7 @@ function DiligenceRecord({ opportunityId }: { opportunityId: string }): ReactNod
   }
   const d = q.data;
   return (
-    <>
+    <TablesOf id={d.id} name={`${d.name}: ${d.companyName}`}>
       <DiligenceTasksCard
         opportunityId={d.id}
         tasks={d.diligenceTasks}
@@ -65,7 +66,7 @@ function DiligenceRecord({ opportunityId }: { opportunityId: string }): ReactNod
         </Link>{' '}
         ({d.name}) for the tasks, decisions and stage history as the pipeline records them.
       </p>
-    </>
+    </TablesOf>
   );
 }
 

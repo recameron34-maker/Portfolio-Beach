@@ -1,7 +1,9 @@
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, entryHeading, laterColumnsOf } from '@pb/validation';
 import type { BookField, LaterColumn } from '@pb/validation';
-import { decimalProblem, writeStyledWorkbook } from '@pb/xlsx';
+import { aboutSheet } from '@pb/report-engine';
+import type { FileFacts } from '@pb/report-engine';
+import { decimalProblem, writeTableWorkbook } from '@pb/xlsx';
 import type { HeadingShades, StyledCell, StyledSheetInput } from '@pb/xlsx';
 import { tokens } from '../../app/theme.js';
 import { MISSING } from '../../lib/format.js';
@@ -178,28 +180,26 @@ export function fieldsGiven(
   ];
 }
 
-/** A record as far as a sheet of its kind holds it. */
-export type InSheet = Pick<BookRecord, 'values'>;
-
-/** The sheet of a kind with these records of it. */
-export function sheetOf(kind: BookKind, records: readonly InSheet[]): StyledSheetInput {
-  const fields = fieldsGiven(kind, records);
-  return sheetOfKind(
-    kind,
-    fields,
-    records.map(({ values }) => fields.map((field) => cellOf(field, values[field.key] ?? null))),
-  );
-}
-
 export const bookSheets = (onRecord: OnRecord): StyledSheetInput[] =>
-  BOOK_KIND_ORDER.map((kind) => sheetOf(kind, onRecord[kind] ?? []));
+  BOOK_KIND_ORDER.map((kind) => {
+    const records = onRecord[kind] ?? [];
+    const fields = fieldsGiven(kind, records);
+    return sheetOfKind(
+      kind,
+      fields,
+      records.map(({ values }) => fields.map((field) => cellOf(field, values[field.key] ?? null))),
+    );
+  });
 
-export const bookWorkbook = (records: OnRecord): Uint8Array =>
-  writeStyledWorkbook({ sheets: bookSheets(records), headings: HEADING_SHADES });
+/** The file: a sheet in front says what it is, which the reader leaves out when it comes back. */
+const written = (sheets: readonly StyledSheetInput[], facts: FileFacts): Uint8Array =>
+  writeTableWorkbook({
+    sheets: [aboutSheet({ ...facts, ownCurrencies: true }), ...sheets],
+    headings: HEADING_SHADES,
+  });
 
-/** Some records of one kind on the sheet that everything on record has for it, so they read back in. */
-export const kindWorkbook = (kind: BookKind, records: readonly InSheet[]): Uint8Array =>
-  writeStyledWorkbook({ sheets: [sheetOf(kind, records)], headings: HEADING_SHADES });
+export const bookWorkbook = (records: OnRecord, facts: FileFacts): Uint8Array =>
+  written(bookSheets(records), facts);
 
 /* ---- What is missing (decision 0041, D17) ---- */
 
@@ -232,5 +232,5 @@ export const gapSheets = (rows: readonly GapRow[]): StyledSheetInput[] =>
     );
   });
 
-export const gapWorkbook = (rows: readonly GapRow[]): Uint8Array =>
-  writeStyledWorkbook({ sheets: gapSheets(rows), headings: HEADING_SHADES });
+export const gapWorkbook = (rows: readonly GapRow[], facts: FileFacts): Uint8Array =>
+  written(gapSheets(rows), facts);

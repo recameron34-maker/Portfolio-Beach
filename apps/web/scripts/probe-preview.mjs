@@ -156,6 +156,29 @@ async function settle(quietMs = 350, timeoutMs = 15_000) {
 
 const misses = () => page.evaluate(() => [...(globalThis.__pbPreviewMisses ?? [])]);
 
+/** Takes the table of that name away and reads the workbook back: what its first sheet says, its headings and its rows. */
+async function takenAway(title) {
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: `Download: ${title}`, exact: true }).click(),
+  ]);
+  const bytes = new Uint8Array(readFileSync(await download.path()));
+  const { sheets, problem } = await sheetsOf(bytes);
+  const [about, table] = sheets;
+  const [headings = [], ...rows] = table?.rows ?? [];
+  return {
+    name: download.suggestedFilename(),
+    problem,
+    says: new Map((about?.rows ?? []).map(([label, words]) => [label, words])),
+    headings,
+    rows,
+    text: JSON.stringify(sheets),
+  };
+}
+/** The day a cell of a workbook holds, which it keeps as a count of days. */
+const dayIn = (serial) =>
+  new Date(Math.round((Number(serial) - 25_569) * 86_400_000)).toISOString().slice(0, 10);
+
 // ---- Static server and journey 1 (the original checks) ------------------------------------
 
 for (const path of ['/../package.json', '/%2e%2e/package.json', '/assets/../../package.json']) {
@@ -244,9 +267,10 @@ check('viewer: data health renders', true);
     wrong.join(' | '),
   );
   const groups = await page.locator('[data-testid^="gap-"]').count();
-  // A long group has a button for the rest of its lines, and there is nothing else to press.
+  // A long group has a button for the rest of its lines and the table one that takes it away;
+  // there is nothing else to press.
   const buttons = await page.getByRole('main').getByRole('button').allInnerTexts();
-  const offered = buttons.filter((words) => !/^Show \d+ more$/.test(words.trim()));
+  const offered = buttons.filter((words) => !/^(?:Show \d+ more|Download)$/.test(words.trim()));
   check(
     'what is missing: a group for each gap, with no form and no workbook in the demo',
     gaps.length > 0 && groups === gaps.length && offered.length === 0,
@@ -1012,7 +1036,7 @@ check(
   outlookSet.status === 200 ? '' : `got ${outlookSet.status}: ${outlookSet.json?.detail ?? ''}`,
 );
 
-// The monitoring board: the counts, the late report, the approval and the export.
+// The monitoring board: the counts, the late report, the approval and the file of it.
 await page.goto(`${origin}/#/portfolio/monitoring`);
 await page.getByTestId('monitoring-board').waitFor();
 const boardNow = (await api('deal.one', 'GET', '/api/v1/monitoring/board')).json;
@@ -1033,27 +1057,26 @@ check(
     boardNow.rows.find((r) => r.investmentId === reviewed.investmentId)?.approvedAt !== null,
   JSON.stringify(boardNow?.counts),
 );
-await page.getByRole('button', { name: 'Export CSV' }).click();
-await page.getByTestId('monitoring-action-status').filter({ hasText: 'Exported' }).waitFor();
-const exportText = (
-  await api('deal.one', 'GET', '/api/v1/monitoring/board/export', null, { accept: 'text/csv' })
-).text;
-const exportLines = exportText.split('\n');
+const boardFile = await takenAway('Monitoring board');
 check(
-  'monitoring: Export CSV reports the rows, and the export holds the header plus one line per row',
-  (await page.getByTestId('monitoring-action-status').innerText()).includes(
-    `Exported ${boardNow.rows.length} rows to monitoring-board-${quarterEnd}.csv`,
-  ) &&
-    exportLines[0].startsWith('investmentNumber,companyName,') &&
-    exportLines.length === boardNow.rows.length + 2 &&
-    !exportText.includes(walledName),
+  'monitoring: Download holds the board row by row for its quarter, says how many rows it has, and names no walled company',
+  boardFile.problem === '' &&
+    /^monitoring-board-\d{4}-\d{2}-\d{2}\.xlsx$/.test(boardFile.name) &&
+    boardFile.rows.length === boardNow.rows.length &&
+    boardNow.rows.every((row, i) => boardFile.rows[i].includes(row.investmentNumber)) &&
+    boardFile.says.get('Rows') === String(boardNow.rows.length) &&
+    boardFile.says.get('Made by') === by('deal.one').displayName &&
+    dayIn(boardFile.says.get('As of')) === boardNow.asOf &&
+    !boardFile.text.includes(walledName),
+  `${boardFile.name}: ${boardFile.rows.length} rows of ${boardNow.rows.length} ${boardFile.problem}`,
 );
 
 // The wall on the hub: a deal team user outside the wall finds nothing; a member finds the files.
 await page.goto(`${origin}/#/documents`);
-await page.getByTestId('documents-search').waitFor();
-await page.getByTestId('documents-search').fill(walledName);
-await page.getByTestId('documents-search').press('Enter');
+await page
+  .getByTestId('documents-card')
+  .getByRole('searchbox', { name: 'Search' })
+  .fill(walledName);
 await page.getByTestId('documents-empty').waitFor();
 const memberSearch = (
   await api('deal.three', 'GET', `/api/v1/documents?limit=200&q=${encodeURIComponent(walledName)}`)
@@ -1244,6 +1267,158 @@ for (const externalId of [
     `${externalId}: ${visits.length} routes render with no recording miss or page error`,
     failures.length === 0,
     failures.slice(0, 4).join(' | '),
+  );
+}
+
+// ---- Finding, keeping and taking away (decision 0041, D31) ------------------------------------
+
+const missesBeforeFinding = (await misses()).length;
+const searchDialog = page.getByRole('dialog', { name: 'Search' });
+const searchedFor = searchDialog.getByRole('combobox', { name: 'Search' });
+const searchResults = searchDialog.getByRole('listbox', { name: 'Results' });
+const searchAs = async (who, q) =>
+  (await api(who, 'GET', `/api/v1/search?q=${encodeURIComponent(q)}`)).json?.groups ?? [];
+const sought = recorded('deal.one', '/api/v1/investments?limit=200').json.items[0];
+await signIn('deal.one');
+await page.goto(`${origin}/#/`);
+await settle();
+await page.keyboard.press('/');
+await searchedFor.fill(sought.investmentNumber.toLowerCase());
+await searchResults
+  .getByRole('option', { name: new RegExp(sought.investmentNumber) })
+  .first()
+  .waitFor();
+await page.keyboard.press('Enter');
+await page.getByTestId('detail-banner').waitFor();
+check(
+  'search: "/" opens it on any page, a number in small letters finds its position and Enter opens it',
+  page.url().endsWith(`#/portfolio/${sought.id}`) && (await searchDialog.count()) === 0,
+  page.url(),
+);
+await page.keyboard.press('Control+k');
+await searchedFor.fill(walledName);
+await searchDialog.getByText(`Nothing starts with "${walledName}"`).waitFor();
+check(
+  'search: a walled company is neither found nor counted outside its wall, and found inside',
+  (await searchResults.getByRole('option').count()) === 0 &&
+    (await searchAs('deal.one', walledName)).length === 0 &&
+    (await searchAs('deal.three', walledName))
+      .find(({ kind }) => kind === 'investment')
+      ?.items.some(({ id }) => id === walledId) === true,
+);
+await searchedFor.fill('inv');
+const everyFound = searchResults.getByRole('option', { name: /^All \d+ investments$/ });
+await everyFound.waitFor();
+const [foundInAll] = /\d+/.exec(await everyFound.innerText()) ?? [];
+await everyFound.click();
+await page.getByTestId('portfolio-count').filter({ hasText: foundInAll }).waitFor();
+check(
+  'search: all of a kind leads to its list, searched for the same words',
+  /#\/portfolio\?q=inv/.test(page.url()) &&
+    Number(foundInAll) ===
+      (await searchAs('deal.one', 'inv')).find(({ kind }) => kind === 'investment')?.total,
+  `${foundInAll} at ${page.url()}`,
+);
+// A word of a filed document that is in none of its names, so only its text can have found it.
+const filedDocument = (await api('deal.one', 'GET', `/api/v1/documents/${reviewed.documentId}`))
+  .json;
+const filedPages = (await api('deal.one', 'GET', `/api/v1/documents/${reviewed.documentId}/pages`))
+  .json;
+const filedText = filedPages.pages[0].lines.join(' ');
+const namedSo = `${filedDocument.title} ${filedDocument.fileName}`.toLowerCase();
+const inTextOnly = (filedText.match(/[A-Za-z]{7,}/g) ?? []).find(
+  (word) => !namedSo.includes(word.toLowerCase()),
+);
+const byItsText = (await searchAs('deal.one', `${filedDocument.title} ${inTextOnly}`)).find(
+  ({ kind }) => kind === 'document',
+);
+check(
+  'search: a document is found by a word of its text, which says the page and never the text',
+  byItsText?.items.some(
+    (hit) => hit.id === filedDocument.id && hit.foundIn === 'text' && hit.page === 1,
+  ) === true && !JSON.stringify(byItsText).includes(inTextOnly),
+  inTextOnly,
+);
+
+// A view that one person keeps and shares is there for the next one the demo is seen as.
+await page.goto(`${origin}/#/valuations?state=Locked`);
+await page.getByRole('button', { name: 'Keep this view' }).click();
+const viewDialog = page.getByRole('dialog', { name: 'Keep this view' });
+await viewDialog.getByLabel('Name').fill('Locked values');
+await viewDialog.getByLabel('Share it with the team').check();
+await viewDialog.getByRole('button', { name: 'Keep', exact: true }).click();
+const viewsOfList = page.getByRole('navigation', { name: 'Views of this list' });
+await viewsOfList.getByRole('link', { name: 'Locked values' }).waitFor();
+await signIn('viewer.one');
+await page.goto(`${origin}/#/valuations`);
+await viewsOfList.getByRole('link', { name: 'Locked values' }).click();
+await page.waitForURL(/#\/valuations\?state=Locked$/);
+await settle();
+// The page shows one quarter at a time: the latest with a value, while none is asked for.
+const valuesOnRecord = (await api('viewer.one', 'GET', '/api/v1/valuations?limit=200')).json.items;
+const valuesUntil = valuesOnRecord
+  .map((value) => value.quarterEnd)
+  .reduce((a, b) => (a > b ? a : b));
+const lockedValues = valuesOnRecord.filter(
+  ({ state, quarterEnd: until }) => state === 'Locked' && until === valuesUntil,
+);
+const lockedFile = await takenAway('Valuations');
+check(
+  'views: a shared view opens for someone else, and its file holds the rows it shows and says the filters',
+  lockedValues.length > 0 &&
+    lockedFile.rows.length === lockedValues.length &&
+    lockedFile.says.get('Filter: State') === 'Locked' &&
+    lockedFile.says.get('Filter: Period')?.includes(valuesUntil.slice(0, 4)) === true &&
+    !lockedFile.text.includes(walledName),
+  `${lockedFile.rows.length} rows of ${lockedValues.length} ${lockedFile.problem}`,
+);
+const [keptByNow] = (await api('deal.one', 'GET', '/api/v1/views')).json.items;
+const removedView = await api('deal.one', 'DELETE', `/api/v1/views/${keptByNow?.id}`);
+check(
+  'views: the person who keeps one removes it for everybody',
+  removedView.status === 200 &&
+    (await api('viewer.one', 'GET', '/api/v1/views')).json.items.length === 0,
+);
+
+// Everything in one file, as the build recorded it for this reader.
+await page.goto(`${origin}/#/data/dictionary`);
+const [dataDownload] = await Promise.all([
+  page.waitForEvent('download'),
+  page
+    .getByTestId('everything')
+    .getByRole('button', { name: /, workbook$/ })
+    .click(),
+]);
+const dataFile = await sheetsOf(new Uint8Array(readFileSync(await dataDownload.path())));
+const viewerPositions = recorded('viewer.one', '/api/v1/investments?limit=200').json.items;
+check(
+  'data file: every position the reader sees under its fixed name, and none past a wall',
+  dataDownload.suggestedFilename() === 'portfolio-beach-data.xlsx' &&
+    rowsOf(dataFile.sheets, 'Positions').length === viewerPositions.length + 1 &&
+    rowsOf(dataFile.sheets, 'Contacts').length === 1 &&
+    !JSON.stringify(dataFile.sheets).includes(walledName),
+  `${dataFile.sheets.map((sheet) => `${sheet.name} ${sheet.rows.length}`).join(', ')} ${dataFile.problem}`,
+);
+
+// The audit trail: the demo's holds no event, and is taken away with the hash of nothing.
+await signIn('audit.one');
+await page.goto(`${origin}/#/admin/audit`);
+const trailFile = await takenAway('Audit trail');
+await page.goto(`${origin}/#/admin/audit?q=example&from=2025-01-01`);
+await settle();
+check(
+  'audit trail: taken away with the SHA-256 of its rows, and narrowed with no request the demo cannot answer',
+  trailFile.problem === '' &&
+    trailFile.rows.length === 0 &&
+    trailFile.says.get('SHA-256 of the rows') === sha256(''),
+  `${trailFile.rows.length} rows ${trailFile.problem}`,
+);
+{
+  const missed = (await misses()).slice(missesBeforeFinding);
+  check(
+    'search, views and files: every request had its answer in the demo',
+    missed.length === 0,
+    missed.join(', '),
   );
 }
 
@@ -2572,7 +2747,7 @@ check(
 await page.goto(`${origin}/#/data/lookthrough`);
 await page.getByTestId('lookthrough-run').waitFor();
 // The as-of input defaults to the record's as-of date (Data Health), the defects extract's date.
-await page.getByRole('button', { name: 'Reconcile' }).click();
+await page.getByRole('button', { name: 'Reconcile', exact: true }).click();
 await page.waitForURL(/#\/data\/lookthrough\/[0-9a-f-]{36}$/);
 const runUrl = page.url();
 await page.getByTestId('lookthrough-tiles').waitFor();
@@ -2785,11 +2960,10 @@ const signedM = (value) =>
 const vcViewer = recorded('viewer.one', VALUE_CREATION).json;
 const vcMember = recorded('deal.three', VALUE_CREATION).json;
 check(
-  'value creation: recorded for every user, with the export and every position (200, 404 past the wall)',
+  'value creation: recorded for every user, with every position (200, 404 past the wall)',
   d.users.every(
     (u) =>
       recorded(u.externalId, VALUE_CREATION).status === 200 &&
-      fixtures.responses[keyFor(u.externalId, 'GET', `${VALUE_CREATION}/export`)]?.status === 200 &&
       d.investments.every((i) =>
         [200, 404].includes(
           recorded(u.externalId, `/api/v1/investments/${i.id}/value-creation`).status,
@@ -2934,24 +3108,17 @@ check(
     !(await page.getByTestId('value-creation-positions').innerText()).includes(walledName),
   `${await vcRows.count()} rows`,
 );
-const [vcDownload] = await Promise.all([
-  page.waitForEvent('download'),
-  page.getByTestId('value-creation-export').click(),
-]);
-await page.getByTestId('value-creation-action-status').filter({ hasText: 'Exported' }).waitFor();
-const vcCsv = (
-  await api('viewer.one', 'GET', `${VALUE_CREATION}/export`, null, { accept: 'text/csv' })
-).text;
+const vcFile = await takenAway('Value creation by position');
 check(
-  'value creation tab: Export CSV downloads the recorded rows (the header plus one line per position)',
-  vcDownload.suggestedFilename() === `value-creation-${fixtures.asOf}.csv` &&
-    (await page.getByTestId('value-creation-action-status').innerText()).includes(
-      `Exported ${vcViewer.positions.length} rows to value-creation-${fixtures.asOf}.csv`,
-    ) &&
-    vcCsv.split('\n')[0].startsWith('investmentNumber,companyName,') &&
-    vcCsv.split('\n').length === vcViewer.positions.length + 2 &&
-    !vcCsv.includes(walledName),
-  vcDownload.suggestedFilename(),
+  'value creation tab: Download holds the recorded rows, one per position, as of the day of the page, and no walled name',
+  vcFile.problem === '' &&
+    /^value-creation-by-position-\d{4}-\d{2}-\d{2}\.xlsx$/.test(vcFile.name) &&
+    vcFile.rows.length === vcViewer.positions.length &&
+    vcViewer.positions.every((p) => vcFile.rows.some((row) => row.includes(p.companyName))) &&
+    dayIn(vcFile.says.get('As of')) === fixtures.asOf &&
+    vcFile.says.get('Filters') === 'None: every row of the list' &&
+    !vcFile.text.includes(walledName),
+  `${vcFile.name}: ${vcFile.rows.length} rows ${vcFile.problem}`,
 );
 // The filters: one vehicle, in the page over the one recorded answer, with no new recording.
 const vcCounts = new Map();
@@ -2995,26 +3162,16 @@ check(
     (await misses()).length === missesBeforeFilter,
   filteredMarks.join(' | '),
 );
-const [vcFilteredDownload] = await Promise.all([
-  page.waitForEvent('download'),
-  page.getByTestId('value-creation-export').click(),
-]);
-await page
-  .getByTestId('value-creation-action-status')
-  .filter({ hasText: `Exported ${vcVehicleRows.length} rows` })
-  .waitFor();
-const vcFilteredCsv = readFileSync(await vcFilteredDownload.path(), 'utf8')
-  .trimEnd()
-  .split('\n');
+const vcFiltered = await takenAway('Value creation by position');
+const vcRowsWhole = new Set(vcFile.rows.map((row) => JSON.stringify(row)));
 check(
-  'value creation tab: the export follows the filter (the recorded file narrowed to the rows the view shows)',
-  vcFilteredCsv.length === vcVehicleRows.length + 1 &&
-    vcFilteredCsv[0] === vcCsv.split('\n')[0] &&
-    // The position's id is the last column but one: how its payments are known came after it.
-    vcVehicleRows.every((p) => vcFilteredCsv.some((line) => line.includes(`,${p.id},`))) &&
-    vcFilteredCsv.slice(1).every((line) => vcCsv.split('\n').includes(line)) &&
+  'value creation tab: the file follows the filter and says so (the rows the view shows, each as it stood in the whole)',
+  vcFiltered.rows.length === vcVehicleRows.length &&
+    sameJson(vcFiltered.headings, vcFile.headings) &&
+    vcFiltered.rows.every((row) => vcRowsWhole.has(JSON.stringify(row))) &&
+    vcFiltered.says.get('Filter: Vehicle') === vcVehicleRows[0].vehicleName &&
     (await misses()).length === missesBeforeFilter,
-  `${vcFilteredCsv.length - 1} lines`,
+  `${vcFiltered.rows.length} rows ${vcFiltered.problem}`,
 );
 // The filter carries to the Entry metrics tab, where each cohort is pooled over the vehicle's rows.
 await page.getByRole('navigation', { name: 'Analytics' }).getByText('Entry metrics').click();
@@ -3820,7 +3977,9 @@ async function sheetsOf(bytes) {
     return { sheets: [], problem: error instanceof Error ? error.message : String(error) };
   }
 }
-const rowsOf = (sheets, name) => sheets.find((s) => s.name === name)?.rows ?? [];
+function rowsOf(sheets, name) {
+  return sheets.find((s) => s.name === name)?.rows ?? [];
+}
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 /** A kept document read back with the product's own reader: its blocks, or why it will not read. */
 async function blocksOf(bytes) {
@@ -4931,7 +5090,10 @@ check(
     releasedPackage.releasedBy?.name === by(preparer).displayName &&
     releasedPackage.contentHash === approvedPackage.contentHash &&
     (await packageActions.count()) === 0 &&
-    (await page.getByTestId('package-gate').getByRole('button').count()) === 0 &&
+    // What was sent back can still be taken away, and nothing else is offered there.
+    isDeepStrictEqual(await page.getByTestId('package-gate').getByRole('button').allInnerTexts(), [
+      'Download',
+    ]) &&
     (await page.getByTestId('package-next').innerText()).includes(
       'Released packages are read only.',
     ) &&
@@ -4987,7 +5149,10 @@ check(
       packageCase.client.name &&
     (await startForm.getByRole('combobox', { name: 'Quarter' }).innerText()) === quarterChosen &&
     (await startForm.getByRole('combobox', { name: 'Basis' }).innerText()) === 'Gross' &&
-    (await page.getByTestId('packages-card').getByRole('button').count()) === 0,
+    // The packages of the list can be taken away meanwhile, and no other is started.
+    isDeepStrictEqual(await page.getByTestId('packages-card').getByRole('button').allInnerTexts(), [
+      'Download',
+    ]),
   oneLine(await startForm.innerText()),
 );
 await startForm.getByRole('button', { name: 'Cancel' }).click();

@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { D } from '@pb/calc';
 import { bookReading } from '@pb/contracts';
 import type { BookReading } from '@pb/contracts';
+import type { FileFacts } from '@pb/report-engine';
 import { ControlTotals } from '@pb/validation';
 import { readWorkbook } from '@pb/xlsx';
 import type { WorkbookSheet } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
+import { EXPORT_MADE } from '../../test/downloads.js';
 import { STAND_IN_FILES, standInBook } from './test-api.js';
-import { totalsWorkbook } from './totals-workbook.js';
+import { totalLines, totalsWorkbook } from './totals-workbook.js';
 import { hold } from './totals.js';
 import type { TotalGiven } from './totals.js';
 
@@ -22,14 +24,22 @@ const workbookOf = async (
 ): Promise<WorkbookSheet[]> => {
   const control = new ControlTotals(reading);
   const now = { control, held: given.map((total) => hold(control, total)) };
-  const made = totalsWorkbook(reading.fileName, 'Taken in Dec 21, 2026.', now);
+  const facts: FileFacts = {
+    title: 'Control totals',
+    what: 'Each amount of the file added up. Taken in Dec 21, 2026.',
+    record: reading.fileName,
+    rows: totalLines(now),
+    made: EXPORT_MADE,
+  };
+  const made = totalsWorkbook(reading.fileName, now, facts);
   return (await readWorkbook(made, { inflateRaw: nodeInflateRaw })).sheets;
 };
-const read = (fileName: string, given: TotalGiven[] = []): Promise<WorkbookSheet[]> =>
-  workbookOf(readingOf(fileName), given);
+/** Its sheets of totals; the one in front says what the file is. */
+const read = async (fileName: string, given: TotalGiven[] = []): Promise<WorkbookSheet[]> =>
+  (await workbookOf(readingOf(fileName), given)).slice(1);
 /** The lines of a sheet by their headings. */
 const linesOf = (sheet: WorkbookSheet | undefined): Record<string, string>[] => {
-  const [, , headings = [], ...rows] = sheet?.rows ?? [];
+  const [, headings = [], ...rows] = sheet?.rows ?? [];
   return rows.map((row) =>
     Object.fromEntries(headings.map((heading, at) => [heading, row[at] ?? ''])),
   );
@@ -37,12 +47,19 @@ const linesOf = (sheet: WorkbookSheet | undefined): Record<string, string>[] => 
 
 describe('the control totals as a workbook', () => {
   it('has a sheet for each way a file can be added up, and says which file it is of', async () => {
-    const sheets = await read(STAND_IN_FILES.holdings);
+    const [about, ...sheets] = await workbookOf(readingOf(STAND_IN_FILES.holdings));
     expect(sheets.map(({ name }) => name)).toEqual(['Whole sheets', 'By vehicle']);
-    expect(sheets[0]?.rows.slice(0, 2)).toEqual([
-      ['Control totals of holdings-q3.xlsx'],
-      ['Taken in Dec 21, 2026.'],
-    ]);
+    expect(sheets[0]?.rows[0]).toEqual(['Control totals of holdings-q3.xlsx']);
+    const lines = sheets.reduce((sum, sheet) => sum + linesOf(sheet).length, 0);
+    expect(about?.name).toBe('About this file');
+    expect(about?.rows).toEqual(
+      expect.arrayContaining([
+        ['What it is', 'Each amount of the file added up. Taken in Dec 21, 2026.'],
+        ['Record', 'holdings-q3.xlsx'],
+        ['Currency', 'The one beside each amount, amounts in full'],
+        ['Rows', String(lines)],
+      ]),
+    );
     expect((await read(STAND_IN_FILES.flows)).map(({ name }) => name)).toEqual([
       'Whole sheets',
       'By date',
@@ -100,7 +117,7 @@ describe('the control totals as a workbook', () => {
 
   it('says on each line what all of its sheet is of', async () => {
     const typesOf = async (reading: BookReading): Promise<string[]> =>
-      linesOf((await workbookOf(reading))[0]).map(({ Column, Type }) => `${Column}: ${Type}`);
+      linesOf((await workbookOf(reading))[1]).map(({ Column, Type }) => `${Column}: ${Type}`);
     const flows = readingOf(STAND_IN_FILES.flows);
     const calls = flows.rows.filter(({ values }) => values.flowType === 'flow_type.contribution');
     expect(await typesOf({ ...flows, rows: calls })).toEqual([

@@ -14,35 +14,23 @@ import {
 } from './company-fixtures.js';
 import {
   companiesShown,
+  companiesUnder,
   heldBy,
   ofFinalSize,
   openPartWords,
-  parseCompanySearch,
   throughWords,
   tieWords,
 } from './companies.js';
-import type { CompanySearch } from './companies.js';
+import type { CompaniesAddress } from './companies.js';
 
 const { items } = companyListFixture();
-const shown = (address: CompanySearch): string[] =>
+const shown = (address: CompaniesAddress): string[] =>
   companiesShown(items, address).map(({ name }) => name.split(' ')[1]!);
 
 describe('the companies made up for these tests', () => {
   it('are what the API answers', () => {
     expect(() => companyList.parse(companyListFixture())).not.toThrow();
     expect(() => companyDetail.parse(companyDetailFixture())).not.toThrow();
-  });
-});
-
-describe('what the address of the list may say', () => {
-  it('keeps what a filter can hold and drops the rest', () => {
-    const { fund: other } = CO;
-    expect(
-      parseCompanySearch({ q: 'cedar', show: 'sold', vehicle: CO.coInvest, sector: 'sector.x' }),
-    ).toEqual({ q: 'cedar', show: 'sold', vehicle: CO.coInvest, sector: 'sector.x' });
-    expect(parseCompanySearch({ q: '', show: 'everything', vehicle: 'one', other })).toEqual({});
-    // What is held now is what the page shows by itself.
-    expect(parseCompanySearch({ show: 'held' })).toEqual({});
   });
 });
 
@@ -80,6 +68,25 @@ describe('which companies are listed', () => {
     expect(shown({ vehicle: CO.coInvestTwo, show: 'sold' })).toEqual(['Moss']);
     expect(shown({ sector: 'sector.industrials' })).toEqual(['Fern']);
     expect(shown({ sector: 'sector.industrials', vehicle: CO.fund })).toEqual([]);
+  });
+});
+
+describe('what the file of the list says it is narrowed to', () => {
+  it('names what the page shows by itself, for one that was sold is not among them', () => {
+    expect(companiesUnder({}, [])).toEqual({ filters: {}, narrowed: [['Show', 'Held now']] });
+  });
+
+  it('names a vehicle by its name, and one that no row has as one', () => {
+    const address = { show: 'sold', vehicle: CO.coInvest } as const;
+    const vehicles = [{ value: CO.coInvest, label: 'Sample Beach Co-Invest I' }];
+    expect(companiesUnder(address, vehicles)).toEqual({
+      filters: address,
+      narrowed: [
+        ['Show', 'Sold'],
+        ['Vehicle', 'Sample Beach Co-Invest I'],
+      ],
+    });
+    expect(companiesUnder(address, []).narrowed[1]).toEqual(['Vehicle', 'One vehicle']);
   });
 });
 

@@ -115,12 +115,6 @@ export function boardFixture(
   return { asOf: AS_OF, periodEnd: AS_OF, rows, counts, ...overrides };
 }
 
-/** The export of the fixture rows as the API writes it: a header line, one line per row, LF ends. */
-export const BOARD_CSV =
-  'investmentNumber,companyName,vehicleName,sponsorFundName,dealType,periodEnd,documentStatus,dueDate,ageDays,runState,flagsCount,approval,approvedAt,investmentId,expectedDocumentId,documentId,runId\n' +
-  `INV-0001,Meridian Data Partners,Beach Co-Invest Fund I,Kelpwood Fund IV,deal_type.co_invest_equity,${AS_OF},received,${DUE_DATE},-30,Succeeded,2,pending,,${ID.inv1},${BOARD_ID.expMeridian},${BOARD_ID.docMeridian},${BOARD_ID.runMeridian}\n` +
-  `INV-0002,"Summit Care, Holdings",Beach Co-Invest Fund II,Harborlight Partners III,deal_type.co_invest_equity,${AS_OF},expected,${DUE_DATE},-45,,0,none,,${ID.inv2},${BOARD_ID.expSummit},,\n`;
-
 /** A Draft that the reader may confirm; override what a case needs. */
 export function waitingFixture({
   case: draft,

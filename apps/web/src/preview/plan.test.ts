@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as untypedPlan from '../../scripts/preview-plan.mjs';
 import {
   analyticsQuery,
+  auditChoicesQuery,
   auditQuery,
   capitalNoticeQuery,
   capitalNoticesQuery,
@@ -38,6 +39,7 @@ import {
   partsSoldQuery,
   realizationOutlookQuery,
   reviewQueueQuery,
+  searchQuery,
   sponsorContactsQuery,
   sponsorQuery,
   sponsorsQuery,
@@ -46,6 +48,7 @@ import {
   vehicleCapitalLeftQuery,
   vehicleQuery,
   vehiclesQuery,
+  viewsQuery,
   wallsQuery,
   watchlistQuery,
   weeklyReportQuery,
@@ -53,7 +56,6 @@ import {
 import { CREDIT_POSITIONS, REALIZED_POSITIONS } from '../pages/analytics/constants.js';
 import {
   investmentValueCreationQuery,
-  VALUE_CREATION_EXPORT_PATH,
   valueCreationQuery,
 } from '../pages/analytics/value-creation-queries.js';
 import { cashFlowsQuery } from '../pages/capital/api.js';
@@ -73,6 +75,7 @@ import { suggestionQuery, suggestionsQuery } from '../pages/valuations/suggestio
 import { weeklyDropsQuery, weeklyFileQuery, weeklyFilesQuery } from '../pages/weekly/queries.js';
 import { commentsQuery, peopleQuery, tasksQuery, workQuery } from '../pages/work/api.js';
 import { getKey, isPublicPath, normalizeKey } from './keys.js';
+import { NARROWED_LISTS } from './narrow.js';
 import { LEDGER_PATH } from './routes/cashFlows.js';
 import { SIM_ROUTES } from './routes/index.js';
 import { recordedCalendar, recordedFrom, recordedTasks } from './routes/schedule.js';
@@ -96,6 +99,7 @@ interface PlanModule {
   CALENDAR_YEARS: number;
   INVESTMENT_LIMITS: readonly number[];
   VALUATION_DETAIL_INVESTMENTS: number;
+  WHOLE_LISTS: readonly string[];
   buildPlan: (
     dataset: Record<
       'vehicles' | 'sponsors' | 'capitalNotices' | 'portfolioCompanies',
@@ -125,6 +129,7 @@ const {
   CALENDAR_YEARS,
   INVESTMENT_LIMITS,
   VALUATION_DETAIL_INVESTMENTS,
+  WHOLE_LISTS,
   buildPlan,
   dealTypeCodes,
   keyFor: planKeyFor,
@@ -286,6 +291,10 @@ describe('the recording plan', () => {
       cashFlowsQuery({ vehicle: VEH }),
       auditQuery(),
       auditQuery({ entityId: INV }),
+      auditQuery({ show: 'changes' }),
+      auditChoicesQuery,
+      viewsQuery,
+      searchQuery('example'),
       investmentsQuery(CREDIT_POSITIONS),
       investmentsQuery(REALIZED_POSITIONS),
       documentsQuery(),
@@ -341,8 +350,6 @@ describe('the recording plan', () => {
       else if (!planned.has(keyOf(path))) missing.push(path);
     }
     expect(missing).toEqual([]);
-    // The value creation export is fetched as text, outside the query builders; it is recorded too.
-    expect(planned.has(keyOf(VALUE_CREATION_EXPORT_PATH))).toBe(true);
     // Intake files, reconcile runs and data exceptions exist only once the simulation stages
     // them, so the shim answers those reads (every source, every drop folder, the queue); the
     // document hub, the extraction engine and the monitoring board are simulated the same way
@@ -371,6 +378,9 @@ describe('the recording plan', () => {
       `/api/v1/investments/${INV}/capital-structure`,
       // The payments are recorded in one answer, and the shim narrows them.
       `/api/v1/cash-flows?limit=100&vehicleId=${VEH}`,
+      // The views somebody keeps are of the session, and the search asks what the session shows.
+      '/api/v1/views',
+      '/api/v1/search?q=example',
       '/api/v1/documents?limit=200',
       '/api/v1/documents?limit=200&q=report&reviewStatus=NeedsReview',
       `/api/v1/documents?limit=200&investmentId=${INV}`,
@@ -449,6 +459,13 @@ describe('the recording plan', () => {
       `/api/v1/monitoring/outlook/${INV}`,
     ])
       expect(planned.has(keyOf(path)), path).toBe(true);
+  });
+
+  it('records whole every list the shim takes a part out of, and the recorder watches each', () => {
+    const wholes = NARROWED_LISTS.map(({ whole }) => keyOf(whole));
+    expect(WHOLE_LISTS.map(keyOf)).toEqual(wholes);
+    for (const whole of wholes) expect(planned.has(whole), whole).toBe(true);
+    expect(NARROWED_LISTS.filter(({ whole }) => simulatedGet(whole))).toEqual([]);
   });
 
   it('records nothing for the reporting packages: the book seeds none, so the shim answers them', () => {
@@ -570,7 +587,9 @@ describe('the recording plan', () => {
     expect(plan.families.filter((f) => f.recordFirst === true).map((f) => f.name)).toEqual([
       'audit trail',
     ]);
-    expect(paths('audit trail').every((p) => p.startsWith('/api/v1/audit/events?'))).toBe(true);
+    const [choices, ...trails] = paths('audit trail');
+    expect(choices).toBe('/api/v1/audit/choices');
+    expect(trails.every((p) => p.startsWith('/api/v1/audit/events?'))).toBe(true);
   });
 
   it('records the unfiltered lists the simulation seeds from', () => {

@@ -1,63 +1,44 @@
-import { filterText, isoDate, uuid } from '@pb/contracts';
-import type { BookRecord, CashFlowApart, CashFlowRow, CashFlowTotals } from '@pb/contracts';
+import type { CashFlowApart, CashFlowRow, CashFlowTotals, ListAddress } from '@pb/contracts';
 import { D } from '@pb/calc';
 import { formatDate, labelOf, lowerFirst, plural } from '../../lib/format.js';
 import { amountText, paymentsText } from '../book/book.js';
 import type { RecordChoice } from '../work/records.js';
 
 /*
- * The ledger as its page shows it (decision 0041, D27): what its address may say, a payment in
- * words, and how the payments of a list come to what the other pages show as invested and
- * distributed. Every sum is the API's. Pure.
+ * The ledger as its page shows it (decision 0041, D27): what it is asked for, a payment in words,
+ * and how the payments of a list come to what the other pages show as invested and distributed.
+ * Every sum is the API's. Pure.
  */
 
-/** What the list is narrowed by, by the words of its address. */
-export interface CashFlowSearch {
-  q?: string;
-  vehicle?: string;
-  investment?: string;
-  fund?: string;
-  sponsor?: string;
-  type?: string;
-  from?: string;
-  to?: string;
-}
+/** What the payments are narrowed by, as the address of the page has it. */
+export type LedgerAddress = ListAddress<'cash_flows'>;
+type LedgerFilter = keyof LedgerAddress;
 
-/** Each filter of the address with what it is called in the request, and what it may hold. */
-const FILTERS = {
-  q: { asked: 'q', holds: filterText },
-  vehicle: { asked: 'vehicleId', holds: uuid },
-  investment: { asked: 'investmentId', holds: uuid },
-  fund: { asked: 'sponsorFundId', holds: uuid },
-  sponsor: { asked: 'sponsorId', holds: uuid },
-  type: { asked: 'flowType', holds: filterText },
-  from: { asked: 'from', holds: isoDate },
-  to: { asked: 'to', holds: isoDate },
-} as const satisfies Record<keyof CashFlowSearch, unknown>;
-const KEYS = Object.keys(FILTERS) as (keyof CashFlowSearch)[];
+/** What the request calls each filter of the address. */
+const ASKED = {
+  q: 'q',
+  vehicle: 'vehicleId',
+  investment: 'investmentId',
+  fund: 'sponsorFundId',
+  sponsor: 'sponsorId',
+  type: 'flowType',
+  from: 'from',
+  to: 'to',
+} as const satisfies Record<LedgerFilter, string>;
+const FILTERS = Object.keys(ASKED) as LedgerFilter[];
 
-/** A value the address cannot mean is dropped, never an error page. */
-export function parseCashFlowSearch(search: Record<string, unknown>): CashFlowSearch {
-  return Object.fromEntries(
-    KEYS.flatMap((key) => {
-      const found = FILTERS[key].holds.safeParse(search[key]);
-      return found.success ? [[key, found.data]] : [];
-    }),
-  );
-}
-
-export const isNarrowed = (search: CashFlowSearch): boolean => Object.keys(search).length > 0;
+export const isNarrowed = (address: LedgerAddress): boolean => Object.keys(address).length > 0;
 
 /** The request for a page of the payments of an address. */
 export function cashFlowsPath(
-  search: CashFlowSearch,
+  address: LedgerAddress,
   limit: number,
   cursor: string | null,
 ): string {
   const params = new URLSearchParams({ limit: String(limit) });
-  for (const key of KEYS) {
-    const value = search[key];
-    if (value !== undefined) params.set(FILTERS[key].asked, value);
+  for (const key of FILTERS) {
+    const value = address[key];
+    if (value !== undefined) params.set(ASKED[key], value);
   }
   if (cursor !== null) params.set('cursor', cursor);
   return `/api/v1/cash-flows?${params.toString()}`;
@@ -70,16 +51,16 @@ const OF = {
   'core.investment': 'investment',
   'core.sponsor_fund': 'fund',
   'core.sponsor': 'sponsor',
-} as const satisfies Partial<Record<RecordChoice['entity'], keyof CashFlowSearch>>;
+} as const satisfies Partial<Record<RecordChoice['entity'], LedgerFilter>>;
 export type OfEntity = keyof typeof OF;
 const OF_ENTITIES = Object.keys(OF) as OfEntity[];
 export const isOf = (choice: RecordChoice): choice is RecordChoice & { entity: OfEntity } =>
   choice.entity in OF;
 
 /** The one of the three the address names. */
-export function chosenOf(search: CashFlowSearch): { entity: OfEntity; id: string } | null {
+export function chosenOf(address: LedgerAddress): { entity: OfEntity; id: string } | null {
   for (const entity of OF_ENTITIES) {
-    const id = search[OF[entity]];
+    const id = address[OF[entity]];
     if (id !== undefined) return { entity, id };
   }
   return null;
@@ -122,15 +103,15 @@ export const nameInBook = (row: CashFlowRow): string =>
 
 /** What a payment added under these filters starts with: what every payment of the list is of. */
 export function begunWith(
-  search: CashFlowSearch,
+  address: LedgerAddress,
   row: CashFlowRow | undefined,
 ): Record<string, string> {
   if (row === undefined) return {};
   const of =
-    search.investment === undefined
-      ? { fund: search.fund === undefined ? null : row.sponsorFundName }
+    address.investment === undefined
+      ? { fund: address.fund === undefined ? null : row.sponsorFundName }
       : { investmentNumber: row.investmentNumber };
-  const all = { ...of, vehicle: search.vehicle === undefined ? null : row.vehicleName };
+  const all = { ...of, vehicle: address.vehicle === undefined ? null : row.vehicleName };
   return Object.fromEntries(
     Object.entries(all).filter((given): given is [string, string] => given[1] !== null),
   );
@@ -138,24 +119,32 @@ export function begunWith(
 
 /* ---- A payment in words ---- */
 
-/** The amount in the column that says which way it went, so it carries no sign. */
-export function paidOrReceived({ amount, currency }: Pick<CashFlowRow, 'amount' | 'currency'>): {
-  paidOut: string | null;
-  received: string | null;
-} {
-  const text = amountText(D(amount).abs().toFixed(), currency, true);
-  return D(amount).isNegative()
-    ? { paidOut: text, received: null }
-    : { paidOut: null, received: text };
-}
+/** The amount as its record and its form have it: without a sign, for its type says which way it went. */
+export const amountOnRecord = ({ amount }: Pick<CashFlowRow, 'amount'>): string =>
+  D(amount).abs().toFixed(2);
+
+/** The amount in the column that says which way it went, so it carries no sign there either. */
+export const paidOrReceived = (
+  row: Pick<CashFlowRow, 'amount'>,
+): { paidOut: string | null; received: string | null } =>
+  D(row.amount).isNegative()
+    ? { paidOut: amountOnRecord(row), received: null }
+    : { paidOut: null, received: amountOnRecord(row) };
 
 /** "Capital call due Jun 16, 2025". */
 export const noticeWords = ({ noticeType, dueDate }: NonNullable<CashFlowRow['notice']>): string =>
   `${labelOf(noticeType)} due ${formatDate(dueDate)}`;
 
+/** What a payment is said to come from: its file with the row, its form, or the document it was read from. */
+export const sourceOf = ({
+  source,
+  document,
+}: Pick<CashFlowRow, 'source' | 'document'>): string | null =>
+  source ?? (document === undefined ? null : 'Its document');
+
 /** "Contribution of $1,800,000 on Dec 15, 2026, Trial Cedar Holdings in Sample Beach Co-Invest I". */
 export const paymentWords = (row: CashFlowRow): string =>
-  `${labelOf(row.flowType)} of ${amountText(D(row.amount).abs().toFixed(), row.currency)} on ${formatDate(row.date)}, ${subjectOf(row)} in ${row.vehicleName}`;
+  `${labelOf(row.flowType)} of ${amountText(amountOnRecord(row), row.currency)} on ${formatDate(row.date)}, ${subjectOf(row)} in ${row.vehicleName}`;
 
 /** What is said once a payment is taken out. */
 export const takenOutWords = (row: CashFlowRow): string =>
@@ -252,21 +241,3 @@ export function tieOf({ shown, apart, ...all }: CashFlowTotals): Tie | null {
     ],
   };
 }
-
-/* ---- The payments as records ---- */
-
-/** A payment as a file and the form have it: without a sign, for its type says which way it went. */
-export const recordOf = (row: CashFlowRow): Pick<BookRecord, 'values'> => ({
-  values: {
-    date: row.date,
-    investmentNumber: row.investmentNumber,
-    company: row.companyName,
-    fund: row.sponsorFundName,
-    vehicle: row.vehicleName,
-    client: row.clientName,
-    flowType: row.flowType,
-    amount: D(row.amount).abs().toFixed(2),
-    currency: row.currency,
-    note: row.note,
-  },
-});

@@ -222,13 +222,79 @@ describe('what an audit event says of a change', () => {
   });
 });
 
-describe('what an event says of the shares of a company', () => {
-  const lines = (entity: string, changes: [string, string | null, string | null][]): string[] =>
-    changeLines({
-      entity,
-      changes: changes.map(([field, before, after]) => ({ field, before, after })),
-    });
+const lines = (entity: string, changes: [string, string | null, string | null][]): string[] =>
+  changeLines({
+    entity,
+    changes: changes.map(([field, before, after]) => ({ field, before, after })),
+  });
 
+describe('what an event says of a record that is changed in one piece', () => {
+  it('gives the figures of a quarter by the names of its form, promoted or read from a report', () => {
+    const figures = (of: string): string[] =>
+      lines(of === '' ? 'mon.quarterly_performance' : 'doc.extraction_run', [
+        [`${of}revenueLtm`, '100000000.00', '110000000.00'],
+        [`${of}ebitdaLtm`, '-1000000.00', '2000000.00'],
+        [`${of}netDebt`, null, '35000000.00'],
+      ]);
+    const said = [
+      'Revenue, last twelve months: $110,000,000, was $100,000,000',
+      'EBITDA, last twelve months: $2,000,000, was -$1,000,000',
+    ];
+    expect(figures('')).toEqual(said);
+    expect(figures('figures.')).toEqual(said);
+    expect(lines('mon.quarterly_performance', [['isEntrySnapshot', 'false', 'true']])).toEqual([
+      'The quarter at entry: Yes, was No',
+    ]);
+  });
+
+  it('gives an amount, a day and a term no form asks for as every page does', () => {
+    expect(
+      lines('deal.opportunity', [
+        ['lines', '2', '3'],
+        ['requested', '25000000.00', '30000000.00'],
+        ['received', '10000000.00', null],
+      ]),
+    ).toEqual([
+      'Lines: 3, was 2',
+      'Requested: $30,000,000, was $25,000,000',
+      'Received: none, was $10,000,000',
+    ]);
+    expect(
+      lines('deal.closing', [
+        ['closeDate', '2025-06-30', '2025-07-15'],
+        ['commitmentAmount', '20000000.00', '25000000.00'],
+      ]),
+    ).toEqual([
+      'Close date: Jul 15, 2025, was Jun 30, 2025',
+      'Commitment amount: $25,000,000, was $20,000,000',
+    ]);
+    expect(lines('mon.capital_notice', [['ticket.amount', '5000000.00', '6000000.00']])).toEqual([
+      'Ticket amount: $6,000,000, was $5,000,000',
+    ]);
+    expect(
+      lines('doc.document', [
+        ['docType', 'doc_type.quarterly_letter', 'doc_type.capital_call'],
+        ['periodEnd', '2025-03-31', '2025-06-30'],
+      ]),
+    ).toEqual([
+      'Type of document: Capital call, was Quarterly letter',
+      'Period end: Jun 30, 2025, was Mar 31, 2025',
+    ]);
+  });
+});
+
+describe('what an event says of the size of a fund', () => {
+  it('gives it without a sign, because a fund counts in a currency of its own', () => {
+    expect(
+      lines('core.sponsor_fund', [
+        ['sizeFinal', '500000000.00', '600000000.00'],
+        ['currency', 'EUR', 'GBP'],
+      ]),
+    ).toEqual(['Final size: 600,000,000, was 500,000,000', 'Currency: GBP, was EUR']);
+  });
+});
+
+describe('what an event says of the shares of a company', () => {
   it('gives a term in the words of the form of its class', () => {
     expect(
       lines('mon.security_class_version', [

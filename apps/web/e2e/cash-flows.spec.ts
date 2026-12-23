@@ -1,21 +1,18 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
-import { loadDataset, seriousViolations, signInAs } from './fixtures.js';
+import { expectFilesOf } from './downloads.js';
+import { expectToFit, loadDataset, signInAs } from './fixtures.js';
 
 /**
  * The ledger over the real API (docs/04 M16; decision 0041, D27): narrowed to a vehicle, its
  * payments come to what the page of that vehicle shows; a payment entered by mistake is taken out
- * with a reason; and the download is read again and changes nothing. The journey takes out the
- * payment it adds, so the figures the other journeys read stay as they are.
+ * with a reason; and the file of the list is read again and changes nothing. The journey takes out
+ * the payment it adds, so the figures the other journeys read stay as they are.
  */
 const d = loadDataset();
 const VEHICLE = 'Beach Co-Invest Fund III';
 const NUMBER = 'INV-0014';
 
-const wider = (page: Page): Promise<number> =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-
-test('the payments of a vehicle come to its figures, one too many is taken out, and the download is on record', async ({
+test('the payments of a vehicle come to its figures, one too many is taken out, and their file is on record', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -37,11 +34,8 @@ test('the payments of a vehicle come to its figures, one too many is taken out, 
   await totals.getByText('Totals by type').click();
   const net = totals.getByRole('table', { name: 'Totals by type' }).getByRole('row').last();
   await expect(net).toHaveText('Net-$74,616,443.96');
-  expect(await seriousViolations(page), 'the payments of one vehicle').toEqual([]);
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(await seriousViolations(page), 'the same on a phone').toEqual([]);
-  expect(await wider(page), 'the page is wider than a 390px screen').toBeLessThanOrEqual(0);
-  await page.setViewportSize({ width: 1280, height: 720 });
+  await expectFilesOf(page, ['Totals by type', 'Cash flows']);
+  await expectToFit(page, 'the payments of one vehicle');
 
   // One entered by mistake stands first and counts.
   await page.getByRole('button', { name: 'Add cash flow' }).click();
@@ -68,10 +62,10 @@ test('the payments of a vehicle come to its figures, one too many is taken out, 
   await expect(rows).toHaveCount(5);
   await expect(totals).toContainText('$81,061,119.69 invested');
 
-  // The download is the sheet of the entry workbook: read again, every row of it is on record.
+  // The file is read as any file of payments is, and every row of it is on record.
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Download' }).click(),
+    page.getByRole('button', { name: 'Download: Cash flows' }).click(),
   ]);
   const file = await download.path();
   await page.goto('/data/add');

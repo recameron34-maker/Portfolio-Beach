@@ -8,7 +8,7 @@ import {
 } from '@pb/contracts';
 import { olderThanVerified } from '@pb/workflows';
 import { ID } from '../../test/fixtures.js';
-import { noticeRows, ticketRows, wireRows, WIRE_ID } from '../../test/fixtures-capital.js';
+import { ticketRows, wireRows, WIRE_ID } from '../../test/fixtures-capital.js';
 import {
   ALERT_WORDS,
   alertWords,
@@ -16,11 +16,10 @@ import {
   blockerLabel,
   filterTickets,
   instructionWithheld,
-  isTicketState,
+  noticeStandIn,
   nothingToRelease,
   REGISTER_RESTRICTED,
   RELEASE_ALLOWED,
-  ticketNoticeLabel,
 } from './tickets.js';
 import { ticketTone, wireTone } from '../../lib/states.js';
 import {
@@ -33,7 +32,6 @@ import {
   EMPTY_CALLBACK_FORM,
   EMPTY_PROPOSE_FORM,
   filterWires,
-  isWireState,
   kindLabel,
   maskedParts,
   NUMBER_SOURCES,
@@ -72,8 +70,6 @@ describe('wire register helpers', () => {
       filterWires(rows, { state: 'Verified', counterparty: 'Summit Services Co' }),
     ).toHaveLength(1);
     expect(counterpartyNames(rows)).toEqual(['Silverline Partners Fund II', 'Summit Services Co']);
-    for (const s of wireInstructionState.options) expect(isWireState(s)).toBe(true);
-    expect(isWireState('Pending')).toBe(false);
   });
 
   it('names the kind, the day, the callback and the query of a counterparty', () => {
@@ -265,8 +261,6 @@ describe('trade ticket helpers', () => {
     expect(nothingToRelease('Withdrawn')).toBe(true);
     expect(nothingToRelease('Drafted')).toBe(false);
     expect(nothingToRelease('Approved')).toBe(false);
-    for (const s of tradeTicketState.options) expect(isTicketState(s)).toBe(true);
-    expect(isTicketState('Released')).toBe(false);
   });
 
   it('does not call a due date near once it has passed', () => {
@@ -280,13 +274,11 @@ describe('trade ticket helpers', () => {
     expect(alertWords('unverified_instruction', -1)).toBe(ALERT_WORDS.unverified_instruction);
   });
 
-  it('filters tickets by state and names the notice each one pays', () => {
+  it('filters tickets by state, and has a short id for a notice that is not at hand', () => {
     const rows = ticketRows();
     expect(filterTickets(rows, { state: '' })).toHaveLength(3);
     expect(filterTickets(rows, { state: 'Funded' }).map((t) => t.state)).toEqual(['Funded']);
-    const notices = new Map(noticeRows().map((n) => [n.id, n]));
-    expect(ticketNoticeLabel(rows[0]!, notices)).toBe('Capital call: Silverline Staffing Holdings');
-    expect(ticketNoticeLabel(rows[0]!, new Map())).toBe('Notice 00000000');
+    expect(noticeStandIn(rows[0]!)).toBe('Notice 00000000');
   });
 
   it('knows when the version a ticket was approved against is withheld from the reader (D1-05)', () => {

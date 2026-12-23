@@ -12,6 +12,7 @@ import { CoverageNote } from '../../components/CoverageNote.js';
 import { EntryCell } from '../../components/FigureCells.js';
 import { PartCells, PartHeads, PartMoneyCells } from '../../components/PartCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -20,7 +21,6 @@ import {
   ReasonCell,
   SectionHeader,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   formatDate,
@@ -31,9 +31,12 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { PARTS_SOLD, partLines, togetherWords } from '../../lib/parts-file.js';
+import { tableFile } from '../../lib/table-file.js';
 import { openReasons, owedOn, saleBasis, stillOwed } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
+import { realizedColumns, somethingOwed } from './analytics-files.js';
 import { REALIZED_POSITIONS } from './constants.js';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -101,10 +104,12 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
       </>
     );
   }
-  // Once every sale is paid in full the column would hold nothing but zeros.
-  const owed = page.items.some((i) => i.nav === null || stillOwed(i.nav) !== null);
+  const owed = somethingOwed(page.items);
   return (
-    <TableWrap label="Realized positions">
+    <TableWrap
+      label="Realized positions"
+      file={tableFile('realized', realizedColumns, page.items, { asOf: page.asOf })}
+    >
       <table
         className={owed ? 'pb-table pb-analytics-dense' : 'pb-table'}
         aria-label="Realized positions"
@@ -156,10 +161,13 @@ const VALUE_OPEN = 'No Locked valuation, or a payment is missing';
  * The parts sold of what is still held (docs/08 rule 27.2). An investment that was sold as a whole
  * since stands above with everything it brought, its parts among it, and not here a second time.
  */
-function PartsTable({ parts: { items, together } }: { parts: PartsSoldView }): ReactNode {
-  const isAll = together.withProceeds === together.count;
+function PartsTable({ parts }: { parts: PartsSoldView }): ReactNode {
+  const { items, together } = parts;
   return (
-    <TableWrap label="Parts sold">
+    <TableWrap
+      label="Parts sold"
+      file={tableFile('parts_sold', PARTS_SOLD, partLines(parts), { asOf: parts.asOf })}
+    >
       <table className="pb-table pb-analytics-dense" aria-label="Parts sold">
         <thead>
           <tr>
@@ -195,9 +203,7 @@ function PartsTable({ parts: { items, together } }: { parts: PartsSoldView }): R
           <tfoot>
             <tr>
               <th scope="row" colSpan={5}>
-                {isAll
-                  ? 'Together'
-                  : `Together, the ${together.withProceeds} of ${together.count} whose money is on record`}
+                {togetherWords(together)}
               </th>
               <PartMoneyCells of={together} />
               <td colSpan={2} />

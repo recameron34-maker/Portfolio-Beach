@@ -1,29 +1,28 @@
-import { useCallback, useId } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
+import { Button } from '@fluentui/react-components';
 import type { CompanyList, CompanyRow } from '@pb/contracts';
 import { PORTFOLIO_TABS } from '../../app/nav.js';
 import { companiesQuery } from '../../app/queries.js';
-import { SearchField } from '../../components/SearchField.js';
+import { FilterField, FoldedFilters } from '../../components/FilterFields.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
   Card,
   EmptyState,
-  Field,
   PageHeader,
   PageSkeleton,
   ReasonCell,
   SectionHeader,
   StatTile,
-  TableWrap,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
-import { useAddress } from '../../lib/address.js';
-import type { NarrowBy } from '../../lib/address.js';
+import { byLabel, distinct } from '../../lib/filter-options.js';
+import type { FilterOption } from '../../lib/filter-options.js';
 import {
   formatDate,
   formatMoneyM,
@@ -34,134 +33,97 @@ import {
   MISSING,
   plural,
 } from '../../lib/format.js';
+import { noFilters, useListAddress } from '../../lib/list-address.js';
+import type { NarrowBy } from '../../lib/list-address.js';
+import { useNarrowScreen } from '../../lib/media.js';
+import { isBehind } from '../../lib/pages.js';
+import { tableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   companiesShown,
+  companiesUnder,
+  flagWords,
   heldBy,
+  HELD_NOW,
   isDirect,
   isNarrowed,
-  isShow,
   isThroughFunds,
   openDirectWords,
-  parseCompanySearch,
   SHOWS,
   throughWords,
   tieWords,
   yoyText,
 } from './companies.js';
-import type { CompanySearch, Show } from './companies.js';
+import type { CompaniesAddress } from './companies.js';
+import { COMPANIES } from './company-files.js';
 import './companies.css';
 
 /* ---- What it is narrowed by ---- */
 
-/** One of a few, or none of them: a list that says so first. */
-function Choice({
-  label,
-  none,
-  options,
+const WAYS: readonly FilterOption[] = Object.entries(SHOWS).map(([value, label]) => ({
   value,
-  onChoose,
-}: {
-  label: string;
-  none: string;
-  options: readonly { value: string; label: string }[];
-  value: string;
-  onChoose: (value: string) => void;
-}): ReactNode {
-  const id = useId();
-  return (
-    <Field>
-      <Label htmlFor={id}>{label}</Label>
-      <Dropdown
-        id={id}
-        className="pb-companies-filter"
-        value={options.find((one) => one.value === value)?.label ?? none}
-        selectedOptions={[value]}
-        onOptionSelect={(_e, d) => onChoose(d.optionValue ?? '')}
-      >
-        <Option value="">{none}</Option>
-        {options.map((one) => (
-          <Option key={one.value} value={one.value}>
-            {one.label}
-          </Option>
-        ))}
-      </Dropdown>
-    </Field>
-  );
-}
+  label,
+}));
 
-/** What stands behind a filter, each once and by its label. */
-const offered = (all: readonly (readonly [string, string])[]): { value: string; label: string }[] =>
-  [...new Map(all)]
-    .map(([value, label]) => ({ value, label }))
-    .sort((a, b) => a.label.localeCompare(b.label, 'en'));
+/** The vehicles and the sectors the companies have, each once. */
+const vehiclesOf = (items: readonly CompanyRow[]): FilterOption[] =>
+  distinct(
+    items.flatMap((c) => c.direct.vehicles.map(({ id, name }) => ({ value: id, label: name }))),
+  ).sort(byLabel);
+const sectorsOf = (items: readonly CompanyRow[]): FilterOption[] =>
+  distinct(
+    items.flatMap((c) =>
+      c.sector === null ? [] : [{ value: c.sector, label: labelOf(c.sector) }],
+    ),
+  ).sort(byLabel);
 
+/** The search and the filters; a phone keeps all but the search behind one button. */
 function Filters({
   items,
   address,
   narrowBy,
+  vehicles,
 }: {
   items: readonly CompanyRow[];
-  address: CompanySearch;
-  narrowBy: NarrowBy<CompanySearch>;
+  address: CompaniesAddress;
+  narrowBy: NarrowBy<'companies'>;
+  vehicles: readonly FilterOption[];
 }): ReactNode {
-  const showId = useId();
-  const searchFor = useCallback((q: string) => narrowBy({ q }), [narrowBy]);
-  const { q = '', show = 'held', vehicle = '', sector = '' } = address;
-  const vehicles = offered(items.flatMap((c) => c.direct.vehicles.map((v) => [v.id, v.name])));
-  const sectors = offered(
-    items.flatMap((c) => (c.sector === null ? [] : [[c.sector, labelOf(c.sector)] as const])),
+  const narrow = useNarrowScreen();
+  const { q, ...filters } = address;
+  const fields = (
+    <>
+      <FilterField
+        label="Show"
+        all={HELD_NOW}
+        options={WAYS}
+        value={address.show ?? ''}
+        onPick={(show) => narrowBy({ show })}
+      />
+      <FilterField
+        label="Vehicle"
+        all="All vehicles"
+        options={vehicles}
+        value={address.vehicle ?? ''}
+        onPick={(vehicle) => narrowBy({ vehicle })}
+      />
+      <FilterField
+        label="Sector"
+        all="All sectors"
+        options={sectorsOf(items)}
+        value={address.sector ?? ''}
+        onPick={(sector) => narrowBy({ sector })}
+      />
+    </>
   );
   return (
-    <Toolbar
-      end={
-        isNarrowed(address) ? (
-          <Button
-            appearance="subtle"
-            onClick={() => narrowBy({ q: '', show: '', vehicle: '', sector: '' })}
-          >
-            Clear filters
-          </Button>
-        ) : undefined
-      }
-    >
-      <SearchField words={q} placeholder="Company, sponsor, vehicle or fund" onWords={searchFor} />
-      <Field>
-        <Label htmlFor={showId}>Show</Label>
-        <Dropdown
-          id={showId}
-          className="pb-companies-filter"
-          value={SHOWS[show]}
-          selectedOptions={[show]}
-          onOptionSelect={(_e, d) => {
-            if (isShow(d.optionValue)) narrowBy({ show: d.optionValue });
-          }}
-        >
-          {(Object.keys(SHOWS) as Show[]).map((one) => (
-            <Option key={one} value={one}>
-              {SHOWS[one]}
-            </Option>
-          ))}
-        </Dropdown>
-      </Field>
-      <Choice
-        label="Vehicle"
-        none="All vehicles"
-        options={vehicles}
-        value={vehicle}
-        onChoose={(one) => narrowBy({ vehicle: one })}
-      />
-      <Choice
-        label="Sector"
-        none="All sectors"
-        options={sectors}
-        value={sector}
-        onChoose={(one) => narrowBy({ sector: one })}
-      />
-    </Toolbar>
+    <>
+      <ListSearch words={q} narrowBy={narrowBy} placeholder="Company, sponsor, vehicle or fund" />
+      {narrow ? <FoldedFilters set={Object.keys(filters).length}>{fields}</FoldedFilters> : fields}
+    </>
   );
 }
 
@@ -211,16 +173,15 @@ function Tiles({ list }: { list: CompanyList }): ReactNode {
 
 /* ---- The companies ---- */
 
-function FlagsCell({ flags: { bad, watch } }: Pick<CompanyRow, 'flags'>): ReactNode {
+function FlagsCell({ of }: { of: CompanyRow }): ReactNode {
   return (
     <td>
       <span className="pb-companies-flags">
-        {bad === 0 ? null : (
-          <Badge tone="bad">
-            {bad} {bad === 1 ? 'needs' : 'need'} action
+        {flagWords(of).map(({ tone, words }) => (
+          <Badge key={tone} tone={tone}>
+            {words}
           </Badge>
-        )}
-        {watch === 0 ? null : <Badge tone="watch">{watch} to watch</Badge>}
+        ))}
       </span>
     </td>
   );
@@ -275,14 +236,14 @@ function CompanyLine({ company }: { company: CompanyRow }): ReactNode {
       <td className={figures === null ? 'is-missing' : 'pb-nowrap'}>
         {figures === null ? MISSING : formatQuarter(figures.periodEnd)}
       </td>
-      <FlagsCell flags={company.flags} />
+      <FlagsCell of={company} />
     </tr>
   );
 }
 
 function CompaniesTable({ companies }: { companies: readonly CompanyRow[] }): ReactNode {
   return (
-    <TableWrap label="Companies">
+    <TableWrap label="Companies" file="above">
       <table className="pb-table pb-companies" aria-label="Companies">
         <thead>
           <tr>
@@ -309,8 +270,33 @@ function CompaniesTable({ companies }: { companies: readonly CompanyRow[] }): Re
   );
 }
 
-function CompaniesBody({ list }: { list: CompanyList }): ReactNode {
-  const [address, narrowBy] = useAddress(parseCompanySearch);
+const count = (n: number): string => (n === 1 ? '1 company' : `${String(n)} companies`);
+
+/** Whose figures the rows are, where that can be taken wrongly. */
+function Notes({ vehicle }: { vehicle: string | undefined }): ReactNode {
+  return (
+    <>
+      {vehicle === undefined ? null : (
+        <p className="pb-meta pb-companies-note">
+          Each row is the whole company, in every vehicle that holds it. The vehicle&apos;s own part
+          stands on{' '}
+          <Link to="/portfolio/vehicles/$id" params={{ id: vehicle }}>
+            its page
+          </Link>
+          .
+        </p>
+      )}
+      <p className="pb-meta pb-companies-note">
+        Through funds is an estimate: what our vehicles committed over the fund&apos;s final size,
+        times what the fund states of the company. Our position in the fund is in the NAV already,
+        so it is added to nothing.
+      </p>
+    </>
+  );
+}
+
+function CompaniesBody({ list, busy }: { list: CompanyList; busy: boolean }): ReactNode {
+  const [address, narrowBy] = useListAddress('companies');
   const { items } = list;
   if (items.length === 0)
     return (
@@ -323,58 +309,61 @@ function CompaniesBody({ list }: { list: CompanyList }): ReactNode {
       </Card>
     );
   const shown = companiesShown(items, address);
+  const vehicles = vehiclesOf(items);
+  const narrowed = isNarrowed(address);
   return (
     <>
       <Tiles list={list} />
-      <Filters items={items} address={address} narrowBy={narrowBy} />
       <Card testId="companies">
-        <SectionHeader
-          aside={
+        <SectionHeader>Companies, the largest value first</SectionHeader>
+        <ListBar
+          views="/portfolio/companies"
+          file={
+            shown.length === 0
+              ? null
+              : tableFile('companies', COMPANIES, shown, {
+                  ...companiesUnder(address, vehicles),
+                  asOf: list.asOf,
+                })
+          }
+          busy={busy}
+          count={
             <span aria-live="polite">
               {shown.length === items.length
                 ? count(items.length)
                 : `${String(shown.length)} of ${count(items.length)}`}
             </span>
           }
+          action={
+            narrowed ? (
+              <Button appearance="subtle" onClick={() => narrowBy(noFilters('companies'))}>
+                Clear filters
+              </Button>
+            ) : undefined
+          }
         >
-          Companies, the largest value first
-        </SectionHeader>
-        {shown.length === 0 ? (
-          isNarrowed(address) ? (
-            <EmptyState
-              title="No company like that"
-              detail="Take a filter away, or choose Every company."
-            />
-          ) : (
-            <EmptyState
-              title="No company is held now"
-              detail="Choose Sold or Every company to see those on record."
-            />
-          )
+          <Filters items={items} address={address} narrowBy={narrowBy} vehicles={vehicles} />
+        </ListBar>
+        {shown.length > 0 ? (
+          <>
+            <CompaniesTable companies={shown} />
+            <Notes vehicle={address.vehicle} />
+          </>
+        ) : narrowed ? (
+          <EmptyState
+            title="No company like that"
+            detail="Take a filter away, or choose Every company."
+          />
         ) : (
-          <CompaniesTable companies={shown} />
+          <EmptyState
+            title="No company is held now"
+            detail="Choose Sold or Every company to see those on record."
+          />
         )}
-        {address.vehicle === undefined || shown.length === 0 ? null : (
-          <p className="pb-meta pb-companies-note">
-            Each row is the whole company, in every vehicle that holds it. The vehicle&apos;s own
-            part stands on{' '}
-            <Link to="/portfolio/vehicles/$id" params={{ id: address.vehicle }}>
-              its page
-            </Link>
-            .
-          </p>
-        )}
-        <p className="pb-meta pb-companies-note">
-          Through funds is an estimate: what our vehicles committed over the fund&apos;s final size,
-          times what the fund states of the company. Our position in the fund is in the NAV already,
-          so it is added to nothing.
-        </p>
       </Card>
     </>
   );
 }
-
-const count = (n: number): string => (n === 1 ? '1 company' : `${String(n)} companies`);
 
 /**
  * Every company once, whoever holds it (docs/04 M9; decision 0041, D27): what our vehicles hold
@@ -401,7 +390,7 @@ export function CompaniesPage(): ReactNode {
       {q.isError ? (
         <UnavailableState card error={q.error} subject="Companies" testId="companies-unavailable" />
       ) : (
-        <CompaniesBody list={q.data} />
+        <CompaniesBody list={q.data} busy={isBehind(q)} />
       )}
     </>
   );

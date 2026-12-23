@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { CapitalLeftDetail, CapitalLeftList } from '@pb/contracts';
+import type { CapitalLeftDetail, CapitalLeftList, CapitalLeftRow } from '@pb/contracts';
 import { capitalLeftQuery, meQuery, vehicleCapitalLeftQuery } from '../../app/queries.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
@@ -11,10 +12,11 @@ import {
   RowsSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatDate, formatPct, lowerFirst, MISSING } from '../../lib/format.js';
 import { seesAllClients } from '../../lib/roles.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { EditRecordButton, RecordButton } from '../book/RecordButton.js';
@@ -248,11 +250,27 @@ export function VehicleCapitalLeft({
 
 /* ---- Under the list of vehicles ---- */
 
+/** Each figure in the vehicle's own currency, which stands beside it, with why one is open. */
+const LEFT: readonly FileColumn<CapitalLeftRow>[] = [
+  ['Vehicle', 'text', (row) => row.vehicle.name],
+  ['Currency', 'text', (row) => row.currency],
+  ['Left to invest', 'money', (row) => row.left],
+  ['Share of what is committed', 'percent', (row) => row.leftShare],
+  ['Committed', 'money', (row) => row.committed],
+  ['Invested and promised', 'money', investedAndPromised],
+  ['Reserve', 'money', (row) => row.reserve],
+  ['New investments until', 'day', (row) => row.investmentPeriodEnd],
+  ['What is missing', 'text', (row) => missingFor(row).join(' ')],
+];
+
 function EveryVehicle({ list }: { list: CapitalLeftList }): ReactNode {
   const unplaced = unplacedWords(list.unplacedDeals);
   return (
     <>
-      <TableWrap label="Left to invest, by vehicle">
+      <TableWrap
+        label="Left to invest, by vehicle"
+        file={tableFile('vehicles.left', LEFT, list.items, { asOf: list.asOf })}
+      >
         <table className="pb-table" aria-label="Left to invest, by vehicle">
           <thead>
             <tr>

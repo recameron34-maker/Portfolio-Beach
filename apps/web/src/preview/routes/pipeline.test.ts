@@ -20,7 +20,16 @@ import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
 import { createPreviewState } from '../state.js';
 import type { PreviewState, SimDocument } from '../state.js';
-import { AS_OF, IDS, USERS, buildWorld, problemOf, send, testBook } from '../test-fixtures.js';
+import {
+  AS_OF,
+  IDS,
+  USERS,
+  buildWorld,
+  hubDocument,
+  problemOf,
+  send,
+  testBook,
+} from '../test-fixtures.js';
 import type { Answer } from '../test-fixtures.js';
 import { commitmentFixture, commitmentListFixture } from '../../test/fixtures-capital.js';
 import { linesShownTo } from './closings.js';
@@ -47,40 +56,12 @@ const env = {
   now: (): string => '2025-07-01T09:00:00.000Z',
 };
 
-/** A document in the simulated hub every role can see: the evidence a task or an item may name. */
-const hubDocument: SimDocument = {
-  id: IDS.document,
-  sourceItemId: 'inbox/closing-set.pdf',
-  fileName: 'closing-set.pdf',
-  folder: 'inbox',
-  title: 'Closing set',
-  docType: 'doc_type.other',
-  reviewStatus: 'Classified',
-  sponsorId: null,
-  sponsorFundId: null,
-  investmentId: null,
-  opportunityId: null,
-  periodEnd: null,
-  contentHash: 'a'.repeat(64),
-  sizeBytes: 100,
-  pageCount: 1,
-  receivedAt: '2025-06-01T10:00:00.000Z',
-  indexedAt: '2025-06-01T10:00:00.000Z',
-  classificationConfidence: null,
-  classifierEvidence: { keywords: [], candidates: [] },
-  classifiedById: null,
-  classifiedBy: null,
-  classifiedAt: null,
-  duplicateOfId: null,
-  textExcerpt: null,
-  pages: null,
-  unreadableCode: null,
-  rowVersion: 1,
-};
+/** The evidence a task or an item may name. */
+const evidence = hubDocument();
 
 function setup(fixtures = buildWorld().fixtures): { f: typeof fetch; state: PreviewState } {
   const state = createPreviewState();
-  state.documents.set(hubDocument.id, hubDocument);
+  state.documents.set(evidence.id, evidence);
   return { f: createPreviewFetch(fixtures, never, { env, state, book: testBook() }), state };
 }
 
@@ -148,7 +129,7 @@ describe('reads', () => {
     const { walled, sourced, closed } = IDS.opportunity;
     const paperOf = (n: number, opportunityId: string): SimDocument => {
       const id = `58000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-      const paper = { ...hubDocument, id, opportunityId };
+      const paper = hubDocument({ id, opportunityId });
       state.documents.set(id, paper);
       return paper;
     };
@@ -186,7 +167,7 @@ describe('reads', () => {
     expect((await complete(ours.id)).status).toBe(200);
 
     // Named from the queue, a paper is the deal's, and it is found from the position it became.
-    const waiting = { ...hubDocument, reviewStatus: 'NeedsReview' as const, docType: null };
+    const waiting = hubDocument({ reviewStatus: 'NeedsReview', docType: null });
     state.documents.set(waiting.id, waiting);
     const file = (facts: object): Promise<Answer> =>
       send(f, USERS.deal.externalId, 'POST', `/api/v1/documents/${waiting.id}/commands`, {
@@ -246,7 +227,7 @@ describe('reads', () => {
     ).items;
     const passed = all.find((o) => o.id === IDS.opportunity.passed)!;
     const searches: OpportunitySearch[] = [
-      { q: passed.name.slice(2).toUpperCase() },
+      { q: passed.name.slice(0, -2).toUpperCase() },
       { q: passed.companyName.slice(0, 6).toLowerCase() },
       { sponsorId: passed.sponsor.id },
       { sponsorId: NO_SUCH_ID },

@@ -3,10 +3,12 @@ import type { ChangeEvent, ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
-import type { IntakeFile, StagingState, WeeklyImportBody, WeeklyImportResult } from '@pb/contracts';
+import type { IntakeFile, WeeklyImportBody, WeeklyImportResult } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -17,22 +19,23 @@ import {
   PageSkeleton,
   RowsSkeleton,
   SectionHeader,
-  TableWrap,
-  Toolbar,
 } from '../../components/ui.js';
 import { MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState, stagingTone } from '../../lib/states.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import {
   dayOf,
   EMPTY_FILE_PROBLEM,
   INTAKE_FILTER_STATES,
-  isStagingState,
   uploadSizeProblem,
 } from '../intake/intake.js';
 import { DropFolderTable, FileField } from '../intake/Intake.js';
 import type { DropRow } from '../intake/Intake.js';
 import { useWeeklyImport } from './mutations.js';
-import { weeklyDropsQuery, weeklyFilesQuery } from './queries.js';
+import { weeklyDropsQuery, weeklyFilesPage, weeklyFilesQuery } from './queries.js';
 import { WEEKLY_FORBIDDEN, WEEKLY_META } from './weekly.js';
 import '../intake/intake.css';
 import './weekly.css';
@@ -143,9 +146,17 @@ function UploadCard({ onStaged }: { onStaged: (result: WeeklyImportResult) => vo
   );
 }
 
+const WEEKLY_FILES: readonly FileColumn<IntakeFile>[] = [
+  ['File', 'text', (file) => file.fileName],
+  ['Received', 'moment', (file) => file.receivedAt],
+  ['Received by', 'text', (file) => file.receivedBy],
+  ['Rows', 'count', (file) => file.rowCount],
+  ['Status', 'text', (file) => humanizeState(file.status)],
+];
+
 function FilesTable({ files, busy }: { files: readonly IntakeFile[]; busy: boolean }): ReactNode {
   return (
-    <TableWrap label="Weekly files" busy={busy}>
+    <TableWrap label="Weekly files" busy={busy} file="above">
       <table
         className="pb-table pb-weekly-files"
         aria-label="Weekly files"
@@ -184,9 +195,11 @@ function FilesTable({ files, busy }: { files: readonly IntakeFile[]; busy: boole
 
 /** The staged files, newest first, filtered by status and read a page at a time on the API's cursor. */
 function FilesCard({ isOps }: { isOps: boolean }): ReactNode {
-  const [status, setStatus] = useState<StagingState | ''>('');
+  const [address, narrowBy] = useListAddress('weekly_files');
+  const { status = '' } = address;
+  const filters = status === '' ? {} : { status };
   const files = useInfiniteQuery({
-    ...weeklyFilesQuery(status === '' ? {} : { status }),
+    ...weeklyFilesQuery(filters),
     placeholderData: keepPreviousData,
   });
   const items = files.data?.pages.flatMap((p) => p.items) ?? [];
@@ -195,7 +208,21 @@ function FilesCard({ isOps }: { isOps: boolean }): ReactNode {
       <SectionHeader aside={items.length === 0 ? undefined : plural(items.length, 'file')}>
         Weekly files
       </SectionHeader>
-      <Toolbar>
+      <ListBar
+        views="/data/weekly"
+        file={
+          items.length === 0
+            ? null
+            : tableFile(
+                'weekly_files',
+                WEEKLY_FILES,
+                () =>
+                  everyRow(files.data?.pages ?? [], (cursor) => weeklyFilesPage(filters, cursor)),
+                underFilters('weekly_files', address, { status: humanizeState }),
+              )
+        }
+        busy={isBehind(files)}
+      >
         <Field>
           <Label htmlFor="weekly-status">Status</Label>
           <Dropdown
@@ -203,10 +230,7 @@ function FilesCard({ isOps }: { isOps: boolean }): ReactNode {
             className="pb-intake-filter"
             value={status === '' ? 'All states' : humanizeState(status)}
             selectedOptions={[status]}
-            onOptionSelect={(_e, d) => {
-              const v = d.optionValue ?? '';
-              setStatus(isStagingState(v) ? v : '');
-            }}
+            onOptionSelect={(_e, d) => narrowBy({ status: d.optionValue ?? '' })}
           >
             <Option value="">All states</Option>
             {INTAKE_FILTER_STATES.map((s) => (
@@ -216,7 +240,7 @@ function FilesCard({ isOps }: { isOps: boolean }): ReactNode {
             ))}
           </Dropdown>
         </Field>
-      </Toolbar>
+      </ListBar>
       {files.isPending ? (
         <RowsSkeleton rows={4} label="Loading weekly files" />
       ) : files.isError ? (

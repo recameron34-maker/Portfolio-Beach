@@ -11,7 +11,8 @@ import { apartOf, ledgerTotals, shownTogether } from '@pb/workflows';
 import type { PaymentsOfType, PositionShown } from '@pb/workflows';
 import { notesFromRows } from '../book/notes.js';
 import { NAMES, PLACE } from '../book/records-figures.js';
-import { found, originsOf } from '../book/records.js';
+import { originsOf } from '../book/records.js';
+import { namesHold } from '../common/text-search.js';
 import { bookSettingsOf } from '../book/settings.js';
 import type { BookDefinitions } from '../book/settings.js';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
@@ -81,7 +82,7 @@ async function placesOf(tx: Tx, query: Query): Promise<Places> {
         is(AT.investmentId, query.investmentId),
         is(AT.sponsorFundId, query.sponsorFundId),
         is(AT.sponsorId, query.sponsorId),
-        ...found(query.q, [...NAMES, AT.sponsorName]),
+        query.q === undefined ? undefined : namesHold([...NAMES, AT.sponsorName], query.q),
       ),
     );
   return new Map(places.map((place) => [place.id, place]));

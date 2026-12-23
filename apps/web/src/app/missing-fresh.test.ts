@@ -11,7 +11,8 @@ import {
   useSaveUnderwritingCase,
   useUnderwritingCommand,
 } from '../pages/deal/underwriting-api.js';
-import { useOpportunityCommand } from '../pages/pipeline/api.js';
+import { cashFlowsQuery } from '../pages/capital/api.js';
+import { useOpportunityCommand, usePutAllocations } from '../pages/pipeline/api.js';
 import { classesQuery, saleQuery } from '../pages/securities/api.js';
 import { useValuationBatchCommand } from '../pages/valuations/api.js';
 import { suggestionQuery } from '../pages/valuations/suggestions-api.js';
@@ -22,7 +23,17 @@ import {
   useIntakeCommand,
   useValuationCommand,
 } from './mutations.js';
-import { investmentPerformanceQuery, missingQuery, sponsorQuery, vehicleQuery } from './queries.js';
+import {
+  capitalLeftQuery,
+  companiesQuery,
+  companyQuery,
+  investmentPerformanceQuery,
+  missingQuery,
+  partsSoldQuery,
+  sponsorQuery,
+  vehicleCapitalLeftQuery,
+  vehicleQuery,
+} from './queries.js';
 
 /*
  * What is missing is read again after every write that can close a gap, or change what is said of
@@ -43,6 +54,12 @@ const FIGURES: QueryKey[] = [
   suggestionQuery('a').queryKey,
   vehicleQuery('a').queryKey,
   sponsorQuery('a').queryKey,
+  companiesQuery.queryKey,
+  companyQuery('a').queryKey,
+  cashFlowsQuery({}).queryKey,
+  partsSoldQuery.queryKey,
+  capitalLeftQuery.queryKey,
+  vehicleCapitalLeftQuery('a').queryKey,
   // What a file still on Add files would change, compared with what is on record.
   [...readingKey('a'), {}],
 ];
@@ -133,4 +150,15 @@ it.each([...MOVES_FIGURES, ...OF_BASE_CASES])(
 
 it.each(MOVES_FIGURES)('reads every figure of a position again when %s', async (_, keys) => {
   expect(await keys()).toEqual(expect.arrayContaining(FIGURES));
+});
+
+// A deal agreed takes of what a vehicle has left, and the page of its company names it.
+it('reads what a vehicle has left again when it gets a part of a deal', async () => {
+  expect(await readAgain(usePutAllocations, { id: 'a', body: { allocations: [] } })).toEqual(
+    expect.arrayContaining([
+      capitalLeftQuery.queryKey,
+      vehicleCapitalLeftQuery('a').queryKey,
+      companyQuery('a').queryKey,
+    ]),
+  );
 });

@@ -1,7 +1,7 @@
 import { Controller, Get, Inject, Query, Req } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
-import type { DataHealth } from '@pb/contracts';
+import type { DataDictionary, DataHealth } from '@pb/contracts';
 import { dueQuarter, latestQuarterMarks } from '@pb/workflows';
 import { figuresStanding, loadQuarterly } from '../analytics/analytics.service.js';
 import { CurrentPrincipal } from '../auth/principal.js';
@@ -10,6 +10,7 @@ import { configInteger } from '../common/definitions.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
 import { asOfOrToday } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
+import { EVERYTHING_VERSION, SHEETS } from '../exports/everything.js';
 import { heldOn, loadInvestmentRows } from '../portfolio/loaders.js';
 
 interface Definitions {
@@ -94,7 +95,14 @@ export class DataController {
   }
 
   @Get('data-dictionary')
-  dictionary(): { source: 'config/definitions.json'; definitions: Record<string, unknown> } {
-    return { source: 'config/definitions.json', definitions: this.definitions };
+  dictionary(): DataDictionary {
+    return {
+      source: 'config/definitions.json',
+      definitions: this.definitions,
+      everything: {
+        version: EVERYTHING_VERSION,
+        sheets: SHEETS.map(({ name, says, columns }) => ({ name, says, columns })),
+      },
+    };
   }
 }

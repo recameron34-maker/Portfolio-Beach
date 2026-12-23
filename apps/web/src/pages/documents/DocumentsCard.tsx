@@ -1,31 +1,35 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { DocumentSummary } from '@pb/contracts';
+import type { DocumentPage, DocumentSummary, ListName } from '@pb/contracts';
 import { previewMode, privateMode } from '../../app/env.js';
-import { documentsOfQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
+import { documentsOfQuery, documentsPage, LIST_LIMIT, meQuery } from '../../app/queries.js';
 import type { DocumentHome } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
-import {
-  Badge,
-  Card,
-  EmptyState,
-  RowsSkeleton,
-  SectionHeader,
-  TableWrap,
-} from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, RowsSkeleton, SectionHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate } from '../../lib/format.js';
+import { everyRow } from '../../lib/pages.js';
 import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddDocument } from './AddDocument.js';
+import { DOCUMENTS } from './document-files.js';
 import { countLine, dayOf, docTypeLabel, mayAdd, reviewWord } from './documents.js';
 import './documents.css';
 
 /** What the card is of: where a document is kept, or a company, whose positions and deals keep them. */
 type DocumentsOwner = DocumentHome | { companyId: string };
 const isOfCompany = (home: DocumentsOwner): home is { companyId: string } => 'companyId' in home;
+/** Whose table it is, for its file. */
+const listOf = (home: DocumentsOwner): ListName =>
+  isOfCompany(home)
+    ? 'company.documents'
+    : 'investmentId' in home
+      ? 'deal.documents'
+      : 'opportunity.documents';
 
 /**
  * Where a document is kept, when that is not the record whose page this is: the deal a position
@@ -59,15 +63,15 @@ function KeptWith({
 }
 
 /** The documents of one record. */
-function DocumentsList({
-  items,
-  home,
-}: {
-  items: readonly DocumentSummary[];
-  home: DocumentsOwner;
-}): ReactNode {
+function DocumentsOf({ page, home }: { page: DocumentPage; home: DocumentsOwner }): ReactNode {
+  const { items } = page;
   return (
-    <TableWrap label="Documents">
+    <TableWrap
+      label="Documents"
+      file={tableFile(listOf(home), DOCUMENTS, () =>
+        everyRow([page], (cursor) => documentsPage(home, cursor)),
+      )}
+    >
       <table className="pb-table" aria-label="Documents">
         <thead>
           <tr>
@@ -174,7 +178,7 @@ export function DocumentsCard({
         <EmptyState {...empty(adds)} testId={`${testId}-empty`} />
       ) : (
         <>
-          <DocumentsList items={q.data.items} home={home} />
+          <DocumentsOf page={q.data} home={home} />
           {more ? (
             <p className="pb-note">
               Showing the first {LIST_LIMIT} documents; the document hub lists every document.

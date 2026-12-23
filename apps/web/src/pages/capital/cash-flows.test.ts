@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { CashFlowRow, CashFlowTotals } from '@pb/contracts';
+import type { CashFlowTotals } from '@pb/contracts';
 import { registerTaxonomyLabels } from '../../lib/format.js';
 import { bookTaxonomy } from '../../test/book-api.js';
 import type { RecordChoice } from '../work/records.js';
@@ -14,9 +14,8 @@ import {
   narrowedTo,
   noticeWords,
   paidOrReceived,
-  parseCashFlowSearch,
   paymentWords,
-  recordOf,
+  sourceOf,
   subjectDetail,
   subjectOf,
   takenOutWords,
@@ -34,28 +33,7 @@ beforeAll(() => {
 });
 
 describe('the address of the ledger', () => {
-  it('keeps what it can mean and drops the rest', () => {
-    const search = {
-      q: 'Trial Cedar',
-      vehicle: VEHICLE,
-      investment: INVESTMENT,
-      fund: FUND,
-      sponsor: SPONSOR,
-      type: 'flow_type.fee',
-      from: '2025-01-01',
-      to: '2025-06-30',
-    };
-    expect(parseCashFlowSearch({ ...search, page: 3 })).toEqual(search);
-    expect(
-      parseCashFlowSearch({
-        q: '',
-        vehicle: 'Example Fund I',
-        investment: 7,
-        type: '',
-        from: '30 June',
-        to: '2025-13-01',
-      }),
-    ).toEqual({});
+  it('narrows the list as soon as it says anything', () => {
     expect(isNarrowed({})).toBe(false);
     expect(isNarrowed({ to: '2025-06-30' })).toBe(true);
   });
@@ -106,9 +84,9 @@ describe('the address of the ledger', () => {
 
 describe('a payment', () => {
   it('stands in the column that says which way it went, without a sign', () => {
-    expect(paidOrReceived(contribution())).toEqual({ paidOut: '$1,800,000.00', received: null });
-    expect(paidOrReceived(distribution())).toEqual({ paidOut: null, received: '$250,000.50' });
-    expect(paidOrReceived({ amount: '-12.3', currency: 'EUR' }).paidOut).toBe('EUR 12.30');
+    expect(paidOrReceived(contribution())).toEqual({ paidOut: '1800000.00', received: null });
+    expect(paidOrReceived(distribution())).toEqual({ paidOut: null, received: '250000.50' });
+    expect(paidOrReceived({ amount: '-12.3' }).paidOut).toBe('12.30');
   });
 
   it('is of a company, or of a fund where the commitment names no company', () => {
@@ -154,25 +132,11 @@ describe('a payment', () => {
     expect(noticeWords(contribution().notice!)).toBe('Capital call due May 14, 2025');
   });
 
-  it('goes into a file as the sheet of cash flows has it: its type says which way it went', () => {
-    expect(recordOf(contribution()).values).toEqual({
-      date: '2025-05-15',
-      investmentNumber: 'INV-0001',
-      company: 'Trial Cedar Holdings',
-      fund: 'Example Growth Partners III',
-      vehicle: 'Sample Beach Co-Invest I',
-      client: null,
-      flowType: 'flow_type.contribution',
-      amount: '1800000.00',
-      currency: 'USD',
-      note: null,
-    });
-    const own: CashFlowRow = { ...fundCall(), clientName: 'Sample Pension Plan', note: 'Late' };
-    expect(recordOf(own).values).toMatchObject({
-      company: null,
-      client: 'Sample Pension Plan',
-      note: 'Late',
-    });
+  it('comes from its file, its form or the document it was read from', () => {
+    expect(sourceOf(contribution())).toBe('holdings.xlsx, sheet Cash flows, row 12');
+    const { id, page } = distribution().document!;
+    expect(sourceOf({ source: null, document: { id, page } })).toBe('Its document');
+    expect(sourceOf({ source: null })).toBeNull();
   });
 });
 

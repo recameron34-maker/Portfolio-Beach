@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
 import type { InvestmentDetail } from '@pb/contracts';
 import { PartCells, PartHeads } from '../../components/PartCells.js';
-import { Card, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Card, NumCell, SectionHeader } from '../../components/ui.js';
 import { formatDate, formatMoneyM } from '../../lib/format.js';
+import { PARTS_OF_ONE } from '../../lib/parts-file.js';
+import { tableFile } from '../../lib/table-file.js';
 
 type Held = Pick<
   InvestmentDetail,
@@ -39,7 +42,7 @@ export function PartsSoldCard({ detail: d }: { detail: Held }): ReactNode {
       <SectionHeader aside={d.partsSold.length === 1 ? undefined : 'The newest first'}>
         Parts sold
       </SectionHeader>
-      <TableWrap label="Parts sold">
+      <TableWrap label="Parts sold" file={tableFile('deal.parts_sold', PARTS_OF_ONE, d.partsSold)}>
         <table className="pb-table" aria-label="Parts sold">
           <thead>
             <tr>

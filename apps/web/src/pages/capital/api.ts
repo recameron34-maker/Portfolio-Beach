@@ -19,11 +19,11 @@ import type {
   WireInstructionProposeBody,
   WireInstructionState,
 } from '@pb/contracts';
-import { api } from '../../api/client.js';
+import { api, withFilters } from '../../api/client.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { cashFlowsPath } from './cash-flows.js';
-import type { CashFlowSearch } from './cash-flows.js';
+import type { LedgerAddress } from './cash-flows.js';
 
 /*
  * The capital activity controls (docs/04 M16, SEC-12): the trade tickets and the wire instruction
@@ -44,17 +44,18 @@ const AUDITED_READ_STALE_MS = 60_000;
 const PAYMENTS_SHOWN = 100;
 
 /** The payments after a cursor, as many as one answer holds: for whoever wants all of them. */
-export const cashFlowsAfter = (search: CashFlowSearch, cursor: string): Promise<CashFlowPage> =>
-  api(cashFlowsPath(search, LIST_LIMIT, cursor), cashFlowPage);
+export const cashFlowsAfter = (address: LedgerAddress, cursor: string): Promise<CashFlowPage> =>
+  api(cashFlowsPath(address, LIST_LIMIT, cursor), cashFlowPage);
 
 /**
  * The payments under some filters, newest first, a page at a time (GET /cash-flows): with the
  * first page comes what all of them come to.
  */
-export function cashFlowsQuery(search: CashFlowSearch) {
+export function cashFlowsQuery(address: LedgerAddress) {
   return infiniteQueryOptions({
-    queryKey: ['cash-flows', search],
-    queryFn: ({ pageParam }) => api(cashFlowsPath(search, PAYMENTS_SHOWN, pageParam), cashFlowPage),
+    queryKey: ['cash-flows', address],
+    queryFn: ({ pageParam }) =>
+      api(cashFlowsPath(address, PAYMENTS_SHOWN, pageParam), cashFlowPage),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
     retry: retryUnlessUnavailable,
@@ -62,10 +63,12 @@ export function cashFlowsQuery(search: CashFlowSearch) {
 }
 
 /** Every visible ticket with its release blockers, latest funding date first (GET /trade-tickets). */
+export const tradeTicketsPage = (cursor?: string) =>
+  api(withFilters('/api/v1/trade-tickets', { limit: String(LIST_LIMIT), cursor }), tradeTicketPage);
 export function tradeTicketsQuery() {
   return queryOptions({
     queryKey: ['trade-tickets', {}],
-    queryFn: () => api(`/api/v1/trade-tickets?limit=${LIST_LIMIT}`, tradeTicketPage),
+    queryFn: () => tradeTicketsPage(),
     retry: retryUnlessUnavailable,
   });
 }
@@ -87,15 +90,24 @@ export interface WireInstructionFilters {
 }
 
 /** The register, newest proposal first, masked (GET /wire-instructions; 403 outside the register's roles). */
+export const wireInstructionsPage = (
+  { investmentId, sponsorFundId, state }: WireInstructionFilters,
+  cursor?: string,
+) =>
+  api(
+    withFilters('/api/v1/wire-instructions', {
+      limit: String(LIST_LIMIT),
+      investmentId,
+      sponsorFundId,
+      state,
+      cursor,
+    }),
+    wireInstructionPage,
+  );
 export function wireInstructionsQuery(filters: WireInstructionFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  if (filters.investmentId) params.set('investmentId', filters.investmentId);
-  if (filters.sponsorFundId) params.set('sponsorFundId', filters.sponsorFundId);
-  if (filters.state) params.set('state', filters.state);
   return queryOptions({
     queryKey: ['wire-instructions', filters],
-    queryFn: () => api(`/api/v1/wire-instructions?${params.toString()}`, wireInstructionPage),
+    queryFn: () => wireInstructionsPage(filters),
     retry: retryUnlessUnavailable,
   });
 }

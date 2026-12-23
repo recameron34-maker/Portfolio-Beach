@@ -6,8 +6,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { InvestmentSummary } from '@pb/contracts';
 import { everyInvestmentQuery } from '../../../app/queries.js';
+import { KeepView, KeptViews } from '../../../components/KeptViews.js';
 import { MOTION, useReducedMotion } from '../../../components/motion.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
+import { TableWrap } from '../../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -18,12 +20,14 @@ import {
   PageSkeleton,
   ReasonCell,
   SectionHeader,
-  TableWrap,
   Toolbar,
 } from '../../../components/ui.js';
 import { formatDate, formatMoic, formatMoneyM, labelOf, plural } from '../../../lib/format.js';
 import { headOfficeText, whyUnplaced } from '../../../lib/head-office.js';
+import { useListAddress } from '../../../lib/list-address.js';
+import type { NarrowBy } from '../../../lib/list-address.js';
 import { useNarrowScreen } from '../../../lib/media.js';
+import { tableFile, underFilters } from '../../../lib/table-file.js';
 import { openReasons } from '../../../lib/value-words.js';
 import { AddFilesLine } from '../../book/AddFilesLine.js';
 import { WorldMap } from './WorldMap.js';
@@ -33,8 +37,10 @@ import {
   REGIONS,
   WORLD_VIEW,
   citiesText,
+  dealTypeOf,
   filterPositions,
   fitPoints,
+  mapFilters,
   placePositions,
   regionView,
   siteLabel,
@@ -43,6 +49,7 @@ import {
 import type { MapFilters, MapStatus, Site } from './map-model.js';
 import { MAP_HEIGHT, MAP_WIDTH } from './projection.js';
 import { useMapView } from './use-map-view.js';
+import { NOT_ON_THE_MAP, ON_THE_MAP } from '../analytics-files.js';
 import './map.css';
 
 /** One page of every position the reader may see; the map picks its own out of it. */
@@ -59,6 +66,8 @@ const STATUSES: readonly { key: MapStatus; label: string }[] = [
   { key: 'realized', label: 'Realized' },
   { key: 'all', label: 'All' },
 ];
+const statusLabel = (status: MapStatus): string =>
+  STATUSES.find(({ key }) => key === status)?.label ?? status;
 
 /**
  * The least zoom at which the frame fills a 4:3 canvas from top to foot. A fitted view wider than
@@ -87,6 +96,11 @@ const CITY_ZOOM = 5;
 
 const distinct = (values: readonly (string | null)[]): string[] =>
   [...new Set(values.filter((v): v is string => v !== null))].sort((a, b) => a.localeCompare(b));
+/** The vehicles of the positions, by name. */
+const vehiclesOf = (positions: readonly InvestmentSummary[]): (readonly [string, string])[] =>
+  [...new Map(positions.map((p) => [p.vehicleId, p.vehicleName]))].sort(([, a], [, b]) =>
+    a.localeCompare(b),
+  );
 
 function PositionLine({ position }: { position: InvestmentSummary }): ReactNode {
   const { nav, grossMoic } = openReasons(position);
@@ -148,7 +162,8 @@ export function MapTab(): ReactNode {
   const narrow = useNarrowScreen();
   const map = useMapView(reduced);
   const { flyTo, jumpTo } = map;
-  const [filters, setFilters] = useState<MapFilters>(DEFAULT_FILTERS);
+  const [address, narrowBy] = useListAddress('map');
+  const filters = useMemo(() => mapFilters(address), [address]);
   const [selected, setSelected] = useState<readonly string[]>([]);
   const [highlighted, setHighlighted] = useState<string | null>(null);
   /** The tour's place in its list of cities, or null when it is not playing. */
@@ -161,7 +176,7 @@ export function MapTab(): ReactNode {
     return {
       ...placePositions(passing),
       shown: passing,
-      vehicles: distinct(all.map((p) => p.vehicleName)),
+      vehicles: vehiclesOf(all),
       sectors: distinct(all.map((p) => p.sector)),
     };
   }, [items, filters]);
@@ -222,16 +237,16 @@ export function MapTab(): ReactNode {
   if (page.isError)
     return <UnavailableState card error={page.error} subject="The co-investment map" />;
 
-  const change = (patch: Partial<MapFilters>): void => {
+  const change: NarrowBy<'map'> = (patch) => {
     stopTour();
     setSelected([]);
-    setFilters((f) => ({ ...f, ...patch }));
+    narrowBy(patch);
   };
   const toggleType = (type: string): void =>
     change({
-      dealTypes: filters.dealTypes.includes(type)
-        ? filters.dealTypes.filter((t) => t !== type)
-        : MAP_DEAL_TYPES.filter((t) => t === type || filters.dealTypes.includes(t)),
+      dealType: dealTypeOf(
+        MAP_DEAL_TYPES.filter((t) => (t === type) !== filters.dealTypes.includes(t)),
+      ),
     });
 
   const choose = (chosen: readonly Site[]): void => {
@@ -253,7 +268,22 @@ export function MapTab(): ReactNode {
   const selectedSites = sites.filter((s) => selected.includes(s.key));
   const countries = new Set(sites.map((s) => s.country)).size;
   const placed = shown.length - unplaced.length;
+  const vehicleName = vehicles.find(([id]) => id === filters.vehicle)?.[1];
+  const under = underFilters('map', address, {
+    dealType: (type) => (type === 'none' ? 'None' : labelOf(type)),
+    status: statusLabel,
+    vehicle: () => vehicleName,
+  });
+  const narrowed = {
+    ...under,
+    asOf: page.data.asOf,
+    // The map opens on what is held, which the address leaves out and a file has to say.
+    ...(address.status === undefined
+      ? { narrowed: [['Status', statusLabel(filters.status)] as const, ...under.narrowed] }
+      : {}),
+  };
 
+  const keep = <KeepView page="/analytics/map" />;
   const filterFields = (
     <>
       <Field>
@@ -290,7 +320,9 @@ export function MapTab(): ReactNode {
               key={status.key}
               type="button"
               aria-pressed={filters.status === status.key}
-              onClick={() => change({ status: status.key })}
+              onClick={() =>
+                change({ status: status.key === DEFAULT_FILTERS.status ? '' : status.key })
+              }
             >
               {status.label}
             </button>
@@ -301,14 +333,14 @@ export function MapTab(): ReactNode {
         <Label htmlFor="map-vehicle">Vehicle</Label>
         <Dropdown
           id="map-vehicle"
-          value={filters.vehicle === '' ? 'All vehicles' : filters.vehicle}
+          value={filters.vehicle === '' ? 'All vehicles' : (vehicleName ?? 'Not in this view')}
           selectedOptions={[filters.vehicle]}
           onOptionSelect={(_e, d) => change({ vehicle: d.optionValue ?? '' })}
         >
           <Option value="">All vehicles</Option>
-          {vehicles.map((v) => (
-            <Option key={v} value={v}>
-              {v}
+          {vehicles.map(([id, name]) => (
+            <Option key={id} value={id}>
+              {name}
             </Option>
           ))}
         </Dropdown>
@@ -358,6 +390,7 @@ export function MapTab(): ReactNode {
       </div>
 
       <Card testId="map-card">
+        <KeptViews page="/analytics/map" />
         {narrow ? (
           // On a phone the four filters fold under one button that says how many are set, so
           // the map is on the first screen; the regions and the tour stay with the map.
@@ -372,12 +405,16 @@ export function MapTab(): ReactNode {
             </Button>
             {filtersOpen ? (
               <div id={filtersId}>
-                <Toolbar className="pb-map-filters">{filterFields}</Toolbar>
+                <Toolbar className="pb-map-filters" end={keep}>
+                  {filterFields}
+                </Toolbar>
               </div>
             ) : null}
           </div>
         ) : (
-          <Toolbar className="pb-map-filters">{filterFields}</Toolbar>
+          <Toolbar className="pb-map-filters" end={keep}>
+            {filterFields}
+          </Toolbar>
         )}
 
         <div className="pb-map-layout">
@@ -446,7 +483,15 @@ export function MapTab(): ReactNode {
             <AddFilesLine without={['holding']} />
           </>
         ) : (
-          <TableWrap label="Positions on the map">
+          <TableWrap
+            label="Positions on the map"
+            file={tableFile(
+              'map',
+              ON_THE_MAP,
+              shown.filter((p) => siteOf.has(p.id)),
+              narrowed,
+            )}
+          >
             <table className="pb-table" aria-label="Positions on the map">
               <thead>
                 <tr>
@@ -520,7 +565,10 @@ export function MapTab(): ReactNode {
             The map shows a company where its head office is recorded, and a place is never guessed.
             Give its city and country in the company&apos;s record to put it there.
           </p>
-          <TableWrap label="Positions not on the map">
+          <TableWrap
+            label="Positions not on the map"
+            file={tableFile('map.unplaced', NOT_ON_THE_MAP, unplaced, narrowed)}
+          >
             <table className="pb-table" aria-label="Positions not on the map">
               <thead>
                 <tr>

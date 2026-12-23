@@ -4,10 +4,10 @@ import userEvent from '@testing-library/user-event';
 import type { CashFlowPage, Principal } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { MISSING, registerTaxonomyLabels } from '../../lib/format.js';
-import { downloadBytes } from '../../lib/download.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockResponse, MockRoutes } from '../../test/api-mock.js';
 import { bookTaxonomy } from '../../test/book-api.js';
+import { downloadOf, everyFile, exportRoute, shownTable } from '../../test/downloads.js';
 import { investmentFixture, investmentPageFixture } from '../../test/fixtures.js';
 import { rolePrincipal, sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import {
@@ -17,6 +17,7 @@ import {
 } from '../../test/fixtures-vehicles-sponsors.js';
 import { renderWithQuery } from '../../test/render.js';
 import { searchNow, setSearch } from '../../test/router-mock.js';
+import { differences } from '../../test/same-table.js';
 import { standInBook } from '../book/test-api.js';
 import {
   cashFlowPageOf,
@@ -31,10 +32,6 @@ import { CashFlowsPage } from './CashFlows.js';
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMockWithSearch(),
 );
-vi.mock('../../lib/download.js', async (original) => ({
-  ...(await original<object>()),
-  downloadBytes: vi.fn(),
-}));
 
 const FLOWS = '/api/v1/cash-flows';
 const VEHICLES = [
@@ -60,6 +57,7 @@ function open(
         const answered = answer(url.searchParams);
         return 'status' in answered ? answered : ok(answered);
       },
+      '/api/v1/exports': exportRoute,
       ...routes,
     },
     (url, method, body) => book.answer(method, url.pathname + url.search, body),
@@ -87,7 +85,7 @@ const asked = (): URLSearchParams[] =>
     .map(([url]) => new URL(url, 'http://test.local'))
     .filter(({ pathname }) => pathname === FLOWS)
     .map(({ searchParams }) => searchParams);
-/** Opens what they come to by type, which stands folded over the payments. */
+/** Opens what they come to by type, which stands folded under the four sums. */
 const unfold = async (words: string): Promise<void> => {
   const totals = await screen.findByTestId('cash-flow-totals');
   const summary = within(totals).getByText(words);
@@ -192,12 +190,16 @@ describe('the ledger', () => {
       ),
     ).toBeVisible();
     await unfold('Totals by type, and each step to what the pages show');
-    const steps = await table('From the payments listed to what the pages show');
+    const steps = await table('From payments to the pages');
     expect(rowsOf(steps)).toEqual([
       'The payments listed | 2 payments | $1,800,000.00 | $250,000.50',
       'Less those of commitments with no value on record yet | 1 payment | -$400,000.00 | $0.00',
       'What the pages show | 1 investment | $1,400,000.00 | $250,000.50',
     ]);
+    // Each of the tables is taken away as it stands.
+    const { titles, wrong } = await everyFile();
+    expect(titles).toEqual(['Totals by type', 'From payments to the pages', 'Cash flows']);
+    expect(wrong).toEqual([]);
   });
 
   it('is empty on the first day, and says what fills it', async () => {
@@ -207,8 +209,10 @@ describe('the ledger', () => {
       'href',
       '/data/add',
     );
-    // There is nothing to look for yet.
+    // There is nothing to look for, to add up or to take away yet.
     expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByTestId('cash-flow-tiles')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Download/ })).toBeNull();
     expect(await screen.findByRole('button', { name: 'Add cash flow' })).toBeVisible();
   });
 
@@ -295,11 +299,13 @@ describe('the filters of the ledger', () => {
 
   it('say that nothing is found under them, and stay', async () => {
     setSearch({ q: 'nobody' });
-    open(() => cashFlowPageOf([], { totals: totalsOf({ count: 0, types: [] }) }));
+    open(() => cashFlowPageOf([], { totals: totalsOf({ count: 0, types: [], net: '0' }) }));
     expect(await screen.findByText('No payment is found under these filters')).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('nobody');
     expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Download/ })).toBeNull();
+    // Nothing was added up, which is not a sum of nothing.
+    expect(within(tile('Net')).getByText(MISSING)).toBeInTheDocument();
   });
 });
 
@@ -335,8 +341,8 @@ describe('a long ledger', () => {
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 
-  it('is downloaded whole, under the filters that stand', async () => {
-    setSearch({ vehicle: ID.vehicle });
+  it('is taken away whole, under the filters that stand', async () => {
+    setSearch({ vehicle: ID.vehicle, sponsor: ID.sponsor, from: '2025-01-01' });
     open((query) =>
       query.get('cursor') === null
         ? cashFlowPageOf([distribution()], {
@@ -346,16 +352,22 @@ describe('a long ledger', () => {
         : cashFlowPageOf([contribution()], { totals: null }),
     );
     await table('Cash flows');
-    await userEvent.click(screen.getByRole('button', { name: 'Download' }));
-    await waitFor(() =>
-      expect(screen.getByTestId('record-status')).toHaveTextContent(
-        /^Download started: cash-flows-\d{4}-\d{2}-\d{2}\.xlsx, 2 rows\.$/,
-      ),
+    await screen.findByRole('combobox', { name: 'Vehicle' });
+    const { name, file } = await downloadOf('Cash flows');
+    expect(name).toBe('cash-flows-2025-08-15.xlsx');
+    expect(asked().at(-1)?.toString()).toBe(
+      `limit=200&vehicleId=${ID.vehicle}&sponsorId=${ID.sponsor}&from=2025-01-01&cursor=next`,
     );
-    expect(downloadBytes).toHaveBeenCalledTimes(1);
-    expect(asked().at(-1)?.toString()).toBe(`limit=200&vehicleId=${ID.vehicle}&cursor=next`);
-    // The page itself shows no more than it did.
-    expect(rowsOf(await table('Cash flows'))).toHaveLength(1);
+    expect(['Vehicle', 'Sponsor', 'From'].map((of) => file.about.get(`Filter: ${of}`))).toEqual([
+      'Sample Beach Co-Invest I',
+      'Example Growth Partners',
+      'Jan 1, 2025',
+    ]);
+    // The page itself shows no more than it did: the first row of the file is its only one.
+    const shown = shownTable('Cash flows');
+    expect(shown.rows).toHaveLength(1);
+    expect(file.rows).toHaveLength(2);
+    expect(differences(shown, { ...file, rows: file.rows.slice(0, 1) })).toEqual([]);
   });
 });
 

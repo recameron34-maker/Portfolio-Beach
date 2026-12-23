@@ -16,6 +16,7 @@ import type { Tx } from '@pb/db';
 import { CLOSING_CONFIRMED_REFUSAL } from '@pb/workflows';
 import type { OpportunitySearch, StageMove } from '@pb/workflows';
 import { grouped } from '../common/grouped.js';
+import { found } from '../common/names.js';
 import { ProblemError } from '../common/problem.js';
 
 /*
@@ -67,12 +68,7 @@ const enteredOn = (zone: string): SQL<string> =>
  */
 export function searchConditions(search: OpportunitySearch, zone: string): SQL[] {
   const conditions: SQL[] = [];
-  if (search.q !== undefined) {
-    const text = sql`lower(${search.q})`;
-    conditions.push(
-      sql`(position(${text} in lower(${opp.name})) > 0 or position(${text} in lower(${opp.companyName})) > 0)`,
-    );
-  }
+  if (search.q !== undefined) conditions.push(found('deal', search.q));
   if (search.sponsorId !== undefined) conditions.push(eq(opp.sponsorId, search.sponsorId));
   if (search.passReasonCode !== undefined)
     conditions.push(eq(opp.passReasonCode, search.passReasonCode));

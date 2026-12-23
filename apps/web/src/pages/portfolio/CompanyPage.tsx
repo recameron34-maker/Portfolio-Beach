@@ -5,9 +5,11 @@ import type { CompanyDetail, CompanyFund, CompanyQuarter } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { companyQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { EntryCell, FigureCells } from '../../components/FigureCells.js';
 import { FlagList } from '../../components/FlagList.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
@@ -21,7 +23,6 @@ import {
   ReasonCell,
   SectionHeader,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   formatDate,
@@ -38,6 +39,7 @@ import {
 import { headOfficeText } from '../../lib/head-office.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { stageTone } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import {
   openReasons,
@@ -53,6 +55,15 @@ import { DocumentsCard } from '../documents/DocumentsCard.js';
 import { RecordComments } from '../work/Comments.js';
 import { RecordTasks } from '../work/Tasks.js';
 import { isOlder, ofFinalSize, openPartWords, throughWords, yoyText } from './companies.js';
+import {
+  asFlagged,
+  DEALS,
+  HOLDING_FUNDS,
+  OUR_POSITIONS,
+  ourPositions,
+  QUARTERS,
+} from './company-files.js';
+import { FLAGGED } from './watchlist-files.js';
 import './companies.css';
 
 /** Where a company's page sits: Portfolio, then the list of companies. */
@@ -112,11 +123,8 @@ function Tiles({ company }: { company: CompanyDetail }): ReactNode {
   );
 }
 
-function PositionsCard({
-  company: { positions, metrics, direct },
-}: {
-  company: CompanyDetail;
-}): ReactNode {
+function PositionsCard({ company }: { company: CompanyDetail }): ReactNode {
+  const { positions, metrics, direct } = company;
   if (positions.length === 0) return null;
   return (
     <Card testId="company-positions">
@@ -127,7 +135,12 @@ function PositionsCard({
       >
         Our positions
       </SectionHeader>
-      <TableWrap label="Our positions">
+      <TableWrap
+        label="Our positions"
+        file={tableFile('company.positions', OUR_POSITIONS, ourPositions(company), {
+          asOf: company.asOf,
+        })}
+      >
         <table className="pb-table pb-companies" aria-label="Our positions">
           <thead>
             <tr>
@@ -196,7 +209,7 @@ function PositionsCard({
 }
 
 /** What the watchlist says of each position held, as it says it there. */
-function FlagsCard({ company: { positions } }: { company: CompanyDetail }): ReactNode {
+function FlagsCard({ company: { positions, asOf } }: { company: CompanyDetail }): ReactNode {
   const flagged = positions.filter(({ flags }) => flags.length > 0);
   if (flagged.length === 0) return null;
   return (
@@ -204,7 +217,10 @@ function FlagsCard({ company: { positions } }: { company: CompanyDetail }): Reac
       <SectionHeader actions={<Link to="/portfolio/watchlist">Open the watchlist</Link>}>
         On the watchlist
       </SectionHeader>
-      <TableWrap label="On the watchlist">
+      <TableWrap
+        label="On the watchlist"
+        file={tableFile('company.flags', FLAGGED, flagged.map(asFlagged), { asOf })}
+      >
         <table className="pb-table pb-table-compact" aria-label="On the watchlist">
           <thead>
             <tr>
@@ -332,7 +348,10 @@ function FundsCard({ company, log }: { company: CompanyDetail; log: ActionLog })
       >
         Funds that hold it
       </SectionHeader>
-      <TableWrap label="Funds that hold it">
+      <TableWrap
+        label="Funds that hold it"
+        file={tableFile('company.funds', HOLDING_FUNDS, funds, { asOf: company.asOf })}
+      >
         <table className="pb-table pb-companies" aria-label="Funds that hold it">
           <thead>
             <tr>
@@ -365,7 +384,7 @@ function DealsCard({ company: { deals } }: { company: CompanyDetail }): ReactNod
   return (
     <Card testId="company-deals">
       <SectionHeader>Deals about it</SectionHeader>
-      <TableWrap label="Deals about it">
+      <TableWrap label="Deals about it" file={tableFile('company.deals', DEALS, deals)}>
         <table className="pb-table pb-table-compact" aria-label="Deals about it">
           <thead>
             <tr>
@@ -434,7 +453,7 @@ function QuartersCard({ company: { quarters, positions } }: { company: CompanyDe
           detail="Its revenue, EBITDA and debt stand here once a quarter of one of our positions in it is added or read from a report."
         />
       ) : (
-        <TableWrap label="Its quarters">
+        <TableWrap label="Its quarters" file={tableFile('company.quarters', QUARTERS, quarters)}>
           <table className="pb-table" aria-label="Its quarters">
             <thead>
               <tr>
@@ -501,7 +520,7 @@ export function CompanyPage(): ReactNode {
   const c = q.data;
   const isOurs = c.positions.length > 0;
   return (
-    <>
+    <TablesOf id={c.id} name={c.name}>
       <PageHeader
         testId="company-banner"
         crumbs={COMPANY_TRAIL}
@@ -559,6 +578,6 @@ export function CompanyPage(): ReactNode {
       <p className="pb-meta" data-testid="company-calc-version">
         Figures use calculation rules version {c.calcVersion}.
       </p>
-    </>
+    </TablesOf>
   );
 }

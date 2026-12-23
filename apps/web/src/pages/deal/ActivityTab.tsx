@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
-import type { SponsorInteraction } from '@pb/contracts';
-import { capitalNoticesQuery, interactionsQuery, meQuery } from '../../app/queries.js';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { auditAskedFor } from '@pb/contracts';
+import type { ListAddress, SponsorInteraction } from '@pb/contracts';
+import { auditQuery, capitalNoticesQuery, interactionsQuery, meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
@@ -15,8 +16,8 @@ import {
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
-import { AuditEvents, OpenedSwitch } from '../admin/AuditTrail.js';
-import { eventCount, useAuditTrail } from '../admin/use-audit-trail.js';
+import { AuditEvents, DownloadEvidence, OpenedSwitch } from '../admin/AuditTrail.js';
+import { eventCount, recordNamed } from '../admin/trail.js';
 import { AddNote } from '../notes/AddNote.js';
 import { useReadsNotes } from '../notes/api.js';
 import type { NoteAbout } from '../notes/api.js';
@@ -32,8 +33,14 @@ const AUDIT_AUDIENCE =
 function AuditCard({ id }: { id: string }): ReactNode {
   const me = useQuery(meQuery);
   const allowed = me.data !== undefined && canReadAudit(me.data.roles);
-  const events = useAuditTrail(id, allowed);
-  const { trail, items } = events;
+  const [isOpened, setIsOpened] = useState(false);
+  const address: ListAddress<'audit'> = isOpened ? { record: id, opened: 'yes' } : { record: id };
+  const trail = useQuery({
+    ...auditQuery(auditAskedFor(address)),
+    enabled: allowed,
+    placeholderData: keepPreviousData,
+  });
+  const page = trail.data;
   // Nothing until the roles are known: then the section for a role the audit route admits, and
   // for any other role one line saying who may read it, not an empty section.
   if (me.isPending) return null;
@@ -61,26 +68,41 @@ function AuditCard({ id }: { id: string }): ReactNode {
         testId="deal-audit-unavailable"
       />
     );
-  } else if (items?.length === 0) {
+  } else if (page === undefined || page.items.length === 0) {
     body = (
       <EmptyState
-        title={events.opened ? 'No audit events yet' : 'No changes yet'}
+        title={isOpened ? 'No audit events yet' : 'No changes yet'}
         detail="Every change to this position is recorded here, and every time somebody opens its figures."
       />
     );
   } else {
     body = (
       <>
-        <AuditEvents trail={events} label="Audit trail for this record" />
+        <AuditEvents
+          events={page.items}
+          label="Audit trail for this record"
+          isStale={trail.isPlaceholderData}
+        />
         <p className="pb-meta pb-deal-note">
-          <Link to="/admin/audit">Open the audit trail</Link> for every record.
+          <Link to="/admin/audit" search={{ record: id } as never}>
+            Open the audit trail
+          </Link>{' '}
+          for its older events and to search it by person, action and date.
         </p>
       </>
     );
   }
   return (
     <Card testId="deal-audit">
-      <SectionHeader aside={eventCount(events)} actions={<OpenedSwitch {...events} />}>
+      <SectionHeader
+        aside={page === undefined ? undefined : eventCount(page)}
+        actions={
+          <>
+            <OpenedSwitch isOn={isOpened} onSwitch={setIsOpened} />
+            <DownloadEvidence address={address} names={{ record: () => recordNamed(page, id) }} />
+          </>
+        }
+      >
         Audit trail for this record
       </SectionHeader>
       {body}

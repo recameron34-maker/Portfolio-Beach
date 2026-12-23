@@ -51,6 +51,7 @@ describe('the main entry', () => {
       'templateKey',
       'validateSheetNames',
       'writeStyledWorkbook',
+      'writeTableWorkbook',
       'writeWorkbook',
     ]);
     expect(main.READ_LIMITS).toEqual({

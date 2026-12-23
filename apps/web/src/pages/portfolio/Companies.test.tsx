@@ -7,10 +7,18 @@ import { MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import { bookTaxonomy } from '../../test/book-api.js';
+import {
+  downloadOf,
+  everyFile,
+  exportRoute,
+  otherButtons,
+  shownTable,
+} from '../../test/downloads.js';
 import { pooledFixture } from '../../test/fixtures.js';
 import { rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { searchNow, setSearch } from '../../test/router-mock.js';
+import { differences } from '../../test/same-table.js';
 import { standInBook } from '../book/test-api.js';
 import { CompaniesPage } from './Companies.js';
 import { CompanyPage } from './CompanyPage.js';
@@ -44,6 +52,7 @@ function mock(routes: MockRoutes, roles: Principal['roles'] = ['operations']): v
       '/api/v1/tasks': ok({ items: [], nextCursor: null }),
       '/api/v1/comments': ok({ items: [] }),
       '/api/v1/people': ok({ items: [] }),
+      '/api/v1/exports': exportRoute,
       ...routes,
     },
     (url, method, body) => book.answer(method, url.pathname + url.search, body),
@@ -156,6 +165,20 @@ describe('the list of companies', () => {
     expect(await screen.findByText('No company like that')).toBeInTheDocument();
   });
 
+  it('is taken away as it stands, with how the companies on it are held', async () => {
+    openList();
+    await table('Companies');
+    const held = await downloadOf('Companies');
+    expect(held.name).toBe('companies-2025-08-15.xlsx');
+    expect(held.file.about.get('Filter: Show')).toBe('Held now');
+    expect(differences(shownTable('Companies'), held.file)).toEqual([]);
+    await pick('Show', 'Every company');
+    const every = await downloadOf('Companies');
+    expect(every.file.about.get('Filter: Show')).toBe('Every company');
+    expect(every.file.rows).toHaveLength(5);
+    expect(differences(shownTable('Companies'), every.file)).toEqual([]);
+  });
+
   it('says how much of a sum has no value, and what one that is still owed for is', async () => {
     const owed = mossRow({ direct: { ...mossRow().direct, value: '400000', share: '0.0115' } });
     const half = fernRow({
@@ -222,6 +245,51 @@ describe('the page of a company', () => {
     expect(screen.getByRole('group', { name: 'NAV by quarter' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Deals about it' })).toBeNull();
+  });
+
+  it('has a file for each of its tables, which names the company', async () => {
+    const deal = { id: CO.fund, name: 'Project Larch', stage: 'Screening' } as const;
+    const second = companyPositionFixture({ id: CO.coInvestTwo, investmentNumber: 'CB-003' });
+    openCompany({
+      ...fernRow({ id: CO.cedar }),
+      positions: [
+        companyPositionFixture(),
+        {
+          ...second,
+          flags: [
+            {
+              code: 'leverage_above_max',
+              severity: 'bad',
+              message: 'Net debt / EBITDA is 7.2x.',
+              value: '7.2',
+              threshold: '7',
+            },
+          ],
+        },
+      ],
+      metrics: pooledFixture({ count: 2, nav: '13000000' }),
+      funds: [
+        companyFundFixture(),
+        companyFundFixture(
+          { id: CO.elm, name: 'Sample Harvest Fund II', finalSize: null },
+          { reason: 'no_final_size', share: null, value: null, cost: null },
+        ),
+      ],
+      deals: [{ ...deal, receivedDate: '2025-06-02' }],
+    });
+    await table('Our positions');
+    const { titles, wrong } = await everyFile();
+    expect(titles).toEqual([
+      'Our positions',
+      'On the watchlist',
+      'Funds that hold it',
+      'Deals about it',
+      'Its quarters',
+    ]);
+    expect(wrong).toEqual([]);
+    const { name, file } = await downloadOf('Our positions');
+    expect(name).toBe('our-positions-trial-fern-logistics-2025-08-15.xlsx');
+    expect(file.about.get('Record')).toBe('Trial Fern Logistics');
   });
 
   it('adds up two positions, says which quarter each gave, and why each is flagged', async () => {
@@ -377,7 +445,7 @@ describe('the page of a company', () => {
     expect(await screen.findByTestId('company-documents-empty')).toBeInTheDocument();
     expect(asked).toEqual([`?limit=200&companyId=${CO.cedar}`]);
     // A paper is kept with a position or a deal: there is no adding one to a company.
-    expect(within(screen.getByTestId('company-documents')).queryByRole('button')).toBeNull();
+    expect(otherButtons(screen.getByTestId('company-documents'))).toEqual([]);
   });
 
   it('says that a company is not there, whoever may not know of it', async () => {

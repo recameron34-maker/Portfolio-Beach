@@ -1,10 +1,40 @@
 /*
  * How a name is found by what a person types, in every list and in the search box of the shell
  * (decision 0041, D31): each word typed has to begin a word of one of the names, whatever its
- * case. A word ends at every sign and space, so "inv 0012" finds "INV-0012" and "o hara" finds
- * "O'Hara". The database cuts at these same signs (apps/api/src/common/text-search.ts), so a list
- * read by the API and the demo's own answer never differ.
+ * case and its accents. A word ends at every sign and space, so "inv 0012" finds "INV-0012" and
+ * "o hara" finds "O'Hara". The database reads names by these same signs and letters
+ * (apps/api/src/common/text-search.ts), so a list read by the API and the demo's own answer never
+ * differ.
  */
+
+/** Letters that carry their mark in themselves, so taking marks away leaves them as they are. */
+export const PLAIN_LETTERS: Readonly<Record<string, string>> = {
+  ß: 'ss',
+  æ: 'ae',
+  œ: 'oe',
+  ø: 'o',
+  đ: 'd',
+  ð: 'd',
+  ł: 'l',
+  þ: 'th',
+  ı: 'i',
+  ﬁ: 'fi',
+  ﬂ: 'fl',
+};
+
+/**
+ * Lower case text without its accents: an accented letter becomes the plain one, because the same
+ * name is written with them in one file and without them in the next.
+ */
+export function foldAccents(text: string): string {
+  const lower = text.toLowerCase();
+  // Nearly every name is plain already, and a large file asks this of every one of its rows.
+  if (/^[\u0020-\u007e]*$/.test(lower)) return lower;
+  return lower
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .replace(/[^\p{ASCII}]/gu, (letter) => PLAIN_LETTERS[letter] ?? letter);
+}
 
 /**
  * The signs of printed text, by their numbers alone: what builds the pages would write out a string
@@ -34,13 +64,22 @@ export const searchWords = (search: string): string[] => [...new Set(wordsOf(sea
 
 /** Whether every word of the search begins a word of one of the names. A search with no word finds nothing. */
 export function namesHold(names: readonly (string | null | undefined)[], search: string): boolean {
-  const sought = searchWords(search.toLowerCase());
-  const held = names.flatMap((name) => wordsOf((name ?? '').toLowerCase()));
+  const sought = searchWords(foldAccents(search));
+  const held = names.flatMap((name) => wordsOf(foldAccents(name ?? '')));
   return sought.length > 0 && sought.every((word) => held.some((own) => own.startsWith(word)));
 }
 
 /** A beginning shorter than this says nobody: "all" is no word about a company called Alliance. */
 const TELLING_LETTERS = 4;
+/** Every sentence has these words, so none of them says that a House of Cedar is meant. */
+const LITTLE_WORDS: ReadonlySet<string> = new Set(
+  'a an and as at by for from in is it of on or our the to with'.split(' '),
+);
+/** What says that something is somebody's is no word of their name. */
+const POSSESSIVE = /['\u2019]s(?![\p{L}\p{N}])/gu;
+/** The words of a text that could say who is meant. */
+const tellingWords = (text: string): string[] =>
+  searchWords(foldAccents(text).replace(POSSESSIVE, '')).filter((word) => !LITTLE_WORDS.has(word));
 
 /**
  * The name behind a wall that a text gives away to whoever reads it, if there is one: the words the
@@ -52,9 +91,9 @@ export function givenAway(
   behindWalls: readonly string[],
   inTheOpen: readonly string[],
 ): string | undefined {
-  const typed = searchWords(text.toLowerCase());
+  const typed = tellingWords(text);
   const saidOf = (name: string): string[] => {
-    const own = wordsOf(name.toLowerCase());
+    const own = tellingWords(name);
     return typed.filter((word) =>
       own.some((it) => it === word || (word.length >= TELLING_LETTERS && it.startsWith(word))),
     );

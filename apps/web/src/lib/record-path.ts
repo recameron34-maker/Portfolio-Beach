@@ -17,7 +17,7 @@ const PAGES: Readonly<Record<string, string>> = {
   'doc.document': '/documents/',
   'deal.opportunity': '/pipeline/',
   'rpt.package': '/reporting/packages/',
-  'rpt.weekly_issue': '/reporting/issues/',
+  weekly_issue: '/reporting/issues/',
 };
 
 /** The page of the record itself, or null for one that has none. */

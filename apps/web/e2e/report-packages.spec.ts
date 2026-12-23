@@ -22,6 +22,7 @@ import { nodeInflate } from '@pb/pdf/node';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { z } from 'zod';
+import { expectFilesOf } from './downloads.js';
 import { apiCall, latestQuarter, loadDataset, settled, signInAs, switchTo } from './fixtures.js';
 
 /**
@@ -979,7 +980,8 @@ test('the packages journey: a failing package is started, overridden with a reas
   await expect(banner(page)).toContainText('Released');
   await expect(currentStep(page)).toContainText('Released');
   await expect(actions(page)).toHaveCount(0);
-  await expect(page.getByTestId('package-gate').getByRole('button')).toHaveCount(0);
+  // Nothing moves it any more; what was sent back can be taken away as a file, as every table can.
+  await expect(page.getByTestId('package-gate').getByRole('button')).toHaveText(['Download']);
   await expect(page.getByTestId('package-next')).toContainText('Released packages are read only.');
   const released = await read(page, id);
   expect(released).toMatchObject({
@@ -1038,7 +1040,9 @@ test('the packages journey: a failing package is started, overridden with a reas
   await expect(form.getByRole('textbox', { name: 'Reason for the new version' })).toBeVisible();
   await expect(form).toContainText('Version 1 was released');
   // While the form is open its own button is the only one that starts a package.
-  await expect(page.getByTestId('packages-card').getByRole('button')).toHaveCount(0);
+  await expect(
+    page.getByTestId('packages-card').getByRole('button', { name: 'Start package' }),
+  ).toHaveCount(0);
   await form.getByRole('button', { name: 'Cancel' }).click();
   await expect(form).toHaveCount(0);
 
@@ -1056,6 +1060,7 @@ test('the packages journey: a failing package is started, overridden with a reas
   await expect(listRow).toContainText(`${failed.length} failed, overridden`);
   await expect(listRow).toContainText(userName(PREPARER));
   await expectNoSeriousViolations(page);
+  await expectFilesOf(page, ['Client packages']);
   await page.getByTestId('packages-card').getByRole('button', { name: 'Start package' }).click();
   await form.getByRole('combobox', { name: 'Client' }).click();
   await page.getByRole('option', { name: client.name, exact: true }).click();
@@ -1116,6 +1121,17 @@ test('the packages journey: a failing package is started, overridden with a reas
   await expect(page.getByTestId('package-hash')).toContainText(approved.contentHash ?? 'no hash');
   await expect(actions(page)).toHaveCount(0);
   await expect(page.getByTestId('package-correct')).toHaveCount(0);
+  await expectFilesOf(page, [
+    'Sent back',
+    'Checks',
+    'Positions',
+    'Overrides',
+    // A mark carried from the quarter before has one, and another journey may have locked a newer.
+    ...((approved.content?.footnotes.length ?? 0) === 0 ? [] : ['Footnotes']),
+    'Client share',
+    'Change log',
+    'Overrides set or withdrawn',
+  ]);
 
   /* ---- The weekly report keeps files of its own (decision 0031, D29): operations issue it,
      and the issue's page lists a PDF and a workbook, each the bytes that were kept ---- */

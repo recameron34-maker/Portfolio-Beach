@@ -486,7 +486,8 @@ export function Badge({
 const TALL_REGION = { share: 0.72, most: 760, over: 4 / 3 } as const;
 
 /**
- * The frame every table sits in. A table wider than its section (a phone) scrolls sideways inside
+ * The frame every table sits in; a table of a page has it from TableWrap (TableWrap.tsx), which
+ * also asks for its file. A table wider than its section (a phone) scrolls sideways inside
  * it, and the frame takes keyboard focus so it can be scrolled without a pointer (WCAG 2.1.1).
  * It is positioned, so visually hidden text inside the table (absolutely positioned) scrolls and
  * clips with the table instead of widening the page. The label is the table's own label. `tall`
@@ -497,7 +498,7 @@ const TALL_REGION = { share: 0.72, most: 760, over: 4 / 3 } as const;
  * TabNav marks the ends of its row, and when a table in a tall region runs so little past it that
  * it is shown whole (`data-whole`, TALL_REGION).
  */
-export function TableWrap({
+export function TableFrame({
   label,
   tall = false,
   busy = false,
@@ -571,7 +572,7 @@ export function KeyValueTable({
   const pairs: { label: string; value: ReactNode }[][] = [];
   for (let i = 0; i < rows.length; i += perRow) pairs.push(rows.slice(i, i + perRow));
   return (
-    <TableWrap label={label}>
+    <TableFrame label={label}>
       <table className="pb-table pb-kv" aria-label={label}>
         <tbody>
           {pairs.map((pair, i) => (
@@ -586,7 +587,7 @@ export function KeyValueTable({
           ))}
         </tbody>
       </table>
-    </TableWrap>
+    </TableFrame>
   );
 }
 
@@ -626,7 +627,7 @@ export function CheckList({
   const inline = (r: CheckRow): ReactNode =>
     narrow && r.action !== undefined ? <span className="pb-check-command">{r.action}</span> : null;
   return (
-    <TableWrap label={label} testId={testId}>
+    <TableFrame label={label} testId={testId}>
       <table className="pb-table pb-table-short pb-checks" aria-label={label}>
         <thead>
           <tr>
@@ -667,7 +668,7 @@ export function CheckList({
           ))}
         </tbody>
       </table>
-    </TableWrap>
+    </TableFrame>
   );
 }
 

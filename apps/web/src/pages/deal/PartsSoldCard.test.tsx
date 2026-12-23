@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import type { InvestmentDetail, PartSold } from '@pb/contracts';
+import { TablesOf } from '../../components/DownloadTable.js';
+import { mockApi } from '../../test/api-mock.js';
+import { everyFile, exportRoute } from '../../test/downloads.js';
 import { dealDetailFixture } from '../../test/fixtures-deal.js';
+import { renderWithQuery as render } from '../../test/render.js';
 import { PartsSoldCard } from './PartsSoldCard.js';
 
 /*
@@ -72,6 +76,17 @@ describe('the card "Parts sold"', () => {
       'What is left is held at a cost of $5.0M. Invested, NAV and the returns of this page are of the whole investment, with what its parts brought.',
     );
     expect(said()).not.toContain('No value of what is left');
+  });
+
+  it('is in its file as on the page', async () => {
+    mockApi({ '/api/v1/exports': exportRoute });
+    const detail = held();
+    render(
+      <TablesOf id={detail.id} name={detail.companyName}>
+        <PartsSoldCard detail={detail} />
+      </TablesOf>,
+    );
+    expect(await everyFile()).toEqual({ titles: ['Parts sold'], wrong: [] });
   });
 
   it('asks for a value of what is left while the last one is from before the sale', () => {

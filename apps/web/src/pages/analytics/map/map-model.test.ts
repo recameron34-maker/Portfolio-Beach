@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { listAddress } from '@pb/contracts';
 import type { CompanyHq, InvestmentSummary } from '@pb/contracts';
 import { investmentFixture } from '../../../test/fixtures.js';
 import {
@@ -8,8 +9,10 @@ import {
   WORLD_VIEW,
   clampView,
   clusterSites,
+  dealTypeOf,
   filterPositions,
   fitPoints,
+  mapFilters,
   markerLabel,
   markerRadius,
   panBy,
@@ -53,6 +56,7 @@ const position = (overrides: Partial<InvestmentSummary>): InvestmentSummary => {
 };
 
 describe('which positions the map shows', () => {
+  const OTHER_VEHICLE = '00000000-0000-4000-8000-0000000000fe';
   const coInvest = position({ companyName: 'Alder', hq: AUSTIN });
   const cv = position({ companyName: 'Birch', dealType: 'deal_type.cv_single_asset', hq: LONDON });
   const credit = position({ companyName: 'Cedar', dealType: 'deal_type.private_credit' });
@@ -60,6 +64,7 @@ describe('which positions the map shows', () => {
   const realized = position({ companyName: 'Elm', isActive: false, exitDate: '2024-03-31' });
   const other = position({
     companyName: 'Fir',
+    vehicleId: OTHER_VEHICLE,
     vehicleName: 'Beach CV Opportunities I',
     sector: 'sector.healthcare',
   });
@@ -79,10 +84,24 @@ describe('which positions the map shows', () => {
     expect(names({ dealTypes: [] })).toEqual([]);
     expect(names({ status: 'realized' })).toEqual(['Elm']);
     expect(names({ status: 'all' })).toEqual(['Alder', 'Birch', 'Elm', 'Fir']);
-    expect(names({ vehicle: 'Beach CV Opportunities I' })).toEqual(['Fir']);
+    expect(names({ vehicle: OTHER_VEHICLE })).toEqual(['Fir']);
     expect(names({ sector: 'sector.healthcare' })).toEqual(['Fir']);
     // The deal types on offer are the two the map is for; another never slips in.
     expect(names({ dealTypes: ['deal_type.private_credit'] })).toEqual([]);
+  });
+  it('reads its filters from the address, which says nothing for what it opens on', () => {
+    expect(mapFilters({})).toEqual(DEFAULT_FILTERS);
+    expect(DEFAULT_FILTERS.dealTypes).toHaveLength(2);
+    for (const shown of [[], ...DEFAULT_FILTERS.dealTypes.map((type) => [type])]) {
+      const said = dealTypeOf(shown);
+      expect(mapFilters(listAddress('map', { dealType: said })).dealTypes).toEqual(shown);
+    }
+    expect(dealTypeOf(DEFAULT_FILTERS.dealTypes)).toBe('');
+    expect(mapFilters({ status: 'all', sector: 'sector.healthcare' })).toEqual({
+      ...DEFAULT_FILTERS,
+      status: 'all',
+      sector: 'sector.healthcare',
+    });
   });
 });
 

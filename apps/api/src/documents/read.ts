@@ -3,6 +3,7 @@ import type { DocumentStore } from '@pb/adapters';
 import { PdfError, WHY_UNREAD, readPdf } from '@pb/pdf';
 import type { PdfDocument } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
+import { DOCUMENT_TEXT_SEARCHED } from '@pb/contracts';
 import type { DocumentDefinitions } from '@pb/contracts';
 import { legible } from '../book/values.js';
 import { ProblemError } from '../common/problem.js';
@@ -18,7 +19,7 @@ import { ProblemError } from '../common/problem.js';
  */
 
 /** How much of the text the index keeps for search (doc.document.text_excerpt). */
-export const TEXT_EXCERPT_CHARS = 2000;
+export const TEXT_EXCERPT_CHARS = DOCUMENT_TEXT_SEARCHED;
 
 /** The problem code of a document the reader refuses. */
 export const UNREADABLE = 'unreadable-document';
@@ -112,7 +113,15 @@ export function titleOf(doc: Pick<PdfDocument, 'info'>, fileName: string): strin
   return title === '' ? stripExtension(fileName) : title;
 }
 
-/** The first TEXT_EXCERPT_CHARS characters of the page texts joined, for search only. */
+/** Stands before the text of each page in the excerpt, so a word found there says its page. */
+export const PAGE_MARK = '\f';
+
+/** The first TEXT_EXCERPT_CHARS characters of the page texts, each after its mark, for search only. */
 export function excerptOf(pageTexts: readonly string[]): string {
-  return legible(pageTexts.join('\n').slice(0, TEXT_EXCERPT_CHARS));
+  return legible(
+    pageTexts
+      .map((text) => PAGE_MARK + text.replaceAll(PAGE_MARK, ' '))
+      .join('')
+      .slice(0, TEXT_EXCERPT_CHARS),
+  );
 }

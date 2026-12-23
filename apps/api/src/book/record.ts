@@ -96,22 +96,25 @@ export const readsAll = (about: ReadonlyMap<string, Walled>, sees: ReaderSees): 
   );
 
 /**
- * The companies the reader may not know are held: every position in them is past a wall, its own
- * or its sponsor's. A company's own record has no wall, so this is asked of the positions; what
- * the system reads here only takes names out of an answer.
+ * The companies the reader may not know are held or looked at: every position in them and every
+ * deal for them is past a wall, its own or its sponsor's. A company's own record has no wall, so
+ * this is asked of those two, as pb.company_open asks it of one company (migration 0096); what the
+ * system reads here only takes names out of an answer.
  */
 export async function companiesPastWalls(tx: Tx): Promise<ReadonlySet<string>> {
-  const i = schema.investment;
-  const companies = { id: i.portfolioCompanyId };
-  const shown = await tx
-    .selectDistinct(companies)
-    .from(i)
-    .innerJoin(schema.sponsor, eq(schema.sponsor.id, i.sponsorId));
-  const hidden = new Set(
-    (await asSystemActor(tx, (stx) => stx.selectDistinct(companies).from(i))).map((r) => r.id),
-  );
-  for (const { id } of shown) hidden.delete(id);
-  return hidden;
+  const { investment: i, opportunity: o, sponsor: s } = schema;
+  const held = { id: i.portfolioCompanyId };
+  const lookedAt = { id: o.portfolioCompanyId };
+  const shown = [
+    ...(await tx.selectDistinct(held).from(i).innerJoin(s, eq(s.id, i.sponsorId))),
+    ...(await tx.selectDistinct(lookedAt).from(o).innerJoin(s, eq(s.id, o.sponsorId))),
+  ];
+  const onRecord = await asSystemActor(tx, async (stx) => [
+    ...(await stx.selectDistinct(held).from(i)),
+    ...(await stx.selectDistinct(lookedAt).from(o)),
+  ]);
+  const named = new Set(shown.map(({ id }) => id));
+  return new Set(onRecord.flatMap(({ id }) => (id === null || named.has(id) ? [] : [id])));
 }
 
 /** Read in the person's own transaction, under row-level security. */

@@ -6,7 +6,7 @@
  * Money is never added up here for display. A marker's size comes from how many positions it
  * holds; every figure a reader sees is the API's own, formatted (docs/06 section 3).
  */
-import type { InvestmentSummary } from '@pb/contracts';
+import type { InvestmentSummary, ListAddress } from '@pb/contracts';
 import { plural } from '../../../lib/format.js';
 import { headOfficeText } from '../../../lib/head-office.js';
 import { MAP_HEIGHT, MAP_WIDTH, project } from './projection.js';
@@ -24,18 +24,28 @@ export type MapStatus = 'held' | 'realized' | 'all';
 export interface MapFilters {
   dealTypes: readonly string[];
   status: MapStatus;
-  /** A vehicle's name, or '' for every vehicle. */
+  /** A vehicle's id, or '' for every vehicle. */
   vehicle: string;
   /** A sector code, or '' for every sector. */
   sector: string;
 }
 
-export const DEFAULT_FILTERS: MapFilters = {
-  dealTypes: MAP_DEAL_TYPES,
-  status: 'held',
-  vehicle: '',
-  sector: '',
-};
+/** The filters as the address has them: what it leaves out is what the map opens on. */
+export const mapFilters = (address: ListAddress<'map'>): MapFilters => ({
+  dealTypes:
+    address.dealType === undefined
+      ? MAP_DEAL_TYPES
+      : MAP_DEAL_TYPES.filter((type) => type === address.dealType),
+  status: address.status ?? 'held',
+  vehicle: address.vehicle ?? '',
+  sector: address.sector ?? '',
+});
+
+export const DEFAULT_FILTERS: MapFilters = mapFilters({});
+
+/** What the address says for the deal types that are shown: nothing for both of them. */
+export const dealTypeOf = (shown: readonly string[]): string =>
+  shown.length === MAP_DEAL_TYPES.length ? '' : (shown[0] ?? 'none');
 
 const byText =
   <T>(text: (item: T) => string) =>
@@ -56,7 +66,7 @@ export function filterPositions(
         MAP_DEAL_TYPES.includes(p.dealType) &&
         filters.dealTypes.includes(p.dealType) &&
         (filters.status === 'all' || (filters.status === 'held') === p.isActive) &&
-        (filters.vehicle === '' || p.vehicleName === filters.vehicle) &&
+        (filters.vehicle === '' || p.vehicleId === filters.vehicle) &&
         (filters.sector === '' || p.sector === filters.sector),
     )
     .sort(byText((p) => p.companyName));

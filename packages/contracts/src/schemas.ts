@@ -37,6 +37,11 @@ export const isoDate = z
   .refine((value) => !ISO_DATE.test(value) || isCalendarDate(value), 'Not a real calendar date')
   .meta({ format: 'date' });
 export const uuid = z.string().uuid();
+/**
+ * Whoever did something. The portal itself is among them, under an id that no generator gave it, so
+ * this is held to the form of a UUID and not to its version.
+ */
+export const actorId = z.guid();
 
 /**
  * A control character other than tab, line feed and carriage return. The database refuses a NUL
@@ -64,12 +69,16 @@ export const trimmedText = (max: number): z.ZodString =>
     .max(max)
     .refine((value) => !FORBIDDEN_CONTROL.test(value), CONTROL_MESSAGE);
 
+/** One half of a character that is written as two, which no JSON column of the database takes. */
+const HALF_CHARACTER = /\p{Cs}/u;
+
 /** A code or name a list is filtered by: one bounded line of text, matched exactly, never empty. */
 export const filterText = z
   .string()
   .min(1)
   .max(200)
-  .refine((value) => !FORBIDDEN_CONTROL.test(value), CONTROL_MESSAGE);
+  .refine((value) => !FORBIDDEN_CONTROL.test(value), CONTROL_MESSAGE)
+  .refine((value) => !HALF_CHARACTER.test(value), 'Half of a character is not allowed');
 
 export const appRole = z.enum([
   'viewer',
@@ -168,6 +177,8 @@ export const pageQuery = z
   .strict();
 
 export const investmentListQuery = pageQuery.extend({
+  /** Words of its number, its company or another name of it, its sponsor, fund or vehicle (words.ts). */
+  q: filterText.optional(),
   vehicleId: uuid.optional(),
   dealType: filterText.optional(),
   active: z.enum(['true', 'false']).optional(),
@@ -615,6 +626,10 @@ export const sponsorPage = z.object({
   items: z.array(sponsorSummary),
   nextCursor: z.string().nullable(),
 });
+export type SponsorPage = z.infer<typeof sponsorPage>;
+
+/** The sponsors by name; `q` finds one by any name it goes by. */
+export const sponsorListQuery = pageQuery.extend({ q: filterText.optional() });
 
 export const vehicleSummary = z.object({
   id: uuid,
@@ -626,6 +641,10 @@ export const vehicleSummary = z.object({
   lpCommitmentsTotal: decimalString.nullable(),
 });
 export const vehicleList = z.object({ items: z.array(vehicleSummary) });
+export type VehicleList = z.infer<typeof vehicleList>;
+
+/** `q` finds a vehicle by any name it goes by. */
+export const vehicleListQuery = z.object({ q: filterText.optional() }).strict();
 
 /**
  * The quarter that is due on the as-of date (docs/04 M9, decision 0041 D15; dueQuarter in
@@ -668,10 +687,40 @@ export const dataHealth = z.object({
 });
 export type DataHealth = z.infer<typeof dataHealth>;
 
+/** What a value in a file is, which decides how a spreadsheet shows it (decision 0041, D31). */
+export const VALUE_KINDS = [
+  'text',
+  /** Dollars and cents. */
+  'money',
+  /** A rate as the API has it: 0.125 for 12.5 percent. */
+  'percent',
+  'multiple',
+  /** A decimal that is none of these, such as years held. */
+  'number',
+  'count',
+  'year',
+  /** An ISO date. */
+  'day',
+  /** An ISO time in UTC. */
+  'moment',
+] as const;
+export type ValueKind = (typeof VALUE_KINDS)[number];
+
+/** A sheet of "Everything, for your own models" (everything.ts): what a row is, and its columns in their order. */
+export const dataSheet = z.object({
+  name: z.string(),
+  says: z.string(),
+  columns: z.array(z.object({ name: z.string(), kind: z.enum(VALUE_KINDS), says: z.string() })),
+});
+export type DataSheet = z.infer<typeof dataSheet>;
+
 export const dataDictionary = z.object({
   source: z.literal('config/definitions.json'),
   definitions: z.record(z.string(), z.unknown()),
+  /** What each column of that file holds, and the version of its names. */
+  everything: z.object({ version: z.number().int().positive(), sheets: z.array(dataSheet) }),
 });
+export type DataDictionary = z.infer<typeof dataDictionary>;
 
 /* ------------------------------------------------------------------------------------------------
  * Shared pieces for the aggregate views (vehicles, sponsors, clients, analytics, reports).
@@ -1027,6 +1076,9 @@ export const clientList = z.object({
 });
 export type ClientList = z.infer<typeof clientList>;
 
+/** `q` finds a client by any name it goes by. */
+export const clientListQuery = asOfQuery.extend({ q: filterText.optional() });
+
 /* ---- Sponsors (M6 relationship intelligence, firm-side data only in the prototype) ---- */
 
 /**
@@ -1285,6 +1337,8 @@ export const capitalNoticeState = z.enum([
 export type CapitalNoticeState = z.infer<typeof capitalNoticeState>;
 
 export const capitalNoticeListQuery = pageQuery.extend({
+  /** Words of the company, the fund, the vehicle or the investment number it names (words.ts). */
+  q: filterText.optional(),
   state: capitalNoticeState.optional(),
   vehicleId: uuid.optional(),
   /**
@@ -1698,13 +1752,33 @@ export type Watchlist = z.infer<typeof watchlist>;
 
 /* ---- Audit, taxonomy, walls (SEC-11, SEC-5.3) ---- */
 
-export const auditQuery = pageQuery.extend({
+/** What the trail is asked for, whichever part of it is read. */
+export const auditFilters = z.object({
   entity: filterText.optional(),
   entityId: uuid.optional(),
   action: filterText.optional(),
+  /** Who did it. */
+  actorId: actorId.optional(),
+  /** Words of what the record is called, as the person who asks may read it. */
+  q: filterText.optional(),
+  /** The first and the last day, in UTC, both among them. */
+  from: isoDate.optional(),
+  to: isoDate.optional(),
   /** changes: without what was only opened, which the trail keeps as well (SEC-11.1). */
   show: z.enum(['changes']).optional(),
 });
+export type AuditFilters = z.infer<typeof auditFilters>;
+
+export const auditQuery = pageQuery
+  .extend({
+    ...auditFilters.shape,
+    /** The key of an event, for the ones after it; `cursor` gives the ones before. */
+    newer: pageQuery.shape.cursor,
+  })
+  .refine(({ cursor, newer }) => cursor === undefined || newer === undefined, {
+    message: 'Ask for the events before one or after one, not both',
+    path: ['newer'],
+  });
 
 /** A fact that was written over, or written for the first time (before: null). */
 export const auditChange = z.object({
@@ -1731,6 +1805,10 @@ export const auditEventRow = z.object({
   record: z.object({ name: z.string(), date: isoDate.nullable() }).nullable(),
   /** Old value and new, where the event keeps them; none without the record. */
   changes: z.array(auditChange),
+  /** Of a list that was taken away (SEC-5.5): which, how many rows, and the hash of an evidence file. */
+  taken: z
+    .object({ list: z.string(), rows: z.number().int(), sha256: z.string().nullable() })
+    .nullable(),
   reason: z.string().nullable(),
   requestId: z.string().nullable(),
 });
@@ -1738,7 +1816,9 @@ export type AuditEventRow = z.infer<typeof auditEventRow>;
 
 export const auditPage = z.object({
   items: z.array(auditEventRow),
+  /** The key the older events begin after, and the one the newer ones do; null where there are none. */
   nextCursor: z.string().nullable(),
+  previousCursor: z.string().nullable(),
 });
 export type AuditPage = z.infer<typeof auditPage>;
 

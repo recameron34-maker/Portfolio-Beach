@@ -1,6 +1,6 @@
 import { cashFlowListQuery, cashFlowPage } from '@pb/contracts';
 import type { CashFlowRow, CashFlowTotals } from '@pb/contracts';
-import { apartOf, ledgerTotals, shownTogether } from '@pb/workflows';
+import { apartOf, ledgerTotals, namesHold, shownTogether } from '@pb/workflows';
 import type { z } from 'zod';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { jsonResponse, problem } from '../problems.js';
@@ -30,29 +30,21 @@ const isOf = (
   (asked.sponsorFundId ?? row.sponsorFundId) === row.sponsorFundId &&
   (asked.sponsorId ?? row.sponsorId) === row.sponsorId;
 
-/** Every word asked for is in one of the names, whatever its case. */
-function isCalled(row: CashFlowRow, words: string): boolean {
-  const names = [
-    row.investmentNumber,
-    row.companyName,
-    row.sponsorFundName,
-    row.vehicleName,
-    row.clientName,
-    row.sponsorName,
-  ];
-  const all = names.join(' ').toLowerCase();
-  return words
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => all.includes(word));
-}
+const namesOf = (row: CashFlowRow): (string | null)[] => [
+  row.investmentNumber,
+  row.companyName,
+  row.sponsorFundName,
+  row.vehicleName,
+  row.clientName,
+  row.sponsorName,
+];
 
 const isAsked = (row: CashFlowRow, asked: Asked): boolean =>
   isOf(row, asked) &&
   (asked.flowType ?? row.flowType) === row.flowType &&
   (asked.from ?? row.date) <= row.date &&
   (asked.to ?? row.date) >= row.date &&
-  isCalled(row, (asked.q ?? '').trim());
+  (asked.q === undefined || namesHold(namesOf(row), asked.q));
 
 /** What some of the payments come to, and what the pages show of the same investments today. */
 async function totalsOf(
