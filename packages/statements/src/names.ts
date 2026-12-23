@@ -697,9 +697,9 @@ const SUBJECT = /^(?:re|ref|reference|subject) ?[:.] ?/i;
 /** Words of a title before its phrase that are about its time and not its name. */
 const TIME =
   /^(?:q[1-4]|[1-4]q|h[12]|quarter|draft|final|revised|net|individual|quarterly|annual|interim|(?:19|20)\d{2})[,']?$/i;
-/** What a title says behind its kind before it names anybody: "Notice No. 7", "(Q2 2026)". */
+/** What a title says behind its kind before it names anybody: "Notice No. 7", "(Q2 2026)", "Activity Summary". */
 const NUMBER =
-  /^ ?(?:(?:notice|letter|request|statement)\b ?)?(?:(?:no|number)\b\.? ?|# ?)?\d*(?: ?\([^()]{2,40}\))?/i;
+  /^ ?(?:(?:(?:activity|balances?|details?|overview|report|summary) ){1,3}(?=(?:for|of) )|(?:(?:notice|letter|request|statement)\b ?)?(?:(?:no|number)\b\.? ?|# ?)?\d*(?: ?\([^()]{2,40}\))?)/i;
 const ALL_OF =
   /^(?:the|all|our) (?:limited )?(?:partners|investors|members|shareholders) (?:of|in) /i;
 

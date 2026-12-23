@@ -1635,6 +1635,29 @@ describe('a statement that leaves something open', () => {
     });
   });
 
+  it.each([
+    ['(3,000,000)', '(1,000,000)', '(4,000,000)'],
+    ['-3,000,000', '-1,000,000', '-4,000,000'],
+    ['3,000,000-', '1,000,000-', '4,000,000-'],
+  ])('adds up several accounts whose distributions are written "%s"', async (one, two, all) => {
+    const { figures, checks } = await told([
+      page(
+        (p) => {
+          p.text('Statement of Investor Accounts as of September 30, 2026');
+          p.row('Account', 'Commitment', 'Contributions to date', 'Distributions to date');
+          p.row('Sample Beach Co-Invest I, L.P.', '30,000,000', '24,000,000', one);
+          p.row('Sample Beach Co-Invest II, L.P.', '10,000,000', '8,000,000', two);
+          p.row('Total', '40,000,000', '32,000,000', all);
+        },
+        { stops: [left(72), right(300), right(420), right(540)], size: 8 },
+      ),
+    ]);
+    expect(checks[2]).toBe(
+      'yes Distributions to date of the accounts: The 2 accounts add to 4,000,000, as the total says.',
+    );
+    expect(figures.join(' ')).not.toContain('do not add up');
+  });
+
   it('answers the first account when the file holds one for each of two, and says so', async () => {
     expect(await told(STATEMENTS.twoInOneFile())).toEqual({
       kind: 'capital_account in USD: Capital Account Statement',
