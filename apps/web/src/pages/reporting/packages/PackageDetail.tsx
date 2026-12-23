@@ -144,7 +144,7 @@ function PositionTh({
 }
 
 /** A position in a file: its number and its company in two columns. */
-const positionColumns = <Row,>(
+const whichPosition = <Row,>(
   names: PositionNames,
   refOf: (row: Row) => string,
 ): FileColumn<Row>[] => [
@@ -592,7 +592,7 @@ function PositionsCard({
                 file={tableFile(
                   'package.positions',
                   [
-                    ...positionColumns<(typeof lines)[number]>(names, ({ line }) => line.ref),
+                    ...whichPosition<(typeof lines)[number]>(names, ({ line }) => line.ref),
                     // New in the quarter, its first figure is that word, as the page has it.
                     [
                       'Begin NAV',
@@ -698,7 +698,7 @@ function FootnotesCard({
           file={tableFile(
             'package.footnotes',
             [
-              ...positionColumns<(typeof content.footnotes)[number]>(names, (note) => note.ref),
+              ...whichPosition<(typeof content.footnotes)[number]>(names, (note) => note.ref),
               ['Footnote', 'text', (note) => footnoteSentence(content, note)],
             ],
             content.footnotes,
@@ -758,7 +758,7 @@ function ClientShareCard({
             file={tableFile(
               'package.client_share',
               [
-                ...positionColumns<(typeof rows)[number]>(names, (line) => line.ref),
+                ...whichPosition<(typeof rows)[number]>(names, (line) => line.ref),
                 ['Ownership', 'percent', (line) => line.ownershipPct],
                 ['Client NAV', 'money', (line) => line.nav],
               ],
@@ -832,7 +832,7 @@ function ExplanationsCard({
               file={tableFile(
                 'package.explanations',
                 [
-                  ...positionColumns<(typeof rows)[number]>(names, (row) => row.ref),
+                  ...whichPosition<(typeof rows)[number]>(names, (row) => row.ref),
                   ['Explanation', 'text', (row) => row.text],
                 ],
                 rows,
@@ -943,7 +943,7 @@ function ChangeLogCard({
                   [
                     ['When', 'moment', (row) => row.iso],
                     ['By', 'text', (row) => row.by],
-                    ...positionColumns<(typeof overrides)[number]>(names, (row) => row.ref),
+                    ...whichPosition<(typeof overrides)[number]>(names, (row) => row.ref),
                     ['Change', 'text', (row) => row.change],
                     ['Reason', 'text', (row) => row.reason],
                   ],
