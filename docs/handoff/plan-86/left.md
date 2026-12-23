@@ -16,13 +16,11 @@ Six readers who built none of it read the parts that went live on 2026-12-22 and
 - A PDF with a slip that viewers pass over is kept, and its figures are read only after it is printed to a new PDF.
 - A paper with 36,000 figures on 200 pages takes most of a minute, and the other pages wait.
 - A paper cannot be taken out of the store yet (part: a clean record).
-- The form that files a waiting document offers the first 200 records and does not say so.
 - A quarterly report kept with a deal does not count as received for the positions the deal became.
 
 ## Pages
 
 - The movers of a quarter compare values, so money that was called counts as a rise. The words say so; the rule net of cash is written (`docs/08` 13.9) and nothing reads it yet.
 - The weekly report shows 0 days in stage for a deal that came in at a later stage, where the pipeline says "0+ days". A change touches the versioned templates.
-- "Progress against plan" can read thousands of percent when the planned part is small.
 - The list of versions says "Files and records (2)" and not which.
 - Figures travel with ten decimals: one that lies less than 0.00000000005 under a half would round up.
