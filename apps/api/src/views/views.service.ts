@@ -215,7 +215,7 @@ export class ViewsService {
       .orderBy(asc(sql`lower(${keptView.name})`), asc(keptView.id));
     const rows = all.filter(({ view }) => readsPage(principal, view.page));
     const asked = rows.flatMap(({ view }) => valuesOf('record', view.page, view.filters));
-    const known = await recordsOf(tx, [...new Set(asked)]);
+    const known = await recordsOf(tx, asked);
     return {
       items: rows.map(({ view, owner, firstFor }): KeptView => {
         const filters = Object.entries(view.filters);

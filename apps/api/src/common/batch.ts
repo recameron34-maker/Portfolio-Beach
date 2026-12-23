@@ -7,9 +7,9 @@ import type { Tx } from '@pb/db';
 /** Rows written by one statement. */
 const AT_ONCE = 500;
 
-export function inChunks<T>(items: readonly T[]): T[][] {
+export function inChunks<T>(items: readonly T[], atOnce = AT_ONCE): T[][] {
   const out: T[][] = [];
-  for (let i = 0; i < items.length; i += AT_ONCE) out.push(items.slice(i, i + AT_ONCE));
+  for (let i = 0; i < items.length; i += atOnce) out.push(items.slice(i, i + atOnce));
   return out;
 }
 

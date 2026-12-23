@@ -25,7 +25,7 @@ import {
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { ExportsService } from '../exports/exports.service.js';
-import { changesIn, isNamed, recordHolds, recordsOf, takenIn } from './records.js';
+import { changesIn, recordsHolding, recordsOf, takenIn } from './records.js';
 
 export type AuditListOptions = z.output<typeof auditQuery>;
 
@@ -44,14 +44,20 @@ const e = schema.auditEvent;
 const startOf = (day: string, daysOn = 0): SQL =>
   sql`((${day}::date + ${daysOn}::integer)::timestamp at time zone 'UTC')`;
 
-function under(filters: AuditFilters): (SQL | undefined)[] {
+const about = (ids: readonly string[]): SQL =>
+  sql`${e.entityId} in (select x::uuid from jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) x)`;
+
+type Conditions = readonly (SQL | undefined)[];
+
+/** What an event has to be to stand under the filters. */
+async function under(tx: Tx, filters: AuditFilters): Promise<Conditions> {
   const { entity, entityId, action, actorId, q, from, to, show } = filters;
   return [
     entity === undefined ? undefined : eq(e.entity, entity),
     entityId === undefined ? undefined : eq(e.entityId, entityId),
     action === undefined ? undefined : eq(e.action, action),
     actorId === undefined ? undefined : eq(e.actorId, actorId),
-    q === undefined ? undefined : recordHolds(e.entityId, q),
+    q === undefined ? undefined : about(await recordsHolding(tx, q)),
     from === undefined ? undefined : gte(e.at, startOf(from)),
     to === undefined ? undefined : lt(e.at, startOf(to, 1)),
     show === undefined ? undefined : notLike(e.action, OPENED),
@@ -77,11 +83,11 @@ interface EventsRead {
 /** Some events of the trail, as the person of the transaction may read them. */
 async function readEvents(
   tx: Tx,
-  filters: AuditFilters,
+  narrowed: Conditions,
   { limit, cursor, newer }: Part,
 ): Promise<EventsRead> {
   const [than, order] = newer === undefined ? [lt, desc] : [gt, asc];
-  const conditions = under(filters);
+  const conditions = [...narrowed];
   const key = newer ?? cursor;
   if (key !== undefined) {
     const { at, id } = decodeAtIdCursor(key, AT_BIGINT_CURSOR);
@@ -111,25 +117,19 @@ async function readEvents(
     .limit(limit + 1);
   const part = rows.slice(0, limit);
   if (newer !== undefined) part.reverse();
-  const named = await recordsOf(tx, [
-    ...new Set(part.flatMap(({ event }) => event.entityId ?? [])),
-  ]);
+  const named = await recordsOf(
+    tx,
+    part.flatMap(({ event }) => event.entityId ?? []),
+  );
   return {
     items: part.map(({ event, details }) => {
       const record = named.get(event.entityId ?? '') ?? null;
-      if (record !== null)
-        return {
-          ...event,
-          record,
-          changes: changesIn(details),
-          taken: takenIn(event.action, details),
-        };
-      const unseen = event.entityId !== null && isNamed(event.entity);
+      const unseen = event.entityId !== null && record === null;
       return {
         ...event,
         reason: unseen ? null : event.reason,
         record,
-        changes: [],
+        changes: record === null ? [] : changesIn(details),
         taken: unseen ? null : takenIn(event.action, details),
       };
     }),
@@ -159,13 +159,13 @@ export class AuditService {
     { limit, cursor, newer, ...filters }: AuditListOptions,
   ): Promise<AuditPage> {
     return this.db.run(principal, requestId, async (tx) => {
-      const after =
-        newer === undefined ? undefined : await readEvents(tx, filters, { limit, newer });
+      const asked = await under(tx, filters);
+      const after = newer === undefined ? undefined : await readEvents(tx, asked, { limit, newer });
       // Fewer newer events than fill a page are the top of the latest page, which is shown whole.
       const isBetween = after?.more === true;
       const { items, keys, more } = isBetween
         ? after
-        : await readEvents(tx, filters, { limit, cursor });
+        : await readEvents(tx, asked, { limit, cursor });
       // The event a page was asked from is on the other side of it.
       return {
         items,
@@ -198,11 +198,11 @@ export class AuditService {
     requestId: string,
     { filters, reason }: z.output<typeof auditEvidenceCommand>,
   ): Promise<AuditEvidence> {
-    const asked = auditAskedFor(filters);
     return this.db.run(
       principal,
       requestId,
       async (tx, audit) => {
+        const asked = await under(tx, auditAskedFor(filters));
         const events: AuditEventRow[] = [];
         for (let cursor: string | undefined, more = true; more;) {
           const read = await readEvents(tx, asked, { limit: EVENTS_AT_ONCE, cursor });

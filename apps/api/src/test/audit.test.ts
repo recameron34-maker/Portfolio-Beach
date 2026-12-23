@@ -175,6 +175,34 @@ describe('audit trail (SEC-11)', () => {
     expect(await eventsOf('audit.one', walled.id)).toMatchObject([{ record: null, changes: [] }]);
   });
 
+  it('says why a record of any kind was changed to a reader who may open it, and to nobody else', async () => {
+    const walled = h.dataset.scenarios.walled_deal![0]!;
+    const plain = h.dataset.investments.find((i) => i.id !== walled && i.isActive)!.id;
+    const set = async (id: string, reason: string): Promise<void> => {
+      await h
+        .http()
+        .put(`/api/v1/monitoring/outlook/${id}`)
+        .set('authorization', h.as('deal.three'))
+        .send({ outlook: 'partial', horizonMonths: 18, note: null, reason })
+        .expect(200);
+    };
+    await set(plain, 'The board has set a date');
+    await set(walled, 'Zebrawood Foods asked for the price twice');
+    const why = async (who: string) => {
+      const res = await h
+        .http()
+        .get('/api/v1/audit/events?action=realization_outlook.set&limit=2')
+        .set('authorization', h.as(who))
+        .expect(200);
+      return auditPage.parse(res.body).items.map(({ reason }) => reason);
+    };
+    expect(await why('head.one')).toEqual([
+      'Zebrawood Foods asked for the price twice',
+      'The board has set a date',
+    ]);
+    expect(await why('ops.one')).toEqual([null, 'The board has set a date']);
+  });
+
   it('leaves out what was only opened when asked for changes', async () => {
     const inv = h.dataset.investments[0]!;
     await open('deal.three', inv.id, 'req-audit-changes-1');
@@ -329,21 +357,29 @@ describe('audit trail (SEC-11)', () => {
     externalId === 'system'
       ? SYSTEM_USER_ID
       : h.dataset.users.find((u) => u.externalId === externalId)!.id;
+  interface Written {
+    at: string;
+    who?: string;
+    /** The record it is about, an investment unless its kind is said. */
+    on?: string;
+    kind?: string;
+    reason?: string;
+    details?: object;
+  }
   /** Events of one action at one time each, by the person and on the record given. */
-  const written = async (
-    action: string,
-    events: readonly { at: string; who?: string; on?: string; details?: object }[],
-  ): Promise<string[]> => {
+  const written = async (action: string, events: readonly Written[]): Promise<string[]> => {
     const kept: string[] = [];
-    for (const { at, who, on, details } of events) {
+    for (const { at, who, on, kind, reason, details } of events) {
       const rows = await h.runtime.db.query<{ id: string }>(
-        `insert into audit.event (at, actor_id, actor_type, action, entity, entity_id, details)
-         values ($1, $2, 'user', $3, 'core.investment', $4, $5) returning id::text`,
+        `insert into audit.event (at, actor_id, actor_type, action, entity, entity_id, reason, details)
+         values ($1, $2, 'user', $3, $4, $5, $6, $7) returning id::text`,
         [
           at,
           who === undefined ? null : userId(who),
           action,
+          kind ?? 'core.investment',
           on ?? null,
+          reason ?? null,
           JSON.stringify(details ?? {}),
         ],
       );
@@ -351,6 +387,8 @@ describe('audit trail (SEC-11)', () => {
     }
     return kept;
   };
+  const personOf = (externalId: string): string =>
+    h.dataset.users.find((u) => u.externalId === externalId)!.displayName;
   const companyOf = (investmentId: string): string => {
     const inv = h.dataset.investments.find((i) => i.id === investmentId)!;
     return h.dataset.portfolioCompanies.find((c) => c.id === inv.portfolioCompanyId)!.name;
@@ -455,6 +493,136 @@ describe('audit trail (SEC-11)', () => {
     expect(actions).toEqual([...new Set(actions)].sort());
   });
 
+  it('calls a record of every kind by its name and its day, to a reader who may open it', async () => {
+    const { closings, closingItems, legalTerms, diligenceTasks, icDecisions } = h.dataset;
+    const { tradeTickets, changeRequests, capitalNotices, realizationOutlooks } = h.dataset;
+    const deal = (id: string | null): string =>
+      h.dataset.opportunities!.find((o) => o.id === id)!.name;
+    const vehicle = (id: string): string => h.dataset.vehicles.find((v) => v.id === id)!.name;
+    const position = (id: string): string =>
+      `${companyOf(id)} in ${vehicle(h.dataset.investments.find((i) => i.id === id)!.vehicleId)}`;
+    const open = <T extends { investmentId: string | null }>(rows: readonly T[] | undefined): T =>
+      rows!.find((r) => r.investmentId !== null && r.investmentId !== walled)!;
+    const walled = h.dataset.scenarios.walled_deal![0]!;
+    const item = closingItems![0]!;
+    const closing = closings!.find((c) => c.id === item.closingId)!;
+    const term = legalTerms!.find((t) => t.closingId === closing.id)!;
+    const [task, decision] = [diligenceTasks!.find((t) => t.dueDate !== null)!, icDecisions![0]!];
+    const [request, outlook] = [open(changeRequests), open(realizationOutlooks)];
+    const notice = capitalNotices.find(
+      (n) =>
+        n.investmentId !== null &&
+        n.investmentId !== walled &&
+        tradeTickets!.some((t) => t.capitalNoticeId === n.id),
+    )!;
+    const ticket = tradeTickets!.find((t) => t.capitalNoticeId === notice.id)!;
+    const sponsor = h.dataset.sponsors[0]!;
+    const q = async (text: string, params: unknown[] = []): Promise<Record<string, string>> =>
+      (await h.runtime.db.query<Record<string, string>>(text, params))[0]!;
+    const madeOn = `(created_at at time zone 'UTC')::date::text as day`;
+    const comment = await q(
+      `insert into ops.comment (entity, entity_id, body, created_by)
+       values ('core.sponsor', $1, 'Ask for the plan', $2) returning id, ${madeOn}`,
+      [sponsor.id, userId('deal.one')],
+    );
+    const exception = await q(
+      `insert into ops.data_exception (source, entity, rule_id, severity)
+       values ('accounting_import', 'stg.intake_file', 'TIE-01', 'exception_severity.high')
+       returning id, ${madeOn}`,
+    );
+    const batch = await q(
+      `insert into ops.job (job_type) values ('extraction_batch') returning id, ${madeOn}`,
+    );
+    const kept = (name: string, isShared: boolean) =>
+      q(
+        `insert into ops.kept_view (owner_id, page, name, filters, is_shared)
+         values ($1, '/sponsors', $2, '{}', $3) returning id`,
+        [userId('deal.one'), name, isShared],
+      );
+    const [shared, own] = [await kept('Tier one', true), await kept('Only mine', false)];
+    const asked = await q(
+      `insert into doc.expected_reminder
+         (sending_id, sponsor_id, investment_id, period_end, doc_type, sent_on, created_by)
+       select gen_random_uuid(), sponsor_id, id, '2025-03-31', 'doc_type.quarterly_letter', '2025-05-20', $2
+         from core.investment where id = $1 returning sending_id as id, sponsor_id`,
+      [request.investmentId, userId('ops.one')],
+    );
+    await q(
+      `insert into doc.expected_reminder
+         (sending_id, sponsor_id, investment_id, period_end, doc_type, sent_on, created_by)
+       select sending_id, sponsor_id, investment_id, period_end, 'doc_type.quarterly_financials', sent_on, created_by
+         from doc.expected_reminder where sending_id = $1 returning id`,
+      [asked.id],
+    );
+    const statistic = await q('select id, name, as_of::text as day from rpt.approved_statistic');
+    const sentence = await q('select id, code, version::text from rpt.disclosure order by code');
+    const called: [kind: string, id: string, name: string, date: string | null][] = [
+      ['deal.closing', closing.id, deal(closing.opportunityId), null],
+      ['deal.closing_item', item.id, `${item.label}, ${deal(closing.opportunityId)}`, null],
+      ['deal.legal_term', term.id, `Transfer restriction, ${deal(closing.opportunityId)}`, null],
+      ['deal.diligence_task', task.id, `${task.title}, ${deal(task.opportunityId)}`, task.dueDate],
+      ['deal.ic_decision', decision.id, deal(decision.opportunityId), decision.decisionDate],
+      [
+        'mon.deal_change_request',
+        request.id,
+        position(request.investmentId),
+        request.effectiveDate,
+      ],
+      ['mon.realization_outlook', outlook.id, position(outlook.investmentId), null],
+      ['mon.trade_ticket', ticket.id, position(notice.investmentId!), ticket.fundingDate],
+      ['ops.comment', comment.id!, `Comment by ${personOf('deal.one')}`, comment.day!],
+      ['ops.data_exception', exception.id!, 'Rule TIE-01', exception.day!],
+      ['ops.job', batch.id!, 'Batch of documents', batch.day!],
+      ['ops.kept_view', shared.id!, 'Tier one', null],
+      [
+        'doc.expected_reminder',
+        asked.id!,
+        h.dataset.sponsors.find((s) => s.id === asked.sponsor_id)!.name,
+        '2025-05-20',
+      ],
+      ['rpt.approved_statistic', statistic.id!, statistic.name!, statistic.day!],
+      ['rpt.disclosure', sentence.id!, `${sentence.code}, version ${sentence.version}`, null],
+    ];
+    await written(
+      'test.called',
+      called.map(([kind, on]) => ({
+        at: '2001-05-01T10:00:00Z',
+        kind,
+        on,
+        reason: `Said of ${kind}`,
+      })),
+    );
+    const { items } = await page('auditor', 'action=test.called');
+    expect(
+      items.reverse().map(({ entity, record, reason }) => ({ entity, record, reason })),
+    ).toEqual(
+      called.map(([entity, , name, date]) => ({
+        entity,
+        record: { name, date },
+        reason: `Said of ${entity}`,
+      })),
+    );
+    // And a search of the trail finds each by that name.
+    for (const [kind, , name] of called) {
+      const found = await page('auditor', `action=test.called&q=${encodeURIComponent(name)}`);
+      expect(
+        found.items.map(({ entity }) => entity),
+        kind,
+      ).toContain(kind);
+    }
+    // A view somebody keeps for themselves is named to nobody else, and a record that is gone to nobody.
+    const gone = '0f0e0d0c-0b0a-4908-8706-050403020100';
+    await written('test.untold', [
+      { at: '2001-05-02T10:00:00Z', kind: 'ops.kept_view', on: own.id!, reason: 'For myself' },
+      { at: '2001-05-02T11:00:00Z', kind: 'deal.closing', on: gone, reason: 'Of a deal taken out' },
+    ]);
+    const untold = await page('auditor', 'action=test.untold');
+    expect(untold.items.map(({ record, reason }) => ({ record, reason }))).toEqual([
+      { record: null, reason: null },
+      { record: null, reason: null },
+    ]);
+  });
+
   describe('as evidence', () => {
     const take = (who: string, body: object) =>
       h.http().post('/api/v1/audit/evidence').set('authorization', h.as(who)).send(body);
@@ -474,16 +642,12 @@ describe('audit trail (SEC-11)', () => {
       const answer = auditEvidence.parse((await take('ops.one', { filters }).expect(201)).body);
       const shown = await page('ops.one', 'action=test.evidence');
       expect(answer.events).toEqual(shown.items);
-      expect(answer.made.by).toBe(
-        h.dataset.users.find((u) => u.externalId === 'ops.one')!.displayName,
-      );
+      expect(answer.made.by).toBe(personOf('ops.one'));
       // The recipe of the first sheet, by hand: cells parted by a tab, each row ended by a line feed.
-      const name = (who: string): string =>
-        h.dataset.users.find((u) => u.externalId === who)!.displayName;
       const about = [
         onPlain,
         '2001-06-01T10:11:12.123Z',
-        name('deal.three'),
+        personOf('deal.three'),
         'test.evidence',
         'core.investment',
       ];
@@ -492,7 +656,7 @@ describe('audit trail (SEC-11)', () => {
         [
           onWalled,
           '2001-06-02T00:00:00.000Z',
-          name('head.one'),
+          personOf('head.one'),
           'test.evidence',
           'core.investment',
           '',

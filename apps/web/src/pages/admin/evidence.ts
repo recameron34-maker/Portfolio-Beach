@@ -28,6 +28,7 @@ const { title } = LISTS.audit;
 const RECIPE = `Take columns A to ${LAST} of the sheet "${title}", every row under the headings, from the top. Put a tab between the cells of a row and a line feed after each row, all of it as UTF-8 text. The SHA-256 of that text is the one above. The audit trail keeps it with this download, so the file can be held against the trail.`;
 const UNNAMED =
   'One that the person who made this file may not open, or that is gone. What was done to it is here all the same, and a reason that was given for it is left out.';
+const FUND_SIZES = 'In the currency of the fund, which can be another than the one above.';
 
 /** What the trail is narrowed by, in words; it opens on what was changed, and says so. */
 function narrowed(
@@ -70,6 +71,7 @@ export async function takeEvidence(
         ['SHA-256 of the rows', sha256],
         ['To check it', RECIPE],
         ['A record without a name', UNNAMED],
+        ['The sizes of a fund', FUND_SIZES],
       ],
       made,
     },

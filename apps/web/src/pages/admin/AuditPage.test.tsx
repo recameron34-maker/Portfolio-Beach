@@ -369,6 +369,7 @@ describe('the trail as evidence', () => {
       .join('');
     expect(createHash('sha256').update(text).digest('hex')).toBe(sha256);
     expect(file.about.get('SHA-256 of the rows')).toBe(sha256);
+    expect(file.about.get('The sizes of a fund')).toMatch(/^In the currency of the fund/);
     expect(file.about.get('To check it')).toMatch(
       /^Take columns A to M of the sheet "Audit trail"/,
     );

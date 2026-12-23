@@ -12,7 +12,7 @@ import type {
 } from '@pb/contracts';
 import type { z } from 'zod';
 import type { Tx } from '@pb/db';
-import { isOnRecord } from '../audit/records.js';
+import { isNamed, isOnRecord } from '../audit/records.js';
 import { loadLists } from '../book/record.js';
 import { countRecords } from '../book/records.js';
 import { bookSettingsOf } from '../book/settings.js';
@@ -74,8 +74,9 @@ export class ExportsService {
       throw new ProblemError(403, 'forbidden', `${title}: your role does not read this list.`);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const { record } = input;
-      if (record !== undefined && of !== undefined && !(await isOnRecord(tx, of, record)))
-        throw new ProblemError(404, 'not-found', 'There is no such record.');
+      if (record !== undefined && of !== undefined)
+        if (!isNamed(of) || !(await isOnRecord(tx, of, record)))
+          throw new ProblemError(404, 'not-found', 'There is no such record.');
       return this.keep(tx, audit, principal, requestId, input);
     });
   }
@@ -156,12 +157,13 @@ export class ExportsService {
   ): Promise<ExportRecord> {
     const { list, record, rows, reason, also } = file;
     const known: Partial<ListDefinition> = list === EVERYTHING.list ? {} : LISTS[list];
+    const { of = 'list' } = known;
     const bulk = this.isBulk(rows, reason);
     await audit({
       action: 'list.export',
-      ...(record === undefined || known.of === undefined
-        ? { entity: 'list' }
-        : { entity: known.of, entityId: record }),
+      ...(record !== undefined && isNamed(of)
+        ? { entity: of, entityId: record }
+        : { entity: 'list' }),
       ...(reason === undefined ? {} : { reason }),
       details: { list, filters: filtersKept(known, file.filters), rows, bulk, ...also },
     });
