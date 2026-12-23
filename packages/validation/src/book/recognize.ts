@@ -30,6 +30,7 @@ import {
 } from './headings.js';
 import type { HeadingMatch } from './headings.js';
 import { areOfFigures, comesBack, datedRows } from './history.js';
+import { isInPipeline } from './in-pipeline.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { markReported } from './local-for-information.js';
@@ -961,7 +962,11 @@ class Trial {
     const isSaid =
       outright === undefined ||
       columns.some(({ field, strength }) => field === outright && strength !== 'weak');
-    const shown = (isSaid && SHOWS[kind].every(gives)) || (SHOWS_TOO[kind]?.every(gives) ?? false);
+    const shown =
+      (isSaid && SHOWS[kind].every(gives)) ||
+      (SHOWS_TOO[kind]?.every(gives) ?? false) ||
+      // A fund we look at is a deal too, and only how far it is tells it from one we are in.
+      (kind === 'deal' && has('fund') && gives(SHOWS.deal[1] ?? []) && this.isInPipeline(columns));
     // The labels of a page stand in any order, and each has one value.
     const names =
       this.context.page === true
@@ -971,6 +976,13 @@ class Trial {
     const whenNamed =
       (shown && names !== 'labels') || (SHOWS_WHEN_NAMED[kind]?.every(gives) ?? false);
     return { kind, columns, missing, loose, score, possible, whenNamed, notes: [] };
+  }
+
+  /** Whether the rows say how far each deal is, with one at least that is not closed yet. */
+  isInPipeline(columns: readonly ColumnUse[]): boolean {
+    const use = columns.find(({ field }) => field === 'stage');
+    if (use === undefined) return false;
+    return isInPipeline(this.contentsOf(use.column).texts, this.context, use.strength === 'strong');
   }
 
   /** What the names say of a list of commitments whose heading is only "Investment": funds, or companies. */
@@ -1184,6 +1196,17 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     other,
     (_, __, { named }) => (named === 'base_case' ? 'base_case' : other),
   ]),
+  // What is held or committed says so with a figure of its own, such as its cost or what was paid in.
+  ...(['holding', 'commitment', 'fund', 'company'] as const).map(
+    (other): readonly [BookKind, BookKind, Rule] => [
+      'deal',
+      other,
+      (deal, held, { trial }) => {
+        const isHeld = has(held, 'cost', 'paidIn', 'value', 'distributions', 'unfunded');
+        return trial.isInPipeline(deal.columns) && !isHeld ? 'deal' : null;
+      },
+    ],
+  ),
   // The date of a case is on no sheet of quarters.
   ['base_case_year', 'quarter', () => 'base_case_year'],
   [

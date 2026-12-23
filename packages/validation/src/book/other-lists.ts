@@ -6,6 +6,7 @@ import { contentsOf, isNumber, mostAre } from './contents.js';
 import type { Contents } from './contents.js';
 import { COUNTS_ROWS } from './heading-words.js';
 import { namesFigure } from './headings.js';
+import { OF_DEALS_ALONE } from './in-pipeline.js';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { unmarked } from './measures.js';
@@ -220,13 +221,6 @@ function cellsThatTell(list: List, sign: CellSign): Found['cell'] {
 
 /* ---- One subject at a time ---- */
 
-/** Stages that are said of a deal alone. A task is closed too, a paper signed and a request declined. */
-const OF_DEALS_ALONE: ReadonlySet<string> = new Set([
-  'deal_stage.screening',
-  'deal_stage.prescreen',
-  'deal_stage.diligence',
-  'deal_stage.ic',
-]);
 /** Whether the words of a column are those of a coded field: "Type", "Status" and "Strategy" stand over other things too. */
 function readsAs(field: BookField, { texts }: Contents, context: SheetContext): boolean {
   const words = wordsOfList(context, field.domain ?? '');

@@ -1,6 +1,6 @@
 import type { BookKind, BookParty } from '@pb/contracts';
 import { contentsOf, isCompanyLike, isFundLike, mostAre } from './contents.js';
-import { EITHER_INVESTMENT, fieldsOfHeading } from './headings.js';
+import { EITHER_INVESTMENT, fieldsOfHeading, knownHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import type { KnownSheet } from './ids.js';
 import { bookField } from './kinds.js';
@@ -117,8 +117,11 @@ export function nameByContents(
   if (!isInvestment || columns.some(({ field }) => field !== null && identity.includes(field)))
     return recognition;
   const contents = contentsOf(table);
+  const hasFund = columns.some(({ field }) => field === 'fund');
   for (const use of columns) {
     if (use.strength === 'given' || (use.field !== null && use.field !== 'note')) continue;
+    // A deal with its fund has a name already: "Strategy" over "Venture" is no second one.
+    if (hasFund && knownHeading(use.column.heading) === 'certain') continue;
     const texts = [...(contents.get(use.column.index)?.texts ?? [])];
     const count = (is: (name: string) => boolean): number => texts.filter(is).length;
     const known = count((name) => names.has('company', name) || names.has('fund', name));
@@ -126,7 +129,10 @@ export function nameByContents(
     if (texts.length === 0 || Math.max(known, formed) * 2 < texts.length) continue;
     const funds = count((name) => names.has('fund', name) || (known === 0 && isFundLike(name)));
     const wanted = funds * 2 > texts.length ? ['fund', 'company'] : ['company', 'fund'];
-    const field = wanted.find((key) => bookField(kind, key) !== undefined);
+    // A deal can have its fund already, and then a second column is none.
+    const field = wanted.find(
+      (key) => bookField(kind, key) !== undefined && columns.every((given) => given.field !== key),
+    );
     if (field === undefined) return recognition;
     const { unknown: _known, ...rest } = use;
     const read = { ...rest, field, strength: 'weak' as const, reason: null, either: true as const };

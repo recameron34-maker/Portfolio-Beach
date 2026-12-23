@@ -257,6 +257,9 @@ export const NO_FIGURE_AT_ALL = 'It holds no figure at any date.';
 
 type Skipped = BookSheet['skipped'][number];
 
+/** What a deal is called where it has no name of its own, the first that is given. */
+const NAMES_A_DEAL = ['company', 'fund'] as const;
+
 /** Where a cell stands and what it says. */
 interface Place {
   at: string;
@@ -334,8 +337,8 @@ class TableReader {
   private readonly without: BookSheet['skipped'] = [];
   /** Questions about how the sheet is written, with the first cell that puts each. */
   private readonly asked = new Map<Question, string>();
-  /** Deals without a name of their own. */
-  private namedByCompany = 0;
+  /** Deals without a name of their own, by what they are named after. */
+  private readonly namedAfter = { company: 0, fund: 0 };
   /** The rows that open an investment and state no figure of it. */
   private openedAlone = 0;
   /** Companies whose region is the one of their head office's country. */
@@ -786,8 +789,8 @@ class TableReader {
       (this.days.length > 0 && field === day) ||
       this.given.has(field) ||
       inSections.has(field) ||
-      // A deal without a name of its own is called what the company is.
-      (kind === 'deal' && field === 'name' && this.fields.has('company'));
+      // A deal without a name of its own is called what the company or the fund is.
+      (kind === 'deal' && field === 'name' && NAMES_A_DEAL.some((key) => this.fields.has(key)));
     const titled = hasOwn('vehicle') ? undefined : this.vehicleIn(around);
     const isFirm = titled !== undefined && this.isFirm(titled);
     this.ofAll = this.given.get('vehicle')?.value ?? (isFirm ? titled.value : null);
@@ -1444,15 +1447,15 @@ class TableReader {
     values.set(key, { field, value, cell: null });
   }
 
-  /** A deal most teams list by the company alone is called what the company is. */
+  /** A deal most teams list by the company or the fund alone is called what that is. */
   private nameDeal(values: Map<string, Filled>): void {
-    const name = values.get('name');
-    const company = values.get('company');
-    if (this.input.kind !== 'deal' || (name?.value ?? null) !== null) return;
+    if (this.input.kind !== 'deal' || (values.get('name')?.value ?? null) !== null) return;
     const field = bookField('deal', 'name');
-    if (field === undefined || (company?.value ?? null) === null || company === undefined) return;
-    values.set('name', { ...company, field });
-    this.namedByCompany += 1;
+    const after = NAMES_A_DEAL.find((key) => (values.get(key)?.value ?? null) !== null);
+    const named = after === undefined ? undefined : values.get(after);
+    if (field === undefined || after === undefined || named === undefined) return;
+    values.set('name', { ...named, field });
+    this.namedAfter[after] += 1;
   }
 
   /**
@@ -1742,12 +1745,16 @@ class TableReader {
 
   private sayOnce(): void {
     this.findings.push(...withoutFigures(this.openedAlone));
-    if (this.namedByCompany > 0) {
-      const which = this.fields.has('name')
-        ? `${counted(this.namedByCompany, 'deal')} without a name ${this.namedByCompany === 1 ? 'is' : 'are'}`
-        : 'No column names the deals, so each is';
+    for (const after of NAMES_A_DEAL) {
+      const count = this.namedAfter[after];
+      if (count === 0) continue;
+      const isOnly =
+        !this.fields.has('name') && this.namedAfter.company * this.namedAfter.fund === 0;
+      const which = isOnly
+        ? 'No column names the deals, so each is'
+        : `${counted(count, 'deal')} without a name ${count === 1 ? 'is' : 'are'}`;
       this.findings.push(
-        say('name_from_company', 'note', `${which} named after the company.`, 'name'),
+        say(`name_from_${after}`, 'note', `${which} named after the ${after}.`, 'name'),
       );
     }
     if (this.regionsOfCountries > 0)
