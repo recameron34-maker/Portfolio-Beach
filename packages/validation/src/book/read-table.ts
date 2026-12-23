@@ -389,8 +389,7 @@ class TableReader {
     this.askYears(sorted.open);
     const drafts = sorted.records.flatMap((record, i) => this.draftsOf(record, i));
     const currencies = this.settleCurrency(drafts, sorted.titles);
-    if (this.isOfPositions) takeFromParts(kind, drafts);
-    this.askBlanks(drafts);
+    this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
     for (const draft of drafts) this.sayMissing(draft);
     // Nobody is asked for the day of figures that no row states.

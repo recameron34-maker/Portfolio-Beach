@@ -276,6 +276,23 @@ describe('a schedule by security', () => {
       ]);
     });
 
+    it('says whose they are and as of when for its securities, which nobody is asked', () => {
+      const reading = readSheets(
+        gridOf('SOI', [
+          ['Investment', 'Vehicle', 'As of', 'Cost', 'Fair Value'],
+          ['Trial Cedar Holdings', 'Sample Beach Co-Invest I', '2026-09-30', '', ''],
+          ['Class A Common Stock', '', '', '9,000,000', '14,000,000'],
+          ['Series B Preferred Stock', '', '', '3,500,000', '4,750,000'],
+          ['Trial Oak Group', 'Sample Beach Co-Invest I', '2026-09-30', '10,000,000', '12,500,000'],
+        ]),
+      );
+      expect(sheetOf(reading).needs).toEqual([]);
+      expect(rowLines(reading).map((line) => line.split(', currency')[0])).toEqual([
+        '2 holding: company Trial Cedar Holdings A2, vehicle Sample Beach Co-Invest I B2, asOf 2026-09-30 C2, cost 12500000.00 D3:D4, value 18750000.00 E3:E4',
+        '5 holding: company Trial Oak Group A5, vehicle Sample Beach Co-Invest I B5, asOf 2026-09-30 C5, cost 10000000.00 D5, value 12500000.00 E5',
+      ]);
+    });
+
     it('is not added up across currencies', () => {
       const reading = readSheets(
         gridOf('SOI', [
