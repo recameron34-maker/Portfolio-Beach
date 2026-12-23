@@ -182,6 +182,48 @@ Demo University Endowment | 20.0 | 5.0 | 1.0 | 26.0
   });
 });
 
+describe('a title that is the name of a figure', () => {
+  it.each([
+    'NAV at September 30, 2026 (USD)',
+    'Fair value at 9/30/2026',
+    'Net asset value as of September 30, 2026',
+  ])('is no heading of a list where a row of names stands under it: %s', (title) => {
+    const reading = readSheets(
+      drawnSheet(
+        'Data',
+        `
+${title} | |
+ | Sample Beach Co-Invest I | Sample Beach Co-Invest II
+Trial Cedar Holdings | 12000000 | 14000000
+Mock Birch Group | 9000000 | -
+`,
+      ),
+    );
+    expect(rowLines(reading)).toEqual([
+      '3 mark: company Trial Cedar Holdings A3, vehicle Sample Beach Co-Invest I B2, value 12000000.00 B3, asOf 2026-09-30, currency USD',
+      '4 mark: company Mock Birch Group A4, vehicle Sample Beach Co-Invest I B2, value 9000000.00 B4, asOf 2026-09-30, currency USD',
+      '3 mark: company Trial Cedar Holdings A3, vehicle Sample Beach Co-Invest II C2, value 14000000.00 C3, asOf 2026-09-30, currency USD',
+    ]);
+  });
+
+  it('heads the list still where the names of one stand under it', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Clients',
+        `
+Client name |
+Demo University Endowment |
+Trial Teachers Pension Plan |
+`,
+      ),
+    );
+    expect(rowLines(reading)).toEqual([
+      '2 client: client Demo University Endowment A2',
+      '3 client: client Trial Teachers Pension Plan A3',
+    ]);
+  });
+});
+
 describe('what stands beside and under the figures', () => {
   const ALLOCATIONS = `
 Co-invest allocations 2026 ($m) | | | | | | |

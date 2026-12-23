@@ -221,6 +221,12 @@ const LEGAL_END = /,?\s(?:l\.?p\.?|llc|ltd|limited|scsp|slp|sarl)$/;
 const ONE_OF_A_ROW = /\s(?:[ivx]{1,5}|\d{1,2}|[a-h])(?:-?[a-d])?$/;
 const FOR_ONE = /\b(?:spv|cv|continuation|sma|feeder|parallel|sidecar)\b/;
 /**
+ * Whether a name is that of a sponsor's fund, and of no vehicle of ours. "L.P." alone does not say
+ * so: a partnership that holds one company has it too.
+ */
+export const isSponsorsFund = (name: string): boolean =>
+  !isOurs(name) && isFundLike(foldAccents(name).trim().replace(LEGAL_END, ''));
+/**
  * Whether a name tells one vehicle from its sisters, and from the team that runs them all: "Sample
  * Beach Co-Invest I" and "Trial Cedar CV, L.P." do, "Sample Beach Partners LP" does not.
  */

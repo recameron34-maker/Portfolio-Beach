@@ -132,8 +132,12 @@ export function accountsOfClients(
     columns.find((one) => isCalled(one, CAN_SAY_CLIENT) && others().length === 0);
   if (theirs !== undefined) {
     const own = recognize(table, { ...context, kind: 'client_commitment' });
+    // With nothing over them the names alone say that they are clients.
     const gives = (key: string): boolean =>
-      own.columns.some(({ field, strength }) => field === key && strength === 'strong');
+      own.columns.some((one) => {
+        const isBare = one.column.heading.text === '' && areClients(one);
+        return one.field === key && (one.strength === 'strong' || isBare);
+      });
     if (gives('client') && gives('committed')) return own;
     const { column } = theirs;
     const [name = ''] = textsOf(theirs);

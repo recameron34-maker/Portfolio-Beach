@@ -8,6 +8,7 @@ import { takeFinal } from './audited-beside.js';
 import { movedAtBank } from './bank-lines.js';
 import { goByItsOwnDay } from './brought-forward.js';
 import { OF_A_PERIOD, cellsUnder, givenAlready, isMoney, namedAt, placeOf } from './columns.js';
+import { isClientLike } from './client-names.js';
 import { bookCurrencyOf } from './currencies.js';
 import {
   contentsOf,
@@ -44,6 +45,7 @@ import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js'
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { markReported } from './local-for-information.js';
 import { namesAre } from './names-alone.js';
+import { formOf } from './names-by-form.js';
 import { isValueNow } from './ledger-lines.js';
 import { leaveMoved, movedBetween } from './moved-between.js';
 import type { Moved } from './moved-between.js';
@@ -312,6 +314,17 @@ const WEIGHT: Readonly<Record<HeadingMatch['strength'], number>> = {
   near: 0.5,
 };
 const RANK: Readonly<Record<HeadingMatch['strength'], number>> = { strong: 0, weak: 2, near: 4 };
+/** What is kept of companies and never of a fund. A deal can be in either. */
+const OF_COMPANIES: ReadonlySet<BookKind> = new Set([
+  'company',
+  'holding',
+  'quarter',
+  'base_case',
+  'base_case_year',
+  'security',
+  'security_right',
+]);
+const OF_FUNDS = 'it names funds, and this is kept of companies';
 /** What a heading costs a kind that does not know it, when another kind does. */
 const NOT_KNOWN_HERE = 0.35;
 const NOT_THERE = 0.6;
@@ -574,6 +587,12 @@ class Trial {
             use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
           continue;
         }
+        // The funds of sponsors under "Investment" are no companies.
+        const isEither = field.key === 'company' && EITHER_INVESTMENT.has(heading.key);
+        if (isEither && this.isOfCompanies(kind) && formOf(contents.texts) === 'fund') {
+          use.reason = OF_FUNDS;
+          continue;
+        }
         // "HQ" over cities waits for "Region" over regions, and is asked about without it.
         const isListed = field.type !== 'term' || fits(field, contents, false, this.context);
         const unfit = fitting ? (isListed ? 0 : 0.6) : oneFits ? 2.5 : 1;
@@ -642,6 +661,11 @@ class Trial {
     return filled > 0 && numbers === 0 && dates === filled;
   }
 
+  /** Whether a kind is kept of companies alone, and nobody has said that the rows are of it. */
+  private isOfCompanies(kind: BookKind): boolean {
+    return OF_COMPANIES.has(kind) && this.context.kind === undefined;
+  }
+
   /** The first column often holds the names and no heading, because everybody knows what they are. */
   private namesWithoutHeading(kind: BookKind, { column }: ColumnUse): Claim[] {
     const { filled, numbers, dates, texts } = this.contentsOf(column);
@@ -652,7 +676,10 @@ class Trial {
     // Sectors and regions are nobody's names, and our own vehicles are no company.
     const by = byCells(this.contentsOf(column), this.context);
     if (by !== null && by !== VEHICLE) return [];
-    const field = by === VEHICLE ? bookField(kind, VEHICLE)?.key : first;
+    const form = formOf(texts);
+    if (form === 'fund' && this.isOfCompanies(kind)) return [];
+    const own = IDENTITY[kind].find((key) => key === form) ?? first;
+    const field = by === VEHICLE ? bookField(kind, VEHICLE)?.key : own;
     if (field === undefined) return [];
     // A unit over them says that amounts stand beside them, which a list of clients has none of.
     const isBesideAmounts = this.table.aside?.column === column.index;
@@ -1082,6 +1109,7 @@ class Trial {
       } else if (use.reason !== null) score += 0.25;
     }
     if (kind === 'commitment') score += this.fundsAmong(columns);
+    if (kind === 'client_commitment') score += this.clientsAmong(columns);
     const outright = SAID_OUTRIGHT[kind];
     const isSaid =
       outright === undefined ||
@@ -1114,8 +1142,19 @@ class Trial {
     const use = columns.find(({ field }) => field === 'fund');
     if (use?.strength !== 'weak') return 0;
     const names = [...this.contentsOf(use.column).texts];
-    if (mostAre(names, isFundLike)) return 0.4;
-    return names.some(isFundLike) ? -0.4 : -2;
+    const areFunds = names.map((name) => isFundLike(name) && !isClientLike(name));
+    const funds = areFunds.filter(Boolean).length;
+    if (funds * 2 > names.length) return 0.4;
+    return funds > 0 ? -0.4 : -2;
+  }
+
+  /** What names with nothing over them say of commitments of clients: that they are theirs, or are not. */
+  private clientsAmong(columns: readonly ColumnUse[]): number {
+    const use = columns.find(({ field }) => field === 'client');
+    if (use === undefined || use.strength === 'given' || use.column.heading.text !== '') return 0;
+    const form = formOf(this.contentsOf(use.column).texts);
+    if (form === null) return 0;
+    return form === 'client' ? 0.6 : -2;
   }
 }
 
@@ -1316,6 +1355,17 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       },
     ],
   ),
+  // With nothing over them, names that have no form can be those of clients and of companies.
+  [
+    'client_commitment',
+    'holding',
+    (promise, _, { named, trial }) => {
+      const names = promise.columns.find(({ field }) => field === 'client');
+      if (names?.strength !== 'weak' || names.column.heading.text !== '') return null;
+      if (named === 'client_commitment' || named === 'holding') return named;
+      return formOf(trial.contentsOf(names.column).texts) === null ? 'ask' : null;
+    },
+  ],
   [
     'cash_flow',
     'client_commitment',

@@ -1030,6 +1030,26 @@ const ROWS_OF_A_LIST_HEAD = 30;
 /** How many lines can stand between the title of such a list and its heading: a day, a count. */
 const LINES_UNDER_A_TITLE = 3;
 
+/** Whether a row is a title over a row of names with figures under them: "NAV at 9/30/2026" over two vehicles. */
+function isOverNames(sheet: Sheet, row: number): boolean {
+  const next = (after: number): number => {
+    let at = after + 1;
+    while (at < sheet.grid.rows.length && sheet.filled(at).length === 0) at += 1;
+    return at;
+  };
+  const names = next(row);
+  const over = sheet.filled(names);
+  if (sheet.filled(row).length > 1 || over.length < 2) return false;
+  const [cells, figures] = [sheet.row(names), sheet.row(next(names))];
+  return (
+    over.every((column) => cells[column]?.kind === 'text') &&
+    over.some((column) => {
+      const cell = figures[column];
+      return cell !== undefined && isFigure(cell);
+    })
+  );
+}
+
 /** The heading of a list of one known column ("Client name"), past the list's own title. */
 function lonelyHeader(sheet: Sheet): Header | null {
   let header: Header | null = null;
@@ -1040,7 +1060,7 @@ function lonelyHeader(sheet: Sheet): Header | null {
     const look = sheet.look(row);
     const known = look?.cells.some((cell) => cell.known === 'certain') === true;
     const next: Header | null =
-      look !== null && known && !isFacts(look, sheet.row(row))
+      look !== null && known && !isFacts(look, sheet.row(row)) && !isOverNames(sheet, row)
         ? withCorner(sheet, headerAt(sheet, row, look), sheet.grid.rows.length)
         : null;
     // The same words again head the next block, and are not the list's own under its title.

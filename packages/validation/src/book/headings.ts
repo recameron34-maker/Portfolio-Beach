@@ -490,6 +490,17 @@ export const kindOfWholeName = (name: string): BookKind | null =>
 const PASSING =
   /^(?:q[1-4]|fy|ytd|final|draft|copy|v\d+|new|old|current|latest|updated|master|data|sheet|tab|list|table|\d+)$/;
 
+/** The lists of those the figures of other sheets can be parted by. */
+const REGISTERS: ReadonlySet<BookKind> = new Set([
+  'vehicle',
+  'sponsor',
+  'fund',
+  'company',
+  'client',
+  'contact',
+]);
+/** "By vehicle" says what the figures of a sheet are parted by, and not what it holds. */
+const PARTED_BY = /(?:^| )by [^:(|_,]+?(?= - |[:(|_,]|$)/gi;
 /** A numbered name or one with its legal form, a colon, and what is said of it. */
 const NAME_AND_WHAT = /\s(?:[IVX]{1,5}|\d{1,2}|L\.?P\.?|LLC|Ltd|Inc)\.?: (.+)$/;
 /**
@@ -504,7 +515,9 @@ export function kindOfSheetName(name: string): BookKind | null {
     return wordsOf((dayIn(words)?.rest ?? words).join(' ')).filter((word) => !PASSING.test(word));
   };
   const whole = look(cut(name));
-  if (whole !== null) return whole;
+  // "Investments by vehicle" is no list of investment vehicles, whatever its words are.
+  const isParted = name.replace(PARTED_BY, '') !== name;
+  if (whole !== null && !(isParted && REGISTERS.has(whole))) return whole;
   // "Sample Beach Fund of Funds I: fund commitments" has a name first, and then what it holds.
   const [, named = ''] = NAME_AND_WHAT.exec(name) ?? [];
   const held = named === '' ? null : kindOfSheetName(named);
@@ -513,7 +526,7 @@ export function kindOfSheetName(name: string): BookKind | null {
   const [before = '', ...behind] = name.split(', ');
   const alone = behind.length === 0 ? null : look(cut(before));
   if (alone !== null) return alone;
-  for (const part of name.split(/ - |[:(|_]| (?:by|for|in|of|at|as) /i)) {
+  for (const part of name.replace(PARTED_BY, ' ').split(/ - |[:(|_]| (?:for|in|of|at|as) /i)) {
     const words = cut(part);
     for (let at = 0; at < words.length; at += 1) {
       const kind = look(words.slice(at));
