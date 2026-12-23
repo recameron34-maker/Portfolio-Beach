@@ -169,6 +169,7 @@ A link from a document to a deal was set aside here and is built by D24.
 - *A paper about nothing on record stands behind no wall*, so everyone who signs in can open it. It can be kept so, and the page says it before it is. The private portal has no walls, so there it says nothing. A paper about a fund alone is as open as the fund, also where its sponsor stands behind a wall: how far that wall reaches is the owner's to say (SEC-5.3).
 - *Many at once are one table*, apart from the files with figures: a line for each, one answer for all where it is the same for all, and one button that keeps those that are ready and says how many wait.
 - *A paper of figures that does not say what it is* stays among the files to add, with its question, and can be kept from there. A workbook without a row becomes a document only when somebody asks.
+- *A PDF that cannot be read here* (locked, too long, or damaged for the reader) can be kept as well, with what to do for its figures. What shows a PDF passes over many a slip that stops the reader, so only the person can see whether it opens.
 - *Word and PowerPoint go in wherever a document does* (SEC-10.3). A file is the type of its main part, not of its name. One that holds a macro or may is refused, and so are the older formats, each with what to save it as.
 - *One size limit for every way in*, 20 MB (`documents.maxFileBytes`), said before anything is sent. The feed of the accounting system keeps its own.
 
