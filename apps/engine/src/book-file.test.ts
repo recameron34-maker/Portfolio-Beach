@@ -1,6 +1,6 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createDb, loadMigrations, loadSyntheticDataset, migrate } from '@pb/db';
+import { createDb, loadMigrations, loadSyntheticDataset, migrate, withUserContext } from '@pb/db';
 import type { DbHandle, Migration } from '@pb/db';
 import { generateDataset } from '@pb/synthetic';
 import { BookRefusal, openBook, writeBook } from './book-file.js';
@@ -412,6 +412,51 @@ describe('a saved book', () => {
       ),
     ).toEqual({ of_deals: 0, noted: 0, kept: 0 });
     expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
+  });
+
+  it('opens one with walls that was saved before they were asked once for a query (migration 0068)', async () => {
+    const book = generateDataset({ profile: 'small', seed: 42 });
+    const db = keep(await createDb({ kind: 'pglite' }));
+    // Every other step, as a book has them that was saved by a version without this one.
+    await migrate(
+      db,
+      all.filter((m) => m.id !== '0068'),
+    );
+    await loadSyntheticDataset(db, book);
+    const [wall] = book.walls;
+    const kept = wall?.records.find((r) => r.entity === 'investment')?.entityId ?? '';
+    /** What each of them reads of the position behind the wall, and of everything. */
+    const read = async (from: DbHandle): Promise<Record<string, Record<string, unknown>>> => {
+      const out: Record<string, Record<string, unknown>> = {};
+      for (const { externalId, id: userId, roles, clientIds } of book.users)
+        out[externalId] = await withUserContext(
+          from.db,
+          { userId, roles, clientIds },
+          async (tx) => {
+            const read = await tx.execute<Record<string, unknown>>(
+              `select (select count(*)::int from mon.valuation where investment_id = '${kept}') as walled,
+                    (select count(*)::int from mon.valuation) as valued,
+                    (select count(*)::int from mon.cash_flow) as paid,
+                    (select count(*)::int from deal.opportunity) as deals`,
+            );
+            return read.rows[0] ?? {};
+          },
+        );
+      return out;
+    };
+    const rules = (of: DbHandle): Promise<unknown[]> =>
+      of.query(`select schemaname, tablename, policyname, cmd, permissive, roles, qual, with_check
+        from pg_policies order by 1, 2, 3`);
+    const before = await read(db);
+    const inside = book.users.filter((u) => wall?.memberUserIds.includes(u.id));
+    const outside = book.users.filter((u) => !inside.includes(u));
+    for (const { externalId } of inside)
+      expect(before[externalId]?.walled, externalId).toBeGreaterThan(0);
+    for (const { externalId } of outside) expect(before[externalId]?.walled, externalId).toBe(0);
+
+    const opened = keep(await openBook(await writeBook(db), ready));
+    expect(await read(opened)).toEqual(before);
+    expect(await rules(opened)).toEqual(await rules(keep(await fresh())));
   });
 
   it('rebuilds only the steps the book was saved under, when a later version adds one before the last', async () => {

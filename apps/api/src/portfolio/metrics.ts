@@ -16,7 +16,9 @@ import {
   loanToValue,
   netDebtToEbitda,
   nextQuarterEnd,
+  multiplesOnDate,
   pooledFigures,
+  pooledMultipleFigures,
   pooledOnDate,
   positionOnDate,
   positionValue,
@@ -31,6 +33,7 @@ import type {
   IrrFlag,
   PaymentsBasis,
   PositionOnDate,
+  PositionOnDateInput,
   ReportedFacts,
   StatedFacts,
   StatedTotals,
@@ -99,16 +102,50 @@ export interface PositionMetrics {
   calcVersion: string;
 }
 
+/** The figures of a position without its return, for a page that shows none. */
+export type PositionFigures = Omit<PositionMetrics, 'grossIrr' | 'irrFlag'>;
+
 /** Decimal to the contract's decimal string (@pb/calc toDecimalString); null stays null. */
 export const str = toDecimalString;
 
+/*
+ * A position stands in its own row, in the total and in every cut of it, and each asks what it came
+ * to on the date. Its payments are read once and its figures worked out once for each date. Both
+ * are kept with the lists as they were loaded, so for as long as a request holds those, and what a
+ * figure was worked out from is frozen: none is kept that its record has outgrown.
+ */
+const typedOf = new WeakMap<readonly FlowRow[], readonly TypedCashFlow[]>();
+const workedOut = new WeakMap<
+  readonly TypedCashFlow[],
+  { from: PositionOnDateInput; held: PositionOnDate }[]
+>();
+
 /** Approved flows as the calculation library reads them. */
-export const typedFlows = (flows: readonly FlowRow[]): TypedCashFlow[] =>
-  flows.map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount }));
+export function typedFlows(flows: readonly FlowRow[]): readonly TypedCashFlow[] {
+  const kept = typedOf.get(flows);
+  if (kept !== undefined) return kept;
+  const typed = Object.freeze(
+    flows.map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: D(f.amount) })),
+  );
+  typedOf.set(Object.freeze(flows), typed);
+  return typed;
+}
+
+function workOutOnce(from: PositionOnDateInput): PositionOnDate {
+  const kept = workedOut.get(from.flows) ?? [];
+  const keys = Object.keys(from) as (keyof PositionOnDateInput)[];
+  const same = kept.find((one) => keys.every((key) => one.from[key] === from[key]));
+  if (same !== undefined) return same.held;
+  const held = positionOnDate(from);
+  Object.freeze(from.marks);
+  Object.freeze(from.statements);
+  workedOut.set(from.flows, [...kept, { from, held }]);
+  return held;
+}
 
 /** A position's payments and its value on the as-of date (docs/08 sections 2 and 18). */
 export const onDate = (p: PositionInput, asOf: string): PositionOnDate =>
-  positionOnDate({
+  workOutOnce({
     flows: typedFlows(p.flows),
     statements: p.statements,
     marks: p.valuations,
@@ -159,9 +196,15 @@ export const isEntryDateKnown = (p: DatedPosition, asOf: string): boolean =>
  * pools it answer by one rule.
  */
 export function positionMetrics(position: DatedPosition, asOf: string): PositionMetrics {
+  const { grossIrr, irrFlag } = pooledFigures(pooledOnDate([onDate(position, asOf)]));
+  return { ...positionFigures(position, asOf), grossIrr, irrFlag };
+}
+
+/** The same without the return, which costs more to work out than all the rest. */
+export function positionFigures(position: DatedPosition, asOf: string): PositionFigures {
   const held = onDate(position, asOf);
-  const { invested, distributions, nav, grossMoic, grossIrr, irrFlag } = pooledFigures(
-    pooledOnDate([held]),
+  const { invested, distributions, nav, grossMoic } = pooledMultipleFigures(
+    multiplesOnDate([held]),
   );
   return {
     ...entryOf(position, held),
@@ -173,8 +216,6 @@ export function positionMetrics(position: DatedPosition, asOf: string): Position
     navDate: held.reported?.date ?? null,
     reported: reportedAsItTravels(held.reported),
     grossMoic,
-    grossIrr,
-    irrFlag,
     holdingPeriodYears: str(
       holdingPeriodYears(
         heldSince(position, held),

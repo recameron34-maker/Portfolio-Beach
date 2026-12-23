@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { intakeFilePage, problemDetails } from '@pb/contracts';
 import type { BookCommandBody, BookFile } from '@pb/contracts';
 import { BookFileRefusal } from '../book/reader.js';
@@ -426,6 +426,53 @@ describe('a file added again', () => {
     expect(again.duplicate).toBe(true);
     expect(again.rows.map((row) => row.status)).toEqual(['promoted', 'promoted', 'flagged']);
     await ops.command(again.id, { command: 'approve' });
+    expect(await countOf(h, 'mon.cash_flow')).toBe(before);
+  });
+
+  it('and read better than it was then is taken in again, once: the figure is put right', async () => {
+    const paper = (value: string): GivenRow[] => [
+      { kind: 'mark', values: { investmentNumber: 'SB-005', asOf: '2022-12-31', value } },
+    ];
+    const valued = async () =>
+      (await ops.records('mark', '?q=SB-005')).items
+        .filter((mark) => mark.values.asOf === '2022-12-31')
+        .map((mark) => mark.values.value);
+    const then = await ops.take(paper('9000.00'));
+    await head.command(then.id, { command: 'approve' });
+    expect(await valued()).toEqual(['9000.00']);
+
+    // The same bytes, read by a version that sees they are in thousands.
+    const asItWas = { ...rowsReader };
+    const better = vi.spyOn(rowsReader, 'read').mockImplementation((input) =>
+      asItWas.read({
+        ...input,
+        bytes: Buffer.from(JSON.stringify({ rows: paper('9000000.00') })),
+      }),
+    );
+    try {
+      const now = await ops.take(paper('9000.00'));
+      expect(now.duplicate).toBe(false);
+      expect(now.id).not.toBe(then.id);
+      expect(standing(now)).toEqual(['changed, validated']);
+      await head.command(now.id, { command: 'approve', reason: 'The paper is in thousands' });
+      expect(await valued()).toEqual(['9000000.00']);
+      expect(await ops.take(paper('9000.00'))).toMatchObject({ id: now.id, duplicate: true });
+    } finally {
+      better.mockRestore();
+    }
+  });
+
+  it('and taken in by a version that kept no word of its reading is taken in again, and changes nothing', async () => {
+    const given = [call('SB-001', '4000.00')];
+    const then = await ops.take(given);
+    await ops.command(then.id, { command: 'approve' });
+    const before = await countOf(h, 'mon.cash_flow');
+    await h.runtime.db.exec(
+      `update stg.intake_file set content_hash = md5(content_hash) || md5(id::text) where id = '${then.id}'`,
+    );
+    const now = await ops.take(given);
+    expect(now.counts).toEqual({ new: 0, changed: 0, unchanged: 1, problem: 0 });
+    await ops.command(now.id, { command: 'approve' });
     expect(await countOf(h, 'mon.cash_flow')).toBe(before);
   });
 });

@@ -32,7 +32,7 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
     method: 'POST',
     path: `${API_PREFIX}/book/files`,
     summary:
-      'Take a file in: read as above and staged for approval, once for the same content and the same choices; the same file again answers the one on record (operations)',
+      'Take a file in: read as above and staged for approval, once for the same content, the same choices and the same reading of it; the same file again answers the one on record (operations)',
     tags: ['book'],
     roles: ['operations'],
     auth: true,

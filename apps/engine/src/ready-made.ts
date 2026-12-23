@@ -23,34 +23,58 @@ const ONLY_THE_DATABASE = [
   'checkpoint',
 ];
 
+/**
+ * How its files grow, which is kept in the database itself. Postgres has a disk in mind. Here a
+ * file is one piece of memory, and what it holds is moved when it needs a larger one: to fill a
+ * new part of the log with zeros first moves it again and again for nothing, and the call that
+ * asks for the next piece of a table moves the whole table each time.
+ */
+const IN_MEMORY = [
+  'alter system set wal_init_zero = off',
+  `alter system set file_extend_method = 'write_zeros'`,
+];
+
 /** A database with these migrations and nothing else in it, as one compressed file. */
 export async function makeReadyMade(migrations: Migration[] = loadMigrations()): Promise<Blob> {
   const db = await createDb({ kind: 'pglite' });
   try {
     await migrate(db, migrations);
-    // One at a time: a database is not dropped inside a transaction.
-    for (const statement of ONLY_THE_DATABASE) await db.exec(statement);
+    // One at a time: neither goes inside a transaction.
+    for (const statement of [...IN_MEMORY, ...ONLY_THE_DATABASE]) await db.exec(statement);
     return await clientOf(db).dumpDataDir('gzip');
   } finally {
     await db.close();
   }
 }
 
+/** The last step of the version that saved the first books. */
+const FIRST_SAVED = '0055';
+
 /**
- * Opens the ready-made database for a book that was saved under all of its migrations, and a new
- * one for a book saved under fewer: those rows have to go into the tables as they were then.
+ * The steps every saved book has. One from before the newest step starts from a database made with
+ * these, and takes only what came since: it is opened like that by everyone until somebody saves.
+ */
+export const everyBookHas = (migrations: readonly Migration[]): Migration[] =>
+  migrations.filter(({ id }) => id <= FIRST_SAVED);
+
+/** Makes the empty database for a book saved under these steps. */
+type MakeFor = (steps: readonly Migration[]) => Promise<DbHandle>;
+
+/**
+ * Opens the ready-made database for a book that was saved under all of its migrations. A book
+ * saved under fewer has to go into the tables as they were then: its database is made otherwise,
+ * from nothing unless something nearer is given.
  */
 export function readyMadeOr(
   file: Blob,
   migrations: readonly Migration[],
   options: Omit<PGliteOptions, 'dataDir'> = {},
-): (steps: readonly Migration[]) => Promise<DbHandle> {
+  otherwise: MakeFor = () => createDb({ kind: 'pglite', options }),
+): MakeFor {
   return (steps) => {
     const asked = new Set(steps.map((m) => m.hash));
-    const fits = migrations.every((m) => asked.has(m.hash));
-    return createDb({
-      kind: 'pglite',
-      options: fits ? { ...options, loadDataDir: file } : options,
-    });
+    return migrations.every((m) => asked.has(m.hash))
+      ? createDb({ kind: 'pglite', options: { ...options, loadDataDir: file } })
+      : otherwise(steps);
   };
 }

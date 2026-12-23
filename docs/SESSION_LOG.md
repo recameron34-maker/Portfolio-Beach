@@ -3035,3 +3035,23 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **Not done.** This part had no reader other than its builder and the one who joined it. The other four parts of the build stand where `docs/handoff/plan-86/README.md` says.
 - **Found by the walk in WebKit, and fixed (01:30).** Safari's engine refused the paper beside its figures: what a page shows from its own memory takes over the page's rules, and one of them said that nothing may frame it. The page now lets this site frame it, and lets a PDF be an object, which older Safari asks for; no other site can put the portal in a frame. The walk also no longer counts what a browser's own PDF viewer asks for itself. Test first in `portal-routes.test.ts`. The walk of the pull request (01:46) proves it as far as it can: WebKit refuses the paper no more. That WebKit has no PDF viewer, says that it has one, and loads no PDF in any frame, so whether the paper is drawn in Safari itself was not seen; the walk no longer counts that as a fault of the page, and a refusal by its rules is still one.
+
+### Session 65 (2026-12-23): issue 86, the tenth release (pull request 124; decision 0041 D30)
+
+**What changed.** The portal stays quick with a book of a real size, built on `pb/86-speed` and joined with the ninth release. Migration 0068 makes the read rules again and adds no table and no column. Nothing of what anyone sees, of what is recorded or of what a figure comes to changed.
+
+- **A read rule is worked out once for a query**, not once for a row.
+- **A file is taken in with a few statements**: 219 for 8,016 rows, where it took 2,839.
+- **A position is worked out once for a page.**
+- **A saved book from before the newest migration** starts from a database that is ready, and runs only the steps that came since.
+- **Measured by its builder** on a made-up workbook of 8,016 rows, in a real browser on this machine: to add it 84 and 34 seconds, the 34 pages opened after it 172 and 56.
+
+**A file that is read better now is taken in again.** What makes a file the same is its content, what was said about it and, new, what was read of it. A paper loaded before a fault of the reader was put right was answered "This file was taken in before. Nothing was added again.", although the page showed the right figures. It is taken in now, once, and its rows say what they would change. Test first.
+
+**What joining it settled.** Twelve files had changed on both sides. The rules of the securities (0060) and the new read rules asked each other, and Postgres refused every row of every file as a circle: a file of a securities source asks about its rows through a function now, which runs as whoever is asking. The test that reads a whole book as everybody in it, before and after the migration, has such files in it now and finds no difference. The test of the order of 0060 to 0062 keeps to the steps up to them. Four parts of the plan that are not built had migration numbers below 0068 and got new ones, because a saved book takes what it lacks last.
+
+**What the whole test run found (02:06).** To open a book this part deleted the rows the migrations wrote, where the engine had made every table anew. Postgres then puts a short row wherever a longer one left a gap, so the rows came back in another order: nothing was lost, but the book written again was another file, and a page that had only looked at a file would have saved a new version. On this tree it showed in three tests by the length of a few rows; with the made-up book of 8,016 rows it showed as well. The tables are made anew again (0.2 seconds of an opening), and a test with short and long rows in turn holds it.
+
+**That nothing anyone sees has changed** was looked at once more on that book, before and after this part: 228 answers of the pages for an owner, and the same for a reader and a reviewer, are the same field by field. They took 7 seconds where they took 18.
+
+**Not done.** This part had no reader other than its builder and the one who joined it. The other three parts that were started stand where `docs/handoff/plan-86/README.md` says.

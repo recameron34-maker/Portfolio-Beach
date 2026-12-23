@@ -16,9 +16,9 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { configDecimal, configError } from '../common/definitions.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
-import { loadCommitmentRows } from '../portfolio/commitments.js';
-import { figuresInput, loadInvestmentsWithMetrics, withValue } from '../portfolio/loaders.js';
-import type { LoadedPosition } from '../portfolio/loaders.js';
+import { loadCommitmentsOnRecord } from '../portfolio/commitments.js';
+import { figuresInput, loadInvestmentsWithFigures, withValue } from '../portfolio/loaders.js';
+import type { InvestmentFigures, LoadedPosition } from '../portfolio/loaders.js';
 import { pooledPositionMetrics } from '../portfolio/metrics.js';
 
 /*
@@ -146,16 +146,16 @@ export interface FitDeal {
  */
 export interface FitBook {
   asOf: string;
-  positions: LoadedPosition[];
+  positions: LoadedPosition<InvestmentFigures>[];
   /** Every pooled and separate commitment by the date, with its sponsor and fund. */
-  commitments: Awaited<ReturnType<typeof loadCommitmentRows>>;
+  commitments: Awaited<ReturnType<typeof loadCommitmentsOnRecord>>;
   /** The tier of each sponsor the caller may read. */
   tiers: Map<string, string | null>;
 }
 
 export async function loadFitBook(tx: Tx, asOf: string): Promise<FitBook> {
-  const positions = await loadInvestmentsWithMetrics(tx, asOf);
-  const commitments = await loadCommitmentRows(tx, asOf);
+  const positions = await loadInvestmentsWithFigures(tx, asOf);
+  const commitments = await loadCommitmentsOnRecord(tx, asOf);
   const sponsors = await tx
     .select({ id: schema.sponsor.id, tier: schema.sponsor.tier })
     .from(schema.sponsor);
