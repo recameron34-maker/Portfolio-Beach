@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, sql } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import { filterHolds, LISTS, MOST_VIEWS, mayCall, PAGE_FILTERS, pageAddress } from '@pb/contracts';
 import type {
@@ -15,6 +15,7 @@ import type { Tx } from '@pb/db';
 import { givenAway } from '@pb/workflows';
 import type { z } from 'zod';
 import { recordsOf } from '../audit/records.js';
+import { isUniqueViolationOn } from '../common/pg-errors.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 
@@ -112,11 +113,12 @@ export class ViewsService {
           'too-many-views',
           `You keep ${MOST_VIEWS} views, as many as one person can. Remove one you no longer use.`,
         );
-      await this.refuseTakenName(tx, principal, page, name);
-      const [kept] = await tx
-        .insert(keptView)
-        .values({ ownerId: principal.userId, page, name, filters, isShared: shared })
-        .returning();
+      const [kept] = await underItsName(
+        tx
+          .insert(keptView)
+          .values({ ownerId: principal.userId, page, name, filters, isShared: shared })
+          .returning(),
+      );
       if (kept === undefined) throw notThere();
       if (first) await this.showFirst(tx, principal, kept, true);
       await audit({
@@ -146,11 +148,9 @@ export class ViewsService {
         // Only what is new is held to the page: a filter it had once keeps nobody from the rest.
         if (change.filters !== undefined) refuseUnknown(page, change.filters);
         if (shared) await this.refuseWalledNames(tx, page, name, filters);
-        await this.refuseTakenName(tx, principal, page, name, id);
-        await tx
-          .update(keptView)
-          .set({ name, filters, isShared: shared })
-          .where(eq(keptView.id, id));
+        await underItsName(
+          tx.update(keptView).set({ name, filters, isShared: shared }).where(eq(keptView.id, id)),
+        );
         await audit({
           action: 'view.change',
           entity: 'ops.kept_view',
@@ -241,32 +241,6 @@ export class ViewsService {
     };
   }
 
-  private async refuseTakenName(
-    tx: Tx,
-    { userId }: Principal,
-    page: string,
-    name: string,
-    except?: string,
-  ): Promise<void> {
-    const [taken] = await tx
-      .select({ id: keptView.id })
-      .from(keptView)
-      .where(
-        and(
-          eq(keptView.ownerId, userId),
-          eq(keptView.page, page),
-          sql`lower(${keptView.name}) = lower(${name})`,
-          except === undefined ? undefined : ne(keptView.id, except),
-        ),
-      );
-    if (taken !== undefined)
-      throw new ProblemError(
-        409,
-        'conflict',
-        'You keep a view of this page under that name already. Give this one another name.',
-      );
-  }
-
   /**
    * What a person types into a view reaches the whole team as they typed it, so a shared one may
    * not name a record behind a wall: not in its name and not in the words of its search.
@@ -290,6 +264,20 @@ export class ViewsService {
           `This view names ${named}, which is behind a wall, and the whole team would read it. Keep the view for yourself, or put it in other words.`,
         );
     }
+  }
+}
+
+/** Writes a view. A person tells their own of a page apart by name, so the database keeps no two of one. */
+async function underItsName<T>(writing: T): Promise<Awaited<T>> {
+  try {
+    return await writing;
+  } catch (error) {
+    if (!isUniqueViolationOn(error, 'kept_view_name_key')) throw error;
+    throw new ProblemError(
+      409,
+      'conflict',
+      'You keep a view of this page under that name already. Give this one another name.',
+    );
   }
 }
 
