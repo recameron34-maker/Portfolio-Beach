@@ -20,7 +20,7 @@ import { returnFlows } from './value.js';
 const ofADay = ({ currency, day }: RateNeeded): string => `${day} ${currency}`;
 
 /** Each rate once, by day and then by currency. */
-function eachOnce<T extends RateNeeded>(rates: readonly T[]): T[] {
+export function ratesOnce<T extends RateNeeded>(rates: readonly T[]): T[] {
   const byName = new Map(rates.map((rate) => [ofADay(rate), rate]));
   return [...byName].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, rate]) => rate);
 }
@@ -130,8 +130,8 @@ export function inCurrency(
         irr: payments === 'dated' && (lacksEnd || lacksFlows),
       },
       undated,
-      needed: eachOnce(answers.flatMap(({ needed }) => needed)),
-      used: eachOnce(answers.flatMap(({ used }) => used)),
+      needed: ratesOnce(answers.flatMap(({ needed }) => needed)),
+      used: ratesOnce(answers.flatMap(({ used }) => used)),
       valueAt: value === null ? [] : value.used,
       partsOn: hasGain ? (nav.isZero() ? lastMoved : valueDay) : null,
     },

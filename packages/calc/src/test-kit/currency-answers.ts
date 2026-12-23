@@ -1,5 +1,7 @@
 import type {
+  AccountInCurrency,
   BridgePoint,
+  CommitmentAccountInput,
   Conversion,
   ExchangeRate,
   Exchange,
@@ -17,6 +19,7 @@ import type {
 } from '../index.js';
 import {
   ZERO,
+  commitmentAccountIn,
   exchanged,
   gainByDriver,
   gainInCurrency,
@@ -62,6 +65,9 @@ export interface CurrencyQuestions {
     entry: BridgePoint;
     current: BridgePoint;
   })[];
+  /** Commitments, whose own amount and unfunded part are open (rule 19.4). */
+  accounts: readonly (Asked &
+    CommitmentAccountInput & { currency: string; openDaysBack: number })[];
 }
 
 interface RateSaid {
@@ -84,6 +90,11 @@ export interface CurrencyAnswers {
   })[];
   pools: (PooledFigures & { coverage: PoolCoverage | null })[];
   gains: (Record<string, string | null> | null)[];
+  accounts: (Omit<AccountInCurrency, 'conversion'> & {
+    conversion: Pick<ConversionSaid, 'from' | 'to' | 'undated' | 'needed' | 'valueAt'> & {
+      openAt: (RateNeeded & RateSaid)[];
+    };
+  })[];
 }
 
 const said = (rate: RateOfADay): RateSaid => ({
@@ -196,6 +207,25 @@ export function currencyAnswers(asked: CurrencyQuestions): CurrencyAnswers {
       return {
         ...Object.fromEntries(PARTS.map((part) => [part, toDecimalString(split[part])])),
         gain: toDecimalString(gain),
+      };
+    }),
+    accounts: asked.accounts.map((question) => {
+      const { currency: from, to, daysBack, openDaysBack } = question;
+      const { conversion, ...account } = commitmentAccountIn(question, {
+        from,
+        to,
+        daysBack,
+        openDaysBack,
+        rates: ratesOf(question),
+      });
+      return {
+        ...account,
+        conversion: {
+          ...conversion,
+          needed: [...conversion.needed],
+          valueAt: usedAsItTravels(conversion.valueAt),
+          openAt: usedAsItTravels(conversion.openAt),
+        },
       };
     }),
   };

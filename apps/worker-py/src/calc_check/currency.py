@@ -17,8 +17,8 @@ from fractions import Fraction
 from typing import Any
 
 from calc_check import bridge as vc
+from calc_check import fund, rollup
 from calc_check import on_date as od
-from calc_check import rollup
 from calc_check.irr import Flow
 from calc_check.payments import PAID_IN, RECEIVED, size
 from calc_check.suggestion import half_up, travels
@@ -337,6 +337,78 @@ def gain(position: Row, entry: Row, current: Row, exchange: Exchange) -> Row | N
     }
 
 
+def account(question: Row, rates: dict[tuple[str, date], Fraction]) -> Row:
+    """A commitment in another currency: its account as any position's, and what is open by its own.
+
+    The commitment and what may still be called of it have no day: both take the last rate on or
+    before the day asked for, out of a longer look back (rule 19.4).
+    """
+    own = fund.commitment_account(question)
+    source, target, as_of = question["currency"], question["to"], question["asOf"]
+    dated = Exchange(source, target, rates, question["daysBack"])
+    without_day = Exchange(source, target, rates, question["openDaysBack"])
+
+    def open_part(raw: str | None) -> Decimal | None:
+        return None if raw is None else travels(without_day.put(Leg(Fraction(raw), as_of)))
+
+    committed, open_there = open_part(question["commitment"]), open_part(own["unfunded"])
+    if source == target:
+        nothing_put = {"undated": False, "needed": [], "valueAt": [], "openAt": []}
+        return {
+            **own,
+            "committed": committed,
+            "conversion": {"from": source, "to": target, **nothing_put},
+        }
+    position = {
+        **question,
+        "marks": question["marks"] or [],
+        "exitDate": None if question["marks"] is None else question["exitDate"],
+    }
+    there = in_currency(position, as_of, dated)
+    alone = pooled([there])
+    account_there = there["reported"]
+    nothing = own["paidIn"] is None and own["distributed"] is None and own["stated"] is None
+    received = None if nothing or own["distributed"] is None else there["received"]
+
+    split = dict.fromkeys([*fund.SUM_KEYS.values(), "notSplitToDate"])
+    again = None
+    if received is not None:
+        back = [f for f in question["flows"] if f["date"] <= as_of and f["kind"] in RECEIVED]
+
+        def part(chosen: list[Row]) -> Fraction:
+            legs = [Leg(_signed(f), f["date"]) for f in chosen]
+            return _whole(dated.put(leg, is_asked=False) for leg in legs) or Fraction(0)
+
+        for character, key in fund.SUM_KEYS.items():
+            split[key] = travels(part([f for f in back if f["character"] == character]))
+        split["notSplitToDate"] = travels(part([f for f in back if f["character"] is None]))
+        again = part([f for f in back if f["kind"] == "recallable"])
+    return {
+        **own,
+        **split,
+        "paidIn": None if nothing else travels(there["paidIn"]),
+        "distributed": travels(received),
+        "recallable": travels(again),
+        "unfunded": open_there,
+        "nav": travels(there["nav"]),
+        "navDate": None if account_there is None else account_there["date"],
+        "reported": od.reported_as_it_travels(account_there),
+        **{key: alone[key] for key in ("dpi", "rvpi", "tvpi", "irrFlag")},
+        "irr": alone["grossIrr"],
+        "committed": committed,
+        "conversion": {
+            "from": source,
+            "to": target,
+            "undated": there["undated"],
+            "needed": _names(dated.needed | without_day.needed),
+            "valueAt": sorted(
+                _rates_used(there, there["valueUses"]), key=lambda r: r["currency"] != source
+            ),
+            "openAt": _rates_used({"used": without_day.used}, without_day.used),
+        },
+    }
+
+
 def answers(inp: Row) -> Row:
     """Every question of a book in more than one currency, as fixture 56 and the cross-check ask."""
 
@@ -395,4 +467,5 @@ def answers(inp: Row) -> Row:
             )
             for q in inp["gains"]
         ],
+        "accounts": [account(q, table(q)) for q in inp["accounts"]],
     }

@@ -6,6 +6,8 @@ import {
   ONE,
   ZERO,
   addDays,
+  commitmentAccount,
+  commitmentAccountIn,
   daysBetween,
   entryCohortBands,
   exchanged,
@@ -31,6 +33,7 @@ import {
 import type {
   BridgePoint,
   CalcError,
+  CommitmentAccountInput,
   Conversion,
   Decimal,
   DecimalInput,
@@ -373,6 +376,99 @@ describe('a position in another currency (docs/08 rules 19.3, 19.5 and 19.6)', (
         });
       }),
       { numRuns: 500 },
+    );
+  });
+});
+
+describe('a commitment in another currency (docs/08 rules 19.4 and 19.6)', () => {
+  const FAR_BACK = 100;
+  const commitment = fc.record({
+    input: position,
+    isHeld: fc.boolean(),
+    committed: cents(0, 90_000_000),
+    character: fc.constantFrom(null, 'income' as const, 'return_of_capital' as const),
+  });
+  type Commitment = typeof commitment extends fc.Arbitrary<infer C> ? C : never;
+  const asked = ({ input, isHeld, committed, character }: Commitment): CommitmentAccountInput => ({
+    ...input,
+    commitment: committed,
+    marks: isHeld ? input.marks : null,
+    flows: input.flows.map((f) => ({
+      ...f,
+      character: f.kind === 'distribution' ? character : null,
+    })),
+    asOf: AS_OF,
+  });
+  const without = <T extends object>({ conversion: _, ...account }: T & { conversion: object }) =>
+    account;
+
+  it('is the account of its own currency when nothing is converted', () => {
+    fc.assert(
+      fc.property(commitment, (one) => {
+        const rates = { ...exchange([], 'EUR', 'EUR'), openDaysBack: FAR_BACK };
+        const { committed, ...account } = without(commitmentAccountIn(asked(one), rates));
+        expect(account).toEqual(commitmentAccount(asked(one)));
+        expect(D(committed!).eq(one.committed)).toBe(true);
+      }),
+      { numRuns: 120 },
+    );
+  });
+
+  it('is what the position comes to, with what is open at the last rate of a hundred days', () => {
+    fc.assert(
+      fc.property(commitment, ratesOf('EUR'), fc.integer({ min: 0, max: 130 }), (one, all, old) => {
+        // Nothing on record of the last days, so what is open looks further back than a payment.
+        const rates = all.filter((r) => r.date <= addDays(AS_OF, -old));
+        fc.pre(rates.length > 0);
+        const question = asked(one);
+        const inItsOwn = commitmentAccount(question);
+        const answer = commitmentAccountIn(question, {
+          ...exchange(rates),
+          openDaysBack: FAR_BACK,
+        });
+        const { conversion } = answer;
+        const last = rateOn(rateTable(rates), 'EUR', AS_OF, FAR_BACK);
+        const atLast = (amount: string | null): string | null =>
+          amount === null
+            ? null
+            : D(amount).isZero()
+              ? '0'
+              : last === null
+                ? null
+                : toDecimalString(D(amount).times(last.dollars));
+        expect(answer.committed).toBe(atLast(one.committed));
+        expect(answer.unfunded).toBe(atLast(inItsOwn.unfunded));
+        const isOpen = [one.committed, inItsOwn.unfunded].some((a) => a !== null && !D(a).isZero());
+        expect(conversion.openAt.map((r) => r.date)).toEqual(
+          isOpen && last !== null ? [last.date] : [],
+        );
+        // The rest is the position's: the same figures, and the same rates asked for.
+        const held = there({ ...one.input, ...(one.isHeld ? {} : { marks: [], exitDate: null }) }, [
+          ...rates,
+        ]);
+        expect(answer.nav).toBe(toDecimalString(held.nav));
+        expect(answer.tvpi).toBe(toDecimalString(pooledOnDate([held]).tvpi));
+        expect(answer.irrFlag).toBe(pooledOnDate([held]).irrFlag);
+        const waitsForOpen = isOpen && last === null ? [AS_OF] : [];
+        expect(conversion.needed.map((n) => n.day)).toEqual(
+          [...new Set([...conversionOf(held).needed.map((n) => n.day), ...waitsForOpen])].sort(),
+        );
+        // The parts of what came back add up to it.
+        if (answer.distributed !== null) {
+          const parts = [
+            answer.incomeToDate,
+            answer.returnOfCapitalToDate,
+            answer.realisedGainToDate,
+            answer.otherToDate,
+            answer.notSplitToDate,
+          ];
+          const sum = parts.reduce<Decimal>((total, part) => total.plus(part!), ZERO);
+          expect(isClose(sum, D(answer.distributed))).toBe(true);
+        }
+        // Why there is no value is said as in its own currency; a missing rate is named instead.
+        expect(answer.markReason).toBe(inItsOwn.markReason);
+      }),
+      { numRuns: 300 },
     );
   });
 });

@@ -2821,6 +2821,26 @@ function run(seed: number, perKind: number): Case[] {
         ['USD', 'EUR'].map((to) => ({ positions: names, asOf, to, daysBack: 4 })),
       ),
       gains: asked.map((question) => ({ ...question, entry: point(), current: point() })),
+      // Each of them as what was drawn of a commitment, with what may still be called of it.
+      accounts: asked.map(({ position, ...question }) => {
+        const { flows, marks, statements = [], ...held } = positions[position]!;
+        return {
+          ...question,
+          ...held,
+          openDaysBack: 100,
+          commitment: amount(10_000_000, 90_000_000),
+          flows: flows.map((flow) => ({
+            ...flow,
+            character:
+              flow.kind === 'distribution' && rnd() < 0.6 ? pick(DISTRIBUTION_CHARACTERS) : null,
+          })),
+          statements: statements.map((told) => ({
+            ...told,
+            unfunded: rnd() < 0.7 ? amount(0, 30_000_000) : null,
+          })),
+          marks: rnd() < 0.85 ? marks : null,
+        };
+      }),
     };
     cases.push({
       id: id++,

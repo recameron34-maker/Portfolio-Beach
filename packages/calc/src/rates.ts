@@ -97,6 +97,12 @@ export interface Exchange {
   daysBack: number;
 }
 
+/** The same where some of the amounts are still open: a commitment, and the unfunded part of one. */
+export interface OpenExchange extends Exchange {
+  /** `fx.openDaysBack`: how far back the rate of what has no day of its own may be (rule 19.4). */
+  openDaysBack: number;
+}
+
 /** A rate that is not on record: the day it is asked for. */
 export interface RateNeeded {
   currency: string;
@@ -142,6 +148,10 @@ export function exchanged(amount: DecimalInput, day: IsoDate, exchange: Exchange
     needed: [],
   };
 }
+
+/** What is still open, in another currency: at the last rate on or before the date asked for (rule 19.4). */
+export const openIn = (amount: DecimalInput, asOf: IsoDate, exchange: OpenExchange): Exchanged =>
+  exchanged(amount, asOf, { ...exchange, daysBack: exchange.openDaysBack });
 
 /** What is known in a position's own currency and open in the one asked for (rules 19.5 and 19.6). */
 export interface OpenInCurrency {

@@ -22,7 +22,7 @@ Row = dict[str, Any]
 # The order the parts of a notice are booked and listed in: the codes the record holds, to the
 # letter (the gain is spelled realized_gain there; the name of its sum keeps the other spelling).
 CHARACTERS = ("income", "return_of_capital", "realized_gain", "other")
-_SUM_KEYS = {
+SUM_KEYS = {
     "income": "incomeToDate",
     "return_of_capital": "returnOfCapitalToDate",
     "realized_gain": "realisedGainToDate",
@@ -162,7 +162,7 @@ def commitment_account(inp: Row) -> Row:
         "distributed": travels(distributed),
         "recallable": travels(ours["recallable"]) if known else None,
         "unfunded": travels(_open_to_call(inp, ours, known)),
-        **dict.fromkeys([*_SUM_KEYS.values(), "notSplitToDate"]),
+        **dict.fromkeys([*SUM_KEYS.values(), "notSplitToDate"]),
         "nav": travels(nav),
         "navDate": None if reported is None else reported["date"],
         "markReason": "no_position"
@@ -189,7 +189,7 @@ def commitment_account(inp: Row) -> Row:
         if f["kind"] in payments.RECEIVED and date.fromisoformat(f["date"]) > split_after
     ]
     told = Fraction(0)
-    for character, key in _SUM_KEYS.items():
+    for character, key in SUM_KEYS.items():
         part = sum((_size(f["amount"]) for f in received if f["character"] == character), 0)
         out[key] = travels(Fraction(part))
         told += part
