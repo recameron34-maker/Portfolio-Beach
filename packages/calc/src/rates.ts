@@ -53,7 +53,8 @@ export function rateTable(rates: readonly ExchangeRate[]): RateTable {
     else list.push({ date, dollars: rate });
   }
   for (const [currency, list] of table) {
-    list.sort((a, b) => compareIso(a.date, b.date));
+    // Days are in order as their texts are; to work each one out takes most of the time of a long list.
+    list.sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? -1 : 1));
     list.forEach(({ date }, i) => {
       if (list[i + 1]?.date === date) throw invalid(`${currency} has two rates on ${date}`);
     });

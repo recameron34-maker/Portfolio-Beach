@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   RATES_ARE_IN,
   decimalStringOf,
@@ -83,14 +83,28 @@ export type Exchanges = (from: string, to: string) => OpenExchange;
 
 const NO_RATES: RateTable = new Map();
 
-/** The approved rates of some currencies, by currency and day. */
+/**
+ * The approved rates of some currencies, by currency and day. A currency's come as one list: a
+ * team may keep the rate of every day for years, and a row for each takes many times as long to
+ * read.
+ */
 async function loadRates(tx: Tx, currencies: readonly string[]): Promise<RateTable> {
   const e = schema.exchangeRate;
   const rows = await tx
-    .select({ date: e.rateDate, currency: e.currency, dollars: e.dollars })
+    .select({
+      currency: e.currency,
+      days: sql<
+        [date: string, dollars: string][]
+      >`json_agg(json_build_array(${e.rateDate}, ${e.dollars}::text) order by ${e.rateDate})`,
+    })
     .from(e)
-    .where(and(eq(e.status, 'record_status.approved'), inArray(e.currency, [...currencies])));
-  return rateTable(rows);
+    .where(and(eq(e.status, 'record_status.approved'), inArray(e.currency, [...currencies])))
+    .groupBy(e.currency);
+  return rateTable(
+    rows.flatMap(({ currency, days }) =>
+      days.map(([date, dollars]) => ({ date, currency, dollars })),
+    ),
+  );
 }
 
 /**
