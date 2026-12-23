@@ -98,7 +98,7 @@ function endsHere(line: ReadLine, next: ReadLine, edge: number): boolean {
 const END = /[.;!?] (?=["\u201c(]?[A-Z])/g;
 const SHORT = /(?:\b(?:l\.p|s\.a|u\.s|no|nos|inc|ltd|co|corp|mr|mrs|ms|dr|st|vs|approx)|\b[a-z])$/i;
 /** Where the sentences of a text start. */
-const startsOf = (text: string): number[] => [
+export const startsOf = (text: string): number[] => [
   0,
   ...[...text.matchAll(END)].flatMap(({ index }) =>
     SHORT.test(text.slice(Math.max(index - 12, 0), index)) ? [] : [index + 2],
@@ -276,7 +276,7 @@ function factOf(
 }
 
 /** The amounts a text names with their currency, and the percentages, left to right. */
-function amountsIn(
+export function amountsIn(
   text: string,
   dates: readonly FoundDate[],
   { mark }: Manner,

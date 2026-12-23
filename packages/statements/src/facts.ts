@@ -280,7 +280,8 @@ function nameOf(row: Row, { heading, amount }: Figure, across: boolean): Named |
     return { name: own, under, across: false, part: false, account: section.account };
   }
   if (over !== null) {
-    const words = label.text;
+    // The figures may stand between the two lines of a name, and have no words on their own.
+    const words = label.text === '' ? (row.who ?? '') : label.text;
     const plain =
       own !== null ||
       isDay(label) ||

@@ -151,11 +151,14 @@ export function withOurAccount(strips: readonly Strip[], investor: string | null
   const own = nameOf(investor ?? '');
   if (own === '') return [...strips];
   // "Investor: X" over a table gives its name to every row that has none of its own.
-  const isListed = ({ account, total, facts: [fact] }: Strip): boolean =>
-    account !== null &&
-    !total &&
-    fact !== undefined &&
-    (nameOver(fact) !== null || nameOf(fact.label.text).includes(nameOf(account)));
+  const isListed = ({ account, total, facts: [fact] }: Strip): boolean => {
+    if (account === null || total || fact === undefined) return false;
+    if (nameOver(fact) !== null) return true;
+    const [name, words] = [nameOf(account), nameOf(fact.label.text)];
+    // A name over two lines has one half of it on the line of the figures, or none.
+    if (words === '') return account !== fact.section.account;
+    return words.includes(name) || name.includes(words);
+  };
   const lists = new Set(strips.filter(isListed).map(({ table }) => table));
   const isOfAll = ({ total, table }: Strip): boolean => total && lists.has(table);
   const isOwn = (strip: Strip): boolean =>

@@ -906,6 +906,37 @@ function whoOf(words: readonly Piece[], heads: readonly Piece[]): string | null 
   return own.length === 0 ? null : textOf(own);
 }
 
+/**
+ * A name over two lines of a list: "Sample Beach Private Equity Fund" with "of Funds II, L.P."
+ * under it, or its two halves above and below the figures. Null where a name has a line to itself.
+ */
+function wholeWho(
+  own: string | null,
+  { above, below }: Around,
+): { name: string; above: number; below: number } | null {
+  const [over, under] = [above[above.length - 1]?.text, below[0]?.text];
+  const goesUnder = (text: string): boolean =>
+    under !== undefined && (isRest(under) || OPEN_NAME.test(text));
+  if (own === null || own === '') {
+    if (over === undefined || under === undefined) return null;
+    const isOne = goesUnder(over) || (!ENDS_WITH_FORM.test(over) && ENDS_WITH_FORM.test(under));
+    return isOne ? { name: together([over, under]), above: 1, below: 1 } : null;
+  }
+  if (over !== undefined && (isRest(own) || OPEN_NAME.test(over)))
+    return { name: together([over, own]), above: 1, below: 0 };
+  return under !== undefined && goesUnder(own)
+    ? { name: together([own, under]), above: 0, below: 1 }
+    : null;
+}
+/** "of Funds II, L.P.", "II, L.P." and "L.P.": the end of a name, and nobody's by itself. */
+const isRest = (text: string): boolean => goesOn(text) || NUMBER_OR_FORM.test(text);
+/** "Fund II, L.P." under figures that stand between the two lines of a name. */
+const ENDS_WITH_FORM = /^.{2,40}\b(?:l\.? ?p|l\.? ?l\.? ?c|ltd|limited|inc|s\.?c\.?sp)\.?$/i;
+/** "Sample Beach Private Equity Fund of": more of the name is to come. */
+const OPEN_NAME = /(?:[&,-]| (?:of|and|for|the))$/i;
+const NUMBER_OR_FORM =
+  /^(?:[IVX]{1,5}\b|\(|(?:l\.? ?p|l\.? ?l\.? ?c|l\.? ?l\.? ?p|ltd|limited|inc|s\.?c\.?sp|s\.? ?[ac]\.?)\b)/i;
+
 interface Heads {
   /** The line of the highest of them. */
   top: number;
@@ -949,7 +980,9 @@ function rowsOf(
       const listed = saysWhen(line, label) && saysWhen(stream[index + 1], label);
       const around =
         groups.length === 1 && !listed ? linesAround(stream, index, waiting) : NOTHING_AROUND;
-      const named = nameRow({ at: line.at, words }, around, label);
+      const own = nameRow({ at: line.at, words }, around, label);
+      const who = own.label.name === null && across ? wholeWho(whoOf(words, heads), around) : null;
+      const named = who === null ? own : { ...own, above: who.above, below: who.below };
       waiting = waiting.slice(0, waiting.length - named.above);
       spent = index + named.below;
       const start = words[0]?.left ?? line.pieces[0]?.left ?? 0;
@@ -967,7 +1000,7 @@ function rowsOf(
       }
       rows.push({
         label: recall === null ? named.label : { ...named.label, recall },
-        who: whoOf(words, heads),
+        who: who?.name ?? whoOf(words, heads),
         parts: named.parts,
         figures: figures.map((piece) => figureOf(piece, stretch.columns, headings)),
         section,
@@ -1026,6 +1059,12 @@ function figureOf(piece: Piece, columns: readonly Place[], headings: readonly He
 function groupsOf(line: ReadLine, label: LabelReader): { words: Piece[]; figures: Piece[] }[] {
   const groups: { words: Piece[]; figures: Piece[] }[] = [];
   let words: Piece[] = [];
+  const [first, second] = line.pieces;
+  if (first !== undefined && second?.amount === null && isNumberOf(first)) {
+    groups.push({ words: [], figures: [first] });
+    const rest = groupsOf({ ...line, pieces: line.pieces.slice(1) }, label);
+    return rest.length === 0 ? groups : [...groups, ...rest];
+  }
   for (const piece of line.pieces) {
     const last = groups[groups.length - 1];
     if (piece.amount === null) words.push(piece);
@@ -1039,6 +1078,9 @@ function groupsOf(line: ReadLine, label: LabelReader): { words: Piece[]; figures
   }
   return groups;
 }
+
+/** "1001 | Sample Beach Co-Invest I, L.P. | 500,000": the number of an account, or of a line of a list. */
+const isNumberOf = ({ amount, text }: Piece): boolean => amount !== null && /^\d{1,8}$/.test(text);
 
 /** "Yes" or "No" under the heading "Recallable" says it of the line it stands on. */
 function recallOn({ pieces }: ReadLine, heads: readonly Piece[]): Label['recall'] {

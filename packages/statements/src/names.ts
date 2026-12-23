@@ -135,7 +135,7 @@ const INVESTMENT = new Set(['investment', 'investment name', 'name of investment
 
 type Piece = ReadLine['pieces'][number];
 
-interface NamesInput {
+export interface NamesInput {
   sheet: Sheet;
   strips: readonly Strip[];
   title: Title | null;
@@ -217,6 +217,8 @@ interface NameFound {
   role: Role;
   name: string;
   found: Found;
+  /** The line of the paper it stands on, where a label gives it. */
+  at?: number;
   /** The plain words of the label that gives it. */
   label?: string;
   /** Of the fund or of the investor, as nothing beside it says which. */
@@ -271,6 +273,8 @@ const HEADING_WORDS = new Set([
     'budget actual plan variance historical condensed main our your to profile fact tear'
   ).split(' '),
 ]);
+/** "Please wire $500,000 for Sample Beach Co-Invest I, L.P.": a sentence, and no name of anybody. */
+const HAS_AMOUNT = /[$\u20ac\u00a3] ?\d|\b\d{1,3}(?:,\d{3})+\b/;
 /** "For Capital Calls to Finance Purchases": what money is for, in capitals or not. */
 const PURPOSE = /^(?:for|to|by|from|with|used|per|see|pursuant|due|under) /i;
 const ADDRESS =
@@ -292,6 +296,7 @@ function nameIn(whole: string, { label, manner }: Sheet): string | null {
   if (name.length < 2 || name.length > 100 || name.split(' ').length > 14) return null;
   if (!/^["\u201c(]?[\p{Lu}\d]/u.test(name) || !/\p{Lu}/u.test(name)) return null;
   if (EVERYBODY.test(name) || ADDRESS.test(name) || isBareTitle(name)) return null;
+  if (HAS_AMOUNT.test(name)) return null;
   if (PURPOSE.test(name) && !FORMS.has(wordsOf(name).at(-1) ?? '')) return null;
   if (plainWords(name).every((word) => HEADING_WORDS.has(word))) return null;
   const said = label(name);
@@ -442,7 +447,8 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
           inside ? piece.from + head.length : (next?.from ?? 0),
         );
         const found = quoteOf(sheet.paper.lines, [], line.at, { from: piece.from, end });
-        return [{ role, name, found: { page: line.line.page, quote: found }, label: key }];
+        const place = { page: line.line.page, quote: found };
+        return [{ role, name, found: place, label: key, at: line.at }];
       }
       return inside ? [] : under(lines, index, piece, role, sheet);
     });
@@ -493,8 +499,43 @@ function under(
   const place = placeOf(line.line.text, nameIn(piece.text, sheet) ?? piece.text, piece.from);
   const words = [{ at: above.at, text: label.text, from: label.from }];
   const quote = quoteOf(sheet.paper.lines, words, line.at, place);
-  return [{ role, name, found: { page: line.line.page, quote } }];
+  return [{ role, name, found: { page: line.line.page, quote }, at: above.at }];
 }
+
+/** A line that gives the name of an investor over what is said of its account. */
+export interface InvestorMark {
+  name: string;
+  at: number;
+  found: Found;
+}
+
+/**
+ * Where a paper goes over from the account of one investor to that of the next: one label with a
+ * name for each ("Investor: Sample Beach Co-Invest I, L.P."), or names that stand alone, each over
+ * figures of its own. None where the paper names one.
+ */
+export function investorMarks(input: NamesInput): InvestorMark[] {
+  const { sheet, title, bank } = input;
+  const lines = sheet.lines.filter(({ at }) => !bank.has(at));
+  const labels = labelled(lines, input).filter(({ role }) => role === 'investor');
+  const said = labels
+    .filter(({ label }) => label === labels[0]?.label)
+    .flatMap(({ name, at, found }) => (at === undefined ? [] : [{ name, at, found }]));
+  if (areSeveral(said)) return said;
+  const alone = namesAlone(lines, title, sheet).filter(
+    ({ name }) => ENTITY.test(name) && !SERVICE.test(name) && !FIRM.test(name),
+  );
+  const over = alone.filter(({ at }, index) => {
+    const next = alone[index + 1]?.at ?? Infinity;
+    return lines.some((line) => line.at > at && line.at < next && line.figures);
+  });
+  return areSeveral(over) ? over : [];
+}
+const areSeveral = (marks: readonly { name: string }[]): boolean =>
+  new Set(marks.map(({ name }) => keyOf(name))).size > 1;
+
+/** Whether what stands over a column or in front of a line is somebody's name. */
+export const namesSomebody = (text: string, sheet: Sheet): boolean => nameIn(text, sheet) !== null;
 
 // Said in a sentence.
 
@@ -769,14 +810,18 @@ function accountOf(strips: readonly Strip[], sheet: Sheet): ReadFigure | null {
   const names = [...new Set((ours.length > 0 ? ours : named).map(({ name }) => name))];
   const [only] = ours.length > 0 ? ours : named;
   if (only === undefined || names.some((name) => nameIn(name, sheet) === null)) return null;
-  return names.length === 1 ? nameFigure(only.name, only.page) : severalNames(names);
+  const { name, page } = only;
+  return names.length === 1
+    ? nameFigure(name, { page, quote: shortened(name) })
+    : severalNames(names);
 }
-function severalNames(names: readonly string[]): ReadFigure {
+/** Why a paper that lists several accounts is for none of them by itself. */
+export function severalNames(names: readonly string[]): ReadFigure {
   const all = names.length > 4 ? [...names.slice(0, 3), 'others'] : names;
   return gap(ended(`The paper lists ${String(names.length)} accounts: ${listed(all)}`));
 }
-const nameFigure = (name: string, page: number): ReadFigure =>
-  named(name, { page, quote: shortened(name) }, null);
+/** A name that is known for the one it is. */
+export const nameFigure = (name: string, found: Found): ReadFigure => named(name, found, null);
 
 // Standing at the head of the paper.
 
@@ -815,7 +860,7 @@ function atTheHead(
   known: ReadonlyMap<Role, ReadFigure>,
   { sheet, kind }: NamesInput,
 ): NameFound[] {
-  const first = title?.page ?? 1;
+  const first = title?.page ?? all[0]?.line.page;
   const lines = all.filter(({ line }) => line.page === first).slice(0, HEAD_LINES);
   // The title is no sentence, however long, and nor is a line of nothing but times.
   const isHead = ({ at, line }: ReadLine): boolean =>

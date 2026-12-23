@@ -11,13 +11,15 @@ import type { Account } from './file.js';
 import { readHoldings } from './holdings.js';
 import { partsOf, titlesOf } from './kind.js';
 import type { PaperPart, Title, TitleKind } from './kind.js';
-import { namesOf } from './names.js';
-import type { PaperNames } from './names.js';
+import { accountKey, accountsListed } from './listed.js';
+import type { Listed } from './listed.js';
+import { nameFigure, namesOf, severalNames } from './names.js';
+import type { NamesInput, PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
 import { asPrinted, pageOf } from './quotes.js';
 import { gap } from './reading.js';
-import type { PaperReading, ReadFigure } from './reading.js';
+import type { PaperAccount, PaperReading, ReadFigure } from './reading.js';
 import { readCompany, readFund } from './report.js';
 import { grouped, listed, pagesSaid } from './say.js';
 import { sheetOf } from './sheet.js';
@@ -33,24 +35,55 @@ export interface ReadOptions {
   as?: PaperKind;
 }
 
+/** A paper that was read, and what it gives for each account it lists by name. */
+export interface OpenPaper {
+  reading: PaperReading;
+  /** The paper read for one of `reading.accounts` alone; null for a name that is none of them. */
+  readFor: (account: string) => PaperReading | null;
+}
+
 /**
  * Reads a paper: what it is, whose, and every figure its kind is read for, each with its page and
  * its words. A file with several papers in it is read as the first, or as the first of the kind
  * asked for, and a note says what else it holds: `papersIn` gives each to be read by itself.
  */
-export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading {
+export const readPaper = (paper: Paper, options: ReadOptions = {}): PaperReading =>
+  openPaper(paper, options).reading;
+
+export function openPaper(paper: Paper, options: ReadOptions = {}): OpenPaper {
   // What a person says it is stands, and every figure of it is theirs to give from its page.
-  if (paper.lines.length === 0) return { ...unread([NOTHING_TO_READ]), kind: options.as ?? null };
+  if (paper.lines.length === 0)
+    return {
+      reading: { ...unread([NOTHING_TO_READ]), kind: options.as ?? null },
+      readFor: () => null,
+    };
   const parts = partsOf(paper, titlesOf(paper));
   const part = partFor(parts, options.as);
   const as = options.as ?? null;
-  if (part === undefined) return withPages(paper, readOne(paper, null, as), []);
+  if (part === undefined) return withAccounts(paper, openOne(paper, null, as), []);
   const accounts = accountsOf(paper, parts, part.title, as);
   const own = accounts[0]?.paper ?? paper;
-  return withPages(paper, readOne(own, titleOn(own, paper, part.title), as), [
+  return withAccounts(paper, openOne(own, titleOn(own, paper, part.title), as), [
     ...otherKinds(parts, part.title.kind),
     ...otherAccounts(accounts, part.title.kind),
   ]);
+}
+
+/** One paper with the accounts it lists, each to be read when it is asked for. */
+function withAccounts(paper: Paper, one: OpenOne, others: readonly string[]): OpenPaper {
+  const listed = one.accounts();
+  const accounts = listed.map(({ name, page, quote, amount }) => ({ name, page, quote, amount }));
+  const finish = (reading: PaperReading): PaperReading =>
+    withPages(paper, { ...reading, accounts }, others);
+  const isSaid = listed.some(({ given }) => given !== undefined);
+  const own = isSaid ? withoutMoney(one.reading) : one.reading;
+  return {
+    reading: finish(accounts.length === 0 ? own : { ...own, investor: investorOf(own, accounts) }),
+    readFor: (name) => {
+      const account = listed.find((other) => accountKey(other.name) === accountKey(name));
+      return account === undefined ? null : finish(one.readFor(account));
+    },
+  };
 }
 
 /** The papers a file holds, in its order, each with its own pages: a statement for each of our vehicles, say. */
@@ -89,14 +122,83 @@ function withPages(paper: Paper, reading: PaperReading, others: readonly string[
   });
 }
 
-/** One paper under one title. */
-function readOne(paper: Paper, title: Title | null, as: PaperKind | null): PaperReading {
+/** Whom a paper with several accounts is for: a name that only begins like them is no more than their first line. */
+function investorOf({ investor }: PaperReading, accounts: readonly PaperAccount[]): ReadFigure {
+  const own = accountKey(investor.value ?? '');
+  const keys = accounts.map(({ name }) => accountKey(name));
+  const isPart = !keys.includes(own) && keys.some((key) => key.startsWith(own));
+  return isPart ? severalNames(accounts.map(({ name }) => name)) : investor;
+}
+
+/** A letter that gives several accounts an amount each: no figure of money in it is of all of them. */
+function withoutMoney(
+  reading: PaperReading,
+  amount: ReadFigure = gap(OF_ONE_OF_THEM),
+): PaperReading {
+  const figures = Object.entries(reading.figures).map(([key, figure]): [string, ReadFigure] => [
+    key,
+    figure.amount === null ? figure : gap(OF_ONE_OF_THEM),
+  ]);
+  return { ...reading, figures: { ...Object.fromEntries(figures), amount }, checks: [] };
+}
+const OF_ONE_OF_THEM =
+  'The paper gives several accounts an amount each in its sentences, and does not say whose this is.';
+
+/** One paper under one title, with the accounts it lists. */
+interface OpenOne {
+  reading: PaperReading;
+  accounts: () => Listed[];
+  readFor: (account: Listed) => PaperReading;
+}
+
+const readOne = (paper: Paper, title: Title | null, as: PaperKind | null): PaperReading =>
+  openOne(paper, title, as).reading;
+
+function openOne(paper: Paper, title: Title | null, as: PaperKind | null): OpenOne {
   const sheets = sheetsOf(paper);
   const { kind, evidence, why } = settle(as, title, sheets);
-  if (kind === null) return unread(why === null ? [] : [why]);
+  if (kind === null) {
+    const reading = unread(why === null ? [] : [why]);
+    return { reading, accounts: () => [], readFor: () => reading };
+  }
+  const sheet = sheets[kind]();
+  const input: NamesInput = {
+    ...{ sheet, strips: stripsOf(sheet), title, kind },
+    bank: bankLines(sheet.lines),
+  };
+  const names = namesOf(input);
+  const read = (whose: PaperNames): PaperReading =>
+    readNamed({ kind, evidence, sheets, input }, whose);
+  const readPart = (part: Paper): PaperReading =>
+    readOne(part, titlesOf(part).find((one) => one.kind === title?.kind) ?? null, kind);
+  return {
+    reading: read(names),
+    accounts: () => accountsListed(input, names, readPart),
+    readFor: ({ name, page, quote, part, given }) => {
+      const investor = nameFigure(name, { page, quote });
+      if (given !== undefined) return withoutMoney(read({ ...names, investor }), given);
+      if (part === null) return read({ ...names, investor });
+      const own = openOne(
+        part,
+        titlesOf(part).find((one) => one.kind === title?.kind) ?? null,
+        kind,
+      );
+      return { ...own.readFor({ name, page, quote, amount: null, part: null }), evidence };
+    },
+  };
+}
+
+/** What a paper says of the investor its names give. */
+function readNamed(
+  {
+    kind,
+    evidence,
+    sheets,
+    input: { title, bank },
+  }: { kind: PaperKind; evidence: string[]; sheets: Sheets; input: NamesInput },
+  names: PaperNames,
+): PaperReading {
   const sheet = sheets[kind];
-  const bank = bankLines(sheet().lines);
-  const names = namesOf({ sheet: sheet(), strips: stripsOf(sheet()), title, kind, bank });
   const ofAll = OF_ALL.test(title?.text ?? '');
   const draft = draftFor(kind, sheets, names);
   if (TAKEN_BACK.test(title?.text ?? '')) doubt(draft, Object.keys(draft.figures), IS_TAKEN_BACK);
@@ -119,6 +221,7 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
       ...(bank.size > 0 ? [PAYMENT_DETAILS] : []),
     ],
     holdings: draft.holdings,
+    accounts: [],
   };
 }
 
@@ -155,6 +258,7 @@ function unread(notes: readonly string[]): PaperReading {
     checks: [],
     notes: [...notes],
     holdings: [],
+    accounts: [],
   };
 }
 

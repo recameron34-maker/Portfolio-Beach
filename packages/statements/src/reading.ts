@@ -44,6 +44,16 @@ export interface PaperHolding {
   value: ReadFigure;
 }
 
+/** An account a statement or a notice gives figures of its own for, by the name the paper has for it. */
+export interface PaperAccount {
+  name: string;
+  page: number;
+  /** The words that name it there. */
+  quote: string;
+  /** What it closes on, or what is called from it or paid to it, in whole units; null where it stays open. */
+  amount: string | null;
+}
+
 export interface PaperReading {
   kind: PaperKind | null;
   /** The words that decided it. */
@@ -62,6 +72,8 @@ export interface PaperReading {
   notes: string[];
   /** The companies of a fund report's schedule of investments, when cost and value add to its totals. */
   holdings: PaperHolding[];
+  /** The accounts a statement or a notice gives apart, by name; none where it is for one. */
+  accounts: PaperAccount[];
 }
 
 /** No more than is known: the paper may give it under a name that is not on the lists. */

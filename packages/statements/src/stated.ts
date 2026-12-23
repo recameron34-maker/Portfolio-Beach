@@ -26,11 +26,44 @@ const IMPACT: Name = { concept: 'impact', loss: false, bare: false };
 /** A line the list of names does not know: one more purpose, if the sum of the parts says so. */
 const UNKNOWN: Name = { concept: 'other', loss: false, bare: true };
 
-export const noticeSheet = (paper: Paper, payment: boolean): Sheet =>
-  sheetOf(paper, payment ? PAYMENT_WORDS : CALL_WORDS, {
+export function noticeSheet(paper: Paper, payment: boolean): Sheet {
+  const sheet = sheetOf(paper, payment ? PAYMENT_WORDS : CALL_WORDS, {
     timeless: true,
     unnamed: (label) => (label.total ? TOTAL : /[a-z]{3}/i.test(label.text) ? UNKNOWN : null),
   });
+  return { ...sheet, facts: withNamed(sheet) };
+}
+
+/**
+ * "- Sample Beach Co-Invest I, L.P.: $470,000" and the next vehicle under it: a list without a
+ * heading, in which each amount is what its account pays or gets. A list of what the money is
+ * for looks the same, so words that say so leave it one.
+ */
+function withNamed({ facts, lines }: Sheet): Fact[] {
+  const inRow = groupedBy(facts, ({ table, row }) => `${String(table)} ${String(row)}`);
+  const accountOf = (fact: Fact): string | null => {
+    const { name, across, kind, value, table, row, at, label } = fact;
+    if (name !== UNKNOWN || across || kind !== 'plain' || value === null) return null;
+    if (inRow.get(`${String(table)} ${String(row)}`)?.length !== 1) return null;
+    const text = label.text.replace(MARK, '').replace(/ ?:$/, '');
+    if (!VEHICLE.test(text)) return null;
+    const lead = lines.findLast((line) => line.at < at && !line.figures)?.line.text ?? '';
+    return PURPOSES.test(lead) || USED.test(lead) ? null : text;
+  };
+  const named = new Map(facts.map((fact) => [fact, accountOf(fact)]));
+  const names = new Set([...named.values()].filter((name) => name !== null));
+  if (names.size < 2) return [...facts];
+  return facts.map((fact) => {
+    const account = named.get(fact) ?? null;
+    return account === null ? fact : { ...fact, name: TOTAL, across: true, account };
+  });
+}
+/** The mark in front of a line of a list. */
+const MARK = /^[-\u2022\u00b7*] ?/;
+/** What a vehicle that invests is called at its end; a company the money goes to is seldom called so. */
+const VEHICLE =
+  /^\p{Lu}.{3,90}(?:\bl\.? ?p\b\.?|\b(?:funds?|trust|partners|co-invest(?:ment)?|scsp|foundation|vehicle)(?: [ivx\d]{1,5})?)$/iu;
+const USED = /\b(?:used? (?:for|to)|to fund|proceeds (?:from|of)|acquisitions?|purchase)\b/i;
 
 export interface Stated {
   fact: Fact;
