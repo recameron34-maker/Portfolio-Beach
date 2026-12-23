@@ -32,6 +32,7 @@ import {
   investmentPage,
   investmentPerformance,
   keptViews,
+  limitList,
   missingData,
   mockUserList,
   monitoringBoard,
@@ -299,6 +300,20 @@ export function vehicleCapitalLeftQuery(id: string) {
   return queryOptions({
     queryKey: ['capital-left', id],
     queryFn: () => api(`/api/v1/capital-left/${encodeURIComponent(id)}`, capitalLeftDetail),
+    retry: false,
+    staleTime: AUDITED_READ_STALE_MS,
+  });
+}
+
+/**
+ * Where the limits stand (docs/08 rule 27.5): all the reader may know of, or those of one vehicle
+ * or one client. Each says what was committed, so the API answers those of a vehicle to nobody who
+ * does not read every client, and tells such a reader of none.
+ */
+export function limitsQuery(of: { vehicleId?: string; clientId?: string } = {}) {
+  return queryOptions({
+    queryKey: ['limits', of],
+    queryFn: () => api(withFilters('/api/v1/limits', of), limitList),
     retry: false,
     staleTime: AUDITED_READ_STALE_MS,
   });

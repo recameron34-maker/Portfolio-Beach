@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import { D } from '@pb/calc';
 import definitions from '../../../../../config/definitions.json';
 import templatesConfig from '../../../../../config/diligence_templates.json';
@@ -6,6 +7,7 @@ import {
   asOfQuery,
   clientList,
   commitmentList,
+  dealLimits,
   diligenceTaskCommandBody,
   diligenceTaskCreateBody,
   diligenceTemplateFor,
@@ -91,7 +93,7 @@ import {
   recordActivity,
   staleIfMatch,
 } from './common.js';
-import type { SimContext } from './common.js';
+import type { SimContext, SimRequest } from './common.js';
 import { commentsCounted } from './tasks.js';
 
 /**
@@ -366,6 +368,31 @@ export const opportunityRoute = defineSimRoute({
   },
 });
 
+/**
+ * What the API answered this credential about a deal, as of the one day it was recorded for; a
+ * 501 that says why where nothing was recorded.
+ */
+function asRecorded(
+  { credential, url, query }: SimRequest<unknown, { asOf?: string | undefined }>,
+  { recordings }: SimContext,
+  schema: z.ZodType<{ asOf: string }>,
+  why: string,
+): Response {
+  const instance = url.pathname;
+  const recorded = recordings.byKey(getKey(credential, instance));
+  if (recorded === undefined)
+    return problem(501, 'not-implemented', why, { instance, simulated: true });
+  const asOf =
+    recorded.status === 200 ? recordings.read(credential, instance, schema)?.asOf : undefined;
+  // One date was recorded: the answer as of any other is outside the preview.
+  if (asOf !== undefined && query.asOf !== undefined && query.asOf !== asOf)
+    return problem(404, 'not-found', 'This request is outside the recorded preview', { instance });
+  return new Response(recorded.text, {
+    status: recorded.status,
+    headers: { 'content-type': recorded.contentType, 'x-request-id': 'preview' },
+  });
+}
+
 /** Why a deal made in the preview has no fit to show. */
 const FIT_NOT_RECORDED =
   'Portfolio fit is worked out by the API; a deal created in this preview has none recorded';
@@ -384,25 +411,33 @@ export const opportunityFitRoute = defineSimRoute({
   body: null,
   query: asOfQuery,
   handle: (req, ctx) => {
+    const sim = opportunityFor(ctx, req.credential, req.params.id ?? '', req.url.pathname);
+    return sim instanceof Response ? sim : asRecorded(req, ctx, opportunityFit, FIT_NOT_RECORDED);
+  },
+});
+
+/** Why what a deal would do to the limits is not to be had for it here. */
+const LIMITS_NOT_RECORDED =
+  'What a deal would do to the limits is worked out by the API; none is recorded for a deal created or shared out in this preview';
+
+/**
+ * GET /api/v1/opportunities/{id}/limits: what the deal would do to the limits of whoever takes a
+ * part of it (docs/08 rule 27.5), as the API answered it. It rests on the shares of the deal, so
+ * once they were set anew in this session the recording is of something else and is not shown.
+ */
+export const opportunityLimitsRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/opportunities/{id}/limits',
+  what: 'opportunity',
+  body: null,
+  query: asOfQuery,
+  handle: (req, ctx) => {
     const instance = req.url.pathname;
     const sim = opportunityFor(ctx, req.credential, req.params.id ?? '', instance);
     if (sim instanceof Response) return sim;
-    const recorded = ctx.recordings.byKey(getKey(req.credential, instance));
-    if (recorded === undefined)
-      return problem(501, 'not-implemented', FIT_NOT_RECORDED, { instance, simulated: true });
-    const fit =
-      recorded.status === 200
-        ? ctx.recordings.read(req.credential, instance, opportunityFit)
-        : undefined;
-    // One date was recorded: the fit as of any other is outside the preview.
-    if (fit !== undefined && req.query.asOf !== undefined && req.query.asOf !== fit.asOf)
-      return problem(404, 'not-found', 'This request is outside the recorded preview', {
-        instance,
-      });
-    return new Response(recorded.text, {
-      status: recorded.status,
-      headers: { 'content-type': recorded.contentType, 'x-request-id': 'preview' },
-    });
+    return sim.recordedTotals === null
+      ? problem(501, 'not-implemented', LIMITS_NOT_RECORDED, { instance, simulated: true })
+      : asRecorded(req, ctx, dealLimits, LIMITS_NOT_RECORDED);
   },
 });
 

@@ -1,7 +1,13 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient, QueryKey, UseMutationResult } from '@tanstack/react-query';
 import type { z } from 'zod';
-import { closingDetail, opportunityDetail, opportunityFit, opportunityPage } from '@pb/contracts';
+import {
+  closingDetail,
+  dealLimits,
+  opportunityDetail,
+  opportunityFit,
+  opportunityPage,
+} from '@pb/contracts';
 import type {
   AllocationsPutBody,
   ClosingCommandBody,
@@ -95,6 +101,18 @@ export function opportunityFitQuery(id: string) {
   });
 }
 
+/**
+ * What the deal would do to the limits of whoever takes a part of it (docs/08 rule 27.5): for those
+ * who read every client, 403 for others.
+ */
+export function dealLimitsQuery(id: string) {
+  return queryOptions({
+    queryKey: ['limits', 'deal', id],
+    queryFn: () => api(`${opportunityPath(id)}/limits`, dealLimits),
+    retry: retryUnlessUnavailable,
+  });
+}
+
 /** One closing record with its checklist, allocations, tie-out and legal terms. */
 export function closingQuery(id: string) {
   return queryOptions({
@@ -115,8 +133,8 @@ function send<T>(
 
 /**
  * The reads a pipeline write can change: the board and the detail, the closing the detail
- * summarizes, what a vehicle has left (a deal agreed takes of it), the page of the deal's company,
- * and the audit trail every command writes to.
+ * summarizes, what a vehicle has left and where limits stand (a deal agreed takes of both), the page
+ * of the deal's company, and the audit trail every command writes to.
  */
 const PIPELINE_KEYS: QueryKey[] = [
   ['opportunities'],
@@ -124,6 +142,7 @@ const PIPELINE_KEYS: QueryKey[] = [
   ['opportunity-fit'],
   ['closing'],
   ['capital-left'],
+  ['limits'],
   ['company'],
   ['audit'],
 ];

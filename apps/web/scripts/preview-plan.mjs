@@ -162,6 +162,8 @@ export function buildPlan(dataset, { dealTypes }) {
           '/api/v1/companies',
           // What each vehicle has left to invest: for those who read every client, 403 for others.
           '/api/v1/capital-left',
+          // Where the limits stand: those of a vehicle for the same readers, a client's for its own.
+          '/api/v1/limits',
           withQuery('/api/v1/sponsors', { limit: LIST_LIMIT }),
           '/api/v1/analytics/summary',
           // Value creation and entry metrics (M13, M20): the two tabs read one answer and filter,
@@ -304,6 +306,13 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'capital left',
         paths: dataset.vehicles.map((v) => segment('/api/v1/capital-left', v.id)),
       },
+      {
+        name: 'limits',
+        paths: [
+          ...dataset.vehicles.map((v) => withQuery('/api/v1/limits', { vehicleId: v.id })),
+          ...dataset.clients.map((c) => withQuery('/api/v1/limits', { clientId: c.id })),
+        ],
+      },
       // Every company, so one that is held only behind a wall replays the API's own 404.
       {
         name: 'company detail',
@@ -367,6 +376,10 @@ export function buildPlan(dataset, { dealTypes }) {
           ...idsOf(dataset.opportunities).map((id) => segment('/api/v1/opportunities', id)),
           // How each deal sits against the portfolio (docs/08 section 8): the radar chart's figures.
           ...idsOf(dataset.opportunities).map((id) => segment('/api/v1/opportunities', id, '/fit')),
+          // What each deal would do to the limits of whoever takes a part of it (docs/08 rule 27.5).
+          ...idsOf(dataset.opportunities).map((id) =>
+            segment('/api/v1/opportunities', id, '/limits'),
+          ),
         ],
       },
       {

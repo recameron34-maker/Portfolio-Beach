@@ -28,13 +28,14 @@ import { balanceTiles } from '../../lib/tiles.js';
 import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../../lib/watch-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
+import { LimitsToWatch } from './ExposureLimits.js';
 import { FLAGGED, POSITION } from './watchlist-files.js';
 
 const SEVERITY_LABELS = { bad: 'Needs action', watch: 'Watch' } as const;
 type Severity = keyof typeof SEVERITY_LABELS;
 
 /**
- * What raises a flag with no limit to set. With it, and with where a limit is tested at all, the
+ * What raises a flag with no threshold to set. With it, and with where one is tested at all, the
  * page says everything a clean list was checked for.
  */
 const CHECKED_WITHOUT_A_LIMIT =
@@ -251,11 +252,12 @@ function WatchlistBody({ data }: { data: Watchlist }): ReactNode {
           </>
         )}
       </Card>
+      <LimitsToWatch />
       <Card>
         <SectionHeader>Monitoring thresholds</SectionHeader>
         <WatchLimits list={data} />
         <p className="pb-meta">
-          {none ? '' : 'Each flag above names the limit it was tested against. '}
+          {none ? '' : 'Each flag above names the threshold it was tested against. '}
           {WHERE_ON_RECORD} {CHECKED_WITHOUT_A_LIMIT}
         </p>
       </Card>

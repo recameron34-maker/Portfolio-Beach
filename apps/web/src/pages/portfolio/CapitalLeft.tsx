@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { CapitalLeftDetail, CapitalLeftList, CapitalLeftRow } from '@pb/contracts';
-import { capitalLeftQuery, meQuery, vehicleCapitalLeftQuery } from '../../app/queries.js';
+import { capitalLeftQuery, vehicleCapitalLeftQuery } from '../../app/queries.js';
+import { useReadsEveryClient } from '../../app/useReadsEveryClient.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -14,7 +15,6 @@ import {
   StatTile,
 } from '../../components/ui.js';
 import { formatDate, formatPct, lowerFirst, MISSING } from '../../lib/format.js';
-import { seesAllClients } from '../../lib/roles.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -41,8 +41,6 @@ import './capital-left.css';
  */
 
 const RESTS_ON = 'Worked out from the investments, commitments and deals you may open.';
-
-const useReadsEveryClient = (): boolean => seesAllClients(useQuery(meQuery).data?.roles ?? []);
 
 /* ---- On the page of a vehicle ---- */
 

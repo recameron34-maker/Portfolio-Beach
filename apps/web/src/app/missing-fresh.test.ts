@@ -12,7 +12,11 @@ import {
   useUnderwritingCommand,
 } from '../pages/deal/underwriting-api.js';
 import { cashFlowsQuery } from '../pages/capital/api.js';
-import { useOpportunityCommand, usePutAllocations } from '../pages/pipeline/api.js';
+import {
+  dealLimitsQuery,
+  useOpportunityCommand,
+  usePutAllocations,
+} from '../pages/pipeline/api.js';
 import { classesQuery, saleQuery } from '../pages/securities/api.js';
 import { useValuationBatchCommand } from '../pages/valuations/api.js';
 import { suggestionQuery } from '../pages/valuations/suggestions-api.js';
@@ -28,6 +32,7 @@ import {
   companiesQuery,
   companyQuery,
   investmentPerformanceQuery,
+  limitsQuery,
   missingQuery,
   partsSoldQuery,
   sponsorQuery,
@@ -60,6 +65,8 @@ const FIGURES: QueryKey[] = [
   partsSoldQuery.queryKey,
   capitalLeftQuery.queryKey,
   vehicleCapitalLeftQuery('a').queryKey,
+  limitsQuery().queryKey,
+  limitsQuery({ vehicleId: 'a' }).queryKey,
   // What a file still on Add files would change, compared with what is on record.
   [...readingKey('a'), {}],
 ];
@@ -75,7 +82,8 @@ async function readAgain<T, V>(
   variables: V,
 ): Promise<QueryKey[]> {
   const client = new QueryClient();
-  for (const key of [missingQuery.queryKey, ...FIGURES]) client.setQueryData(key, {});
+  for (const key of [missingQuery.queryKey, dealLimitsQuery('a').queryKey, ...FIGURES])
+    client.setQueryData(key, {});
   const { result } = renderHook(hook, {
     wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
   });
@@ -152,12 +160,14 @@ it.each(MOVES_FIGURES)('reads every figure of a position again when %s', async (
   expect(await keys()).toEqual(expect.arrayContaining(FIGURES));
 });
 
-// A deal agreed takes of what a vehicle has left, and the page of its company names it.
-it('reads what a vehicle has left again when it gets a part of a deal', async () => {
+// A deal agreed takes of what a vehicle has left and of its limits, and the page of its company names it.
+it('reads what a vehicle has left, and its limits, again when it gets a part of a deal', async () => {
   expect(await readAgain(usePutAllocations, { id: 'a', body: { allocations: [] } })).toEqual(
     expect.arrayContaining([
       capitalLeftQuery.queryKey,
       vehicleCapitalLeftQuery('a').queryKey,
+      limitsQuery({ vehicleId: 'a' }).queryKey,
+      dealLimitsQuery('a').queryKey,
       companyQuery('a').queryKey,
     ]),
   );

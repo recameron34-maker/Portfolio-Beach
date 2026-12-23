@@ -113,11 +113,11 @@ describe('answers assembled from the recorded figures', () => {
       });
     expect(none(5).complete).toBe(true);
     expect(none(5).paragraphs).toEqual([
-      'Nothing needs attention. All 5 positions you can see that were held on Jun 30, 2025 were checked and none is flagged. A limit is tested where the figures for it are on record.',
+      'Nothing needs attention. All 5 positions you can see that were held on Jun 30, 2025 were checked and none is flagged. A threshold is tested where the figures for it are on record.',
     ]);
     expect(none(0).paragraphs).toEqual(['No position you can see was held on Jun 30, 2025.']);
     expect(none(4, 1).paragraphs).toEqual([
-      'No position is flagged. All 5 positions you can see that were held on Jun 30, 2025 were checked and none is flagged. One of them has no quarterly figures since entry, so what its company reports could not be checked. A limit is tested where the figures for it are on record.',
+      'No position is flagged. All 5 positions you can see that were held on Jun 30, 2025 were checked and none is flagged. One of them has no quarterly figures since entry, so what its company reports could not be checked. A threshold is tested where the figures for it are on record.',
     ]);
   });
 

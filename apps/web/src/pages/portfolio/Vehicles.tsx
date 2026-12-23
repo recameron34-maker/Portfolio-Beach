@@ -72,6 +72,7 @@ import {
 import { RecordComments } from '../work/Comments.js';
 import { RecordTasks } from '../work/Tasks.js';
 import { CapitalLeftByVehicle, VehicleCapitalLeft } from './CapitalLeft.js';
+import { ExposureLimits } from './ExposureLimits.js';
 import {
   activePositionBars,
   CLIENT_DATA_VISIBILITY,
@@ -639,6 +640,7 @@ export function VehicleDetailPage(): ReactNode {
       ) : null}
       <TablesOf id={v.id} name={v.name}>
         <VehicleCapitalLeft vehicle={v} onSaid={log.record} />
+        <ExposureLimits holder={{ kind: 'vehicle', id: v.id, name: v.name }} onSaid={log.record} />
         <ScheduleCard vehicle={v} />
         <FundCommitmentsCard vehicle={v} />
         <ClientCommitmentsCard vehicle={v} />

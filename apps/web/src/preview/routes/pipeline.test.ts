@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   closingDetail,
+  dealLimits,
   diligenceTemplateFor,
   documentDetail,
   documentPage,
@@ -422,6 +423,55 @@ describe('portfolio fit (docs/08 section 8): the answer of the API, never worked
     expect(problemOf(answer).detail).toBe(
       'Portfolio fit is worked out by the API; a deal created in this preview has none recorded',
     );
+    expect(window.__pbPreviewMisses).toEqual([]);
+  });
+});
+
+describe('what a deal would do to the limits (docs/08 rule 27.5): the answer of the API', () => {
+  const limitsPath = (id: string): string => `${path(id)}/limits`;
+  const ask = (f: typeof fetch, who: PreviewUser, id: string): Promise<Answer> =>
+    send(f, who.externalId, 'GET', limitsPath(id));
+  const WHY =
+    'What a deal would do to the limits is worked out by the API; none is recorded for a deal created or shared out in this preview';
+
+  it('answers whoever reads every client what was recorded, and nobody else', async () => {
+    const { f } = setup();
+    const answer = await ask(f, USERS.deal, IDS.opportunity.closingOpen);
+    expect(answer.status, answer.text).toBe(200);
+    expect(dealLimits.parse(answer.json)).toMatchObject({
+      opportunityId: IDS.opportunity.closingOpen,
+      asOf: AS_OF,
+    });
+    expect(answer.headers.get('x-pb-simulated')).toBeNull();
+    expect((await ask(f, USERS.viewer, IDS.opportunity.closingOpen)).status).toBe(403);
+    expect((await ask(f, USERS.deal, IDS.opportunity.walled)).status).toBe(404);
+    expect((await ask(f, USERS.dealWall, IDS.opportunity.walled)).status).toBe(200);
+  });
+
+  // The recorded sentence is of the shares it was worked out with.
+  it('says that none is recorded once the deal is shared out anew, or was created here (501)', async () => {
+    const { f } = setup();
+    const shares = await send(
+      f,
+      USERS.deal.externalId,
+      'PUT',
+      `${path(IDS.opportunity.closingOpen)}/allocations`,
+      { allocations: [{ vehicleId: IDS.vehicle, requested: '1000000.00' }] },
+    );
+    expect(shares.status, shares.text).toBe(200);
+    const anew = await ask(f, USERS.deal, IDS.opportunity.closingOpen);
+    expect(anew.status).toBe(501);
+    expect(problemOf(anew).detail).toBe(WHY);
+    const created = await send(f, USERS.deal.externalId, 'POST', '/api/v1/opportunities', {
+      name: 'Project Limitless',
+      companyName: 'Sample Fern Holdings',
+      sponsorId: IDS.sponsor,
+      dealType: CO_INVEST,
+      receivedDate: AS_OF,
+    });
+    const own = await ask(f, USERS.deal, opportunityDetail.parse(created.json).id);
+    expect(own.status).toBe(501);
+    expect(problemOf(own).detail).toBe(WHY);
     expect(window.__pbPreviewMisses).toEqual([]);
   });
 });

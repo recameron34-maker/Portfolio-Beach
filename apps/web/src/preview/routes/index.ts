@@ -86,6 +86,7 @@ import {
   opportunitiesRoute,
   opportunityCommandRoute,
   opportunityFitRoute,
+  opportunityLimitsRoute,
   opportunityRoute,
   putAllocationsRoute,
 } from './pipeline.js';
@@ -212,6 +213,7 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   createOpportunityRoute,
   opportunityRoute,
   opportunityFitRoute,
+  opportunityLimitsRoute,
   opportunityCommandRoute,
   createDiligenceTaskRoute,
   diligenceTaskCommandRoute,

@@ -369,6 +369,7 @@ export const FIGURE_READS: QueryKey[] = [
   ['company'],
   ['cash-flows'],
   ['capital-left'],
+  ['limits'],
   ['commitments'],
   ['clients'],
   ['analytics-summary'],

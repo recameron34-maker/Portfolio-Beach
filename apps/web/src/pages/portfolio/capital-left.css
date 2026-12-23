@@ -1,5 +1,6 @@
-/* What a vehicle has left to invest (pages/portfolio/CapitalLeft.tsx). Tokens only; scoped to
-   pb-left-* classes. styles.css loads first, so a page class wins over a shared one. */
+/* What a vehicle has left to invest (pages/portfolio/CapitalLeft.tsx) and the limits of a vehicle
+   or a client (ExposureLimits.tsx). Tokens only; scoped to pb-left-* and pb-limit-* classes.
+   styles.css loads first, so a page class wins over a shared one. */
 
 /* The steps from what its clients committed to what is left, each a line with its figure at the
    right edge, and the last one the answer. */
@@ -49,6 +50,16 @@ div.pb-left-line {
   display: flex;
   align-items: baseline;
   gap: var(--pb-space-3);
+}
+
+/* The other lines of a limit, in a cell of its table: on a phone the figure goes under the name,
+   which would break within a word beside it. */
+.pb-limit-lines > li {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.pb-limit-lines .pb-left-part {
+  flex-basis: 9rem;
 }
 
 .pb-left-missing {

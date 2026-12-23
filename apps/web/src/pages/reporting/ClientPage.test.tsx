@@ -7,6 +7,7 @@ import type { MockRoutes } from '../../test/api-mock.js';
 import { PERSON, rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { clientListFixture } from '../assistants/test-support.js';
+import { limitListOf, limitRow } from '../portfolio/limit-fixtures.js';
 import { ClientPage } from './ClientPage.js';
 
 const CLIENT = clientListFixture().items[0]!;
@@ -67,6 +68,22 @@ describe('the page of a client', () => {
       'What this client asked, with who asked and by when an answer is due, stands here until it is answered.',
     );
     expect(await screen.findByTestId('record-comments')).toBeInTheDocument();
+  });
+
+  // Whoever may open the client may read its limits (SEC-5.2), so investor relations sees them too.
+  it('has the limits of the client beside what it holds', async () => {
+    const holder = { kind: 'client', id: CLIENT.id, name: CLIENT.name } as const;
+    mockApi(
+      routes({
+        [`/api/v1/limits?clientId=${CLIENT.id}`]: ok(limitListOf([limitRow({ holder })])),
+      }),
+    );
+    renderWithQuery(<ClientPage />);
+    const card = await screen.findByTestId('client-limits');
+    expect(await within(card).findByRole('table', { name: 'Limits' })).toHaveTextContent(
+      'At most 15.0% in one company',
+    );
+    expect(card).toHaveTextContent('the share of this client counts');
   });
 
   it('takes a question with who asked, and shows it at once', async () => {

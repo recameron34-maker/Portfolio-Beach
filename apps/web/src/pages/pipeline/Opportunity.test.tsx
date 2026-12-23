@@ -32,6 +32,7 @@ import {
 import { VS_ID } from '../../test/fixtures-vehicles-sponsors.js';
 import { renderWithQuery } from '../../test/render.js';
 import { differences } from '../../test/same-table.js';
+import { dealLimitsOf } from '../portfolio/limit-fixtures.js';
 import { OpportunityPage } from './Opportunity.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
@@ -238,6 +239,22 @@ describe('opportunity page', () => {
       ).toBeTruthy();
     }
     expect(document.body.textContent).not.toContain(String.fromCharCode(0x2014));
+  });
+
+  it('says before the fit what the deal would do to the limits, to whoever reads every client', async () => {
+    const limits = { [`/api/v1/opportunities/${OPP_ID.diligence}/limits`]: ok(dealLimitsOf()) };
+    open(['deal_team'], opportunityDetailFixture(), limits);
+    const card = await screen.findByTestId('opportunity-limits');
+    expect(await within(card).findByRole('listitem')).toHaveTextContent(
+      'This would take Sample Beach Co-Invest I from 7.5% to 14.8% in one company, Trial Fern Logistics; its limit is 15.0%',
+    );
+    expect(card.compareDocumentPosition(screen.getByTestId('opportunity-fit'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    cleanup();
+    open(['viewer'], opportunityDetailFixture(), limits);
+    await screen.findByTestId('opportunity-fit');
+    expect(screen.queryByTestId('opportunity-limits')).not.toBeInTheDocument();
   });
 
   it('names a record fact the deal lacks and shows the missing placeholder for it', async () => {

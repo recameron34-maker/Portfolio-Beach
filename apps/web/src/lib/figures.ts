@@ -383,6 +383,23 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
     ],
   },
   {
+    title: 'Limits of a vehicle or a client',
+    figures: [
+      {
+        name: 'Counts',
+        also: [],
+        is: 'What a limit is held against, where it is fullest: what is still invested there at cost, what is still to be paid and the deals agreed. The share under it is of what was committed',
+        open: 'Neither what was paid for a holding nor what was committed to it is on record',
+      },
+      {
+        name: 'Room left',
+        also: [],
+        is: 'What a limit allows less what counts against it where it is fullest. Below zero the limit is over',
+        open: 'What was committed is not all on record, or an amount that counts is not',
+      },
+    ],
+  },
+  {
     title: 'Deals and plans',
     figures: [
       {

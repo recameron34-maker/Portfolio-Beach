@@ -233,7 +233,7 @@ function AttentionBody({ data }: { data: Watchlist }): ReactNode {
         {link}
         {data.items.length > shown.length
           ? ` for all ${data.items.length} of them.`
-          : ' for the limits and every flag.'}
+          : ' for the thresholds and every flag.'}
       </p>
     </>
   );

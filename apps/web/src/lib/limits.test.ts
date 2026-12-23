@@ -21,6 +21,7 @@ describe('what the figures are judged by', () => {
       'Watchlist, markdown: A value more than 20.0% below that of the quarter before',
       'Watchlist, figures due: 75 days after a quarter ends',
       'Watchlist, value due: 75 days after a quarter ends',
+      'A limit that is near: From 90.0% of what the limit of a vehicle or a client allows',
       'On plan: Within 5.0% of the base case, or 2.0 points for an IRR',
       'A notice due soon: From 3 days before its due date',
       'A notice paid: By the payment of its whole amount, alone or with others of the same day, from the day of the notice to 45 days after its due date. Where another payment fits and is less than 7 days further from that date, the page of the notice asks which it is',

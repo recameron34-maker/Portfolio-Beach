@@ -103,6 +103,11 @@ export function limitsInWords(definitions: Readonly<Record<string, unknown>>): L
     ...limit('Watchlist, figures due', [watch.missingFinancialsDays], afterQuarter),
     ...limit('Watchlist, value due', [watch.missingValuationDays], afterQuarter),
     ...limit(
+      'A limit that is near',
+      [of('limits').nearAt],
+      (part) => `From ${share(part)} of what the limit of a vehicle or a client allows`,
+    ),
+    ...limit(
       'On plan',
       [plan.onPlanTolerance, plan.irrTolerance],
       (by, points) =>

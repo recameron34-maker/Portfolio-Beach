@@ -8,6 +8,9 @@ import { UnavailableState } from '../../components/UnavailableState.js';
 import { Breadcrumbs, ErrorState, PageHeader, PageSkeleton } from '../../components/ui.js';
 import { formatDate } from '../../lib/format.js';
 import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
+import { useActionLog } from '../../lib/workflow.js';
+import { RecordResult } from '../book/RecordButton.js';
+import { ExposureLimits } from '../portfolio/ExposureLimits.js';
 import { RecordComments } from '../work/Comments.js';
 import { RecordTasks } from '../work/Tasks.js';
 
@@ -24,6 +27,7 @@ const TRAIL = [
 export function ClientPage(): ReactNode {
   const { id } = useParams({ from: '/app/reporting/clients/$id' });
   const q = useQuery(clientsQuery);
+  const log = useActionLog();
   if (q.isPending) return <PageSkeleton tiles={5} rows={4} />;
   if (q.isError)
     return (
@@ -65,8 +69,10 @@ export function ClientPage(): ReactNode {
           </span>
         }
       />
+      <RecordResult log={log} />
       <TablesOf id={id} name={client.name}>
         <ClientCard client={client} asOf={q.data.asOf} heading="Commitments and shares" />
+        <ExposureLimits holder={{ kind: 'client', id, name: client.name }} onSaid={log.record} />
       </TablesOf>
       <RecordTasks
         about={about}

@@ -229,6 +229,7 @@ export const LISTS = {
     filters: { severity: choice('Severity', ['bad', 'watch']) },
   },
   without_figures: { title: 'Positions without figures', route: '/monitoring/watchlist' },
+  limits: { title: 'Limits near or over', route: '/limits' },
   monitoring: {
     title: 'Monitoring board',
     route: '/monitoring/board',
@@ -527,6 +528,7 @@ export const LISTS = {
   'vehicle.fund_commitments': ofVehicle('Fund commitments'),
   'vehicle.client_commitments': ofVehicle('Client commitments'),
   'vehicle.plan': ofVehicle('Commitments against plan', '/analytics/pacing'),
+  'vehicle.limits': ofVehicle('Limits', '/limits'),
   'sponsor.funds': ofSponsor('Funds'),
   'sponsor.positions': ofSponsor('Our positions'),
   'sponsor.commitments': ofSponsor('Commitments'),
@@ -534,6 +536,7 @@ export const LISTS = {
   'sponsor.contacts': ofSponsor('Contacts', '/sponsors/{id}/contacts'),
   'client.vehicles': ofClient('Share of each vehicle'),
   'client.commitments': ofClient('Own commitments'),
+  'client.limits': ofClient('Limits', '/limits'),
   'weekly.by_vehicle': ofIssue('By vehicle'),
   'weekly.movers': ofIssue('Movers'),
   'weekly.capital': ofIssue('Capital activity'),

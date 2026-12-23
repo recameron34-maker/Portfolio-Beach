@@ -17,8 +17,10 @@ import {
   vehicleSummaryFixture,
   VS_ID,
 } from '../../test/fixtures-vehicles-sponsors.js';
+import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { PICTURE_PAPER } from '../../components/marks/palette.js';
 import { renderWithQuery } from '../../test/render.js';
+import { limitListOf } from './limit-fixtures.js';
 import { CLIENT_DATA_VISIBILITY, NO_CASH_FLOW_NOTE } from './vehicle-ui.js';
 import { VehicleDetailPage, VehiclesPage } from './Vehicles.js';
 
@@ -320,6 +322,30 @@ describe('vehicle detail', () => {
     const row = rowWith(screen.getByRole('table', { name: 'Fund commitments' }), 'Kelpwood Fund I');
     expect(within(row).getByText('1.5% fee')).toBeInTheDocument();
     expect(within(row).getByText('Term ended Mar 31, 2025')).toBeInTheDocument();
+  });
+
+  it('has its limits for whoever reads every client, and asks for them for nobody else', async () => {
+    params.id = VS_ID.vehicleCv;
+    const limits = vi.fn(() => ok(limitListOf()));
+    const open = async (role: 'operations' | 'viewer'): Promise<void> => {
+      mockApi({
+        '/api/v1/auth/me': ok(rolePrincipal([role])),
+        [vehiclePath(VS_ID.vehicleCv)]: ok(vehicleDetailFixture()),
+        '/api/v1/limits': limits,
+      });
+      renderWithQuery(<VehicleDetailPage />);
+      await screen.findByRole('table', { name: 'Schedule of investments' });
+    };
+    await open('operations');
+    expect(await screen.findByRole('table', { name: 'Limits' })).toHaveTextContent(
+      'At most 15.0% in one company',
+    );
+    expect(limits).toHaveBeenCalled();
+    cleanup();
+    limits.mockClear();
+    await open('viewer');
+    expect(screen.queryByTestId('vehicle-limits')).not.toBeInTheDocument();
+    expect(limits).not.toHaveBeenCalled();
   });
 
   it('counts closings only where one is on record', async () => {

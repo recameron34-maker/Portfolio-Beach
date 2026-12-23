@@ -34,6 +34,7 @@ import { RecordTasks } from '../work/Tasks.js';
 import { AllocationsEditor } from './AllocationsEditor.js';
 import { opportunityQuery } from './api.js';
 import { DealFitCard } from './DealFit.js';
+import { DealLimitsCard } from './DealLimits.js';
 import { DealPositionsCard } from './DealPositions.js';
 import { DiligenceTasksCard } from './DiligenceTasks.js';
 import { IcDecisionsCard } from './IcDecisions.js';
@@ -368,6 +369,7 @@ function Body({
           lock={allocationsLock(detail.stage, detail.closing)}
         />
       </div>
+      <DealLimitsCard detail={detail} />
       <DealFitCard detail={detail} />
       <HistoryCard detail={detail} />
       <ClosingSummaryCard detail={detail} />

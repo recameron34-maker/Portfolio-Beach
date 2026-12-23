@@ -164,6 +164,19 @@ const PARTS: readonly Part[] = [
         ),
       },
       {
+        name: 'The limits',
+        does: (
+          <>
+            What the agreement of a <Link to="/portfolio/vehicles">vehicle</Link> or of a{' '}
+            <Link to="/reporting/clients">client</Link> allows at most in one company, sponsor,
+            sector, region or fund goes on its page with <b>Set a limit</b>, with the document and
+            the page that say so. It stands there beside what counts against it, each new deal says
+            what it would do to it, and the <Link to="/portfolio/watchlist">Watchlist</Link> has
+            every limit that is near or over.
+          </>
+        ),
+      },
+      {
         name: 'A sale',
         does: (
           <>

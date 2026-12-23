@@ -10,6 +10,7 @@ import type {
   ClosingDetail,
   ClosingItem,
   DataHealth,
+  DealLimits,
   DiligenceTask,
   DisclosureLibrary,
   DisclosureScope,
@@ -43,6 +44,7 @@ import {
   fundCommitmentRow,
   investmentSummary,
   problemDetails,
+  seesAllClients,
   statisticUnit,
   valuationLockText,
 } from '@pb/contracts';
@@ -1884,6 +1886,16 @@ export function buildWorld(
     },
     calcVersion: 'test',
   });
+  /** What the API answered of the limits of whoever takes a part of a deal: nobody has one here. */
+  const limitsOf = ({ id, allocations }: OpportunityDetail): DealLimits => ({
+    opportunityId: id,
+    asOf: AS_OF,
+    nearAt: '0.9',
+    open: allocations.length === 0 ? 'no_vehicle' : null,
+    items: [],
+    withoutLimit: allocations.map(({ vehicle }) => ({ id: vehicle.id, name: vehicle.name })),
+    calcVersion: 'test',
+  });
 
   const b = new FixtureBuilder(users);
   b.add('', '/api/v1/auth/mock-users', {
@@ -2183,6 +2195,10 @@ export function buildWorld(
           b.add(c, path, d);
           b.add(c, `${path}/fit`, fitOf(d));
         }
+        // They say what clients committed, so the route is closed to whoever does not read them all.
+        if (!seesAllClients(user.roles)) b.forbidden(c, `${path}/limits`);
+        else if (opportunityWalled(d.id) && !member) b.notFound(c, `${path}/limits`);
+        else b.add(c, `${path}/limits`, limitsOf(d));
       }
       for (const cl of closings) b.add(c, `/api/v1/closings/${cl.id}`, cl);
     } else {

@@ -87,7 +87,7 @@ describe('home dashboard', () => {
     expect(watchlistLink).toHaveAttribute('href', '/portfolio/watchlist');
     // How many positions were looked at, on the line that leads to all of them.
     expect(watchlistLink.closest('p')).toHaveTextContent(
-      '2 of 5 positions flagged as of Jun 30, 2025. Open the watchlist for the limits and every flag.',
+      '2 of 5 positions flagged as of Jun 30, 2025. Open the watchlist for the thresholds and every flag.',
     );
     // The limits have their page; here they are listed only when nothing is flagged.
     expect(screen.queryByRole('table', { name: 'Monitoring thresholds' })).not.toBeInTheDocument();
@@ -148,7 +148,7 @@ describe('home dashboard', () => {
     expect(await within(card).findByText('Nothing needs attention')).toBeInTheDocument();
     expect(
       within(card).getByText(
-        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the limits below and none is flagged.',
+        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the thresholds below and none is flagged.',
       ),
     ).toBeInTheDocument();
     // One count, not three of which two are zero.
@@ -161,7 +161,7 @@ describe('home dashboard', () => {
     expect(
       within(card).getByRole('link', { name: 'Open the watchlist' }).closest('p'),
     ).toHaveTextContent(
-      /^A limit is tested where the figures for it are on record\. Open the watchlist for everything that raises a flag\.$/,
+      /^A threshold is tested where the figures for it are on record\. Open the watchlist for everything that raises a flag\.$/,
     );
   });
 

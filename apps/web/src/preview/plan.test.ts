@@ -31,6 +31,7 @@ import {
   investmentQuery,
   investmentsQuery,
   lateDocumentsQuery,
+  limitsQuery,
   meQuery,
   missingQuery,
   mockUsersQuery,
@@ -102,7 +103,7 @@ interface PlanModule {
   WHOLE_LISTS: readonly string[];
   buildPlan: (
     dataset: Record<
-      'vehicles' | 'sponsors' | 'capitalNotices' | 'portfolioCompanies',
+      'vehicles' | 'clients' | 'sponsors' | 'capitalNotices' | 'portfolioCompanies',
       { id: string }[]
     > & {
       asOf: string;
@@ -151,6 +152,7 @@ const LATER = '30000000-0000-4000-8000-000000000011';
 const CLASS = '30000000-0000-4000-8000-000000000013';
 const ENTRY = '30000000-0000-4000-8000-000000000014';
 const COM = '30000000-0000-4000-8000-000000000015';
+const CLI = '30000000-0000-4000-8000-000000000016';
 const AS_OF = '2025-06-30';
 const EXIT_DATE = '2024-12-31';
 const DEAL_TYPES = ['deal_type.co_invest_equity', 'deal_type.private_credit'];
@@ -170,6 +172,7 @@ const plan = buildPlan(
     asOf: AS_OF,
     investments: INVESTMENTS,
     vehicles: [{ id: VEH }],
+    clients: [{ id: CLI }],
     portfolioCompanies: [{ id: COM }],
     sponsors: [{ id: SPO }],
     capitalNotices: [{ id: NOT }],
@@ -242,6 +245,7 @@ describe('the recording plan', () => {
       vehiclesQuery,
       companiesQuery,
       capitalLeftQuery,
+      limitsQuery(),
       flagsQuery,
       dataHealthQuery,
       missingQuery,
@@ -282,6 +286,8 @@ describe('the recording plan', () => {
       interactionsQuery('sponsor', SPO),
       vehicleQuery(VEH),
       vehicleCapitalLeftQuery(VEH),
+      limitsQuery({ vehicleId: VEH }),
+      limitsQuery({ clientId: CLI }),
       companyQuery(COM),
       capitalNoticeQuery(NOT),
       valuationsQuery(),
@@ -578,6 +584,7 @@ describe('the recording plan', () => {
       OPPORTUNITIES_PATH,
       `/api/v1/opportunities/${OPP}`,
       `/api/v1/opportunities/${OPP}/fit`,
+      `/api/v1/opportunities/${OPP}/limits`,
     ]);
     expect(paths('closings')).toEqual([`/api/v1/closings/${CLOSING}`]);
     expect(plan.families.map((f) => f.name)).not.toContain('intake');
