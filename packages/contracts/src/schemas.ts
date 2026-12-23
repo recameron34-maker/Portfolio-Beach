@@ -574,7 +574,8 @@ export const dataHealth = z.object({
   ),
   /**
    * The latest quarter end a valuation version the reader reads, dated on or before the as-of
-   * date, reports for: the period the valuation board opens on. Null with no such version.
+   * date, reports for: the period the valuation board opens on. Null with no such version, and a
+   * version's own date only where none reports for a quarter end (latestQuarterOf).
    */
   latestValuationQuarter: isoDate.nullable(),
   /**

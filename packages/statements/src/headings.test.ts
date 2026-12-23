@@ -181,6 +181,21 @@ describe('headingsOver', () => {
     expect(over([[at('LTM', 285)], days.slice(0, 2)], four.slice(0, 2))).toEqual(two);
   });
 
+  it.each([
+    [['2026 Q3', '2025 Q3'], 'from 2026-07-01, 2026-09-30', 'from 2025-07-01, 2025-09-30'],
+    [['2026 3Q', '2025 3Q'], 'from 2026-07-01, 2026-09-30', 'from 2025-07-01, 2025-09-30'],
+    [['2026 H1', '2025 H1'], 'from 2026-01-01, 2026-06-30', 'from 2025-01-01, 2025-06-30'],
+    [['2026 June', '2025 June'], 'from 2026-06-01, 2026-06-30', 'from 2025-06-01, 2025-06-30'],
+    [
+      ['2026 third quarter', '2025 third quarter'],
+      'from 2026-07-01, 2026-09-30',
+      'from 2025-07-01, 2025-09-30',
+    ],
+  ])('keeps the year that stands in front in %j', ([now = '', before = ''], first, second) => {
+    const lines = [[at(now, 270), at(before, 370)]];
+    expect(over(lines, columns(300, 400))).toEqual([first, second]);
+  });
+
   it('leaves the quarters beside "LTM" as they are', () => {
     const lines = [
       [at('LTM', 500)],
@@ -514,13 +529,13 @@ describe('readHeading', () => {
     ['2025A', '2025'],
     ['FY2025A', 'from 2025-01-01, 2025-12-31'],
     ['Q2-26A', 'from 2026-04-01, 2026-06-30'],
-    ['LTM Jun-26A', 'ltm, from 2026-06-01, 2026-06-30'],
+    ['LTM Jun-26A', 'ltm, 2026-06-30'],
     ['2026E', '2026, plan'],
     ['2026 B', '2026, plan'],
     ['Q2-26 A', 'from 2026-04-01, 2026-06-30'],
     ['Q2-26 B', 'from 2026-04-01, 2026-06-30, plan'],
     ['2026 Budget', '2026, plan'],
-    ['LTM Jun-26 Budget', 'ltm, from 2026-06-01, 2026-06-30, plan'],
+    ['LTM Jun-26 Budget', 'ltm, 2026-06-30, plan'],
     ['Forecast', 'plan'],
     ['Variance', 'change'],
     ['% change', '%, change'],

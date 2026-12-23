@@ -260,6 +260,31 @@ describe('what a letter says in sentences', () => {
       'By this notice we call 4.0% of commitments, which in your case comes to $1,000,000.',
       'amount 1000000 ours',
     ],
+    // What another notice asked for is none of this one's, and what a change leaves is.
+    ['This notice replaces the notice dated October 2, 2026, which called $1,350,000 from you.'],
+    [
+      'This notice supersedes our notice of October 2, 2026, in which you were asked to pay $1,350,000.',
+    ],
+    ['Please disregard the notice dated October 2, 2026, under which your share was $1,350,000.'],
+    ['In the original notice your share of the call was $1,350,000.'],
+    ['The first version of this notice asked you to pay $1,350,000.'],
+    [
+      'This notice amends the notice dated October 2, 2026. Your share under that notice was $1,350,000.',
+    ],
+    [
+      'The original notice asked you for $1,350,000, and this notice asks you for $1,305,750.',
+      'amount 1305750 ours',
+    ],
+    [
+      'This notice replaces the notice dated October 2, 2026 and calls $1,305,750 from you.',
+      'amount 1305750 ours',
+    ],
+    [
+      'The original notice is replaced by this notice, which calls $1,305,750 from you.',
+      'amount 1305750 ours',
+    ],
+    ['The amount due from you is reduced from $1,350,000 to $1,305,750.', 'amount 1305750 ours'],
+    ['Your share has been corrected from $1,350,000 to $1,305,750.', 'amount 1305750 ours'],
     // Where the commitment stands.
     [
       'After this call $9,500,000 of your commitment will remain unfunded.',
@@ -657,6 +682,17 @@ describe('the day a letter says money moves', () => {
     ],
   ])('is read from "%s"', async (text, quote) => {
     expect(await dueOf(false, text)).toEqual([`2026-10-15 "${quote}"`]);
+  });
+
+  it('is read again behind an "and", where the money is due in parts', async () => {
+    const parts =
+      'Your contribution is due in two instalments, on October 15, 2026 and on November 16, 2026.';
+    expect(await dueOf(false, parts)).toEqual([
+      '2026-10-15 "Your contribution is due in two instalments, on October 15, 2026"',
+      '2026-11-16 "and on November 16, 2026"',
+    ]);
+    const other = 'It is due on October 15, 2026, and on November 16, 2026 the Fund will close.';
+    expect((await dueOf(false, other)).map((line) => line.slice(0, 10))).toEqual(['2026-10-15']);
   });
 
   it.each([

@@ -28,7 +28,7 @@ import type {
   ValuationSuggestionRow,
 } from '@pb/contracts';
 import { latestQuarterEndOnOrBefore } from '@pb/calc';
-import { valuationMachine } from '@pb/workflows';
+import { latestQuarterOf, valuationMachine } from '@pb/workflows';
 import { previewMode } from '../../app/env.js';
 import {
   describeActionError,
@@ -762,7 +762,8 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
   const plans = batchPlans(roles);
   const activeItems = active.data?.items ?? [];
   // A quarter has no version until its first valuation is started, and it is started here: the
-  // last quarter that ended is offered from its first day on, the board opens on what is there.
+  // last quarter that ended is offered from its first day on, the board opens on what is there,
+  // the latest quarter and not the day a deal was bought and valued on after it.
   const onRecord = latestFirst([...page.periods, ...page.items.map((r) => r.quarterEnd)]);
   const ended = latestQuarterEndOnOrBefore(page.asOf);
   const periods =
@@ -770,7 +771,7 @@ function Board({ page, roles }: { page: ValuationPage; roles: readonly string[] 
   const period =
     periodChoice !== null && periods.includes(periodChoice)
       ? periodChoice
-      : (onRecord[0] ?? periods[0]);
+      : (latestQuarterOf(onRecord) ?? periods[0]);
   // The open suggestions of the quarter shown and of no other, so the one page read holds that
   // quarter's alone.
   const suggestions = useQuery({

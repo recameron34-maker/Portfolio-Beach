@@ -18,6 +18,8 @@ import { DocumentAdd16Regular } from '@fluentui/react-icons';
 import { taxonomyQuery } from '../../app/queries.js';
 import type { DocumentHome } from '../../app/queries.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
+import type { ActionLog } from '../../lib/workflow.js';
+import { useIsHere } from '../book/is-here.js';
 import { AddFile } from './AddFile.js';
 import type { FileSaid } from './AddFile.js';
 import { addedLine, docTypeLabel, docTypeOptions, FILES_TAKEN } from './documents.js';
@@ -29,7 +31,7 @@ function AddDialog({
   onClosed,
 }: {
   home: DocumentHome;
-  onSaid: (words: string) => void;
+  onSaid: ActionLog['record'];
   onClosed: () => void;
 }): ReactNode {
   const taxonomy = useQuery(taxonomyQuery);
@@ -37,6 +39,12 @@ function AddDialog({
   const [docType, setDocType] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
   const [said, setSaid] = useState<FileSaid | null>(null);
+  const isHere = useIsHere();
+  /** A refusal stays in the form; once that is closed, it stands beside the documents. */
+  const say = (next: FileSaid): void => {
+    if (isHere.current) setSaid(next);
+    else if (next.tone === 'error') onSaid('bad', `The file was not added. ${next.words}`);
+  };
   return (
     <Dialog
       surfaceMotion={motion}
@@ -78,7 +86,8 @@ function AddDialog({
           </DialogContent>
           <DialogActions>
             <Button appearance="secondary" onClick={onClosed}>
-              Cancel
+              {/* A file on its way is added whether this stays open or not. */}
+              {said?.tone === 'none' ? 'Close' : 'Cancel'}
             </Button>
             <AddFile
               label="Choose the file"
@@ -90,12 +99,12 @@ function AddDialog({
                 ...home,
                 ...(periodEnd === '' ? {} : { periodEnd }),
               }}
-              onSaid={setSaid}
+              onSaid={say}
               onAdded={(result) => {
                 const words = addedLine(result);
-                if (result.document === null) return setSaid({ tone: 'error', words });
-                onClosed();
-                onSaid(words);
+                if (result.document === null) return say({ tone: 'error', words });
+                if (isHere.current) onClosed();
+                onSaid('good', words);
               }}
             />
           </DialogActions>
@@ -115,7 +124,7 @@ export function AddDocument({
   onSaid,
 }: {
   home: DocumentHome;
-  onSaid: (words: string) => void;
+  onSaid: ActionLog['record'];
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement | null>(null);

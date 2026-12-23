@@ -2,7 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bookFile, problemDetails } from '@pb/contracts';
 import type { BookFile, BookTotalGiven, BookTotalsBody, BookValues } from '@pb/contracts';
-import { bookAs, countOf, eventsOf, rowsReader, smallBook, takeAndApprove } from './book-kit.js';
+import { ControlTotals } from '@pb/validation';
+import {
+  CO_INVEST,
+  bookAs,
+  countOf,
+  eventsOf,
+  rowsReader,
+  smallBook,
+  takeAndApprove,
+} from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
@@ -234,6 +243,27 @@ describe('an approval while a total differs', () => {
     expect(later?.details).toMatchObject({ totals: { agree: 1, differ: [{ reason }] } });
   });
 
+  it('asks why of a total in another currency, and keeps no difference of the two', async () => {
+    const { id } = await takeWith(ops, values(), [value('EUR 9,500,000')]);
+    expect(await refused(ops, `files/${id}/commands`, { command: 'approve' })).toEqual({
+      status: 422,
+      detail:
+        'Values, Value, USD should be EUR 9,500,000 and is 9,500,000 in this file. Say why it goes into the book as it is.',
+      at: ['reason'],
+    });
+    const reason = 'The source writes its totals in euros';
+    await ops.command(id, { command: 'approve', reason });
+    expect(await kept(id, 'intake.approve')).toMatchObject([
+      {
+        totals: {
+          agree: 0,
+          differ: [{ given: 'EUR 9,500,000', inBook: '9500000.00', givenIn: 'EUR', reason }],
+        },
+      },
+    ]);
+    expect(JSON.stringify(await kept(id, 'intake.approve'))).not.toContain('apart');
+  });
+
   it('asks again once the total is another, or the sum is', async () => {
     const { id, rows: staged } = await takeWith(ops, values(), [value('10,000,000')]);
     const [first, second] = staged.map((row) => row.id ?? '') as [string, string];
@@ -259,6 +289,51 @@ describe('an approval while a total differs', () => {
     expect(await kept(without.id, 'intake.approve')).toEqual([
       { fileName: 'holdings.xlsx', rows: 2 },
     ]);
+  });
+
+  it('asks why when two rows are kept as one, for the book holds their amount once', async () => {
+    // Two tranches of one amount under one name: the record cannot tell the second from the first.
+    const tranche: GivenRow = {
+      kind: 'holding',
+      sheet: 'Holdings',
+      values: {
+        company: 'Example Fern Clinics',
+        vehicle: CO_INVEST,
+        sponsor: 'Placeholder Capital',
+        asOf: '2025-06-30',
+        currency: 'USD',
+        cost: '1000000.00',
+      },
+    };
+    const cost: BookTotalGiven = {
+      sheet: 'Holdings',
+      measure: 'cost',
+      currency: 'USD',
+      given: '2,000,000',
+    };
+    const { id } = await takeWith(ops, [tranche, tranche], [cost]);
+    expect(await refused(ops, `files/${id}/commands`, { command: 'approve' })).toEqual({
+      status: 422,
+      detail:
+        'Holdings, Cost, USD should be 2,000,000 and is 1,000,000 in this file. Say why it goes into the book as it is.',
+      at: ['reason'],
+    });
+    await ops.command(id, { command: 'approve', reason: 'The second tranche follows' });
+    const held = await h.runtime.db.query<{ cost: string }>(
+      `select s.cost::text as cost from mon.position_statement s
+         join core.investment i on i.id = s.investment_id
+         join core.portfolio_company c on c.id = i.portfolio_company_id
+          where c.name = 'Example Fern Clinics'`,
+    );
+    expect(held).toEqual([{ cost: '1000000.00' }]);
+    // The page of the file says the same once its rows are in, with the reason beside it.
+    const file = await ops.file(id);
+    expect(new ControlTotals(file).compare(cost)).toMatchObject({
+      inBook: '1000000.00',
+      all: '2000000.00',
+      agrees: false,
+    });
+    expect(file.expected?.[0]?.reason).toMatchObject({ inBook: '1000000.00' });
   });
 
   it('turns rows down without asking about any total', async () => {

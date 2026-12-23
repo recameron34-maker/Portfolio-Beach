@@ -1,6 +1,6 @@
 import { D } from '@pb/calc';
 import type { SecuritiesTerm } from '@pb/calc';
-import type { SecurityHolding, SecurityTerms, SettledBy } from '@pb/contracts';
+import type { CompanyClasses, SecurityHolding, SecurityTerms, SettledBy } from '@pb/contracts';
 import {
   BOOK_KIND_SPECS,
   bookField,
@@ -34,6 +34,7 @@ import {
 export const FULL = 'participation.full';
 export const CAPPED = 'participation.capped';
 export const CAP_ON_ALL = 'cap_basis.total';
+export const IN_SHARES = 'dividend_form.pik_shares';
 export const ON_ELECTION = 'dividend_form.election';
 export const ON_STATED_AMOUNT = 'preference_base.stated_amount';
 const NOT_COMPOUNDED = 'compounding.none';
@@ -46,6 +47,20 @@ export const isNothing = (figure: string | null | undefined): boolean =>
   figure !== null && figure !== undefined && D(figure).isZero();
 export const isSomething = (figure: string | null | undefined): figure is string =>
   figure !== null && figure !== undefined && !D(figure).isZero();
+
+/** A class that pays its dividend in more of itself, always or when that is chosen. */
+export const paysInShares = ({ terms }: Pick<SecurityHolding, 'terms'>): boolean =>
+  isSomething(terms?.dividendRate) &&
+  (terms?.dividendForm === IN_SHARES || terms?.dividendForm === ON_ELECTION);
+
+/**
+ * A class with more outstanding than its latest count says: some were paid to us as a dividend after
+ * that day (docs/08 section 15), so nothing is worked out from the count until a new one is given.
+ */
+export const isOutgrown = (
+  { classId, count }: Pick<SecurityHolding, 'classId' | 'count'>,
+  { withoutCount }: Pick<CompanyClasses, 'withoutCount'>,
+): boolean => count !== null && withoutCount.includes(classId);
 
 /** A note of a dollar each: the number of them is what is owed. */
 export const isByAmount = (
@@ -234,7 +249,7 @@ function saidIn(
       ? { text: null }
       : {
           text: countText(cls, cls.count.outstanding),
-          note: `Counted on ${formatDate(cls.count.countedOn)}.`,
+          note: `Counted on ${formatDate(cls.count.countedOn)}${paysInShares(cls) ? ', with what was paid in shares by then' : ''}.`,
         };
   if (!isTerm(field.key)) return { text: null };
   if (field.key === 'conversionRatio' && terms.conversionPrice !== null && !isNote(cls))

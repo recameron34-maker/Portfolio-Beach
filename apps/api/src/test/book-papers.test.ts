@@ -164,6 +164,23 @@ const positionOfFund = async (fund: string): Promise<string> =>
       [fund],
     )
   )[0]?.id ?? '';
+/** Has the tracker wait for the reports of a quarter. */
+const waitForReports = (periodEnd: string) =>
+  post('ops.one', 'expected-documents/generate', { periodEnd }).expect(201);
+/** The report the tracker has for each position of a quarter, where it has one. */
+const reportsHere = async (periodEnd: string): Promise<Record<string, string>> =>
+  Object.fromEntries(
+    (
+      await h.runtime.db.query<{ number: string; file: string }>(
+        `select i.investment_number as number, d.file_name as file
+           from doc.expected_document x
+           join core.investment i on i.id = x.investment_id
+           join doc.document d on d.id = x.received_document_id
+          where x.period_end = $1`,
+        [periodEnd],
+      )
+    ).map(({ number, file }) => [number, file]),
+  );
 
 describe('a statement added to the book', () => {
   const NAME = 'Growth IV statement.pdf';
@@ -353,6 +370,21 @@ describe('a notice and a report added to the book', () => {
       [investment],
     );
     expect(expected).toEqual({ received_document_id: staged.documentId });
+  });
+
+  it('counts for each vehicle that holds the company, whichever came first: the report or the wait for it', async () => {
+    await waitForReports('2025-03-31');
+    expect(await reportsHere('2025-03-31')).toEqual({
+      'SB-001': 'Cedar Q1.pdf',
+      'SB-003': 'Fern Q1.pdf',
+      'SB-004': 'Fern Q1.pdf',
+    });
+    await waitForReports('2025-06-30');
+    await take('ops.one', 'Fern Q2.pdf', reportOf(FERN, 'June 30, 2025', '131.0'));
+    expect(await reportsHere('2025-06-30')).toEqual({
+      'SB-003': 'Fern Q2.pdf',
+      'SB-004': 'Fern Q2.pdf',
+    });
   });
 });
 
@@ -659,5 +691,15 @@ describe('a paper about something behind a wall', () => {
     expect(staged.rows).toHaveLength(1);
     expect(staged.documentId).toBeUndefined();
     expect(await countOf(h, 'doc.document')).toBe(before);
+  });
+
+  it('is a report of its own position alone: the tracker says nothing of it for another', async () => {
+    await wall('Project Shingle', 'investment', [await idOf('SB-004')]);
+    await waitForReports('2024-03-31');
+    await take(INSIDER, 'Fern March.pdf', reportOf(FERN, 'March 31, 2024', '99.0'));
+    expect(await reportsHere('2024-03-31')).toEqual({ 'SB-004': 'Fern March.pdf' });
+    await take(INSIDER, 'Fern September.pdf', reportOf(FERN, 'September 30, 2023', '97.0'));
+    await waitForReports('2023-09-30');
+    expect(await reportsHere('2023-09-30')).toEqual({ 'SB-004': 'Fern September.pdf' });
   });
 });

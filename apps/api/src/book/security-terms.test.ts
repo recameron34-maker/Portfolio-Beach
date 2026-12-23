@@ -24,6 +24,8 @@ const LABELS: Record<string, string> = {
   'preference_base.stated_amount': 'Stated amount',
   'dividend_form.election': 'Chosen at each payment',
   'dividend_form.cash': 'Paid in cash',
+  'dividend_form.pik_accrete': 'Accrues to the preference',
+  'compounding.none': 'Simple',
 };
 
 const read = (
@@ -93,6 +95,30 @@ describe('what a class cannot be worked out without', () => {
       'warning rate_without_form dividendForm',
     ]);
     expect(told('preferred', { ...ONE_TO_ONE, dividendRate: '0' })).toEqual([]);
+  });
+
+  it('is said for a dividend paid in shares when nobody says how often', () => {
+    const paid = {
+      ...ONE_TO_ONE,
+      dividendRate: '0.08',
+      dividendForm: 'dividend_form.pik_shares',
+      compounding: 'compounding.none',
+    };
+    expect(read('preferred', paid).told).toEqual([
+      {
+        severity: 'warning',
+        code: 'paid_how_often',
+        field: 'compounding',
+        message:
+          'A dividend paid in shares is paid every so often, and "Simple" does not say how often. Choose that here: once the shares are counted again, a sale of the company is not worked out without it.',
+      },
+    ]);
+    expect(told('preferred', { ...paid, dividendForm: 'dividend_form.election' })).toEqual([
+      'warning paid_how_often compounding',
+    ]);
+    expect(told('preferred', { ...paid, compounding: 'compounding.quarterly' })).toEqual([]);
+    expect(told('preferred', { ...paid, dividendForm: 'dividend_form.pik_accrete' })).toEqual([]);
+    expect(told('preferred', { ...paid, dividendRate: '0' })).toEqual([]);
   });
 
   it('is said for a warrant and an option without an exercise price', () => {
@@ -194,6 +220,57 @@ describe('terms that contradict each other', () => {
   });
 });
 
+describe('a class that shares in what is left and does not convert', () => {
+  const SHARES = {
+    ...ONE_TO_ONE,
+    participation: 'participation.capped',
+    participationCap: '3',
+    convertible: 'false',
+  };
+
+  it('has a ratio all the same: as how many common shares each of its own counts', () => {
+    const { terms, told: said } = read('preferred', { ...SHARES, conversionRatio: '1' });
+    expect(terms).toMatchObject({ convertible: 'false', conversionRatio: '1' });
+    expect(said.map(({ severity, message }) => [severity, message])).toEqual([
+      [
+        'note',
+        'This class does not convert, so its ratio is read as how many common shares each of its own counts as while it shares in what is left.',
+      ],
+    ]);
+    // On one row, or on two that say it one after the other.
+    const before = { participation: 'participation.full' };
+    expect(
+      told('preferred', { convertible: 'false', conversionRatio: '1', ...ONE_TO_ONE }, { before }),
+    ).toEqual(['note ratio_to_share conversionRatio']);
+    expect(told('preferred', { ...SHARES, conversionRatio: '0.5' })).toEqual([
+      'note ratio_to_share conversionRatio',
+      'warning ratio_below_one conversionRatio',
+    ]);
+  });
+
+  it('is asked for that ratio, which nothing else says', () => {
+    const { told: said } = read('preferred', SHARES);
+    expect(said.map(({ severity, field, message }) => [severity, field, message])).toEqual([
+      [
+        'warning',
+        'conversionRatio',
+        'This class shares in what is left and does not convert, and nothing says as how many common shares each of its own counts. Give that under "Conversion ratio", 1 when it counts as one: until then nobody can say what each class receives in a sale.',
+      ],
+    ]);
+  });
+
+  it('has no price to convert at', () => {
+    const { told: said } = read('preferred', { ...SHARES, conversionPrice: '10' });
+    expect(said.map(({ severity, field, message }) => [severity, field, message])).toEqual([
+      [
+        'error',
+        'conversionPrice',
+        '"Convertible" says no, and a conversion price is given. This class shares in what is left all the same: give as how many common shares each of its own counts under "Conversion ratio" instead.',
+      ],
+    ]);
+  });
+});
+
 describe('a conversion price and a ratio', () => {
   const priced = { ...ONE_TO_ONE, issuePrice: '15', convertible: 'true' };
 
@@ -288,6 +365,28 @@ describe('figures in another unit', () => {
     expect(told('preferred', { issuePrice: '2', preferenceMultiple: '2' })).toEqual([
       'warning preference_scale preferenceMultiple',
     ]);
+    // Three times is seen; more is as likely an amount a share in the column of the multiple.
+    const times = (preferenceMultiple: string, issuePrice?: string) =>
+      read('preferred', {
+        ...ONE_TO_ONE,
+        preferenceMultiple,
+        ...(issuePrice === undefined ? {} : { issuePrice }),
+      }).told.map(({ severity, code, message }) => [severity, code, message]);
+    expect(times('3', '10')).toEqual([]);
+    expect(times('8', '10')).toEqual([
+      [
+        'warning',
+        'preference_scale',
+        'The liquidation preference reads as 8x, so each is paid $80.00 before anything behind it. If $8.00 a share is meant, that is 0.8x.',
+      ],
+    ]);
+    expect(times('8')).toEqual([
+      [
+        'warning',
+        'preference_scale',
+        'The liquidation preference reads as 8x what was paid for the class. If $8.00 a share is meant, divide it by the issue price.',
+      ],
+    ]);
     const paid = { ...ONE_TO_ONE, dividendForm: 'dividend_form.cash' };
     expect(read('preferred', { ...paid, dividendRate: '8' }).told[0]?.message).toBe(
       'The rate reads as 800.0% a year. If 8% is meant, correct it.',
@@ -303,7 +402,8 @@ describe('a cap on participation', () => {
       participation: 'participation.capped',
       capCounts: 'cap_basis.total',
       dividendRate: '0',
-      convertible: 'false',
+      convertible: 'true',
+      conversionRatio: '1',
     };
     expect(told('preferred', { ...capped, participationCap: '3' })).toEqual([]);
     const amount = read('preferred', { ...capped, participationCap: '30' }).told;

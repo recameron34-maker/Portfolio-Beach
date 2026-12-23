@@ -335,6 +335,23 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  it.each([
+    'Capital Account Summary for',
+    'Capital Account Activity Summary for',
+    'Capital Account Balance Report for',
+    'Capital Account Activity for',
+    'Statement of Capital Account Activity for',
+  ])('takes no word of the title "%s" into the name behind it', async (title) => {
+    const said = await names((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text(`${title} Sample Beach Co-Invest I, L.P.`);
+    });
+    expect(said.map((name) => name.split(' (')[0])).toEqual([
+      'fund: Example Growth Partners III, L.P.',
+      'investor: Sample Beach Co-Invest I, L.P.',
+    ]);
+  });
+
   describe('in the title of a notice', () => {
     const FUND = 'Example Growth Partners III, L.P.';
     const OURS = 'Sample Beach Co-Invest I, L.P.';

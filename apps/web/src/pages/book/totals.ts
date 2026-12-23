@@ -78,6 +78,7 @@ export const isPartial = ({ findings }: Pick<Counted, 'findings'>): boolean =>
 export const PART_WORDS: Readonly<Record<TotalPart, string>> = {
   ...EFFECT_WORDS,
   leftOut: 'Left out',
+  again: 'Given again',
 };
 
 /* ---- A line and its figures ---- */
@@ -249,6 +250,10 @@ function otherWords(place: TotalPlace, { kind, values, vehicles }: CountedRow): 
 const UNIT_WORDS = { '1000': 'thousands', '1000000': 'millions' } as const;
 const TIMES_WORDS = { '1000': 'a thousand times', '1000000': 'a million times' } as const;
 
+/** What some rows hold together. */
+const amountsOf = (rows: readonly CountedRow[], measure: string): string =>
+  rows.reduce((sum, { values }) => sum.plus(values[measure] ?? '0'), D('0')).toFixed(2);
+
 /** Rows that do not go into the book, each kind in its own words. */
 const NOT_ADDED = {
   problem: ['has a problem and is not added', 'have a problem and are not added'],
@@ -259,7 +264,7 @@ const NOT_ADDED = {
 type Where = 'reading' | 'file';
 
 function reasonWords(
-  { because, rows = [], amount, times, to, numbers = [] }: TotalReason,
+  { because, rows = [], amount, times, to, numbers = [], by, with: others = [] }: TotalReason,
   { given, value, inBook, givenIn = '' }: ComparedTotal,
   where: Where,
 ): string[] {
@@ -293,6 +298,24 @@ function reasonWords(
         ];
       return [`${numbersOf(rows)} ${several}.`];
     }
+    case 'given again': {
+      const [first, another] = rows;
+      if (first === undefined) return [];
+      const isOne = another === undefined;
+      const who = isOne ? rowWords(first) : numbersOf(rows);
+      const all = place.measure === ROW_COUNT ? null : (amount ?? amountsOf(rows, place.measure));
+      const said =
+        all === null
+          ? isOne
+            ? 'says again what a row above it says of the same record: the two are kept as one.'
+            : 'say again what rows above them say of the same records: each two are kept as one.'
+          : `${isOne ? 'gives' : 'give'} ${text(all)} again: ${
+              isOne
+                ? 'a row above it gives it for the same record'
+                : 'rows above them give it for the same records'
+            }, and the book holds it once.`;
+      return [`${who} ${said}${amount === undefined ? '' : ' That is not all of the difference.'}`];
+    }
     case 'part of it':
       return [
         `${numbersOf(rows)} ${rows.length === 1 ? 'does' : 'do'} not go into the book${
@@ -301,6 +324,23 @@ function reasonWords(
             : ` and ${rows.length === 1 ? 'holds' : 'hold'} ${text(amount ?? '0')}`
         }, which is not all of it.`,
       ];
+    case 'not read': {
+      const isOne = rows.length === 1;
+      return [
+        `The ${isOne ? 'amount' : 'amounts'} of ${rowsNamed(rows.map(({ row }) => row))} could not be read, so ${
+          isOne
+            ? 'it is in no sum here. Look whether it is'
+            : 'they are in no sum here. Look whether they are'
+        } the difference.`,
+      ];
+    }
+    case 'added with': {
+      const names = joinList(others.map(by === 'type' ? typeWords : currencyWords));
+      const [together, both] = others.length > 1 ? [' together', 'all of them'] : ['', 'both'];
+      return [
+        `It is exactly what the sheet holds ${by === 'type' ? 'of the type' : 'in'} ${names}${together}, so the total you gave may have ${both} added together. Give one for each.`,
+      ];
+    }
     case 'too many':
       return each(
         () =>
@@ -319,10 +359,12 @@ function reasonWords(
     case 'digits':
       return each(
         (row) =>
-          `is ${amountOf(row)}. With two digits the other way round it is ${text(to ?? '0')}, which is the difference.`,
+          `is ${amountOf(row)}. With two digits the other way round it is ${text(to ?? '0')}, which would explain the difference.`,
       );
     case 'sign':
-      return each((row) => `is ${amountOf(row)}. With the other sign it is the difference.`);
+      return each(
+        (row) => `is ${amountOf(row)}. With the other sign it would explain the difference.`,
+      );
     case 'double':
       return each(
         (row) =>
@@ -331,21 +373,23 @@ function reasonWords(
     case 'too small':
       return each(
         (row) =>
-          `is ${amountOf(row)}. ${upperFirst(TIMES_WORDS[unit])} that, ${text(to ?? '0')}, is the difference: its cell may be in ${UNIT_WORDS[unit]}.`,
+          `is ${amountOf(row)}. ${upperFirst(TIMES_WORDS[unit])} that is ${text(to ?? '0')}, which would explain the difference: its cell may be in ${UNIT_WORDS[unit]}.`,
       );
     case 'too large':
       return each(
         (row) =>
-          `is ${amountOf(row)}, ${TIMES_WORDS[unit]} ${text(to ?? '0')}, and that is the difference.`,
+          `is ${amountOf(row)}, ${TIMES_WORDS[unit]} ${text(to ?? '0')}, which would explain the difference.`,
       );
-    case 'given in':
+    case 'given in': {
+      const full = D(value ?? '0')
+        .times(unit)
+        .toFixed();
       return [
-        `The total is given in ${UNIT_WORDS[unit]}: in full it is ${text(
-          D(value ?? '0')
-            .times(unit)
-            .toFixed(),
-        )}, as it is here.`,
+        `The total is given in ${UNIT_WORDS[unit]}: in full it is ${text(full)}, ${
+          D(full).eq(inBook) ? 'as it is here' : `and here it is ${text(inBook)}`
+        }.`,
       ];
+    }
     case 'read in':
       return [
         `The amounts of the sheet may be in ${UNIT_WORDS[unit]}: then they are ${text(D(inBook).times(unit).toFixed())}. ${
@@ -379,6 +423,10 @@ function reasonWords(
       return [
         'The total you gave is exactly twice what is here. The source may have the rows twice, or have a total added in with them.',
       ];
+    case 'rounding':
+      return [
+        `The sheet is written in ${UNIT_WORDS[unit]}, and rounding its ${count(rows.length)} ${rows.length === 1 ? 'amount' : 'amounts'} can leave up to ${text(amount ?? '0')}. If no row is missing, that can be all it is.`,
+      ];
     case 'nothing':
       return [
         `The sheet has no ${partWords(place)}. They are missing from the file, or the total belongs beside another line.`,
@@ -400,7 +448,12 @@ export function whyWords(
   if (compared.value === null) return ['It is not a number. Write 412,000,000 or 412m.'];
   const reasons = control.whyApart(compared);
   const words = reasons.flatMap((reason) => reasonWords(reason, compared, where));
-  const holdsAll = reasons.filter(({ because }) => because === 'problem' || because === 'left out');
+  const holdsAll = reasons.filter(
+    ({ because, amount }) =>
+      because === 'problem' ||
+      because === 'left out' ||
+      (because === 'given again' && amount === undefined),
+  );
   if (holdsAll.length > 0)
     return [
       ...words,
@@ -527,9 +580,9 @@ export function partsHeld(views: readonly SheetView[]): TotalPart[] {
   );
 }
 
-/** Whether anything of a file does not go into the book, so that its sheets add up to more. */
+/** Whether anything of a file adds nothing to the book, so that its sheets add up to more. */
 export const isShort = (parts: readonly TotalPart[]): boolean =>
-  parts.includes('problem') || parts.includes('leftOut');
+  parts.includes('problem') || parts.includes('leftOut') || parts.includes('again');
 
 /** Which cuts tell anything apart in a file. */
 export const cutsOf = (control: ControlTotals): Cut[] => [
@@ -693,6 +746,7 @@ const EVERY_ROW: Readonly<Record<TotalPart, readonly [string, string]>> = {
   unchanged: ['is on record already', 'was on record already'],
   problem: ['is left to settle', 'is left to settle'],
   leftOut: ['is left out', 'is left out'],
+  again: ['is given again', 'was given again'],
 };
 
 /** "Every row is new.": said once where there is nothing to split the sums by. */

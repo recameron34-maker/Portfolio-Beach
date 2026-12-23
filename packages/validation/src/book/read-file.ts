@@ -4,6 +4,7 @@ import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.
 import type { Turned } from './by-figure.js';
 import { together, writingOf } from './columns.js';
 import { isNumber } from './contents.js';
+import { withCutLists } from './cut-list.js';
 import { Details, OF_THE_FIGURES, WITHOUT_FIGURES, withoutFigures } from './details.js';
 import type { Opened } from './details.js';
 import { entryByHeadings, entryKindOf, entrySheetsOf } from './entry-workbook.js';
@@ -138,7 +139,7 @@ function draftsOf(
       name: own.name,
       grid: own.grid,
       table,
-      titleRows: first === own ? 0 : first.headerTop,
+      titleRows: own.titleRows ?? (first === own ? 0 : first.headerTop),
       choice,
       recognition: null,
       turned: null,
@@ -561,11 +562,13 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   const template = isTemplate(grids);
   const entries = entriesOf(grids, fileName);
   const isEntryWorkbook = isWorkbook(entries);
-  const drafts = grids.flatMap(
-    (grid) =>
+  const ofGrids = grids.map((grid) => ({
+    grid,
+    drafts:
       entryDraft(grid, entries.get(grid), choices.get(grid.name)) ??
       draftsOf(grid, choices, fileName).map((draft) => datedDraft(draft, fileName)),
-  );
+  }));
+  const drafts = ofGrids.flatMap((one) => one.drafts);
   const contextOf = ({ table, choice }: Draft): SheetContext => ({
     ...context,
     titles: table === null ? [] : titlesOf(table),
@@ -653,7 +656,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       ? (read[i]?.rows ?? [])
       : file.details.own(more.name).map(({ row }) => row);
   });
-  const sheets = drafts.flatMap((draft, i) => {
+  const asRead = drafts.flatMap((draft, i) => {
     const more = saysMore.get(draft);
     if (more !== undefined) return asDetails(more, file, hasFigures);
     const sheet = read[i]?.sheet;
@@ -663,6 +666,11 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     const compared = controlFindings(draft.grid, holdings, context);
     return { ...sheet, findings: [...sheet.findings, ...compared] };
   });
+  const sheets = withCutLists(
+    asRead,
+    rows,
+    ofGrids.map(({ grid, drafts: own }) => ({ grid, names: own.map(({ name }) => name) })),
+  );
   if (rows.length > limits.maxRows) {
     const message = `The file has ${rows.length} rows to take in, and one file can have ${limits.maxRows}. Leave some sheets out, or split the file and add its parts one by one.`;
     return { sheets, rows: [], findings: [say('too_many_rows', 'error', message)] };

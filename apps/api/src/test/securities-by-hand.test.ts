@@ -32,10 +32,14 @@ const COMPANIES = {
   ranked: 'Trial Maple Software',
   /** A preferred at 2:1 whose dividend is added to what it is owed, and options over the common. */
   accruing: 'Trial Rowan Foods',
+  /** A preferred that pays its dividend in more of its shares, counted again after two years. */
+  inShares: 'Trial Aspen Tools',
+  /** A preferred that shares in the rest up to three times its price, and can never be converted. */
+  shares: 'Trial Linden Works',
 } as const;
 type Company = keyof typeof COMPANIES;
 
-type Row = Readonly<Record<string, string | number>>;
+type Row = Readonly<Record<string, string | number | undefined>>;
 const PREFERRED: Row = {
   Type: 'Preferred',
   'Rank in a sale': 1,
@@ -122,6 +126,52 @@ const CLASSES: Readonly<Record<Company, readonly Row[]>> = {
       'Exercise price': 5,
       'Shares outstanding': 200_000,
     },
+  ],
+  inShares: [
+    {
+      ...PREFERRED,
+      Class: 'Series P Preferred',
+      'Terms from': '2023-06-30',
+      'Shares held': 5_000,
+      Cost: 5_000_000,
+      'Issue price': 1_000,
+      'Preference on': 'Issue price and accrued dividends',
+      'Dividend or interest rate': 0.08,
+      Cumulative: 'Yes',
+      'Dividend form': 'Paid in shares',
+      Compounding: 'Quarterly',
+      'Day count': 'Actual/365',
+      'Accrues from': '2023-06-30',
+      'First compounding date': '2023-09-30',
+      Convertible: 'No',
+      'Conversion ratio': undefined,
+      'Shares outstanding': 100_000,
+    },
+    {
+      Class: 'Series P Preferred',
+      Type: 'Preferred',
+      'Terms from': ON,
+      'Shares held': 5_858,
+      Cost: 5_000_000,
+      'Shares outstanding': 117_166,
+    },
+    { ...COMMON, 'Terms from': '2023-06-30', 'Shares outstanding': 1_000_000 },
+  ],
+  shares: [
+    {
+      ...PREFERRED,
+      Class: 'Series D Preferred',
+      'Shares held': 500_000,
+      Cost: 5_000_000,
+      'Issue price': 10,
+      Participation: 'Capped participation',
+      'Participation cap': 3,
+      'What the cap counts': 'Cap on the total',
+      Convertible: 'No',
+      'Conversion ratio': 1,
+      'Shares outstanding': 1_000_000,
+    },
+    { ...COMMON, 'Shares outstanding': 4_000_000 },
   ],
 };
 const seniorFirst = CLASSES.equal.map((row) =>
@@ -242,6 +292,25 @@ async function paidAt(company: Company, value: string) {
     multiple: multiple === null ? null : D(multiple).toFixed(4),
   };
 }
+
+describe('a preferred that shares in the rest up to a cap and can never be converted', () => {
+  /*
+   * 1,000,000 Series D at $10.00, once, then beside 4,000,000 common as one share each up to $30.00
+   * in all; ours 500,000 for $5.0M. After its 10M each of the five million takes (V - 10M) / 5M, and
+   * the cap leaves $20.00 of that: reached at 110M. Converted, a share would be worth $40.00 at 200M.
+   */
+  it.each([
+    ['30000000', '14000000.00', '16000000.00', '7000000.00', '1.4000'],
+    ['110000000', '30000000.00', '80000000.00', '15000000.00', '3.0000'],
+    ['200000000', '30000000.00', '170000000.00', '15000000.00', '3.0000'],
+  ])('sold for %s', async (value, preferred, common, ours, multiple) => {
+    expect(await paidAt('shares', value)).toMatchObject({
+      paid: { 'Series D Preferred': preferred, Common: common },
+      ours,
+      multiple,
+    });
+  });
+});
 
 describe('a senior preferred that does not participate, beside the common', () => {
   /*
@@ -382,5 +451,33 @@ describe('a preferred at 2:1 whose dividend is added to what it is owed, with op
       ours: '1640000.00',
       multiple: '2.7333',
     });
+  });
+});
+
+describe('a preferred that pays its dividend in more of its shares, counted again after two years', () => {
+  /*
+   * 100,000 Series P at $1,000.00, once with what has accrued, 8% a year, 2% a quarter paid in
+   * shares: 100,000 x 1.02^8 = 117,166 after eight quarters, and our 5,000 are 5,858 at the same
+   * cost, $5.0M. On the day of that count nothing is owed beside them: 117,166 x $1,000.00.
+   */
+  it('is paid for the shares there are, and nothing again for the dividend that is among them', async () => {
+    expect(await paidAt('inShares', '200000000')).toEqual({
+      paid: { 'Series P Preferred': '117166000.00', Common: '82834000.00' },
+      each: { 'Series P Preferred': '1000.0000', Common: '82.8340' },
+      ours: '5858000.00',
+      multiple: '1.1716',
+    });
+    const { classes, movements } = await securitiesOf('inShares');
+    const [series] = classes.filter(({ shortName }) => shortName === 'Series P Preferred');
+    expect(series).toMatchObject({
+      count: { outstanding: '117166', countedOn: ON },
+      preference: { perShare: '1000', accrued: '0', reason: null },
+    });
+    expect(D(series?.ourPart ?? '0').toFixed(6)).toBe('0.049997');
+    const came = movements.map(({ movementKind, shares }) => [movementKind, D(shares).toFixed()]);
+    expect(came).toEqual([
+      ['movement_kind.purchase', '5000'],
+      ['movement_kind.pik_shares', '858'],
+    ]);
   });
 });

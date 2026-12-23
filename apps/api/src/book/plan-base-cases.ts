@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { D } from '@pb/calc';
 import type { BookKind, UnderwritingCaseBody, UnderwritingVersionRef } from '@pb/contracts';
 import {
   UNDERWRITING_MAX_POINTS,
@@ -8,7 +7,7 @@ import {
   underwritingCaseBody,
 } from '@pb/contracts';
 import { fmtDate } from '../common/dates.js';
-import { fmtPct, joinList } from '../common/format.js';
+import { joinList } from '../common/format.js';
 import { underwritingFormOf } from '../underwriting/comparison.js';
 import { dealTypeNow } from './finish.js';
 import { linkFigure } from './holders.js';
@@ -213,22 +212,14 @@ function compareCase(plan: Plan, row: DraftRow): void {
   if (kase?.kind !== 'base_case' || !holdsBaseCase(row, kase.position)) return;
   for (const field of TERMS)
     if (plan.speaks(row, field)) plan.fact(row, kase, field, { firm: true });
-  const { note = null, irr = null } = row.values;
+  const { note = null } = row.values;
   if ((note?.length ?? 0) > MAX_NOTE)
     finding(row, 'error', 'value', `The note is longer than ${MAX_NOTE} characters.`, 'note');
   // What is confirmed is not changed for a note: there it says why, when the case changes with it.
   else if (kase.state !== 'Confirmed' && plan.speaks(row, 'note')) plan.fact(row, kase, 'note');
   const twin = plan.twinOf(row, kase.id);
   if (twin !== null) keptAsOne(row, twin, 'base case');
-  // 18 for 18% would be compared as eighteen times the money a year.
-  if (irr !== null && D(irr).abs().gt(1))
-    finding(
-      row,
-      'warning',
-      'irr_scale',
-      `The gross IRR reads as ${fmtPct(irr)} a year. If ${D(irr).toFixed()}% is meant, correct the figure.`,
-      'irr',
-    );
+  plan.returnScale(row, 'irr', 'gross IRR');
 }
 
 function compareYear(plan: Plan, row: DraftRow): void {

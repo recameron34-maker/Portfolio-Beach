@@ -15,9 +15,17 @@ import type {
 } from './model.js';
 import { typeOfClass } from './security-classes.js';
 import type { ClassHere, PositionClasses } from './security-classes.js';
-import { PURCHASE, SALE, SPLIT, chainOf, heldOn } from './security-holdings.js';
+import {
+  PAID_AS_DIVIDEND,
+  PURCHASE,
+  SALE,
+  SPLIT,
+  chainOf,
+  heldOn,
+  perShare,
+} from './security-holdings.js';
 import type { HeldFrom, Moved, Total } from './security-holdings.js';
-import { laidOver, readTerms } from './security-terms.js';
+import { PAID_IN_SHARES, isSome, laidOver, readTerms } from './security-terms.js';
 import type { Told } from './security-terms.js';
 
 /*
@@ -71,11 +79,6 @@ const HOLDING = ['sharesHeld', 'cost', 'costPerShare'] as const;
 /** How far a cost and a price may be apart: a cent a share. */
 const A_CENT = '0.01';
 const SHARE_PLACES = 8;
-/** What a dividend that may be paid in shares is called. */
-const IN_SHARES: ReadonlySet<Text> = new Set([
-  'dividend_form.pik_shares',
-  'dividend_form.election',
-]);
 
 /** What the row itself says of a field: undefined when it says nothing, null when its form empties it. */
 export function saidOf(row: DraftRow, field: string): Text | undefined {
@@ -118,7 +121,8 @@ export function readClass(
   const reader = new Reader(classes, here, rows, label);
   const inEffect: { from: string; terms: Facts }[] = [];
   let before: Facts = {};
-  for (const day of daysOf(here, rows)) {
+  const days = daysOf(here, rows);
+  for (const day of days) {
     const terms = reader.terms(day, before);
     reader.besides(day, inEffect.at(-1)?.from ?? null);
     reader.holding(day, before, terms);
@@ -127,6 +131,7 @@ export function readClass(
     inEffect.push({ from: day.date, terms: before });
   }
   reader.movements();
+  reader.keptUp(days, inEffect);
   return { found: reader.found, inEffect };
 }
 
@@ -386,7 +391,7 @@ class Reader {
         date,
         was: at === date ? null : at,
         restated: isRestated(before, terms),
-        paysInShares: IN_SHARES.has(terms.dividendForm ?? before.dividendForm ?? null),
+        paysInShares: PAID_IN_SHARES.has(terms.dividendForm ?? before.dividendForm ?? null),
         ...total,
       },
     });
@@ -646,6 +651,132 @@ class Reader {
         `${fmtQuantity(held.shares)} shares are held, and the class has ${fmtQuantity(outstanding)} outstanding. Those are all shares of the class, ours among them: correct one of the two.`,
       );
   }
+
+  /* ---- What is held beside how many there are ---- */
+
+  /**
+   * Our part of a class is what is held over how many there are, so the two should be of one day. A
+   * row that gives one of them for a later day leaves the other as it was: where a class has grown
+   * since, by a dividend paid in shares or by shares issued to us, the row is asked for the other.
+   */
+  keptUp(days: readonly Day[], inEffect: ClassRead['inEffect']): void {
+    const { counts, moved } = this.afterwards();
+    const earns = inEffect.find(({ terms }) => isSome(terms.dividendRate));
+    const start = earns?.terms.accruesFrom ?? null;
+    days.forEach((day, at) => {
+      const { date, rows } = day;
+      const terms = inEffect[at]?.terms ?? {};
+      const inShares = isSome(terms.dividendRate) && PAID_IN_SHARES.has(terms.dividendForm ?? null);
+      const [counted] = rows.flatMap((row): CountOfRow[] => {
+        const outstanding = saidOf(row, 'sharesOutstanding') ?? null;
+        return outstanding === null ? [] : [{ row, outstanding }];
+      });
+      if (counted !== undefined && inShares) {
+        const isFirst = at === 0 || (start !== null && date <= start);
+        if (!isFirst) this.oursKeptUp(day, counted, moved);
+        else if (!counts.some(({ asOf }) => asOf > date)) this.isFirstCount(day, counted, terms);
+      }
+      const { by } = this.holdings.find((holding) => holding.day === day) ?? {};
+      const came = moved.find((movement) => movement.date === date && movement.isNew);
+      if (by !== undefined && came !== undefined) this.countKeptUp(by, date, came, counts);
+    });
+  }
+
+  /** The counts and the movements of the class once these rows are in, by their day. */
+  private afterwards(): { counts: Counted[]; moved: Came[] } {
+    const writes = [...this.found.values()].flatMap((found) => found.writes);
+    const replaced = new Set(writes.map(({ replaces }) => replaces?.id));
+    const stands = ({ id }: { id: string }): boolean => !replaced.has(id);
+    const { counts = [], movements = [] } = this.here.on ?? {};
+    return {
+      counts: [
+        ...counts.filter(stands),
+        ...writes.flatMap((write) =>
+          write.what === 'count' && write.outstanding !== null
+            ? [{ asOf: write.asOf, outstanding: write.outstanding }]
+            : [],
+        ),
+      ].sort((a, b) => (a.asOf < b.asOf ? -1 : 1)),
+      moved: [
+        ...movements.filter(stands).map((movement) => ({ ...movement, isNew: false })),
+        ...writes.flatMap((write) =>
+          write.what === 'held' && write.moved !== null
+            ? [{ ...write.moved, date: write.date, isNew: !write.opening }]
+            : [],
+        ),
+      ].sort((a, b) => (a.date < b.date ? -1 : 1)),
+    };
+  }
+
+  /**
+   * A number of the first day that may be today's: the dividends since are then among the shares,
+   * and are read as still owed on top of them. What ours cost each tells the two apart.
+   */
+  private isFirstCount(day: Day, { row, outstanding }: CountOfRow, terms: Facts): void {
+    const said = this.holdings.find((holding) => holding.day === day)?.stated.total;
+    const held = said ?? heldOn(this.here.on?.movements ?? [], day.own?.from ?? day.date);
+    const each = held === null ? null : perShare(held);
+    const price = terms.issuePrice ?? null;
+    const isAtPrice = each !== null && price !== null && D(each).plus(A_CENT).gte(price);
+    const read = `${fmtQuantity(outstanding)} outstanding is read as the number on ${fmtDate(day.date)}, and every dividend since then as still owed on top`;
+    this.tell(
+      row,
+      isAtPrice ? 'note' : 'warning',
+      'counted_at_first',
+      'sharesOutstanding',
+      isAtPrice
+        ? `This class pays its dividend in shares: ${read}. A later number goes on a row of its own, from the day it was counted.`
+        : `This class pays its dividend in shares: ${read}. If the number holds some of them already, give the shares again on a row of their own, from the day they were counted. Otherwise a sale pays this class for them twice.`,
+    );
+  }
+
+  /** The class was counted again, with the dividends it paid in shares, and ours are from before. */
+  private oursKeptUp(day: Day, { row, outstanding }: CountOfRow, moved: readonly Came[]): void {
+    const until = moved.filter(({ date }) => date <= day.date);
+    const since = until.at(-1)?.date ?? null;
+    const held = until.reduce((sum, { shares }) => sum.plus(shares), D('0'));
+    const isGiven = day.rows.some((one) => (saidOf(one, 'sharesHeld') ?? null) !== null);
+    if (isGiven || since === null || since === day.date || !held.gt(0)) return;
+    this.tell(
+      row,
+      'warning',
+      'held_before_count',
+      'sharesHeld',
+      `${fmtQuantity(outstanding)} are outstanding from ${fmtDate(day.date)}, and the ${fmtQuantity(held.toFixed())} held are from ${fmtDate(since)}. This class pays its dividend in shares: if that added to ours too, give what is held from ${fmtDate(day.date)}. Until then what we receive in a sale comes out too low.`,
+    );
+  }
+
+  /** Shares came to us after the class was last counted, so there may be more of it than that. */
+  private countKeptUp(row: DraftRow, date: string, came: Came, counts: readonly Counted[]): void {
+    const last = counts.at(-1);
+    if (last === undefined || last.asOf >= date) return;
+    const [on, from, many] = [fmtDate(last.asOf), fmtDate(date), fmtQuantity(came.shares)];
+    const ask = (message: string): void =>
+      this.tell(row, 'warning', 'counted_before', 'sharesOutstanding', message);
+    if (came.kind === PAID_AS_DIVIDEND)
+      ask(
+        `${many} shares came in as a dividend, so there are more of this class since, and it was last counted on ${on}. Give how many are outstanding from ${from} too. Until then nobody can say what each class receives in a sale.`,
+      );
+    else if (came.kind === PURCHASE)
+      ask(
+        `This class was last counted on ${on}, at ${fmtQuantity(last.outstanding)} outstanding. If the company issued the ${many} shares bought on ${from}, there are more since: give the number outstanding from that day too.`,
+      );
+  }
+}
+
+/** The count a row gives. */
+interface CountOfRow {
+  row: DraftRow;
+  outstanding: string;
+}
+/** A count of the class, and shares of it that came to us or left. */
+type Counted = Pick<CountOnRecord, 'asOf' | 'outstanding'>;
+interface Came {
+  date: string;
+  kind: string;
+  shares: string;
+  /** These rows bring it, and it is not the first of the class. */
+  isNew: boolean;
 }
 
 /** What a figure is called where its heading does not read in a sentence. */

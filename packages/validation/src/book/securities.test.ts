@@ -217,6 +217,108 @@ describe('a schedule by security', () => {
     );
   });
 
+  describe('with a line for the company that leaves figures to its securities', () => {
+    const HEADINGS = ['Investment', 'Sector', 'Close date', 'Cost', 'Fair Value'];
+    const CEDAR =
+      'company Trial Cedar Holdings A4, sector sector.software B4, entryDate 2021-03-15 C4';
+
+    it('has them added up on that line', () => {
+      const reading = readSheets(
+        gridOf('SOI', [
+          ...TITLES,
+          HEADINGS,
+          ['Trial Cedar Holdings', 'Software', '2021-03-15', '', ''],
+          ['Class A Common Stock', '', '', '9,000,000', '14,000,000'],
+          ['Series B Preferred Stock', '', '', '3,500,000', '4,750,000'],
+          ['Trial Oak Group', 'Healthcare', '2022-06-30', '10,000,000', ''],
+          ['Common Units', '', '', '10,000,000', '12,500,000'],
+          ['Total', '', '', '22,500,000', '31,250,000'],
+        ]),
+      );
+      const sheet = sheetOf(reading);
+      expect(rowLines(reading)).toEqual([
+        `4 holding: ${CEDAR}, cost 12500000.00 D5:D6, value 18750000.00 E5:E6, ${AROUND}`,
+        `7 holding: company Trial Oak Group A7, sector sector.healthcare B7, entryDate 2022-06-30 C7, cost 10000000.00 D7, value 12500000.00 E8, ${AROUND}`,
+      ]);
+      expect(rowSays(reading)).toEqual([
+        '4 note: Row 4 does not give the cost and the value itself: they are added up from its securities on rows 5 and 6.',
+        '7 note: Row 7 does not give the value itself: it is read from its security on row 8.',
+      ]);
+      expect(skippedLines(sheet).slice(2)).toEqual([
+        '5: It is one security of the position on row 4, and is added to it.',
+        '6: It is one security of the position on row 4, and is added to it.',
+        '8: It is one security of the position on row 7, and is added to it.',
+        '9: It is a total of other rows.',
+      ]);
+      // No row is without figures, and the total has every amount once.
+      expect(sheet.totals.map(({ added, agrees }) => [added, agrees])).toEqual([
+        ['22500000.00', true],
+        ['31250000.00', true],
+      ]);
+      expect(saidLines(sheet)).toEqual([
+        'note A3: Column A, "Investment", names the securities under each company, and the rows of one company are added up.',
+        'note: The file names no currency, so its amounts are read as USD, the currency of the book.',
+      ]);
+    });
+
+    it('has the company in a column of its own, and its day among the securities', () => {
+      const reading = readSheets(
+        gridOf('Holdings', [
+          ...TITLES,
+          ['Company', 'Security', 'Close date', 'Cost', 'Fair Value'],
+          ['Trial Cedar', '', '', '12,500,000', ''],
+          ['Trial Cedar', 'Series B Preferred', '2022-07-01', '3,500,000', '4,750,000'],
+          ['Trial Cedar', 'Class A Common', '2021-03-15', '9,000,000', '14,000,000'],
+        ]),
+      );
+      expect(rowLines(reading)).toEqual([
+        `4 holding: company Trial Cedar A4, entryDate 2021-03-15 C6, cost 12500000.00 D4, value 18750000.00 E5:E6, ${AROUND}`,
+      ]);
+    });
+
+    it('is not added up across currencies', () => {
+      const reading = readSheets(
+        gridOf('SOI', [
+          ...TITLES,
+          ['Investment', 'Close date', 'Currency', 'Cost', 'Fair Value'],
+          ['Trial Cedar Holdings', '2021-03-15', '', '', ''],
+          ['Class A Common Stock', '', 'USD', '9,000,000', '14,000,000'],
+          ['Series B Preferred Stock', '', 'EUR', '3,500,000', '4,750,000'],
+        ]),
+      );
+      const said =
+        'error: Rows 4 to 6 are lines of one position in USD and EUR, so they cannot be added up. Give the position on one row, in one currency.';
+      expect(rowSays(reading).filter((line) => line.includes('one position'))).toEqual([
+        `4 ${said}`,
+        `5 ${said}`,
+        `6 ${said}`,
+      ]);
+      expect(sheetOf(reading).skipped.map(({ row }) => row)).toEqual([1, 2]);
+    });
+  });
+
+  it('is counted once in a total, where the company has a line over its securities', () => {
+    const sheet = sheetOf(
+      readSheets(
+        gridOf('SOI', [
+          ...TITLES,
+          ['Investment', 'Cost', 'Fair Value'],
+          ['Trial Cedar Holdings', '12,500,000', '18,750,000'],
+          ['Class A Common Stock', '9,000,000', '14,000,000'],
+          ['Series B Preferred Stock', '3,500,000', '4,750,000'],
+          ['Trial Oak Group', '10,000,000', '12,500,000'],
+          ['Common Units', '10,000,000', '12,500,000'],
+          ['Total', '22,500,000', '31,250,000'],
+        ]),
+      ),
+    );
+    expect(sheet.totals.map(({ added, agrees }) => [added, agrees])).toEqual([
+      ['22500000.00', true],
+      ['31250000.00', true],
+    ]);
+    expect(sheet.findings.map(({ code }) => code)).not.toContain('total_disagrees');
+  });
+
   it('can have the security behind the name of the company', () => {
     const reading = readSheets(
       gridOf('Holdings', [

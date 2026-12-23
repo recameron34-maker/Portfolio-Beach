@@ -234,6 +234,42 @@ describe('periodOf', () => {
     expect(said(named)).toBe('2026-06-30 (not sure): Q2 2026');
   });
 
+  it.each([
+    ['As of', null],
+    ['As of:', null],
+    ['NAV date', null],
+    ['Quarter ended', '2026-07-01'],
+    ['Year ended', '2025-10-01'],
+    ['Period', '2026-09-01'],
+  ])(
+    'takes the month behind "%s" for the last of a time, or for the whole of it',
+    async (label, start) => {
+      const draws = [
+        (p: Page): void => p.row(label, 'Sep-26'),
+        (p: Page): void => p.text(`${label} Sep-26`),
+      ];
+      for (const draw of draws)
+        expect(await period(draw)).toMatchObject({ start, end: '2026-09-30' });
+    },
+  );
+
+  it('does not take the first of a list of times for the time of the paper', async () => {
+    const list = (p: Page): void => {
+      p.row('Period', 'Opening balance', 'Closing balance');
+      p.row('Q1 2026', '16,150,000', '17,250,000');
+      p.row('Q2 2026', '17,250,000', '18,400,000');
+      p.row('Q3 2026', '18,400,000', '19,750,000');
+      p.row('YTD 2026', '16,150,000', '19,750,000');
+    };
+    const titled = await period((p) => {
+      p.text('Quarter ended September 30, 2026');
+      list(p);
+    });
+    expect(said(titled)).toBe('2026-09-30: Quarter ended September 30, 2026');
+    expect(titled.start).toBe('2026-07-01');
+    expect((await period(list)).end).toBe('2026-09-30');
+  });
+
   it('does not take a day in a row of figures for a title', async () => {
     const read = await period((p) => {
       p.text('Capital Account Statement');

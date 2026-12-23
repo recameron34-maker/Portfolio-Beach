@@ -150,6 +150,8 @@ export class BookDesk {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private waitingSince: number | null = null;
   private tries = 0;
+  /** How often this person gave or took away the logo, to tell which answers are older than that. */
+  private logoChanges = 0;
   private closed = false;
 
   private constructor(
@@ -384,7 +386,7 @@ export class BookDesk {
   }
   /** Asks who is signed in. The page is uncovered for its own person alone. */
   private async signedIn(): Promise<PortalState> {
-    const { logo } = this.state;
+    const { logoChanges } = this;
     const state = await this.server.state();
     if (state.seat.id !== this.state.seat.id) throw new OtherSeatError(state.seat.name);
     const { trouble } = this.state;
@@ -393,8 +395,8 @@ export class BookDesk {
     this.patch({
       until: Date.now() + state.remaining,
       trouble: stays ? trouble : null,
-      // One that this person gave while the answer was on its way is newer than the answer.
-      logo: this.state.logo === logo ? state.logo : this.state.logo,
+      // What this person did with it while the answer was on its way is newer than the answer.
+      logo: this.logoChanges === logoChanges ? state.logo : this.state.logo,
     });
     return state;
   }
@@ -599,7 +601,9 @@ export class BookDesk {
 
   /** Gives the firm's logo, or takes it away (the owner). It is no part of the book. */
   async changeLogo(picture: Blob | null): Promise<void> {
-    this.patch({ logo: await this.server.changeLogo(picture) });
+    const logo = await this.server.changeLogo(picture);
+    this.logoChanges += 1;
+    this.patch({ logo });
   }
 
   /** The book as it stands in this tab, saved or not. */

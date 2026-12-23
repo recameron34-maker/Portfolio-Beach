@@ -2,7 +2,7 @@ import { D, alignedQuarterEnd } from '@pb/calc';
 import { bookField, bookFieldsOf } from '@pb/validation';
 import { VALUATION_IN_FLIGHT_STATES } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
-import { fmtAmount, fmtPct, joinList } from '../common/format.js';
+import { fmtAmount, joinList } from '../common/format.js';
 import { finding, hasError, holderName, positionOf, rowWords } from './model.js';
 import type {
   DraftRow,
@@ -109,15 +109,7 @@ export function compareStated(plan: Plan, row: DraftRow, at: StatedAt): void {
       `It says that nothing was paid in by ${on} and ${isAbove0(value) ? `gives a value of ${fmtAmount(value)}` : `that ${fmtAmount(back ?? '0')} was received`}. If what was paid in is not known, leave it empty: a 0 says that nothing was.`,
       'paidIn',
     );
-  // 12.5 for 12.5% would be shown as more than a thousand percent a year.
-  if (irr !== null && D(irr).abs().gt(1))
-    finding(
-      row,
-      'warning',
-      'irr_scale',
-      `The stated IRR reads as ${fmtPct(irr)} a year. If ${D(irr).toFixed()}% is meant, correct the figure.`,
-      'statedIrr',
-    );
+  if (irr !== null) plan.returnScale(row, 'statedIrr', 'stated IRR');
   if (value === null) {
     if (differs.has('value') && locked !== undefined)
       finding(

@@ -83,6 +83,17 @@ describe('what a file is about', () => {
     expect(about('Trial Cedar Holdings North memo.docx')).toBeNull();
   });
 
+  it('is not one of a series when the words name another of it that is not on record', () => {
+    expect(about('Example Growth Partners IV letter.pdf')).toBeNull();
+    expect(about('Project Causeway III memo.docx')).toBeNull();
+    expect(
+      about('Letter.pdf', 'Example Growth Partners IV, L.P.\nManaged by Example Growth Partners'),
+    ).toBeNull();
+    // A year, a date and a version are no part of a name.
+    expect(about('Project Causeway 2026 memo.docx')).toBe('d1');
+    expect(about('Example Growth Partners III 06.30.2026 v2.pdf')).toBe('f1');
+  });
+
   it('is nothing when the words name several and do not say which', () => {
     expect(about('Jetty Foods memo.docx')).toBeNull();
     expect(about('Notes.docx', 'Causeway Holdings and Trial Cedar Holdings')).toBeNull();

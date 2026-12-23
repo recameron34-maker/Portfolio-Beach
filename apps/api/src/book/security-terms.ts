@@ -14,6 +14,7 @@ import {
 import type { SecurityTermField } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { fmtPerShare, fmtPct, joinList } from '../common/format.js';
+import { SHARES_IN_WHAT_IS_LEFT } from '../securities/terms.js';
 import type { Facts, Text } from './model.js';
 import { plain } from './record.js';
 
@@ -180,6 +181,8 @@ const ABOVE_ZERO = [
 ] as const satisfies readonly SecurityTermField[];
 /** Above this a figure is no multiple of the issue price any more: it is the amount of a share. */
 const MULTIPLE_MAX = 10;
+/** The highest that preferences are commonly given at; more is as likely an amount a share. */
+const MULTIPLE_SEEN = 3;
 
 /** Figures that cannot be what they stand for: nought, less than nought, or written in another unit. */
 function size(r: Reading): void {
@@ -216,6 +219,18 @@ function size(r: Reading): void {
       'preferenceMultiple',
       `The liquidation preference reads as ${D(times).toFixed()}x, the same number as the issue price. If ${fmtPerShare(price)} a share is meant, that is 1x.`,
     );
+  else if (times !== null && D(times).gt(MULTIPLE_SEEN)) {
+    const known =
+      price !== null && D(price).gt(0) && r.effective('preferenceBase') !== ON_STATED_AMOUNT;
+    r.say(
+      'warning',
+      'preference_scale',
+      'preferenceMultiple',
+      known
+        ? `The liquidation preference reads as ${D(times).toFixed()}x, so each is paid ${fmtPerShare(D(price).times(times).toFixed())} before anything behind it. If ${fmtPerShare(times)} a share is meant, that is ${short(D(times).div(price))}x.`
+        : `The liquidation preference reads as ${D(times).toFixed()}x what was paid for the class. If ${fmtPerShare(times)} a share is meant, divide it by the issue price.`,
+    );
+  }
   const cap = r.terms.participationCap ?? null;
   if (cap !== null && D(cap).gt(MULTIPLE_MAX))
     r.say(
@@ -312,12 +327,24 @@ function conversion(r: Reading): void {
   if (price !== null && ratio === null) r.terms.conversionRatio = null;
   if (ratio !== null && price === null) r.terms.conversionPrice = null;
   const given = (['conversionPrice', 'conversionRatio'] as const).find((f) => r.own(f) !== null);
-  if (given !== undefined && r.own('convertible') === 'false')
+  const isShared = onlyShares(r);
+  if (given !== undefined && r.own('convertible') === 'false') {
+    const says = `"${labelOf('convertible')}" says no, and a ${inSentence(given)} is given.`;
+    if (!isShared) r.say('error', 'not_convertible', given, `${says} Correct one of the two.`);
+    else if (given === 'conversionPrice')
+      r.say(
+        'error',
+        'not_convertible',
+        given,
+        `${says} This class shares in what is left all the same: give as how many common shares each of its own counts under "${labelOf('conversionRatio')}" instead.`,
+      );
+  }
+  if (isShared && ratio !== null)
     r.say(
-      'error',
-      'not_convertible',
-      given,
-      `"${labelOf('convertible')}" says no, and a ${inSentence(given)} is given. Correct one of the two.`,
+      'note',
+      'ratio_to_share',
+      'conversionRatio',
+      'This class does not convert, so its ratio is read as how many common shares each of its own counts as while it shares in what is left.',
     );
   if (TYPES_OVER_A_CLASS.includes(r.type) && ratio !== null && !D(ratio).eq(1))
     // The rules count these by the shares they buy, so another ratio would be read as if it were one.
@@ -333,9 +360,17 @@ function conversion(r: Reading): void {
       'warning',
       'ratio_below_one',
       'conversionRatio',
-      `One share converts into ${D(ratio).toFixed()} of a common share. If it is one common share that takes that many of these, write ${short(D('1').div(ratio))}.`,
+      `One share ${isShared ? 'counts as' : 'converts into'} ${D(ratio).toFixed()} of a common share. If it is one common share that takes that many of these, write ${short(D('1').div(ratio))}.`,
     );
 }
+
+/**
+ * Whether a class shares in what is left and is never converted: its documents still say as how
+ * many common shares each of its own counts, and the ratio is the term that holds it (docs/08 15.7).
+ */
+const onlyShares = (r: Reading): boolean =>
+  r.effective('convertible') === 'false' &&
+  SHARES_IN_WHAT_IS_LEFT.includes(r.effective('participation'));
 
 /** A price and a ratio on one row say one thing twice: they are held against what the class was issued at. */
 function priceAndRatio(r: Reading, price: string, ratio: string): void {
@@ -379,12 +414,24 @@ function missing(r: Reading): void {
     );
   if (NOTE_TYPES.includes(r.type)) noteRepaid(r, times);
   const rate = r.effective('dividendRate');
-  if (CLAIM_TYPES.includes(r.type) && rate !== null && D(rate).gt(0) && absent('dividendForm'))
+  if (CLAIM_TYPES.includes(r.type) && isSome(rate) && absent('dividendForm'))
     r.say(
       'warning',
       'rate_without_form',
       'dividendForm',
       'A rate is given, and not whether it is paid in cash, in shares, or added to what is owed. Until then what has built up is not worked out.',
+    );
+  if (
+    CLAIM_TYPES.includes(r.type) &&
+    isSome(rate) &&
+    PAID_IN_SHARES.has(r.effective('dividendForm')) &&
+    r.effective('compounding') === NOT_COMPOUNDED
+  )
+    r.say(
+      'warning',
+      'paid_how_often',
+      'compounding',
+      `A dividend paid in shares is paid every so often, and ${r.choice(NOT_COMPOUNDED)} does not say how often. Choose that here: once the shares are counted again, a sale of the company is not worked out without it.`,
     );
   if (
     (r.type === SECURITY_TYPE.warrant || r.type === SECURITY_TYPE.option) &&
@@ -407,6 +454,13 @@ function missing(r: Reading): void {
       'no_conversion_terms',
       'conversionRatio',
       'The class converts, and neither a conversion price nor a ratio is given. Until then what it converts into is not worked out.',
+    );
+  if (onlyShares(r) && absent('conversionRatio'))
+    r.say(
+      'warning',
+      'no_ratio_to_share',
+      'conversionRatio',
+      `This class shares in what is left and does not convert, and nothing says as how many common shares each of its own counts. Give that under "${labelOf('conversionRatio')}", 1 when it counts as one: until then nobody can say what each class receives in a sale.`,
     );
 }
 
@@ -464,8 +518,14 @@ function ofAnotherType(r: Reading): void {
   );
 }
 
+export const isSome = (figure: Text | undefined): boolean =>
+  figure !== null && figure !== undefined && !D(figure).isZero();
+
 const CAPPED = 'participation.capped';
 const CHOSEN = 'dividend_form.election';
+const NOT_COMPOUNDED = 'compounding.none';
+/** What a dividend that may be paid in shares is called. */
+export const PAID_IN_SHARES: ReadonlySet<Text> = new Set(['dividend_form.pik_shares', CHOSEN]);
 const ON_ISSUE_PRICE = 'preference_base.issue_price';
 const ON_BOTH = 'preference_base.issue_price_and_accrued';
 const ON_STATED_AMOUNT = 'preference_base.stated_amount';

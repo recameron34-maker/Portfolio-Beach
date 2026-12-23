@@ -1375,6 +1375,69 @@ Cash flows
     ]);
   });
 
+  it('leaves a column that says it itself: whose a figure is, and that it counts the rows', () => {
+    const bySide = `
+| Sheet | Rows in workbook | Rows in source | Column | Sum in workbook | Sum in source |
+|---|---|---|---|---|---|
+| Holdings | 3 | 4 | Paid in | USD 20,000,000 | USD 20,500,000 |
+| Values | 2 | 2 | n/a | n/a | n/a |
+`;
+    const byAmount = `
+| Sheet | Rows | Commitment (USD) | Value (USD) |
+|---|---|---|---|
+| Holdings | 3 | 21,000,000 | 24,250,000 |
+`;
+    const inWords = 'Holdings: 3 rows, commitment 21,000,000 USD, paid in 20,000,000 USD';
+    for (const title of [
+      'Counts',
+      'Counts and sums',
+      '**1. Row counts and column sums**',
+      '## Rows & totals per sheet',
+      'Counts and sums (workbook / source)',
+      'Reconciliation: workbook vs. source',
+      'Source totals',
+    ]) {
+      const under = (text: string): string[] => [title, ...read([title, text].join('\n\n'))];
+      expect(under(bySide)).toEqual([
+        title,
+        'Holdings rows = 4',
+        'Holdings paidIn USD = USD 20,500,000',
+        'Values rows = 2',
+      ]);
+      expect(under(byAmount)).toEqual([
+        title,
+        'Holdings rows = 3',
+        'Holdings committed USD = 21,000,000',
+        'Holdings value USD = 24,250,000',
+      ]);
+      expect(under(inWords)).toEqual([
+        title,
+        'Holdings rows = 3',
+        'Holdings committed USD = 21,000,000 USD',
+        'Holdings paidIn USD = 20,000,000 USD',
+      ]);
+    }
+    // So does a line of words that names a side.
+    const line =
+      'Holdings: 3 rows, paid in 20,000,000 USD (source: 4 rows, paid in 20,500,000 USD)';
+    expect(read(`Source against workbook\n\n${line}`)).toEqual([
+      'Holdings rows = 4',
+      'Holdings paidIn USD = 20,500,000 USD',
+    ]);
+    // It still says it for a column that does not.
+    expect(
+      read('Rows\n\n| Sheet | Workbook | Source |\n|---|---|---|\n| Holdings | 3 | 4 |'),
+    ).toEqual(['Holdings rows = 4']);
+  });
+
+  it('is no count for a figure that no sheet has so many rows as', () => {
+    const list = 'Rows\n\nHoldings: 24,250,000';
+    expect(read(list)).toEqual([]);
+    expect(unplaced(list)).toEqual([
+      'Holdings: 24,250,000: It does not say whether it counts rows or adds up amounts.',
+    ]);
+  });
+
   it('is an amount before the names of the sheets', () => {
     expect(read('Paid in: Holdings 20,000,000 USD, Values 5,000,000 USD')).toEqual([
       'Holdings paidIn USD = 20,000,000 USD',

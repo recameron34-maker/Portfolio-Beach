@@ -106,6 +106,9 @@ describe('review queue', () => {
     expect(screen.getByTestId('review-queue-truncated')).toHaveTextContent(
       'Showing the first 200 documents; more wait.',
     );
+    expect(screen.getByTestId('review-queue-card')).toHaveTextContent(
+      'Waiting for a personThe first 1 document',
+    );
   });
 
   it(

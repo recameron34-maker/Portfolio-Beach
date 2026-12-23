@@ -51,7 +51,12 @@ function show(desk: BookDesk, ui: ReactNode, client = new QueryClient()) {
   );
 }
 
+/** What the browser makes of a picture; jsdom opens none. */
+const pictures = vi.fn<(file: Blob) => Promise<ImageBitmap>>();
+
 beforeEach(() => {
+  pictures.mockReset().mockResolvedValue({ width: 400, height: 64, close: () => undefined });
+  vi.stubGlobal('createImageBitmap', pictures);
   // jsdom has no modal dialogs: enough of them to see one open and close.
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.open = true;
@@ -772,6 +777,32 @@ describe('versions and team', () => {
     ).toBeVisible();
     expect(desk.view.logo).toBeNull();
     expect(await choose()).toHaveFocus();
+  });
+
+  it('keeps the logo there is when the next picture does not open, or is a poster', async () => {
+    const { desk, user } = await ownersPage();
+    const choose = (): Promise<HTMLElement> => screen.findByLabelText(/^(?:Add|Replace) the logo/);
+    const give = async (name: string): Promise<void> => {
+      await user.upload(await choose(), new File(['png'], name, { type: 'image/png' }));
+    };
+    await give('first.png');
+    await waitFor(() => expect(desk.view.logo?.sha).toBe('of first.png'));
+
+    // Cut off on its way: its first bytes are those of a picture, which is all the store looks at.
+    pictures.mockRejectedValueOnce(new DOMException('The source image could not be decoded.'));
+    await give('cut.png');
+    expect(await screen.findByText(/^cut\.png does not open as a picture/)).toHaveTextContent(
+      'so nothing was changed',
+    );
+    // A page of one colour is a small file, and too much for a phone to open on every page.
+    pictures.mockResolvedValueOnce({ width: 20_000, height: 9_000, close: () => undefined });
+    await give('poster.png');
+    expect(await screen.findByText(/^poster\.png is 20,000 by 9,000 pixels/)).toBeVisible();
+    expect(desk.view.logo?.sha).toBe('of first.png');
+
+    await give('second.png');
+    expect(await screen.findByText(/^second\.png is the logo now\./)).toBeVisible();
+    expect(desk.view.logo?.sha).toBe('of second.png');
   });
 
   it('says how to pass a code on when the browser does not copy it', async () => {

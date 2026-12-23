@@ -116,7 +116,15 @@ describe('the kept files', () => {
   it('are refused when they are not what was put there', async () => {
     const files = memory();
     files.kept.set(name, new TextEncoder().encode('Something else'));
-    await expect(connections(files).documents.read(name)).rejects.toThrow('has changed');
+    const refused: unknown = await connections(files)
+      .documents.read(name)
+      .catch((error: unknown) => error);
+    // Not a file that is gone: the API shows the person the words of this one.
+    expect(refused).toBeInstanceOf(AdapterError);
+    expect(refused).toMatchObject({
+      code: 'unreachable',
+      message: 'This file did not come whole from the store, so it is not shown. Try again.',
+    });
   });
 });
 
@@ -139,7 +147,7 @@ describe('kept files over HTTP', () => {
 
   it('are read and written at their address', async () => {
     const { calls, send } = answering(new Response(bytes), new Response(null, { status: 201 }));
-    const files = filesAt('/pe/files/', send);
+    const files = filesAt('/pe/files/', 'seat-1', send);
     expect(await files.get(name)).toEqual(bytes);
     await files.put(name, bytes);
     expect(calls.map((c) => [c.init?.method, c.url])).toEqual([
@@ -147,6 +155,12 @@ describe('kept files over HTTP', () => {
       ['PUT', `/pe/files/${name}`],
     ]);
     expect(calls[1]?.init?.body).toBe(bytes);
+    // A browser holds one sign-in for all its tabs: the store is told whose page asks, and refuses
+    // it once somebody else is signed in.
+    expect(calls.map((c) => new Headers(c.init?.headers).get('x-pb-seat'))).toEqual([
+      'seat-1',
+      'seat-1',
+    ]);
   });
 
   it('leave no request open: what the store says of a file that was sent is read', async () => {
@@ -154,7 +168,7 @@ describe('kept files over HTTP', () => {
       start: (stream) => stream.error(new TypeError('terminated')),
     });
     const answers = [Response.json({ kept: name }), new Response(cut, { status: 201 })];
-    const files = filesAt('/pe/files', answering(...answers).send);
+    const files = filesAt('/pe/files', 'seat-1', answering(...answers).send);
     // Its status has said that the file is kept, whatever becomes of the rest.
     await files.put(name, bytes);
     await files.put(name, bytes);
@@ -169,7 +183,7 @@ describe('kept files over HTTP', () => {
       new TypeError('Failed to fetch'),
       new Response(null, { status: 413 }),
     );
-    const files = filesAt('/pe/files', send);
+    const files = filesAt('/pe/files', 'seat-1', send);
     await expect(files.get(name)).rejects.toThrow('is not kept here');
     await expect(files.get(name)).rejects.toThrow('Sign in again');
     await expect(files.get(name)).rejects.toThrow('could not be read (503). Try again');
@@ -182,7 +196,7 @@ describe('kept files over HTTP', () => {
       new Promise((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
       });
-    const files = filesAt('/pe/files', silent, 10);
+    const files = filesAt('/pe/files', 'seat-1', silent, 10);
     await expect(files.get(name)).rejects.toThrow('could not be reached');
     await expect(files.put(name, bytes)).rejects.toThrow('could not be reached');
   });
@@ -194,7 +208,7 @@ describe('kept files over HTTP', () => {
         init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
         setTimeout(() => resolve(new Response(null, { status: 201 })), 100);
       });
-    const files = filesAt('/pe/files', slow, 10);
+    const files = filesAt('/pe/files', 'seat-1', slow, 10);
     await expect(files.put(name, bytes)).rejects.toThrow('could not be reached');
     await files.put(name, new Uint8Array(100_000));
   });
@@ -207,7 +221,7 @@ describe('kept files over HTTP', () => {
       },
     });
     const { send } = answering(whole, new Response(cut, { status: 201 }));
-    const files = filesAt('/pe/files', send);
+    const files = filesAt('/pe/files', 'seat-1', send);
     await files.put(name, bytes);
     expect(whole.bodyUsed).toBe(true);
     // The store said the file is kept: words that break off after that change nothing.
@@ -223,7 +237,7 @@ describe('kept files over HTTP', () => {
       said(500, { stack: 'at worker.js' }),
       new Response('<h1>Bad gateway</h1>', { status: 502 }),
     );
-    const files = filesAt('/pe/files', send);
+    const files = filesAt('/pe/files', 'seat-1', send);
     await expect(files.put(name, bytes)).rejects.toThrow(/^There is no room for more files\.$/);
     await expect(files.put(name, bytes)).rejects.toThrow(/^Your access is to read only\.$/);
     await expect(files.get(name)).rejects.toThrow(/^Someone else is signed in now\.$/);
@@ -245,7 +259,7 @@ describe('kept files over HTTP', () => {
       new Response(null, { status: 404 }),
       new TypeError('Failed to fetch'),
     );
-    const files = filesAt('/pe/files', send);
+    const files = filesAt('/pe/files', 'seat-1', send);
     // The API says of the first that the document is gone, and of the others what they say.
     const failure = (work: Promise<unknown>): Promise<unknown> =>
       work.then(

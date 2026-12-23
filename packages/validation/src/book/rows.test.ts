@@ -124,6 +124,28 @@ describe('rows that are no record', () => {
     expect(bare.findings.map(({ code, cell }) => [code, cell])).toEqual([['maybe_total', 'A3']]);
   });
 
+  it('are told from a company with a total of something else beside it', () => {
+    const found = sorted([
+      HEAD,
+      ['Trial Cedar', 'Software', '100', '150'],
+      ['Trial Oak', 'Total', '200', '250'],
+      ['Trial Elm', '', '300', '350'],
+      ['Total', '', '600', '750'],
+    ]);
+    expect(records(found).map(([row]) => row)).toEqual([2, 3, 4]);
+    // With lines of the company over or under it, it is the total of those.
+    const own = sorted([
+      HEAD,
+      ['Trial Cedar', 'Software', '100', '150'],
+      ['Trial Cedar', 'Healthcare', '200', '250'],
+      ['Trial Cedar', 'Total', '300', '400'],
+      ['Trial Oak', 'Total', '500', '600'],
+      ['', 'Software', '300', '350'],
+      ['', 'Healthcare', '200', '250'],
+    ]);
+    expect(records(own).map(([row]) => row)).toEqual([2, 3, 6, 7]);
+  });
+
   it('include a total without a word on it, when it adds up', () => {
     const found = sorted([
       HEAD,
