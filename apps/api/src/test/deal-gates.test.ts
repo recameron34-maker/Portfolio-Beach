@@ -824,6 +824,42 @@ describe('the gates of a deal', () => {
       expect((await advance('deal.one', id)).status).toBe(200);
     });
 
+    it('is asked on the company of a deal too, and a deal into a fund has none', async () => {
+      const { id } = await create({ companyName: 'Trial Checked Works' });
+      const kinds = async (deal: string): Promise<string[]> =>
+        (await dossier('deal.one', deal)).background!.subjects.map((s) => s.kind);
+      expect(await kinds(id)).toContain('company');
+      const asked = dossierOf(await ask('deal.one', id, { subject: 'company' }), 201);
+      expect(asked.background!.checks[0]).toMatchObject({
+        subject: 'company',
+        name: 'Trial Checked Works',
+        state: 'Open',
+      });
+      expect(await kinds(id)).not.toContain('company');
+      refused(await ask('deal.one', id, { subject: 'company' }), 409, /asked for already/);
+      const task = (await kit.detail('viewer.one', id)).diligenceTasks.find(
+        (t) => t.isBackgroundCheck,
+      );
+      expect(task).toMatchObject({ title: 'Background check: company', requiredForIc: true });
+      const rest = `/background-checks/${asked.background!.checks[0]!.id}/commands`;
+      const done = dossierOf(await post('head.one', id, rest, record('clear')), 200);
+      expect(done.background!.checks[0]).toMatchObject({
+        name: 'Trial Checked Works',
+        outcome: 'clear',
+      });
+
+      const fund = await create({
+        dealType: 'deal_type.primary_fund',
+        companyName: 'Example Growth Partners IV',
+      });
+      expect(await kinds(fund.id)).not.toContain('company');
+      refused(
+        await ask('deal.one', fund.id, { subject: 'company' }),
+        422,
+        /a fund has no company to check/,
+      );
+    });
+
     it('is read by the desk, the approvers and the auditor alone', async () => {
       const { id } = await create();
       dossierOf(await ask('deal.one', id, { subject: 'sponsor' }), 201);

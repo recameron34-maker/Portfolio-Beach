@@ -10,7 +10,9 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { normalizeName } from '@pb/validation';
 import {
+  NO_COMPANY_REFUSAL,
   NO_MORE_CHECKS_REFUSAL,
   attempt,
   backgroundCheckMachine,
@@ -52,9 +54,9 @@ const READERS: readonly string[] = ['deal_team', 'approver', 'auditor', 'service
 const refuse = (path: string, message: string): ProblemError =>
   new ProblemError(400, 'validation', 'Invalid body', [{ path, message }]);
 
-/** The company can be checked once the deal names its record, and never where it stands for a fund. */
-const hasCompany = (deal: LoadedOpportunity): boolean =>
-  deal.portfolioCompanyId !== null && !isFundDeal(deal);
+/** Whom a check is on: the sponsor, one of its people, or a company by the name it was given. */
+const keyOf = (kind: string, contactId: string | null, company: string | null): string =>
+  [kind, contactId ?? '', normalizeName(company ?? '')].join('|');
 
 export async function loadDealBackground(
   tx: Tx,
@@ -69,6 +71,7 @@ export async function loadDealBackground(
       subject: check.subjectKind,
       contactId: check.contactId,
       contactName: contact.fullName,
+      companyName: check.companyName,
       state: check.state,
       madeBy: check.madeBy,
       madeOn: check.madeOn,
@@ -90,31 +93,28 @@ export async function loadDealBackground(
     .where(eq(contact.sponsorId, deal.sponsorId))
     .orderBy(asc(contact.fullName), asc(contact.id));
   const sponsorName = deal.sponsorName ?? NOT_VISIBLE;
-  const nameOf = (subject: BackgroundSubject, contactName: string | null): string =>
-    subject === 'contact'
-      ? (contactName ?? NOT_VISIBLE)
-      : subject === 'sponsor'
-        ? sponsorName
-        : deal.companyName;
   const open = new Set(
-    rows.filter((r) => r.state === 'Open').map((r) => `${r.subject}|${r.contactId ?? ''}`),
+    rows.filter((r) => r.state === 'Open').map((r) => keyOf(r.subject, r.contactId, r.companyName)),
   );
   const subjects: DealBackground['subjects'] = [
     { kind: 'sponsor' as const, contactId: null, name: sponsorName },
-    ...(hasCompany(deal)
-      ? [{ kind: 'company' as const, contactId: null, name: deal.companyName }]
-      : []),
+    // The company a deal into a fund names only stands for the fund.
+    ...(isFundDeal(deal)
+      ? []
+      : [{ kind: 'company' as const, contactId: null, name: deal.companyName }]),
     ...people.map((p) => ({ kind: 'contact' as const, contactId: p.id, name: p.name })),
   ];
   return {
     isRequired,
-    subjects: subjects.filter((s) => !open.has(`${s.kind}|${s.contactId ?? ''}`)),
+    subjects: subjects.filter(
+      (s) => !open.has(keyOf(s.kind, s.contactId, s.kind === 'company' ? s.name : null)),
+    ),
     checks: rows.map((r) => {
       const subject = backgroundSubject.parse(r.subject);
       return {
         id: r.id,
         subject,
-        name: nameOf(subject, r.contactName),
+        name: subject === 'sponsor' ? sponsorName : (r.contactName ?? r.companyName ?? NOT_VISIBLE),
         state: backgroundCheckState.parse(r.state),
         madeBy: r.madeBy,
         madeOn: r.madeOn,
@@ -143,14 +143,8 @@ export async function requestBackgroundCheck(
     record: {},
   });
   if (!result.ok) throw workflowProblem(result);
-  if (body.subject === 'company' && !hasCompany(deal))
-    throw new ProblemError(
-      422,
-      'workflow-precondition',
-      isFundDeal(deal)
-        ? 'a fund has no company to check: ask for the sponsor or one of its people'
-        : 'Link the deal to its company first.',
-    );
+  if (body.subject === 'company' && isFundDeal(deal))
+    throw new ProblemError(422, 'workflow-precondition', NO_COMPANY_REFUSAL);
   if (body.contactId !== undefined) {
     // One answer for a person who is not there and for one of another sponsor.
     const known = await tx
@@ -168,6 +162,7 @@ export async function requestBackgroundCheck(
           opportunityId: deal.id,
           subjectKind: body.subject,
           contactId: body.contactId ?? null,
+          companyName: body.subject === 'company' ? deal.companyName : null,
           state: result.to,
           requestedBy: principal.userId,
         })

@@ -39,6 +39,7 @@ import {
   NOT_AT_IC_REFUSAL,
   NOT_PASSED_REFUSAL,
   NO_COMMITTEE_REFUSAL,
+  NO_COMPANY_REFUSAL,
   NO_MORE_CHECKS_REFUSAL,
   NO_MORE_SPLITS_REFUSAL,
   SPLIT_WAITS_REFUSAL,
@@ -352,9 +353,12 @@ function backgroundOf(
   );
   return {
     isRequired: pipeline.backgroundChecks.requiredForIc,
-    // A deal of the preview names no company record, so none is offered to be checked.
     subjects: [
       { kind: 'sponsor' as const, contactId: null, name: sponsor.name },
+      // The company a deal into a fund names only stands for the fund.
+      ...(isFundDeal(sim.row)
+        ? []
+        : [{ kind: 'company' as const, contactId: null, name: sim.row.companyName }]),
       ...contacts.map((c) => ({ kind: 'contact' as const, contactId: c.id, name: c.fullName })),
     ].filter((s) => !open.has(`${s.kind}|${s.name}`)),
     checks,
@@ -756,13 +760,8 @@ export const backgroundCheckRoute = defineSimRoute({
         record: {},
       });
       if (!result.ok) return workflowProblem(result, { instance, simulated: true });
-      if (body.subject === 'company')
-        return precondition(
-          instance,
-          isFundDeal(sim.row)
-            ? 'a fund has no company to check: ask for the sponsor or one of its people'
-            : 'Link the deal to its company first.',
-        );
+      if (body.subject === 'company' && isFundDeal(sim.row))
+        return precondition(instance, NO_COMPANY_REFUSAL);
       const people = ctx.recordings.read(
         credential,
         `/api/v1/sponsors/${encodeURIComponent(sim.row.sponsor.id)}/contacts`,
@@ -771,7 +770,10 @@ export const backgroundCheckRoute = defineSimRoute({
       const contact = people?.find((c) => c.id === body.contactId);
       if (body.subject === 'contact' && contact === undefined)
         return validation(instance, 'contactId', 'Not a contact of the sponsor of this deal');
-      const name = contact?.fullName ?? sim.row.sponsor.name;
+      const name =
+        body.subject === 'company'
+          ? sim.row.companyName
+          : (contact?.fullName ?? sim.row.sponsor.name);
       if (
         sim.said.background.some(
           (c) => c.state === 'Open' && c.subject === body.subject && c.name === name,

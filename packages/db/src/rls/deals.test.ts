@@ -246,11 +246,32 @@ describe('deals from the first word to the decision (migration 0102)', () => {
       );
     });
 
+    it('on a company says which one, as the deal named it, and each name is asked for once', async () => {
+      const ask = (columns: string, values: string): string =>
+        `insert into deal.background_check (opportunity_id, requested_by, ${columns}) values ('${ids.opportunityOpen}', '${ids.users.dealTeam}', ${values})`;
+      const company = (name: string): string =>
+        ask('subject_kind, company_name', `'company', '${name}'`);
+      await refused('owner', /background_check_company/, ask('subject_kind', "'company'"));
+      await refused(
+        'owner',
+        /background_check_company/,
+        ask('subject_kind, company_name', "'sponsor', 'Trial Alder Holdings'"),
+      );
+      await allowed('owner', company('Trial Alder Holdings'), company('Trial Birch Holdings'));
+      await refused(
+        'owner',
+        /background_check_one_open/,
+        company('Trial Alder Holdings'),
+        company('Trial Alder Holdings'),
+      );
+    });
+
     it('has no place for what was found and none for a file (decision 0040 D6)', async () => {
       const columns = await handle.query<{ column_name: string }>(
         "select column_name from information_schema.columns where table_schema = 'deal' and table_name = 'background_check' order by 1",
       );
       expect(columns.map((c) => c.column_name)).toEqual([
+        'company_name',
         'contact_id',
         'created_at',
         'created_by',

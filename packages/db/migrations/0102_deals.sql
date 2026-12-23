@@ -206,6 +206,8 @@ create table deal.background_check (
   -- The sponsor of the deal, its company, or one person at the sponsor.
   subject_kind text not null check (subject_kind in ('contact', 'sponsor', 'company')),
   contact_id uuid references rel.contact (id),
+  -- The company as the deal named it when the check was asked for: it may be called otherwise since.
+  company_name text,
   state text not null default 'Open' check (state in ('Open', 'Recorded', 'Cancelled')),
   made_by text check (length(btrim(made_by)) between 1 and 200),
   made_on date,
@@ -216,13 +218,15 @@ create table deal.background_check (
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
   constraint background_check_contact check ((subject_kind = 'contact') = (contact_id is not null)),
+  constraint background_check_company check ((subject_kind = 'company') = (company_name is not null)),
   constraint background_check_recorded check (
     num_nonnulls(made_by, made_on, outcome, reviewed_by) = case when state = 'Recorded' then 4 else 0 end),
   constraint background_check_second_person check (reviewed_by is null or reviewed_by <> requested_by)
 );
 -- One check on its way for a deal and a subject.
 create unique index background_check_one_open
-  on deal.background_check (opportunity_id, subject_kind, contact_id) nulls not distinct where state = 'Open';
+  on deal.background_check (opportunity_id, subject_kind, contact_id, company_name) nulls not distinct
+  where state = 'Open';
 
 alter table deal.diligence_task
   add column background_check_id uuid unique references deal.background_check (id);

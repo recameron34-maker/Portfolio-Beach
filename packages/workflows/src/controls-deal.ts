@@ -214,6 +214,8 @@ export const NOT_AT_IC_REFUSAL = 'members vote while the deal is at IC (docs/18 
 export const VOTE_LATE_REFUSAL =
   'the decision is recorded: a vote after it does not count. An approver can defer it to vote again';
 export const NO_MORE_CHECKS_REFUSAL = 'a deal that is closed or passed needs no more checks';
+export const NO_COMPANY_REFUSAL =
+  'a fund has no company to check: ask for the sponsor or one of its people';
 export const NO_MORE_SPLITS_REFUSAL = 'a deal that is closed or passed is shared out no more';
 export const SPLIT_WAITS_REFUSAL =
   'a split of this deal waits for an approver: it is answered or withdrawn first';

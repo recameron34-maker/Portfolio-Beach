@@ -266,6 +266,8 @@ export const backgroundCheck = deal.table('background_check', {
   /** contact, sponsor or company. */
   subjectKind: text('subject_kind').notNull(),
   contactId: uuid('contact_id'),
+  /** The company as the deal named it when the check was asked for. */
+  companyName: text('company_name'),
   /** Open, Recorded or Cancelled. */
   state: text('state').notNull().default('Open'),
   madeBy: text('made_by'),

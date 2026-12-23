@@ -731,6 +731,31 @@ describe('that a background check was made', () => {
     expect((await advance(USERS.head, { reason: 'we know them well' })).status).toBe(200);
   });
 
+  it('is asked on the company of a deal too, and a deal into a fund has none', async () => {
+    const w = setup();
+    const { id } = await w.create(USERS.deal, { companyName: 'Trial Checked Works' });
+    const kinds = async (deal: string): Promise<string[]> =>
+      (await w.dossier(USERS.deal, deal)).background!.subjects.map((s) => s.kind);
+    expect(await kinds(id)).toContain('company');
+    const ask = (deal: string): Promise<Answer> =>
+      w.post(USERS.deal, path(deal, '/background-checks'), { subject: 'company' });
+    const asked = dealDossier.parse((await ask(id)).json);
+    expect(asked.background!.checks[0]).toMatchObject({
+      subject: 'company',
+      name: 'Trial Checked Works',
+      state: 'Open',
+    });
+    expect(await kinds(id)).not.toContain('company');
+    expect((await ask(id)).status).toBe(409);
+
+    const fund = await w.create(USERS.deal, {
+      dealType: FUND,
+      companyName: 'Example Growth Partners IV',
+    });
+    expect(await kinds(fund.id)).not.toContain('company');
+    expect(problemOf(await ask(fund.id)).detail).toMatch(/a fund has no company to check/);
+  });
+
   it('is not shown to a reader it is not for, though its task is', async () => {
     const w = setup();
     const id = IDS.opportunity.sourced;

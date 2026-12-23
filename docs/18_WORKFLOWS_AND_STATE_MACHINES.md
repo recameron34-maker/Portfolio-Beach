@@ -148,11 +148,11 @@ The policy in `config/definitions.json` (`pipeline.split`) proposes: in the orde
 - A split stays when the amount on record moves, whether it is in force or waits for an approver: the page says that it comes to another amount, and somebody shares the deal out again.
 
 ### 4.4 That a background check was made (`deal.background_check`)
-The record holds who was checked (a person at the deal's sponsor, the sponsor, or the company), that it was made, by whom, on which day, and one of three outcome words: clear, accepted with conditions, not accepted. It has no place for a finding and none for a file, so none is kept.
+The record holds who was checked (a person at the deal's sponsor, the sponsor, or the company as the deal named it when the check was asked for), that it was made, by whom, on which day, and one of three outcome words: clear, accepted with conditions, not accepted. It has no place for a finding and none for a file, so none is kept. A deal whose company is called otherwise later keeps the check under the name it was made on, and the new name can be checked.
 
 | From | To | Who | Preconditions |
 |---|---|---|---|
-| (new) | Open | Deal Team, Approver | `request`: the deal is neither Closed nor Passed; none is open on the same person or company. Its task is made with it, required for IC when `pipeline.backgroundChecks.requiredForIc` says so |
+| (new) | Open | Deal Team, Approver | `request`: the deal is neither Closed nor Passed; none is open on the same person or company; a deal into a fund has no company to check. Its task is made with it, required for IC when `pipeline.backgroundChecks.requiredForIc` says so |
 | Open | Recorded | Deal Team, Approver | `record`: not the person who asked; by whom, on which day (not one still to come), the outcome |
 | Open | Cancelled | Deal Team, Approver | `cancel`: its task is waived |
 

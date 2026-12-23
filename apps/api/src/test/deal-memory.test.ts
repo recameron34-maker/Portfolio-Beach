@@ -328,7 +328,7 @@ describe('a deal that is called by another name of a company or a fund on record
   });
 });
 
-describe('a deal that is called otherwise after somebody looked for a conflict', () => {
+describe('a deal that is called otherwise after somebody looked into it', () => {
   const LISTED = 'Trial Listed Works';
   beforeAll(() =>
     h.runtime.db.query('insert into core.restricted_name (name, reason) values ($1, $2)', [
@@ -403,6 +403,41 @@ describe('a deal that is called otherwise after somebody looked for a conflict',
     expect(await gate(id)).toEqual(looked);
     await change(id, { fund: second!.name });
     expect(await gate(id)).toEqual(asked);
+  });
+
+  it('keeps the name a background check was made on, and offers the new one to be checked', async () => {
+    const { id } = await create({ companyName: 'Trial Checked Works' });
+    const background = async () => (await dossier('deal.one', id)).background!;
+    const asked = await post('deal.one', id, '/background-checks', { subject: 'company' });
+    expect(asked.status, JSON.stringify(asked.body)).toBe(201);
+    const recorded = await post(
+      'head.one',
+      id,
+      `/background-checks/${(await background()).checks[0]!.id}/commands`,
+      { command: 'record', madeBy: 'Example Checks Ltd', madeOn: '2025-06-12', outcome: 'clear' },
+    );
+    expect(recorded.status, JSON.stringify(recorded.body)).toBe(200);
+    await change(id, { company: 'Trial Unchecked Works' });
+    expect((await background()).checks).toMatchObject([
+      { subject: 'company', name: 'Trial Checked Works', outcome: 'clear' },
+    ]);
+    // Each name is a check of its own, while the one before it is still out too.
+    const company = async () => (await background()).subjects.find((s) => s.kind === 'company');
+    expect(await company()).toMatchObject({ name: 'Trial Unchecked Works' });
+    expect((await post('deal.one', id, '/background-checks', { subject: 'company' })).status).toBe(
+      201,
+    );
+    expect(await company()).toBeUndefined();
+    await change(id, { company: 'Trial Third Works' });
+    expect(await company()).toMatchObject({ name: 'Trial Third Works' });
+    expect((await post('deal.one', id, '/background-checks', { subject: 'company' })).status).toBe(
+      201,
+    );
+    expect((await background()).checks.map((c) => [c.name, c.state])).toEqual([
+      ['Trial Third Works', 'Open'],
+      ['Trial Unchecked Works', 'Open'],
+      ['Trial Checked Works', 'Recorded'],
+    ]);
   });
 });
 

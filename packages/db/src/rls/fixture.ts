@@ -1250,9 +1250,9 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.conflictMatchOpenWalledDeal}', '${ids.conflictCheckOpen}', 'opportunity', '${ids.opportunityWalled}'),
       ('${ids.conflictMatchOpenRestricted}', '${ids.conflictCheckOpen}', 'restricted_name', '${ids.restrictedName}'),
       ('${ids.conflictMatchWalledRestricted}', '${ids.conflictCheckWalled}', 'restricted_name', '${ids.restrictedName}');
-    insert into deal.background_check (id, opportunity_id, subject_kind, contact_id, state, made_by, made_on, outcome, requested_by, reviewed_by) values
-      ('${ids.backgroundCheckOpen}', '${ids.opportunityOpen}', 'contact', '${ids.contactOpen}', 'Open', null, null, null, '${u.dealTeam}', null),
-      ('${ids.backgroundCheckWalled}', '${ids.opportunityWalled}', 'company', null, 'Recorded', 'Sample Checks Ltd', '2024-09-01', 'clear', '${u.wallMember}', '${u.approver}');
+    insert into deal.background_check (id, opportunity_id, subject_kind, contact_id, company_name, state, made_by, made_on, outcome, requested_by, reviewed_by) values
+      ('${ids.backgroundCheckOpen}', '${ids.opportunityOpen}', 'contact', '${ids.contactOpen}', null, 'Open', null, null, null, '${u.dealTeam}', null),
+      ('${ids.backgroundCheckWalled}', '${ids.opportunityWalled}', 'company', null, 'Tidewater Diagnostics', 'Recorded', 'Sample Checks Ltd', '2024-09-01', 'clear', '${u.wallMember}', '${u.approver}');
     insert into deal.paper_part (id, opportunity_id, part, words) values
       ('${ids.paperPartOpen}', '${ids.opportunityOpen}', 'why_now', 'The company sells to the same customers for ten years.'),
       ('${ids.paperPartWalled}', '${ids.opportunityWalled}', 'why_now', 'The company doubled its sites in two years.');

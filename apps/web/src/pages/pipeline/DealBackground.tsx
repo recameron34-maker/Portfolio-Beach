@@ -71,7 +71,7 @@ function AskForm({
       <ChoiceField
         label="On whom"
         isRequired
-        hint="The sponsor, one of its people on record, or the company once the deal is linked to it."
+        hint="The sponsor, one of its people on record, or the company. A fund has no company to check."
         wrong={isTried && subject === undefined ? 'Choose who it is about.' : null}
         options={subjects.map((s) => ({
           value: keyOf(s),
@@ -201,7 +201,7 @@ export function BackgroundCard({
       {checks.length === 0 ? (
         <EmptyLine
           title="No background check was asked for on this deal"
-          detail="Ask for one below, on the sponsor, one of its people or the company."
+          detail="Ask for one below. Its answer is recorded here by somebody else than who asked."
           testId="background-empty"
         />
       ) : (
