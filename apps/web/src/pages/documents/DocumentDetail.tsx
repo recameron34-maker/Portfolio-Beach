@@ -10,8 +10,9 @@ import { describeActionError, useClassifyDocument } from '../../app/mutations.js
 import {
   documentPagesQuery,
   documentQuery,
+  everyInvestmentQuery,
   fetchDocumentPaper,
-  investmentsQuery,
+  LIST_LIMIT,
   meQuery,
   sponsorQuery,
   sponsorsQuery,
@@ -38,7 +39,7 @@ import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.j
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { PaperBeside } from '../book/Paper.js';
-import { opportunitiesQuery } from '../pipeline/api.js';
+import { everyOpportunityQuery } from '../pipeline/api.js';
 import {
   candidatesText,
   CLASSIFY_READ_ONLY,
@@ -344,8 +345,8 @@ function ClassifyCard({ doc, log }: { doc: DocumentDetail; log: ActionLog }): Re
   const periodId = useId();
   const reasonId = useId();
   const taxonomy = useQuery(taxonomyQuery);
-  const deals = useQuery(opportunitiesQuery());
-  const investments = useQuery(investmentsQuery({ limit: 200 }));
+  const deals = useQuery(everyOpportunityQuery);
+  const investments = useQuery(everyInvestmentQuery({ limit: LIST_LIMIT }));
   const sponsors = useQuery(sponsorsQuery);
   const [sponsor, setSponsor] = useState(doc.sponsorId ?? '');
   const sponsorDetail = useQuery({ ...sponsorQuery(sponsor), enabled: sponsor !== '' });

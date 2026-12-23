@@ -460,6 +460,42 @@ describe('a document', () => {
     },
   );
 
+  it('offers every position, deal and sponsor, however many pages of them there are', async () => {
+    const scan = scanDetailFixture();
+    const other = investmentFixture({
+      id: POSITION_ID.silverline,
+      investmentNumber: 'INV-0004',
+      companyName: 'Silverline Staffing Holdings',
+    });
+    const late = opportunityRowFixture({ id: DEAL.id, name: DEAL.name });
+    const passed = opportunityRowFixture({
+      id: OPP_ID.passed,
+      name: 'Project Over',
+      stage: 'Passed',
+    });
+    const listed = (url: URL, items: object[], after: object[]) => {
+      const isRest = url.searchParams.get('cursor') === 'more';
+      return { items: isRest ? after : items, nextCursor: isRest ? null : 'more' };
+    };
+    mockApi(
+      routes(['deal_team'], scan, {
+        [INVESTMENTS]: (url) =>
+          ok({
+            ...investmentPageFixture([]),
+            ...listed(url, [investmentFixture()], [other]),
+          }),
+        [DEALS]: (url) =>
+          ok(listed(url, [{ ...passed, fitFlags: null }], [{ ...late, fitFlags: null }])),
+        [SPONSORS]: (url) => ok(listed(url, [], sponsorPageFixture().items)),
+      }),
+    );
+    renderWithQuery(<DocumentDetailPage />);
+    await screen.findByTestId('document-classify');
+    await pick('Investment', 'INV-0004 Silverline Staffing Holdings');
+    await pick('Deal', DEAL.name);
+    await pick('Sponsor', 'Kelpwood Capital Partners');
+  });
+
   it('tells the reviewer what to choose for a held statement, in place of the general line', async () => {
     const held = scanDetailFixture({
       title: 'Capital Account Statement: Meridian Data Partners',

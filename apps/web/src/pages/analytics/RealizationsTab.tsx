@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { InvestmentPage, InvestmentSummary, PooledMetrics } from '@pb/contracts';
-import { analyticsQuery, investmentsQuery } from '../../app/queries.js';
+import { analyticsQuery, everyInvestmentQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { EntryCell } from '../../components/FigureCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -145,7 +145,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
 export function RealizationsTab(): ReactNode {
   const analytics = useQuery({ ...analyticsQuery, placeholderData: keepPreviousData });
   const realized = useQuery({
-    ...investmentsQuery(REALIZED_POSITIONS),
+    ...everyInvestmentQuery(REALIZED_POSITIONS),
     placeholderData: keepPreviousData,
   });
   if (analytics.isPending || realized.isPending) return <PageSkeleton tiles={6} rows={4} />;

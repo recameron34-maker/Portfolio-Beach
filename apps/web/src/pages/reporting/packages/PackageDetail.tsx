@@ -7,9 +7,9 @@ import { ChevronRight16Regular } from '@fluentui/react-icons';
 import type { QaFindingRow, ReportPackageContent, ReportPackageDetail } from '@pb/contracts';
 import { ApiError } from '../../../api/client.js';
 import {
+  everyInvestmentQuery,
   fetchPackageFile,
   fetchPackageReviewCopy,
-  investmentsQuery,
   LIST_LIMIT,
   meQuery,
 } from '../../../app/queries.js';
@@ -849,7 +849,7 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
   // A package generated with names shows those beside its numbers. The reader's own positions
   // list names anything else, and every position of content stored before names; a position the
   // reader cannot list, or a list that did not load, leaves the number alone.
-  const positions = useQuery(investmentsQuery({ limit: LIST_LIMIT }));
+  const positions = useQuery(everyInvestmentQuery({ limit: LIST_LIMIT }));
   const names = useMemo(
     () => packagePositionNames(content, positionNames(positions.data?.items ?? [])),
     [content, positions.data],
