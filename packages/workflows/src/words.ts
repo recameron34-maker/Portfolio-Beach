@@ -45,6 +45,11 @@ const TELLING_LETTERS = 4;
 const LITTLE_WORDS: ReadonlySet<string> = new Set(
   'a an and as at by for from in is it of on or our the to with'.split(' '),
 );
+/** What says that something is somebody's is no word of their name. */
+const POSSESSIVE = /['\u2019]s(?![\p{L}\p{N}])/gu;
+/** The words of a text that could say who is meant. */
+const tellingWords = (text: string): string[] =>
+  searchWords(text.toLowerCase().replace(POSSESSIVE, '')).filter((word) => !LITTLE_WORDS.has(word));
 
 /**
  * The name behind a wall that a text gives away to whoever reads it, if there is one: the words the
@@ -56,9 +61,9 @@ export function givenAway(
   behindWalls: readonly string[],
   inTheOpen: readonly string[],
 ): string | undefined {
-  const typed = searchWords(text.toLowerCase()).filter((word) => !LITTLE_WORDS.has(word));
+  const typed = tellingWords(text);
   const saidOf = (name: string): string[] => {
-    const own = wordsOf(name.toLowerCase());
+    const own = tellingWords(name);
     return typed.filter((word) =>
       own.some((it) => it === word || (word.length >= TELLING_LETTERS && it.startsWith(word))),
     );
