@@ -347,7 +347,7 @@ export class BookShelf {
       if (total > FILES_BUDGET)
         throw new ShelfError(
           507,
-          'The private store has no room for more files. The owner can see what is used under Saved versions.',
+          'The private store has no room for this file, so it was not added. Its figures can still be entered by hand or from a workbook, which takes no room here. The owner can see what is used under Saved versions.',
         );
       this.storage.sql.exec(
         'INSERT INTO files VALUES(?,?,?,?,?)',
