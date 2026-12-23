@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@fluentui/react-components';
@@ -9,15 +9,33 @@ import { useSecondLook } from './second-look.js';
 import { lostLines, newsLine, saveSign } from './words.js';
 import './private.css';
 
+/** Whose portal this is: the firm's logo where the owner gave one, else its name. */
+export function FirmMark(): ReactNode {
+  const desk = useDesk();
+  const { organization, logo } = useDeskView();
+  /** The logo whose picture did not come. */
+  const [missing, setMissing] = useState<string | null>(null);
+  if (logo !== null && logo.sha !== missing)
+    return (
+      <img
+        className="pb-private-logo"
+        src={desk.server.logoUrl(logo)}
+        alt={organization === '' ? 'Logo' : organization}
+        onError={() => {
+          setMissing(logo.sha);
+        }}
+      />
+    );
+  return organization === '' ? null : <span className="pb-private-firm">{organization}</span>;
+}
+
 /** In the top bar, where the demo says what it is: whose book this is, and whether it is saved. */
 export function PrivateBar({ compact }: { compact: boolean }): ReactNode {
   const view = useDeskView();
   const sign = saveSign(view);
   return (
     <div className="pb-private-bar">
-      {compact || view.organization === '' ? null : (
-        <span className="pb-private-firm">{view.organization}</span>
-      )}
+      {compact ? null : <FirmMark />}
       <Link to="/team" className="pb-save-sign" data-tone={sign.tone} title={sign.detail}>
         {sign.words}
       </Link>

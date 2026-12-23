@@ -4,7 +4,7 @@ import { decidesOn, jsonOf, putOnTop, replaces, requestNow, withNewIds, worked }
 import type { Change, Ids, LostChange, Records } from './replay.js';
 import { NotOpenedError } from './rescue.js';
 import { RefusedError, SignedOutError, UnreachableError } from './server.js';
-import type { PortalState, PrivateServer, SavedBook } from './server.js';
+import type { FirmLogo, PortalState, PrivateServer, SavedBook } from './server.js';
 import { noteOf, subjectOf } from './what.js';
 
 /**
@@ -50,6 +50,7 @@ export interface News {
 export interface DeskView {
   seat: Seat;
   organization: string;
+  logo: FirmLogo | null;
   /** The saved version this page stands on; null before the first save. */
   book: SavedBook | null;
   unsaved: number;
@@ -195,6 +196,7 @@ export class BookDesk {
         {
           seat: state.seat,
           organization,
+          logo: state.logo,
           book: opened?.book ?? null,
           unsaved: 0,
           saving: false,
@@ -382,12 +384,18 @@ export class BookDesk {
   }
   /** Asks who is signed in. The page is uncovered for its own person alone. */
   private async signedIn(): Promise<PortalState> {
+    const { logo } = this.state;
     const state = await this.server.state();
     if (state.seat.id !== this.state.seat.id) throw new OtherSeatError(state.seat.name);
     const { trouble } = this.state;
     const stays =
       trouble?.kind === 'stopped' || (trouble?.kind === 'refused' && this.changes.length > 0);
-    this.patch({ until: Date.now() + state.remaining, trouble: stays ? trouble : null });
+    this.patch({
+      until: Date.now() + state.remaining,
+      trouble: stays ? trouble : null,
+      // One that this person gave while the answer was on its way is newer than the answer.
+      logo: this.state.logo === logo ? state.logo : this.state.logo,
+    });
     return state;
   }
 
@@ -587,6 +595,11 @@ export class BookDesk {
   }
   dismissNews(): void {
     this.patch({ news: null });
+  }
+
+  /** Gives the firm's logo, or takes it away (the owner). It is no part of the book. */
+  async changeLogo(picture: Blob | null): Promise<void> {
+    this.patch({ logo: await this.server.changeLogo(picture) });
   }
 
   /** The book as it stands in this tab, saved or not. */

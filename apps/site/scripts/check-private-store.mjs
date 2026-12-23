@@ -62,6 +62,15 @@ try {
   assert.ok(read.equals(file), 'the file came back changed');
   assert.ok(!(await put('0'.repeat(64), file)).ok, 'a file was kept under another name');
 
+  const logo = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), randomBytes(MB - 8)]);
+  const given = await timed('keep a logo of 1 MB', () =>
+    office.ask('POST', 'logo', { cookie, body: logo }),
+  );
+  assert.ok(given.ok, await given.clone().text());
+  const shown = await office.ask('GET', 'logo', { cookie });
+  assert.equal(shown.headers.get('content-type'), 'image/png');
+  assert.ok(Buffer.from(await shown.arrayBuffer()).equals(logo), 'the logo came back changed');
+
   const second = gzip(64 * 1024);
   await timed('save 60 more versions', async () => {
     for (let base = 1; base <= 60; base += 1) {

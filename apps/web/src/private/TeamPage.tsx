@@ -15,6 +15,7 @@ import {
 import { downloadBytes } from '../lib/download.js';
 import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
+import { FirmMark } from './PrivateBar.js';
 import { SignedOutError } from './server.js';
 import type { ActivityEvent, Member } from './server.js';
 import { Ask, Said, Unread, VersionTable } from './team-parts.js';
@@ -535,6 +536,84 @@ function YourName(): ReactNode {
   );
 }
 
+/** What the store takes for a logo (apps/site/src/private/book-shelf.ts looks at the bytes). */
+const PICTURES = 'image/png,image/jpeg,image/webp';
+
+/** The firm's own logo (decision 0041, D46): the owner gives it, and who is signed in sees it. */
+function FirmLogo(): ReactNode {
+  const desk = useDesk();
+  const { logo } = useDeskView();
+  const [said, say] = useState<Outcome | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const change = useAction(
+    say,
+    (picture: File | null) => desk.changeLogo(picture),
+    (_result, picture) =>
+      picture === null
+        ? 'The logo is gone. The portal shows the name in its place.'
+        : `${picture.name} is the logo now. Everyone who is signed in sees it within a minute.`,
+  );
+  return (
+    <Card>
+      <SectionHeader
+        actions={
+          logo === null ? null : (
+            <Button
+              size="small"
+              disabledFocusable={change.busy}
+              onClick={() => {
+                // The button goes with the logo, so the keyboard goes on to where one is given.
+                input.current?.focus();
+                change.run(null);
+              }}
+            >
+              Take the logo away
+            </Button>
+          )
+        }
+      >
+        Your firm&apos;s logo
+      </SectionHeader>
+      <p className="pb-meta">
+        It stands at the top of every page, on a phone in the menu. Only people who are signed in
+        see it: the sign-in page does not have it. The private store keeps it.
+      </p>
+      {logo === null ? null : (
+        <div className="pb-team-logo">
+          <FirmMark />
+          <span className="pb-meta">{`Added by ${logo.by}, ${momentOf(logo.at)}`}</span>
+        </div>
+      )}
+      <Field
+        className="pb-team-file"
+        label={logo === null ? 'Add the logo' : 'Replace the logo'}
+        hint="A PNG, JPEG or WebP picture of up to 1 MB. Take the version made for a light background."
+      >
+        {(control) => (
+          <input
+            {...control}
+            ref={input}
+            type="file"
+            accept={PICTURES}
+            // Switched off for real, the browser would take the keyboard off it.
+            aria-disabled={change.busy}
+            onClick={(event) => {
+              if (change.busy) event.preventDefault();
+            }}
+            onChange={(event) => {
+              const picture = event.target.files?.[0];
+              // The same file can be chosen again after a refusal.
+              event.target.value = '';
+              if (picture !== undefined) change.run(picture);
+            }}
+          />
+        )}
+      </Field>
+      <Said said={said} />
+    </Card>
+  );
+}
+
 function ActivityList({ events }: { events: readonly ActivityEvent[] }): ReactNode {
   return (
     <TableWrap label="Activity" tall>
@@ -602,6 +681,7 @@ export default function TeamPage(): ReactNode {
         <>
           <People />
           <YourName />
+          <FirmLogo />
         </>
       ) : null}
       {seat.role === 'reader' ? null : <Activity />}

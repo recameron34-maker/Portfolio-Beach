@@ -62,6 +62,7 @@ import { Wordmark } from './Wordmark.js';
 const PRIVATE = privateMode
   ? {
       Bar: lazy(async () => ({ default: (await import('../private/PrivateBar.js')).PrivateBar })),
+      Firm: lazy(async () => ({ default: (await import('../private/PrivateBar.js')).FirmMark })),
       SeatSwitch: lazy(async () => ({
         default: (await import('../private/PrivateBar.js')).SeatSwitch,
       })),
@@ -417,6 +418,14 @@ export function AppShell(): ReactNode {
           </DrawerHeader>
           <DrawerBody className="pb-drawer-body">
             {mock ? <p className="pb-drawer-note">{PROTOTYPE_SENTENCE}</p> : null}
+            {/* The bar of a phone has no room for it. */}
+            {PRIVATE === null ? null : (
+              <Suspense fallback={null}>
+                <div className="pb-drawer-firm">
+                  <PRIVATE.Firm />
+                </div>
+              </Suspense>
+            )}
             {navigation(closeDrawer)}
             {me.data !== undefined || PRIVATE !== null ? (
               <div className="pb-drawer-identity">
