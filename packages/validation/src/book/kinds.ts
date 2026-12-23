@@ -62,6 +62,8 @@ export interface BookField {
   domain?: string;
   /** The record a 'name' field names. */
   party?: BookParty;
+  /** A 'country' that is all that is kept of a place: "Munich, Germany" is one, and no city beside it. */
+  ofPlace?: true;
   /** What a 'quantity' counts when it is not shares: what one share costs, or shares for one share ("2:1"). */
   counts?: 'price' | 'ratio';
   /** The workbook given out on 2026-12-22 has no column for it: in a workbook it stands behind the ones that has. */
@@ -580,6 +582,21 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       sponsor,
       { key: 'sector', label: 'Sector', type: 'term', domain: 'sector' },
       { key: 'geography', label: 'Geography', type: 'term', domain: 'geography' },
+      {
+        key: 'headOfficeCountry',
+        label: 'Country',
+        type: 'country',
+        ofPlace: true,
+        help: 'Where the company is run from. It is kept with the company.',
+        added: true,
+      },
+      {
+        key: 'firstInvested',
+        label: 'First invested',
+        type: 'date',
+        help: 'The day the fund first put money into the company. A month alone will do.',
+        added: true,
+      },
       {
         key: 'asOf',
         label: 'As of',

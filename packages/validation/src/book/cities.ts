@@ -138,6 +138,41 @@ export function cityAndCountry(text: string): { city: string; country: string } 
   return country === null || placeKey(city) === '' ? null : { city, country };
 }
 
+/** The countries that a region is one of, by its code or its name: "WA" is one of two. */
+const countriesOf = (region: string): string[] =>
+  Object.keys(REGIONS).filter((country) => {
+    const key = placeKey(region);
+    return regionsOf(country).some((words) => words.some((word) => placeKey(word) === key));
+  });
+
+/** "Paris (France)" and "Austin TX" as "Paris, France" and "Austin, TX". */
+const withComma = (place: string): string =>
+  place
+    .trim()
+    .replace(/ ?\(([^()]*)\)$/, ', $1')
+    .replace(/([^\s,]) ([A-Z]{2})$/, '$1, $2');
+
+/**
+ * The country of a place as a report writes it: "Germany", "Munich, Germany", "Austin, TX". Where
+ * the last word is a region of two countries, or a country as well ("Atlanta, Georgia"), the
+ * list of cities decides. What it cannot decide, and a city alone, gives none.
+ */
+export function countryIn(place: string): string | null {
+  const text = withComma(place);
+  const at = text.lastIndexOf(',');
+  const last = text.slice(at + 1);
+  const said = countryOf(last);
+  const could = [...new Set([...countriesOf(last), ...(said === null ? [] : [said])])];
+  const [only, ...others] = could;
+  if (only !== undefined && others.length === 0) return only;
+  const city = text.slice(0, Math.max(at, 0));
+  if (placeKey(city) === '') return null;
+  const found = could.filter(
+    (country) => placeOf(country === said ? city : text, country).is === 'found',
+  );
+  return found.length === 1 ? (found[0] ?? null) : null;
+}
+
 /** Where a city is, or why it stands nowhere: its country is a two-letter code. */
 export function placeOf(city: string, country: string): Place {
   const at = countryAt(country);

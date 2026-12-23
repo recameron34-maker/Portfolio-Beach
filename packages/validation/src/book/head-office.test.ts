@@ -78,7 +78,7 @@ describe('the head office of a company', () => {
   it('leaves a country it does not know empty, and says how one is written', () => {
     const reading = read(
       'Company         | HQ City | HQ Country',
-      'Trial Cedar     | Austin  | Texas',
+      'Trial Cedar     | Austin  | Head office',
       'Trial Birch Ltd | Leeds   | England',
       'Trial Elm Foods | Denver  | US',
     );
@@ -90,12 +90,32 @@ describe('the head office of a company', () => {
         field: 'headOfficeCountry',
         cell: 'C2',
         message:
-          '"Texas" is not a country this portal knows, so it is left empty. Write its name or its two-letter code, such as Germany or DE.',
+          '"Head office" is not a country this portal knows, so it is left empty. Write its name or its two-letter code, such as Germany or DE.',
       }),
     ]);
     // England is part of a country, and the note says which.
     expect(saidLines(sheetOf(reading))).toContain(
       'note: Column C: "England" is read as United Kingdom.',
     );
+  });
+
+  it('takes a state for its country, and asks about one that is a country as well', () => {
+    const reading = read(
+      'Company         | HQ City | HQ Country',
+      'Trial Cedar     | Austin  | Texas',
+      'Trial Birch Ltd | Atlanta | Georgia',
+      'Trial Elm Foods | Denver  | US',
+    );
+    expect(reading.rows.map(({ values }) => values.headOfficeCountry)).toEqual(['US', null, 'US']);
+    expect(reading.rows[1]?.findings.map(({ message }) => message)).toEqual([
+      '"Georgia" can be the country Georgia or a state, so it is left empty. Write the country as well, such as "Georgia, US".',
+    ]);
+    // Among countries it is one.
+    const countries = read(
+      'Company         | HQ Country',
+      'Trial Cedar     | Georgia',
+      'Trial Birch Ltd | Armenia',
+    );
+    expect(countries.rows.map(({ values }) => values.headOfficeCountry)).toEqual(['GE', 'AM']);
   });
 });

@@ -131,3 +131,97 @@ describe('a list of the companies of funds', () => {
     expect(skippedLines(sheetOf(reading))).toEqual([]);
   });
 });
+
+describe('the schedule of investments of a fund in a workbook', () => {
+  const AS = [{ sheet: 'Schedule', use: true, kind: 'fund_holding' as const }];
+  const TITLE = 'Example Growth Partners III: schedule of investments as of 30 June 2026';
+  const schedule = (...lines: string[]): BookFileReading =>
+    readSheets(drawnSheet('Schedule', ['', TITLE, '', ...lines, ''].join('\n')), AS);
+  const valuesOf = ({ rows }: BookFileReading, ...keys: string[]): (string | null)[][] =>
+    rows.map(({ values }) => keys.map((key) => values[key] ?? null));
+
+  it('gives when the fund first invested and where each company is', () => {
+    const reading = schedule(
+      'Portfolio company | Headquarters    | Industry | Initial investment date | Cost      | Fair value',
+      'Trial Oak Group   | Munich, Germany | Software | Mar-22                  | 1,000,000 | 2,500,000',
+      'Trial Elm Foods   | Austin, TX      | Consumer | 2023-06-30              | 3,000,000 | 2,000,000',
+      'Total             |                 |          |                         | 4,000,000 | 4,500,000',
+    );
+    expect(sheetOf(reading)).toMatchObject({ kind: 'fund_holding', needs: [], rowCount: 2 });
+    expect(columnLines(sheetOf(reading)).slice(1, 4)).toEqual([
+      'B Headquarters: headOfficeCountry',
+      'C Industry: sector',
+      'D Initial investment date: firstInvested',
+    ]);
+    expect(valuesOf(reading, 'firstInvested', 'headOfficeCountry', 'geography', 'asOf')).toEqual([
+      ['2022-03-31', 'DE', 'geography.europe', '2026-06-30'],
+      ['2023-06-30', 'US', 'geography.north_america', '2026-06-30'],
+    ]);
+    expect(saidLines(sheetOf(reading))).toEqual(
+      expect.arrayContaining([
+        'note: Column D: "Mar-22" is read as its last day, Mar 31, 2022.',
+        'note: Column B: "Munich, Germany" is read as Germany.',
+      ]),
+    );
+  });
+
+  it('reads regions under "Location" as regions', () => {
+    const reading = schedule(
+      'Portfolio company | Location      | Cost      | Fair value',
+      'Trial Oak Group   | Europe        | 1,000,000 | 2,500,000',
+      'Trial Elm Foods   | North America | 3,000,000 | 2,000,000',
+    );
+    expect(valuesOf(reading, 'geography', 'headOfficeCountry')).toEqual([
+      ['geography.europe', null],
+      ['geography.north_america', null],
+    ]);
+  });
+
+  it('adds up the securities of a company, whose first day is that of the first of them', () => {
+    const reading = schedule(
+      'Company         | Security               | Acquisition date | Cost      | Fair value',
+      'Trial Oak Group | Senior note, due 2030  | 2023-05-01       | 500,000   | 500,000',
+      'Trial Oak Group | Class A common units   | 2022-03-14       | 1,000,000 | 2,500,000',
+      'Trial Elm Foods | Preferred units        | 2023-06-30       | 3,000,000 | 2,000,000',
+      'Total           |                        |                  | 4,500,000 | 5,000,000',
+    );
+    expect(valuesOf(reading, 'company', 'firstInvested', 'cost', 'value')).toEqual([
+      ['Trial Oak Group', '2022-03-14', '1500000.00', '3000000.00'],
+      ['Trial Elm Foods', '2023-06-30', '3000000.00', '2000000.00'],
+    ]);
+    expect(sheetOf(reading).totals.map(({ agrees }) => agrees)).toEqual([true, true]);
+  });
+
+  it.each([
+    [
+      'a column',
+      [
+        'Company         | Invested  | Unrealized value | Status',
+        'Trial Oak Group | 1,000,000 | 2,500,000        | Unrealized',
+        'Trial Elm Foods | 3,000,000 | 0                | Realized',
+        'Trial Fern Data | 2,000,000 | 1,000,000        | Partially realized',
+        'Total           | 6,000,000 | 3,500,000        |',
+      ],
+      '5: The fund no longer holds it: column D ("Status") says "Realized".',
+    ],
+    [
+      'the heading over it',
+      [
+        'Company                | Invested  | Unrealized value',
+        'Unrealized investments |           |',
+        'Trial Oak Group        | 1,000,000 | 2,500,000',
+        'Trial Fern Data        | 2,000,000 | 1,000,000',
+        'Realized investments   |           |',
+        'Trial Elm Foods        | 3,000,000 | 0',
+        'Total                  | 6,000,000 | 3,500,000',
+      ],
+      '8: The fund no longer holds it: the heading in row 7 says "Realized investments".',
+    ],
+  ])('sets aside what was sold, as %s says, and counts it in the total', (_, lines, reason) => {
+    const reading = schedule(...lines);
+    expect(valuesOf(reading, 'company')).toEqual([['Trial Oak Group'], ['Trial Fern Data']]);
+    expect(skippedLines(sheetOf(reading))).toContain(reason);
+    expect(sheetOf(reading)).toMatchObject({ rowCount: 2 });
+    expect(sheetOf(reading).totals.map(({ agrees }) => agrees)).toEqual([true, true]);
+  });
+});

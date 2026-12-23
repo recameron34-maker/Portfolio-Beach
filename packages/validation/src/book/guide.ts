@@ -133,6 +133,11 @@ export const FIELD_TEXTS: Readonly<Partial<Record<BookKind, FieldTexts>>> = {
     sponsor: ['The manager of the fund.', 'Example Pine Partners'],
     sector: ["The company's sector."],
     geography: ['Where the company is run from.'],
+    headOfficeCountry: ['The country the company is run from.', 'United States'],
+    firstInvested: [
+      'The day the fund first put money into the company, or its month.',
+      '2022-03-31',
+    ],
   },
   cash_flow: {
     date: ['The day the money moved.', '2024-03-15'],

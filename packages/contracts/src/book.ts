@@ -421,7 +421,9 @@ export const bookSheet = z.object({
   /** A stated total against the rows it covers. */
   totals: z.array(
     z.object({
+      /** Its row in a workbook; its number among the totals of a paper, which has `page`. */
       row: z.number().int(),
+      page: z.number().int().optional(),
       field: z.string(),
       label: z.string(),
       stated: z.string(),

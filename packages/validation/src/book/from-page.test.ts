@@ -25,7 +25,7 @@ describe('what a page of a paper can give a record', () => {
   });
 
   it('is what holds for every company of a list, and not what each has of its own', () => {
-    expect(keysOf('fund_holding')).toEqual(['fund', 'sponsor']);
+    expect(keysOf('fund_holding')).toEqual(['fund', 'sponsor', 'asOf', 'currency']);
   });
 });
 

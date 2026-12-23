@@ -12,7 +12,7 @@ import type { BookField, BookFieldType } from './kinds.js';
 const OURS: ReadonlySet<string> = new Set(['investmentNumber', 'atEntry']);
 /** The companies a fund holds are a row each. A page is asked for what holds for all of them. */
 const OF_ALL_ROWS: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
-  fund_holding: ['fund', 'sponsor'],
+  fund_holding: ['fund', 'sponsor', 'asOf', 'currency'],
 };
 
 export const fieldsFromPage = (kind: BookKind): BookField[] =>

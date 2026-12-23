@@ -1,6 +1,8 @@
 import { D } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import type { BookFinding, BookKind, BookScale } from '@pb/contracts';
+import { countryIn } from './cities.js';
+import { countryOf } from './countries.js';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { UNIT_WORDS } from './measures.js';
@@ -426,6 +428,7 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     };
     if (flip) style.flip = true;
     if (field.type === 'name' && marksTellApart(cells())) style.keepMarks = true;
+    if (field.type === 'country' && someArePlaces(cells())) style.places = true;
     columns.push({ use, index, letter, field, style, unit: isMoney(field) ? heading.unit : null });
   }
 
@@ -452,6 +455,13 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     );
   }
   return { columns, unit: scale ?? (doubt === null ? (stated ?? '1') : '1'), doubt, findings };
+}
+
+/** Whether a column of countries gives some of them as places: "Austin, TX", "Texas". */
+function someArePlaces(cells: Iterable<BookCell>): boolean {
+  for (const { text } of cells)
+    if (countryOf(text) === null && countryIn(text) !== null) return true;
+  return false;
 }
 
 /** What a number of shares is multiplied by. What one of them costs is never in thousands. */

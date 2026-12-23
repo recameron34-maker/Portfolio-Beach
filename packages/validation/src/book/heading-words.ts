@@ -55,6 +55,9 @@ const AS_OF_LOOSE =
 const YEARS = 'year|year end|fiscal year|financial year|reporting year|calendar year|fy';
 const SECTOR =
   'sector|sector name|industry|industry sector|industry group|gics sector|gics industry|vertical|primary sector|industry vertical|gics|industry classification|sector classification|primary industry|sector focus|industry focus|gics industry group|sektor|branche|secteur|sector economico';
+/** What says a region and no country. */
+const REGION =
+  'geography|region|geographic region|geographic focus|headquarters region|geografie|geographie|region geographique|primary geography|primary region';
 const GEOGRAPHY =
   'geography|region|country|location|geographic region|geographic focus|headquarters country|headquarters region|headquarters location|headquarters|country region|country headquarters|country of operation|geografie|geographie|land|pays|region geographique|primary geography|primary region';
 const COMMITTED =
@@ -435,10 +438,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   company: {
     company: [`name|${COMPANY}|legal name`, 'target name'],
     // Its country is kept, and says the region where no column does (`read-table.ts`).
-    geography: [
-      'geography|region|geographic region|geographic focus|headquarters region|geografie|geographie|region geographique|primary geography|primary region',
-      `${GEOGRAPHY}|market|jurisdiction`,
-    ],
+    geography: [REGION, `${GEOGRAPHY}|market|jurisdiction`],
     headOfficeCity: [
       'city|town|headquarters city|headquarters town|city of headquarters|head office town|city of head office|office city|ort|stadt|ville|ciudad',
       'headquarters|head office|location|headquarters location|head office location|principal office|main office|office|office location|based in|sitz|siege',
@@ -522,6 +522,17 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   fund_holding: {
     fund: [`${SPONSOR_FUND}|fund|fund name|held by|holding fund|held by fund`, 'investment'],
     company: [`${COMPANY}|underlying holding|look through company`, 'name'],
+    // As for a company: its country is kept, and says the region where no column does.
+    geography: [REGION, `${GEOGRAPHY}|market|jurisdiction`],
+    headOfficeCountry: [
+      'country|headquarters country|country headquarters|country of headquarters|country of head office|home country|land|pays|headquarters|head office|location|headquarters location|head office location|based in',
+      'domicile|country of domicile|country of incorporation|country of operation|jurisdiction|principal office|main office|office|office location|sitz|siege',
+    ],
+    // The fund's own first money into it: when it left, or was last valued, is another date.
+    firstInvested: [
+      'first invested|first investment|first investment date|date of first investment|initial investment date|date of initial investment|original investment date|date of original investment|investment date|date of investment|date invested|acquisition date|date of acquisition|date acquired|entry date|date of entry|purchase date|date of purchase|initial closing date|invested since|held since|investment made',
+      'acquired|entry|closing date|date closed|initial date|since|purchased',
+    ],
     cost: [
       `${COST}|${each('fund', 'cost|cost basis|invested|invested capital|investment')}|invested|invested capital|capital invested|amount invested|invested amount|equity invested|invested equity|investment amount|total investment|initial investment`,
       'basis|investment cost basis',

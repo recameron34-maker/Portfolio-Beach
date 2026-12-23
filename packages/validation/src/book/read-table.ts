@@ -55,6 +55,7 @@ import { DAY_OF, IDENTITY, askNames } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { against, isSaidIn, trustOf } from './sheet-facts.js';
+import { stillHeld } from './sold.js';
 import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
@@ -408,7 +409,9 @@ class TableReader {
     this.sayBlank();
     this.sayDifferences();
     this.askSections(sorted);
-    const { lines, added, within } = this.addedUp(drafts);
+    const { lines: positions, added, within } = this.addedUp(drafts);
+    const uses = recognition.columns;
+    const { lines, sold } = stillHeld(kind, { table, uses, sorted }, positions);
     const said = this.saidLeftOut(sorted);
     const { totals, findings } = totalsOf(
       table,
@@ -431,12 +434,12 @@ class TableReader {
         columns: table.columns.map((column) => columnOf(table, column, byColumn.get(column.index))),
         fixed: [...this.given, ...this.taken].map(([field, fact]) => ({ field, ...fact })),
         needs: this.needs,
-        skipped: [...sorted.skipped.map(said), ...this.without, ...added].sort(
+        skipped: [...sorted.skipped.map(said), ...this.without, ...added, ...sold].sort(
           (a, b) => a.row - b.row,
         ),
         totals,
         findings: [...tableNotes(table), ...this.findings, ...sorted.findings, ...findings],
-        rowCount: sorted.records.length - added.length,
+        rowCount: sorted.records.length - added.length - sold.length,
       },
       rows: withUnsaidTotals(
         kind,

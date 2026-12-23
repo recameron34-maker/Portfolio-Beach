@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CITIES_LIST } from './cities-list.js';
-import { placeOf } from './cities.js';
+import { countryIn, placeOf } from './cities.js';
 
 /** The cities of the made-up book (tools/synthetic/src/places.ts), as they are drawn there. */
 const DRAWN: readonly (readonly [string, string, number, number])[] = [
@@ -197,4 +197,38 @@ describe('the list of cities', () => {
     expect(new Set(heads).size).toBe(heads.length);
     for (const head of heads) expect(head).toMatch(/^[A-Z]{2}(?:-.+)?$/);
   });
+});
+
+describe('the country of a place', () => {
+  it.each([
+    ['Germany', 'DE'],
+    ['Munich, Germany', 'DE'],
+    ['Paris (France)', 'FR'],
+    ['London, UK', 'GB'],
+    ['Austin, TX', 'US'],
+    ['Austin TX', 'US'],
+    ['Austin, Texas, USA', 'US'],
+    ['Texas', 'US'],
+    ['New York', 'US'],
+    ['Toronto, ON', 'CA'],
+    ['Sydney, New South Wales', 'AU'],
+  ])('is what it says: %s', (place, country) => {
+    expect(countryIn(place)).toBe(country);
+  });
+
+  it('is told by its city where a state is a country as well, or a state of two countries', () => {
+    expect(countryIn('Atlanta, Georgia')).toBe('US');
+    expect(countryIn('Tbilisi, Georgia')).toBe('GE');
+    expect(countryIn('Wilmington, DE')).toBe('US');
+    expect(countryIn('Berlin, DE')).toBe('DE');
+    expect(countryIn('Seattle, WA')).toBe('US');
+    expect(countryIn('Perth, WA')).toBe('AU');
+  });
+
+  it.each(['Georgia', 'GA', 'London', 'Trial Springs, GA', '', ',', '('.repeat(5000)])(
+    'is left open where nothing decides it: %s',
+    (place) => {
+      expect(countryIn(place)).toBeNull();
+    },
+  );
 });

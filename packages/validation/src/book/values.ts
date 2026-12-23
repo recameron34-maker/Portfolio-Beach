@@ -11,6 +11,7 @@ import {
 } from '@pb/calc';
 import { foldAccents } from '../linking.js';
 import { WORKBOOK_SIGNIFICANT_DIGITS, dateOfDayNumber, plainDecimalOf } from '../holdings/cells.js';
+import { countryIn } from './cities.js';
 import { countryNameOf, countryOf } from './countries.js';
 import { bookCurrencyOf, currencyNamed, currencyOfCell } from './currencies.js';
 import { UNSAVED_FORMULA } from './grids.js';
@@ -45,6 +46,8 @@ export interface ColumnStyle {
   flip?: true;
   /** Two names of the column differ only by a mark such as "(1)", so the mark is part of the name. */
   keepMarks?: true;
+  /** A country's column names places, such as "Austin, TX": what is a state as well is open there. */
+  places?: true;
   /** The day that "Q3" in a cell is counted back from, where the sheet gives one. */
   upTo?: UpTo | undefined;
 }
@@ -1028,6 +1031,8 @@ function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellRea
   if (kind === 'error') return errorCell(text);
   const quarter = field.type === 'quarter_end';
   const takesPeriod = quarter || field.key === 'asOf';
+  // A schedule of investments often gives the month of the first one alone.
+  const takesMonth = field.key === 'firstInvested';
   const lastDayOf = (day: string, said: string): CellReading => ({
     value: day,
     notes: [
@@ -1044,7 +1049,7 @@ function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellRea
     const { year, month, day } = parseIso(text);
     if (shown?.monthOnly !== true || day !== 1) return settle(text);
     // Typed as a month, kept by the spreadsheet as its first day.
-    if (takesPeriod) {
+    if (takesPeriod || takesMonth) {
       const end = formatIso({ year, month, day: daysInMonth(year, month) });
       const read = quarter ? toQuarterEnd(end, text) : { value: end };
       return read.value === null ? read : lastDayOf(end, 'A cell that shows only its month');
@@ -1092,8 +1097,14 @@ function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellRea
     return { ...read, notes: [{ code: 'year_taken', once: true, message }, ...(read.notes ?? [])] };
   }
   if (parts.period !== null) {
-    if (!takesPeriod)
-      return problem('no_day', `${quoted(text)} names no day, and this needs one. ${NOT_DATE}`);
+    const isMonth = takesMonth && namedPeriod(dateText(bare)) === null;
+    if (!takesPeriod && !isMonth) {
+      const lacks = takesMonth ? 'month' : 'day';
+      return problem(
+        'no_day',
+        `${quoted(text)} names no ${lacks}, and this needs one. ${NOT_DATE}`,
+      );
+    }
     if (quarter && !isQuarterEnd(parts.period)) return toQuarterEnd(parts.period, text);
     return lastDayOf(parts.period, quoted(text));
   }
@@ -1245,10 +1256,19 @@ function readEmail({ text, kind }: BookCell): CellReading {
   return { value: address };
 }
 
-function readCountry({ text, kind }: BookCell): CellReading {
+function readCountry({ text, kind }: BookCell, { places }: ColumnStyle): CellReading {
   if (kind === 'error') return errorCell(text);
   if (isGap(text)) return GAP;
-  const code = countryOf(text);
+  // "Munich, Germany" and "Austin, TX" say the country as well.
+  const [whole, within] = [countryOf(text), countryIn(text)];
+  if (places === true && whole !== null && within === null) {
+    const name = countryNameOf(whole);
+    return problem(
+      'place_open',
+      `${quoted(text)} can be the country ${name} or a state, so it is left empty. Write the country as well, such as "${text.trim()}, US".`,
+    );
+  }
+  const code = whole ?? within;
   if (code === null)
     return problem(
       'unknown_country',
@@ -1340,7 +1360,7 @@ export function readCell(
     case 'currency':
       return readCurrency(cell, context);
     case 'country':
-      return readCountry(cell);
+      return readCountry(cell, style);
     case 'flag':
       return readFlag(cell);
     case 'term':
