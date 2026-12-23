@@ -111,6 +111,50 @@ describe('a sheet of exchange rates', () => {
     expect(ratesOf(reading)).toEqual(['2026-09-30 EUR 1.0832', '2026-09-30 GBP 1.2701']);
   });
 
+  it.each([
+    ['its day and its base', 'As of | 2026-09-30', 'Base currency | USD'],
+    [
+      'its day, its base and its source',
+      'As of | 2026-09-30',
+      'Base currency | USD',
+      'Source | Desk',
+    ],
+    ['its day and its source', 'As of | 2026-09-30', 'Source | Desk'],
+  ])('is a list under %s, and no page about one thing', (_, ...over) => {
+    // "Currency | Rate" is two headings: beside the label "Currency" of a page stands a currency.
+    const rates = ['EUR | 1.1741', 'GBP | 1.3441', 'JPY | 0.0067'];
+    const taken = ['2026-09-30 EUR 1.1741', '2026-09-30 GBP 1.3441', '2026-09-30 JPY 0.0067'];
+    for (const [under, count] of [
+      [rates, 3],
+      [rates.slice(0, 1), 1],
+    ] as const) {
+      const reading = read('FX rates', ...over, 'Currency | Rate', ...under);
+      expect(sheetOf(reading)).toMatchObject({ use: true, kind: 'exchange_rate', needs: [] });
+      expect(ratesOf(reading)).toEqual(taken.slice(0, count));
+    }
+    const wide = read(
+      'FX rates',
+      ...over.map((line) => `${line} |`),
+      'Currency | Rate | Comment',
+      ...rates.map((line) => `${line} | from the desk`),
+    );
+    expect(ratesOf(wide)).toEqual(taken);
+  });
+
+  it('is no list where a page about one thing names its currency', () => {
+    const reading = read(
+      'Deal',
+      'Trial Cedar Holdings |',
+      'Vehicle | Sample Beach Co-Invest I',
+      'As of | 2026-09-30',
+      'Currency | EUR',
+      'Invested capital | 25,000,000',
+      'Fair value | 41,500,000',
+    );
+    expect(rowLines(reading)).toHaveLength(1);
+    expect(reading.rows[0]).toMatchObject({ kind: 'holding', values: { currency: 'EUR' } });
+  });
+
   it('reads rates in dollars out of a list that says so in a column', () => {
     const reading = read(
       'FX rates',

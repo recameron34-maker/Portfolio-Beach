@@ -4,6 +4,7 @@ import { normalizeName } from '../linking.js';
 import type { ReadByFigure } from './by-figure.js';
 import { isCompanyLike, isDay, isFundLike, isNumber, isOurs } from './contents.js';
 import { coversOf } from './covers.js';
+import { currencyOfCell } from './currencies.js';
 import { COUNTS_THEM } from './heading-words.js';
 import { fieldsOfHeading, headingKey, knownHeading, namesFigure, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
@@ -198,6 +199,23 @@ const isOverDays = (kind: BookKind, heading: Heading): boolean =>
     ({ field, strength }) => strength === 'strong' && bookField(kind, field ?? '')?.type === 'date',
   );
 
+const isCurrency = (cell: BookCell | undefined): boolean =>
+  cell?.kind === 'text' && currencyOfCell(cell.text) !== null;
+
+/**
+ * "Currency | Rate" with a currency and its rate on the row under it (D26). On a page about one
+ * thing a currency stands beside that word: "Currency | EUR".
+ */
+function isOverRates({ rows }: BookGrid, { label, value, at, valueAt }: PageFact): boolean {
+  const under = rows[at.row + 1] ?? [];
+  return (
+    isCurrency(under[at.column]) &&
+    isNumber(under[valueAt.column]) &&
+    !isCurrency(value) &&
+    fieldsOfHeading('exchange_rate', readHeading(label)).some(({ field }) => field === 'currency')
+  );
+}
+
 /**
  * Whether a row on a page is the headings of a table under it: what stands beside its first word
  * is what other columns are called, or its two words stand over names and their figures.
@@ -206,6 +224,7 @@ function isOfHeadings(grid: BookGrid, { at, facts }: PageRow, blocks: readonly B
   const row = grid.rows[at] ?? [];
   const filled = columnsWith(row);
   if (!filled.every((column) => isWords(row[column]))) return false;
+  if (facts[0] !== undefined && isOverRates(grid, facts[0])) return true;
   const beside = filled.filter((column) => !blocks.some(({ label }) => label === column));
   const headings = beside.filter((column) => isHeading(row[column]));
   if (beside.length > 1) return headings.length * 2 > beside.length;

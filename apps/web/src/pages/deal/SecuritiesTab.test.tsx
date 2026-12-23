@@ -405,7 +405,7 @@ describe('Securities tab', () => {
   });
 
   describe('its forms', () => {
-    const open = (over: Partial<PositionSecurities> = {}) => {
+    const open = (over: Partial<PositionSecurities> = {}, currency = BOOK_CURRENCY) => {
       const book = mockBookApi({
         others: {
           [DEAL_PATHS.detail]: dealDetailFixture(),
@@ -413,7 +413,11 @@ describe('Securities tab', () => {
           [SALE_PATH]: saleFixture(),
         },
       });
-      renderWithQuery(<SecuritiesTab />);
+      renderWithQuery(
+        <AmountsCurrency value={currency}>
+          <SecuritiesTab />
+        </AmountsCurrency>,
+      );
       return book;
     };
 
@@ -423,6 +427,22 @@ describe('Securities tab', () => {
       const form = await screen.findByRole('form', { name: 'Add security' }, TIMEOUT);
       expect(within(form).getByRole('textbox', { name: /^Class/ })).toBeInTheDocument();
       expect(within(form).queryByRole('combobox', { name: /Company/ })).not.toBeInTheDocument();
+    });
+
+    it('begins with the currency of the position where that is not the dollar', async () => {
+      const currencyOf = async (): Promise<HTMLElement> => {
+        await userEvent.click(await screen.findByRole('button', { name: 'Add class' }));
+        const form = await screen.findByRole('form', { name: 'Add security' }, TIMEOUT);
+        return within(form).getByRole('combobox', { name: 'Currency', hidden: true });
+      };
+      open({}, 'EUR');
+      expect(await currencyOf()).toHaveValue('EUR');
+      cleanup();
+      open({ classes: [] }, 'EUR');
+      expect(await currencyOf()).toHaveValue('EUR');
+      cleanup();
+      open();
+      expect(await currencyOf()).toHaveValue('');
     });
 
     it('still says what came of the first class once the tab is full of it', async () => {

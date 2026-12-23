@@ -235,6 +235,22 @@ describe('a figure added on an investment page', () => {
     });
   });
 
+  it.each([
+    ['Add value', 'As of', 'Value', 'value'],
+    ['Add cash flow', 'Date', 'Amount', 'amount'],
+  ])('begins with the currency of a position in another one: %s', async (name, day, box, key) => {
+    show(held({ currency: 'EUR' }));
+    await press(name);
+    const dialog = await panel(name);
+    // Said before the amount is typed, so nobody types dollars there.
+    expect(input(dialog, 'Currency')).toHaveValue('EUR');
+    type(dialog, day, '2026-11-15');
+    type(dialog, box, '6,400,000');
+    await send(dialog, name);
+    await waitFor(() => expect(onSaid).toHaveBeenCalled());
+    expect(entry()?.values).toMatchObject({ [key]: '6400000', currency: 'EUR' });
+  });
+
   it('is a quarter of the company, for every vehicle that holds it, and the form says so', async () => {
     show(held());
     await press('Add quarter');

@@ -66,7 +66,7 @@ import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { PaperBeside } from './Paper.js';
 import { RecordResult } from './RecordButton.js';
-import { FROM_ANSWER, READING_VIEWS, useShowRows } from './row-views.js';
+import { FROM_ANSWER, READING_VIEWS, TO_CHECK, useShowRows } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { SettleSection } from './Settle.js';
 import { addedBefore, takeIn, whatIsLeft, whatStaysOpen } from './take-in.js';
@@ -523,6 +523,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
             changed: 'No row changes a record',
             problem: 'Nothing is left to settle',
             unchanged: 'No row is on record already',
+            [TO_CHECK]: 'No rate is left to check',
             [FROM_ANSWER]: 'No payment is made from your answer',
           }}
           foot={(row) => <LeaveOutButton file={file} reading={reading} row={row} />}

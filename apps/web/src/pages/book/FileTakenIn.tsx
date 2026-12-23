@@ -49,7 +49,7 @@ import { LeftOutSection, TotalsNotice } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { PaperBeside } from './Paper.js';
-import { FILE_VIEWS, FROM_ANSWER } from './row-views.js';
+import { FILE_VIEWS, FROM_ANSWER, TO_CHECK } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { PanelRefusal } from './SidePanel.js';
 import { addedBefore } from './take-in.js';
@@ -537,6 +537,7 @@ function TakenInFile({
           added: 'No row was added',
           on_record: 'No row was on record already',
           turned_down: 'No row was turned down',
+          [TO_CHECK]: 'No rate is left to check',
           [FROM_ANSWER]: 'No payment was made from an answer',
         }}
         foot={(row) => (

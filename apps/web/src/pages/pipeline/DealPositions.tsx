@@ -5,18 +5,14 @@ import { bookField } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { Card, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
 import { useAmounts } from '../../lib/amounts.js';
-import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { plural } from '../../lib/format.js';
 import { asTyped } from '../book/form-values.js';
 import { useMay } from '../book/may.js';
-import { ofInvestment } from '../book/of-investment.js';
+import { inCurrency, ofInvestment } from '../book/of-investment.js';
 import { RecordButton } from '../book/RecordButton.js';
 import type { Typed } from '../book/record-entry.js';
 
-/**
- * What the closing says of a position's first payment or first value, as its form begins. A deal in
- * another currency than the book's names it, so nobody reads the amount as US dollars.
- */
+/** What the closing says of a position's first payment or first value, as its form begins. */
 function firstOf(
   kind: 'cash_flow' | 'mark',
   amount: string,
@@ -26,7 +22,7 @@ function firstOf(
     const field = bookField(kind, key);
     return field === undefined ? '' : asTyped(field, amount);
   };
-  const kept: Typed = currency === BOOK_CURRENCY ? {} : { currency };
+  const kept = inCurrency(currency);
   return kind === 'cash_flow'
     ? { date: closeDate, flowType: 'flow_type.contribution', amount: typed('amount'), ...kept }
     : { asOf: closeDate, value: typed('value'), method: 'valuation_method.cost', ...kept };

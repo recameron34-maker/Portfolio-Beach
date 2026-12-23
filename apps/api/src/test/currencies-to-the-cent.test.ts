@@ -212,8 +212,9 @@ describe('a client package over it', () => {
       ['FX-002', '6012345.67', '0', '0', '111111.11', '6123456.78'],
       ['FX-003', '6807430.3', '0', '0', '538869.19', '7346299.49'],
     ]);
-    // A quarter of 14,564,889.65 is 3,641,222.4125.
-    expect(made.content!.clientLines[0]?.nav).toBe('3641222.41');
+    // The client owns a quarter of the first vehicle, and a quarter of 14,564,889.65 is
+    // 3,641,222.4125. Which vehicle of theirs comes first is left to the ids.
+    expect(made.content!.clientLines.find((line) => line.ref === 'FX-001')?.nav).toBe('3641222.41');
     await command('ir.one', 'submit');
     const approved = await command('head.one', 'approve');
     expect(approved.state).toBe('Approved');

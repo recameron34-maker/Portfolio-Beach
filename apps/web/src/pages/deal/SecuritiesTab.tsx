@@ -9,7 +9,7 @@ import { formatDate } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { useMay } from '../book/may.js';
-import { ofInvestment } from '../book/of-investment.js';
+import { inCurrency, ofInvestment } from '../book/of-investment.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import { canReadClasses, canSayAllClasses, classesQuery, holdsClasses } from '../securities/api.js';
 import { ClassDetails } from '../securities/ClassDetails.js';
@@ -44,7 +44,7 @@ function HeldCard({
   maySay: boolean;
   onSaid: OnSaid;
 }): ReactNode {
-  const { words: inWords } = useAmounts();
+  const { words: inWords, currency } = useAmounts();
   const held = inOrder(answer.classes).filter(isHeld);
   return (
     <Card id="securities-held" testId="securities-held">
@@ -54,6 +54,7 @@ function HeldCard({
           <RecordButton
             kind="security"
             fixed={ofInvestment('security', investmentNumber)}
+            begin={inCurrency(currency)}
             label="Add class"
             onSaid={onSaid}
           />
@@ -95,6 +96,7 @@ function NoClass({
   investmentNumber: string;
   onSaid: OnSaid;
 }): ReactNode {
+  const { currency } = useAmounts();
   return (
     <Card testId="securities-empty">
       <SectionHeader
@@ -102,6 +104,7 @@ function NoClass({
           <RecordButton
             kind="security"
             fixed={ofInvestment('security', investmentNumber)}
+            begin={inCurrency(currency)}
             label="Add class"
             primary
             onSaid={onSaid}
