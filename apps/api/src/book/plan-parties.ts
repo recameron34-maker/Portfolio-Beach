@@ -249,7 +249,10 @@ function renamed(plan: Plan, row: DraftRow, kind: PartyKind): Party | null {
   return party;
 }
 
-/** The names a company form lists beside its own: each one not kept yet is kept. None is taken away. */
+/**
+ * The names a company goes by beside its own, on its form or in a row of a file: each one not kept
+ * yet is kept, and is that company's in the rest of the file. None is taken away.
+ */
 function otherNames(plan: Plan, row: DraftRow, company: Party): void {
   const listed = (row.values.alsoKnownAs ?? '').split(';').map((part) => part.trim());
   if (row.recordId !== null && row.given.has('alsoKnownAs')) {
@@ -286,6 +289,7 @@ function otherNames(plan: Plan, row: DraftRow, company: Party): void {
       continue;
     }
     row.writes.push({ what: 'alias', party: company, name });
+    plan.parties.alsoCalled(row, company, name);
     if (company.onRecord)
       row.changes.push({ label: 'Also known as', field: 'alsoKnownAs', before: null, after: name });
   }
