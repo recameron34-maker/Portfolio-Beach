@@ -259,7 +259,7 @@ const NOT_ADDED = {
 type Where = 'reading' | 'file';
 
 function reasonWords(
-  { because, rows = [], amount, times, to, numbers = [] }: TotalReason,
+  { because, rows = [], amount, times, to, numbers = [], by, with: others = [] }: TotalReason,
   { given, value, inBook, givenIn = '' }: ComparedTotal,
   where: Where,
 ): string[] {
@@ -301,6 +301,23 @@ function reasonWords(
             : ` and ${rows.length === 1 ? 'holds' : 'hold'} ${text(amount ?? '0')}`
         }, which is not all of it.`,
       ];
+    case 'not read': {
+      const isOne = rows.length === 1;
+      return [
+        `The ${isOne ? 'amount' : 'amounts'} of ${rowsNamed(rows.map(({ row }) => row))} could not be read, so ${
+          isOne
+            ? 'it is in no sum here. Look whether it is'
+            : 'they are in no sum here. Look whether they are'
+        } the difference.`,
+      ];
+    }
+    case 'added with': {
+      const names = joinList(others.map(by === 'type' ? typeWords : currencyWords));
+      const [together, both] = others.length > 1 ? [' together', 'all of them'] : ['', 'both'];
+      return [
+        `It is exactly what the sheet holds ${by === 'type' ? 'of the type' : 'in'} ${names}${together}, so the total you gave may have ${both} added together. Give one for each.`,
+      ];
+    }
     case 'too many':
       return each(
         () =>
@@ -338,14 +355,16 @@ function reasonWords(
         (row) =>
           `is ${amountOf(row)}, ${TIMES_WORDS[unit]} ${text(to ?? '0')}, and that is the difference.`,
       );
-    case 'given in':
+    case 'given in': {
+      const full = D(value ?? '0')
+        .times(unit)
+        .toFixed();
       return [
-        `The total is given in ${UNIT_WORDS[unit]}: in full it is ${text(
-          D(value ?? '0')
-            .times(unit)
-            .toFixed(),
-        )}, as it is here.`,
+        `The total is given in ${UNIT_WORDS[unit]}: in full it is ${text(full)}, ${
+          D(full).eq(inBook) ? 'as it is here' : `and here it is ${text(inBook)}`
+        }.`,
       ];
+    }
     case 'read in':
       return [
         `The amounts of the sheet may be in ${UNIT_WORDS[unit]}: then they are ${text(D(inBook).times(unit).toFixed())}. ${
@@ -378,6 +397,10 @@ function reasonWords(
     case 'twice there':
       return [
         'The total you gave is exactly twice what is here. The source may have the rows twice, or have a total added in with them.',
+      ];
+    case 'rounding':
+      return [
+        `The sheet is written in ${UNIT_WORDS[unit]}, and rounding its ${count(rows.length)} ${rows.length === 1 ? 'amount' : 'amounts'} can leave up to ${text(amount ?? '0')}. If no row is missing, that can be all it is.`,
       ];
     case 'nothing':
       return [

@@ -1,6 +1,13 @@
 import { D } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
-import type { BookKind, BookRow, BookSheet, BookTotalGiven, BookValues } from '@pb/contracts';
+import type {
+  BookKind,
+  BookRow,
+  BookScale,
+  BookSheet,
+  BookTotalGiven,
+  BookValues,
+} from '@pb/contracts';
 import { normalizeName } from '../linking.js';
 import { isMoney } from './columns.js';
 import { countedBy } from './counted-by.js';
@@ -109,6 +116,8 @@ export interface ComparedTotal {
  * What could explain a difference:
  * - other currency: the total is given in another one than its line;
  * - problem, left out: these rows hold all of it; part of it: they hold a part;
+ * - not read: the amount of these rows could not be read, so it is in no sum;
+ * - added with: the other currencies of the sheet hold all of it, or its other types do;
  * - too many, too few: a row holds exactly the difference;
  * - elsewhere: a row counted on another line does, by its currency, its type, its day or its vehicle;
  * - digits: the amount with two digits changed places; sign: with a minus before it;
@@ -118,6 +127,7 @@ export interface ComparedTotal {
  * - no record: rows of the sheet that are read as no record; for an amount, one that holds the
  *   difference, as the sheet's own total does when the source has it added in;
  * - twice here, twice there: one of the two is exactly twice the other;
+ * - rounding: the sheet is in whole thousands or millions, and rounding them leaves as much;
  * - nines: it divides by nine, as a difference does that two digits leave.
  */
 export interface TotalReason {
@@ -126,6 +136,8 @@ export interface TotalReason {
     | 'problem'
     | 'left out'
     | 'part of it'
+    | 'not read'
+    | 'added with'
     | 'too many'
     | 'too few'
     | 'elsewhere'
@@ -141,10 +153,14 @@ export interface TotalReason {
     | 'no record'
     | 'twice here'
     | 'twice there'
+    | 'rounding'
     | 'nines';
   rows?: CountedRow[];
-  /** What the rows hold of the difference, or a row that is no record all of it. */
+  /** What the rows hold of the difference, or a row that is no record all of it; the most that rounding leaves. */
   amount?: string;
+  /** What was added in with it: the currencies, or the types, by which the sheet parts the amount. */
+  with?: string[];
+  by?: 'currency' | 'type';
   times?: '1000' | '1000000';
   /** What the amount of the row would be. */
   to?: string;
@@ -553,6 +569,10 @@ export class ControlTotals {
 
     const out = this.outside(rows, place.measure, isIt);
     if (out.isAll) return out.reasons;
+    const added = rows.length === 0 ? [] : this.addedWith(place, isIt);
+    if (added.length > 0) return added;
+    const unread = rows.filter((row) => row.unread.includes(place.measure));
+    if (unread.length > 0) out.reasons.push({ because: 'not read', rows: unread });
     const found: TotalReason[] = [];
     const twice = this.twice(rows, D(value), D(inBook), slack);
     if (isCount) {
@@ -589,9 +609,57 @@ export class ControlTotals {
     const numbers = this.noRecords(place.sheet, this.amountsHeld(place, isIt));
     if (numbers.length > 0) found.push({ because: 'no record', numbers, amount: apart.toFixed(2) });
     if (found.length === 0) found.push(...twice);
-    if (found.length === 0 && out.reasons.length === 0 && this.isOfNines(apart, step))
-      return [{ because: 'nines' }];
-    return [...found, ...out.reasons];
+    if (found.length > 0 || out.reasons.length > 0) return [...found, ...out.reasons];
+    const rounded = this.roundedAway(inIt, place);
+    if (rounded !== null && apart.abs().lte(rounded.amount ?? '0')) return [rounded];
+    return this.isOfNines(apart, step) ? [{ because: 'nines' }] : [];
+  }
+
+  /** The other currencies of an amount, or its other types, when what they hold is all of a difference. */
+  private addedWith(place: TotalPlace, isIt: (figure: DecimalValue) => boolean): TotalReason[] {
+    const own = this.sheets.get(place.sheet) ?? [];
+    const partBy = { currency: (row: CountedRow) => this.currencyIn(row), type: typeOf };
+    return (['currency', 'type'] as const).flatMap((by): TotalReason[] => {
+      if (place[by] === undefined) return [];
+      const held = distinct(own.map(partBy[by])).flatMap((one) => {
+        const rows = one === place[by] || one === '' ? [] : this.rowsOf({ ...place, [by]: one });
+        const amount = D(this.line(rows, place).inBook);
+        return rows.length === 0 ? [] : [{ one, amount, isOne: rows.length === 1 }];
+      });
+      // One row that holds it all is named by itself.
+      const single = held.find(({ amount, isOne }) => !isOne && isIt(amount));
+      const all = sum(held.map(({ amount }) => amount));
+      const parts = single !== undefined ? [single] : held.length > 1 && isIt(all) ? held : [];
+      return parts.length === 0
+        ? []
+        : [
+            {
+              because: 'added with',
+              by,
+              with: parts.map(({ one }) => one),
+              amount: sum(parts.map(({ amount }) => amount)).toFixed(2),
+            },
+          ];
+    });
+  }
+
+  /** The most that rounding leaves of a line whose sheet is in whole thousands or millions; null of any other. */
+  private roundedAway(
+    rows: readonly CountedRow[],
+    { sheet, measure }: TotalPlace,
+  ): TotalReason | null {
+    const scale = this.scaleOf(sheet, measure);
+    const times = UNITS.find((unit) => unit === scale);
+    const own = rows.filter((row) => this.amountIn(row, measure) !== null);
+    if (times === undefined) return null;
+    if (!own.every((row) => this.amountIn(row, measure)?.mod(times).isZero() === true)) return null;
+    const amount = roundingLeft(own.length, times).toFixed(0);
+    return { because: 'rounding', rows: own, times, amount };
+  }
+
+  private scaleOf(sheet: string, measure: string): BookScale {
+    const own = this.file.sheets.find(({ name }) => name === sheet);
+    return own?.columns.find(({ field }) => field === measure)?.scale ?? '1';
   }
 
   /** The rows that do not go into the book, when they hold all of a difference, or what they hold of it. */
@@ -623,8 +691,13 @@ export class ControlTotals {
           return { isAll: true, reasons: [{ because, rows: [one] }] };
       }
     const amount = problem.amount.plus(leftOut.amount).toFixed(measure === ROW_COUNT ? 0 : 2);
-    const all = [...problem.rows, ...leftOut.rows];
-    return { isAll: false, reasons: [{ because: 'part of it', rows: all, amount }] };
+    const all = [...problem.rows, ...leftOut.rows].filter(
+      ({ unread }) => !unread.includes(measure),
+    );
+    return {
+      isAll: false,
+      reasons: all.length === 0 ? [] : [{ because: 'part of it', rows: all, amount }],
+    };
   }
 
   /** Rows of a sheet with something in them that are read as no record: a total, a note, a heading again. */
@@ -640,8 +713,7 @@ export class ControlTotals {
     { sheet, measure }: TotalPlace,
     isIt: (figure: DecimalValue) => boolean,
   ): (text: string) => boolean {
-    const columns = this.file.sheets.find(({ name }) => name === sheet)?.columns ?? [];
-    const scale = columns.find(({ field }) => field === measure)?.scale ?? '1';
+    const scale = this.scaleOf(sheet, measure);
     return (text) =>
       text.split(' | ').some((cell) => {
         const read = readTotal(cell);

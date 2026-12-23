@@ -434,6 +434,10 @@ describe('a total held against its line', () => {
     expect(words(paidIn('26,450'))[1]).toBe(
       'The total is given in thousands: in full it is $26,450,000, as it is here.',
     );
+    // To the million it is not the same as here, and both are given.
+    expect(words(paidIn('26'))[1]).toBe(
+      'The total is given in millions: in full it is $26,000,000, and here it is $26,450,000.',
+    );
     expect(words(paidIn('26,450,000,000'))[1]).toBe(
       'The amounts of the sheet may be in thousands: then they are $26,450,000,000. Say so under How it was read.',
     );
@@ -498,6 +502,78 @@ describe('a total held against its line', () => {
     expect(words(paidIn('52,900,000'), of)).toEqual([
       '$26,450,000 less here',
       'Row 5 of the sheet holds exactly this amount and is read as no record: a total, a note or a heading. The source may have added it in with the rows. It is listed under Left out.',
+    ]);
+  });
+
+  it('says what was added in with it: another currency, or payments of another type', () => {
+    const of = file([
+      ...HOLDINGS,
+      holding('Example Quartz Health', '4000000.00', { currency: 'EUR' }),
+      holding('Sample Vale Services', '2300000.00', { currency: 'EUR' }),
+      holding('Example Fern Clinics', '1700000.00', { currency: 'GBP' }),
+    ]);
+    expect(words(paidIn('32,750,000'), of)).toEqual([
+      '$6,300,000 less here',
+      'It is exactly what the sheet holds in EUR, so the total you gave may have both added together. Give one for each.',
+    ]);
+    expect(words(paidIn('34,450,000'), of)[1]).toBe(
+      'It is exactly what the sheet holds in EUR and GBP together, so the total you gave may have all of them added together. Give one for each.',
+    );
+    const flow = (flowType: string, amount: string): Given => ({
+      values: {
+        company: 'Example Cedar Holdings',
+        date: '2024-05-02',
+        flowType,
+        amount,
+        currency: 'USD',
+      },
+    });
+    const flows = fileOf([
+      sheetNamed('Cash flows', 'cash_flow'),
+      [
+        flow('flow_type.contribution', '10000000.00'),
+        flow('flow_type.distribution', '2000000.00'),
+        flow('flow_type.distribution', '3100000.00'),
+      ],
+    ]);
+    const calls = {
+      sheet: 'Cash flows',
+      measure: 'amount',
+      currency: 'USD',
+      type: 'flow_type.contribution',
+      given: '15,100,000',
+    };
+    expect(words(calls, flows)[1]).toBe(
+      'It is exactly what the sheet holds of the type distribution, so the total you gave may have both added together. Give one for each.',
+    );
+  });
+
+  it('names the rows whose amount could not be read', () => {
+    const unread = {
+      code: 'not_amount',
+      severity: 'error' as const,
+      message: '"8.500.00,0" is no amount.',
+      field: 'paidIn',
+      cell: 'C5',
+    };
+    const of = file([
+      ...HOLDINGS,
+      holding('Example Quartz Health', null, { ...effect('problem'), findings: [unread] }),
+    ]);
+    expect(words(paidIn('34,950,000'), of)).toEqual([
+      '$8,500,000 less here',
+      'The amount of row 5 could not be read, so it is in no sum here. Look whether it is the difference.',
+    ]);
+  });
+
+  it('says how much rounding can leave in a sheet that is in thousands', () => {
+    const paid = { letter: 'C', heading: 'Paid in (USD 000)', field: 'paidIn' };
+    const of = file(HOLDINGS, {
+      columns: [{ ...paid, scale: '1000', reason: null, samples: [] }],
+    });
+    expect(words(paidIn('26,451,234'), of)).toEqual([
+      '$1,234 less here',
+      'The sheet is written in thousands, and rounding its 3 amounts can leave up to $1,500. If no row is missing, that can be all it is.',
     ]);
   });
 
