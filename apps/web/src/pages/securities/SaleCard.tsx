@@ -38,7 +38,7 @@ import {
 import type { ChangingRight } from './sale.js';
 import { isSomething } from './terms.js';
 import { WholeCompanyButton } from './WholeCompany.js';
-import { wordNeeded } from './words.js';
+import { expiredWords, wordNeeded } from './words.js';
 
 type Classes = readonly SecurityHolding[];
 type OnSaid = (tone: 'good' | 'bad', words: string) => void;
@@ -453,6 +453,11 @@ export function SaleCard({
           </Notice>
         ))}
         <SaleFigures answer={answer} classes={classes} busy={sale.isPlaceholderData} />
+        {expiredWords(classes, answer.asOf).map((words) => (
+          <p key={words} className="pb-meta">
+            {words}
+          </p>
+        ))}
         <Payoff answer={answer} classes={classes} />
         <p className="pb-note">
           By the terms on record, before taxes, fees and what is held back in a sale.

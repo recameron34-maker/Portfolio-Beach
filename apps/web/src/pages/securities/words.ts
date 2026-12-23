@@ -8,7 +8,13 @@ import type {
   SecurityHolding,
   SecurityTerms,
 } from '@pb/contracts';
-import { CLAIM_TYPES, CONVERTING_TYPES, SECURITY_TYPE, TYPES_OVER_A_CLASS } from '@pb/validation';
+import {
+  CLAIM_TYPES,
+  CONVERTING_TYPES,
+  hasExpired,
+  SECURITY_TYPE,
+  TYPES_OVER_A_CLASS,
+} from '@pb/validation';
 import {
   formatDate,
   formatMoic,
@@ -267,15 +273,26 @@ function commonSale(cls: SecurityHolding, all: readonly SecurityHolding[]): Said
   return { text, gaps: [] };
 }
 
+/** Of a class whose last day has passed: what it was, and that a sale pays nothing for it. */
+const isOverWords = (what: string, { terms }: SecurityHolding): Said => ({
+  text: `${what} until ${formatDate(terms?.expiryDate ?? null)}. That day has passed, so a sale pays nothing for them.`,
+  gaps: [],
+});
+
 /** What a warrant or an option buys and when, and what it is worth then. */
-function warrantSale(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
+function warrantSale(cls: SecurityHolding, all: readonly SecurityHolding[], asOf: string): Said {
   const gaps: string[] = [];
   const { terms } = cls;
   const buys = all.find((one) => one.classId === terms?.underlyingClassId);
-  if (buys === undefined) gaps.push('the class it buys');
   const price = terms?.exercisePrice ?? null;
-  if (price === null) gaps.push('the exercise price');
   const until = terms?.expiryDate ?? null;
+  if (hasExpired(cls.securityType, until, asOf))
+    return isOverWords(
+      `Each could buy one share${buys === undefined ? '' : ` of ${buys.shortName}`}${price === null ? '' : ` at ${formatPerShare(price)}`}`,
+      cls,
+    );
+  if (buys === undefined) gaps.push('the class it buys');
+  if (price === null) gaps.push('the exercise price');
   const what =
     `Each buys one share${buys === undefined ? '' : ` of ${buys.shortName}`}` +
     (price === null ? '' : ` at ${formatPerShare(price)}`) +
@@ -289,7 +306,9 @@ function warrantSale(cls: SecurityHolding, all: readonly SecurityHolding[]): Sai
   };
 }
 
-function profitsSale({ terms }: SecurityHolding): Said {
+function profitsSale(cls: SecurityHolding, asOf: string): Said {
+  const { terms, securityType } = cls;
+  if (hasExpired(securityType, terms?.expiryDate, asOf)) return isOverWords('They took part', cls);
   const above = terms?.participationThreshold ?? null;
   return above === null
     ? { text: '', gaps: ['what a share of common is paid before they take part'] }
@@ -299,7 +318,7 @@ function profitsSale({ terms }: SecurityHolding): Said {
       };
 }
 
-function saleOf(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
+function saleOf(cls: SecurityHolding, all: readonly SecurityHolding[], asOf: string): Said {
   if (isNote(cls)) return noteSale(cls, all);
   switch (cls.securityType) {
     case SECURITY_TYPE.common:
@@ -308,9 +327,9 @@ function saleOf(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
       return preferredSale(cls, all);
     case SECURITY_TYPE.warrant:
     case SECURITY_TYPE.option:
-      return warrantSale(cls, all);
+      return warrantSale(cls, all, asOf);
     case SECURITY_TYPE.profitsInterest:
-      return profitsSale(cls);
+      return profitsSale(cls, asOf);
     default:
       return {
         text: `What they are paid in a sale is ${cls.rights.length === 0 ? 'not on record' : 'in their rights'}.`,
@@ -368,7 +387,7 @@ export function leadOf(
 ): string[] {
   const held = holdingSentence(cls);
   if (cls.terms === null) return [held, notYetWords(asOf)];
-  const parts = [saleOf(cls, classes), earnsOf(cls, asOf)];
+  const parts = [saleOf(cls, classes, asOf), earnsOf(cls, asOf)];
   const gaps = parts.flatMap((part) => part.gaps);
   return [
     held,
@@ -565,6 +584,15 @@ export function behindWords({
   });
 }
 
+/** The classes a sale on a day leaves out because their last day has passed, each with that day. */
+export const expiredWords = (classes: readonly SecurityHolding[], asOf: string): string[] =>
+  classes
+    .filter(({ securityType, terms }) => hasExpired(securityType, terms?.expiryDate, asOf))
+    .map(
+      ({ shortName, terms }) =>
+        `${shortName}: nothing, since they could be exercised until ${formatDate(terms?.expiryDate ?? null)}.`,
+    );
+
 /* ---- The table of classes ---- */
 
 /** A cell: its figure, a second line under it, and why there is none where the figure is a gap. */
@@ -697,7 +725,9 @@ export function classRow(cls: SecurityHolding, answer: PositionSecurities): Clas
     ? outgrownWords(cls)
     : 'No shares of this class are outstanding.';
   const part = cls.ownership?.part ?? null;
-  const adds = isHeld(cls) ? OVER_A_CLASS[cls.securityType]?.adds : undefined;
+  const isOver = hasExpired(cls.securityType, cls.terms?.expiryDate, answer.asOf);
+  const over = OVER_A_CLASS[cls.securityType]?.adds;
+  const adds = !isHeld(cls) ? undefined : isOver ? 'expired' : over;
   return {
     classId: cls.classId,
     name: cls.shortName,

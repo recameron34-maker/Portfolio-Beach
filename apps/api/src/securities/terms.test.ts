@@ -651,6 +651,130 @@ describe('a dividend paid in shares', () => {
   });
 });
 
+describe('an option or a warrant that has expired', () => {
+  /*
+   * 1,000,000 of common, 100,000 of them ours, and 1,000,000 warrants to buy one at $1.00 until
+   * 2024-06-30, 200,000 of them ours. In a sale at 20m on that day a share is paid (20m + 1m) / 2m,
+   * $10.50, and a warrant $9.50. From the day after the common is all there is, at $20.00.
+   */
+  const WARRANT = 'c-warrant';
+  const LAST_DAY = '2024-06-30';
+  const records = (
+    securityType: string,
+    { events = [], ...of }: Partial<Company> & { events?: object[] } = {},
+  ): PositionSecurityRecords => ({
+    ...company({
+      versions: [
+        version(COMMON, DAY),
+        version(WARRANT, DAY, {
+          expiryDate: LAST_DAY,
+          exercisePrice: '1',
+          participationThreshold: '1',
+        }),
+      ],
+      types: { [WARRANT]: securityType },
+      counts: [
+        [COMMON, DAY, '1000000'],
+        [WARRANT, DAY, '1000000'],
+      ],
+      held: [
+        [COMMON, DAY, '100000', '500000'],
+        [WARRANT, DAY, '200000', '1000'],
+      ],
+      all: { complete: true, classIds: [COMMON, WARRANT] },
+      ...of,
+    }),
+    events: events as PositionSecurityRecords['events'],
+  });
+  /** What a share of common, all the warrants and ours are paid in a sale at 20m. */
+  const sold = (of: PositionSecurityRecords, asOf: string) => {
+    const answer = waterfallOnDate({ ...stackOn(of, asOf).input, value: '20000000' });
+    if (answer.reason !== null) return answer.reason;
+    const warrants = answer.classes.find((row) => row.classId === WARRANT);
+    return [answer.price, warrants?.payout ?? null, answer.ourPayout].map((figure) =>
+      Number(figure?.toFixed(4) ?? 0),
+    );
+  };
+
+  it.each(['warrant', 'option', 'profits_interest'])(
+    'is paid nothing from the day after its last: %s',
+    (type) => {
+      const of = records(`security_type.${type}`);
+      expect(sold(of, LAST_DAY)).toEqual([10.5, 9500000, 2950000]);
+      expect(sold(of, '2024-07-01')).toEqual([20, 0, 2000000]);
+    },
+  );
+
+  it('is still what was counted and what we hold of it: only a sale leaves it out', () => {
+    const { byUnit, input, counts } = stackOn(records('security_type.warrant'), '2025-06-30');
+    const of = <T extends { classId: string }>(rows: readonly T[]) =>
+      rows.filter(({ classId }) => classId === WARRANT);
+    expect(of(byUnit.tables[0]!.lines)).toEqual([{ classId: WARRANT, outstanding: '1000000' }]);
+    expect(of(byUnit.movements)).toHaveLength(1);
+    expect(counts.countedOn.get(WARRANT)).toBe(DAY);
+    expect(of(input.tables[0]!.lines).map((line) => String(line.outstanding))).toEqual(['0']);
+    expect(of(input.movements)).toEqual([]);
+  });
+
+  it('leaves the shares that were bought with it before that day', () => {
+    // 400,000 of them were exercised: 1,400,000 shares of common share 20m.
+    const exercised = {
+      recordKey: 'exercise-1',
+      eventDate: '2024-03-31',
+      eventKind: 'capital_event_kind.option_exercise',
+      securityClassId: WARRANT,
+      counterClassId: COMMON,
+      shares: '-400000',
+      counterShares: '400000',
+    };
+    const of = records('security_type.warrant', { events: [exercised] });
+    expect(sold(of, LAST_DAY)).toEqual([10.3, 5580000, 2890000]);
+    expect(sold(of, '2024-07-01')).toEqual([14.2857, 0, 1428571.4286]);
+  });
+
+  it('is asked for nothing: what it would need does not matter any more', () => {
+    const versions = [version(COMMON, DAY), version(WARRANT, DAY, { expiryDate: LAST_DAY })];
+    const of = records('security_type.warrant', { versions });
+    expect(sold(of, LAST_DAY)).toBe('term_missing');
+    expect(sold(of, '2024-07-01')).toEqual([20, 0, 2000000]);
+  });
+
+  it('needs no count once its last day has passed: the others are all there is to pay', () => {
+    const counts: Company['counts'] = [[COMMON, DAY, '1000000']];
+    const of = records('security_type.warrant', { counts, held: [[COMMON, DAY, '100000', '1']] });
+    expect(sold(of, LAST_DAY)).toBe('stack_incomplete');
+    expect(sold(of, '2024-07-01')).toEqual([20, 0, 2000000]);
+    expect(stackOn(of, '2024-07-01').counts.withoutCount).toEqual([]);
+  });
+
+  it('counts again where later terms move its last day', () => {
+    const extended = [
+      version(COMMON, DAY),
+      version(WARRANT, DAY, { expiryDate: LAST_DAY, exercisePrice: '1' }),
+      version(WARRANT, '2024-06-01', { expiryDate: '2027-06-30' }),
+    ];
+    const of = records('security_type.warrant', { versions: extended });
+    expect(sold(of, '2025-06-30')).toEqual([10.5, 9500000, 2950000]);
+  });
+
+  it('is a day of another kind on a class of its own: a preferred with one is still paid', () => {
+    const of = company({
+      versions: [
+        version(COMMON, DAY),
+        version(PREFERRED, DAY, { ...SERIES_B, expiryDate: LAST_DAY }),
+      ],
+      counts: [
+        [COMMON, DAY, '1000000'],
+        [PREFERRED, DAY, '100000'],
+      ],
+      held: [[PREFERRED, DAY, '100000', '1000000']],
+      all: { complete: true, classIds: [COMMON, PREFERRED] },
+    });
+    const answer = waterfallOnDate({ ...stackOn(of, '2025-06-30').input, value: '1000000' });
+    expect(answer.ourPayout?.toFixed()).toBe('1000000');
+  });
+});
+
 describe('what our shares cost', () => {
   const versions = [version(COMMON, DAY)];
   const none = { value: null, reason: 'no_locked_mark' as const };

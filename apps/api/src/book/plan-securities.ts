@@ -1,5 +1,5 @@
 import type { BookKind } from '@pb/contracts';
-import { CLAIM_TYPES, normalizeName } from '@pb/validation';
+import { CLAIM_TYPES, hasExpired, normalizeName } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { isEquity } from './finish.js';
 import { linkFigure } from './holders.js';
@@ -74,9 +74,23 @@ function compareSecurity(plan: Plan, row: DraftRow): void {
   here.rows.push(row);
   if (!here.cls.onRecord) row.opens.add(here.cls);
   plan.fact(row, here.cls, 'securityType', { firm: true });
+  isOver(plan, row, here);
   const own = dayOf(plan, row, here);
   row.figure = own?.id ?? null;
   row.figureIsNew = own === null;
+}
+
+/** A last day that has passed is kept as it is given, and the row says what a sale makes of it. */
+function isOver(plan: Plan, row: DraftRow, { cls }: ClassHere): void {
+  const last = row.values.expiryDate ?? null;
+  if (!hasExpired(typeOfClass(cls), last, plan.input.today)) return;
+  finding(
+    row,
+    'warning',
+    'has_expired',
+    `The last day of ${cls.name}, ${fmtDate(last ?? '')}, has passed: a sale of the company after it pays nothing for them. If that day was moved, give the new one. Shares that were bought with them are counted in the class they are of.`,
+    'expiryDate',
+  );
 }
 
 /** Whether a name can stand for a class. */

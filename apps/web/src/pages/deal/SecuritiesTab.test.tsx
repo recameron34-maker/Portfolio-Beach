@@ -488,6 +488,20 @@ describe('Securities tab', () => {
       );
     });
 
+    it('names a warrant that has expired, which is no row of what is paid', async () => {
+      const warrant = classOf({
+        n: 5,
+        shortName: 'Common Warrants',
+        securityType: SECURITY_TYPE.warrant,
+        terms: { expiryDate: '2024-06-30' },
+      });
+      show({ securities: { classes: [SERIES_B, COMMON, warrant] } });
+      expect(await screen.findByTestId('sale-tiles')).toBeVisible();
+      expect(screen.getByTestId('securities-sale')).toHaveTextContent(
+        'Common Warrants: nothing, since they could be exercised until Jun 30, 2024.',
+      );
+    });
+
     it('says beside what we receive that ours may have grown by a dividend in shares', async () => {
       const cls = {
         ...SERIES_B,

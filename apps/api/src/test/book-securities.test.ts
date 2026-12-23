@@ -630,6 +630,25 @@ describe('a class of shares', () => {
     }
   });
 
+  it('says so when the last day of a warrant has passed, since a sale pays nothing for it then', async () => {
+    const warrants = (expiryDate: string, securityType = 'security_type.warrant'): GivenRow =>
+      security(HAZEL, 'Common Warrants', { securityType, exercisePrice: '5', expiryDate });
+    const row = async (given: GivenRow) => (await ops.read([given])).rows[0];
+    const passed = await row(warrants('2024-06-30'));
+    expect(passed?.findings).toContainEqual(
+      expect.objectContaining({
+        severity: 'warning',
+        code: 'has_expired',
+        field: 'expiryDate',
+        message:
+          'The last day of Common Warrants, Jun 30, 2024, has passed: a sale of the company after it pays nothing for them. If that day was moved, give the new one. Shares that were bought with them are counted in the class they are of.',
+      }),
+    );
+    expect(codesOf(await row(warrants('2034-06-30')))).not.toContain('has_expired');
+    const preferred = await row(warrants('2024-06-30', 'security_type.preferred'));
+    expect(codesOf(preferred)).not.toContain('has_expired');
+  });
+
   it('is another class than one with a name that is close, and the row says so', async () => {
     const [row] = (
       await ops.read([

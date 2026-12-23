@@ -17,6 +17,7 @@ import {
 import {
   behindWords,
   classRow,
+  expiredWords,
   findingWords,
   heldAs,
   inOrder,
@@ -343,6 +344,49 @@ describe('what we hold, in one look', () => {
     };
     expect(say(bare)).toContain(
       'Each buys one share of Common. Not on record: the exercise price.',
+    );
+  });
+
+  it('says of a warrant whose last day has passed that a sale pays nothing for it', () => {
+    const warrant = classOf({
+      n: 5,
+      shortName: 'Common Warrants',
+      securityType: SECURITY_TYPE.warrant,
+      held: '50000',
+      cost: boughtAt('50000', '0', '0'),
+      count: { outstanding: '100000', countedOn: '2022-03-31' },
+      ownership: {
+        outstanding: '0',
+        ratio: null,
+        asConverted: '0',
+        fullyDiluted: '0',
+        ours: '0',
+        part: '0',
+      },
+      terms: {
+        exercisePrice: '5.0000000000',
+        expiryDate: '2025-03-30',
+        underlyingClassId: classId(2),
+      },
+    });
+    expect(say(warrant)).toBe(
+      'We hold 50,000 Common Warrants, which cost nothing. ' +
+        'Each could buy one share of Common at $5.00 until Mar 30, 2025. ' +
+        'That day has passed, so a sale pays nothing for them.',
+    );
+    const answer = securitiesFixture({ classes: [COMMON, warrant] });
+    expect(classRow(warrant, answer).ownership).toEqual({ text: '0.0%', sub: 'expired' });
+    const words = 'Common Warrants: nothing, since they could be exercised until Mar 30, 2025.';
+    expect(expiredWords([COMMON, warrant], '2025-03-31')).toEqual([words]);
+    // On its last day it still counts.
+    expect(expiredWords([COMMON, warrant], '2025-03-30')).toEqual([]);
+    const units = {
+      ...warrant,
+      shortName: 'Class P Units',
+      securityType: SECURITY_TYPE.profitsInterest,
+    };
+    expect(say({ ...units, terms: { ...units.terms!, participationThreshold: '15' } })).toContain(
+      'They took part until Mar 30, 2025. That day has passed, so a sale pays nothing for them.',
     );
   });
 

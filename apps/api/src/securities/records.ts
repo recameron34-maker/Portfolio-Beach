@@ -22,7 +22,7 @@ import type { Principal } from '@pb/adapters';
 import { SECURITIES_READ_ROLES } from '@pb/contracts';
 import type { ClassHeld } from '@pb/contracts';
 import type { CapitalTableRecord, PositionSecurityRecords, SecurityRightRow } from '@pb/db';
-import { NOTE_TYPES } from '@pb/validation';
+import { hasExpired, NOTE_TYPES } from '@pb/validation';
 import { interestConverts, noteLacks, onOrBefore, repaidByNoRule, termsOnDate } from './terms.js';
 import type { ClassTerms } from './terms.js';
 
@@ -38,6 +38,8 @@ import type { ClassTerms } from './terms.js';
  *   that these are all the classes and each of them has a count.
  * - Dividends paid in shares. A count holds those paid by its day, so only what is earned after it is
  *   still owed; and shares paid to us after it say that it is a count of too few.
+ * - What has expired. A sheet says until when a warrant or an option can be exercised and has no
+ *   line for the day it was not, so from the day after there are none of it in a sale.
  * - Notes. A sheet counts them by the note and the rules by what they are owed, so their counts go
  *   in at the face amount of one note and the answers come back by the note.
  */
@@ -91,6 +93,10 @@ interface Counts {
   /** What an event that changes a count does not say, when that is why a class has none. */
   missing: RecordLacking[];
 }
+
+/** Whether nothing of a class is left on a date, by the last day its terms in effect give it. */
+const isOver = ({ securityType, now }: ClassTerms, asOf: string): boolean =>
+  hasExpired(securityType, now?.terms.expiryDate, asOf);
 
 /** The last day by a date on which shares of a class were paid to us as a dividend. */
 const lastPaidToUs = (
@@ -149,7 +155,10 @@ function countsOnDate(
     missing: [],
   };
   const newest = tables.at(-1);
-  if (newest === undefined) return { ...counts, withoutCount: inEffect.map((cls) => cls.id) };
+  // Nobody has to count what has expired.
+  const isAsked = (cls: ClassTerms): boolean => !isOver(cls, asOf);
+  if (newest === undefined)
+    return { ...counts, withoutCount: inEffect.filter(isAsked).map((cls) => cls.id) };
   const day = newest.table.asOfDate;
   const tooFew = (classId: string, countedOn: string): boolean =>
     isOutgrown(records, events, { classId, day: countedOn }, asOf);
@@ -201,7 +210,7 @@ function countsOnDate(
     const count = rolled.classes.find((row) => row.classId === cls.id);
     counts.missing.push(...rolled.missing);
     if (from === null || count === undefined) {
-      counts.withoutCount.push(cls.id);
+      if (isAsked(cls)) counts.withoutCount.push(cls.id);
       continue;
     }
     // A count of too few is still shown as what was counted that day, and nothing is made of it.
@@ -254,7 +263,7 @@ type OfUnits = { classId: string | null } & Partial<
 
 /** A position's stack on a date as the rules read it, and their answers as the sheet counts. */
 export interface StackOnDate {
-  /** The records as the rules read them: notes by their face amount. */
+  /** The records as the rules read them: notes by their face amount, and none of what has expired. */
   input: WaterfallStackInput;
   /** The same with every class by its units: what a holding, a count and a cost are read from. */
   byUnit: Omit<WaterfallStackInput, 'classes'>;
@@ -318,9 +327,11 @@ export function stackOn(
   }));
   const { tables, ...counts } = countsOnDate(records, events, classes, asOf);
 
-  /** A count of a class as the rules read it: of notes, what they are owed. */
-  const atFace = <T extends DecimalInput>(classId: string, count: T): T | Decimal => {
+  const expired = new Set(classes.filter((cls) => isOver(cls, asOf)).map(({ id }) => id));
+  /** A count of a class as the rules read it: of notes, what they are owed; none of what has expired. */
+  const asRead = <T extends DecimalInput>(classId: string, count: T): T | Decimal => {
     const each = face.get(classId);
+    if (expired.has(classId)) return ZERO;
     return each === undefined ? count : D(count).times(each);
   };
   return {
@@ -358,7 +369,7 @@ export function stackOn(
         ...table,
         lines: table.lines.map((line) => ({
           ...line,
-          outstanding: atFace(line.classId, line.outstanding),
+          outstanding: asRead(line.classId, line.outstanding),
         })),
       })),
       events: [...events, ...issuedBy(records, classes, counts.countedOn, asOf)].map((event) => {
@@ -372,16 +383,18 @@ export function stackOn(
         const each = given(classId) ? face.get(classId) : undefined;
         return {
           ...event,
-          ...(given(classId) && given(shares) ? { shares: atFace(classId, shares) } : {}),
+          ...(given(classId) && given(shares) ? { shares: asRead(classId, shares) } : {}),
           ...(given(received) && given(counterShares)
-            ? { counterShares: atFace(received, counterShares) }
+            ? { counterShares: asRead(received, counterShares) }
             : {}),
           ...(each !== undefined && given(dividendPerShare)
             ? { dividendPerShare: D(dividendPerShare).div(each) }
             : {}),
         };
       }),
-      movements: movements.map((m) => ({ ...m, shares: atFace(m.classId, m.shares) })),
+      movements: movements
+        .filter((m) => !expired.has(m.classId))
+        .map((m) => ({ ...m, shares: asRead(m.classId, m.shares) })),
       vehicleInterests,
     },
     byUnit: { asOf, tables, events, movements, vehicleInterests },
