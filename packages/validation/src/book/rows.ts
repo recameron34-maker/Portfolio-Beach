@@ -212,10 +212,32 @@ const OF_ALL = new Set(
 const VALUE_AT_DATE =
   /^(?:(?:ending|closing|residual|terminal|current|final|remaining|unrealized) )?(?:nav|value|fmv|fair value|market value|valuation|net asset value|balance)$/i;
 const SET_ASIDE =
-  /^(?:[a-z_]+\.)?(?:superseded|void(?:ed)?|cancell?ed|reversed|withdrawn|deleted|rejected|duplicate)$/i;
+  /^(?:[a-z_]+\.)?(?:superseded|void(?:ed)?|cancell?ed|reversed|withdrawn|deleted|rejected|duplicate|declined|turned down|not approved|abgelehnt)(?:$|\s*[(,;:-])/i;
+/** What a committee decided says it too (D51): what it declined was never committed. */
 const STATUS = new Set(
-  ['status', 'state', 'record status', 'row status', 'approval status'].map(headingKey),
+  (
+    'status|state|record status|row status|approval status|decision|ic decision|final decision|' +
+    'our decision|committee decision|investment committee decision|outcome|ic outcome|result|' +
+    'ic result|ic status|approval|ic approval|vote|ic vote|entscheidung|beschluss'
+  )
+    .split('|')
+    .map(headingKey),
 );
+/**
+ * A proposal that the committee still has was not made either (D51). Only what is decided says so:
+ * an investment whose status is "Open" is one we hold.
+ */
+const DECISION = new Set(
+  (
+    'decision|ic decision|final decision|our decision|committee decision|' +
+    'investment committee decision|ic approval|vote|ic vote|entscheidung|beschluss'
+  )
+    .split('|')
+    .map(headingKey),
+);
+const UNDECIDED =
+  /^(?:open|pending|tb[acd]|to be (?:decided|confirmed|discussed)|undecided|not (?:yet )?decided|(?:under|in) review|deferred|postponed|on hold|offen|ausstehend|vertagt|en attente)$/i;
+const PROPOSED: ReadonlySet<BookKind> = new Set(['holding', 'commitment', 'client_commitment']);
 const NOTE =
   /^(?:[*\u2020\u2021]|\(\w{1,2}\)|\[\w{1,2}\]|(?:foot)?notes?\b|n\.b\.|nb\b|source\b|sources\b|disclaimer|confidential|unaudited|prepared\b|printed\b|page \d|as (?:of|at)\b|all (?:amounts|figures|values)\b|(?:amounts|figures|values) (?:are|in)\b|excludes?\b|excluding\b|includes?\b|including\b|see\b)/i;
 /** A line that calls itself a note, where every other line is a record. */
@@ -407,7 +429,10 @@ class Sorter {
   private readonly identity: readonly ReadColumn[];
   /** Columns that describe a row: a total leaves them blank. */
   private readonly describing: readonly ReadColumn[];
-  private readonly status: number | null;
+  /** The columns that say what became of each row. */
+  private readonly statuses: readonly TableColumn[];
+  /** Whether a row can be something that was only proposed. */
+  private readonly isProposed: boolean;
   /** The column of a ledger that says what each line is, with the words for that. */
   private readonly flowType: number | null;
   private readonly types: TermWords | null;
@@ -454,11 +479,10 @@ class Sorter {
       ({ field: { type, key } }) =>
         type === 'name' || type === 'term' || type === 'email' || NAMES_A_ROW.has(key),
     );
-    this.status =
-      kind === 'deal'
-        ? null
-        : (uses.find(({ field, column }) => field === null && STATUS.has(column.heading.key))
-            ?.column.index ?? null);
+    this.isProposed = PROPOSED.has(kind);
+    this.statuses = uses.flatMap(({ field, column }) =>
+      kind !== 'deal' && field === null && STATUS.has(column.heading.key) ? [column] : [],
+    );
     this.flowType = columns.find(({ field }) => field.key === 'flowType')?.index ?? null;
     this.types = kind === 'cash_flow' ? wordsOfList(input.context, 'flow_type') : null;
     this.amount =
@@ -534,9 +558,13 @@ class Sorter {
 
   /** What a row with something in it is, when nobody left it out. */
   private sortFilled(row: number, filled: readonly number[]): Sort {
-    const status = this.status === null ? undefined : this.cell(row, this.status)?.text.trim();
-    if (status !== undefined && SET_ASIDE.test(status))
-      return { is: 'aside', reason: `Its status is "${status}".` };
+    for (const { index, heading } of this.statuses) {
+      const status = this.cell(row, index)?.text.trim() ?? '';
+      const isOpen = this.isProposed && DECISION.has(heading.key) && UNDECIDED.test(status);
+      if (!isOpen && !SET_ASIDE.test(status)) continue;
+      const what = inSentence(heading.text.replace(/^(?:our|the) /i, ''));
+      return { is: 'aside', reason: `Its ${what} is "${status}".` };
+    }
     // One such word alone says it right under the headings, and is a name anywhere else.
     if (
       (filled.length > 1 || row === this.input.table.header + 1) &&

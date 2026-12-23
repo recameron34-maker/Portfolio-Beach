@@ -34,6 +34,8 @@ export function namesOf(sheets: readonly KnownSheet[]): FileNames {
   for (const { table, recognition } of sheets) {
     const { kind, columns } = recognition;
     if (kind === null) continue;
+    // Who is left out by name is no party of the book, whatever the heading over it.
+    const left = new Set(columns.flatMap(({ planned }) => [...(planned?.keys() ?? [])]));
     for (const { field, strength, column, either } of columns) {
       const party = partyOf(kind, field);
       if (party === undefined || (strength !== 'strong' && strength !== 'given')) continue;
@@ -45,7 +47,7 @@ export function namesOf(sheets: readonly KnownSheet[]): FileNames {
         : partiesOf(kind, column.heading).filter((other) => other !== party);
       for (let row = table.header + 1; row < table.end; row += 1) {
         const cell = table.grid.rows[row]?.[column.index];
-        if (cell?.kind !== 'text' || isGap(cell.text)) continue;
+        if (cell?.kind !== 'text' || isGap(cell.text) || left.has(row)) continue;
         if (others.length === 0) names.add(party, cell.text, field === kind);
         else open.push([party, cell.text, others]);
       }
