@@ -122,6 +122,19 @@ describe("the full portal's files", () => {
     expect(store[0]?.headers.get('x-pb-admin')).toBe('the-digest');
   });
 
+  it('let the page show a PDF from its own memory in every browser, and no other site show the page', () => {
+    const rules = new Map(
+      APP_POLICY.split('; ').map((rule) => [
+        rule.split(' ')[0],
+        rule.split(' ').slice(1).join(' '),
+      ]),
+    );
+    // Safari holds the frame of the paper to the rules of the page: who may frame it, and objects.
+    expect(rules.get('frame-src')).toBe('blob:');
+    expect(rules.get('object-src')).toBe('blob:');
+    expect(rules.get('frame-ancestors')).toBe("'self'");
+  });
+
   it('are kept from everyone else: the page asks to sign in, a file is refused', async () => {
     const { ask, files } = around({ signedIn: false });
     expect(await (await ask('GET', '/app/'))?.text()).toBe('sign in here');

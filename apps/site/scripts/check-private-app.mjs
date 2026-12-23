@@ -187,7 +187,11 @@ async function sit(office, size, cookie) {
   });
   page.on('console', (message) => {
     // A request that failed is told below, with its address.
-    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource'))
+    if (
+      message.type() === 'error' &&
+      !message.text().startsWith('Failed to load resource') &&
+      !OF_THE_BROWSER.test(message.location().url)
+    )
       complaints.push(`in the console: ${message.text()}`);
   });
   page.on('requestfailed', (request) => {
@@ -213,15 +217,17 @@ const MOST_FITS = 5;
 const called = (request) => `${request.method()} ${request.url()}`;
 const NEVER_CAME = 'it was not there after a minute';
 /**
- * Chromium hands a PDF that a page shows over to a viewer of its own: it loads the viewer, and
- * breaks off the load of the paper in its frame. Neither is a request of ours that failed.
+ * A browser hands a PDF that a page shows over to a viewer of its own: it loads the viewer and what
+ * that is made of from addresses no page has, and breaks off the load of the paper in its frame.
+ * None of it is a request of ours that failed.
  */
-const PDF_VIEWER = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/';
+const OF_THE_BROWSER = /^(?:chrome|chrome-extension|webkit-pdfjs-viewer):/;
+const BROKEN_OFF = ['net::ERR_ABORTED', 'Load request cancelled'];
 const isOfViewer = (request) =>
-  request.url().startsWith(PDF_VIEWER) ||
+  OF_THE_BROWSER.test(request.url()) ||
   (request.url().startsWith('blob:') &&
     request.isNavigationRequest() &&
-    request.failure()?.errorText === 'net::ERR_ABORTED');
+    BROKEN_OFF.includes(request.failure()?.errorText));
 
 /**
  * Waits until the page has a heading, or says that it failed, has loaded nothing for a moment and
