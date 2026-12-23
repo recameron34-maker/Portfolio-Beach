@@ -14,13 +14,16 @@ import type { LabelledText } from './labels.js';
 import { isMeasured, lineOver } from './line-over.js';
 import type { LineOver } from './line-over.js';
 import { countOfList, goesOn, partOfList } from './list-lines.js';
+import { isTotalOfList } from './list-totals.js';
 import { measureOf, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { namedTotals } from './named-totals.js';
 import type { NamedLine } from './named-totals.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
+import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
 import { NOT_ON_RECORD, isOfPlans, isPlanned, planOf } from './plan-words.js';
+import { isOwnTotal } from './position-totals.js';
 import { namesInTitle } from './sheet-facts.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
@@ -32,6 +35,7 @@ import { cellAt, mergedRanges, rowAt, rowsUnder } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
 import { listQuestion, termOf, wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
+import { isHowFar } from './title-words.js';
 import { isSaidOfSum, meansAll } from './total-names.js';
 import { roundingOf } from './totals.js';
 import { underTotal } from './under-total.js';
@@ -400,6 +404,8 @@ const NAMING: ReadonlySet<BookFieldType> = new Set([
 ]);
 /** Over the whole list, and not over the rows since the last total. */
 const OF_THE_LIST = /\b(?:grand|overall|portfolio)\b/i;
+/** The longest list whose columns are tried for the rows a total can be over. */
+const MOST_GROUPED = 1000;
 
 class Sorter {
   private readonly out: SortedRows = {
@@ -441,6 +447,8 @@ class Sorter {
   private besideSince = 0;
   /** The columns that say which rows are planned. */
   private readonly plans: readonly ReadonlyMap<number, string>[];
+  /** Totals of what is so far beside a total of what is not: each is over a part of the rows. */
+  private besideOther: ReadonlySet<number> = new Set();
   /** How many rows are left out so far as planned, or as sums of others. */
   private apart = 0;
   /** The column that says which security a row is, beside the companies or among them. */
@@ -582,6 +590,7 @@ class Sorter {
         : { is: 'skip', reason: REASONS.notInvested, isRecord: true };
     const line = filled.length > 1 ? this.underLedger(row, filled) : null;
     if (line !== null) return line;
+    if (this.isOfItsParts(row)) return { is: 'record' };
     const total = this.totalOf(row, label, text) ?? this.totalInside(row, label);
     if (total !== null) return total;
     if (this.underMerge.has(row)) return { is: 'record' };
@@ -829,6 +838,27 @@ class Sorter {
     });
   }
 
+  /** Whether a row is the line of one company, called "Total" where its other lines name a tranche. */
+  private isOfItsParts(row: number): boolean {
+    const { security } = this;
+    const company = this.identity.find(({ field }) => field.key === 'company');
+    if (security === null || company === undefined) return false;
+    return isOwnTotal(row, this.input.table.header, {
+      nameAt: (at) => this.textOf(at, company.index),
+      partAt: (at) => this.textOf(at, security),
+      figuresAt: (at) => this.amountsOf(at),
+      isTotal: isTotalName,
+    });
+  }
+
+  /** The amounts of a row, by the columns of money. */
+  private amountsOf(row: number): (Amount | null)[] {
+    return this.money.map((column) => {
+      const exact = this.input.exactOf(row, column);
+      return exact === null ? null : D(exact);
+    });
+  }
+
   /** A row whose first words are a total's or an average's, or null. */
   private totalOf(row: number, at: number, text: string): Sort | null {
     const beside = this.describing.filter(
@@ -843,6 +873,8 @@ class Sorter {
       const named = beside.map(({ index }) => this.cell(row, index)?.text ?? '').join(' ');
       return { is: 'total', label: text, at, rest: named, sure: true };
     }
+    if (isTotalOfList(text, rest, beside.length === 0))
+      return { is: 'total', label: text, at, rest, sure: true };
     if (beside.length > 0 || this.isList) return null;
     return { is: 'total', label: text, at, rest, sure: false };
   }
@@ -854,7 +886,13 @@ class Sorter {
     const said = this.findSaidTotals(sorts);
     const outline = this.outlined(sorts);
     this.findNamedTotals(sorts, said);
-    if (!this.input.plain) this.closeTotals(sorts);
+    if (!this.input.plain) {
+      this.closeTotals(sorts);
+      const lines = sorts.filter(({ sort: { is } }) => is === 'total' || is === 'record');
+      this.besideOther = totalsBeside(
+        lines.map(({ row, sort }) => ({ row, total: sort.is === 'total' ? sort.label : null })),
+      );
+    }
     const { found: sections, first } = this.sectionsOf(sorts);
     const carried = this.carriedDown(sorts, sections, outline?.leads);
     for (let row = table.top; row < table.headerTop; row += 1)
@@ -1391,6 +1429,8 @@ class Sorter {
       if (this.addsUp(row, this.between(from, to))) covers.push(() => range(from, to));
       if (this.addsUp(row, this.between(0, count))) covers.push(() => range(0, count));
     }
+    const part = covers.length > 0 || named !== undefined ? null : this.partOf(row, total);
+    if (part?.isExact === true) covers.push(() => part.places);
     const [exact] = covers;
     if (exact === undefined) {
       if (this.takeFlows(row, total, named, since)) return 'filed';
@@ -1411,6 +1451,10 @@ class Sorter {
         this.skip(row, REASONS.totalApart);
         return 'filed';
       }
+      if (named === undefined && part === null && this.besideOther.has(row)) {
+        this.skip(row, REASONS.totalApart);
+        return 'filed';
+      }
     }
     if (exact === undefined && !sure && named === undefined && !this.isKnownName(rest)) {
       // Where no name can stand the words name none: it is a total of something not told here.
@@ -1425,9 +1469,54 @@ class Sorter {
     this.skip(row, REASONS.total);
     // One that agrees with nothing is compared with what its words say it adds up.
     const all = OF_THE_LIST.test(label) || (since === count && since > 0);
-    const places = exact?.() ?? named ?? (all ? range(0, count) : range(since, count));
+    const places =
+      exact?.() ?? named ?? part?.places ?? (all ? range(0, count) : range(since, count));
     this.out.totals.push({ index: row, label, covers: places });
     return 'filed';
+  }
+
+  /**
+   * The records that a total of some of them is over, and whether they add up to it: "Total
+   * realized", "Subtotal software". Its figures tell, or the column that says how far each row is.
+   * Null where neither does.
+   */
+  private partOf(
+    row: number,
+    { label, rest, sure }: Extract<Sort, { is: 'total' }>,
+  ): { places: number[]; isExact: boolean } | null {
+    const state = stateIn(label);
+    if (this.flows !== null || OF_THE_LIST.test(label)) return null;
+    if (this.input.plain || (rest === '' && !isHowFar(state))) return null;
+    const { status } = this;
+    const states =
+      status === null
+        ? []
+        : this.out.records.map(({ index }) => stateIn(this.textOf(index, status)));
+    const told = placesInState(state, states);
+    const own = told.find((places) => this.addsUp(row, this.over(places)));
+    if (own !== undefined) return { places: own, isExact: true };
+    const stated = this.amountsOf(row);
+    // One amount alone can agree by chance, so it tells only where the words say that it is a total.
+    const isTold = sure || stated.filter((one) => one?.isZero() === false).length > 1;
+    const run = isTold ? runOver(stated, this.sums, sure ? 1 : 2) : null;
+    if (run !== null) return { places: range(run.from, run.to), isExact: true };
+    const group = isTold ? this.groupAddedUp(row) : undefined;
+    if (group !== undefined) return { places: group, isExact: true };
+    const [closest] = told;
+    return closest === undefined ? null : { places: closest, isExact: false };
+  }
+
+  /** The records that some column tells from the others and that add up to a total, if any do. */
+  private groupAddedUp(row: number): number[] | undefined {
+    const { records } = this.out;
+    if (records.length > MOST_GROUPED) return undefined;
+    for (const { index } of this.input.table.columns) {
+      if (this.money.some((column) => column.index === index)) continue;
+      const says = records.map((record) => this.textOf(record.index, index));
+      const own = groupsTold(says).find((places) => this.addsUp(row, this.over(places)));
+      if (own !== undefined) return own;
+    }
+    return undefined;
   }
 
   /**

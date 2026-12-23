@@ -46,7 +46,7 @@ import type { BookCell, BookReadRow } from './reading.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
-import { rowText, sortRows } from './rows.js';
+import { isTotalName, rowText, sortRows } from './rows.js';
 import type { RecordRow, SortedRows } from './rows.js';
 import { cellsOf, positionsOf, takeFromParts } from './positions.js';
 import type { Filled, PositionLine } from './positions.js';
@@ -1086,7 +1086,8 @@ class TableReader {
     const use = recognition.columns.find(({ part }) => part === 'own');
     const cell = use === undefined ? undefined : table.grid.rows[row]?.[use.column.index];
     if (cell === undefined || cell.kind === 'empty' || isGap(cell.text)) return null;
-    return cell.text.trim().replace(/\s+/g, ' ');
+    // "Total" among the tranches of a company is the line of the company, and no tranche.
+    return isTotalName(cell.text) ? null : cell.text.trim().replace(/\s+/g, ' ');
   }
 
   /** What other sheets say of the investment of a row. */
