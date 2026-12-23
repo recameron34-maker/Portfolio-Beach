@@ -18,7 +18,8 @@
 -- Rollback note: drop the policy restricted_names on stg.intake_row; drop the columns added to
 -- deal.opportunity, deal.diligence_task, deal.ic_decision, deal.closing_item and
 -- core.sponsor_fund with their checks, and give deal.opportunity its two checks of migration 0013
--- again; drop the tables below in reverse order, then the functions deal.guard_split(),
+-- again and deal.ic_decision its one decision a day (where a committee decided twice on one, that
+-- no longer fits); drop the tables below in reverse order, then the functions deal.guard_split(),
 -- pb.restricted_name_readable() and pb.named_record_visible(text, uuid), and the taxonomy rows
 -- of the domain deal_outcome. What they held is lost with them; a deal that was brought in as
 -- passed without a reason needs one again first (pass_reason.other), or its check does not hold.
@@ -157,13 +158,18 @@ $$;
 
 ----------------------------------------------------------------------------------------------
 -- deal.conflict_check: what an approver who does not lead the deal said of a conflict, once its
--- names were compared (docs/18 section 4.1). Never changed: a later look is a later row. Each match
--- that approver had before them is a row of deal.conflict_match, read only by whoever may read the
+-- names were compared (docs/18 section 4.1). Never changed: a later look is a later row. It keeps
+-- what was looked at, so a deal that is called otherwise since is looked at anew. Each match that
+-- approver had before them is a row of deal.conflict_match, read only by whoever may read the
 -- record it names, so a deal, a position or a restricted name behind a wall is not given away.
 ----------------------------------------------------------------------------------------------
 create table deal.conflict_check (
   id uuid primary key default gen_random_uuid(),
   opportunity_id uuid not null references deal.opportunity (id),
+  -- The company as the deal named it, or the fund it is into once that is on record. No reference,
+  -- as with a match: two entries of one fund may be joined, and this row stays as it is.
+  company_name text,
+  sponsor_fund_id uuid,
   result text not null check (result in ('none', 'cleared_with_conditions', 'not_cleared')),
   conditions text check (length(btrim(conditions)) between 1 and 1000),
   note text check (length(btrim(note)) between 1 and 1000),
@@ -171,6 +177,7 @@ create table deal.conflict_check (
   created_at timestamptz not null default now(), created_by uuid,
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
+  constraint conflict_check_of check (num_nonnulls(company_name, sponsor_fund_id) = 1),
   constraint conflict_check_conditions check ((result = 'cleared_with_conditions') = (conditions is not null)),
   constraint conflict_check_reason check (result <> 'not_cleared' or note is not null)
 );
@@ -293,10 +300,16 @@ create table deal.ic_vote (
 );
 create index ic_vote_opportunity_idx on deal.ic_vote (opportunity_id, created_at);
 
+-- One recorded decision a day, as before. A committee may defer a deal and decide it on the same
+-- day, and a decision put right keeps its day: where members vote, the one recorded last counts.
 alter table deal.ic_decision
   add column paper_id uuid references deal.paper (id),
   -- The votes it stands on: the rule as it was and the row of each member. Null without a committee.
-  add column tally jsonb check (jsonb_typeof(tally) = 'object');
+  add column tally jsonb check (jsonb_typeof(tally) = 'object'),
+  drop constraint ic_decision_opportunity_id_decision_date_key;
+create index ic_decision_opportunity_idx on deal.ic_decision (opportunity_id, created_at);
+create unique index ic_decision_one_a_day
+  on deal.ic_decision (opportunity_id, decision_date) where tally is null;
 
 ----------------------------------------------------------------------------------------------
 -- deal.split and deal.split_line: how a deal is shared between our vehicles by the policy of

@@ -238,6 +238,9 @@ export const passFollowUp = deal.table('pass_follow_up', {
 export const conflictCheck = deal.table('conflict_check', {
   id: uuid('id').primaryKey().defaultRandom(),
   opportunityId: uuid('opportunity_id').notNull(),
+  /** What was looked at: the company as the deal named it, or the fund it is into once on record. */
+  companyName: text('company_name'),
+  sponsorFundId: uuid('sponsor_fund_id'),
   /** none, cleared_with_conditions or not_cleared. */
   result: text('result').notNull(),
   conditions: text('conditions'),

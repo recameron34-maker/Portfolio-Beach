@@ -247,8 +247,9 @@ export function ConflictCard({
         </TableWrap>
       )}
       {isLive && checks.length > 0 && inForce === null ? (
-        <p className="pb-note" data-testid="conflict-before-reopen">
-          The last answer is from before the deal was reopened, so it is asked again.
+        <p className="pb-note" data-testid="conflict-asked-again">
+          The last answer is from before the deal was reopened, or before its company or fund was
+          changed, so it is asked again.
         </p>
       ) : null}
       {isLive ? <CheckForm detail={detail} roles={roles} userId={userId} log={log} /> : null}

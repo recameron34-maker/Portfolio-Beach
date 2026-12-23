@@ -253,6 +253,136 @@ describe('a restricted name', () => {
   });
 });
 
+describe('a deal that is called by another name of a company or a fund on record', () => {
+  const COMPANY = 'Trial Alder Holdings';
+  const FUND = 'Trial Alder Partners I';
+  beforeAll(async () => {
+    const one = async (sql: string, given: string[]): Promise<string> =>
+      (await h.runtime.db.query<{ id: string }>(`${sql} returning id`, given))[0]!.id;
+    const company = await one(
+      'insert into core.portfolio_company (name, canonical_name) values ($1, $2)',
+      [COMPANY, 'trialalderholdings'],
+    );
+    const fund = await one(
+      `insert into core.sponsor_fund (sponsor_id, name, canonical_name, currency)
+       values ($1, $2, $3, 'USD')`,
+      [walled.sponsorId, FUND, 'trialalderpartnersi'],
+    );
+    await one('insert into core.company_alias (portfolio_company_id, alias) values ($1, $2)', [
+      company,
+      'Alder Trial',
+    ]);
+    await one('insert into core.fund_alias (sponsor_fund_id, alias) values ($1, $2)', [
+      fund,
+      'Alder Trial',
+    ]);
+    for (const name of [COMPANY, FUND])
+      await one('insert into core.restricted_name (name, reason) values ($1, $2)', [name, 'Trial']);
+  });
+
+  it('is compared by every name that goes by, and found by them where it is remembered', async () => {
+    // No deal names the record of its company before it closes, only what it was called.
+    const kinds = [
+      { restricted: COMPANY, over: { dealType: 'deal_type.co_invest_equity' } },
+      { restricted: FUND, over: { dealType: 'deal_type.primary_fund' } },
+    ];
+    for (const { restricted, over } of kinds) {
+      const before = await create({ ...over, companyName: restricted });
+      const { id } = await create({ ...over, companyName: 'ALDER-TRIAL' });
+      const { conflicts, memory } = await dossier('head.one', id);
+      expect(
+        conflicts.matches.map(({ entity, name, by }) => [entity, name, by]),
+        restricted,
+      ).toEqual([
+        ['opportunity', before.name, 'other_name'],
+        ['restricted_name', restricted, 'other_name'],
+      ]);
+      expect(memory.deals.find((d) => d.id === before.id)?.sharedBy).toEqual([
+        'sponsor',
+        'company_other_name',
+      ]);
+    }
+  });
+});
+
+describe('a deal that is called otherwise after somebody looked for a conflict', () => {
+  const LISTED = 'Trial Listed Works';
+  beforeAll(() =>
+    h.runtime.db.query('insert into core.restricted_name (name, reason) values ($1, $2)', [
+      LISTED,
+      'We advise a buyer of it',
+    ]),
+  );
+  /** Changes facts of a deal by the form of the book, as operations and then an approver. */
+  const change = async (recordId: string, values: BookValues): Promise<void> => {
+    const taken = await kit.send('ops.one', 'post', '/api/v1/book/entries', {
+      kind: 'deal',
+      recordId,
+      values,
+    });
+    expect(taken.status, JSON.stringify(taken.body)).toBe(201);
+    const { id } = taken.body as { id: string };
+    const done = await bookAs(h, 'head.one').command(id, { command: 'approve' });
+    expect(done.rows.map((r) => r.status)).toEqual(['promoted']);
+  };
+  const gate = async (id: string) => (await kit.detail('deal.one', id)).gates.conflict;
+  const advance = (who: string, id: string): Promise<Response> =>
+    post(who, id, '/commands', { command: 'advance' });
+  const looked = { required: true, ok: true, result: 'none' };
+  const asked = { required: true, ok: false, result: null };
+  /** At Diligence with its tasks done, and looked at by an approver. */
+  const cleared = async (over: object): Promise<string> => {
+    const { id } = await create(over);
+    for (let i = 0; i < 3; i += 1) expect((await advance('deal.one', id)).status).toBe(200);
+    for (const task of (await kit.detail('deal.one', id)).diligenceTasks.filter(
+      (t) => t.requiredForIc,
+    ))
+      await post('deal.one', id, `/diligence-tasks/${task.id}/commands`, { command: 'complete' });
+    expect((await post('head.one', id, '/conflict-checks', { result: 'none' })).status).toBe(201);
+    expect(await gate(id)).toEqual(looked);
+    return id;
+  };
+
+  it('is asked for another look before its next step, wherever it stands', async () => {
+    const id = await cleared({ companyName: 'Trial Harmless Works' });
+    // Written otherwise it is the same name, and other facts have nothing to do with it.
+    await change(id, { company: 'TRIAL HARMLESS-WORKS', offeredAmount: '4000000.00' });
+    expect(await gate(id)).toEqual(looked);
+    await change(id, { company: LISTED });
+    expect(await gate(id)).toEqual(asked);
+    const refused = await advance('deal.one', id);
+    expect(refused.status).toBe(422);
+    expect(problem(refused).detail).toMatch(/somebody other than the deal lead/);
+    // What was said stays on record, as it was said.
+    expect((await dossier('head.one', id)).conflicts).toMatchObject({
+      checks: [{ result: 'none', matches: [] }],
+      matches: [{ entity: 'restricted_name', name: LISTED }],
+    });
+    expect((await post('head.one', id, '/conflict-checks', { result: 'none' })).status).toBe(201);
+    expect((await advance('deal.one', id)).status).toBe(200);
+
+    // At the committee it is no different, and the first name is another one by now.
+    await change(id, { company: 'Trial Harmless Works' });
+    expect(await gate(id)).toEqual(asked);
+  });
+
+  it('goes by the fund it is into, for which the company it names only stands', async () => {
+    const [first, second] = h.dataset.sponsorFunds.filter(
+      (fund, _, all) => all.filter((f) => f.sponsorId === fund.sponsorId).length > 1,
+    );
+    const id = await cleared({
+      sponsorId: first!.sponsorId,
+      dealType: 'deal_type.primary_fund',
+      sponsorFundId: first!.id,
+      companyName: 'Trial Stand-in',
+    });
+    await change(id, { company: 'Trial Other Stand-in' });
+    expect(await gate(id)).toEqual(looked);
+    await change(id, { fund: second!.name });
+    expect(await gate(id)).toEqual(asked);
+  });
+});
+
 describe('what we know from before', () => {
   it('holds the earlier deals of the sponsor and of the company with what was decided and why, and what became of them', async () => {
     const first = await create({

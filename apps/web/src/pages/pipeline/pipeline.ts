@@ -29,6 +29,7 @@ import {
   missingReceivedRefusal,
   POSITION_EXISTS_REFUSAL,
   tieOut,
+  waitsForConflict,
 } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { StepStatus } from '../../components/StepStrip.js';
@@ -246,16 +247,15 @@ export function carriedOverNote(carriedOver: number): string | null {
 }
 
 /**
- * Whether the way to the committee is open by the look for a conflict, in one sentence. It is the
- * same for every reader, and never says that a restricted name was found (docs/18 section 4.1).
+ * Whether the deal may go on by the look for a conflict, in one sentence. It is the same for every
+ * reader, and never says that a restricted name was found (docs/18 section 4.1).
  */
 function conflictText({ ok, result }: OpportunityGates['conflict'], isPast: boolean): string {
+  const next = isPast ? 'the next step' : 'the advance to IC';
   if (result === 'not_cleared')
-    return isPast
-      ? 'A conflict was found and is not cleared. The deal went to IC already, so no step waits for it.'
-      : 'A conflict was found and is not cleared; the advance to IC waits until it is.';
+    return `A conflict was found and is not cleared${ok ? '' : `; ${next} waits until it is`}.`;
   if (!ok)
-    return 'Nobody has said yet whether there is a conflict; the advance to IC waits for an approver other than the deal lead to say so.';
+    return `Nobody has said yet whether there is a conflict; ${next} waits for an approver other than the deal lead to say so.`;
   if (result === null) return 'No look for a conflict is on record, and none is asked for.';
   return result === 'none'
     ? 'Somebody other than the deal lead found no conflict.'
@@ -280,8 +280,8 @@ function tasksText(
 
 /**
  * The gates of docs/18 sections 4 and 12 as sentences, each saying whether it is clear and what
- * clears it. A deal that is past the committee without a look for a conflict waits for none, and
- * one that went there with its tasks open waits for them no more.
+ * clears it. Nothing is said of a conflict where the deal went to the committee before anybody was
+ * asked, and one that went there with its tasks open waits for them no more.
  */
 export function gateLines(
   gates: OpportunityGates,
@@ -291,22 +291,19 @@ export function gateLines(
   const fund = gates.fundCommitment;
   const { conflict, diligence } = gates;
   const isPast = STAGES.indexOf(stage) > STAGES.indexOf('Diligence');
-  const behind = (ok: boolean): Pick<GateLine, 'isBehind'> =>
-    isPast && !ok ? { isBehind: true } : {};
   return [
     {
       key: 'diligence',
       ok: diligence.ok,
-      ...behind(diligence.ok),
+      ...(isPast && !diligence.ok ? { isBehind: true as const } : {}),
       text: tasksText(diligence, isPast),
     },
-    ...(conflict.result === null && isPast
+    ...(conflict.result === null && conflict.ok && isPast
       ? []
       : [
           {
             key: 'conflict' as const,
             ok: conflict.ok,
-            ...behind(conflict.ok),
             text: conflictText(conflict, isPast),
           },
         ]),
@@ -357,34 +354,17 @@ export function gateLines(
   ];
 }
 
-/**
- * The rule that blocks an advance from this stage for these roles, or null when the gates are
- * clear (docs/18 section 4). The API and the machine decide for real; this names the rule on the
- * disabled button before anyone tries.
- */
-export function advanceBlocker(
+/** What the step from this stage asks of its own that is still missing; null when nothing is. */
+function missingFor(
   stage: DealStage,
   gates: OpportunityGates,
   roles: readonly string[],
 ): string | null {
-  // Null at every stage where it does not stand: it holds Approved and Closing alone.
-  if (gates.fundCommitment?.ok === false) return gates.fundCommitment.reason;
   switch (stage) {
-    case 'Diligence': {
-      const reasons: string[] = [];
-      if (!gates.diligence.ok && !roles.includes('approver'))
-        reasons.push(
-          `${plural(gates.diligence.requiredOpen, 'diligence task')} required for IC still open; an approver may override with a reason`,
-        );
-      // No role goes past a conflict with a reason: an approver can say in a minute what it needs.
-      if (!gates.conflict.ok)
-        reasons.push(
-          gates.conflict.result === 'not_cleared'
-            ? 'A conflict was found and is not cleared'
-            : 'Somebody other than the deal lead says first whether there is a conflict',
-        );
-      return reasons.length === 0 ? null : reasons.join('. ');
-    }
+    case 'Diligence':
+      return gates.diligence.ok || roles.includes('approver')
+        ? null
+        : `${plural(gates.diligence.requiredOpen, 'diligence task')} required for IC still open; an approver may override with a reason`;
     case 'IC':
       return gates.icDecision.ok ? null : 'An IC decision record is required';
     case 'Closing': {
@@ -404,6 +384,29 @@ export function advanceBlocker(
     case 'Passed':
       return null;
   }
+}
+
+/**
+ * The rule that blocks an advance from this stage for these roles, or null when the gates are
+ * clear (docs/18 section 4). The API and the machine decide for real; this names the rule on the
+ * disabled button before anyone tries.
+ */
+export function advanceBlocker(
+  stage: DealStage,
+  gates: OpportunityGates,
+  roles: readonly string[],
+): string | null {
+  // Null at every stage where it does not stand: it holds Approved and Closing alone.
+  if (gates.fundCommitment?.ok === false) return gates.fundCommitment.reason;
+  // No role goes past a conflict with a reason: an approver can say in a minute what it needs.
+  const conflict =
+    !waitsForConflict(stage) || gates.conflict.ok
+      ? null
+      : gates.conflict.result === 'not_cleared'
+        ? 'A conflict was found and is not cleared'
+        : 'Somebody other than the deal lead says first whether there is a conflict';
+  const reasons = [missingFor(stage, gates, roles), conflict].filter((reason) => reason !== null);
+  return reasons.length === 0 ? null : reasons.join('. ');
 }
 
 /**

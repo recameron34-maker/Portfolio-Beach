@@ -2,7 +2,7 @@ import { addDays, containingQuarterEnd, daysBetween, nextQuarterEnd } from '@pb/
 import { reportDueDay } from './controls-calendar.js';
 import { isSettled, weekdayOf } from './controls-capital.js';
 import { dealDue } from './controls-deal.js';
-import type { DealDates, DealDue } from './controls-deal.js';
+import type { ConflictGate, DealDates, DealDue } from './controls-deal.js';
 import { dueQuarter, quarterlyStanding } from './controls-due.js';
 import type { ReportDays } from './controls-expected.js';
 import { hasOurAnswer, isLiveStage } from './controls-pipeline.js';
@@ -745,8 +745,8 @@ export interface WaitingDeal<A extends WorkAbout> extends DealDates {
   /** Who leads it. */
   lead: WorkPerson | null;
   nextStep: string | null;
-  /** The way to the committee needs somebody to look for a conflict, and nobody has. */
-  unchecked: boolean;
+  /** The look for a conflict its next step waits for; null while no step does. */
+  conflict: Pick<ConflictGate, 'ok' | 'result'> | null;
   /** Where the committee stands, while the deal is before it. */
   committee: {
     /** Null for a team where one recorded decision is the rule. */
@@ -774,10 +774,10 @@ const LEADS = movesAhead(
 /**
  * What a live deal waits for. Of whoever leads it, what it is due first (dealDue), or its next step
  * in words where no day is on record. Of everybody else, what the tables ask before it can go on:
- * a look for a conflict once the committee is next, the votes, the decision, and the move that only
- * a person makes once the committee or the closing has said its word. All of that is due when the
- * sponsor wants the answer. A deal that was set aside asks for nothing else before its day, and one
- * with a closing leaves its papers to that.
+ * a look for a conflict where the next step waits for one, the votes, the decision, and the move
+ * that only a person makes once the committee or the closing has said its word. All of that is due
+ * when the sponsor wants the answer. A deal that was set aside asks for nothing else before its
+ * day, and one with a closing leaves its papers to that.
  */
 export function dealWork<A extends WorkAbout>(deal: WaitingDeal<A>, today: string): WorkItem<A>[] {
   const { stage, lead, nextStep, committee, expectedClose, confirmedClose } = deal;
@@ -825,7 +825,9 @@ export function dealWork<A extends WorkAbout>(deal: WaitingDeal<A>, today: strin
   const moveOn = (command: DealCommand, code: string, says: Says = {}): WorkItem<A> =>
     asked('move', 'move_deal', [dealStageMachine, stage, command], { facts: { code }, ...says });
 
-  if (stage === 'Diligence' && deal.unchecked)
+  // Nobody is asked to take a step that waits for it.
+  const isHeld = deal.conflict?.ok === false;
+  if (isHeld && deal.conflict?.result === null)
     next.push(
       asked('conflict', 'look_for_conflict', [conflictCheckMachine, 'Unchecked', 'clear'], {
         bars: [lead?.id ?? null],
@@ -833,8 +835,8 @@ export function dealWork<A extends WorkAbout>(deal: WaitingDeal<A>, today: strin
     );
   if (stage === 'IC' && committee !== null) {
     const { votes, decision } = committee;
-    if (decision !== null)
-      return [...next, moveOn(decision === 'approved' ? 'advance' : 'pass', decision)];
+    if (decision === 'approved') return isHeld ? next : [...next, moveOn('advance', decision)];
+    if (decision === 'declined') return [...next, moveOn('pass', decision)];
     // Nobody waits for a member who cannot open the deal: an approver sets the committee anew.
     const waiting = (votes?.waiting ?? []).filter(({ gone }) => gone !== true);
     next.push(...waiting.map((person) => line(`vote:${person.id}`, 'cast_vote', { person })));
@@ -842,8 +844,9 @@ export function dealWork<A extends WorkAbout>(deal: WaitingDeal<A>, today: strin
     if (votes === null || votes.carries || waiting.length === 0)
       next.push(asked('decision', 'record_decision', [voteRoundMachine, 'Voting', 'decide']));
   }
-  if (stage === 'Approved') next.push(moveOn('advance', 'no_closing', { due: expectedClose }));
-  if (stage === 'Closing' && confirmedClose !== null)
+  if (stage === 'Approved' && !isHeld)
+    next.push(moveOn('advance', 'no_closing', { due: expectedClose }));
+  if (stage === 'Closing' && confirmedClose !== null && !isHeld)
     next.push(moveOn('advance', 'closing_confirmed', { due: confirmedClose }));
   return next;
 }

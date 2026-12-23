@@ -138,7 +138,7 @@ export class DealsService {
     const isRequired = conflictCheckRequired(this.definitions);
     const matches = await this.matchesOf(tx, all);
     const conflicts = await loadDealConflicts(tx, id, matches, principal, isRequired);
-    const { result } = await loadConflictGate(tx, id, isRequired);
+    const { result } = await loadConflictGate(tx, deal, isRequired);
     return {
       asOf,
       zone: this.zone,
@@ -224,8 +224,14 @@ export class DealsService {
     body: ConflictCheckBody,
   ): Promise<DealDossier> {
     return this.say(principal, requestId, id, (tx, audit, deal) =>
-      recordConflictCheck(tx, audit, principal, deal, body, async () =>
-        this.matchesOf(tx, await this.compared(tx, id)),
+      recordConflictCheck(
+        tx,
+        audit,
+        principal,
+        deal,
+        body,
+        conflictCheckRequired(this.definitions),
+        async () => this.matchesOf(tx, await this.compared(tx, id)),
       ),
     );
   }

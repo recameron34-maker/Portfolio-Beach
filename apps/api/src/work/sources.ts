@@ -52,6 +52,7 @@ import {
   tieOutFromTotals,
   valuationWork,
   valuesToPropose,
+  waitsForConflict,
   wireWork,
 } from '@pb/workflows';
 import type { NextStepState, WaitingRows, WorkDesk, WorkItem, WorkPerson } from '@pb/workflows';
@@ -69,7 +70,7 @@ import { storedChangeLog } from '../packages/packages.service.js';
 import { allocationsOf, loadAllocationTotals } from '../pipeline/allocations.js';
 import { loadPeople, loadVoteRounds, waitedFor } from '../pipeline/committee.js';
 import type { VoteRound } from '../pipeline/committee.js';
-import { loadConflictAnswers } from '../pipeline/conflict-check.js';
+import { loadConflictGates } from '../pipeline/conflict-check.js';
 import { loadDecisionsInForce } from '../pipeline/ic.js';
 import { LIVE_STAGES, loadOpportunities, stageOf } from '../pipeline/rows.js';
 import { conflictCheckRequired } from '../pipeline/settings.js';
@@ -592,8 +593,11 @@ async function deals(tx: Tx, { zone, today, definitions }: WorkRead): Promise<Fo
   const at = (stage: DealStage): string[] =>
     live.flatMap((deal) => (deal.stage === stage ? [deal.id] : []));
 
-  const toLookAt = conflictCheckRequired(definitions) ? at('Diligence') : [];
-  const looked = await loadConflictAnswers(tx, toLookAt);
+  const conflicts = await loadConflictGates(
+    tx,
+    live.filter(({ stage }) => waitsForConflict(stage)),
+    conflictCheckRequired(definitions),
+  );
   const rounds = await loadVoteRounds(tx, at('IC'));
   const decided = await loadDecisionsInForce(tx, at('IC'));
   const names = rounds.size === 0 ? new Map<string, string>() : await loadPeople(tx);
@@ -608,7 +612,7 @@ async function deals(tx: Tx, { zone, today, definitions }: WorkRead): Promise<Fo
         stage: stageOf(deal.stage),
         stageEnteredOn: deal.stageEnteredOn ?? deal.receivedDate,
         lead: givenToOf(deal.ownerId, deal.ownerName, alone.has(deal.id)),
-        unchecked: toLookAt.includes(deal.id) && !looked.has(deal.id),
+        conflict: conflicts.get(deal.id) ?? null,
         committee:
           deal.stage !== 'IC'
             ? null

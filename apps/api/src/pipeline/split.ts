@@ -15,7 +15,9 @@ import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
   NO_MORE_SPLITS_REFUSAL,
+  SPLIT_WAITS_REFUSAL,
   amountToShare,
+  askedInSplit,
   attempt,
   followsPolicy,
   isLiveStage,
@@ -28,7 +30,6 @@ import {
 } from '@pb/workflows';
 import type { LineOnDeal, SplitVehicle } from '@pb/workflows';
 import { compareText } from '../common/order.js';
-import { isUniqueViolation } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import { requireUuid } from '../common/validate.js';
@@ -253,8 +254,9 @@ async function putInForce(
 }
 
 /**
- * Sends a split of a live deal. One that is what the policy gives, of the amount on record, is in
- * force at once: a person used it. Any other says why and waits for an approver.
+ * Sends a split of a live deal, one at a time (the caller holds the deal's row lock). One that is
+ * what the policy gives, of the amount on record, is in force at once: a person used it. Any other
+ * says why and waits for an approver.
  */
 export async function sendSplit(
   tx: Tx,
@@ -265,6 +267,13 @@ export async function sendSplit(
   policy: SplitPolicy,
 ): Promise<void> {
   if (!isLiveStage(deal.stage)) throw precondition(NO_MORE_SPLITS_REFUSAL);
+  const versions = await tx
+    .select({ version: split.version, state: split.state })
+    .from(split)
+    .where(eq(split.opportunityId, deal.id))
+    .orderBy(desc(split.version));
+  if (versions.some((v) => v.state === 'Sent'))
+    throw new ProblemError(409, 'conflict', SPLIT_WAITS_REFUSAL);
   requireMoney(body.amount, 'amount');
   const seen = new Set<string>();
   body.lines.forEach((l, i) => {
@@ -284,10 +293,9 @@ export async function sendSplit(
   const onDeal = new Map((await vehiclesOf(tx, deal)).map((v) => [v.id, v]));
   const left = await loadCapitalLeft(tx, [...seen], deal.currency);
   const vehicles = body.lines.map((l, i): SplitVehicle & { asked: string } => {
-    const asked = l.asked ?? onDeal.get(l.vehicleId)?.asked;
-    if (asked === undefined)
-      throw refuse(`lines.${i}.asked`, 'Say what was asked for: it has no line on the deal yet');
-    return { id: l.vehicleId, asked, capitalLeft: left.get(l.vehicleId) ?? null };
+    const said = askedInSplit(onDeal.get(l.vehicleId)?.asked, l.asked);
+    if (!said.ok) throw refuse(`lines.${i}.asked`, said.why);
+    return { id: l.vehicleId, asked: said.asked, capitalLeft: left.get(l.vehicleId) ?? null };
   });
   const amount = await amountOf(tx, deal);
   const proposal = proposeSplit(body.amount, vehicles, policy);
@@ -300,38 +308,22 @@ export async function sendSplit(
     record: { followsPolicy: follows },
   });
   if (!result.ok) throw workflowProblem(result);
-  const last = await tx
-    .select({ version: split.version })
-    .from(split)
-    .where(eq(split.opportunityId, deal.id))
-    .orderBy(desc(split.version))
-    .limit(1);
-  const version = (last[0]?.version ?? 0) + 1;
-  let id: string | undefined;
-  try {
-    id = (
-      await tx
-        .insert(split)
-        .values({
-          opportunityId: deal.id,
-          version,
-          amount: body.amount,
-          basis: proposal.ok ? proposal.basis : null,
-          followsPolicy: follows,
-          reason: body.reason ?? null,
-          state: result.to,
-          preparedBy: principal.userId,
-        })
-        .returning()
-    )[0]?.id;
-  } catch (error) {
-    if (!isUniqueViolation(error)) throw error;
-    throw new ProblemError(
-      409,
-      'conflict',
-      'a split of this deal waits for an approver: it is answered or withdrawn first',
-    );
-  }
+  const version = (versions[0]?.version ?? 0) + 1;
+  const id = (
+    await tx
+      .insert(split)
+      .values({
+        opportunityId: deal.id,
+        version,
+        amount: body.amount,
+        basis: proposal.ok ? proposal.basis : null,
+        followsPolicy: follows,
+        reason: body.reason ?? null,
+        state: result.to,
+        preparedBy: principal.userId,
+      })
+      .returning()
+  )[0]?.id;
   if (id === undefined) throw new ProblemError(500, 'internal', 'split: not recorded');
   const proposed = new Map(
     proposal.ok ? proposal.lines.map((l) => [l.vehicleId, l.amount] as const) : [],
@@ -343,8 +335,7 @@ export async function sendSplit(
     proposed: proposed.get(l.vehicleId) ?? null,
     amount: l.amount,
   }));
-  const splitId = id;
-  await tx.insert(line).values(lines.map((l) => ({ splitId, ...l })));
+  await tx.insert(line).values(lines.map((l) => ({ splitId: id, ...l })));
   await audit({
     action: `split.${follows ? 'use' : 'send'}`,
     entity: ENTITY,

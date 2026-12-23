@@ -334,15 +334,18 @@ export function IcDecisionsCard({
   log: ActionLog | null;
   readOnly?: boolean;
 }): ReactNode {
-  const rows = [...decisions].sort((a, b) => b.decisionDate.localeCompare(a.decisionDate));
   return (
     <Card testId="ic-decisions">
       <SectionHeader
-        aside={rows.length === 0 ? undefined : `${plural(rows.length, 'decision')}, newest first`}
+        aside={
+          decisions.length === 0
+            ? undefined
+            : `${plural(decisions.length, 'decision')}, newest first`
+        }
       >
         IC decisions
       </SectionHeader>
-      {rows.length === 0 ? (
+      {decisions.length === 0 ? (
         <EmptyState
           title="No IC decision recorded"
           detail="An approver records the committee's decision, its amount and conditions while the deal is at IC."
@@ -362,7 +365,7 @@ export function IcDecisionsCard({
               </tr>
             </thead>
             <tbody>
-              {rows.map((d) => (
+              {decisions.map((d) => (
                 <tr key={d.id}>
                   <td className="pb-nowrap">{formatDate(d.decisionDate)}</td>
                   <td>

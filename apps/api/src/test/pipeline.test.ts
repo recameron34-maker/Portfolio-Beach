@@ -244,8 +244,8 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
       expect(closing.closing!.allocationTieOut.difference).toBe('0.00');
       expect(closing.gates).toEqual({
         diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
-        // Nobody looked for a conflict on a deal that was past the committee before there was a look.
-        conflict: { required: true, ok: false, result: null },
+        // It went past the committee before anybody was asked for a conflict, so no step waits for one.
+        conflict: { required: true, ok: true, result: null },
         icDecision: { ok: true },
         closing: {
           checklistComplete: false,

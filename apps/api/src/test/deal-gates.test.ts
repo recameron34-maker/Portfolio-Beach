@@ -5,6 +5,7 @@ import {
   closingMonth,
   committee,
   dealDossier,
+  offerLog,
   opportunityDetail,
   problemDetails,
   workPage,
@@ -226,6 +227,60 @@ describe('the gates of a deal', () => {
         /somebody other than the deal lead/,
       );
     });
+
+    /** The committee's yes, as one recorded decision. */
+    const approve = async (id: string, amount: string): Promise<void> => {
+      const res = await post('head.one', id, '/ic-decisions', {
+        decisionDate: addDays(h.dataset.asOf, -1),
+        decision: 'approved',
+        amount,
+        conditions: [],
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+    };
+
+    it('is asked of a deal that was brought in at the committee, before it is approved', async () => {
+      const { id, gates } = await create({ stage: 'IC' });
+      expect(gates.conflict).toEqual({ required: true, ok: false, result: null });
+      await approve(id, '5000000.00');
+      refused(
+        await advance('head.one', id, { reason: 'it was looked at before' }),
+        422,
+        /somebody other than the deal lead/,
+      );
+      dossierOf(await post('head.one', id, '/conflict-checks', { result: 'none' }), 201);
+      expect((await advance('head.one', id)).status).toBe(200);
+    });
+
+    it('holds every step to the close once somebody says it is not cleared, until it is', async () => {
+      const id = await atIc();
+      const amount = '5000000.00';
+      /** Not cleared, so the step is refused; then cleared, and it is taken. */
+      const holds = async (who: string, extra: object = {}): Promise<OpportunityDetail> => {
+        const no = { result: 'not_cleared', note: 'A client owns a rival' };
+        dossierOf(await post('head.one', id, '/conflict-checks', no), 201);
+        expect((await kit.detail('deal.one', id)).gates.conflict).toEqual({
+          required: true,
+          ok: false,
+          result: 'not_cleared',
+        });
+        refused(await advance(who, id, extra), 422, /somebody other than the deal lead/);
+        const yes = { result: 'cleared_with_conditions', conditions: 'The client was told' };
+        dossierOf(await post('head.one', id, '/conflict-checks', yes), 201);
+        const moved = await advance(who, id, extra);
+        expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+        return opportunityDetail.parse(moved.body);
+      };
+      await approve(id, amount);
+      await kit.allocate(id, [{ vehicleId: vehicles[1]!.id, received: amount }]);
+      await holds('head.one');
+      const { closing } = await holds('ops.one', {
+        closeDate: h.dataset.asOf,
+        commitmentAmount: amount,
+      });
+      await kit.confirm(closing!.id);
+      expect((await holds('ops.one')).stage).toBe('Closed');
+    });
   });
 
   describe('a book from before', () => {
@@ -265,13 +320,9 @@ describe('the gates of a deal', () => {
       decision: string,
       decisionDate = addDays(h.dataset.asOf, -1),
       conditions: unknown[] = [],
+      amount = '5000000.00',
     ): Promise<Response> =>
-      post('head.one', id, '/ic-decisions', {
-        decisionDate,
-        decision,
-        amount: '5000000.00',
-        conditions,
-      });
+      post('head.one', id, '/ic-decisions', { decisionDate, decision, amount, conditions });
     afterAll(async () => {
       expect((await setCommittee([])).status).toBe(200);
     });
@@ -357,6 +408,65 @@ describe('the gates of a deal', () => {
       dossierOf(await vote('deal.one', id, 'for'), 201);
       dossierOf(await vote('ops.one', id, 'abstain'), 201);
       expect((await decide(id, 'approved')).status).toBe(201);
+    });
+
+    it('is what it said last, whatever day was typed: a deferral shuts the way again, and an approval put right is the one that counts', async () => {
+      expect((await setCommittee(names)).status).toBe(200);
+      const id = await atIc({ offeredAmount: '9000000.00' });
+      const day = (n: number): string => addDays(h.dataset.asOf, n);
+      const vote2 = async (): Promise<void> => {
+        for (const who of ['deal.one', 'head.one']) dossierOf(await vote(who, id, 'for'), 201);
+      };
+      /** Whether the way to Approved is open, and what is to be shared out by what was decided. */
+      const stands = async () => {
+        const { gates, icDecisions } = await kit.detail('head.one', id);
+        const { split, votes } = await dossier('deal.one', id);
+        expect(votes.mayVote).toBe(!gates.icDecision.ok);
+        return [gates.icDecision.ok, icDecisions[0]?.amount, split.amount];
+      };
+      const say = async (decision: string, on: string, amount?: string): Promise<void> =>
+        expect((await decide(id, decision, on, [], amount)).status, `${decision} ${on}`).toBe(201);
+
+      await vote2();
+      await say('approved', day(0), '8000000.00');
+      expect(await stands()).toEqual([true, '8000000.00', '8000000.00']);
+      // Put right with an earlier day and another amount: the later record is the decision.
+      await say('approved', day(-2), '3000000.00');
+      expect(await stands()).toEqual([true, '3000000.00', '3000000.00']);
+      // Deferred with a day before either: the members vote anew, so nothing is approved.
+      await say('deferred', day(-3));
+      expect(await stands()).toEqual([false, '5000000.00', '9000000.00']);
+      refused(await advance('head.one', id), 422, /IC decision record is required/);
+      // They vote, and the day they met is before the day the deferral names.
+      await vote2();
+      await say('approved', day(-4), '4000000.00');
+      expect(await stands()).toEqual([true, '4000000.00', '4000000.00']);
+      expect((await advance('head.one', id)).status).toBe(200);
+      // Everything that says what the deal was answered reads the same decision.
+      const log = offerLog.parse((await kit.send('head.one', 'get', '/api/v1/deals/offers')).body);
+      expect(log.items.find((i) => i.opportunityId === id)).toMatchObject({
+        answer: 'taken',
+        answeredOn: day(-4),
+      });
+    });
+
+    it('may defer and decide on one day, which a single recorded decision may not', async () => {
+      expect((await setCommittee(names)).status).toBe(200);
+      const id = await atIc();
+      const on = h.dataset.asOf;
+      expect((await decide(id, 'deferred', on)).status).toBe(201);
+      for (const who of ['deal.one', 'head.one']) dossierOf(await vote(who, id, 'for'), 201);
+      expect((await decide(id, 'approved', on)).status).toBe(201);
+      expect((await kit.detail('head.one', id)).icDecisions.map((d) => d.decision)).toEqual([
+        'approved',
+        'deferred',
+      ]);
+      expect((await advance('head.one', id)).status).toBe(200);
+
+      expect((await setCommittee([])).status).toBe(200);
+      const single = await atIc();
+      expect((await decide(single, 'deferred', on)).status).toBe(201);
+      refused(await decide(single, 'approved', on), 409, /already recorded for that date/);
     });
 
     it('stands on no paper of the round before, once the deal begins again', async () => {
@@ -545,6 +655,54 @@ describe('the gates of a deal', () => {
       expect(new Set(capital.askedIn)).toEqual(new Set(['EUR']));
     });
 
+    it('go by what each vehicle asked for as its line on the deal says it, also where that was put right on the way', async () => {
+      const { id } = await create({ offeredAmount: '10000000.00' });
+      const [first, second] = [vehicles[0]!.id, vehicles[1]!.id];
+      const ask = async (a: string, b: string): Promise<void> => {
+        const allocations = [
+          { vehicleId: first, requested: a },
+          { vehicleId: second, requested: b },
+        ];
+        expect((await put('deal.one', at(id, '/allocations'), { allocations })).status).toBe(200);
+      };
+      const send = (body: object): Promise<Response> =>
+        post('deal.one', id, '/splits', { amount: '10000000.00', ...body });
+      await ask('8000000.00', '2000000.00');
+      // Shares the policy would give if the two had asked for each other's amount.
+      const turned = await send({
+        lines: lines('2000000.00', '8000000.00', ['2000000.00', '8000000.00']),
+      });
+      expect(turned.status, JSON.stringify(turned.body)).toBe(400);
+      expect(problem(turned).errors).toEqual([
+        {
+          path: 'lines.0.asked',
+          message: 'Its line on the deal says 8000000.00: change that line first',
+        },
+      ]);
+      expect(await received(id)).toEqual([
+        [first, '8000000.00', null],
+        [second, '2000000.00', null],
+      ]);
+
+      const sent = dossierOf(
+        await send({
+          lines: [
+            { vehicleId: first, amount: '5000000.00' },
+            { vehicleId: second, amount: '5000000.00' },
+          ],
+          reason: 'Half each, as they agreed',
+        }),
+        201,
+      );
+      await ask('8000000.00', '3000000.00');
+      const command = `/splits/${sent.split.versions[0]!.id}/commands`;
+      dossierOf(await post('head.one', id, command, { command: 'approve' }), 200);
+      expect(await received(id)).toEqual([
+        [first, '8000000.00', '5000000.00'],
+        [second, '3000000.00', '5000000.00'],
+      ]);
+    });
+
     it('leave the lines of a client to a person: a client is never given a share by the app', async () => {
       const { id } = await create({ offeredAmount: '1000000.00' });
       await kit.allocate(id, [{ ...clientLine, received: '600000.00' }]);
@@ -572,11 +730,12 @@ describe('the gates of a deal', () => {
       const [version] = sent.split.versions;
       expect(version).toMatchObject({ state: 'Sent', followsPolicy: false });
       expect(await received(id)).toEqual([]);
-      refused(
-        await post('deal.one', id, '/splits', { ...body, reason: 'And again' }),
-        409,
-        /waits for an approver/,
-      );
+      // Neither another one of their own, nor the policy's, which would be in force beside it.
+      for (const next of [
+        { ...body, reason: 'And again' },
+        { ...body, lines: lines('500000.00', '500000.00') },
+      ])
+        refused(await post('deal.one', id, '/splits', next), 409, /waits for an approver/);
       const answer = (who: string, command: object): Promise<Response> =>
         post(who, id, `/splits/${version!.id}/commands`, command);
       refused(await answer('every.one', { command: 'approve' }), 422, /./);
@@ -808,6 +967,25 @@ describe('the gates of a deal', () => {
       expect((await kit.close(id)).status).toBe(200);
       expect(await waits('deal.two', id)).toEqual([condition]);
       expect((await put('head.one', '/api/v1/committee', { memberIds: [] })).status).toBe(200);
+    });
+
+    it('is an approver who does not lead it for the look for a conflict, at the committee too, and nobody for a step its gate would refuse', async () => {
+      const { id } = await create({ stage: 'IC' });
+      const look = ['look_for_conflict', 'role', null];
+      expect(await waits('head.one', id)).toEqual([look, ['record_decision', 'role', null]]);
+      const decided = await post('head.one', id, '/ic-decisions', {
+        decisionDate: day(-1),
+        decision: 'approved',
+        amount: '1000000.00',
+        conditions: [],
+      });
+      expect(decided.status, JSON.stringify(decided.body)).toBe(201);
+      expect(await waits('head.one', id)).toEqual([look]);
+      const no = { result: 'not_cleared', note: 'A client owns a rival' };
+      dossierOf(await post('head.one', id, '/conflict-checks', no), 201);
+      expect(await waits('head.one', id)).toEqual([]);
+      dossierOf(await post('head.one', id, '/conflict-checks', { result: 'none' }), 201);
+      expect(await waits('head.one', id)).toEqual([['move_deal', 'role', null]]);
     });
 
     it('is due on the day its closing says, and by nothing of a closing or an approval from the round before', async () => {

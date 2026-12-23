@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { D, daysBetween } from '@pb/calc';
@@ -13,7 +13,13 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { CLOSING_CONFIRMED_REFUSAL, dealDue, dealStageMachine, isLiveStage } from '@pb/workflows';
+import {
+  CLOSING_CONFIRMED_REFUSAL,
+  dealDue,
+  dealStageMachine,
+  decisionsNewestFirst,
+  isLiveStage,
+} from '@pb/workflows';
 import type { OpportunitySearch, StageMove } from '@pb/workflows';
 import { grouped } from '../common/grouped.js';
 import { ProblemError } from '../common/problem.js';
@@ -442,14 +448,21 @@ export async function loadTasks(tx: Tx, opportunityId: string): Promise<Diligenc
 export const conditionsOf = (value: unknown): string[] =>
   Array.isArray(value) ? value.map(String) : [];
 
-/** The IC decisions, latest first: the first row is the one the gate reads. */
+/** What puts the IC decisions of a deal in order (decisionsNewestFirst in @pb/workflows). */
+export const roundDecision = {
+  id: schema.icDecision.id,
+  decisionDate: schema.icDecision.decisionDate,
+  decision: schema.icDecision.decision,
+  recordedAt: instantOf(schema.icDecision.createdAt),
+  onVotes: sql<boolean>`${schema.icDecision.tally} is not null`,
+};
+
+/** The IC decisions, latest first: the first row is the one the gate reads, once its round has one. */
 export async function loadIcDecisions(tx: Tx, opportunityId: string): Promise<IcDecision[]> {
   const d = schema.icDecision;
   const rows = await tx
     .select({
-      id: d.id,
-      decisionDate: d.decisionDate,
-      decision: d.decision,
+      ...roundDecision,
       amount: d.amount,
       conditions: d.conditions,
       memoDocumentId: d.memoDocumentId,
@@ -458,9 +471,8 @@ export async function loadIcDecisions(tx: Tx, opportunityId: string): Promise<Ic
     })
     .from(d)
     .leftJoin(recorder, eq(recorder.id, d.recordedBy))
-    .where(eq(d.opportunityId, opportunityId))
-    .orderBy(desc(d.decisionDate), desc(d.createdAt), desc(d.id));
-  return rows.map((r) => ({
+    .where(eq(d.opportunityId, opportunityId));
+  return decisionsNewestFirst(rows, await loadStageMoves(tx, opportunityId)).map((r) => ({
     id: r.id,
     decisionDate: r.decisionDate,
     decision: icDecisionOutcome.parse(r.decision),

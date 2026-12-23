@@ -46,6 +46,13 @@ export class NameIndex {
     return this.held.get(id) ?? { own: [], others: [] };
   }
 
+  /** A name as somebody gave it, with every other name of the records that go by it. */
+  called(name: string): Names {
+    const own = [name];
+    const records = [...this.same({ own, others: [] }).keys()].map((id) => this.namesOf(id));
+    return { own, others: records.flatMap((names) => [...names.own, ...names.others]) };
+  }
+
   /** The records that go by one of these names, each with how. */
   same(names: Names): Map<string, SameBy> {
     const ids = new Set(
@@ -111,13 +118,14 @@ export const isFundDeal = (deal: { dealType: string }): boolean =>
 /**
  * What a deal is into, by name: its company as it was given, with the names of the company on
  * record once it has one. A deal into a fund is into the fund: the company it names only stands
- * for it, so the fund's names are read, or the name given while the fund is not on record.
+ * for it, so the fund's names are read. A deal that names no record this reader may see is what it
+ * was called, and every record that goes by that name.
  */
 export function targetNames(deal: NamedDeal, companies: NameIndex, funds: NameIndex): Names {
-  const recordId = isFundDeal(deal) ? deal.sponsorFundId : deal.portfolioCompanyId;
-  if (recordId === null) return { own: [deal.companyName], others: [] };
-  const names = (isFundDeal(deal) ? funds : companies).namesOf(recordId);
-  if (isFundDeal(deal))
-    return names.own.length === 0 ? { own: [deal.companyName], others: [] } : names;
-  return { own: [deal.companyName, ...names.own], others: names.others };
+  const isFund = isFundDeal(deal);
+  const index = isFund ? funds : companies;
+  const recordId = isFund ? deal.sponsorFundId : deal.portfolioCompanyId;
+  const names = recordId === null ? null : index.namesOf(recordId);
+  if (names === null || names.own.length === 0) return index.called(deal.companyName);
+  return isFund ? names : { own: [deal.companyName, ...names.own], others: names.others };
 }

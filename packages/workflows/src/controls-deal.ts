@@ -118,9 +118,55 @@ export function conflictInForce<T extends { at: string }>(
     .reduce<T | null>((last, check) => (last === null || check.at > last.at ? check : last), null);
 }
 
-/** Whether the way to the committee is open by it: config says if it needs a look at all. */
-export const conflictCleared = (result: ConflictAnswer | null, isRequired: boolean): boolean =>
-  !isRequired || result === 'none' || result === 'cleared_with_conditions';
+/** The look in force as the gate reads it. */
+export interface ConflictLook {
+  result: ConflictAnswer;
+  /** Whether it was of the company or the fund the deal names now. */
+  isOfNow: boolean;
+}
+
+/** The gate of the look for a conflict as the detail shows it; the machine reads `ok`. */
+export interface ConflictGate {
+  /** Config says whether a look is asked for at all. */
+  required: boolean;
+  ok: boolean;
+  /** What was said; null while nobody has said it of the deal as it is now. */
+  result: ConflictAnswer | null;
+}
+
+/** Whether the next step of a deal at this stage waits for the gate: each one from Diligence on. */
+export const waitsForConflict = (stage: string): boolean =>
+  stage === 'Diligence' || stage === 'IC' || (hasOurAnswer(stage) && isLiveStage(stage));
+
+/**
+ * Whether a deal nobody looked at is past the question: it went to the committee by its steps
+ * before anybody was asked. One that was brought in at the committee, whose last move leads from
+ * no stage, took no step to it. A deal without any history is taken to have gone by its steps.
+ */
+function wentOnUnasked(stage: string, history: readonly StageMove[]): boolean {
+  if (stage !== 'IC') return hasOurAnswer(stage);
+  const last = history.reduce<StageMove | null>(
+    (newest, move) => (newest === null || move.at > newest.at ? move : newest),
+    null,
+  );
+  return last?.fromStage !== null;
+}
+
+/**
+ * Whether a deal may go on by the look that is in force. A look at another company or fund is none
+ * at this deal, so it is asked again, and one that is not cleared holds it wherever it stands.
+ */
+export function conflictGate(
+  stage: string,
+  last: ConflictLook | null,
+  history: readonly StageMove[],
+  isRequired: boolean,
+): ConflictGate {
+  const result = last !== null && (last.isOfNow || !isLiveStage(stage)) ? last.result : null;
+  const isOpen =
+    result === null ? last === null && wentOnUnasked(stage, history) : result !== 'not_cleared';
+  return { required: isRequired, ok: !isRequired || isOpen, result };
+}
 
 const CONFLICT_STATES: Record<ConflictAnswer, ConflictState> = {
   none: 'Clear',
@@ -150,6 +196,8 @@ export const VOTE_LATE_REFUSAL =
   'the decision is recorded: a vote after it does not count. An approver can defer it to vote again';
 export const NO_MORE_CHECKS_REFUSAL = 'a deal that is closed or passed needs no more checks';
 export const NO_MORE_SPLITS_REFUSAL = 'a deal that is closed or passed is shared out no more';
+export const SPLIT_WAITS_REFUSAL =
+  'a split of this deal waits for an approver: it is answered or withdrawn first';
 export const NOT_PASSED_REFUSAL = 'what became of a deal is recorded once we passed on it';
 
 /* ---- A deal brought in with its answer ---- */

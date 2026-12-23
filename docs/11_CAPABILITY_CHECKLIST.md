@@ -19,7 +19,7 @@ Status: N = not started, P = partial, Y = built. Phase 0 built the foundations (
 ## B. Diligence, IC and closing
 | # | Capability | Module | Status |
 |---|---|---|---|
-| B1 | Diligence templates by deal type, tasks, gates | M7 | P (`config/diligence_templates.json` names the tasks per deal type, created on first entering Diligence; complete, waive with a reason, reopen; the IC gate needs every required task done or an approver's override with a reason, and since decision 0041 (D33) a look for a conflict, which no reason passes; an open task can be given to somebody else or another day; the DDQ library (B2) is not built) |
+| B1 | Diligence templates by deal type, tasks, gates | M7 | P (`config/diligence_templates.json` names the tasks per deal type, created on first entering Diligence; complete, waive with a reason, reopen; the IC gate needs every required task done or an approver's override with a reason, and since decision 0041 (D33) a look for a conflict, which no reason passes and every step after it needs too; an open task can be given to somebody else or another day; the DDQ library (B2) is not built) |
 | B2 | DDQ library + AI drafting in house style, with sources | M7 | N |
 | B3 | Legal document tracker (LPA, side letter, sub docs, consents) with open questions | M7, M8 | N |
 | B4 | IC deck / memo section drafting from the record | M7 | Y (the committee's paper in Word: facts, terms, fit, shares, conflict, conditions, earlier deals, positions and earlier funds from the record, the judgement written by a person; what is sent is kept as it was sent, with its hash; no AI draft; decision 0041 D33) |

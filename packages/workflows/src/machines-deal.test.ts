@@ -38,6 +38,32 @@ describe('the way to the committee (docs/18 section 4)', () => {
       advance({ requiredTasksDone: false, conflictCleared: false }, roles, 'we are in a hurry'),
     ).toMatchObject({ ok: false, code: 'precondition' });
   });
+
+  it('asks for the look at each step from there to the close, after what the step asks of its own', () => {
+    const steps = [
+      ['IC', 'approver', { icDecisionRecorded: true }, /IC decision/],
+      ['Approved', 'operations', { closingRecordReady: true }, /close date/],
+      [
+        'Closing',
+        'operations',
+        { closingChecklistComplete: true, allocationTiedOut: true },
+        /checklist/,
+      ],
+    ] as const;
+    for (const [from, role, own, itsOwn] of steps) {
+      const step = (record: Record<string, unknown>) =>
+        attempt(dealStageMachine, from, 'advance', ask([role], record, 'it cannot wait'));
+      expect(step({ ...own, conflictCleared: true }).ok, from).toBe(true);
+      expect(step({ ...own, conflictCleared: false }), from).toMatchObject({
+        ok: false,
+        code: 'precondition',
+        message: expect.stringMatching(/somebody other than the deal lead/) as string,
+      });
+      expect(step({ conflictCleared: false }), from).toMatchObject({
+        message: expect.stringMatching(itsOwn) as string,
+      });
+    }
+  });
 });
 
 describe('a look for a conflict (docs/18 section 4.1)', () => {

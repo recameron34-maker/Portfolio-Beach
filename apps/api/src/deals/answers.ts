@@ -5,12 +5,19 @@ import type { Principal } from '@pb/adapters';
 import type { DealFollowUp, DealFollowUpBody, Person } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { NOT_PASSED_REFUSAL, answerGiven } from '@pb/workflows';
+import { NOT_PASSED_REFUSAL, answerGiven, decisionsNewestFirst } from '@pb/workflows';
 import type { DealAnswer } from '@pb/workflows';
 import { dayOnRecord } from '../common/dates.js';
+import { grouped } from '../common/grouped.js';
 import { ProblemError } from '../common/problem.js';
 import type { AuditWriter } from '../db/db.service.js';
-import { NOT_VISIBLE, conditionsOf, loadOpportunities } from '../pipeline/rows.js';
+import {
+  NOT_VISIBLE,
+  conditionsOf,
+  loadMovesOf,
+  loadOpportunities,
+  roundDecision,
+} from '../pipeline/rows.js';
 import type { LoadedOpportunity } from '../pipeline/rows.js';
 
 /*
@@ -143,35 +150,40 @@ export async function loadAnswers(tx: Tx, zone: string, where?: SQL): Promise<An
     where,
     orderBy: [desc(schema.opportunity.receivedDate), desc(schema.opportunity.id)],
   });
-  const decisions = await tx
-    .select({
-      opportunityId: decision.opportunityId,
-      decision: decision.decision,
-      decisionDate: decision.decisionDate,
-      amount: decision.amount,
-      conditions: decision.conditions,
-      recordedById: decision.recordedBy,
-      recordedByName: decider.displayName,
-    })
-    .from(decision)
-    .leftJoin(decider, eq(decider.id, decision.recordedBy))
-    .orderBy(desc(decision.decisionDate), desc(decision.createdAt), desc(decision.id));
-  const lastOf = new Map<string, LastDecision>();
-  for (const row of decisions)
-    if (!lastOf.has(row.opportunityId))
-      lastOf.set(row.opportunityId, {
-        decision: row.decision,
-        decisionDate: row.decisionDate,
-        amount: row.amount,
-        conditions: conditionsOf(row.conditions),
-        recordedBy: { id: row.recordedById, name: row.recordedByName ?? NOT_VISIBLE },
-      });
+  const decisions = grouped(
+    await tx
+      .select({
+        ...roundDecision,
+        opportunityId: decision.opportunityId,
+        amount: decision.amount,
+        conditions: decision.conditions,
+        recordedById: decision.recordedBy,
+        recordedByName: decider.displayName,
+      })
+      .from(decision)
+      .leftJoin(decider, eq(decider.id, decision.recordedBy)),
+    ({ opportunityId }) => opportunityId,
+    (made) => made,
+  );
+  const history = await loadMovesOf(tx, [...decisions.keys()]);
+  const lastOf = (id: string): LastDecision | null => {
+    const [row] = decisionsNewestFirst(decisions.get(id) ?? [], history.get(id) ?? []);
+    return row === undefined
+      ? null
+      : {
+          decision: row.decision,
+          decisionDate: row.decisionDate,
+          amount: row.amount,
+          conditions: conditionsOf(row.conditions),
+          recordedBy: { id: row.recordedById, name: row.recordedByName ?? NOT_VISIBLE },
+        };
+  };
   const passedBy = new Map<string, Person>();
   for (const { opportunityId, by } of await loadPasses(tx, zone))
     if (!passedBy.has(opportunityId)) passedBy.set(opportunityId, by);
   const followUps = await loadFollowUps(tx);
   return deals.map((deal) => {
-    const last = lastOf.get(deal.id) ?? null;
+    const last = lastOf(deal.id);
     const approval = last?.decision === 'approved' ? last : null;
     const given = answerGiven({
       stage: deal.stage,

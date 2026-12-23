@@ -58,6 +58,7 @@ import {
   taskWork,
   valuationWork,
   valuesToPropose,
+  waitsForConflict,
   wireWork,
   workList,
   workShown,
@@ -398,7 +399,7 @@ async function deals(at: At): Promise<(Found | null)[]> {
         about,
         closeDate: page.closing?.closeDate ?? null,
         lead: page.owner,
-        unchecked: page.gates.conflict.required && page.gates.conflict.result === null,
+        conflict: waitsForConflict(page.stage) ? page.gates.conflict : null,
         committee:
           page.stage !== 'IC'
             ? null

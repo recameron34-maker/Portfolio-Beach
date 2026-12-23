@@ -23,6 +23,7 @@ import {
   answerGiven,
   dealDue,
   fundsBefore,
+  decisionsNewestFirst,
   icGateDecision,
   icRoundStart,
   isRoundDecided,
@@ -92,20 +93,25 @@ export const stageMoves = (sim: SimOpportunity): StageMove[] =>
     at: sim.order.history[i] ?? eventKey(0),
   }));
 
+/** The decisions of a deal with what puts them in order: the session's key of each, and whether members voted. */
+const roundDecisions = (sim: SimOpportunity): (RoundDecision & IcDecision)[] =>
+  sim.decisions.map((decision) => ({
+    ...decision,
+    recordedAt: sim.order.decisions.get(decision.id) ?? eventKey(0),
+    onVotes: sim.said.decided.has(decision.id),
+  }));
+
+/** The decisions of a deal as the API lists them: the one the gate reads first. */
+export const decisionsInOrder = (sim: SimOpportunity): IcDecision[] =>
+  decisionsNewestFirst(roundDecisions(sim), stageMoves(sim)).map(
+    ({ recordedAt: _recordedAt, onVotes: _onVotes, ...decision }) => decision,
+  );
+
 /** What the committee said in the round the deal is in, as the gate from IC reads it; null before that. */
 export const decisionInForce = (
   sim: SimOpportunity,
 ): (RoundDecision & Pick<IcDecision, 'amount'>) | null =>
-  icGateDecision(
-    sim.decisions.map(({ id, decisionDate, decision, amount }) => ({
-      id,
-      decisionDate,
-      decision,
-      amount,
-      recordedAt: sim.order.decisions.get(id) ?? eventKey(0),
-    })),
-    stageMoves(sim),
-  );
+  icGateDecision(roundDecisions(sim), stageMoves(sim));
 
 /**
  * What the deal is due first, with the days ahead of config. The dates of a recorded deal were

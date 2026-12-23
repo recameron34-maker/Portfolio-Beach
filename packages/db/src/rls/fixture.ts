@@ -1239,9 +1239,12 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.followUpWalled}', '${ids.opportunityWalled}', '2024-10-03', 'The round closed at half its size.', 'A call with the sponsor', '${u.wallMember}');
     insert into core.restricted_name (id, name, reason, starts_on) values
       ('${ids.restrictedName}', 'Tidewater Diagnostics', 'A client holds shares of the company directly.', '2024-01-01');
-    insert into deal.conflict_check (id, opportunity_id, result, conditions, checked_by) values
-      ('${ids.conflictCheckOpen}', '${ids.opportunityOpen}', 'cleared_with_conditions', 'The deal lead sees no papers of the other position.', '${u.approver}'),
-      ('${ids.conflictCheckWalled}', '${ids.opportunityWalled}', 'none', null, '${u.approver}');
+    insert into deal.conflict_check (id, opportunity_id, company_name, result, conditions, checked_by)
+      select c.id::uuid, o.id, o.company_name, c.result, c.conditions, '${u.approver}'
+      from deal.opportunity o join (values
+        ('${ids.conflictCheckOpen}', '${ids.opportunityOpen}', 'cleared_with_conditions', 'The deal lead sees no papers of the other position.'),
+        ('${ids.conflictCheckWalled}', '${ids.opportunityWalled}', 'none', null)
+      ) as c (id, opportunity_id, result, conditions) on c.opportunity_id::uuid = o.id;
     insert into deal.conflict_match (id, conflict_check_id, entity, entity_id) values
       ('${ids.conflictMatchOpenPosition}', '${ids.conflictCheckOpen}', 'investment', '${ids.investment1}'),
       ('${ids.conflictMatchOpenWalledDeal}', '${ids.conflictCheckOpen}', 'opportunity', '${ids.opportunityWalled}'),

@@ -538,18 +538,26 @@ describe('opportunity page', () => {
   }, 30_000);
 
   it('opens the closing with a close date and commitment when advancing from Approved', async () => {
+    const decided = {
+      id: PIPE_ID.decision,
+      decisionDate: '2025-06-20',
+      decision: 'approved' as const,
+      amount: '20000000.00',
+      conditions: [],
+      memoDocumentId: null,
+      recordedBy: { id: ID.user, name: 'Harper Lindqvist' },
+    };
     const approved = opportunityDetailFixture({
       id: OPP_ID.approved,
       stage: 'Approved',
+      // The API gives the one that counts first: it was put right with a day before the first.
       icDecisions: [
+        decided,
         {
-          id: PIPE_ID.decision,
-          decisionDate: '2025-06-20',
-          decision: 'approved',
-          amount: '20000000.00',
-          conditions: [],
-          memoDocumentId: null,
-          recordedBy: { id: ID.user, name: 'Harper Lindqvist' },
+          ...decided,
+          id: '00000000-0000-4000-8000-000000000520',
+          decisionDate: '2025-06-24',
+          amount: '35000000.00',
         },
       ],
       gates: {
@@ -571,6 +579,12 @@ describe('opportunity page', () => {
       [PIPE_PATHS.commands(OPP_ID.approved)]: () => state.set(closingOpportunityFixture()),
     });
     await screen.findByTestId('opportunity-detail');
+    expect(
+      within(screen.getByRole('table', { name: 'IC decisions' }))
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.firstElementChild?.textContent),
+    ).toEqual(['Jun 20, 2025', 'Jun 24, 2025']);
     await userEvent.click(button('Advance to Closing, Project Dune'));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: 'Open closing' })).toHaveFocus();

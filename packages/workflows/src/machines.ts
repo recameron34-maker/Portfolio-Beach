@@ -440,8 +440,9 @@ const diligenceGate = (ctx: TransitionContext): string | null => {
 };
 
 /**
- * No role goes past this one with a reason: an approver who does not lead the deal can say in the
- * same minute what it asks for (section 4.1).
+ * It stands before each step from Diligence to the close, after what the step asks of its own. No
+ * role goes past it with a reason: an approver who does not lead the deal can say in the same
+ * minute what it asks for (section 4.1).
  */
 const conflictGate = flag(
   'conflictCleared',
@@ -482,17 +483,23 @@ export const dealStageMachine: Machine<DealStage, DealCommand> = {
       to: 'Approved',
       command: 'advance',
       roles: ['approver'],
-      precondition: flag('icDecisionRecorded', true, 'an IC decision record is required'),
+      precondition: all(
+        flag('icDecisionRecorded', true, 'an IC decision record is required'),
+        conflictGate,
+      ),
     },
     {
       from: 'Approved',
       to: 'Closing',
       command: 'advance',
       roles: ['deal_team', 'operations'],
-      precondition: flag(
-        'closingRecordReady',
-        true,
-        'a close date and commitment are required to open closing',
+      precondition: all(
+        flag(
+          'closingRecordReady',
+          true,
+          'a close date and commitment are required to open closing',
+        ),
+        conflictGate,
       ),
       note: 'Opens the closing record (section 12) with the close date and commitment given.',
     },
@@ -504,6 +511,7 @@ export const dealStageMachine: Machine<DealStage, DealCommand> = {
       precondition: all(
         flag('closingChecklistComplete', true, 'the closing checklist is incomplete'),
         flag('allocationTiedOut', true, 'allocations do not tie to the closing commitment (M22)'),
+        conflictGate,
       ),
     },
     ...(

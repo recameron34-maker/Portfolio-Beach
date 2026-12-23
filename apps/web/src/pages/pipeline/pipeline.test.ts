@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FIT_MEASURES } from '@pb/calc';
+import type { DealStage, OpportunityGates } from '@pb/contracts';
 import { MISSING } from '../../lib/format.js';
 import {
   allocationFixture,
@@ -260,27 +261,41 @@ describe('gates', () => {
       expect(l.text).not.toContain(EM_DASH);
       expect(l.isBehind).toBeUndefined();
     }
-    expect(gateLines(blocked, true, 'Closing').map((l) => l.key)).not.toContain('conflict');
     expect(gateLines(clear, true, 'Closed').map((l) => l.key)).toContain('conflict');
+    // Nobody looked at a deal that went to the committee before anybody was asked: nothing is said.
+    const unasked = { ...blocked, conflict: { required: true, ok: true, result: null } };
+    for (const stage of ['IC', 'Approved', 'Closing', 'Closed'] as const)
+      expect(gateLines(unasked, true, stage).map((l) => l.key)).not.toContain('conflict');
   });
 
-  it('says of a deal that went to the committee as it was that it did, and lets nothing wait for it', () => {
-    const [tasks, conflict, decision] = gateLines(
-      { ...blocked, conflict: { required: true, ok: false, result: 'not_cleared' } },
-      true,
-      'Approved',
+  it('says which step waits for the look for a conflict, up to the close', () => {
+    const textAt = (stage: DealStage, conflict: OpportunityGates['conflict']) =>
+      gateLines({ ...blocked, conflict }, true, stage).find((l) => l.key === 'conflict');
+    const unasked = { required: true, ok: false, result: null };
+    expect(textAt('Screening', unasked)?.text).toBe(
+      'Nobody has said yet whether there is a conflict; the advance to IC waits for an approver other than the deal lead to say so.',
     );
+    for (const stage of ['IC', 'Approved', 'Closing'] as const) {
+      expect(textAt(stage, unasked), stage).toEqual({
+        key: 'conflict',
+        ok: false,
+        text: 'Nobody has said yet whether there is a conflict; the next step waits for an approver other than the deal lead to say so.',
+      });
+      expect(textAt(stage, { required: true, ok: false, result: 'not_cleared' }), stage).toEqual({
+        key: 'conflict',
+        ok: false,
+        text: 'A conflict was found and is not cleared; the next step waits until it is.',
+      });
+    }
+  });
+
+  it('says of a deal that went to the committee with tasks open that it did, and lets nothing wait for them', () => {
+    const [tasks, , decision] = gateLines(blocked, true, 'Approved');
     expect(tasks).toEqual({
       key: 'diligence',
       ok: false,
       isBehind: true,
       text: '2 diligence tasks required for IC are still open: the deal went to IC without them.',
-    });
-    expect(conflict).toEqual({
-      key: 'conflict',
-      ok: false,
-      isBehind: true,
-      text: 'A conflict was found and is not cleared. The deal went to IC already, so no step waits for it.',
     });
     // The decision is still to come for a deal at IC, whatever it came with.
     expect(decision?.isBehind).toBeUndefined();
@@ -335,15 +350,27 @@ describe('gates', () => {
       '2 diligence tasks required for IC still open; an approver may override with a reason',
     );
     expect(advanceBlocker('Diligence', looked, ['approver'])).toBeNull();
-    expect(advanceBlocker('IC', blocked, ['approver'])).toBe('An IC decision record is required');
-    expect(advanceBlocker('Closing', blocked, ['operations'])).toBe(
+    expect(advanceBlocker('IC', looked, ['approver'])).toBe('An IC decision record is required');
+    // Each later step names what it asks of its own first, and then the conflict.
+    expect(advanceBlocker('IC', { ...blocked, conflict: refused }, ['approver'])).toBe(
+      'An IC decision record is required. A conflict was found and is not cleared',
+    );
+    for (const [stage, role] of [
+      ['IC', 'approver'],
+      ['Approved', 'deal_team'],
+      ['Closing', 'operations'],
+    ] as const) {
+      const unasked = { required: true, ok: false, result: null };
+      expect(advanceBlocker(stage, { ...clear, conflict: unasked }, [role]), stage).toBe(looks);
+    }
+    expect(advanceBlocker('Closing', looked, ['operations'])).toBe(
       'The closing checklist is incomplete; allocations do not tie to the closing commitment; the closing is not confirmed by operations',
     );
     expect(
       advanceBlocker(
         'Closing',
         {
-          ...blocked,
+          ...looked,
           closing: {
             checklistComplete: true,
             allocationTiedOut: false,
@@ -361,7 +388,7 @@ describe('gates', () => {
       advanceBlocker(
         'Closing',
         {
-          ...blocked,
+          ...looked,
           closing: {
             checklistComplete: true,
             allocationTiedOut: true,
@@ -373,7 +400,7 @@ describe('gates', () => {
       ),
     ).toBe('The closing is not confirmed by operations');
     expect(advanceBlocker('Closing', clear, ['operations'])).toBeNull();
-    expect(advanceBlocker('Approved', blocked, ['deal_team'])).toBeNull();
+    expect(advanceBlocker('Approved', looked, ['deal_team'])).toBeNull();
     expect(advanceBlocker('Sourced', blocked, ['deal_team'])).toBeNull();
     for (const stage of STAGES) expect(advanceBlocker(stage, clear, [])).toBeNull();
   });

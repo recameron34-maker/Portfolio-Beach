@@ -2033,18 +2033,18 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     // The deal team member leads the open deal, so nobody of the desk clears it here.
     name: 'clear the open deal of a conflict',
-    sql: `insert into deal.conflict_check (opportunity_id, result, checked_by) values ('${ids.opportunityOpen}', 'none', pb.current_user_id())`,
+    sql: `insert into deal.conflict_check (opportunity_id, company_name, result, checked_by) values ('${ids.opportunityOpen}', 'Example Holdings', 'none', pb.current_user_id())`,
     allowed: ['approver', 'service'],
   },
   {
     name: 'clear the walled deal of a conflict',
-    sql: `insert into deal.conflict_check (opportunity_id, result, checked_by) values ('${ids.opportunityWalled}', 'none', pb.current_user_id())`,
+    sql: `insert into deal.conflict_check (opportunity_id, company_name, result, checked_by) values ('${ids.opportunityWalled}', 'Example Holdings', 'none', pb.current_user_id())`,
     allowed: ['service'],
   },
   {
     name: 'clear a deal one leads oneself',
     before: `update deal.opportunity set owner_id = pb.current_user_id() where id = '${ids.opportunityOpen}'`,
-    sql: `insert into deal.conflict_check (opportunity_id, result, checked_by) values ('${ids.opportunityOpen}', 'none', pb.current_user_id())`,
+    sql: `insert into deal.conflict_check (opportunity_id, company_name, result, checked_by) values ('${ids.opportunityOpen}', 'Example Holdings', 'none', pb.current_user_id())`,
     allowed: [],
   },
   {

@@ -3,16 +3,18 @@ import {
   answerOf,
   answeredStage,
   compareDue,
-  conflictCleared,
   conflictCommandOf,
+  conflictGate,
   conflictInForce,
   conflictStateOf,
   dealDue,
+  waitsForConflict,
 } from './controls-deal.js';
-import type { DealDates } from './controls-deal.js';
+import type { ConflictAnswer, DealDates } from './controls-deal.js';
 import { DEAL_PASSED, DEAL_TAKEN } from './controls-pipeline.js';
 import { attempt } from './machine.js';
 import { conflictCheckMachine, dealAnswerMachine } from './machines-deal.js';
+import { dealStageMachine } from './machines.js';
 
 const TODAY = '2026-12-10';
 const SOON = 5;
@@ -174,13 +176,96 @@ describe('the look for a conflict that is in force (docs/18 section 4.1)', () =>
     expect(conflictInForce([second, anew, first], [reopened])).toBe(anew);
   });
 
-  it('opens the way to the committee when it is clear or cleared with conditions, or when none is asked for', () => {
-    expect(conflictCleared(null, true)).toBe(false);
-    expect(conflictCleared('not_cleared', true)).toBe(false);
-    expect(conflictCleared('none', true)).toBe(true);
-    expect(conflictCleared('cleared_with_conditions', true)).toBe(true);
-    for (const result of [null, 'not_cleared'] as const)
-      expect(conflictCleared(result, false)).toBe(true);
+  describe('as a gate', () => {
+    const move = (fromStage: string | null, toStage: string, day: string) => ({
+      fromStage,
+      toStage,
+      at: `2026-05-${day}T10:00:00.000000`,
+    });
+    /** Brought in at Sourced and taken to the committee step by step. */
+    const byItsSteps = [move('Diligence', 'IC', '20'), move(null, 'Sourced', '01')];
+    const said = (result: ConflictAnswer, isOfNow = true) => ({ result, isOfNow });
+    const gate = (
+      stage: string,
+      last: ReturnType<typeof said> | null,
+      history = byItsSteps,
+      isRequired = true,
+    ) => conflictGate(stage, last, history, isRequired);
+
+    it('is open when it is clear or cleared with conditions, or when none is asked for', () => {
+      expect(gate('Diligence', null)).toEqual({ required: true, ok: false, result: null });
+      expect(gate('Diligence', said('none'))).toEqual({ required: true, ok: true, result: 'none' });
+      expect(gate('Diligence', said('cleared_with_conditions')).ok).toBe(true);
+      expect(gate('Diligence', said('not_cleared')).ok).toBe(false);
+      for (const last of [null, said('not_cleared'), said('none', false)])
+        expect(gate('Diligence', last, byItsSteps, false)).toMatchObject({
+          required: false,
+          ok: true,
+        });
+    });
+
+    it('holds each later step too, once somebody says it is not cleared or the names are others', () => {
+      for (const stage of ['IC', 'Approved', 'Closing']) {
+        expect(gate(stage, said('not_cleared'))).toEqual({
+          required: true,
+          ok: false,
+          result: 'not_cleared',
+        });
+        // Said of another company, fund or sponsor: of this deal nobody has said anything.
+        expect(gate(stage, said('none', false))).toEqual({
+          required: true,
+          ok: false,
+          result: null,
+        });
+      }
+    });
+
+    it('asks a deal that was brought in at the committee, and none that went there before anybody asked', () => {
+      const broughtIn = [move(null, 'IC', '20')];
+      expect(gate('IC', null, broughtIn)).toEqual({ required: true, ok: false, result: null });
+      expect(gate('IC', said('none'), broughtIn).ok).toBe(true);
+      for (const stage of ['IC', 'Approved', 'Closing'])
+        expect(gate(stage, null).ok, stage).toBe(true);
+      // The first books kept no history of a deal.
+      expect(gate('IC', null, []).ok).toBe(true);
+      const again = [
+        ...broughtIn,
+        move('Passed', 'Screening', '22'),
+        move('Diligence', 'IC', '24'),
+      ];
+      expect(gate('IC', null, again).ok).toBe(true);
+      for (const stage of ['Sourced', 'Screening', 'Prescreen'])
+        expect(gate(stage, null).ok, stage).toBe(false);
+    });
+
+    it('keeps what was said of a deal that is over, whatever it is called since, and asks it nothing', () => {
+      for (const stage of ['Closed', 'Passed']) {
+        expect(gate(stage, said('none', false)).result).toBe('none');
+        expect(gate(stage, null)).toEqual({ required: true, ok: true, result: null });
+      }
+    });
+
+    it('stands before the steps the table names, and before no other', () => {
+      const ready = {
+        requiredTasksDone: true,
+        icDecisionRecorded: true,
+        closingRecordReady: true,
+        closingChecklistComplete: true,
+        allocationTiedOut: true,
+        conflictCleared: false,
+      };
+      for (const { from, roles } of dealStageMachine.transitions.filter(
+        ({ command }) => command === 'advance',
+      ))
+        expect(
+          attempt(dealStageMachine, from, 'advance', {
+            actorId: 'a',
+            actorRoles: [...roles],
+            record: ready,
+          }).ok,
+          from,
+        ).toBe(!waitsForConflict(from));
+    });
   });
 
   it('stands where the table says, and a deal that is closed or passed is not looked at again', () => {

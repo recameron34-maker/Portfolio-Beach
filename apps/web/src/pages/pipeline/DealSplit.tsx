@@ -418,10 +418,10 @@ function versionWords(v: SplitVersion): string {
   return `${by}, ${why.replace(/\.$/, '')}.${decided}`;
 }
 
-/** Said of the shares in force of a live deal once there is another amount to share; null while there is not. */
-function movedWords({ amount, amountFrom }: DealSplit, inForce: string): string | null {
-  if (amount === null || amountFrom === null || D(amount).eq(D(inForce))) return null;
-  return `These shares come to ${exact(inForce)}. On record now is ${exact(amount)}, ${AMOUNT_FROM[amountFrom]}.`;
+/** Said of shares of a live deal that come to another amount than there is to share; null where they do not. */
+function movedWords({ amount, amountFrom }: DealSplit, shared: string): string | null {
+  if (amount === null || amountFrom === null || D(amount).eq(D(shared))) return null;
+  return `These shares come to ${exact(shared)}. On record now is ${exact(amount)}, ${AMOUNT_FROM[amountFrom]}.`;
 }
 
 /**
@@ -446,7 +446,7 @@ export function SplitCard({
   const shown = [waiting, inForce].filter((v) => v !== undefined);
   const earlier = split.versions.filter((v) => !shown.includes(v));
   const isLive = isLiveStage(detail.stage);
-  const moved = !isLive || inForce === undefined ? null : movedWords(split, inForce.amount);
+  const movedOf = (v: SplitVersion): string | null => (isLive ? movedWords(split, v.amount) : null);
   const isOpen = isLive && waiting === undefined;
   const canShare = isOpen && closedTo(roles, 'POST', PATH) === null;
   // Its lines may say what each vehicle received though no split was ever sent.
@@ -472,11 +472,11 @@ export function SplitCard({
             {versionWords(v)}
           </p>
           <VersionTable version={v} currency={detail.currency} />
-          {v === inForce && moved !== null ? (
+          {movedOf(v) === null ? null : (
             <p className="pb-note" data-testid="split-moved">
-              {moved}
+              {movedOf(v)}
             </p>
-          ) : null}
+          )}
           {v.state === 'Sent' ? (
             <div className="pb-actions pb-pipe-gap">
               <VersionCommands id={detail.id} version={v} roles={roles} userId={userId} log={log} />

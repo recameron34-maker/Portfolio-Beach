@@ -256,7 +256,7 @@ export function seedEventOrder(
 export interface SimDealWords {
   /** What the form of a deal logged in this session gave beyond its row; null for a recorded one. */
   given: { offer: DealOffer; previousFundId: string | null } | null;
-  /** What the gate to the committee reads: the last look for a conflict since the deal was last reopened. */
+  /** What the gate reads: the last look for a conflict since the deal was last reopened. */
   conflict: ConflictResult | null;
   checks: ConflictCheck[];
   followUps: DealFollowUp[];
@@ -289,7 +289,7 @@ export interface SimOpportunity {
   passNote: string | null;
   stageHistory: StageHistoryEntry[];
   tasks: DiligenceTask[];
-  /** Latest first by decision date; the IC gate reads the latest of the current round (order). */
+  /** The one that counts first (decisionsInOrder in routes/deal-record.ts), as the API lists them. */
   decisions: IcDecision[];
   /**
    * The allocation lines the simulation holds: every line of the deal once its list was replaced

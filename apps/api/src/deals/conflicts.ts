@@ -10,7 +10,7 @@ import { ProblemError, workflowProblem } from '../common/problem.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import { loadInvestmentRows } from '../portfolio/loaders.js';
-import { loadConflictAnswers } from '../pipeline/conflict-check.js';
+import { loadConflictGate, lookedAt } from '../pipeline/conflict-check.js';
 import { NOT_VISIBLE } from '../pipeline/rows.js';
 import type { LoadedOpportunity } from '../pipeline/rows.js';
 import { isFundDeal, loadSponsorNames, sameName, targetNames } from './names.js';
@@ -237,10 +237,11 @@ export async function recordConflictCheck(
   principal: Principal,
   deal: LoadedOpportunity,
   body: ConflictCheckBody,
+  isRequired: boolean,
   loadMatches: () => Promise<ConflictMatch[]>,
 ): Promise<void> {
   const opportunityId = deal.id;
-  const before = (await loadConflictAnswers(tx, [opportunityId])).get(opportunityId) ?? null;
+  const { result: before } = await loadConflictGate(tx, deal, isRequired);
   const words = body.conditions ?? body.note;
   const result = attempt(
     conflictCheckMachine,
@@ -260,6 +261,7 @@ export async function recordConflictCheck(
       .insert(check)
       .values({
         opportunityId,
+        ...lookedAt(deal),
         result: body.result,
         conditions: body.conditions ?? null,
         note: body.note ?? null,

@@ -7,7 +7,16 @@ import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
 import { createPreviewState } from '../state.js';
 import type { PreviewState } from '../state.js';
-import { AS_OF, buildWorld, IDS, problemOf, send, testBook, USERS } from '../test-fixtures.js';
+import {
+  AS_OF,
+  buildWorld,
+  IDS,
+  investmentFixture,
+  problemOf,
+  send,
+  testBook,
+  USERS,
+} from '../test-fixtures.js';
 import type { Answer } from '../test-fixtures.js';
 
 /**
@@ -118,7 +127,7 @@ function setup(now: () => string = env.now) {
     expect(await advance(USERS.deal, id)).toBe('IC');
     return id;
   };
-  return { f, state, post, dossier, detail, create, advance, atDiligence, atIc };
+  return { f, world, state, post, dossier, detail, create, advance, atDiligence, atIc };
 }
 
 const errorsOf = (answer: Answer): unknown => problemDetails.parse(answer.json).errors;
@@ -287,12 +296,52 @@ describe('the look for a conflict', () => {
     expect(await w.advance(USERS.deal, id)).toBe('IC');
   });
 
+  it('is asked of a deal brought in at the committee too, and holds each step once it is not cleared', async () => {
+    const w = setup();
+    const { id, gates } = await w.create(USERS.deal, { stage: 'IC' });
+    expect(gates.conflict).toEqual({ required: true, ok: false, result: null });
+    const decision = { decisionDate: AS_OF, decision: 'approved', conditions: [] };
+    expect((await w.post(USERS.head, path(id, '/ic-decisions'), decision)).status).toBe(201);
+    const held = async (who: PreviewUser, body: object = {}): Promise<void> => {
+      const res = await w.post(who, path(id, '/commands'), { command: 'advance', ...body });
+      expect(res.status).toBe(422);
+      expect(problemOf(res).detail).toMatch(/somebody other than the deal lead/);
+    };
+    const say = async (result: string): Promise<void> => {
+      const body = { result, note: 'A client owns a rival' };
+      expect((await w.post(USERS.head, path(id, '/conflict-checks'), body)).status).toBe(201);
+    };
+    await held(USERS.head);
+    await say('none');
+    expect(await w.advance(USERS.head, id)).toBe('Approved');
+    await say('not_cleared');
+    await held(USERS.ops, { closeDate: AS_OF, commitmentAmount: '1000000.00' });
+  });
+
   it('is not by the person who leads the deal, whatever else that person may do', async () => {
     const w = setup();
     const { id } = await w.create(USERS.all);
     const own = await w.post(USERS.all, path(id, '/conflict-checks'), { result: 'none' });
     expect(own.status).toBe(422);
     expect((await w.detail(USERS.all, id)).gates.conflict.ok).toBe(false);
+  });
+
+  it('finds what we hold in the fund a deal is into, whatever the deal calls its company', async () => {
+    const w = setup();
+    const { id, sponsorFund } = await w.create(USERS.deal, {
+      dealType: FUND,
+      sponsorFundId: IDS.fund,
+    });
+    const held = { dealType: FUND, sponsorFundName: sponsorFund!.name };
+    record(w.world, [USERS.deal], '/api/v1/investments?limit=200', {
+      items: [investmentFixture(IDS.open, held), investmentFixture(IDS.realized)],
+      nextCursor: null,
+      asOf: AS_OF,
+    });
+    const { matches } = (await w.dossier(USERS.deal, id)).conflicts;
+    expect(matches.map((m) => [m.entity, m.entityId, m.by])).toEqual([
+      ['investment', IDS.open, 'record'],
+    ]);
   });
 
   it('tells only who reads the restricted names that they are compared by them', async () => {
@@ -393,6 +442,44 @@ describe('the votes of a committee', () => {
     expect(again.votes.tally).toMatchObject({ for: 0, aside: 0 });
     expect(again.votes.votes.every((v) => !v.counts)).toBe(true);
   });
+
+  it('is what it said last, whatever day was typed, and may be deferred and decided on one day', async () => {
+    const w = setup();
+    const id = await w.atIc({ offeredAmount: '20000000.00' });
+    const members = { memberIds: three.map((u) => u.userId) };
+    expect((await w.post(USERS.head, '/api/v1/committee', members, 'PUT')).status).toBe(200);
+    const say = async (decided: string, on: string, amount: string): Promise<void> => {
+      const answer = await w.post(USERS.head, path(id, '/ic-decisions'), {
+        ...decision(decided, on),
+        amount,
+      });
+      expect(answer.status, answer.text).toBe(201);
+    };
+    const vote2 = async (): Promise<void> => {
+      for (const who of [USERS.head, USERS.deal])
+        expect(
+          (await w.post(who, path(id, '/votes'), { vote: 'for', comment: 'As discussed' })).status,
+        ).toBe(201);
+    };
+    const stands = async (): Promise<unknown[]> => {
+      const { gates, icDecisions } = await w.detail(USERS.head, id);
+      return [
+        gates.icDecision.ok,
+        icDecisions[0]?.amount,
+        (await w.dossier(USERS.deal, id)).split.amount,
+      ];
+    };
+    await vote2();
+    await say('approved', '2025-06-30', '8000000.00');
+    await say('approved', '2025-06-28', '3000000.00');
+    expect(await stands()).toEqual([true, '3000000.00', '3000000.00']);
+    await say('deferred', '2025-06-27', '1.00');
+    expect(await stands()).toEqual([false, '1.00', '20000000.00']);
+    await vote2();
+    await say('approved', '2025-06-27', '4000000.00');
+    expect(await stands()).toEqual([true, '4000000.00', '4000000.00']);
+    expect(await w.advance(USERS.head, id)).toBe('Approved');
+  });
 });
 
 describe('the shares between our vehicles', () => {
@@ -470,8 +557,10 @@ describe('the shares between our vehicles', () => {
     const [version] = sent.split.versions;
     expect(version).toMatchObject({ state: 'Sent', followsPolicy: false, reason });
     expect((await w.detail(USERS.deal, id)).allocations).toEqual([]);
-    // One waits at a time.
-    expect((await w.post(USERS.deal, at, { ...body, reason })).status).toBe(409);
+    // One waits at a time, and no other is put in force beside it.
+    const half = { ...body, lines: lines('500000.00', '500000.00', ['600000.00', '600000.00']) };
+    for (const next of [{ ...body, reason }, half])
+      expect((await w.post(USERS.deal, at, next)).status).toBe(409);
 
     const answer = (who: PreviewUser, command: object): Promise<Answer> =>
       w.post(who, `${at}/${version!.id}/commands`, command);
@@ -487,6 +576,50 @@ describe('the shares between our vehicles', () => {
     // An answered split is answered: no second answer.
     expect((await answer(USERS.head, { command: 'return', note: 'No' })).status).toBe(409);
     expect(audited(w.state)).toEqual(['opportunity.create', 'split.send', 'split.approve']);
+  });
+
+  it('goes by what each vehicle asked for as its line on the deal says it', async () => {
+    const w = setup();
+    const { id } = await w.create(USERS.deal, { offeredAmount: '10000000.00' });
+    const ask = async (a: string, b: string): Promise<void> => {
+      const allocations = [
+        { vehicleId: IDS.vehicle, requested: a },
+        { vehicleId: IDS.vehicle2, requested: b },
+      ];
+      expect(
+        (await w.post(USERS.deal, path(id, '/allocations'), { allocations }, 'PUT')).status,
+      ).toBe(200);
+    };
+    await ask('8000000.00', '2000000.00');
+    const at = path(id, '/splits');
+    const turned = await w.post(USERS.deal, at, {
+      amount: '10000000.00',
+      lines: lines('2000000.00', '8000000.00', ['2000000.00', '8000000.00']),
+    });
+    expect(errorsOf(turned)).toEqual([
+      {
+        path: 'lines.0.asked',
+        message: 'Its line on the deal says 8000000.00: change that line first',
+      },
+    ]);
+    const sent = dealDossier.parse(
+      (
+        await w.post(USERS.deal, at, {
+          amount: '10000000.00',
+          lines: lines('5000000.00', '5000000.00'),
+          reason: 'Half each, as they agreed',
+        })
+      ).json,
+    );
+    await ask('8000000.00', '3000000.00');
+    const answered = await w.post(USERS.head, `${at}/${sent.split.versions[0]!.id}/commands`, {
+      command: 'approve',
+    });
+    expect(answered.status, answered.text).toBe(200);
+    expect(received(await w.detail(USERS.deal, id))).toEqual([
+      ['Test Vehicle I', '8000000.00', '5000000.00'],
+      ['Test Vehicle II', '3000000.00', '5000000.00'],
+    ]);
   });
 
   it('lets no approver approve a split of their own', async () => {

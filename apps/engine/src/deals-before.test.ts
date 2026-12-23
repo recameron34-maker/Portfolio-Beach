@@ -24,6 +24,7 @@ const ID = {
   diligence: '00000000-0000-4000-8000-00000000d002',
   committee: '00000000-0000-4000-8000-00000000d003',
   passed: '00000000-0000-4000-8000-00000000d004',
+  broughtIn: '00000000-0000-4000-8000-00000000d005',
 } as const;
 const at = (id: string, rest = ''): string => `/api/v1/opportunities/${id}${rest}`;
 
@@ -53,10 +54,12 @@ describe('a book saved before deals knew their next step', () => {
         ('${ID.screening}', 'Project Alder', 'Trial Alder Works', '${ID.sponsor}', 'deal_type.co_invest_equity', 'Screening', ${lead}, '2026-10-01', null, null),
         ('${ID.diligence}', 'Project Birch', 'Trial Birch Works', '${ID.sponsor}', 'deal_type.co_invest_equity', 'Diligence', ${lead}, '2026-09-01', null, null),
         ('${ID.committee}', 'Project Cedar', 'Trial Cedar Works', '${ID.sponsor}', 'deal_type.co_invest_equity', 'IC', ${lead}, '2026-08-01', null, null),
-        ('${ID.passed}', 'Project Dune', 'Trial Dune Works', '${ID.sponsor}', 'deal_type.co_invest_equity', 'Passed', ${lead}, '2026-07-01', 'pass_reason.valuation', 'Too dear');
+        ('${ID.passed}', 'Project Dune', 'Trial Dune Works', '${ID.sponsor}', 'deal_type.co_invest_equity', 'Passed', ${lead}, '2026-07-01', 'pass_reason.valuation', 'Too dear'),
+        ('${ID.broughtIn}', 'Project Elm', 'Trial Elm Works', '${ID.sponsor}', 'deal_type.co_invest_equity', 'IC', ${lead}, '2026-08-20', null, null);
       insert into deal.opportunity_stage_history (opportunity_id, from_stage, to_stage, command, changed_by, changed_at) values
         ('${ID.committee}', 'Diligence', 'IC', 'advance', ${lead}, '2026-10-20T09:00:00Z'),
-        ('${ID.passed}', 'Screening', 'Passed', 'pass', ${lead}, '2026-07-12T09:00:00Z');
+        ('${ID.passed}', 'Screening', 'Passed', 'pass', ${lead}, '2026-07-12T09:00:00Z'),
+        ('${ID.broughtIn}', null, 'IC', 'create', ${lead}, '2026-10-21T09:00:00Z');
       insert into deal.diligence_task (opportunity_id, workstream, title, owner_id, status, required_for_ic) values
         ('${ID.diligence}', 'diligence_workstream.commercial', 'Commercial view', ${lead}, 'done', true);`);
     book = await writeBook(db);
@@ -87,7 +90,7 @@ describe('a book saved before deals knew their next step', () => {
   };
 
   it('opens with every deal as it was, with nothing said that nobody said', async () => {
-    for (const id of [ID.screening, ID.diligence, ID.committee, ID.passed]) {
+    for (const id of Object.values(ID).filter((one) => one !== ID.sponsor)) {
       expect(await detail(id)).toMatchObject({ answerBy: null, nextStep: null, due: null });
       const dossier = dealDossier.parse(await read(at(id, '/dossier')));
       expect(dossier).toMatchObject({
@@ -103,20 +106,21 @@ describe('a book saved before deals knew their next step', () => {
 
   it('counts its deals and its passes among what was offered and what was decided', async () => {
     const log = offerLog.parse(await read('/api/v1/deals/offers'));
-    expect(log.total).toMatchObject({ offers: 4, open: 3, taken: 0, passed: 1, medianDays: 11 });
+    expect(log.total).toMatchObject({ offers: 5, open: 4, taken: 0, passed: 1, medianDays: 11 });
     const { items } = decisionList.parse(await read('/api/v1/deals/decisions'));
     expect(items).toMatchObject([
       { dealName: 'Project Dune', decision: 'passed', decidedOn: '2026-07-12', note: 'Too dear' },
     ]);
   });
 
+  const decision = {
+    decisionDate: '2026-11-02',
+    decision: 'approved',
+    amount: '10000000.00',
+    conditions: [],
+  };
+
   it('moves the deal at the committee on one recorded decision, as before', async () => {
-    const decision = {
-      decisionDate: '2026-11-02',
-      decision: 'approved',
-      amount: '10000000.00',
-      conditions: [],
-    };
     await say('seat', ID.committee, '/ic-decisions', 201, decision);
     await say('seat', ID.committee, '/commands', 200, { command: 'advance' });
     expect((await detail(ID.committee)).stage).toBe('Approved');
@@ -132,5 +136,14 @@ describe('a book saved before deals knew their next step', () => {
     await say('second-look', ID.diligence, '/conflict-checks', 201, { result: 'none' });
     await say('seat', ID.diligence, '/commands', 200, advance);
     expect((await detail(ID.diligence)).stage).toBe('IC');
+  });
+
+  it('asks it of a deal that was brought in at the committee too, before it is approved', async () => {
+    await say('seat', ID.broughtIn, '/ic-decisions', 201, decision);
+    const refused = await say('seat', ID.broughtIn, '/commands', 422, { command: 'advance' });
+    expect(refused).toContain('somebody other than the deal lead records first');
+    await say('second-look', ID.broughtIn, '/conflict-checks', 201, { result: 'none' });
+    await say('seat', ID.broughtIn, '/commands', 200, { command: 'advance' });
+    expect((await detail(ID.broughtIn)).stage).toBe('Approved');
   });
 });

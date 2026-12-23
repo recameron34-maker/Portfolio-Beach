@@ -662,8 +662,9 @@ export type StageHistoryEntry = z.infer<typeof stageHistoryEntry>;
  * record (docs/18 section 12), and `closing.ok` needs it with the checklist and the tie-out.
  * `fundCommitment` stands for a deal into a fund from Approved until it closes, and is null
  * otherwise: whether the commitments it becomes can be written, and the reason when they cannot.
- * `conflict` is the look for a conflict (docs/18 section 4.1): what was said last, and whether the
- * way to the committee is open by it. It defaults on parse so answers recorded before it still read.
+ * `conflict` is the look for a conflict (docs/18 section 4.1): what was said last of the deal as it
+ * is named now, and whether the deal may go on by it. It defaults on parse so answers recorded
+ * before it still read.
  */
 export const conflictResult = z.enum(['none', 'cleared_with_conditions', 'not_cleared']);
 export type ConflictResult = z.infer<typeof conflictResult>;

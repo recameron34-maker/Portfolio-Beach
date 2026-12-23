@@ -182,8 +182,8 @@ describe('deals from the first word to the decision (migration 0102)', () => {
   });
 
   describe('a conflict check', () => {
-    const check = (columns: string, values: string): string =>
-      `insert into deal.conflict_check (opportunity_id, checked_by, ${columns}) values ('${ids.opportunityOpen}', '${ids.users.approver}', ${values})`;
+    const check = (columns: string, values: string, of = "'Example Holdings', null"): string =>
+      `insert into deal.conflict_check (opportunity_id, checked_by, company_name, sponsor_fund_id, ${columns}) values ('${ids.opportunityOpen}', '${ids.users.approver}', ${of}, ${values})`;
 
     it('says its conditions when it has them, and why when it does not clear', async () => {
       await allowed('owner', check('result', "'none'"));
@@ -206,6 +206,13 @@ describe('deals from the first word to the decision (migration 0102)', () => {
         check('result, conditions', "'none', 'No shared papers.'"),
       );
       await refused('owner', /conflict_check_reason/, check('result', "'not_cleared'"));
+    });
+
+    it('is of a company or of a fund, never of both and never of nothing', async () => {
+      const fund = `(select id from core.sponsor_fund limit 1)`;
+      await allowed('owner', check('result', "'none'", `null, ${fund}`));
+      for (const of of ['null, null', `'Example Holdings', ${fund}`])
+        await refused('owner', /conflict_check_of/, check('result', "'none'", of));
     });
 
     it('names no record its writer cannot read', async () => {

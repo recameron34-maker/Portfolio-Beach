@@ -40,8 +40,10 @@ import {
   NO_COMMITTEE_REFUSAL,
   NO_MORE_CHECKS_REFUSAL,
   NO_MORE_SPLITS_REFUSAL,
+  SPLIT_WAITS_REFUSAL,
   VOTE_LATE_REFUSAL,
   amountToShare,
+  askedInSplit,
   attempt,
   backgroundCheckMachine,
   conflictCheckMachine,
@@ -200,7 +202,9 @@ function matchesOf(
   const { row } = sim;
   const isFund = isFundDeal(row);
   const matched = isFund ? 'fund' : 'company';
-  const name = normalizeName(row.companyName);
+  // The company of a deal into a fund only stands for the fund, once that is on record.
+  const fund = isFund ? row.sponsorFund : null;
+  const name = normalizeName(fund?.name ?? row.companyName);
   const deals = answers.flatMap(({ sim: other }): ConflictMatch[] => {
     const by = other.row.id === row.id ? [] : sharedWith(sim, other);
     const how = by.includes('company') ? 'record' : by.includes('company_name') ? 'name' : null;
@@ -232,7 +236,7 @@ function matchesOf(
       where: p.vehicleName,
       on: p.isActive ? null : p.exitDate,
       matched,
-      by: 'name',
+      by: fund === null ? 'name' : 'record',
       recordId: p.id,
     }));
   return [...positions, ...deals];
@@ -593,6 +597,8 @@ export const splitRoute = defineSimRoute({
       const { body, actor, url, credential } = req;
       const instance = url.pathname;
       if (!isLiveStage(sim.row.stage)) return precondition(instance, NO_MORE_SPLITS_REFUSAL);
+      if (sim.said.splits.some((s) => s.state === 'Sent'))
+        return problem(409, 'conflict', SPLIT_WAITS_REFUSAL, { instance, simulated: true });
       if (tooManyDecimals(body.amount))
         return validation(instance, 'amount', 'At most two decimal places');
       const vehicles = ctx.recordings.read(credential, '/api/v1/vehicles', vehicleList)?.items;
@@ -607,16 +613,11 @@ export const splitRoute = defineSimRoute({
         const vehicle = vehicles?.find((v) => v.id === l.vehicleId);
         if (vehicles !== undefined && vehicle === undefined)
           return validation(instance, `lines.${i}.vehicleId`, 'Unknown vehicle');
-        const asked = l.asked ?? onDeal.find((v) => v.id === l.vehicleId)?.asked;
-        if (asked === undefined)
-          return validation(
-            instance,
-            `lines.${i}.asked`,
-            'Say what was asked for: it has no line on the deal yet',
-          );
+        const said = askedInSplit(onDeal.find((v) => v.id === l.vehicleId)?.asked, l.asked);
+        if (!said.ok) return validation(instance, `lines.${i}.asked`, said.why);
         lines.push({
           vehicle: { id: l.vehicleId, name: vehicle?.name ?? NOT_VISIBLE },
-          asked,
+          asked: said.asked,
           amount: l.amount,
         });
       }
@@ -640,13 +641,6 @@ export const splitRoute = defineSimRoute({
       });
       if (!result.ok) return workflowProblem(result, { instance, simulated: true });
       const state = splitState.parse(result.to);
-      if (state === 'Sent' && sim.said.splits.some((s) => s.state === 'Sent'))
-        return problem(
-          409,
-          'conflict',
-          'a split of this deal waits for an approver: it is answered or withdrawn first',
-          { instance, simulated: true },
-        );
       const proposed = new Map(
         proposal.ok ? proposal.lines.map((l) => [l.vehicleId, l.amount] as const) : [],
       );

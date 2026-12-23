@@ -229,6 +229,9 @@ describe('a deal brought in from a file', () => {
       amount: '15000000.00',
       conditions: [],
     }).expect(201);
+    // Nobody was asked on its way here whether there is a conflict (docs/18 section 4.1).
+    await send('head.one', `/${id}/commands`, { command: 'advance' }).expect(422);
+    await send('head.one', `/${id}/conflict-checks`, { result: 'none' }).expect(201);
     await send('head.one', `/${id}/commands`, { command: 'advance' }).expect(200);
     expect(await page('Project Trial Osprey')).toMatchObject({
       stage: 'Approved',

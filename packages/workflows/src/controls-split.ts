@@ -172,6 +172,24 @@ export interface LineOnDeal {
   received: string | null;
 }
 
+/**
+ * What a vehicle in a split asked for: its line on the deal says it, and whoever sends the split
+ * says it only for one that has none. Another figure for a line on record is refused, because it
+ * would change what the policy gives without a word.
+ */
+export function askedInSplit(
+  onDeal: string | undefined,
+  said: string | undefined,
+): { ok: true; asked: string } | { ok: false; why: string } {
+  if (onDeal === undefined)
+    return said === undefined
+      ? { ok: false, why: 'Say what was asked for: it has no line on the deal yet' }
+      : { ok: true, asked: said };
+  return said === undefined || D(said).eq(onDeal)
+    ? { ok: true, asked: onDeal }
+    : { ok: false, why: `Its line on the deal says ${onDeal}: change that line first` };
+}
+
 /** Every vehicle on the deal is in its split: one that takes nothing has a share of 0. */
 export function missingVehicleRefusal(
   held: readonly LineOnDeal[],
@@ -184,9 +202,10 @@ export function missingVehicleRefusal(
 }
 
 /**
- * The lines of a deal once a split is in force. A vehicle with lines by client keeps them where
- * they come to its share, and is named where they do not: how a share is divided between clients
- * is for a person to say.
+ * The lines of a deal once a split is in force. A split says what each vehicle takes, never what a
+ * line of the deal already says was asked for. A vehicle with lines by client keeps them where they
+ * come to its share, and is named where they do not: how a share is divided between clients is for
+ * a person to say.
  */
 export function linesOfSplit(
   held: readonly LineOnDeal[],
@@ -198,7 +217,8 @@ export function linesOfSplit(
   for (const { vehicleId, asked, amount } of shares) {
     const own = held.filter((l) => l.vehicleId === vehicleId);
     if (own.every((l) => l.clientId === null)) {
-      lines.push({ vehicleId, clientId: null, requested: asked, received: amount });
+      const requested = own[0]?.requested ?? asked;
+      lines.push({ vehicleId, clientId: null, requested, received: amount });
       continue;
     }
     const received = own.reduce((sum, l) => sum.plus(l.received ?? '0'), ZERO);

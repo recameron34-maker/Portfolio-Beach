@@ -30,6 +30,7 @@ import type {
   DiligenceTaskCommandBody,
   DiligenceTemplates,
   IcConditionInput,
+  IcDecision,
   InvestmentDetail,
   OpportunityBoardRow,
   OpportunityCreateBody,
@@ -47,7 +48,7 @@ import {
   attempt,
   closingGate,
   closingMachine,
-  conflictCleared,
+  conflictGate,
   dealEntry,
   dealEntryRefusal,
   dealStageMachine,
@@ -65,7 +66,7 @@ import {
   vehicleShares,
   voteRoundMachine,
 } from '@pb/workflows';
-import type { FundCommitmentGate } from '@pb/workflows';
+import type { FundCommitmentGate, StageMove } from '@pb/workflows';
 import { dayOf } from '../../lib/day.js';
 import { getKey } from '../keys.js';
 import { recordMiss } from '../monitor.js';
@@ -104,6 +105,7 @@ import type { SimContext } from './common.js';
 import {
   byText,
   decisionInForce,
+  decisionsInOrder,
   dueOf,
   opportunityFor,
   opportunityVisibleTo,
@@ -187,11 +189,17 @@ function fundGateOf(
   return fundCommitmentGate({ ...deal, committed: [...new Set(names)].sort(byText) });
 }
 
-/** Whether somebody looked for a conflict and what they said, as config asks for it. */
-const conflictGateOf = ({ said }: SimOpportunity): OpportunityGates['conflict'] => {
-  const required = definitions.pipeline.conflictCheck.requiredForIc;
-  return { required, ok: conflictCleared(said.conflict, required), result: said.conflict };
-};
+/** The gate of the look for a conflict: a deal of the preview is never called otherwise. */
+const conflictGateOf = (
+  { row, said }: SimOpportunity,
+  history: StageMove[],
+): OpportunityGates['conflict'] =>
+  conflictGate(
+    row.stage,
+    said.conflict === null ? null : { result: said.conflict, isOfNow: true },
+    history,
+    definitions.pipeline.conflictCheck.requiredForIc,
+  );
 
 const gatesOf = (ctx: SimContext, sim: SimOpportunity, actor: SimActor): OpportunityGates => {
   const closing =
@@ -208,7 +216,7 @@ const gatesOf = (ctx: SimContext, sim: SimOpportunity, actor: SimActor): Opportu
       })),
       history,
     ),
-    conflict: conflictGateOf(sim),
+    conflict: conflictGateOf(sim, history),
     icDecision: { ok: decisionInForce(sim)?.decision === 'approved' },
     closing: closingGate(
       closing === undefined
@@ -953,8 +961,8 @@ const conditionOf = (
 
 /**
  * POST /api/v1/opportunities/{id}/ic-decisions (approver): the committee's decision while the deal
- * is at IC; one per date, and where the team has a committee the one its votes carry (docs/18
- * section 4.2). The conditions of an approval become open diligence tasks with it.
+ * is at IC; one per date, and where the team has a committee the one its votes carry, on any date
+ * (docs/18 section 4.2). The conditions of an approval become open diligence tasks with it.
  */
 export const icDecisionRoute = defineSimRoute({
   method: 'POST',
@@ -990,7 +998,9 @@ export const icDecisionRoute = defineSimRoute({
       if (!result.ok) return workflowProblem(result, { instance, simulated: true });
     }
     const conditions = body.conditions.map(conditionOf);
-    if (sim.decisions.some((d) => d.decisionDate === body.decisionDate))
+    const isSameDay = ({ id, decisionDate }: IcDecision): boolean =>
+      decisionDate === body.decisionDate && !sim.said.decided.has(id);
+    if (round === null && sim.decisions.some(isSameDay))
       return problem(
         409,
         'conflict',
@@ -1010,15 +1020,13 @@ export const icDecisionRoute = defineSimRoute({
       memoDocumentId: body.memoDocumentId ?? null,
       recordedBy: personOf(req.actor),
     };
-    // Latest first: the newest decision date leads, and among one date the one recorded last.
-    sim.decisions = [decision, ...sim.decisions].sort((a, b) =>
-      byText(b.decisionDate, a.decisionDate),
-    );
+    sim.decisions = [decision, ...sim.decisions];
     sim.order.decisions.set(decision.id, nextEventKey(sim.order));
     if (round !== null) {
       const { for: ayes, against, abstain, aside } = round.tally;
       sim.said.decided.set(decision.id, { for: ayes, against, abstain, aside });
     }
+    sim.decisions = decisionsInOrder(sim);
     sim.changed = true;
     recordActivity(ctx, req.actor, {
       action: 'ic_decision.record',

@@ -189,6 +189,13 @@ describe('a split in force and the lines of the deal', () => {
       ],
     });
   });
+  it('leaves what a vehicle asked for as its line says it, whatever the split was worked out from', () => {
+    const held = [line('one', null, '4.00', null)];
+    expect(linesOfSplit(held, [share('one', '3.00', '9.00')])).toEqual({
+      ok: true,
+      lines: [{ vehicleId: 'one', clientId: null, requested: '4.00', received: '3.00' }],
+    });
+  });
   it('names a vehicle that is on the deal and has no share', () => {
     const held = [line('one', null, '4.00', null), line('two', null, '1.00', null)];
     expect(missingVehicleRefusal(held, [share('one', '4.00')])).toBe(

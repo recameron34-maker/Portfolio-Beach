@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import type { IcConditionInput, IcDecisionBody } from '@pb/contracts';
 import { schema } from '@pb/db';
@@ -18,13 +18,13 @@ import type { AuditEntry } from '../db/db.service.js';
 import { loadVoteRound, paperInForce, tallyKept } from './committee.js';
 import { createTask } from './diligence.js';
 import { requireVisibleDocument } from './refs.js';
-import { instantOf, loadMovesOf, requireMoney } from './rows.js';
+import { loadMovesOf, requireMoney, roundDecision } from './rows.js';
 
 /*
  * The IC decision record (docs/04 M7, docs/18 section 4, migration 0013): an approver records the
- * committee's decision while the deal is at IC; a row is never edited, a later decision on another
- * date supersedes it, and the gate from IC to Approved reads the latest one of the current IC
- * round. The amount is in the opportunity's currency.
+ * committee's decision while the deal is at IC; a row is never edited, a later decision takes its
+ * place, and the gate from IC to Approved reads the one in force of the current IC round. The
+ * amount is in the opportunity's currency.
  *
  * A round starts when the deal enters IC. A deal that was passed and reopened walks to IC again,
  * and what the committee decided before the pass is history, not the gate: only a decision
@@ -55,14 +55,7 @@ export async function loadDecisionsInForce(
   const inForce = new Map<string, DecisionInForce>();
   if (opportunityIds.length === 0) return inForce;
   const decisions = await tx
-    .select({
-      dealId: decision.opportunityId,
-      id: decision.id,
-      decisionDate: decision.decisionDate,
-      decision: decision.decision,
-      amount: decision.amount,
-      recordedAt: instantOf(decision.createdAt),
-    })
+    .select({ ...roundDecision, dealId: decision.opportunityId, amount: decision.amount })
     .from(decision)
     .where(inArray(decision.opportunityId, [...opportunityIds]));
   const moves = await loadMovesOf(tx, opportunityIds);
@@ -147,13 +140,21 @@ export async function recordDecision(
     );
     if (!result.ok) throw workflowProblem(result);
   }
-  const sameDay = await tx
-    .select({ id: decision.id })
-    .from(decision)
-    .where(
-      and(eq(decision.opportunityId, opportunity.id), eq(decision.decisionDate, body.decisionDate)),
-    )
-    .limit(1);
+  // Votes begin again with a deferral, on the same day too, so there the one recorded last counts.
+  const sameDay =
+    round !== null
+      ? []
+      : await tx
+          .select({ id: decision.id })
+          .from(decision)
+          .where(
+            and(
+              eq(decision.opportunityId, opportunity.id),
+              eq(decision.decisionDate, body.decisionDate),
+              isNull(decision.tally),
+            ),
+          )
+          .limit(1);
   if (sameDay.length > 0)
     throw new ProblemError(
       409,

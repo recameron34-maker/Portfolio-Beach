@@ -344,7 +344,7 @@ export class PipelineService {
       const gate = await diligenceGate(tx, id);
       const icApproved = await latestDecisionApproved(tx, id);
       const closingGate = closingGateOf(closing);
-      const conflicts = await loadConflictGate(tx, id, conflictCheckRequired(this.definitions));
+      const conflicts = await loadConflictGate(tx, locked, conflictCheckRequired(this.definitions));
       const record = {
         requiredTasksDone: gate.ok,
         conflictCleared: conflicts.ok,
@@ -548,7 +548,7 @@ export class PipelineService {
       icDecision: { ok: icApproved },
       closing: closingGateOf(closing),
       fundCommitment: await loadFundCommitmentGate(tx, row),
-      conflict: await loadConflictGate(tx, id, conflictCheckRequired(this.definitions)),
+      conflict: await loadConflictGate(tx, row, conflictCheckRequired(this.definitions)),
     };
     return {
       ...this.rowOf(row),

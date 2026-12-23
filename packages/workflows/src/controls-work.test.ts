@@ -722,6 +722,8 @@ describe('what people give each other', () => {
 
 describe('a deal', () => {
   const DEAL = { id: 'o-1', name: 'Project Heron' };
+  /** Its next step waits for somebody to say whether there is a conflict. */
+  const UNASKED = { ok: false, result: null };
   const deal = (over: Partial<WaitingDeal<typeof DEAL>> = {}): WaitingDeal<typeof DEAL> => ({
     id: DEAL.id,
     about: DEAL,
@@ -734,7 +736,7 @@ describe('a deal', () => {
     closeDate: null,
     parkedUntil: null,
     nextStep: null,
-    unchecked: false,
+    conflict: null,
     committee: null,
     confirmedClose: null,
     ...over,
@@ -777,7 +779,7 @@ describe('a deal', () => {
 
   it('asks for nothing but a second look while it is set aside', () => {
     const aside = { parkedUntil: '2025-09-15', answerBy: '2025-08-22', nextStep: 'Call them' };
-    expect(asks({ ...aside, stage: 'Diligence', unchecked: true })).toEqual([
+    expect(asks({ ...aside, stage: 'Diligence', conflict: UNASKED })).toEqual([
       ['look_again', ANA.name, '2025-09-15'],
     ]);
     expect(
@@ -799,9 +801,9 @@ describe('a deal', () => {
     expect(listFor(lines, ['investor_relations'], BEN.id).counts).toMatchObject({ mine: 0 });
   });
 
-  it('asks somebody other than its lead whether there is a conflict, once the committee is next', () => {
+  it('asks somebody other than its lead whether there is a conflict, where the next step waits for that', () => {
     const [line] = dealWork(
-      deal({ stage: 'Diligence', unchecked: true, answerBy: '2025-08-29' }),
+      deal({ stage: 'Diligence', conflict: UNASKED, answerBy: '2025-08-29' }),
       TODAY,
     ).filter(({ step }) => step === 'look_for_conflict');
     expect(line).toMatchObject({
@@ -815,8 +817,30 @@ describe('a deal', () => {
       mine: 'role',
       barred: false,
     });
-    expect(asks({ stage: 'Diligence' })).toEqual([]);
-    expect(asks({ stage: 'Prescreen', unchecked: true })).toEqual([]);
+    expect(asks({ stage: 'Diligence', conflict: { ok: true, result: 'none' } })).toEqual([]);
+    expect(asks({ stage: 'Prescreen' })).toEqual([]);
+  });
+
+  it('asks nobody for the next step while a conflict holds it, and still asks to pass what was declined', () => {
+    const steps: Partial<WaitingDeal<typeof DEAL>>[] = [
+      { stage: 'IC', committee: { votes: null, decision: 'approved' } },
+      { stage: 'Approved' },
+      { stage: 'Closing', confirmedClose: '2025-09-29' },
+    ];
+    for (const step of steps) {
+      const stepsOf = (conflict: WaitingDeal<typeof DEAL>['conflict']): unknown[] =>
+        dealWork(deal({ ...step, conflict }), TODAY).map((line) => line.step);
+      expect(stepsOf({ ok: true, result: null }), step.stage).toEqual(['move_deal']);
+      expect(stepsOf(UNASKED), step.stage).toEqual(['look_for_conflict']);
+      expect(stepsOf({ ok: false, result: 'not_cleared' }), step.stage).toEqual([]);
+    }
+    expect(
+      asks({
+        stage: 'IC',
+        committee: { votes: null, decision: 'declined' },
+        conflict: { ok: false, result: 'not_cleared' },
+      }),
+    ).toEqual([['move_deal', 'deal_team approver', null]]);
   });
 
   describe('at the committee', () => {
@@ -906,7 +930,7 @@ describe('a deal', () => {
       expectedClose: '2025-08-22',
       parkedUntil: '2025-09-01',
       nextStep: 'Ask for the model',
-      unchecked: true,
+      conflict: UNASKED,
       confirmedClose: '2025-08-22',
       committee: { votes: null, decision: null },
     };
@@ -962,19 +986,20 @@ describe('a deal', () => {
   });
 
   it('is asked of whoever holds a role of the table, at every live stage', () => {
-    for (const stage of dealStageMachine.states)
-      for (const line of dealWork(
-        deal({
-          stage,
-          answerBy: TODAY,
-          nextStep: 'Call them',
-          unchecked: true,
-          confirmedClose: TODAY,
-          committee: stage === 'IC' ? { votes: null, decision: null } : null,
-        }),
-        TODAY,
-      ))
-        expect(line.with.roles.length, `${stage}: ${line.key}`).toBeGreaterThan(0);
+    for (const conflict of [null, UNASKED])
+      for (const stage of dealStageMachine.states)
+        for (const line of dealWork(
+          deal({
+            stage,
+            answerBy: TODAY,
+            nextStep: 'Call them',
+            conflict,
+            confirmedClose: TODAY,
+            committee: stage === 'IC' ? { votes: null, decision: null } : null,
+          }),
+          TODAY,
+        ))
+          expect(line.with.roles.length, `${stage}: ${line.key}`).toBeGreaterThan(0);
   });
 });
 

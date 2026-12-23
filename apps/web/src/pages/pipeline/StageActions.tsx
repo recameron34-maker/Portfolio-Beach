@@ -228,11 +228,9 @@ function stageCommandLabel(o: StageOption): string {
   return o.command === 'advance' ? `Advance to ${humanizeState(o.to)}` : commandLabel(o.command);
 }
 
-/** The commitment the closing dialog starts from: the latest approved IC amount, else the target. */
+/** The commitment the closing dialog starts from: what the committee approved last, else the target. */
 function suggestedCommitment(detail: OpportunityDetail): string {
-  const approved = [...detail.icDecisions]
-    .filter((d) => d.decision === 'approved' && d.amount !== null)
-    .sort((a, b) => b.decisionDate.localeCompare(a.decisionDate))[0];
+  const approved = detail.icDecisions.find((d) => d.decision === 'approved' && d.amount !== null);
   return approved?.amount ?? detail.targetCommitment ?? '';
 }
 

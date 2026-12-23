@@ -352,7 +352,7 @@ describe('is there a conflict', () => {
     expect(screen.getByTestId('conflict-form')).toHaveTextContent(
       'You lead this deal: somebody else says whether there is a conflict',
     );
-    expect(screen.getByTestId('conflict-before-reopen')).toHaveTextContent('it is asked again');
+    expect(screen.getByTestId('conflict-asked-again')).toHaveTextContent('it is asked again');
     expect(screen.getByRole('table', { name: 'What was said of it' })).toHaveTextContent(
       'No conflictNothing foundHarper Lindqvist',
     );
@@ -663,7 +663,7 @@ describe('the shares between our vehicles', () => {
     expect(screen.queryByText('Share it out again')).toBeNull();
   });
 
-  it('says when what there is to share is no longer what the shares in force come to', () => {
+  it('says when what there is to share is not what the shares come to, in force or waiting for an approver', () => {
     const versions = [splitVersionFixture({ state: 'Approved' })];
     const note = (): HTMLElement | null => screen.queryByTestId('split-moved');
     show(card(split({ versions, amountFrom: 'approved' }), ['viewer'], USER_ID.approver));
@@ -673,6 +673,9 @@ describe('the shares between our vehicles', () => {
     cleanup();
     show(card(split({ versions, amount: '20000000' }), ['deal_team'], USER_ID.deal));
     expect(note()).toBeNull();
+    cleanup();
+    show(card(split({ versions: [splitVersionFixture()] }), ['approver'], USER_ID.approver));
+    expect(note()).toHaveTextContent('These shares come to 20,000,000.00. On record now is');
     cleanup();
     // A deal that is over is shared as it was closed.
     show(
