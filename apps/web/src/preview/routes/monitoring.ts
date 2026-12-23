@@ -48,7 +48,6 @@ export const OUTLOOK_GUARD_KEY = 'realizationFlagEditableOnlyManually';
 /** The default every investment carries until somebody sets an outlook. */
 export const DEFAULT_OUTLOOK = { outlook: 'none', horizonMonths: 18, note: null } as const;
 
-
 /** The latest run of the investment for the period, with its undecided flags counted. */
 interface BoardRun {
   id: string;

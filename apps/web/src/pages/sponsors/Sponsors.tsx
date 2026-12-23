@@ -114,7 +114,6 @@ function SponsorsTable({ items }: { items: SponsorSummary[] }): ReactNode {
   );
 }
 
-
 /** The sponsor directory (M6): firm-side data only until contacts and interactions arrive in Phase 5. */
 export function SponsorsPage(): ReactNode {
   const [address, narrowBy] = useListAddress('sponsors');
@@ -129,12 +128,7 @@ export function SponsorsPage(): ReactNode {
   const file =
     page === undefined || page.items.length === 0
       ? null
-      : tableFile(
-          'sponsors',
-          SPONSORS,
-          page.items,
-          underFilters('sponsors', address),
-        );
+      : tableFile('sponsors', SPONSORS, page.items, underFilters('sponsors', address));
   return (
     <>
       <PageHeader

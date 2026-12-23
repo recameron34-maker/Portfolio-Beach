@@ -60,7 +60,6 @@ import type {
   ProblemDetails,
   ReportFile,
   ReportPackageFile,
-  ValuationPage,
 } from '@pb/contracts';
 import { api, ApiError, withFilters } from '../api/client.js';
 import { everyRow } from '../lib/pages.js';
@@ -222,10 +221,7 @@ export const sponsorsFoundQuery = (q: string) =>
     queryKey: q === '' ? ['sponsors'] : ['sponsors', { q }],
     queryFn: () =>
       wholeList((cursor) =>
-        api(
-          withFilters('/api/v1/sponsors', { limit: String(LIST_LIMIT), q, cursor }),
-          sponsorPage,
-        ),
+        api(withFilters('/api/v1/sponsors', { limit: String(LIST_LIMIT), q, cursor }), sponsorPage),
       ),
   });
 /** Every sponsor there is: the lists and forms that offer them offer all of them. */
@@ -761,7 +757,6 @@ export const expectedDocumentsPage = (
     expectedDocumentPage,
   );
 export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
-
   return queryOptions({
     queryKey: ['expected-documents', filters],
     queryFn: () => expectedDocumentsPage(filters),

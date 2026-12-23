@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PAGE_FILTERS } from '@pb/contracts';
 import type { KeptView } from '@pb/contracts';
@@ -59,15 +59,13 @@ afterEach(() => {
   clearCredential();
 });
 
-/** Adds something to the book, as a form on the page does. */
-let addToBook: () => Promise<unknown>;
 function Page() {
   useFirstView();
-  const { mutateAsync } = useBookWrite(() => Promise.resolve('added'));
-  addToBook = () => mutateAsync(undefined);
+  // Something is added to the book, as a form on the page does it.
+  const { mutate } = useBookWrite(() => Promise.resolve('added'));
   return (
     <ListBar views="/portfolio" file={null}>
-      <span>The filters</span>
+      <button onClick={() => mutate(undefined)}>Add to the book</button>
     </ListBar>
   );
 }
@@ -136,11 +134,12 @@ describe('the views kept of a page', () => {
   });
 
   it('stay over the list when something is added to the book, and are asked for again', async () => {
+    const user = userEvent.setup();
     items = [OWN];
     await open();
     expect(links().map(([name]) => name)).toEqual(['All', 'Ever held']);
     items = [OWN, SHARED];
-    await act(addToBook);
+    await user.click(screen.getByRole('button', { name: 'Add to the book' }));
     expect(links().map(([name]) => name)).toContain('Ever held');
     await waitFor(() => expect(links()).toHaveLength(3));
   });

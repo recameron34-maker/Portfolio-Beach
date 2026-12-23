@@ -41,7 +41,6 @@ import {
   BOARD,
   documentStatusWord,
   DUE_DAYS_AFTER_QUARTER_END,
-
   flagsText,
   MONITORING_META,
   periodOptions,

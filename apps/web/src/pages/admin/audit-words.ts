@@ -302,7 +302,6 @@ export function changeLines({
     });
 }
 
-
 /** The page of the record itself, when it has one. */
 export function recordAddress({
   entity,

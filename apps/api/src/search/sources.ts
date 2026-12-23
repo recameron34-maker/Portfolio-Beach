@@ -364,10 +364,7 @@ export const steps: Source = async (tx, { words }) => {
 /** What somebody has to do, about any record or about none: what is open first, soonest due first. */
 export const tasks: Source = async (tx, { words, zone }) => {
   const titled = found('task', words);
-  const [all] = await tx
-    .select({ total: count() })
-    .from(step)
-    .where(and(ofNoNote, titled));
+  const [all] = await tx.select({ total: count() }).from(step).where(and(ofNoNote, titled));
   const rows = await loadTasks(tx, zone, titled, {
     orderBy: [sql`${step.state} <> 'open'`, sql`${step.dueDate} nulls last`, asc(step.id)],
     limit: SEARCH_SHOWN,

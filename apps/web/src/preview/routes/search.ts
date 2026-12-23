@@ -220,18 +220,16 @@ const KINDS: readonly {
       found(
         'deal',
         words,
-        ((await read(wholeOf('opportunities'), opportunityPage))?.items ?? []).map(
-          (deal) => ({
-            hit: {
-              id: deal.id,
-              name: deal.name,
-              stage: deal.stage,
-              sponsorName: deal.sponsor.name === NOT_VISIBLE ? null : deal.sponsor.name,
-            },
-            own: [deal.name, deal.companyName],
-            by: laterFirst(deal.receivedDate),
-          }),
-        ),
+        ((await read(wholeOf('opportunities'), opportunityPage))?.items ?? []).map((deal) => ({
+          hit: {
+            id: deal.id,
+            name: deal.name,
+            stage: deal.stage,
+            sponsorName: deal.sponsor.name === NOT_VISIBLE ? null : deal.sponsor.name,
+          },
+          own: [deal.name, deal.companyName],
+          by: laterFirst(deal.receivedDate),
+        })),
       ),
   },
   {
@@ -240,20 +238,18 @@ const KINDS: readonly {
       found(
         'notice',
         words,
-        ((await read(wholeOf('capital-notices'), capitalNoticePage))?.items ?? []).map(
-          (n) => ({
-            hit: {
-              id: n.id,
-              noticeType: n.noticeType,
-              state: n.state,
-              about: n.companyName ?? n.sponsorFundName,
-              vehicleName: n.vehicleName,
-              dueDate: n.dueDate,
-            },
-            own: [n.investmentNumber, n.companyName, n.sponsorFundName, n.vehicleName],
-            by: laterFirst(n.dueDate),
-          }),
-        ),
+        ((await read(wholeOf('capital-notices'), capitalNoticePage))?.items ?? []).map((n) => ({
+          hit: {
+            id: n.id,
+            noticeType: n.noticeType,
+            state: n.state,
+            about: n.companyName ?? n.sponsorFundName,
+            vehicleName: n.vehicleName,
+            dueDate: n.dueDate,
+          },
+          own: [n.investmentNumber, n.companyName, n.sponsorFundName, n.vehicleName],
+          by: laterFirst(n.dueDate),
+        })),
       ),
   },
   {
