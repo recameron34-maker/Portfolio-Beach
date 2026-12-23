@@ -1,9 +1,9 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, Dropdown, Label, Option, Textarea } from '@fluentui/react-components';
 import type { LateDocuments } from '@pb/contracts';
-import { paperWords, reminderText } from '@pb/workflows';
+import { paperOf, paperWords, reminderText } from '@pb/workflows';
 import { ApiError } from '../../api/client.js';
 import { describeActionError, useRecordReminder } from '../../app/mutations.js';
 import { lateDocumentsQuery } from '../../app/queries.js';
@@ -15,7 +15,8 @@ import { formatDate, plural } from '../../lib/format.js';
 import { expectedStatusTone } from '../../lib/states.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
-import { ageTitle, expectedWord, mailLink, paperOf } from './documents.js';
+import { goTo } from '../book/row-views.js';
+import { ageTitle, expectedWord, mailLink } from './documents.js';
 
 type Manager = LateDocuments['managers'][number];
 
@@ -173,18 +174,25 @@ function ManagerRow({
   from,
   today,
   log,
+  named,
 }: {
   manager: Manager;
   from: string;
   today: string;
   log: ActionLog;
+  /** The address names this manager: the page comes out at the reminder to them. */
+  named: boolean;
 }): ReactNode {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(named);
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (named) goTo(row.current);
+  }, [named]);
   const last = manager.items
     .flatMap(({ reminded }) => reminded ?? [])
     .toSorted((a, b) => (a.on < b.on ? 1 : -1))[0];
   return (
-    <li className="pb-late-manager" data-testid="late-manager">
+    <li className="pb-late-manager" data-testid="late-manager" ref={row} tabIndex={-1}>
       <div className="pb-late-head">
         <h3>{manager.sponsorName}</h3>
         <span className="pb-meta">
@@ -227,7 +235,14 @@ function ManagerRow({
  * What is late, by the manager to ask (decision 0041 D32), for the people who chase it: the
  * longest wait first, each with a reminder made of the names, periods and days on record.
  */
-export function LateByManager({ from }: { from: string }): ReactNode {
+export function LateByManager({
+  from,
+  named,
+}: {
+  from: string;
+  /** The manager the page was opened for, by id. */
+  named: string | null;
+}): ReactNode {
   const q = useQuery(lateDocumentsQuery);
   const log = useActionLog();
   const count = q.data?.managers.reduce((n, { items }) => n + items.length, 0) ?? 0;
@@ -255,6 +270,7 @@ export function LateByManager({ from }: { from: string }): ReactNode {
               from={from}
               today={dayHere(q.data.asOf)}
               log={log}
+              named={manager.sponsorId === named}
             />
           ))}
         </ul>

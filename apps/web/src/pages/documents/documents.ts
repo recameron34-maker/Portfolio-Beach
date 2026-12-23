@@ -17,10 +17,10 @@ import {
   expectedDocumentStatus,
   ROUTES,
   UPLOADS_FOLDER,
+  uuid,
 } from '@pb/contracts';
 import { isCalendarDate, isQuarterEnd, previousQuarterEnd } from '@pb/calc';
 import { isStatementHoldReason, STATEMENT_HOLD_REASONS } from '@pb/validation';
-import type { ReminderLine } from '@pb/workflows';
 import {
   formatDate,
   formatPct,
@@ -257,6 +257,12 @@ export function parseDocumentSearch(search: Record<string, unknown>): { page?: n
   return typeof page === 'number' && Number.isInteger(page) && page >= 1 ? { page } : {};
 }
 
+/** What the address of Expected documents may say: the manager whose reminder it opens with. */
+export function parseExpectedSearch(search: Record<string, unknown>): { manager?: string } {
+  const manager = uuid.safeParse(search.manager);
+  return manager.success ? { manager: manager.data } : {};
+}
+
 /** "quarterly report, period end": the keywords the classifier matched, or the placeholder. */
 export function keywordsText(evidence: ClassifierEvidence): string {
   return evidence.keywords.length === 0 ? MISSING : evidence.keywords.join(', ');
@@ -309,23 +315,6 @@ export function generateResultText(result: ExpectedDocumentGenerateResult): stri
     ? `${quarter} is followed already: ${plural(result.existing, 'document')}`
     : `${quarter} opened: ${plural(result.created, 'document')}`;
 }
-
-/** A line by the names its manager knows it by, for the reminder and for the list of what is late. */
-export const paperOf = ({
-  docType,
-  periodEnd,
-  dueDate,
-  companyName,
-  sponsorFundName,
-  vehicleName,
-}: ExpectedDocument): ReminderLine => ({
-  docType,
-  quarterEnd: periodEnd,
-  dueDate,
-  company: companyName,
-  fund: sponsorFundName,
-  vehicle: vehicleName,
-});
 
 /** The longest link every common mail program takes whole. */
 const MAIL_LINK_MAX = 1900;

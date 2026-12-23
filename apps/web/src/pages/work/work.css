@@ -9,7 +9,7 @@
 }
 .pb-work-line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 17rem) minmax(0, 14rem) 9.5rem;
+  grid-template-columns: minmax(16rem, 1fr) minmax(0, 17rem) minmax(0, 16rem) 9.5rem;
   gap: var(--pb-space-1) var(--pb-space-4);
   align-items: baseline;
   padding: var(--pb-space-3) 0;
@@ -82,7 +82,7 @@
   z-index: 1;
 }
 .pb-work-status .pb-notice {
-  margin: var(--pb-space-3) 0 0;
+  margin: var(--pb-space-3) 0;
   background: var(--pb-card);
   box-shadow: var(--pb-shadow-2);
 }
@@ -94,8 +94,15 @@
 }
 .pb-work-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: start;
   gap: var(--pb-space-3);
+}
+/* Every control fills its track: a list of Fluent's keeps 250px of its own otherwise, and runs
+   under the field beside it. */
+.pb-work-fields :is(.fui-Dropdown, .fui-Combobox, .fui-Combobox__input, .fui-Input) {
+  width: 100%;
+  min-width: 0;
 }
 .pb-work-option {
   display: grid;

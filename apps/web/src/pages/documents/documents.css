@@ -193,6 +193,13 @@
 .pb-late-lines {
   gap: var(--pb-space-2);
 }
+/* The page comes out at a manager under the top bar, which covers what is above it. */
+.pb-late-manager {
+  scroll-margin-top: calc(var(--pb-header-h) + var(--pb-space-3));
+}
+.pb-late-manager:focus {
+  outline: none;
+}
 .pb-late-manager + .pb-late-manager {
   border-top: 1px solid var(--pb-border);
   padding-top: var(--pb-space-4);

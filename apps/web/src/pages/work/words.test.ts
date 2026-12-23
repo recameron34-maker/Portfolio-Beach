@@ -208,7 +208,6 @@ describe('where a line leads', () => {
     [{ kind: 'value_to_propose' as const }, `/portfolio/${ID}/valuations`],
     [{ kind: 'extraction' as const }, `/documents/extraction/${ID}`],
     [{ kind: 'document' as const }, `/documents/${ID}`],
-    [{ kind: 'late_documents' as const, about: MANAGER }, '/documents/expected'],
     [{ kind: 'change_request' as const }, '/valuations/changes'],
     [{ kind: 'closing' as const, about: DEAL }, `/pipeline/${DEAL.id}/closing`],
     [{ kind: 'closing' as const }, `/portfolio/${POSITION.id}/closing`],
@@ -244,6 +243,13 @@ describe('where a line leads', () => {
     expect(of('weekly')).toBe(`/data/weekly/${ID}`);
     expect(of('accounting')).toBe(`/data/intake/${ID}`);
     expect(of('ops_drop')).toBe(`/data/intake/${ID}`);
+  });
+
+  it('opens the reminder to the manager it names, on the page of all that is late', () => {
+    expect(place({ kind: 'late_documents', about: MANAGER })).toEqual({
+      to: '/documents/expected',
+      search: { manager: MANAGER.id },
+    });
   });
 
   it('names the suggestion its page opens on, and leads nowhere for a task about nothing', () => {

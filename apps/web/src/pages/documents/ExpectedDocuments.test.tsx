@@ -13,6 +13,7 @@ import {
   sentRequests,
 } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { setSearch } from '../../test/router-mock.js';
 import { ExpectedDocumentsPage } from './ExpectedDocuments.js';
 import {
   CONTACT_ID,
@@ -322,6 +323,26 @@ describe('what is late, by the manager to ask', () => {
     expect(manager('Marram Equity Partners')).toHaveTextContent(
       '1 document, last asked Aug 29, 2025 by Deal Team One',
     );
+  });
+
+  it('opens on the reminder to the manager its address names, where My work leads', async () => {
+    const scroll = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    });
+    setSearch({ manager: VS_ID.sponsorMarram });
+    mockApi(chasing());
+    renderWithQuery(<ExpectedDocumentsPage />);
+    const card = await screen.findByTestId('late-reminder');
+    expect(manager('Marram Equity Partners')).toContainElement(card);
+    expect(manager('Marram Equity Partners')).toHaveFocus();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    // It can be closed like any other, and the manager then stands there with what it owes.
+    await userEvent.click(within(card).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('late-reminder')).not.toBeInTheDocument();
+    expect(manager('Marram Equity Partners')).toHaveTextContent('1 document');
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   });
 
   it('says that nothing is late, and what will stand there', async () => {

@@ -203,9 +203,9 @@ describe('the routes the contract marks ifMatch', () => {
 
   const guarded = ROUTES.filter((route) => route.ifMatch !== undefined);
   const call = (route: RouteDefinition, ifMatch: string) => {
-    const role = route.roles.find((r) =>
-      h.dataset.users.some((u) => u.roles.includes(r as AppRole)),
-    );
+    // A route open to everybody signed in (the commands of a task) is asked by whom may do least.
+    const asked = route.roles.length === 0 ? ['viewer'] : route.roles;
+    const role = asked.find((r) => h.dataset.users.some((u) => u.roles.includes(r as AppRole)));
     if (role === undefined) throw new Error(`no synthetic user for ${route.path}`);
     const body = VALID_BODY[`${route.method} ${route.path}`];
     if (body === undefined) throw new Error(`no body for ${route.method} ${route.path}`);
