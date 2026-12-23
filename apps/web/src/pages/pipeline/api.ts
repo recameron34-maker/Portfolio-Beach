@@ -19,6 +19,7 @@ import type {
 } from '@pb/contracts';
 import type { OpportunitySearch } from '@pb/workflows';
 import { api } from '../../api/client.js';
+import { FIGURE_READS } from '../../app/mutations.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
@@ -115,20 +116,7 @@ const PIPELINE_KEYS: QueryKey[] = [
  * command moves the close date every one-pager reads, so both refresh the portfolio reads too:
  * the grid, the detail, the vehicle and sponsor pages and every page that pools positions.
  */
-const CONVERSION_KEYS: QueryKey[] = [
-  ...PIPELINE_KEYS,
-  ['investments'],
-  ['investment'],
-  ['investment-performance'],
-  ['vehicles'],
-  ['vehicle'],
-  ['sponsors'],
-  ['sponsor'],
-  ['analytics-summary'],
-  ['missing'],
-  ['watchlist'],
-  ['weekly-report'],
-];
+const CONVERSION_KEYS: QueryKey[] = [...PIPELINE_KEYS, ...FIGURE_READS];
 
 function invalidate(queryClient: QueryClient, keys: QueryKey[]): void {
   void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
