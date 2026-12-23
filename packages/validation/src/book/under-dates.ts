@@ -150,14 +150,16 @@ export function rowsByDate(under: UnderDates): BookFinding | 'cash flows' | null
           `It splits the figures by ${rows.by}, and the record keeps them for ${one.value} as a whole, ${NOTHING}`,
         );
   // Under the name of one company, a row for each vehicle is what each of them holds of it.
-  return one === null
-    ? say(
-        'added_up',
-        'warning',
-        `It gives the figures of each ${rows.by} as a whole, and the record has them for each investment, so nothing on it is read. If they are of one company or one fund, say what the rows are to have them read.`,
-      )
-    : null;
+  return one === null ? ofEach(rows.by) : null;
 }
+
+/** What is said of a table that has the figures of each of our vehicles and names nothing they hold. */
+export const ofEach = (by: string): BookFinding =>
+  say(
+    'added_up',
+    'warning',
+    `It gives the figures of each ${by} as a whole, and the record has them for each investment, so nothing on it is read. If they are of one company or one fund, say what the rows are to have them read.`,
+  );
 
 /** What is said of a table that has a rate or a sum for each currency. */
 export const NO_INVESTMENT_BY_CURRENCY: BookFinding = say(

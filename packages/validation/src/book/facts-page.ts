@@ -460,7 +460,8 @@ const ofMany = (): BookFinding =>
     'note',
     'It adds up several investments, without a line for each, so there is nothing to record from it.',
   );
-const ofVehicle = (vehicle: string): BookFinding =>
+/** Why the figures of one of our vehicles, all its investments together, are not recorded. */
+export const ofVehicle = (vehicle: string): BookFinding =>
   say(
     'added_up',
     'warning',

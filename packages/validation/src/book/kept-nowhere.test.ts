@@ -23,6 +23,8 @@ describe('a line of words that names a figure no record keeps', () => {
     ['Revenue per employee ($k)', 'an amount for each employee'],
     ['Deals shown to us by sponsor', 'a count of deals or meetings'],
     ['Values of ARR', 'the recurring revenue'],
+    ['Contributed by investors', 'what all its investors paid in or received'],
+    ['Distributions to our clients ($m)', 'what all its investors paid in or received'],
   ])('%s', (text, what) => {
     expect(figureSaidIn(text)).toMatchObject({ is: 'nowhere', what });
   });
@@ -50,6 +52,8 @@ describe('a line of words that names a figure no record keeps', () => {
     'By day',
     'By quarter',
     'KPIs',
+    'Investors',
+    'Trial Partners for Investors',
     'Book1',
     '',
   ])('says nothing of a figure for "%s"', (text) => {

@@ -83,8 +83,15 @@ function figuresIn(text: string): { nowhere: string[]; known: string[] } {
   return { nowhere, known };
 }
 
+/** A figure of those who are in a vehicle, all of them together: "Contributed by investors". */
+const OF_INVESTORS =
+  /\b(?:by|from|to) (?:our |the |all )*(?:investors|clients|lps|limited partners)\b/i;
+export const isOfInvestors = (text: string): boolean => OF_INVESTORS.test(text);
+
 /** What a line of words around a table says its figures are; null when it names none. */
 export function figureSaidIn(text: string): SaidFigure | null {
+  if (isOfInvestors(text))
+    return { is: 'nowhere', word: text, what: 'what all its investors paid in or received' };
   const { nowhere, known } = figuresIn(text);
   const [, one] = FOR_ONE.exec(text) ?? [];
   if (one !== undefined && known.length > 0)

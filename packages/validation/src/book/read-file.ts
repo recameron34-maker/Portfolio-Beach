@@ -28,6 +28,7 @@ import { REASONS } from './rows.js';
 import { counted, say } from './say.js';
 import { factsAround, measuresAround, titlesOf } from './sheet-facts.js';
 import { isOfSomebody, oneAmount } from './one-amount.js';
+import { OF_OUR_OWN, ownTotals } from './own-totals.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
 import { withSecurities } from './securities.js';
 import { tablesOn } from './sides.js';
@@ -364,7 +365,7 @@ function recognizeDraft(
     recognizeOnPage(draft, context, names, tables);
     return;
   }
-  const { table, entry } = draft;
+  const { table, entry, choice } = draft;
   if (table === null) return;
   if (entry !== undefined) {
     if (entry.kind === null) return;
@@ -379,7 +380,18 @@ function recognizeDraft(
     byFigure?.recognition ??
     (across.length > 0 ? notRead(table, null, onItsSide(across)) : null) ??
     withSecurities(recognizeWide(table, context) ?? recognize(table, context), table);
+  // A person who says what the rows are, or whose they are, is not told that they are nobody's.
+  const isSaid = context.kind !== undefined || PARTIES.some((key) => choice?.fixed?.[key]);
+  const own = isSaid ? null : ownTotals(table, draft.recognition, context.fileName, names);
+  if (own === null) return;
+  draft.recognition = notRead(table, draft.recognition.kind, own);
+  draft.turned = null;
 }
+
+/** The fields that say which investment some figures are of. */
+const PARTIES = ['fund', 'company', 'investmentNumber'] as const;
+/** What can be settled by the names on the other sheets: whose fund it is, whose total it is. */
+const AGAIN: ReadonlySet<string> = new Set(['which_kind', OF_OUR_OWN]);
 
 /**
  * A sheet someone added to the entry workbook: what was summed up, left out or not sure. It is
@@ -748,7 +760,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       recognizeDraft(draft, contextOf(draft), names, own);
     }
     // Whose fund a list is of can be known from another sheet that names it.
-    else if (draft.recognition?.finding?.code === 'which_kind')
+    else if (AGAIN.has(draft.recognition?.finding?.code ?? ''))
       recognizeDraft(draft, { ...contextOf(draft), known: names }, names);
     // Companies with a date they were bought say more about the investments of the schedule.
     else if (schedule && kind === 'company' && !template)

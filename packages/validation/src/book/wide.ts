@@ -307,9 +307,15 @@ class Wide {
         ({ column: { index }, field }) =>
           field === 'committed' && once.some((one) => one.index === index),
       );
-    const asList = isList
-      ? { ...on(latest, 'commitment', once), confidence: whole.confidence }
-      : whole;
+    const list = isList ? on(latest, 'commitment', once) : null;
+    // What clients committed, with what was called of them by date, is a list of theirs to us.
+    const gives = new Set(list?.columns.map(({ field }) => field));
+    if (gives.has('client') && !gives.has('fund'))
+      return {
+        ...recognize(table, { ...context, kind: 'client_commitment' }),
+        confidence: whole.confidence,
+      };
+    const asList = list === null ? whole : { ...list, confidence: whole.confidence };
     const base = [asList, whole].find((one) => readsAllOf(alone, one)) ?? alone;
     const { kind } = base;
     if (kind === null || !base.use || DAY_OF[kind] === undefined) return base;
