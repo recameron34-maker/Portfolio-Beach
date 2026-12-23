@@ -1,7 +1,9 @@
 import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheetChoice } from '@pb/contracts';
+import { findOpening, nameMoves } from './account-ends.js';
 import { settleLines } from './account-lines.js';
 import type { CountedAs } from './account-lines.js';
+import { goByItsOwnDay } from './brought-forward.js';
 import { OF_A_PERIOD, givenAlready, isMoney, namedAt, placeOf } from './columns.js';
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre, readAsTerms } from './contents.js';
@@ -636,6 +638,8 @@ class Trial {
   ): BookFinding[] {
     const notes: BookFinding[] = [];
     if (kind === 'statement') {
+      findOpening(this.table, uses);
+      nameMoves(this.table, uses);
       notes.push(...this.settlePeriods(uses));
       for (const field of ['feesInPeriod', 'gainInPeriod'] as const) {
         const lines = (taken.get(field) ?? []).map(({ use, match }) => ({
@@ -653,6 +657,7 @@ class Trial {
     }
     if (kind === 'contact') this.joinNames(uses);
     this.keepLatest(uses);
+    goByItsOwnDay(this.table, kind, uses, this.context.fileName);
     return notes;
   }
 

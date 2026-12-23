@@ -10,6 +10,7 @@ import type {
   BookValues,
 } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
+import { NOT_IN, isOpeningAlone } from './account-ends.js';
 import {
   cellsUnder,
   columnWords,
@@ -396,7 +397,7 @@ class TableReader {
     this.takeAround(sorted);
     if (recognition.plain !== true) this.yearless = this.cellsWithoutYear(sorted.records);
     this.askYears(sorted.open);
-    const drafts = sorted.records.flatMap((record, i) => this.draftsOf(record, i));
+    const drafts = this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i)));
     const currencies = this.settleCurrency(drafts, sorted.titles);
     this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
@@ -918,6 +919,17 @@ class TableReader {
       drafts.push(this.draftOf(record, place, [...others, extra]));
     }
     return drafts;
+  }
+
+  /** Leaves out the accounts of a list of statements whose own is not in yet. */
+  private withClosing(drafts: Draft[]): Draft[] {
+    const { kind, table } = this.input;
+    if (kind !== 'statement' || !this.fields.has('value')) return drafts;
+    return drafts.filter(({ values, row, index }) => {
+      if (!isOpeningAlone((field) => values.get(field)?.value ?? null)) return true;
+      this.without.push({ row, reason: NOT_IN, text: rowText(table.grid.rows[index] ?? []) });
+      return false;
+    });
   }
 
   /** One record for every date a row has a figure at. */

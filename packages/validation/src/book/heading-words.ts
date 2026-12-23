@@ -51,7 +51,7 @@ const AS_OF =
   `${each(OF_FIGURES, 'date|as of|as of date')}|` +
   'as of|as of date|reporting date|report date|valuation date|period end|period end date|quarter end|quarter end date|statement date|nav date|mark date|measurement date|date of valuation|balance date|position date|effective date|fair value date|fmv date|value as of|data as of|reporting period|reporting quarter|stichtag|date de valorisation';
 const AS_OF_LOOSE =
-  'date|quarter|period|snapshot date|end|last statement|last valuation|last mark|last nav';
+  'date|quarter|period|snapshot date|end|last statement|latest statement|last pcap|latest pcap|pcap date|last report|last reported|last report date|last valued|last valuation|last mark|last nav';
 const YEARS = 'year|year end|fiscal year|financial year|reporting year|calendar year|fy';
 const SECTOR =
   'sector|sector name|industry|industry sector|industry group|gics sector|gics industry|vertical|primary sector|industry vertical|gics|industry classification|sector classification|primary industry|sector focus|industry focus|gics industry group|sektor|branche|secteur|sector economico';
@@ -68,7 +68,7 @@ const RECALLABLE =
 const UNFUNDED =
   'unfunded|unfunded commitment|unfunded capital|unfunded balance|remaining commitment|remaining capital commitment|commitment remaining|uncalled|uncalled capital|uncalled commitment|undrawn|undrawn capital|undrawn commitment|open commitment|outstanding commitment|available commitment|remaining unfunded|remaining unfunded commitment|remaining to fund|unpaid commitment|offene zusage|engagement non appele|available for drawdown|remaining to be called|to be called|left to call|left to fund|callable capital|remaining uncalled|outstanding unfunded';
 const VALUE =
-  'fair value|value|nav|fmv|fv|market value|mv|carrying value|holding value|investment value|unrealized value|unrealized fair value|unrealized nav|remaining value|residual value|adjusted nav|valuation|mark|capital account|capital account balance|capital account value|capital balance|partner capital|closing balance|end balance|end nav|end value|end capital|end capital balance|end capital account|closing nav|closing value|nav balance|zeitwert|marktwert|verkehrswert|nettoinventarwert|juste valeur|valeur|valeur liquidative|valor razonable';
+  'fair value|value|nav|fmv|fv|market value|mv|carrying value|holding value|investment value|unrealized value|unrealized fair value|unrealized nav|remaining value|residual value|adjusted nav|valuation|mark|statement nav|statement value|stated nav|pcap nav|last reported nav|last reported value|last statement nav|last statement value|capital account|capital account balance|capital account value|capital balance|partner capital|closing balance|end balance|end nav|end value|end capital|end capital balance|end capital account|closing nav|closing value|nav balance|zeitwert|marktwert|verkehrswert|nettoinventarwert|juste valeur|valeur|valeur liquidative|valor razonable';
 /** What an account holds at one end of its period, by any of its names. */
 const ACCOUNT =
   'nav|value|fair value|fmv|market value|mv|balance|capital|partner capital|capital account|capital balance|capital account balance|partner capital balance';
