@@ -40,7 +40,7 @@ export const changedMeanwhile = (): ProblemError =>
   new ProblemError(
     409,
     'conflict',
-    'What the file wrote has changed since this page was opened. Open the file again.',
+    'The book has changed since this was shown. Read what it would do now, then try again.',
   );
 
 const idList = (ids: Iterable<string>) => sql`(select unnest(${asArray(ids)}::uuid[]))`;

@@ -2069,6 +2069,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         return [{ label: `${field.label}${at}`, field: key, before: was, after }];
       });
       if (row.changes.length === 0) row.effect = 'unchanged';
+      row.recordId = known.id;
       Object.assign(known, {
         values: now,
         title: titleOf(body.kind, now),

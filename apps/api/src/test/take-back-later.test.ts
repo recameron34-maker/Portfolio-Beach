@@ -321,7 +321,7 @@ describe('who asks and who decides', () => {
     await back.send(fileId, { command: 'ask', digest }).expect(400);
     await back.send(fileId, { command: 'ask', reason: 'Loaded by mistake' }).expect(400);
     expect(await refusal(back.send(fileId, say('ask', 'another')), 409)).toBe(
-      'What the file wrote has changed since this page was opened. Open the file again.',
+      'The book has changed since this was shown. Read what it would do now, then try again.',
     );
     expect((await back.show(fileId)).open).toBeNull();
   });

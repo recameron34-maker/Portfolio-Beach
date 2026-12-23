@@ -197,8 +197,8 @@ export function standInTakeBacks({ files, held, roles, free, problem, now }: Tak
         added: was(file, kind, recordId) === undefined,
         rows: file.rows.length,
       }))
-      // What came before it was on record says nothing of it.
-      .filter(({ added }, at, every) => !added || at === every.findIndex((one) => one.added))
+      // It was not there before the file that added it, nor before any earlier one.
+      .filter(({ added }, at, every) => !added || at === every.findLastIndex((one) => one.added))
       .reverse(),
   });
 

@@ -35,35 +35,59 @@ beforeEach(() => {
   setCredential('ops.one');
   api = mockBookApi();
   at.search = {};
+  // The page goes to the section it opens, which a browser of a test cannot do.
+  Object.defineProperty(Element.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: () => undefined,
+  });
 });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   window.sessionStorage.clear();
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
 
 const files = '/api/v1/book/files';
+/** What the stand-in answers, which a test that sets something up needs to have worked. */
+function done<T>(method: string, path: string, body?: object): T {
+  const answer = api.answer(method, path, body);
+  if (answer === null || answer.status >= 300)
+    throw new Error(`${method} ${path}: ${JSON.stringify(answer)}`);
+  return answer.body as T;
+}
 /** A file whose rows are in the book. */
 function added(name: string = STAND_IN_FILES.holdings): BookFile {
   api.signIn(['operations']);
-  const body = { fileName: name, contentBase64: 'AAAA' };
-  const file = api.answer('POST', files, body)?.body as BookFile;
-  api.answer('POST', `${files}/${file.id}/commands`, { command: 'approve' });
+  const file = done<BookFile>('POST', files, { fileName: name, contentBase64: 'AAAA' });
+  done('POST', `${files}/${file.id}/commands`, { command: 'approve' });
   return file;
 }
 /** A record from a form, as its page keeps it. */
 function entered(kind: BookKind, values: BookValues, recordId?: string): BookFile {
   api.signIn(['operations']);
-  const body = { kind, values, ...(recordId === undefined ? {} : { recordId }) };
-  return api.answer('POST', '/api/v1/book/entries', body)?.body as BookFile;
+  return done('POST', '/api/v1/book/entries', {
+    kind,
+    values,
+    ...(recordId === undefined ? {} : { recordId }),
+  });
 }
-const show = ({ id }: BookFile): TakeBack =>
-  api.answer('GET', `${files}/${id}/take-back`, undefined)?.body as TakeBack;
-const send = (file: BookFile, body: object): void => {
-  api.answer('POST', `${files}/${file.id}/take-back/commands`, body);
+const show = ({ id }: BookFile): TakeBack => done('GET', `${files}/${id}/take-back`);
+const ask = (file: BookFile): void => {
+  api.signIn(['operations']);
+  done('POST', `${files}/${file.id}/take-back/commands`, {
+    command: 'ask',
+    reason: 'A test file',
+    digest: show(file).digest,
+  });
 };
-const ask = (file: BookFile): void =>
-  send(file, { command: 'ask', reason: 'A test file', digest: show(file).digest });
+const approve = (file: BookFile): void => {
+  api.signIn(['approver']);
+  done('POST', `${files}/${file.id}/take-back/commands`, {
+    command: 'approve',
+    digest: show(file).digest,
+  });
+};
 async function open(file: BookFile, as: Roles = ['operations']): Promise<void> {
   api.signIn(as);
   at.id = file.id;
@@ -96,7 +120,7 @@ describe('Taking a file back', () => {
     expect(screen.queryByTestId('take-back')).toBeNull();
     await press('Take this file back');
     expect(await within(section()).findByRole('list', { name: 'Leaves the book' })).toBeVisible();
-    expect(listed('Leaves the book').join(' ')).toMatch(/41 investments.* and 35 more/);
+    expect(listed('Leaves the book').join(' ')).toMatch(/38 holdings.* and 32 more/);
     await pressFor('Ask to take it back', 'The wrong file was loaded');
     expect(
       await screen.findByText(
@@ -245,13 +269,16 @@ describe('Taking a file back', () => {
     await open(file);
     await press('Take this file back');
     await within(section()).findByRole('list', { name: 'Leaves the book' });
-    const why = 'What the file wrote has changed since this page was opened. Open the file again.';
+    const why =
+      'The book has changed since this was shown. Read what it would do now, then try again.';
     api.once(/\/take-back\/commands$/, () => ({
       status: 409,
       body: { type: 'about:blank', title: 'Conflict', status: 409, detail: why, request_id: 't' },
     }));
     await pressFor('Ask to take it back', 'The wrong file');
-    expect(await screen.findByText(`It was not asked for. ${why}`)).toBeVisible();
+    expect(
+      await screen.findByText(`It was not asked for. Not allowed from the current state. ${why}`),
+    ).toBeVisible();
     // Done, and the answer lost on its way: what stands is asked for before anything is said.
     api.lose(/\/take-back\/commands$/);
     await pressFor('Ask to take it back', 'The wrong file');
@@ -331,8 +358,8 @@ describe('A file that was added again', () => {
 
 describe('A record added by hand', () => {
   const vehicle = {
-    vehicle: 'Sample Beach Co-Invest IX',
-    vehicleType: 'vehicle_type.co_invest_fund',
+    vehicle: 'Trial Palm Program',
+    vehicleType: 'vehicle_type.co_invest',
   };
 
   async function openPanel(kind: BookKind, name: string, mayClose = true): Promise<HTMLElement> {
@@ -369,14 +396,14 @@ describe('A record added by hand', () => {
   });
 
   it('names a file by its name, and a change by itself', async () => {
+    const before = new Set(api.records('holding').map(({ id }) => id));
     const file = added();
-    const [holding] = api.records('holding').filter(({ source }) => source?.includes('row 1 of'));
-    const known = holding ?? api.records('holding').at(-1);
+    const known = api.records('holding').find(({ id }) => !before.has(id));
     if (known === undefined) throw new Error('no investment');
-    const form = entered('holding', { note: 'Checked by hand' }, known.id);
+    const form = entered('holding', { investmentNumber: 'SB-977' }, known.id);
     const origins = await openPanel('holding', known.title);
     const [change, load] = within(origins).getAllByRole('listitem');
-    expect(change).toHaveTextContent(/^Changed in the Investment form, .*Take back this change$/);
+    expect(change).toHaveTextContent(/^Changed in the Holding form, .*Take back this change$/);
     expect(
       within(change ?? origins).getByRole('link', { name: 'Take back this change' }),
     ).toHaveAttribute('href', `/data/files/${form.id}?takeBack=true`);
@@ -397,7 +424,7 @@ describe('A record added by hand', () => {
     at.search = { takeBack: true };
     await open(form);
     expect(await within(section()).findByRole('list', { name: 'Leaves the book' })).toBeVisible();
-    expect(listed('Leaves the book')).toEqual(['1 vehicleSample Beach Co-Invest IX']);
+    expect(listed('Leaves the book')).toEqual(['1 vehicleTrial Palm Program']);
     expect(within(section()).getByRole('heading', { name: 'Take it back' })).toBeVisible();
     expect(document.getElementById('take-back')).toHaveFocus();
   });
@@ -409,12 +436,9 @@ describe('A record added by hand', () => {
     at.search = { takeBack: true };
     await open(change);
     expect(await within(section()).findByRole('list', { name: 'Goes back' })).toBeVisible();
-    expect(listed('Goes back')).toEqual([
-      'Vehicle: Sample Beach Co-Invest IXVintage: 2023, now 2024',
-    ]);
+    expect(listed('Goes back')).toEqual(['Vehicle: Trial Palm ProgramVintage: 2023, now 2024']);
     ask(change);
-    api.signIn(['approver']);
-    send(change, { command: 'approve', digest: show(change).digest });
+    approve(change);
     expect(api.records('vehicle').find(({ id }) => id === known?.id)?.values.vintage).toBe('2023');
   });
 });
@@ -430,7 +454,6 @@ describe('What waits to be taken back', () => {
     await screen.findByRole('table');
     expect(screen.queryByTestId('take-backs-waiting')).toBeNull();
     unmount();
-    api.signIn(['operations']);
     ask(file);
     api.signIn(['approver']);
     renderWithQuery(<Page />);
@@ -447,8 +470,7 @@ describe('What waits to be taken back', () => {
     renderWithQuery(<AddFilesPage />);
     expect(await screen.findByText('Waits to be taken back')).toBeVisible();
     cleanup();
-    api.signIn(['approver']);
-    send(file, { command: 'approve', digest: show(file).digest });
+    approve(file);
     api.signIn(['operations']);
     renderWithQuery(<AddFilesPage />);
     expect(await screen.findByText('Taken back')).toBeVisible();
