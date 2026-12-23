@@ -684,6 +684,17 @@ describe('the day a letter says money moves', () => {
     expect(await dueOf(false, text)).toEqual([`2026-10-15 "${quote}"`]);
   });
 
+  it('is read again behind an "and", where the money is due in parts', async () => {
+    const parts =
+      'Your contribution is due in two instalments, on October 15, 2026 and on November 16, 2026.';
+    expect(await dueOf(false, parts)).toEqual([
+      '2026-10-15 "Your contribution is due in two instalments, on October 15, 2026"',
+      '2026-11-16 "and on November 16, 2026"',
+    ]);
+    const other = 'It is due on October 15, 2026, and on November 16, 2026 the Fund will close.';
+    expect((await dueOf(false, other)).map((line) => line.slice(0, 10))).toEqual(['2026-10-15']);
+  });
+
   it.each([
     // What has been is no day to pay on.
     'The last call, of $2,000,000, was paid on March 31, 2026.',

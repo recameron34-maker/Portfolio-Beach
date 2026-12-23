@@ -538,6 +538,24 @@ describe('a capital call', () => {
     ]);
   });
 
+  it('asks for the day where the money is due on more than one', async () => {
+    const { figures } = await told([
+      page((p) => {
+        p.text('Capital Call Notice No. 9');
+        p.row('Investor', 'Sample Beach Co-Invest I, L.P.');
+        p.skip(10);
+        p.row('Due date', 'Amount due');
+        p.row('October 19, 2026', '$800,000');
+        p.row('November 16, 2026', '$505,750');
+        p.row('Total', '$1,305,750');
+      }),
+    ]);
+    expect(figures.filter((line) => /^(?:due_date|amount)\b/.test(line))).toEqual([
+      'due_date ?= 2026-10-19 DATE, p1 "October 19, 2026". The paper also says "November 16, 2026".',
+      'amount = 1305750 USD, p1 "Total $1,305,750"',
+    ]);
+  });
+
   it('has the currency its sentences name', async () => {
     const letter = async (...lines: string[]): Promise<Told> =>
       told([
