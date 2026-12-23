@@ -5,7 +5,14 @@ import type { DbHandle } from '../client.js';
 import { withUserContext } from '../context.js';
 import type { Tx, UserContext } from '../context.js';
 import { expectDbRejection } from '../test-utils.js';
-import { actors, FIXTURE_FILE, FIXTURE_RELEASE, ids, loadFixture } from './fixture.js';
+import {
+  actors,
+  FIXTURE_FILE,
+  FIXTURE_RELEASE,
+  fixtureFileValues,
+  ids,
+  loadFixture,
+} from './fixture.js';
 import { ACTOR_NAMES } from './matrix.js';
 import type { ActorName } from './matrix.js';
 
@@ -109,6 +116,29 @@ describe('rpt.distribution_log', () => {
       await refused(ops, /before its package was released/, record({ sentOn: '2023-05-11' }));
       await allowed(ops, record({ sentOn: FIXTURE_RELEASE.releasedOn }));
       await allowed(ops, record({ sentOn: '2024-01-15' }));
+    });
+
+    it('a day that was the release day in some zone stands, for the API is the one that knows the zone (migration 0091)', async () => {
+      // One in the morning of May 12 in UTC: the evening of May 11 in Chicago, and noon of it
+      // twelve hours behind UTC, which is as far behind as a zone goes.
+      const own = {
+        packageId: 'f3000000-0000-4000-8000-0000000000e1',
+        fileId: 'f3000000-0000-4000-8000-0000000000e2',
+        recordedBy: `'${OPERATIONS}'`,
+      };
+      const at = FIXTURE_RELEASE.approvedAt;
+      const released = [
+        `insert into rpt.package (id, client_id, period_end, as_of, basis, label, state, prepared_by, reviewer_id, approved_at, content_hash, content) values ('${own.packageId}', '${ids.clientA}', '2022-09-30', '2023-05-05', 'gross', 'final', 'Approved', '${IR_A}', '${ids.users.approver}', '${at}', '${FIXTURE_FILE.contentHash}', '{"lines": []}')`,
+        `insert into rpt.report_file (id, package_id, code, template_version, format, file_name, media_type, byte_size, sha256, content_hash, bytes, locked_at) values ('${own.fileId}', '${own.packageId}', ${fixtureFileValues('2022-q3-gross-v1.xlsx', { lockedAt: at })})`,
+        `update rpt.package set state = 'Released', released_at = '2023-05-12T01:00:00Z', released_by = '${OPERATIONS}' where id = '${own.packageId}'`,
+      ];
+      await allowed('owner', ...released, record({ ...own, sentOn: '2023-05-11' }));
+      await refused(
+        'owner',
+        /before its package was released: 2023-05-10 is before 2023-05-11/,
+        ...released,
+        record({ ...own, sentOn: '2023-05-10' }),
+      );
     });
 
     it("the row keeps the package's version and the file's SHA-256, never the insert's", async () => {

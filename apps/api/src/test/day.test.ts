@@ -6,6 +6,7 @@ import {
   capitalNoticeControlDetail,
   problemDetails,
   reportPackageDetail,
+  reportPackageDistribution,
   tradeTicketPage,
   tradeTicketRow,
   wireInstructionPage,
@@ -92,6 +93,11 @@ describe('the day is the day of the zone the portal is set to', () => {
         recipient: 'Avery Lindqvist',
         sentOn,
       });
+
+    it('was sent that same evening', async () => {
+      const { sentOn } = reportPackageDistribution.parse((await sent(today).expect(201)).body);
+      expect(sentOn).toBe(today);
+    });
 
     it('was not sent the day before: the refusal names both days', async () => {
       expect(released.releasedAt).toBe('2025-07-01T01:00:00.000Z');

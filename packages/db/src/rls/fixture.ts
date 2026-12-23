@@ -523,8 +523,9 @@ export const FIXTURE_FILE = {
 
 /**
  * The dates of the fixture's two Released packages (migration 0038): the first approval of the
- * one that was sent back, the approval both hold, their release, and the day of that release
- * (UTC), the first day a distribution may be sent on.
+ * one that was sent back, the approval both hold, their release, and the day of that release, the
+ * first day a distribution may be sent on: one day in UTC and twelve hours behind it alike, which
+ * is where the guard counts it (migration 0091).
  */
 export const FIXTURE_RELEASE = {
   firstApprovedAt: '2023-05-10T10:00:00Z',
