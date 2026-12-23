@@ -54,7 +54,7 @@ import './pipeline.css';
 const META =
   'Every deal from first look to close: one column a stage in flight, with the deal that is due first on top, then the closed deals. The deals we passed on stand under Decisions with their reason.';
 
-/** The stages drawn as columns, Sourced through Closing; Closed and Passed follow the board as a table. */
+/** The stages drawn as columns, Sourced through Closing; closed deals follow as a table, passed ones stand under Decisions. */
 const BOARD_STAGES: readonly DealStage[] = STAGES.filter((s) => s !== 'Closed' && s !== 'Passed');
 
 function sponsorText(row: OpportunityRow): string {

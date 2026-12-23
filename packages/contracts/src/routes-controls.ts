@@ -314,7 +314,8 @@ export const CONTROL_ROUTES: readonly RouteDefinition[] = [
   {
     method: 'POST',
     path: `${API_PREFIX}/opportunities`,
-    summary: 'Create an opportunity at Sourced with the diligence template of its deal type',
+    summary:
+      'Log an opportunity at Sourced or where it stands (up to IC, or Passed), with its next step and what is offered',
     tags: ['pipeline'],
     roles: ['deal_team'],
     auth: true,
@@ -327,7 +328,7 @@ export const CONTROL_ROUTES: readonly RouteDefinition[] = [
     method: 'POST',
     path: `${API_PREFIX}/opportunities/{id}/commands`,
     summary:
-      'Move an opportunity through docs/18 section 4: advance through the gates, pass with a reason code, reopen; closing converts it into an investment',
+      'Move an opportunity through docs/18 section 4: advance through the gates, pass with a reason code, reopen; closing opens an investment for each vehicle that takes part',
     tags: ['pipeline'],
     roles: ['deal_team', 'operations', 'approver'],
     auth: true,
@@ -351,7 +352,8 @@ export const CONTROL_ROUTES: readonly RouteDefinition[] = [
   {
     method: 'POST',
     path: `${API_PREFIX}/opportunities/{id}/diligence-tasks/{taskId}/commands`,
-    summary: 'Complete a diligence task with its evidence, waive it with a reason, or reopen it',
+    summary:
+      'Complete a diligence task with its evidence, waive it with a reason, reopen it, or give it to somebody else or another day',
     tags: ['pipeline'],
     roles: ['deal_team', 'approver'],
     auth: true,
@@ -362,7 +364,8 @@ export const CONTROL_ROUTES: readonly RouteDefinition[] = [
   {
     method: 'POST',
     path: `${API_PREFIX}/opportunities/{id}/ic-decisions`,
-    summary: 'Record an IC decision (a new row supersedes; the gate from IC to Approved)',
+    summary:
+      'Record an IC decision, which the votes must carry where a committee votes (a new row supersedes; the gate from IC to Approved)',
     tags: ['pipeline'],
     roles: ['approver'],
     auth: true,

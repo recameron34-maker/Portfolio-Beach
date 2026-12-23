@@ -161,8 +161,11 @@ function bodyOf(d: Draft, fundName: string): OpportunityCreateBody | null {
 }
 
 /** What follows from the stage a deal is brought in at, beside the button that logs it. */
-function startWords(stage: DealEntryStage): string {
-  if (stage === 'Passed') return 'Goes straight to the pass log, with the reason Other.';
+function startWords(stage: DealEntryStage, note: string): string {
+  if (stage === 'Passed')
+    return note.trim() === ''
+      ? 'Stands under Decisions as passed, with no reason until somebody gives one.'
+      : 'Stands under Decisions as passed, with these words as its reason.';
   if (stage === 'Diligence')
     return 'Starts at Diligence, with the standard diligence tasks for its deal type.';
   return stage === 'IC'
@@ -567,7 +570,7 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
             Log opportunity
           </Button>
           <Link to="/pipeline">Back to the board</Link>
-          <span className="pb-note">{startWords(draft.stage)}</span>
+          <span className="pb-note">{startWords(draft.stage, draft.note)}</span>
         </div>
       </form>
     </Card>

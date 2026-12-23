@@ -146,13 +146,13 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 **Features**
 - Templates by deal type (co-invest, CV single-asset, CV multi-asset, fund commitment) create tasks on entering Diligence. A fund commitment deal takes the template for its deal type and the strategy of its fund when config has one (a commitment to a credit fund has its own tasks), then the one for its deal type, then the default (`config/diligence_templates.json`, decision 0027).
 - Tasks: owner, due date, status, evidence link, comments, reminders, required-for-IC flag.
-- IC gate: cannot enter IC with open required tasks; an Approver can override with a reason (audited).
-- Generators: prescreen deck (one pass from the record), IC memo sections, DDQ answers from an approved answer library, all labeled AI draft.
+- IC gate: cannot enter IC with open required tasks; an Approver can override with a reason (audited). Nor before the look for a conflict is recorded as none or cleared (M5), which no reason passes (decision 0041, D33).
+- Generators: DDQ answers from an approved answer library, labeled AI draft (specified, not built: `docs/handoff/spec-front-office.md`). The prescreen deck and the IC memo are made from the record without a model: "Papers from the record" below.
 - IC Decision record; conditions become tasks: each condition of an approval is an open diligence task of the deal lead, made once only (decision 0033).
 - Background check requests (M23) appear as diligence tasks.
 - **A committee that votes** (decision 0041, D33, `docs/18` section 4.2): an approver names the members and the quorum in one place, each member votes once with a comment, and a decision is recorded only when the votes carry it. A team that names nobody records one decision, as before. A condition may have an owner and a due date, which its task keeps, and the minute is a Word file made from the record.
 - **Papers from the record** (decision 0041, D33): the committee's paper in Word and the first look in PowerPoint, with the facts, the fit, the terms, the shares, the conditions and the earlier results filled in. The parts that need judgement are written by a person on the deal's page and kept with it; a part nobody wrote says so. What is sent to the committee is kept as it was sent, with its hash. A paper holds only what everyone who can open the deal may read, so it says the same whoever makes it; when a wall goes up later around something it names, whoever is outside still sees that it was sent and can no longer open it. Its parts are set in `config/deal_papers.json`; no AI model takes part.
-**Prototype scope:** fully built; generators use the mock AI client.
+**Prototype scope:** built, but for the DDQ answers; no AI model takes part.
 **Depends on:** M5.
 **AC**
 - The IC gate is enforced server side (API test bypassing the UI fails).

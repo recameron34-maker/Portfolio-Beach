@@ -10,6 +10,7 @@
 > - Written from reading the files named in section 22 and two reader's notes made for this task. Read only: nothing in the repository changed but this file, decision 0040, its index line and the session log; no test ran.
 > - It edits no other design document. Slice S1 writes `docs/03`, `docs/04`, `docs/05`, `docs/06`, `docs/07`, `docs/08` (section 16), `docs/14` (section 16) and `docs/18` (sections 15 and 25) from it, and narrows the parked `docs/handoff/spec-credit-funds.md` and `docs/handoff/README.md` where D25 builds part of their fund report migration early.
 > - Revised on 2026-12-17 after one adversarial review of this file and decision 0040: fourteen findings, all taken (section 23).
+> - **Built since in another form (2026-12-23, issue 86); do not build it a second time.** The background check (D6 to D10; of S2 to S4 the comments on tasks and the template by a fund's strategy, D3 and D4, are left), and the committee's paper and the first look (D11 and D12, the deal kinds of S16 to S18), by decision 0041, D33: with no provider, no findings and no model. A diligence task that is due stands in My work and on the team schedule (decision 0041, D32), in the place of D5. The answer library (D13), the relationships, coverage, seats, annual meetings, the track record and the weekly pack stand as designed below.
 
 ## 1. The owner's words and the reading taken
 

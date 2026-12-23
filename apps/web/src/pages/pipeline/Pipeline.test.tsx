@@ -138,7 +138,7 @@ describe('pipeline board', () => {
     expect(sourced).toHaveTextContent('No deal lead');
     expect(sourced).toHaveTextContent('-Target not recorded');
 
-    // Closed and Passed: one open table with the card's fields, after the board. Its days count
+    // Closed deals: one open table with the card's fields, after the board. Its days count
     // from the move to Closed, not from the closing's close date, which can differ, and a deal
     // closed years ago is not stalled: the column says what it counts.
     const settled = screen.getByRole('table', { name: 'Closed' });
