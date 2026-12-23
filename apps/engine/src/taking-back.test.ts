@@ -180,9 +180,11 @@ describe('a book saved before anything could be taken back', () => {
     });
     // The owner asked in one seat, and only the other one decides.
     const { digest } = await show('second-look');
-    await ask(engine.request.bind(engine), 'seat', 'POST', `/api/v1/book/${back}/commands`, 403, {
-      command: 'approve',
-      digest,
+    const refused = await at(engine).post(`${back}/commands`, 422, { command: 'approve', digest });
+    expect(refused).toMatchObject({
+      detail: expect.stringContaining(
+        'whoever asked to take it back cannot decide on it',
+      ) as string,
     });
     await at(engine, 'second-look').post(`${back}/commands`, 200, { command: 'approve', digest });
     expect(await onRecord(engine)).toEqual(right);
