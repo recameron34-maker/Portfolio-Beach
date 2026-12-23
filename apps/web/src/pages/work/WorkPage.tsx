@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -20,10 +20,12 @@ import { formatDate, lowerFirst, plural } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
+import { useNextPlace } from '../book/next-place.js';
 import { workQuery } from './api.js';
 import {
   hiddenWords,
   mayWriteTasks,
+  NOTHING,
   parseWorkSearch,
   secondPersonWords,
   summaryOf,
@@ -42,6 +44,8 @@ const WHAT_STANDS_HERE =
 const WHO: readonly { who: WorkWho; words: string }[] = [
   { who: 'mine', words: 'Mine' },
   { who: 'everyone', words: "Everyone's" },
+  // Given to nobody yet, or to somebody who has left: it stands in no person's own list.
+  { who: 'nobody', words: "Nobody's" },
 ];
 
 function Filters({
@@ -62,7 +66,9 @@ function Filters({
   return (
     <Toolbar>
       <div className="pb-segmented" role="group" aria-label="Whose work">
-        {WHO.map((one) => (
+        {WHO.filter(
+          (one) => one.who !== 'nobody' || who === 'nobody' || page.counts.nobody > 0,
+        ).map((one) => (
           <button
             key={one.who}
             type="button"
@@ -97,12 +103,19 @@ function Filters({
   );
 }
 
+/** Where nothing of a kind was found, whosever it was asked for. */
+const NO_KIND: Readonly<Record<WorkWho, string>> = {
+  mine: 'for you',
+  everyone: 'on record',
+  nobody: 'without somebody to do them',
+};
+
 function Nothing({ page, search }: { page: Work; search: WorkSearch }): ReactNode {
   const who = search.who ?? 'mine';
   if (search.kind !== undefined)
     return (
       <EmptyState
-        title={`No ${lowerFirst(kindWords(search.kind))} ${who === 'mine' ? 'for you' : 'on record'}`}
+        title={`No ${lowerFirst(kindWords(search.kind))} ${NO_KIND[who]}`}
         detail={WHAT_STANDS_HERE}
         testId="work-empty"
       />
@@ -111,7 +124,7 @@ function Nothing({ page, search }: { page: Work; search: WorkSearch }): ReactNod
   return (
     <>
       <EmptyState
-        title={who === 'mine' ? 'Nothing waits for you' : 'Nothing waits for anybody'}
+        title={NOTHING[who]}
         detail={`${WHAT_STANDS_HERE}${others === 0 ? '' : ` ${plural(others, 'item')} ${others === 1 ? 'waits' : 'wait'} for somebody else: choose Everyone's to see ${others === 1 ? 'it' : 'them'}.`}`}
         testId="work-empty"
       />
@@ -176,6 +189,8 @@ export function WorkPage(): ReactNode {
   });
   const log = useActionLog();
   const [adding, setAdding] = useState(false);
+  const add = useId();
+  useNextPlace(adding ? 1 : 0, [add]);
   const page = q.data;
   const writes = mayWriteTasks(roles);
   return (
@@ -188,7 +203,7 @@ export function WorkPage(): ReactNode {
         {...(writes && !adding
           ? {
               actions: (
-                <Button appearance="secondary" onClick={() => setAdding(true)}>
+                <Button id={add} appearance="secondary" onClick={() => setAdding(true)}>
                   Add a task
                 </Button>
               ),

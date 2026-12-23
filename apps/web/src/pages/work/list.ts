@@ -16,8 +16,9 @@ export interface WorkSearch {
 /** A value the page does not know is dropped, never an error page. */
 export function parseWorkSearch(search: Record<string, unknown>): WorkSearch {
   const kind = workKind.safeParse(search.kind);
+  const { who } = search;
   return {
-    ...(search.who === 'everyone' ? { who: 'everyone' as const } : {}),
+    ...(who === 'everyone' || who === 'nobody' ? { who } : {}),
     ...(kind.success ? { kind: kind.data } : {}),
   };
 }
@@ -68,12 +69,24 @@ export function rowsOf(lines: readonly WorkLine[], opened: ReadonlySet<WorkKind>
   });
 }
 
+/** Said when there is nothing to show, whosever it is. */
+export const NOTHING: Readonly<Record<WorkWho, string>> = {
+  mine: 'Nothing waits for you',
+  everyone: 'Nothing waits for anybody',
+  nobody: 'Everything that waits has somebody',
+};
+const WHOM: Readonly<Record<WorkWho, string>> = {
+  mine: 'for you',
+  everyone: 'for somebody',
+  nobody: 'for somebody to take them',
+};
+
 /** "12 items wait for you, 3 overdue": what the page says under its name, of the lines asked for. */
 export function summaryOf({ lines, more }: Pick<WorkPage, 'lines' | 'more'>, who: WorkWho): string {
   const count = lines.length + more;
-  if (count === 0) return who === 'mine' ? 'Nothing waits for you' : 'Nothing waits for anybody';
+  if (count === 0) return NOTHING[who];
   const verb = count === 1 ? 'waits' : 'wait';
-  const whom = who === 'mine' ? 'for you' : 'for somebody';
+  const whom = WHOM[who];
   const overdue = lines.filter((line) => line.when === 'overdue').length;
   return `${plural(count, 'item')} ${verb} ${whom}${overdue === 0 ? '' : `, ${String(overdue)} overdue`}`;
 }

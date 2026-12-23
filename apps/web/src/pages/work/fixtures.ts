@@ -1,5 +1,5 @@
 import type { RecordRef, WorkLine, WorkPage } from '@pb/contracts';
-import { WORK_KINDS } from '@pb/workflows';
+import { isNobodys, WORK_KINDS } from '@pb/workflows';
 import { DEAL_ID, DEAL_IDS } from '../../test/fixtures-deal.js';
 
 /** The day the made-up list is read on. */
@@ -81,12 +81,13 @@ export function workPage(lines: readonly WorkLine[], page: Partial<WorkPage> = {
       mine: count(({ mine }) => mine !== null),
       everyone: lines.length,
       secondPerson: count(({ barred }) => barred),
-      nobody: count(({ with: { person, roles } }) => person === null && roles.length === 0),
+      nobody: count(isNobodys),
     },
     kinds: WORK_KINDS.map((kind) => ({
       kind,
       mine: count((line) => line.kind === kind && line.mine !== null),
       everyone: count((line) => line.kind === kind),
+      nobody: count((line) => line.kind === kind && isNobodys(line)),
     })).filter(({ everyone }) => everyone > 0),
     hidden: [],
     ...page,

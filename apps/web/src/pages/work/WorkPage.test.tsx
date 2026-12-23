@@ -371,6 +371,82 @@ describe('My work', () => {
     );
   });
 
+  it('names whoever has a task when they cannot open it any more, and lets somebody else have it', async () => {
+    const user = userEvent.setup();
+    const gone = { id: '0197a000-0000-7000-8000-000000000a09', name: 'Casey Sample', gone: true };
+    withLines([
+      workLine({
+        kind: 'task',
+        step: 'finish_task',
+        id: TASK,
+        facts: { text: 'Read the lease' },
+        with: { person: gone, roles: [] },
+        mine: null,
+      }),
+    ]);
+    mockApi(routes({ [`/api/v1/tasks/${TASK}/commands`]: ok(task({ owner: PERSON.ops })) }));
+    renderWithQuery(<WorkPage />);
+    expect(await screen.findByTestId('work-line')).toHaveTextContent(
+      'Casey Sample, who cannot open it any more',
+    );
+    await user.click(screen.getByRole('button', { name: /^Open: Read the lease/ }));
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    const whom = await within(screen.getByTestId('work-look')).findByRole('combobox', {
+      name: 'For whom',
+    });
+    expect(whom).toHaveTextContent('Casey Sample, who cannot open it any more');
+    await user.click(whom);
+    await user.click(await screen.findByRole('option', { name: 'Avery Mbeki' }));
+    await user.click(screen.getByRole('button', { name: 'Save the change' }));
+    await waitFor(() => expect(sentPosts()).toHaveLength(1));
+    expect(sentPosts()[0]?.[1]).toMatchObject({ command: 'change', ownerId: PERSON.ops.id });
+  });
+
+  it('names a colleague and not the reader where the people cannot be read', async () => {
+    const user = userEvent.setup();
+    withLines([
+      workLine({
+        kind: 'task',
+        step: 'finish_task',
+        id: TASK,
+        facts: { text: 'Read the lease' },
+        with: { person: PERSON.ops, roles: [] },
+        mine: null,
+      }),
+    ]);
+    mockApi(routes({ '/api/v1/people': failing(403, '/api/v1/people') }));
+    renderWithQuery(<WorkPage />);
+    await user.click(await screen.findByRole('button', { name: /^Open: Read the lease/ }));
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('combobox', { name: 'For whom' })).toHaveTextContent('Avery Mbeki');
+  });
+
+  it('has what waits with nobody by itself, once there is any', async () => {
+    const user = userEvent.setup();
+    withLines(LINES);
+    mockApi(routes());
+    const first = renderWithQuery(<WorkPage />);
+    const who = await screen.findByRole('group', { name: 'Whose work' });
+    expect(within(who).queryByRole('button', { name: /^Nobody/ })).not.toBeInTheDocument();
+    first.unmount();
+
+    const free = workLine({
+      kind: 'task',
+      step: 'finish_task',
+      id: TASK,
+      about: null,
+      facts: { text: 'Order the binders' },
+      with: { person: null, roles: [] },
+      mine: null,
+    });
+    withLines([...LINES.filter(({ id }) => id !== TASK), free]);
+    renderWithQuery(<WorkPage />);
+    await user.click(await screen.findByRole('button', { name: /^Nobody.s 1$/ }));
+    expect(navigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: { who: 'nobody' } }),
+    );
+  });
+
   it('approves the wording reports print, shown in full', async () => {
     const user = userEvent.setup();
     const waiting = libraryFixture()
@@ -663,9 +739,69 @@ describe('adding a task from My work', () => {
     expect(screen.queryByTestId('work-add')).not.toBeInTheDocument();
     expect(sentPosts()).toEqual([]);
   });
+
+  it('is written with the keyboard alone, which is never sent back to the top of the page', async () => {
+    const user = userEvent.setup();
+    mockApi(
+      routes({
+        '/api/v1/tasks': {
+          status: 201,
+          body: task({ title: 'Book the room', about: null, question: null }),
+        },
+      }),
+    );
+    renderWithQuery(<WorkPage />);
+    const button = (): HTMLElement => screen.getByRole('button', { name: 'Add a task' });
+    (await screen.findByRole('button', { name: 'Add a task' })).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByLabelText(/^What/)).toHaveFocus();
+    await user.keyboard('Book the room{Enter}');
+    await waitFor(() => expect(button()).toHaveFocus());
+    expect(sentPosts()).toHaveLength(1);
+    // Left without a word, it is the same.
+    await user.keyboard('{Enter}');
+    screen.getByRole('button', { name: 'Cancel' }).focus();
+    await user.keyboard('{Enter}');
+    expect(button()).toHaveFocus();
+  });
+
+  it('is changed in its line, and left again to the button that opened the form', async () => {
+    const user = userEvent.setup();
+    mockApi(routes());
+    renderWithQuery(<WorkPage />);
+    (await screen.findByRole('button', { name: /^Answer: What do we hold/ })).focus();
+    await user.keyboard('{Enter}');
+    screen.getByRole('button', { name: 'Change' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByLabelText(/^What/)).toHaveFocus();
+    screen.getByRole('button', { name: 'Cancel' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus();
+  });
 });
 
 describe('finished tasks', () => {
+  it('leave the keyboard where they stand once one is opened again', async () => {
+    const user = userEvent.setup();
+    const done = task({ state: 'done', closed: { on: '2025-06-25', by: PERSON.deal, note: null } });
+    let items = [done];
+    mockApi(
+      routes({
+        '/api/v1/tasks': () => ok({ items, nextCursor: null }),
+        [`/api/v1/tasks/${TASK}/commands`]: () => {
+          items = [];
+          return ok(task());
+        },
+      }),
+    );
+    renderWithQuery(<WorkPage />);
+    await user.click(await screen.findByRole('button', { name: 'Show finished tasks' }));
+    (await screen.findByRole('button', { name: /^Open again/ })).focus();
+    await user.keyboard('{Enter}');
+    await screen.findByText('No task has been finished yet.');
+    expect(screen.getByRole('button', { name: 'Hide finished tasks' })).toHaveFocus();
+  });
+
   it('are asked for when somebody looks, and one is opened again', async () => {
     const user = userEvent.setup();
     const done = task({

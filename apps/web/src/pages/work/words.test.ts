@@ -186,6 +186,10 @@ describe('the words of a line', () => {
       'Robin Sample (you)',
     );
     expect(withWords(workLine({ mine: null, with: { person, roles: [] } }))).toBe('Robin Sample');
+    // They left, or a wall stands before the record now: whoever reads it knows that it waits for nobody.
+    expect(
+      withWords(workLine({ mine: null, with: { person: { ...person, gone: true }, roles: [] } })),
+    ).toBe('Robin Sample, who cannot open it any more');
     expect(withWords(workLine({ mine: null, with: { person: null, roles: [] } }))).toBe(
       'Nobody yet',
     );

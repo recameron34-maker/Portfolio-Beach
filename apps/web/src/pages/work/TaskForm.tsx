@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Field as FluentField, Input, Option } from '@fluentui/react-components';
-import type { RecordRef, TaskCreateBody } from '@pb/contracts';
+import type { GivenTo, RecordRef, TaskCreateBody } from '@pb/contracts';
 import { meQuery } from '../../app/queries.js';
 import { dayHere, today } from '../../lib/day.js';
 import { formatDate } from '../../lib/format.js';
@@ -10,6 +10,7 @@ import type { ActionLog } from '../../lib/workflow.js';
 import { describeTaskError, peopleQuery, useAddTask, useTaskCommand } from './api.js';
 import { RecordField } from './RecordField.js';
 import type { RecordChoice } from './records.js';
+import { givenToWords } from './words.js';
 import './work.css';
 
 /** A task as its form changes it. */
@@ -17,7 +18,8 @@ export interface ChangedTask {
   id: string;
   rowVersion: number;
   title: string;
-  ownerId: string | null;
+  /** Whoever has it now, which the list of the people does not always say: they may have left. */
+  owner: GivenTo | null;
   dueDate: string | null;
 }
 
@@ -26,15 +28,23 @@ const NOBODY = '';
 
 function PersonField({
   value,
+  given,
   onChange,
 }: {
   value: string | null;
+  given: GivenTo | null;
   onChange: (id: string | null) => void;
 }): ReactNode {
   const me = useQuery(meQuery).data?.userId;
   const people = useQuery(peopleQuery);
   const named = (id: string, name: string): string => (id === me ? `${name} (you)` : name);
   const chosen = people.data?.items.find(({ id }) => id === value);
+  const said = (): string => {
+    if (value === null) return 'Nobody yet';
+    if (value === given?.id && (given.gone === true || chosen === undefined))
+      return named(value, givenToWords(given));
+    return chosen === undefined ? 'You' : named(value, chosen.name);
+  };
   return (
     <FluentField
       label="For whom"
@@ -46,13 +56,7 @@ function PersonField({
         : {})}
     >
       <Dropdown
-        value={
-          value === null
-            ? 'Nobody yet'
-            : chosen === undefined
-              ? 'You'
-              : named(chosen.id, chosen.name)
-        }
+        value={said()}
         selectedOptions={[value ?? NOBODY]}
         onOptionSelect={(_e, d) =>
           onChange(d.optionValue === undefined || d.optionValue === NOBODY ? null : d.optionValue)
@@ -94,7 +98,7 @@ export function TaskForm({
   const add = useAddTask();
   const change = useTaskCommand();
   const [title, setTitle] = useState(task?.title ?? '');
-  const [ownerId, setOwnerId] = useState(task === undefined ? me : task.ownerId);
+  const [ownerId, setOwnerId] = useState(task === undefined ? me : (task.owner?.id ?? null));
   const [dueDate, setDueDate] = useState(task?.dueDate ?? '');
   const [picked, setPicked] = useState<RecordChoice | null>(null);
   const [askedBy, setAskedBy] = useState('');
@@ -161,10 +165,11 @@ export function TaskForm({
           ? { validationState: 'error' as const, validationMessage: 'Say what is to be done.' }
           : {})}
       >
-        <Input value={title} maxLength={200} onChange={(_e, d) => setTitle(d.value)} />
+        {/* The button that opened the form went as it came: the keyboard goes on in here. */}
+        <Input autoFocus value={title} maxLength={200} onChange={(_e, d) => setTitle(d.value)} />
       </FluentField>
       <div className="pb-work-fields">
-        <PersonField value={ownerId} onChange={setOwnerId} />
+        <PersonField value={ownerId} given={task?.owner ?? null} onChange={setOwnerId} />
         <FluentField label="Due">
           <Input type="date" value={dueDate} onChange={(_e, d) => setDueDate(d.value)} />
         </FluentField>

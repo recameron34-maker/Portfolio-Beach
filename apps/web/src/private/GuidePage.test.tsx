@@ -148,6 +148,7 @@ describe('the guide of the private portal', () => {
     ['Write a reminder', 'pages/documents/LateByManager.tsx'],
     ['Record that you sent it', 'pages/documents/LateByManager.tsx'],
     ['Add a task', 'pages/work/Tasks.tsx'],
+    ["Nobody's", 'pages/work/WorkPage.tsx'],
     ['Calendar file', 'pages/calendar/SchedulePage.tsx'],
     ['Add to the schedule', 'pages/calendar/SchedulePage.tsx'],
     ['Paste from Excel', 'pages/calendar/SchedulePage.tsx'],

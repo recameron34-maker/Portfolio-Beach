@@ -259,7 +259,7 @@ describe('the simulated list of what waits', () => {
     expect((await work(f, 'ops.one', '&on=2025-07-01')).asOf).toBe('2025-07-01');
     // A day the clock of the demo cannot have is not believed.
     expect((await work(f, 'ops.one', '&on=2026-12-22')).asOf).toBe(AS_OF);
-    expect((await send(f, 'ops.one', 'GET', '/api/v1/work?who=nobody')).status).toBe(400);
+    expect((await send(f, 'ops.one', 'GET', '/api/v1/work?who=someone')).status).toBe(400);
     expect((await send(f, 'ops.one', 'GET', `/api/v1/work?investmentId=${NOBODY}`)).status).toBe(
       404,
     );
