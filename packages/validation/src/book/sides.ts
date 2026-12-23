@@ -1,16 +1,22 @@
+import type { BookKind } from '@pb/contracts';
 import { columnLetters } from '@pb/xlsx';
 import { figureOf } from './figures.js';
 import { fieldsOfHeading, readHeading } from './headings.js';
+import type { HeadingMatch } from './headings.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookCell, BookGrid } from './reading.js';
-import { mergedRanges, tablesOf } from './table.js';
+import { isTotalName } from './rows.js';
+import { isOfSums } from './sections.js';
+import { mergedRanges, plainTable, tablesOf } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 
 /*
  * Tables side by side on a sheet (decision 0041, D7). A column that is blank from top to bottom
  * is mostly air inside one table. It parts two when each side has names and amounts of its own
  * and nothing ties a row of the one to the row beside it: read as one, a company would take the
- * figures of the fund next to it. Parting one table by mistake loses no more than that tie.
+ * figures of the fund next to it. So does a small table that adds the holdings up by sector or
+ * lists the exchange rates, once its rows show that they are not those of the holdings. Parting
+ * one table by mistake loses no more than that tie.
  */
 
 const EMPTY: BookCell = { text: '', kind: 'empty', percent: false };
@@ -22,10 +28,10 @@ interface Run {
   right: number;
 }
 
-/** The runs of columns with something in them, parted by columns that are blank all the way down. */
-function runsOf({ rows }: BookGrid): Run[] {
+/** The runs of columns with something in them, parted by columns that are blank over all of the rows. */
+function runsOf({ rows }: BookGrid, top = 0, end = rows.length): Run[] {
   const used: boolean[] = [];
-  for (const row of rows)
+  for (const row of rows.slice(top, end))
     for (let column = 0; column < row.length; column += 1)
       if (row[column]?.kind !== 'empty') used[column] = true;
   const runs: Run[] = [];
@@ -64,13 +70,13 @@ const namesRows = ({ heading }: TableColumn): boolean =>
       ({ field, strength }) => field !== null && SUBJECTS.has(field) && strength === 'strong',
     ),
   );
+/** Whether one meaning of a heading is an amount of its kind. */
+function isOfAmounts(kind: BookKind, { field, strength }: HeadingMatch): boolean {
+  const type = field === null ? undefined : bookField(kind, field)?.type;
+  return strength === 'strong' && (type === 'amount' || type === 'signed');
+}
 const isAmount = ({ heading }: TableColumn): boolean =>
-  KINDS.some((kind) =>
-    fieldsOfHeading(kind, heading).some(({ field, strength }) => {
-      const type = field === null ? undefined : bookField(kind, field)?.type;
-      return strength === 'strong' && (type === 'amount' || type === 'signed');
-    }),
-  );
+  KINDS.some((kind) => fieldsOfHeading(kind, heading).some((match) => isOfAmounts(kind, match)));
 
 /** Whether the first column of a table names a figure on most of its rows: "LTM Revenue", "Net debt". */
 function listsFigures({ grid, header, end }: GridTable, { index }: TableColumn): boolean {
@@ -122,40 +128,197 @@ function areApart(one: Whole, other: Whole): boolean {
   return namesEachOnce(one) && namesEachOnce(other);
 }
 
+/** A side that lists something else than companies and funds: sectors, vehicles, currencies, days. */
+interface List {
+  table: GridTable;
+  labels: TableColumn;
+}
+const A_TIME =
+  /^(?:date|day|month|quarter|period|year|as of(?: date)?|(?:month|quarter|period|year) end(?:ed|ing)?)$/i;
+/** Whether a column names what others are added up by, or a day. */
+const isGroup = ({ heading: { text } }: TableColumn): boolean =>
+  isOfSums(text) || isOfSums(`by ${text.replace(/s$/i, '')}`);
+const isTime = ({ heading: { text } }: TableColumn): boolean => A_TIME.test(text.trim());
+
+/** What stands in a column under the headings of a table, by row. */
+function wordsIn(
+  { grid, header, end, repeats }: GridTable,
+  { index }: TableColumn,
+): Map<number, string> {
+  const words = new Map<number, string>();
+  for (let row = header + 1; row < end; row += 1) {
+    const cell = grid.rows[row]?.[index];
+    if (cell !== undefined && isFilled(cell) && !repeats.has(row)) words.set(row, cell.text.trim());
+  }
+  return words;
+}
+
+/** A side as a list, with its headings where it has some, or on the row the table beside it has its own. */
+function listOf(grid: BookGrid, { header }: GridTable): List | null {
+  const words = (grid.rows[header] ?? []).filter(({ kind }) => kind === 'text').length;
+  const table = tablesOf(grid)[0] ?? (words >= 2 ? plainTable(grid, header) : undefined);
+  const [labels] = table?.columns ?? [];
+  if (table === undefined || labels === undefined || table.columns.length < 2) return null;
+  // Amounts that stand first are more of what the table says of its rows: "Cost (USD)" behind "Cost (EUR)".
+  return isAmount(labels) ? null : { table, labels };
+}
+
+/** The amounts a table gives, by what they are read as in any kind, their currency and their day. */
+const amountsIn = ({ columns }: GridTable): Set<string> =>
+  new Set(
+    columns.flatMap(({ heading }) =>
+      KINDS.flatMap((kind) =>
+        fieldsOfHeading(kind, heading).flatMap((match) =>
+          isOfAmounts(kind, match)
+            ? [[match.field, heading.currency, heading.period].map(String).join(' ')]
+            : [],
+        ),
+      ),
+    ),
+  );
+
+/** The last row of a table with something in one of its columns, or -1. */
+function lastFilled({ grid, columns, header, end }: GridTable): number {
+  for (let row = end - 1; row > header; row -= 1)
+    if (columns.some(({ index }) => isFilled(grid.rows[row]?.[index] ?? EMPTY))) return row;
+  return -1;
+}
+
+/**
+ * Whether the rows of a list are not those of the table beside it. One table says of each company
+ * its sector and its currency, so the same come again, a total has none, and no amount is given
+ * twice. What is sold has a day and proceeds, and the rows under it none: that is no list.
+ */
+function isApartFrom({ table, names }: Whole, { table: other, labels }: List): boolean {
+  const [own, listed] = [wordsIn(table, names), wordsIn(other, labels)];
+  const lastOf = (rows: Iterable<number>): number => Math.max(...rows);
+  const [first, last] = [Math.min(...listed.keys()), lastOf(listed.keys())];
+  // Headings beside a company, or a line of the list beside the headings.
+  if (own.has(other.header) || first <= table.header) return true;
+  const [total, another] = [...listed].filter(([, label]) => isTotalName(label));
+  const ofTotal = total === undefined ? undefined : own.get(total[0]);
+  const closes = total !== undefined && another === undefined && [first, last].includes(total[0]);
+  if (closes && ofTotal !== undefined && !isTotalName(ofTotal)) return true;
+  const named = [...listed].filter(([, label]) => !isTotalName(label));
+  if (named.length < 2 || new Set(named.map(([, label]) => label)).size < named.length)
+    return false;
+  const amounts = amountsIn(table);
+  if ([...amountsIn(other)].some((amount) => amounts.has(amount))) return true;
+  // Three currencies and none of them twice are a list of rates.
+  if (labels.heading.key === 'currency' && named.length >= 3) return true;
+  if (!isGroup(labels) && !isTime(labels)) return false;
+  if (named.some(([row]) => isTotalName(own.get(row) ?? ''))) return true;
+  // One that is not known leaves the rest of its row; a list that has ended leaves nothing.
+  const records = [...own].filter(([, name]) => !isTotalName(name)).map(([row]) => row);
+  return last === lastFilled(other) && last !== lastOf(records);
+}
+
 /** The rows over a side's headings, with a title that stands alone over the sheet and so over all of it. */
-function withTitles(grid: BookGrid, side: BookGrid, { table }: Whole): BookGrid {
+function withTitles(grid: BookGrid, side: BookGrid, headerTop: number): BookGrid {
   const rows = side.rows.map((own, row) => {
     const all = grid.rows[row] ?? [];
     const isOverAll = !own.some(isFilled) && all.filter(isFilled).length === 1;
-    return row < table.headerTop && isOverAll ? all : own;
+    return row < headerTop && isOverAll ? all : own;
   });
   return { ...side, rows };
 }
 
-/** The tables of a sheet, from the left and then from the top; the ones beside the first are named by their column. */
-export function tablesOn(grid: BookGrid): GridTable[] {
+/** One side of a sheet, and what it is where it is a table or a list by itself. */
+interface Side {
+  run: Run;
+  grid: BookGrid;
+  whole: Whole | null;
+  /** Its headings, where it only lists something beside a table, and that table. */
+  list: { table: GridTable; beside: Whole } | null;
+}
+
+/** Marks a side as a list where its rows are not those of a table beside it, and says whether it is one. */
+function isList(side: Side, beside: Whole | undefined): boolean {
+  const list = beside === undefined ? null : listOf(side.grid, beside.table);
+  if (beside === undefined || list === null || !isApartFrom(beside, list)) return false;
+  side.list = { table: list.table, beside };
+  return true;
+}
+
+/** Whether what stands right of a side has nothing to do with it. */
+function parts(last: Side, next: Side): boolean {
+  if (next.whole === null) return isList(next, last.whole ?? last.list?.beside);
+  if (last.whole !== null) return areApart(last.whole, next.whole);
+  return last.list !== null || isList(last, next.whole);
+}
+
+/** The sides of a sheet, or of some rows of it, from the left: one where nothing parts it. */
+function sidesOf(grid: BookGrid): Side[] {
   const runs = runsOf(grid);
-  if (runs.length < 2) return tablesOf(grid);
-  const sides: { run: Run; grid: BookGrid; whole: Whole | null }[] = [];
+  if (runs.length < 2) return [];
+  const sides: Side[] = [];
   for (const run of runs) {
     const last = sides.at(-1);
     const own = sideOf(grid, run);
-    const whole = wholeOf(own);
-    if (last === undefined) sides.push({ run, grid: own, whole });
-    else if (whole !== null && last.whole !== null && areApart(last.whole, whole))
-      sides.push({ run, grid: own, whole });
+    const next: Side = { run, grid: own, whole: wholeOf(own), list: null };
+    if (last === undefined || parts(last, next)) sides.push(next);
     else {
       const wider = { left: last.run.left, right: run.right };
       const both = sideOf(grid, wider);
-      sides[sides.length - 1] = { run: wider, grid: both, whole: wholeOf(both) };
+      sides[sides.length - 1] = { ...last, run: wider, grid: both, whole: wholeOf(both) };
     }
   }
-  if (sides.length < 2) return tablesOf(grid);
-  return sides.flatMap(({ run, grid: own, whole }, i) => {
-    if (i === 0 || whole === null) return tablesOf(own);
-    return tablesOf(withTitles(grid, own, whole)).map((table) => ({
+  return sides;
+}
+
+/** The tables on the sides of a sheet, from the left and then from the top; `from` names the first of each. */
+const onSides = (grid: BookGrid, sides: readonly Side[], from = ''): GridTable[] =>
+  sides.flatMap(({ run, grid: own, whole, list }, i) => {
+    const first = i === 0 ? undefined : (whole?.table ?? list?.table);
+    const name =
+      first === undefined ? grid.name : `${grid.name}, from column ${columnLetters(run.left)}`;
+    const side = first === undefined ? own : withTitles(grid, own, first.headerTop);
+    return tablesOf(side).map((table, at) => ({
       ...table,
-      name: table.name.replace(grid.name, `${grid.name}, from column ${columnLetters(run.left)}`),
+      name: `${name}${at === 0 ? from : table.name.slice(grid.name.length)}`,
     }));
   });
+
+/** The sheet with some of its rows left, every cell at its own place. */
+const rowsOf = (grid: BookGrid, top: number, end: number): BookGrid => ({
+  ...grid,
+  rows: grid.rows.map((row, i) => (top <= i && i < end ? row : [])),
+  merged: (grid.merged ?? []).filter((_, i) => {
+    const range = mergedRanges(grid)[i];
+    return range !== undefined && top <= range.top && range.top < end;
+  }),
+});
+
+/**
+ * A table among others of its sheet, parted by a column that is blank over its own rows alone: a
+ * wider table over or under it uses that column. The titles of the sheet stay over all its parts.
+ */
+function partedAlone(grid: BookGrid, table: GridTable, first: GridTable): GridTable[] {
+  if (runsOf(grid, table.top, table.end).length < 2) return [table];
+  const own = rowsOf(grid, table.top, table.end);
+  const sides = sidesOf(own);
+  if (sides.length < 2) return [table];
+  if (table === first) return onSides(own, sides);
+  return onSides(own, sides, `, from row ${table.top + 1}`).map((part) => ({
+    ...part,
+    top: Math.max(part.top, table.top),
+    grid: {
+      ...part.grid,
+      rows: part.grid.rows.map((row, i) => (i < first.headerTop ? (grid.rows[i] ?? []) : row)),
+    },
+  }));
+}
+
+/** The tables of a sheet; the ones beside or under the first are named by their column and row. */
+export function tablesOn(grid: BookGrid): GridTable[] {
+  const sides = sidesOf(grid);
+  if (sides.length > 1) return onSides(grid, sides);
+  const tables = tablesOf(grid);
+  const [first] = tables;
+  if (first === undefined || tables.length < 2) return tables;
+  return tables.flatMap((table) =>
+    partedAlone(grid, table, first).map((part) =>
+      table === first ? part : { ...part, titleRows: first.headerTop },
+    ),
+  );
 }

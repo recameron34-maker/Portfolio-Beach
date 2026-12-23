@@ -66,6 +66,8 @@ export interface GridTable {
   isLonely?: true;
   /** Where its rows and cells stand on the sheet, for a table put together from one laid out another way. */
   origin?: Origin | undefined;
+  /** How many rows over the first table of the sheet are said of this one too, where that is another one. */
+  titleRows?: number | undefined;
 }
 
 /** What the column of the days is called where they stand in the headings over the figures. */
