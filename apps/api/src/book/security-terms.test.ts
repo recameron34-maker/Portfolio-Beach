@@ -365,6 +365,26 @@ describe('figures in another unit', () => {
     expect(told('preferred', { issuePrice: '2', preferenceMultiple: '2' })).toEqual([
       'warning preference_scale preferenceMultiple',
     ]);
+    // Three times is seen; more is as likely an amount a share in the column of the multiple.
+    const times = (preferenceMultiple: string, issuePrice?: string) =>
+      read('preferred', { ...ONE_TO_ONE, preferenceMultiple, issuePrice }).told.map(
+        ({ severity, code, message }) => [severity, code, message],
+      );
+    expect(times('3', '10')).toEqual([]);
+    expect(times('8', '10')).toEqual([
+      [
+        'warning',
+        'preference_scale',
+        'The liquidation preference reads as 8x, so each is paid $80.00 before anything behind it. If $8.00 a share is meant, that is 0.8x.',
+      ],
+    ]);
+    expect(times('8')).toEqual([
+      [
+        'warning',
+        'preference_scale',
+        'The liquidation preference reads as 8x what was paid for the class. If $8.00 a share is meant, divide it by the issue price.',
+      ],
+    ]);
     const paid = { ...ONE_TO_ONE, dividendForm: 'dividend_form.cash' };
     expect(read('preferred', { ...paid, dividendRate: '8' }).told[0]?.message).toBe(
       'The rate reads as 800.0% a year. If 8% is meant, correct it.',

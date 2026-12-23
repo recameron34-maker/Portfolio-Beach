@@ -181,6 +181,8 @@ const ABOVE_ZERO = [
 ] as const satisfies readonly SecurityTermField[];
 /** Above this a figure is no multiple of the issue price any more: it is the amount of a share. */
 const MULTIPLE_MAX = 10;
+/** The highest that preferences are commonly given at; more is as likely an amount a share. */
+const MULTIPLE_SEEN = 3;
 
 /** Figures that cannot be what they stand for: nought, less than nought, or written in another unit. */
 function size(r: Reading): void {
@@ -217,6 +219,18 @@ function size(r: Reading): void {
       'preferenceMultiple',
       `The liquidation preference reads as ${D(times).toFixed()}x, the same number as the issue price. If ${fmtPerShare(price)} a share is meant, that is 1x.`,
     );
+  else if (times !== null && D(times).gt(MULTIPLE_SEEN)) {
+    const known =
+      price !== null && D(price).gt(0) && r.effective('preferenceBase') !== ON_STATED_AMOUNT;
+    r.say(
+      'warning',
+      'preference_scale',
+      'preferenceMultiple',
+      known
+        ? `The liquidation preference reads as ${D(times).toFixed()}x, so each is paid ${fmtPerShare(D(price).times(times).toFixed())} before anything behind it. If ${fmtPerShare(times)} a share is meant, that is ${short(D(times).div(price))}x.`
+        : `The liquidation preference reads as ${D(times).toFixed()}x what was paid for the class. If ${fmtPerShare(times)} a share is meant, divide it by the issue price.`,
+    );
+  }
   const cap = r.terms.participationCap ?? null;
   if (cap !== null && D(cap).gt(MULTIPLE_MAX))
     r.say(
