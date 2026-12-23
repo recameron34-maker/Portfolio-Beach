@@ -34,6 +34,28 @@ describe('headingKey', () => {
 });
 
 describe('readHeading', () => {
+  it('leaves "in" with what was paid, whatever unit stands behind it', () => {
+    const cases = [
+      ['Paid In ($m)', '1000000', '$'],
+      ['Paid in (USD 000)', '1000', 'USD'],
+      ['Paid in, USD 000', '1000', 'USD'],
+      ['Paid in USD', null, 'USD'],
+      ['PAID IN (US$ thousands)', '1000', 'USD'],
+      ['Total paid in (USD)', null, 'USD'],
+      ['Amount paid in (EUR m)', '1000000', 'EUR'],
+      ['Capital paid in ($)', null, '$'],
+      ['Cumulative paid in $mm', '1000000', '$'],
+    ] as const;
+    for (const [text, unit, currency] of cases) {
+      const heading = readHeading(text);
+      expect([heading.unit, heading.currency], text).toEqual([unit, currency]);
+      expect(field('holding', text), text).toBe('paidIn');
+    }
+    // What a dividend, a fee or a carry is paid in is said of the money, and "in" goes with it.
+    expect(readHeading('Dividends paid in USD').core).toBe(readHeading('Dividends paid').core);
+    expect(readHeading('Value in USD m').core).toBe(readHeading('Value').core);
+  });
+
   it('takes the unit and the currency off a heading, wherever they stand', () => {
     const cases: [string, string | null, string | null, string][] = [
       ['Fair Value ($)', null, '$', 'Fair value'],

@@ -79,6 +79,8 @@ const MONEY_IN_WORDS =
 
 /** Words that only lead up to a unit: "in thousands", "amounts in USD", "whole dollars". */
 const LEADS_UP = new Set('in of amount amounts figures all stated shown expressed'.split(' '));
+/** "Paid in" is one word for what was called, so the "in" behind it is not the unit's: "Paid in ($m)". */
+const PAID_IN = /^(?:(?:total|cumulative|amounts?|capital|cash|equity) )*paid$/i;
 const WHOLE = new Set('whole actual full units ones'.split(' '));
 
 const DASH = /[-\u2013\u2014]/;
@@ -428,6 +430,10 @@ export function readHeading(source: string): Heading {
     }
     const lower = bare(word);
     const nearUnit = said[i + 1] !== null && said[i + 1] !== undefined;
+    if (lower === 'in' && PAID_IN.test(left.join(' '))) {
+      left.push(word);
+      return;
+    }
     if (LEADS_UP.has(lower) && (nearUnit || (inside && said.some((s, j) => s !== null && j > i)))) {
       ledUp.push(lower);
       return;
