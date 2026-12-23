@@ -133,17 +133,17 @@ export class BookService {
   /** What every comparison is made with, beside the rows. */
   private against(sees: ReaderSees): Against {
     // Only what rows are compared with: the settings hold what a file may be and who answers a notice too.
-    const { currency, quarterTolerance, sameFlowDays, tie, sanity, unusualTerms, revenueBounds } =
-      this.settings();
+    const settings = this.settings();
     return {
       sees,
-      currency,
-      quarterTolerance,
-      sameFlowDays,
-      tie,
-      sanity,
-      unusualTerms,
-      revenueBounds,
+      currency: settings.currency,
+      quarterTolerance: settings.quarterTolerance,
+      sameFlowDays: settings.sameFlowDays,
+      tie: settings.tie,
+      sanity: settings.sanity,
+      unusualTerms: settings.unusualTerms,
+      revenueBounds: settings.revenueBounds,
+      irrTolerance: settings.irrTolerance,
       today: this.adapters.clock.today(),
     };
   }

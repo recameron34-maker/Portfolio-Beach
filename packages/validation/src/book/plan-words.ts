@@ -11,16 +11,29 @@ import type { LineOver } from './line-over.js';
 
 /** What is a plan itself: the case an investment was made on, and what a vehicle means to commit. */
 const PLANS: ReadonlySet<BookKind> = new Set(['base_case', 'base_case_year', 'commitment_plan']);
+export const isOfPlans = (kind: BookKind): boolean => PLANS.has(kind);
 
 /**
  * Whether the rows of a kind are figures that can be planned instead. A deal and a notice are on
  * record as such, and so is a plan.
  */
 export const canBePlanned = (kind: BookKind): boolean =>
-  BOOK_KIND_SPECS[kind].figures && kind !== 'notice' && !PLANS.has(kind);
+  BOOK_KIND_SPECS[kind].figures && kind !== 'notice' && !isOfPlans(kind);
 
 /** What is said of a row that some words call planned, behind the words. */
 export const NOT_ON_RECORD = 'and what is planned or expected is not on record.';
+
+/** A base case is one of several: "Downside case", "Upside", "Low". The name of a fund can have such a word in it. */
+const ITS_CASE =
+  /\b(?:downside|upside|bear|bull|stress(?:ed)?|best|worst|low|high|lender|bank)[- ](?:case|scenario)s?\b/i;
+const CALLED_SHORT =
+  /^(?:downside|upside|bear|bull|stress(?:ed)?|best|worst|low|high|lender|bank)$/i;
+const BASE = /\bbase\b/i;
+/** Whether some words name the base case, among others or by itself. */
+export const isBaseCase = (text: string): boolean => BASE.test(text);
+/** Whether some words name another case and not that one. */
+export const isOtherCase = (text: string): boolean =>
+  !isBaseCase(text) && (ITS_CASE.test(text) || CALLED_SHORT.test(text.trim()));
 
 /** Words the way headings have them, so that the plural of one is the same word. */
 export const wordSet = (words: string): ReadonlySet<string> =>

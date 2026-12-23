@@ -2074,7 +2074,8 @@ class ListReader {
       if (day.isYear !== isByYear)
         return `The sheet "${sheet.name}" is added up by ${isByYear ? 'year' : 'day'} here, and not for "${day.text}".`;
       date = isByYear ? day.day.slice(0, 4) : day.day;
-    }
+    } else if (day?.isYear === true)
+      return `The rows of "${sheet.name}" are of no year here, and this is of "${day.text}".`;
     // A sheet of one day has no line for that day: it is the whole of it.
     const rows = (of: Pick<TotalPlace, 'date' | 'vehicle'>): string =>
       this.of.at({ sheet: sheet.name, measure: ROW_COUNT, ...of }).all;

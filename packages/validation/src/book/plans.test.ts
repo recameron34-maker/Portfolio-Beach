@@ -90,6 +90,98 @@ describe('a sheet of base cases', () => {
   });
 });
 
+describe('a sheet with more cases than the base case', () => {
+  const heads = (which: string): string =>
+    `Investment | Fund | ${which} | IC date | Underwritten exit | Exit EV/EBITDA | MOIC | IRR`;
+  const row = (which: string, exit: string, moic: string, irr: string): string =>
+    `Trial Oak Group | Sample Beach Co-Invest I | ${which} | 2021-05-14 | 2026-05-31 | ${exit} | ${moic} | ${irr}`;
+  const returns = ({ rows }: BookFileReading): string[] =>
+    rows.map(
+      ({ values }) => `${values.exitMultiple ?? ''}, ${values.moic ?? ''}, ${values.irr ?? ''}`,
+    );
+
+  it('gives the base case, wherever it stands, and says of each other that it is left out', () => {
+    const reading = read(
+      'Base cases',
+      heads('Case'),
+      row('Downside', '9.5x', '1.4x', '7%'),
+      row('Base', '12.5x', '2.4x', '19%'),
+      row('Management case', '14.0x', '3.1x', '25%'),
+    );
+    expect(sheetOf(reading)).toMatchObject({ use: true, kind: 'base_case', rowCount: 1 });
+    expect(returns(reading)).toEqual(['12.5, 2.4, 0.19']);
+    expect(skippedLines(sheetOf(reading))).toEqual([
+      '2: Column C, "Case", says "Downside", and only the base case is kept.',
+      '4: Column C, "Case", says "Management case", and only the base case is kept.',
+    ]);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'note C1: Column C, "Case", is not read: it says which case a row is, and only the base case is kept.',
+    );
+  });
+
+  it('holds on a sheet of the entry workbook where somebody added the column', () => {
+    const reading = read(
+      'Base cases',
+      'Investment number | Company | Vehicle | Case | Case date | Planned exit | Exit multiple | Gross multiple | Gross IRR | Currency | Note',
+      ...[
+        ['Downside', '9.5 | 1.4 | 0.07'],
+        ['Base', '12.5 | 2.4 | 0.19'],
+      ].map(
+        ([which = '', figures = '']) =>
+          `TR-001 | Trial Oak Group | Sample Beach Co-Invest I | ${which} | 2021-05-14 | 2026-05-31 | ${figures} | USD | IC memo`,
+      ),
+    );
+    expect(returns(reading)).toEqual(['12.5, 2.4, 0.19']);
+    expect(skippedLines(sheetOf(reading))).toEqual([
+      '2: Column D, "Case", says "Downside", and only the base case is kept.',
+    ]);
+  });
+
+  it('holds for its years, and for what a vehicle plans to commit', () => {
+    const years = read(
+      'Plan by year',
+      'Company | Scenario | Case date | Year end | Revenue | EBITDA | Net debt',
+      'Trial Oak Group | Downside case | 2021-05-14 | 2022-12-31 | 41,000,000 | 7,000,000 | 62,000,000',
+      'Trial Oak Group | Base case | 2021-05-14 | 2022-12-31 | 45,000,000 | 9,000,000 | 60,000,000',
+    );
+    expect(years.rows.map(({ values }) => [values.revenueLtm, values.netDebt])).toEqual([
+      ['45000000.00', '60000000.00'],
+    ]);
+    const plan = read(
+      'Pacing',
+      'Vehicle | Scenario | Vintage | Planned commitments',
+      'Sample Beach Primary Program | Low | 2026 | 40,000,000',
+      'Sample Beach Primary Program | Base | 2026 | 50,000,000',
+      'Sample Beach Primary Program | High | 2026 | 65,000,000',
+    );
+    expect(plan.rows.map(({ values }) => values.planned)).toEqual(['50000000.00']);
+  });
+
+  it('takes the case of another name where none is called the base case', () => {
+    const reading = read(
+      'Underwriting',
+      heads('Case'),
+      row('Sponsor case', '12.5x', '2.4x', '19%'),
+      row('Downside', '9.5x', '1.4x', '7%'),
+    );
+    expect(returns(reading)).toEqual(['12.5, 2.4, 0.19']);
+  });
+
+  it('is not read when it is called another case, until a person says what its rows are', () => {
+    const lines = [heads('Sector'), row('Industrials', '9.5x', '1.4x', '7%')];
+    const reading = read('Downside case', ...lines);
+    expect(reading.rows).toEqual([]);
+    expect(saidLines(sheetOf(reading))).toEqual([
+      'warning: Its name is "Downside case". Only the base case of an investment is kept, so nothing on it is read. If these figures are the base case, say what its rows are and they are read.',
+    ]);
+    expect(returns(read('Base and downside case', ...lines))).toEqual(['9.5, 1.4, 0.07']);
+    const said = readSheets(drawnSheet('Downside case', ['', ...lines, ''].join('\n')), [
+      { sheet: 'Downside case', use: true, kind: 'base_case' },
+    ]);
+    expect(returns(said)).toEqual(['9.5, 1.4, 0.07']);
+  });
+});
+
 describe('a sheet of the years of a base case', () => {
   it('gives what was planned by each date, of the case its date names', () => {
     const reading = read(
