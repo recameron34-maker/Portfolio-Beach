@@ -359,6 +359,24 @@ describe('deals from the first word to the decision (migration 0102)', () => {
     );
     await handle.exec(`delete from core.walled_record where wall_id = '${wall}'`);
   });
+
+  it('looks up what a match, a paper and a history name by its key, so that reading them all does not read every record for each', async () => {
+    for (const table of ['conflict_match', 'paper', 'paper_part_history']) {
+      const plan = await withUserContext(handle.db, contextOf('auditor'), async (tx) => {
+        // A small table is always read whole. Told not to, a rule that cannot use the key still would.
+        await tx.execute(sql`set local enable_seqscan = off`);
+        const read = await tx.execute<{ 'QUERY PLAN': string }>(
+          sql.raw(`explain select * from deal.${table}`),
+        );
+        return read.rows.map((line) => line['QUERY PLAN'].trim());
+      });
+      expect(plan.length, table).toBeGreaterThan(3);
+      expect(
+        plan.filter((line) => /^Filter: .*\(id = /.test(line)),
+        table,
+      ).toEqual([]);
+    }
+  });
 });
 
 describe('a book saved before migration 0102', () => {

@@ -417,12 +417,12 @@ call audit.add_history('deal.paper_part');
 alter policy history_read on deal.paper_part_history
   using ((select pb.has_any_role(array['approver', 'auditor']))
     and exists (select 1 from deal.opportunity o
-      where o.id = (paper_part_history.row_image->>'opportunity_id')::uuid offset 0));
+      where o.id = (paper_part_history.row_image->>'opportunity_id')::uuid));
 call audit.add_history('deal.background_check');
 alter policy history_read on deal.background_check_history
   using ((select pb.has_any_role(array['approver', 'auditor']))
     and exists (select 1 from deal.opportunity o
-      where o.id = (background_check_history.row_image->>'opportunity_id')::uuid offset 0));
+      where o.id = (background_check_history.row_image->>'opportunity_id')::uuid));
 
 ----------------------------------------------------------------------------------------------
 -- Row-level security. A child of a deal is behind the deal's wall; whoever says something says it
@@ -493,8 +493,8 @@ begin
     || ' and ' || format(reads, 'conflict_match.entity', 'conflict_match.entity_id') || ')';
   execute 'create policy read_visible on deal.paper for select to pb_app'
     || ' using (exists (select 1 from deal.opportunity o where o.id = paper.opportunity_id offset 0)'
-    || ' and not exists (select 1 from jsonb_array_elements(paper.names) as named (record)'
-    || ' where not ' || format(reads, 'named.record->>''entity''', '(named.record->>''id'')::uuid') || '))';
+    || ' and not exists (select 1 from jsonb_to_recordset(paper.names) as named (entity text, id uuid)'
+    || ' where not ' || format(reads, 'named.entity', 'named.id') || '))';
 end $$;
 create policy clear_it on deal.conflict_match for insert to pb_app
   with check (pb.has_any_role(array['approver', 'service'])
