@@ -148,9 +148,10 @@ function whyBlocked(
     return 'It only changes values that are locked. Send it for review: an approver adds it.';
   if (thingsToSettle(reading, file.choices) > 0 || toSettle.length > 0)
     return 'Settle what is below first.';
-  return reading.rows.length === 0
-    ? 'There is nothing in it to add.'
-    : 'Everything in it is on record already.';
+  if (reading.rows.length === 0) return 'There is nothing in it to add.';
+  const isKept = !isPaper(reading) || reading.fileId !== null;
+  // A paper is kept with the figures it adds: one that adds none is kept as a document or not at all.
+  return `Everything in it is on record already.${isKept ? '' : ' To keep the paper itself, add it under Documents.'}`;
 }
 
 /** What is known of a file that has been read at least once. */
