@@ -2,6 +2,7 @@ import { inLaw } from '../legal-form.js';
 import { nameAmong } from './beside-name.js';
 import { isPartyLike } from './title-words.js';
 import { isOfSheet } from './sheet-words.js';
+import { dayOfNoYear } from './values.js';
 
 /*
  * The names in a title that says more than a name (decision 0041, D51): "Largest positions, Sample
@@ -93,7 +94,8 @@ function withoutLead(words: readonly string[]): readonly string[] {
 const namesOfPart = (part: string): string[] =>
   runsOf(part).flatMap(({ words, isStart }) => {
     const name = nameAmong(withoutLead(words).join(' ')).replace(/['\u2019]s?$/, '');
-    if (name === '' || isOfSheet(name)) return [];
+    // "to 30 June" says until when, and names nobody.
+    if (name === '' || isOfSheet(name) || dayOfNoYear(name) !== null) return [];
     // "Tested" and "Drivers" have their capital from the beginning of the line.
     const isWord = !/\s/.test(name) && isStart && !isShort(name);
     return isWord ? [] : [name];

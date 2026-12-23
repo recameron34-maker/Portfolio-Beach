@@ -1,6 +1,7 @@
 import { cellReference, columnLetters, parseCellReference } from '@pb/xlsx';
 import { isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
 import { saidOfRows } from './corner.js';
+import { isUnitAlone } from './corner-units.js';
 import { coversOf } from './covers.js';
 import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import {
@@ -556,6 +557,10 @@ function isTitle(sheet: Sheet, text: string, under: Heading): boolean {
   return [isVehicleLike, isCompanyLike, isFundLike].some((isLike) => isLike(text));
 }
 
+/** Whether a text over the heading of the names is the unit of the amounts beside them. */
+const isUnitOver = (sheet: Sheet, text: string, under: Heading): boolean =>
+  isUnitAlone(sheet.read(text).heading) && under.core !== '' && isBeforeAmounts(under);
+
 /** A row put over the headings under it, each of its words over the columns it stands for. */
 function joined(sheet: Sheet, upper: number, lower: Header): Header {
   const above = sheet.row(upper);
@@ -563,7 +568,7 @@ function joined(sheet: Sheet, upper: number, lower: Header): Header {
   const last = Math.max(sheet.filled(upper).at(-1) ?? 0, lower.columns.at(-1)?.column ?? 0);
   const groups = spread(sheet, upper, underOf(lower), last);
   const columns: Header['columns'] = [];
-  let { corner } = lower;
+  let { corner, aside } = lower;
   for (let column = 0; column <= last; column += 1) {
     const below = own.get(column);
     // A group runs on over a column only where that column has a heading of its own.
@@ -574,6 +579,9 @@ function joined(sheet: Sheet, upper: number, lower: Header): Header {
     } else if (columns.length === 0 && isTitle(sheet, group, below.heading)) {
       corner = { row: upper, column };
       columns.push(below);
+    } else if (columns.length === 0 && isUnitOver(sheet, group, below.heading)) {
+      aside = { row: upper, column };
+      columns.push(below);
     } else columns.push({ ...below, heading: headingUnder(group, below.heading) });
   }
   const cells = columns.map(({ column, heading }) => {
@@ -581,7 +589,7 @@ function joined(sheet: Sheet, upper: number, lower: Header): Header {
     return { column, heading, known };
   });
   const { bottom } = lower;
-  return { top: upper, bottom, columns, score: lookOf(cells).score, facts: false, corner };
+  return { top: upper, bottom, columns, score: lookOf(cells).score, facts: false, corner, aside };
 }
 
 /** The two rows as one row of headings, the upper one spread over the columns it stands for. */
@@ -825,14 +833,15 @@ function withCorner(sheet: Sheet, header: Header, until: number): Header {
   const text = sheet.row(row)[column]?.text ?? '';
   // The words of two rows put together are a heading, whatever each of them is.
   if (first.heading.text !== sheet.read(text).heading.text) return header;
-  const said = saidOfRows(text);
+  const isUnit = header.aside === undefined && isUnitAlone(first.heading);
+  const said = isUnit ? 'surely' : saidOfRows(text);
   const canBeDays = dayOf(first.heading) === null;
   if (said === null || !isOverWords(sheet, column, header.bottom + 1, until, canBeDays))
     return header;
   if (said === 'perhaps') return { ...header, open: { row, column } };
   return {
     ...header,
-    corner: { row, column },
+    ...(isUnit ? { aside: { row, column } } : { corner: { row, column } }),
     columns: [{ ...first, heading: NO_HEADING }, ...others],
   };
 }

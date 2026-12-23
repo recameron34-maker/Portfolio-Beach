@@ -33,11 +33,11 @@ import {
   unmarked,
 } from './measures.js';
 import type { Measure } from './measures.js';
+import { namesInPart, withoutOthers } from './names-in-title.js';
+import type { NameInTitle } from './names-in-title.js';
 import type { BookCell } from './reading.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
-import { namesInPart, withoutOthers } from './title-parts.js';
-import type { NameInTitle } from './title-parts.js';
 import { WHAT_IT_IS } from './title-words.js';
 import { dayOfNoYear, lastTime } from './values.js';
 import type { Unit } from './values.js';

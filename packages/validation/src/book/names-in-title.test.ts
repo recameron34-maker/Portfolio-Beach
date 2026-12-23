@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { namesInPart } from './title-parts.js';
 import { drawnSheet, readSheets, saidLines, sheetOf } from './fixtures.js';
+import { namesInPart } from './names-in-title.js';
 import { isOfSheet } from './sheet-words.js';
 
 /*
@@ -32,6 +32,8 @@ describe('a title with a name in it', () => {
       ['Trial Birch, adjusted', 'Trial Birch'],
       ['Demo Hazel Education, financial years', 'Demo Hazel Education'],
       ['Demo Hazel Education, Financial Years', 'Demo Hazel Education'],
+      ['Demo Hazel Education, financial years to 30 June', 'Demo Hazel Education'],
+      ['Demo Hazel Education, nine months ended September 30', 'Demo Hazel Education'],
       ['Example Grid Services FY', 'Example Grid Services'],
       ['Carrying value in Trial Harbor Partners V', 'Trial Harbor Partners V'],
       ['drawdowns paid by Sample Beach Primary Program II', 'Sample Beach Primary Program II'],
