@@ -4,7 +4,9 @@ import type { BookKind, BookRow, BookSheet, BookTotalGiven, BookValues } from '@
 import { normalizeName } from '../linking.js';
 import { isMoney } from './columns.js';
 import { countedBy } from './counted-by.js';
+import { isSameCurrency } from './currencies.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
+import { roundingLeft } from './rounding.js';
 import { IDENTITY } from './sections.js';
 import { numberParts } from './values.js';
 
@@ -99,10 +101,13 @@ export interface ComparedTotal {
   /** What was given less what goes into the book. */
   apart: string;
   agrees: boolean;
+  /** The currency written beside it, when that is not the one of its line: then the two are not compared. */
+  givenIn?: string;
 }
 
 /**
  * What could explain a difference:
+ * - other currency: the total is given in another one than its line;
  * - problem, left out: these rows hold all of it; part of it: they hold a part;
  * - too many, too few: a row holds exactly the difference;
  * - elsewhere: a row counted on another line does, by its currency, its type, its day or its vehicle;
@@ -110,11 +115,14 @@ export interface ComparedTotal {
  * - double: half of the amount; too small, too large: the amount in another unit;
  * - given in, read in: one of the two is in thousands or millions; other sign: only the sign differs;
  * - nothing: no row is of that day, vehicle, type or currency;
- * - no record: rows of the sheet that are read as no record;
+ * - no record: rows of the sheet that are read as no record; for an amount, one that holds the
+ *   difference, as the sheet's own total does when the source has it added in;
+ * - twice here, twice there: one of the two is exactly twice the other;
  * - nines: it divides by nine, as a difference does that two digits leave.
  */
 export interface TotalReason {
   because:
+    | 'other currency'
     | 'problem'
     | 'left out'
     | 'part of it'
@@ -131,9 +139,11 @@ export interface TotalReason {
     | 'other sign'
     | 'nothing'
     | 'no record'
+    | 'twice here'
+    | 'twice there'
     | 'nines';
   rows?: CountedRow[];
-  /** What the rows hold of the difference. */
+  /** What the rows hold of the difference, or a row that is no record all of it. */
   amount?: string;
   times?: '1000' | '1000000';
   /** What the amount of the row would be. */
@@ -152,7 +162,7 @@ export interface CountedFile {
 }
 
 const ZERO = D('0');
-const CENT_OF_ROUNDING = D('0.005');
+const CENT = '0.01';
 const UNITS = ['1000', '1000000'] as const;
 
 /** The slips that change an amount by a multiple of itself: what each leaves as a difference. */
@@ -184,6 +194,13 @@ export function readTotal(text: string): { value: string; step: string } | null 
     value: D(digits).times(unit).toFixed(),
     step: D(unit).div(D('10').pow(places)).toFixed(),
   };
+}
+
+/** The currency written beside a total, when it is not the one of the line it is given for. */
+function otherCurrency(text: string, { measure, currency = '' }: TotalPlace): string | undefined {
+  const said = numberParts(text)?.currency ?? null;
+  if (said === null || currency === '' || measure === ROW_COUNT) return undefined;
+  return isSameCurrency(said, currency) ? undefined : said;
 }
 
 const nameOf = (kind: BookKind, values: BookValues): string =>
@@ -492,13 +509,15 @@ export class ControlTotals {
     const read = readTotal(text);
     if (read === null) return { given, value: null, inBook, all, apart: '0', agrees: false };
     const apart = D(read.value).minus(inBook);
+    const givenIn = otherCurrency(text, place);
     return {
       given,
       value: read.value,
       inBook,
       all,
       apart: apart.toFixed(place.measure === ROW_COUNT ? 0 : Math.max(2, apart.decimalPlaces())),
-      agrees: apart.abs().lte(this.slack(rows, place, read.step)),
+      agrees: givenIn === undefined && apart.abs().lte(this.slack(rows, place, read.step)),
+      ...(givenIn === undefined ? {} : { givenIn }),
     };
   }
 
@@ -506,7 +525,7 @@ export class ControlTotals {
   private slack(rows: readonly CountedRow[], { measure }: TotalPlace, step: string): DecimalValue {
     if (measure === ROW_COUNT) return ZERO;
     const byDigit = D(step).div('2');
-    const byRounding = CENT_OF_ROUNDING.times(String(rows.length));
+    const byRounding = roundingLeft(rows.length, CENT);
     // A cent is the least a total can be given to, so nothing below it is a difference.
     return byDigit.gt(byRounding) ? byDigit : byRounding;
   }
@@ -518,7 +537,8 @@ export class ControlTotals {
     return known;
   }
 
-  private reasonsOf({ given, value, inBook, apart: by }: ComparedTotal): TotalReason[] {
+  private reasonsOf({ given, value, inBook, apart: by, givenIn }: ComparedTotal): TotalReason[] {
+    if (givenIn !== undefined) return [{ because: 'other currency' }];
     const place = placeOfTotal(given);
     const step = readTotal(given.given)?.step ?? null;
     if (value === null || step === null) return [];
@@ -534,10 +554,11 @@ export class ControlTotals {
     const out = this.outside(rows, place.measure, isIt);
     if (out.isAll) return out.reasons;
     const found: TotalReason[] = [];
+    const twice = this.twice(rows, D(value), D(inBook), slack);
     if (isCount) {
       const numbers = apart.isPositive() ? this.noRecords(place.sheet) : [];
       if (numbers.length > 0) found.push({ because: 'no record', numbers });
-      return [...found, ...out.reasons];
+      return [...(found.length === 0 ? twice : found), ...out.reasons];
     }
     const inIt = rows.filter(({ part }) => IN_BOOK.has(part));
     const having = (
@@ -565,6 +586,9 @@ export class ControlTotals {
     // Which digit is wrong can only be told from a total that is given in full.
     if (D(step).lte('1')) found.push(...this.slips(inIt, place.measure, apart, slack));
     if (D(value).eq(D(inBook).neg())) return [{ because: 'other sign' }];
+    const numbers = this.noRecords(place.sheet, this.amountsHeld(place, isIt));
+    if (numbers.length > 0) found.push({ because: 'no record', numbers, amount: apart.toFixed(2) });
+    if (found.length === 0) found.push(...twice);
     if (found.length === 0 && out.reasons.length === 0 && this.isOfNines(apart, step))
       return [{ because: 'nines' }];
     return [...found, ...out.reasons];
@@ -604,11 +628,39 @@ export class ControlTotals {
   }
 
   /** Rows of a sheet with something in them that are read as no record: a total, a note, a heading again. */
-  private noRecords(sheet: string): number[] {
+  private noRecords(sheet: string, isOne: (text: string) => boolean = () => true): number[] {
     const own = this.file.sheets.find(({ name }) => name === sheet);
     return (own?.skipped ?? []).flatMap(({ row, says, text }) =>
-      says === undefined && text !== '' && row > (own?.headerRow ?? 0) ? [row] : [],
+      says === undefined && text !== '' && row > (own?.headerRow ?? 0) && isOne(text) ? [row] : [],
     );
+  }
+
+  /** Whether some cell of a row, given as its text, holds an amount, in the unit of the column. */
+  private amountsHeld(
+    { sheet, measure }: TotalPlace,
+    isIt: (figure: DecimalValue) => boolean,
+  ): (text: string) => boolean {
+    const columns = this.file.sheets.find(({ name }) => name === sheet)?.columns ?? [];
+    const scale = columns.find(({ field }) => field === measure)?.scale ?? '1';
+    return (text) =>
+      text.split(' | ').some((cell) => {
+        const read = readTotal(cell);
+        if (read === null) return false;
+        return isIt(D(read.value)) || (scale !== '1' && isIt(D(read.value).times(scale)));
+      });
+  }
+
+  /** Whether one of the two is twice the other, where a coincidence is out of the question. */
+  private twice(
+    rows: readonly CountedRow[],
+    value: DecimalValue,
+    inBook: DecimalValue,
+    slack: DecimalValue,
+  ): TotalReason[] {
+    if (rows.length < 3 || value.isZero() || inBook.isZero()) return [];
+    if (value.times('2').minus(inBook).abs().lte(slack.times('2')))
+      return [{ because: 'twice here' }];
+    return inBook.times('2').minus(value).abs().lte(slack) ? [{ because: 'twice there' }] : [];
   }
 
   /** Whether one of the two figures is in thousands or in millions. */

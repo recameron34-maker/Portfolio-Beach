@@ -16,6 +16,7 @@ import {
   countedBy,
   normalizeName,
   placeOfTotal,
+  readTotal,
   ROW_COUNT,
   TOTAL_PARTS,
   totalKey,
@@ -181,9 +182,21 @@ export function apartWords({ given, compared: { apart } }: Held): string {
   return `${what} ${by.isNegative() ? 'more' : 'less'} here`;
 }
 
-/** "Agrees", or by how much it does not. */
-export const heldWords = (held: Held): string =>
-  held.compared.agrees ? 'Agrees' : apartWords(held);
+/** A currency as it was written beside a total: the sign of a dollar alone is that of any dollar. */
+const writtenWords = (currency: string): string => (currency === '$' ? 'dollars' : currency);
+
+/** "Agrees", how far it does when the two are not the same to the cent, or by how much it does not. */
+export function heldWords(held: Held): string {
+  const { given, compared } = held;
+  if (compared.givenIn !== undefined) return `Given in ${writtenWords(compared.givenIn)}`;
+  if (!compared.agrees) return apartWords(held);
+  const by = D(D(compared.apart).abs().toFixed(2));
+  if (by.isZero()) return 'Agrees';
+  const step = readTotal(given.given)?.step ?? '0';
+  return by.times('2').gt(step)
+    ? `Agrees but for ${figureText(given, by.toFixed())}`
+    : `Agrees to the nearest ${figureText(given, step)}`;
+}
 
 /** A total that differs is worth a look until somebody has said why it goes in as it is. */
 export const heldTone = ({ compared, answered }: Held): 'good' | 'watch' | 'neutral' =>
@@ -247,7 +260,7 @@ type Where = 'reading' | 'file';
 
 function reasonWords(
   { because, rows = [], amount, times, to, numbers = [] }: TotalReason,
-  { given, value, inBook }: ComparedTotal,
+  { given, value, inBook, givenIn = '' }: ComparedTotal,
   where: Where,
 ): string[] {
   const place = placeOfTotal(given);
@@ -263,6 +276,12 @@ function reasonWords(
   ];
   const unit = times ?? '1000';
   switch (because) {
+    case 'other currency': {
+      const [other, own] = [writtenWords(givenIn), currencyWords(place.currency ?? '')];
+      return [
+        `It is given in ${other} and this line is in ${own}, so the two are not compared. Give the total in ${own}, or beside the line in ${other}.`,
+      ];
+    }
     case 'problem':
     case 'left out': {
       const [single, several] = NOT_ADDED[because];
@@ -337,13 +356,28 @@ function reasonWords(
       ];
     case 'other sign':
       return ['Only the sign is another.'];
-    case 'no record':
+    case 'no record': {
+      const isOne = numbers.length === 1;
+      // For an amount, the row is one that holds the difference.
+      const holds =
+        amount === undefined ? '' : `${isOne ? 'holds' : 'each hold'} exactly this amount and `;
       return [
-        `${upperFirst(rowsNamed(numbers))} of the sheet ${
-          numbers.length === 1
+        `${upperFirst(rowsNamed(numbers))} of the sheet ${holds}${
+          isOne
             ? 'is read as no record: a total, a note or a heading.'
             : 'are read as no records: totals, notes or headings.'
-        } ${numbers.length === 1 ? 'It is' : 'They are'} listed under Left out.`,
+        }${
+          amount === undefined ? '' : ' The source may have added it in with the rows.'
+        } ${isOne ? 'It is' : 'They are'} listed under Left out.`,
+      ];
+    }
+    case 'twice here':
+      return [
+        'What is here is exactly twice the total you gave. The rows may be in the file twice, or a total may be among them.',
+      ];
+    case 'twice there':
+      return [
+        'The total you gave is exactly twice what is here. The source may have the rows twice, or have a total added in with them.',
       ];
     case 'nothing':
       return [

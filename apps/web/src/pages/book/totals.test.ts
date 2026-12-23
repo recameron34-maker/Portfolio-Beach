@@ -9,6 +9,7 @@ import {
   groupsShown,
   hasTotals,
   heldCountWords,
+  heldTone,
   heldWords,
   hold,
   isPartial,
@@ -331,6 +332,36 @@ describe('a total held against its line', () => {
     expect(words({ sheet: 'Holdings', measure: 'rows', given: '5' })[0]).toBe('2 rows less here');
   });
 
+  it('says how far it agrees, where it is not the same to the cent', () => {
+    // 26,450,000 are in the file.
+    expect(words(paidIn('26m'))).toEqual(['Agrees to the nearest $1,000,000']);
+    expect(words(paidIn('26.5m'))).toEqual(['Agrees to the nearest $100,000']);
+    expect(words(paidIn('26,450,000.00'))).toEqual(['Agrees']);
+    expect(words(paidIn('26,450,000.01'))).toEqual(['Agrees but for $0.01']);
+    const cents = file([holding('Example Cedar Holdings', '12000000.40')]);
+    expect(words(paidIn('12,000,000'), cents)).toEqual(['Agrees to the nearest $1']);
+    // A count is exact or it differs.
+    expect(words({ sheet: 'Holdings', measure: 'rows', given: '3' })).toEqual(['Agrees']);
+  });
+
+  it('is not compared with a total in another currency', () => {
+    const euros = file([
+      ...HOLDINGS,
+      holding('Example Quartz Health', '4000000.00', { currency: 'EUR' }),
+    ]);
+    const inEuros = (given: string): TotalGiven => paidIn(given, { currency: 'EUR' });
+    expect(words(inEuros('USD 4,000,000'), euros)).toEqual([
+      'Given in USD',
+      'It is given in USD and this line is in EUR, so the two are not compared. Give the total in EUR, or beside the line in USD.',
+    ]);
+    expect(words(inEuros('$4m'), euros)).toEqual([
+      'Given in dollars',
+      'It is given in dollars and this line is in EUR, so the two are not compared. Give the total in EUR, or beside the line in dollars.',
+    ]);
+    expect(heldTone(hold(new ControlTotals(euros), inEuros('$4m')))).toBe('watch');
+    expect(words(inEuros('EUR 4m'), euros)).toEqual(['Agrees']);
+  });
+
   it('says who gave it, and why rows were added all the same', () => {
     const kept = { by: 'Operations One', at: '2026-12-21T09:00:00.000Z' };
     const said = (more: Partial<TotalGiven>): string[] =>
@@ -457,6 +488,27 @@ describe('a total held against its line', () => {
     expect(words({ sheet: 'Holdings', measure: 'rows', given: '4' }, of)).toEqual([
       '1 row less here',
       'Row 5 of the sheet is read as no record: a total, a note or a heading. It is listed under Left out.',
+    ]);
+  });
+
+  it('names the total of the sheet itself, when the source has added it in with the rows', () => {
+    const of = file(HOLDINGS, {
+      skipped: [{ row: 5, reason: 'It is a total of other rows.', text: 'Total | 26,450,000' }],
+    });
+    expect(words(paidIn('52,900,000'), of)).toEqual([
+      '$26,450,000 less here',
+      'Row 5 of the sheet holds exactly this amount and is read as no record: a total, a note or a heading. The source may have added it in with the rows. It is listed under Left out.',
+    ]);
+  });
+
+  it('says that everything is there twice, on one side or the other', () => {
+    expect(words(paidIn('13,225,000'))).toEqual([
+      '$13,225,000 more here',
+      'What is here is exactly twice the total you gave. The rows may be in the file twice, or a total may be among them.',
+    ]);
+    expect(words(paidIn('52,900,000'))).toEqual([
+      '$26,450,000 less here',
+      'The total you gave is exactly twice what is here. The source may have the rows twice, or have a total added in with them.',
     ]);
   });
 
