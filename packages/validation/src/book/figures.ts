@@ -64,7 +64,10 @@ export function figureOf(heading: Heading): Named | null {
       if (field === undefined) reason ??= match.reason ?? null;
       else if (match.strength === 'near') continue;
       else if (field.type === 'multiple' || field.type === 'percent')
-        reason ??= `the ${inSentence(field.label)} is worked out from the values and the cash flows`;
+        reason ??=
+          field.key === 'ownership'
+            ? 'the ownership is recorded with the cost and the value of an investment, and here it stands alone'
+            : `the ${inSentence(field.label)} is worked out from the values and the cash flows`;
       else if (isMoney(field) && (match.strength === 'strong' || OVER_A_YEAR.has(field.key)))
         return { is: 'figure', heading, label: inSentence(field.label) };
     }

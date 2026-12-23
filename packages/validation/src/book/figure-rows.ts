@@ -37,6 +37,7 @@ import {
   wordsBeside,
 } from './headings.js';
 import type { Heading } from './headings.js';
+import { keptNowhere } from './kept-nowhere.js';
 import { bookField } from './kinds.js';
 import { fieldOfLabel, isLabel } from './labels.js';
 import { isMeasured, lineOver } from './line-over.js';
@@ -217,7 +218,10 @@ const isWorkedOut = (heading: Heading): boolean =>
   DATED_KINDS.some((kind) => fieldsOfHeading(kind, heading)[0]?.reason === WORKED_OUT);
 /** Whether a heading is the name of a figure: one that is recorded, one worked out, a line of accounts. */
 const isLine = (heading: Heading): boolean =>
-  figureOf(heading) !== null || ACCOUNT_LINES.has(heading.core) || isWorkedOut(heading);
+  figureOf(heading) !== null ||
+  ACCOUNT_LINES.has(heading.core) ||
+  keptNowhere(heading) !== null ||
+  isWorkedOut(heading);
 
 /** Whether a heading names a figure of a company's accounts, which no line of a ledger does. */
 const isOfCompany = (heading: Heading): boolean =>
@@ -470,9 +474,9 @@ class Finder {
     const { table, given } = this.input;
     for (const label of table.columns) {
       if (this.isMostly(label, 'numbers') || (given[label.letter] ?? null) !== null) continue;
-      const { all, known, figures, ofCompany } = this.labelsIn(label);
+      const { all, known, figures, isBesideOthers, ofCompany } = this.labelsIn(label);
       if (known * 5 < all * 2) continue;
-      if (this.isDated && (figures >= 2 || (known > 0 && known === all)))
+      if (this.isDated && (figures >= 2 || isBesideOthers || (known > 0 && known === all)))
         return { label, ofCompany };
       // Without a date over the amounts, the heading must not say that the column is something else.
       const { heading } = label;
@@ -491,11 +495,13 @@ class Finder {
     all: number;
     known: number;
     figures: number;
+    /** One is recorded and stands beside others that no record keeps: "Cash" among the KPIs. */
+    isBesideOthers: boolean;
     ofCompany: boolean;
   } {
     const { header, end, repeats } = this.input.table;
     const figures = new Set<string>();
-    let [all, known, ofCompany] = [0, 0, false];
+    let [all, known, ofCompany, isBesideOthers] = [0, 0, false, false];
     const last = Math.min(end, header + 1 + NAMES_LOOKED_AT) - 1;
     for (let row = header + 1; row <= last; row += 1) {
       // Too few rows are left for the names of figures to be the two in five that it takes.
@@ -509,9 +515,11 @@ class Finder {
       known += 1;
       const named = figureOf(heading);
       if (named !== null && named.is !== 'left out') figures.add(heading.key);
+      isBesideOthers ||= keptNowhere(heading) !== null;
       ofCompany ||= isOfCompany(heading);
     }
-    return { all, known, figures: figures.size, ofCompany };
+    isBesideOthers &&= figures.size > 0;
+    return { all, known, figures: figures.size, isBesideOthers, ofCompany };
   }
 
   /** The columns of amounts, and why some are not read; null when their headings are figures themselves. */
