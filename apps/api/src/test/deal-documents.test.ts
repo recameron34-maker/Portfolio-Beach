@@ -532,6 +532,46 @@ describe('the papers of a deal (decision 0041, D24)', () => {
     expect((await plan(document.id)).status).toBe(201);
   });
 
+  it('stays with its deal when it waits and is added again for a position the deal became', async () => {
+    const [one, two] = ['co_invest', 'cv'].map((type) =>
+      h.dataset.vehicles.find((v) => v.vehicleType === `vehicle_type.${type}`)!,
+    );
+    const deal = await kit.closed(aDeal('Breakwater'), [
+      { vehicleId: one!.id, received: '2000000.00' },
+      { vehicleId: two!.id, received: '3000000.00' },
+    ]);
+    const bytes = notes('Breakwater');
+    const contentBase64 = base64(bytes);
+    const waiting = await added('deal.one', {
+      fileName: 'Visit.docx',
+      contentBase64,
+      filedAs: { opportunityId: deal.id },
+    });
+    expect(waiting).toMatchObject({ reviewStatus: 'NeedsReview', opportunityId: deal.id });
+
+    // What it is settles it. Whose it is was said when it came: the deal and each of its
+    // positions still have it.
+    const again = await add('ops.one', {
+      fileName: 'Visit (1).docx',
+      contentBase64,
+      filedAs: { docType: MEMO, investmentId: deal.positions[0]!.investmentId },
+    });
+    expect(again).toMatchObject({
+      alreadyHere: true,
+      document: {
+        id: waiting.id,
+        reviewStatus: 'Classified',
+        docType: MEMO,
+        opportunityId: deal.id,
+        investmentId: null,
+        sponsorFundId: null,
+      },
+    });
+    expect(await found('viewer.one', `opportunityId=${deal.id}`)).toEqual([waiting.id]);
+    for (const { investmentId } of deal.positions)
+      expect(await found('viewer.one', `investmentId=${investmentId}`)).toEqual([waiting.id]);
+  });
+
   it('is named in no report package, whoever may read it', async () => {
     const packages = '/api/v1/report-packages';
     const created = await kit.send('ir.one', 'post', packages, {

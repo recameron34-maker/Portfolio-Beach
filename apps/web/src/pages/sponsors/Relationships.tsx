@@ -113,7 +113,7 @@ function Later(): ReactNode {
 function Contacts({ brief, ...of }: OfSponsor & { brief: boolean }): ReactNode {
   const contacts = useQuery(sponsorContactsQuery(of.about.id));
   if (contacts.isPending) return <RowsSkeleton rows={3} label="Loading contacts" />;
-  if (contacts.isError)
+  if (contacts.isLoadingError)
     return (
       <UnavailableState
         inline
@@ -139,7 +139,7 @@ function Interactions({ about, brief, onSaid }: OfSponsor & { brief: boolean }):
   const interactions = useQuery(interactionsQuery('sponsor', about.id));
   if (interactions.isPending)
     return <RowsSkeleton rows={3} label={`Loading ${WORDS.list.toLowerCase()}`} />;
-  if (interactions.isError)
+  if (interactions.isLoadingError)
     return (
       <UnavailableState
         inline

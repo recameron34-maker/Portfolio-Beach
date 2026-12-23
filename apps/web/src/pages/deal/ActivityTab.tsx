@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
+import type { SponsorInteraction } from '@pb/contracts';
 import { capitalNoticesQuery, interactionsQuery, meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
@@ -18,7 +20,7 @@ import { eventCount, useAuditTrail } from '../admin/use-audit-trail.js';
 import { AddNote } from '../notes/AddNote.js';
 import { useReadsNotes } from '../notes/api.js';
 import type { NoteAbout } from '../notes/api.js';
-import { InteractionText } from '../notes/Interactions.js';
+import { Correction, InteractionText } from '../notes/Interactions.js';
 import { KIND_WORDS } from '../notes/notes.js';
 import { canReadAudit, TIMELINE_LIMIT, timelineEntries, useDealDetail, useDealId } from './data.js';
 import './deal.css';
@@ -98,6 +100,7 @@ export function ActivityTab(): ReactNode {
   const readsNotes = useReadsNotes();
   const notes = useQuery({ ...interactionsQuery('position', id), enabled: readsNotes });
   const log = useActionLog();
+  const [correcting, setCorrecting] = useState<SponsorInteraction | null>(null);
   const d = detail.data;
   if (d === undefined) return detail.isPending ? <PageSkeleton rows={8} /> : null;
   const about: NoteAbout = {
@@ -145,6 +148,7 @@ export function ActivityTab(): ReactNode {
                         about={about}
                         page={page}
                         onSaid={log.record}
+                        onCorrect={setCorrecting}
                       />
                     </div>
                   </>
@@ -152,6 +156,15 @@ export function ActivityTab(): ReactNode {
               </li>
             ))}
           </ol>
+        )}
+        {page === undefined ? null : (
+          <Correction
+            note={correcting}
+            onClosed={() => setCorrecting(null)}
+            about={about}
+            page={page}
+            onSaid={log.record}
+          />
         )}
         {entries.length > TIMELINE_LIMIT ? (
           <p className="pb-meta pb-deal-note">

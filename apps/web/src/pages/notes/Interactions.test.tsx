@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import type { Principal, SponsorInteraction, SponsorInteractionPage } from '@pb/contracts';
 import { ActionStatus } from '../../components/WorkflowActions.js';
@@ -46,8 +48,14 @@ const OF_DEAL: NoteAbout = {
   sponsor: NOTE_SPONSOR,
 };
 
+let queries: QueryClient;
+
 /** A page with its list, the way to add to it and the line that says what came of it. */
 function Page({ about }: { about: NoteAbout }): ReactNode {
+  const client = useQueryClient();
+  useEffect(() => {
+    queries = client;
+  }, [client]);
   const { data: page } = useQuery(interactionsQuery(about.kind, about.id));
   const log = useActionLog();
   return (
@@ -104,6 +112,16 @@ const fill = async (name: string | RegExp, value: string): Promise<void> => {
   await userEvent.type(field(name), value);
 };
 const said = (): HTMLElement => screen.getByTestId('said');
+/** What somebody does elsewhere while a form is open here, and the page reads its list again. */
+const meanwhile = async (
+  notes: NotesApi,
+  method: string,
+  path: string,
+  body?: object,
+): Promise<void> => {
+  notes.answer(new URL(`http://test.local/api/v1/${path}`), method, body);
+  await act(() => queries.invalidateQueries());
+};
 
 afterEach(() => {
   cleanup();
@@ -310,6 +328,39 @@ describe('a note on a list', () => {
     const list = await screen.findByRole('list', { name: 'Before, Call of Aug 19, 2025' });
     expect(list).toHaveTextContent('They raised 400 so far.');
     expect(list).toHaveTextContent('until Aug 20, 2025 09:30:00 UTC');
+  });
+
+  it.each([
+    ['done', 'open', 'complete'],
+    ['opened again', 'done', 'reopen'],
+  ] as const)(
+    'leaves alone a next step that was %s while its words were put right',
+    async (_what, state, command) => {
+      const step = stepFixture(1, { title: 'Call again', state });
+      const notes = await open([noteFixture(1, { nextStep: step })]);
+      await press('Correct, Call of Aug 19, 2025');
+      await meanwhile(notes, 'POST', `next-steps/${step.id}/commands`, { command });
+      const [settled] = notes.items();
+      await fill(/^What was said/, 'Other words.');
+      await press('Save changes');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(notes.sent.at(-1)?.[1]).toEqual({
+        type: 'call',
+        occurredOn: '2025-08-19',
+        contactIds: [],
+        note: 'Other words.',
+      });
+      expect(notes.items()[0]?.nextStep).toEqual(settled?.nextStep);
+    },
+  );
+
+  it('keeps what is typed in the form when the note leaves the list under it', async () => {
+    const notes = await open([noteFixture(1), theirNote(2)]);
+    await press('Correct, Call of Aug 19, 2025');
+    await fill(/^What was said/, 'They raised 450 so far.');
+    await meanwhile(notes, 'DELETE', `interactions/${noteFixture(1).id}`);
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    expect(field(/^What was said/)).toHaveValue('They raised 450 so far.');
   });
 
   it('is taken back once its writer has read what that does', async () => {
