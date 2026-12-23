@@ -6,7 +6,7 @@ import type { LateDocuments } from '@pb/contracts';
 import { paperOf, paperWords, reminderText } from '@pb/workflows';
 import { ApiError } from '../../api/client.js';
 import { describeActionError, useRecordReminder } from '../../app/mutations.js';
-import { lateDocumentsQuery } from '../../app/queries.js';
+import { expectedDocumentsQuery, lateDocumentsQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Badge, Card, EmptyState, RowsSkeleton, SectionHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
@@ -16,7 +16,7 @@ import { expectedStatusTone } from '../../lib/states.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { goTo } from '../book/row-views.js';
-import { ageTitle, expectedWord, mailLink } from './documents.js';
+import { ageTitle, expectedWord, hadBeforeText, mailLink } from './documents.js';
 
 type Manager = LateDocuments['managers'][number];
 
@@ -245,7 +245,10 @@ export function LateByManager({
 }): ReactNode {
   const q = useQuery(lateDocumentsQuery);
   const log = useActionLog();
-  const count = q.data?.managers.reduce((n, { items }) => n + items.length, 0) ?? 0;
+  const { data: tracker } = useQuery(expectedDocumentsQuery());
+  const late = q.data?.managers.flatMap(({ items }) => items) ?? [];
+  const count = late.length;
+  const followedFrom = tracker?.followedFrom ?? null;
   return (
     <Card testId="late-card">
       <SectionHeader aside={count === 0 ? undefined : plural(count, 'document')}>
@@ -262,18 +265,23 @@ export function LateByManager({
           testId="late-empty"
         />
       ) : (
-        <ul className="pb-late-managers">
-          {q.data.managers.map((manager) => (
-            <ManagerRow
-              key={manager.sponsorId}
-              manager={manager}
-              from={from}
-              today={dayHere(q.data.asOf)}
-              log={log}
-              named={manager.sponsorId === named}
-            />
-          ))}
-        </ul>
+        <>
+          {followedFrom !== null && late.some(({ periodEnd }) => periodEnd <= followedFrom) ? (
+            <p className="pb-meta">{hadBeforeText(followedFrom)}</p>
+          ) : null}
+          <ul className="pb-late-managers">
+            {q.data.managers.map((manager) => (
+              <ManagerRow
+                key={manager.sponsorId}
+                manager={manager}
+                from={from}
+                today={dayHere(q.data.asOf)}
+                log={log}
+                named={manager.sponsorId === named}
+              />
+            ))}
+          </ul>
+        </>
       )}
       <ActionStatus latest={log.latest} testId="late-action-status" />
     </Card>

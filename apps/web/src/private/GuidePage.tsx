@@ -206,7 +206,8 @@ const PARTS: readonly Part[] = [
             <Link to="/documents/expected">Expected documents</Link> lists it by manager. Choose{' '}
             <b>Write a reminder</b>, copy the text or open it in your own mail program, and send it
             there: the portal sends nothing. Then choose <b>Record that you sent it</b>, so that
-            your colleagues see it was asked for.
+            your colleagues see it was asked for. Documents you had before you began this book stand
+            there too, until you add them.
           </>
         ),
       },
