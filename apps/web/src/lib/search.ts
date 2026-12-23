@@ -1,4 +1,4 @@
-import { mayCall } from '@pb/contracts';
+import { DOCUMENT_TEXT_SEARCHED, mayCall } from '@pb/contracts';
 import type { RecordKind, SearchGroup, SearchHit, SearchKind } from '@pb/contracts';
 import { previewMode } from '../app/env.js';
 import { formatDate, labelOf, plural } from './format.js';
@@ -54,6 +54,9 @@ export const KIND_WORDS: Readonly<Record<SearchKind, { one: string; many: string
   task: { one: 'task', many: 'tasks' },
   diligence: { one: 'diligence task', many: 'diligence tasks' },
 };
+
+/** What a document is found by: only the beginning of its text is searched. */
+export const DOCUMENT_FOUND_BY = `by its title, its file name and the first ${DOCUMENT_TEXT_SEARCHED.toLocaleString('en-US')} characters of its text`;
 
 const page = (to: string, id: string): Place => ({ to: `${to}/$id`, params: { id } });
 /** The page of a kind of record, for those who may read it, in the builds that have it. */

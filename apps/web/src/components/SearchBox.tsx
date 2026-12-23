@@ -4,13 +4,12 @@ import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dialog, DialogSurface, Input } from '@fluentui/react-components';
 import { Dismiss20Regular, Search16Regular, Search20Regular } from '@fluentui/react-icons';
-import { DOCUMENT_TEXT_SEARCHED } from '@pb/contracts';
 import { searchQuery } from '../app/queries.js';
 import { useFocusBack } from '../lib/focus-back.js';
 import { plural } from '../lib/format.js';
 import { isBehind } from '../lib/pages.js';
 import { usePaused } from '../lib/paused.js';
-import { hitGroups } from '../lib/search.js';
+import { DOCUMENT_FOUND_BY, hitGroups } from '../lib/search.js';
 import type { Hit, HitGroup, Place } from '../lib/search.js';
 import { dialogSurfaceMotion, useReducedMotion } from './motion.js';
 
@@ -245,7 +244,7 @@ function SearchPanel({ roles, words, onWords, onClose }: PanelProps): ReactNode 
         ))}
       </div>
       <p className="pb-search-note">
-        {`Every word is matched by how it begins. A note is found by all it says, a document by its title, its file name and the first ${DOCUMENT_TEXT_SEARCHED.toLocaleString('en-US')} characters of its text.`}
+        {`Every word is matched by how it begins. A note is found by all it says, a document ${DOCUMENT_FOUND_BY}.`}
       </p>
     </div>
   );

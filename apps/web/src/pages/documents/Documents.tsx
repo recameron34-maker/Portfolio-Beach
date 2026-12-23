@@ -32,6 +32,7 @@ import {
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { everyRow, isBehind } from '../../lib/pages.js';
+import { DOCUMENT_FOUND_BY } from '../../lib/search.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import {
@@ -146,7 +147,7 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
           className="pb-documents-search"
           words={address.q}
           narrowBy={narrowBy}
-          placeholder="Title, file name or words in the text"
+          placeholder="Title, file name or start of the text"
         />
         <Field>
           <Label htmlFor={typeId}>Type</Label>
@@ -208,11 +209,13 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
         <EmptyState
           title={narrowed ? 'No documents match' : NO_DOCUMENTS.title}
           detail={
-            narrowed
-              ? 'Clear the search, or pick another type, status or period.'
-              : (privateMode ? may.add : may.index)
-                ? NO_DOCUMENTS.toFill
-                : NO_DOCUMENTS.toWait
+            address.q !== undefined
+              ? `A document is found ${DOCUMENT_FOUND_BY}. Clear the search, or pick another type, status or period.`
+              : narrowed
+                ? 'Pick another type, status or period.'
+                : (privateMode ? may.add : may.index)
+                  ? NO_DOCUMENTS.toFill
+                  : NO_DOCUMENTS.toWait
           }
           testId="documents-empty"
         />

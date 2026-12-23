@@ -250,8 +250,23 @@ describe('documents hub', () => {
     mockApi(routes(['viewer'], { [DOCUMENTS]: ok(documentPageFixture([])) }));
     renderWithQuery(<DocumentsPage />);
     await screen.findByTestId('documents-empty');
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'nothing');
+    const search = screen.getByRole('searchbox', { name: 'Search' });
+    // Only the beginning of a text is searched, which the page says before and after.
+    expect(search).toHaveAttribute('placeholder', 'Title, file name or start of the text');
+    await userEvent.type(search, 'nothing');
     expect(await screen.findByText('No documents match')).toBeInTheDocument();
+    expect(screen.getByTestId('documents-empty')).toHaveTextContent(
+      'A document is found by its title, its file name and the first 2,000 characters of its text. Clear the search, or pick another type, status or period.',
+    );
+  });
+
+  it('says nothing of the text of a document where nothing was searched for', async () => {
+    setSearch({ status: 'NeedsReview' });
+    mockApi(routes(['viewer'], { [DOCUMENTS]: ok(documentPageFixture([])) }));
+    renderWithQuery(<DocumentsPage />);
+    expect(await screen.findByTestId('documents-empty')).toHaveTextContent(
+      /^No documents match\s*Pick another type, status or period\.$/,
+    );
   });
 
   it('opens with the filters of the address', async () => {
