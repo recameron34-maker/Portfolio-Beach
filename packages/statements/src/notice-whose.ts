@@ -3,6 +3,7 @@ import type { DecimalValue } from '@pb/calc';
 import { meets } from './balances.js';
 import { saysWhere } from './bank.js';
 import type { Fact } from './facts.js';
+import { groupedBy } from './groups.js';
 import { makes, partsIn } from './notice-parts.js';
 import type { Sheet } from './sheet.js';
 import { isCurrent, isKnown, of } from './stated.js';
@@ -53,11 +54,15 @@ export function apart(all: readonly Stated[], { facts }: Sheet, payment: boolean
   );
   const told = known.wholes.size > 0 ? known : hiddenIn(ours, stated, facts);
   if (told.wholes.size === 0) {
-    const strangers = strangersIn(stated);
+    const asked = new Set(ours);
+    const beside = {
+      stated,
+      strangers: strangersIn(stated),
+      share: facts.find(isOurShare),
+      payment,
+    };
     return stated.map((one): Stated => {
-      const doubt = ours.includes(one)
-        ? doubtOf(one.fact, { stated, strangers, facts, payment })
-        : null;
+      const doubt = asked.has(one) ? doubtOf(one.fact, beside) : null;
       return doubt === null ? one : { ...one, doubt };
     });
   }
@@ -68,6 +73,8 @@ export function apart(all: readonly Stated[], { facts }: Sheet, payment: boolean
 }
 const AGGREGATE = /\baggregate\b/i;
 const SHARES = ['share', 'amount'] as const;
+
+const columnOf = ({ table, column }: Fact): string => `${String(table)}|${String(column)}`;
 
 /** In a table, and not the whole fund's. */
 const isOpen = ({ written, owner }: Stated): boolean => !written && owner !== 'whole';
@@ -85,8 +92,10 @@ function tell(
   says: (large: Stated, small: Stated) => boolean,
 ): Apart {
   const told: Apart = { wholes: new Set(), own: new Map() };
+  // A long paper has millions of pairs in different columns, and none of them is a whole and its part.
+  const byColumn = groupedBy(smalls, ({ fact }) => columnOf(fact));
   for (const large of larges)
-    for (const small of smalls) {
+    for (const small of byColumn.get(columnOf(large.fact)) ?? []) {
       if (!isWhole(large.fact, small.fact, proofs, () => says(large, small))) continue;
       told.wholes.add(large.fact);
       told.own.set(small.fact, large.fact);
@@ -140,12 +149,13 @@ function doubtOf(
   {
     stated,
     strangers,
-    facts,
+    share,
     payment,
   }: {
     stated: readonly Stated[];
     strangers: readonly Stated[];
-    facts: readonly Fact[];
+    /** The line that gives our percentage, where the paper has one. */
+    share: Fact | undefined;
     payment: boolean;
   },
 ): string | null {
@@ -160,7 +170,6 @@ function doubtOf(
   );
   if (own !== undefined)
     return `Another line is our own, "${own.fact.found.quote}": ${MAY_BE_ALL}.`;
-  const share = facts.find(isOurShare);
   if (share === undefined || !fact.label.total || DUE.test(fact.label.text)) return null;
   // Last, because the whole paper is gone through for it.
   return makes(partsIn(stated, fact, payment), fact) ? null : totalBeside(share);
