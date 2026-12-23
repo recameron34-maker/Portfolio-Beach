@@ -170,7 +170,9 @@ async function sit(office, size, cookie) {
   const complaints = [];
   /** The requests that have no answer yet. */
   const open = new Set();
-  page.on('request', (request) => open.add(request));
+  page.on('request', (request) => {
+    if (!isOfViewer(request)) open.add(request);
+  });
   page.on('requestfinished', (request) => open.delete(request));
   const fits = [];
   page.on('pageerror', (error) => {
@@ -190,7 +192,8 @@ async function sit(office, size, cookie) {
   });
   page.on('requestfailed', (request) => {
     open.delete(request);
-    complaints.push(`${request.failure()?.errorText ?? 'failed'}: ${called(request)}`);
+    if (!isOfViewer(request))
+      complaints.push(`${request.failure()?.errorText ?? 'failed'}: ${called(request)}`);
   });
   page.on('response', (response) => {
     if (response.status() >= 400)
@@ -209,6 +212,16 @@ const STILL_FITTING = 'ResizeObserver loop completed with undelivered notificati
 const MOST_FITS = 5;
 const called = (request) => `${request.method()} ${request.url()}`;
 const NEVER_CAME = 'it was not there after a minute';
+/**
+ * Chromium hands a PDF that a page shows over to a viewer of its own: it loads the viewer, and
+ * breaks off the load of the paper in its frame. Neither is a request of ours that failed.
+ */
+const PDF_VIEWER = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/';
+const isOfViewer = (request) =>
+  request.url().startsWith(PDF_VIEWER) ||
+  (request.url().startsWith('blob:') &&
+    request.isNavigationRequest() &&
+    request.failure()?.errorText === 'net::ERR_ABORTED');
 
 /**
  * Waits until the page has a heading, or says that it failed, has loaded nothing for a moment and
@@ -670,10 +683,13 @@ async function fullPortal() {
 
   // Its paper is kept: it opens in a tab, and it is the file that was given.
   await main.getByRole('link', { name: 'Kept among the documents' }).click();
-  await main.getByText(FUND_ON_PAPER).waitFor();
+  // It says what was read from it, each figure with its words, so the name stands there more than once.
+  await main.getByText(FUND_ON_PAPER).first().waitFor();
   await look(owner, 'The document of the statement');
   // The other engines show no PDF without a screen.
   if (engine === 'chromium') {
+    // The paper stands beside its figures, which the policy of the private area has to allow.
+    await main.getByTitle(`${name}, page 1`).waitFor();
     const opened = page.waitForEvent('popup');
     await main.getByRole('button', { name: 'Open the file' }).click();
     const tab = await opened;
