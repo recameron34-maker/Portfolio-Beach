@@ -539,6 +539,7 @@ test('every address answers each person as their access says, and nobody else at
     ['GET', '/pulse', everyone],
     ['GET', '/activity', changing],
     ['GET', '/members', [403, 403, 403, 200]],
+    ['GET', '/names', everyone],
     ['POST', '/invite', [403, 403, 403, 422]],
     ['POST', '/rename', [403, 403, 403, 422]],
     ['POST', '/revoke', [403, 403, 403, 404]],
@@ -626,6 +627,43 @@ test('people and the firm go by the names they have', async (t) => {
       assert.equal(refused.status, 422, `${operation} ${alias}`);
       assert.match((await refused.json()).error, /40 letters.*apostrophes/);
     }
+});
+
+test('everybody on the team knows the others by name, and nothing more of them', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const at = office();
+  t.after(at.close);
+  const signedIn = await at.signIn(at.owner);
+  const owner = pageOf(at, signedIn);
+  // The owner's own name is among them from the first sign-in on.
+  assert.deepEqual(await owner.names(), [{ id: 'owner', name: 'Owner' }]);
+  await owner.rename('Alex Example');
+  const { code } = await owner.invite('Robin Sample', 'editor');
+  // Kim never signs in. Lee does, and has the least access there is.
+  await owner.invite('Kim Trial', 'reviewer');
+  const lee = pageOf(at, await at.signIn((await owner.invite('Lee Trial', 'reader')).code));
+  const ids = new Map((await owner.members()).map(({ alias, id }) => [alias, id]));
+  const team = [
+    { id: 'owner', name: 'Alex Example' },
+    { id: ids.get('Kim Trial'), name: 'Kim Trial' },
+    { id: ids.get('Lee Trial'), name: 'Lee Trial' },
+    { id: ids.get('Robin Sample'), name: 'Robin Sample' },
+  ];
+  assert.deepEqual(await lee.names(), team);
+  // As it is sent: no role, no end of an access, no word on an authenticator, nothing of a code.
+  const sent = await at.ask('GET', '/secret/team/names', { cookie: signedIn.cookie });
+  assert.deepEqual(await sent.json(), { names: team });
+
+  // An access that has run out is still a place on the team, until the owner takes it away.
+  t.mock.timers.tick(31 * 24 * 3600000);
+  const later = pageOf(at, await at.signIn(at.owner, { seed: signedIn.key }));
+  assert.deepEqual(await later.names(), team);
+  await later.revoke(ids.get('Kim Trial'));
+  assert.deepEqual(
+    (await later.names()).map(({ name }) => name),
+    ['Alex Example', 'Lee Trial', 'Robin Sample'],
+  );
+  assert.equal((await at.form('/secret/team/app/unlock', { code })).status, 401);
 });
 
 test('the site keeps asking the Worker first, or the app files would be served without a sign-in', () => {

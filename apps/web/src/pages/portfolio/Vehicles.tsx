@@ -60,6 +60,8 @@ import {
   pooledNavWords,
   salesAmong,
 } from '../../lib/value-words.js';
+import { RecordComments } from '../work/Comments.js';
+import { RecordTasks } from '../work/Tasks.js';
 import {
   activePositionBars,
   CLIENT_DATA_VISIBILITY,
@@ -551,6 +553,11 @@ export function VehicleDetailPage(): ReactNode {
       <ScheduleCard vehicle={v} />
       <FundCommitmentsCard vehicle={v} />
       <ClientCommitmentsCard vehicle={v} />
+      <RecordTasks
+        about={{ entity: 'core.vehicle', id: v.id, name: v.name, under: null }}
+        empty="A task about this vehicle stands here until it is done."
+      />
+      <RecordComments about={{ entity: 'core.vehicle', id: v.id }} />
       <p className="pb-meta pb-vehicles-foot" data-testid="vehicle-calc-version">
         Figures use calculation rules version {v.calcVersion}.
       </p>

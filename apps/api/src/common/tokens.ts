@@ -33,3 +33,5 @@ export const WEEKLY_FILE_RENDERER = 'PB_WEEKLY_FILE_RENDERER';
  * stand-ins (connections/factories.mock.ts) fills it; it is empty when sign-in is anything else.
  */
 export const MOCK_USERS = 'PB_MOCK_USERS';
+/** How the desk this copy serves works (Desk of composition.ts): whether notices go through trade tickets, and who is a second seat. */
+export const DESK = 'PB_DESK';

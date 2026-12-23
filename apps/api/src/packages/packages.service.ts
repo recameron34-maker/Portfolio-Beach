@@ -181,7 +181,7 @@ const storedOverrideEntry = z.object({
   elementId: z.string(),
   value: z.string(),
 });
-const storedChangeLog = z.array(z.union([storedRun, storedOverrideEntry]));
+export const storedChangeLog = z.array(z.union([storedRun, storedOverrideEntry]));
 
 /**
  * The company of each position of a package's latest content, by position number, as the

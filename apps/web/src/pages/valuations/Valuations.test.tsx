@@ -599,6 +599,108 @@ describe('valuation board', () => {
     }
   });
 
+  describe('in a book with more versions than a page holds', () => {
+    /** The first page ends before the quarters do: a few years of values, or many positions. */
+    const JUNE = `${BOARD}&periodEnd=2025-06-30`;
+    const MARCH = `${BOARD}&periodEnd=${PRIOR_PERIOD}`;
+    const ofQuarter = (quarterEnd: string): ReturnType<typeof valuationRows> =>
+      valuationRows().filter((r) => r.quarterEnd === quarterEnd);
+
+    it('counts and lists the whole of the quarter shown', async () => {
+      const [first, ...rest] = ofQuarter('2025-06-30');
+      mockApi(
+        routes({
+          [BOARD]: ok(valuationPageFixture([first!], 'next-page')),
+          [JUNE]: ok(valuationPageFixture([first!], 'rest')),
+          [`${JUNE}&cursor=rest`]: ok(valuationPageFixture(rest)),
+        }),
+      );
+      renderWithQuery(<ValuationsPage />);
+      expect(await screen.findByText('6 of 6 versions for Jun 30, 2025')).toBeInTheDocument();
+      expect(within(tile('Locked')).getByText('2')).toBeInTheDocument();
+      expect(within(tile('In flight')).getByText('3')).toBeInTheDocument();
+      expect(within(tile('Reopened')).getByText('1')).toBeInTheDocument();
+      expect(await within(tile('Missing marks')).findByText('1')).toBeInTheDocument();
+      expect(screen.queryByTestId('valuations-truncated')).not.toBeInTheDocument();
+    });
+
+    it('shows an older quarter its first page does not reach', async () => {
+      mockApi(
+        routes({
+          [BOARD]: ok(valuationPageFixture(ofQuarter('2025-06-30'), 'next-page')),
+          [JUNE]: ok(valuationPageFixture(ofQuarter('2025-06-30'))),
+          [MARCH]: ok(valuationPageFixture(ofQuarter(PRIOR_PERIOD))),
+        }),
+      );
+      renderWithQuery(<ValuationsPage />);
+      await screen.findByText('6 of 6 versions for Jun 30, 2025');
+      await pick('Period', 'Mar 31, 2025');
+      expect(await screen.findByText('2 of 2 versions for Mar 31, 2025')).toBeInTheDocument();
+      expect(within(tile('Locked')).getByText('2')).toBeInTheDocument();
+      expect(screen.queryByText('No versions for this period')).not.toBeInTheDocument();
+    });
+
+    it('says that a quarter is being read, and not that it has no versions', async () => {
+      mockApi(
+        routes({
+          [BOARD]: ok(valuationPageFixture(ofQuarter('2025-06-30'), 'next-page')),
+          [JUNE]: ok(valuationPageFixture(ofQuarter('2025-06-30'))),
+        }),
+      );
+      const answered = vi.mocked(globalThis.fetch).getMockImplementation()!;
+      vi.mocked(globalThis.fetch).mockImplementation((input, init) =>
+        (input as string).endsWith(MARCH) ? new Promise(() => undefined) : answered(input, init),
+      );
+      renderWithQuery(<ValuationsPage />);
+      await screen.findByText('6 of 6 versions for Jun 30, 2025');
+      await pick('Period', 'Mar 31, 2025');
+      expect(await screen.findByText('Loading the versions of the quarter')).toBeInTheDocument();
+      expect(within(tile('Locked')).getByText('Loading the quarter')).toBeInTheDocument();
+      expect(screen.queryByText('No versions for this period')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('missing-marks-none')).not.toBeInTheDocument();
+    });
+
+    it('knows the last method of a position from the quarter before', async () => {
+      const last = 'valuation_method.par_plus_accrued';
+      mockApi(
+        routes({
+          [BOARD]: ok(
+            valuationPageFixture(
+              valuationRows().map((r) =>
+                r.quarterEnd === PRIOR_PERIOD ? { ...r, method: last } : r,
+              ),
+              'next-page',
+            ),
+          ),
+          [JUNE]: ok(valuationPageFixture(ofQuarter('2025-06-30'))),
+          '/api/v1/taxonomy': ok(valuationMethodTaxonomyFixture()),
+        }),
+      );
+      renderWithQuery(<ValuationsPage />);
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Start valuation, Summit Care Holdings' }),
+      );
+      expect(await screen.findByRole('combobox', { name: /Method/ })).toHaveTextContent(
+        'Par plus accrued',
+      );
+    });
+  });
+
+  it('looks for missing marks among all active positions, however many pages they take', async () => {
+    const positions = activePositions();
+    mockApi(
+      routes({
+        [ACTIVE]: ok(investmentPageFixture(positions.slice(0, 2), 'more')),
+        [`${ACTIVE}&cursor=more`]: ok(investmentPageFixture(positions.slice(2))),
+      }),
+    );
+    renderWithQuery(<ValuationsPage />);
+    expect(
+      await within(await screen.findByTestId('missing-marks')).findByText('Summit Care Holdings'),
+    ).toBeInTheDocument();
+    expect(within(tile('Missing marks')).getByText('1')).toBeInTheDocument();
+  });
+
   it('keeps the board when active positions are hidden from the role', async () => {
     mockApi(routes({ [ACTIVE]: failing(403, '/api/v1/investments') }));
     renderWithQuery(<ValuationsPage />);

@@ -2,10 +2,19 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@pb/api/dist/common/logging.js';
 import {
   ROUTES,
+  auditPage,
+  calendarPage,
   bookReading,
   noteVersionList,
+  openNextStepList,
+  peopleList,
   problemDetails,
+  rowVersionEtag,
   sponsorInteraction,
+  sponsorInteractionPage,
+  taskPage,
+  taskRow,
+  workPage,
 } from '@pb/contracts';
 import { loadMigrations } from '@pb/db';
 import type { DbHandle, SyntheticDataset } from '@pb/db';
@@ -15,7 +24,7 @@ import { openBook, readBook } from './book-file.js';
 import type { FilePort } from './connections.js';
 import { Engine } from './engine.js';
 import type { EngineParts } from './engine.js';
-import type { EngineResponse, EngineStart, SeatRole } from './protocol.js';
+import type { EngineResponse, EngineStart, SeatRole, Team } from './protocol.js';
 import { makeReadyMade, readyMadeOr } from './ready-made.js';
 import { configFolder } from './test/configured.js';
 import { noMemoryFrom, useUpTheStack } from './test/failures.js';
@@ -411,6 +420,141 @@ describe('the engine', () => {
         ),
       ).toEqual([{ n: 0 }]);
       await db.close();
+    });
+
+    it('names everybody on the team in every book, before they have ever signed in', async () => {
+      const team = (...names: string[]): Team => ({
+        names: ['editor', ...names].map((id) => ({ id: `trial-${id}`, name: `Trial ${id}` })),
+        current: true,
+      });
+      const first = await start({ dataset, role: 'editor', team: team('kim') });
+      const [sponsor] = await sponsorsOf(first);
+      const at = `/api/v1/sponsors/${sponsor?.id ?? ''}/interactions`;
+      const people = async (engine: Engine): Promise<Map<string, string>> => {
+        const answer = (await ask(sending(engine), 'seat', 'GET', at, 200)).json();
+        const listed = sponsorInteractionPage.parse(answer).people;
+        return new Map(listed.map(({ id, name }) => [name, id]));
+      };
+      const colleagues = await first.book();
+      // Lee is invited while the portal is open, and can be given something at once.
+      expect((await people(first)).has('Trial lee')).toBe(false);
+      await first.team(team('kim', 'lee'));
+      const lee = (await people(first)).get('Trial lee') ?? '';
+      const events = '/api/v1/audit/events?entity=core.app_user&limit=1';
+      const trail = await ask(sending(first), 'seat', 'GET', events, 200);
+      expect(auditPage.parse(trail.json()).items).toEqual([
+        expect.objectContaining({
+          action: 'app_user.create',
+          entityId: lee,
+          record: { name: 'Trial lee', date: null },
+        }),
+      ]);
+      const call = {
+        type: 'call',
+        occurredOn: '2026-01-15',
+        contactIds: [],
+        note: 'They open the data room next week.',
+        nextStep: { title: 'Ask for the data room', dueDate: '2026-01-22', ownerId: lee },
+      };
+      const given = await post(first, at, call, 'given-to-lee-1');
+      expect(given.status, textOf(given)).toBe(201);
+
+      // Lee signs in for the first time with a book somebody else saved, and finds it.
+      const theirs = await start({
+        seat: { id: 'trial-lee', name: 'Trial lee', role: 'editor' },
+        book: await first.book(),
+      });
+      const mine = await ask(sending(theirs), 'seat', 'GET', '/api/v1/next-steps?mine=true', 200);
+      expect(openNextStepList.parse(mine.json()).items).toEqual([
+        expect.objectContaining({ title: 'Ask for the data room', dueDate: '2026-01-22' }),
+      ]);
+
+      // In the version of a colleague that was saved before Lee was invited, Lee is the same
+      // person: what was given to them is put on top of it word for word.
+      await first.reopen(colleagues, team('kim', 'lee'));
+      expect((await people(first)).get('Trial lee')).toBe(lee);
+      const again = await post(first, at, call, 'given-to-lee-2');
+      expect(again.status, textOf(again)).toBe(201);
+      // Kim has left meanwhile: what she did stays under her name, and nothing new is hers.
+      await first.reopen(colleagues, team('lee'));
+      expect([...(await people(first)).keys()]).not.toContain('Trial kim');
+    });
+
+    it('brings a task to whoever has it at their first sign-in, and keeps it done over a newer version', async () => {
+      const seat = (id: string) => ({
+        id: `trial-${id}`,
+        name: `Trial ${id}`,
+        role: 'editor' as const,
+      });
+      const team = (...ids: string[]): Team => ({
+        names: ids.map((id) => ({ id: seat(id).id, name: seat(id).name })),
+        current: true,
+      });
+      const everybody = team('sam', 'kim', 'lee');
+      const sam = await start({ dataset, seat: seat('sam'), team: everybody });
+      const read = async (engine: Engine, path: string): Promise<unknown> =>
+        (await ask(sending(engine), 'seat', 'GET', `/api/v1${path}`, 200)).json();
+      const lee = peopleList
+        .parse(await read(sam, '/people'))
+        .items.find(({ name }) => name === 'Trial lee')?.id;
+      const add = async (engine: Engine, title: string, ownerId: string | null, key: string) => {
+        const answer = await post(
+          engine,
+          '/api/v1/tasks',
+          { title, ownerId, dueDate: '2026-01-22' },
+          key,
+        );
+        expect(answer.status, textOf(answer)).toBe(201);
+        return taskRow.parse(jsonOf(answer));
+      };
+      const given = await add(sam, 'Ask for the lender letter', lee ?? null, 'task-for-lee-01');
+      const waits = async (engine: Engine, who: string): Promise<string[]> =>
+        workPage
+          .parse(await read(engine, `/work?who=${who}&kind=task`))
+          .lines.map(({ facts, mine }) => `${facts.text ?? ''} ${mine ?? ''}`)
+          .filter((line) => line.startsWith('Ask for'));
+      expect(await waits(sam, 'mine')).toEqual([]);
+
+      // Lee has never been here: the book Sam saved is the first one they open.
+      const saved = await sam.book();
+      const theirs = await start({ seat: seat('lee'), book: saved, team: everybody });
+      expect(await waits(theirs, 'mine')).toEqual(['Ask for the lender letter owner']);
+      const days = calendarPage.parse(await read(theirs, '/calendar?month=2026-01'));
+      expect(days.entries.filter(({ id }) => id === given.id)).toEqual([
+        expect.objectContaining({ on: '2026-01-22', people: [lee], done: false }),
+      ]);
+
+      // Kim saves a version of her own while Lee finishes it: what Lee did goes on top of hers.
+      const kim = await start({ seat: seat('kim'), book: saved, team: everybody });
+      await add(kim, 'Ask for the insurance papers', null, 'task-of-kim-001');
+      const finish = (engine: Engine, key: string): Promise<EngineResponse> =>
+        engine.request({
+          method: 'POST',
+          path: `/api/v1/tasks/${given.id}/commands`,
+          headers: {
+            authorization: 'Bearer seat',
+            'content-type': 'application/json',
+            'idempotency-key': key,
+            'if-match': rowVersionEtag(given.rowVersion),
+          },
+          body: JSON.stringify({ command: 'done', note: 'It came by post.' }),
+        });
+      expect((await finish(theirs, 'lee-is-done-001')).status).toBe(200);
+      await theirs.reopen(await kim.book(), everybody);
+      expect((await finish(theirs, 'lee-is-done-002')).status).toBe(200);
+      expect(await waits(theirs, 'everyone')).toEqual(['Ask for the insurance papers ']);
+      // Had Kim changed that very task, nothing of hers would be written over.
+      await kim.reopen(saved, everybody);
+      expect((await finish(kim, 'kim-was-first-1')).status).toBe(200);
+      await theirs.reopen(await kim.book(), everybody);
+      expect((await finish(theirs, 'lee-is-done-003')).status).toBe(412);
+
+      // Lee leaves before it is done: it waits with nobody, and says who had it.
+      await sam.reopen(saved, team('sam', 'kim'));
+      expect(await waits(sam, 'nobody')).toEqual(['Ask for the lender letter ']);
+      expect(taskPage.parse(await read(sam, '/tasks')).items).toContainEqual(
+        expect.objectContaining({ owner: { id: lee, name: 'Trial lee', gone: true } }),
+      );
     });
 
     it('puts another book in place of this one, and keeps this one when it is refused', async () => {

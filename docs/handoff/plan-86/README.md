@@ -8,7 +8,7 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 |---|---|---|---|---|---|---|
 | 5, first | The day of the firm: in the evening the portal is a day ahead | `day.md` | `pb/86-day` | 0091 | D47 | |
 | 5, first | Search, downloads of every list, the data workbook, kept views | `lists.md` | `pb/86-lists` | 0094 | D31 | |
-| 5, first | My work, tasks, comments, the team schedule, what changed | `work.md` | `pb/86-my-work`, `pb/86-team-schedule` | 0096, 0097 | D32 | |
+| 5, first | My work, tasks, comments, the team schedule; what changed between two dates is left | `work.md` | `pb/86-my-work`, `pb/86-team-schedule` | 0096, 0097 | D32, D50 | |
 | 5, first | Deals in full | `deals.md` | `pb/86-deals` | 0095 | D33 | |
 | 5, second | Papers read further | `read-more.md` | `pb/86-read-more` | 0079 | D41 | |
 | 5, second | More than one currency | `currencies.md` | `pb/86-currencies` | 0093 | D26 | sales |
@@ -37,7 +37,7 @@ Each branch was cut from the fifth release or before it. None has been read by a
 | Part | Branch, pull request | What is on it | What is left |
 |---|---|---|---|
 | Deals in full | `pb/86-deals`, 111 | The tables, the rules, the API, the pages, the documents and the website's text | The last fixes, then all checks |
-| My work, tasks, calendar | `pb/86-my-work`, 114 | Tasks and comments on any record, what is awaited from each manager, the list of what waits, in the API and on most pages | The pages of my work and the calendar, documents, all checks |
+| My work, tasks, team schedule | `pb/86-my-work`, 114 | All of it, on the state of the second reading: `work.md` says what (2026-12-23) | Items 6 to 9 of `work.md`, in a later release |
 | Search, downloads, kept views | `pb/86-lists`, 115 | One search, a download of every list, kept views, the data workbook, its documents | `ci` failed at 2451558: the last commit begins the repair |
 
 `gaps.md` is the comparison with other products that these parts came from, each row with the part that covers it. `left.md` is what the reading of the live parts found and did not change.

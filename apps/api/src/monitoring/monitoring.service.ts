@@ -1,12 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import type { SQL } from 'drizzle-orm';
+import { and, between, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import type { AnyColumn, SQL } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { recordSchemaIds } from '@pb/ai';
 import type { ExtractionSchemas } from '@pb/ai';
-import { latestQuarterEndOnOrBefore } from '@pb/calc';
+import { addDays, latestQuarterEndOnOrBefore } from '@pb/calc';
 import { extractionRunState } from '@pb/contracts';
 import type {
+  ExpectedDocument,
   MonitoringBoard,
   MonitoringBoardRow,
   RealizationOutlookBody,
@@ -15,19 +16,21 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { rowByPosition } from '@pb/workflows';
 import type { z } from 'zod';
+import { zoneOf } from '../common/dates.js';
+import { configInteger } from '../common/definitions.js';
 import { ProblemError } from '../common/problem.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
-import { EXPECTED_DOC_TYPES } from '../documents/expected.js';
-import { receivedOnSql } from '../documents/rows.js';
-import { EXTRACTION_SCHEMAS, documentSettingsOf } from '../documents/settings.js';
+import { loadExpected } from '../documents/expected.js';
+import { EXTRACTION_SCHEMAS } from '../documents/settings.js';
 import { APPROVED } from '../intake/promote.js';
 import { heldOn, loadInvestmentRows } from '../portfolio/loaders.js';
 import type { InvestmentBaseRow } from '../portfolio/loaders.js';
-import { boardCounts, boardCsv, boardRowOf, reportsQuarterly } from './board.js';
-import type { BoardExpected, BoardRecord, BoardRun } from './board.js';
+import { boardCounts, boardCsv, boardRowOf } from './board.js';
+import type { BoardRecord, BoardRun } from './board.js';
 import {
   OUTLOOK_GUARD_KEY,
   outlookCodeOf,
@@ -55,11 +58,10 @@ export const OUTLOOK_GUARD_PROBLEM = 'realization-outlook-guard';
 export const DEFAULT_OUTLOOK = { outlook: 'none', horizonMonths: 18, note: null } as const;
 const OUTLOOK_ENTITY = 'mon.realization_outlook';
 
-const x = schema.expectedDocument;
-const d = schema.document;
 const run = schema.extractionRun;
 const v = schema.extractedValue;
 const qp = schema.quarterlyPerformance;
+const cp = schema.creditPerformance;
 const o = schema.realizationOutlook;
 
 /** An outlook row as the module reads it, with the display name of the person who set it. */
@@ -129,16 +131,15 @@ export class MonitoringService {
   }
 
   private async loadBoard(tx: Tx, query: MonitoringBoardQuery): Promise<MonitoringBoard> {
-    const settings = documentSettingsOf(this.definitions);
     const asOf = query.asOf ?? this.adapters.clock.today();
     const periodEnd = query.periodEnd ?? latestQuarterEndOnOrBefore(asOf);
     const investments = await loadInvestmentRows(tx, { where: heldOn(periodEnd) });
     const ids = investments.map((i) => i.id);
-    const expected = await this.loadExpected(tx, investments, periodEnd);
+    const expected = await this.loadExpected(tx, periodEnd, asOf);
     const runs = await this.loadRuns(tx, ids, periodEnd);
     const records = await this.loadRecords(tx, ids, periodEnd);
     const rows: MonitoringBoardRow[] = investments.map((investment) =>
-      boardRowOf(investment, periodEnd, asOf, settings, {
+      boardRowOf(investment, periodEnd, {
         expected: expected.get(investment.id) ?? null,
         run: runs.get(investment.id) ?? null,
         record: records.get(investment.id) ?? null,
@@ -148,77 +149,35 @@ export class MonitoringService {
   }
 
   /**
-   * The expected row that answers for each investment this quarter: the quarterly report of an
-   * investment whose deal type reports quarterly figures, else the capital account statement of
-   * its sponsor fund (a private credit or primary fund position), when either row exists.
+   * What each position's quarter waits for, by the position: the report of its company or of its
+   * borrower, or the account of its commitment. It is the same line the tracker shows (docs/18
+   * section 6), worked out for whatever quarter is asked for, so a report on file reads as received
+   * and a due date is there before anybody opened the quarter.
    */
   private async loadExpected(
     tx: Tx,
-    investments: readonly InvestmentBaseRow[],
     periodEnd: string,
-  ): Promise<Map<string, BoardExpected>> {
-    const out = new Map<string, BoardExpected>();
-    const reporting = investments.filter((i) => reportsQuarterly(i.dealType)).map((i) => i.id);
-    const fundIds = [
-      ...new Set(
-        investments
-          .filter((i) => !reportsQuarterly(i.dealType))
-          .map((i) => i.sponsorFundId)
-          .filter((id): id is string => id !== null),
-      ),
-    ];
-    const branches: SQL[] = [];
-    if (reporting.length > 0)
-      branches.push(
-        and(
-          eq(x.docType, EXPECTED_DOC_TYPES.quarterlyFinancials),
-          inArray(x.investmentId, reporting),
-        )!,
-      );
-    if (fundIds.length > 0)
-      branches.push(
-        and(
-          eq(x.docType, EXPECTED_DOC_TYPES.capitalAccountStatement),
-          inArray(x.sponsorFundId, fundIds),
-        )!,
-      );
-    if (branches.length === 0) return out;
-    const rows = await tx
-      .select({
-        id: x.id,
-        investmentId: x.investmentId,
-        sponsorFundId: x.sponsorFundId,
-        docType: x.docType,
-        dueDate: x.dueDate,
-        receivedDocumentId: x.receivedDocumentId,
-        receivedOn: receivedOnSql(),
-      })
-      .from(x)
-      .leftJoin(d, eq(d.id, x.receivedDocumentId))
-      .where(and(eq(x.periodEnd, periodEnd), or(...branches)));
-    const byInvestment = new Map<string, BoardExpected>();
-    const byFund = new Map<string, BoardExpected>();
-    for (const r of rows) {
-      const row = {
-        id: r.id,
-        dueDate: r.dueDate,
-        receivedDocumentId: r.receivedDocumentId,
-        receivedOn: r.receivedOn,
-      };
-      if (r.docType === EXPECTED_DOC_TYPES.quarterlyFinancials && r.investmentId !== null)
-        byInvestment.set(r.investmentId, row);
-      if (r.docType === EXPECTED_DOC_TYPES.capitalAccountStatement && r.sponsorFundId !== null)
-        byFund.set(r.sponsorFundId, row);
-    }
-    for (const i of investments) {
-      const row = reportsQuarterly(i.dealType)
-        ? byInvestment.get(i.id)
-        : i.sponsorFundId === null
-          ? undefined
-          : byFund.get(i.sponsorFundId);
-      if (row !== undefined) out.set(i.id, row);
-    }
-    return out;
+    asOf: string,
+  ): Promise<Map<string, ExpectedDocument>> {
+    const lines = await loadExpected(tx, this.definitions, {
+      asOf,
+      quarters: [periodEnd],
+      zone: zoneOf(this.adapters.clock),
+    });
+    return rowByPosition(lines.map(({ row }) => row));
+  }
+
+  /**
+   * A company's June may end on the 27th: a period end within the tolerance of the quarter's last
+   * day is the quarter's, for its run and its record as for its paper (docs/18 section 6).
+   */
+  private reportsFor(column: AnyColumn, quarterEnd: string): SQL {
+    const days = configInteger(
+      (this.definitions as { priorYearPeriodEndToleranceDays?: unknown })
+        .priorYearPeriodEndToleranceDays,
+      'priorYearPeriodEndToleranceDays',
+    );
+    return between(column, addDays(quarterEnd, -days), addDays(quarterEnd, days));
   }
 
   /**
@@ -248,7 +207,7 @@ export class MonitoringService {
       .where(
         and(
           inArray(run.investmentId, [...ids]),
-          eq(run.periodEnd, periodEnd),
+          this.reportsFor(run.periodEnd, periodEnd),
           inArray(run.schemaId, recordSchemas),
         ),
       )
@@ -282,7 +241,7 @@ export class MonitoringService {
     return out;
   }
 
-  /** The approved quarterly record of each investment for the period, when one exists. */
+  /** The approved record of each investment for the quarter, of a company or of a loan, when one exists. */
   private async loadRecords(
     tx: Tx,
     ids: readonly string[],
@@ -290,22 +249,24 @@ export class MonitoringService {
   ): Promise<Map<string, BoardRecord>> {
     const out = new Map<string, BoardRecord>();
     if (ids.length === 0) return out;
-    const rows = await tx
-      .select({ investmentId: qp.investmentId, approvedAt: qp.approvedAt })
-      .from(qp)
-      .where(
-        and(
-          inArray(qp.investmentId, [...ids]),
-          eq(qp.periodEnd, periodEnd),
-          eq(qp.status, APPROVED),
-        ),
-      )
-      .orderBy(desc(qp.approvedAt));
-    for (const r of rows)
-      if (!out.has(r.investmentId))
-        out.set(r.investmentId, {
-          approvedAt: r.approvedAt === null ? null : r.approvedAt.toISOString(),
-        });
+    for (const table of [qp, cp]) {
+      const rows = await tx
+        .select({ investmentId: table.investmentId, approvedAt: table.approvedAt })
+        .from(table)
+        .where(
+          and(
+            inArray(table.investmentId, [...ids]),
+            this.reportsFor(table.periodEnd, periodEnd),
+            eq(table.status, APPROVED),
+          ),
+        )
+        .orderBy(desc(table.approvedAt));
+      for (const r of rows)
+        if (!out.has(r.investmentId))
+          out.set(r.investmentId, {
+            approvedAt: r.approvedAt === null ? null : r.approvedAt.toISOString(),
+          });
+    }
     return out;
   }
 

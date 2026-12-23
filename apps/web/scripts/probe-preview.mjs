@@ -28,7 +28,7 @@ import { nodeInflate } from '@pb/pdf/node';
 import { EMU_PER_POINT, readDeckLayout } from '@pb/pptx';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
-import { keyFor } from './preview-plan.mjs';
+import { CALENDAR_MONTHS, calendarYears, keyFor } from './preview-plan.mjs';
 import { bankDetailLeaks } from './preview-wires.mjs';
 
 const root = resolve(process.env.PB_PREVIEW_OUT ?? 'dist-preview');
@@ -255,6 +255,144 @@ check('viewer: data health renders', true);
 await page.goto(`${origin}/#/data/dictionary`);
 await page.getByRole('table', { name: 'Definitions' }).waitFor();
 check('viewer: data dictionary renders', true);
+{
+  // My work (decision 0041 D32): before anything is done in the session, the list the demo works
+  // out for each person is the API's own, line by line: what waits, its one step, what it is for,
+  // by when, and whether it is theirs.
+  const told = (lines) =>
+    new Map(
+      lines.map(({ key, step, about, due, mine, barred }) => [
+        key,
+        JSON.stringify([step, about?.name ?? null, due, mine, barred]),
+      ]),
+    );
+  for (const { externalId } of d.users.filter(({ roles }) => roles.length > 0)) {
+    const own = told(recorded(externalId, '/api/v1/work?who=everyone').json?.lines ?? []);
+    const shown = told(
+      (await api(externalId, 'GET', '/api/v1/work?who=everyone')).json?.lines ?? [],
+    );
+    const apart = [...new Set([...own.keys(), ...shown.keys()])].filter(
+      (key) => own.get(key) !== shown.get(key),
+    );
+    check(
+      `my work: ${externalId} is shown the ${own.size} lines the API gives, and no other`,
+      own.size > 0 && apart.length === 0,
+      apart
+        .slice(0, 3)
+        .map((key) => `${key}: ${own.get(key)} and ${shown.get(key)}`)
+        .join(' | '),
+    );
+  }
+}
+{
+  // The team schedule (decision 0041 D32 and D50): before anything is done in the session, the days
+  // the demo shows each person are the API's own, entry by entry, in every year that was recorded.
+  for (const { externalId } of d.users.filter(({ roles }) => roles.length > 0)) {
+    let days = 0;
+    const apart = [];
+    for (const month of calendarYears(fixtures.asOf)) {
+      const path = `/api/v1/calendar?month=${month}&months=${CALENDAR_MONTHS}`;
+      const own = recorded(externalId, path).json?.entries ?? [];
+      const shown = (await api(externalId, 'GET', path)).json?.entries ?? [];
+      days += own.length;
+      for (let at = 0; at < Math.max(own.length, shown.length); at += 1)
+        if (!isDeepStrictEqual(own[at], shown[at]))
+          apart.push(`${month} ${at}: ${own[at]?.key} and ${shown[at]?.key}`);
+    }
+    check(
+      `team schedule: ${externalId} is shown the ${days} entries the API gives, and no other`,
+      days > 0 && apart.length === 0,
+      apart.slice(0, 3).join(' | '),
+    );
+  }
+}
+{
+  // What the team writes itself, from the page: somebody away is said before it is saved, a day of
+  // a meeting that comes again is left out and put back, and one that is off is gone.
+  await signIn('ops.one');
+  await page.goto(`${origin}/#/schedule`);
+  const main = page.getByRole('main');
+  await main.getByRole('table').first().waitFor();
+  const rows = await main.getByRole('table').first().getByRole('rowheader').allInnerTexts();
+  const team = d.users.filter(({ roles }) => roles.length > 0);
+  check(
+    'team schedule: it opens on the week of the demo, with a row for everybody on the team',
+    /Jun 30 to Jul 6, 2025/.test(await main.innerText()) &&
+      team.every(({ displayName }) => rows.some((row) => row.includes(displayName))),
+    rows.join(' | '),
+  );
+  const status = page.getByTestId('schedule-status');
+  const panel = page.getByRole('dialog');
+  const away = by('ops.two').displayName;
+  await main.getByRole('button', { name: 'Add to the schedule' }).click();
+  const form = page.getByRole('form', { name: 'Add to the schedule' });
+  // The keyboard comes to the first field a moment after the form is there.
+  await form.locator(':focus').waitFor();
+  await form.getByLabel(/^What/).fill('Call with the lender');
+  await form.getByLabel(/^From/).fill('2025-07-03');
+  await form.getByLabel(/^Starts at/).fill('11:00');
+  await form.getByRole('combobox', { name: /^For whom/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: away }).click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('entry-away').waitFor();
+  const warned = await page.getByTestId('entry-away').innerText();
+  await panel.getByRole('button', { name: 'Add to the schedule' }).click();
+  await status.filter({ hasText: 'was added' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  const added = main.getByRole('button', { name: /Call with the lender/ });
+  check(
+    'team schedule: the form says who is away that day, and the meeting stands in the row of both',
+    warned.includes(`${away} is away on Jul 3, 2025`) && (await added.count()) === 2,
+    `${warned}; ${await added.count()} rows`,
+  );
+  await added.first().click();
+  await panel.getByRole('button', { name: 'Take it off the schedule' }).click();
+  await panel.getByRole('button', { name: 'Take it off', exact: true }).click();
+  await status.filter({ hasText: 'is off the schedule' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  check('team schedule: what is taken off is gone from the week', (await added.count()) === 0);
+  const weekly = main.getByRole('button', { name: /Weekly meeting of the team/ });
+  await weekly.first().click();
+  await panel.getByRole('button', { name: 'Leave out Jun 30, 2025' }).click();
+  await status.filter({ hasText: 'is left out on Jun 30, 2025' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  const without = await weekly.count();
+  await main.getByRole('button', { name: 'The week after' }).click();
+  await weekly.first().click();
+  await panel.getByRole('button', { name: 'Put back Jun 30, 2025' }).click();
+  await status.filter({ hasText: 'is back on Jun 30, 2025' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  await main.getByRole('button', { name: 'Today' }).click();
+  await main.getByRole('heading', { name: 'Jun 30 to Jul 6, 2025' }).waitFor();
+  await weekly.first().waitFor();
+  check(
+    'team schedule: one day of a weekly meeting is left out and put back, and its other days stay',
+    without === 0 && (await weekly.count()) === 1,
+    `${without} on the day left out, ${await weekly.count()} once it is back`,
+  );
+  await switchUser('viewer.one');
+  await page.goto(`${origin}/#/schedule`);
+  await main.getByRole('table').first().waitFor();
+  check(
+    'team schedule: a viewer reads it and is offered nothing to write',
+    (await weekly.count()) === 1 &&
+      (await page.getByRole('button', { name: /^Add (to the schedule|a task)$/ }).count()) === 0,
+  );
+  // Between two quarters nothing of them is on the days of most weeks: the page leads on.
+  await page.goto(`${origin}/#/schedule?week=2025-07-07&kinds=quarter`);
+  const nearest = page.getByTestId('schedule-nearest');
+  await nearest.waitFor();
+  const leads = (await nearest.getByRole('button').allInnerTexts()).join('; ');
+  await nearest.getByRole('button', { name: /^Next: / }).click();
+  await main.getByRole('heading', { name: 'Sep 8 to Sep 14, 2025' }).waitFor();
+  await nearest.waitFor({ state: 'detached' });
+  check(
+    'team schedule: a week with nothing on it says what comes next and what before it is still open, and goes there',
+    leads ===
+      'Next: Values for Q2 2025 due, Saturday, Sep 13, 2025; 1 entry before these days is still open',
+    leads,
+  );
+}
 
 // A client allocation line follows the client's entitlement (review finding D1-06). The deal at
 // Closing holds client lines only: a viewer is shown none of them, reads the deal's own
@@ -509,26 +647,41 @@ check(
     (await page.getByTestId('document-classify').count()) === 0,
 );
 await page.goto(`${origin}/#/documents/expected`);
-await page.getByTestId('expected-generate').waitFor();
-check(
-  'documents: the tracker proposes the latest quarter end',
-  (await page.getByTestId('expected-generate').getByLabel('Quarter end').inputValue()) ===
-    quarterEnd,
-);
-await page.getByRole('button', { name: 'Generate expected documents' }).click();
-await page.getByTestId('expected-action-status').filter({ hasText: 'generated' }).waitFor();
-const generatePhrase = await page.getByTestId('expected-action-status').innerText();
 await page.getByTestId('expected-table').waitFor();
+const quartersCard = page.getByTestId('expected-quarters');
+await quartersCard.waitFor();
+check(
+  'documents: the quarter that had last ended is followed without anybody opening it, and its figures on record count as received',
+  (await quartersCard.innerText()).includes('beginning with Q1 2025') &&
+    (await page.getByText(/^Figures on record since /).count()) > 0,
+  await quartersCard.innerText(),
+);
+await quartersCard.getByRole('button', { name: 'Open this quarter' }).click();
+await page.getByTestId('expected-action-status').filter({ hasText: 'Q4 2024' }).waitFor();
+const openedPhrase = await page.getByTestId('expected-action-status').innerText();
+check(
+  'documents: operations opens the quarter before it by hand',
+  /Q4 2024 opened: [1-9]\d* documents/.test(openedPhrase),
+  openedPhrase,
+);
+const firstLate = page.getByTestId('late-manager').first();
+const lateName = await firstLate.getByRole('heading', { level: 3 }).innerText();
+await firstLate.getByRole('button', { name: `Write a reminder to ${lateName}` }).click();
+const reminderBody = await page.getByRole('textbox', { name: /^Text/ }).inputValue();
+await page.getByRole('button', { name: 'Record that you sent it' }).click();
+await page.getByTestId('late-action-status').filter({ hasText: 'Recorded:' }).waitFor();
+check(
+  'documents: the reminder to a manager names papers and days on record and no amount, and that it was sent is kept',
+  /due/.test(reminderBody) &&
+    !/\$|INV-/.test(reminderBody) &&
+    (await firstLate.innerText()).includes('last asked'),
+  reminderBody,
+);
 const lateRow = page
   .getByTestId('expected-table')
   .getByRole('row')
   .filter({ hasText: lateFinancials?.investmentNumber ?? '' });
-check(
-  'documents: expected documents generated for the latest quarter; the absent report reads Expected',
-  /Expected documents generated: [1-9]\d* created, 0 existing/.test(generatePhrase) &&
-    (await lateRow.innerText()).includes('Expected'),
-  generatePhrase,
-);
+await page.getByLabel('Period end').fill(quarterEnd);
 await page.getByLabel('Judged as of').fill(addDays(reportDue, 16));
 await lateRow.filter({ hasText: 'Late' }).waitFor();
 await page.getByLabel('Judged as of').fill(addDays(reportDue, 76));
@@ -888,6 +1041,9 @@ function visitsFor(externalId, paths) {
       if (vehicle !== undefined) visits.push(path.replace('$id', vehicle));
     } else if (path === '/sponsors/$id') {
       if (sponsor !== undefined) visits.push(path.replace('$id', sponsor));
+    } else if (path === '/reporting/clients/$id') {
+      // A client of the reader's own list, else one they do not read: "Client not found".
+      visits.push(path.replace('$id', firstId(externalId, '/api/v1/clients') ?? d.clients[0].id));
     } else if (path === '/capital-activity/$id') {
       visits.push(path.replace('$id', notice));
     } else if (path === '/valuations/$id') {
@@ -2464,11 +2620,19 @@ check(
   'reset: the intake list is empty again, every source',
   (await api('ops.one', 'GET', '/api/v1/intake/files?limit=200')).json?.items?.length === 0,
 );
+// What a quarter waits for is worked out, so the list is never empty: it is the opening one again,
+// without the quarter that was opened by hand and with nothing received that is gone.
+const waitedFor = (answer) =>
+  answer.json?.items?.map(({ id, periodEnd, status }) => ({ id, periodEnd, status }));
+const EXPECTED = '/api/v1/expected-documents?limit=200';
 check(
-  'reset: the documents, the expected documents, the runs and the promoted quarters are gone',
+  'reset: the documents, the quarter opened by hand, the runs and the promoted quarters are gone',
   (await api('ops.one', 'GET', '/api/v1/documents?limit=200')).json?.items?.length === 0 &&
-    (await api('ops.one', 'GET', '/api/v1/expected-documents?limit=200')).json?.items?.length ===
-      0 &&
+    waitedFor(recorded('ops.one', EXPECTED)).length > 0 &&
+    isDeepStrictEqual(
+      waitedFor(await api('ops.one', 'GET', EXPECTED)),
+      waitedFor(recorded('ops.one', EXPECTED)),
+    ) &&
     (await api('ops.one', 'GET', '/api/v1/extraction/runs?limit=200')).json?.items?.length === 0 &&
     (await api('deal.one', 'GET', '/api/v1/monitoring/board')).json?.counts?.inReview === 0 &&
     (

@@ -19,6 +19,7 @@ import { overlayRecordedBody } from './overlay.js';
 import { problem } from './problems.js';
 import { findSimRoute, runSimRoute } from './routes/index.js';
 import type { SimContext } from './routes/index.js';
+import { openTeamWork } from './routes/schedule.js';
 import { createPreviewState, defaultEnv } from './state.js';
 import type { PreviewEnv, PreviewState } from './state.js';
 
@@ -61,8 +62,13 @@ export function createPreviewFetch(
     // A static asset beside the page (a bundled sample export) comes from the network, as every
     // non-API request does.
     fetchAsset: (path) => realFetch(path),
+    ask: async (credential, path): Promise<unknown> => {
+      const asked = await answer(path, { headers: { authorization: `Bearer ${credential}` } });
+      return asked.ok ? asked.json() : null;
+    },
     opensOnPackage: options.openingPackage ?? true,
   };
+  openTeamWork(ctx);
   const known = new Set(fixtures.users.filter((u) => u.roles.length > 0).map((u) => u.externalId));
 
   async function answer(

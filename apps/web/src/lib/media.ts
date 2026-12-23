@@ -33,5 +33,8 @@ const useWidth = ({ subscribe, matches, unknown }: Width): boolean =>
 /** True on a phone-width screen. */
 export const useNarrowScreen = (): boolean => useWidth(NARROW);
 
+/** The same asked once, where no component follows it: the address the app opens at. */
+export const isNarrowScreen = (): boolean => NARROW.matches();
+
 /** True where the page has room for two columns side by side. */
 export const useWideScreen = (): boolean => useWidth(WIDE);

@@ -2,6 +2,7 @@ import type { AuditEventRow, BookKind } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { formatDate } from '../../lib/format.js';
+import { pageOfRecord } from '../../lib/record-path.js';
 import { valueText } from '../book/book.js';
 
 /*
@@ -13,6 +14,7 @@ import { valueText } from '../book/book.js';
 const ABOUT: Record<string, string> = {
   analytics: 'Analytics',
   'analytics.value_creation': 'Value creation',
+  app_user: 'Person on the team',
   capital_notice: 'Capital notice',
   capital_table: 'Shares outstanding',
   cash_flow: 'Cash flow',
@@ -20,6 +22,7 @@ const ABOUT: Record<string, string> = {
   client: 'Client',
   closing: 'Closing',
   closing_item: 'Closing item',
+  comment: 'Comment',
   commitment: 'Fund commitment',
   company: 'Company',
   contact: 'Contact',
@@ -63,11 +66,13 @@ const ABOUT: Record<string, string> = {
   realization_outlook: 'Realization outlook',
   relationships: 'Relationship activity',
   report_package: 'Client package',
+  schedule_entry: 'Entry of the team schedule',
   security_class: 'Class of securities',
   security_right: 'Right of a class',
   security_terms: 'Terms of a class',
   sponsor: 'Sponsor',
   statistic: 'Approved statistic',
+  task: 'Task',
   trade_ticket: 'Trade ticket',
   underwriting_case: 'Base case',
   valuation: 'Valuation',
@@ -99,6 +104,7 @@ const DONE: Record<string, string> = {
   create_from_weekly: 'drafted from the weekly value',
   dealTeamApprove: 'approved by the deal team',
   dismiss: 'dismissed',
+  done: 'done',
   draftTicket: 'given a trade ticket',
   edit: 'changed',
   export: 'downloaded',
@@ -125,6 +131,7 @@ const DONE: Record<string, string> = {
   reject: 'turned down',
   release: 'released',
   remove: 'taken back',
+  rename: 'given another name',
   reopen: 'reopened',
   replace: 'replaced',
   retire: 'retired',
@@ -151,10 +158,18 @@ const DONE: Record<string, string> = {
 
 /** Where the two halves would not say it. */
 const WHOLE: Record<string, string> = {
+  'app_user.access_changed': 'Access of a person on the team changed',
   'capital_notice.wire_change_flag': 'Capital notice marked for changed bank details',
   'closing.reuse': 'Closing opened again for the deal',
   'document.link': 'Document linked to what it is about',
   'documents.index': 'Documents looked for in the store',
+  'expected_documents.generate': 'Older quarter opened for its documents',
+  'expected_documents.remind': 'Manager asked for documents that are late',
+  'schedule_entry.add': 'Added to the team schedule',
+  'schedule_entry.cancel': 'Taken off the team schedule',
+  'schedule_entry.change': 'Changed on the team schedule',
+  'schedule_entry.leave_out': 'One day left out on the team schedule',
+  'schedule_entry.put_back': 'One day put back on the team schedule',
   // Its form was emptied of every figure: nothing newer stands in its place.
   'fund_holding_value.supersede': 'Figures of a fund holding taken out',
   'intake.approve': 'File added to the book',
@@ -283,23 +298,10 @@ export function changeLines({
     });
 }
 
-const PAGES: Record<string, string> = {
-  'core.investment': '/portfolio/',
-  'core.vehicle': '/portfolio/vehicles/',
-  'core.sponsor': '/sponsors/',
-  'mon.valuation': '/valuations/',
-  'mon.capital_notice': '/capital-activity/',
-  'doc.document': '/documents/',
-  'deal.opportunity': '/pipeline/',
-  'rpt.package': '/reporting/packages/',
-  'rpt.weekly_issue': '/reporting/issues/',
-};
-
 /** The page of the record itself, when it has one. */
 export function recordAddress({
   entity,
   entityId,
 }: Pick<AuditEventRow, 'entity' | 'entityId'>): string | null {
-  const page = PAGES[entity];
-  return page === undefined || entityId === null ? null : `${page}${entityId}`;
+  return entityId === null ? null : pageOfRecord(entity, entityId);
 }

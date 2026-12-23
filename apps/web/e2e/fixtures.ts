@@ -4,7 +4,6 @@ import type { Page } from '@playwright/test';
 import { latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
   documentIndexResult,
-  expectedDocumentGenerateResult,
   extractionBatch,
   extractionRunDetail,
   extractionRunPage,
@@ -13,7 +12,6 @@ import {
 } from '@pb/contracts';
 import type {
   DocumentIndexResult,
-  ExpectedDocumentGenerateResult,
   ExtractionBatch,
   ExtractionBatchBody,
   ExtractionRun,
@@ -134,22 +132,6 @@ export async function apiCall<T>(
 /** POST /documents/index as operations: the store's inbox into the hub (idempotent: a second call answers unchanged). */
 export function indexDocuments(page: Page, who = 'ops.one'): Promise<DocumentIndexResult> {
   return apiCall(page, 'POST', '/api/v1/documents/index', who, documentIndexResult);
-}
-
-/** POST /expected-documents/generate as operations for a quarter end (idempotent: existing rows are counted). */
-export function generateExpectedDocuments(
-  page: Page,
-  periodEnd: string,
-  who = 'ops.one',
-): Promise<ExpectedDocumentGenerateResult> {
-  return apiCall(
-    page,
-    'POST',
-    '/api/v1/expected-documents/generate',
-    who,
-    expectedDocumentGenerateResult,
-    { periodEnd },
-  );
 }
 
 /**

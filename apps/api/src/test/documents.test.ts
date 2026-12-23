@@ -17,7 +17,6 @@ import type { DocumentDetail, DocumentSummary, ExpectedDocument } from '@pb/cont
 import { writePdf } from '@pb/pdf';
 import { UNTAGGED_FILE_NAME } from '@pb/synthetic';
 import type { SyntheticDocument } from '@pb/synthetic';
-import { QUARTERLY_REPORTING_DEAL_TYPES, dueDateFor } from '../documents/expected.js';
 import { UNREADABLE_RULE } from '../documents/documents.service.js';
 import {
   DocumentMissingError,
@@ -443,20 +442,24 @@ describe('document hub (M3, docs/18 section 6): index, classify, search under th
     expect(problemDetails.parse(bad.body).type).toBe(`${PROBLEM}validation`);
   });
 
-  /** The rows generation wants for a quarter: one per reporting investment held on the day, one per committed fund. */
-  const wanted = (periodEnd: string): { investments: number; funds: number } => ({
-    investments: h.dataset.investments.filter(
-      (i) =>
-        QUARTERLY_REPORTING_DEAL_TYPES.includes(i.dealType) &&
-        i.entryDate <= periodEnd &&
-        (i.exitDate === null || i.exitDate > periodEnd),
+  /** What a quarter waits for: a report of each company and loan held on its last day, an account of each commitment. */
+  const wanted = (periodEnd: string): { reports: number; statements: number } => ({
+    reports: h.dataset.investments.filter(
+      (i) => i.entryDate <= periodEnd && (i.exitDate === null || i.exitDate > periodEnd),
     ).length,
-    funds: new Set(
-      h.dataset.commitments
-        .filter((c) => c.commitmentDate <= periodEnd)
-        .map((c) => c.sponsorFundId),
-    ).size,
+    statements: h.dataset.commitments.filter((c) => c.commitmentDate <= periodEnd).length,
   });
+  /** At year end each fund also sends audited accounts, and a tax form to each vehicle in it. */
+  const wantedAtYearEnd = (periodEnd: string): number => {
+    const running = h.dataset.commitments.filter((c) => c.commitmentDate <= periodEnd);
+    return (
+      new Set(running.map((c) => c.sponsorFundId)).size +
+      new Set(running.map((c) => `${c.sponsorFundId} ${c.vehicleId}`)).size
+    );
+  };
+  /** The day the report of a company is due. */
+  const reportDue = (periodEnd: string): string =>
+    addDays(periodEnd, settings().expectedDueDaysAfterQuarterEnd);
 
   /**
    * The in-process database runs one transaction at a time, so a concurrent writer cannot be
@@ -487,14 +490,13 @@ describe('document hub (M3, docs/18 section 6): index, classify, search under th
     }
   };
 
-  it('generates the expected documents of a quarter once, matched with the reports already classified', async () => {
+  it('opens the quarter that ends today once, with the papers already classified counted', async () => {
     const periodEnd = quarterEnd();
-    const investments = { length: wanted(periodEnd).investments };
-    const funds = { size: wanted(periodEnd).funds };
+    const { reports: positions, statements: accounts } = wanted(periodEnd);
     const first = expectedDocumentGenerateResult.parse(
       (await generate('operations', periodEnd, 'req-doc-generate-1').expect(201)).body,
     );
-    expect(first).toEqual({ periodEnd, created: investments.length + funds.size, existing: 0 });
+    expect(first).toEqual({ periodEnd, created: positions + accounts, existing: 0 });
     const second = expectedDocumentGenerateResult.parse(
       (await generate('operations', periodEnd).expect(201)).body,
     );
@@ -508,10 +510,15 @@ describe('document hub (M3, docs/18 section 6): index, classify, search under th
 
     const rows = await expected('head.one', `&periodEnd=${periodEnd}`);
     expect(rows.length).toBe(first.created);
-    expect(rows.every((r) => r.dueDate === dueDateFor(periodEnd, settings()))).toBe(true);
-    expect(rows.filter((r) => r.docType === QF).length).toBe(investments.length);
-    expect(rows.filter((r) => r.docType === CAS).length).toBe(funds.size);
-    // Every report of the quarter that was indexed and classified is matched to its row.
+    const due = (docType: string) =>
+      new Set(rows.filter((r) => r.docType === docType).map((r) => r.dueDate));
+    expect(due(QF)).toEqual(new Set([reportDue(periodEnd)]));
+    expect(due(CAS)).toEqual(
+      new Set([addDays(periodEnd, settings().fundReportDueDays.fund.quarter)]),
+    );
+    expect(rows.filter((r) => r.docType === QF).length).toBe(positions);
+    expect(rows.filter((r) => r.docType === CAS).length).toBe(accounts);
+    // Every report of the quarter that was indexed and classified answers its row.
     const reports = titled().filter(
       (d) => d.truth.docType === QF && d.truth.periodEnd === periodEnd,
     );
@@ -519,21 +526,26 @@ describe('document hub (M3, docs/18 section 6): index, classify, search under th
     for (const report of reports) {
       const row = rows.find((r) => r.investmentId === report.truth.investmentId)!;
       const doc = byName(everything, report.fileName);
+      expect(row.receivedOn).toBe(doc.receivedAt.slice(0, 10));
       expect(row.receivedDocumentId, report.fileName).toBe(doc.id);
       expect(row.status).toBe('received');
       expect(row.ageDays).toBe(daysBetween(row.dueDate, doc.receivedAt.slice(0, 10)));
     }
-    // A fund's row takes the fund-level statement: the one linked to no position.
+    // A statement linked to no position answers for each account of ours in its fund.
     const statements = titled().filter(
       (d) => d.truth.docType === CAS && d.truth.periodEnd === periodEnd,
     );
     const fundLevel = statements.filter((d) => d.truth.investmentId === null);
-    expect(fundLevel).toHaveLength(funds.size);
+    expect(fundLevel).toHaveLength(new Set(h.dataset.commitments.map((c) => c.sponsorFundId)).size);
     for (const statement of fundLevel) {
-      const row = rows.find((r) => r.sponsorFundId === statement.truth.sponsorFundId)!;
-      expect(row.receivedDocumentId).toBe(byName(everything, statement.fileName).id);
-      expect(row.investmentNumber).toBeNull();
-      expect(row.sponsorFundName).toBe(statement.truth.sponsorFundName);
+      const ours = rows.filter((r) => r.sponsorFundId === statement.truth.sponsorFundId);
+      expect(ours.length).toBeGreaterThan(0);
+      for (const row of ours) {
+        expect(row.receivedDocumentId).toBe(byName(everything, statement.fileName).id);
+        expect(row.fundOnly).toBe(ours.length > 1);
+        expect(row.investmentNumber).toBeNull();
+        expect(row.sponsorFundName).toBe(statement.truth.sponsorFundName);
+      }
     }
     // A position-level statement is classified to its position and answers for no row at all.
     const positionLevel = set().expectations.positionStatements.filter(
@@ -556,7 +568,7 @@ describe('document hub (M3, docs/18 section 6): index, classify, search under th
   it('judges the late_financials investment missing, late or expected by the as-of day, and filters on the derived status', async () => {
     const periodEnd = quarterEnd();
     const late = set().expectations.lateFinancials!;
-    const dueDate = dueDateFor(periodEnd, settings());
+    const dueDate = reportDue(periodEnd);
     const at = async (asOf: string): Promise<ExpectedDocument> =>
       (
         await expected(
@@ -729,13 +741,27 @@ describe('document hub (M3, docs/18 section 6): index, classify, search under th
     expect(classified.docType).toBe(QF);
   });
 
-  it('answers the idempotent counts, not a 500, when another generate wrote the quarter first (WF-7)', async () => {
-    const periodEnd = latestQuarterEndOnOrBefore(addDays(quarterEnd(), -1));
-    const rows = wanted(periodEnd).investments + wanted(periodEnd).funds;
-    expect(rows).toBeGreaterThan(0);
+  it('answers the idempotent counts, not a 500, when another person opened the quarter first (WF-7)', async () => {
+    // The quarter before the first that is followed by itself, and the end of a year.
+    const { followedFrom } = expectedDocumentPage.parse(
+      (await get('head.one', '/api/v1/expected-documents').expect(200)).body,
+    );
+    const periodEnd = latestQuarterEndOnOrBefore(addDays(followedFrom!, -1));
+    expect(periodEnd).toBe('2024-12-31');
+    const { reports, statements } = wanted(periodEnd);
+    const rows = reports + statements + wantedAtYearEnd(periodEnd);
     await withRacingWriter(
       'doc.expected_document',
-      ['investment_id', 'sponsor_fund_id', 'period_end', 'doc_type', 'due_date'],
+      [
+        'id',
+        'investment_id',
+        'commitment_id',
+        'sponsor_fund_id',
+        'vehicle_id',
+        'period_end',
+        'doc_type',
+        'due_date',
+      ],
       async () => {
         const raced = expectedDocumentGenerateResult.parse(
           (await generate('operations', periodEnd, 'req-doc-generate-race').expect(201)).body,

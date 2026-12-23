@@ -65,6 +65,7 @@ const NAMES: ReadonlyMap<string, string> = new Map<string, string>([
   ['/capital-activity/wires/$id', 'Wire instruction'],
   ['/reporting/issues/$id', 'Issued weekly report'],
   ['/reporting/packages/$id', 'Client package'],
+  ['/reporting/clients/$id', 'Client'],
   ['/data/add/$key', 'What was read'],
   ['/data/files/$id', 'File taken in'],
   ['/data/records/$kind', 'Records'],

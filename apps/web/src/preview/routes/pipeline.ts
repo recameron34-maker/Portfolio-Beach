@@ -91,6 +91,7 @@ import {
   staleIfMatch,
 } from './common.js';
 import type { SimContext } from './common.js';
+import { commentsCounted } from './tasks.js';
 
 /**
  * The pipeline (docs/04 M5 skeleton, M7, docs/18 section 4, decision 0013) simulated the way
@@ -257,7 +258,10 @@ export function opportunityDetailOf(
     source: sim.source,
     passNote: sim.passNote,
     stageHistory: sim.stageHistory,
-    diligenceTasks: sim.tasks,
+    diligenceTasks: sim.tasks.map((task) => ({
+      ...task,
+      comments: commentsCounted(ctx, { entity: 'deal.diligence_task', id: task.id }, actor),
+    })),
     icDecisions: sim.decisions,
     allocations,
     allocationTotals: totalsForReader(totalsOfOpportunity(sim), allocations.length),
@@ -516,6 +520,7 @@ function createTemplateTasks(ctx: SimContext, sim: SimOpportunity): number {
       requiredForIc: t.requiredForIc,
       evidenceDocumentId: null,
       waivedReason: null,
+      comments: 0,
     });
     sim.order.tasks.set(id, at);
   }
@@ -844,6 +849,7 @@ export const createDiligenceTaskRoute = defineSimRoute({
       requiredForIc: body.requiredForIc,
       evidenceDocumentId: null,
       waivedReason: null,
+      comments: 0,
     };
     sim.tasks.push(task);
     sim.order.tasks.set(task.id, nextEventKey(sim.order));
@@ -980,6 +986,7 @@ export const icDecisionRoute = defineSimRoute({
         requiredForIc: false,
         evidenceDocumentId: null,
         waivedReason: null,
+        comments: 0,
       };
       sim.tasks.push(task);
       sim.order.tasks.set(task.id, nextEventKey(sim.order));

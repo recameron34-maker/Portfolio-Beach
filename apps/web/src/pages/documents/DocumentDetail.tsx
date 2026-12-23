@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -67,6 +67,7 @@ import {
 import type { ClassifyForm } from './documents.js';
 import { FileActions } from './FileActions.js';
 import { ReadFromIt } from './ReadFromIt.js';
+import { RecordComments } from '../work/Comments.js';
 import './documents.css';
 
 /** The candidate the API writes for the classifier's own suggestion: "classifier suggestion: <code>". */
@@ -675,5 +676,10 @@ export function DocumentDetailPage(): ReactNode {
   }
   // Afresh for each document: one that was read a moment ago comes at once, and would stand beside
   // the paper of the one before it, with what was typed about that.
-  return <DocumentBody key={q.data.id} doc={q.data} roles={me.data?.roles ?? []} page={page} />;
+  return (
+    <Fragment key={q.data.id}>
+      <DocumentBody doc={q.data} roles={me.data?.roles ?? []} page={page} />
+      <RecordComments about={{ entity: 'doc.document', id }} />
+    </Fragment>
+  );
 }

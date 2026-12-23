@@ -130,9 +130,6 @@ const DEMOS = [
         enabled: true,
         reason: 'Enabled for the demo recording',
       });
-      await p.send('ops.one', 'POST', '/api/v1/expected-documents/generate', {
-        periodEnd: quarter,
-      });
       await p.send('ops.one', 'POST', '/api/v1/extraction/batches', {
         periodEnd: quarter,
         docType: 'doc_type.quarterly_financials',

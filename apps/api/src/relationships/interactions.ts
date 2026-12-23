@@ -28,6 +28,13 @@ export const onRecord = isNull(interaction.removedAt);
 /** One a person wrote down: a captured one has the id its mailbox gave it. */
 export const byHand = isNull(interaction.sourceMessageId);
 
+/**
+ * The day of an interaction. A person gives a day and no more, which is kept as its noon in UTC:
+ * it is that day wherever it is read. A captured one has a moment, and the day it was in `zone`.
+ */
+export const occurredOn = (zone: string): SQL<string> =>
+  sql<string>`to_char(${interaction.occurredAt} at time zone case when ${byHand} then 'UTC' else ${zone} end, 'YYYY-MM-DD')`;
+
 /** Who asks, and on which day: what is due is counted from it. */
 export interface Reader {
   principal: Principal;

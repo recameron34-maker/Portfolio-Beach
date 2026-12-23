@@ -52,7 +52,6 @@ import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import { FlagsService } from '../flags/flags.service.js';
 import { EXCEPTION_SEVERITY } from '../intake/stage.js';
 import { loadDealOf } from '../pipeline/deal-positions.js';
-import { matchExpectedDocument } from './expected.service.js';
 import { UNLINKED, documentDirectory, linkDocument } from './link.js';
 import type { DocumentDirectory, DocumentLinks, RecordLinks } from './link.js';
 import { firstWordsOf } from './office.js';
@@ -734,13 +733,6 @@ export class DocumentsService {
         classifiedAt: classified ? now : null,
       })
       .where(eq(d.id, row.id));
-    if (classified && linked !== null)
-      await matchExpectedDocument(stx, {
-        id: row.id,
-        docType: output.docType,
-        periodEnd,
-        ...linked,
-      });
     return {
       kind: 'indexed',
       id: row.id,
@@ -1048,14 +1040,12 @@ export class DocumentsService {
     after: RecordLinks,
     from: Record<string, unknown>,
   ): Promise<void> {
-    const { id, docType, periodEnd, reviewStatus } = original;
+    const { id } = original;
     await asSystemActor(tx, async (stx) => {
       await stx
         .update(d)
         .set(after)
         .where(or(eq(d.id, id), eq(d.duplicateOfId, id)));
-      if (reviewStatus === 'Classified')
-        await matchExpectedDocument(stx, { id, docType, periodEnd, ...after });
     });
     const homes = (links: RecordLinks): Partial<RecordLinks> => ({
       investmentId: links.investmentId,
@@ -1195,9 +1185,8 @@ export class DocumentsService {
   /**
    * classify (deal team, operations): NeedsReview > Classified through the machine with the
    * body's type and links, each checked to exist and to be visible to the caller; a link left out
-   * keeps what the classifier found. The row stays locked for the transaction; the expected
-   * document is matched and the duplicates take the same links as the system actor; audited
-   * with before and after.
+   * keeps what the classifier found. The row stays locked for the transaction; the duplicates take
+   * the same links as the system actor; audited with before and after.
    */
   async command(
     principal: Principal,
@@ -1270,7 +1259,6 @@ export class DocumentsService {
         .update(d)
         .set({ ...links, periodEnd: after.periodEnd })
         .where(eq(d.duplicateOfId, id));
-      await matchExpectedDocument(stx, { id, ...after });
     });
     await audit({
       action: 'document.classify',

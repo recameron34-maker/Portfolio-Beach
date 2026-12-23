@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight16Regular } from '@fluentui/react-icons';
+import { firstPage } from '../app/first-page.js';
 import { mockUsersQuery } from '../app/queries.js';
 import { setCredential } from '../app/session.js';
 import { LakeScene } from '../components/marks/LakeScene.js';
@@ -59,7 +60,7 @@ export function SignInPage(): ReactNode {
                   onClick={() => {
                     setCredential(u.externalId);
                     queryClient.clear();
-                    void navigate({ to: '/' });
+                    void navigate({ to: firstPage() });
                   }}
                 >
                   <span className="pb-signin-name">{u.displayName}</span>{' '}

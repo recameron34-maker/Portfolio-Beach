@@ -917,6 +917,7 @@ describe('overview tab (the one-pager body)', () => {
       expect.stringMatching(/^As stated/),
       'Valuations',
       'Cash flows',
+      'Comments',
     ]);
     unmount();
     // Nobody stated anything of it: no card, and nothing said about that.

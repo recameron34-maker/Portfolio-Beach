@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq, like, or, sql } from 'drizzle-orm';
 import type { IdentityProvider } from '@pb/adapters';
 import { schema, SYSTEM_USER_ID, withUserContext } from '@pb/db';
 import type { AppRole, DbHandle } from '@pb/db';
 import { SEAT_CREDENTIAL, SECOND_LOOK_CREDENTIAL } from './protocol.js';
-import type { Seat, SeatRole } from './protocol.js';
+import type { Seat, SeatRole, Team, TeamName } from './protocol.js';
 
 /*
  * Who a seat of the private area is in the book (decision 0041, D5). The private area's own
@@ -14,6 +14,10 @@ import type { Seat, SeatRole } from './protocol.js';
  * An owner has a second seat, for the rules that need two people (SEC-5.6). It is a person of
  * its own whose name says it is a second look of the same one: a team of one can lock a value,
  * and the audit trail shows how it was done.
+ *
+ * Everybody else on the team is on record by name (D50), so that a colleague can be given something
+ * to do before they have ever signed in. A name lets nobody in and gives nobody a role: both come
+ * with the seat, and only for whoever sits in it.
  */
 
 const ROLES: Readonly<Record<SeatRole, readonly AppRole[]>> = {
@@ -24,11 +28,14 @@ const ROLES: Readonly<Record<SeatRole, readonly AppRole[]>> = {
 };
 const SECOND_LOOK_ROLES: readonly AppRole[] = ['deal_team', 'approver'];
 
-interface SeatPerson {
-  credential: string;
+/** A person of the private area as the book has them. */
+interface TeamPerson {
   id: string;
   externalId: string;
   name: string;
+}
+interface SeatPerson extends TeamPerson {
+  credential: string;
   roles: readonly AppRole[];
 }
 
@@ -47,31 +54,82 @@ export function checkedSeat(seat: Seat): Seat {
   return { ...seat, name };
 }
 
-function peopleOf(seat: Seat): SeatPerson[] {
-  const person = (credential: string, name: string, roles: readonly AppRole[]): SeatPerson => {
-    const externalId = `${credential}:${seat.id}`;
-    return { credential, id: idOf(externalId), externalId, name, roles };
+/** The person a seat is, or the second look of its owner. */
+function personOf(credential: string, { id, name }: TeamName): TeamPerson {
+  const externalId = `${credential}:${id}`;
+  return {
+    id: idOf(externalId),
+    externalId,
+    name: credential === SECOND_LOOK_CREDENTIAL ? `${name}, second look` : name,
   };
-  const first = person(SEAT_CREDENTIAL, seat.name, ROLES[seat.role]);
+}
+
+function peopleOf(seat: Seat): SeatPerson[] {
+  const person = (credential: string, roles: readonly AppRole[]): SeatPerson => ({
+    credential,
+    roles,
+    ...personOf(credential, seat),
+  });
+  const first = person(SEAT_CREDENTIAL, ROLES[seat.role]);
   return seat.role === 'owner'
-    ? [first, person(SECOND_LOOK_CREDENTIAL, `${seat.name}, second look`, SECOND_LOOK_ROLES)]
+    ? [first, person(SECOND_LOOK_CREDENTIAL, SECOND_LOOK_ROLES)]
     : [first];
 }
 
+/** What `docs/18` calls the two states of a person, and why the private area moves them. */
+const ACTIVE = 'Active';
+const INACTIVE = 'Inactive';
+const HAS_ACCESS = 'This person has access to the private area again.';
+const LOST_ACCESS = 'This person has no access to the private area any more.';
+
 /**
- * Puts the people of a seat on record, or their new name. A seat already on record under its
- * name writes nothing, so a book that was only opened is the same book.
+ * Puts the people of a seat on record and everybody else on the team by name, each under the same
+ * id in every book. Somebody who lost their place stays on record, for what they did, and can be
+ * given nothing new (docs/18 section 17). Who is on record as they are writes nothing, so a book
+ * that was only opened is the same book.
  */
-export async function takeSeat(db: DbHandle, seat: Seat): Promise<void> {
+export async function takeSeat(db: DbHandle, seat: Seat, team: Team | null = null): Promise<void> {
   const { appUser } = schema;
   await withUserContext(db.db, { userId: SYSTEM_USER_ID, roles: ['service'] }, async (tx) => {
-    for (const { id, externalId, name } of peopleOf(seat)) {
-      const [onRecord] = await tx
-        .select({ name: appUser.displayName })
-        .from(appUser)
-        .where(eq(appUser.id, id));
-      if (onRecord?.name === name) continue;
-      if (onRecord === undefined)
+    const rows = await tx
+      .select({ id: appUser.id, name: appUser.displayName, active: appUser.isActive })
+      .from(appUser)
+      .where(
+        or(
+          like(appUser.externalId, `${SEAT_CREDENTIAL}:%`),
+          like(appUser.externalId, `${SECOND_LOOK_CREDENTIAL}:%`),
+        ),
+      );
+    const onRecord = new Map(rows.map((row) => [row.id, row]));
+    const log = async (action: string, id: string, details: object, reason?: string) => {
+      await tx.execute(sql`
+        insert into audit.event (actor_id, actor_type, action, entity, entity_id, details, reason)
+        values (${SYSTEM_USER_ID}, 'service', ${action}, 'core.app_user', ${id},
+          ${JSON.stringify(details)}::jsonb, ${reason ?? null})`);
+    };
+    const setActive = async (id: string, active: boolean): Promise<void> => {
+      await tx.update(appUser).set({ isActive: active }).where(eq(appUser.id, id));
+      const access = active
+        ? { before: INACTIVE, after: ACTIVE }
+        : { before: ACTIVE, after: INACTIVE };
+      await log('app_user.access_changed', id, { access }, active ? HAS_ACCESS : LOST_ACCESS);
+    };
+
+    const listed = team?.names ?? [];
+    const current = team?.current === true;
+    // Renamed since this page was opened: the seat still says the name from then.
+    const renamed = current ? listed.find(({ id }) => id === seat.id)?.name : undefined;
+    const own = peopleOf({ ...seat, name: renamed ?? seat.name });
+    const others = listed
+      .filter(({ id }) => id !== seat.id)
+      .flatMap((member) => {
+        // The names do not say who is an owner: whose second look is on record is one.
+        const second = personOf(SECOND_LOOK_CREDENTIAL, member);
+        return [personOf(SEAT_CREDENTIAL, member), ...(onRecord.has(second.id) ? [second] : [])];
+      });
+    const put = async ({ id, externalId, name }: TeamPerson, isNow: boolean): Promise<void> => {
+      const before = onRecord.get(id);
+      if (before === undefined) {
         await tx.insert(appUser).values({
           id,
           externalId,
@@ -80,12 +138,21 @@ export async function takeSeat(db: DbHandle, seat: Seat): Promise<void> {
           // that can never be written to (RFC 2606).
           email: `${id}@seat.invalid`,
         });
-      else await tx.update(appUser).set({ displayName: name }).where(eq(appUser.id, id));
-      const action = onRecord === undefined ? 'app_user.create' : 'app_user.rename';
-      await tx.execute(sql`
-        insert into audit.event (actor_id, actor_type, action, entity, entity_id, details)
-        values (${SYSTEM_USER_ID}, 'service', ${action}, 'core.app_user', ${id}, ${JSON.stringify({ name })}::jsonb)`);
-    }
+        await log('app_user.create', id, { name });
+        return;
+      }
+      if (!isNow) return;
+      if (before.name !== name) {
+        await tx.update(appUser).set({ displayName: name }).where(eq(appUser.id, id));
+        await log('app_user.rename', id, { name: { before: before.name, after: name } });
+      }
+      if (!before.active) await setActive(id, true);
+    };
+    for (const person of own) await put(person, true);
+    for (const person of others) await put(person, current);
+    if (!current) return;
+    const here = new Set([...own, ...others].map(({ id }) => id));
+    for (const { id, active } of rows) if (active && !here.has(id)) await setActive(id, false);
   });
 }
 

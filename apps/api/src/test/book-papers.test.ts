@@ -6,6 +6,7 @@ import {
   documentAddResult,
   documentDetail,
   documentPage,
+  expectedDocumentPage,
 } from '@pb/contracts';
 import type { BookChoices, BookFile, BookReading, BookRecord, DocumentDetail } from '@pb/contracts';
 import { writePdf } from '@pb/pdf';
@@ -167,20 +168,32 @@ const positionOfFund = async (fund: string): Promise<string> =>
 /** Has the tracker wait for the reports of a quarter. */
 const waitForReports = (periodEnd: string) =>
   post('ops.one', 'expected-documents/generate', { periodEnd }).expect(201);
-/** The report the tracker has for each position of a quarter, where it has one. */
-const reportsHere = async (periodEnd: string): Promise<Record<string, string>> =>
-  Object.fromEntries(
+/** The report the tracker has for each position of a quarter a reader is shown; null where it waits. */
+const tracked = async (
+  periodEnd: string,
+  who = 'ops.one',
+): Promise<Record<string, string | null>> => {
+  const { items } = expectedDocumentPage.parse(
     (
-      await h.runtime.db.query<{ number: string; file: string }>(
-        `select i.investment_number as number, d.file_name as file
-           from doc.expected_document x
-           join core.investment i on i.id = x.investment_id
-           join doc.document d on d.id = x.received_document_id
-          where x.period_end = $1`,
-        [periodEnd],
-      )
-    ).map(({ number, file }) => [number, file]),
+      await h
+        .http()
+        .get(`/api/v1/expected-documents?limit=200&periodEnd=${periodEnd}`)
+        .set('authorization', h.as(who))
+        .expect(200)
+    ).body,
   );
+  const reports: Record<string, string | null> = {};
+  for (const { docType, investmentNumber, receivedDocumentId, receivedOn } of items)
+    if (docType === 'doc_type.quarterly_financials' && investmentNumber !== null) {
+      if (receivedDocumentId === null) expect(receivedOn).toBeNull();
+      reports[investmentNumber] =
+        receivedDocumentId === null ? null : (await open(who, receivedDocumentId)).fileName;
+    }
+  return reports;
+};
+/** Only those that came. */
+const reportsHere = async (periodEnd: string): Promise<Record<string, string | null>> =>
+  Object.fromEntries(Object.entries(await tracked(periodEnd)).filter(([, file]) => file !== null));
 
 describe('a statement added to the book', () => {
   const NAME = 'Growth IV statement.pdf';
@@ -359,17 +372,20 @@ describe('a notice and a report added to the book', () => {
 
   it('counts as the quarterly report the tracker waits for', async () => {
     const investment = await idOf('SB-001');
-    await h.runtime.db.query(
-      `insert into doc.expected_document (investment_id, period_end, doc_type, due_date)
-       values ($1, '2025-03-31', 'doc_type.quarterly_financials', '2025-05-15')`,
-      [investment],
-    );
+    const waits = async () => {
+      const res = await h
+        .http()
+        .get(`/api/v1/expected-documents?periodEnd=2025-03-31&investmentId=${investment}`)
+        .set('authorization', h.as('ops.one'))
+        .expect(200);
+      return expectedDocumentPage
+        .parse(res.body)
+        .items.map((line) => [line.dueDate, line.status, line.receivedDocumentId]);
+    };
+    // The quarter opened by itself, and the report was late.
+    expect(await waits()).toEqual([['2025-05-15', 'late', null]]);
     const staged = await take('ops.one', 'Cedar Q1.pdf', reportOf(CEDAR, 'March 31, 2025', '90.0'));
-    const [expected] = await h.runtime.db.query<Record<string, unknown>>(
-      'select received_document_id from doc.expected_document where investment_id = $1',
-      [investment],
-    );
-    expect(expected).toEqual({ received_document_id: staged.documentId });
+    expect(await waits()).toEqual([['2025-05-15', 'received', staged.documentId]]);
   });
 
   it('counts for each vehicle that holds the company, whichever came first: the report or the wait for it', async () => {
@@ -786,13 +802,21 @@ describe('a paper about something behind a wall', () => {
     expect(await countOf(h, 'doc.document')).toBe(before);
   });
 
-  it('is a report of its own position alone: the tracker says nothing of it for another', async () => {
+  it('answers the tracker for those who read it: nobody else is told that it came', async () => {
     await wall('Project Shingle', 'investment', [await idOf('SB-004')]);
     await waitForReports('2024-03-31');
     await take(INSIDER, 'Fern March.pdf', reportOf(FERN, 'March 31, 2024', '99.0'));
-    expect(await reportsHere('2024-03-31')).toEqual({ 'SB-004': 'Fern March.pdf' });
     await take(INSIDER, 'Fern September.pdf', reportOf(FERN, 'September 30, 2023', '97.0'));
     await waitForReports('2023-09-30');
-    expect(await reportsHere('2023-09-30')).toEqual({ 'SB-004': 'Fern September.pdf' });
+    for (const [quarter, file] of [
+      ['2024-03-31', 'Fern March.pdf'],
+      ['2023-09-30', 'Fern September.pdf'],
+    ] as const) {
+      // Two of our vehicles hold the company, one of them behind the wall: its report answers both.
+      expect(await tracked(quarter, INSIDER)).toMatchObject({ 'SB-003': file, 'SB-004': file });
+      const outside = await tracked(quarter);
+      expect(outside).toHaveProperty('SB-003', null);
+      expect(outside).not.toHaveProperty('SB-004');
+    }
   });
 });

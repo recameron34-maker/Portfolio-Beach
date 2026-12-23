@@ -15,6 +15,7 @@ import {
   previewLookthroughExtracts,
   previewOpsDropWorkbooks,
   previewWeeklyFiles,
+  withTeamWork,
 } from '@pb/synthetic';
 import { clientReportsOffRecord } from '@pb/contracts';
 import { createDb, loadSyntheticDataset, maskBankDetails, migrate } from '@pb/db';
@@ -42,7 +43,7 @@ mkdirSync(join(out, 'preview'), { recursive: true });
 mkdirSync(scratch, { recursive: true });
 const started = Date.now();
 
-const dataset = generateDataset({ profile: 'small', seed: 42 });
+const dataset = withTeamWork(generateDataset({ profile: 'small', seed: 42 }));
 writeFileSync(join(scratch, 'dataset.json'), JSON.stringify(dataset));
 
 // The simulated intakes' inputs (src/preview/routes/): the bundled samples under the names the

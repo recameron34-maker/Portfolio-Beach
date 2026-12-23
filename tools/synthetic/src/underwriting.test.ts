@@ -101,9 +101,14 @@ describe.each([
       scenarios,
       ...rest
     } = d;
+    // So is the day each quarter's figures were approved (docs/14), which was not on the rows then.
+    const undated = <R extends { approvedAt: string | null }>(rows: R[]): Omit<R, 'approvedAt'>[] =>
+      rows.map(({ approvedAt: _day, ...row }) => row);
     const settled = d.investments.find((i) => scenarios.multiple_irr?.includes(i.id))!;
     const before = {
       ...rest,
+      quarterlyPerformance: undated(rest.quarterlyPerformance),
+      creditPerformance: undated(rest.creditPerformance),
       // That deal's marks from its exit on are left out here as they were when the digest was taken.
       valuations: rest.valuations.filter(
         (v) => v.investmentId !== settled.id || v.periodEnd < settled.exitDate!,

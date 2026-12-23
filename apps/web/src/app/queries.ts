@@ -12,6 +12,7 @@ import {
   documentPage,
   documentPages,
   expectedDocumentPage,
+  lateDocuments,
   extractionBatchPage,
   extractionRunDetail,
   extractionRunPage,
@@ -54,6 +55,7 @@ import type {
   ProblemDetails,
   ReportFile,
   ReportPackageFile,
+  ValuationPage,
 } from '@pb/contracts';
 import { api, ApiError } from '../api/client.js';
 import { everyRow } from '../lib/pages.js';
@@ -261,16 +263,29 @@ export interface ValuationFilters {
   investmentId?: string | undefined;
   vehicleId?: string | undefined;
 }
-export function valuationsQuery(filters: ValuationFilters = {}) {
+/** A page of the valuation versions, newest period first. */
+export function valuationsPage(filters: ValuationFilters, cursor?: string): Promise<ValuationPage> {
   const params = new URLSearchParams();
   params.set('limit', String(LIST_LIMIT));
   if (filters.periodEnd) params.set('periodEnd', filters.periodEnd);
   if (filters.state) params.set('state', filters.state);
   if (filters.investmentId) params.set('investmentId', filters.investmentId);
   if (filters.vehicleId) params.set('vehicleId', filters.vehicleId);
+  if (cursor !== undefined) params.set('cursor', cursor);
+  return api(`/api/v1/valuations?${params.toString()}`, valuationPage);
+}
+export function valuationsQuery(filters: ValuationFilters = {}) {
   return queryOptions({
     queryKey: ['valuations', filters],
-    queryFn: () => api(`/api/v1/valuations?${params.toString()}`, valuationPage),
+    queryFn: () => valuationsPage(filters),
+    retry: retryUnlessUnavailable,
+  });
+}
+/** Every version of one quarter: what counts a quarter, or says what it lacks, reads all of it. */
+export function quarterValuationsQuery(quarterEnd: string) {
+  return queryOptions({
+    queryKey: ['valuations', 'quarter', quarterEnd],
+    queryFn: () => wholeList((cursor) => valuationsPage({ periodEnd: quarterEnd }, cursor)),
     retry: retryUnlessUnavailable,
   });
 }
@@ -650,11 +665,12 @@ export interface ExpectedDocumentFilters {
   status?: ExpectedDocumentStatus | undefined;
   investmentId?: string | undefined;
   sponsorFundId?: string | undefined;
+  sponsorId?: string | undefined;
   /** The day the status is judged on; the API's clock when left out. */
   asOf?: string | undefined;
 }
 
-/** Expected documents with their derived status and age, newest period first (GET /expected-documents). */
+/** What the quarters followed wait for, newest due date first (GET /expected-documents). */
 export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
   const params = new URLSearchParams();
   params.set('limit', String(LIST_LIMIT));
@@ -662,6 +678,7 @@ export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
   if (filters.status) params.set('status', filters.status);
   if (filters.investmentId) params.set('investmentId', filters.investmentId);
   if (filters.sponsorFundId) params.set('sponsorFundId', filters.sponsorFundId);
+  if (filters.sponsorId) params.set('sponsorId', filters.sponsorId);
   if (filters.asOf) params.set('asOf', filters.asOf);
   return queryOptions({
     queryKey: ['expected-documents', filters],
@@ -669,3 +686,10 @@ export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
     retry: retryUnlessUnavailable,
   });
 }
+
+/** What is late, by the manager to ask, with its contacts (GET /expected-documents/late). */
+export const lateDocumentsQuery = queryOptions({
+  queryKey: ['expected-documents', 'late'],
+  queryFn: () => api('/api/v1/expected-documents/late', lateDocuments),
+  retry: retryUnlessUnavailable,
+});
