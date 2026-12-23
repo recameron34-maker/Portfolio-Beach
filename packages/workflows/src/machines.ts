@@ -1654,7 +1654,8 @@ const PAPER_ADDERS = ['operations', 'deal_team'];
  * comes into use it is tried again, because papers were approved in between. The person who proposed
  * it may be the approver: it is a rule of reading, and every figure read by it is held against its
  * page by a person before it is on record. In use it can be switched off by whoever adds papers, at
- * once and without asking; what was read by it stays, for a person approved it.
+ * once, with a reason for whoever would use it again; what was read by it stays, for a person
+ * approved it.
  */
 export const rememberedLabelMachine: Machine<RememberedLabelState, RememberedLabelCommand> = {
   name: 'remembered_label',
@@ -1678,7 +1679,13 @@ export const rememberedLabelMachine: Machine<RememberedLabelState, RememberedLab
       precondition: readsNoneWrong,
       note: 'From then on it reads the papers of this manager; those on record stay as they are.',
     },
-    { from: 'proposed', to: 'off', command: 'turn_down', roles: ['approver'] },
+    {
+      from: 'proposed',
+      to: 'off',
+      command: 'turn_down',
+      roles: ['approver'],
+      precondition: requireReason,
+    },
     {
       from: 'proposed',
       to: 'off',
@@ -1686,7 +1693,7 @@ export const rememberedLabelMachine: Machine<RememberedLabelState, RememberedLab
       roles: PAPER_ADDERS,
       precondition: isAmong(
         'people',
-        'only whoever proposed a label takes it back; an approver turns it down',
+        'only whoever proposed a label takes it back; an approver turns it down with a reason',
       ),
     },
     {
@@ -1694,6 +1701,7 @@ export const rememberedLabelMachine: Machine<RememberedLabelState, RememberedLab
       to: 'off',
       command: 'switch_off',
       roles: [...PAPER_ADDERS, 'approver'],
+      precondition: requireReason,
       note: 'The next paper is read without it. What was read by it stays.',
     },
     {

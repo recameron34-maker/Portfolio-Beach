@@ -1233,8 +1233,12 @@ describe('what the papers of a manager call a figure (docs/18 section 29)', () =
     ['in_use', 'switch_off', 'off'],
     ['off', 'switch_on', 'in_use'],
   ];
-  const of = (roles: string[], record: TransitionContext['record'], actorId = OPS) =>
-    ctx(roles, { actorId, record, reason: null });
+  const of = (
+    roles: string[],
+    record: TransitionContext['record'],
+    { actorId = OPS, reason = null }: { actorId?: string; reason?: string | null } = {},
+  ) => ctx(roles, { actorId, record, reason });
+  const WHY = 'The words mean something else now';
 
   it('is proposed, put in use, switched off and on again, and nothing else', () => {
     expect(MACHINES.rememberedLabel).toBe(rememberedLabelMachine);
@@ -1255,7 +1259,7 @@ describe('what the papers of a manager call a figure (docs/18 section 29)', () =
             rememberedLabelMachine,
             from,
             command as (typeof rememberedLabelMachine.commands)[number],
-            of([role], { readsWrong: false, people: [OPS] }),
+            of([role], { readsWrong: false, people: [OPS] }, { reason: WHY }),
           ).ok,
       );
     expect(allowed('none', 'propose')).toEqual(['deal_team', 'operations']);
@@ -1275,23 +1279,39 @@ describe('what the papers of a manager call a figure (docs/18 section 29)', () =
         expect(
           attempt(rememberedLabelMachine, from, command, of(EVERY_ROLE, record)),
         ).toMatchObject({ ok: false, code: 'precondition' });
-    // Taking it out of use asks for nothing.
-    expect(attempt(rememberedLabelMachine, 'in_use', 'switch_off', of(['deal_team'], {})).ok).toBe(
-      true,
-    );
+  });
+
+  it('is taken out of use at once, with a reason for whoever would use it again', () => {
+    for (const [from, command] of [
+      ['in_use', 'switch_off'],
+      ['proposed', 'turn_down'],
+    ] as const) {
+      const step = (reason: string | null) =>
+        attempt(
+          rememberedLabelMachine,
+          from,
+          command,
+          of(['approver'], { people: [OPS] }, { actorId: OPS2, reason }),
+        );
+      expect(step(WHY)).toEqual({ ok: true, to: 'off' });
+      expect(step(null)).toMatchObject({ code: 'precondition' });
+      expect(step(' ')).toMatchObject({ code: 'precondition' });
+    }
   });
 
   it('is taken back by whoever proposed it, and by nobody else who adds papers', () => {
-    const takenBack = (actorId: string, roles: string[]) =>
+    const takenBack = (actorId: string, roles: string[], reason: string | null = null) =>
       attempt(
         rememberedLabelMachine,
         'proposed',
         'turn_down',
-        of(roles, { people: [OPS] }, actorId),
+        of(roles, { people: [OPS] }, { actorId, reason }),
       );
     expect(takenBack(OPS, ['operations']).ok).toBe(true);
-    expect(takenBack(OPS2, ['operations'])).toMatchObject({ ok: false, code: 'precondition' });
-    expect(takenBack(OPS2, ['operations', 'approver']).ok).toBe(true);
+    expect(takenBack(OPS, ['operations', 'approver']).ok).toBe(true);
+    expect(takenBack(OPS2, ['operations'], WHY)).toMatchObject({ code: 'precondition' });
+    expect(takenBack(OPS2, ['operations', 'approver'])).toMatchObject({ code: 'precondition' });
+    expect(takenBack(OPS2, ['operations', 'approver'], WHY).ok).toBe(true);
     // Whoever proposed it may put it in use, when they approve what goes on record as well.
     expect(
       attempt(
