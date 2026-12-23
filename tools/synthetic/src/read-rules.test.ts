@@ -304,6 +304,30 @@ const WALLS = [
       where position_id is not null order by id limit 9;`,
 ].join('\n');
 
+/**
+ * The rules of the staged rows in the words they had until a migration. A later one says them again
+ * in the words of this one (0092, for what was taken out of the book), and those are not how they
+ * were before.
+ */
+async function rulesUntil(migration: string): Promise<string[]> {
+  const then = await createDb({ kind: 'pglite' });
+  try {
+    await migrate(
+      then,
+      loadMigrations().filter((m) => m.id < migration),
+    );
+    const found = await then.query<{ rule: string }>(
+      `select format('alter policy %I on %I.%I', policyname, schemaname, tablename)
+              || coalesce(' using (' || qual || ')', '')
+              || coalesce(' with check (' || with_check || ')', '') as rule
+         from pg_policies where schemaname = 'stg' and tablename = 'intake_row' order by 1`,
+    );
+    return found.map(({ rule }) => rule);
+  } finally {
+    await then.close();
+  }
+}
+
 class Undone extends Error {}
 
 const NO_WALL = 'delete from core.walled_record;';
@@ -429,6 +453,7 @@ describe('who reads what, before and after the walls are asked once for a query'
     const others = migrations.filter((m) => !m.sql.includes('pb.sees_all_walled'));
     db = await createDb({ kind: 'pglite' });
     await migrate(db, others);
+    for (const rule of await rulesUntil(RULES)) await db.exec(rule);
     await loadSyntheticDataset(db, book);
     await db.exec(more());
     rulesBefore = await rules();

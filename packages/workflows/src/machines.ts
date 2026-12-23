@@ -166,7 +166,8 @@ export const statedValueMachine: Machine<StatedValueState, StatedValueCommand> =
 
 // ---- 2. Staging records (docs/18 section 2) --------------------------------------------------
 export type StagingState = 'new' | 'validated' | 'flagged' | 'approved' | 'rejected' | 'promoted';
-export type StagingCommand = 'validate' | 'flag' | 'revalidate' | 'reject' | 'approve' | 'promote';
+export type StagingCommand =
+  'validate' | 'flag' | 'revalidate' | 'reject' | 'withdraw' | 'approve' | 'promote';
 
 /**
  * A flagged row reads well once it is put right itself; a row of the book also once it is compared
@@ -177,10 +178,23 @@ const rowIsSettled: Check = (ctx) =>
     ? null
     : 'a flagged row must be edited before revalidation';
 
+/** A row that still waits when its file is taken back, or when a newer reading takes its place. */
+const goesWithItsFile = (
+  from: readonly StagingState[],
+): Transition<StagingState, StagingCommand>[] =>
+  from.map((state) => ({
+    from: state,
+    to: 'rejected',
+    command: 'withdraw',
+    roles: ['service'],
+    precondition: requireReason,
+    note: 'A step of the system, with the reason the file has (section 28).',
+  }));
+
 export const stagingMachine: Machine<StagingState, StagingCommand> = {
   name: 'staging',
   states: ['new', 'validated', 'flagged', 'approved', 'rejected', 'promoted'],
-  commands: ['validate', 'flag', 'revalidate', 'reject', 'approve', 'promote'],
+  commands: ['validate', 'flag', 'revalidate', 'reject', 'withdraw', 'approve', 'promote'],
   initial: 'new',
   terminal: ['rejected', 'promoted'],
   transitions: [
@@ -197,10 +211,10 @@ export const stagingMachine: Machine<StagingState, StagingCommand> = {
       from: 'flagged',
       to: 'rejected',
       command: 'reject',
-      roles: ['operations', 'service'],
+      roles: ['operations'],
       precondition: requireReason,
-      note: 'The system does it for a row that still waits when its file is taken back (section 28).',
     },
+    ...goesWithItsFile(['flagged', 'validated']),
     {
       from: 'validated',
       to: 'approved',
@@ -211,9 +225,9 @@ export const stagingMachine: Machine<StagingState, StagingCommand> = {
       from: 'validated',
       to: 'rejected',
       command: 'reject',
-      roles: ['operations', 'deal_team', 'approver', 'service'],
+      roles: ['operations', 'deal_team', 'approver'],
       precondition: requireReason,
-      note: 'A row that reads well and is not wanted, or one that still waits when its file is taken back.',
+      note: 'A row that reads well and is not wanted.',
     },
     {
       from: 'approved',

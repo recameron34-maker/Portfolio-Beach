@@ -17,7 +17,7 @@ export async function turnDownWaiting(
   at: Date,
 ): Promise<void> {
   for (const from of ['validated', 'flagged'] as const) {
-    const turned = attempt(stagingMachine, from, 'reject', {
+    const turned = attempt(stagingMachine, from, 'withdraw', {
       actorId: principal.userId,
       actorRoles: ['service'],
       reason,

@@ -135,14 +135,8 @@ describe('a staged row and its reviewers (docs/18 section 2)', () => {
     expect(may('validated', 'approve')).toEqual(['deal_team', 'operations', 'approver']);
   });
 
-  // `service` is the step that takes the row's file back (docs/18 section 28): no person holds it.
   it('lets a reviewer turn down a row that reads well, with a reason', () => {
-    expect(may('validated', 'reject', 'Not ours')).toEqual([
-      'deal_team',
-      'operations',
-      'approver',
-      'service',
-    ]);
+    expect(may('validated', 'reject', 'Not ours')).toEqual(['deal_team', 'operations', 'approver']);
     expect(
       attempt(stagingMachine, 'validated', 'reject', {
         actorId: HEAD,
@@ -153,7 +147,7 @@ describe('a staged row and its reviewers (docs/18 section 2)', () => {
   });
 
   it('leaves a row with a problem to operations', () => {
-    expect(may('flagged', 'reject', 'Not ours')).toEqual(['operations', 'service']);
+    expect(may('flagged', 'reject', 'Not ours')).toEqual(['operations']);
     expect(may('flagged', 'approve')).toEqual([]);
   });
 });

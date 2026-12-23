@@ -2146,17 +2146,23 @@ describe('taking back what a file wrote (docs/18 section 28, decision 0041 D39)'
         });
   });
 
-  it('turns down the rows of the file that still wait, with why', () => {
+  it('turns down the rows of the file that still wait, with why, as a step of the system', () => {
     for (const from of ['validated', 'flagged'] as const) {
-      expect(attempt(stagingMachine, from, 'reject', ctx(['service']))).toEqual({
+      expect(attempt(stagingMachine, from, 'withdraw', ctx(['service']))).toEqual({
         ok: true,
         to: 'rejected',
       });
-      expect(attempt(stagingMachine, from, 'reject', ctx(['service'], { reason: null })).ok).toBe(
-        false,
-      );
+      for (const [roles, reason] of [
+        [['service'], null],
+        [['operations', 'deal_team', 'approver'], 'Not ours'],
+      ] as const)
+        expect(attempt(stagingMachine, from, 'withdraw', ctx([...roles], { reason })).ok).toBe(
+          false,
+        );
+      // What a person turns down is another command, which the system does not take.
+      expect(attempt(stagingMachine, from, 'reject', ctx(['service'])).ok).toBe(false);
     }
     // One that is in the book is taken out of it, and stays what it was: decided on.
-    expect(attempt(stagingMachine, 'promoted', 'reject', ctx(['service'])).ok).toBe(false);
+    expect(attempt(stagingMachine, 'promoted', 'withdraw', ctx(['service'])).ok).toBe(false);
   });
 });
