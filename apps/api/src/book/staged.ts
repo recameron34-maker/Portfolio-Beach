@@ -485,7 +485,10 @@ export async function loadBookFile(
       duplicate: false,
       ...(documentId === undefined ? {} : { documentId }),
       ...(expected.length === 0 ? {} : { expected }),
-      ...(figures === null ? {} : { figures: await figuresShown(tx, figures) }),
+      // What a file did to the figures is no longer so once it was taken back.
+      ...(figures === null || became.file.takenBack !== undefined
+        ? {}
+        : { figures: await figuresShown(tx, figures) }),
       ...became.file,
     },
   };

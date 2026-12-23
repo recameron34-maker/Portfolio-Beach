@@ -12,7 +12,7 @@ import { oneRecordQuery, useEnterRecord } from './api.js';
 import { lowerFirst, nameKey } from './book.js';
 import { useIsHere } from './is-here.js';
 import { useLeaveQuestion } from './leave-question.js';
-import { Origins } from './Origins.js';
+import { Origins, ToOrigins } from './Origins.js';
 import { usePanelClose } from './panel-close.js';
 import {
   enteredWords,
@@ -291,6 +291,7 @@ export function RecordPanel({
           </>
         )
       }
+      head={record === null ? undefined : <ToOrigins kind={kind} recordId={record.id} />}
       wide={fieldsShown(kind, fixed, record).length > MANY_FIELDS}
       mayClose={mayClose}
       onClosed={onClosed}

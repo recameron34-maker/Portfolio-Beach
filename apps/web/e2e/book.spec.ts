@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { documentPage } from '@pb/contracts';
 import type { BookFile } from '@pb/contracts';
 import { STAND_IN_FILES as FILES, standInBook } from '../src/pages/book/test-api.js';
@@ -96,17 +96,21 @@ async function look(page: Page, state: string): Promise<void> {
   expect.soft(await badlySet(page), state).toEqual([]);
 }
 
-/** Whether what has the focus can be seen: no bar or heading that stays in view lies over it. */
-const isInSight = (page: Page): Promise<boolean> =>
-  page.evaluate(() => {
-    const focused = document.activeElement;
-    if (focused === null || focused === document.body) return false;
-    const { left, top, bottom } = focused.getBoundingClientRect();
+/** Whether this can be seen from top to bottom: no bar or heading that stays in view lies over it. */
+const isUncovered = (place: Locator): Promise<boolean> =>
+  place.evaluate((it) => {
+    const { left, top, bottom } = it.getBoundingClientRect();
     return [top + 2, bottom - 2].every((y) => {
       const at = document.elementFromPoint(left + 4, y);
-      return at !== null && (at.contains(focused) || focused.contains(at));
+      return at !== null && (at.contains(it) || it.contains(at));
     });
   });
+
+/** Whether what has the focus can be seen. */
+const isInSight = async (page: Page): Promise<boolean> => {
+  const focused = page.locator(':focus');
+  return (await focused.count()) === 1 && (await isUncovered(focused));
+};
 
 for (const width of [1280, 360]) {
   test.describe(`the book at ${width} pixels wide`, () => {
@@ -238,6 +242,45 @@ for (const width of [1280, 360]) {
       await page.goto(`/data/files/${NOBODY}`);
       await page.getByTestId('no-file').waitFor();
       await look(page, 'a file that is not on record');
+    });
+
+    test('a file is taken back: one person asks, another one approves @a11y', async ({ page }) => {
+      test.setTimeout(180_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/add');
+      await choose(page, [FILES.holdings]);
+      await page.getByRole('button', { name: `Check and add, ${FILES.holdings}` }).click();
+      await page.getByRole('button', { name: 'Add 41 rows' }).click();
+      await expect(page.getByText('41 rows added to the book')).toBeVisible();
+      await page.getByRole('button', { name: 'Take this file back' }).click();
+      const back = page.getByTestId('take-back');
+      await back.getByRole('list', { name: 'Leaves the book' }).waitFor();
+      // The section is taller than a phone's window: its heading is what has to be in sight.
+      await expect(page.locator('#take-back')).toBeFocused();
+      const heading = back.getByRole('heading', { name: 'Take this file back' });
+      expect(await isUncovered(heading)).toBe(true);
+      await look(page, 'what taking a file back would do');
+      await back.getByRole('button', { name: 'Ask to take it back' }).click();
+      const why = page.getByRole('dialog');
+      await why.getByRole('textbox').fill('The wrong file was loaded');
+      await look(page, 'the reason it is taken back for');
+      await why.getByRole('button', { name: 'Ask to take it back' }).click();
+      await expect(page.getByTestId('take-back-own')).toContainText('Somebody else decides');
+      await look(page, 'a file that waits to be taken back');
+
+      // Whoever decides finds it on the page they start from.
+      await signIn('head.one');
+      await page.goto('/data/add');
+      const waits = page.getByTestId('take-backs-waiting');
+      await waits.waitFor();
+      await look(page, 'the files, with a request that waits');
+      await waits.getByRole('link', { name: FILES.holdings }).click();
+      await back.getByRole('button', { name: 'Approve: take the file back' }).click();
+      await expect(page.getByTestId('taken-back')).toContainText('The wrong file was loaded');
+      await expect(page.getByTestId('book-file-status')).toBeFocused();
+      expect(await isInSight(page)).toBe(true);
+      await look(page, 'a file that was taken back');
     });
 
     test('a long file is gone through with the keyboard, each row in sight', async ({ page }) => {

@@ -235,6 +235,13 @@
   outline: none;
 }
 
+/* What taking something back would do stands apart from the words over it, and the command from
+   what it would do. */
+.pb-book-take-back,
+.pb-book-take-back > .pb-actions {
+  margin-top: var(--pb-space-4);
+}
+
 /* A question: its words, its answer, and whether it is settled, each in a column of its own. */
 .pb-book-question {
   display: grid;

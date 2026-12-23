@@ -42,7 +42,9 @@ describe('the first file of an empty book', () => {
   let fileId = '';
 
   it('is shown with everything that would leave, before anything is asked', async () => {
-    fileId = (await takeAndApprove(ops, smallBook)).id;
+    const file = await takeAndApprove(ops, smallBook);
+    fileId = file.id;
+    expect(file.figures?.all.after.count).toBe(6);
     const shown = await back.show(fileId);
     expect(shown).toMatchObject({
       fileId,
@@ -79,6 +81,8 @@ describe('the first file of an empty book', () => {
     const file = await ops.file(fileId);
     expect(file.takenBack).toMatchObject({ reason: 'The wrong file was loaded', isPart: false });
     expect(new Set(file.rows.map(({ takenBack }) => takenBack))).toEqual(new Set([true]));
+    // What it did to the figures is no longer so.
+    expect(file.figures).toBeUndefined();
     const said = (await eventsOf(h, fileId)).filter(({ action }) => action !== 'intake_file.read');
     expect(said.map(({ action }) => action)).toEqual([
       'intake.import',

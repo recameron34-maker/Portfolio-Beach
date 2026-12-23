@@ -2121,9 +2121,9 @@ describe('taking back what a file wrote (docs/18 section 28, decision 0041 D39)'
       { nothingRestsOnIt: false },
       { asShown: undefined },
     ])
-      expect(step('Asked', 'approve', ['approver'], { record: { ...asked, ...flags } })).toMatchObject(
-        { ok: false, code: 'precondition' },
-      );
+      expect(
+        step('Asked', 'approve', ['approver'], { record: { ...asked, ...flags } }),
+      ).toMatchObject({ ok: false, code: 'precondition' });
   });
 
   it('is withdrawn by whoever asked for it, and by nobody else', () => {

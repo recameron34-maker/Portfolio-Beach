@@ -1926,6 +1926,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       for (const [key, one] of all) files.set(key, one);
     },
     problem,
+    dayWords,
     now: TODAY,
   });
 

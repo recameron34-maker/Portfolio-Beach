@@ -585,7 +585,7 @@ function TakenInFile({
           made={file.rows.filter(isFromAnswer).length}
           done={!open}
           failed={kept.failed}
-          onGive={canUse(roles, 'total') ? kept.give : null}
+          onGive={canUse(roles, 'total') && file.takenBack === undefined ? kept.give : null}
           actions={
             <DownloadButton
               label="Download them"

@@ -10,8 +10,9 @@ import type {
   TakeBackReturn,
   TakeBacksWaiting,
 } from '@pb/contracts';
+import { D } from '@pb/calc';
 import { BOOK_KIND_SPECS, bookFieldsOf } from '@pb/validation';
-import { valueText } from './book.js';
+import type { BookField } from '@pb/validation';
 import type { StandInAnswer } from './test-api.js';
 
 /*
@@ -23,6 +24,23 @@ import type { StandInAnswer } from './test-api.js';
 
 type Held = Map<BookKind, BookRecord[]>;
 
+/**
+ * A value as the API words it. No module of a page is asked: the browser journeys load this one as
+ * it is, without what builds the pages.
+ */
+function worded(
+  { type }: BookField,
+  value: string | null,
+  dayWords: (day: string) => string,
+): string | null {
+  if (value === null) return null;
+  if (type === 'amount' || type === 'signed')
+    return D(value)
+      .toFixed(2)
+      .replace(/\B(?=(?:\d{3})+\.)/g, ',');
+  return type === 'percent' ? `${D(value).times(100).toFixed(1)}%` : dayWords(value);
+}
+
 export interface TakeBacksOf {
   files: () => readonly BookFile[];
   held: Held;
@@ -30,6 +48,8 @@ export interface TakeBacksOf {
   /** Lets the same file be taken in again as a new one. */
   free: (file: BookFile) => void;
   problem: (status: number, detail: string) => StandInAnswer;
+  /** A date in words, and any other text as it is. */
+  dayWords: (day: string) => string;
   now: string;
 }
 
@@ -43,7 +63,15 @@ const copyOf = (held: Held): Held =>
     ]),
   );
 
-export function standInTakeBacks({ files, held, roles, free, problem, now }: TakeBacksOf): {
+export function standInTakeBacks({
+  files,
+  held,
+  roles,
+  free,
+  problem,
+  dayWords,
+  now,
+}: TakeBacksOf): {
   before: (file: BookFile) => void;
   answer: (method: string, path: string, body: unknown) => StandInAnswer | null;
 } {
@@ -73,14 +101,11 @@ export function standInTakeBacks({ files, held, roles, free, problem, now }: Tak
       records.flatMap(({ id, title, values }): TakeBackReturn[] => {
         const then = isIn(file) ? was(file, kind, id)?.values : undefined;
         if (then === undefined) return [];
-        const currency = values.currency ?? null;
         const changes = bookFieldsOf(kind).flatMap((field) => {
           const [is, before] = [values[field.key] ?? null, then[field.key] ?? null];
-          const shown = (value: string | null): string | null =>
-            value === null ? null : valueText(field, value, currency);
-          return is === before
-            ? []
-            : [{ label: field.label, now: shown(is), before: shown(before) }];
+          if (is === before) return [];
+          const words = (value: string | null): string | null => worded(field, value, dayWords);
+          return [{ label: field.label, now: words(is), before: words(before) }];
         });
         return changes.length === 0
           ? []
@@ -132,6 +157,7 @@ export function standInTakeBacks({ files, held, roles, free, problem, now }: Tak
       if (row.status === 'promoted') row.takenBack = true;
       else row.status = 'rejected';
     file.takenBack = { at: now, by: request.askedBy, reason: request.reason, isPart: false };
+    delete file.figures;
     free(file);
   };
 

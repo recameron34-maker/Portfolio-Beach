@@ -153,6 +153,7 @@ describe('Taking a file back', () => {
     expect(await screen.findByTestId('take-back-asked')).toHaveTextContent(
       'Operations One asked on Dec 21, 2026 to take it back: "A test file"',
     );
+    expect(screen.getByTestId('figures')).toHaveTextContent('Home and each vehicle');
     await press('Approve: take the file back');
     expect(await screen.findByText(/^Taken back\. \d+ records left the book\./)).toBeVisible();
     expect(commands()).toEqual([{ command: 'approve', digest: expect.any(String) as string }]);
@@ -164,6 +165,11 @@ describe('Taking a file back', () => {
     expect(screen.queryByRole('button', { name: 'Take this file back' })).toBeNull();
     const [row] = within(screen.getByTestId('rows')).getAllByText('Taken back');
     expect(row).toBeVisible();
+    // The book does not say any more what this file made of it, and nobody ties its totals now.
+    expect(screen.queryByTestId('figures')).toBeNull();
+    expect(
+      within(screen.getByTestId('control-totals')).queryByRole('textbox', { name: /should be$/ }),
+    ).toBeNull();
     // The same file goes in again as a new one.
     api.signIn(['operations']);
     expect(added().id).not.toBe(file.id);
@@ -393,6 +399,9 @@ describe('A record added by hand', () => {
       'href',
       `/data/files/${form.id}?takeBack=true`,
     );
+    // The form above may be long: the top of the panel leads there.
+    await press('Take it back');
+    expect(origins).toHaveFocus();
   });
 
   it('names a file by its name, and a change by itself', async () => {
@@ -417,6 +426,8 @@ describe('A record added by hand', () => {
     api.signIn(['auditor']);
     const origins = await openPanel('vehicle', vehicle.vehicle);
     expect(within(origins).getAllByRole('link')).toHaveLength(1);
+    await press('Where it came from');
+    expect(origins).toHaveFocus();
   });
 
   it('opens where it is taken back at once for whoever came for that', async () => {
@@ -436,7 +447,7 @@ describe('A record added by hand', () => {
     at.search = { takeBack: true };
     await open(change);
     expect(await within(section()).findByRole('list', { name: 'Goes back' })).toBeVisible();
-    expect(listed('Goes back')).toEqual(['Vehicle: Trial Palm ProgramVintage: 2023, now 2024']);
+    expect(listed('Goes back')).toEqual(['Vehicle: Trial Palm ProgramVintage: 2023 (now 2024)']);
     ask(change);
     approve(change);
     expect(api.records('vehicle').find(({ id }) => id === known?.id)?.values.vintage).toBe('2023');

@@ -75,7 +75,7 @@ function Returns({ returns, all }: { returns: readonly TakeBackReturn[]; all: nu
               ) : (
                 changes.map(({ label, now, before }, n) => (
                   <span key={n}>
-                    {label}: {before ?? 'no value'}, now {now ?? 'no value'}
+                    {label}: {before ?? 'no value'} (now {now ?? 'no value'})
                   </span>
                 ))
               )}
