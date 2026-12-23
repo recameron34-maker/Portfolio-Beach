@@ -31,6 +31,7 @@ Six readers who built none of it read the parts that went live on 2026-12-22 and
 Read before it went live, by somebody who built none of it (decision 0041 D31, pull request 115).
 
 - A wall around a manager does not reach the notices, values, payments and documents of what it manages (`docs/05` SEC-5.3; the question is in `docs/handoff/README.md`, section 8). The search and the downloads show exactly what the pages of those show. A wall around a position or a deal reaches all of its own.
+- No page puts up a wall yet (`gaps.md`, row 57). The one that does has two things to settle. A view that was shared, and a reason that was typed for a download, before the wall went up keep their words. And the table of walls takes a document by itself, which no read rule asks for: a document is behind a wall with its deal or its position.
 - A shared view is kept from naming what stands behind a wall. It is not kept from naming a client, and a colleague who may not see that client reads the name.
 - An event on the audit trail tells what changed to whoever may open the record it is about. Where the change itself names another record (the position a notice stood on before, the manager a record had before), that name is told as well, also when the other one stands behind a wall by now.
 - The day an amount in another currency can get on record, these need its currency beside it: the sheets Positions, Sponsor figures, Client figures, Commitment figures, NAV by quarter and Flows with totals of "Everything", and the board of the pipeline.
@@ -38,5 +39,5 @@ Read before it went live, by somebody who built none of it (decision 0041 D31, p
 - My work and the schedule keep no views, and My work cannot be downloaded. Notes, next steps, tasks, what the team puts on the schedule itself, documents and the steps of a deal (diligence, shares, closing) have no sheet in "Everything", and the card that offers it says so.
 - A document is searched by its title, its file name and the first 2,000 characters of its text, and the page says so. One that was filed before this does not say on which page the word stands.
 - Letters are compared as they are written, in the search as in every list: "cafe" does not find "Café".
-- The board of the pipeline and the pass log draw the first 200 deals and say so. Their files have every deal.
+- The board of the pipeline and the pass log draw the first 200 deals and say so. Their files have every deal. The page of trade tickets names a notice only while it is among the first 200 of the list of notices, and its file names each.
 - A workbook is not compressed: "Everything" with 14,000 rows is 9 MB, and 3 MB as files of comma-separated values.
