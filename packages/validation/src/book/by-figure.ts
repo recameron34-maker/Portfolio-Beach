@@ -31,7 +31,8 @@ import { say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY, askNames } from './sections.js';
 import { factsAround, isSaidIn } from './sheet-facts.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
-import { NOT_EVERY_GROUP } from './columns.js';
+import { areAddedUp, areSumsOfPeriods, byDay, isSoFar, saysOtherwise } from './sums-by-period.js';
+import { NOT_EVERY_GROUP, isMoney } from './columns.js';
 import type { GridTable, Place, TableColumn } from './table.js';
 import { labelOf } from './table-facts.js';
 import { wordsOfList } from './terms.js';
@@ -139,7 +140,54 @@ class ByFigure {
       const own = table.columns.map((column) => unread(column, ''));
       return { recognition: { ...found, columns: own }, turned: null };
     }
-    return this.readAs(kind, found);
+    const whose = [names, ...kept.values()].flatMap((column) => column?.index ?? []);
+    const rest =
+      day === null ? found : this.withoutSums(together, found, { whose, day: day.index });
+    return rest === null
+      ? { recognition: movedByPeriod(table, 'cash flows'), turned: null }
+      : this.readAs(kind, rest);
+  }
+
+  /**
+   * What is read once what was called and distributed is left out, where that is of each period
+   * and no total to date. Null when the table gives nothing else.
+   */
+  private withoutSums(
+    together: GridTable,
+    found: Recognition,
+    at: { whose: readonly number[]; day: number },
+  ): Recognition | null {
+    if (saysOtherwise(this.context)) return found;
+    const around = wordsAround(this.table, this.context.fileName, this.context.only);
+    const isTotal = ({ field, strength }: ColumnUse): boolean =>
+      strength !== 'given' && (field === 'paidIn' || field === 'distributions');
+    const series = found.columns
+      .filter(isTotal)
+      .flatMap(({ column: { index } }) => byDay(together, { ...at, amount: index }));
+    const names = around.map(({ text }) => text);
+    if (!areSumsOfPeriods(series, names) && !this.areTotalled(found, isTotal)) return found;
+    const reason = 'each amount is of one period, and no total to date';
+    const columns = found.columns.map((use) =>
+      isTotal(use) ? { ...use, field: null, reason, unknown: true as const } : use,
+    );
+    const isFigure = ({ field }: ColumnUse): boolean => {
+      const own = found.kind === null || field === null ? undefined : bookField(found.kind, field);
+      return own !== undefined && isMoney(own);
+    };
+    return columns.some(isFigure) ? { ...found, columns } : null;
+  }
+
+  /** Whether a column of the sheet, "Total" or "YTD", adds up what the ones of each period give. */
+  private areTotalled(found: Recognition, isTotal: (use: ColumnUse) => boolean): boolean {
+    const on = new Set(
+      found.columns
+        .filter(isTotal)
+        .flatMap(({ column }) => this.side.rowsOf.get(column.index) ?? []),
+    );
+    const parts = this.rows.values.flatMap(({ column }) =>
+      column.heading.period === null || isSoFar(column.heading) ? [] : [column],
+    );
+    return areAddedUp(this.table, parts, (row) => on.has(row));
   }
 
   private readonly isOurVehicle = (name: string): boolean =>

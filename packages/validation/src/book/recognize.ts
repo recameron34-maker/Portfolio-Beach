@@ -27,6 +27,8 @@ import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js'
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { namesAre } from './names-alone.js';
 import { isValueNow } from './ledger-lines.js';
+import { leaveMoved, movedBetween } from './moved-between.js';
+import type { Moved } from './moved-between.js';
 import { NUMBERS_THEM, TICKS, areTicks, numbersThem, readEachOnce } from './one-payment.js';
 import { paidByClients } from './client-payments.js';
 import { afterPayday, overDays } from './paydays.js';
@@ -43,6 +45,7 @@ import {
 import type { BookQuestion } from './questions.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
+import { takeSinceTheStart } from './since-the-start.js';
 import type { GridTable, TableColumn } from './table.js';
 import { wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
@@ -72,7 +75,7 @@ export interface ColumnUse {
   unknown?: true;
   /** A further column of a field another one gives already: a row of its own, or added to it. */
   also?: 'row' | 'add';
-  /** The amounts beside it show that it says the same payment again. */
+  /** The amounts beside it show that it says the same payment again, or an earlier balance. */
   settled?: true;
   /** It is money paid or money received, and nothing says which: the words alone chose. */
   unsettled?: true;
@@ -321,12 +324,18 @@ const A_DATE = readHeading('Date');
 
 class Trial {
   private readonly contents: ReadonlyMap<number, Contents>;
+  /** The columns that give what moved between two balances of the table. */
+  readonly moved: readonly Moved[];
 
   constructor(
     private readonly table: GridTable,
     private readonly context: SheetContext,
   ) {
     this.contents = contentsOf(table);
+    this.moved = movedBetween(table, (column) => {
+      const { filled, numbers } = this.contentsOf(column);
+      return numbers * 2 > filled;
+    });
   }
 
   contentsOf(column: TableColumn): Contents {
@@ -668,7 +677,9 @@ class Trial {
     taken: ReadonlyMap<string, readonly Holder[]>,
   ): BookFinding[] {
     const notes: BookFinding[] = [];
+    leaveMoved(kind, uses, this.moved);
     if (kind === 'statement') {
+      takeSinceTheStart(this.table, uses);
       notes.push(...this.settlePeriods(uses));
       for (const field of ['feesInPeriod', 'gainInPeriod'] as const) {
         const lines = (taken.get(field) ?? []).map(({ use, match }) => ({
@@ -700,9 +711,10 @@ class Trial {
   private settlePeriods(uses: ColumnUse[]): BookFinding[] {
     const has = (field: string): boolean => uses.some((use) => use.field === field);
     if (['opening', 'gainInPeriod', 'feesInPeriod'].some(has)) return [];
+    const moved = new Set(this.moved.flatMap(({ between }) => [...between]));
     const open = uses.filter(({ field, strength, column }) => {
       const toDate = TO_DATE.get(field ?? '');
-      const said = /\binperiod\b/.test(column.heading.key);
+      const said = /\binperiod\b/.test(column.heading.key) || moved.has(column.index);
       return toDate !== undefined && strength !== 'given' && !said && !has(toDate);
     });
     const [first] = open;
@@ -1148,11 +1160,14 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     (other): readonly [BookKind, BookKind, Rule] => [
       'cash_flow',
       other,
-      (flow, account, { table, named }) => {
+      (flow, account, { table, named, trial }) => {
         if (isLedger(table, flow.columns)) return 'cash_flow';
         if (other === 'holding' && listsHoldings(table, flow.columns, account.columns))
           return other;
         if (movesBalance(table, flow.columns)) return 'cash_flow';
+        // What was left before a payment and what is left after it, on the day it was made.
+        const isEach = trial.moved.some(({ isProven }) => isProven) && !isAccount(account);
+        if (isEach && onOrdinaryDays(table, flow.columns)) return 'cash_flow';
         // Ends of quarters can be paydays too, as long as nothing on the lines is a balance.
         if (holdsBalance(flow.columns, account.columns)) return null;
         const isPaid =

@@ -87,7 +87,7 @@ export function typeByCells(
 
 /**
  * Whether a table that could have a line for each figure has one for each payment: "Call 1",
- * "Dist 2" and "NAV" under each other, most of them on days on which no account is drawn up.
+ * "Dist 2" and "NAV" under each other, some of them on days on which no account is drawn up.
  */
 export function hasLineForEachPayment(
   { grid, header, end, repeats }: GridTable,
@@ -107,6 +107,7 @@ export function hasLineForEachPayment(
     named += 1;
     days.add(oneDay(parts) ?? cells[day.index]?.text ?? '');
   }
+  // Money moves on the last day of a quarter too, and an account is seldom drawn up on another.
   const ordinary = [...days].filter((one) => !closesMonth(one));
-  return named > 1 && ordinary.length * 2 >= days.size;
+  return named > 1 && ordinary.length * 4 >= days.size;
 }

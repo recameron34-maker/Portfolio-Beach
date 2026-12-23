@@ -104,6 +104,25 @@ IRR | 16.1%`;
     expect(asked).toEqual([]);
   });
 
+  it('does so where most of the money moved on the last day of a quarter', () => {
+    const { as, rows } = readList(`
+Trial Buyout Fund IV
+
+Date | Description | Amount | Cumulative
+2018-05-15 | Call 1 | -2250000 | -2250000
+2019-06-28 | Call 2 | -6350000 | -8600000
+2020-09-30 | Call 3 | -4000000 | -12600000
+2021-12-31 | Dist 1 | 5900000 | -6700000
+2023-03-31 | Call 4 | -2000000 | -8700000
+2026-07-15 | Dist 2 | 3500000 | -5200000
+2026-09-30 | NAV | 8100000 | 2900000
+
+IRR | 14.7%`);
+    expect(as).toBe('cash_flow');
+    expect(rows).toHaveLength(6);
+    expect(rows.at(-1)).toBe('2026-07-15 flowType distribution amount 3500000.00');
+  });
+
   it('makes a ledger one of payments whose types are words of an account too', () => {
     const { as, rows } = readList(`
 Date | Company | Vehicle | Type | Amount | Comment
