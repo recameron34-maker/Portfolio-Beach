@@ -1,9 +1,10 @@
 import { sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BookKind, BookValues } from '@pb/contracts';
 import { withUserContext } from '@pb/db';
 import { correctionStep } from '../common/correction-step.js';
-import { NOT_ASKED } from '../take-back/catalog.js';
+import { NOT_ASKED, namingOf } from '../take-back/catalog.js';
 import { OUT_TABLE_NAMES } from '../take-back/tables.js';
 import { bookAs, confirmCases, rowsReader } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
@@ -205,6 +206,39 @@ describe('a file of every kind of record', () => {
     );
     expect(read).toEqual(all);
     expect([...read.values()].filter((n) => n > 0).length).toBeGreaterThan(25);
+  });
+
+  it('goes through the records it asks about once, and not again for each row of each table', async () => {
+    const owner = h.dataset.users.find(({ externalId }) => externalId === 'owner.one');
+    const who = { userId: owner?.id ?? '', roles: owner?.roles ?? [], clientIds: [] };
+    const companies = await h.runtime.db.query<{ id: string }>(
+      'select id::text as id from core.portfolio_company where taken_out_by is null',
+    );
+    const plan = await withUserContext(h.runtime.db.db, who, (tx) =>
+      correctionStep(tx, async () => {
+        let question = sql``;
+        const heard = new Proxy(tx, {
+          get: (target, key): unknown =>
+            key === 'execute'
+              ? (query: SQL) => {
+                  question = query;
+                  return target.execute(query);
+                }
+              : Reflect.get(target, key),
+        });
+        const naming = await namingOf(
+          heard,
+          companies.map(({ id }) => id),
+        );
+        expect(naming.length).toBeGreaterThan(companies.length);
+        const lines = await tx.execute<{ 'QUERY PLAN': string }>(sql`explain ${question}`);
+        return lines.rows.map((line) => line['QUERY PLAN']);
+      }),
+    );
+    // As a table to join, the list was gone through again for each row: the database does not know how
+    // long either is, and to look at a file of 4,000 rows took a minute.
+    expect(plan.filter((line) => /Cond: .*\basked/.test(line))).toEqual([]);
+    expect(plan.some((line) => line.includes('hashed SubPlan'))).toBe(true);
   });
 
   it('goes back to every value it had, when a later file changed records of every kind', async () => {

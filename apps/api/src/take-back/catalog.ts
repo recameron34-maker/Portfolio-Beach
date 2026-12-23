@@ -113,9 +113,11 @@ export async function namingOf(
     });
     const inBook = mayBeTakenOut(table) ? sql`and ${inTheBook('t', joins)}` : sql``;
     const id = named(withId.has(table) ? 't.id' : 'v.ref');
+    // "Is true" keeps the list a question about each row, looked up in what is made of it once. As a
+    // table to join it would be gone through again for each row, for its length is not known.
     return sql`select distinct ${text(table)} as "table", ${id}::text as id, v.col as "column", v.ref::text as "names"
       from ${named(table)} t cross join lateral (${sql.join(each, sql` union all `)}) as v (col, ref)
-      where v.ref in (select id from asked) ${inBook}`;
+      where (v.ref in (select id from asked)) is true ${inBook}`;
   });
   const found = await tx.execute<{ table: string; id: string; column: string; names: string }>(
     sql`with asked as materialized (select unnest(${asArray(ids)}::uuid[]) as id)
