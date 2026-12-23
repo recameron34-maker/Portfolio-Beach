@@ -12,6 +12,7 @@ import { isLabel, pairInside } from './labels.js';
 import { unmarked } from './measures.js';
 import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
+import { noAccount } from './no-account.js';
 import { sampleOf } from './read-table.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { recognize } from './recognize.js';
@@ -490,7 +491,8 @@ const ofMany = (): BookFinding =>
     'note',
     'It adds up several investments, without a line for each, so there is nothing to record from it.',
   );
-const ofVehicle = (vehicle: string): BookFinding =>
+/** Why the figures of one of our vehicles, all its investments together, are not recorded. */
+export const ofVehicle = (vehicle: string): BookFinding =>
   say(
     'added_up',
     'warning',
@@ -575,6 +577,9 @@ export function recognizePage(
   });
   if (!isTold && isOfMany(row)) return refused(ofMany());
   if (kind === null) return null;
+  const read = columns.map(({ field }) => field);
+  const another = noAccount(table, context, kind, read);
+  if (another !== null) return refused(another);
   const labels = labelsAmong(
     kind,
     columns.flatMap(({ field }) => field ?? []),

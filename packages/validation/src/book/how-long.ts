@@ -24,6 +24,10 @@ const TO_DATE: readonly (readonly [RegExp, string])[] = [
   [/\bquarter[- ]to[- ]date\b|\bqtd\b/i, 'the quarter to date'],
   [/\bmonth[- ]to[- ]date\b|\bmtd\b/i, 'the month to date'],
   [/\bhalf[- ]year (?:to|ended|ending|results|figures)\b/i, 'half a year'],
+  [
+    /\b(?:for|in|of) the quarter\b|\bquarterly (?:revenues?|sales|turnover|ebitda)\b/i,
+    'one quarter',
+  ],
 ];
 /** "9M 2026" */
 const SHORT = /(?:^|[\s(])(\d{1,2})m (?:fy|cy)? ?'?\d{2,4}\b/i;

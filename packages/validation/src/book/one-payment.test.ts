@@ -78,15 +78,18 @@ Date | Fund | Vehicle | Type | Investments | Fees | ROC | LT gain | Income | Tot
     expect(asked).toEqual([]);
   });
 
-  it('stays a warning where its parts have names, and are no sort of money', () => {
+  it('is none of the payments where its parts have names of vehicles, and counts them where they are for something', () => {
+    // The parts of two vehicles are payments of their own, and the total of them is none.
     const byVehicle = readList(`
 Date | Company | Type | Co-Invest I | Co-Invest II | Total
 2022-04-14 | Sample Harbor Foods | Contribution | 6500000 | 18500000 | 25000000
 2023-06-30 | Sample Harbor Foods | Distribution | 325000 | 925000 | 1250000`);
-    expect(byVehicle.warned).toContain(
-      'Column D, "Co-Invest I", is not read: it is counted in column F ("Total"), which is read.',
-    );
-    expect(byVehicle.warned).toContain('Column E, "Co-Invest II", is not read');
+    expect(byVehicle.rows).toEqual([
+      '2022-04-14 flowType contribution amount 6500000.00',
+      '2023-06-30 flowType distribution amount 325000.00',
+      '2022-04-14 flowType contribution amount 18500000.00',
+      '2023-06-30 flowType distribution amount 925000.00',
+    ]);
     // What each part of a payment is for needs no second look.
     const byPart = readList(`
 Paid on | Fund | Vehicle | Return of capital | Gain | Total distribution

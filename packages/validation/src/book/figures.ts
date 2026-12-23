@@ -1,9 +1,9 @@
 import type { BookKind } from '@pb/contracts';
-import { isMoney } from './columns.js';
+import { isMeasure, isMoney } from './columns.js';
 import { FLAG_REASONS, OF_ONE_PERIOD, OF_OUR_HOLDING } from './heading-words.js';
 import { datesAmong, fieldsOfHeading, headingKey, piecesOf, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
-import { bookField } from './kinds.js';
+import { BOOK_KIND_ORDER, bookField } from './kinds.js';
 import { inSentence } from './say.js';
 import { tabAndFile } from './sheet-facts.js';
 import { titlesOver } from './table.js';
@@ -67,7 +67,7 @@ export function figureOf(heading: Heading): Named | null {
       else if (field.type === 'multiple' || field.type === 'percent')
         reason ??=
           field.key === 'ownership'
-            ? 'it gives what is owned by itself, and the record keeps that with a cost or a value'
+            ? 'the ownership is recorded with the cost and the value of an investment, and here it stands alone'
             : `the ${inSentence(field.label)} is worked out from the values and the cash flows`;
       else if (isMoney(field) && (match.strength === 'strong' || OVER_A_YEAR.has(field.key)))
         return { is: 'figure', heading, label: inSentence(field.label) };
@@ -75,6 +75,15 @@ export function figureOf(heading: Heading): Named | null {
   }
   return reason === null ? null : { is: 'left out', reason };
 }
+
+/** Whether a heading is over amounts, shares or multiples, and not over years or numbers of something. */
+export const isOfFigures = (heading: Heading): boolean =>
+  BOOK_KIND_ORDER.some((kind) =>
+    fieldsOfHeading(kind, heading).some(({ field }) => {
+      const found = field === null ? undefined : bookField(kind, field);
+      return found !== undefined && (isMoney(found) || isMeasure(found));
+    }),
+  );
 
 const LONGEST_PHRASE = 5;
 /** Words over several dates that say which of them is meant, and nothing of the figure. */

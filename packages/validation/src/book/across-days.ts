@@ -67,17 +67,6 @@ export function daysDown(
   return found > 1 ? days : null;
 }
 
-/** Whether some amounts under the names are above nought and some below. */
-export function goBothWays(table: GridTable, named: readonly Named[]): boolean {
-  const signs = new Set<boolean>();
-  for (let row = table.header + 1; row < table.end; row += 1)
-    for (const { column } of named) {
-      const amount = amountIn(cellOf(table, row, column));
-      if (amount !== null && !D(amount).isZero()) signs.add(D(amount).isNegative());
-    }
-  return signs.size > 1;
-}
-
 export interface ByDay {
   table: GridTable;
   days: TableColumn;

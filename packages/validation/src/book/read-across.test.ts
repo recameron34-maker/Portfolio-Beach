@@ -293,6 +293,43 @@ Example Ridge Fund VII | Sample Beach FoF IV | 12.5 | 1.5 | 2.5
     ]);
   });
 
+  it('takes no names without a form for companies where a title names the one they are parts of', () => {
+    const sheet = (title: string): string => `
+${title} | | |
+Quarter | Heron | Larkspur | Total
+30 Jun 2026 | 1000000 | 2000000 | 3000000
+30 Sep 2026 | 1100000 | 2200000 | 3300000
+`;
+    const linesUnder = (title: string): string[] =>
+      rowLines(readSheets(drawnSheet('Data', sheet(title))));
+    expect(linesUnder('Trial Cedar Labs, LTM revenue (USD)')).toEqual([
+      '3 quarter: periodEnd 2026-06-30 A3, revenueLtm 3000000.00 D3, company Trial Cedar Labs, currency USD',
+      '4 quarter: periodEnd 2026-09-30 A4, revenueLtm 3300000.00 D4, company Trial Cedar Labs, currency USD',
+    ]);
+    // Nor where it says that they are something else, and then the total is of no company either.
+    const other = readSheets(drawnSheet('Data', sheet('LTM revenue by manager (USD)')));
+    expect(rowLines(other)).toEqual([]);
+    expect(saidLines(sheetOf(other))).toEqual([
+      'warning: The title in A1 says that its figures are the revenue, last twelve months, and nothing says whose they are, so nothing on it is read. Name the companies or the funds in a column, or over the columns with "by company" in the title.',
+    ]);
+    // Who prepared them is said of nothing.
+    expect(linesUnder('LTM revenue, prepared by the finance team (USD)')).toHaveLength(4);
+  });
+
+  it('takes no class of shares for a company, and their total for what the title says', () => {
+    const sheet = `
+Trial Cedar Labs: value by class | | |
+ | Common | Series A Preferred | Total
+30 Jun 2026 | 1000000 | 2000000 | 3000000
+30 Sep 2026 | 1100000 | 2200000 | 3300000
+`;
+    const reading = readSheets(drawnSheet('Classes', sheet));
+    expect(rowLines(reading)).toEqual([
+      '3 mark: asOf 2026-06-30 A3, value 3000000.00 D3, company Trial Cedar Labs, currency USD',
+      '4 mark: asOf 2026-09-30 A4, value 3300000.00 D4, company Trial Cedar Labs, currency USD',
+    ]);
+  });
+
   it('reads nothing where one name stands over two columns', () => {
     const sheet = CLIENTS.replace('Sample Beach FoF V', 'Sample Beach FoF IV');
     expect(rowLines(readSheets(drawnSheet('Matrix', sheet)))).toEqual([]);
@@ -350,6 +387,51 @@ describe('what a person says of a table with names across', () => {
     const columns = { B: null, C: null, D: null, E: 'committed' };
     const reading = read({ kind: 'client_commitment', columns });
     expect(records(reading)).toEqual(['4 E4', '5 E5']);
+  });
+});
+
+describe('payments with a column for each name', () => {
+  const PAID = `
+Date | Company | Type | Sample Beach Co-Invest I | Sample Beach Co-Invest II | Total
+2022-04-14 | Trial Cedar Holdings | Contribution | 6500000 | 18500000 | 25000000
+2023-06-30 | Trial Cedar Holdings | Distribution | 325000 | - | 325000
+`;
+
+  it('are read once for each vehicle that paid or received, where a column says which it did', () => {
+    const reading = readSheets(drawnSheet('Data', PAID));
+    expect(rowLines(reading)).toEqual([
+      '2 cash_flow: date 2022-04-14 A2, company Trial Cedar Holdings B2, flowType flow_type.contribution C2, vehicle Sample Beach Co-Invest I D1, amount 6500000.00 D2, currency USD',
+      '3 cash_flow: date 2023-06-30 A3, company Trial Cedar Holdings B3, flowType flow_type.distribution C3, vehicle Sample Beach Co-Invest I D1, amount 325000.00 D3, currency USD',
+      '2 cash_flow: date 2022-04-14 A2, company Trial Cedar Holdings B2, flowType flow_type.contribution C2, vehicle Sample Beach Co-Invest II E1, amount 18500000.00 E2, currency USD',
+    ]);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'note D1: It has a column for each vehicle: each row is read once for every vehicle it has a figure under. Each figure is read as "Amount": column C ("Type") says what each payment is.',
+    );
+  });
+
+  it('are read of companies side by side too, and whatever the column of types is called', () => {
+    const sheet = `
+Sample Beach Co-Invest I | | | |
+Date | Trial Cedar Holdings | Trial Birch Holdings | What
+2022-04-14 | 6500000 | 18500000 | Capital call
+2023-06-15 | 325000 | | Dividend
+`;
+    expect(rowLines(readSheets(drawnSheet('Data', sheet)))).toEqual([
+      '3 cash_flow: date 2022-04-14 A3, flowType flow_type.contribution D3, company Trial Cedar Holdings B2, amount 6500000.00 B3, vehicle Sample Beach Co-Invest I, currency USD',
+      '4 cash_flow: date 2023-06-15 A4, flowType flow_type.distribution D4, company Trial Cedar Holdings B2, amount 325000.00 B4, vehicle Sample Beach Co-Invest I, currency USD',
+      '3 cash_flow: date 2022-04-14 A3, flowType flow_type.contribution D3, company Trial Birch Holdings C2, amount 18500000.00 C3, vehicle Sample Beach Co-Invest I, currency USD',
+    ]);
+  });
+
+  it('are not read where nothing says whether they were paid or received', () => {
+    const sheet = PAID.replace('| Type ', '| Ref ')
+      .replace('Contribution', 'A-1')
+      .replace('Distribution', 'A-2');
+    const reading = readSheets(drawnSheet('Data', sheet));
+    expect(rowLines(reading)).toEqual([]);
+    expect(saidLines(sheetOf(reading))).toEqual([
+      'warning D1: It has a column for each vehicle (D "Sample Beach Co-Invest I" and E "Sample Beach Co-Invest II"), and nothing says what the figures under them are, so it is not read. Say what the rows are, or write it in a line over the table, such as "Cash flows by vehicle".',
+    ]);
   });
 });
 

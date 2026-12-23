@@ -15,6 +15,7 @@ import { BOOK_KIND_ORDER, bookField } from './kinds.js';
 import type { FileNames } from './names.js';
 import { isBaseCase, isOtherCase, isPlanned } from './plan-words.js';
 import type { TermLists } from './terms.js';
+import { areWhich } from './which-figures.js';
 
 /*
  * Whose the names across the top of a table are (decision 0041, D7): our vehicles, clients, the
@@ -46,6 +47,8 @@ export const namesNobody = (name: string): boolean => NOBODY.test(name.trim());
 /** What stands before the words a table is parted by, and what ends them. */
 const PARTED_BY = /\b(?:by|per|for each|across)\s/i;
 const ENDS_THEM = /[,:;()[\]|]| - /;
+/** "Prepared by the finance team" parts nothing. */
+const DONE_BY = /\b(?:[a-z]+ed|sent|given|made|held|led|run|kept|shown|written) by\b/gi;
 const SAID: readonly (readonly [Party, RegExp])[] = [
   ['vehicle', /\b(?:vehicles?|spvs?|program(?:me)?s?|mandates?)\b/i],
   ['client', /\b(?:clients?|investors?|lps?|limited partners?)\b/i],
@@ -55,11 +58,19 @@ const SAID: readonly (readonly [Party, RegExp])[] = [
 /** "By vehicle type" and "by fund strategy" part by no party. */
 const OF_A_PARTY =
   /\b(?:vehicles?|clients?|investors?|funds?|deals?|investments?|compan(?:y|ies)|assets?) (?:types?|class(?:es)?|categor(?:y|ies)|strateg(?:y|ies)|styles?|sizes?|status|stages?|regions?|countr(?:y|ies)|currenc(?:y|ies)|years?|vintages?|sectors?)\b/gi;
+/** What a line says it is parted by, each up to the next comma. */
+function partsOf(text: string): string[] {
+  const [, ...behind] = text.replace(DONE_BY, ' ').split(PARTED_BY);
+  return behind.map((words) => words.split(ENDS_THEM)[0] ?? '');
+}
 function partiesSaid(text: string): Party[] {
-  const [, ...behind] = text.split(PARTED_BY);
-  const parted = behind.map((words) => (words.split(ENDS_THEM)[0] ?? '').replace(OF_A_PARTY, ''));
+  const parted = partsOf(text).map((words) => words.replace(OF_A_PARTY, ''));
   return SAID.flatMap(([party, word]) => (parted.some((by) => word.test(by)) ? [party] : []));
 }
+/** "By quarter" says what the rows are, and "by manager" and "by segment" what the columns are. */
+const OF_TIME = /^(?:the )?(?:quarter|month|year|day|date|period|week)s?\b/i;
+const partsByOther = (text: string): boolean =>
+  partsOf(text).some((words) => !OF_TIME.test(words.trim()));
 
 /** The lists whose words head columns that are of no party. */
 const LISTS = [
@@ -106,6 +117,11 @@ export const isVehicleName = (heading: Heading, name = heading.text): boolean =>
   !namesFigure(heading) && (isOurs(name) || (isVehicleLike(name) && isOneVehicle(name)));
 const ENDS_AS_COMPANY =
   /\b(?:inc(?:orporated)?|corp(?:oration)?|llc|ltd|limited|plc|gmbh|ag|sarl|sas|bv|nv|holdings?|holdco|topco|bidco|midco|company|co|group)\.?$/i;
+const ENDS_AS_SPONSOR =
+  /\b(?:partners|capital|equity|investors|ventures|advis[eo]rs|management|associates)\.?$/i;
+/** Whether a name that a title gives can only be that of one company, by what it is not. */
+export const isOneCompany = (name: string): boolean =>
+  !isOurs(name) && !isFundLike(name) && !isVehicleLike(name) && !ENDS_AS_SPONSOR.test(name);
 /** The names each party can be known by where nothing but their form tells. */
 const FORMS: readonly (readonly [Party, (heading: Heading) => boolean])[] = [
   ['vehicle', (heading) => isVehicleName(heading)],
@@ -157,6 +173,8 @@ export interface NamesAcross {
   lists: TermLists;
   /** The rows are days and what stands under the names is known, so it is of somebody. */
   areOfSomebody: boolean;
+  /** A title names one company: names without a form beside it are of its parts. */
+  isOfOne: boolean;
 }
 export interface Whose {
   party: Party;
@@ -174,9 +192,12 @@ export function partyAcross({
   file,
   lists,
   areOfSomebody,
+  isOfOne,
 }: NamesAcross): Whose | null {
   const names = all.map(({ name }) => name);
   const free = PARTIES.filter((party) => !rows.has(party));
+  // "Common | Preferred" and "Low | Base | High" are nobody's names, whatever else was made of them.
+  if (areWhich(names)) return null;
   const listed = free.find((party) => mostAre(names, (name) => file.has(party, name)));
   if (listed !== undefined) return { party: listed, isSaid: true };
   if (areTerms(new Set(names), lists)) return null;
@@ -192,6 +213,7 @@ export function partyAcross({
   );
   if (formed !== undefined) return { party: formed[0], isSaid: false };
   if (!areOfSomebody || !all.every(({ heading }) => canBeName(heading))) return null;
+  if (isOfOne || said.some(partsByOther)) return null;
   const guess = mostAre(names, isOurs)
     ? 'vehicle'
     : mostAre(names, isFundLike)

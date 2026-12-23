@@ -542,7 +542,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'basis|investment cost basis',
     ],
     value: [
-      `${VALUE}|${each('fund', 'value|fair value|nav|fmv|fv|market value|stake value')}|unrealized equity value|remaining equity value`,
+      `${VALUE}|${each('fund', 'value|fair value|fv|nav|fmv|market value|mv|stake value')}|unrealized equity value|remaining equity value`,
       'balance|unrealized|book value|net book value',
     ],
     ownership: [
@@ -763,6 +763,177 @@ export const LEFT_OUT_EVERYWHERE: readonly (readonly [string, string])[] = [
     'it is the name again, in the form a computer compares names by',
   ],
 ];
+/**
+ * Figures people follow over time that no record keeps, with what each of them is: of a company's
+ * business, of its accounts beyond the lines on record, of a market, of our own work. Beside a name
+ * in a table they are a column with no place. Under dates alone only the words around the table tell
+ * them from a value, so they are known by name (decision 0041, D51).
+ */
+export const KEPT_NOWHERE: readonly (readonly [string, string])[] = [
+  [
+    'headcount|head count|employee|number of employees|employee count|total employees|average employees|full time employees|employees and contractors|fte|ftes|full time equivalent|number of staff|staff number|staff count|workforce|people employed|number of people',
+    'the number of employees',
+  ],
+  [
+    'capex|capital expenditure|maintenance capex|maintenance capital expenditure|growth capex|growth capital expenditure|expansion capex|net capex|gross capex|total capex|capex spend|capital spending',
+    'the capital expenditure',
+  ],
+  [
+    'arr|mrr|cmrr|acv|tcv|annual recurring revenue|annualized recurring revenue|monthly recurring revenue|quarterly recurring revenue|contracted recurring revenue|recurring revenue|contracted arr|committed arr|live arr|new arr|net new arr|gross new arr|expansion arr|new logo arr|new mrr|net new mrr|exit arr|annual contract value|annualized contract value|total contract value|run rate revenue|revenue run rate|subscription revenue',
+    'the recurring revenue',
+  ],
+  [
+    'new booking|net booking|gross booking|net new booking|total booking|billings to date|calculated billing|deferred revenue|remaining performance obligation|rpo|backlog|order backlog|orderbook|order book|order intake|order inflow|orders received|orders on hand|new order intake|book to bill|book to bill ratio',
+    'the orders or the bookings',
+  ],
+  [
+    'churn|gross churn|net churn|logo churn|customer churn|revenue churn|dollar churn|monthly churn|quarterly churn|annual churn|churn rate|attrition|attrition rate|staff turnover|employee turnover|retention|retention rate|customer retention|net retention|gross retention|net revenue retention|gross revenue retention|net dollar retention|gross dollar retention|logo retention|nrr|grr|ndr|gdr|renewal rate|net promoter score|nps',
+    'how many customers or people stay',
+  ],
+  [
+    'gmv|gross merchandise value|gross merchandise volume|tpv|total payment volume|payment volume|gross written premium|gwp|net written premium',
+    'the volume a company handles',
+  ],
+  [
+    'combined ratio|loss ratio|occupancy|occupancy rate|utilization|utilization rate|capacity utilization|load factor|same store sales|same store sales growth|like for like sales|like for like growth|lfl sales|lfl growth|organic growth|organic revenue growth|arpu|average revenue per user|average selling price|average order value|aov|basket size|average basket|cac|customer acquisition cost|cac payback|ltv cac|lifetime value|customer lifetime value|win rate',
+    'a measure of how a company runs',
+  ],
+  [
+    'gross profit|gross margin|contribution margin|cost of goods sold|cogs|cost of sales|operating expense|operating cost|opex|overhead|sg and a|sga|selling general and administrative|research and development|marketing spend|depreciation|amortization|depreciation and amortization|d and a|ebit|adjusted ebit|ebita|adjusted ebita|ebitdar|ebitda less capex|ebitda minus capex|operating income|operating profit|operating result|interest expense|interest cost|interest paid|taxes paid|net income|adjusted net income|net profit|net loss|net earnings|net result|profit after tax|profit before tax|earnings before tax|pbt|earnings per share|eps',
+    'a line of the income statement other than revenue and EBITDA',
+  ],
+  [
+    'free cash flow|fcf|levered free cash flow|unlevered free cash flow|operating cash flow|cash flow from operations|cash flow from operating activities|cash generation|cash generated|cash conversion|cash conversion rate|cash burn|burn rate|monthly burn|net burn|gross burn|cash runway|months of runway',
+    'the cash a company makes or uses',
+  ],
+  [
+    'working capital|net working capital|nwc|trade working capital|dso|dpo|dio|days sales outstanding|days payable outstanding|inventory days|accounts receivable|trade receivable|accounts payable|trade payable|total debt|gross debt|total borrowing|total assets|total liabilities|shareholder equity|shareholders equity|shareholders funds|book equity',
+    'a line of the balance sheet other than cash and net debt',
+  ],
+  [
+    'covenant headroom|headroom|covenant|covenant level|covenant limit|covenant leverage|covenant test|dscr|debt service coverage|debt service coverage ratio|fccr|fixed charge coverage|fixed charge coverage ratio|interest cover|icr',
+    'how close a company is to the limits of its loans',
+  ],
+  [
+    'sofr|euribor|libor|estr|base rate|bank rate|prime rate|policy rate|reference rate|interest rate|swap rate|risk free rate|discount rate|wacc|cost of equity|cost of debt|inflation|inflation rate|cpi|rpi|treasury yield|government bond yield|bond yield|credit spread|loan margin|rate used|rates used',
+    'a rate',
+  ],
+  [
+    'share price|stock price|unit price|index level|index value|index return|market index|benchmark return|public market index',
+    'a price or an index of the market',
+  ],
+  [
+    'shares outstanding|number of shares|share count|shares held|number of shares held|units outstanding|number of units|units held|number of units held|diluted shares|fully diluted shares',
+    'a number of shares',
+  ],
+  [
+    'credit rating|risk rating|internal rating|risk score|credit score|health score|esg score|esg rating|rag status|traffic light|performance rating',
+    'a rating',
+  ],
+  [
+    'co2|co2e|co2 emissions|carbon emissions|ghg|ghg emissions|carbon footprint|scope 1|scope 2|scope 3|scope 1 emissions|scope 2 emissions|energy use|energy consumption|electricity use|water use|water consumption|recordable incident|recordable incident rate|lost time injury|lost time injury rate|ltir|trir|accident rate|gender pay gap|women in management|women on the board',
+    'a figure about the environment or the people',
+  ],
+  [
+    'deals seen|deals shown|deals reviewed|deals screened|deals sourced|deals received|deals closed|deals done|deal count|deal volume|meetings held|meeting count|calls held',
+    'a count of deals or meetings',
+  ],
+  [
+    'dry powder|fundraising|funds raised|capital raised|assets under management|aum',
+    'the money of a manager as a whole',
+  ],
+  [
+    'workplan|work plan|timesheet|time sheet|man days|person days|working days|days spent|hours spent|hours worked|billable hours|time spent',
+    'the time spent on some work',
+  ],
+];
+/**
+ * The same by words that stand in the names of companies, funds and loans too, as in "Trial
+ * Stores". They say what the figures are only where they stand alone: "Stores by company".
+ */
+export const KEPT_NOWHERE_ALONE: readonly (readonly [string, string])[] = [
+  [
+    'staff|personnel|people|team size|team member|new hire|hire|joiner|leaver',
+    'the number of employees',
+  ],
+  ['carr', 'the recurring revenue'],
+  ['booking|billing|order|new order', 'the orders or the bookings'],
+  [
+    'customer|active customer|new customer|paying customer|active account|subscriber|paid subscriber|user|active user|monthly active user|daily active user|mau|dau|member|patient|patient seen|patient visit|visit|visitor|pupil|pupil enrolled|student|student enrolled|enrollment|guest|passenger|tenant|policyholder|merchant',
+    'how many customers, or people it serves, a company has',
+  ],
+  [
+    'store|shop|site|location|branch|outlet|clinic|practice|dental practice|school|center|centre|restaurant|hotel|warehouse|plant|bed|room|seat|home|aircraft|truck|fleet|fleet size|vehicle in service|installed base',
+    'how many places or things a company runs',
+  ],
+  [
+    'volume|sales volume|unit|unit sold|unit shipped|shipment|production|production volume|output|tonnage|capacity|delivery|transaction volume|transaction count|download|contract|contract signed|policy|policy in force|loan originated|origination',
+    'how much a company makes or sells',
+  ],
+  [
+    'inventory|receivable|payable|bank debt|borrowing|debt outstanding|drawn debt',
+    'a line of the balance sheet other than cash and net debt',
+  ],
+  ['burn|runway', 'the cash a company makes or uses'],
+  ['sonia|spread|rate|key rate', 'a rate'],
+  [
+    'index|price|market price|quote|benchmark|closing price|market multiple|trading multiple|peer multiple|entry multiple|exit multiple|purchase price multiple',
+    'a price or an index of the market',
+  ],
+  ['rating|score|grade|rag|probability|likelihood', 'a rating'],
+  ['emission|waste|diversity', 'a figure about the environment or the people'],
+  ['spend|spending|saving|cost saving', 'what somebody spends or saves'],
+  ['day|hour|effort', 'the time spent on some work'],
+];
+/**
+ * Headings over what figures are added up by where no record has a field for it, with what one of
+ * them is. Sectors, regions and the like have a field, and are known by it.
+ */
+export const OF_NO_INVESTMENT: readonly (readonly [string, string])[] = [
+  ['asset class|asset type|type of asset', 'asset class'],
+  ['style|investment style|sub strategy|substrategy|market segment', 'style'],
+  [
+    'size|size band|size bucket|size range|deal size band|ticket size|ev band|ev range|size of company|company size',
+    'size',
+  ],
+  ['status|investment status|realization status', 'status'],
+  ['state|province|continent', 'region'],
+  [
+    'year|calendar year|year of entry|entry year|year of investment|investment year|year invested',
+    'year',
+  ],
+  ['role|our role', 'role'],
+  ['account|account name|account number|bank account|bank account name|bank|iban', 'account'],
+  [
+    'customer|customer name|customer group|top customer|key customer|client of the company|channel|end customer',
+    'customer',
+  ],
+  [
+    'supplier|supplier name|vendor|vendor name|provider|service provider|payee|adviser|advisor',
+    'supplier',
+  ],
+  ['product|product line|product group|product type|brand|service|service line', 'product'],
+  ['segment|business line|business unit|division|site|store|clinic|plant', 'part of the business'],
+  [
+    'person|employee|employee name|staff|staff member|team member|colleague|member of staff|deal lead|deal team|deal owner|deal captain|analyst|associate|responsible',
+    'person',
+  ],
+  [
+    'department|cost center|cost centre|expense type|expense|type of cost|type of expense',
+    'type of cost',
+  ],
+  ['client type|investor type|lp type|type of client|type of investor', 'type of client'],
+];
+/** Words of a tab or a title that say how figures are shown, and are no name: "Charts", "Trend". */
+export const SAYS_HOW_SHOWN: ReadonlySet<string> = new Set(
+  (
+    'chart graph plot table data development evolution trend series movement change progress bridge ' +
+    'walk backup support input output calc calculation page appendix slide deck pack board meeting ' +
+    'exhibit comparison split mix breakdown exposure concentration allocation dashboard snapshot ' +
+    'monitor monitoring programme program book size daily weekly monthly quarterly yearly annual ' +
+    'historical history time since inception by over top largest biggest our we what how view charts'
+  ).split(' '),
+);
 /** What all partners of a fund have promised it, beside what we have. */
 const OF_THE_WHOLE_FUND: readonly [string, string] = [
   'total fund commitment|total commitment to the fund|total lp commitment|total partner commitment|total commitment all partner|aggregate commitment|aggregate fund commitment|total fund size|fund size|final fund size',
@@ -830,7 +1001,7 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
   ],
   fund_holding: [
     [
-      `${each('our|our share of|look through|attributable|pro rata|pro rata share of|net to us', 'cost|value|fair value|nav|fmv|fv|market value|exposure|interest|ownership|equity value|invested capital|ebitda|revenue|net debt')}|exposure|exposure at cost|exposure at nav|exposure at fair value|net exposure|our share|our percent|our share percent|our stake|pro rata|pro rata share|pro rata percent`,
+      `${each('our|our share of|look through|attributable|pro rata|pro rata share of|net to us', 'cost|cost basis|value|fair value|fv|nav|fmv|market value|mv|exposure|interest|ownership|equity value|invested|invested capital|ebitda|revenue|net debt')}|exposure|exposure at cost|exposure at nav|exposure at fair value|net exposure|our share|our percent|our share percent|our stake|pro rata|pro rata share|pro rata percent`,
       'it is our part of what the fund holds, and the record keeps the whole of it',
     ],
   ],

@@ -194,18 +194,20 @@ EBITDA | 30.1 | 48.2 | 41.0 | 39.7
   });
 
   it('takes no case of a plan and no part of a figure for the name of a company', () => {
-    for (const words of ['Actual | Budget | Variance', 'Gross | Net | Difference'])
-      expect(
-        rowLines(
-          readSheets(
-            drawnSheet(
-              'Summary',
-              `\n | ${words}\nInvested | 120.4 | 201.0 | 80.6\nFair value | 30.1 | 48.2 | 18.1\n`,
-            ),
+    const under = (words: string): string[] =>
+      rowLines(
+        readSheets(
+          drawnSheet(
+            'Summary',
+            `\n | ${words}\nInvested | 120.4 | 201.0 | 80.6\nFair value | 30.1 | 48.2 | 18.1\n`,
           ),
         ),
-        words,
-      ).toEqual([]);
+      );
+    // What is on record is read, of whoever a title or a person names.
+    expect(under('Actual | Budget | Variance')).toEqual([
+      '3 statement: value 30.10 B3, currency USD',
+    ]);
+    expect(under('Gross | Net | Difference')).toEqual([]);
   });
 
   it('gives each vehicle its own terms where nothing else is named', () => {

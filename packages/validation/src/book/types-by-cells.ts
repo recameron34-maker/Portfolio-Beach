@@ -34,13 +34,18 @@ function saidOf(text: string, types: TermWords): 'type' | 'line' | null {
 }
 
 /** Whether each line with an amount says in this column what it is, and one of them at least by its type. */
-function saysWhat(table: GridTable, at: number, amount: number, types: TermWords): boolean {
+function saysWhat(
+  table: GridTable,
+  at: number,
+  amounts: readonly number[],
+  types: TermWords,
+): boolean {
   const { grid, header, end, repeats } = table;
   let named = 0;
   for (let row = header + 1; row < end; row += 1) {
     const cells = grid.rows[row] ?? [];
     const text = cells[at]?.text ?? '';
-    if (repeats.has(row) || amountIn(cells[amount]) === null) continue;
+    if (repeats.has(row) || amounts.every((amount) => amountIn(cells[amount]) === null)) continue;
     const isLine = cells.some(
       ({ kind, text: day }) => kind === 'date' || (kind === 'text' && dateParts(day) !== null),
     );
@@ -52,6 +57,20 @@ function saysWhat(table: GridTable, at: number, amount: number, types: TermWords
   }
   return named > 0;
 }
+
+/**
+ * The one of some columns that says of each line with an amount which payment it is, or null: what
+ * stands under several names on one line is the same payment of each.
+ */
+export const typeOfLines = (
+  table: GridTable,
+  among: readonly TableColumn[],
+  amounts: readonly number[],
+  types: TermWords,
+): TableColumn | null =>
+  among.find(
+    ({ index, heading }) => !HOW_FAR.has(heading.key) && saysWhat(table, index, amounts, types),
+  ) ?? null;
 
 /**
  * The column that says what each line is where no heading names one, or null. The remarks are as
@@ -70,7 +89,7 @@ export function typeByCells(
   const isOne = (use: ColumnUse): boolean => {
     const { numbers, dates, filled } = contentsOf(use);
     if (filled === 0 || numbers > 0 || dates > 0) return false;
-    return saysWhat(table, use.column.index, amount.column.index, types);
+    return saysWhat(table, use.column.index, [amount.column.index], types);
   };
   // "Type" over instruments, beside a remark that says what moved.
   if (named !== undefined && isOne(named)) return null;

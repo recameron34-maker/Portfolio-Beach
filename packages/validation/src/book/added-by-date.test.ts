@@ -49,12 +49,6 @@ describe('a value for each quarter of what is on record stays', () => {
       ['Example Ridgeline Fund VI', 'Trial Harbor Partners V'],
       'mark',
     ],
-    [
-      'NAV by vehicle ($m)',
-      'Vehicle',
-      ['Sample Beach Co-Invest I', 'Sample Beach Co-Invest II'],
-      'mark',
-    ],
     ['Fair value ($m)', '', ['Trial Cedar Holdings', 'Sample Birch Dental'], 'mark'],
   ] as const)('"%s"', (title, heading, names, kind) => {
     const { rows } = read(title, heading, names);

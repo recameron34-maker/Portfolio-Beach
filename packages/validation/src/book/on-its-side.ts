@@ -8,19 +8,20 @@ import { headingUnder, isOverParties, knownHeading, readHeading } from './headin
 import type { Heading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { hiddenIn } from './read-table.js';
-import { noRecordsReason, recognize } from './recognize.js';
+import { recognizeTable } from './recognize-table.js';
+import { noRecordsReason } from './recognize.js';
 import type { SheetContext } from './recognize.js';
 import { REASONS, isTotalName, rowText } from './rows.js';
 import { counted, say } from './say.js';
 import { IDENTITY } from './sections.js';
-import { isSecurity, withSecurities } from './securities.js';
+import { isSecurity } from './securities.js';
 import { titlesOf } from './sheet-facts.js';
 import { mergedRanges } from './table.js';
 import type { GridTable, Place, TableColumn } from './table.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
 import { isValue } from './unfold.js';
-import { notRead, recognizeWide } from './wide.js';
+import { notRead } from './wide.js';
 
 /*
  * A sheet with a column for each investment and a row for each thing known of it, turned as Excel
@@ -214,24 +215,32 @@ class Side {
     const laid = laidOut(table, this.columns(), this.rows());
     const own = this.around();
     const asked = { ...context, titles: titlesOf(own) };
-    const found = withSecurities(recognizeWide(laid, asked) ?? recognize(laid, asked), laid);
+    const found = recognizeTable(laid, asked);
     const { kind } = found;
     if (kind === null || !found.use)
       return { recognition: { ...found, use: false, columns: [] }, turned: null };
     const isTold = context.kind !== undefined;
+    const [names, ...others] = found.columns;
     // The class says which security a column is of, and the title of which company.
     const naming = [...IDENTITY[kind], 'securityClass'];
-    const isNamed = found.columns.some(({ field }) => naming.includes(field ?? ''));
+    const areParts = names?.part === 'own';
+    // Nothing but classes, and no cost of ours: these are of the whole company, whoever has them.
+    const areOfAll = names?.part === 'mixed' && this.names.every(({ name }) => isSecurity(name));
+    const isNamed =
+      areParts || (!areOfAll && found.columns.some(({ field }) => naming.includes(field ?? '')));
     if (!isNamed && !isTold)
       return { recognition: notRead(table, null, this.ofAWhole()), turned: null };
-    const [names, ...others] = found.columns;
     if (!others.some(({ field }) => field !== null) && !isTold)
       return { recognition: notRead(table, null, this.unknown()), turned: null };
     const of = bookField(kind, names?.field ?? '')?.party;
     return {
       recognition: {
         ...found,
-        notes: [this.layout(nounOf(kind, of)), ...this.totals(), ...(found.notes ?? [])],
+        notes: [
+          this.layout(areParts ? 'security' : nounOf(kind, of)),
+          ...this.totals(),
+          ...(found.notes ?? []),
+        ],
       },
       turned: {
         around: own,

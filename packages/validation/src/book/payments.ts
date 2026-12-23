@@ -63,6 +63,29 @@ export function namesPayments(text: string): boolean {
   });
 }
 
+/** Headings that go with a payment, and with no commitment. */
+const GOES_WITH_PAYMENTS: ReadonlySet<string> = new Set(
+  (
+    'due|due date|payable|call|call number|call no|notice|notice date|paid|paid on|received|received on|' +
+    'wire|wired|wire received|wire ref|wire reference|settled|amount due|amount received|outstanding|difference'
+  )
+    .split('|')
+    .map(headingKey),
+);
+
+/**
+ * Whether the amounts of a register of commitments are what was called or paid: only "Amount"
+ * stands over them, and the words over the table or beside them are those of payments. `names`
+ * are the titles of the table, its tab and the name of its file.
+ */
+export function arePayments(columns: readonly ColumnUse[], names: readonly string[]): boolean {
+  if (columns.find(({ field }) => field === 'committed')?.strength !== 'weak') return false;
+  return (
+    names.some(namesPayments) ||
+    columns.some(({ column }) => GOES_WITH_PAYMENTS.has(column.heading.key))
+  );
+}
+
 /** What a sheet is called after, once the words say that its lines are payments: "Contributions to co-investments". */
 export const kindNamed = (name: string, kind: BookKind | null): BookKind | null =>
   kind === null || kind === 'cash_flow' || kind === 'notice' || !namesPayments(name) ? kind : null;
@@ -77,8 +100,11 @@ const placesOf = (uses: readonly ColumnUse[], ...fields: string[]): number[] =>
 const NAMES = ['company', 'fund', 'investmentNumber', 'vehicle', 'client'];
 const MONEY = ['amount', 'contribution', 'distribution', 'recallable'];
 
-/** Whether some amounts of the lines are above nought and some below. */
-function goBothWays({ grid, header, end, repeats }: GridTable, at: readonly number[]): boolean {
+/** Whether some amounts under some columns are above nought and some below. */
+export function goBothWays(
+  { grid, header, end, repeats }: GridTable,
+  at: readonly number[],
+): boolean {
   const signs = new Set<boolean>();
   for (let row = header + 1; row < end; row += 1)
     for (const index of repeats.has(row) ? [] : at) {

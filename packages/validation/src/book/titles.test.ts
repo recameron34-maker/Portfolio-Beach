@@ -1,3 +1,4 @@
+import type { BookChoices } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
 import { codesOf, drawnSheet, readSheets, saidLines, sheetOf } from './fixtures.js';
 import type { BookFileReading } from './reading.js';
@@ -394,13 +395,14 @@ Trial Cedar Holdings | 104000000 | 21000000
 
 describe('words in a title that say what its figures are', () => {
   /** What a title over a schedule, or over the figures of one company, gives as whose they are. */
-  const vehicleIn = (title: string): string | undefined =>
+  const vehicleIn = (title: string, choices: BookChoices['sheets'] = []): string | undefined =>
     sheetOf(
       readSheets(
         drawnSheet(
           'Sheet1',
           `\n${title}\nCompany | Cost | FMV\nTrial Oak Holdings | 9000 | 11000\n`,
         ),
+        choices,
       ),
     ).fixed.find(({ field }) => field === 'vehicle')?.value;
   const companyIn = (title: string): string | undefined =>
@@ -471,6 +473,7 @@ LTM EBITDA | 900 | 910 | 920
     ['Trial Total Return Fund II Performance', 'Trial Total Return Fund II'],
     ['Sample Beach Co-Invest Fund Summary', 'Sample Beach Co-Invest Fund'],
   ])('leave a vehicle that is made of such words whole: %s', (title, name) => {
-    expect(vehicleIn(title)).toBe(name);
+    // The name of a fund can be a sponsor's too, so it counts once a person says that these are ours.
+    expect(vehicleIn(title, [{ sheet: 'Sheet1', use: true, kind: 'holding' }])).toBe(name);
   });
 });

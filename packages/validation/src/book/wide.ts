@@ -23,7 +23,7 @@ import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { answerTo } from './questions.js';
 import type { BookQuestion } from './questions.js';
-import { recognize } from './recognize.js';
+import { noRecordsReason, recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say } from './say.js';
 import { DAY_OF } from './sections.js';
@@ -36,6 +36,8 @@ import {
   saysOtherwise,
 } from './sums-by-period.js';
 import type { GridTable, TableColumn } from './table.js';
+import { noneNamed, nowhereByDate, rowsByDate, wordsUnderDates } from './under-dates.js';
+import type { UnderDates } from './under-dates.js';
 import { isUnplaced } from './values.js';
 
 /*
@@ -210,14 +212,25 @@ class Wide {
     return { heading: first.heading, from: { text: first.heading.text, from, loose: false } };
   }
 
+  /** What the table is for telling that it holds no figure of an investment; null when a person said what it is. */
+  private under(): UnderDates | null {
+    const { table, context, kept, around, plain } = this;
+    if (context.kind !== undefined || answered(context, 'figure') !== null) return null;
+    // The name of the sheet says already that it holds no records: a pivot table.
+    if (noRecordsReason(table.grid.name) !== null) return null;
+    if (plain.some((column) => this.isGiven(column))) return null;
+    return { table, context, dated: kept, beside: plain, around };
+  }
+
   /** What the figures are when their headings are only dates, and where that is said. */
-  private figure(): { named: Named; from: Words | null } | null {
+  private figure(isSaid: boolean): { named: Named; from: Words | null } | null {
     const answer = answered(this.context, 'figure');
     const words = answer === null ? undefined : FIGURE_WORDS[answer];
     if (words !== undefined) {
       const named = figureOf(readHeading(words));
       return named === null ? null : { named, from: null };
     }
+    if (!isSaid) return null;
     const corner = this.corner();
     const named = corner === null ? null : figureOf(corner.heading);
     if (corner !== null && named !== null) return { named, from: corner.from };
@@ -246,13 +259,18 @@ class Wide {
       !kept.some((column) => this.isGiven(column))
     )
       return null;
+    const under = this.under();
+    const words = under === null ? null : wordsUnderDates(under);
+    if (words !== null) return notRead(table, null, words);
     const all = kept.map(({ heading }) => figureOf(heading));
     const moved = all.find((named) => named?.is === 'moved');
     if (moved?.is === 'moved' && all.every((named) => named?.is === 'moved'))
       return movedByPeriod(table, moved.what);
 
     const bare = kept.filter((column) => isOnlyDay(column.heading) && !this.isGiven(column));
-    const figure = bare.length === 0 ? null : this.figure();
+    const nowhere = under === null || bare.length < kept.length ? null : nowhereByDate(under);
+    if (nowhere !== null && nowhere !== 'several') return notRead(table, null, nowhere);
+    const figure = bare.length === 0 ? null : this.figure(nowhere !== 'several');
     if (figure?.named.is === 'moved') return movedByPeriod(table, figure.named.what);
     const over = figure?.named.is === 'figure' ? figure.named.heading : kept[0]?.heading;
     if ((bare.length > 0 || isOneFigure) && over !== undefined && this.areSums(over))
@@ -265,6 +283,9 @@ class Wide {
         null,
         this.leftOutByDate('its figures are percentages or multiples, which are worked out'),
       );
+    const rows = under === null ? null : rowsByDate(under);
+    if (rows === 'cash flows') return movedByPeriod(table, rows);
+    if (rows !== null) return notRead(table, null, rows);
     return this.readWith(figure?.named ?? null, figure?.from ?? null, bare.length > 0);
   }
 
@@ -333,9 +354,15 @@ class Wide {
         ({ column: { index }, field }) =>
           field === 'committed' && once.some((one) => one.index === index),
       );
-    const asList = isList
-      ? { ...on(latest, 'commitment', once), confidence: whole.confidence }
-      : whole;
+    const list = isList ? on(latest, 'commitment', once) : null;
+    // What clients committed, with what was called of them by date, is a list of theirs to us.
+    const gives = new Set(list?.columns.map(({ field }) => field));
+    if (gives.has('client') && !gives.has('fund'))
+      return {
+        ...recognize(table, { ...context, kind: 'client_commitment' }),
+        confidence: whole.confidence,
+      };
+    const asList = list === null ? whole : { ...list, confidence: whole.confidence };
     const base = [asList, whole].find((one) => readsAllOf(alone, one)) ?? alone;
     const { kind } = base;
     if (kind === null || !base.use || DAY_OF[kind] === undefined) return base;
@@ -452,8 +479,7 @@ class Wide {
     return {
       question: 'figure',
       label: 'The figures are',
-      reason:
-        'Each of its columns is a date, and no heading, no title and no name says which figure stands under them.',
+      reason: noneNamed(this.around),
       fields: [field],
       message: 'It is not settled which figure this is.',
     };

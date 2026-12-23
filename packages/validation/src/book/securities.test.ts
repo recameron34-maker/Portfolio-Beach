@@ -3,6 +3,7 @@ import { gridOfLines, SENT_EXPLAINS, SENT_SHEETS } from './entry-workbook.sent.j
 import {
   codesOf,
   dateCell,
+  drawnSheet,
   gridOf,
   readSheets,
   rowLines,
@@ -179,6 +180,44 @@ describe('a schedule by security', () => {
     ]);
   });
 
+  it('has the company in the column that names companies, also where it is named less often', () => {
+    // The company stands on the first of its lines and on its total, the security on every line.
+    const reading = readSheets(
+      gridOf('30 Sep 2026', [
+        ['Cost and fair value by security, Sample Beach Co-Invest I, L.P.'],
+        ['September 30, 2026, USD'],
+        [],
+        ['Investment', 'Security', 'Bought', 'Cost', 'Fair value'],
+        [
+          'Trial Cedar Holdings',
+          'Class A units',
+          dateCell('2022-04-14'),
+          '14,500,000',
+          '26,900,000',
+        ],
+        ['', 'Class B preferred', dateCell('2022-04-14'), '2,000,000', '2,900,000'],
+        ['Trial Cedar Holdings total', '', '', '16,500,000', '29,800,000'],
+        ['Demo Foundry Group', 'Common shares', dateCell('2023-09-18'), '12,000,000', '16,000,000'],
+        ['', 'Common shares', dateCell('2024-02-09'), '2,500,000', '3,250,000'],
+        ['Demo Foundry Group total', '', '', '14,500,000', '19,250,000'],
+        ['Total', '', '', '31,000,000', '49,050,000'],
+      ]),
+    );
+    const sheet = sheetOf(reading);
+    expect(sheet.columns.map(({ letter, field }) => `${letter} ${field ?? '-'}`)).toEqual([
+      'A company',
+      'B -',
+      'C entryDate',
+      'D cost',
+      'E value',
+    ]);
+    expect(rowLines(reading)).toEqual([
+      `5 holding: company Trial Cedar Holdings A5, entryDate 2022-04-14 C5, cost 16500000.00 D5:D6, value 29800000.00 E5:E6, ${AROUND}`,
+      `8 holding: company Demo Foundry Group A8, entryDate 2023-09-18 C8, cost 14500000.00 D8:D9, value 19250000.00 E8:E9, ${AROUND}`,
+    ]);
+    expect(rowSays(reading).filter((line) => line.includes('error'))).toEqual([]);
+  });
+
   it('can have a line for the company with its securities under it', () => {
     const rows = (cost: string): string[][] => [
       ...TITLES,
@@ -214,6 +253,90 @@ describe('a schedule by security', () => {
     );
     expect(without(5, 6)).toBe(
       `4 holding: company Trial Cedar Holdings A4, cost 12000000.00 B4, value 18750000.00 C4, ${AROUND}`,
+    );
+  });
+
+  it('has the company in the title alone, over nothing but its securities', () => {
+    const list = drawnSheet(
+      'Position',
+      `
+Trial Cedar Labs, our position at September 30, 2026 (USD) | | |
+Vehicle: Sample Beach Co-Invest I | | |
+Security | Shares held | Cost | Fair value
+Common | 100,000 | 1,000,000 | 1,400,000
+Series A Preferred | 250,000 | 2,500,000 | 3,100,000
+Total | | 3,500,000 | 4,500,000
+`,
+    );
+    const reading = readSheets(list);
+    expect(rowLines(reading)).toEqual([
+      '4 holding: cost 3500000.00 C4:C5, value 4500000.00 D4:D5, asOf 2026-09-30, vehicle Sample Beach Co-Invest I, company Trial Cedar Labs, currency USD',
+    ]);
+    expect(rowSays(reading)).toEqual([
+      '4 note: Rows 4 and 5 are added up as one position: "Common" and "Series A Preferred".',
+    ]);
+    expect(saidLines(sheetOf(reading))).toContain(
+      'note A3: Column A, "Security", is not read: it says which security each row is, and the rows of one company are added up.',
+    );
+    // The same on its side has the total of them in a column.
+    const side = drawnSheet(
+      'Position',
+      `
+Trial Cedar Labs, our position at September 30, 2026 (USD) | | |
+Vehicle: Sample Beach Co-Invest I | | |
+ | Common | Series A Preferred | Total
+Cost | 1,000,000 | 2,500,000 | 3,500,000
+Fair value | 1,400,000 | 3,100,000 | 4,500,000
+`,
+    );
+    expect(rowLines(readSheets(side))).toEqual([
+      '4 holding: cost 3500000.00 D4, value 4500000.00 D5, asOf 2026-09-30, vehicle Sample Beach Co-Invest I, company Trial Cedar Labs, currency USD',
+    ]);
+    const parts = {
+      ...side,
+      rows: side.rows.map((row) => row.filter((_, column) => column < 3)),
+    };
+    const alone = readSheets(parts);
+    expect(rowLines(alone)).toEqual([
+      '3 holding: cost 3500000.00 B4:C4, value 4500000.00 B5:C5, asOf 2026-09-30, vehicle Sample Beach Co-Invest I, company Trial Cedar Labs, currency USD',
+    ]);
+    expect(rowSays(alone)).toEqual([
+      '3 note: The 2 entries on row 3 are added up as one position: "Common" and "Series A Preferred".',
+    ]);
+    // One that lacks a figure is said to, and no cell of another figure is pointed at for it.
+    const lacking = readSheets(
+      drawnSheet(
+        'Position',
+        `
+Trial Cedar Labs, our position at September 30, 2026 (USD) | | |
+Vehicle: Sample Beach Co-Invest I | | |
+ | Common | Series A Preferred | Series B Preferred
+Cost | | 2,500,000 | 1,000,000
+Fair value | 1,400,000 | 3,100,000 | 1,000,000
+`,
+      ),
+    );
+    expect(rowSays(lacking)).toEqual([
+      '3 note: The 3 entries on row 3 are added up as one position: "Common", "Series A Preferred" and "Series B Preferred".',
+      '3 warning: One of the 3 entries on row 3 gives no cost, so the cost added up is without it.',
+    ]);
+  });
+
+  it('is no position of ours where nothing says what we paid for the securities', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Classes',
+        `
+Trial Cedar Labs | |
+Vehicle: Sample Beach Co-Invest I | |
+Security | Fully diluted % | Value
+Common | 40% | 1,000,000
+Series A Preferred | 60% | 2,000,000
+`,
+      ),
+    );
+    expect(rowSays(reading)).toContain(
+      '4 error: Row 4 has values and does not say which company they are of.',
     );
   });
 

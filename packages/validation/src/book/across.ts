@@ -1,6 +1,7 @@
 import type { BookFinding, BookParty } from '@pb/contracts';
 import { columnLetters } from '@pb/xlsx';
 import { isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
+import { isUnitAlone } from './corner-units.js';
 import { fieldsOfInvestment, knownHeading, readHeading } from './headings.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { isTotalName } from './rows.js';
@@ -38,11 +39,27 @@ const isAmount = (cell: BookCell | undefined): boolean =>
   cell?.kind === 'number' || (cell?.kind === 'text' && numberParts(cell.text) !== null);
 const isParty = (name: string): boolean =>
   isCompanyLike(name) || isFundLike(name) || isVehicleLike(name);
-/** Whether some words are a unit or a currency of money alone: "$m", "(EUR 000)". */
-const isUnitAlone = (words: string): boolean => {
-  const { core, unit, currency, period, yearless } = readHeading(words);
-  return core === '' && (unit ?? currency) !== null && (period ?? yearless) === null;
-};
+
+/**
+ * The rows of a sheet without those of a page of two blocks, on which a second label stands behind
+ * the first one and its value: "Invested | 22,000,000 | Fair value | 37,300,000". What stands there
+ * is said by the label before it, and is under no name.
+ */
+function withoutPage(rows: readonly (readonly BookCell[])[]): readonly (readonly BookCell[])[] {
+  const known = new Map<number, number>();
+  for (const row of rows) {
+    const first = row.findIndex(({ kind }) => kind !== 'empty');
+    row.forEach((cell, column) => {
+      const isLabel = column > first && isWord(cell) && isAmount(row[column + 1]);
+      if (isLabel && knownHeading(readHeading(cell.text)) !== null)
+        known.set(column, (known.get(column) ?? 0) + 1);
+    });
+  }
+  const labels = [...known].flatMap(([column, times]) => (times > 1 ? [column] : []));
+  const isOfPage = (row: readonly BookCell[]): boolean =>
+    labels.some((column) => isWord(row[column]) && (row[column + 1]?.kind ?? 'empty') !== 'empty');
+  return rows.map((row) => (isOfPage(row) ? [] : row));
+}
 
 /**
  * The columns with amounts on the rows of a sheet that begin with the name of a figure: "Cost",
@@ -88,7 +105,7 @@ function wordsOver(
   { rows: all }: BookGrid,
   { top, end }: { top: number; end: number },
 ): WordsAcross[] {
-  const rows = all.slice(top, Math.min(end, top + ROWS_LOOKED_AT));
+  const rows = withoutPage(all.slice(top, Math.min(end, top + ROWS_LOOKED_AT)));
   const found = columnsOfFigures(rows);
   if (found === null) return [];
   const { label, columns, last } = found;
@@ -112,7 +129,7 @@ function wordsOver(
   });
 }
 
-const hasNoWord = ({ word }: WordsAcross): boolean => word === '' || isUnitAlone(word);
+const hasNoWord = ({ word }: WordsAcross): boolean => word === '' || isUnitAlone(readHeading(word));
 
 /**
  * The rows of names over the columns of figures of a sheet, or of a part of one. Words without the

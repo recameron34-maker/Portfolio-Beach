@@ -1,43 +1,50 @@
 import { D } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
-import { daysDown, goBothWays, namesReturn, sortDays } from './across-days.js';
+import { daysDown, namesReturn, sortDays } from './across-days.js';
 import { A_TOTAL, cellOf, isTotal } from './across-parts.js';
 import type { Figure, Left, Named, Row } from './across-parts.js';
 import type { ReadByFigure } from './by-figure.js';
-import { columnWords, isMeasure, isMoney, namedAt } from './columns.js';
+import { cellsUnder, columnWords, isMoney, namedAt } from './columns.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
-import { figureAround, wordsAround } from './figures.js';
+import { figureAround, isOfFigures, wordsAround } from './figures.js';
 import type { Words } from './figures.js';
-import {
-  fieldsOfHeading,
-  knownHeading,
-  namesFigure,
-  readHeading,
-  wordsBeside,
-} from './headings.js';
+import { knownHeading, namesFigure, oneDay, readHeading, wordsBeside } from './headings.js';
 import type { Heading } from './headings.js';
+import { closesMonth } from './history.js';
 import { nameByContents } from './identity.js';
-import { BOOK_KIND_ORDER, bookField } from './kinds.js';
+import { bookField } from './kinds.js';
 import { amountIn } from './ledger-form.js';
 import type { FileNames } from './names.js';
+import { goBothWays } from './payments.js';
 import { cellsHeld, columnOf, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
-import { noRecordsReason, recognize } from './recognize.js';
+import { recognizeTable } from './recognize-table.js';
+import { noRecordsReason } from './recognize.js';
 import type { ColumnUse, SheetContext } from './recognize.js';
 import { REASONS, isTotalName, rowText } from './rows.js';
-import { titlesOf } from './sheet-facts.js';
+import { factsAround, titlesOf } from './sheet-facts.js';
 import { inSentence, listed, say, spans, upper } from './say.js';
 import { cellAt } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
+import { wordsOfList } from './terms.js';
 import { roundingOf } from './totals.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
+import { typeOfLines } from './types-by-cells.js';
 import { rowsUnderNames, sayNotKnown } from './under-names.js';
 import type { UnderNames } from './under-names.js';
 import { isValue } from './unfold.js';
-import { CALLED, isKnownName, namesNobody, partyAcross, partyUnder } from './whose.js';
+import { dateParts } from './values.js';
+import {
+  CALLED,
+  isKnownName,
+  isOneCompany,
+  namesNobody,
+  partyAcross,
+  partyUnder,
+} from './whose.js';
 import type { Over, Party } from './whose.js';
 import { notRead, OF_A_PLAN, unread } from './wide.js';
 
@@ -302,7 +309,7 @@ class Across {
   }
 
   private figure(): Figure | null {
-    const { context, named, table } = this;
+    const { context, named } = this;
     const given = named.map(({ column }) => context.given?.[column.letter]);
     const read = (heading: string, why: string, areFlows = false): Figure => ({
       heading: readHeading(heading),
@@ -328,8 +335,10 @@ class Across {
       return read('Commitment', asSaid(found.from));
     const flows = found?.named.is === 'moved' ? found.from : this.flowsSaid(words);
     if (flows !== undefined && this.hasDays()) return read('Amount', asSaid(flows), true);
+    const type = found === null && this.hasDays() ? this.types() : null;
+    if (type !== null) return read('Amount', `: ${namedAt(type)} says what each payment is`, true);
     const back = words.find(({ text }) => namesReturn(text));
-    if (back !== undefined && this.hasDays() && goBothWays(table, named))
+    if (back !== undefined && this.hasDays() && this.goBothWays())
       return read(
         'Amount',
         `: ${back.from} names a return, and money paid in and money received are what one is worked out from`,
@@ -339,6 +348,31 @@ class Across {
     if (found === null && shared !== undefined) return read('Commitment', asSaid(shared));
     const ofKind = context.kind === undefined ? undefined : FIGURE_OF[context.kind];
     return ofKind === undefined ? null : asField(ofKind);
+  }
+
+  /** Whether some amounts under the names are above nought and some below. */
+  private goBothWays(): boolean {
+    return goBothWays(
+      this.table,
+      this.named.map(({ column }) => column.index),
+    );
+  }
+
+  /** Whether most rows are of days on which no account is drawn up. */
+  private onOrdinaryDays(): boolean {
+    const days = this.own.flatMap((column) =>
+      [...cellsUnder(this.table, column)].flatMap(({ text }) => {
+        const parts = dateParts(text);
+        return parts === null ? [] : (oneDay(parts) ?? []);
+      }),
+    );
+    return days.length > 0 && days.filter((day) => !closesMonth(day)).length * 2 >= days.length;
+  }
+
+  /** The column that says of each row which payment it is, whichever names it is of. */
+  private types(): TableColumn | null {
+    const amounts = this.named.map(({ column }) => column.index);
+    return typeOfLines(this.table, this.own, amounts, wordsOfList(this.context, 'flow_type'));
   }
 
   private flowsSaid(words: readonly Words[]): Words | undefined {
@@ -463,6 +497,14 @@ class Across {
 
   /* ---- The table put together ---- */
 
+  /** Whether a title names a company: "Trial Cedar Labs, revenue" over "Services | Products". */
+  private isOfOneCompany(): boolean {
+    const { table, context } = this;
+    return factsAround(table, 'mark', context.fileName).names.some(({ value }) =>
+      isOneCompany(value),
+    );
+  }
+
   /** Whose the names are and what the figures under them, or what to say where one is not known. */
   private settleNames(): Settled | ReadByFigure | null {
     const { table, context, file, named, left, days } = this;
@@ -474,6 +516,7 @@ class Across {
       file,
       lists: context,
       areOfSomebody: days !== null && figure !== null,
+      isOfOne: this.isOfOneCompany(),
     });
     if (whose === null) return null;
     const { party, isSaid, isGuess = false } = whose;
@@ -546,7 +589,7 @@ class Across {
       ...(over === 'fund' ? { [NAMES]: over } : {}),
       ...(figure.field === null ? {} : { [FIGURES]: figure.field }),
     };
-    const found = nameByContents(together, recognize(together, { ...context, given }), file);
+    const found = nameByContents(together, recognizeTable(together, { ...context, given }), file);
     const read = found.columns.find(({ column }) => column === figures);
     const field = found.kind === null ? undefined : bookField(found.kind, read?.field ?? '');
     if (!found.use || field === undefined || !isMoney(field)) return null;
@@ -634,15 +677,12 @@ class Across {
 
   /** What to say where the names are known and what stands under them is not. */
   private noFigure(party: Party): BookFinding {
-    const { named, table } = this;
+    const { named } = this;
     const shown = named.slice(0, 3).map(({ name, column }) => `${column.letter} "${name}"`);
     const more = named.length - shown.length;
     const which = more > 0 ? `${shown.join(', ')} and ${more} more` : listed(shown);
-    const what = !this.hasDays()
-      ? 'Commitments'
-      : goBothWays(table, named)
-        ? 'Cash flows'
-        : 'Values';
+    const arePaid = this.goBothWays() || this.onOrdinaryDays();
+    const what = !this.hasDays() ? 'Commitments' : arePaid ? 'Cash flows' : 'Values';
     return say(
       'by_party',
       'warning',
@@ -782,15 +822,6 @@ function placesOf(figure: string): number {
   const point = figure.indexOf('.');
   return point < 0 ? 0 : figure.length - point - 1;
 }
-
-/** Whether a heading is over amounts, shares or multiples, and not over years or numbers of something. */
-const isOfFigures = (heading: Heading): boolean =>
-  BOOK_KIND_ORDER.some((kind) =>
-    fieldsOfHeading(kind, heading).some(({ field }) => {
-      const found = field === null ? undefined : bookField(kind, field);
-      return found !== undefined && (isMoney(found) || isMeasure(found));
-    }),
-  );
 
 /** The name a heading is, without the unit and the currency it says its amounts are in. */
 const nameOver = (heading: Heading): string =>

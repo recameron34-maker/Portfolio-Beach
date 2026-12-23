@@ -613,6 +613,9 @@ Mock Jordan | 150,000 | 91,875 | 91,875 | 0`,
   ],
 ];
 
+/** What these add up by is said as it is, by cuts.ts and under-dates.ts. */
+const ADDS_UP: ReadonlySet<string> = new Set(['Balances', 'Customers', 'Largest inside']);
+
 describe('a list about something else', () => {
   it.each(OTHER.map((one, i) => [`${i + 1}. ${one[0]} on "${one[1]}"`, one] as const))(
     'is left out and called what it is: %s',
@@ -620,6 +623,14 @@ describe('a list about something else', () => {
       const reading = read(tab, lines, file);
       expect(rowLines(reading)).toEqual([]);
       expect(sheetOf(reading)).toMatchObject({ use: false, kind: null, confidence: 'sure' });
+      if (ADDS_UP.has(tab)) {
+        expect(saidLines(sheetOf(reading))).toEqual([
+          expect.stringMatching(
+            /^note: It (?:adds|splits) .+, so there is nothing to record from it\.$/,
+          ),
+        ]);
+        return;
+      }
       expect(saidLines(sheetOf(reading))).toEqual([
         expect.stringMatching(
           /^note(?: [A-Z]+\d+)?: By .+ this is .+, so nothing on it is read\. If /,
