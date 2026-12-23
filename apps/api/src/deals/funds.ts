@@ -69,14 +69,14 @@ async function loadFunds(tx: Tx, sponsorId?: string): Promise<FundRow[]> {
   }));
 }
 
-/** The committee's word on the last deal into each fund that is no longer open. */
+/** How the last deal into each fund was answered, of those that are no longer open. */
 function lastDecisions(answers: readonly AnsweredDeal[]): Map<string, FundLastDecision> {
   const out = new Map<string, FundLastDecision>();
   const dayOf = (a: AnsweredDeal): string => a.answeredOn ?? '';
   const decided = answers
     .filter((a) => a.answer !== 'open' && isFundDeal(a.deal) && a.deal.sponsorFundId !== null)
     .sort((a, b) => compareText(dayOf(b), dayOf(a)));
-  for (const { deal, answer, answeredOn, last } of decided) {
+  for (const { deal, answer, answeredOn, answeredBy, last } of decided) {
     const fundId = deal.sponsorFundId ?? '';
     if (out.has(fundId)) continue;
     out.set(fundId, {
@@ -84,7 +84,7 @@ function lastDecisions(answers: readonly AnsweredDeal[]): Map<string, FundLastDe
       dealName: deal.name,
       answer,
       decidedOn: answeredOn,
-      recordedBy: last?.recordedBy ?? null,
+      recordedBy: answeredBy,
       conditions: last?.conditions ?? [],
       passReasonCode: deal.passReasonCode,
     });

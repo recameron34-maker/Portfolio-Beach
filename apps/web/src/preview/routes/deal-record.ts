@@ -15,6 +15,7 @@ import type {
   IcDecision,
   InvestmentSummary,
   OpportunityRow,
+  Person,
   SponsorDetail,
 } from '@pb/contracts';
 import {
@@ -131,6 +132,8 @@ export interface SimAnswer {
   sim: SimOpportunity;
   answer: DealAnswer;
   answeredOn: string | null;
+  /** Who recorded the approval of a deal taken, or passed one; null for one brought in with its answer. */
+  answeredBy: Person | null;
   /** The committee's last decision on it. */
   last: IcDecision | null;
 }
@@ -142,17 +145,25 @@ export const answersOf = (ctx: SimContext, credential: string): SimAnswer[] =>
     .sort(({ row: a }, { row: b }) => byText(b.receivedDate, a.receivedDate) || byText(b.id, a.id))
     .map((sim) => {
       const last = sim.decisions[0] ?? null;
+      const approval = last?.decision === 'approved' ? last : null;
       const { stage, outcome, decidedOn, stageEnteredOn, receivedDate } = sim.row;
+      const given = answerGiven({
+        stage,
+        outcome,
+        decidedOn,
+        stageEnteredOn: stageEnteredOn ?? receivedDate,
+        approvedOn: approval?.decisionDate ?? null,
+      });
+      const by = {
+        open: null,
+        taken: approval?.recordedBy,
+        passed: sim.stageHistory.findLast(({ command }) => command === 'pass')?.changedBy,
+      };
       return {
         sim,
         last,
-        ...answerGiven({
-          stage,
-          outcome,
-          decidedOn,
-          stageEnteredOn: stageEnteredOn ?? receivedDate,
-          approvedOn: last?.decision === 'approved' ? last.decisionDate : null,
-        }),
+        ...given,
+        answeredBy: outcome === null ? (by[given.answer] ?? null) : null,
       };
     });
 
@@ -168,13 +179,13 @@ export const sponsorOf = (
 export const positionsOf = (ctx: SimContext, credential: string): readonly InvestmentSummary[] =>
   ctx.recordings.read(credential, '/api/v1/investments?limit=200', investmentPage)?.items ?? [];
 
-/** The committee's word on the last deal into each fund that is no longer open. */
+/** How the last deal into each fund was answered, of those that are no longer open. */
 export function lastDecisions(answers: readonly SimAnswer[]): Map<string, FundLastDecision> {
   const out = new Map<string, FundLastDecision>();
   const decided = answers
     .filter(({ sim, answer }) => answer !== 'open' && isFundDeal(sim.row))
     .sort((a, b) => byText(b.answeredOn ?? '', a.answeredOn ?? ''));
-  for (const { sim, answer, answeredOn, last } of decided) {
+  for (const { sim, answer, answeredOn, answeredBy, last } of decided) {
     const fundId = sim.row.sponsorFund?.id;
     if (fundId === undefined || out.has(fundId)) continue;
     out.set(fundId, {
@@ -182,7 +193,7 @@ export function lastDecisions(answers: readonly SimAnswer[]): Map<string, FundLa
       dealName: sim.row.name,
       answer,
       decidedOn: answeredOn,
-      recordedBy: last?.recordedBy ?? null,
+      recordedBy: answeredBy,
       conditions: last?.conditions ?? [],
       passReasonCode: sim.row.passReasonCode,
     });

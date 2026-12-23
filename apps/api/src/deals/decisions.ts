@@ -1,13 +1,13 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DecisionList, DecisionQuery, DecisionRow } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { DEAL_TAKEN, findDecisions } from '@pb/workflows';
-import { dayOnRecord } from '../common/dates.js';
 import { outcomeOf, votesCounted } from '../pipeline/committee.js';
 import { NOT_VISIBLE, conditionsOf } from '../pipeline/rows.js';
 import type { LoadedOpportunity } from '../pipeline/rows.js';
+import { loadPasses } from './answers.js';
 import type { AnsweredDeal } from './answers.js';
 
 /*
@@ -17,9 +17,7 @@ import type { AnsweredDeal } from './answers.js';
  */
 
 const d = schema.icDecision;
-const h = schema.opportunityStageHistory;
 const recorder = alias(schema.appUser, 'decision_recorder');
-const passer = alias(schema.appUser, 'passer');
 
 const dealParts = (
   deal: LoadedOpportunity,
@@ -77,22 +75,8 @@ async function allDecisions(
     });
   }
 
-  const passes = await tx
-    .select({
-      id: h.id,
-      opportunityId: h.opportunityId,
-      command: h.command,
-      reason: h.reason,
-      passedOn: dayOnRecord(h.changedAt, zone),
-      byId: h.changedBy,
-      byName: passer.displayName,
-    })
-    .from(h)
-    .leftJoin(passer, eq(passer.id, h.changedBy))
-    .where(and(eq(h.toStage, 'Passed'), eq(h.command, 'pass')))
-    .orderBy(desc(h.changedAt), desc(h.id));
   const seen = new Set<string>();
-  for (const pass of passes) {
+  for (const pass of await loadPasses(tx, zone)) {
     const deal = deals.get(pass.opportunityId);
     if (deal === undefined) continue;
     // Newest first: the first pass of a deal that is passed now is the one its reason belongs to.
@@ -104,7 +88,7 @@ async function allDecisions(
       decision: 'passed',
       decidedOn: pass.passedOn,
       recordedOn: null,
-      by: { id: pass.byId, name: pass.byName ?? NOT_VISIBLE },
+      by: pass.by,
       amount: null,
       conditions: [],
       passReasonCode: isNow ? deal.passReasonCode : null,

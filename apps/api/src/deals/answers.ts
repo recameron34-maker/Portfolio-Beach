@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Principal } from '@pb/adapters';
@@ -7,6 +7,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { NOT_PASSED_REFUSAL, answerGiven } from '@pb/workflows';
 import type { DealAnswer } from '@pb/workflows';
+import { dayOnRecord } from '../common/dates.js';
 import { ProblemError } from '../common/problem.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { NOT_VISIBLE, conditionsOf, loadOpportunities } from '../pipeline/rows.js';
@@ -20,8 +21,10 @@ import type { LoadedOpportunity } from '../pipeline/rows.js';
 
 const decision = schema.icDecision;
 const follow = schema.passFollowUp;
+const moves = schema.opportunityStageHistory;
 const recorder = alias(schema.appUser, 'follow_recorder');
 const decider = alias(schema.appUser, 'ic_recorder');
+const passer = alias(schema.appUser, 'passer');
 
 export interface LastDecision {
   decision: string;
@@ -35,6 +38,8 @@ export interface AnsweredDeal {
   deal: LoadedOpportunity;
   answer: DealAnswer;
   answeredOn: string | null;
+  /** Who recorded the approval of a deal taken, or passed one; null for one brought in with its answer. */
+  answeredBy: Person | null;
   /** The committee's last decision on it. */
   last: LastDecision | null;
   followUp: DealFollowUp | null;
@@ -98,6 +103,36 @@ export async function recordFollowUp(
   });
 }
 
+export interface Pass {
+  id: string;
+  opportunityId: string;
+  passedOn: string;
+  by: Person;
+  /** The words given with it, as the stage history kept them. */
+  reason: string | null;
+}
+
+/** Every pass the caller may see, newest first. One that was reopened stays: it was a decision. */
+export async function loadPasses(tx: Tx, zone: string): Promise<Pass[]> {
+  const rows = await tx
+    .select({
+      id: moves.id,
+      opportunityId: moves.opportunityId,
+      passedOn: dayOnRecord(moves.changedAt, zone),
+      reason: moves.reason,
+      byId: moves.changedBy,
+      byName: passer.displayName,
+    })
+    .from(moves)
+    .leftJoin(passer, eq(passer.id, moves.changedBy))
+    .where(and(eq(moves.toStage, 'Passed'), eq(moves.command, 'pass')))
+    .orderBy(desc(moves.changedAt), desc(moves.id));
+  return rows.map(({ byId, byName, ...row }) => ({
+    ...row,
+    by: { id: byId, name: byName ?? NOT_VISIBLE },
+  }));
+}
+
 /**
  * Every deal the caller may see, or those asked for, newest received first, with its answer. The
  * days are those of the portal's time zone.
@@ -131,18 +166,25 @@ export async function loadAnswers(tx: Tx, zone: string, where?: SQL): Promise<An
         conditions: conditionsOf(row.conditions),
         recordedBy: { id: row.recordedById, name: row.recordedByName ?? NOT_VISIBLE },
       });
+  const passedBy = new Map<string, Person>();
+  for (const { opportunityId, by } of await loadPasses(tx, zone))
+    if (!passedBy.has(opportunityId)) passedBy.set(opportunityId, by);
   const followUps = await loadFollowUps(tx);
   return deals.map((deal) => {
     const last = lastOf.get(deal.id) ?? null;
+    const approval = last?.decision === 'approved' ? last : null;
+    const given = answerGiven({
+      stage: deal.stage,
+      outcome: deal.outcome,
+      decidedOn: deal.decidedOn,
+      stageEnteredOn: deal.stageEnteredOn ?? deal.receivedDate,
+      approvedOn: approval?.decisionDate ?? null,
+    });
+    const by = { open: null, taken: approval?.recordedBy, passed: passedBy.get(deal.id) };
     return {
       deal,
-      ...answerGiven({
-        stage: deal.stage,
-        outcome: deal.outcome,
-        decidedOn: deal.decidedOn,
-        stageEnteredOn: deal.stageEnteredOn ?? deal.receivedDate,
-        approvedOn: last?.decision === 'approved' ? last.decisionDate : null,
-      }),
+      ...given,
+      answeredBy: deal.outcome === null ? (by[given.answer] ?? null) : null,
       last,
       followUp: followUps.get(deal.id)?.[0] ?? null,
     };

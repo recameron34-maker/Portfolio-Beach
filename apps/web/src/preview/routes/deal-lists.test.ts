@@ -10,6 +10,7 @@ import {
   problemDetails,
   teamList,
 } from '@pb/contracts';
+import type { ComingBackList } from '@pb/contracts';
 import { clientListFixture } from '../../test/fixtures-pipeline.js';
 import { sponsorDetailFixture } from '../../test/fixtures-vehicles-sponsors.js';
 import type { PreviewFixtures, PreviewUser } from '../fixtures.js';
@@ -274,6 +275,32 @@ describe('the funds that come back', () => {
     );
     expect(earlierFunds?.previousBy).toBe('stated');
     expect(earlierFunds?.funds.find((fund) => fund.isPrevious)).toMatchObject(SAID);
+  });
+
+  it('name who gave the last answer: who passed the fund, not who wrote down what the committee had said', async () => {
+    const w = setup();
+    const rows = async (): Promise<ComingBackList['items']> =>
+      comingBackList.parse(await w.get(USERS.viewer, '/api/v1/deals/coming-back')).items;
+    const { fund, sponsor } = (await rows())[0]!;
+    const made = await w.post(USERS.deal, '/api/v1/opportunities', {
+      name: 'Kelpwood Fund III, second closing',
+      companyName: fund.name,
+      sponsorId: sponsor.id,
+      sponsorFundId: fund.id,
+      dealType: FUND,
+      receivedDate: AS_OF,
+      stage: 'IC',
+    });
+    expect(made.status, made.text).toBe(201);
+    const at = `/api/v1/opportunities/${opportunityDetail.parse(made.json).id}`;
+    const said = { decisionDate: AS_OF, decision: 'declined', conditions: [] };
+    expect((await w.post(USERS.head, `${at}/ic-decisions`, said)).status).toBe(201);
+    const pass = { command: 'pass', passReasonCode: 'pass_reason.valuation' };
+    expect((await w.post(USERS.deal, `${at}/commands`, pass)).status).toBe(200);
+    expect((await rows()).find((i) => i.fund.id === fund.id)?.lastDecision).toMatchObject({
+      answer: 'passed',
+      recordedBy: { id: USERS.deal.userId },
+    });
   });
 });
 

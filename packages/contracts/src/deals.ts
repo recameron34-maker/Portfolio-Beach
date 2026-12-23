@@ -106,7 +106,7 @@ export const fundComingBack = z.object({
 });
 export type FundComingBack = z.infer<typeof fundComingBack>;
 
-/** The committee's last decision on the deal that brought us into a fund. */
+/** How the last deal into a fund was answered, by whom, and the committee's last conditions on it. */
 export const fundLastDecision = z.object({
   opportunityId: s.uuid,
   dealName: z.string(),

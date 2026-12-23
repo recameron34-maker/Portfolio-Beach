@@ -12,7 +12,7 @@ import {
   opportunityDetail,
   problemDetails,
 } from '@pb/contracts';
-import type { BookValues, DealDossier, OpportunityDetail } from '@pb/contracts';
+import type { BookValues, ComingBackList, DealDossier, OpportunityDetail } from '@pb/contracts';
 import type { Response } from 'supertest';
 import { bookAs, problemsOf, rowsReader } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
@@ -425,6 +425,30 @@ describe('a manager who comes back', () => {
       ['Trial Return Fund I', false],
     ]);
     expect(earlierFunds?.funds[0]?.commitments).toHaveLength(1);
+  });
+
+  it('names who gave the last answer: who passed the fund, not who wrote down what the committee had said', async () => {
+    const list = async (): Promise<ComingBackList['items']> =>
+      comingBackList.parse(await get('viewer.one', '/api/v1/deals/coming-back')).items;
+    const { fund, sponsor } = (await list()).find((i) => i.ourCommitment !== null)!;
+    const { id } = await create({
+      sponsorId: sponsor.id,
+      sponsorFundId: fund.id,
+      dealType: 'deal_type.primary_fund',
+      stage: 'IC',
+    });
+    const last = async () => (await list()).find((i) => i.fund.id === fund.id)?.lastDecision;
+    const said = { decisionDate: h.dataset.asOf, decision: 'declined', conditions: [] };
+    expect((await post('head.one', id, '/ic-decisions', said)).status).toBe(201);
+    expect((await last())?.opportunityId).not.toBe(id);
+    const pass = { command: 'pass', passReasonCode: 'pass_reason.valuation' };
+    expect((await post('deal.two', id, '/commands', pass)).status).toBe(200);
+    const passer = h.dataset.users.find((u) => u.externalId === 'deal.two')!;
+    expect(await last()).toMatchObject({
+      opportunityId: id,
+      answer: 'passed',
+      recordedBy: { id: passer.id, name: passer.displayName },
+    });
   });
 });
 
