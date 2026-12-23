@@ -9,10 +9,11 @@ import type { Migration } from './migrate.js';
  * stg.intake_row) that others wrote before them. A saved book takes the steps it lacks after all
  * the ones it has, so the three may run last over a full book, before a lower number that was
  * added later, or in order on an empty one: the database must be the same each time (decision
- * 0041, D21).
+ * 0041, D21). A step with a higher number was made on top of the three and comes after them in
+ * every book, so it is left out here.
  */
 
-const all = loadMigrations();
+const all = loadMigrations().filter((m) => m.id <= '0062');
 const ours = (m: Migration): boolean => m.id >= '0060' && m.id <= '0062';
 
 /** What a database is made of, each part by name: everything a migration can write but rows. */

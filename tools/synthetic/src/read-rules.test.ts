@@ -55,6 +55,7 @@ const TABLES: Readonly<Record<string, 'id' | 'history_id'>> = {
   'doc.expected_document': 'id',
   'doc.extraction_run': 'id',
   'stg.extracted_value': 'id',
+  'stg.intake_file': 'id',
   'stg.intake_row': 'id',
   'stg.valuation': 'id',
 };
@@ -195,6 +196,18 @@ function more(): string {
     insert into stg.intake_row (intake_file_id, row_no, natural_key, target_entity, payload, status)
       select '${FILE}', n, 'row ' || n, 'trial', payload::jsonb, 'validated'
         from unnest(array[${rows.map(quoted).join(', ')}]) with ordinality as r(payload, n);
+    -- A securities file holds the rows of one position and is read by whoever reads a row of it;
+    -- one that was refused whole holds none.
+    insert into stg.intake_file (id, source, file_name, content_hash, row_count)
+      select md5('classes ' || i.id)::uuid,
+             (array['securities_form', 'securities_template', 'securities_reading'])[1 + row_number() over (order by i.id) % 3],
+             'sample-classes', 'trial ' || i.id, 1 from ${positions} where i.id is not null
+      union all
+      select md5('refused')::uuid, 'securities_form', 'sample-classes', 'trial refused', 0;
+    insert into stg.intake_row (intake_file_id, row_no, natural_key, target_entity, payload, status)
+      select md5('classes ' || i.id)::uuid, 1, 'class ' || i.id, 'trial',
+             jsonb_build_object('link', jsonb_build_object('investmentId', i.id)), 'validated'
+        from ${positions} where i.id is not null;
     insert into stg.valuation (intake_file_id, row_no, report_date, investment_number, investment_id)
       select '${FILE}', row_number() over (order by i.id), '2025-06-30', 'TRIAL', i.id from ${positions};
     -- Gone again, while a history and a staged row still name them: neither holds a key to them.
@@ -360,13 +373,19 @@ describe('who reads what, before and after the walls are asked once for a query'
         expect(await seen(tx)).toEqual(theirs);
         return { theirs, whole };
       }),
-    'the staged rows a write reaches': () =>
+    'the staged files and rows a write reaches': () =>
       forEverybody(async (tx) => {
-        const written = await tx.execute<{ key: string }>(
-          sql`update stg.intake_row set status = status returning id::text as key`,
-        );
-        const keys = written.rows.map((r) => r.key).sort();
-        return { 'stg.intake_row': keys.join(' ') };
+        const reached: Seen = {};
+        for (const table of ['stg.intake_file', 'stg.intake_row']) {
+          const written = await tx.execute<{ key: string }>(
+            sql.raw(`update ${table} set status = status returning id::text as key`),
+          );
+          reached[table] = written.rows
+            .map((r) => r.key)
+            .sort()
+            .join(' ');
+        }
+        return reached;
       }),
   };
 
@@ -444,9 +463,9 @@ describe('who reads what, before and after the walls are asked once for a query'
       else expect(kept, table).toBeGreaterThan(0);
     }
     expect(Object.values(walls?.['nobody in particular'] ?? {}).join('')).toBe('');
-    expect(before.get('the staged rows a write reaches')?.['viewer.one']).toEqual({
-      'stg.intake_row': '',
-    });
+    const written = before.get('the staged files and rows a write reaches');
+    expect(written?.['viewer.one']).toEqual({ 'stg.intake_file': '', 'stg.intake_row': '' });
+    expect(rowsOf(written?.['ops.one']?.['stg.intake_file']).length).toBeGreaterThan(1);
   });
 
   for (const [what, read] of Object.entries(READINGS))
@@ -466,13 +485,24 @@ describe('who reads what, before and after the walls are asked once for a query'
     const who = personOf('ops.one');
     const canBeWalled = book.investments.length + book.sponsors.length + book.opportunities.length;
     for (const table of Object.keys(TABLES)) {
+      if (table === 'stg.intake_file') continue;
       const read = `select count(*) from ${table}`;
       expect(await callsOf(who, read, NO_WALL), `${table}, with no wall`).toBeLessThan(10);
       expect(await callsOf(who, read, WALLS), `${table}, with walls`).toBeLessThan(2 * canBeWalled);
     }
+    // The rule of a securities file and those of its rows would ask each other in the open, so the
+    // file asks about its rows through a function, one file at a time. No other file asks at all.
+    const files = 'select count(*) from stg.intake_file';
+    const more = `insert into stg.intake_file (source, file_name, content_hash)
+      select 'book', 'sample-holdings.csv', 'more ' || n from generate_series(1, 1000) as n;`;
+    for (const walls of [NO_WALL, WALLS]) {
+      const few = await callsOf(who, files, walls);
+      expect((await callsOf(who, files, walls + more)) - few).toBeLessThan(10);
+    }
     // A write meets the rules of the read and its own, for the row before and the row after. With
     // twice the rows only one about a manager who was not found, behind a wall or gone, asks again.
-    const write = 'update stg.intake_row set status = status';
+    // (A row of a securities file asks for its file, by itself like the file.)
+    const write = `update stg.intake_row set status = status where intake_file_id = '${FILE}'`;
     for (const walls of [NO_WALL, WALLS]) {
       const once = await callsOf(who, write, walls);
       const twice = await callsOf(who, write, walls + TWICE);
