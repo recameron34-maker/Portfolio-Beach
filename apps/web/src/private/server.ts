@@ -63,6 +63,10 @@ const member = z.object({
 });
 export type Member = z.infer<typeof member>;
 
+/** Somebody on the team, as everybody on it may know them: by name. */
+const teamName = z.object({ id: z.string().min(1), name: z.string().trim().min(1) });
+export type TeamName = z.infer<typeof teamName>;
+
 const activity = z.object({
   events: z.array(
     z.object({ at: z.number(), actor: z.string(), action: z.string(), detail: z.string() }),
@@ -270,6 +274,10 @@ export class PrivateServer {
   async members(): Promise<Member[]> {
     return (await this.read(await this.ask('members'), z.object({ members: z.array(member) })))
       .members;
+  }
+  /** Everybody with access, the owner too, whether they have signed in yet or not. */
+  async names(): Promise<TeamName[]> {
+    return (await this.read(await this.ask('names'), z.object({ names: z.array(teamName) }))).names;
   }
   async invite(alias: string, role: Member['role']): Promise<{ code: string; expires: number }> {
     return this.read(

@@ -63,6 +63,15 @@ function useAction<A, R>(
   return { run: action.mutate, busy: action.isPending };
 }
 
+/** The open book is told who is on the team, and its pages ask again for whom they can name. */
+function useTeamAgain(): () => void {
+  const desk = useDesk();
+  const queryClient = useQueryClient();
+  return () => {
+    void desk.teamChanged().then(() => queryClient.invalidateQueries());
+  };
+}
+
 function Now(): ReactNode {
   const desk = useDesk();
   const view = useDeskView();
@@ -291,6 +300,7 @@ function People(): ReactNode {
   const [removing, setRemoving] = useState<Member | null>(null);
   const [said, say] = useState<Outcome | null>(null);
   const opener = useRestoreFocusTarget();
+  const teamAgain = useTeamAgain();
   const invite = useAction(
     say,
     async (input: { alias: string; role: Member['role'] }) => {
@@ -298,6 +308,7 @@ function People(): ReactNode {
       setGiven({ name: input.alias, ...answer });
       setCopied(false);
       setName('');
+      teamAgain();
     },
     (_result, input) => `${input.alias} can sign in with the code below.`,
   );
@@ -308,7 +319,10 @@ function People(): ReactNode {
   );
   const remove = useAction(
     say,
-    (member: Member) => desk.server.revoke(member.id),
+    async (member: Member) => {
+      await desk.server.revoke(member.id);
+      teamAgain();
+    },
     (_result, member) => `${member.alias} no longer has access.`,
   );
   const members = list.data ?? [];
@@ -483,7 +497,7 @@ function People(): ReactNode {
             setRemoving(null);
           }}
         >
-          <p>{`${removing.alias} is signed out at once and cannot sign in again. What they recorded and approved stays, under their name.`}</p>
+          <p>{`${removing.alias} is signed out at once and cannot sign in again. What they recorded and approved stays, under their name, and nothing new can be given to them.`}</p>
         </Ask>
       )}
     </Card>
@@ -495,11 +509,15 @@ function YourName(): ReactNode {
   const { seat } = useDeskView();
   const [name, setName] = useState(seat.name === 'Owner' ? '' : seat.name);
   const [said, say] = useState<Outcome | null>(null);
+  const teamAgain = useTeamAgain();
   const rename = useAction(
     say,
-    (alias: string) => desk.server.rename(alias),
+    async (alias: string) => {
+      await desk.server.rename(alias);
+      teamAgain();
+    },
     (_result, alias) =>
-      `Your name is ${alias} from your next visit on. What is on record already keeps the name it was recorded under.`,
+      `Your name is ${alias} now, on what you did before as well. Until your next visit this page still shows the old one, and the versions saved so far keep it.`,
   );
   return (
     <Card>

@@ -28,6 +28,7 @@ const PLACES = sql`place as not materialized (
 const NAMES: Readonly<Record<string, SQL>> = {
   'core.investment': sql`select id, concat_ws(' ', number, name) as name, null::date as day from place where number is not null`,
   'core.commitment': sql`select id, name || ' in ' || vehicle, null from place where number is null`,
+  'core.app_user': sql`select id, display_name, null from core.app_user`,
   'core.vehicle': sql`select id, name, null from core.vehicle`,
   'core.sponsor': sql`select id, name, null from core.sponsor`,
   'core.sponsor_fund': sql`select id, name, null from core.sponsor_fund`,

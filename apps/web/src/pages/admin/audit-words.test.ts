@@ -43,6 +43,10 @@ describe('what an audit event says was done', () => {
     ['holding_movement.withdraw', 'Shares held withdrawn'],
     ['capital_table.update', 'Shares outstanding changed'],
     ['security_class_list.record', 'Said whether all the classes of a company are on record'],
+    // Written by the engine of the private portal (apps/engine/src/seats.ts), not by the API.
+    ['app_user.create', 'Person on the team added'],
+    ['app_user.rename', 'Person on the team given another name'],
+    ['app_user.access_changed', 'Access of a person on the team changed'],
   ])('%s: %s', (action, words) => {
     expect(whatWasDone(action)).toBe(words);
   });
@@ -126,6 +130,18 @@ describe('what an audit event says of a change', () => {
         changes: [{ field: 'targetCommitments', before: '50000000.00', after: '60000000.00' }],
       }),
     ).toEqual(['Planned commitments: $60,000,000, was $50,000,000']);
+  });
+
+  it('says what a person on the team was called before, and that they have no access any more', () => {
+    expect(
+      changeLines({
+        entity: 'core.app_user',
+        changes: [
+          { field: 'name', before: 'Lee Trial', after: 'Lee Trial-Jones' },
+          { field: 'access', before: 'Active', after: 'Inactive' },
+        ],
+      }),
+    ).toEqual(['Name: Lee Trial-Jones, was Lee Trial', 'Access: Inactive, was Active']);
   });
 
   it('says of which record beside it a fact is, and leaves out what is only an id', () => {

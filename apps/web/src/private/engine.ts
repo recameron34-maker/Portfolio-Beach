@@ -9,13 +9,17 @@ export type {
   EngineStart,
   Seat,
   SeatRole,
+  Team,
 } from '@pb/engine/protocol';
 
 /**
  * The engine as the page sees it (decision 0041, D1): the whole API and its database in a web
  * worker, spoken to through these calls. Tests provide a small one.
  */
-export interface Engine extends Pick<EngineClient, 'request' | 'book' | 'reopen' | 'stop'> {
+export interface Engine extends Pick<
+  EngineClient,
+  'request' | 'book' | 'reopen' | 'team' | 'stop'
+> {
   start(input: EngineStart): Promise<unknown>;
 }
 

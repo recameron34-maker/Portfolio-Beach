@@ -304,6 +304,16 @@ Forbidden and tested, exactly two pairs: (Active, `switchPersonOn`) and (Inactiv
 
 This switch is the product's own and the smaller of two. Who may sign in at all, and with which role, is assigned in the firm's tenant (`docs/05` SEC-4.3) and is never edited here: switching a person on gives them nothing the tenant has not assigned.
 
+**In the private portal** (decision 0041, D50) the list of the people with access is the private store's, and the same column follows it. Built, in `apps/engine/src/seats.ts`: whenever a book is opened, and when the owner invites, removes or renames somebody, everybody on that list is on record, under one id in every book, before they have ever signed in.
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| (none) | Active | The system | The person is on the store's list |
+| Active | Inactive | The system | The person is on record as one of the private area's and no longer on the list; the list is newer than the book; the person is not the one who has the book open |
+| Inactive | Active | The system | The person is on the list again |
+
+Each writes one audit event (`app_user.create`, `app_user.access_changed` with the old value, the new value and the reason, and `app_user.rename` for another name), and none is written when nothing changed. An inactive person keeps their name on everything they did and can be given nothing new. Being on record lets nobody in and gives nobody a role: both come with the sign-in, for whoever opens the book. A list the store does not give, or one older than the book, takes nobody's access away.
+
 ## 18. Report files (`rpt.report_file`, decision 0031)
 Designed by decision 0031 and built by the slices of `docs/handoff/spec-report-files.md`: the kept file with its Group A, the review copy with its Group B, the weekly issue and the distribution log with their own groups.
 

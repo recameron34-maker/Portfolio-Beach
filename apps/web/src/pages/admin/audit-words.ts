@@ -13,6 +13,7 @@ import { valueText } from '../book/book.js';
 const ABOUT: Record<string, string> = {
   analytics: 'Analytics',
   'analytics.value_creation': 'Value creation',
+  app_user: 'Person on the team',
   capital_notice: 'Capital notice',
   capital_table: 'Shares outstanding',
   cash_flow: 'Cash flow',
@@ -125,6 +126,7 @@ const DONE: Record<string, string> = {
   reject: 'turned down',
   release: 'released',
   remove: 'taken back',
+  rename: 'given another name',
   reopen: 'reopened',
   replace: 'replaced',
   retire: 'retired',
@@ -151,6 +153,7 @@ const DONE: Record<string, string> = {
 
 /** Where the two halves would not say it. */
 const WHOLE: Record<string, string> = {
+  'app_user.access_changed': 'Access of a person on the team changed',
   'capital_notice.wire_change_flag': 'Capital notice marked for changed bank details',
   'closing.reuse': 'Closing opened again for the deal',
   'document.link': 'Document linked to what it is about',
