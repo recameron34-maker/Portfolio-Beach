@@ -53,6 +53,7 @@ const NAMES: ReadonlyMap<string, string> = new Map<string, string>([
     `/portfolio/$id${path}`,
     path === '' ? 'Investment' : `${label} · Investment`,
   ]),
+  ['/portfolio/companies/$id', 'Company'],
   ['/portfolio/vehicles/$id', 'Vehicle'],
   ['/pipeline/new', 'New opportunity'],
   ['/pipeline/$id', 'Opportunity'],

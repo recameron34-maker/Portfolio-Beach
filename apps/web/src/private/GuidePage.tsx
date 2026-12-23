@@ -183,6 +183,18 @@ const PARTS: readonly Part[] = [
           </>
         ),
       },
+      {
+        name: 'One company',
+        does: (
+          <>
+            <Link to="/portfolio/companies">Companies</Link>, under Portfolio, has every company
+            once, whoever holds it: your vehicles themselves, and the funds they are in with an
+            estimate of your part. Look there when a new deal comes in, for you may have some of it
+            already. The estimate needs the final size of the fund and what its report states of the
+            company; the page of the company says which of them is missing.
+          </>
+        ),
+      },
     ],
   },
   {

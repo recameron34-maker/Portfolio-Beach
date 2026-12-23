@@ -38,6 +38,8 @@ import { pooledOnDate, positionOnDate, reportedAsItTravels } from '../value.js';
 import type { PositionOnDateInput, ReportedFacts, ValuedMark } from '../value.js';
 import { costHeldOn, partSold, partsSoldTogether, saleOfAll } from '../sale.js';
 import type { PartSold, SaleOfAll } from '../sale.js';
+import { partThroughFund } from '../through-fund.js';
+import type { HeldThroughFund } from '../through-fund.js';
 import { planHeadline, planMetrics, underwritingComparison } from '../underwriting.js';
 import type {
   PlanFigures,
@@ -2839,6 +2841,46 @@ function run(seed: number, perKind: number): Case[] {
         parts: parts.map((part) => partSold(part)),
         together: partsSoldTogether(parts),
       },
+    });
+  }
+
+  // Our part of what a fund holds (docs/08 rule 27.3): a fund some of our pools are in, or none,
+  // with its size on record or not, and companies in its last report, in an older one or in none.
+  for (let i = 0; i < perKind; i++) {
+    const commitments = Array.from({ length: pick([0, 1, 1, 1, 2, 3]) }, () => ({
+      amount: rnd() < 0.05 ? '0.00' : amount(1, 60_000_000),
+      currency: rnd() < 0.05 ? 'EUR' : 'USD',
+    }));
+    const ours = commitments.reduce((sum, commitment) => sum.plus(commitment.amount), D('0'));
+    const size = pick([null, '0.00', amount(1, 60_000_000), ...Array<string>(12).fill('more')]);
+    const fundStatedOn = rnd() < 0.1 ? null : pick(['2025-09-30', '2025-12-31']);
+    const fund = {
+      commitments,
+      finalSize: size === 'more' ? ours.plus(amount(0, 4_000_000_000)).toFixed(2) : size,
+      currency: 'USD',
+      fundStatedOn,
+    };
+    const companies = Array.from({ length: int(1, 5) }, (): HeldThroughFund => {
+      const figure = (): string | null =>
+        rnd() < 0.15 ? null : pick(['0.00', `-${amount(1, 9_000_000)}`, amount(1, 900_000_000)]);
+      return {
+        ...fund,
+        stated:
+          fundStatedOn === null || rnd() < 0.15
+            ? null
+            : {
+                asOf: pick(['2025-06-30', fundStatedOn, fundStatedOn, fundStatedOn]),
+                value: figure(),
+                cost: rnd() < 0.15 ? null : amount(0, 900_000_000),
+              },
+      };
+    });
+    cases.push({
+      id: id++,
+      kind: 'through_fund',
+      tolerance: '0',
+      input: { companies },
+      result: { companies: companies.map((company) => partThroughFund(company)) },
     });
   }
   return cases;

@@ -280,6 +280,7 @@ describe('Data dictionary', () => {
     ).toEqual(['How each figure is worked out', 'What a figure is judged by', 'Settings']);
     expect(namesIn('figures-value')).toEqual([
       'NAV',
+      'Held directly',
       'Fair value',
       'Prior fair value',
       'Change',

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AdapterSet, DocumentRef, Principal } from '@pb/adapters';
 import {
@@ -51,6 +51,7 @@ import { DbService } from '../db/db.service.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import { FlagsService } from '../flags/flags.service.js';
 import { EXCEPTION_SEVERITY } from '../intake/stage.js';
+import { dealsAbout } from '../pipeline/about.js';
 import { loadDealOf } from '../pipeline/deal-positions.js';
 import { UNLINKED, documentDirectory, linkDocument } from './link.js';
 import type { DocumentDirectory, DocumentLinks, RecordLinks } from './link.js';
@@ -381,6 +382,17 @@ async function ofPosition(tx: Tx, investmentId: string): Promise<SQL | undefined
       select k.sponsor_fund_id from core.commitment k where k.position_id = ${investmentId}::uuid)`,
     opportunityId === null ? undefined : eq(d.opportunityId, opportunityId),
   );
+}
+
+/**
+ * The documents of a company: those of the positions in it and of the deals about it, as the
+ * caller may read both. What a fund's reports say of a company stands with the fund.
+ */
+async function ofCompany(tx: Tx, companyId: string): Promise<SQL | undefined> {
+  const i = schema.investment;
+  const positions = tx.select({ id: i.id }).from(i).where(eq(i.portfolioCompanyId, companyId));
+  const deals = (await dealsAbout(tx, companyId)).map(({ id }) => id);
+  return or(inArray(d.investmentId, positions), inArray(d.opportunityId, deals));
 }
 
 /** Whether the caller may open a position. */
@@ -1073,9 +1085,10 @@ export class DocumentsService {
     if (opts.sponsorFundId !== undefined) conditions.push(eq(d.sponsorFundId, opts.sponsorFundId));
     if (opts.opportunityId !== undefined) conditions.push(eq(d.opportunityId, opts.opportunityId));
     if (opts.periodEnd !== undefined) conditions.push(eq(d.periodEnd, opts.periodEnd));
-    const { investmentId } = opts;
+    const { investmentId, companyId } = opts;
     return this.db.run(principal, requestId, async (tx) => {
       if (investmentId !== undefined) conditions.push(await ofPosition(tx, investmentId));
+      if (companyId !== undefined) conditions.push(await ofCompany(tx, companyId));
       return this.page(tx, opts, conditions);
     });
   }

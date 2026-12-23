@@ -1035,6 +1035,8 @@ export type ClientList = z.infer<typeof clientList>;
  */
 export const fundCompany = z.object({
   id: uuid,
+  /** The company's own id, which its page is found by; null in an answer recorded before it was given. */
+  companyId: uuid.nullable().default(null),
   companyName: z.string(),
   sector: z.string().nullable(),
   /** The date of the figures; null while no figure of it is on record. */
@@ -2907,6 +2909,8 @@ export const documentListQuery = pageQuery.extend({
   docType: docTypeCode.optional(),
   reviewStatus: documentReviewStatus.optional(),
   investmentId: uuid.optional(),
+  /** A company: the documents of every position in it and of every deal about it. */
+  companyId: uuid.optional(),
   sponsorFundId: uuid.optional(),
   opportunityId: uuid.optional(),
   periodEnd: isoDate.optional(),

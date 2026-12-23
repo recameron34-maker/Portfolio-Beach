@@ -16,7 +16,13 @@ import {
   generateDocuments,
   previewBook,
 } from '@pb/synthetic';
+import {
+  CO,
+  companyDetailFixture,
+  companyPositionFixture,
+} from '../../pages/portfolio/company-fixtures.js';
 import { parseBook } from '../book.js';
+import { getKey } from '../keys.js';
 import { createPreviewFetch } from '../shim.js';
 import { createPreviewState } from '../state.js';
 import type { PreviewState } from '../state.js';
@@ -273,6 +279,42 @@ describe('the simulated document index (docs/04 M3) over the bundled set and the
       (await send(f, 'deal.three', 'GET', '/api/v1/documents?limit=10&cursor=junk')).status,
     ).toBe(400);
     expect((await send(f, 'deal.three', 'GET', '/api/v1/documents?limit=0')).status).toBe(400);
+  });
+
+  it('gives a company the documents of its positions and of its deals', async () => {
+    // Two positions of the book in one company, as the API would answer its page to operations.
+    const held = book.investments
+      .filter(
+        ({ id }) => id !== walledId && book.documents.some((d) => d.truth.investmentId === id),
+      )
+      .slice(0, 2);
+    expect(held).toHaveLength(2);
+    const path = `/api/v1/companies/${CO.cedar}`;
+    const world = {
+      ...fixtures,
+      bodies: {
+        ...fixtures.bodies,
+        [path]: JSON.stringify(
+          companyDetailFixture({ positions: held.map(({ id }) => companyPositionFixture({ id })) }),
+        ),
+      },
+      responses: {
+        ...fixtures.responses,
+        [getKey('ops.one', path)]: {
+          status: 200,
+          contentType: 'application/json',
+          body: path,
+        },
+      },
+    };
+    const f = createPreviewFetch(world, assets, { env, state: createPreviewState(), book });
+    await index(f);
+    const all = await hub(f, 'ops.one');
+    const ofIt = await hub(f, 'ops.one', `&companyId=${CO.cedar}`);
+    expect(new Set(ofIt.map((d) => d.investmentId))).toEqual(new Set(held.map(({ id }) => id)));
+    expect(ofIt).toEqual(all.filter((d) => held.some(({ id }) => id === d.investmentId)));
+    // Whoever the company was not recorded for is shown nothing of it, as the API would do.
+    expect(await hub(f, 'viewer.one', `&companyId=${CO.cedar}`)).toEqual([]);
   });
 
   it('serves the review queue, the detail with its duplicates, and the pages read from the PDF', async () => {

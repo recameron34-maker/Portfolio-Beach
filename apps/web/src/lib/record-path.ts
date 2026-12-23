@@ -10,6 +10,7 @@ const PAGES: Readonly<Record<string, string>> = {
   'core.client': '/reporting/clients/',
   'core.investment': '/portfolio/',
   'core.vehicle': '/portfolio/vehicles/',
+  'core.portfolio_company': '/portfolio/companies/',
   'core.sponsor': '/sponsors/',
   'mon.valuation': '/valuations/',
   'mon.capital_notice': '/capital-activity/',
@@ -39,7 +40,7 @@ const PARTS: Partial<Record<RecordKind, string>> = {
 
 /**
  * Where a record named in a list is opened: its own page, the list it is worked in, or the page of
- * the record it stands under. Null for one nobody can open, such as a company we hold nothing of.
+ * the record it stands under. Null for one that has none of them.
  */
 export function recordPath({
   entity,

@@ -12,7 +12,7 @@ import { str } from './metrics.js';
  * may not know is held (docs/05 SEC-5.3) is not in the list, and not in its total.
  */
 
-type Stated = Omit<FundCompany, 'id' | 'companyName' | 'sector'>;
+type Stated = Omit<FundCompany, 'id' | 'companyId' | 'companyName' | 'sector'>;
 const NOTHING_STATED: Stated = {
   asOf: null,
   currency: null,
@@ -87,6 +87,7 @@ export async function loadFundCompanies(
         .filter((held) => held.fundId === fundId)
         .map(({ id, companyId, name, sector }) => ({
           id,
+          companyId,
           companyName: name,
           sector,
           ...(stated.get(`${fundId}|${companyId}`) ?? NOTHING_STATED),

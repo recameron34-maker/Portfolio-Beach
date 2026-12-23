@@ -12,6 +12,7 @@ import type { ClassifierOutput, DocumentFileName } from '@pb/ai';
 import { D } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import {
+  companyDetail,
   DOCUMENT_FILES,
   documentCommandBody,
   documentDefinitions,
@@ -725,6 +726,21 @@ function documentPageOf(
   return jsonResponse(200, body, { simulated: true });
 }
 
+/** Whether a document belongs to a company: to a position in it, or to a deal about it. */
+function isAbout(
+  ctx: SimContext,
+  credential: string,
+  companyId: string,
+): (doc: SimDocument) => boolean {
+  const path = `/api/v1/companies/${encodeURIComponent(companyId)}`;
+  const company = ctx.recordings.read(credential, path, companyDetail);
+  const homes = new Set(
+    [...(company?.positions ?? []), ...(company?.deals ?? [])].map((o) => o.id),
+  );
+  return ({ investmentId, opportunityId }) =>
+    [investmentId, opportunityId].some((home) => home !== null && homes.has(home));
+}
+
 /** GET /api/v1/documents: documents newest first with the hub's filters and the full-text query; what the caller may see. */
 export const documentsRoute = defineSimRoute({
   method: 'GET',
@@ -735,8 +751,11 @@ export const documentsRoute = defineSimRoute({
   handle: (req, ctx) => {
     const q = req.query;
     const deal = q.investmentId === undefined ? null : dealOfPosition(ctx, q.investmentId);
+    const isOfCompany =
+      q.companyId === undefined ? () => true : isAbout(ctx, req.credential, q.companyId);
     const docs = [...ctx.state.documents.values()].filter(
       (d) =>
+        isOfCompany(d) &&
         (q.q === undefined || matchesQuery(d, q.q)) &&
         (q.docType === undefined || d.docType === q.docType) &&
         (q.reviewStatus === undefined || d.reviewStatus === q.reviewStatus) &&

@@ -45,7 +45,7 @@ export function PartsSoldCard({ detail: d }: { detail: Held }): ReactNode {
             <tr>
               <th>Sold on</th>
               <PartHeads />
-              <th className="num">Cost left</th>
+              <th className="num">Remaining cost</th>
             </tr>
           </thead>
           <tbody>

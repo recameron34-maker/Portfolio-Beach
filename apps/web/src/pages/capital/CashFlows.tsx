@@ -1,9 +1,8 @@
 import { useCallback, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
-import { Search16Regular } from '@fluentui/react-icons';
+import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
 import type { CashFlowPage, CashFlowRow, CashFlowTotals } from '@pb/contracts';
 import { CAPITAL_TABS } from '../../app/nav.js';
 import {
@@ -15,6 +14,7 @@ import {
   vehiclesQuery,
 } from '../../app/queries.js';
 import { DayFilter } from '../../components/DayFilter.js';
+import { SearchField } from '../../components/SearchField.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
@@ -31,10 +31,11 @@ import {
   Toolbar,
 } from '../../components/ui.js';
 import { ReasonDialog } from '../../components/WorkflowActions.js';
+import { useAddress } from '../../lib/address.js';
+import type { NarrowBy } from '../../lib/address.js';
 import { formatDate, formatMoneyM, labelOf, MISSING } from '../../lib/format.js';
 import { everyRow } from '../../lib/pages.js';
 import { balanceTiles } from '../../lib/tiles.js';
-import { useTypedWords } from '../../lib/typed-words.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { useEnterRecord } from '../book/api.js';
@@ -69,45 +70,8 @@ import {
 import type { CashFlowSearch, Tie } from './cash-flows.js';
 import './capital.css';
 
-type Narrow = (change: Partial<Record<keyof CashFlowSearch, string>>) => void;
+type Narrow = NarrowBy<CashFlowSearch>;
 type Said = (tone: 'good' | 'bad', words: string) => void;
-
-/** The filters in the address, and the way to change some of them: one given as an empty text goes. */
-function useAddress(): [CashFlowSearch, Narrow] {
-  const address = useSearch({ from: '/app/capital-activity/cash-flows' });
-  const navigate = useNavigate();
-  const narrowBy = useCallback<Narrow>(
-    (change) => {
-      const next = (was: Record<string, unknown>): CashFlowSearch =>
-        parseCashFlowSearch({ ...was, ...change });
-      // The change takes the place of the address it changes, so the back button leaves the page.
-      void navigate({ to: '.', search: next as never, replace: true });
-    },
-    [navigate],
-  );
-  return [address, narrowBy];
-}
-
-function SearchField({ words, narrowBy }: { words: string; narrowBy: Narrow }): ReactNode {
-  const id = useId();
-  const handOn = useCallback((q: string) => narrowBy({ q }), [narrowBy]);
-  const [typed, type] = useTypedWords(words, handOn);
-  return (
-    <Field>
-      <Label htmlFor={id}>Search</Label>
-      <Input
-        id={id}
-        className="pb-w-l"
-        type="search"
-        autoComplete="off"
-        placeholder="Company, fund or vehicle"
-        contentBefore={<Search16Regular />}
-        value={typed}
-        onChange={(_e, data) => type(data.value)}
-      />
-    </Field>
-  );
-}
 
 /** One field for the three things a payment is of: it finds each by its name, and one goes for another. */
 function OfField({
@@ -167,6 +131,7 @@ function Filters({
   first: CashFlowRow | undefined;
 }): ReactNode {
   const [vehicleId, typeId] = [useId(), useId()];
+  const searchFor = useCallback((q: string) => narrowBy({ q }), [narrowBy]);
   const vehicles = useQuery(vehiclesQuery).data?.items ?? [];
   const lists = useQuery(taxonomyQuery).data?.domains ?? [];
   const types = lists.find(({ domain }) => domain === 'flow_type')?.terms ?? [];
@@ -186,7 +151,11 @@ function Filters({
         ) : undefined
       }
     >
-      <SearchField words={address.q ?? ''} narrowBy={narrowBy} />
+      <SearchField
+        words={address.q ?? ''}
+        placeholder="Company, fund or vehicle"
+        onWords={searchFor}
+      />
       <Field>
         <Label htmlFor={vehicleId}>Vehicle</Label>
         <Dropdown
@@ -550,7 +519,7 @@ const howMany = (shown: number, all: number): string =>
  * for the same investments. A payment is added, corrected and taken out by the form of the book.
  */
 export function CashFlowsPage(): ReactNode {
-  const [address, narrowBy] = useAddress();
+  const [address, narrowBy] = useAddress(parseCashFlowSearch);
   const log = useActionLog();
   const list = useInfiniteQuery({ ...cashFlowsQuery(address), placeholderData: keepPreviousData });
   const pages: readonly CashFlowPage[] = list.data?.pages ?? [];

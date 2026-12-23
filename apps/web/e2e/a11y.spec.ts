@@ -388,6 +388,8 @@ const openDeal = idOf(
   ),
   'active equity position outside the wall',
 ).id;
+/** Its company, whose page has its quarters, its values and the fund that holds it too. */
+const company = full.investments.find((i) => i.id === openDeal)?.portfolioCompanyId ?? '';
 /** The vehicle with client commitments (two clients in one fund). */
 const vehicle = idOf(
   full.vehicles.find((v) => v.name === 'Beach CV Opportunities I'),
@@ -426,6 +428,8 @@ const PORTFOLIO_PAGES: Visit[] = [
   ...ANALYTICS_TABS.map((t) => ({ path: t.to, ready: heading })),
   { path: '/portfolio/watchlist', ready: heading },
   { path: '/portfolio/monitoring', ready: (p) => p.getByTestId('monitoring-board') },
+  { path: '/portfolio/companies', ready: (p) => p.getByTestId('company-tiles') },
+  { path: `/portfolio/companies/${company}`, ready: (p) => p.getByTestId('company-banner') },
   { path: '/portfolio/vehicles', ready: (p) => p.getByRole('table', { name: 'Vehicles' }) },
   { path: `/portfolio/vehicles/${vehicle}`, ready: (p) => p.getByTestId('vehicle-banner') },
   { path: '/sponsors', ready: (p) => p.getByRole('table', { name: 'Sponsors' }) },

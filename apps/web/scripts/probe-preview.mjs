@@ -335,6 +335,47 @@ check('viewer: data dictionary renders', true);
   }
 }
 {
+  // Companies (decision 0041 D27): what is held directly and the positions in funds are the NAV of
+  // Home, every row opens on a page with the same figures, and a company held behind a wall alone
+  // is not there for whoever stands outside.
+  for (const { externalId } of d.users.filter(({ roles }) => roles.length > 0)) {
+    const list = recorded(externalId, '/api/v1/companies').json;
+    const home = recorded(externalId, '/api/v1/analytics/summary').json;
+    const { nav, withoutValue, inFunds, direct } = list.totals;
+    const parts = [direct.value, inFunds.value].map((value) => Number(value ?? 0));
+    const rows = list.items.reduce((sum, { direct: { value } }) => sum + Number(value ?? 0), 0);
+    const apart = list.items.filter((row) => {
+      const own = recorded(externalId, `/api/v1/companies/${row.id}`);
+      return own.status !== 200 || !isDeepStrictEqual(own.json.direct, row.direct);
+    });
+    check(
+      `companies: ${externalId} is shown ${list.items.length}, which with the positions in funds make the NAV of Home`,
+      list.items.length > 0 &&
+        apart.length === 0 &&
+        Math.abs(rows - parts[0]) < 0.005 &&
+        Math.abs(parts[0] + parts[1] - Number(nav)) < 0.005 &&
+        (withoutValue > 0 || Math.abs(Number(home.totals.nav) - Number(nav)) < 0.005),
+      `rows ${rows}, parts ${parts.join(' and ')}, NAV ${nav}, Home ${home.totals.nav}; ${apart.length} pages apart`,
+    );
+  }
+  const walled = d.investments.find(({ id }) => id === walledId).portfolioCompanyId;
+  const alone = d.investments.every(
+    (one) => one.id === walledId || one.portfolioCompanyId !== walled,
+  );
+  const [inside, outside] = ['deal.three', 'viewer.one'].map((who) => ({
+    page: recorded(who, `/api/v1/companies/${walled}`).status,
+    listed: recorded(who, '/api/v1/companies').json.items.find(({ id }) => id === walled),
+  }));
+  check(
+    'companies: one held behind a wall is a company to its members alone, and nothing of what is held shows to others',
+    inside.page === 200 &&
+      inside.listed?.direct.held > 0 &&
+      (outside.listed?.direct.held ?? 0) === 0 &&
+      (outside.listed !== undefined || !alone || outside.page === 404),
+    `inside ${inside.page}, outside ${outside.page}, listed ${JSON.stringify(outside.listed?.direct ?? null)}`,
+  );
+}
+{
   // What the team writes itself, from the page: somebody away is said before it is saved, a day of
   // a meeting that comes again is left out and put back, and one that is off is gone.
   await signIn('ops.one');
@@ -1053,6 +1094,7 @@ function visitsFor(externalId, paths) {
   const investments =
     externalId === 'deal.three' ? [ids.find((id) => id !== walledId), walledId] : ids.slice(0, 2);
   const vehicle = firstId(externalId, '/api/v1/vehicles');
+  const company = firstId(externalId, '/api/v1/companies');
   const sponsor = firstId(externalId, '/api/v1/sponsors?limit=200');
   const listed = firstId(externalId, '/api/v1/capital-notices?limit=200');
   // While the notices list is not recorded, a dataset id still exercises the detail route.
@@ -1067,6 +1109,8 @@ function visitsFor(externalId, paths) {
         visits.push(path.replace('$id', investments[1]));
     } else if (path === '/portfolio/vehicles/$id') {
       if (vehicle !== undefined) visits.push(path.replace('$id', vehicle));
+    } else if (path === '/portfolio/companies/$id') {
+      if (company !== undefined) visits.push(path.replace('$id', company));
     } else if (path === '/sponsors/$id') {
       if (sponsor !== undefined) visits.push(path.replace('$id', sponsor));
     } else if (path === '/reporting/clients/$id') {

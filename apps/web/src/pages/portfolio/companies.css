@@ -1,0 +1,45 @@
+/* Companies (pages/portfolio/Companies.tsx, CompanyPage.tsx). Tokens only; scoped to pb-companies-* classes. */
+
+.pb-companies-filter {
+  min-width: 180px;
+}
+
+/* Eleven columns: their names wrap as they do on a phone, so the flags stay on the page. */
+.pb-table.pb-companies thead th {
+  white-space: normal;
+}
+/* The names of a company and of whoever holds it wrap; the figures keep their line. */
+.pb-companies tr > :first-child,
+.pb-companies-holders {
+  min-width: 160px;
+  max-width: 260px;
+}
+.pb-companies-flags {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  white-space: nowrap;
+}
+.pb-companies-note {
+  margin-top: var(--pb-space-2);
+}
+.pb-companies-about {
+  max-width: 75ch;
+  margin: 0 0 var(--pb-space-4);
+}
+/* A reason in words where the figure would stand, with the way to close it beneath. */
+.pb-companies-open {
+  min-width: 180px;
+  max-width: 260px;
+  color: var(--pb-text-muted);
+}
+
+@media (max-width: 760px) {
+  .pb-companies-filter {
+    min-width: 0;
+  }
+  .pb-companies tr > :first-child {
+    min-width: 140px;
+  }
+}

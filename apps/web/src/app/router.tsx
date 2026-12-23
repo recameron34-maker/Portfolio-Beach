@@ -78,6 +78,9 @@ import { OpportunityPage } from '../pages/pipeline/Opportunity.js';
 import { ClosingTab } from '../pages/deal/ClosingTab.js';
 import { DiligenceTab } from '../pages/deal/DiligenceTab.js';
 import { PortfolioPage } from '../pages/Portfolio.js';
+import { CompaniesPage } from '../pages/portfolio/Companies.js';
+import { parseCompanySearch } from '../pages/portfolio/companies.js';
+import { CompanyPage } from '../pages/portfolio/CompanyPage.js';
 import { VehicleDetailPage, VehiclesPage } from '../pages/portfolio/Vehicles.js';
 import { WatchlistPage } from '../pages/portfolio/Watchlist.js';
 import { ClientsPage, WeeklyIssuePage, WeeklyReportPage } from '../pages/reporting/Reporting.js';
@@ -159,6 +162,14 @@ const scheduleRoute = createRoute({
   validateSearch: parseCalendarSearch,
 });
 const portfolioRoute = child('/portfolio', PortfolioPage);
+/** Every company once, whoever holds it (decision 0041 D27): the search says which of them. */
+const companiesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/portfolio/companies',
+  component: CompaniesPage,
+  validateSearch: parseCompanySearch,
+});
+const companyRoute = child('/portfolio/companies/$id', CompanyPage);
 const vehiclesRoute = child('/portfolio/vehicles', VehiclesPage);
 const vehicleRoute = child('/portfolio/vehicles/$id', VehicleDetailPage);
 const watchlistRoute = child('/portfolio/watchlist', WatchlistPage);
@@ -371,6 +382,8 @@ const routeTree = rootRoute.addChildren([
     workRoute,
     scheduleRoute,
     portfolioRoute,
+    companiesRoute,
+    companyRoute,
     vehiclesRoute,
     vehicleRoute,
     watchlistRoute,

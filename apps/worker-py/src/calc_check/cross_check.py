@@ -30,6 +30,7 @@ from calc_check import attribution as attr
 from calc_check import bridge as vc
 from calc_check import on_date as od
 from calc_check import suggestion as sg
+from calc_check import through_fund as tf
 from calc_check import underwriting as uw
 from calc_check.irr import xirr
 
@@ -230,6 +231,9 @@ def check_case(case: dict[str, Any]) -> list[str]:
         problems.extend(uw.differences(sold, ts["parts"], "parts"))
         together = sale.parts_sold_together(inp["parts"])
         problems.extend(uw.differences(together, ts["together"], "together"))
+    elif kind == "through_fund":
+        ours = [tf.part_through_fund(company) for company in inp["companies"]]
+        problems.extend(uw.differences(ours, ts["companies"], "companies"))
     elif kind == "accrual":
         problems.extend(uw.differences(securities.accrual_case(inp), ts, "accrual"))
     elif kind == "pik_shares":

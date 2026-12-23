@@ -854,7 +854,7 @@ describe('analytics tabs', () => {
       'Still to come',
       'Gain',
       'Multiple',
-      'Still at cost',
+      'Remaining cost',
       'NAV',
     ]);
     expect(first?.slice(3)).toEqual([

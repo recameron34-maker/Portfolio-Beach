@@ -40,6 +40,12 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         open: 'Nothing was paid in yet, or a payment is neither on record nor held in a total that a schedule or a statement gives',
       },
       {
+        name: 'Remaining cost',
+        also: [],
+        is: 'What is still invested in what is held: the last cost on record, and what was paid in since. The cost of a part that was sold is no longer in it',
+        open: 'What was invested is not on record, or nothing of it is held any more',
+      },
+      {
         name: 'Distributions',
         also: ['Received', 'Distributed'],
         is: 'Everything received to date: distributions, interest, principal, and money that can be called again',
@@ -85,6 +91,12 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         also: ['Current NAV'],
         is: 'What an investment is worth on the day shown: its last approved value, plus what was paid in and less what was received since that value, and never below zero',
         open: 'An investment has no approved value, and then a total it belongs to is open too. It is never counted as 0. The line below the figures says what the others come to, and Exposure adds up only those',
+      },
+      {
+        name: 'Held directly',
+        also: [],
+        is: 'The NAV of the positions our vehicles have in companies themselves, with what is still owed for one that was sold. With the NAV of our positions in funds it is the NAV of everything',
+        open: 'None of them has an approved value. Where only some have none, the figure is of the others and the line under it says so',
       },
       {
         name: 'Fair value',
@@ -197,12 +209,6 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         also: [],
         is: 'What a buyer holds back or pays later for the part, until its payment is on record',
         open: null,
-      },
-      {
-        name: 'Cost left',
-        also: ['Still at cost'],
-        is: 'What is still invested once a part was sold: the last cost on record, and what was paid in since',
-        open: 'What was invested is not on record',
       },
     ],
   },
@@ -467,6 +473,18 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         also: [],
         is: "The fund's part of the company, as its report states it",
         open: 'No report of the fund gives it',
+      },
+      {
+        name: 'Our share of the fund',
+        also: [],
+        is: "What our vehicles committed to a fund / the fund's final size, in percent",
+        open: 'None of our vehicles is in the fund, its final size is not on record or is less than what we committed, or the two are not in one currency',
+      },
+      {
+        name: 'Our part',
+        also: ['Through funds, estimated'],
+        is: "Our share of the fund x fund's value of a company. It is an estimate: the fees of the fund and what it holds besides are not in it. It is in no NAV, for our position in the fund is in the NAV already",
+        open: 'Our share of the fund is open, the fund states no value of the company, or its latest figures leave the company out',
       },
     ],
   },

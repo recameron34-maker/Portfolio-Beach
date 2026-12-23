@@ -17,15 +17,16 @@ describe('where a record is opened', () => {
     expect(path('mon.deal_change_request', 'core.investment')).toBe('/valuations/changes');
     expect(path('core.sponsor_fund', 'core.sponsor')).toBe('/sponsors/above');
     expect(path('rel.interaction', 'core.sponsor')).toBe('/sponsors/above');
-    expect(path('core.portfolio_company', 'core.investment')).toBe('/portfolio/above');
+    expect(path('core.portfolio_company', 'core.investment')).toBe('/portfolio/companies/one');
     expect(path('deal.diligence_task', 'deal.opportunity')).toBe('/pipeline/above');
     expect(path('deal.closing', 'deal.opportunity')).toBe('/pipeline/above/closing');
     expect(path('deal.closing', 'core.investment')).toBe('/portfolio/above/closing');
     expect(path('mon.underwriting_case', 'core.investment')).toBe('/portfolio/above/performance');
   });
 
-  it('is nowhere for a company we hold nothing of, and is known for every other kind', () => {
-    expect(path('core.portfolio_company')).toBeNull();
+  it('is nowhere for one with no page of its own and nothing above it, and is known for every kind', () => {
+    expect(path('core.portfolio_company')).toBe('/portfolio/companies/one');
+    expect(path('mon.underwriting_case')).toBeNull();
     for (const kind of recordKind.options)
       expect(path(kind, 'core.investment'), kind).not.toBeNull();
   });

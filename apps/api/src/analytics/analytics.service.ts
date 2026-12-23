@@ -46,7 +46,11 @@ import {
   loadInvestmentsWithMetrics,
   withValue,
 } from '../portfolio/loaders.js';
-import type { InvestmentBaseRow, InvestmentFigures } from '../portfolio/loaders.js';
+import type {
+  InvestmentBaseRow,
+  InvestmentFigures,
+  PositionOnRecord,
+} from '../portfolio/loaders.js';
 import {
   lockedNavSeries,
   onDate,
@@ -74,7 +78,7 @@ import {
 import type { EntryBands } from './value-creation.js';
 
 /** Calculation settings from config/definitions.json (docs/03 section 4); only the keys this service reads. */
-interface Definitions {
+export interface Definitions {
   priorYearPeriodEndToleranceDays?: number;
   watchlist?: Record<string, number | string>;
   analytics?: {
@@ -148,7 +152,7 @@ const FUND_COMMITMENTS_BUCKET = { key: 'fund_commitments', label: 'Fund commitme
 const navOf = (p: Position): Decimal | null => (p.summary.nav === null ? null : D(p.summary.nav));
 
 /** Share of a total as a rate; null when either side is not calculable or the total is zero. */
-function navShareOf(nav: Decimal | null, total: Decimal | null): string | null {
+export function navShareOf(nav: Decimal | null, total: Decimal | null): string | null {
   return nav === null || total === null || total.isZero() ? null : str(nav.div(total));
 }
 
@@ -447,7 +451,7 @@ const asPeriods = <Row extends { status: string }>(rows: readonly Row[]): Row[] 
   rows.map((row) => ({ ...row, status: row.status.replace('record_status.', '') }));
 
 /** The quarters a company has given figures for: one approved with its commentary alone has not come. */
-const withFigures = (rows: readonly OperatingRow[]): OperatingRow[] =>
+export const withFigures = <Row extends OperatingRow>(rows: readonly Row[]): Row[] =>
   rows.filter((r) => [r.revenueLtm, r.ebitdaLtm, r.ev, r.netDebt].some((v) => v !== null));
 
 /** The quarters that give every one of these figures. */
@@ -665,9 +669,61 @@ export function evaluateFlags(
 const severityRank = (item: WatchlistItem): number =>
   item.flags.some((f) => f.severity === 'bad') ? 0 : 1;
 
+/** The watchlist's thresholds, from config. */
+export function watchThresholds(definitions: Definitions): Thresholds {
+  const raw = definitions.watchlist;
+  if (raw === undefined || typeof raw !== 'object') throw configError('watchlist');
+  return {
+    raw,
+    netDebtToEbitdaMax: configDecimal(raw.netDebtToEbitdaMax, 'watchlist.netDebtToEbitdaMax'),
+    ebitdaYoYDeclinePct: configDecimal(raw.ebitdaYoYDeclinePct, 'watchlist.ebitdaYoYDeclinePct'),
+    markdownPct: configDecimal(raw.markdownPct, 'watchlist.markdownPct'),
+    missingFinancialsDays: configInteger(
+      raw.missingFinancialsDays,
+      'watchlist.missingFinancialsDays',
+    ),
+    missingValuationDays: configInteger(raw.missingValuationDays, 'watchlist.missingValuationDays'),
+    maturityWithinMonths: configInteger(raw.maturityWithinMonths, 'watchlist.maturityWithinMonths'),
+    priorYearToleranceDays: configInteger(
+      definitions.priorYearPeriodEndToleranceDays,
+      'priorYearPeriodEndToleranceDays',
+    ),
+  };
+}
+
+/** What the watchlist says of a position, and how it stands to the quarter whose figures are due. */
+export interface Watched {
+  position: WatchlistPosition;
+  flags: WatchFlag[];
+  standing: QuarterlyStanding;
+}
+
+/** The watch over the positions held on a date: the watchlist and the companies ask it of each. */
+export function watchOn(
+  asOf: string,
+  thresholds: Thresholds,
+  labels: ReadonlyMap<string, string>,
+): (held: PositionOnRecord, quarterly: QuarterlyInputs) => Watched {
+  const { financials } = dueOn(asOf, thresholds);
+  return ({ row, flows, statements, valuations }, quarterly) => {
+    const input = { ...quarterly, flows, statements, valuations };
+    return {
+      position: {
+        investmentId: row.id,
+        investmentNumber: row.investmentNumber,
+        companyName: row.companyName,
+        vehicleName: row.vehicleName,
+        dealType: row.dealType,
+      },
+      flags: evaluateFlags(input, asOf, thresholds, labels),
+      standing: figuresStanding(input, asOf, financials, thresholds.priorYearToleranceDays),
+    };
+  };
+}
+
 /* ---- batched loaders (row-level security applies through the transaction) ---- */
 
-async function loadLabels(tx: Tx): Promise<Map<string, string>> {
+export async function loadLabels(tx: Tx): Promise<Map<string, string>> {
   const rows = await tx
     .select({ code: schema.taxonomyTerm.code, label: schema.taxonomyTerm.label })
     .from(schema.taxonomyTerm);
@@ -768,33 +824,6 @@ export class AnalyticsService {
     private readonly db: DbService,
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
   ) {}
-
-  private thresholds(): Thresholds {
-    const raw = this.definitions.watchlist;
-    if (raw === undefined || typeof raw !== 'object') throw configError('watchlist');
-    return {
-      raw,
-      netDebtToEbitdaMax: configDecimal(raw.netDebtToEbitdaMax, 'watchlist.netDebtToEbitdaMax'),
-      ebitdaYoYDeclinePct: configDecimal(raw.ebitdaYoYDeclinePct, 'watchlist.ebitdaYoYDeclinePct'),
-      markdownPct: configDecimal(raw.markdownPct, 'watchlist.markdownPct'),
-      missingFinancialsDays: configInteger(
-        raw.missingFinancialsDays,
-        'watchlist.missingFinancialsDays',
-      ),
-      missingValuationDays: configInteger(
-        raw.missingValuationDays,
-        'watchlist.missingValuationDays',
-      ),
-      maturityWithinMonths: configInteger(
-        raw.maturityWithinMonths,
-        'watchlist.maturityWithinMonths',
-      ),
-      priorYearToleranceDays: configInteger(
-        this.definitions.priorYearPeriodEndToleranceDays,
-        'priorYearPeriodEndToleranceDays',
-      ),
-    };
-  }
 
   /** What was sold of the positions still held, part by part (docs/08 rule 27.2). */
   async partsSold(principal: Principal, requestId: string, asOf: string): Promise<PartsSoldView> {
@@ -987,7 +1016,7 @@ export class AnalyticsService {
    * look at is not a clear one.
    */
   async watchlist(principal: Principal, requestId: string, asOf: string): Promise<Watchlist> {
-    const thresholds = this.thresholds();
+    const thresholds = watchThresholds(this.definitions);
     const due = dueOn(asOf, thresholds);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const positions = await loadInvestmentsOnRecord(tx, asOf, heldOn(asOf));
@@ -999,24 +1028,10 @@ export class AnalyticsService {
       const items: WatchlistItem[] = [];
       const withoutFigures: WatchlistPosition[] = [];
       const counts = { watch: 0, bad: 0, clear: 0, unknown: 0 };
+      const watch = watchOn(asOf, thresholds, labels);
       for (const p of positions) {
-        const { flows, statements, valuations } = p;
-        const input = { ...quarterly.get(p.row.id)!, flows, statements, valuations };
-        const position: WatchlistPosition = {
-          investmentId: p.row.id,
-          investmentNumber: p.row.investmentNumber,
-          companyName: p.row.companyName,
-          vehicleName: p.row.vehicleName,
-          dealType: p.row.dealType,
-        };
-        const standing = figuresStanding(
-          input,
-          asOf,
-          due.financials,
-          thresholds.priorYearToleranceDays,
-        );
+        const { position, flags, standing } = watch(p, quarterly.get(p.row.id)!);
         if (standing === 'none_on_record') withoutFigures.push(position);
-        const flags = evaluateFlags(input, asOf, thresholds, labels);
         if (flags.length === 0) {
           counts[standing === 'none_on_record' ? 'unknown' : 'clear'] += 1;
           continue;

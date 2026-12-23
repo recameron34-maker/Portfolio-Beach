@@ -6,10 +6,10 @@ import { Dropdown, Label, Option } from '@fluentui/react-components';
 import type { Watchlist, WatchlistItem, WatchlistPosition } from '@pb/contracts';
 import { PORTFOLIO_TABS } from '../../app/nav.js';
 import { watchlistQuery } from '../../app/queries.js';
+import { FlagList } from '../../components/FlagList.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { WatchLimits } from '../../components/WatchLimits.js';
 import {
-  Badge,
   Card,
   EmptyState,
   Field,
@@ -22,7 +22,6 @@ import {
   Toolbar,
 } from '../../components/ui.js';
 import { formatDate, labelOf, plural } from '../../lib/format.js';
-import { watchFlagLabel } from '../../lib/labels.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../../lib/watch-words.js';
@@ -66,19 +65,6 @@ function PositionCell({ item }: { item: WatchlistPosition }): ReactNode {
   );
 }
 
-function FlagList({ item }: { item: WatchlistItem }): ReactNode {
-  return (
-    <ul className="pb-flag-list">
-      {item.flags.map((f) => (
-        <li key={f.code}>
-          <Badge tone={f.severity}>{watchFlagLabel(f.code)}</Badge>
-          <span className="pb-flag-message">{f.message}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /**
  * The flagged positions in two columns: the position (the company, then its number, vehicle and
  * deal type on a second line) and its flags (each a dot, the flag in words, then the message). On
@@ -107,7 +93,7 @@ function FlaggedTable({ items }: { items: WatchlistItem[] }): ReactNode {
               {narrow ? (
                 <td>
                   <PositionCell item={item} />
-                  <FlagList item={item} />
+                  <FlagList flags={item.flags} />
                 </td>
               ) : (
                 <>
@@ -115,7 +101,7 @@ function FlaggedTable({ items }: { items: WatchlistItem[] }): ReactNode {
                     <PositionCell item={item} />
                   </td>
                   <td>
-                    <FlagList item={item} />
+                    <FlagList flags={item.flags} />
                   </td>
                 </>
               )}

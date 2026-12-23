@@ -23,6 +23,7 @@ from calc_check import (
     rollup,
     sale,
     securities,
+    through_fund,
 )
 from calc_check import suggestion as sg
 from calc_check import underwriting as uw
@@ -4089,3 +4090,36 @@ def test_a_part_and_what_is_left_are_the_cost_that_was_held(
     assert Fraction(taken["gain"]) + Fraction(offered) == Fraction(received) + Fraction(to_come)
     together = sale.parts_sold_together([{**asked, "costSold": str(offered)}] * 2)
     assert together["gain"] == 2 * taken["gain"] and together["multiple"] == taken["multiple"]
+
+
+# ---- Our part of what a fund holds (docs/08 rule 27.3) ----
+
+
+@given(
+    st.lists(cents(1, 90_000_000), min_size=1, max_size=4),
+    cents(0, 3_000_000_000),
+    st.lists(cents(0, 900_000_000), min_size=1, max_size=5),
+)
+def test_our_parts_of_a_funds_companies_are_our_part_of_all_of_them(
+    ours: list[Decimal], others: Decimal, values: list[Decimal]
+) -> None:
+    def part(value: Decimal, commitments: list[Decimal] = ours) -> Fraction:
+        answer = through_fund.part_through_fund(
+            {
+                "commitments": [{"amount": str(c), "currency": "USD"} for c in commitments],
+                "finalSize": str(sum(ours, others)),
+                "currency": "USD",
+                "stated": {"asOf": "2025-12-31", "value": str(value), "cost": None},
+                "fundStatedOn": "2025-12-31",
+            }
+        )
+        assert answer["reason"] is None
+        return Fraction(answer["value"])
+
+    everything = sum(values, Decimal("0.00"))
+    whole = part(everything)
+    assert 0 <= whole <= Fraction(everything)
+    # Each part is rounded once, in the tenth place, so several of them can be apart by as many.
+    loose = Fraction(1, 10**9)
+    assert abs(sum((part(value) for value in values), Fraction(0)) - whole) <= loose
+    assert abs(sum((part(everything, [one]) for one in ours), Fraction(0)) - whole) <= loose

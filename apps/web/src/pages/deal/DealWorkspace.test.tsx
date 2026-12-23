@@ -943,6 +943,7 @@ describe('overview tab (the one-pager body)', () => {
         .getAllByRole('rowheader')
         .map((th) => th.textContent),
     ).toEqual([
+      'Company',
       'Sponsor',
       'Sponsor fund',
       'Sector',
@@ -950,6 +951,11 @@ describe('overview tab (the one-pager body)', () => {
       'Head office',
       'Investment number',
     ]);
+    const { companyId, companyName } = dealDetailFixture();
+    expect(within(details).getByRole('link', { name: companyName })).toHaveAttribute(
+      'href',
+      `/portfolio/companies/${companyId ?? ''}`,
+    );
     expect(within(details).getByRole('row', { name: /Head office/ })).toHaveTextContent('Leeds');
     expect(screen.getByRole('table', { name: 'Financial performance' })).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Credit terms' })).not.toBeInTheDocument();

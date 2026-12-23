@@ -34,6 +34,7 @@ export const VALUATION_TABS = [
 
 export const PORTFOLIO_TABS = [
   { to: '/portfolio', label: 'Positions', exact: true },
+  { to: '/portfolio/companies', label: 'Companies' },
   { to: '/portfolio/vehicles', label: 'Vehicles' },
   { to: '/portfolio/watchlist', label: 'Watchlist' },
   { to: '/portfolio/monitoring', label: 'Monitoring' },

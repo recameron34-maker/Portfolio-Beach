@@ -23,13 +23,48 @@ import { AddDocument } from './AddDocument.js';
 import { countLine, dayOf, docTypeLabel, mayAdd, reviewWord } from './documents.js';
 import './documents.css';
 
-/** The documents of one record. On a position, one that the deal it came from keeps says so. */
-function DocumentsOf({
+/** What the card is of: where a document is kept, or a company, whose positions and deals keep them. */
+type DocumentsOwner = DocumentHome | { companyId: string };
+const isOfCompany = (home: DocumentsOwner): home is { companyId: string } => 'companyId' in home;
+
+/**
+ * Where a document is kept, when that is not the record whose page this is: the deal a position
+ * came from, or whichever position or deal of a company has it.
+ */
+function KeptWith({
+  document: d,
+  home,
+}: {
+  document: DocumentSummary;
+  home: DocumentsOwner;
+}): ReactNode {
+  if ('opportunityId' in home) return null;
+  if (d.opportunityId !== null)
+    return (
+      <span className="pb-meta">
+        Kept with the deal{' '}
+        <Link to="/pipeline/$id" params={{ id: d.opportunityId }}>
+          {d.opportunityName}
+        </Link>
+      </span>
+    );
+  return d.investmentId === null || !isOfCompany(home) ? null : (
+    <span className="pb-meta">
+      Kept with{' '}
+      <Link to="/portfolio/$id" params={{ id: d.investmentId }}>
+        {d.investmentNumber}
+      </Link>
+    </span>
+  );
+}
+
+/** The documents of one record. */
+function DocumentsList({
   items,
-  ofPosition,
+  home,
 }: {
   items: readonly DocumentSummary[];
-  ofPosition: boolean;
+  home: DocumentsOwner;
 }): ReactNode {
   return (
     <TableWrap label="Documents">
@@ -52,14 +87,7 @@ function DocumentsOf({
                     {d.title}
                   </Link>
                   {d.fileName === d.title ? null : <span className="pb-meta">{d.fileName}</span>}
-                  {ofPosition && d.opportunityId !== null ? (
-                    <span className="pb-meta">
-                      Kept with the deal{' '}
-                      <Link to="/pipeline/$id" params={{ id: d.opportunityId }}>
-                        {d.opportunityName}
-                      </Link>
-                    </span>
-                  ) : null}
+                  <KeptWith document={d} home={home} />
                 </span>
               </td>
               <td>{docTypeLabel(d.docType)}</td>
@@ -89,9 +117,10 @@ function DocumentsOf({
 }
 
 /**
- * The documents of a position or of a deal (docs/04 M3), newest first, with the type and period
- * the classifier or a person set, the review status and the latest extraction run, and the way to
- * add one. Only what the caller may see arrives (SEC-8.5).
+ * The documents of a position, of a deal or of a company (docs/04 M3), newest first, with the type
+ * and period the classifier or a person set, the review status and the latest extraction run, and
+ * the way to add one: to a position or a deal, for a company keeps none itself. Only what the
+ * caller may see arrives (SEC-8.5).
  */
 export function DocumentsCard({
   home,
@@ -99,7 +128,7 @@ export function DocumentsCard({
   onSaid,
   testId,
 }: {
-  home: DocumentHome;
+  home: DocumentsOwner;
   /** What it says while it holds nothing, to a person who can add to it and to one who cannot. */
   empty: (adds: boolean) => { title: string; detail: string };
   /** What was done, for a page that lists all that was done on it. */
@@ -111,7 +140,7 @@ export function DocumentsCard({
   const log = useActionLog();
   const n = q.data?.items.length ?? 0;
   const more = q.data !== undefined && q.data.nextCursor !== null;
-  const adds = !previewMode && mayAdd(me.data?.roles ?? []);
+  const adds = !previewMode && !isOfCompany(home) && mayAdd(me.data?.roles ?? []);
   return (
     <Card testId={testId}>
       <SectionHeader
@@ -145,7 +174,7 @@ export function DocumentsCard({
         <EmptyState {...empty(adds)} testId={`${testId}-empty`} />
       ) : (
         <>
-          <DocumentsOf items={q.data.items} ofPosition={'investmentId' in home} />
+          <DocumentsList items={q.data.items} home={home} />
           {more ? (
             <p className="pb-note">
               Showing the first {LIST_LIMIT} documents; the document hub lists every document.

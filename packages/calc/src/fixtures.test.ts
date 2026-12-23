@@ -57,6 +57,7 @@ import {
   pacingByVintage,
   parRollForward,
   partSold,
+  partThroughFund,
   partsSoldTogether,
   payoffCurve,
   payoffCurveOnDate,
@@ -117,6 +118,7 @@ import type {
   FundFlow,
   FundMark,
   HeldMultipleInput,
+  HeldThroughFund,
   HoldingsInput,
   ImpliedValueInput,
   IndexPoint,
@@ -1139,16 +1141,27 @@ describe('golden fixtures', () => {
             costs: PositionOnDateInput[];
             parts: PartSold[];
             pools: { parts: PartSold[] }[];
+            throughFunds: HeldThroughFund[];
             /** What each implementation must refuse, by the rule that refuses it. */
-            refused: (({ rule: 'sale' } & SaleOfAll) | ({ rule: 'part' } & PartSold))[];
+            refused: (
+              | ({ rule: 'sale' } & SaleOfAll)
+              | ({ rule: 'part' } & PartSold)
+              | ({ rule: 'through_fund' } & HeldThroughFund)
+            )[];
           };
           // Each answer as it travels: the golden strings, to the letter.
           expect(input.sales.map((c) => saleOfAll(c))).toEqual(fx.expected.sales);
           expect(input.costs.map((c) => costHeldOn(c))).toEqual(fx.expected.costs);
           expect(input.parts.map((c) => partSold(c))).toEqual(fx.expected.parts);
           expect(input.pools.map((c) => partsSoldTogether(c.parts))).toEqual(fx.expected.pools);
+          expect(input.throughFunds.map((c) => partThroughFund(c))).toEqual(
+            fx.expected.throughFunds,
+          );
           expect(
-            refusals(input.refused, (c) => (c.rule === 'sale' ? saleOfAll(c) : partSold(c))),
+            refusals(input.refused, (c) => {
+              if (c.rule === 'sale') return saleOfAll(c);
+              return c.rule === 'part' ? partSold(c) : partThroughFund(c);
+            }),
           ).toEqual(fx.expected.refused);
           break;
         }

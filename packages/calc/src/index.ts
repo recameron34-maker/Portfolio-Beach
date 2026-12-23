@@ -31,6 +31,7 @@ export * from './pooled.js';
 export * from './payments.js';
 export * from './value.js';
 export * from './sale.js';
+export * from './through-fund.js';
 export * from './rollup.js';
 export * from './liquidity.js';
 export * from './credit.js';

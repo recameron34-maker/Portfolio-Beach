@@ -6,6 +6,8 @@ import {
   capitalNoticePage,
   clientList,
   commitmentList,
+  companyDetail,
+  companyList,
   dataDictionary,
   dataHealth,
   documentDetail,
@@ -258,6 +260,20 @@ export function vehicleQuery(id: string) {
   return queryOptions({
     queryKey: ['vehicle', id],
     queryFn: () => api(`/api/v1/vehicles/${encodeURIComponent(id)}`, vehicleDetail),
+    retry: false,
+    staleTime: AUDITED_READ_STALE_MS,
+  });
+}
+
+/** Every company our vehicles or the funds they are in hold, or our vehicles have held. */
+export const companiesQuery = queryOptions({
+  queryKey: ['companies'],
+  queryFn: () => api('/api/v1/companies', companyList),
+});
+export function companyQuery(id: string) {
+  return queryOptions({
+    queryKey: ['company', id],
+    queryFn: () => api(`/api/v1/companies/${encodeURIComponent(id)}`, companyDetail),
     retry: false,
     staleTime: AUDITED_READ_STALE_MS,
   });
@@ -525,10 +541,10 @@ export const fetchDocumentPaper = async (id: string): Promise<Blob> =>
 export type DocumentHome = { investmentId: string } | { opportunityId: string };
 
 /**
- * The documents of a position, those of the deal it came from among them, or of a deal, newest
- * first (SEC-8.5: only what the caller may see).
+ * The documents of a position, those of the deal it came from among them, of a deal, or of a
+ * company in every position and deal, newest first (SEC-8.5: only what the caller may see).
  */
-export function documentsOfQuery(home: DocumentHome) {
+export function documentsOfQuery(home: DocumentHome | { companyId: string }) {
   const params = new URLSearchParams({ limit: String(LIST_LIMIT), ...home });
   return queryOptions({
     // Not the key of documentsQuery, whose list is kept page by page (query-keys.test.ts).

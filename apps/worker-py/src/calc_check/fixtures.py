@@ -31,6 +31,7 @@ from calc_check import (
     units,
 )
 from calc_check import suggestion as sg
+from calc_check import through_fund as tf
 from calc_check import underwriting as uw
 from calc_check.irr import Flow, xirr
 from calc_check.periods import PeriodRow
@@ -298,21 +299,27 @@ def _sales_and_capital(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> N
         "costs": [sale.cost_held_on(c) for c in inp["costs"]],
         "parts": [sale.part_sold(c) for c in inp["parts"]],
         "pools": [sale.parts_sold_together(c["parts"]) for c in inp["pools"]],
-        "refused": [_sale_refusal(c) for c in inp["refused"]],
+        "throughFunds": [tf.part_through_fund(c) for c in inp["throughFunds"]],
+        "refused": [_refusal_of(c) for c in inp["refused"]],
     }
     assert set(answers) == set(exp)
     for name, mine in answers.items():
         _fail_on(uw.differences(mine, exp[name], name))
 
 
-def _sale_refusal(case: dict[str, Any]) -> str | None:
+# The rules of section 27 that can refuse what they are given, by the name a case gives them.
+SECTION_27: dict[str, Callable[[dict[str, Any]], object]] = {
+    "sale": sale.sale_of_all,
+    "part": sale.part_sold,
+    "through_fund": tf.part_through_fund,
+}
+
+
+def _refusal_of(case: dict[str, Any]) -> str | None:
     """The code the rule a case names refuses it with; nothing when it is taken."""
     try:
-        if case["rule"] == "sale":
-            sale.sale_of_all(case)
-        else:
-            sale.part_sold(case)
-    except sale.SaleError as error:
+        SECTION_27[case["rule"]](case)
+    except (sale.SaleError, tf.ThroughFundError) as error:
         return error.code
     return None
 

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import type { FundCompany, SponsorDetail } from '@pb/contracts';
 import { Card, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
 import {
@@ -64,6 +65,17 @@ function FundRows({ fund, withFigures }: { fund: Fund; withFigures: boolean }): 
   );
 }
 
+/** A company opens on its own page, with everybody who holds it. */
+function CompanyName({ company }: { company: FundCompany }): ReactNode {
+  return company.companyId === null ? (
+    company.companyName
+  ) : (
+    <Link to="/portfolio/companies/$id" params={{ id: company.companyId }}>
+      {company.companyName}
+    </Link>
+  );
+}
+
 function CompanyRow({
   company,
   latest,
@@ -73,18 +85,20 @@ function CompanyRow({
   latest: string | null;
   withFigures: boolean;
 }): ReactNode {
-  const { companyName, sector } = company;
+  const { sector } = company;
   if (!withFigures)
     return (
       <tr>
-        <td>{companyName}</td>
+        <td>
+          <CompanyName company={company} />
+        </td>
         <td className={sector === null ? 'is-missing' : undefined}>{labelOf(sector)}</td>
       </tr>
     );
   return (
     <tr>
       <td>
-        {companyName}
+        <CompanyName company={company} />
         {sector === null ? null : <span className="pb-sponsors-sub">{labelOf(sector)}</span>}
       </td>
       <AsOfCell of={company.asOf} latest={latest} />

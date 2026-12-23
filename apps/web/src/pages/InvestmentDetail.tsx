@@ -165,6 +165,18 @@ export function InvestmentDetailPage(): ReactNode {
                   { label: 'Investment number', value: d.investmentNumber },
                 ]
               : [
+                  {
+                    label: 'Company',
+                    // Whoever else holds it, its quarters and its documents are on its own page.
+                    value:
+                      d.companyId === null ? (
+                        d.companyName
+                      ) : (
+                        <Link to="/portfolio/companies/$id" params={{ id: d.companyId }}>
+                          {d.companyName}
+                        </Link>
+                      ),
+                  },
                   { label: 'Sponsor', value: d.sponsorName },
                   { label: 'Sponsor fund', value: d.sponsorFundName ?? MISSING },
                   { label: 'Sector', value: labelOf(d.sector) },

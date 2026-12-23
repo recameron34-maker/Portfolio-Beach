@@ -29,6 +29,7 @@ const PLAIN = [
   'Clear',
   'Closing',
   'Closing no.',
+  'Companies held',
   'Confidence',
   'Days in stage',
   'Days since moved to Closed',

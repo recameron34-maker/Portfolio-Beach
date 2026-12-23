@@ -64,7 +64,7 @@ describe('the card "Parts sold"', () => {
         'Still to come',
         'Gain',
         'Multiple',
-        'Cost left',
+        'Remaining cost',
       ],
       ['Jun 16, 2026', '50.0%', '$5.0M', '$7.0M', '$1.0M', '$3.0M', '1.60x', '$5.0M'],
     ]);

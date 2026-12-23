@@ -1,7 +1,7 @@
 {
   "id": "70_sales_and_capital",
   "function": "sales_and_capital",
-  "note": "A sale recorded by a person (docs/08 section 27), by hand. The position paid in 10,000,000.00 on 2021-09-30 and is marked at 14,000,000.00 on 2026-06-30. RULE 27.1, the value kept for the day of a sale on 2026-09-28. Where the money came that day and nothing is to come, the record says that nothing is owed and no value is kept. Money that comes twelve days later is owed until then: 14,400,000.00, which the June value does not say; had the price been 14,000,000.00, it would, and also for money that comes 99 days later, which shows that the sale was still open. 1,400,000.00 held back beside 13,000,000.00 received gives 14,400,000.00: the money of the day is in the value of the day and comes off it (section 2). What is still to come is always kept, because the last value stands for 90 days alone. A sale for nothing keeps 0, and one for 1,000,000.00, less than a tenth of what was left, keeps what was received: nothing is owed after it. A value of 14,200,000.00 for the very day makes room for the one of the sale only where the two differ. Interest of 200,000.00 on the day comes off as well, so it is in the value: 15,100,000.00 leaves 500,000.00. A Locked value of a later day counts from that day on, and is told where it says another amount. RULE 27.2, what is left at cost: the last cost a source states and what was paid in since, else all that was paid in; less what came back as capital, which is principal and what may be called again. A part sold relieves cost: 10,000,000.00 x 50% is 5,000,000.00, half a cent goes up, and 10,000,000.01 x 33.333333% is 3,333,333.30. Received 7,000,000.00 with 1,000,000.00 to come is 8,000,000.00, 1.6 times its cost. The pool adds the parts whose money is on record: 11,000,000.00 over 9,000,000.00.",
+  "note": "A sale recorded by a person (docs/08 section 27), by hand. The position paid in 10,000,000.00 on 2021-09-30 and is marked at 14,000,000.00 on 2026-06-30. RULE 27.1, the value kept for the day of a sale on 2026-09-28. Where the money came that day and nothing is to come, the record says that nothing is owed and no value is kept. Money that comes twelve days later is owed until then: 14,400,000.00, which the June value does not say; had the price been 14,000,000.00, it would, and also for money that comes 99 days later, which shows that the sale was still open. 1,400,000.00 held back beside 13,000,000.00 received gives 14,400,000.00: the money of the day is in the value of the day and comes off it (section 2). What is still to come is always kept, because the last value stands for 90 days alone. A sale for nothing keeps 0, and one for 1,000,000.00, less than a tenth of what was left, keeps what was received: nothing is owed after it. A value of 14,200,000.00 for the very day makes room for the one of the sale only where the two differ. Interest of 200,000.00 on the day comes off as well, so it is in the value: 15,100,000.00 leaves 500,000.00. A Locked value of a later day counts from that day on, and is told where it says another amount. RULE 27.2, what is left at cost: the last cost a source states and what was paid in since, else all that was paid in; less what came back as capital, which is principal and what may be called again. A part sold relieves cost: 10,000,000.00 x 50% is 5,000,000.00, half a cent goes up, and 10,000,000.01 x 33.333333% is 3,333,333.30. Received 7,000,000.00 with 1,000,000.00 to come is 8,000,000.00, 1.6 times its cost. The pool adds the parts whose money is on record: 11,000,000.00 over 9,000,000.00. RULE 27.3, our part of what a fund holds: 25,000,000.00 and 15,000,000.00 committed to a fund of 800,000,000.00 are 5% of it, so of a company it holds at 96,000,000.00 our part is 4,800,000.00. A part is worked out in one step: 10,000,000.00 x 50,000,000.00 / 300,000,000.00 is 1,666,666.6666666667, where the share of ten places would give 1,666,666.665. A company that is not in the fund's last report has no part.",
   "input": {
     "sales": [
       {
@@ -803,6 +803,294 @@
         ]
       }
     ],
+    "throughFunds": [
+      {
+        "name": "two_vehicles_in_one_fund",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_share_without_an_end",
+        "commitments": [
+          {
+            "amount": "10000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "300000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "50000000.00",
+          "cost": "20000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "written_off",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "0.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "below_zero",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "-2000000.00",
+          "cost": "0.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_value_without_its_cost",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": null
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_cost_without_its_value",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": null,
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "nothing_stated_of_it",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": null,
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "nothing_stated_of_the_fund",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": null,
+        "fundStatedOn": null
+      },
+      {
+        "name": "not_in_the_last_report",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-09-30",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "we_only_follow_the_fund",
+        "commitments": [],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "no_final_size",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": null,
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_final_size_of_nothing",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "0.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_commitment_in_another_currency",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "EUR"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "the_whole_fund",
+        "commitments": [
+          {
+            "amount": "800000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_cent_more_than_the_fund",
+        "commitments": [
+          {
+            "amount": "800000000.01",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      }
+    ],
     "refused": [
       {
         "rule": "sale",
@@ -904,6 +1192,46 @@
         "costSold": "5000000.00",
         "received": "-1.00",
         "toCome": "1000000.00"
+      },
+      {
+        "rule": "through_fund",
+        "name": "a_commitment_below_zero",
+        "commitments": [
+          {
+            "amount": "-1.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "rule": "through_fund",
+        "name": "a_size_below_zero",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "-1.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
       }
     ]
   },
@@ -1135,6 +1463,98 @@
         "multiple": null
       }
     ],
+    "throughFunds": [
+      {
+        "share": "0.05",
+        "value": "4800000",
+        "cost": "3000000",
+        "reason": null
+      },
+      {
+        "share": "0.0333333333",
+        "value": "1666666.6666666667",
+        "cost": "666666.6666666667",
+        "reason": null
+      },
+      {
+        "share": "0.05",
+        "value": "0",
+        "cost": "3000000",
+        "reason": null
+      },
+      {
+        "share": "0.05",
+        "value": "-100000",
+        "cost": "0",
+        "reason": null
+      },
+      {
+        "share": "0.05",
+        "value": "4800000",
+        "cost": null,
+        "reason": null
+      },
+      {
+        "share": "0.05",
+        "value": null,
+        "cost": "3000000",
+        "reason": "not_stated"
+      },
+      {
+        "share": "0.05",
+        "value": null,
+        "cost": null,
+        "reason": "not_stated"
+      },
+      {
+        "share": "0.05",
+        "value": null,
+        "cost": null,
+        "reason": "not_stated"
+      },
+      {
+        "share": "0.05",
+        "value": null,
+        "cost": null,
+        "reason": "no_longer_stated"
+      },
+      {
+        "share": null,
+        "value": null,
+        "cost": null,
+        "reason": "no_commitment"
+      },
+      {
+        "share": null,
+        "value": null,
+        "cost": null,
+        "reason": "no_final_size"
+      },
+      {
+        "share": null,
+        "value": null,
+        "cost": null,
+        "reason": "no_final_size"
+      },
+      {
+        "share": null,
+        "value": null,
+        "cost": null,
+        "reason": "other_currency"
+      },
+      {
+        "share": "1",
+        "value": "96000000",
+        "cost": "60000000",
+        "reason": null
+      },
+      {
+        "share": null,
+        "value": null,
+        "cost": null,
+        "reason": "above_final_size"
+      }
+    ],
     "refused": [
       "invalid_sale",
       "invalid_sale",
@@ -1143,7 +1563,9 @@
       "invalid_share_sold",
       "cost_above_held",
       "invalid_sale",
-      "invalid_sale"
+      "invalid_sale",
+      "invalid_commitment",
+      "invalid_commitment"
     ]
   },
   "tolerance": "0"

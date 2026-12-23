@@ -8,6 +8,8 @@ import {
   capitalNoticesQuery,
   clientsQuery,
   commitmentsQuery,
+  companiesQuery,
+  companyQuery,
   dataDictionaryQuery,
   dataHealthQuery,
   documentPagesQuery,
@@ -93,7 +95,10 @@ interface PlanModule {
   INVESTMENT_LIMITS: readonly number[];
   VALUATION_DETAIL_INVESTMENTS: number;
   buildPlan: (
-    dataset: Record<'vehicles' | 'sponsors' | 'capitalNotices', { id: string }[]> & {
+    dataset: Record<
+      'vehicles' | 'sponsors' | 'capitalNotices' | 'portfolioCompanies',
+      { id: string }[]
+    > & {
       asOf: string;
       investments: { id: string; investmentNumber: string; exitDate?: string | null }[];
       valuations?: { id: string; investmentId: string }[];
@@ -138,6 +143,7 @@ const CLOSING = '30000000-0000-4000-8000-000000000010';
 const LATER = '30000000-0000-4000-8000-000000000011';
 const CLASS = '30000000-0000-4000-8000-000000000013';
 const ENTRY = '30000000-0000-4000-8000-000000000014';
+const COM = '30000000-0000-4000-8000-000000000015';
 const AS_OF = '2025-06-30';
 const EXIT_DATE = '2024-12-31';
 const DEAL_TYPES = ['deal_type.co_invest_equity', 'deal_type.private_credit'];
@@ -157,6 +163,7 @@ const plan = buildPlan(
     asOf: AS_OF,
     investments: INVESTMENTS,
     vehicles: [{ id: VEH }],
+    portfolioCompanies: [{ id: COM }],
     sponsors: [{ id: SPO }],
     capitalNotices: [{ id: NOT }],
     valuations: [
@@ -226,6 +233,7 @@ describe('the recording plan', () => {
       meQuery,
       mockUsersQuery,
       vehiclesQuery,
+      companiesQuery,
       flagsQuery,
       dataHealthQuery,
       missingQuery,
@@ -265,6 +273,7 @@ describe('the recording plan', () => {
       sponsorContactsQuery(SPO),
       interactionsQuery('sponsor', SPO),
       vehicleQuery(VEH),
+      companyQuery(COM),
       capitalNoticeQuery(NOT),
       valuationsQuery(),
       valuationsQuery({ investmentId: INV }),
@@ -279,6 +288,7 @@ describe('the recording plan', () => {
       documentsQuery({ q: 'report', reviewStatus: 'NeedsReview' }),
       documentsOfQuery({ investmentId: INV }),
       documentsOfQuery({ opportunityId: INV }),
+      documentsOfQuery({ companyId: COM }),
       documentQuery(INV),
       documentPagesQuery(INV),
       reviewQueueQuery,
@@ -361,6 +371,7 @@ describe('the recording plan', () => {
       '/api/v1/documents?limit=200&q=report&reviewStatus=NeedsReview',
       `/api/v1/documents?limit=200&investmentId=${INV}`,
       `/api/v1/documents?limit=200&opportunityId=${INV}`,
+      `/api/v1/documents?limit=200&companyId=${COM}`,
       `/api/v1/documents/${INV}`,
       `/api/v1/documents/${INV}/pages`,
       '/api/v1/documents/review-queue?limit=200',
@@ -519,6 +530,8 @@ describe('the recording plan', () => {
     );
     expect(paths('security class detail')).toEqual([`/api/v1/security-classes/${CLASS}`]);
     expect(paths('vehicle detail')).toEqual([`/api/v1/vehicles/${VEH}`]);
+    // Every company of the dataset, so a walled one replays the API's own 404 (decision 0041, D27).
+    expect(paths('company detail')).toEqual([`/api/v1/companies/${COM}`]);
     expect(paths('sponsor detail')).toEqual([`/api/v1/sponsors/${SPO}`]);
     // Contacts and interactions (docs/04 M6): recorded for every user, so the role gate's 403 and
     // a wall's 404 are the API's own.

@@ -168,7 +168,7 @@ function PartsTable({ parts: { items, together } }: { parts: PartsSoldView }): R
             <th>Vehicle</th>
             <th>Sold on</th>
             <PartHeads />
-            <th className="num">Still at cost</th>
+            <th className="num">Remaining cost</th>
             <th className="num">NAV</th>
           </tr>
         </thead>

@@ -1,9 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { NO_FUND_HOLDINGS } from '@pb/contracts';
 import type { FundCompany, FundHoldings } from '@pb/contracts';
 import { sponsorDetailFixture } from '../../test/fixtures-vehicles-sponsors.js';
 import { FundCompaniesCard } from './FundCompanies.js';
+
+vi.mock('@tanstack/react-router', async () =>
+  (await import('../../test/router-mock.js')).routerMock(),
+);
 
 /* What a sponsor's funds hold, on its page (docs/04 M6): the whole fund's figures, by fund. */
 
@@ -13,6 +17,7 @@ const JUNE = '2025-06-30';
 let count = 0;
 const company = (companyName: string, stated: Partial<FundCompany> = {}): FundCompany => ({
   id: `00000000-0000-4000-8000-${String((count += 1)).padStart(12, '0')}`,
+  companyId: null,
   companyName,
   sector: 'sector.software',
   asOf: null,
@@ -113,6 +118,23 @@ describe('what the funds of a sponsor hold', () => {
     expect(screen.getByTestId('fund-companies')).toHaveTextContent(
       'What a fund paid for a company and what it is worth show here once its report, or the sheet Fund holdings, gives them.',
     );
+  });
+
+  it('opens a company on its own page, with its figures or by its name alone', () => {
+    const companyId = '00000000-0000-4000-8000-0000000c0001';
+    const oak = company('Trial Oak Group', { companyId });
+    const opens = (): void =>
+      expect(screen.getByRole('link', { name: 'Trial Oak Group' })).toHaveAttribute(
+        'href',
+        `/portfolio/companies/${companyId}`,
+      );
+    show({ companies: [oak, company('Trial Elm Foods')] });
+    opens();
+    // An answer that does not say which company it is names it all the same.
+    expect(screen.queryByRole('link', { name: 'Trial Elm Foods' })).toBeNull();
+    cleanup();
+    show({ asOf: JUNE, companies: [{ ...oak, asOf: JUNE, currency: 'USD', value: '1000000' }] });
+    opens();
   });
 
   it('leaves out a fund with no company on record, and says so when no fund has one', () => {

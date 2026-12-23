@@ -143,6 +143,8 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'portfolio aggregates',
         paths: [
           '/api/v1/vehicles',
+          // Every company once, whoever holds it (decision 0041, D27); the page narrows it.
+          '/api/v1/companies',
           withQuery('/api/v1/sponsors', { limit: LIST_LIMIT }),
           '/api/v1/analytics/summary',
           // Value creation and entry metrics (M13, M20): the two tabs read one answer and filter,
@@ -281,6 +283,11 @@ export function buildPlan(dataset, { dealTypes }) {
       {
         name: 'vehicle detail',
         paths: dataset.vehicles.map((v) => segment('/api/v1/vehicles', v.id)),
+      },
+      // Every company, so one that is held only behind a wall replays the API's own 404.
+      {
+        name: 'company detail',
+        paths: idsOf(dataset.portfolioCompanies).map((id) => segment('/api/v1/companies', id)),
       },
       {
         name: 'sponsor detail',

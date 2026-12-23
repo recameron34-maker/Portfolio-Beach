@@ -355,12 +355,17 @@ export async function outsideNames(
   return out;
 }
 
-/** 404 for a record the caller does not read: what is said about it is not there for them either. */
-export async function requireRecord(tx: Tx, { entity, id }: RecordKey): Promise<void> {
+/** Whether the caller reads a record. */
+export async function readsRecord(tx: Tx, { entity, id }: RecordKey): Promise<boolean> {
   const found = await tx.execute<{ visible: boolean }>(
     sql`select pb.record_visible(${entity}, ${id}::uuid) as visible`,
   );
-  if (found.rows[0]?.visible !== true) throw new ProblemError(404, 'not-found', 'Record not found');
+  return found.rows[0]?.visible === true;
+}
+
+/** 404 for a record the caller does not read: what is said about it is not there for them either. */
+export async function requireRecord(tx: Tx, key: RecordKey): Promise<void> {
+  if (!(await readsRecord(tx, key))) throw new ProblemError(404, 'not-found', 'Record not found');
 }
 
 /**

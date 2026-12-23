@@ -1,3 +1,4 @@
+import { companyDetail, companyList } from './companies.js';
 import { cashFlowListQuery, cashFlowPage } from './ledger.js';
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
@@ -26,5 +27,27 @@ export const LEDGER_ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: asOfQuery,
     response: partsSoldView,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/companies`,
+    summary:
+      'Every company our vehicles or the funds they are in hold on the as-of date, or our vehicles have sold: the value and the cost held directly with their share of the NAV, our part through funds as an estimate that is in no NAV, the newest quarter of its own figures and what the watchlist says of it; the totals add up to the NAV of Home (M9)',
+    tags: ['portfolio'],
+    roles: [],
+    auth: true,
+    query: asOfQuery,
+    response: companyList,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/companies/{id}`,
+    summary:
+      'One company across our vehicles and the funds that hold it: each position with its figures and flags, what each fund states and what our part of it is, the deals about it, its own quarters and what our positions were worth at each quarter end; 404 for one that is not on record or of which all that is known is past a wall (M9)',
+    tags: ['portfolio'],
+    roles: [],
+    auth: true,
+    query: asOfQuery,
+    response: companyDetail,
   },
 ];
