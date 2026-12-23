@@ -17,6 +17,7 @@ import { coversDealType, entryAndCurrent, lackingFigures } from '../analytics/va
 import { STATED } from '../book/model.js';
 import { plain } from '../book/record.js';
 import { fmtDate } from '../common/dates.js';
+import { currencyWords } from '../common/format.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import type { LoadedCommitment } from '../portfolio/commitments.js';
 import { figuresInput } from '../portfolio/loaders.js';
@@ -142,6 +143,8 @@ interface Held {
   shown: Partial<Record<HeldBack, string | null>>;
   /** What the rules work them out from, and what they say of the record on the way. */
   on: PositionOnDate;
+  /** The other currencies a page shows it in: the book's, and that of its vehicle. */
+  shownIn: readonly string[];
   /** Whether any payment into it is on record by the date. */
   paidInto: boolean;
   statements: readonly StatementRow[];
@@ -158,10 +161,22 @@ const committedSince = (row: LoadedCommitment['row']): string | null =>
 const hasPaidInto = (flows: readonly TypedCashFlow[], asOf: string): boolean =>
   summarizeFlows(flows.filter(({ date }) => date <= asOf)).firstContributionDate !== null;
 
+/** The currencies a page shows an amount in beside its own; none in a book of one. */
+function shownBeside(
+  currencies: CurrencyFacts | null,
+  currency: string,
+  vehicleId: string | null,
+): string[] {
+  if (currencies === null) return [];
+  const { bookCurrency, vehicleCurrency } = currencies;
+  const each = new Set([bookCurrency, vehicleCurrency.get(vehicleId ?? '') ?? bookCurrency]);
+  return [...each].filter((other) => other !== currency);
+}
+
 function heldPosition(
   p: PositionFacts,
   commitment: LoadedCommitment | undefined,
-  asOf: string,
+  { asOf, currencies }: BookFacts,
 ): Held {
   const { row, summary } = p;
   const on = onDate(figuresInput(p), asOf);
@@ -196,6 +211,7 @@ function heldPosition(
       ...(commitment === undefined ? {} : { unfunded: commitment.row.unfunded }),
     },
     on,
+    shownIn: shownBeside(currencies, row.currency, row.vehicleId),
     paidInto: hasPaidInto(typedFlows(p.flows), asOf),
     statements: p.statements,
     valuations: p.valuations,
@@ -214,9 +230,9 @@ const namedBy = (row: FundCommitmentRow): Gap['about'] => ({
 });
 
 function heldCommitment(
-  { row }: LoadedCommitment,
+  { row, exchange }: LoadedCommitment,
   own: NonNullable<LoadedCommitment['own']>,
-  asOf: string,
+  { asOf, currencies }: BookFacts,
 ): Held {
   const on = positionOnDate({ ...own, asOf, exitDate: null });
   return {
@@ -232,6 +248,7 @@ function heldCommitment(
       unfunded: row.unfunded,
     },
     on,
+    shownIn: shownBeside(currencies, exchange.from, row.vehicleId),
     paidInto: hasPaidInto(own.flows, asOf),
     statements: own.statements,
     valuations: [],
@@ -332,10 +349,19 @@ function paymentsWords(held: Held): string | null {
     known.length === 2
       ? 'What was paid in and what was received are known as totals'
       : `What was ${known.join('')} is known as a total`;
+  // A total without days is put into no other currency (docs/08 rule 19.5).
+  const inOthers = held.shownIn.map(currencyWords).join(' or ');
   return [
     ...(known.length === 0 || stated === null
       ? []
-      : [`${asTotals} only, from the ${sourceWords(stated)}.`]),
+      : [
+          `${asTotals} only, from the ${sourceWords(stated)}.`,
+          ...(inOthers === ''
+            ? []
+            : [
+                `Until every payment has its day, what was paid in and received is not shown in ${inOthers}.`,
+              ]),
+        ]),
     ...[...new Set([open.paidIn, open.received])].flatMap((date) =>
       date === null ? [] : [`${paymentsMissing({ shownBy: 'statement', date }, open)}.`],
     ),
@@ -636,24 +662,17 @@ function entryQuarterOf(p: PositionFacts, asOf: string): InAnotherCurrency['entr
  * of each commitment and what each client committed.
  */
 function exchangeRates(
-  { asOf, commitments, shares, currencies }: BookFacts,
+  facts: BookFacts,
   held: readonly { p: PositionFacts; held: Held }[],
 ): { of: number; gaps: Gap[] } {
+  const { asOf, commitments, shares, currencies } = facts;
   if (currencies === null) return { of: 0, gaps: [] };
-  const { bookCurrency, vehicleCurrency } = currencies;
-  const shownIn = (currency: string, vehicleId: string | null): string[] =>
-    [
-      ...new Set([
-        bookCurrency,
-        ...(vehicleId === null ? [] : [vehicleCurrency.get(vehicleId) ?? bookCurrency]),
-      ]),
-    ].filter((other) => other !== currency);
   const each: InAnotherCurrency[] = [
     ...held.map(({ p, held: one }) => ({
       name: p.row.investmentNumber,
       vehicleName: p.row.vehicleName,
       currency: p.row.currency,
-      shownIn: shownIn(p.row.currency, p.row.vehicleId),
+      shownIn: one.shownIn,
       figures: figuresOf(one, typedFlows(p.flows)),
       marks: p.valuations
         .filter(({ state, periodEnd }) => state === 'Locked' && periodEnd <= asOf)
@@ -667,8 +686,8 @@ function exchangeRates(
         name: row.sponsorFundName,
         vehicleName: row.vehicleName,
         currency: exchange.from,
-        shownIn: shownIn(exchange.from, row.vehicleId),
-        figures: own === null ? null : figuresOf(heldCommitment(c, own, asOf), own.flows),
+        shownIn: shownBeside(currencies, exchange.from, row.vehicleId),
+        figures: own === null ? null : figuresOf(heldCommitment(c, own, facts), own.flows),
         marks: [],
         committed: { amount: row.amount ?? '0', unfunded: row.unfunded !== null },
         entryQuarter: null,
@@ -678,7 +697,7 @@ function exchangeRates(
       name: clientName,
       vehicleName,
       currency,
-      shownIn: shownIn(currency, null),
+      shownIn: shownBeside(currencies, currency, null),
       figures: null,
       marks: [],
       committed: { amount, unfunded: false },
@@ -737,11 +756,11 @@ export function judgeNeeds(facts: BookFacts): NeedJudged[] {
   const commitmentOf = new Map(commitments.map((c) => [c.row.id, c]));
   const held = positions.map((p) => ({
     p,
-    held: heldPosition(p, commitmentOf.get(p.row.commitmentId ?? ''), asOf),
+    held: heldPosition(p, commitmentOf.get(p.row.commitmentId ?? ''), facts),
   }));
   const all = [
     ...held.map((one) => one.held),
-    ...commitments.flatMap((c) => (c.own === null ? [] : [heldCommitment(c, c.own, asOf)])),
+    ...commitments.flatMap((c) => (c.own === null ? [] : [heldCommitment(c, c.own, facts)])),
   ];
   const heldFor = new Map(all.map((one) => [one.about.commitmentId, one]));
   // Where a statement says that more came back than is on record, what is asked for is the payment.

@@ -725,6 +725,15 @@ describe('totals without the days of the payments (rule 19.5)', () => {
       coverage: { withoutPayments: 0, withoutDay: 1, multiplesOver: { count: 4 } },
     });
     expect(totals.coverage).not.toHaveProperty('ratesMissing');
+    // What closes it is asked for where payments are, with what the days are wanted for.
+    const { gaps } = await read(missingData, '/data/missing');
+    const payments = gaps.find(({ need }) => need === 'payments');
+    expect(payments?.items.map(({ number, why }) => [number, why])).toEqual([
+      [
+        'FX-004',
+        'What was paid in and what was received are known as totals only, from the schedule of Dec 31, 2023. Until every payment has its day, what was paid in and received is not shown in US dollars.',
+      ],
+    ]);
     // In the vehicle's own currency the totals add up: 10.0 and 8.0, 2.0 and 1.0, 13.0 and 9.0.
     const { metrics } = await vehicleOf(EUROS);
     expect(figuresOf(metrics)).toEqual(['18000000', '3000000', '22000000', '1.3888888889']);

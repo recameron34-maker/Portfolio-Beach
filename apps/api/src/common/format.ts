@@ -57,6 +57,10 @@ export const inItsCurrency = (text: string, currency: string): string =>
         .replaceAll('in dollars', `in ${currency}`)
         .replaceAll('one dollar of', `1 ${currency} of`);
 
+/** A currency as a sentence names it: "US dollars", and any other by its letters. */
+export const currencyWords = (currency: string): string =>
+  currency === 'USD' ? 'US dollars' : currency;
+
 /** A number of shares as it is, for a sentence: "1250000" -> "1,250,000", "250.5000" -> "250.5". */
 export function fmtQuantity(value: string): string {
   const quantity = D(value);

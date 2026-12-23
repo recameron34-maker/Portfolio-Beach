@@ -12,7 +12,7 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 | 5, first | My work, tasks, comments, calendar, what changed | `work.md` | `pb/86-my-work` | 0070 | D32 | |
 | 5, first | Deals in full | `deals.md` | `pb/86-deals` | 0071 | D33 | |
 | 5, second | Papers read further | `read-more.md` | `pb/86-read-more` | 0079 | D41 | |
-| 5, second | More than one currency | `currencies.md` | `pb/86-currencies` | 0083 | D26 | sales |
+| 5, second | More than one currency | `currencies.md` | `pb/86-currencies` | 0093 | D26 | sales |
 | 5, second | One ledger, sales, companies across vehicles, capital left, limits | `ledger.md` | `pb/86-ledger` | 0084 | D27 | sales |
 | 5, second | Closing a quarter, tracing a figure, the cash forecast | `close.md` | `pb/86-quarter-close` | 0085 | D28 | sales |
 | 5, second | Report files a client could be sent | `reports.md` | `pb/86-report-files` | 0086 | D29 | sales |
@@ -30,6 +30,8 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 The decisions are texts of decision 0041. Next free after these: migration 0092, golden fixture 70, `docs/08` section 27, rule 18.12 and D49.
 
 **A migration goes above every one on `main`.** A saved book takes the steps it lacks after all the ones it has, so a lower number that joins later runs last there and first in an empty database. Four parts that had numbers below 0068 were given new ones for that reason (2026-12-23). A part whose number has been passed when it joins takes the next free one, or proves that the order makes no difference, as `packages/db/src/securities-order.test.ts` does.
+
+**Built since.** More than one currency (D26, `docs/08` section 19, migration 0093). Its file says what was left out of it.
 
 ## Where the started parts stand (2026-12-22, 23:00 UTC)
 
