@@ -720,19 +720,40 @@ describe('the closings of a month', () => {
     expect((await kit.send('ops.one', 'post', '/api/v1/documents/index', {})).status).toBe(200);
     const document = documentPage.parse(await get('ops.one', '/api/v1/documents?limit=200'))
       .items[0]!;
-    const vehicle = h.dataset.vehicles[0]!;
+    const [vehicle, other] = [h.dataset.vehicles[0]!, h.dataset.vehicles[1]!];
     const deal = await create({ name: 'Trial Month Deal', companyName: 'Trial Month Holdings' });
     await kit.toApproved(deal.id, '2000000.00');
-    await kit.allocate(deal.id, [{ vehicleId: vehicle.id, received: '2000000.00' }]);
+    /** What the second vehicle got; nothing while nobody has said it. */
+    const share = async (got: { received?: string }): Promise<void> => {
+      const line = { vehicleId: vehicle.id, requested: '2000000.00', received: '2000000.00' };
+      const put = await kit.send('deal.one', 'put', at(deal.id, '/allocations'), {
+        allocations: [line, { vehicleId: other.id, requested: '500000.00', ...got }],
+      });
+      expect(put.status, JSON.stringify(put.body)).toBe(200);
+    };
+    await share({});
     const opened = await kit.open(deal.id, '2000000.00');
     expect(opened.status, JSON.stringify(opened.body)).toBe(200);
     const closingId = opportunityDetail.parse(opened.body).closing!.id;
     const path = `/api/v1/closings/${closingId}`;
     const seen = { closeDate: h.dataset.asOf, commitmentAmount: '2000000.00' };
+    const month = h.dataset.asOf.slice(0, 7);
+    const vehicles = async (): Promise<string[] | undefined> =>
+      closingMonth
+        .parse(await get('viewer.one', `/api/v1/closings?month=${month}`))
+        .items.find((c) => c.closingId === closingId)?.vehicles;
+    // A vehicle whose share is still open is named, and one that received nothing takes no part.
+    expect(await vehicles()).toEqual([vehicle.name, other.name].sort());
+    await share({ received: '0.00' });
+    expect(await vehicles()).toEqual([vehicle.name]);
     const confirm = (who: string, body: object = seen): Promise<Response> =>
       kit.send(who, 'post', `${path}/confirmations`, body);
-    // Operations confirm the closing itself first.
+    // Operations confirm the closing itself first, and until then its memo says it is to come.
     expect((await confirm('ops.one')).status).toBe(422);
+    const memo = async (): Promise<string> => wordsOf(await kit.file('viewer.one', `${path}/memo`));
+    const early = await memo();
+    for (const said of ['Closes on', 'Not confirmed yet']) expect(early).toContain(said);
+    expect(early).not.toContain('Closed on');
 
     const item = (code: string, command: object): Promise<Response> =>
       kit.send('ops.one', 'post', `${path}/items/${code}/commands`, command);
@@ -767,13 +788,13 @@ describe('the closings of a month', () => {
       vehicles: [vehicle.name],
       confirmed: { isCurrent: true, closedOn: h.dataset.asOf },
     });
-    const month = h.dataset.asOf.slice(0, 7);
     const list = closingMonth.parse(await get('viewer.one', `/api/v1/closings?month=${month}`));
     expect(list.month).toBe(month);
     expect(list.items.map((c) => c.closingId)).toContain(closingId);
 
-    const memo = await wordsOf(await kit.file('viewer.one', `${path}/memo`));
-    for (const said of ['Trial Month Deal', vehicle.name, 'Second Signatory', document.fileName])
-      expect(memo).toContain(said);
+    const said = ['Trial Month Deal', 'Closed on', vehicle.name, 'Second Signatory'];
+    const made = await memo();
+    for (const word of [...said, document.fileName]) expect(made).toContain(word);
+    expect(made).not.toContain(other.name);
   });
 });

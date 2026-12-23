@@ -174,7 +174,10 @@ export async function closingMemo(
             rows: [
               { label: 'Company or fund', value: deal.companyName },
               { label: 'Sponsor', value: deal.sponsorName },
-              { label: 'Closed on', value: fmtDate(closing.closeDate) },
+              {
+                label: summary.opsConfirmedBy === null ? 'Closes on' : 'Closed on',
+                value: fmtDate(closing.closeDate),
+              },
               { label: 'Commitment', value: amountOf(closing.commitmentAmount, closing.currency) },
               {
                 label: 'Operations',

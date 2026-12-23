@@ -401,6 +401,21 @@ export function vehicleShares(
 }
 
 /**
+ * The vehicles of a closing by name: each that is on its deal, but for one that received nothing.
+ * One whose share nobody has given yet is named, because it may still take part.
+ */
+export const vehiclesTakingPart = (
+  lines: readonly (ReceivedLine & { vehicle: string })[],
+): string[] =>
+  [
+    ...new Set(
+      lines
+        .filter(({ received }) => received === null || D(received).gt(ZERO))
+        .map((line) => line.vehicle),
+    ),
+  ].sort(byText);
+
+/**
  * The share whose position the deal and its closing name: the largest, the first by name where two
  * are equal. The others are reached through the lines, which carry each vehicle's own position.
  */

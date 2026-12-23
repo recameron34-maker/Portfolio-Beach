@@ -24,6 +24,7 @@ import {
   tieOutFromTotals,
   totalsForReader,
   vehicleShares,
+  vehiclesTakingPart,
 } from './controls-closing.js';
 import type { ChecklistItem, GateTask, RoundDecision, StageMove } from './controls-closing.js';
 
@@ -527,6 +528,19 @@ describe('what a deal becomes when it closes (docs/18 section 4)', () => {
       { vehicle: cedar, amount: '100.30' },
     ]);
     expect(vehicleShares([])).toEqual([]);
+  });
+
+  it('names the vehicles of a closing: each on the deal, but for one that received nothing', () => {
+    const line = (vehicle: string, received: string | null) => ({ vehicle, received });
+    const lines = [
+      line('Trial Vehicle III', null),
+      line('Trial Vehicle II', '0.00'),
+      line('Trial Vehicle II', '0'),
+      line('Trial Vehicle I', '0.00'),
+      line('Trial Vehicle I', '0.01'),
+    ];
+    expect(vehiclesTakingPart(lines)).toEqual(['Trial Vehicle I', 'Trial Vehicle III']);
+    expect(vehiclesTakingPart([])).toEqual([]);
   });
 
   it('names the largest share, the first by name where two are equal', () => {

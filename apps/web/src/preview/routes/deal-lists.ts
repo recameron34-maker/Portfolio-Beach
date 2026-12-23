@@ -34,6 +34,7 @@ import {
   logOffers,
   quorumAbove,
   raiseWhen,
+  vehiclesTakingPart,
 } from '@pb/workflows';
 import { dayOf } from '../../lib/day.js';
 import { jsonResponse, problem } from '../problems.js';
@@ -395,7 +396,9 @@ function closingMonthOf(ctx: SimContext, credential: string, asked?: string): Cl
           commitmentAmount: closing.commitmentAmount,
           currency: closing.currency,
           state: closing.state,
-          vehicles: [...new Set(sim.allocations.map((l) => l.vehicle.name))].sort(byText),
+          vehicles: vehiclesTakingPart(
+            sim.allocations.map((l) => ({ vehicle: l.vehicle.name, received: l.received })),
+          ),
           confirmed:
             look === undefined ? null : { ...look, isCurrent: confirmationStands(closing, look) },
         },

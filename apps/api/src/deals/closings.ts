@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Principal } from '@pb/adapters';
 import type { ClosingConfirmBody, ClosingMonth, ClosingMonthRow } from '@pb/contracts';
@@ -9,6 +9,7 @@ import {
   closesByClosing,
   closingsOfMonth,
   confirmationStands,
+  vehiclesTakingPart,
 } from '@pb/workflows';
 import { CLOSING_NOT_FOUND, closingStateOf } from '../closing/summary.js';
 import { ProblemError } from '../common/problem.js';
@@ -112,28 +113,28 @@ async function loadRows(tx: Tx): Promise<(ClosingMonthRow & { positionVehicle: s
 }
 
 /**
- * The vehicles that took part in each of these deals: read over all of their lines, since a line
- * may be a client's that the caller is not shown, and nothing but the vehicle is answered.
+ * The vehicles that take part in each of these deals, read over all of their lines, since a line
+ * may be a client's that the caller is not shown. Nothing but the names of vehicles is answered.
  */
 async function loadVehicles(
   tx: Tx,
   opportunityIds: readonly string[],
 ): Promise<Map<string, string[]>> {
-  const wanted = new Set(opportunityIds);
-  if (wanted.size === 0) return new Map();
+  if (opportunityIds.length === 0) return new Map();
   const a = schema.allocation;
-  const rows = await asSystemActor(tx, (sys) =>
+  const lines = await asSystemActor(tx, (sys) =>
     sys
-      .selectDistinct({ opportunityId: a.opportunityId, name: schema.vehicle.name })
+      .select({ of: a.opportunityId, vehicle: schema.vehicle.name, received: a.received })
       .from(a)
       .innerJoin(schema.vehicle, eq(schema.vehicle.id, a.vehicleId))
-      .orderBy(schema.vehicle.name),
+      .where(inArray(a.opportunityId, [...opportunityIds])),
   );
-  const out = new Map<string, string[]>();
-  for (const { opportunityId, name } of rows)
-    if (opportunityId !== null && wanted.has(opportunityId))
-      out.set(opportunityId, [...(out.get(opportunityId) ?? []), name]);
-  return out;
+  return new Map(
+    opportunityIds
+      .map((id) => [id, lines.filter((line) => line.of === id)] as const)
+      .filter(([, own]) => own.length > 0)
+      .map(([id, own]) => [id, vehiclesTakingPart(own)]),
+  );
 }
 
 /** The closings of one month, and which months have any: the one that asks for somebody first. */
