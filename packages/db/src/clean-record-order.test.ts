@@ -18,7 +18,10 @@ const OURS = ['0092', '0095', '0099'];
 const all = loadMigrations().filter((m) => m.id <= '0099');
 const isOurs = ({ id }: Migration): boolean => OURS.includes(id);
 
-/** A step of another part, as it may be numbered between them: a key with one column more, and a new key. */
+/**
+ * A step of another part, as it may be numbered between them: a key with one column more, and a new
+ * key. It is the last of the steps of others, so that it finds the same key in either order.
+ */
 const BETWEEN: Migration = {
   id: 'trial',
   name: 'between',
@@ -57,9 +60,9 @@ describe('a clean record joins a book in whatever order it takes its steps (0092
   it('last, over a book that has rows, or in order on an empty one: one database', async () => {
     const inOrder = await fresh();
     await migrate(inOrder, [
-      ...all.filter(({ id }) => id <= '0095'),
+      ...all.filter(({ id }) => id < '0099'),
       BETWEEN,
-      ...all.filter(({ id }) => id > '0095'),
+      ...all.filter(({ id }) => id === '0099'),
     ]);
 
     const filled = await fresh();
