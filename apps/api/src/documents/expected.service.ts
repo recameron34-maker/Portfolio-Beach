@@ -60,10 +60,20 @@ export interface MatchableDocument {
 }
 
 /**
- * Sets received_document_id on the expected row a classified document answers (the same parent,
- * period end and type), when that row exists and is still empty. A report matches by its
- * investment, a statement by its sponsor fund (expectedParentOf): a statement linked to a
- * position is our account for that one position and answers for no fund. Runs in whatever
+ * Whether the report filed for one position answers for another as well. A company has one report,
+ * filed for the first of the positions our vehicles hold in it (decision 0041, D10), and it answers
+ * for them all. One filed behind a wall answers for its own position alone: outside that wall a
+ * row would say that the report is here (docs/05 SEC-5.3).
+ */
+const ANSWERS_FOR = sql`one.portfolio_company_id = filed.portfolio_company_id
+  and (one.id = filed.id or not exists (
+    select 1 from core.walled_record w where w.entity = 'investment' and w.entity_id = filed.id))`;
+
+/**
+ * Sets received_document_id on each expected row a classified document answers (the same parent,
+ * period end and type) that exists and is still empty. A report matches by its investment and the
+ * others in its company, a statement by its sponsor fund (expectedParentOf): a statement linked to
+ * a position is our account for that one position and answers for no fund. Runs in whatever
  * identity the caller holds; the index and the classify command call it as the system actor.
  * Answers whether a row was matched.
  */
@@ -73,7 +83,11 @@ export async function matchExpectedDocument(tx: Tx, doc: MatchableDocument): Pro
   if (answers === null) return false;
   const parent =
     answers.kind === 'investment'
-      ? eq(x.investmentId, answers.id)
+      ? inArray(
+          x.investmentId,
+          sql`(select one.id from core.investment filed join core.investment one on ${ANSWERS_FOR}
+            where filed.id = ${answers.id})`,
+        )
       : eq(x.sponsorFundId, answers.id);
   const updated = await tx
     .update(x)
@@ -190,34 +204,32 @@ export class ExpectedDocumentsService {
 
   /**
    * Matches the empty rows of a quarter with documents already classified for it: the earliest
-   * indexed Classified document of the same parent, period and type. The index does the same
-   * for a document classified after its row existed. A fund's row takes only a document linked
-   * to no position, as expectedParentOf says: a position-level statement carries its fund's id
-   * too, and it is our account for one position, never the fund's statement.
+   * indexed Classified document of the same parent, period and type, a position's own report before
+   * another of its company. The index does the same for a document classified after its row
+   * existed. A fund's row takes only a document linked to no position, as expectedParentOf says: a
+   * position-level statement carries its fund's id too, and it is our account for one position,
+   * never the fund's statement.
    */
   private async matchIndexed(stx: Tx, periodEnd: string): Promise<number> {
+    const answering = sql`
+      from doc.document d
+      where d.review_status = 'Classified'
+        and d.doc_type = x.doc_type
+        and d.period_end = x.period_end
+        and ((x.investment_id is not null and d.investment_id in (
+            select filed.id from core.investment one join core.investment filed on ${ANSWERS_FOR}
+            where one.id = x.investment_id))
+          or (x.investment_id is null and d.investment_id is null
+            and d.sponsor_fund_id = x.sponsor_fund_id))`;
     const result = await stx.execute(sql`
       update doc.expected_document x
       set received_document_id = (
-        select d.id from doc.document d
-        where d.review_status = 'Classified'
-          and d.doc_type = x.doc_type
-          and d.period_end = x.period_end
-          and ((x.investment_id is not null and d.investment_id = x.investment_id)
-            or (x.investment_id is null and d.investment_id is null
-              and d.sponsor_fund_id = x.sponsor_fund_id))
-        order by d.indexed_at asc, d.id asc
+        select d.id ${answering}
+        order by (d.investment_id = x.investment_id) desc, d.indexed_at asc, d.id asc
         limit 1)
       where x.period_end = ${periodEnd}
         and x.received_document_id is null
-        and exists (
-          select 1 from doc.document d
-          where d.review_status = 'Classified'
-            and d.doc_type = x.doc_type
-            and d.period_end = x.period_end
-            and ((x.investment_id is not null and d.investment_id = x.investment_id)
-              or (x.investment_id is null and d.investment_id is null
-                and d.sponsor_fund_id = x.sponsor_fund_id)))
+        and exists (select 1 ${answering})
       returning x.id`);
     return result.rows.length;
   }
