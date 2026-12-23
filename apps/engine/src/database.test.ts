@@ -80,8 +80,7 @@ describe('a database that fails', () => {
       return db;
     };
     open.push(await openBook(book, { createDatabase: whole }));
-    // An opening writes little, since it makes no table anew: these are still three places.
-    expect(new Set(someOf(writes())).size).toBe(3);
+    expect(writes()).toBeGreaterThan(20);
     for (const number of someOf(writes()))
       await expect(
         openBook(book, { createDatabase: failing(number) }),

@@ -191,21 +191,6 @@ function stepsOf(book: BookEnvelope, migrations: readonly Migration[]): Migratio
   return migrations.filter((m) => applied.has(m.id));
 }
 
-/**
- * Takes out what the migrations wrote. That is a few hundred rows of a few tables, so those are
- * deleted: to truncate a table makes it and its indexes anew, and nothing may refer to it, so it
- * would be all of them.
- */
-async function emptied(tx: Transaction, own: readonly OwnTable[]): Promise<void> {
-  const filled = await tx.query<{ at: number }>(
-    own
-      .map((table, at) => `select ${at} as at where exists (select 1 from ${nameOf(table)})`)
-      .join(' union all '),
-  );
-  const names = filled.rows.flatMap(({ at }) => own[at] ?? []).map(nameOf);
-  await tx.exec(names.map((name) => `delete from ${name}`).join('; '));
-}
-
 /** Puts the rows of a book in place of what the migrations wrote, exactly as they were. */
 async function loadRows(db: DbHandle, book: BookEnvelope): Promise<void> {
   await clientOf(db).transaction(async (tx) => {
@@ -216,7 +201,9 @@ async function loadRows(db: DbHandle, book: BookEnvelope): Promise<void> {
     const shape = (tables: OwnTable[]): string =>
       JSON.stringify(tables.map((t) => [nameOf(t), t.columns.toSorted()]).toSorted());
     if (shape(own) !== shape(book.tables)) throw damaged();
-    await emptied(tx, own);
+    // Every table is made anew, which keeps the rows in their order: into a table that is there
+    // already Postgres puts a short row wherever a longer one left a gap.
+    await tx.exec(`truncate ${own.map(nameOf).join(', ')}`);
     for (const table of book.tables) {
       if (table.rows === 0) continue;
       const { affectedRows } = await tx.query(

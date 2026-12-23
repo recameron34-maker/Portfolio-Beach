@@ -75,17 +75,20 @@ describe('what opening a book costs', () => {
     const many = await opened(await bookOf(3000));
     expect(many.asked).toEqual(few.asked);
     expect(stepsIn(many.asked)).toEqual([]);
-    // The rows go into the tables that are there: none is made anew to be empty.
-    const filesOf = async (db: DbHandle): Promise<Map<string, number>> => {
-      const files = await db.query<{ name: string; file: number }>(
-        `select oid::regclass::text as name, relfilenode as file from pg_class
-          where relkind in ('r', 'i', 't')`,
-      );
-      return new Map(files.map(({ name, file }) => [name, file]));
-    };
-    const before = await filesOf(keep(await createDatabase(all)));
-    const anew = [...(await filesOf(many.db))].filter(([name, file]) => before.get(name) !== file);
-    expect(anew).toEqual([]);
+  });
+
+  it('is every row in its place, short and long ones in turn', async () => {
+    // In a table that is there already Postgres fills the gap a long row left with a short one.
+    const db = await createDatabase(all);
+    await migrate(db, all);
+    await db.exec(`insert into core.sponsor (name, canonical_name, tier)
+      select 'Trial ' || n || repeat(' and more', n % 7 * 20), 'trial ' || n, 'sponsor_tier.core'
+        from generate_series(1, 3000) n`);
+    const book = await writeBook(db);
+    await db.close();
+    // Written again it is the same file: a page tells by that whether there is anything to save.
+    const again = await writeBook((await opened(book)).db);
+    expect(Buffer.compare(again, book)).toBe(0);
   });
 
   it('is only the steps that came since, for a book from before them', async () => {
