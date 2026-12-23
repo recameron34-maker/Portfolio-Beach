@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { opportunityDetail, opportunityPage, problemDetails } from '@pb/contracts';
 import type { BookRecord, BookValues, OpportunityDetail } from '@pb/contracts';
 import { DEAL_ENTRY_STAGES, dealStageCode } from '@pb/workflows';
+import type { DealStage } from '@pb/workflows';
 import {
   bookAs,
   changesOf,
@@ -21,13 +22,12 @@ import type { Harness } from './harness.js';
 /*
  * Where a deal enters the pipeline when it is brought in (docs/18 section 4, decision 0041 D22):
  * at the stage it stands at already, never past the committee, and from then on nothing but the
- * pipeline moves it.
+ * pipeline moves it. One that was over before comes in with its answer (D33, book-deals.test.ts).
  */
 
 let h: Harness;
 let ops: BookAs;
 const GROWTH = 'Example Growth Partners';
-const PASSED_BEFORE = 'Passed before it was recorded here';
 
 beforeAll(async () => {
   h = await startHarness({ emptyBook: true, bookReader: rowsReader });
@@ -111,21 +111,36 @@ describe('a deal brought in from a file', () => {
     }
   });
 
-  it('is at Sourced when no stage is given, and says why it was passed when nobody did', async () => {
+  it('is at Sourced when no stage is given, and leaves open why it was passed when nobody said', async () => {
     await takeAndApprove(ops, [
       deal('Project Trial Quiet'),
       deal('Project Trial Dropped', { stage: 'deal_stage.passed' }),
     ]);
     expect(await page('Project Trial Quiet')).toMatchObject({ stage: 'Sourced', broughtIn: false });
     const dropped = await page('Project Trial Dropped');
-    expect(dropped).toMatchObject({ stage: 'Passed', passNote: PASSED_BEFORE });
-    expect(dropped.stageHistory[0]?.reason).toBe(PASSED_BEFORE);
+    expect(dropped).toMatchObject({ stage: 'Passed', passReasonCode: null, passNote: null });
+    expect(dropped.stageHistory[0]?.reason).toBeNull();
   });
 
-  it.each(['Approved', 'Closing', 'Closed'] as const)(
+  /** What the pipeline's own page answers to a new deal at this stage, in its own words. */
+  const fromThePage = async (stage: DealStage): Promise<string | undefined> => {
+    const refused = await send('deal.one', '', {
+      name: `Project Refused ${stage}`,
+      companyName: 'Trial Refused Works',
+      sponsorId: (await ops.records('sponsor', '?q=growth')).items[0]?.id ?? '',
+      dealType: 'deal_type.co_invest_equity',
+      receivedDate: '2025-03-03',
+      stage,
+    }).expect(422);
+    return problemDetails.parse(refused.body).detail;
+  };
+  const cannotStart = (stage: DealStage): string =>
+    `A new deal cannot start at ${stage}, because its approval is recorded here. Bring it in at IC and approve it here, or, if it has been bought, record the holding itself.`;
+
+  it.each(['Approved', 'Closing'] as const)(
     'is refused at %s, with what to do instead, from a file, from its form and from the pipeline',
     async (stage) => {
-      const said = `A new deal cannot start at ${stage}, because its approval is recorded here. Bring it in at IC and approve it here, or, if it has been bought, record the holding itself.`;
+      const said = cannotStart(stage);
       const before = await countOf(h, 'deal.opportunity');
       const row = deal(`Project Refused ${stage}`, { stage: dealStageCode(stage) });
       const staged = await ops.take([row]);
@@ -135,19 +150,33 @@ describe('a deal brought in from a file', () => {
         (await ops.post('entries', { kind: 'deal', values: row.values }).expect(400)).body,
       );
       expect(errors).toEqual([{ path: 'values.stage', message: said }]);
-      const sponsor = (await ops.records('sponsor', '?q=growth')).items[0]?.id ?? '';
-      const refused = await send('deal.one', '', {
-        name: `Project Refused ${stage}`,
-        companyName: 'Trial Refused Works',
-        sponsorId: sponsor,
-        dealType: 'deal_type.co_invest_equity',
-        receivedDate: '2025-03-03',
-        stage,
-      }).expect(422);
-      expect(problemDetails.parse(refused.body)).toMatchObject({ detail: said });
+      expect(await fromThePage(stage)).toBe(said);
       expect(await countOf(h, 'deal.opportunity')).toBe(before);
     },
   );
+
+  it('is one we took when a file or the form of the book says Closed, and refused by the pipeline', async () => {
+    const closed = (name: string) => deal(name, { stage: 'deal_stage.closed' });
+    const read = (rows: readonly { findings: { code: string; severity: string }[] }[]) =>
+      rows.map(({ findings }) => findings.map(({ code, severity }) => [code, severity]));
+    const said = [
+      ['closed_is_taken', 'warning'],
+      ['no_decision_date', 'note'],
+    ];
+    const done = await takeAndApprove(ops, [closed('Project Ended File')]);
+    expect([effectsOf(done.rows), read(done.rows)]).toEqual([['new'], [said]]);
+    const form = await ops.enter(closed('Project Ended Form'));
+    expect(read(form.rows)).toEqual([said]);
+    for (const name of ['Project Ended File', 'Project Ended Form'])
+      expect(await page(name)).toMatchObject({
+        stage: 'Closed',
+        outcome: 'deal_outcome.taken',
+        decidedOn: null,
+        broughtIn: true,
+        positions: [],
+      });
+    expect(await fromThePage('Closed')).toBe(cannotStart('Closed'));
+  });
 
   it('is not moved by a later file, which is told where it is', async () => {
     const first = deal('Project Trial Kestrel', {

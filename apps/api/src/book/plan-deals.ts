@@ -93,7 +93,15 @@ const areKept = (row: DraftRow, fields: readonly string[], not: string): string 
 export function standingOf(plan: Plan, row: DraftRow, deal: Deal): void {
   const outcome = row.values.outcome ?? null;
   const stage = stageOf(row.values.stage ?? null);
-  const standing = dealStanding(stage, outcome);
+  const saidBy: Said['saidBy'] =
+    outcome !== null
+      ? 'outcome'
+      : stage !== 'Passed' && (row.values.passReason ?? null) !== null
+        ? 'passReason'
+        : stage !== null
+          ? 'stage'
+          : null;
+  const standing = dealStanding(stage, saidBy === 'passReason' ? DEAL_PASSED : outcome);
   if (standing === null) {
     const message = `The stage is ${stage ?? ''} and the outcome is Taken. Correct one of the two.`;
     finding(row, 'error', 'stage_against_outcome', message, 'outcome');
@@ -102,6 +110,7 @@ export function standingOf(plan: Plan, row: DraftRow, deal: Deal): void {
   const said: Said = {
     stage,
     outcome,
+    saidBy,
     standing,
     details: OF_AN_ANSWER.filter((field) => (row.values[field] ?? null) !== null),
   };
@@ -114,6 +123,8 @@ export function standingOf(plan: Plan, row: DraftRow, deal: Deal): void {
 interface Said {
   stage: DealStage | null;
   outcome: Text;
+  /** The field that says it: why a deal was passed says that it was, whatever its stage. Null: none does. */
+  saidBy: 'outcome' | 'passReason' | 'stage' | null;
   standing: { stage: DealStage; outcome: Text };
   /** What is said of an answer beside the answer itself, by its field. */
   details: readonly string[];
@@ -121,10 +132,9 @@ interface Said {
 
 /** A new deal: over with its answer, or at the stage it stands at, unless that takes a decision made here. */
 function entersPipeline(plan: Plan, row: DraftRow, deal: Deal, said: Said): void {
-  const { stage, outcome, details } = said;
-  let ended = said.standing.outcome;
-  if (outcome === null && stage !== 'Passed' && details.includes('passReason')) {
-    ended = DEAL_PASSED;
+  const { stage, saidBy } = said;
+  const ended = said.standing.outcome;
+  if (saidBy === 'passReason') {
     const message = 'A pass reason is given, so the deal is brought in as passed.';
     finding(row, 'note', 'outcome_from_reason', message, 'passReason');
   }
@@ -135,7 +145,7 @@ function entersPipeline(plan: Plan, row: DraftRow, deal: Deal, said: Said): void
     stillOpen(row, said);
     return;
   }
-  if (ended === DEAL_TAKEN && outcome === null)
+  if (ended === DEAL_TAKEN && saidBy === 'stage')
     finding(
       row,
       'warning',
@@ -195,13 +205,13 @@ function answered(plan: Plan, row: DraftRow, deal: Deal, outcome: string): void 
 /** A deal that was brought in with its answer: a row that gives another puts it right. */
 function answerPutRight(plan: Plan, row: DraftRow, deal: Deal, said: Said): void {
   const onRecord = deal.facts.outcome ?? '';
-  const { stage, outcome, standing, details } = said;
-  if (standing.outcome === null && (stage !== null || outcome !== null)) {
+  const { stage, outcome, saidBy, standing, details } = said;
+  if (standing.outcome === null && saidBy !== null) {
     const field = stage === null ? 'outcome' : 'stage';
     standsElsewhere(row, answeredStage(onRecord), standing.stage, field);
     return;
   }
-  if (standing.outcome === null && plan.speaks(row, 'outcome')) {
+  if (outcome === null && plan.speaks(row, 'outcome')) {
     const message =
       'Outcome is never empty once a deal was brought in as finished, so the one on record is kept. Give another to change it.';
     finding(row, 'note', 'never_empty', message, 'outcome');
@@ -240,11 +250,10 @@ function standsElsewhere(row: DraftRow, here: DealStage, there: DealStage, field
  * already says nothing new.
  */
 function heldByPipeline(row: DraftRow, deal: Deal, said: Said): void {
-  const { stage, outcome, standing, details } = said;
+  const { saidBy, standing, details } = said;
   const here = stageOf(deal.facts.stage ?? null);
-  const there = stage === null && outcome === null ? here : standing.stage;
-  if (here !== null && there !== null && here !== there) {
-    standsElsewhere(row, here, there, outcome === null ? 'stage' : 'outcome');
+  if (here !== null && saidBy !== null && here !== standing.stage) {
+    standsElsewhere(row, here, standing.stage, saidBy);
     return;
   }
   noteStays(row, deal);
@@ -293,8 +302,7 @@ function fitsTogether(row: DraftRow, deal: Deal, outcome: string): void {
 /** What an answer is without: a gap stays one, and the row says what it costs. */
 function saysItsGaps(row: DraftRow, deal: Deal, outcome: string): void {
   if (factNow(deal, 'decidedOn') === null) {
-    const message =
-      'No decision date is given, so how long the answer took cannot be worked out.';
+    const message = 'No decision date is given, so how long the answer took cannot be worked out.';
     finding(row, 'note', 'no_decision_date', message, 'decidedOn');
   }
   if (outcome === DEAL_PASSED && factNow(deal, 'passReason') === null) {

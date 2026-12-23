@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { opportunityPage } from '@pb/contracts';
+import { decisionList, offerLog, opportunityPage } from '@pb/contracts';
 import type { BookKind, BookRecord, BookRow, BookValues } from '@pb/contracts';
 import {
   FUND_FOUR,
@@ -44,6 +44,13 @@ const only = async (kind: BookKind, q: string): Promise<BookRecord> => {
   const [found] = items;
   if (found === undefined || items.length !== 1)
     throw new Error(`${items.length} records of ${kind} for "${q}"`);
+  return found;
+};
+/** The deal of exactly this name: a search finds every name with these words in it. */
+const onlyNamed = async (name: string): Promise<BookRecord> => {
+  const { items } = await ops.records('deal', `?q=${encodeURIComponent(name)}`);
+  const found = items.find(({ values }) => values.name === name);
+  if (found === undefined) throw new Error(`no deal called "${name}"`);
   return found;
 };
 const says = (row: BookRow | undefined): string[] =>
@@ -187,6 +194,23 @@ describe('what comes next, and what is offered', () => {
     expect(problemsOf(reading.rows)).toEqual([
       'Sheet 1 2: The fee offered must be between 0 and 1, where 1 is all of it.',
     ]);
+  });
+
+  it('asks about a fee or a carry that is far from what managers charge, and takes it as it is given', async () => {
+    const dear = deal({
+      name: 'Project Example Elm',
+      sponsor: GROWTH,
+      receivedDate: '2025-03-05',
+      dealType: 'deal_type.co_invest_equity',
+      offeredFee: '0.2',
+      offeredCarry: '0.002',
+    });
+    const { rows } = await ops.read([dear]);
+    expect(says(rows[0])).toEqual([
+      'warning: A fee offered of 20% is far above the usual. Check it against the terms.',
+      'warning: A carry offered of 0.2% is far below the usual. If 20% is meant, correct the figure.',
+    ]);
+    expect([effectsOf(rows), problemsOf(rows)]).toEqual([['new'], []]);
   });
 
   it('shows what comes next on the list of the pipeline', async () => {
@@ -351,13 +375,51 @@ describe('a deal that was over before it was brought in', () => {
       old('Project Example Shoal', { outcome: 'deal_outcome.passed' }),
     ]);
     expect(says(done.rows[0])).toEqual([
-      'warning: No decision date is given, so how long the answer took cannot be worked out.',
-      'warning: No pass reason is given. The deal is listed without one until somebody gives it.',
+      'note: No decision date is given, so how long the answer took cannot be worked out.',
+      'note: No pass reason is given. The deal is listed without one until somebody gives it.',
     ]);
     expect(await columnsOf((await only('deal', 'shoal')).id)).toMatchObject({
       stage: 'Passed',
       pass_reason_code: null,
       decided_on: null,
+    });
+  });
+
+  it('is listed with the decisions by the day it was brought in, and counted without a day of its own', async () => {
+    const read = async (path: string): Promise<unknown> =>
+      (
+        await h
+          .http()
+          .get(`/api/v1/deals/${path}`)
+          .set('authorization', h.as('deal.one'))
+          .expect(200)
+      ).body;
+    const { items } = decisionList.parse(await read('decisions?limit=500'));
+    const decided = (name: string) => items.find(({ dealName }) => dealName === name);
+    const { id } = await only('deal', 'shoal');
+    const [entry] = await h.runtime.db.query<{ day: string }>(
+      `select to_char(changed_at at time zone 'UTC', 'YYYY-MM-DD') as day
+         from deal.opportunity_stage_history where opportunity_id = $1`,
+      [id],
+    );
+    expect(decided('Project Example Shoal')).toMatchObject({
+      decision: 'passed',
+      decidedOn: null,
+      recordedOn: entry?.day,
+      passReasonCode: null,
+      note: null,
+    });
+    expect(decided('Project Example Quay')).toMatchObject({
+      decision: 'taken',
+      decidedOn: '2024-02-15',
+      recordedOn: null,
+    });
+    const log = offerLog.parse(await read('offers'));
+    expect(log.items.find(({ opportunityId }) => opportunityId === id)).toMatchObject({
+      answer: 'passed',
+      answeredOn: null,
+      days: null,
+      passReasonCode: null,
     });
   });
 
@@ -375,6 +437,83 @@ describe('a deal that was over before it was brought in', () => {
         'warning: No outcome is given, so the deal is taken in as still open, and its decision date and its amount asked for are not kept. Give Taken or Passed to bring it in as finished.',
       ],
     ]);
+  });
+
+  it('stands where its stage and its outcome say together', async () => {
+    const passed = { outcome: 'deal_outcome.passed', passReason: 'pass_reason.timing' };
+    const day = { decidedOn: '2024-02-15' };
+    const given: [name: string, values: BookValues, says: string[], stands: string | null][] = [
+      [
+        'Closed alone',
+        { stage: 'deal_stage.closed', ...day },
+        ['warning: closed_is_taken'],
+        'Closed',
+      ],
+      [
+        'Closed and taken',
+        { stage: 'deal_stage.closed', outcome: 'deal_outcome.taken', ...day },
+        [],
+        'Closed',
+      ],
+      ['Passed alone', { stage: 'deal_stage.passed', ...day }, ['note: no_pass_reason'], 'Passed'],
+      [
+        'Passed at the committee',
+        { stage: 'deal_stage.ic', ...passed, ...day },
+        ['note: stage_when_passed'],
+        'Passed',
+      ],
+      [
+        'Closed with a pass reason',
+        { stage: 'deal_stage.closed', passReason: 'pass_reason.timing', ...day },
+        ['note: outcome_from_reason'],
+        'Passed',
+      ],
+      [
+        'Taken and not closed',
+        { stage: 'deal_stage.ic', outcome: 'deal_outcome.taken', ...day },
+        ['warning: answer_not_kept'],
+        'IC',
+      ],
+      [
+        'Passed and taken',
+        { stage: 'deal_stage.passed', outcome: 'deal_outcome.taken', ...day },
+        ['error: stage_against_outcome'],
+        null,
+      ],
+    ];
+    const rows = given.map(([name, values]) => old(`Project Stands ${name}`, values));
+    const reading = await ops.read(rows);
+    expect(
+      reading.rows.map((row) => row.findings.map(({ severity, code }) => `${severity}: ${code}`)),
+    ).toEqual(given.map(([, , says]) => says));
+    const sound = rows.filter((_row, i) => given[i]?.[3] !== null);
+    await takeAndApprove(ops, sound);
+    for (const [name, , , stands] of given)
+      if (stands !== null)
+        expect([
+          name,
+          (await columnsOf((await onlyNamed(`Project Stands ${name}`)).id)).stage,
+        ]).toEqual([name, stands]);
+    // The same file again says nothing new of any of them.
+    expect(new Set(effectsOf((await ops.read(sound)).rows))).toEqual(new Set(['unchanged']));
+  });
+
+  it('keeps a note as why it was passed, under the reason the list has for words of their own', async () => {
+    const vale = { stage: 'deal_stage.passed', note: 'The price went past ours' };
+    const done = await takeAndApprove(ops, [old('Project Example Vale', vale)]);
+    expect(says(done.rows[0])).toEqual([
+      'note: No decision date is given, so how long the answer took cannot be worked out.',
+    ]);
+    const { id, values } = await only('deal', 'vale');
+    expect(values).toMatchObject({
+      outcome: 'deal_outcome.passed',
+      passReason: 'pass_reason.other',
+      note: 'The price went past ours',
+    });
+    expect(await columnsOf(id)).toMatchObject({
+      pass_reason_code: 'pass_reason.other',
+      pass_note: 'The price went past ours',
+    });
   });
 
   it('is told apart where two cells say different things', async () => {
@@ -423,9 +562,89 @@ describe('a deal that was over before it was brought in', () => {
       command: 'correct',
     });
     const kept = await ops.enter({ kind: 'deal', recordId: id, values: { outcome: null } });
+    expect(effectsOf(kept.rows)).toEqual(['unchanged']);
     expect(says(kept.rows[0])).toContain(
       'note: Outcome is never empty once a deal was brought in as finished, so the one on record is kept. Give another to change it.',
     );
+  });
+
+  it('is put right in its form by the outcome alone: what was said of the last one goes with it', async () => {
+    await takeAndApprove(ops, [
+      old('Project Example Weir', {
+        stage: 'deal_stage.passed',
+        note: 'Too early for the fund',
+        decidedOn: '2024-02-20',
+        passReason: 'pass_reason.timing',
+      }),
+    ]);
+    const { id } = await only('deal', 'weir');
+    const put = async (outcome: string): Promise<string[]> =>
+      changesOf(
+        (await ops.enter({ kind: 'deal', recordId: id, values: { outcome } })).rows[0],
+      ).sort();
+    expect(await put('deal_outcome.taken')).toEqual([
+      'Outcome: deal_outcome.passed to deal_outcome.taken',
+      'Pass reason: pass_reason.timing to none',
+    ]);
+    expect(await columnsOf(id)).toMatchObject({
+      stage: 'Closed',
+      pass_reason_code: null,
+      pass_note: null,
+      decided_on: expect.anything(),
+    });
+    await ops.enter({ kind: 'deal', recordId: id, values: { receivedAmount: '4000000.00' } });
+    expect(await put('deal_outcome.passed')).toEqual([
+      'Amount received: 4000000.00 to none',
+      'Outcome: deal_outcome.taken to deal_outcome.passed',
+    ]);
+    // The words that went with the first pass are of its own step, and are no reason for this one.
+    expect(await columnsOf(id)).toMatchObject({
+      stage: 'Passed',
+      pass_reason_code: null,
+      pass_note: null,
+      received_amount: null,
+    });
+  });
+
+  it('is a deal of the pipeline again once it is reopened, and its answer stays in its history', async () => {
+    const { id } = await only('deal', 'weir');
+    await ops.enter({
+      kind: 'deal',
+      recordId: id,
+      values: { passReason: 'pass_reason.timing', askedAmount: '9000000.00' },
+    });
+    const answer = await h
+      .http()
+      .post(`/api/v1/opportunities/${id}/commands`)
+      .set('authorization', h.as('deal.one'))
+      .set('idempotency-key', randomUUID())
+      .send({ command: 'reopen', reason: 'The sponsor came back with a lower price' });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(await columnsOf(id)).toMatchObject({
+      stage: 'Screening',
+      outcome: null,
+      decided_on: null,
+      pass_reason_code: null,
+      asked_amount: null,
+      received_amount: null,
+    });
+    const moves = await h.runtime.db.query<{ to_stage: string }>(
+      `select to_stage from deal.opportunity_stage_history where opportunity_id = $1
+        order by changed_at, id`,
+      [id],
+    );
+    expect(moves.map(({ to_stage: to }) => to)).toEqual([
+      'Passed',
+      'Closed',
+      'Passed',
+      'Screening',
+    ]);
+    const reading = await ops.read([
+      old('Project Example Weir', { stage: 'deal_stage.passed', passReason: 'pass_reason.timing' }),
+    ]);
+    expect(says(reading.rows[0])).toEqual([
+      'warning: This deal is at Screening here, and only the pipeline moves it. Pass it on its page: the day and the reason are kept with that step.',
+    ]);
   });
 
   it('never moves a deal the pipeline holds: the file is told where it is', async () => {
