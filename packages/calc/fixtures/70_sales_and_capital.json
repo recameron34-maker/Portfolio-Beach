@@ -1,0 +1,1150 @@
+{
+  "id": "70_sales_and_capital",
+  "function": "sales_and_capital",
+  "note": "A sale recorded by a person (docs/08 section 27), by hand. The position paid in 10,000,000.00 on 2021-09-30 and is marked at 14,000,000.00 on 2026-06-30. RULE 27.1, the value kept for the day of a sale on 2026-09-28. Where the money came that day and nothing is to come, the record says that nothing is owed and no value is kept. Money that comes twelve days later is owed until then: 14,400,000.00, which the June value does not say; had the price been 14,000,000.00, it would, and also for money that comes 99 days later, which shows that the sale was still open. 1,400,000.00 held back beside 13,000,000.00 received gives 14,400,000.00: the money of the day is in the value of the day and comes off it (section 2). What is still to come is always kept, because the last value stands for 90 days alone. A sale for nothing keeps 0, and one for 1,000,000.00, less than a tenth of what was left, keeps what was received: nothing is owed after it. A value of 14,200,000.00 for the very day makes room for the one of the sale only where the two differ. Interest of 200,000.00 on the day comes off as well, so it is in the value: 15,100,000.00 leaves 500,000.00. A Locked value of a later day counts from that day on, and is told where it says another amount. RULE 27.2, what is left at cost: the last cost a source states and what was paid in since, else all that was paid in; less what came back as capital, which is principal and what may be called again. A part sold relieves cost: 10,000,000.00 x 50% is 5,000,000.00, half a cent goes up, and 10,000,000.01 x 33.333333% is 3,333,333.30. Received 7,000,000.00 with 1,000,000.00 to come is 8,000,000.00, 1.6 times its cost. The pool adds the parts whose money is on record: 11,000,000.00 over 9,000,000.00.",
+  "input": {
+    "sales": [
+      {
+        "name": "paid_that_day",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "14400000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "paid_twelve_days_later",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-10-10",
+          "amount": "14400000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "paid_later_at_its_value",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-10-10",
+          "amount": "14000000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "paid_after_ninety_days_at_its_value",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2027-01-05",
+          "amount": "14000000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "part_held_back",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "13000000.00"
+        },
+        "toCome": "1400000.00"
+      },
+      {
+        "name": "nothing_yet",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": null,
+        "toCome": "14000000.00"
+      },
+      {
+        "name": "for_nothing",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": null,
+        "toCome": "0.00"
+      },
+      {
+        "name": "a_poor_price",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "1000000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "valued_that_day",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2026-09-30",
+            "state": "Locked",
+            "fairValue": "14200000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-30",
+        "received": {
+          "date": "2026-09-30",
+          "amount": "13000000.00"
+        },
+        "toCome": "1400000.00"
+      },
+      {
+        "name": "valued_and_paid_that_day",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2026-09-30",
+            "state": "Locked",
+            "fairValue": "14200000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-30",
+        "received": {
+          "date": "2026-09-30",
+          "amount": "14400000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "interest_that_day",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2026-09-28",
+            "amount": "200000.00",
+            "kind": "interest"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "14400000.00"
+        },
+        "toCome": "500000.00"
+      },
+      {
+        "name": "a_later_value_says_less",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2026-12-31",
+            "state": "Locked",
+            "fairValue": "1000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "13000000.00"
+        },
+        "toCome": "1400000.00"
+      },
+      {
+        "name": "a_later_value_says_the_same",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2026-12-31",
+            "state": "Locked",
+            "fairValue": "1400000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "13000000.00"
+        },
+        "toCome": "1400000.00"
+      },
+      {
+        "name": "a_draft_says_nothing",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2026-12-31",
+            "state": "Draft",
+            "fairValue": "1000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "13000000.00"
+        },
+        "toCome": "1400000.00"
+      },
+      {
+        "name": "its_money_is_on_record",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2026-10-10",
+            "amount": "14400000.00",
+            "kind": "distribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": null,
+        "toCome": "0.00"
+      },
+      {
+        "name": "never_valued",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "12000000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "on_stated_totals",
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2026-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "14400000.00"
+        },
+        "toCome": "0.00"
+      }
+    ],
+    "costs": [
+      {
+        "name": "what_was_paid_in",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2023-03-31",
+            "amount": "-2500000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "a_stated_cost_and_what_was_paid_since",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2023-03-31",
+            "amount": "-2500000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2026-07-15",
+            "amount": "-500000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2026-06-30",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": "12000000.00",
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "a_loan_partly_repaid",
+        "flows": [
+          {
+            "date": "2024-01-31",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2025-12-31",
+            "amount": "4000000.00",
+            "kind": "principal"
+          },
+          {
+            "date": "2026-03-31",
+            "amount": "250000.00",
+            "kind": "interest"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "a_stated_loan_repaid_since",
+        "flows": [
+          {
+            "date": "2024-01-31",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2025-12-31",
+            "amount": "4000000.00",
+            "kind": "principal"
+          },
+          {
+            "date": "2026-03-31",
+            "amount": "1000000.00",
+            "kind": "principal"
+          }
+        ],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2025-12-31",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": "6000000.00",
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "given_back_and_called_again",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2025-06-30",
+            "amount": "1000000.00",
+            "kind": "recallable"
+          },
+          {
+            "date": "2025-09-30",
+            "amount": "-1000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "after_a_part_was_sold",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2026-09-28",
+            "amount": "8000000.00",
+            "kind": "distribution"
+          }
+        ],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2026-06-30",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": "10000000.00",
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2026-09-28",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": "5000000.00",
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ],
+        "asOf": "2026-12-31",
+        "exitDate": null
+      },
+      {
+        "name": "a_later_statement_does_not_count",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2026-12-31",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": "5000000.00",
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "payments_missing",
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "sold",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": "2026-09-28"
+      },
+      {
+        "name": "still_held_the_day_before",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-27",
+        "exitDate": "2026-09-28"
+      },
+      {
+        "name": "more_repaid_than_lent",
+        "flows": [
+          {
+            "date": "2024-01-31",
+            "amount": "-1000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2025-12-31",
+            "amount": "1200000.00",
+            "kind": "principal"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      }
+    ],
+    "parts": [
+      {
+        "name": "half",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "5000000.00",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "name": "a_third_to_the_cent",
+        "costHeld": "10000000.01",
+        "shareSold": "0.33333333",
+        "costSold": "3333333.30",
+        "received": "4000000.00",
+        "toCome": "0.00"
+      },
+      {
+        "name": "half_a_cent_goes_up",
+        "costHeld": "100.01",
+        "shareSold": "0.5",
+        "costSold": "50.01",
+        "received": "75.00",
+        "toCome": "0.00"
+      },
+      {
+        "name": "another_cost_than_offered",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "4000000.00",
+        "received": "3000000.00",
+        "toCome": "0.00"
+      },
+      {
+        "name": "of_no_cost",
+        "costHeld": "0.00",
+        "shareSold": "0.25",
+        "costSold": "0.00",
+        "received": "500000.00",
+        "toCome": "0.00"
+      },
+      {
+        "name": "cost_held_not_known",
+        "costHeld": null,
+        "shareSold": "0.5",
+        "costSold": "5000000.00",
+        "received": "6000000.00",
+        "toCome": "0.00"
+      },
+      {
+        "name": "its_money_is_not_on_record",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "5000000.00",
+        "received": null,
+        "toCome": "0.00"
+      }
+    ],
+    "pools": [
+      {
+        "name": "three_parts",
+        "parts": [
+          {
+            "name": "half",
+            "costHeld": "10000000.00",
+            "shareSold": "0.5",
+            "costSold": "5000000.00",
+            "received": "7000000.00",
+            "toCome": "1000000.00"
+          },
+          {
+            "name": "another_cost_than_offered",
+            "costHeld": "10000000.00",
+            "shareSold": "0.5",
+            "costSold": "4000000.00",
+            "received": "3000000.00",
+            "toCome": "0.00"
+          },
+          {
+            "name": "its_money_is_not_on_record",
+            "costHeld": "10000000.00",
+            "shareSold": "0.5",
+            "costSold": "5000000.00",
+            "received": null,
+            "toCome": "0.00"
+          }
+        ]
+      },
+      {
+        "name": "none",
+        "parts": []
+      },
+      {
+        "name": "of_no_cost_alone",
+        "parts": [
+          {
+            "name": "of_no_cost",
+            "costHeld": "0.00",
+            "shareSold": "0.25",
+            "costSold": "0.00",
+            "received": "500000.00",
+            "toCome": "0.00"
+          }
+        ]
+      }
+    ],
+    "refused": [
+      {
+        "rule": "sale",
+        "name": "less_than_nothing_to_come",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": null,
+        "toCome": "-0.01"
+      },
+      {
+        "rule": "sale",
+        "name": "less_than_nothing_received",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "-1.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "rule": "part",
+        "name": "none_of_it",
+        "costHeld": "10000000.00",
+        "shareSold": "0",
+        "costSold": "5000000.00",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "rule": "part",
+        "name": "all_of_it",
+        "costHeld": "10000000.00",
+        "shareSold": "1",
+        "costSold": "5000000.00",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "rule": "part",
+        "name": "more_than_all_of_it",
+        "costHeld": "10000000.00",
+        "shareSold": "1.5",
+        "costSold": "5000000.00",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "rule": "part",
+        "name": "more_cost_than_is_held",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "10000000.01",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "rule": "part",
+        "name": "a_cost_below_zero",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "-1.00",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "rule": "part",
+        "name": "received_below_zero",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "5000000.00",
+        "received": "-1.00",
+        "toCome": "1000000.00"
+      }
+    ]
+  },
+  "expected": {
+    "sales": [
+      {
+        "owed": "0",
+        "value": null,
+        "saidLater": null
+      },
+      {
+        "owed": "14400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "14000000",
+        "value": null,
+        "saidLater": null
+      },
+      {
+        "owed": "14000000",
+        "value": null,
+        "saidLater": null
+      },
+      {
+        "owed": "1400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "14000000",
+        "value": "14000000",
+        "saidLater": null
+      },
+      {
+        "owed": "0",
+        "value": "0",
+        "saidLater": null
+      },
+      {
+        "owed": "0",
+        "value": "1000000",
+        "saidLater": null
+      },
+      {
+        "owed": "1400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "0",
+        "value": null,
+        "saidLater": null
+      },
+      {
+        "owed": "500000",
+        "value": "15100000",
+        "saidLater": null
+      },
+      {
+        "owed": "1400000",
+        "value": "14400000",
+        "saidLater": {
+          "date": "2026-12-31",
+          "value": "1000000",
+          "owed": "1400000"
+        }
+      },
+      {
+        "owed": "1400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "1400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "14400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "0",
+        "value": null,
+        "saidLater": null
+      },
+      {
+        "owed": "0",
+        "value": null,
+        "saidLater": null
+      }
+    ],
+    "costs": [
+      {
+        "cost": "12500000",
+        "statedOn": null
+      },
+      {
+        "cost": "12500000",
+        "statedOn": "2026-06-30"
+      },
+      {
+        "cost": "6000000",
+        "statedOn": null
+      },
+      {
+        "cost": "5000000",
+        "statedOn": "2025-12-31"
+      },
+      {
+        "cost": "10000000",
+        "statedOn": null
+      },
+      {
+        "cost": "5000000",
+        "statedOn": "2026-09-28"
+      },
+      {
+        "cost": "10000000",
+        "statedOn": null
+      },
+      {
+        "cost": null,
+        "statedOn": null
+      },
+      {
+        "cost": "0",
+        "statedOn": null
+      },
+      {
+        "cost": "10000000",
+        "statedOn": null
+      },
+      {
+        "cost": "0",
+        "statedOn": null
+      }
+    ],
+    "parts": [
+      {
+        "costOffered": "5000000",
+        "costLeft": "5000000",
+        "proceeds": "8000000",
+        "gain": "3000000",
+        "multiple": "1.6",
+        "reason": null
+      },
+      {
+        "costOffered": "3333333.3",
+        "costLeft": "6666666.71",
+        "proceeds": "4000000",
+        "gain": "666666.7",
+        "multiple": "1.200000012",
+        "reason": null
+      },
+      {
+        "costOffered": "50.01",
+        "costLeft": "50",
+        "proceeds": "75",
+        "gain": "24.99",
+        "multiple": "1.49970006",
+        "reason": null
+      },
+      {
+        "costOffered": "5000000",
+        "costLeft": "6000000",
+        "proceeds": "3000000",
+        "gain": "-1000000",
+        "multiple": "0.75",
+        "reason": null
+      },
+      {
+        "costOffered": "0",
+        "costLeft": "0",
+        "proceeds": "500000",
+        "gain": "500000",
+        "multiple": null,
+        "reason": "no_cost"
+      },
+      {
+        "costOffered": null,
+        "costLeft": null,
+        "proceeds": "6000000",
+        "gain": "1000000",
+        "multiple": "1.2",
+        "reason": null
+      },
+      {
+        "costOffered": "5000000",
+        "costLeft": "5000000",
+        "proceeds": null,
+        "gain": null,
+        "multiple": null,
+        "reason": "no_proceeds"
+      }
+    ],
+    "pools": [
+      {
+        "count": 3,
+        "withProceeds": 2,
+        "received": "10000000",
+        "toCome": "1000000",
+        "proceeds": "11000000",
+        "costSold": "9000000",
+        "gain": "2000000",
+        "multiple": "1.2222222222"
+      },
+      {
+        "count": 0,
+        "withProceeds": 0,
+        "received": "0",
+        "toCome": "0",
+        "proceeds": "0",
+        "costSold": "0",
+        "gain": "0",
+        "multiple": null
+      },
+      {
+        "count": 1,
+        "withProceeds": 1,
+        "received": "500000",
+        "toCome": "0",
+        "proceeds": "500000",
+        "costSold": "0",
+        "gain": "500000",
+        "multiple": null
+      }
+    ],
+    "refused": [
+      "invalid_sale",
+      "invalid_sale",
+      "invalid_share_sold",
+      "invalid_share_sold",
+      "invalid_share_sold",
+      "cost_above_held",
+      "invalid_sale",
+      "invalid_sale"
+    ]
+  },
+  "tolerance": "0"
+}

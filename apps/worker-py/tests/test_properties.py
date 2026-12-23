@@ -21,6 +21,7 @@ from calc_check import (
     pacing,
     payments,
     rollup,
+    sale,
     securities,
 )
 from calc_check import suggestion as sg
@@ -3994,3 +3995,97 @@ def test_a_mark_that_is_the_cent_of_a_level_of_our_curve_is_read_on_a_level_stre
         "reason": None,
     }
     assert _implied(none, Fraction(1, 100))["reason"] == securities.MARK_ABOVE_PAYOFF
+
+
+# ---- A sale recorded by a person (docs/08 section 27) ----
+
+
+@st.composite
+def sales(draw: st.DrawFn) -> dict[str, Any]:
+    """A position bought long before its sale, with money around the day and a value before it."""
+    sold = date(2025, 5, 12)
+    paid = draw(cents(1_000_000, 40_000_000))
+    around = draw(st.lists(st.tuples(st.integers(-60, 200), cents(1, 9_000_000)), max_size=3))
+    price = draw(st.one_of(st.none(), cents(0, 60_000_000)))
+    return {
+        "soldOn": sold.isoformat(),
+        "flows": [
+            {"date": "2020-02-03", "kind": "contribution", "amount": str(-paid)},
+            *(
+                {
+                    "date": (sold + timedelta(days=days)).isoformat(),
+                    "kind": "distribution",
+                    "amount": str(size),
+                }
+                for days, size in around
+            ),
+        ],
+        "marks": [
+            {
+                "periodEnd": "2025-03-31",
+                "state": "Locked",
+                "fairValue": str(draw(cents(0, 40_000_000))),
+            }
+        ],
+        "statements": [],
+        "received": None
+        if price is None
+        else {
+            "date": (sold + timedelta(days=draw(st.integers(0, 60)))).isoformat(),
+            "amount": str(price),
+        },
+        "toCome": str(draw(st.one_of(st.just(Decimal("0.00")), cents(1, 9_000_000)))),
+    }
+
+
+@given(sales(), st.integers(0, 400))
+def test_the_value_kept_for_a_sale_is_what_the_buyer_owes_on_every_day_after_it(
+    asked: dict[str, Any], days: int
+) -> None:
+    answer = sale.sale_of_all(asked)
+    flows = [
+        *asked["flows"],
+        *([] if asked["received"] is None else [{**asked["received"], "kind": "distribution"}]),
+    ]
+    kept = (
+        []
+        if answer["value"] is None
+        else [
+            {
+                "periodEnd": asked["soldOn"],
+                "state": "Locked",
+                "fairValue": str(answer["value"]),
+            }
+        ]
+    )
+    day = (date.fromisoformat(asked["soldOn"]) + timedelta(days=days)).isoformat()
+    worth = on_date.position_on_date(
+        {
+            "flows": flows,
+            "marks": [*asked["marks"], *kept],
+            "statements": [],
+            "asOf": day,
+            "exitDate": asked["soldOn"],
+        }
+    )
+    paid_later = sum((Fraction(f["amount"]) for f in flows if f["date"] > day), Fraction(0))
+    owed = Fraction(asked["toCome"]) + paid_later
+    assert worth["nav"] == owed
+
+
+@given(cents(0, 90_000_000), st.integers(1, 9_999), cents(0, 90_000_000), cents(0, 9_000_000))
+def test_a_part_and_what_is_left_are_the_cost_that_was_held(
+    held: Decimal, share: int, received: Decimal, to_come: Decimal
+) -> None:
+    asked = {
+        "costHeld": str(held),
+        "shareSold": str(Decimal(share) / Decimal(10_000)),
+        "received": str(received),
+        "toCome": str(to_come),
+    }
+    offered = sale.part_sold({**asked, "costSold": "0"})["costOffered"]
+    taken = sale.part_sold({**asked, "costSold": str(offered)})
+    assert Fraction(taken["costLeft"]) + Fraction(offered) == Fraction(held)
+    assert Fraction(taken["gain"]) + Fraction(offered) == Fraction(received) + Fraction(to_come)
+    together = sale.parts_sold_together([{**asked, "costSold": str(offered)}] * 2)
+    assert together["gain"] == 2 * taken["gain"] and together["multiple"] == taken["multiple"]

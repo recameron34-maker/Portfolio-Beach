@@ -17,6 +17,7 @@ import {
   commitmentAccount,
   conversionRatio,
   conversionRatioWords,
+  costHeldOn,
   costPerShare,
   currentYield,
   dealFit,
@@ -55,6 +56,8 @@ import {
   ownershipOnDate,
   pacingByVintage,
   parRollForward,
+  partSold,
+  partsSoldTogether,
   payoffCurve,
   payoffCurveOnDate,
   pikShareDividend,
@@ -70,6 +73,7 @@ import {
   reportedChange,
   reportedCompanyValue,
   restatedForSplits,
+  saleOfAll,
   sameQuarterPriorYear,
   securityAccrual,
   securityPreference,
@@ -124,6 +128,7 @@ import type {
   OwnershipInput,
   OwnershipTerms,
   PacingInput,
+  PartSold,
   PaymentFrequency,
   PayoffCurveInput,
   PayoffCurveOnDateInput,
@@ -137,6 +142,7 @@ import type {
   ReportedReturns,
   ReportedTolerance,
   RollupPosition,
+  SaleOfAll,
   SecurityEvent,
   SharesOutstandingInput,
   SplitFindingsInput,
@@ -1125,6 +1131,25 @@ describe('golden fixtures', () => {
               tol,
             );
           });
+          break;
+        }
+        case 'sales_and_capital': {
+          const input = fx.input as {
+            sales: SaleOfAll[];
+            costs: PositionOnDateInput[];
+            parts: PartSold[];
+            pools: { parts: PartSold[] }[];
+            /** What each implementation must refuse, by the rule that refuses it. */
+            refused: (({ rule: 'sale' } & SaleOfAll) | ({ rule: 'part' } & PartSold))[];
+          };
+          // Each answer as it travels: the golden strings, to the letter.
+          expect(input.sales.map((c) => saleOfAll(c))).toEqual(fx.expected.sales);
+          expect(input.costs.map((c) => costHeldOn(c))).toEqual(fx.expected.costs);
+          expect(input.parts.map((c) => partSold(c))).toEqual(fx.expected.parts);
+          expect(input.pools.map((c) => partsSoldTogether(c.parts))).toEqual(fx.expected.pools);
+          expect(
+            refusals(input.refused, (c) => (c.rule === 'sale' ? saleOfAll(c) : partSold(c))),
+          ).toEqual(fx.expected.refused);
           break;
         }
         case 'pacing_and_exposure': {

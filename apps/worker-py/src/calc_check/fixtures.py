@@ -26,6 +26,7 @@ from calc_check import (
     pme,
     rollforward,
     rollup,
+    sale,
     securities,
     units,
 )
@@ -289,6 +290,31 @@ def _stated_totals(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
 
 def _after_a_sale(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
     _fail_on(uw.differences(fund.after_a_sale_answers(inp), exp, "after a sale"))
+
+
+def _sales_and_capital(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+    answers = {
+        "sales": [sale.sale_of_all(c) for c in inp["sales"]],
+        "costs": [sale.cost_held_on(c) for c in inp["costs"]],
+        "parts": [sale.part_sold(c) for c in inp["parts"]],
+        "pools": [sale.parts_sold_together(c["parts"]) for c in inp["pools"]],
+        "refused": [_sale_refusal(c) for c in inp["refused"]],
+    }
+    assert set(answers) == set(exp)
+    for name, mine in answers.items():
+        _fail_on(uw.differences(mine, exp[name], name))
+
+
+def _sale_refusal(case: dict[str, Any]) -> str | None:
+    """The code the rule a case names refuses it with; nothing when it is taken."""
+    try:
+        if case["rule"] == "sale":
+            sale.sale_of_all(case)
+        else:
+            sale.part_sold(case)
+    except sale.SaleError as error:
+        return error.code
+    return None
 
 
 def _refused(run: Callable[[], object], code: str, what: str) -> None:
@@ -691,6 +717,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "position_on_date": _position_on_date,
     "stated_totals": _stated_totals,
     "after_a_sale": _after_a_sale,
+    "sales_and_capital": _sales_and_capital,
     "entry_bands": _bands,
     "deal_fit": _deal_fit,
     "pacing_and_exposure": _pacing_and_exposure,

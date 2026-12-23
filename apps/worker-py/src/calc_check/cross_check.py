@@ -23,6 +23,7 @@ from calc_check import (
     pacing,
     pme,
     rollup,
+    sale,
     securities,
 )
 from calc_check import attribution as attr
@@ -222,6 +223,13 @@ def check_case(case: dict[str, Any]) -> list[str]:
         problems.extend(uw.differences(paced, ts["pacing"], "pacing"))
         exposed = pacing.exposure_against_ranges(inp["lines"], inp["ranges"])
         problems.extend(uw.differences(exposed, ts["exposure"], "exposure"))
+    elif kind == "sale":
+        problems.extend(uw.differences(sale.sale_of_all(inp["sale"]), ts["sale"], "sale"))
+        problems.extend(uw.differences(sale.cost_held_on(inp["held"]), ts["held"], "held"))
+        sold = [sale.part_sold(part) for part in inp["parts"]]
+        problems.extend(uw.differences(sold, ts["parts"], "parts"))
+        together = sale.parts_sold_together(inp["parts"])
+        problems.extend(uw.differences(together, ts["together"], "together"))
     elif kind == "accrual":
         problems.extend(uw.differences(securities.accrual_case(inp), ts, "accrual"))
     elif kind == "pik_shares":

@@ -36,6 +36,8 @@ import { STATEMENT_SOURCES } from '../payments.js';
 import type { PaymentsBasis, StatedTotals, StatementSource } from '../payments.js';
 import { pooledOnDate, positionOnDate, reportedAsItTravels } from '../value.js';
 import type { PositionOnDateInput, ReportedFacts, ValuedMark } from '../value.js';
+import { costHeldOn, partSold, partsSoldTogether, saleOfAll } from '../sale.js';
+import type { PartSold, SaleOfAll } from '../sale.js';
 import { planHeadline, planMetrics, underwritingComparison } from '../underwriting.js';
 import type {
   PlanFigures,
@@ -2740,6 +2742,103 @@ function run(seed: number, perKind: number): Case[] {
       tolerance: '0',
       input,
       result: afterASaleAnswers(input),
+    });
+  }
+
+  // A sale recorded by a person (docs/08 section 27, rules 27.1 and 27.2), last again: a price near
+  // the last value, far below it or none; paid on the day, before it, after it or not yet, with some
+  // held back or not; money on record around the day; a value for the day itself or a later one; and
+  // totals stated beside it. What is left at cost starts from a cost on one of them, before the day
+  // asked about or after it, or from the payments, with a loan repaid in part and money given back.
+  for (let i = 0; i < perKind; i++) {
+    const soldOn = pick([aQuarterEnd(), addDays(aQuarterEnd(), -int(1, 80))]);
+    const worth = D(amount(1_000_000, 40_000_000));
+    const of = (shares: readonly string[]): string => worth.times(pick(shares)).toFixed(2);
+    const bought = addDays(soldOn, -int(200, 1500));
+    const paid = rnd() < 0.93 ? amount(1_000_000, 40_000_000) : null;
+    const around = (): string => addDays(soldOn, pick([0, 0, 1, -1, int(1, 120), -int(1, 200)]));
+    const flows: TypedCashFlow[] = shuffled([
+      ...(paid === null ? [] : [flowOf(bought, 'contribution', paid)]),
+      ...Array.from({ length: int(0, 3) }, () =>
+        flowOf(around(), pick([...cameBack, 'contribution', 'fee'] as const), of(['0.02', '0.3'])),
+      ),
+    ]);
+    const marks: ValuedMark[] = shuffled([
+      ...(rnd() < 0.85
+        ? [{ periodEnd: addDays(soldOn, -int(1, 120)), state: 'Locked', fairValue: of(['1']) }]
+        : []),
+      ...(rnd() < 0.4
+        ? [
+            {
+              periodEnd: addDays(soldOn, pick([0, 0, int(1, 200)])),
+              state: rnd() < 0.85 ? 'Locked' : pick(states),
+              fairValue: of(['0', '0.1', '0.5', '1']),
+            },
+          ]
+        : []),
+    ]);
+    const statements = Array.from({ length: pick([0, 0, 1, 1, 2]) }, (): StatedTotals => {
+      const says = (silent: number, ...sums: string[]): string | null =>
+        rnd() < silent ? null : pick(sums);
+      return {
+        asOf: addDays(soldOn, pick([0, -int(1, 200), -int(1, 200), int(1, 200)])),
+        source: pick(STATEMENT_SOURCES),
+        paidIn: says(0.4, paid ?? '0.00', of(['1.2'])),
+        cost: says(
+          0.4,
+          paid ?? '0.00',
+          D(paid ?? '0')
+            .times('0.6')
+            .toFixed(2),
+        ),
+        distributions: says(0.4, '0.00', of(['0.1', '0.5'])),
+        recallable: null,
+        unfunded: null,
+      };
+    });
+    const sale: SaleOfAll = {
+      flows,
+      marks,
+      statements,
+      soldOn,
+      received:
+        rnd() < 0.2
+          ? null
+          : { date: around(), amount: of(['0', '0.05', '0.1', '0.4', '0.9', '1', '1.03', '1.6']) },
+      toCome: rnd() < 0.5 ? '0.00' : of(['0.01', '0.1', '1']),
+    };
+    const held: PositionOnDateInput = {
+      flows,
+      marks,
+      statements,
+      asOf: addDays(soldOn, pick([-1, 0, int(1, 200), -int(1, 100)])),
+      exitDate: rnd() < 0.8 ? null : soldOn,
+    };
+    const parts = Array.from({ length: int(0, 4) }, (): PartSold => {
+      const costHeld = rnd() < 0.1 ? '0.00' : amount(100, 60_000_000);
+      const share = D(String(int(1, 99_999_999))).div(1e8);
+      const cost = D(costHeld)
+        .times(rnd() < 0.8 ? share : 1)
+        .toFixed(2);
+      return {
+        costHeld: rnd() < 0.15 ? null : costHeld,
+        shareSold: share.toFixed(8),
+        costSold: cost,
+        received: rnd() < 0.15 ? null : of(['0', '0.2', '0.6', '1.4']),
+        toCome: rnd() < 0.6 ? '0.00' : of(['0.05', '0.3']),
+      };
+    });
+    cases.push({
+      id: id++,
+      kind: 'sale',
+      tolerance: '0',
+      input: { sale, held, parts },
+      result: {
+        sale: saleOfAll(sale),
+        held: costHeldOn(held),
+        parts: parts.map((part) => partSold(part)),
+        together: partsSoldTogether(parts),
+      },
     });
   }
   return cases;
