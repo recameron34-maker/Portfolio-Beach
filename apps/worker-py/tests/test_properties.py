@@ -16,6 +16,7 @@ from calc_check import (
     capital,
     credit,
     fund,
+    limits,
     marks,
     multiples,
     on_date,
@@ -4224,3 +4225,59 @@ def test_what_is_left_and_what_is_taken_come_to_what_the_clients_committed(
     parts = ("paidIn", "fees", "promised", "countedWhole", "deals")
     taken = sum((Fraction(answer[part]) for part in parts), Fraction(reserve or 0))
     assert Fraction(answer["taken"]) == taken - Fraction(answer["cameBack"])
+
+
+# ---- docs/08 27.5: limits ----
+
+_amounts = st.lists(cents(0, 20_000_000), max_size=3)
+_part_of_all = st.integers(1, 10_000).map(lambda points: str(Decimal(points) / 10_000))
+
+
+def _against(
+    lines: list[list[Decimal]], unplaced: list[Decimal], base: Decimal, limit: str
+) -> dict[str, dict[str, Any]]:
+    answer = limits.against_limit(
+        {
+            "limit": limit,
+            "nearAt": "0.9",
+            "base": str(base),
+            "lines": [
+                {"key": f"line-{n}", "amounts": [str(amount) for amount in amounts]}
+                for n, amounts in enumerate(lines)
+            ],
+            "unplaced": [str(amount) for amount in unplaced],
+        }
+    )
+    return {"": answer} | {line["key"]: line for line in answer["lines"]}
+
+
+@given(st.lists(_amounts, min_size=1, max_size=4), _amounts, cents(1, 90_000_000), _part_of_all)
+def test_a_standing_against_a_limit_holds_wherever_the_amounts_without_a_place_belong(
+    lines: list[list[Decimal]], unplaced: list[Decimal], base: Decimal, limit: str
+) -> None:
+    said = _against(lines, unplaced, base, limit)
+    for n in range(len(lines)):
+        placed = [[*line, *unplaced] if at == n else line for at, line in enumerate(lines)]
+        key = f"line-{n}"
+        least = _against(lines, [], base, limit)[key]["standing"]
+        most = _against(placed, [], base, limit)[key]["standing"]
+        line = said[key]
+        assert line["reason"] == (None if least == most else "unplaced")
+        assert line["standing"] == (None if least != most and least == "within" else least)
+
+
+@given(st.lists(_amounts, min_size=1, max_size=4), cents(1, 90_000_000), _part_of_all)
+def test_a_limit_is_over_only_above_what_it_allows(
+    lines: list[list[Decimal]], base: Decimal, limit: str
+) -> None:
+    said = _against(lines, [], base, limit)
+    allowed = Fraction(base) * Fraction(limit)
+    worst = "within"
+    for n, amounts in enumerate(lines):
+        whole = Fraction(sum(amounts, Decimal(0)))
+        line = said[f"line-{n}"]
+        assert Fraction(line["room"]) + whole == allowed
+        expected = "over" if whole > allowed else "near" if whole * 10 >= allowed * 9 else "within"
+        assert line["standing"] == expected
+        worst = max(worst, expected, key=["within", "near", "over"].index)
+    assert said[""]["standing"] == worst

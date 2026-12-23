@@ -6,6 +6,7 @@ import {
   D,
   FIT_MEASURES,
   accountChecks,
+  againstLimit,
   allInCoupon,
   allocateWaterfall,
   antiDilutionAdjustment,
@@ -15,6 +16,7 @@ import {
   cashOnCash,
   claimTotal,
   commitmentAccount,
+  commitmentCounts,
   commitmentTakes,
   conversionRatio,
   conversionRatioWords,
@@ -42,6 +44,7 @@ import {
   incomeYield,
   indexedLevel,
   interestCoverage,
+  investmentCounts,
   investmentTakes,
   ksPme,
   latestLockedBefore,
@@ -128,6 +131,7 @@ import type {
   ImpliedValueInput,
   IndexPoint,
   InvestmentHeld,
+  LimitInput,
   MarkComparisonInput,
   MarkInput,
   NetValueChangeInput,
@@ -1151,6 +1155,9 @@ describe('golden fixtures', () => {
             investments: InvestmentHeld[];
             commitments: CommitmentHeld[];
             vehicles: VehicleCase[];
+            investmentCounts: InvestmentHeld[];
+            commitmentCounts: CommitmentHeld[];
+            limits: LimitInput[];
             /** What each implementation must refuse, by the rule that refuses it. */
             refused: (
               | ({ rule: 'sale' } & SaleOfAll)
@@ -1159,6 +1166,9 @@ describe('golden fixtures', () => {
               | ({ rule: 'investment' } & InvestmentHeld)
               | ({ rule: 'commitment' } & CommitmentHeld)
               | ({ rule: 'vehicle' } & VehicleCase)
+              | ({ rule: 'investment_counts' } & InvestmentHeld)
+              | ({ rule: 'commitment_counts' } & CommitmentHeld)
+              | ({ rule: 'limit' } & LimitInput)
             )[];
           };
           // Each answer as it travels: the golden strings, to the letter.
@@ -1172,12 +1182,22 @@ describe('golden fixtures', () => {
           expect(input.investments.map((c) => investmentTakes(c))).toEqual(fx.expected.investments);
           expect(input.commitments.map((c) => commitmentTakes(c))).toEqual(fx.expected.commitments);
           expect(input.vehicles.map(capitalAnswer)).toEqual(fx.expected.vehicles);
+          expect(input.investmentCounts.map(investmentCounts)).toEqual(
+            fx.expected.investmentCounts,
+          );
+          expect(input.commitmentCounts.map(commitmentCounts)).toEqual(
+            fx.expected.commitmentCounts,
+          );
+          expect(input.limits.map(againstLimit)).toEqual(fx.expected.limits);
           expect(
             refusals(input.refused, (c) => {
               if (c.rule === 'sale') return saleOfAll(c);
               if (c.rule === 'part') return partSold(c);
               if (c.rule === 'investment') return investmentTakes(c);
               if (c.rule === 'commitment') return commitmentTakes(c);
+              if (c.rule === 'investment_counts') return investmentCounts(c);
+              if (c.rule === 'commitment_counts') return commitmentCounts(c);
+              if (c.rule === 'limit') return againstLimit(c);
               return c.rule === 'vehicle' ? capitalAnswer(c) : partThroughFund(c);
             }),
           ).toEqual(fx.expected.refused);

@@ -1,7 +1,7 @@
 {
   "id": "70_sales_and_capital",
   "function": "sales_and_capital",
-  "note": "A sale recorded by a person (docs/08 section 27), by hand. The position paid in 10,000,000.00 on 2021-09-30 and is marked at 14,000,000.00 on 2026-06-30. RULE 27.1, the value kept for the day of a sale on 2026-09-28. Where the money came that day and nothing is to come, the record says that nothing is owed and no value is kept. Money that comes twelve days later is owed until then: 14,400,000.00, which the June value does not say; had the price been 14,000,000.00, it would, and also for money that comes 99 days later, which shows that the sale was still open. 1,400,000.00 held back beside 13,000,000.00 received gives 14,400,000.00: the money of the day is in the value of the day and comes off it (section 2). What is still to come is always kept, because the last value stands for 90 days alone. A sale for nothing keeps 0, and one for 1,000,000.00, less than a tenth of what was left, keeps what was received: nothing is owed after it. A value of 14,200,000.00 for the very day makes room for the one of the sale only where the two differ. Interest of 200,000.00 on the day comes off as well, so it is in the value: 15,100,000.00 leaves 500,000.00. A Locked value of a later day counts from that day on, and is told where it says another amount. RULE 27.2, what is left at cost: the last cost a source states and what was paid in since, else all that was paid in; less what came back as capital, which is principal and what may be called again. A part sold relieves cost: 10,000,000.00 x 50% is 5,000,000.00, half a cent goes up, and 10,000,000.01 x 33.333333% is 3,333,333.30. Received 7,000,000.00 with 1,000,000.00 to come is 8,000,000.00, 1.6 times its cost. The pool adds the parts whose money is on record: 11,000,000.00 over 9,000,000.00. RULE 27.3, our part of what a fund holds: 25,000,000.00 and 15,000,000.00 committed to a fund of 800,000,000.00 are 5% of it, so of a company it holds at 96,000,000.00 our part is 4,800,000.00. A part is worked out in one step: 10,000,000.00 x 50,000,000.00 / 300,000,000.00 is 1,666,666.6666666667, where the share of ten places would give 1,666,666.665. A company that is not in the fund's last report has no part. RULE 27.4, what is left to invest. An investment takes the most that was ever paid in, net of what came back and may be called again: 10,000,000.00 with 2,000,000.00 back still takes 10,000,000.00, and after a call of 1,500,000.00 it still does, of which 500,000.00 is open. One of 9,000,000.00 paid of the 15,000,000.00 its vehicle committed to it takes 15,000,000.00, and 13,000,000.00 where a schedule says that 4,000,000.00 may still be called. Where nobody knows what was paid it counts with what was committed to it. Once sold it takes what was paid in less what came back and may be called again. A commitment to a fund takes the whole of it, or what was called where that is more. Together: 37,000,000.00 paid in, less 4,000,000.00 back, with 17,000,000.00 still to be paid are 50,000,000.00; with a deal of 8,000,000.00 and a reserve of 5,000,000.00, 63,000,000.00 of 200,000,000.00 are taken and 137,000,000.00 are left, 68.5%. Where the shares of the clients come to 60% a commitment is missing, and then nothing is said to be left.",
+  "note": "A sale recorded by a person (docs/08 section 27), by hand. The position paid in 10,000,000.00 on 2021-09-30 and is marked at 14,000,000.00 on 2026-06-30. RULE 27.1, the value kept for the day of a sale on 2026-09-28. Where the money came that day and nothing is to come, the record says that nothing is owed and no value is kept. Money that comes twelve days later is owed until then: 14,400,000.00, which the June value does not say; had the price been 14,000,000.00, it would, and also for money that comes 99 days later, which shows that the sale was still open. 1,400,000.00 held back beside 13,000,000.00 received gives 14,400,000.00: the money of the day is in the value of the day and comes off it (section 2). What is still to come is always kept, because the last value stands for 90 days alone. A sale for nothing keeps 0, and one for 1,000,000.00, less than a tenth of what was left, keeps what was received: nothing is owed after it. A value of 14,200,000.00 for the very day makes room for the one of the sale only where the two differ. Interest of 200,000.00 on the day comes off as well, so it is in the value: 15,100,000.00 leaves 500,000.00. A Locked value of a later day counts from that day on, and is told where it says another amount. RULE 27.2, what is left at cost: the last cost a source states and what was paid in since, else all that was paid in; less what came back as capital, which is principal and what may be called again. A part sold relieves cost: 10,000,000.00 x 50% is 5,000,000.00, half a cent goes up, and 10,000,000.01 x 33.333333% is 3,333,333.30. Received 7,000,000.00 with 1,000,000.00 to come is 8,000,000.00, 1.6 times its cost. The pool adds the parts whose money is on record: 11,000,000.00 over 9,000,000.00. RULE 27.3, our part of what a fund holds: 25,000,000.00 and 15,000,000.00 committed to a fund of 800,000,000.00 are 5% of it, so of a company it holds at 96,000,000.00 our part is 4,800,000.00. A part is worked out in one step: 10,000,000.00 x 50,000,000.00 / 300,000,000.00 is 1,666,666.6666666667, where the share of ten places would give 1,666,666.665. A company that is not in the fund's last report has no part. RULE 27.4, what is left to invest. An investment takes the most that was ever paid in, net of what came back and may be called again: 10,000,000.00 with 2,000,000.00 back still takes 10,000,000.00, and after a call of 1,500,000.00 it still does, of which 500,000.00 is open. One of 9,000,000.00 paid of the 15,000,000.00 its vehicle committed to it takes 15,000,000.00, and 13,000,000.00 where a schedule says that 4,000,000.00 may still be called. Where nobody knows what was paid it counts with what was committed to it. Once sold it takes what was paid in less what came back and may be called again. A commitment to a fund takes the whole of it, or what was called where that is more. Together: 37,000,000.00 paid in, less 4,000,000.00 back, with 17,000,000.00 still to be paid are 50,000,000.00; with a deal of 8,000,000.00 and a reserve of 5,000,000.00, 63,000,000.00 of 200,000,000.00 are taken and 137,000,000.00 are left, 68.5%. Where the shares of the clients come to 60% a commitment is missing, and then nothing is said to be left. RULE 27.5, a limit of 15% of 200,000,000.00 committed in one company allows 30,000,000.00. 20,000,000.00 are 10% with 10,000,000.00 left; with a deal of 9,600,000.00 it is 14.8% with 400,000.00 left, and near, which begins at 90% of the limit: 27,000,000.00. 30,000,000.00 reach it and are not over it; one cent more is. Amounts are compared, never shares: one cent below 27,000,000.00 is 13.5% too, to ten places, and is not near. What an investment counts is its cost still held and what is still to be paid: 9,000,000.00 paid of 15,000,000.00 count 15,000,000.00, a half that is sold counts no more, and fees never do. A commitment to a fund counts whole. Where a part is not on record a warning stands on what is known and nothing says that all is well; an amount that nobody has placed may belong to any line, so 20,000,000.00 beside 9,000,000.00 without a place may be near (29,000,000.00) and no answer is given, while 5,000,000.00 without a place change nothing (25,000,000.00).",
   "input": {
     "sales": [
       {
@@ -3353,6 +3353,768 @@
         "reserve": null
       }
     ],
+    "investmentCounts": [
+      {
+        "name": "paid_in",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": "10000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "partly_paid",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": "9000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "a_schedule_says_less_is_open",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": "4000000.00",
+        "atCost": "9000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "half_of_it_sold",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2026-03-31",
+              "amount": "8000000.00",
+              "kind": "distribution"
+            }
+          ]
+        },
+        "committed": "10000000.00",
+        "open": null,
+        "atCost": "5000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "came_back_and_may_be_called_again",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-06-30",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": "8000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "with_fees_beside_it",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2021-09-30",
+              "amount": "-100000.00",
+              "kind": "fee"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": "10000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "a_call_beyond_what_was_committed",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": "9000000.00",
+        "called": "6500000.00",
+        "isSold": false
+      },
+      {
+        "name": "on_stated_totals",
+        "paid": {
+          "by": "totals",
+          "paidIn": "12000000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "committed": null,
+        "open": null,
+        "atCost": "11500000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "its_cost_is_not_on_record",
+        "paid": {
+          "by": "totals",
+          "paidIn": "12000000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "payments_missing_and_what_was_committed_known",
+        "paid": null,
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": "12000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "payments_missing_and_its_cost_known",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": "12000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "payments_missing_with_a_call_beside_its_cost",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": "12000000.00",
+        "called": "1000000.00",
+        "isSold": false
+      },
+      {
+        "name": "nothing_known_of_it",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "sold",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "10000000.00",
+        "open": null,
+        "atCost": "0",
+        "called": "300000.00",
+        "isSold": true
+      },
+      {
+        "name": "sold_and_nothing_known_of_it",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": true
+      }
+    ],
+    "commitmentCounts": [
+      {
+        "name": "partly_called",
+        "amount": "25000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-12000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2024-03-31",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            },
+            {
+              "date": "2025-03-31",
+              "amount": "-6000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "unfunded": "9000000.00",
+        "isSold": false
+      },
+      {
+        "name": "with_fees_beside_it",
+        "amount": "25000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-18000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2022-03-31",
+              "amount": "-500000.00",
+              "kind": "fee"
+            }
+          ]
+        },
+        "unfunded": "7000000.00",
+        "isSold": false
+      },
+      {
+        "name": "called_more_than_committed",
+        "amount": "10000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-12000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "unfunded": "-2000000.00",
+        "isSold": false
+      },
+      {
+        "name": "the_fund_says_less_is_open",
+        "amount": "20000000.00",
+        "paid": {
+          "by": "totals",
+          "paidIn": "15000000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "unfunded": "3000000.00",
+        "isSold": false
+      },
+      {
+        "name": "nothing_known_of_its_calls",
+        "amount": "10000000.00",
+        "paid": null,
+        "unfunded": null,
+        "isSold": false
+      },
+      {
+        "name": "sold",
+        "amount": "25000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-12000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2024-03-31",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            },
+            {
+              "date": "2025-03-31",
+              "amount": "-6000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "unfunded": "9000000.00",
+        "isSold": true
+      },
+      {
+        "name": "sold_with_nothing_known",
+        "amount": "25000000.00",
+        "paid": null,
+        "unfunded": null,
+        "isSold": true
+      }
+    ],
+    "limits": [
+      {
+        "name": "the_worked_example",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "the_worked_example_with_a_deal",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00", "9600000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "reached_exactly",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00", "10000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "a_cent_over",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00", "10000000.01"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "near_exactly",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["27000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "a_cent_from_near",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["26999999.99"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "nothing_held",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [],
+        "unplaced": []
+      },
+      {
+        "name": "a_share_without_an_end",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "300000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["10000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "one_of_them_not_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00", null]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "near_with_one_not_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["28000000.00", null]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "over_with_one_not_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["31000000.00", null]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "nothing_of_it_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": [null]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "one_without_a_place_could_bring_it_near",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": ["9000000.00"]
+      },
+      {
+        "name": "those_without_a_place_change_nothing",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": ["4000000.00", "1000000.00"]
+      },
+      {
+        "name": "one_without_a_place_could_take_it_over",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["28000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": ["5000000.00"]
+      },
+      {
+        "name": "near_wherever_it_belongs",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["28000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": ["2000000.00"]
+      },
+      {
+        "name": "one_without_a_place_is_not_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          }
+        ],
+        "unplaced": [null]
+      },
+      {
+        "name": "only_ones_without_a_place",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [],
+        "unplaced": ["28000000.00"]
+      },
+      {
+        "name": "nothing_committed_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": null,
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "nothing_committed",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "0.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "all_of_it_allowed",
+        "limit": "1",
+        "nearAt": "0.9",
+        "base": "10000000.00",
+        "lines": [
+          {
+            "key": "north",
+            "amounts": ["12000000.00"]
+          },
+          {
+            "key": "south",
+            "amounts": ["8000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "as_large_as_one_another",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "b",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "a",
+            "amounts": ["5000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "a_limit_in_parts_of_a_percent",
+        "limit": "0.12500001",
+        "nearAt": "0.9",
+        "base": "98765432.10",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["12345678.90"]
+          }
+        ],
+        "unplaced": []
+      }
+    ],
     "refused": [
       {
         "rule": "sale",
@@ -3930,6 +4692,150 @@
         ],
         "deals": ["8000000.00"],
         "reserve": "-1.00"
+      },
+      {
+        "rule": "limit",
+        "name": "a_limit_of_nothing",
+        "limit": "0",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "a_limit_above_everything",
+        "limit": "1.0001",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "near_from_nothing",
+        "limit": "0.15",
+        "nearAt": "0",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "near_from_beyond_the_limit",
+        "limit": "0.15",
+        "nearAt": "1.01",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "committed_below_zero",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "-0.01",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "an_amount_below_zero",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["-0.01"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "without_a_place_below_zero",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": ["-0.01"]
+      },
+      {
+        "rule": "limit",
+        "name": "listed_twice",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["2.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "investment_counts",
+        "name": "a_cost_below_zero",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": "-1.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "rule": "investment_counts",
+        "name": "a_call_below_zero",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": "1.00",
+        "called": "-1.00",
+        "isSold": false
+      },
+      {
+        "rule": "commitment_counts",
+        "name": "a_commitment_below_zero",
+        "amount": "-1.00",
+        "paid": null,
+        "unfunded": null,
+        "isSold": false
       }
     ]
   },
@@ -4843,6 +5749,667 @@
         "leftShare": "0.949375"
       }
     ],
+    "investmentCounts": [
+      "10000000",
+      "15000000",
+      "13000000",
+      "5000000",
+      "10000000",
+      "10000000",
+      "15500000",
+      "11500000",
+      null,
+      "15000000",
+      "12000000",
+      "13000000",
+      null,
+      "0",
+      "0"
+    ],
+    "commitmentCounts": ["25000000", "25000000", "12000000", "20000000", "10000000", "0", "0"],
+    "limits": [
+      {
+        "allowed": "30000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "20000000",
+            "amount": "20000000",
+            "share": "0.1",
+            "room": "10000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "29600000",
+            "amount": "29600000",
+            "share": "0.148",
+            "room": "400000",
+            "standing": "near",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "30000000",
+            "amount": "30000000",
+            "share": "0.15",
+            "room": "0",
+            "standing": "near",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "over",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "30000000.01",
+            "amount": "30000000.01",
+            "share": "0.1500000001",
+            "room": "-0.01",
+            "standing": "over",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "27000000",
+            "amount": "27000000",
+            "share": "0.135",
+            "room": "3000000",
+            "standing": "near",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "26999999.99",
+            "amount": "26999999.99",
+            "share": "0.135",
+            "room": "3000000.01",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "45000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "10000000",
+            "amount": "10000000",
+            "share": "0.0333333333",
+            "room": "35000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": null,
+        "reason": "no_amount",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "20000000",
+            "amount": null,
+            "share": "0.1",
+            "room": null,
+            "standing": null,
+            "reason": "no_amount"
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": "no_amount",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "28000000",
+            "amount": null,
+            "share": "0.14",
+            "room": null,
+            "standing": "near",
+            "reason": "no_amount"
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "over",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "31000000",
+            "amount": null,
+            "share": "0.155",
+            "room": null,
+            "standing": "over",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": null,
+        "reason": "no_amount",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "0",
+            "amount": null,
+            "share": "0",
+            "room": null,
+            "standing": null,
+            "reason": "no_amount"
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": null,
+        "reason": "unplaced",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "20000000",
+            "amount": "20000000",
+            "share": "0.1",
+            "room": "10000000",
+            "standing": null,
+            "reason": "unplaced"
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "9000000"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "20000000",
+            "amount": "20000000",
+            "share": "0.1",
+            "room": "10000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "5000000"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": "unplaced",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "28000000",
+            "amount": "28000000",
+            "share": "0.14",
+            "room": "2000000",
+            "standing": "near",
+            "reason": "unplaced"
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "5000000"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "28000000",
+            "amount": "28000000",
+            "share": "0.14",
+            "room": "2000000",
+            "standing": "near",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "2000000"
+      },
+      {
+        "allowed": "30000000",
+        "standing": null,
+        "reason": "unplaced",
+        "lines": [
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": null,
+            "reason": "unplaced"
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": null,
+        "reason": "unplaced",
+        "lines": [],
+        "unplaced": "28000000"
+      },
+      {
+        "allowed": null,
+        "standing": null,
+        "reason": "no_base",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "20000000",
+            "amount": "20000000",
+            "share": null,
+            "room": null,
+            "standing": null,
+            "reason": "no_base"
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": null,
+            "room": null,
+            "standing": null,
+            "reason": "no_base"
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": null,
+            "room": null,
+            "standing": null,
+            "reason": "no_base"
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": null,
+        "standing": null,
+        "reason": "no_base",
+        "lines": [
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": null,
+            "room": null,
+            "standing": null,
+            "reason": "no_base"
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "10000000",
+        "standing": "over",
+        "reason": null,
+        "lines": [
+          {
+            "key": "north",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "1.2",
+            "room": "-2000000",
+            "standing": "over",
+            "reason": null
+          },
+          {
+            "key": "south",
+            "known": "8000000",
+            "amount": "8000000",
+            "share": "0.8",
+            "room": "2000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [
+          {
+            "key": "a",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "b",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "12345680.000154321",
+        "standing": "near",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "12345678.9",
+            "amount": "12345678.9",
+            "share": "0.1249999989",
+            "room": "1.100154321",
+            "standing": "near",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      }
+    ],
     "refused": [
       "invalid_sale",
       "invalid_sale",
@@ -4862,6 +6429,17 @@
       "invalid_capital",
       "invalid_capital",
       "invalid_capital",
+      "invalid_capital",
+      "invalid_capital",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
       "invalid_capital",
       "invalid_capital"
     ]

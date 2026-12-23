@@ -136,7 +136,10 @@ export interface InvestmentHeld {
   committed: DecimalInput | null;
   /** What a schedule or a statement says may still be called for it, brought to the day; null where none does. */
   open: DecimalInput | null;
-  /** What is still invested in it at cost; null where that is not on record. Read while `paid` is null. */
+  /**
+   * What is still invested in it at cost; null where that is not on record. What it takes needs it
+   * only while `paid` is null; what it counts against a limit always (rule 27.5).
+   */
   atCost: DecimalInput | null;
   /** Called for it and not paid yet. */
   called: DecimalInput;
@@ -242,7 +245,7 @@ export interface CapitalLeft {
  * How far the shares of its clients may be from the whole of a vehicle before one is said to be
  * missing: shares given as rounded percentages do not come to exactly 1.
  */
-const SHARES_MAY_MISS = D('0.005');
+export const SHARES_MAY_MISS = D('0.005');
 
 /** Rule 27.4: what a vehicle has left to invest, with everything it is worked out from. */
 export function capitalLeft(vehicle: CapitalOfVehicle): CapitalLeft {

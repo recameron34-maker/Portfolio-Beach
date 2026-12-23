@@ -17,6 +17,7 @@ from calc_check import (
     credit,
     fit,
     fund,
+    limits,
     liquidity,
     marks,
     multiples,
@@ -304,6 +305,9 @@ def _sales_and_capital(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> N
         "investments": [capital.investment_takes(c) for c in inp["investments"]],
         "commitments": [capital.commitment_takes(c) for c in inp["commitments"]],
         "vehicles": [capital.capital_left(c) for c in inp["vehicles"]],
+        "investmentCounts": [limits.investment_counts(c) for c in inp["investmentCounts"]],
+        "commitmentCounts": [limits.commitment_counts(c) for c in inp["commitmentCounts"]],
+        "limits": [limits.against_limit(c) for c in inp["limits"]],
         "refused": [_refusal_of(c) for c in inp["refused"]],
     }
     assert set(answers) == set(exp)
@@ -319,6 +323,9 @@ SECTION_27: dict[str, Callable[[dict[str, Any]], object]] = {
     "investment": capital.investment_takes,
     "commitment": capital.commitment_takes,
     "vehicle": capital.capital_left,
+    "investment_counts": limits.investment_counts,
+    "commitment_counts": limits.commitment_counts,
+    "limit": limits.against_limit,
 }
 
 
@@ -326,7 +333,12 @@ def _refusal_of(case: dict[str, Any]) -> str | None:
     """The code the rule a case names refuses it with; nothing when it is taken."""
     try:
         SECTION_27[case["rule"]](case)
-    except (sale.SaleError, tf.ThroughFundError, capital.CapitalError) as error:
+    except (
+        sale.SaleError,
+        tf.ThroughFundError,
+        capital.CapitalError,
+        limits.LimitError,
+    ) as error:
         return error.code
     return None
 

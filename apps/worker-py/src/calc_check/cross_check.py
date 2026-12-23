@@ -19,6 +19,7 @@ from calc_check import (
     credit,
     fit,
     fund,
+    limits,
     marks,
     multiples,
     pacing,
@@ -242,6 +243,13 @@ def check_case(case: dict[str, Any]) -> list[str]:
         problems.extend(uw.differences(held, ts["investments"], "investments"))
         funds = [capital.commitment_takes(row) for row in inp["vehicles"][0]["commitments"]]
         problems.extend(uw.differences(funds, ts["commitments"], "commitments"))
+    elif kind == "limits":
+        ours = [limits.against_limit(limit) for limit in inp["limits"]]
+        problems.extend(uw.differences(ours, ts["limits"], "limits"))
+        counts = [limits.investment_counts(row) for row in inp["investments"]]
+        problems.extend(uw.differences(counts, ts["investments"], "investments"))
+        whole = [limits.commitment_counts(row) for row in inp["commitments"]]
+        problems.extend(uw.differences(whole, ts["commitments"], "commitments"))
     elif kind == "accrual":
         problems.extend(uw.differences(securities.accrual_case(inp), ts, "accrual"))
     elif kind == "pik_shares":

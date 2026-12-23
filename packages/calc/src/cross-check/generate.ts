@@ -42,6 +42,8 @@ import { partThroughFund } from '../through-fund.js';
 import type { HeldThroughFund } from '../through-fund.js';
 import { commitmentTakes, investmentTakes } from '../capital.js';
 import type { CommitmentHeld, InvestmentHeld, PaymentsKnown } from '../capital.js';
+import { againstLimit, commitmentCounts, investmentCounts } from '../limits.js';
+import type { LimitInput } from '../limits.js';
 import { planHeadline, planMetrics, underwritingComparison } from '../underwriting.js';
 import type {
   PlanFigures,
@@ -2955,6 +2957,79 @@ function run(seed: number, perKind: number): Case[] {
         vehicles: vehicles.map(capitalAnswer),
         investments: first?.investments.map(investmentTakes) ?? [],
         commitments: first?.commitments.map(commitmentTakes) ?? [],
+      },
+    });
+  }
+
+  // Limits (docs/08 rule 27.5): lines of one amount and of several, some at the limit to the cent, a
+  // cent beside it or where near begins, with parts that are not on record and amounts nobody has
+  // placed; over nothing committed too. And what an investment and a commitment count against one.
+  for (let i = 0; i < perKind; i++) {
+    const limits = Array.from({ length: 3 }, (): LimitInput => {
+      const oneIn = D(String(int(1, 99_999_999))).div('100000000');
+      const limit = pick(['0.05', '0.1', '0.15', '0.33333333', '1', oneIn.toString()]);
+      const nearAt = pick(['0.9', '0.9', '0.75', '1']);
+      const base = pick([null, '0.00', ...Array.from({ length: 6 }, () => amount(1, 200_000_000))]);
+      const allowed = D(base ?? '100').times(limit);
+      const edge = (): string =>
+        allowed
+          .times(pick(['1', '1', nearAt, '0.5']))
+          .plus(pick(['0', '0.01', '-0.01']))
+          .abs()
+          .toString();
+      const some = (few: number, silent: number): (string | null)[] =>
+        Array.from({ length: int(0, few) }, () =>
+          rnd() < silent ? null : pick([edge(), amount(0, 20_000_000), '0.00']),
+        );
+      return {
+        limit,
+        nearAt,
+        base,
+        lines: Array.from({ length: int(0, 5) }, (_, n) => ({
+          key: `${pick(['cedar', 'fern', 'harbor'])}-${n}`,
+          amounts: some(3, 0.08),
+        })),
+        unplaced: rnd() < 0.6 ? [] : some(2, 0.15),
+      };
+    });
+    const paidOn = '2025-03-31';
+    const known = (most: number): PaymentsKnown | null =>
+      pick([
+        null,
+        { by: 'payments', flows: [flowOf(paidOn, 'contribution', amount(0, most))] },
+        {
+          by: 'payments',
+          flows: [
+            flowOf(paidOn, 'contribution', amount(0, most)),
+            flowOf(paidOn, 'fee', amount(0, 200_000)),
+            flowOf('2025-06-30', pick(['recallable', 'distribution']), amount(0, most)),
+          ],
+        },
+        { by: 'totals', paidIn: amount(0, most), recallable: null, backSince: '0.00' },
+      ]);
+    const investments = Array.from({ length: 4 }, (): InvestmentHeld => ({
+      paid: known(15_000_000),
+      committed: rnd() < 0.4 ? null : amount(0, 30_000_000),
+      open: rnd() < 0.6 ? null : pick(['0.00', amount(0, 9_000_000)]),
+      atCost: rnd() < 0.2 ? null : amount(0, 20_000_000),
+      called: rnd() < 0.7 ? '0.00' : amount(0, 5_000_000),
+      isSold: rnd() < 0.15,
+    }));
+    const commitments = Array.from({ length: 3 }, (): CommitmentHeld => ({
+      amount: amount(0, 30_000_000),
+      paid: known(40_000_000),
+      unfunded: rnd() < 0.5 ? null : amount(0, 20_000_000),
+      isSold: rnd() < 0.15,
+    }));
+    cases.push({
+      id: id++,
+      kind: 'limits',
+      tolerance: '0',
+      input: { limits, investments, commitments },
+      result: {
+        limits: limits.map(againstLimit),
+        investments: investments.map(investmentCounts),
+        commitments: commitments.map(commitmentCounts),
       },
     });
   }
