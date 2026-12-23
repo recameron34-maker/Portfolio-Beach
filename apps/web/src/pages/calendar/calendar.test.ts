@@ -22,8 +22,10 @@ describe('the address of the calendar', () => {
   it('keeps what it knows and drops the rest, never an error page', () => {
     expect(parseCalendarSearch({})).toEqual({});
     expect(
-      parseCalendarSearch({ view: 'list', month: '2025-07', months: 3, kinds: 'deal,task' }),
-    ).toEqual({ view: 'list', month: '2025-07', months: 3, kinds: 'deal,task' });
+      parseCalendarSearch({ view: 'list', month: '2025-07', months: 1, kinds: 'deal,task' }),
+    ).toEqual({ view: 'list', month: '2025-07', months: 1, kinds: 'deal,task' });
+    // Three months are the usual, and what is the usual is left out.
+    expect(parseCalendarSearch({ months: 3 })).toEqual({});
     // The address holds text: a number typed into it is one as well.
     expect(parseCalendarSearch({ months: '12' })).toEqual({ months: 12 });
     expect(
@@ -126,8 +128,9 @@ describe('the days on screen', () => {
     });
     expect(periodOf({}, 'month', TODAY)).toMatchObject({ from: '2025-06-01', to: '2025-06-30' });
     // How far the list goes is of the list alone.
-    const far = { month: '2025-11', months: 3 } as const;
+    const far = { month: '2025-11' };
     expect(periodOf(far, 'list', TODAY)).toMatchObject({ from: '2025-11-01', to: '2026-01-31' });
+    expect(periodOf({ ...far, months: 1 }, 'list', TODAY)).toMatchObject({ to: '2025-11-30' });
     expect(periodOf(far, 'month', TODAY)).toMatchObject({ to: '2025-11-30', months: 1 });
   });
 

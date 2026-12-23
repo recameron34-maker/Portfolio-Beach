@@ -188,6 +188,14 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 760px) {
+  /* The choices side by side: stacked they would take half of the first screen. */
+  .pb-schedule-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pb-schedule-filters .fui-Dropdown {
+    min-width: 0;
+  }
   .pb-schedule-lines > li {
     grid-template-columns: minmax(0, 1fr) auto;
     padding: var(--pb-space-3) 0;

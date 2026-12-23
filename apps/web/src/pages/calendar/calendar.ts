@@ -16,14 +16,17 @@ export interface CalendarSearch {
   week?: string;
   /** The first month shown, as YYYY-MM; the month of today when it is left out. */
   month?: string;
-  /** How many months the list takes in; one when it is left out. */
-  months?: 3 | 12;
+  /** How many months the list takes in; three when it is left out. */
+  months?: 1 | 12;
   /** The kinds shown, a comma between them; every kind when it is left out. */
   kinds?: string;
   /** Whose days: one's own, one person's by id, or everybody's when it is left out. */
   who?: string;
 }
 export const MINE = 'mine';
+
+/** Three months: at the end of one, a list of that month alone would hold what is over. */
+export const monthsListed = ({ months }: Pick<CalendarSearch, 'months'>): 1 | 3 | 12 => months ?? 3;
 
 /** The kinds chosen, in the order of the kinds; none when every kind is shown. */
 export const kindsOf = ({ kinds }: Pick<CalendarSearch, 'kinds'>): CalendarKind[] => {
@@ -47,7 +50,7 @@ export function parseCalendarSearch(search: Record<string, unknown>): CalendarSe
     ...(view === 'week' || view === 'month' || view === 'list' ? { view } : {}),
     ...(week === null ? {} : { week }),
     ...(month.success ? { month: month.data } : {}),
-    ...(months === 3 || months === 12 ? { months } : {}),
+    ...(months === 1 || months === 12 ? { months } : {}),
     ...(kinds === '' ? {} : { kinds }),
     ...(who === undefined ? {} : { who }),
   };
@@ -85,7 +88,7 @@ export function periodOf(search: CalendarSearch, view: CalendarView, today: stri
     return { from, to, month, months: to.startsWith(month) ? 1 : 2 };
   }
   const month = search.month ?? today.slice(0, 7);
-  const months = view === 'list' ? (search.months ?? 1) : 1;
+  const months = view === 'list' ? monthsListed(search) : 1;
   return {
     from: `${month}-01`,
     to: addDays(`${monthsFrom(month, months)}-01`, -1),

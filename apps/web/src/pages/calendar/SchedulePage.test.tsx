@@ -174,7 +174,7 @@ describe('the team schedule as a week', () => {
       await screen.findByRole('table', { name: 'The week of Jun 30 to Jul 6, 2025' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Jun 30 to Jul 6, 2025');
-    expect(screen.getByText('Jun 30 to Jul 6, 2025. 4 entries, 2 still open.')).toBeInTheDocument();
+    expect(screen.getByText('4 entries, 2 still open.')).toBeInTheDocument();
     expect(rows()).toEqual([
       [
         'The whole team and what is due',
@@ -291,7 +291,7 @@ describe('the team schedule as a month', () => {
       await screen.findByRole('heading', { level: 1, name: 'Team schedule' }),
     ).toBeInTheDocument();
     const table = await screen.findByRole('table', { name: 'July 2025' });
-    expect(screen.getByText('July 2025. 5 entries, 4 still open.')).toBeInTheDocument();
+    expect(screen.getByText('5 entries, 4 still open.')).toBeInTheDocument();
     expect(
       within(table)
         .getAllByRole('columnheader')
@@ -408,16 +408,17 @@ describe('the team schedule as a list', () => {
     expect(screen.queryByRole('button', { name: /before today/ })).not.toBeInTheDocument();
   });
 
-  it('takes in a quarter or a year', async () => {
+  it('takes in three months, or one, or a year', async () => {
     const user = userEvent.setup();
     mockApi(routes());
     renderWithQuery(<SchedulePage />);
     await user.click(await screen.findByRole('combobox', { name: 'How far' }));
-    await user.click(screen.getByRole('option', { name: '3 months' }));
-    await waitFor(() => expect(asked().at(-1)).toContain('months=3'));
-    await user.click(screen.getByRole('button', { name: 'The 3 months after' }));
+    expect(asked().at(-1)).toContain('months=3');
+    await user.click(screen.getByRole('option', { name: '12 months' }));
+    await waitFor(() => expect(asked().at(-1)).toContain('months=12'));
+    await user.click(screen.getByRole('button', { name: 'The 12 months after' }));
     expect(navigate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ search: { view: 'list', months: 3, month: '2025-10' } }),
+      expect.objectContaining({ search: { view: 'list', months: 12, month: '2026-07' } }),
     );
   });
 
@@ -458,7 +459,7 @@ describe('whose days, and which kinds', () => {
     ]);
     await user.click(screen.getByRole('option', { name: 'Mine' }));
     expect(lines()).toEqual([`TaskAsk for the budget${POSITION.name}${PERSON.deal.name} (you)`]);
-    expect(screen.getByText('July 2025. 1 entry, 1 still open.')).toBeInTheDocument();
+    expect(screen.getByText('1 entry, 1 still open.')).toBeInTheDocument();
     await user.click(who);
     await user.click(screen.getByRole('option', { name: PERSON.ops.name }));
     expect(navigate).toHaveBeenLastCalledWith(

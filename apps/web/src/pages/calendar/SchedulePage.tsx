@@ -33,6 +33,7 @@ import {
   kindsIn,
   kindsOf,
   MINE,
+  monthsListed,
   parseCalendarSearch,
   periodOf,
   periodWords,
@@ -155,7 +156,8 @@ function Filters({
   me: string | null;
   go: Go;
 }): ReactNode {
-  const { who = '', months = 1 } = search;
+  const { who = '' } = search;
+  const months = monthsListed(search);
   const others = team.filter(({ id }) => id !== me);
   const whose = [
     { id: '', name: 'Everybody' },
@@ -169,7 +171,7 @@ function Filters({
   const there = kindsIn(entries, kinds);
   const [only] = kinds;
   return (
-    <Toolbar>
+    <Toolbar className="pb-schedule-filters">
       <Field>
         <Label htmlFor="schedule-who">For whom</Label>
         <Dropdown
@@ -308,7 +310,7 @@ function useScreen(
 ): { screen: Screen | null; asked: Period; isBusy: boolean; error: unknown } {
   const on = today();
   const isNamed = (view === 'week' ? search.week : search.month) !== undefined;
-  const months = view === 'list' ? (search.months ?? 1) : 1;
+  const months = view === 'list' ? monthsListed(search) : 1;
   const own = useQuery({ ...calendarQuery({ months, on }), enabled: !isNamed });
   const { from, to, month, months: many } = periodOf(search, view, own.data?.asOf ?? on);
   const isOwn = !isNamed && own.data !== undefined && own.data.from <= from && to <= own.data.to;
@@ -386,9 +388,7 @@ export function SchedulePage(): ReactNode {
     <>
       <PageHeader
         title={TITLE}
-        {...(screen === null
-          ? {}
-          : { meta: `${periodWords(screen.period)}. ${summaryOf(entries)}.` })}
+        {...(screen === null ? {} : { meta: `${summaryOf(entries)}.` })}
         actions={
           <>
             {screen === null || open.length === 0 ? null : (
@@ -536,7 +536,7 @@ function Shown({
       {page.more === 0 ? null : (
         <p className="pb-meta">
           {page.more} more are not shown.
-          {(search.months ?? 1) > 1 ? ' Choose fewer months to see them.' : null}
+          {view === 'list' && monthsListed(search) > 1 ? ' Choose fewer months to see them.' : null}
         </p>
       )}
       {hidden === null ? null : (
