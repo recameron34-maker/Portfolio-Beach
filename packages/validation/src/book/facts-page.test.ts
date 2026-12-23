@@ -127,6 +127,30 @@ Company | Northwind | |
     ]);
   });
 
+  it('has its names over it on lines of their own, where the labels stand further to the right', () => {
+    const page = (over: string): string => `
+${over}
+ | Invested capital | $25.0m |
+ | Fair value | $41.5m |
+ | As of | 2026-09-30 |
+ | MOIC | 1.66x |
+`;
+    const figures = (row: number): string =>
+      `${row} holding: paidIn 25000000.00 C${row}, value 41500000.00 C${row + 1}, asOf 2026-09-30 C${row + 2}, statedMultiple 1.66 C${row + 3}`;
+    const lines: [string, string][] = [
+      [
+        'Company | Northwind | |\nVehicle | Sample Beach Co-Invest I | |',
+        `${figures(3)}, company Northwind, vehicle Sample Beach Co-Invest I, currency USD`,
+      ],
+      [
+        'Vehicle | Sample Beach Co-Invest I | |\nCompany | Northwind | |\nSponsor | Example Growth Partners | |',
+        `${figures(4)}, company Northwind, vehicle Sample Beach Co-Invest I, sponsor Example Growth Partners, currency USD`,
+      ],
+    ];
+    for (const [over, record] of lines)
+      expect(rowLines(readSheets(drawnSheet('Sheet1', page(over)))), over).toEqual([record]);
+  });
+
   it('says what it has no place for, with its value', () => {
     const reading = readSheets(
       drawnSheet(

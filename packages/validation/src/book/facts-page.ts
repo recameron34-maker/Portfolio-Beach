@@ -471,7 +471,7 @@ const isOfMany = ({ columns, grid }: GridTable): boolean =>
     return COUNTS_THEM.test(heading.text) && /^\d{1,4}$/.test(said) && Number(said) !== 1;
   });
 
-/** What is read of a page, with how many of its labels are, names and days apart. */
+/** What is read of a page, with how many labels on it and over it are, names and days apart. */
 export interface PageRead extends ReadByFigure {
   labels: number;
   /** It is known for something that holds no record, however its figures are put together. */
@@ -594,6 +594,9 @@ export function recognizePage(
   }
   const isLeftOut = (context.choice?.leaveOut ?? []).includes(rowOf(page) + 1);
   const taken = over.filter(({ party }) => bookField(kind, party) !== undefined);
+  const said = [...factsAround(table, kind, context.fileName).labelled.keys()].filter(
+    (key) => bookField(kind, key) !== undefined,
+  );
   return {
     recognition: {
       ...found,
@@ -605,7 +608,7 @@ export function recognizePage(
       facts: (around) => ({ ...withNamesOf(around, taken), titles: titlesOf(table) }),
       entry: (sheet) => entryOf(page, sheet, { isLeftOut, isOver }),
     },
-    labels,
+    labels: labelsAmong(kind, [...columns.flatMap(({ field }) => field ?? []), ...said]),
   };
 }
 

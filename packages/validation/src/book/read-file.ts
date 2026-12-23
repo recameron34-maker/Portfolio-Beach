@@ -7,8 +7,8 @@ import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
 import { openCorner } from './corner-word.js';
-import { isMoney, together, writingOf } from './columns.js';
-import { isNumber } from './contents.js';
+import { cellsUnder, isMoney, together, writingOf } from './columns.js';
+import { isNumber, isOurs } from './contents.js';
 import { withCutLists } from './cut-list.js';
 import { Details, OF_THE_FIGURES, WITHOUT_FIGURES, withoutFigures } from './details.js';
 import type { Opened } from './details.js';
@@ -37,6 +37,7 @@ import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
 import { REASONS } from './rows.js';
 import { counted, say } from './say.js';
+import { IDENTITY } from './sections.js';
 import { factsAround, measuresAround, titlesOf } from './sheet-facts.js';
 import { ofWorkbook } from './of-workbook.js';
 import { isOfSomebody, oneAmount } from './one-amount.js';
@@ -322,16 +323,29 @@ function openNames(
   return (isRead ? null : askOfNames(table, context, names)) ?? askOfGroups(table, context, names);
 }
 
-/** How many labels are read with a row for each figure: the figures, and the facts over them. */
-function labelsRead(
+/**
+ * How many labels are read with a row for each figure, the figures and the facts over them, and
+ * whether the sheet says there whose they are.
+ */
+function readInRows(
   { recognition: { kind, columns }, turned }: ReadByFigure,
   table: GridTable,
   fileName: string,
-): number {
-  if (kind === null || turned === null) return 0;
-  const { labelled } = turned.facts(factsAround(table, kind, fileName));
+): { labels: number; isNamed: boolean } {
+  if (kind === null || turned === null) return { labels: 0, isNamed: false };
+  const { labelled, names } = turned.facts(factsAround(table, kind, fileName));
   const over = [...labelled.keys()].filter((key) => bookField(kind, key) !== undefined);
-  return labelsAmong(kind, [...columns.flatMap(({ field }) => field ?? []), ...over]);
+  const isName = (field: string | null): boolean => IDENTITY[kind].includes(field ?? '');
+  const isNamed =
+    names.some(({ value }) => !isOurs(value)) ||
+    over.some(isName) ||
+    columns.some(
+      ({ field, column }) => isName(field) && [...cellsUnder(turned.table, column)].length > 0,
+    );
+  return {
+    labels: labelsAmong(kind, [...columns.flatMap(({ field }) => field ?? []), ...over]),
+    isNamed,
+  };
 }
 
 /**
@@ -358,12 +372,15 @@ function recognizeOnPage(
     delete draft.page;
     return;
   }
+  // As much in rows as on the page goes to the rows, unless they do not say whose figures they are.
+  const isMore = ({ labels, isNamed }: { labels: number; isNamed: boolean }): boolean =>
+    own === null || labels > own.labels || (labels === own.labels && isNamed);
   const isByFigure =
     byFigure !== null &&
     found !== null &&
     (byFigure.turned === null
       ? REFUSED.has(byFigure.recognition.finding?.code ?? '')
-      : page.isTimed || labelsRead(byFigure, found, context.fileName) >= (own?.labels ?? 0));
+      : page.isTimed || isMore(readInRows(byFigure, found, context.fileName)));
   const best = isByFigure ? byFigure : own;
   draft.table = isByFigure ? found : page.table;
   draft.turned = best?.turned ?? null;
