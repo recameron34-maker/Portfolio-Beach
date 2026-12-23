@@ -6,7 +6,7 @@ import { doublesAs, settle } from './doubles-kit.js';
 import type { Pair } from './doubles-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
-import { differences, wholeBook } from './take-back-kit.js';
+import { differences, trailOf, wholeBook } from './take-back-kit.js';
 
 /*
  * Two records that are one, in a whole portfolio (decision 0041 D39): one of each kind is entered
@@ -206,6 +206,12 @@ describe.each(['sponsor', 'fund', 'company', 'client', 'contact'] as const)(
         carried.add(link);
       }
       expect(await linksHeld(kind, leaves)).toEqual({});
+      // The trail says of everything that moved what it is, and not an id.
+      const told = await trailOf(h, 'record.move', 'audit.one');
+      expect(told.length).toBeGreaterThan(0);
+      expect(
+        new Set(told.filter(({ record }) => record === null).map(({ entity }) => entity)),
+      ).toEqual(new Set());
     });
 
     it('is two again once that is undone, and the book is what it was', async () => {

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DoubleKind } from '@pb/contracts';
 import { createTestDb } from '@pb/db/testing';
 import type { DbHandle } from '@pb/db';
+import { isNamed } from '../audit/records.js';
 import { MEETINGS, NAMES_IN, RECORD_TABLE, linkName, linksOf } from './tables.js';
 
 /*
@@ -49,6 +50,13 @@ describe('what a join moves', () => {
     const listed = new Set(linksOf(kind).map(linkName));
     expect(keys.filter((name) => !listed.has(name) && !NEVER_MOVED.includes(name))).toEqual([]);
     expect(keys.length).toBeGreaterThan(0);
+  });
+
+  it('moves only rows the audit trail has a name for, so each move says of what it was', () => {
+    const tables = KINDS.flatMap((kind) => [...linksOf(kind), ...MEETINGS[kind]]).map(
+      ({ table }) => table,
+    );
+    expect([...new Set(tables)].filter((table) => !isNamed(table))).toEqual([]);
   });
 
   it('names every column that may hold a record of any kind', async () => {

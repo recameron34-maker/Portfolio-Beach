@@ -114,14 +114,28 @@ const NAMES: Readonly<Record<string, SQL>> = {
     join mon.security_class c on c.id = x.security_class_id join place p on p.id = t.investment_id`,
   'mon.class_list_statement': sql`select x.id, p.name || ' in ' || p.vehicle, null
     from mon.class_list_statement x join place p on p.id = x.investment_id`,
+  'mon.capital_event': sql`select x.id, concat_ws(' of ', c.short_name, p.name || ' in ' || p.vehicle), x.event_date
+    from mon.capital_event x
+    left join mon.security_class c on c.id = x.security_class_id join place p on p.id = x.investment_id`,
+  'mon.vehicle_interest': sql`select x.id, p.name || ' in ' || p.vehicle, x.as_of_date
+    from mon.vehicle_interest x join place p on p.id = x.investment_id`,
   'deal.opportunity': sql`select id, name, null from deal.opportunity`,
   'deal.opportunity_stage_history': sql`select x.id, o.name, null
     from deal.opportunity_stage_history x join deal.opportunity o on o.id = x.opportunity_id`,
   'deal.diligence_task': sql`select x.id, x.title || ', ' || o.name, x.due_date
     from deal.diligence_task x join deal.opportunity o on o.id = x.opportunity_id`,
+  // A share is of a deal, or of the position it became.
+  'deal.allocation': sql`select x.id, v.name || ' in ' || coalesce(o.name, p.name), null
+    from deal.allocation x join core.vehicle v on v.id = x.vehicle_id
+    left join deal.opportunity o on o.id = x.opportunity_id
+    left join place p on p.id = x.investment_id where coalesce(o.name, p.name) is not null`,
   'rel.contact': sql`select id, full_name, null from rel.contact`,
   'rel.interaction': sql`select x.id, initcap(x.type) || ' with ' || s.name, (x.occurred_at at time zone 'UTC')::date
     from rel.interaction x join core.sponsor s on s.id = x.sponsor_id`,
+  // By the call they were on: who they are stands on its page.
+  'rel.interaction_attendee': sql`select x.id, initcap(i.type) || ' with ' || s.name, (i.occurred_at at time zone 'UTC')::date
+    from rel.interaction_attendee x
+    join rel.interaction i on i.id = x.interaction_id join core.sponsor s on s.id = i.sponsor_id`,
   'doc.document': sql`select id, file_name, null from doc.document`,
   'doc.expected_document': sql`select x.id, w.name, x.period_end
     from doc.expected_document x join (
@@ -130,6 +144,7 @@ const NAMES: Readonly<Record<string, SQL>> = {
   'doc.paper_pair': sql`select x.id, a.file_name || ' and ' || b.file_name, null
     from doc.paper_pair x join doc.document a on a.id = x.later_id join doc.document b on b.id = x.earlier_id`,
   'ops.task': sql`select id, title, due_date from ops.task`,
+  'ops.data_exception': sql`select id, 'Rule ' || rule_id, (created_at at time zone 'UTC')::date from ops.data_exception`,
   'stg.intake_file': sql`select id, file_name, null from stg.intake_file`,
   'rpt.package': sql`select p.id, c.name, p.period_end from rpt.package p join core.client c on c.id = p.client_id`,
   weekly_issue: sql`select id, 'Weekly report', as_of from rpt.weekly_issue`,
