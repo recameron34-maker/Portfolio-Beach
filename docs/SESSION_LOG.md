@@ -3069,3 +3069,28 @@ The second reviews of the parts that were live ended while the sales part was be
 **Before it.** The ninth and tenth releases (pull requests 123 and 124) went to `main` at 02:29 and 02:56 and the live site was looked at after each, without signing in. With them everything that was finished is on `main`; the parts that are not finished stand on their branches (`docs/handoff/plan-86/README.md`).
 
 **Not done.** The logo on the covers of reports and client packages. No reader other than its builder has gone through this part.
+
+### Session 67 (2026-12-23): issue 86, the parts that are live read by people who built none of them, first fixes (decision 0041 D48)
+
+**Why now.** The seventh to tenth releases and the logo went live on 2026-12-22 and 23 with no reader but their builders, and the owner starts to load the firm's own files on 2026-12-23. Six readers got a part each: securities; terms, base cases and totals; papers, notes and the logo; the readers of workbooks and of papers; the read rules and the speed; and the first evening of an owner, walked in a browser. Each fault got its failing test before its fix. This is what was done by 05:30 UTC. The readers go on, and what they find after that follows in the next pull request.
+
+**What could have put a wrong figure in the book.**
+
+- **Amounts a thousand times too large.** A line above or under a table with a number of six digits and more in it ("commitment of 25,000,000") was cut at its commas, and the "000" that was left read as "in thousands". The page said so in a note, and nothing else did. The live version did it with made-up sheets of small amounts; with larger ones it asked. After the fix, 118 ways to write a number or a unit around a table all read as they are meant.
+- **A quarter read as twelve months.** "3 Months Ended", "9 Months Ended" and "Month" in a report or a statement came out as the last twelve months.
+- **A payment counted twice.** A holding whose payments stood in the file under a misspelled name was asked about as one with none. A "yes" recorded its whole total as a payment, and once the name was put right its own payments came on top: 27.5 million paid in for a made-up holding of 13.75.
+- **"Paid in (USD 000)"** was not read as what was paid in.
+
+**What was left out or opened twice.** Sheets of one file whose names differ only in the legal form ("Trial Cedar Holdings, LLC") are joined. The other name a row gives under "Also known as" counts in the same file.
+
+**What said more than it knew.** A stated total said "Agrees, by rounding" where rounding could not explain the difference, and compared amounts in two currencies.
+
+**Papers and notes.** A paper of a deal stays with the deal when the same file is added for its position. A correction of a note sends only what its writer changed, keeps what is typed when the list changes under it, and is no longer refused for a character nobody sees.
+
+**Held against paper.** Four capital tables were worked out by hand (a senior preferred beside common, a capped participating preferred, two preferred classes of equal and of different rank, a preferred at 2:1 with its dividend added), typed into the entry workbook and sold at several values. Every payout is the one on paper.
+
+**No migration, no new column, no new setting.** A book that is saved opens as before.
+
+**Checked here** on the joined branch: types, 8,530 tests (every test of the packages, of the readers and of the engine, the API's tests of the book, documents, notes and terms, and the pages these fixes touch), lint and format on the changed files, the style and employer-data checks. GitHub runs all tests, the browser journeys and the walk through the private portal in three engines before it is merged.
+
+**Not done.** The readers are not at the end of their parts. The day of the firm (D47) is planned and started on `pb/86-day`.

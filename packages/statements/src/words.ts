@@ -132,8 +132,13 @@ export function plainWords(text: string): string[] {
     .filter((word) => word !== '')
     .map((word) => singular(SPELLINGS[word] ?? word))
     .filter((word) => !SMALL.has(word));
-  // A number or a letter in front counts the lines ("1.", "b)", "iv."), and names nothing.
-  while (words.length > 1 && /^(?:\d{1,2}|[a-z]|i{2,3}|iv|vi{1,3}|ix)$/.test(words[0] ?? ''))
+  // A number or a letter in front counts the lines ("1.", "b)", "iv."), and names nothing. The one
+  // in "3 months ended" says how long the time is.
+  while (
+    words.length > 1 &&
+    words[1] !== 'month' &&
+    /^(?:\d{1,2}|[a-z]|i{2,3}|iv|vi{1,3}|ix)$/.test(words[0] ?? '')
+  )
     words.shift();
   return oneOfPair(words);
 }

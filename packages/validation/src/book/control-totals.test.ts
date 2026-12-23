@@ -481,6 +481,53 @@ describe('a total held against what it should be', () => {
     expect(totalsOf(cents).compare(value('6,000,000.02')).agrees).toBe(false);
   });
 
+  it('hides no more than rounding leaves in a long list, and never the cents of a payment', () => {
+    // 1,000,000.25 to 1,059,000.25 are 61,770,000 and 60 quarters: 61,770,015.
+    const lines = Array.from(
+      { length: 60 },
+      (_, i) =>
+        `Example ${['Cedar', 'Birch', 'Maple', 'Willow', 'Aspen', 'Hazel'][i % 6] ?? ''} Company ${String(i + 1)} | Sample Beach Co-Invest I | ${String(1000 + i)}000.25 | 2026-09-30 | USD`,
+    );
+    const totals = totalsOf(
+      drawnSheet(
+        'Holdings',
+        ['', 'Company | Vehicle | Paid in | As of | Currency', ...lines, ''].join('\n'),
+      ),
+    );
+    const agrees = (given: string): boolean => totals.compare(paidIn(given)).agrees;
+    expect(totals.at(paidIn('')).inBook).toBe('61770015.00');
+    expect(agrees('61,770,015.00')).toBe(true);
+    expect(agrees('61,770,015.05')).toBe(true);
+    expect(agrees('61,770,015.10')).toBe(false);
+    expect(agrees('61,770,014.75')).toBe(false);
+  });
+
+  it('is never held against a line in another currency', () => {
+    const totals = totalsOf(HOLDINGS);
+    const compared = (given: string, currency: string): (string | boolean | undefined)[] => {
+      const { agrees, givenIn } = totals.compare(paidIn(given, { currency }));
+      return [agrees, givenIn];
+    };
+    expect(compared('4,000,000', 'EUR')).toEqual([true, undefined]);
+    expect(compared('EUR 4,000,000', 'EUR')).toEqual([true, undefined]);
+    expect(compared('USD 4,000,000', 'EUR')).toEqual([false, 'USD']);
+    expect(compared('$4m', 'EUR')).toEqual([false, '$']);
+    expect(compared('$27,710,000', 'USD')).toEqual([true, undefined]);
+    expect(compared('27.71m CAD', 'USD')).toEqual([false, 'CAD']);
+    // Where the rows name no currency, nothing says that it is another.
+    const undated = totalsOf(
+      drawnSheet(
+        'Values',
+        `
+        Client                  | Vehicle                  | Commitment
+        Example Pension Reserve | Sample Beach Co-Invest I | 3,000,000
+        `,
+      ),
+    );
+    const [, line] = undated.of()[0]?.whole ?? [];
+    expect(line?.all).toBe('3000000.00');
+  });
+
   it('is nothing on a line the file does not have, and no number when it is none', () => {
     const totals = totalsOf(HOLDINGS);
     expect(totals.compare(paidIn('3m', { currency: 'GBP' }))).toMatchObject({
@@ -640,6 +687,71 @@ describe('what could explain a difference', () => {
     // Half of 12,000,000.
     expect(why(totalsOf(HOLDINGS), paidIn('21,710,000'))).toEqual(['double rows 2 to 6000000.00']);
     expect(why(totalsOf(HOLDINGS), paidIn('-27,710,000'))).toEqual(['other sign']);
+  });
+
+  it('is the currency it is given in, when that is not the one of the line', () => {
+    expect(why(totalsOf(HOLDINGS), paidIn('$4,000,000', { currency: 'EUR' }))).toEqual([
+      'other currency',
+    ]);
+  });
+
+  it('is the total of the sheet itself, when the source has it added in with the rows', () => {
+    const totals = totalsOf(
+      drawnSheet(
+        'Holdings',
+        `
+        Company                | Vehicle                  | Paid in    | Value      | As of      | Currency
+        Example Cedar Holdings | Sample Beach Co-Invest I | 12,000,000 | 15,000,000 | 2026-09-30 | USD
+        Example Birch Group    | Sample Beach Co-Invest I | 8,500,000  | 9,250,000  | 2026-09-30 | USD
+        Total                  |                          | 20,500,000 | 24,250,000 |            |
+        `,
+      ),
+    );
+    expect(totals.whyApart(totals.compare(paidIn('41,000,000')))).toEqual([
+      { because: 'no record', numbers: [4], amount: '20500000.00' },
+    ]);
+    // Another difference is not the total's.
+    expect(why(totals, paidIn('41,000,001'))).toEqual([]);
+    const thousands = totalsOf(
+      drawnSheet(
+        'Holdings',
+        `
+        Company                | Vehicle                  | Paid in (USD 000) | Value (USD 000) | As of
+        Example Cedar Holdings | Sample Beach Co-Invest I | 12,000            | 15,000          | 2026-09-30
+        Example Birch Group    | Sample Beach Co-Invest I | 8,500             | 9,250           | 2026-09-30
+        Total                  |                          | 20,500            | 24,250          |
+        `,
+      ),
+    );
+    expect(thousands.whyApart(thousands.compare(paidIn('41,000,000')))).toEqual([
+      { because: 'no record', numbers: [4], amount: '20500000.00' },
+    ]);
+  });
+
+  it('is that the rows are there twice, or are twice in the source', () => {
+    const twice = totalsOf(
+      drawnSheet(
+        'Values',
+        `
+        Company                | Vehicle                  | As of      | NAV        | Currency
+        Example Cedar Holdings | Sample Beach Co-Invest I | 2026-06-30 | 14,100,000 | USD
+        Example Birch Group    | Sample Beach Co-Invest I | 2026-06-30 | 9,000,000  | USD
+        Example Maple Partners | Sample Beach Co-Invest I | 2026-06-30 | 2,300,000  | USD
+        Example Cedar Holdings | Sample Beach Co-Invest I | 2026-06-30 | 14,100,000 | USD
+        Example Birch Group    | Sample Beach Co-Invest I | 2026-06-30 | 9,000,000  | USD
+        Example Maple Partners | Sample Beach Co-Invest I | 2026-06-30 | 2,300,000  | USD
+        `,
+      ),
+    );
+    const value = (given: string): BookTotalGiven => ({
+      sheet: 'Values',
+      measure: 'value',
+      currency: 'USD',
+      given,
+    });
+    expect(why(twice, value('25,400,000'))).toEqual(['twice here']);
+    expect(why(twice, value('101,600,000'))).toEqual(['twice there']);
+    expect(why(twice, { sheet: 'Values', measure: 'rows', given: '3' })).toEqual(['twice here']);
   });
 
   it('is a row of the sheet that is read as no record, for a count', () => {

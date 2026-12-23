@@ -149,6 +149,86 @@ Trial Cedar Holdings | Sample Beach Co-Invest II | 2024-06-30
   });
 });
 
+describe('a company that one sheet names with its legal form and another without it', () => {
+  const schedule = (company: string) =>
+    drawnSheet(
+      'Schedule',
+      `
+Company | Vehicle | As of | Cost | Fair value
+${company} | Sample Beach Co-Invest I | 2026-09-30 | 9000000 | 12000000
+`,
+    );
+  const dates = (...companies: string[]) =>
+    drawnSheet(
+      'Dates',
+      `
+Company | Vehicle | Investment date | Sponsor
+${companies.map((name, i) => `${name} | Sample Beach Co-Invest I | 202${i}-06-30 | Example Growth Partners`).join('\n')}
+`,
+    );
+
+  it.each([
+    ['Trial Cedar Holdings, LLC', 'Trial Cedar Holdings'],
+    ['Trial Cedar Holdings', 'Trial Cedar Holdings, Inc.'],
+    ['Trial Cedar Holdings Inc', 'Trial Cedar Holdings, Incorporated'],
+  ])('is one company, and the row says so: %s and %s', (one, other) => {
+    const reading = readSheets([schedule(one), dates(other)]);
+    expect(factsOf(reading)).toEqual([
+      `${one} | Sample Beach Co-Invest I | Example Growth Partners | 2020-06-30`,
+    ]);
+    expect(reading.rows.flatMap((row) => saidLines(row))).toEqual([
+      `note Dates!A2: The sheet "Dates" names this company "${other}". Only the legal form at the end is different, so it is read as the same one.`,
+    ]);
+    expect(skippedLines(sheetOf(reading, 'Dates'))).toEqual([]);
+  });
+
+  it('is told from no other where two could be meant', () => {
+    const reading = readSheets([
+      schedule('Trial Cedar Holdings'),
+      dates('Trial Cedar Holdings, LLC', 'Trial Cedar Holdings, Inc.'),
+    ]);
+    expect(factsOf(reading, 'Schedule')).toEqual([
+      'Trial Cedar Holdings | Sample Beach Co-Invest I | - | -',
+    ]);
+    const why =
+      'The figures could be of this company or of another one here that differs by its legal form alone, so nothing is taken from here. Write the name out beside the figures, or give its ID there.';
+    expect(skippedLines(sheetOf(reading, 'Dates'))).toEqual([`2: ${why}`, `3: ${why}`]);
+  });
+
+  it('is told from no other where the figures have both', () => {
+    const reading = readSheets([
+      drawnSheet(
+        'Schedule',
+        `
+Company | Vehicle | As of | Cost | Fair value
+Trial Cedar Holdings, LLC | Sample Beach Co-Invest I | 2026-09-30 | 9000000 | 12000000
+Trial Cedar Holdings, Inc. | Sample Beach Co-Invest I | 2026-09-30 | 4000000 | 5000000
+`,
+      ),
+      dates('Trial Cedar Holdings'),
+    ]);
+    expect(factsOf(reading, 'Schedule')).toEqual([
+      'Trial Cedar Holdings, LLC | Sample Beach Co-Invest I | - | -',
+      'Trial Cedar Holdings, Inc. | Sample Beach Co-Invest I | - | -',
+    ]);
+    expect(factsOf(reading, 'Dates')).toEqual([]);
+    expect(skippedLines(sheetOf(reading, 'Dates'))[0]).toContain(
+      '2: The figures could be of this company or of another one',
+    );
+  });
+
+  it('is another company where both have a form, and not the same one', () => {
+    const reading = readSheets([
+      schedule('Trial Cedar Holdings, LLC'),
+      dates('Trial Cedar Holdings, Inc.'),
+    ]);
+    expect(factsOf(reading)).toEqual([
+      'Trial Cedar Holdings, LLC | Sample Beach Co-Invest I | - | -',
+      'Trial Cedar Holdings, Inc. | Sample Beach Co-Invest I | Example Growth Partners | 2020-06-30',
+    ]);
+  });
+});
+
 describe('an investment without figures that other sheets name too', () => {
   it.each([
     ['its sponsor', 'Company | Sponsor', 'Example Growth Partners', 'Example Harbor Capital', '-'],

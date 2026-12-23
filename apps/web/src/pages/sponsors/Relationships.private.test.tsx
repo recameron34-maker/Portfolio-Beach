@@ -121,6 +121,41 @@ describe('the contacts of a sponsor in the private portal', () => {
     });
   });
 
+  it.each(['Add a note, Ines Halloran', /^Correct/])(
+    'keep the form of a note open with its words when they cannot be read again (%s)',
+    async (opener) => {
+      people = [
+        {
+          id: '5b0c0000-0000-4000-8000-000000000002',
+          fullName: 'Ines Halloran',
+          email: 'ines.halloran@example.com',
+          title: 'Partner',
+          interactions: 1,
+          lastInteractionAt: '2025-08-19T12:00:00.000Z',
+        },
+      ];
+      written = [noteFixture(1)];
+      open('operations');
+      await userEvent.click(await screen.findByRole('button', { name: opener }));
+      const form = await screen.findByRole('dialog');
+      const words = within(form).getByLabelText(/^What was said/);
+      await userEvent.clear(words);
+      await userEvent.type(words, 'They raised 450 so far.');
+      vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'));
+      const before = vi.mocked(fetch).mock.calls.length;
+      await userEvent.click(
+        within(form).getByRole('button', { name: /^(Add a note|Save changes)$/ }),
+      );
+      // The note, then both lists.
+      await waitFor(() =>
+        expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThanOrEqual(before + 3),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(words).toBeInTheDocument();
+      expect(words).toHaveValue('They raised 450 so far.');
+    },
+  );
+
   it('stay with those who read personal data', async () => {
     open('viewer');
     await waitFor(() =>

@@ -273,6 +273,18 @@ Set aside: a column that says which record a staged row is about (13 MB written 
 - **Who changes it.** The owner alone, like the name of the firm. The store keeps one logo, who gave it and when. It is no part of the book: going back to an earlier version leaves it as it is, and a downloaded copy does not hold it.
 - **Set aside:** a file in `config/local/` (nothing of that folder reaches the website, which is built from the public repository), and the logo on the covers of reports and packages, which can follow when the owner wants it there.
 
+**D48. What the second reading changed in how a file is read.** Six readers who built none of it read the parts that went live on 2026-12-22 and 23 (session 67). Most of what they found is a fault put right, and the rule stays as it was written. These are the places where the rule itself had to be said more exactly.
+
+- **A number in a sentence is no unit (S4).** A line above or under a table may say that its amounts are in thousands. It was cut at every comma, so "commitment of 25,000,000" left "000" by itself, and every amount of the sheet was multiplied by a thousand. A comma between two digits parts nothing now, and one thousand behind a label that speaks of no unit ("Par value: $1,000") is an amount. What names a unit is still read, and more ways to write it are. Where the amounts themselves do not fit the unit, the page asks, as before.
+- **A name that differs only in its legal form joins the sheets of a file (D7).** The rule that settles "Trial Cedar Holdings, LLC" and "Trial Cedar Holdings" as one company was applied to what is on record, and not between two sheets of the same file. It is now, and the row says so. Where a file has two companies that differ by nothing but the form, neither is taken, and the row says what to write.
+- **"Also known as" counts in the file that gives it (D7).** The other name a row gives a company is that company's in every row of the file, not from the next file on.
+- **How long a period is stands in front of its label (S7).** In a statement or a report, a number in front of a label counts its lines and names nothing. In "3 Months Ended" it is the length of the period. It was taken off, and a quarter was read as twelve months.
+- **Nobody is asked about a payment that is in the file (D23, `docs/08` 18.11).** A row that waits for a name to be put right is about every investment it may turn out to be of. While it waits, the page does not ask whether that investment was paid in once.
+- **A stated total agrees only where it does (D23).** Rounding explains what rounding can leave in so many rows, and no longer half a unit for each of them. Rows in two currencies have no one sum, so a total over them is not compared, and a total given in another currency than its line is not either. One that agrees only to its last digit names that digit. Two more reasons are offered for a difference: a total of the sheet added in with its rows, and everything there twice.
+- **What a paper of a deal is does not take it out of the deal (D24).** The same file added for a position the deal became settles what the paper is, and it stays where it was filed.
+
+Set aside: to ask each time whether amounts are in thousands when a title holds a number. The words settle it, and a question everybody answers with "no" is soon answered without reading it.
+
 ## Consequences
 
 - **Security, what holds.** A person outside sees nothing: no page, no file, no book (SEC-5.3). The book and files are in the host's encrypted storage, reached only with a key and an authenticator code. Every change is in the audit trail with its source. No AI model reads anything. Nothing of the owner's is in the repository, its tests or a build session.

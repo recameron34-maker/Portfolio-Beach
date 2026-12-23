@@ -128,22 +128,55 @@ function TakeBackDialog({
   );
 }
 
+/** What an entry needs to know of the list it stands on. */
+interface OfList {
+  /** What the list is of. */
+  about: NoteAbout;
+  page: SponsorInteractionPage;
+  onSaid: ActionLog['record'];
+}
+
+/**
+ * The form that puts a note right, for the list that holds which one it is. It stands beside the
+ * list: an entry that leaves it meanwhile, or comes back under another id, would take what is
+ * typed with it.
+ */
+export function Correction({
+  note,
+  onClosed,
+  about,
+  page,
+  onSaid,
+}: OfList & { note: SponsorInteraction | null; onClosed: () => void }): ReactNode {
+  const writer = useWriter(page.people);
+  return note === null || writer === null ? null : (
+    <NotePanel
+      about={about}
+      note={note}
+      asOf={page.asOf}
+      people={page.people}
+      writer={writer}
+      onSaid={onSaid}
+      onClosed={onClosed}
+    />
+  );
+}
+
 /** One interaction under its day and its kind: who, what, from whom, and what its reader can do. */
 export function InteractionText({
   item,
   about,
   page,
   onSaid,
-}: {
+  onCorrect,
+}: OfList & {
   item: SponsorInteraction;
-  /** What the list is of. */
-  about: NoteAbout;
-  page: SponsorInteractionPage;
-  onSaid: ActionLog['record'];
+  /** Asks the list for the form that puts this one right. */
+  onCorrect: (item: SponsorInteraction) => void;
 }): ReactNode {
   const writer = useWriter(page.people);
   const takeBack = useTakeBack(about);
-  const [open, setOpen] = useState<'correct' | 'takeBack' | null>(null);
+  const [isAsked, setIsAsked] = useState(false);
   const [isBefore, setIsBefore] = useState(false);
   const text = useRef<HTMLDivElement>(null);
   const name = nameOfNote(item);
@@ -152,7 +185,7 @@ export function InteractionText({
   const who = peopleLine(item);
   const by = item.isYours ? 'you' : item.capturedBy;
   const confirm = (): void => {
-    setOpen(null);
+    setIsAsked(false);
     takeBack.mutate(item.id, {
       onSuccess: () => {
         onSaid('good', `${name} taken back.`);
@@ -196,7 +229,7 @@ export function InteractionText({
             type="button"
             className="pb-btn-quiet"
             aria-label={`Correct, ${name}`}
-            onClick={() => setOpen('correct')}
+            onClick={() => onCorrect(item)}
           >
             Correct
           </button>
@@ -207,7 +240,7 @@ export function InteractionText({
             className="pb-btn-quiet"
             aria-label={`Take back, ${name}`}
             disabled={takeBack.isPending}
-            onClick={() => setOpen('takeBack')}
+            onClick={() => setIsAsked(true)}
           >
             Take back
           </button>
@@ -225,19 +258,8 @@ export function InteractionText({
         )}
       </span>
       {isBefore ? <Before item={item} /> : null}
-      {open === 'correct' && writer !== null ? (
-        <NotePanel
-          about={about}
-          note={item}
-          asOf={page.asOf}
-          people={page.people}
-          writer={writer}
-          onSaid={onSaid}
-          onClosed={() => setOpen(null)}
-        />
-      ) : null}
-      {open === 'takeBack' ? (
-        <TakeBackDialog item={item} onCancel={() => setOpen(null)} onConfirm={confirm} />
+      {isAsked ? (
+        <TakeBackDialog item={item} onCancel={() => setIsAsked(false)} onConfirm={confirm} />
       ) : null}
     </div>
   );
@@ -247,25 +269,23 @@ export function InteractionText({
 export function InteractionList({
   items,
   label,
-  ...rest
-}: {
-  items: readonly SponsorInteraction[];
-  label: string;
-  about: NoteAbout;
-  page: SponsorInteractionPage;
-  onSaid: ActionLog['record'];
-}): ReactNode {
+  ...of
+}: OfList & { items: readonly SponsorInteraction[]; label: string }): ReactNode {
+  const [correcting, setCorrecting] = useState<SponsorInteraction | null>(null);
   return (
-    <ol className="pb-list pb-notes-list" aria-label={label} tabIndex={-1}>
-      {items.map((item) => (
-        <li key={item.id}>
-          <time className="pb-notes-date" dateTime={dayOf(item.occurredAt)}>
-            {formatDate(dayOf(item.occurredAt))}
-          </time>
-          <span className="pb-notes-kind">{KIND_WORDS[item.type]}</span>
-          <InteractionText item={item} {...rest} />
-        </li>
-      ))}
-    </ol>
+    <>
+      <ol className="pb-list pb-notes-list" aria-label={label} tabIndex={-1}>
+        {items.map((item) => (
+          <li key={item.id}>
+            <time className="pb-notes-date" dateTime={dayOf(item.occurredAt)}>
+              {formatDate(dayOf(item.occurredAt))}
+            </time>
+            <span className="pb-notes-kind">{KIND_WORDS[item.type]}</span>
+            <InteractionText item={item} onCorrect={setCorrecting} {...of} />
+          </li>
+        ))}
+      </ol>
+      <Correction note={correcting} onClosed={() => setCorrecting(null)} {...of} />
+    </>
   );
 }

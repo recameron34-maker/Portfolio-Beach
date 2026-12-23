@@ -73,6 +73,31 @@ describe('the control totals as a workbook', () => {
     ]);
   });
 
+  it('says how far a round total agrees, and holds none against another currency', async () => {
+    const cost = { sheet: 'Holdings', measure: 'cost', currency: 'USD' };
+    const lineOf = async (given: string): Promise<Record<string, string> | undefined> =>
+      linesOf((await read(STAND_IN_FILES.holdings, [{ ...cost, given }]))[0])[1];
+    // 828,250,000 go into the book.
+    expect(await lineOf('828m')).toMatchObject({
+      'Should be': '828000000',
+      Difference: '-250000.00',
+      Agrees: 'Yes',
+      'What could explain it': 'Agrees to the nearest $1,000,000.',
+    });
+    expect(await lineOf('828.25m')).toMatchObject({
+      Difference: '0.00',
+      Agrees: 'Yes',
+      'What could explain it': '',
+    });
+    const other = await lineOf('EUR 828.25m');
+    expect(other).toMatchObject({
+      'Should be': 'EUR 828.25m',
+      Difference: 'Given in EUR',
+      Agrees: 'No',
+    });
+    expect(other?.['What could explain it']).toMatch(/so the two are not compared/);
+  });
+
   it('says on each line what all of its sheet is of', async () => {
     const typesOf = async (reading: BookReading): Promise<string[]> =>
       linesOf((await workbookOf(reading))[0]).map(({ Column, Type }) => `${Column}: ${Type}`);

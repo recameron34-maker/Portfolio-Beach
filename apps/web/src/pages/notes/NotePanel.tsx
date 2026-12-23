@@ -71,7 +71,7 @@ function WhoWasThere({
       <legend>Who was there</legend>
       {contacts.isPending ? (
         <p className="pb-meta">Loading the contacts</p>
-      ) : contacts.isError ? (
+      ) : contacts.isLoadingError ? (
         <p className="pb-meta">
           The contacts of {sponsor.name} could not load. You can say who was there later.
         </p>
@@ -295,7 +295,7 @@ function NoteForm({
  */
 export function NotePanel({
   about,
-  note = null,
+  note: given = null,
   contactId,
   asOf,
   people,
@@ -316,6 +316,9 @@ export function NotePanel({
   onClosed: () => void;
 }): ReactNode {
   const formId = useId();
+  // As it stood when the form opened: what somebody does with its next step meanwhile is no change
+  // of this person's, and is not sent as one.
+  const [note] = useState(given);
   const [today] = useState(() => dayHere(asOf));
   const [start] = useState(() => draftOf(note, { today, contactId }));
   const [draft, setDraft] = useState(start);

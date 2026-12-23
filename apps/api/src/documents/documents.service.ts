@@ -866,11 +866,16 @@ export class DocumentsService {
     if (deal !== null && original.opportunityId === null)
       await this.moveTo(tx, audit, original, deal, { fileName: file.name });
     const document = await loadDetail(tx, original.id);
+    if (document === null || !saysType(filedAs) || document.reviewStatus !== 'NeedsReview')
+      return { document, alreadyHere: true };
+    // A paper of the deal a position came from stays with the deal, where each position of that
+    // deal finds it: only what it is was still to be said.
+    const said =
+      filedAs.investmentId === undefined || original.opportunityId === null
+        ? filedAs
+        : { ...filedAs, investmentId: undefined, sponsorFundId: undefined };
     return {
-      document:
-        document !== null && saysType(filedAs) && document.reviewStatus === 'NeedsReview'
-          ? await this.classifyByHand(tx, audit, principal, document.id, filedAs)
-          : document,
+      document: await this.classifyByHand(tx, audit, principal, document.id, said),
       alreadyHere: true,
     };
   }

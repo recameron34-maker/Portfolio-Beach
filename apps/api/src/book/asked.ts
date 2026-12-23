@@ -71,8 +71,27 @@ function note(row: DraftRow, code: string, message: string, field: string): void
   row.read.push(said);
 }
 
+/**
+ * What a row is about. One that waits for a name or a number to be put right is about every
+ * investment it may turn out to be of: its payment is in the file, so nobody is asked as if there
+ * were none.
+ */
+function mayBeOf({ positions }: Plan, row: DraftRow): Iterable<Holder> {
+  const { subject, values, named, mentions } = row;
+  if (subject !== null) return isHolder(subject) ? [subject] : [];
+  const found = new Set<Holder>();
+  if (!hasError(row)) return found;
+  const number = values.investmentNumber ?? null;
+  const numbered = number === null ? null : positions.numbered(number);
+  if (numbered !== null) found.add(numbered);
+  for (const one of [...mentions, ...named.values()])
+    if (one.kind === 'company') for (const held of positions.holding(one)) found.add(held);
+    else if (isHolder(one)) found.add(one);
+  return found;
+}
+
 export class Asked {
-  /** Every row of the file about each investment and commitment. */
+  /** Every row of the file about each investment and commitment, or that may be. */
   private readonly about = new Map<Holder, DraftRow[]>();
   /** The sheets that give no distribution at all, not even one that could not be read. */
   private readonly silent: ReadonlySet<string>;
@@ -88,10 +107,9 @@ export class Asked {
   ) {
     const says = new Map<string, boolean>();
     for (const row of plan.rows) {
-      const { subject } = row;
-      if (subject !== null && isHolder(subject)) {
-        const rows = this.about.get(subject);
-        if (rows === undefined) this.about.set(subject, [row]);
+      for (const holder of mayBeOf(plan, row)) {
+        const rows = this.about.get(holder);
+        if (rows === undefined) this.about.set(holder, [row]);
         else rows.push(row);
       }
       if (!isStanding(row)) continue;

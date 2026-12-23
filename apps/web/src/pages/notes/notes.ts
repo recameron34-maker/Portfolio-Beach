@@ -83,8 +83,14 @@ export function draftOf(
   };
 }
 
-const tooLong = (text: string, most: number): string | undefined => {
-  const over = text.trim().length - most;
+/**
+ * The words of a field as they are sent. A passage copied out of a paper can carry characters
+ * nobody sees, a word broken at the end of its line for one, and the API takes none of them.
+ */
+const wordsOf = (typed: string): string => typed.replace(/[^\P{Cc}\t\n\r]/gu, '').trim();
+
+const tooLong = (words: string, most: number): string | undefined => {
+  const over = words.length - most;
   return over <= 0
     ? undefined
     : `Shorten it by ${over.toLocaleString('en-US')} ${over === 1 ? 'character' : 'characters'}.`;
@@ -98,30 +104,28 @@ const dayProblem = (day: string): string | undefined => {
 
 /** What is missing or wrong, by field, in the words that stand under it. */
 export function problemsOf({ occurredOn, note, step }: NoteDraft, today: string): Problems {
+  const words = wordsOf(note);
   const said: Record<NoteField, string | undefined> = {
     occurredOn:
       dayProblem(occurredOn) ??
       (occurredOn > today ? 'The day has not come yet: give today or an earlier day.' : undefined),
     contactIds: undefined,
     note:
-      note.trim() === ''
-        ? 'Say what was said, or what is worth keeping.'
-        : tooLong(note, LONGEST_NOTE),
+      words === '' ? 'Say what was said, or what is worth keeping.' : tooLong(words, LONGEST_NOTE),
     'nextStep.title': undefined,
     'nextStep.dueDate': undefined,
     'nextStep.ownerId': undefined,
   };
   if (step !== null) {
+    const title = wordsOf(step.title);
     said['nextStep.title'] =
-      step.title.trim() === ''
-        ? 'Say what has to happen next.'
-        : tooLong(step.title, LONGEST_NEXT_STEP);
+      title === '' ? 'Say what has to happen next.' : tooLong(title, LONGEST_NEXT_STEP);
     said['nextStep.dueDate'] =
       dayProblem(step.dueDate) ??
       (step.dueDate < occurredOn ? 'This is before the day of the note.' : undefined);
     said['nextStep.ownerId'] = step.ownerId === '' ? 'Say who does it.' : undefined;
   }
-  return Object.fromEntries(Object.entries(said).filter(([, words]) => words !== undefined));
+  return Object.fromEntries(Object.entries(said).filter(([, problem]) => problem !== undefined));
 }
 
 /**
@@ -129,22 +133,19 @@ export function problemsOf({ occurredOn, note, step }: NoteDraft, today: string)
  * it is; one taken off the form is sent as none, which drops it.
  */
 export function bodyOf(draft: NoteDraft, corrected: SponsorInteraction | null): NoteBody {
-  const { type, occurredOn, contactIds, note, step } = draft;
+  const { type, occurredOn, contactIds, note } = draft;
+  const step = draft.step === null ? null : { ...draft.step, title: wordsOf(draft.step.title) };
   const was = openStepOf(corrected);
   const isAsItWas =
     step === null
       ? was === null
-      : was?.title === step.title.trim() &&
-        was.dueDate === step.dueDate &&
-        was.ownerId === step.ownerId;
+      : was?.title === step.title && was.dueDate === step.dueDate && was.ownerId === step.ownerId;
   return {
     type,
     occurredOn,
     contactIds: [...contactIds],
-    note: note.trim(),
-    ...(isAsItWas
-      ? {}
-      : { nextStep: step === null ? null : { ...step, title: step.title.trim() } }),
+    note: wordsOf(note),
+    ...(isAsItWas ? {} : { nextStep: step }),
   };
 }
 

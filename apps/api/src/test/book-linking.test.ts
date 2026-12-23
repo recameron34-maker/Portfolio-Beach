@@ -391,6 +391,78 @@ describe('a name that differs only by its legal form', () => {
   });
 });
 
+describe('another name the file itself gives a company', () => {
+  const heron = 'Trial Heron Software';
+  const known = row('company', { company: heron, alsoKnownAs: 'Heron Topco LLC; Project Teal' });
+  const file: GivenRow[] = [
+    // A schedule is often the first sheet, and the list of companies a later one.
+    {
+      ...holding({ company: 'Heron Topco LLC', vehicle: CO_INVEST, entryDate: '2022-05-31' }),
+      sheet: 'Holdings',
+    },
+    {
+      ...row('cash_flow', {
+        company: 'Project Teal',
+        vehicle: CO_INVEST,
+        date: '2022-05-31',
+        flowType: 'flow_type.contribution',
+        amount: '6000000.00',
+      }),
+      sheet: 'Cash flows',
+    },
+    {
+      ...row('quarter', {
+        company: 'Heron Topco LLC',
+        periodEnd: '2025-03-31',
+        revenueLtm: '40000000.00',
+      }),
+      sheet: 'Company quarters',
+    },
+    { ...known, sheet: 'Companies' },
+  ];
+
+  it('is that company on every sheet of it, and each row says so', async () => {
+    const reading = await ops.read(file);
+    expect(problemsOf(reading.rows)).toEqual([]);
+    expect(reading.opens.filter(({ party }) => party === 'company')).toEqual([
+      { party: 'company', name: heron },
+    ]);
+    expect(reading.opens.filter(({ party }) => party === 'investment')).toEqual([
+      { party: 'investment', name: `${heron} in ${CO_INVEST}` },
+    ]);
+    expect(reading.rows.map((read) => said(read, 'other_name'))).toEqual([
+      `"Heron Topco LLC" is read as ${heron}: Row 2 of Companies gives it as another name of it.`,
+      `"Project Teal" is read as ${heron}: Row 2 of Companies gives it as another name of it.`,
+      `"Heron Topco LLC" is read as ${heron}: Row 2 of Companies gives it as another name of it.`,
+      undefined,
+    ]);
+  });
+
+  it('is on record with one company once the file is approved', async () => {
+    await takeAndApprove(ops, file);
+    const { items } = await ops.records('company', '?q=heron');
+    expect(items.map(({ values }) => [values.company, values.alsoKnownAs])).toEqual([
+      [heron, 'Heron Topco LLC; Project Teal'],
+    ]);
+    expect(effectsOf((await ops.read(file)).rows)).toEqual([
+      'unchanged',
+      'unchanged',
+      'unchanged',
+      'unchanged',
+    ]);
+  });
+
+  it('is no name for a second company of the file', async () => {
+    const reading = await ops.read([
+      row('company', { company: 'Trial Egret Foods', alsoKnownAs: 'Project Amber' }),
+      row('company', { company: 'Trial Bittern Steel', alsoKnownAs: 'Project Amber' }),
+    ]);
+    expect(problemsOf(reading.rows)).toEqual([
+      'Sheet 1 3: "Project Amber" is the name of Trial Egret Foods, so it cannot be another name of Trial Bittern Steel.',
+    ]);
+  });
+});
+
 describe('a fund among the holdings', () => {
   it('keeps what a commitment has, and says what it does not keep', async () => {
     const read = await first(
