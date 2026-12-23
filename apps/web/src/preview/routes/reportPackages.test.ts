@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  UTC,
   addDays,
   addMonths,
   containingQuarterEnd,
   dateWords,
+  dayIn,
   latestQuarterEndOnOrBefore,
 } from '@pb/calc';
 import {
@@ -59,7 +61,6 @@ import {
   PACKAGE_PRIOR_RELEASE_PROBLEM,
   PACKAGE_PRIOR_RELEASE_UNREAD,
   disclosureCiter,
-  releaseDay,
   statisticCiter,
 } from '@pb/workflows';
 import brand from '../../../../../config/brand.json';
@@ -90,6 +91,7 @@ import {
   testBook,
 } from '../test-fixtures.js';
 import type { Answer } from '../test-fixtures.js';
+import { computerIn } from '../../test/zone.js';
 
 /**
  * Reporting packages in the static preview (docs/04 M14, docs/18 section 5, docs/08 section 7,
@@ -459,10 +461,11 @@ function session(
   withBook: PreviewBook | null = book,
   openingPackage = false,
   clock: Pick<typeof env, 'now'> = env,
+  make: typeof createPreviewFetch = createPreviewFetch,
 ): Session {
   const state = createPreviewState();
   return {
-    f: createPreviewFetch(fixtures, never, {
+    f: make(fixtures, never, {
       env: { ...env, ...clock },
       state,
       book: withBook,
@@ -2584,7 +2587,7 @@ describe('reporting packages in the preview: the distribution log (decision 0031
     const { f, state } = session();
     const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
     expect(done.distributions).toEqual([]);
-    const today = releaseDay(done.releasedAt ?? '');
+    const today = dayIn(done.releasedAt ?? '', UTC);
     const workbook = done.files.find((x) => x.vehicleRef === null)!;
     const first = recordedOf(
       await record(f, 'ir.one', done.id, {
@@ -2634,7 +2637,7 @@ describe('reporting packages in the preview: the distribution log (decision 0031
     const { f } = session();
     const draft = await started(f, 'ir.one', clientA, period);
     const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
-    const today = releaseDay(done.releasedAt ?? '');
+    const today = dayIn(done.releasedAt ?? '', UTC);
     const body = { code: done.files[0]!.code, recipient: RECIPIENT, sentOn: today };
     const refused = async (who: string, id: string, over: Record<string, unknown>) => {
       const answer = await record(f, who, id, { ...body, ...over });
@@ -2665,13 +2668,37 @@ describe('reporting packages in the preview: the distribution log (decision 0031
     expect((await read(f, 'ir.one', done.id)).distributions).toEqual([]);
   });
 
+  it('goes by the day of the visitor, the evening of the release as well', async () => {
+    const back = computerIn('America/Chicago');
+    vi.resetModules();
+    try {
+      const { createPreviewFetch: there } = await import('../shim.js');
+      // Eight in the evening of June 30 in Chicago, and July 1 in UTC.
+      const evening = { now: () => '2025-07-01T01:00:00.000Z' };
+      const { f } = session(generated, book, false, evening, there);
+      const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
+      const sent = (sentOn: string): Promise<Answer> =>
+        record(f, 'ir.one', done.id, { code: done.files[0]!.code, recipient: RECIPIENT, sentOn });
+      expect(problemOf(await sent('2025-06-29')).detail).toBe(
+        'Jun 29, 2025 is before the package was released on Jun 30, 2025: a file is not sent before its package is released.',
+      );
+      expect(problemOf(await sent('2025-07-01')).detail).toBe(
+        'Jul 1, 2025 is after today, Jun 30, 2025: record a distribution once the file has been sent.',
+      );
+      expect(recordedOf(await sent('2025-06-30')).sentOn).toBe('2025-06-30');
+    } finally {
+      back();
+      vi.resetModules();
+    }
+  });
+
   it('records once per key, as the API does', async () => {
     const { f } = session();
     const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
     const body = {
       code: done.files[0]!.code,
       recipient: RECIPIENT,
-      sentOn: releaseDay(done.releasedAt ?? ''),
+      sentOn: dayIn(done.releasedAt ?? '', UTC),
     };
     const key = { 'idempotency-key': 'distribution-0001' };
     const first = await record(f, 'ops.one', done.id, body, key);

@@ -1,7 +1,24 @@
-import { daysBetween } from '@pb/calc';
+import { dayIn, daysBetween, zoneHere } from '@pb/calc';
 
-/** Today by the clock of the person's own machine, as an ISO date: Swedish writes it so. */
-export const today = (): string => new Date().toLocaleDateString('sv-SE');
+/** The zone of the person's own machine: asked once, for a list asks for the days of many moments. */
+let asked: string | undefined;
+const zoneOfPerson = (): string => (asked ??= zoneHere());
+
+/**
+ * The day a moment fell on where the person is, as an ISO date (decision 0041, D47): the one way a
+ * page turns a moment into a day. A date has no hour and is left as it is. Text that names no
+ * moment is cut to the date it begins with, which formatDate shows, or shows as missing.
+ */
+export function dayOf(moment: string, zone = zoneOfPerson()): string {
+  try {
+    return dayIn(moment, zone);
+  } catch {
+    return moment.slice(0, 10);
+  }
+}
+
+/** Today by the clock of the person's own machine, as an ISO date. */
+export const today = (): string => dayOf(new Date().toISOString());
 
 /**
  * The day a person means by today when they write something down. The API goes by the day in UTC,

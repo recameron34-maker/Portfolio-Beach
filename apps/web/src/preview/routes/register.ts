@@ -1,4 +1,4 @@
-import { D } from '@pb/calc';
+import { D, UTC, dayIn } from '@pb/calc';
 import definitions from '../../../../../config/definitions.json';
 import {
   capitalNoticeAlert,
@@ -26,7 +26,6 @@ import {
   recentVerifiedChange,
   registerViewOf,
   releaseOf,
-  utcDateOf,
 } from '@pb/workflows';
 import type { CounterpartyKeys, RegisterView as RegisterViewOf } from '@pb/workflows';
 import { z } from 'zod';
@@ -303,7 +302,7 @@ export function controlDetailOf(
   const keys = counterpartyOfNotice(ctx.recordings, recorded);
   const register = registerOf(wires.values(), keys);
   const pending = pendingChange(register, asOf, HOLD_DAYS);
-  const changedOn = pending === null ? null : utcDateOf(pending.proposedAt);
+  const changedOn = pending === null ? null : dayIn(pending.proposedAt, UTC);
   const wireChangeHold =
     pending === null
       ? null
