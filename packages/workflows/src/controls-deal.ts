@@ -211,6 +211,9 @@ export const BACKGROUND_TASK_REFUSAL =
 export const NO_COMMITTEE_REFUSAL =
   'this team has no committee that votes: an approver sets who votes under Pipeline, Decisions';
 export const NOT_AT_IC_REFUSAL = 'members vote while the deal is at IC (docs/18 section 4.2)';
+/** A decision of a later day would stay the latest, whatever is decided after it (section 4). */
+export const DECISION_TO_COME_REFUSAL =
+  'A decision is recorded once it is made: this day is still to come';
 export const VOTE_LATE_REFUSAL =
   'the decision is recorded: a vote after it does not count. An approver can defer it to vote again';
 export const NO_MORE_CHECKS_REFUSAL = 'a deal that is closed or passed needs no more checks';

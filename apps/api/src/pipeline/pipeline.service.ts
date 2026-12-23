@@ -52,6 +52,7 @@ import {
   loadAllocationTotals,
   loadVehicleShares,
   replaceAllocations,
+  requireLinesOpen,
 } from './allocations.js';
 import { loadConflictGate } from './conflict-check.js';
 import { convertDeal } from './convert.js';
@@ -496,7 +497,8 @@ export class PipelineService {
     const config = icConditionTaskConfigOf(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const locked = await lockOpportunity(tx, id);
-      await recordDecision(tx, audit, locked, body, principal, config);
+      const today = this.adapters.clock.today();
+      await recordDecision(tx, audit, locked, body, principal, config, today);
       return this.loadDetail(tx, id);
     });
   }
@@ -511,6 +513,8 @@ export class PipelineService {
     requireUuid(id, NOT_FOUND);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const locked = await lockOpportunity(tx, id);
+      // Where no line changes any more, that is said, and not that a new split would change one.
+      await requireLinesOpen(tx, locked);
       await requireSplitInForce(tx, id, body);
       await replaceAllocations(tx, audit, locked, body);
       return this.loadDetail(tx, id);

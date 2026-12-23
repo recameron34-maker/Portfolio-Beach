@@ -342,6 +342,21 @@ describe('the gates of a deal', () => {
       expect((await advance('head.one', id)).status).toBe(200);
     });
 
+    it('is recorded on no day still to come: that approval would stay the latest, whatever is decided after it', async () => {
+      const id = await atIc();
+      const early = await decide(id, 'approved', addDays(h.dataset.asOf, 365));
+      expect(early.status, JSON.stringify(early.body)).toBe(400);
+      expect(problem(early).errors).toEqual([
+        {
+          path: 'decisionDate',
+          message: 'A decision is recorded once it is made: this day is still to come',
+        },
+      ]);
+      expect((await decide(id, 'approved')).status).toBe(201);
+      expect((await decide(id, 'deferred', h.dataset.asOf)).status).toBe(201);
+      refused(await advance('head.one', id), 422, /IC decision/);
+    });
+
     it('is made of people who work here, each once, by an approver alone', async () => {
       expect((await put('deal.one', '/api/v1/committee', { memberIds: [] })).status).toBe(403);
       const twice = await setCommittee(['head.one', 'head.one']);

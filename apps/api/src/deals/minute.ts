@@ -128,7 +128,10 @@ export async function minuteFile(
               { label: 'Company or fund', value: deal.companyName },
               { label: 'Sponsor', value: deal.sponsorName ?? NOT_VISIBLE },
               { label: 'Decision', value: DECIDED[outcomeOf(row.decision)] },
-              { label: 'Amount', value: amountOf(row.amount, row.currency) },
+              // Only an approval is of an amount: a deal put off or declined lacks none.
+              ...(row.amount === null && row.decision !== 'approved'
+                ? []
+                : [{ label: 'Amount', value: amountOf(row.amount, row.currency) }]),
               {
                 label: 'Paper decided on',
                 value:

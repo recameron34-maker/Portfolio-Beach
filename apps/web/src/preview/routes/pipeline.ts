@@ -44,6 +44,7 @@ import {
   BACKGROUND_TASK_REFUSAL,
   CLOSING_NOT_CONFIRMED_REFUSAL,
   CLOSING_REENTERED_REASON,
+  DECISION_TO_COME_REFUSAL,
   FUND_COMMITMENT_DEAL_TYPE,
   attempt,
   closingGate,
@@ -980,6 +981,8 @@ export const icDecisionRoute = defineSimRoute({
         instance,
         'an IC decision is recorded while the deal is at IC (docs/18 section 4)',
       );
+    if (body.decisionDate > dayOf(ctx.env.now()))
+      return validation(instance, 'decisionDate', DECISION_TO_COME_REFUSAL);
     if (tooManyDecimals(body.amount))
       return validation(instance, 'amount', 'At most two decimal places');
     const round = voteRoundOf(ctx, req.credential, sim);

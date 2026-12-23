@@ -441,7 +441,7 @@ describe('the papers of a deal (decision 0041, D24)', () => {
 
     const decision = (body: object) =>
       kit.send('head.one', 'post', `${deal}/ic-decisions`, {
-        decisionDate: '2026-06-29',
+        decisionDate: h.dataset.asOf,
         decision: 'approved',
         amount: '3000000.00',
         conditions: [],

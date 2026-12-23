@@ -1070,17 +1070,18 @@ describe('pass, reopen and the refusals', () => {
         })
       ).status,
     ).toBe(422);
-    expect(
-      (
-        await send(
-          f,
-          USERS.head.externalId,
-          'POST',
-          `${path(IDS.opportunity.ic)}/ic-decisions`,
-          decision,
-        )
-      ).status,
-    ).toBe(409);
+    const again = (body: object) =>
+      send(f, USERS.head.externalId, 'POST', `${path(IDS.opportunity.ic)}/ic-decisions`, body);
+    expect((await again(decision)).status).toBe(409);
+    // One of a day still to come would stay the latest, whatever is decided after it.
+    const early = await again({ ...decision, decisionDate: '2999-01-01', decision: 'approved' });
+    expect(early.status).toBe(400);
+    expect(problemDetails.parse(early.json).errors).toEqual([
+      {
+        path: 'decisionDate',
+        message: 'A decision is recorded once it is made: this day is still to come',
+      },
+    ]);
   });
 
   it('makes each condition of an approval an open diligence task, once only, as the API does', async () => {

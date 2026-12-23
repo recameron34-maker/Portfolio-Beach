@@ -4,6 +4,7 @@ import type { IcConditionInput, IcDecisionBody } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import {
+  DECISION_TO_COME_REFUSAL,
   attempt,
   decisionRefusal,
   icConditionTasks,
@@ -114,6 +115,7 @@ export async function recordDecision(
   body: IcDecisionBody,
   principal: Principal,
   config: IcConditionTaskConfig,
+  today: string,
 ): Promise<void> {
   if (opportunity.stage !== 'IC')
     throw new ProblemError(
@@ -121,6 +123,10 @@ export async function recordDecision(
       'workflow-precondition',
       'an IC decision is recorded while the deal is at IC (docs/18 section 4)',
     );
+  if (body.decisionDate > today)
+    throw new ProblemError(400, 'validation', 'Invalid body', [
+      { path: 'decisionDate', message: DECISION_TO_COME_REFUSAL },
+    ]);
   requireMoney(body.amount, 'amount');
   if (body.memoDocumentId !== undefined)
     await requireVisibleDocument(tx, body.memoDocumentId, 'memoDocumentId', opportunity.id);

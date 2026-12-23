@@ -16,7 +16,7 @@ import { allocationsOf, loadVehicleShares } from '../pipeline/allocations.js';
 import { NOT_VISIBLE, loadOpportunities, loadTasks } from '../pipeline/rows.js';
 import { loadSentPapers } from '../pipeline/sent-papers.js';
 import { loadInvestmentRows } from '../portfolio/loaders.js';
-import { amountOf, labelOf, quiet } from './paper-sections.js';
+import { GAP, amountOf, labelOf, quiet } from './paper-sections.js';
 import { fileStem, loadLabels } from './papers.js';
 
 /*
@@ -208,7 +208,8 @@ export async function closingMemo(
               item.status === 'waived' && item.waivedReason !== null
                 ? `Waived: ${item.waivedReason}`
                 : STANDS[item.status],
-              item.signedBy ?? 'Not on record',
+              // Nobody signs a paper that was waived, so its name is not a gap.
+              item.signedBy ?? (item.status === 'waived' ? '' : GAP),
               item.signedOn === null ? '' : fmtDate(item.signedOn),
               item.documentId === null ? '' : (placeOf.get(item.documentId) ?? ''),
             ]),
@@ -269,10 +270,10 @@ export async function closingMemo(
               ],
       },
       {
-        heading: 'Papers of the committee',
+        heading: 'Papers sent through the portal',
         blocks:
           papers.length === 0
-            ? [quiet('No paper was sent through the portal.')]
+            ? [quiet('No paper was sent.')]
             : [
                 {
                   kind: 'table',

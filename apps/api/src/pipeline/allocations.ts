@@ -136,19 +136,16 @@ function totalsOf(
 }
 
 /**
- * Replaces the opportunity's lines with the body's (docs/04 M22). Refused once the deal is Closed:
- * the lines then belong to the position and change through a change request (M11). Refused while
- * its closing is confirmed: operations confirmed the tie-out of these lines, so they change only
- * after the closing returns to Open (a close date change or a reopen, docs/18 section 12). The
- * caller holds the opportunity's row lock, which the confirmation takes too, so the check and the
- * confirmation cannot pass each other. Every id is checked before the write; the audit event
- * carries the totals before and after.
+ * The lines of a deal change until it is Closed (docs/04 M22): from then on they belong to the
+ * position and change through a change request (M11). While its closing is confirmed they stay as
+ * well: operations confirmed the tie-out of these lines, so they change only after the closing
+ * returns to Open (a close date change or a reopen, docs/18 section 12). The caller holds the
+ * opportunity's row lock, which the confirmation takes too, so the check and the confirmation
+ * cannot pass each other.
  */
-export async function replaceAllocations(
+export async function requireLinesOpen(
   tx: Tx,
-  audit: (entry: AuditEntry) => Promise<void>,
-  opportunity: { id: string; stage: string; currency: string },
-  body: AllocationsPutBody,
+  opportunity: { id: string; stage: string },
 ): Promise<void> {
   if (opportunity.stage === 'Closed')
     throw new ProblemError(422, 'workflow-precondition', ALLOCATIONS_FIXED_REFUSAL);
@@ -160,6 +157,19 @@ export async function replaceAllocations(
       .limit(1)
   )[0];
   if (closing?.state === 'OpsConfirmed') throw closingConfirmed();
+}
+
+/**
+ * Replaces the opportunity's lines with the body's while they may change. Every id is checked
+ * before the write; the audit event carries the totals before and after.
+ */
+export async function replaceAllocations(
+  tx: Tx,
+  audit: (entry: AuditEntry) => Promise<void>,
+  opportunity: { id: string; stage: string; currency: string },
+  body: AllocationsPutBody,
+): Promise<void> {
+  await requireLinesOpen(tx, opportunity);
   const seen = new Set<string>();
   const lines = body.allocations.map((line, i) => {
     const clientId = line.clientId ?? null;
