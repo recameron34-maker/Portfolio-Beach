@@ -116,6 +116,7 @@ const VALID_BODY: Readonly<Record<string, object>> = {
   },
   'POST /api/v1/approved-statistics/{id}/commands': { command: 'approve' },
   'POST /api/v1/tasks/{id}/commands': { command: 'done' },
+  'POST /api/v1/schedule-entries/{id}/commands': { command: 'cancel' },
 };
 
 /**
@@ -188,13 +189,25 @@ describe('the routes the contract marks ifMatch', () => {
         `{${reviewer.id}}`,
       ],
     );
-    // And no task: a person adds one.
+    // And no task and nothing the team wrote on its schedule: a person adds one of each.
     await h
       .http()
       .post('/api/v1/tasks')
       .set('authorization', h.as('operations'))
       .set('idempotency-key', 'row-version-test-task')
       .send({ title: 'Ask for the budget' })
+      .expect(201);
+    await h
+      .http()
+      .post('/api/v1/schedule-entries')
+      .set('authorization', h.as('operations'))
+      .set('idempotency-key', 'row-version-test-entry')
+      .send({
+        kind: 'meeting',
+        title: 'Weekly call',
+        firstDay: h.dataset.asOf,
+        lastDay: h.dataset.asOf,
+      })
       .expect(201);
   });
   afterAll(async () => {
@@ -294,6 +307,7 @@ describe('the routes the contract marks ifMatch', () => {
       table: 'ops.task',
       rows: (body) => taskPage.parse(body).items,
     },
+    schedule_entry: { path: '/api/v1/schedule-entries/{id}', table: 'ops.schedule_entry' },
   };
 
   it('tag the record they guard: its read answers the row version as the ETag a command may carry back', async () => {
@@ -351,7 +365,7 @@ describe('the routes the contract marks ifMatch', () => {
       const text = readFileSync(`${src}/${file}`, 'utf8');
       if (!text.includes('ifMatchVersions(')) continue;
       const answers = text.match(
-        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion|ApprovedStatistic|TaskRow)> \{/g,
+        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion|ApprovedStatistic|TaskRow|ScheduleEntryRow)> \{/g,
       );
       expect(text.split('withEtag(').length - 1, file).toBe(answers?.length ?? 0);
     }

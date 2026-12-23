@@ -34,10 +34,10 @@ export const VALUATION_DETAIL_INVESTMENTS = 10;
 /** How many years of the team schedule are recorded: the one the book ends in and the two after it. */
 export const CALENDAR_YEARS = 3;
 /** A year in one answer, the most the calendar gives; recordedFrom of src/preview/routes/schedule.ts. */
-const CALENDAR_MONTHS = 12;
+export const CALENDAR_MONTHS = 12;
 
 /** The first month of each recorded year: the first of them ends with the month of the book's day. */
-function calendarYears(asOf) {
+export function calendarYears(asOf) {
   const [year, month] = asOf.split('-').map(Number);
   return Array.from({ length: CALENDAR_YEARS }, (_, i) =>
     new Date(Date.UTC(year + i - 1, month, 1)).toISOString().slice(0, 7),
