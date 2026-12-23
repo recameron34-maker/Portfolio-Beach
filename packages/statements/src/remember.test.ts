@@ -217,6 +217,60 @@ describe('what cannot be remembered', () => {
   });
 });
 
+describe('what a person had said of the whole paper', () => {
+  it('is its unit, where the paper does not print one', async () => {
+    const input = await inputOf(
+      onePage((p) => {
+        p.text('Example Growth Partners III, L.P.', { size: 14, leading: 18 });
+        p.text('Capital Account Statement', { size: 12, leading: 16 });
+        p.text('As of June 30, 2026', { leading: 24 });
+        p.text('Investor: Sample Beach Co-Invest I, L.P.', { leading: 24 });
+        p.row('Beginning capital balance', '18,250');
+        p.row('Position with us', '20,050');
+      }),
+    );
+    const pointed = [press(input.paper, 'value', '20,050')];
+    const row = theOne(approve(input, { sheet: NAME, use: true, scale: '1000', pointed }));
+    expect(row.values).toMatchObject({ value: '20050000.00', opening: '18250000.00' });
+    const label = { paperKind: 'capital_account', label: 'Position with us' } as const;
+    const found = labelToRemember(input, { ...row, scale: '1000' }, 'value');
+    expect(found).toMatchObject(label);
+    if (found === null || 'why' in found) throw new Error('no label');
+    expect(tryLabel(input, [{ ...row, scale: '1000' }], found)).toEqual({ as: 'right' });
+    // Without it the paper gives a thousandth of what was approved, and no label can help that.
+    expect(labelToRemember(input, row, 'value')).toHaveProperty('why');
+  });
+
+  it('is whether it is a call or a distribution, where the paper does not say', async () => {
+    const input = await inputOf(
+      onePage((p) => {
+        p.text('Example Growth Partners III, L.P.', { size: 14, leading: 18 });
+        p.text('Notice to the partners', { size: 12, leading: 16 });
+        p.text('Investor: Sample Beach Co-Invest I, L.P.', { leading: 24 });
+        p.row('Notice date', 'June 2, 2026');
+        p.row('Money leaves us on', 'June 16, 2026');
+        p.row('Distribution amount', '$1,250,000');
+      }),
+    );
+    const said: BookSheetChoice = {
+      ...{ sheet: NAME, use: true, kind: 'notice' },
+      fixed: { noticeType: 'Distribution' },
+    };
+    const unread = theOne(approve(input, said));
+    expect(unread.values).toMatchObject({
+      noticeType: 'notice_type.distribution',
+      amount: '1250000.00',
+    });
+    expect(unread.values).not.toHaveProperty('dueDate');
+    const pointed = [press(input.paper, 'dueDate', 'June 16, 2026')];
+    const row = theOne(approve(input, { ...said, pointed }));
+    expect(labelToRemember(input, row, 'dueDate')).toMatchObject({
+      paperKind: 'distribution',
+      label: 'Money leaves us on',
+    });
+  });
+});
+
 describe('a label tried on an older paper', () => {
   /** A year before, the same words stood over what came back to us. */
   const older = (rows: [string, string][]) =>

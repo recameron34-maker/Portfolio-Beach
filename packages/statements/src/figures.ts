@@ -1,3 +1,4 @@
+import type { PaperKind } from '@pb/contracts';
 import type { BookKindSpec } from '@pb/validation';
 
 /*
@@ -8,8 +9,7 @@ import type { BookKindSpec } from '@pb/validation';
  * them together.
  */
 
-export type PaperKind =
-  'capital_account' | 'capital_call' | 'distribution' | 'company_report' | 'fund_report';
+export type { PaperKind };
 
 export type FigureKind = 'date' | 'money' | 'percent' | 'multiple' | 'count';
 

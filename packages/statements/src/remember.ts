@@ -1,4 +1,4 @@
-import type { BookKind, BookPlace, BookSheetChoice } from '@pb/contracts';
+import type { BookKind, BookPlace, BookScale, BookSheetChoice } from '@pb/contracts';
 import { bookField, inSentence, pageOfPlace, samePlace } from '@pb/validation';
 import type { BookReadRow } from '@pb/validation';
 import { openAs, papersOf, readEach } from './book.js';
@@ -28,6 +28,8 @@ export interface ApprovedRow {
   cells: Readonly<Record<string, string>>;
   /** Where on it each stands. */
   places: Readonly<Record<string, BookPlace>>;
+  /** The unit the amounts of its paper were read in: the paper may not say it, and then a person did. */
+  scale?: BookScale;
 }
 
 /** Why something a person gave by hand cannot be read by its label next time. */
@@ -128,15 +130,26 @@ export function tryLabel(
 
 /* ---- One paper of a file, read again ---- */
 
-/** The paper a row was read from, asked for by the sheet and the kind it was approved with. */
-function paperOfRow(input: BookPaperInput, { sheet, kind }: ApprovedRow): SheetInput | null {
-  const choice: BookSheetChoice = { sheet, use: true, kind };
-  const papers = papersOf({ ...input, choices: { sheets: [choice] } });
+/**
+ * The paper a row was read from, asked for with what may have been said of it as a whole when it
+ * was approved: its kind, whether it is a call or a distribution, and the unit of its amounts.
+ */
+function paperOfRow(input: BookPaperInput, row: ApprovedRow): SheetInput | null {
+  const { sheet, kind, scale = '1' } = row;
+  const { noticeType } = row.values;
+  const said: Omit<BookSheetChoice, 'sheet' | 'use'> = {
+    kind,
+    ...(scale === '1' ? {} : { scale }),
+    ...(noticeType === undefined ? {} : { fixed: { noticeType } }),
+  };
+  const papers = papersOf({ ...input, choices: { sheets: [{ sheet, use: true, ...said }] } });
   const named = papers.find(({ name }) => name === sheet);
   if (named !== undefined) return named;
   // The sheet of one of the accounts a paper gives: what is said of it is said of the paper too.
   const whole = papers.findLast(({ name }) => sheet.startsWith(`${name.slice(0, 90)}, `));
-  return whole === undefined ? null : { ...whole, choice: { sheet: whole.name, use: false, kind } };
+  return whole === undefined
+    ? null
+    : { ...whole, choice: { sheet: whole.name, use: false, ...said } };
 }
 
 /** The paper read again, for one row of it. */
