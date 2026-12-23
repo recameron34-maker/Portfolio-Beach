@@ -84,7 +84,11 @@ export const inTheBook = (row: string, joins: readonly string[] = []): SQL => {
     : sql`(${mark} is null or ${mark} = any(${asArray(joins)}::uuid[]))`;
 };
 
-/** Every row in the book that names one of these records, once for each column that does. */
+/**
+ * Every row in the book that names one of these records, once for each column that does. A row of a
+ * table without an id, such as one that lies between two others, goes by what it names: it holds
+ * that record where it is like any other row, and nobody looks it up (goingById).
+ */
 export async function namingOf(
   tx: Tx,
   ids: readonly string[],
@@ -92,9 +96,12 @@ export async function namingOf(
 ): Promise<Naming[]> {
   if (ids.length === 0) return [];
   const byTable = new Map<string, Column[]>();
-  for (const column of await columnsOf(tx, ['uuid', 'uuid[]', 'jsonb']))
+  const withId = new Set<string>();
+  for (const column of await columnsOf(tx, ['uuid', 'uuid[]', 'jsonb'])) {
+    if (column.column === 'id') withId.add(column.table);
     if (!NAMES_NO_RECORD(column.column))
       byTable.set(column.table, [...(byTable.get(column.table) ?? []), column]);
+  }
   const inside = new Set<string>();
   const asked = [...byTable].map(([table, columns]) => {
     for (const { column, type } of columns) if (type === 'jsonb') inside.add(`${table}.${column}`);
@@ -105,7 +112,8 @@ export async function namingOf(
       return sql`select ${text(column)}, (m.found)[1]::uuid from regexp_matches(${value}::text, ${A_UUID}, 'g') as m (found)`;
     });
     const inBook = mayBeTakenOut(table) ? sql`and ${inTheBook('t', joins)}` : sql``;
-    return sql`select distinct ${text(table)} as "table", t.id::text as id, v.col as "column", v.ref::text as "names"
+    const id = named(withId.has(table) ? 't.id' : 'v.ref');
+    return sql`select distinct ${text(table)} as "table", ${id}::text as id, v.col as "column", v.ref::text as "names"
       from ${named(table)} t cross join lateral (${sql.join(each, sql` union all `)}) as v (col, ref)
       where v.ref in (select id from asked) ${inBook}`;
   });
@@ -120,6 +128,20 @@ export async function namingOf(
     names,
     inside: inside.has(`${table}.${column}`),
   }));
+}
+
+/** Of these tables, the ones whose rows go by an id and say when they were written: every table of records. */
+export async function goingById(tx: Tx, tables: Iterable<string>): Promise<ReadonlySet<string>> {
+  const [known, others] = [new Set<string>(), new Set<string>()];
+  for (const table of tables) (mayBeTakenOut(table) ? known : others).add(table);
+  if (others.size === 0) return known;
+  const found = await tx.execute<{ table: string }>(sql`
+    select t.name as "table" from unnest(${asArray(others)}::text[]) as t (name)
+      join pg_attribute a on a.attrelid = to_regclass(t.name) and not a.attisdropped
+       and (a.attname = 'id' and a.atttypid = 'uuid'::regtype or a.attname = 'created_at')
+     group by 1 having count(*) = 2`);
+  for (const { table } of found.rows) known.add(table);
+  return known;
 }
 
 /** Microseconds since 1970: what a time is compared by, without losing a part of it. */

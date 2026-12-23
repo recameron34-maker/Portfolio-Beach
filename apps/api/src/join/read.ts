@@ -5,7 +5,7 @@ import type { Tx } from '@pb/db';
 import { NOT_STATED } from '../book/model.js';
 import { companiesPastWalls } from '../book/record.js';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
-import { asArray, named } from '../take-back/catalog.js';
+import { asArray, goingById, named } from '../take-back/catalog.js';
 import type { Image } from '../take-back/gather.js';
 import type { Naming } from '../take-back/catalog.js';
 import { keyOf, mayBeTakenOut } from '../take-back/tables.js';
@@ -98,8 +98,10 @@ export async function rowsBy(
   const byTable = new Map<string, Set<string>>();
   for (const { table, id } of keys)
     byTable.set(table, (byTable.get(table) ?? new Set<string>()).add(id));
+  const known = await goingById(tx, byTable.keys());
   const out = new Map<RowKey, NamedRow>();
   for (const [table, ids] of byTable) {
+    if (!known.has(table)) continue;
     const found = await tx.execute<{ id: string; image: Image }>(sql`
       select t.id::text as id,
           jsonb_strip_nulls(to_jsonb(t) - array['search_text', 'text_excerpt', 'content']) as image

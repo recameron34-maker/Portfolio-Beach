@@ -128,6 +128,44 @@ describe('a file of every kind of record', () => {
     expect(kept.filter(({ table, read }) => !read && !NOT_ASKED.has(table))).toEqual([]);
   });
 
+  it('asks no table whose rows go by no id, or do not say when they were written', async () => {
+    // One that lies between two others, such as who is named in a comment, is a part of the record it
+    // hangs on: it joins the tables that are not asked, or gets an id and a day of its own.
+    const asked = await h.runtime.db.query<{ table: string; known: boolean }>(`
+      select n.nspname || '.' || c.relname as "table",
+          count(*) filter (where a.attname = 'id' and a.atttypid = 'uuid'::regtype or a.attname = 'created_at'
+            or c.relname = 'opportunity_stage_history' and a.attname = 'changed_at') = 2 as known
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+       where c.relkind = 'r' and n.nspname in ('core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt')
+         and (c.relname not like '%\\_history' or c.relname = 'opportunity_stage_history')
+       group by 1
+      having bool_or(a.atttypid in ('uuid'::regtype, 'uuid[]'::regtype, 'jsonb'::regtype) and a.attname not like '%\\_by')`);
+    expect(asked.filter(({ table, known }) => !known && !NOT_ASKED.has(table))).toEqual([]);
+    expect(asked.length).toBeGreaterThan(OUT_TABLE_NAMES.length);
+  });
+
+  it('keeps a record that is named where rows go by no id, and says no more of it', async () => {
+    const file = await book.take([
+      { kind: 'sponsor', values: { sponsor: 'Sample Trial Partners' } },
+    ]);
+    await book.command(file.id, { command: 'approve' });
+    await h.runtime.db.exec(`
+      create table ops.trial_mention (sponsor_id uuid not null, user_id uuid not null, primary key (sponsor_id, user_id));
+      insert into ops.trial_mention select s.id, u.id from core.sponsor s, core.app_user u where s.taken_out_by is null;
+      grant select on ops.trial_mention to pb_app;`);
+    const { leaves, stays } = await takeBackAs(h, 'owner.one').show(file.id);
+    await h.runtime.db.exec('drop table ops.trial_mention');
+    expect(leaves).toEqual([]);
+    expect(
+      stays.map(({ words, rows }) => [
+        words,
+        rows.map(({ called, count }) => `${count} ${called}`),
+      ]),
+    ).toEqual([['Something you do not have access to rests on them.', ['1 sponsor']]]);
+    await takeItBack(h, file.id, by);
+  });
+
   it('leaves an empty book empty, and goes in again as new', async () => {
     expect(kindsOf(given).length).toBeGreaterThan(18);
     expect(given.length).toBeGreaterThan(300);

@@ -272,6 +272,26 @@ describe('what stands in the way of a join', () => {
       ]);
   });
 
+  it('is a row of a table that a join does not know, also of one whose rows go by no id', async () => {
+    const [one, other] = ['Trial Heron Partners', 'Trial Heron Partners LLC'];
+    const pair = await twoOf('sponsor', { sponsor: one }, { sponsor: other });
+    const mention = (id: string) =>
+      query('insert into ops.trial_mention (sponsor_id) values ($1)', [id]);
+    await h.runtime.db.exec(
+      'create table ops.trial_mention (sponsor_id uuid primary key); grant select on ops.trial_mention to pb_app;',
+    );
+    await mention(pair[2]);
+    const { stops } = await team.show(pair);
+    await mention(pair[1]);
+    const both = await team.show(pair);
+    await h.runtime.db.exec('drop table ops.trial_mention');
+    expect(stops).toEqual([
+      `Something on record for ${other} cannot be given to ${one} (one you do not have access to). Take that back first, or keep ${other} instead.`,
+    ]);
+    expect(both.stops).toEqual(stops);
+    expect([both.stays.holdsUnseen, both.leaves.holdsUnseen]).toEqual([true, false]);
+  });
+
   it('is a figure the two state differently for one day, and not one they state alike', async () => {
     const [ONE, TWO] = [FUND_THREE, 'Example Growth Partners III, L.P.'];
     await enterAsNew(h, 'fund', { fund: TWO, sponsor: GROWTH }, 'fund');

@@ -14,7 +14,7 @@ import type { Tx } from '@pb/db';
 import type { BookLists } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { namedPairs } from '../join/told.js';
-import { asArray, named } from './catalog.js';
+import { asArray, goingById, named } from './catalog.js';
 import type { Row } from './gather.js';
 import type { Plan } from './plan.js';
 import { CORRECTION } from './rests.js';
@@ -120,8 +120,10 @@ async function joinsBy(tx: Tx, asked: Iterable<string>): Promise<ReadonlyMap<str
 async function readable(tx: Tx, rests: readonly Rest[]): Promise<ReadonlySet<string>> {
   const byTable = new Map<string, Set<string>>();
   for (const { table, id } of rests) byTable.set(table, (byTable.get(table) ?? new Set()).add(id));
+  const known = await goingById(tx, byTable.keys());
   const out = new Set<string>();
   for (const [table, ids] of byTable) {
+    if (!known.has(table)) continue;
     const found = await tx.execute<{ id: string }>(sql`
       select t.id::text as id from ${named(table)} t
        where t.id in (select unnest(${asArray(ids)}::uuid[]))`);

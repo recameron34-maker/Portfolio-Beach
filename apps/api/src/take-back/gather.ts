@@ -6,6 +6,7 @@ import type { Joined } from '../join/closed.js';
 import {
   asArray,
   defaultsOf,
+  goingById,
   inTheBook,
   micros,
   named,
@@ -404,15 +405,17 @@ export async function gather(tx: Tx, fileId: string): Promise<Written> {
 export const fileOf = ({ fileAt }: Pick<Written, 'fileAt'>, at: number): string | null =>
   fileAt.get(at) ?? null;
 
-/** Which rows of tables that take a mark were written when. */
+/** Which rows were written when; one that goes by no id is left out. */
 export async function writtenWhen(
   tx: Tx,
   keys: readonly { table: string; id: string }[],
 ): Promise<Map<RowKey, number>> {
   const byTable = new Map<string, string[]>();
   for (const { table, id } of keys) byTable.set(table, [...(byTable.get(table) ?? []), id]);
+  const known = await goingById(tx, byTable.keys());
   const out = new Map<RowKey, number>();
   for (const [table, ids] of byTable) {
+    if (!known.has(table)) continue;
     const column = mayBeTakenOut(table) ? writtenAt(table) : 'created_at';
     const found = await tx.execute<{ id: string; at: string }>(sql`
       select t.id::text as id, ${micros(`t.${column}`)}::text as at from ${named(table)} t
