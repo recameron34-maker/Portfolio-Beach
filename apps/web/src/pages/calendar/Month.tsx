@@ -7,7 +7,7 @@ import { useNarrowScreen } from '../../lib/media.js';
 import { entriesWords, monthsFrom, weeksOf } from './calendar.js';
 import { DaySection, EntryTitle } from './DayList.js';
 import type { Readers } from './DayList.js';
-import { forWords, lateWords, onEachDay, smallOf } from './shown.js';
+import { firstOf, forWords, lateWords, onEachDay, smallOf } from './shown.js';
 import { weekdayName } from './week.js';
 
 /*
@@ -44,7 +44,7 @@ function DayCell({
   const [open, setOpen] = useState(false);
   // One more line takes the room of the words that say there is one.
   const folds = entries.length > FEW + 1;
-  const shown = folds && !open ? entries.slice(0, FEW) : entries;
+  const shown = folds && !open ? firstOf(entries, FEW) : entries;
   return (
     <>
       <p className="pb-month-number">

@@ -158,7 +158,14 @@ describe('the words of an entry', () => {
     expect(daysWords({ ...on, until: '2026-03-12' })).toBe('Mar 10, 2026 to Mar 12, 2026');
     expect(daysWords({ ...on, startsAt: '09:30' })).toBe('Mar 10, 2026, 9:30 AM');
     expect(daysWords({ ...on, startsAt: '09:30', endsAt: '10:30' })).toBe(
-      'Mar 10, 2026, 9:30 AM to 10:30 AM',
+      'Mar 10, 2026, 9:30 to 10:30 AM',
+    );
+    // Over noon both halves of the day are said.
+    expect(daysWords({ ...on, startsAt: '11:15', endsAt: '12:00' })).toBe(
+      'Mar 10, 2026, 11:15 AM to 12:00 PM',
+    );
+    expect(daysWords({ ...on, startsAt: '12:15', endsAt: '13:00' })).toBe(
+      'Mar 10, 2026, 12:15 to 1:00 PM',
     );
   });
 

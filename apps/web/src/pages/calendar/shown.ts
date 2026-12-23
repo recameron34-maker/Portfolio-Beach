@@ -1,5 +1,5 @@
 import { addDays } from '@pb/calc';
-import type { CalendarEntry, CalendarKind, Person } from '@pb/contracts';
+import type { CalendarDay, CalendarEntry, CalendarKind, Person } from '@pb/contracts';
 import { formatDate, joinList, lowerFirst } from '../../lib/format.js';
 import type { Day } from './calendar.js';
 import { hoursWords } from './entry.js';
@@ -48,6 +48,14 @@ export function onEachDay(
   return days;
 }
 
+/** Of a day with more than it can show, the first so many: what is done makes room for the rest. */
+export function firstOf(entries: readonly CalendarEntry[], many: number): CalendarEntry[] {
+  const kept = new Set(
+    [...entries.filter(({ done }) => !done), ...entries.filter(({ done }) => done)].slice(0, many),
+  );
+  return entries.filter((entry) => kept.has(entry));
+}
+
 /**
  * For the list: each thing once, on its first day in sight. What began before today and goes on
  * stands under today, where somebody who opens the page looks.
@@ -79,7 +87,15 @@ const KIND: Readonly<Record<CalendarKind, string>> = {
   task: 'Task',
   team: 'Team',
 };
-export const kindWord = (kind: CalendarKind): string => KIND[kind];
+/** What the team wrote says which of its kinds it is. */
+const OF_THE_TEAM: Partial<Record<CalendarDay, string>> = {
+  meeting: 'Meeting',
+  annual_meeting: 'Annual meeting',
+  travel: 'Travel',
+  away: 'Time away',
+};
+export const kindWord = ({ kind, what }: Pick<CalendarEntry, 'kind' | 'what'>): string =>
+  OF_THE_TEAM[what] ?? KIND[kind];
 
 /** The small print of an entry: when and where, the record it is about, how long, and how it stands. */
 export function smallOf(entry: CalendarEntry, day: string): string {

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { CalendarEntry } from '@pb/contracts';
@@ -38,8 +39,8 @@ function Entry({
   const late = lateWords(entry, today);
   const small = [
     whom,
-    entry.about?.name,
     entry.place,
+    entry.about?.name,
     noteOf(entry),
     bar?.before === true ? `since ${shortDay(entry.on)}` : null,
     bar?.after === true && entry.until !== null ? `until ${shortDay(entry.until)}` : null,
@@ -191,7 +192,10 @@ function PersonRows({
   );
 }
 
-/** The days one after another, each with everything on it and for whom that is. */
+/**
+ * The days one after another, each with everything on it and for whom that is. Those before today
+ * are folded away: who opens the page on a Thursday asks what is on today.
+ */
 function Days({
   entries,
   days,
@@ -202,9 +206,21 @@ function Days({
   readers: Readers;
 }): ReactNode {
   const { me, team, today } = readers;
+  const [open, setOpen] = useState(false);
+  const earlier = days.includes(today) ? days.filter((day) => day < today) : [];
   return (
     <div className="pb-week-days">
-      {days.map((day) => {
+      {earlier.length === 0 ? null : (
+        <button
+          type="button"
+          className="pb-btn-quiet pb-schedule-earlier"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? 'Hide the days before today' : 'Show the days before today'}
+        </button>
+      )}
+      {(open ? days : days.filter((day) => !earlier.includes(day))).map((day) => {
         const on = entries.filter((entry) => entry.on <= day && (entry.until ?? entry.on) >= day);
         return (
           <section key={day} className={day === today ? 'is-today' : undefined}>

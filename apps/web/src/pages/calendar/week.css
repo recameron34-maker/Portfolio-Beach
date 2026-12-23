@@ -103,6 +103,15 @@ a.pb-week-entry:hover {
 .pb-week-what {
   font-weight: 500;
 }
+/* What leads to a page reads like every link; what the team wrote has its own ground. */
+a.pb-week-entry .pb-week-what {
+  color: var(--pb-accent-ink);
+  text-decoration: underline 1px rgba(var(--pb-accent-ink-rgb), 0.35);
+  text-underline-offset: 2px;
+}
+a.pb-week-entry:hover .pb-week-what {
+  text-decoration-color: var(--pb-accent-ink);
+}
 .pb-week-hours,
 .pb-week-small {
   font-size: var(--pb-text-sm);
@@ -111,6 +120,9 @@ a.pb-week-entry:hover {
 }
 .pb-week-hours {
   font-variant-numeric: tabular-nums lining-nums;
+}
+.pb-week .pb-week-hours {
+  display: block;
 }
 /* Time away is drawn, not filled: the days are not taken by work. */
 button.pb-week-entry.is-away {
@@ -143,7 +155,7 @@ button.pb-week-entry.is-away {
   padding: var(--pb-space-3) 0;
   border-top: 1px solid var(--pb-border);
 }
-.pb-week-days > section:first-child {
+.pb-week-days > section:first-of-type {
   border-top: 0;
 }
 .pb-week-days h3 {

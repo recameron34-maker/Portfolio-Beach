@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { PERSON } from '../../test/fixtures-valuations.js';
 import { calendarEntry } from './fixtures.js';
 import {
+  firstOf,
   forWords,
+  kindWord,
   lateWords,
   listedDays,
   longDay,
@@ -58,6 +60,14 @@ describe('the days things stand on', () => {
     expect([...onEachDay([long], JULY).keys()]).toEqual(['2025-07-30', '2025-07-31']);
   });
 
+  it('show the first of a full day, what is still to come before what is done', () => {
+    const paid = calendarEntry({ id: '0197a000-0000-7000-8000-0000000000b4', done: true });
+    expect(firstOf([paid, notice, task, trip], 3)).toEqual([notice, task, trip]);
+    // They stay in the order of the day, and what is done fills the room that is left.
+    expect(firstOf([paid, notice, task], 3)).toEqual([paid, notice, task]);
+    expect(firstOf([paid, notice, { ...paid }, task], 3)).toEqual([paid, notice, task]);
+  });
+
   it('are in the list the first one in sight, and today for what is going on', () => {
     const listed = (today: string) =>
       listedDays([trip, notice, task], JULY.from, today).map(({ on, entries }) => [
@@ -85,6 +95,14 @@ describe('the days things stand on', () => {
 });
 
 describe('the words of a line', () => {
+  it('say what it is, and which of its kinds what the team wrote is', () => {
+    expect(kindWord(notice)).toBe('Capital notice');
+    expect(kindWord(task)).toBe('Task');
+    expect(kindWord(trip)).toBe('Travel');
+    expect(kindWord({ kind: 'team', what: 'away' })).toBe('Time away');
+    expect(kindWord({ kind: 'team', what: 'other' })).toBe('Team');
+  });
+
   it('name the day with its weekday', () => {
     expect(longDay('2025-07-05')).toBe('Saturday, Jul 5, 2025');
     expect(longDay('2024-02-29')).toBe('Thursday, Feb 29, 2024');
@@ -109,7 +127,7 @@ describe('the words of a line', () => {
       place: 'Room 2',
     });
     expect(smallOf(call, '2025-07-05')).toBe(
-      '9:30 AM to 10:15 AM. Room 2. Trial Cedar Holdings, Sample Beach Co-Invest I',
+      '9:30 to 10:15 AM. Room 2. Trial Cedar Holdings, Sample Beach Co-Invest I',
     );
   });
 

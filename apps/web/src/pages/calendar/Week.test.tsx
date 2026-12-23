@@ -101,7 +101,7 @@ describe('the week of the team', () => {
   it('puts each entry in its row and under its day, and days away across', () => {
     show([CALL, AWAY, NOTICE]);
     const [ofTeam] = rowsOf(/The whole team/);
-    expect(ofTeam?.[1]?.[1]).toContain('9:30 AM to 10:00 AM Weekly call');
+    expect(ofTeam?.[1]?.[1]).toContain('9:30 to 10:00 AM Weekly call');
     expect(ofTeam?.[1]?.[1]).toContain('Room 2');
     expect(ofTeam?.[2]?.[1]).toContain('Capital call of $2.5M');
     // Away from Thursday to the Tuesday after: a bar over the four days of this week.
@@ -154,7 +154,8 @@ describe('the week of the team', () => {
     expect(reached[2]).toContain('Away');
   });
 
-  it('is one day after another on a phone, with for whom each thing is', () => {
+  it('is one day after another on a phone, today first, with for whom each thing is', async () => {
+    const user = userEvent.setup();
     vi.stubGlobal('matchMedia', () => ({
       matches: true,
       addEventListener: vi.fn(),
@@ -162,6 +163,8 @@ describe('the week of the team', () => {
     }));
     show([CALL, AWAY]);
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('Wednesday, Jul 2');
+    await user.click(screen.getByRole('button', { name: 'Show the days before today' }));
     const days = screen.getAllByRole('heading', { level: 3 });
     expect(days.map((day) => day.textContent)).toEqual([
       'Monday, Jun 30',

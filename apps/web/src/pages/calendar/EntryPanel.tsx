@@ -28,6 +28,7 @@ import {
 } from './entry-api.js';
 import {
   bodyOf,
+  calledOf,
   daysWords,
   draftFaults,
   draftOf,
@@ -353,8 +354,8 @@ export function EntryPanel({
       : entry === null
         ? 'On the schedule'
         : writing === null
-          ? nameOf(entry)
-          : `Change: ${nameOf(entry)}`;
+          ? calledOf(entry)
+          : `Change: ${calledOf(entry)}`;
   const words = leaving
     ? ['What you typed is not saved.']
     : [

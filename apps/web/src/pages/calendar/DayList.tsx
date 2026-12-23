@@ -71,7 +71,7 @@ export function DayLines({
             className={entry.done ? 'is-done' : undefined}
             data-testid="schedule-line"
           >
-            <span className="pb-schedule-kind">{kindWord(entry.kind)}</span>
+            <span className="pb-schedule-kind">{kindWord(entry)}</span>
             <span className="pb-schedule-what">
               <EntryTitle entry={entry} onOpen={onOpen} />
               {small === '' ? null : <span className="pb-schedule-small">{small}</span>}

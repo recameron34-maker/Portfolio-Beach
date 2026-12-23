@@ -67,6 +67,11 @@ const open = (id: string | null, on = DAY) => {
   renderWithQuery(<EntryPanel opened={{ id, on }} onSaid={onSaid} onClosed={onClosed} />);
   return { onSaid, onClosed };
 };
+/** The form of a new one, once it has put the focus on its first field: what is typed before goes there. */
+const newForm = async (): Promise<void> => {
+  const form = await screen.findByRole('form', { name: 'Add to the schedule' });
+  await waitFor(() => expect(within(form).getByRole('combobox', { name: 'Kind' })).toHaveFocus());
+};
 /** The value of a date or an hour set at once, as a picker does. */
 const set = async (label: RegExp | string, value: string): Promise<void> => {
   const user = userEvent.setup();
@@ -97,9 +102,9 @@ describe('an entry of the team', () => {
   it('is read in the panel: when, how often, for whom, where, its note and what is left out', async () => {
     mockApi(routes({}, ['viewer']));
     open(ENTRY);
-    const panel = await screen.findByRole('dialog', { name: '"Weekly call"' });
+    const panel = await screen.findByRole('dialog', { name: 'Weekly call' });
     const facts = await within(panel).findByRole('table', { name: 'What the schedule says of it' });
-    expect(facts).toHaveTextContent('Jul 8, 2025, 9:30 AM to 10:00 AM');
+    expect(facts).toHaveTextContent('Jul 8, 2025, 9:30 to 10:00 AM');
     expect(facts).toHaveTextContent('Every week, first on Jul 1, 2025');
     expect(facts).toHaveTextContent(PERSON.deal.name);
     expect(facts).toHaveTextContent('Room 2');
@@ -118,7 +123,7 @@ describe('an entry of the team', () => {
     mockApi(routes());
     const { onSaid, onClosed } = open(null);
     await screen.findByRole('dialog', { name: 'Add to the schedule' });
-    await screen.findByRole('form', { name: 'Add to the schedule' });
+    await newForm();
     await user.type(screen.getByLabelText(/^What/), 'Site visit');
     await choose('Kind', 'Travel');
     expect(screen.getByLabelText(/^From/)).toHaveValue(DAY);
@@ -157,7 +162,7 @@ describe('an entry of the team', () => {
     const user = userEvent.setup();
     mockApi(routes());
     const { onSaid } = open(null);
-    await screen.findByRole('form', { name: 'Add to the schedule' });
+    await newForm();
     await choose('Kind', 'Time away');
     expect(screen.getByText(/No reason is needed/)).toBeInTheDocument();
     // Nobody is asked where they are, nor which record it is about.
@@ -173,7 +178,7 @@ describe('an entry of the team', () => {
     const user = userEvent.setup();
     mockApi(routes());
     const { onSaid } = open(null);
-    await screen.findByRole('form', { name: 'Add to the schedule' });
+    await newForm();
     await set(/^To/, '2025-07-01');
     await user.click(screen.getByRole('button', { name: 'Add to the schedule' }));
     expect(await screen.findByText('Say what it is.')).toBeInTheDocument();
@@ -201,7 +206,7 @@ describe('an entry of the team', () => {
     ];
     mockApi(routes());
     const { onSaid } = open(null);
-    await screen.findByRole('form', { name: 'Add to the schedule' });
+    await newForm();
     await user.type(screen.getByLabelText(/^What/), 'Weekly call');
     // It begins as something of the reader's own, and they are not away.
     expect(screen.getByRole('combobox', { name: 'For whom' })).toHaveTextContent(
@@ -322,7 +327,7 @@ describe('an entry of the team', () => {
       }),
     );
     open(null);
-    await screen.findByRole('form', { name: 'Add to the schedule' });
+    await newForm();
     await user.type(screen.getByLabelText(/^What/), 'Weekly call');
     await user.click(screen.getByRole('button', { name: 'Add to the schedule' }));
     expect(await screen.findByText('It comes again before it is over.')).toBeInTheDocument();
@@ -333,7 +338,7 @@ describe('an entry of the team', () => {
     const user = userEvent.setup();
     mockApi(routes());
     const { onClosed } = open(null);
-    await screen.findByRole('form', { name: 'Add to the schedule' });
+    await newForm();
     await user.type(screen.getByLabelText(/^What/), 'Weekly call');
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(await screen.findByText('What you typed is not saved.')).toBeInTheDocument();

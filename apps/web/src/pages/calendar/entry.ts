@@ -182,15 +182,16 @@ export function hourWords(hour: string): string {
 
 type Hours = Pick<ScheduleEntryRow, 'startsAt' | 'endsAt'>;
 
-/** "9:30 AM to 10:30 AM", "9:30 AM", or null for something nobody gave an hour. */
-export const hoursWords = ({ startsAt, endsAt }: Hours): string | null =>
-  startsAt === null
-    ? null
-    : endsAt === null
-      ? hourWords(startsAt)
-      : `${hourWords(startsAt)} to ${hourWords(endsAt)}`;
+/** "9:30 to 10:30 AM", "11:00 AM to 1:00 PM", "9:30 AM", or null for something nobody gave an hour. */
+export function hoursWords({ startsAt, endsAt }: Hours): string | null {
+  if (startsAt === null) return null;
+  const [from, to] = [hourWords(startsAt), endsAt === null ? null : hourWords(endsAt)];
+  if (to === null) return from;
+  // Both before noon, or both after it: that is said once.
+  return `${from.slice(-2) === to.slice(-2) ? from.slice(0, -' AM'.length) : from} to ${to}`;
+}
 
-/** "Mar 10, 2026, 9:30 AM to 10:30 AM", or "Mar 10, 2026 to Mar 12, 2026". */
+/** "Mar 10, 2026, 9:30 to 10:30 AM", or "Mar 10, 2026 to Mar 12, 2026". */
 export function daysWords({
   on,
   until,
@@ -236,9 +237,12 @@ export const awayWords = (
     return `${who} away on ${formatDate(on)}${at === null ? '' : `, ${endsAt === null ? 'from ' : ''}${at}`}.`;
   });
 
-/** What an entry is called in a sentence: its own words in quotes, or its kind where it has none. */
-export const nameOf = ({ kind, title }: Pick<ScheduleEntryRow, 'kind' | 'title'>): string =>
-  title === null ? kindChoice(kind) : `"${title}"`;
+type Named = Pick<ScheduleEntryRow, 'kind' | 'title'>;
+/** What an entry is called: its own words, or its kind where it has none. */
+export const calledOf = ({ kind, title }: Named): string => title ?? kindChoice(kind);
+/** The same in a sentence, its own words in quotes. */
+export const nameOf = (entry: Named): string =>
+  entry.title === null ? calledOf(entry) : `"${entry.title}"`;
 
 /** What the page says once an entry is on record: when it is, how often and for whom. */
 export function savedWords(entry: ScheduleEntryRow, what: 'added' | 'changed'): string {

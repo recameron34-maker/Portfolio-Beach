@@ -178,7 +178,7 @@ describe('the team schedule as a week', () => {
     expect(rows()).toEqual([
       [
         'The whole team and what is due',
-        `9:30 AM to 10:00 AM Weekly call Room 2; Capital call of $2.5M ${POSITION.name}; Capital call of $2.5M ${POSITION.name}, Paid`,
+        `9:30 to 10:00 AM Weekly call Room 2; Capital call of $2.5M ${POSITION.name}; Capital call of $2.5M ${POSITION.name}, Paid`,
       ],
       [`${PERSON.deal.name} (you)`, ''],
       [PERSON.ops.name, 'Away until Jul 8'],
@@ -239,7 +239,7 @@ describe('the team schedule as a week', () => {
     renderWithQuery(<SchedulePage />);
     await screen.findByRole('table');
     expect(rows()).toEqual([
-      ['The whole team', '9:30 AM to 10:00 AM Weekly call Room 2'],
+      ['The whole team', '9:30 to 10:00 AM Weekly call Room 2'],
       [PERSON.ops.name, 'Away until Jul 8'],
     ]);
   });
@@ -251,7 +251,8 @@ describe('the team schedule as a week', () => {
     expect(await screen.findByRole('heading', { level: 3, name: /Today/ })).toHaveTextContent(
       'Wednesday, Jul 2 Today',
     );
-    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(7);
+    // From today on; the two days before are a button away.
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(5);
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
@@ -609,9 +610,9 @@ describe('what is done from the schedule', () => {
     for (const view of ['Week', 'Month', 'List']) {
       await user.click(await screen.findByRole('button', { name: view }));
       await user.click((await screen.findAllByRole('button', { name: /Weekly call/ }))[0]!);
-      const panel = await screen.findByRole('dialog', { name: '"Weekly call"' });
+      const panel = await screen.findByRole('dialog', { name: 'Weekly call' });
       expect(within(panel).getByText('Bring the numbers of the week')).toBeInTheDocument();
-      expect(panel).toHaveTextContent('Jul 1, 2025, 9:30 AM to 10:00 AM');
+      expect(panel).toHaveTextContent('Jul 1, 2025, 9:30 to 10:00 AM');
       await user.click(within(panel).getByRole('button', { name: 'Close' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     }
@@ -630,13 +631,15 @@ describe('what is done from the schedule', () => {
     expect(screen.getAllByRole('button', { name: 'Add to the schedule' })).toHaveLength(2);
     await user.click(screen.getAllByRole('button', { name: 'Add to the schedule' })[0]!);
     let form = await screen.findByRole('form', { name: 'Add to the schedule' });
+    // It begins at its first field: what is typed before would go there.
+    await waitFor(() => expect(within(form).getByRole('combobox', { name: 'Kind' })).toHaveFocus());
     expect(within(form).getByLabelText(/^From/)).toHaveValue('2025-07-02');
     await user.type(within(form).getByLabelText(/^What/), 'Weekly call');
     await user.click(
       within(screen.getByRole('dialog')).getByRole('button', { name: 'Add to the schedule' }),
     );
     expect(await screen.findByTestId('schedule-status')).toHaveTextContent(
-      '"Weekly call" was added: Jul 1, 2025, 9:30 AM to 10:00 AM, for the whole team.',
+      '"Weekly call" was added: Jul 1, 2025, 9:30 to 10:00 AM, for the whole team.',
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: 'The week after' }));
