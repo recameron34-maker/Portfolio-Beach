@@ -43,6 +43,7 @@ import type { GridTable, TableColumn } from './table.js';
 import type { TermLists } from './terms.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
 import { dateParts } from './values.js';
+import { areWhich, isOfOneByCase } from './which-figures.js';
 import {
   areOfSponsors,
   askWhose,
@@ -324,12 +325,15 @@ const A_DATE = readHeading('Date');
 
 class Trial {
   private readonly contents: ReadonlyMap<number, Contents>;
+  /** Its rows are cases of one investment, which a title names or a person does. */
+  private readonly isOfOne: boolean;
 
   constructor(
     private readonly table: GridTable,
     private readonly context: SheetContext,
   ) {
     this.contents = contentsOf(table);
+    this.isOfOne = isOfOneByCase(table, this.contents);
   }
 
   contentsOf(column: TableColumn): Contents {
@@ -552,6 +556,8 @@ class Trial {
   private namesWithoutHeading(kind: BookKind, { column }: ColumnUse): Claim[] {
     const { filled, numbers, dates, texts } = this.contentsOf(column);
     if (texts.size === 0 || numbers + dates > 0 || filled === 0) return [];
+    // "Actual", "Budget" and "Prior year" say which figures of one investment a row gives.
+    if (areWhich(texts)) return [];
     const [first] = IDENTITY[kind];
     // Sectors and regions are nobody's names, and our own vehicles are no company.
     const by = byCells(this.contentsOf(column), this.context);
@@ -879,8 +885,10 @@ class Trial {
     const has = (field: string): boolean =>
       columns.some((use) => use.field === field) || (dates && field === DAY_OF[kind]);
     // Figures over time are often of the one investment a title names.
+    const isNamed = (field: string): boolean =>
+      IDENTITY[kind].includes(field) || (this.isOfOne && field === DAY_OF[kind]);
     const gives = (group: readonly string[]): boolean =>
-      group.some(has) || (dates && group.every((field) => IDENTITY[kind].includes(field)));
+      group.some(has) || ((dates || this.isOfOne) && group.every(isNamed));
     const missing: string[] = [];
     for (const { key, required } of spec.fields)
       if (required === true && !has(key)) missing.push(key);

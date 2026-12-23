@@ -37,6 +37,8 @@ const OF_AN_ACCOUNT =
 /** Words that say they are of everything together. */
 const OF_ALL =
   /\bportfolio\b(?! compan)|\bprogram(?:me)?\b|\b(?:all|combined|consolidated|aggregated?) (?:of )?(?:our )?(?:vehicles|funds|investments|companies|holdings|positions|deals)\b/i;
+/** What the notes to the accounts of a vehicle call its investments, which is the name of none. */
+const IN_A_NOTE = /^level (?:[123]|i{1,3}|one|two|three)\b/i;
 /** A row that says how many are held: "Companies held", "Active investments". */
 const HOW_MANY_HELD =
   /^(?:(?:portfolio|active|current|open|unrealized|remaining) )*(?:companies|investments|positions|holdings|funds|deals)(?: (?:held|owned|active|remaining|in (?:the )?portfolio))?$/i;
@@ -175,7 +177,10 @@ export function ownTotals(
     names.has('fund', name) ||
     names.has('company', name);
   const others = all.filter(
-    ({ value }) => !isOwn(value) && !(own !== undefined && isShortFor(value, own.value)),
+    ({ value }) =>
+      !isOwn(value) &&
+      !IN_A_NOTE.test(value) &&
+      !(own !== undefined && isShortFor(value, own.value)),
   );
   if (others.some(({ value, from }) => hasForm(value) || trustOf({ value, from }) === 0))
     return null;

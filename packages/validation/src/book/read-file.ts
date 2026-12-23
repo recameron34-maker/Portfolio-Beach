@@ -34,6 +34,7 @@ import { withSecurities } from './securities.js';
 import { tablesOn } from './sides.js';
 import { plainTable, tableUnder } from './table.js';
 import type { GridTable } from './table.js';
+import { whichAcross } from './which-across.js';
 import { notRead, recognizeWide } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
@@ -378,6 +379,7 @@ function recognizeDraft(
   const across = byFigure === null ? namesAcross(table.grid, table, true) : [];
   draft.recognition =
     byFigure?.recognition ??
+    whichAcross(table) ??
     (across.length > 0 ? notRead(table, null, onItsSide(across)) : null) ??
     withSecurities(recognizeWide(table, context) ?? recognize(table, context), table);
   // A person who says what the rows are, or whose they are, is not told that they are nobody's.

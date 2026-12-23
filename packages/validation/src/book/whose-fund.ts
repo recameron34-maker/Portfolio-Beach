@@ -133,6 +133,19 @@ export const RESULTS_OF_THEIRS: BookFinding = say(
   `It gives the results of companies that sponsors' funds hold, and the portal keeps those of our own investments, so nothing on it is read. If we hold them ourselves, say that the sheet holds "${BOOK_KIND_SPECS.quarter.plural}".`,
 );
 
+/** What a page says of a fund and of no list of ours: its fee, its carried interest, how long it runs. */
+const TERMS = [
+  'managementFee',
+  'carriedInterest',
+  'preferredReturn',
+  'investmentPeriodEnd',
+  'termEnd',
+];
+function givesTerms(table: GridTable, fileName: string): boolean {
+  const { labelled } = factsAround(table, 'fund', fileName);
+  return TERMS.filter((term) => labelled.has(term)).length >= 2;
+}
+
 /** What is known of the file around the table. */
 export interface AroundTheList {
   titles: readonly string[];
@@ -232,7 +245,11 @@ export function whoseFund(
       ),
     };
 
-  // One name over them all.
+  // One name over them all. The page of a fund has its terms on it, and beside them our part of it.
+  const isOfAFund = facts.names.some(
+    ({ value }) => isFundLike(value) && houseOf(value) !== '' && !isVehicle(value),
+  );
+  if (isOfAFund && givesTerms(table, fileName)) return theirs();
   if (labelled !== undefined && isLabelledOurs(labelled, titles)) return null;
   if (isOverOurs) {
     const isInFunds = over.some(({ value }) => FUND_OF_FUNDS.test(value));

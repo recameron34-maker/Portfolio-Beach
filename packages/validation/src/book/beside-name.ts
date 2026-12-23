@@ -47,26 +47,43 @@ export function datesIn(text: string): Dated {
   return { dates: [], words: [] };
 }
 
-/** Where some words stand in a text, one after the other: the start and the end, or -1 twice. */
+const IN_A_WORD = /[\p{L}\p{N}]/u;
+/**
+ * Where some words stand in a text, one right after the other: the start and the end, or -1 twice.
+ * Each is found as a whole word: the "at" of "at 30 June 2026" is not the one in "Platform".
+ */
 export function spanOf(text: string, words: readonly string[]): [number, number] {
-  let start = -1;
-  let at = 0;
-  for (const word of words) {
-    const found = text.indexOf(word, at);
-    if (found < 0) return [-1, -1];
-    if (start < 0) start = found;
-    at = found + word.length;
+  const own = words.filter((word) => IN_A_WORD.test(word));
+  const [first] = own;
+  if (first === undefined) return [-1, -1];
+  const isInWord = (at: number): boolean => IN_A_WORD.test(text.charAt(at));
+  /** Where a word ends that comes next, with no more than marks before it; -1 where another does. */
+  const endOf = (word: string, from: number): number => {
+    let at = from;
+    while (at < text.length && !text.startsWith(word, at) && !isInWord(at)) at += 1;
+    const end = at + word.length;
+    return text.startsWith(word, at) && !isInWord(at - 1) && !isInWord(end) ? end : -1;
+  };
+  for (let start = text.indexOf(first); start >= 0; start = text.indexOf(first, start + 1)) {
+    const end = own.reduce((at, word) => (at < 0 ? at : endOf(word, at)), start);
+    if (end >= 0) return [start, end];
   }
-  return [start, at];
+  return [-1, -1];
 }
 
+/** How many months lead up to a day: "for the twelve months to", "9 months ended". */
+const SO_MANY_MONTHS = /^(?:three|six|nine|twelve|[369]|12)$/i;
 /** A text up to a day, without the words that only lead up to it: "as of", "for the quarter ended". */
 export function upToDay(text: string, start: number): string {
   const before = text.slice(0, start).split(' ');
+  let isOfMonths = false;
   for (;;) {
     const last = before.at(-1);
     const word = unmarked(last ?? '', ',(') || 'of';
-    if (last === undefined || !(LEADS_TO_DAY.test(word) || MADE.test(word))) break;
+    const leads =
+      LEADS_TO_DAY.test(word) || MADE.test(word) || (isOfMonths && SO_MANY_MONTHS.test(word));
+    if (last === undefined || !leads) break;
+    isOfMonths = /^months?$/i.test(word);
     before.pop();
   }
   return before.join(' ');

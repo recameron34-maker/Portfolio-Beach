@@ -609,3 +609,60 @@ describe('the figures of the fund beside our part of them', () => {
     expect(rowLines(reading)[0]).toContain('cost 84500000.00 C3, value 161200000.00 D3');
   });
 });
+
+describe('the page of a fund with our part of it beside', () => {
+  const page = (dated: string): string => `
+    Trial Northgate Buyout V
+    Fund tear sheet${dated}
+
+    Manager               | Trial Northgate Capital | | Our vehicle | Sample Beach Fund of Funds V
+    Vintage               | 2021                    | | Commitment  | 15,000,000
+    Management fee        | 2.00%                   | | NAV         | 12,200,000
+    Carried interest      | 20%                     | | Net TVPI    | 1.12x
+    Investment period end | 2027-03-31              | | Net IRR     | 7.9%
+
+    Holdings                     | Sector     | Cost €m | Value €m
+    Sample Birch Pharma Services | Healthcare | 140.0   | 171.5
+    Trial Elm Components         | Industrials | 95.5   | 95.5
+    `;
+
+  it('gives what the fund holds, and not what our vehicle does', () => {
+    const reading = read('Tear sheet', page(', 30 September 2026'), 'Fund page.xlsx');
+    const sheet = sheetOf(reading, 'Tear sheet');
+    expect(sheet).toMatchObject({ kind: 'fund_holding', use: true });
+    expect(rowLines(reading, 'Tear sheet')).toEqual([
+      expect.stringContaining('company Sample Birch Pharma Services A11'),
+      expect.stringContaining('company Trial Elm Components A12'),
+    ]);
+    const [first = ''] = rowLines(reading, 'Tear sheet');
+    expect(first).toContain('fund Trial Northgate Buyout V');
+    expect(first).toContain('asOf 2026-09-30');
+    expect(first).not.toContain('vehicle');
+  });
+
+  it('takes the end of its investment period for no day of its figures', () => {
+    const reading = read('Tear sheet', page(''), 'Fund page.xlsx');
+    expect(sheetOf(reading, 'Tear sheet').needs.map(({ field }) => field)).toEqual(['asOf']);
+    expect(rowLines(reading).join('\n')).not.toContain('2027-03-31,');
+  });
+
+  it('leaves a list of ours with the terms of our own vehicle over it as it is', () => {
+    const reading = read(
+      'Holdings',
+      `
+      Sample Beach Co-Invest I
+      Management fee        | 1.0%
+      Carried interest      | 10%
+      Investment period end | 2027-03-31
+      Company              | Cost       | Fair value | As of
+      Trial Cedar Holdings | 5,000,000  | 8,000,000  | 2026-09-30
+      Trial Birch Dental   | 20,000,000 | 33,300,000 | 2026-09-30
+      `,
+    );
+    expect(sheetOf(reading)).toMatchObject({ kind: 'holding', use: true, needs: [] });
+    expect(rowLines(reading)).toEqual([
+      expect.stringContaining('asOf 2026-09-30 D6, vehicle Sample Beach Co-Invest I'),
+      expect.stringContaining('asOf 2026-09-30 D7, vehicle Sample Beach Co-Invest I'),
+    ]);
+  });
+});

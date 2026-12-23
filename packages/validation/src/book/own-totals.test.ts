@@ -1,6 +1,6 @@
 import type { BookChoices } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
-import { drawnSheet, readSheets, saidLines, sheetOf } from './fixtures.js';
+import { drawnSheet, readSheets, rowLines, saidLines, sheetOf } from './fixtures.js';
 import type { BookFileReading } from './reading.js';
 
 /*
@@ -183,6 +183,33 @@ it('reads what clients committed to a vehicle beside what was called of them by 
   );
   expect(sheet).toMatchObject({ use: true, kind: 'client_commitment' });
   expect(sheet.needs.map(({ field }) => field)).toEqual(['commitmentDate']);
+});
+
+describe('a note to the accounts of one of our vehicles', () => {
+  it.each(['Level 3 investments', 'Level III investments', 'Level three assets'])(
+    'is of the vehicle, though its title says "%s"',
+    (what) => {
+      const reading = readSheets([
+        drawnSheet(
+          'Level 3',
+          `
+          Sample Beach Co-Invest II, L.P.
+          ${what}, nine months ended 30 September 2026 (USD)
+
+                                       | Common     | Preferred  | Total
+          Balance at 1 January 2026    | 58,100,000 | 9,400,000  | 67,500,000
+          Purchases                    | 4,000,000  | 0          | 4,000,000
+          Change in unrealised gains   | 8,150,000  | 1,100,000  | 9,250,000
+          Balance at 30 September 2026 | 70,250,000 | 10,500,000 | 80,750,000
+          `,
+        ),
+      ]);
+      expect(rowLines(reading)).toEqual([]);
+      expect(saidLines(sheetOf(reading))).toEqual([
+        'warning: It gives the figures of Sample Beach Co-Invest II, L.P. as a whole, and the portal adds those up from its investments, so nothing on it is read. If it is an account with a fund, say so to have it read.',
+      ]);
+    },
+  );
 });
 
 describe('figures by date that are of an investment', () => {

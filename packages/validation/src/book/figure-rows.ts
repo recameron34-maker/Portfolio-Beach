@@ -45,8 +45,9 @@ import type { LineOver } from './line-over.js';
 import { unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import type { FileNames } from './names.js';
+import { totalOfParts } from './parts-across.js';
 import { isActual, isPlanned } from './plan-words.js';
-import { SAYS_WHICH, plannedBy, plannedPeriods } from './planned.js';
+import { plannedBy, plannedPeriods, saysWhich } from './planned.js';
 import type { PlannedRows } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
 import type { BookCell } from './reading.js';
@@ -57,6 +58,8 @@ import { rowsUnder } from './table.js';
 import type { GridTable, Place, TableColumn } from './table.js';
 import { covering, inTheirTimes, inTime, isWhichQuarter, timesOf } from './times.js';
 import type { Time, ValueColumn } from './times.js';
+import { areWhich, whichFigures } from './which-figures.js';
+import type { Which } from './which-figures.js';
 
 /*
  * Which rows of a sheet give which figure of whom (decision 0041, D7), where every figure has a
@@ -185,6 +188,18 @@ const CASE =
 const A_CASE = 'it is one of several cases, not a figure on record';
 const A_TOTAL = 'it is worked out from the columns beside it';
 const OF_ALL = 'it is of the whole fund, and the record keeps our own account';
+/** Why a column of figures of the same investment is left out, by which of them its heading says they are. */
+const NOT_THOSE: Partial<Record<Which, string>> = {
+  case: A_CASE,
+  difference: A_TOTAL,
+  earlier: 'its figures are of an earlier day, and nothing says which',
+  class: 'it is one of several classes, and no column adds them up',
+};
+/** Whether a heading over some figures says that they are compared with others: "Prior year", "vs budget". */
+const isComparison = (beside: string, figure: ReturnType<typeof figureOf>): boolean => {
+  const which = whichFigures(beside);
+  return which === 'difference' || (which !== null && figure?.is === 'left out');
+};
 /** Our own account, as a statement calls it: "LP #5's Allocation of Total Fund", "Your share". */
 const OURS =
   /\b(?:(?:lp|limited partner|investor)(?: ?#?\d{1,4})?(?:['\u2019]s)?|your|our) (?:share|allocation|portion|interest|account)\b/i;
@@ -411,7 +426,8 @@ class Finder {
       table,
       beside.filter(({ letter }) => this.input.given[letter] !== null),
     );
-    for (const column of planned.keys()) unread.set(column, { reason: SAYS_WHICH, lost: false });
+    for (const [column, rows] of planned)
+      unread.set(column, { reason: saysWhich(rows), lost: false });
     const others = beside.filter((column) => !planned.has(column));
     const plans = [...planned.values(), ...(day === undefined ? [] : [plannedPeriods(table, day)])];
     const { lines: all, ...over } = this.lines({ label, unit, values, who, day, plans });
@@ -537,6 +553,7 @@ class Finder {
     for (const [column, reason] of reasons)
       if (!isShort(column)) unread.set(column, { reason, lost: false });
     const could: { column: TableColumn; beside: string }[] = [];
+    let isCompared = false;
     for (const column of others) {
       const { heading, index } = column;
       const isHeaded = kept.includes(column) || isShort(column);
@@ -548,17 +565,40 @@ class Finder {
       const words = isOnlyDay(heading) ? '' : wordsBeside(heading);
       const beside = covers.get(column)?.name ?? words;
       const own = this.read(beside);
+      const figure = figureOf(own);
       if (OVER_AMOUNTS.has(own.core) || OURS.test(beside)) could.push({ column, beside: '' });
-      else if (!NOT_OURS.test(beside) && figureOf(own) !== null) return null;
+      // "Variance" and "Prior year" are the same figures again, of another day or against others.
+      else if (isComparison(beside, figure) || whichFigures(heading.text) === 'difference') {
+        const reason = figure?.is === 'left out' ? figure.reason : A_TOTAL;
+        unread.set(column, { reason, lost: false });
+        isCompared = true;
+      } else if (!NOT_OURS.test(beside) && figure !== null) return null;
       else could.push({ column, beside });
     }
+    // "Pack | Ledger | Difference" sets two sources of the same figures against each other.
+    if (isCompared && could.some(({ beside }) => beside !== '' && whichFigures(beside) === null))
+      return null;
     const isAllOthers = could.every(({ beside }) => NOT_OURS.test(beside));
     const ours = could.filter(({ column, beside }) => {
       const isOurs = isAllOthers || !NOT_OURS.test(beside);
       if (!isOurs) unread.set(column, { reason: OF_ALL, lost: false });
       return isOurs;
     });
-    const names = this.namesInHeadings(ours.map(({ beside }) => beside));
+    const words = ours.map(({ beside }) => beside);
+    // "Actual | Variance | Prior year": which figures of one investment they are, and no names.
+    const areOfOne = areWhich(words.filter((beside) => beside !== '' && !isTotalName(beside)));
+    const names = areOfOne ? new Set<string>() : this.namesInHeadings(words);
+    const isAnswered = ours.some(({ column }) => given[column.letter] !== undefined);
+    const whole =
+      this.isDated || isAnswered
+        ? null
+        : totalOfParts(this.input.table, ours, names, isSomebody, this.input.names);
+    if (whole !== null) {
+      const reason = `it is a part of what column ${whole.letter}, "${whole.heading.text}", gives`;
+      for (const { column } of ours)
+        if (column !== whole) unread.set(column, { reason, lost: false });
+      return { values: [{ column: whole, name: null, time: null, dated: whole }], unread };
+    }
     const values: Pick<ValueColumn, 'column' | 'name'>[] = [];
     for (const { column, beside } of ours) {
       const { heading, letter } = column;
@@ -567,14 +607,22 @@ class Finder {
         continue;
       }
       const name = names.has(beside) ? beside : null;
+      const which = areOfOne ? whichFigures(beside) : null;
       const isKnown = beside !== '' && knownHeading(heading) !== null;
-      if (!this.isDated && name === null && isKnown && !covers.has(column)) continue;
+      if (!this.isDated && which === null && name === null && isKnown && !covers.has(column))
+        continue;
       const flagged = whyNotOnRecord(heading);
       const why =
         given[letter] === null
           ? YOU_LEFT_IT_OUT
           : ((flagged === PART_OF_A_YEAR && covers.has(column) ? null : flagged) ??
-            (isWorkedOut(heading) ? WORKED_OUT : CASE.test(beside) ? A_CASE : null));
+            (isWorkedOut(heading)
+              ? WORKED_OUT
+              : CASE.test(beside)
+                ? A_CASE
+                : which === null
+                  ? null
+                  : (NOT_THOSE[which] ?? null)));
       if (why !== null) unread.set(column, { reason: why, lost: false });
       else values.push({ column, name });
     }
