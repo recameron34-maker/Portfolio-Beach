@@ -63,7 +63,7 @@ const agreedDeal = named.extend({ stage: dealStage });
 
 export const capitalLeftList = z.object({
   asOf: isoDate,
-  /** Every vehicle, by name. */
+  /** Every vehicle, in the order of the list of vehicles. */
   items: z.array(capitalLeftRow),
   /** Deals agreed that no vehicle is named for yet: they are in no figure. */
   unplacedDeals: z.array(agreedDeal),

@@ -1,29 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { AdapterSet, Principal } from '@pb/adapters';
-import { CALC_VERSION, capitalLeft } from '@pb/calc';
-import type { CapitalLeft } from '@pb/calc';
+import { CALC_VERSION } from '@pb/calc';
 import type { CapitalLeftDetail, CapitalLeftList, CapitalLeftRow } from '@pb/contracts';
 import { ADAPTERS } from '../common/tokens.js';
 import { compareDecimalDesc, compareText } from '../common/order.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { str } from '../portfolio/metrics.js';
-import { loadVehicleHoldings } from './holdings.js';
+import { leftOf, loadVehicleHoldings, reserveOn } from './holdings.js';
 import type { AgreedDeal, VehicleHoldings } from './holdings.js';
-
-/** The reserve in force on the day: the newest that is not of a later one. */
-const inForce = ({ reserves }: VehicleHoldings, asOf: string) =>
-  reserves.find((reserve) => reserve.asOf <= asOf);
-
-/** Rule 27.4 for one vehicle, over what it holds. */
-const leftOf = (held: VehicleHoldings, asOf: string): CapitalLeft =>
-  capitalLeft({
-    asOf,
-    clients: held.clients,
-    holdings: [...held.investments, ...held.commitments].map(({ taken }) => taken),
-    deals: held.deals.map(({ amount }) => amount),
-    reserve: inForce(held, asOf)?.amount ?? null,
-  });
 
 function rowOf(held: VehicleHoldings, asOf: string): CapitalLeftRow {
   const { clients, ...left } = leftOf(held, asOf);
@@ -51,7 +36,7 @@ function partsOf(
   held: VehicleHoldings,
   asOf: string,
 ): Omit<CapitalLeftDetail, keyof CapitalLeftRow | 'asOf' | 'unplacedDeals' | 'calcVersion'> {
-  const force = inForce(held, asOf);
+  const force = reserveOn(held, asOf);
   return {
     clients: held.clients.map((client) => ({ ...client, isLater: client.date > asOf })),
     investments: held.investments
@@ -97,7 +82,7 @@ function partsOf(
           compareText(a.fund.name, b.fund.name) ||
           compareText(a.id, b.id),
       ),
-    outside: held.outside.flatMap(({ row, clientId }) =>
+    outside: held.outside.flatMap(({ commitment: { row, clientId } }) =>
       clientId === null || row.clientName === null
         ? []
         : {
@@ -154,7 +139,7 @@ export class CapitalLeftService {
       const { vehicles, unplacedDeals } = await loadVehicleHoldings(tx, {
         asOf,
         clock: this.adapters.clock,
-        vehicleId: id,
+        vehicleIds: [id],
       });
       const held = vehicles[0];
       if (held === undefined) throw new ProblemError(404, 'not-found', 'Vehicle not found');

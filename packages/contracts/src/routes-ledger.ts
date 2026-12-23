@@ -1,6 +1,7 @@
 import { capitalLeftDetail, capitalLeftList } from './capital-left.js';
 import { companyDetail, companyList } from './companies.js';
 import { cashFlowListQuery, cashFlowPage } from './ledger.js';
+import { dealLimits, limitList, limitListQuery } from './limits.js';
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
 import { ALL_CLIENT_ROLES, asOfQuery, partsSoldView } from './schemas.js';
@@ -72,5 +73,27 @@ export const LEDGER_ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: asOfQuery,
     response: capitalLeftDetail,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/limits`,
+    summary:
+      'The limits in force on the as-of date, of every vehicle and client or of one, each beside what is held and agreed: over, near or within, and what each of its lines may still take; the ones from a later day named. A limit of a vehicle is for those who read every client, one of a client for those who may read that client, and nobody is told of another (M17, SEC-5.2)',
+    tags: ['portfolio'],
+    roles: [],
+    auth: true,
+    query: limitListQuery,
+    response: limitList,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/opportunities/{id}/limits`,
+    summary:
+      'What a deal would do to the limits of the vehicles its allocations name and of their clients: where each stands without it and with it; nothing for a deal that is closed or passed, 404 for one the caller cannot see (M5)',
+    tags: ['pipeline'],
+    roles: ALL_CLIENT_ROLES,
+    auth: true,
+    query: asOfQuery,
+    response: dealLimits,
   },
 ];

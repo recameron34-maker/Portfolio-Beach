@@ -1,10 +1,15 @@
 import { and, asc, desc, eq, exists, gt, inArray, isNotNull, lte, not, or, sql } from 'drizzle-orm';
-import type { SQL } from 'drizzle-orm';
+import type { AnyColumn, SQL } from 'drizzle-orm';
 import type { Clock } from '@pb/adapters';
 import {
   D,
+  ONE,
+  SHARES_MAY_MISS,
   ZERO,
+  capitalLeft,
+  commitmentCounts,
   commitmentTakes,
+  investmentCounts,
   investmentTakes,
   latestStatement,
   onRecordAfter,
@@ -12,7 +17,14 @@ import {
   positionOnDate,
   summarizeFlows,
 } from '@pb/calc';
-import type { Decimal, PaymentRecord, PaymentsKnown, PositionOnDate, Taken } from '@pb/calc';
+import type {
+  CapitalLeft,
+  Decimal,
+  PaymentRecord,
+  PaymentsKnown,
+  PositionOnDate,
+  Taken,
+} from '@pb/calc';
 import { capitalNoticeState } from '@pb/contracts';
 import type { DealStage } from '@pb/contracts';
 import { schema } from '@pb/db';
@@ -33,9 +45,10 @@ import { stillAtCostOn } from '../portfolio/parts-sold.js';
 
 /*
  * What each vehicle holds, has promised and keeps back, and what its clients committed, on a day
- * (docs/08 rule 27.4, decision 0041 D27). Every investment, commitment and deal stands in it once,
- * with what it takes of its vehicle. All of it is read as the caller may read it: what is past a
- * wall is in no part and in no sum, and nothing says that there is more.
+ * (docs/08 rules 27.4 and 27.5, decision 0041 D27). Every investment, commitment and deal stands in
+ * it once, with what it takes of its vehicle and what it counts against a limit. All of it is read
+ * as the caller may read it: what is past a wall is in no part and in no sum, and nothing says that
+ * there is more.
  */
 
 const alloc = schema.allocation;
@@ -58,6 +71,8 @@ export interface InvestmentHolding {
   /** Called for it by the day and not paid by then. */
   called: Decimal;
   taken: Taken;
+  /** What it counts against a limit; null where that is not on record. */
+  counts: Decimal | null;
 }
 
 export interface CommitmentHolding {
@@ -65,6 +80,8 @@ export interface CommitmentHolding {
   knownBy: PaymentsKnown['by'] | null;
   isSold: boolean;
   taken: Taken;
+  /** What it counts against a limit. */
+  counts: Decimal;
 }
 
 /** What a vehicle takes of a deal agreed and not closed. */
@@ -73,6 +90,12 @@ export interface DealHolding {
   amount: Decimal;
   /** `asked` while what one of its lines got is not on record, and what was asked for stands for it. */
   basis: 'received' | 'asked';
+  /** What of it is for one client alone, and what for all of the vehicle: no client. */
+  parts: readonly DealPart[];
+}
+export interface DealPart {
+  clientId: string | null;
+  amount: Decimal;
 }
 export interface AgreedDeal {
   row: LoadedOpportunity;
@@ -95,7 +118,7 @@ export interface VehicleHoldings {
   investments: InvestmentHolding[];
   commitments: CommitmentHolding[];
   /** One client's own commitments beside the pool of several: not paid from what they committed together. */
-  outside: LoadedCommitment[];
+  outside: CommitmentHolding[];
   deals: DealHolding[];
   /** Every reserve in force from some day on, the newest first. */
   reserves: { id: string; asOf: string; amount: string; reason: string }[];
@@ -231,7 +254,7 @@ async function loadDealsOnce(tx: Tx, asOf: string, clock: Clock): Promise<Agreed
 
 type Line = Pick<
   typeof alloc.$inferSelect,
-  'opportunityId' | 'investmentId' | 'vehicleId' | 'requested' | 'received'
+  'opportunityId' | 'investmentId' | 'vehicleId' | 'clientId' | 'requested' | 'received'
 >;
 const sumOf = (lines: readonly Line[], of: (line: Line) => string | null): Decimal =>
   lines.reduce((sum, line) => sum.plus(of(line) ?? '0'), ZERO);
@@ -241,6 +264,21 @@ const gotBy = (lines: readonly Line[]): Decimal | null =>
   lines.length === 0 || lines.some(({ received }) => received === null)
     ? null
     : sumOf(lines, ({ received }) => received);
+
+/** What some lines of a deal come to for their vehicle: what each got, or else what was asked for it. */
+export function dealTakes(
+  lines: readonly Pick<Line, 'clientId' | 'requested' | 'received'>[],
+): Omit<DealHolding, 'deal'> {
+  const parts = lines.map(({ clientId, received, requested }) => ({
+    clientId,
+    amount: D(received ?? requested),
+  }));
+  return {
+    parts,
+    amount: parts.reduce((sum, { amount }) => sum.plus(amount), ZERO),
+    basis: lines.some(({ received }) => received === null) ? 'asked' : 'received',
+  };
+}
 
 /**
  * What the vehicles take of the deals agreed by the day and not closed, by the vehicle, and those
@@ -291,10 +329,8 @@ async function loadAgreed(
       (line) => line,
     );
     for (const [vehicleId, its] of ofVehicles) {
-      const amount = sumOf(its, ({ received, requested }) => received ?? requested);
-      if (amount.isZero()) continue;
-      const basis = gotBy(its) === null ? 'asked' : 'received';
-      holdings.push({ vehicleId, held: { deal, amount, basis } });
+      const takes = dealTakes(its);
+      if (!takes.amount.isZero()) holdings.push({ vehicleId, held: { deal, ...takes } });
     }
   }
   return {
@@ -330,17 +366,29 @@ function investmentHolding(
   const atCost = cost === null ? null : D(cost);
   const called = calls.reduce((sum, amount) => sum.plus(amount), ZERO);
   const paid = paymentsOf(position, asOf);
+  const held = { paid, committed: committed?.amount ?? null, open, atCost, called, isSold };
+  const counts = investmentCounts(held);
   return {
-    position,
-    knownBy: paid?.by ?? null,
-    committed,
-    open,
-    atCost,
-    called,
-    taken: investmentTakes({
-      ...{ paid, open, atCost, called, isSold },
-      committed: committed?.amount ?? null,
-    }),
+    ...{ position, knownBy: paid?.by ?? null, committed, open, atCost, called },
+    taken: investmentTakes(held),
+    counts: counts === null ? null : D(counts),
+  };
+}
+
+/** What a commitment to a fund takes of its vehicle, with what that is known from. */
+function commitmentHolding(
+  commitment: LoadedCommitment,
+  position: PositionOnRecord | undefined,
+  asOf: string,
+): CommitmentHolding {
+  const { amount, unfunded } = commitment.row;
+  const paid = paymentsOfCommitment(commitment, position, asOf);
+  const isSold = position !== undefined && !position.row.isActive;
+  const held = { amount, paid, unfunded, isSold };
+  return {
+    ...{ commitment, knownBy: paid?.by ?? null, isSold },
+    taken: commitmentTakes(held),
+    counts: D(commitmentCounts(held)),
   };
 }
 
@@ -388,15 +436,43 @@ async function loadReserves(tx: Tx, where: SQL | undefined) {
 }
 
 /**
- * Every vehicle in the order of the list of vehicles, or the one asked for, with what it holds on
- * the day; and the deals agreed that no vehicle is named for, whichever is asked for.
+ * Whether one client's own commitment is its vehicle's: in a vehicle of that client alone. A share
+ * that is not the whole says that there are others, whoever of them the caller may read.
+ */
+const isOfItAlone = (clients: readonly ClientCommitment[], clientId: string): boolean =>
+  clients.every(
+    ({ client, share }) =>
+      client.id === clientId && (share === null || ONE.minus(share).lte(SHARES_MAY_MISS)),
+  );
+
+/** The reserve in force on the day: the newest that is not of a later one. */
+export const reserveOn = (
+  { reserves }: VehicleHoldings,
+  asOf: string,
+): VehicleHoldings['reserves'][number] | undefined =>
+  reserves.find((reserve) => reserve.asOf <= asOf);
+
+/** Rule 27.4 for one vehicle, over what it holds. */
+export const leftOf = (held: VehicleHoldings, asOf: string): CapitalLeft =>
+  capitalLeft({
+    asOf,
+    clients: held.clients,
+    holdings: [...held.investments, ...held.commitments].map(({ taken }) => taken),
+    deals: held.deals.map(({ amount }) => amount),
+    reserve: reserveOn(held, asOf)?.amount ?? null,
+  });
+
+/**
+ * Every vehicle in the order of the list of vehicles, or the ones asked for, with what it holds on
+ * the day; and the deals agreed that no vehicle is named for, whichever are asked for.
  */
 export async function loadVehicleHoldings(
   tx: Tx,
-  { asOf, clock, vehicleId }: { asOf: string; clock: Clock; vehicleId?: string },
+  opts: { asOf: string; clock: Clock; vehicleIds?: readonly string[] | undefined },
 ): Promise<{ vehicles: VehicleHoldings[]; unplacedDeals: AgreedDeal[] }> {
-  const of = (column: Parameters<typeof eq>[0]): SQL | undefined =>
-    vehicleId === undefined ? undefined : eq(column, vehicleId);
+  const { asOf, clock, vehicleIds } = opts;
+  const of = (column: AnyColumn): SQL | undefined =>
+    vehicleIds === undefined ? undefined : inArray(column, [...vehicleIds]);
   const v = schema.vehicle;
   const vehicles = await tx
     .select({
@@ -420,6 +496,7 @@ export async function loadVehicleHoldings(
       opportunityId: alloc.opportunityId,
       investmentId: alloc.investmentId,
       vehicleId: alloc.vehicleId,
+      clientId: alloc.clientId,
       requested: alloc.requested,
       received: alloc.received,
     })
@@ -445,32 +522,24 @@ export async function loadVehicleHoldings(
   const committed = grouped(
     commitments,
     ({ row }) => row.vehicleId,
-    (commitment) => commitment,
+    (commitment) => {
+      const { positionId } = commitment.row;
+      const position = positionId === null ? undefined : positionOf.get(positionId);
+      return commitmentHolding(commitment, position, asOf);
+    },
   );
   return {
     unplacedDeals: agreed.unplaced,
     vehicles: vehicles.map((vehicle) => {
       const its = clients.get(vehicle.id) ?? [];
-      // In a vehicle of one client alone that client's own commitments are the vehicle's.
-      const isPool = ({ clientId }: LoadedCommitment): boolean =>
-        clientId === null || its.every(({ client }) => client.id === clientId);
+      const isPool = ({ commitment: { clientId } }: CommitmentHolding): boolean =>
+        clientId === null || isOfItAlone(its, clientId);
       const all = committed.get(vehicle.id) ?? [];
       return {
         vehicle,
         clients: its,
         investments: invested.get(vehicle.id) ?? [],
-        commitments: all.filter(isPool).map((commitment): CommitmentHolding => {
-          const { positionId, amount, unfunded } = commitment.row;
-          const position = positionId === null ? undefined : positionOf.get(positionId);
-          const paid = paymentsOfCommitment(commitment, position, asOf);
-          const isSold = position !== undefined && !position.row.isActive;
-          return {
-            commitment,
-            knownBy: paid?.by ?? null,
-            isSold,
-            taken: commitmentTakes({ amount, paid, unfunded, isSold }),
-          };
-        }),
+        commitments: all.filter(isPool),
         outside: all.filter((commitment) => !isPool(commitment)),
         deals: agreed.byVehicle.get(vehicle.id) ?? [],
         reserves: reserves.get(vehicle.id) ?? [],
