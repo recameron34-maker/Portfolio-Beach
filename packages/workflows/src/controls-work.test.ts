@@ -731,6 +731,7 @@ describe('a deal', () => {
     lead: ANA,
     answerBy: null,
     expectedClose: null,
+    closeDate: null,
     parkedUntil: null,
     nextStep: null,
     unchecked: false,
@@ -893,6 +894,7 @@ describe('a deal', () => {
       asks({ stage: 'Approved', answerBy: '2025-08-01', expectedClose: '2025-09-30' }),
     ).toEqual([['move_deal', 'deal_team operations', '2025-09-30']]);
     expect(asks({ stage: 'Closing', expectedClose: '2025-09-30' })).toEqual([]);
+    expect(asks({ stage: 'Closing', closeDate: '2025-09-29' })).toEqual([]);
     expect(asks({ stage: 'Closing', confirmedClose: '2025-09-29' })).toEqual([
       ['move_deal', 'operations', '2025-09-29'],
     ]);

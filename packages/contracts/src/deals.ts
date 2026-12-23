@@ -562,6 +562,8 @@ export const paperDraftQuery = z.object({ kind: paperKind }).strict();
 
 export const dealDossier = z.object({
   opportunityId: s.uuid,
+  /** So that a command's answer says by itself which deal it was about. */
+  dealName: z.string(),
   asOf: s.isoDate,
   offer: dealOffer,
   /** What was asked for and received, stated on a deal brought in finished. */

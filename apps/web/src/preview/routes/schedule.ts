@@ -139,8 +139,9 @@ async function daysOfDeals(
   for (const { row, closingId } of ensureOpportunities(state, recordings).values()) {
     const about = await records.ref({ entity: 'deal.opportunity', id: row.id });
     if (about === null) continue;
-    days.push(...dealDays({ ...row, about, hasClosing: closingId !== null }, recordings.asOf));
     const closing = closings.get(closingId ?? '');
+    const closeDate = closing?.closeDate ?? null;
+    days.push(...dealDays({ ...row, about, closeDate }, recordings.asOf));
     const day =
       closing === undefined ? null : closeDay({ ...closing, about, dealStage: row.stage });
     if (day !== null) days.push(day);

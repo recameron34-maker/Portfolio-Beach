@@ -374,6 +374,7 @@ function dossierOf(
   const answers = answersOf(ctx, credential);
   return {
     opportunityId: sim.row.id,
+    dealName: sim.row.name,
     asOf: sponsorOf(ctx, credential, sim.row.sponsor.id)?.asOf ?? dayOf(ctx.env.now()),
     offer: sim.said.given?.offer ?? NO_OFFER,
     askedAmount: null,

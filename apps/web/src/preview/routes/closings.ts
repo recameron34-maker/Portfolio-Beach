@@ -41,6 +41,7 @@ import {
   staleIfMatch,
 } from './common.js';
 import type { SimContext } from './common.js';
+import { dueOf } from './deal-record.js';
 
 /**
  * The closing workflow (docs/04 M8, M22, docs/18 section 12, decision 0013) simulated the way
@@ -195,6 +196,15 @@ function closingFor(
   return closing;
 }
 
+/** A closing on another day, and with it the day its deal is due to close. */
+function closeOn(ctx: SimContext, closing: SimClosing, closeDate: string): void {
+  closing.closeDate = closeDate;
+  const sim = ensureOpportunities(ctx.state, ctx.recordings).get(closing.opportunityId);
+  if (sim === undefined) return;
+  sim.row = { ...sim.row, due: dueOf(ctx, sim.row, sim.origin, closeDate) };
+  sim.changed = true;
+}
+
 /** GET /api/v1/closings/{id}: the record with its checklist, legal terms and the allocation tie-out. */
 export const closingRoute = defineSimRoute({
   method: 'GET',
@@ -301,7 +311,7 @@ export const closingCommandRoute = defineSimRoute({
       });
     if (body.command === 'changeCloseDate' && from === 'Open') {
       const before = closing.closeDate;
-      closing.closeDate = body.closeDate;
+      closeOn(ctx, closing, body.closeDate);
       closing.rowVersion += 1;
       closing.changed = true;
       recordActivity(ctx, req.actor, {
@@ -344,7 +354,7 @@ export const closingCommandRoute = defineSimRoute({
       closing.opsConfirmedBy = personOf(req.actor);
       closing.opsConfirmedAt = ctx.env.now();
     } else {
-      if (body.command === 'changeCloseDate') closing.closeDate = body.closeDate;
+      if (body.command === 'changeCloseDate') closeOn(ctx, closing, body.closeDate);
       closing.opsConfirmedBy = null;
       closing.opsConfirmedAt = null;
     }

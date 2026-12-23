@@ -239,6 +239,7 @@ const papersFixture = (): DealPapers => ({
 export function dossierFixture(overrides: Partial<DealDossier> = {}): DealDossier {
   return {
     opportunityId: OPP_ID.diligence,
+    dealName: 'Project Cove',
     asOf: '2025-06-30',
     offer: {
       strategy: null,

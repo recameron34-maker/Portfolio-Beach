@@ -396,6 +396,7 @@ async function deals(at: At): Promise<(Found | null)[]> {
       {
         ...page,
         about,
+        closeDate: page.closing?.closeDate ?? null,
         lead: page.owner,
         unchecked: page.gates.conflict.required && page.gates.conflict.result === null,
         committee:

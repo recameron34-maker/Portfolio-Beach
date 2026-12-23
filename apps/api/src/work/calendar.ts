@@ -99,23 +99,12 @@ async function deals(tx: Tx, at: CalendarRead): Promise<Entry[]> {
       or(within(answerBy, at), within(expectedClose, at), within(parkedUntil, at)),
     ),
   });
-  if (rows.length === 0) return [];
-  const ids = rows.map(({ id }) => id);
-  const withClosing = new Set(
-    (
-      await tx
-        .select({ dealId: closing.opportunityId })
-        .from(closing)
-        .where(inArray(closing.opportunityId, ids))
-    ).map(({ dealId }) => dealId),
-  );
   return rows.flatMap((row) =>
     dealDays(
       {
         ...row,
         about: key('deal.opportunity', row.id),
         stageEnteredOn: row.stageEnteredOn ?? row.receivedDate,
-        hasClosing: withClosing.has(row.id),
       },
       at.today,
     ),

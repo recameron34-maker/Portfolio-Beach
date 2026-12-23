@@ -112,9 +112,11 @@ export const dueOf = (
   ctx: SimContext,
   row: OpportunityRow,
   origin: SimOpportunity['origin'],
+  /** The day its closing says, for a deal that has one. */
+  closeDate: string | null,
 ): OpportunityRow['due'] =>
   dealDue(
-    row,
+    { ...row, closeDate },
     origin === 'created' ? dayOf(ctx.env.now()) : ctx.recordings.asOf,
     definitions.pipeline.reminders.dueSoonDays,
   );

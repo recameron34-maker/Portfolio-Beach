@@ -24,6 +24,7 @@ import {
 import {
   OPP_ID,
   opportunityDetailFixture,
+  PIPE_ID,
   PIPE_PATHS,
   taxonomyFixture,
 } from '../../test/fixtures-pipeline.js';
@@ -112,6 +113,36 @@ describe('what comes next, and what we are offered', () => {
     expect(table).toHaveTextContent('Expected closeSep 30, 2025');
     expect(table).toHaveTextContent('Deal leadBlake Mbeki');
     expect(table).not.toHaveTextContent('Parked until');
+  });
+
+  it('gives the day of its closing once it closes by one, in place of the day that was expected', () => {
+    const closing: OpportunityDetail['closing'] = {
+      id: PIPE_ID.closing,
+      closeDate: '2025-10-15',
+      commitmentAmount: '5000000.00',
+      currency: 'USD',
+      state: 'Open',
+      opsConfirmedBy: null,
+      opsConfirmedAt: null,
+      itemsOpen: 0,
+      itemsRequiredOpen: 0,
+      allocationTieOut: {
+        commitment: '5000000.00',
+        allocated: '5000000.00',
+        difference: '0.00',
+        tiedOut: true,
+        hiddenLines: 0,
+      },
+    };
+    const dates = { expectedClose: '2025-09-30', closing };
+    const table = (): HTMLElement => screen.getByRole('table', { name: 'What comes next' });
+    show(<NextCard detail={deal({ ...dates, stage: 'Closing' })} />);
+    expect(table()).toHaveTextContent('Close dateOct 15, 2025');
+    expect(table()).not.toHaveTextContent('Expected close');
+    cleanup();
+    // The closing of a round before says nothing of this one.
+    show(<NextCard detail={deal({ ...dates, stage: 'Diligence' })} />);
+    expect(table()).toHaveTextContent('Expected closeSep 30, 2025');
   });
 
   it('says so when nobody has said what comes next', () => {

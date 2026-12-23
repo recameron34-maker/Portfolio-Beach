@@ -794,7 +794,7 @@ export function dealWork<A extends WorkAbout>(deal: WaitingDeal<A>, today: strin
     });
   // Which day comes first does not depend on how soon it is.
   const due = dealDue(
-    { ...deal, expectedClose: hasOurAnswer(stage) ? null : expectedClose },
+    hasOurAnswer(stage) ? { ...deal, expectedClose: null, closeDate: null } : deal,
     today,
     0,
   );

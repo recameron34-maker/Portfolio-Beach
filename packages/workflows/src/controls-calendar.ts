@@ -1,6 +1,6 @@
 import { addDays, addMonths, containingQuarterEnd, nextQuarterEnd } from '@pb/calc';
 import { isSettled } from './controls-capital.js';
-import { isTakenUp } from './controls-deal.js';
+import { closesByClosing, isTakenUp } from './controls-deal.js';
 import type { DealDates } from './controls-deal.js';
 import { reportDaysFor } from './controls-expected.js';
 import type { ReportDays } from './controls-expected.js';
@@ -192,7 +192,7 @@ export const noticeDay = <A extends CalendarAbout>(notice: {
     done: isSettled(notice.state),
   });
 
-/** A deal on the day its closing says. One that was passed closes on no day. */
+/** A deal on the day its closing says. One that does not close by it (closesByClosing) closes on no day of it. */
 export const closeDay = <A extends CalendarAbout>(closing: {
   id: string;
   about: A | null;
@@ -201,7 +201,7 @@ export const closeDay = <A extends CalendarAbout>(closing: {
   dealStage: DealStage | null;
   closeDate: string;
 }): CalendarEntry<A> | null =>
-  closing.dealStage === 'Passed'
+  closing.dealStage !== null && !closesByClosing(closing.dealStage)
     ? null
     : entryOf('deal', 'close', closing.closeDate, closing, {
         done: closing.state !== closingMachine.initial,
@@ -213,14 +213,15 @@ export const closeDay = <A extends CalendarAbout>(closing: {
  * that counts.
  */
 export function dealDays<A extends CalendarAbout>(
-  deal: DealDates & { id: string; about: A | null; hasClosing: boolean },
+  deal: DealDates & { id: string; about: A | null },
   today: string,
 ): CalendarEntry<A>[] {
-  const { stage, answerBy, expectedClose, parkedUntil } = deal;
+  const { stage, answerBy, expectedClose, closeDate, parkedUntil } = deal;
   if (stage === 'Passed') return [];
+  const hasClosing = closeDate !== null && closesByClosing(stage);
   const days: [what: CalendarDay, on: string | null, done: boolean][] = [
     ['answer_by', answerBy, hasOurAnswer(stage)],
-    ['expected_close', deal.hasClosing ? null : expectedClose, stage === 'Closed'],
+    ['expected_close', hasClosing ? null : expectedClose, stage === 'Closed'],
     ['look_again', parkedUntil, !isLiveStage(stage) || isTakenUp(deal, today)],
   ];
   return days.flatMap(([what, on, done]) =>

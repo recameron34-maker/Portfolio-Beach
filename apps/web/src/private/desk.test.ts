@@ -1275,6 +1275,10 @@ describe('the words for a change', () => {
     expect(named({ client: { id: ID(2), name: 'Example Client' }, periodEnd: '2025-06-30' })).toBe(
       'Valuations (Example Client, Jun 30, 2025)',
     );
+    // What stands beside a deal answers with all of it, and names the deal.
+    expect(
+      subjectWithRecord('Pipeline', { opportunityId: ID(3), dealName: 'Project Sample' }),
+    ).toBe('Pipeline (Project Sample)');
     expect(named({ results: [{ id: ID(1) }], name: null })).toBe('Valuations');
     expect(named(undefined)).toBe('Valuations');
   });

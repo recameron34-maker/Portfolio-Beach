@@ -476,7 +476,7 @@ export const createOpportunityRoute = defineSimRoute({
       outcome: entered.outcome,
       decidedOn: null,
     };
-    row.due = dueOf(ctx, row, 'created');
+    row.due = dueOf(ctx, row, 'created', null);
     const sim: SimOpportunity = {
       row,
       source: body.source ?? null,
@@ -722,7 +722,6 @@ export const opportunityCommandRoute = defineSimRoute({
       daysInStage: 0,
       rowVersion: sim.row.rowVersion + 1,
     };
-    next.due = dueOf(ctx, next, sim.origin);
     let passNote = sim.passNote;
     if (body.command === 'pass') {
       if (!knownCode(ctx, req.credential, body.passReasonCode))
@@ -818,6 +817,8 @@ export const opportunityCommandRoute = defineSimRoute({
     }
     if (to === 'Diligence') createTemplateTasks(ctx, sim);
 
+    const closes = sim.closingId === null ? undefined : closings.get(sim.closingId);
+    next.due = dueOf(ctx, next, sim.origin, closes?.closeDate ?? null);
     sim.row = next;
     sim.passNote = passNote;
     sim.stageHistory.push({

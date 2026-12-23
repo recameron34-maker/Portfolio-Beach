@@ -11,7 +11,6 @@ import {
   confirmRefusal,
   diligenceGate,
   fundCommitmentGate,
-  icDecisionApproved,
   icGateDecision,
   icRoundStart,
   largestShare,
@@ -409,6 +408,9 @@ describe('the IC decision gate (M7)', () => {
     recordedAt: string,
   ): RoundDecision => ({ id, decisionDate, decision: outcome, recordedAt });
   const atIc: StageMove[] = [{ fromStage: 'Diligence', toStage: 'IC', at: '03' }];
+  /** The gate from IC to Approved: the decision it reads is an approval. */
+  const icDecisionApproved = (...of: Parameters<typeof icGateDecision>): boolean =>
+    icGateDecision(...of)?.decision === 'approved';
 
   it('reads the latest decision of the current round: by decision date, then the record, then the id', () => {
     expect(icGateDecision([], atIc)).toBeNull();

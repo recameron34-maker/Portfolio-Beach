@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DealDossier, DealDueAnswer, OpportunityDetail } from '@pb/contracts';
+import { closesByClosing } from '@pb/workflows';
 import {
   Badge,
   Card,
@@ -24,10 +25,15 @@ export function DueLine({ due }: { due: DealDueAnswer | null }): ReactNode {
   return <Badge tone={tone}>{text}</Badge>;
 }
 
-/** What comes next on a live deal: the dates it is due on, the next step in words, and who leads it. */
+/**
+ * What comes next on a live deal: the dates it is due on, the next step in words, and who leads it.
+ * Once it closes by its closing, the day is the one that says, and no longer what was expected.
+ */
 export function NextCard({ detail }: { detail: OpportunityDetail }): ReactNode {
   const { due, nextStep, answerBy, expectedClose, parkedUntil } = detail;
-  const none = [nextStep, answerBy, expectedClose, parkedUntil].every((v) => v === null);
+  const closing = closesByClosing(detail.stage) ? detail.closing : null;
+  const close = closing?.closeDate ?? expectedClose;
+  const none = [nextStep, answerBy, close, parkedUntil].every((v) => v === null);
   const mayEnter = useMay('enter');
   return (
     <Card testId="deal-next">
@@ -51,7 +57,10 @@ export function NextCard({ detail }: { detail: OpportunityDetail }): ReactNode {
           rows={[
             { label: 'Next step', value: nextStep ?? MISSING },
             { label: 'Answer by', value: formatDate(answerBy) },
-            { label: 'Expected close', value: formatDate(expectedClose) },
+            {
+              label: closing === null ? 'Expected close' : 'Close date',
+              value: formatDate(close),
+            },
             ...(parkedUntil === null
               ? []
               : [{ label: 'Parked until', value: formatDate(parkedUntil) }]),

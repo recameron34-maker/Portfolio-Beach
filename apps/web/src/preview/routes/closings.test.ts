@@ -322,6 +322,18 @@ describe('the checklist and the confirmation (journey 6, the operations half)', 
       }),
     );
     expect(again).toMatchObject({ state: 'Open', closeDate: '2025-07-24' });
+    // The deal is due to close on the day its closing says, on its page and on the board.
+    const due = opportunityDetail.parse(
+      (
+        await send(
+          f,
+          USERS.viewer.externalId,
+          'GET',
+          `/api/v1/opportunities/${IDS.opportunity.closingOpen}`,
+        )
+      ).json,
+    ).due;
+    expect(due).toMatchObject({ what: 'close', on: '2025-07-24' });
     expect(detailOf(await confirm()).state).toBe('OpsConfirmed');
     expect(state.audit.filter((e) => e.action === 'closing.changeCloseDate')).toHaveLength(2);
     expect(window.__pbPreviewMisses).toEqual([]);

@@ -57,6 +57,7 @@ export function subjectOf(path: string): string {
 const NAMES = [
   'name',
   'title',
+  'dealName',
   'companyName',
   'investmentName',
   'sponsorFundName',

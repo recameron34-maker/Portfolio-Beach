@@ -352,12 +352,6 @@ export function icGateDecision<T extends RoundDecision>(
   );
 }
 
-/** The gate from IC to Approved: the latest decision of the current IC round is an approval. */
-export const icDecisionApproved = (
-  decisions: readonly RoundDecision[],
-  history: readonly StageMove[],
-): boolean => icGateDecision(decisions, history)?.decision === 'approved';
-
 /* ---- What a deal becomes when it closes (docs/18 section 4) ---- */
 
 /** What one vehicle received of a deal, over all of its lines. */

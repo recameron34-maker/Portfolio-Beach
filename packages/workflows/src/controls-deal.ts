@@ -21,7 +21,10 @@ export interface DealDates {
   stageEnteredOn: string;
   /** The day the sponsor wants our answer by. */
   answerBy: string | null;
+  /** The day somebody expects it to close. */
   expectedClose: string | null;
+  /** The day its closing says; null while it has none. */
+  closeDate: string | null;
   /** Set aside until this day. */
   parkedUntil: string | null;
 }
@@ -33,6 +36,21 @@ export interface DealDue {
   /** Set aside for now: nothing is asked of it before that day. */
   isParked: boolean;
 }
+
+/**
+ * Whether a deal at this stage closes by the closing it has. One that was passed, or begins again at
+ * an earlier stage, keeps that on record, but its date is of the round before.
+ */
+export const closesByClosing = (stage: string): boolean =>
+  stage === 'Closing' || stage === 'Closed';
+
+/** The day a deal closes: what its closing says, once it closes by one, else what somebody expects. */
+export const closesOn = ({
+  stage,
+  closeDate,
+  expectedClose,
+}: Pick<DealDates, 'stage' | 'closeDate' | 'expectedClose'>): string | null =>
+  (closesByClosing(stage) ? closeDate : null) ?? expectedClose;
 
 /** Whether a deal that was set aside was taken up again: its day has come, and its stage has moved since. */
 export const isTakenUp = (
@@ -46,13 +64,14 @@ export const isTakenUp = (
  * until its stage has moved.
  */
 export function dealDue(deal: DealDates, today: string, soonDays: number): DealDue | null {
-  const { stage, answerBy, expectedClose, parkedUntil } = deal;
+  const { stage, answerBy, parkedUntil } = deal;
   if (!isLiveStage(stage)) return null;
   if (parkedUntil !== null && parkedUntil > today)
     return { what: 'look_again', on: parkedUntil, state: 'later', isParked: true };
   const asked: { what: DealDue['what']; on: string }[] = [];
   if (answerBy !== null && !hasOurAnswer(stage)) asked.push({ what: 'answer', on: answerBy });
-  if (expectedClose !== null) asked.push({ what: 'close', on: expectedClose });
+  const close = closesOn(deal);
+  if (close !== null) asked.push({ what: 'close', on: close });
   if (parkedUntil !== null && !isTakenUp(deal, today))
     asked.push({ what: 'look_again', on: parkedUntil });
   // Of two on one day the first asked stays first: the sort is stable.

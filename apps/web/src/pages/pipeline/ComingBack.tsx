@@ -124,6 +124,7 @@ export function ComingBackTable({
                       kind="fund"
                       id={r.fund.id}
                       name={r.fund.name}
+                      beginAt="nextRaise"
                       label={`Edit ${r.fund.name}`}
                       quiet
                       onSaid={onSaid}

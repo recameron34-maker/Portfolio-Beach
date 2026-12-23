@@ -141,7 +141,9 @@ describe('what stands on a day', () => {
       '2025-07-31 close Project Sample done',
     );
     expect(brief(closeDay({ ...closing, state: 'Open', dealStage: null }))).toContain('open');
-    expect(closeDay({ ...closing, state: 'Open', dealStage: 'Passed' })).toBeNull();
+    // One that was passed, or begins again at an earlier stage, keeps it on record and closes on no day of it.
+    for (const dealStage of ['Passed', 'Diligence', 'Approved'] as const)
+      expect(closeDay({ ...closing, state: 'Open', dealStage }), dealStage).toBeNull();
   });
 
   it('is when a deal has to be answered and is expected to close, where somebody said so', () => {
@@ -152,7 +154,7 @@ describe('what stands on a day', () => {
       answerBy: '2025-07-10',
       expectedClose: '2025-08-29',
       parkedUntil: null,
-      hasClosing: false,
+      closeDate: null,
     };
     const days = (over: Partial<Parameters<typeof dealDays>[0]>): (string | null)[] =>
       dealDays({ ...deal, stage: 'Diligence', ...over }, '2025-06-30').map(brief);
@@ -165,9 +167,11 @@ describe('what stands on a day', () => {
       '2025-07-10 answer_by Project Sample done',
       '2025-08-29 expected_close Project Sample open',
     ]);
-    expect(days({ stage: 'Closing', hasClosing: true })).toEqual([
+    expect(days({ stage: 'Closing', closeDate: '2025-09-12' })).toEqual([
       '2025-07-10 answer_by Project Sample done',
     ]);
+    // The closing of a round before says nothing of this one.
+    expect(days({ closeDate: '2025-03-14' })).toEqual(days({}));
     expect(days({ stage: 'Passed' })).toEqual([]);
     expect(days({ answerBy: null, expectedClose: null })).toEqual([]);
   });
@@ -180,7 +184,7 @@ describe('what stands on a day', () => {
       answerBy: null,
       expectedClose: null,
       parkedUntil: '2025-09-15',
-      hasClosing: false,
+      closeDate: null,
     };
     const days = (over: Partial<Parameters<typeof dealDays>[0]>, today = '2025-09-20') =>
       dealDays({ ...deal, stage: 'Screening', ...over }, today).map(brief);

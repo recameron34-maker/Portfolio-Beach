@@ -122,6 +122,8 @@ export interface LoadedOpportunity {
   broughtIn: boolean;
   answerBy: string | null;
   expectedClose: string | null;
+  /** The day its closing says, for a deal that has one. */
+  closeDate: string | null;
   nextStep: string | null;
   parkedUntil: string | null;
   outcome: string | null;
@@ -229,6 +231,7 @@ export async function loadOpportunities(
       broughtIn,
       answerBy: opp.answerBy,
       expectedClose: opp.expectedClose,
+      closeDate: schema.closing.closeDate,
       nextStep: opp.nextStep,
       parkedUntil: opp.parkedUntil,
       outcome: opp.outcome,
@@ -241,6 +244,7 @@ export async function loadOpportunities(
     .from(opp)
     .leftJoin(schema.sponsor, eq(schema.sponsor.id, opp.sponsorId))
     .leftJoin(schema.sponsorFund, eq(schema.sponsorFund.id, opp.sponsorFundId))
+    .leftJoin(schema.closing, eq(schema.closing.opportunityId, opp.id))
     .leftJoin(owner, eq(owner.id, opp.ownerId))
     .$dynamic();
   if (opts.where !== undefined) query = query.where(opts.where);

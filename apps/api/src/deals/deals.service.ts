@@ -160,6 +160,7 @@ export class DealsService {
     );
     return {
       opportunityId: id,
+      dealName: deal.name,
       asOf,
       offer,
       askedAmount: deal.askedAmount,

@@ -704,6 +704,30 @@ describe('the gates of a deal', () => {
       expect((await put('head.one', '/api/v1/committee', { memberIds: [] })).status).toBe(200);
     });
 
+    it('is due on the day its closing says, and on no day of a closing from the round before', async () => {
+      const { id } = await create({ expectedClose: day(-3) });
+      const due = async (): Promise<unknown> => {
+        const { due: first } = await kit.detail('viewer.one', id);
+        return first === null ? null : [first.what, first.on, first.state];
+      };
+      expect(await due()).toEqual(['close', day(-3), 'overdue']);
+      await kit.toApproved(id, '1000000.00');
+      await kit.allocate(id, [{ vehicleId: vehicles[1]!.id, received: '1000000.00' }]);
+      expect((await kit.open(id, '1000000.00')).status).toBe(200);
+      expect(await due()).toEqual(['close', day(0), 'due_soon']);
+      expect(await days('viewer.one', id)).toEqual([['close', day(0), false]]);
+
+      const command = async (body: object): Promise<void> => {
+        const res = await post('deal.one', id, '/commands', body);
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+      };
+      await command({ command: 'pass', passReasonCode: 'pass_reason.valuation' });
+      expect(await days('viewer.one', id)).toEqual([]);
+      await command({ command: 'reopen', reason: 'The price came down' });
+      expect(await due()).toEqual(['close', day(-3), 'overdue']);
+      expect(await days('viewer.one', id)).toEqual([['expected_close', day(-3), false]]);
+    });
+
     it('is an approver who did not send them, for the shares that are not the policy', async () => {
       const { id } = await create({ offeredAmount: '1000000.00' }, 'every.one');
       const body = {

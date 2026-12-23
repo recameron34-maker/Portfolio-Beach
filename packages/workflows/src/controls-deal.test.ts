@@ -21,6 +21,7 @@ const dates = (over: Partial<DealDates> = {}): DealDates => ({
   stageEnteredOn: '2026-11-01',
   answerBy: null,
   expectedClose: null,
+  closeDate: null,
   parkedUntil: null,
   ...over,
 });
@@ -55,6 +56,22 @@ describe('what a deal is due (docs/18 section 4, decision 0041 D33)', () => {
     expect(
       due({ stage: 'Closing', answerBy: '2026-12-01', expectedClose: '2026-12-31' })?.what,
     ).toBe('close');
+  });
+
+  it('closes on the day its closing says, once it is closing by it', () => {
+    // What somebody expected at first says nothing any more: the deal is not late by it.
+    const closing = { expectedClose: '2026-12-01', closeDate: '2026-12-31' };
+    expect(due({ stage: 'Closing', ...closing })).toEqual({
+      what: 'close',
+      on: '2026-12-31',
+      state: 'later',
+      isParked: false,
+    });
+    expect(due({ stage: 'Closing', ...closing, closeDate: '2026-12-08' })?.state).toBe('overdue');
+    // One that begins again at an earlier stage has the closing of the round before on record.
+    for (const stage of ['Diligence', 'Approved'])
+      expect(due({ stage, ...closing })?.on, stage).toBe('2026-12-01');
+    expect(due({ stage: 'Closing', expectedClose: '2026-12-31' })?.on).toBe('2026-12-31');
   });
 
   it('is asleep until the day it is parked until, whatever else is due', () => {
