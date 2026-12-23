@@ -37,7 +37,17 @@ try {
     several.every((book) => book.equals(large)),
     'one of several people got a changed book',
   );
-  const over = await save(1, gzip(41 * MB));
+  // The answer comes before all of it is sent, and the connection is closed behind it: a program
+  // that is still sending may be told of that instead (EPIPE), and then it asks again.
+  const tooLarge = async (tries) => {
+    try {
+      return await save(1, gzip(41 * MB));
+    } catch (error) {
+      if (tries === 1 || !['EPIPE', 'ECONNRESET'].includes(error.cause?.code)) throw error;
+      return tooLarge(tries - 1);
+    }
+  };
+  const over = await tooLarge(5);
   assert.equal(over.status, 413);
   assert.match((await over.json()).error, /larger/);
 

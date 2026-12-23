@@ -7,6 +7,7 @@ import { withoutComments } from './comments.js';
 import { datesIn, withoutDates } from './dates.js';
 import {
   FLUSH,
+  NO_HEADING,
   covers,
   feesOf,
   basisOver,
@@ -91,6 +92,8 @@ export interface Row {
 export interface Table {
   page: number;
   headings: Heading[];
+  /** What stands over the names of its rows: "Portfolio company", "Sector". */
+  naming: string | null;
   rows: Row[];
 }
 
@@ -334,6 +337,12 @@ function headingsBefore(
     );
   return (page === over.page || isOnNext) && areMoved(columns, over.columns) ? over.headings : null;
 }
+
+/** A heading of the table before with what stands over the column anew. */
+const withOwn = (heading: Heading, own = NO_HEADING): Heading =>
+  own.text === ''
+    ? heading
+    : { ...overlaid(own, heading), text: `${heading.text} ${own.text}`.trim() };
 
 /** A table of one row whose names may as well be those under it. */
 function withRivals(table: Table, rivals: ReadonlyMap<number, readonly string[]>): Table {
@@ -653,8 +662,10 @@ function tableOf(
   const placed = (index: number): Piece[] =>
     at(stream, index).pieces.filter((piece) => standsOver(piece, region));
   const own = headingsOver(over.map(placed), columns, label);
-  const isBareOfAll = own.every(({ text }) => text === '');
-  const above = (isBareOfAll ? headingsBefore(before, stream, stretch) : null) ?? own;
+  // "EUR | EUR" and no words at all do not say which column is which.
+  const areAlike = own.every(({ text, name }) => name === null && text === own[0]?.text);
+  const others = areAlike ? headingsBefore(before, stream, stretch) : null;
+  const above = others?.map((heading, index) => withOwn(heading, own[index])) ?? own;
   const { headings, taken } = above.every((heading) => heading.name === null)
     ? namesBelow(stream, stretch, above, label)
     : { headings: above, taken: 0 };
@@ -677,6 +688,7 @@ function tableOf(
   const table = {
     page: at(stream, stretch.first).line.page,
     headings,
+    naming: namingIn(heads ?? [])?.text ?? null,
     rows: rowsOf(
       stream,
       stretch,
@@ -869,9 +881,12 @@ const isOneDeal = ({ first, last }: Stretch, heads: readonly Piece[]): boolean =
 const DAY_OF_DEAL =
   /\b(?:invest(?:ment|ed)|acqui(?:sition|red)|clos(?:e|ed|ing)|entry|purchased?)\b/i;
 
+const namingIn = (heads: readonly Piece[]): Piece | undefined =>
+  heads.find(({ text }) => NAMING.test(text) && !NOT_NAMING.test(text)) ?? heads[0];
+
 /** Whom a row is about: its words under the heading of names, or the first of them. */
 function whoOf(words: readonly Piece[], heads: readonly Piece[]): string | null {
-  const naming = heads.find(({ text }) => NAMING.test(text) && !NOT_NAMING.test(text)) ?? heads[0];
+  const naming = namingIn(heads);
   const near = (piece: Piece): Piece | undefined =>
     heads.toSorted((a, b) => overlap(b, piece) - overlap(a, piece))[0];
   const own =
@@ -942,7 +957,7 @@ function rowsOf(
       }
       rows.push({
         label: recall === null ? named.label : { ...named.label, recall },
-        who: across ? whoOf(words, heads) : null,
+        who: whoOf(words, heads),
         parts: named.parts,
         figures: figures.map((piece) => figureOf(piece, stretch.columns, headings)),
         section,

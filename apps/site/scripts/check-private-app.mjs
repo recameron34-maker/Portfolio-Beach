@@ -2,7 +2,9 @@
 // store (decision 0041). An owner signs in, takes in a made-up workbook and a made-up statement,
 // holds Home to figures worked out by hand below, takes a second look and signs out. A colleague
 // who may only read signs in and finds nothing to change. Every page of the menu is looked at on a
-// screen and on a phone, and so are the pages and the rows of the portal that came before.
+// screen and on a phone, and so are the pages and the rows of the portal that came before. The owner
+// also opens every form and leaves it again, and then looks at every page once more: what one of them
+// keeps may be what the next one stumbles over.
 //   pnpm --filter @pb/site build:site-only
 //   node apps/site/scripts/check-private-app.mjs [--in=webkit] [the folder of the built site]
 // `--in` names another engine than Chromium: `webkit` is Safari's, `firefox` its own. There the
@@ -255,13 +257,25 @@ async function look(person, where) {
     const root = globalThis.document.documentElement;
     // An error can take the whole page away, and its frame with it.
     const main = globalThis.document.querySelector('main') ?? globalThis.document.body;
-    const says = (words) => words.exec(main.innerText)?.[0];
+    // A form in a panel or a window of its own stands beside the page.
+    const parts = [main, ...globalThis.document.querySelectorAll('[role="dialog"]')];
+    const says = (words) => words.exec(parts.map((part) => part.innerText).join('\n'))?.[0];
+    const all = (which) => parts.flatMap((part) => [...part.querySelectorAll(which)]);
     return {
       headed: [...main.querySelectorAll('h1')].some((heading) => heading.innerText.trim() !== ''),
       // Against the page itself, which leaves room for a scroll bar where the screen does not.
       sideways: root.scrollWidth - Math.round(root.getBoundingClientRect().width),
+      // What a form holds, against the form.
+      over: Math.max(
+        0,
+        ...parts
+          .slice(1)
+          .flatMap((form) => [form, ...form.querySelectorAll('*')])
+          .filter((it) => ['auto', 'scroll'].includes(globalThis.getComputedStyle(it).overflowX))
+          .map((it) => it.scrollWidth - it.clientWidth),
+      ),
       odd: says(/\bundefined\b|\bNaN\b|\bnull\b|\[object Object\]/),
-      unnamed: [...main.querySelectorAll('input, select, textarea')].filter(
+      unnamed: all('input, select, textarea').filter(
         (it) =>
           it.checkVisibility() &&
           it.labels.length === 0 &&
@@ -269,7 +283,7 @@ async function look(person, where) {
           !it.hasAttribute('aria-labelledby'),
       ).length,
       missing:
-        main.querySelector('[data-testid="error-state"]')?.innerText ??
+        all('[data-testid="error-state"]')[0]?.innerText ??
         says(/.*\bcould not (?:load|be loaded|be shown|be drawn|be opened)\b.*/),
     };
   });
@@ -278,6 +292,7 @@ async function look(person, where) {
   if (fitted > MOST_FITS) wrong.push(`its parts changed size ${String(fitted)} times over`);
   if (!seen.headed) wrong.push('it has no heading');
   if (seen.sideways > 0) wrong.push(`${String(seen.sideways)} px wider than the screen`);
+  if (seen.over > 0) wrong.push(`its form is ${String(seen.over)} px wider than its frame`);
   if (seen.unnamed > 0) wrong.push(`fields without a name: ${String(seen.unnamed)}`);
   if (seen.odd !== undefined) wrong.push(`it says "${seen.odd}"`);
   if (seen.missing !== undefined) wrong.push(`it says "${seen.missing}"`);
@@ -413,6 +428,172 @@ const waysToChange = ({ main }) =>
         .map(({ says }) => (says === '' ? 'a field' : says)),
     );
 
+const REASON = 'Made up for this check';
+/** Sits down at the owner's second seat, or goes back to the first. */
+async function takeSeat({ page }, second) {
+  const [go, back] = ['Take a second look', 'Back to my seat'];
+  await page.getByRole('button', { name: second ? go : back }).click();
+  await page.getByRole('button', { name: second ? back : go }).waitFor();
+}
+
+/**
+ * Takes the deal of the workbook to a position: the second look moves it on and decides, and the
+ * owner's own seat takes in the papers (`title` is that of one on file), allocates, confirms and
+ * closes. Gives the position's address.
+ */
+async function closeTheDeal(owner, title) {
+  const { page, main } = owner;
+  const dialog = page.getByRole('dialog');
+  const button = (name, where = main) => where.getByRole('button', { name, exact: true });
+  const choose = async (list, option) => {
+    await list.click();
+    await page.getByRole('option', { name: option }).first().click();
+  };
+  const said = (words) => main.locator('[data-testid$="-action-status"]').getByText(words);
+  const onTo = async (stage) => {
+    await main.getByRole('button', { name: /^Advance to / }).click();
+    if (stage === 'IC') {
+      await dialog.getByLabel('Reason').fill(REASON);
+      await button('Advance', dialog).click();
+    }
+    if (stage === 'Closing') {
+      await dialog.getByLabel('Close date').fill('2026-12-01');
+      await button('Open closing', dialog).click();
+    }
+    await said(new RegExp(`is now ${stage}\\b`)).waitFor();
+  };
+
+  await takeSeat(owner, true);
+  await go(owner, '/pipeline');
+  await main.getByRole('link', { name: 'Project Example' }).click();
+  await main.getByRole('button', { name: /^Advance to / }).waitFor();
+  const deal = new URL(page.url()).hash.slice(1);
+  for (const stage of ['Screening', 'Prescreen', 'Diligence', 'IC']) await onTo(stage);
+  const decision = main.getByTestId('ic-decision-form');
+  await decision.getByLabel('Decision date').fill('2026-11-20');
+  await choose(decision.getByRole('combobox', { name: /^Decision/ }), 'Approved');
+  await decision.getByLabel('Amount (dollars)').fill('20000000.00');
+  await button('Record decision', decision).click();
+  await said(/IC decision recorded/).waitFor();
+  for (const stage of ['Approved', 'Closing']) await onTo(stage);
+  await look(owner, 'A deal at its closing, in the second look');
+
+  await takeSeat(owner, false);
+  await go(owner, `${deal}/closing`);
+  await main
+    .getByRole('button', { name: /^Receive, / })
+    .first()
+    .click();
+  await choose(dialog.getByRole('combobox', { name: 'Document' }), title);
+  await button('Receive', dialog).click();
+  await said(/is now Received/).waitFor();
+  const waive = main.getByRole('button', { name: /^Waive, / });
+  // Each that is waived loses its button.
+  for (let left = await waive.count(); left > 0; left -= 1) {
+    await waive.first().click();
+    await dialog.getByLabel('Reason').fill(REASON);
+    await button('Waive', dialog).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await waive.nth(left - 1).waitFor({ state: 'hidden' });
+  }
+  await go(owner, deal);
+  await button('Add line').click();
+  await choose(main.getByRole('combobox', { name: 'Vehicle, line 1' }), 'Example Co-Invest Fund I');
+  for (const field of ['Requested, line 1', 'Received, line 1'])
+    await main.getByLabel(field).fill('20000000.00');
+  await button('Save allocations').click();
+  await said(/tied out/).waitFor();
+  await go(owner, `${deal}/closing`);
+  await main.getByTestId('closing-confirm').click();
+  await said(/Closing confirmed/).waitFor();
+  await go(owner, deal);
+  await onTo('Closed');
+  await look(owner, 'A deal that was closed');
+  const [position] = (await linked(page, 'main a[href]')).filter((address) =>
+    /^\/portfolio\/[0-9a-f-]{36}$/.test(address),
+  );
+  assert.ok(position !== undefined, 'the closed deal leads to no position');
+  return position;
+}
+
+/** How a button begins that opens a form, or asks for a reason first. */
+const OPENS =
+  /^(?:add|edit|enter|pass|propose|record|reopen|retire|return|send back|start|withdraw|write)\b/i;
+/** What gives a form on the page one more line. */
+const ONE_MORE = /^Add (?:field|line)$/;
+
+/** Where the keyboard is, and which of the forms that are open a screen reader is kept from. */
+const outOfReach = (page) =>
+  page.evaluate(() => {
+    const { document } = globalThis;
+    const { activeElement } = document;
+    const forms = [...document.querySelectorAll('[role="dialog"], main form')];
+    const hidden = forms.filter((form) => form.closest('[aria-hidden="true"]') !== null);
+    const place = activeElement?.outerHTML.slice(0, 160) ?? 'nothing';
+    return `${String(forms.length)} open, ${String(hidden.length)} hidden, the page ${document.hasFocus() ? 'has' : 'lacks'} the focus, which is on ${place}`;
+  });
+
+/**
+ * Opens every form that the page has a button for, looks at it with each of its lists open, and
+ * leaves it by its Cancel. The buttons of a record stand on each of its tabs: `opened` holds what
+ * was opened before, and is not opened again.
+ */
+async function everyForm(person, address, opened) {
+  const { page, main } = person;
+  const record = /^.*?\/[0-9a-f-]{36}/.exec(address)?.[0] ?? address;
+  const offered = await main.getByRole('button', { name: OPENS }).evaluateAll((all) =>
+    all
+      .filter((it) => it.checkVisibility() && !it.disabled && it.ariaDisabled !== 'true')
+      .filter((it) => it.closest('nav, th') === null && !it.hasAttribute('aria-expanded'))
+      .map((it) => (it.getAttribute('aria-label') ?? it.textContent ?? '').trim()),
+  );
+  for (const name of new Set(offered)) {
+    if (ONE_MORE.test(name) || opened.has(`${record} ${name}`)) continue;
+    opened.add(`${record} ${name}`);
+    const where = `"${name}" on ${address}`;
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    // What asks for a file opens a window of the browser's own instead of a form, and what has a
+    // page of its own leads there.
+    const patience = { timeout: 15_000 };
+    const answer = Promise.any([
+      cancel.waitFor(patience).then(() => 'a form'),
+      page.waitForEvent('filechooser', patience).then(() => 'a file'),
+      page.waitForURL((url) => url.hash !== `#${address}`, patience).then(() => 'a page'),
+    ]).catch(() => 'nothing');
+    await main.getByRole('button', { name, exact: true }).first().click();
+    const what = await answer;
+    if (what !== 'a form') {
+      if (what === 'nothing') wrongHere(where, 'it opens no form');
+      if (what === 'a page') await look(person, where);
+      await go(person, address);
+      continue;
+    }
+    await look(person, where);
+    // The page behind a panel is out of reach, and its lists with it. A plain list is the browser's.
+    const lists = page.getByRole('combobox').and(page.locator('[role="combobox"]'));
+    for (const list of await lists.all()) {
+      if (!(await list.isVisible()) || !(await list.isEnabled())) continue;
+      await list.click();
+      const choices = page.getByRole('listbox').first();
+      await choices.waitFor();
+      await look(person, `a list of ${where}`);
+      await page.keyboard.press('Escape');
+      await choices.waitFor({ state: 'hidden' });
+    }
+    try {
+      await cancel.click({ timeout: 10_000 });
+    } catch (error) {
+      if (error.name !== 'TimeoutError') throw error;
+      wrongHere(where, `its Cancel is out of reach: ${await outOfReach(page)}`);
+      await page.goto(`${AREA}/app/#${address}`);
+      await page.reload();
+      continue;
+    }
+    await cancel.waitFor({ state: 'hidden' });
+    await look(person, `${address} after "${name}"`);
+  }
+}
+
 // ---- The portal ----------------------------------------------------------------------------------
 
 /** The owner on a phone, where the menu is behind a button. */
@@ -506,13 +687,12 @@ async function fullPortal() {
   say('the statement was read, waits for a second look, and opens from its document');
 
   // What the owner prepared is approved from the owner's second seat.
-  await page.getByRole('button', { name: 'Take a second look' }).click();
+  await takeSeat(owner, true);
   await page.getByRole('banner').getByText('Owner, second look').waitFor();
   await main.getByRole('button', { name: 'Add 1 row' }).click();
   await main.getByText('1 row added to the book.').waitFor();
   await look(owner, 'The statement, in the second look');
-  await page.getByRole('button', { name: 'Back to my seat' }).click();
-  await page.getByRole('button', { name: 'Take a second look' }).waitFor();
+  await takeSeat(owner, false);
   await go(owner, '/admin/audit');
   await main.getByText('Owner, second look').first().waitFor();
   say('the second look approved it, and the audit trail says so');
@@ -538,6 +718,26 @@ async function fullPortal() {
     asReader(await sit(office, SCREEN), office, code),
   ]);
   say(`pages looked at: ${looked.join(', ')} (on a screen, on a phone, by a reader)`);
+
+  const position = await closeTheDeal(owner, name.replace(/\.pdf$/, ''));
+  say('the deal went from the pipeline through its closing to a position');
+
+  const state = async () => (await office.ask('GET', 'book/state', { cookie: session })).json();
+  await page.getByRole('banner').getByText('Saved', { exact: true }).waitFor();
+  const { book: before } = await state();
+  const opened = new Set();
+  const addresses = [...(await menuOf(page)), '/pipeline/new', position];
+  // Safari is what a phone most likely has.
+  const at = engine === 'webkit' ? await sit(office, PHONE, session) : owner;
+  if (at !== owner) await at.page.goto(`${AREA}/app/`);
+  await everyPage(at, addresses, async (address) => {
+    await look(at, `${address}, once more`);
+    await everyForm(at, address, opened);
+  });
+  assert.ok(opened.size > 30, `only ${String(opened.size)} forms were found to open`);
+  await everyPage(at, addresses, (address) => look(at, `${address} after the forms`));
+  assert.equal((await state()).book.version, before.version, 'opening the forms changed the book');
+  say(`forms opened and left again: ${String(opened.size)}, and the book is as it was`);
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByLabel('PE access code').waitFor();
@@ -649,7 +849,7 @@ async function earlierPortal() {
 }
 
 // An answer that never comes would otherwise hold the job until it is ended from outside.
-const LIMIT_MINUTES = 10;
+const LIMIT_MINUTES = 15;
 setTimeout(() => {
   say(`NOT DONE within ${String(LIMIT_MINUTES)} minutes`);
   process.exit(1);

@@ -223,7 +223,7 @@ describe('a capital call', () => {
 
   it('says what each account pays when the notice is for several of them', async () => {
     const each =
-      'The notice is for 2 accounts: Sample Beach Co-Invest I 400,000 and Sample Beach Co-Invest II 200,000, together 600,000. Record each on its own.';
+      'The notice lists 2 accounts: Sample Beach Co-Invest I 400,000 and Sample Beach Co-Invest II 200,000, together 600,000. Record each of ours on its own.';
     expect(await told(NOTICES.twoAccounts())).toEqual({
       kind: 'capital_call in USD: Capital Call Notice No. 12',
       names: [

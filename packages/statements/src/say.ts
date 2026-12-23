@@ -45,8 +45,11 @@ export function shownFor(facts: readonly Pick<Fact, 'scale' | 'places'>[]): Show
 /** The end of a sentence, without a second stop behind "L.P.". */
 export const ended = (text: string): string => (text.endsWith('.') ? text : `${text}.`);
 
-/** "a", "a and b", "a, b and c". */
+/** "a", "a and b", "a, b and c", and of a hundred the first few: "a, b, c, d, e, f, g and 93 more". */
 export function listed(parts: readonly string[]): string {
   if (parts.length < 2) return parts[0] ?? '';
+  const more = parts.length - MOST_LISTED;
+  if (more > 1) return `${parts.slice(0, MOST_LISTED).join(', ')} and ${String(more)} more`;
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1] ?? ''}`;
 }
+const MOST_LISTED = 7;

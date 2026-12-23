@@ -18,7 +18,7 @@ import { withOurAccount } from './whose.js';
 /*
  * What a notice states, in its tables and in its sentences alike: each figure with whose it is
  * and whether this notice is in it. The whole fund's amounts often stand beside ours, and are
- * kept only to say that they are not ours.
+ * kept only to say that they are not ours. Another investor's say nothing of ours and are left out.
  */
 
 const TOTAL: Name = { concept: 'amount', loss: false, bare: false };
@@ -34,7 +34,7 @@ export const noticeSheet = (paper: Paper, payment: boolean): Sheet =>
 
 export interface Stated {
   fact: Fact;
-  owner: Owner;
+  owner: Exclude<Owner, 'other'>;
   /** As it stood before this notice, or as it stands after it. */
   stage: 'before' | 'after' | null;
   /** It stands in a sentence. */
@@ -152,12 +152,14 @@ export function statedIn(
   };
   const tabled = besideOthers(
     withOurAccount(stripsOf(sheet), investor).flatMap(({ owner, facts }) =>
-      facts.map((fact): Stated => ({
-        fact: asPart(fact),
-        owner,
-        stage: stageOf(fact, leads[fact.table]),
-        written: false,
-      })),
+      owner === 'other'
+        ? []
+        : facts.map((fact): Stated => ({
+            fact: asPart(fact),
+            owner,
+            stage: stageOf(fact, leads[fact.table]),
+            written: false,
+          })),
     ),
     payment,
   );
@@ -207,7 +209,7 @@ export function ranked(
   // A dash on our own line is no reason to give what the whole fund has.
   const isOurs = stated.some(({ owner }) => owner === 'ours');
   return stated
-    .filter(({ owner }) => owner !== 'other' && !(isOurs && owner === 'whole'))
+    .filter(({ owner }) => !(isOurs && owner === 'whole'))
     .map((one) => ({
       fact: one.fact,
       rank: (one.owner === 'whole' ? WHOLE : one.owner === 'unknown' && owned ? 2 : 0) + more(one),

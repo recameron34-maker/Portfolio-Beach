@@ -79,6 +79,7 @@ import type { TermField } from './pipeline.js';
 import { closingTone } from '../../lib/states.js';
 import './pipeline.css';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
+import { useTitleFocus } from '../../components/title-focus.js';
 
 const CLOSE_DATE_RULE =
   'The close date is the single source for every report. A change after confirmation returns the closing to Open and needs confirmation again.';
@@ -101,6 +102,7 @@ function CloseDateDialog({
   const [touched, setTouched] = useState(false);
   const ready = isIsoDate(closeDate) && closeDate !== closing.closeDate && isReason(reason);
   const motion = dialogSurfaceMotion(useReducedMotion());
+  const title = useTitleFocus();
   return (
     <Dialog
       surfaceMotion={motion}
@@ -119,7 +121,9 @@ function CloseDateDialog({
           }}
         >
           <DialogBody>
-            <DialogTitle>Change close date</DialogTitle>
+            <DialogTitle ref={title} tabIndex={-1}>
+              Change close date
+            </DialogTitle>
             <DialogContent className="pb-dialog-content">
               <p className="pb-meta">
                 Now {formatDate(closing.closeDate)}. {CLOSE_DATE_RULE}

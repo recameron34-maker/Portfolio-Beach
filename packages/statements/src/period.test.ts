@@ -276,6 +276,16 @@ describe('periodOf', () => {
     expect(said(read)).toBe('2026-06-30: June 30, 2026');
   });
 
+  it('falls back on the dates over the columns of a schedule', async () => {
+    const read = await period((p) => {
+      p.row('', 'December 31, 2025', 'September 30, 2026');
+      p.row('Company', 'Fair Value', 'Fair Value');
+      p.row('Trial Cedar Holdings, Inc.', '90,100', '94,800');
+      p.row('Trial Birch Foods, LLC', '70,000', '71,900');
+    });
+    expect(said(read)).toBe('2026-09-30: September 30, 2026');
+  });
+
   it('quotes a day over the columns whose year stands on the line below', async () => {
     const read = await period((p) => {
       p.text('Capital Account Statement');

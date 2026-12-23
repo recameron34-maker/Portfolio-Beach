@@ -545,6 +545,31 @@ describe('tablesOf', () => {
     ]);
   });
 
+  // What is the same over every column does not say which is which: the table above does.
+  it.each([
+    ['', 'EUR', 'EUR', '[fund, in EUR]', '[ours, in EUR]'],
+    ['Summary', 'EUR', 'EUR', '[fund, in EUR]', '[ours, in EUR]'],
+    ['', 'Inception to date', 'Inception to date', '[to_date, fund]', '[to_date, ours]'],
+    ['', 'EUR', 'USD', '[in EUR]', '[in USD]'],
+    ['', 'June 30, 2026', 'December 31, 2025', '[2026-06-30]', '[2025-12-31]'],
+  ])('lays them on rows under "%s | %s | %s" as well: %s %s', async (name, a, b, first, second) => {
+    const read = await rows(
+      (p) => {
+        p.row('', 'Fund', 'Investor');
+        p.row('Beginning balance', '412,600,000', '20,630,000');
+        p.row('Ending balance', '430,000,000', '21,500,000');
+        p.row(name, a, b);
+        p.row('Total commitment', '500,000,000', '25,000,000');
+      },
+      { stops: [left(72), right(400), right(540)] },
+    );
+    expect(read).toEqual([
+      'balance, opening: 412600000 [fund] | 20630000 [ours]',
+      'balance, closing: 430000000 [fund] | 21500000 [ours]',
+      `commitment: 500000000 ${first} | 25000000 ${second}`,
+    ]);
+  });
+
   it('leaves a heading over nothing out of the column beside it', async () => {
     const read = await rows(
       (p) => {

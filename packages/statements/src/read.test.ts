@@ -1,12 +1,13 @@
 import { measureText } from '@pb/pdf';
 import { describe, expect, it } from 'vitest';
 import { paperOfGrid, paperOfPdf } from './paper.js';
+import type { Paper } from './paper.js';
 import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
 import { NOTICES } from './test/notices.js';
-import { gridOf, page, pdfAfter, pdfOf, slipOf } from './test/papers.js';
-import type { PaperPage } from './test/papers.js';
+import { gridOf, left, page, pdfAfter, pdfOf, right, slipOf } from './test/papers.js';
+import type { Page, PaperPage } from './test/papers.js';
 import { REPORTS } from './test/reports.js';
 import { STATEMENTS } from './test/statements.js';
 import { tell } from './test/telling.js';
@@ -309,16 +310,64 @@ describe('a long report', () => {
     const reading = readPaper(paper);
     expect(reading.kind).toBe('fund_report');
     expect(reading.figures.net_asset_value?.value).toBe('401.0');
-    // About a fifth of a second here. The processor's own time counts, and of three the shortest:
-    // on a machine that others use at the same time the clock tells how busy they are.
-    const times = [1, 2, 3].map(() => {
-      const before = process.cpuUsage();
-      readPaper(paper);
-      const { user, system } = process.cpuUsage(before);
-      return (user + system) / 1000;
-    });
-    const taken = Math.min(...times);
-    expect(taken).toBeLessThan(1000);
+    // About a fifth of a second here.
+    expect(timeOf(paper)).toBeLessThan(1000);
     // Drawing the pages and reading them four times takes longer than that on a busy machine.
   }, 60_000);
+
+  // The first took minutes, and the second seconds, while each amount was held against every other.
+  it.each<[string, (p: Page, sheet: number) => void]>([
+    [
+      'with a list of what 400 partners were asked for so far',
+      (p, sheet) => {
+        p.stops([left(72), right(330), right(420), right(510)]);
+        p.row('Partner', 'Previously called', 'This call', 'Total called');
+        for (let at = 1; at <= 40; at += 1) {
+          const own = 1000 + sheet * 40 + at;
+          const cells = [own * 14, own, own * 15].map((amount) => `${String(amount)},000`);
+          p.row(`Trial Pension Trust ${String(own)}`, ...cells);
+        }
+      },
+    ],
+    [
+      'with 400 sentences that have an amount in them',
+      (p, sheet) => {
+        for (let at = 1; at <= 40; at += 1) {
+          const own = String(1000 + sheet * 40 + at);
+          p.text(`Each partner pays its share of $${own},000 when it is called for costs.`);
+        }
+      },
+    ],
+  ])(
+    'is a notice %s, and takes no longer for it',
+    async (_name, draw) => {
+      const first = page((p) => {
+        p.text('Example Harbor Growth Fund II, L.P.');
+        p.text('Capital Call Notice');
+        p.text('Prepared for: Sample Beach Co-Invest I, L.P.');
+        p.text('Amounts in US dollars');
+        p.stops([left(72), right(510)]);
+        p.row('Your share of this capital call', '1,000,000');
+      });
+      const rest = Array.from({ length: 10 }, (_none, sheet) => page((p) => draw(p, sheet)));
+      const paper = paperOfPdf(await pdfOf(first, ...rest));
+      expect(readPaper(paper).figures.amount).toMatchObject({ value: '1000000', sure: true });
+      expect(timeOf(paper)).toBeLessThan(2000);
+    },
+    60_000,
+  );
 });
+
+/**
+ * How many milliseconds it takes to read a paper. The processor's own time counts, and of three the
+ * shortest: on a machine that others use at the same time the clock tells how busy they are.
+ */
+function timeOf(paper: Paper): number {
+  const times = [1, 2, 3].map(() => {
+    const before = process.cpuUsage();
+    readPaper(paper);
+    const { user, system } = process.cpuUsage(before);
+    return (user + system) / 1000;
+  });
+  return Math.min(...times);
+}

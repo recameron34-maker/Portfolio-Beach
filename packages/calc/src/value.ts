@@ -22,7 +22,10 @@ import {
   COUNTED_AHEAD_DAYS,
   heldByTotals,
   heldByValueOf,
+  holdsLastTotal,
+  isToldToHaveMoved,
   isWholeOnRecord,
+  lastToldBy,
   leastKnown,
   moreLeftAtCost,
   movedSince,
@@ -317,11 +320,11 @@ export interface PositionOnDate {
 /** What shows that payments into a position are missing, and its day. */
 export interface MissingPayments {
   /**
-   * `receipt`, money was received, or `mark`, a Locked mark above zero given, that no payment on
-   * record came before; `statement`, one says that more was paid in or received than is on record;
-   * `sale`, it was sold and what the sale brought is not on record.
+   * `receipt`, money was received, `mark`, a Locked mark above zero given, or `exit`, it was sold,
+   * that no payment on record came before; `statement`, one says that more was paid in or received
+   * than is on record; `sale`, it was sold and what the sale brought is not on record.
    */
-  shownBy: 'receipt' | 'mark' | 'statement' | 'sale';
+  shownBy: 'receipt' | 'mark' | 'statement' | 'exit' | 'sale';
   date: IsoDate;
 }
 
@@ -366,6 +369,20 @@ export function statesInvestment(
   const { mostReceived, upTo } = movedSince(periodEnd, after, paymentsOnDate(record), sold);
   const ofTheDay = mostReceived.minus(receivedOnRecord(record.flows, periodEnd, upTo.received));
   return ofTheDay.lte(amount.times(SAME_DAY_RATIO));
+}
+
+/**
+ * Whether a sale shows that payments are missing: nobody sells what was never paid for, and no
+ * contribution is on record by its day. Only a statement in force of that day or later answers for
+ * it, and one that has something paid in.
+ */
+function isSoldUnpaidFor(
+  sold: IsoDate,
+  { statement }: PaymentsOnDate,
+  flows: readonly TypedCashFlow[],
+): boolean {
+  if (statement !== null && (statement.asOf >= sold || !statement.paidIn.isZero())) return false;
+  return summarizeFlows(flows.filter((f) => f.date <= sold)).contributions.isZero();
 }
 
 /**
@@ -422,15 +439,23 @@ function valueAfterSale(
   const stands = held?.worth ?? { ...nothing, nav: null };
   const { amount, paidInSince } = stands.reported ?? { amount: payments.paidIn, paidInSince: ZERO };
   const atStake = amount.plus(paidInSince);
-  // Of what was received the totals may hold some that comes after the date.
-  const known = payments.received ?? receivedOnRecord(flows, null, holds.received);
+  // The totals that count may be silent on what was received, or older than the last word on it,
+  // and may hold some of it that comes after the date.
+  const known = Decimal.max(
+    payments.received ?? receivedOnRecord(flows, null, holds.received),
+    lastToldBy('received', asOf, holds.received, record) ?? ZERO,
+  );
   const back = held?.since.mostReceived ?? known;
   const backTo = held?.since.upTo.received ?? holds.received;
   const fromSale = receivedOnRecord(flows, addDays(sold, -1), backTo);
   const left = atStake.minus(back.minus(fromSale));
+  // Where nobody knows what was at stake, it takes some money to say that the price came.
+  const isUnknown = last === null && isSoldUnpaidFor(sold, payments, flows);
   const isPaidWith = (more: Decimal): boolean =>
-    back.plus(more).gte(atStake.times(MOST_OF_IT_BACK)) ||
-    fromSale.plus(more).gte(left.times(PRICE_OF_A_SALE));
+    isUnknown
+      ? back.plus(more).gt(ZERO)
+      : back.plus(more).gte(atStake.times(MOST_OF_IT_BACK)) ||
+        fromSale.plus(more).gte(left.times(PRICE_OF_A_SALE));
   const timeIsUp = addDays(sold, PAID_OUT_WITHIN_DAYS);
   /** The totals that say what was received, and what each has more than is known on the date. */
   const totals = statements.flatMap(({ asOf: day, distributions }) =>
@@ -462,10 +487,9 @@ function valueAfterSale(
     wasStillToCome ||
     valuedLater.some((value) => value.gt(ZERO));
   if (isStillOpen) return stands;
-  const { statement } = payments;
   const isSettled =
     (valuedLater.length > 0 && paidBy === undefined) ||
-    (statement !== null && statement.distributions !== null && statement.asOf > timeIsUp);
+    totals.some(({ day }) => day > timeIsUp && day <= asOf);
   return { ...nothing, proceedsMissing: !isSettled };
 }
 
@@ -479,11 +503,12 @@ function valueAfterSale(
  * more left at cost, can show it: more received leaves that figure open then, and no other. That is
  * while it says that something was paid in, which is there for whatever comes after it. One that
  * says that nothing was answers up to its own day alone: the first receipt and the first mark after
- * it decide as with no statement. `next` is what the next statement tells, where it is asked, and
- * `left` the day of the one that has more left at cost.
+ * it decide as with no statement, and last a sale with nothing paid in before it. `next` is what
+ * the next statement tells, where it is asked, and `left` the day of the one that has more left at
+ * cost.
  */
 function missingPayments(
-  { flows: all, marks, statements = [], asOf }: PositionOnDateInput,
+  { flows: all, marks, statements = [], asOf, exitDate }: PositionOnDateInput,
   payments: PaymentsOnDate,
   next: MoreTold | null,
   left: IsoDate | null,
@@ -519,9 +544,10 @@ function missingPayments(
   const isTold =
     moreReceived !== null &&
     (statement === null || (moreReceived > statement.asOf && nothingPaidBy(moreReceived)));
-  if (!isTold) return moreLeft;
   // Where the next one says so too, it is the one named, as in `shortOf`.
-  return byStatement(next?.received === true ? next.date : moreReceived);
+  const told = isTold ? byStatement(next?.received === true ? next.date : moreReceived) : moreLeft;
+  if (told !== null || exitDate === null || exitDate > asOf) return told;
+  return isSoldUnpaidFor(exitDate, payments, flows) ? { shownBy: 'exit', date: exitDate } : null;
 }
 
 /**
@@ -620,6 +646,18 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
   };
 }
 
+/** A position as the record had it on a day, with nothing dated later. */
+const asItStood = (
+  position: Omit<PositionOnDateInput, 'asOf'>,
+  asOf: IsoDate,
+): PositionOnDateInput => ({
+  ...position,
+  flows: position.flows.filter((f) => f.date <= asOf),
+  marks: position.marks.filter((m) => m.periodEnd <= asOf),
+  statements: (position.statements ?? []).filter((said) => said.asOf <= asOf),
+  asOf,
+});
+
 /**
  * What was paid into a position and received from it between its values on two days (docs/08 rule
  * 18.10): beyond what the first value holds and up to what the second does, or all of it up to the
@@ -630,6 +668,10 @@ export function positionOnDate(input: PositionOnDateInput): PositionOnDate {
  * on record the totals count first, and after them a sum of which the record holds everything. A
  * value brought from the mark the first one stands on makes no gain of its own: unless what it was
  * brought by is what moved, nobody can say what did.
+ *
+ * Whether anything moved is said as well where nobody knows how much: by a payment on record in
+ * between, or by a total with another sum than was known on the first day, by what was dated by
+ * then. The first total of a sale whose money was missing does not say that it came since.
  */
 export function movedBetween(
   position: Omit<PositionOnDateInput, 'asOf'>,
@@ -646,20 +688,27 @@ export function movedBetween(
   const left = moreLeftAtCost(record, payments);
   const isMissing = missingPayments(input, payments, next, left) !== null;
 
-  const moved = (side: Side): Decimal | null => {
+  const onRecordOf = (side: Side): Decimal => {
+    const after = begin?.holds[side] ?? null;
+    const { contributions, distributions } = summarizeFlows(
+      record.flows.filter((f) => (after === null || f.date > after) && f.date <= end.holds[side]),
+    );
+    return side === 'paidIn' ? contributions : distributions;
+  };
+  const movedOf = (side: Side): Decimal | null => {
     if (side === 'received' && end.proceedsMissing) return null;
     // More is left at cost than anybody says was paid in.
     if (side === 'paidIn' && isMissing && payments.statement !== null) return null;
-    const after = begin?.holds[side] ?? null;
-    const by = end.holds[side];
-    const between = record.flows.filter((f) => (after === null || f.date > after) && f.date <= by);
-    const { contributions, distributions } = summarizeFlows(between);
-    // While the totals count and leave this sum out, what is on record of it is not all of it.
-    const onRecord =
-      !isMissing && payments[side] !== null && isWholeOnRecord(side, record)
-        ? [side === 'paidIn' ? contributions : distributions]
-        : [];
-    const told = toldBySources(side, after, by, record, payments.statement).map(({ sum }) => sum);
+    const [after, by] = [begin?.holds[side] ?? null, end.holds[side]];
+    // While the totals count and leave this sum out, what is on record of it is not all of it. Nor
+    // is it where a total of the first day has more: that much is in the line before this one.
+    const isWhole =
+      !isMissing &&
+      payments[side] !== null &&
+      isWholeOnRecord(side, { ...record, asOf: by }) &&
+      (after === null || holdsLastTotal(side, after, record));
+    const onRecord = isWhole ? [onRecordOf(side)] : [];
+    const told = toldBySources(side, after, by, record, payments.statement).map((t) => t.moved);
     const known = (
       payments.basis === 'dated' ? [...onRecord, ...told] : [...told, ...onRecord]
     ).filter((sum) => !sum.isNegative());
@@ -668,7 +717,26 @@ export function movedBetween(
     const brought = end.reported[key].minus(begin.reported[key]);
     return known.find((sum) => sum.eq(brought)) ?? null;
   };
-  return { paidIn: moved('paidIn'), received: moved('received') };
+  const moved = { paidIn: movedOf('paidIn'), received: movedOf('received') };
+
+  const hasMovedOf = (side: Side): boolean => {
+    const sum = moved[side] ?? onRecordOf(side);
+    if (!sum.isZero()) return true;
+    if (moved[side] !== null || from === null || begin === null) return false;
+    const then = positionOnDate(asItStood(position, from));
+    if (side === 'received' && then.missing?.shownBy === 'sale') return false;
+    const { contributions, distributions } = then.totals;
+    const known = side === 'paidIn' ? contributions : distributions;
+    // While nothing at all is known to have been paid in, the record has not begun.
+    return isToldToHaveMoved(
+      side,
+      { day: from, holds: begin.holds },
+      { day: to, holds: end.holds },
+      record,
+      contributions?.gt(ZERO) ? known : null,
+    );
+  };
+  return { ...moved, hasMoved: hasMovedOf('paidIn') || hasMovedOf('received') };
 }
 
 /**

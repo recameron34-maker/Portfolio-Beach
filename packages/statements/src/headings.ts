@@ -38,6 +38,8 @@ export interface Heading {
   owner: string | null;
   /** A field's own name, in a table that lists accounts or periods down the page. */
   name: Name | null;
+  /** What brackets behind that name say of it that is not known: "local currency". */
+  aside: string | null;
   note: MoneyNote | null;
   percent: boolean;
   total: boolean;
@@ -64,6 +66,7 @@ export const NO_HEADING: Heading = {
   scope: null,
   owner: null,
   name: null,
+  aside: null,
   note: null,
   percent: false,
   total: false,
@@ -390,6 +393,7 @@ function readWords(text: string, label: LabelReader): Heading {
     scope: name === null ? whose : read.scope,
     owner: whose === 'ours' ? ownerIn(text) : null,
     name,
+    aside: name === null ? null : read.aside,
     note: read.note,
     percent: read.percent || (name === null && /%|\bper ?cent/i.test(text)),
     total: read.total,
@@ -629,6 +633,7 @@ export function headingsOver(
     heading.owner = of('scope')?.owner ?? null;
     heading.name = of('name')?.name ?? null;
     heading.named = of('name')?.text ?? '';
+    heading.aside = of('name')?.aside ?? null;
     heading.note = of('note')?.note ?? null;
     heading.percent = of('percent') !== null;
     heading.total = of('total') !== null;
@@ -679,6 +684,7 @@ export function overlaid(own: Heading, heading: Heading): Heading {
     text: heading.text,
     named: own.named,
     name: own.name,
+    aside: own.aside,
     when: own.when ?? heading.when,
     call: own.call ?? heading.call,
     prior: own.prior ?? heading.prior,
@@ -756,10 +762,13 @@ const NOBODY = new Set(
 /** All that stands over a column but the unit of its figures. */
 export const wordsOver = ({ text }: Heading): string => unitIn(text).rest.trim();
 
+/** "Sample Beach Co-Invest I, L.P." over "Amount": the one is a name, the other is what each column has. */
+const BESIDE_NAME = /^(?:amounts?|actuals?) | (?:amounts?|actuals?|balances?|figures?)$/gi;
+
 /** The name over a column that says nothing else: "Sample Beach Co-Invest I". */
 export function nameIn(heading: Heading): string | null {
   if (kindsOf(heading).some((kind) => kind !== 'note')) return null;
-  const text = wordsOver(heading);
+  const text = wordsOver(heading).replace(BESIDE_NAME, '');
   const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
   if (words.length === 0 || words.every((word) => NOBODY.has(word))) return null;
   return isPart(text) ? null : text;

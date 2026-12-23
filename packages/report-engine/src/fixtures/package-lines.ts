@@ -260,6 +260,81 @@ export const AFTER_A_SALE: readonly PackageCase[] = [
     ],
   },
   {
+    name: 'more came in after a sale that was paid, and only a later total has it: open, not lost',
+    position: sold({
+      flows: [],
+      statements: [
+        totals('2023-06-30', '10000000', '0'),
+        totals('2023-09-30', '10000000', '14400000'),
+        totals('2024-03-31', '10000000', '15300000'),
+      ],
+    }),
+    packages: [
+      {
+        ...SEPTEMBER,
+        // 14.0 + 0 - 14.4 + 0.4 = 0
+        line: ['14000000', '0', '14400000', '400000', '0', '2023-09-30', null],
+      },
+      { ...DECEMBER, line: null },
+      {
+        ...MARCH,
+        // 0.9 more than was known in December: in this quarter or in the one before it.
+        line: ['0', '0', null, null, '0', '2024-03-31', null],
+        failed: ['QA-RF-01', 'QA-SIGN-01'],
+      },
+      { ...JUNE, line: null },
+    ],
+  },
+  {
+    name: 'the same, once a total of the start of the quarter says that it came in this one',
+    position: sold({
+      flows: [],
+      statements: [
+        totals('2023-06-30', '10000000', '0'),
+        totals('2023-09-30', '10000000', '14400000'),
+        totals('2023-12-31', '10000000', '14400000'),
+        totals('2024-03-31', '10000000', '15300000'),
+      ],
+    }),
+    packages: [
+      { ...DECEMBER, line: null },
+      {
+        ...MARCH,
+        // 0 + 0 - 0.9 + 0.9 = 0
+        line: ['0', '0', '900000', '900000', '0', '2024-03-31', null],
+      },
+      { ...JUNE, line: null },
+    ],
+  },
+  {
+    name: 'more is stated than the payments on record of a sale that was paid: open as well',
+    position: sold({ flows: PAID_FOR, statements: [totals('2024-03-31', '10000000', '15300000')] }),
+    packages: [
+      { ...SEPTEMBER, line: STANDS },
+      {
+        ...DECEMBER,
+        line: ['14000000', '0', '14400000', '400000', '0', '2023-12-31', null],
+      },
+      {
+        ...MARCH,
+        line: ['0', '0', null, null, '0', '2024-03-31', null],
+        failed: ['QA-RF-01', 'QA-SIGN-01'],
+      },
+      { ...JUNE, line: null },
+    ],
+  },
+  {
+    name: 'a book that opens years after a sale does not say that it was paid just now',
+    position: sold({
+      flows: [],
+      statements: [totals('2024-03-31', '10000000', '14400000')],
+    }),
+    packages: [
+      { ...MARCH, line: null },
+      { ...JUNE, line: null },
+    ],
+  },
+  {
     name: 'a value of zero says that nothing was received, and then it is a loss',
     position: sold({ marks: [mark('2023-06-30', '14000000'), mark('2023-12-31', '0')] }),
     packages: [

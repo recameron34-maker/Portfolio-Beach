@@ -1,6 +1,7 @@
 import { sameFigure } from './answers.js';
 import { meets } from './balances.js';
 import type { Fact } from './facts.js';
+import { groupedBy } from './groups.js';
 import { isCurrent } from './stated.js';
 import type { Stated } from './stated.js';
 import type { Concept } from './vocabulary.js';
@@ -27,11 +28,11 @@ type Timed = [Stated, Stated['stage']];
 const named = (stated: readonly Stated[], ...concepts: readonly Concept[]): Stated[] =>
   stated.filter(({ fact }) => concepts.includes(fact.name.concept));
 
-/** The other amounts of this notice, of the same owner. */
-const beside = (one: Stated, stated: readonly Stated[]): Stated[] =>
-  named(stated, 'amount').filter(
-    (other) => isCurrent(other) && other.owner === one.owner && !sameFigure(other.fact, one.fact),
-  );
+/** Whether another amount is one of this notice, of the same owner. */
+const isBeside =
+  (one: Stated) =>
+  (other: Stated): boolean =>
+    isCurrent(other) && other.owner === one.owner && !sameFigure(other.fact, one.fact);
 
 const adds = (a: Stated, b: Stated, sum: Stated): boolean => {
   const [one, two, all] = [sizeOf(a.fact), sizeOf(b.fact), sizeOf(sum.fact)];
@@ -43,9 +44,18 @@ const adds = (a: Stated, b: Stated, sum: Stated): boolean => {
 function allCalls(stated: readonly Stated[], payment: boolean): Timed[] {
   const called = named(stated, payment ? 'distributions' : 'contributions', 'amount');
   const before = called.filter(({ stage }) => stage === 'before');
+  const amounts = named(called, 'amount');
   return called
     .filter(isCurrent)
-    .filter((one) => before.some((was) => beside(one, stated).some((now) => adds(was, now, one))))
+    .filter((one) => {
+      // A list has the three of each partner in one row.
+      const isWith = ({ fact }: Stated): boolean =>
+        !one.fact.across || placeOf(fact).line === placeOf(one.fact).line;
+      const isNow = isBeside(one);
+      return before
+        .filter(isWith)
+        .some((was) => amounts.some((now) => isWith(now) && adds(was, now, one) && isNow(now)));
+    })
     .map((one) => [one, 'after']);
 }
 
@@ -55,13 +65,16 @@ function allCalls(stated: readonly Stated[], payment: boolean): Timed[] {
  * call of all is what is gone from the commitment too.
  */
 function goneFrom(stated: readonly Stated[], payment: boolean): Timed[] {
+  const lines = groupedBy(stated, ({ fact }) => placeOf(fact).line);
+  const amounts = named(stated, 'amount').filter((one) => !saysSeveral(one));
   return named(stated, 'contributions', ...(payment ? [] : (['amount'] as const)))
     .filter(isCurrent)
     .flatMap((one): Timed[] => {
-      const block = blockOf(one, stated);
-      const own = beside(one, stated).filter((other) => !saysSeveral(other));
-      if (block === null || own.some((other) => isWithin(other.fact, block))) return [];
-      if (!payment && own.length === 0) return [];
+      const block = blockOf(one, lines);
+      if (block === null) return [];
+      const isOwn = isBeside(one);
+      if (amounts.some((other) => isWithin(other.fact, block) && isOwn(other))) return [];
+      if (!payment && !amounts.some(isOwn)) return [];
       const paid = named(stated, 'distributions', 'amount').filter(
         (line) => isCurrent(line) && saysSeveral(line) && isWithin(line.fact, block, 1),
       );
@@ -89,9 +102,9 @@ const isWithin = (fact: Fact, { line, from, to }: Block, room = 0): boolean => {
 };
 
 /** Where a figure stands with a commitment and what is left of it, and is what is gone from it. */
-function blockOf(one: Stated, stated: readonly Stated[]): Block | null {
+function blockOf(one: Stated, lines: ReadonlyMap<string, readonly Stated[]>): Block | null {
   const { line } = placeOf(one.fact);
-  const inLine = stated.filter(({ fact }) => placeOf(fact).line === line);
+  const inLine = lines.get(line) ?? [];
   for (const left of named(inLine, 'unfunded').filter(({ stage }) => stage !== 'before'))
     for (const most of named(inLine, 'commitment'))
       if (adds(one, left, most)) {

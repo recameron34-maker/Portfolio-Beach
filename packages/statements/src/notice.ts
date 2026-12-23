@@ -16,9 +16,10 @@ import {
   partsIn,
   sumOfParts,
 } from './notice-parts.js';
+import { listsAccounts, withoutOthers } from './notice-lists.js';
 import { readStanding } from './notice-standing.js';
 import { gap } from './reading.js';
-import { listed, shownFor } from './say.js';
+import { shownFor } from './say.js';
 import type { Sheet } from './sheet.js';
 import { withSoFar } from './so-far.js';
 import { WHOLE, bestRank, isCurrent, of, ranked, statedIn } from './stated.js';
@@ -42,8 +43,9 @@ export function readNotice(
 ): Draft {
   const draft = draftOf(payment ? 'distribution' : 'capital_call');
   const sheet = { ...paper, facts: noticeLines(paper, investor) };
-  const stated = withSoFar(apart(statedIn(sheet, payment, investor), sheet, payment), payment);
-  draft.said.push(...stated.filter(({ written }) => written).map(({ fact }) => fact));
+  const all = withSoFar(apart(statedIn(sheet, payment, investor), sheet, payment), payment);
+  draft.said.push(...all.filter(({ written }) => written).map(({ fact }) => fact));
+  const stated = withoutOthers(all, investor, draft);
   if (!listsAccounts(stated, draft)) {
     const half = otherHalf(stated, payment);
     const isOfThis = half.some(isOfOne) || stated.some((one) => of('amount')(one) && saysNet(one));
@@ -70,39 +72,6 @@ export function readNotice(
     draft,
   );
   return draft;
-}
-
-/**
- * A notice for several of our accounts is one notice for each of them in the record, so none of
- * its figures is answered: what each account pays is said, to be recorded on its own.
- */
-function listsAccounts(stated: readonly Stated[], draft: Draft): boolean {
-  const amounts = stated.filter(
-    (one) => of('amount')(one) && isCurrent(one) && one.owner !== 'whole' && one.owner !== 'other',
-  );
-  const accounts = new Map(
-    amounts.flatMap(({ fact }) =>
-      fact.account === null || fact.total || fact.value === null ? [] : [[fact.account, fact]],
-    ),
-  );
-  if (accounts.size < 2) return false;
-  const facts = [...accounts.values()];
-  const { show, unit } = shownFor(facts);
-  const sum = sumOf(facts) ?? ZERO;
-  const each = [...accounts].map(([account, fact]) => `${account} ${show(sizeOf(fact) ?? ZERO)}`);
-  const why = `The notice is for ${String(accounts.size)} accounts: ${listed(each)}, together ${show(sum)}${unit}. Record each on its own.`;
-  draft.figures.amount = gap(why);
-  note(draft, why);
-  const total = amounts.find(({ fact }) => fact.total)?.fact;
-  const whole = sizeOf(total);
-  if (total === undefined || whole === null) return true;
-  const agrees = meets(sum, whole, [total, ...facts]);
-  draft.checks.push({
-    name: 'Amounts of the accounts',
-    agrees,
-    says: `The ${String(accounts.size)} accounts add to ${show(sum)}, ${agrees ? 'as the total says' : `and the total says ${show(whole)}: ${show(sum.minus(whole).abs())} apart`}${unit}.`,
-  });
-  return true;
 }
 
 const NET = /\bnet\b/i;

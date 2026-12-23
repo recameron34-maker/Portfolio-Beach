@@ -447,7 +447,7 @@ function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor, company }: 
       return readCompany(sheet, company.value);
     case 'fund_report': {
       const draft = readFund(sheet, fund.value, investor.value);
-      readHoldings(sheets.company_report(), draft);
+      readHoldings(sheets.company_report(), draft, fund.value);
       return draft;
     }
   }

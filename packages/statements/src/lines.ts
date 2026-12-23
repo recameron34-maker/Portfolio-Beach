@@ -3,6 +3,7 @@ import type { Amount, DecimalMark } from './amounts.js';
 import { asksWhere } from './bank.js';
 import { datesIn, dayOrderOf } from './dates.js';
 import type { DayOrder } from './dates.js';
+import { overlap } from './headings.js';
 import { readLabel } from './labels.js';
 import type { Label } from './labels.js';
 import type { Paper, PaperCell, PaperLine } from './paper.js';
@@ -71,8 +72,12 @@ const PROSE_CHARACTERS = 90;
 const PROSE_WORDS = 12;
 
 export function readLines(paper: Paper, manner: Manner, label: LabelReader): ReadLine[] {
+  const read = paper.lines.map(({ page, cells }) => ({
+    page,
+    ...piecesOf(cells, manner, label),
+  }));
   const lines = paper.lines.map((line, at): ReadLine => {
-    const pieces = placed(line.text, piecesOf(line.cells, manner, label));
+    const pieces = placed(line.text, withCodes(read, at, label));
     return { at, line, pieces, prose: isRunning(pieces, label), figures: false };
   });
   for (const lot of passagesIn(lines))
@@ -149,7 +154,10 @@ function goesOn(above: ReadLine, { line: { page, cells, text } }: ReadLine): boo
 }
 
 /** Whether pieces hold a figure. Years alone are the heading of a table, unless a known label is beside them. */
-export function carriesFigures(pieces: readonly Piece[], label: LabelReader): boolean {
+export function carriesFigures(
+  pieces: readonly Pick<Piece, 'text' | 'amount'>[],
+  label: LabelReader,
+): boolean {
   const amounts = pieces.filter((piece) => piece.amount !== null);
   if (amounts.length === 0) return false;
   if (amounts.some((piece) => !isYear(piece.text))) return true;
@@ -190,8 +198,46 @@ export function isProse(text: string, label: LabelReader): boolean {
 /** "2026", and "2026B" for the budget of that year, which is no amount in billions. */
 const isYear = (text: string): boolean => /^(?:19|20)\d{2} ?B?$/.test(text.trim());
 
-/** The words and the figures of a line, left to right. */
-function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReader): Bare[] {
+interface Parts {
+  /** The words and the figures of a line, left to right. */
+  pieces: Bare[];
+  /** Its currency signs and codes in cells of their own: "$", "USD". A figure behind one has it. */
+  signs: Bare[];
+}
+
+/** So many lines may stand between a heading and the first figures under it. */
+const LINES_UNDER = 6;
+
+/**
+ * The pieces of a line, with the codes on it that say what is under them: "USD | Local currency"
+ * over the columns, "EUR | 2026 | 2025" over the labels. A sign behind the label of an amount that
+ * is not given says nothing: it stands beside the figures of its column, or among their rows.
+ */
+function withCodes(
+  read: readonly (Parts & { page: number })[],
+  at: number,
+  label: LabelReader,
+): Bare[] {
+  const line = read[at];
+  if (line === undefined) return [];
+  const { page, pieces, signs } = line;
+  const [first] = pieces;
+  if (first === undefined) return signs;
+  const isRow = (other: (typeof read)[number] | undefined): boolean =>
+    other?.page === page && carriesFigures(other.pieces, label);
+  if (signs.length === 0 || isRow(line)) return pieces;
+  const next = read.slice(at + 1, at + 1 + LINES_UNDER).find(isRow)?.pieces ?? [];
+  const under = next.filter(({ amount }) => amount !== null);
+  const headsAll =
+    under.length > 1 && under.every((figure) => signs.some((sign) => overlap(figure, sign) > 0));
+  if (isRow(read[at - 1]) && !headsAll) return pieces;
+  const codes = signs.filter(
+    (sign) => sign.left < first.left || under.some((figure) => overlap(figure, sign) > 0),
+  );
+  return [...pieces, ...codes].toSorted((a, b) => a.left - b.left);
+}
+
+function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReader): Parts {
   const pieces: Bare[] = [];
   const signs: Bare[] = [];
   let lead: ReturnType<typeof loneLead> = null;
@@ -223,13 +269,11 @@ function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReade
     lead = null;
     pieces.push(...partsOf(cell, manner, label));
   }
-  // "GBP | GBP" with no figure on the line says what the columns under it are in.
-  if (pieces.length === 0) return signs;
   // "1 | Capital contributions | 2,000,000": the number in front counts the lines.
   const [first, second] = pieces;
   if (first?.amount?.strong === false && second?.amount === null && /^\d{1,2}$/.test(first.text))
     pieces.shift();
-  return pieces;
+  return { pieces, signs };
 }
 
 /**
