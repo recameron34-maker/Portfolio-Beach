@@ -15,7 +15,7 @@ import {
   vehicleList,
 } from '@pb/contracts';
 import type { KeptView, KeptViews, ListDefinition, ListFilter } from '@pb/contracts';
-import { namesHold } from '@pb/workflows';
+import { givenAway } from '@pb/workflows';
 import { jsonResponse, problem } from '../problems.js';
 import type { SimActor, SimView } from '../state.js';
 import { byText, defineSimRoute, recordActivity, walledPosition } from './common.js';
@@ -148,33 +148,42 @@ async function walledName(
   name: string,
   filters: Filters,
 ): Promise<Response | null> {
-  const typed = [
-    name,
-    ...Object.entries(filters).flatMap(([key, value]) =>
-      filterOf(page, key)?.kind === 'words' ? [value] : [],
-    ),
-  ];
   const { ask } = recordsOf(ctx, asked.credential);
   const positions = (await ask('/api/v1/investments?limit=200', investmentPage))?.items ?? [];
   const deals = (await ask('/api/v1/opportunities?limit=200', opportunityPage))?.items ?? [];
+  const sponsors = (await ask('/api/v1/sponsors?limit=200', sponsorPage))?.items ?? [];
   const isWalledDeal = (id: string): boolean =>
     ctx.recordings.users.some(
       ({ externalId }) =>
         ctx.recordings.status(externalId, `/api/v1/opportunities/${encodeURIComponent(id)}`) ===
         404,
     );
-  const names = [
-    ...positions.filter(({ id }) => walledPosition(ctx, id)).map((p) => p.companyName),
-    ...deals.filter(({ id }) => isWalledDeal(id)).flatMap((d) => [d.name, d.companyName]),
+  const names = (isHidden: boolean): string[] => [
+    ...positions
+      .filter(({ id }) => walledPosition(ctx, id) === isHidden)
+      .flatMap((p) => [p.companyName, p.investmentNumber]),
+    ...deals
+      .filter(({ id }) => isWalledDeal(id) === isHidden)
+      .flatMap((d) => [d.name, d.companyName]),
   ];
-  return names.some((of) => typed.some((it) => namesHold([of], it) || namesHold([it], of)))
-    ? refuse(
+  const [behindWalls, inTheOpen] = [
+    names(true),
+    [...names(false), ...sponsors.map((sponsor) => sponsor.name)],
+  ];
+  const typed = Object.entries(filters).flatMap(([key, value]) =>
+    filterOf(page, key)?.kind === 'words' ? [value] : [],
+  );
+  const named = [name, ...typed].flatMap(
+    (text) => givenAway(text, behindWalls, inTheOpen) ?? [],
+  )[0];
+  return named === undefined
+    ? null
+    : refuse(
         asked,
         422,
         'names-a-walled-record',
-        'The name or the search of this view names a record behind a wall, and the whole team would read it. Keep the view for yourself, or put it in other words.',
-      )
-    : null;
+        `This view names ${named}, which is behind a wall, and the whole team would read it. Keep the view for yourself, or put it in other words.`,
+      );
 }
 
 /** One page opens on one view for one person. */
@@ -275,7 +284,7 @@ export const changeViewRoute = defineSimRoute({
       const { name = view.name, filters = view.filters, shared = view.shared } = change;
       const refused =
         isAnothers(req, view) ??
-        unknownFilters(req, page, filters) ??
+        unknownFilters(req, page, change.filters ?? {}) ??
         (shared ? await walledName(ctx, req, page, name, filters) : null) ??
         takenName(ctx, req, page, name, view.id);
       if (refused !== null) return refused;

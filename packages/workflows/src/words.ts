@@ -38,3 +38,33 @@ export function namesHold(names: readonly (string | null | undefined)[], search:
   const held = names.flatMap((name) => wordsOf((name ?? '').toLowerCase()));
   return sought.length > 0 && sought.every((word) => held.some((own) => own.startsWith(word)));
 }
+
+/** A beginning shorter than this says nobody: "all" is no word about a company called Alliance. */
+const TELLING_LETTERS = 4;
+
+/**
+ * The name behind a wall that a text gives away to whoever reads it, if there is one: the words the
+ * text has of that name stand together in no name that is in the open. "Quillon, what is late" gives
+ * away Quillon Test Partners, and "Partners" gives away nobody while others are called so too.
+ */
+export function givenAway(
+  text: string,
+  behindWalls: readonly string[],
+  inTheOpen: readonly string[],
+): string | undefined {
+  const typed = searchWords(text.toLowerCase());
+  const saidOf = (name: string): string[] => {
+    const own = wordsOf(name.toLowerCase());
+    return typed.filter((word) =>
+      own.some((it) => it === word || (word.length >= TELLING_LETTERS && it.startsWith(word))),
+    );
+  };
+  return behindWalls.find((name) => {
+    const said = saidOf(name);
+    const isSaidOf = (other: string): boolean => {
+      const words = saidOf(other);
+      return said.every((word) => words.includes(word));
+    };
+    return said.length > 0 && !inTheOpen.some(isSaidOf);
+  });
+}

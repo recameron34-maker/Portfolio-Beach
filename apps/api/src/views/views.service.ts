@@ -12,7 +12,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { namesHold } from '@pb/workflows';
+import { givenAway } from '@pb/workflows';
 import type { z } from 'zod';
 import { recordsOf } from '../audit/records.js';
 import { ProblemError } from '../common/problem.js';
@@ -41,15 +41,41 @@ const valuesOf = (kind: ListFilter['kind'], page: string, filters: Filters): str
     filterOf(page, key)?.kind === kind ? [value] : [],
   );
 
-/** The names of the records behind a wall that the person who asks may read. */
-const WALLED_NAMES = sql`
-  select unnest(array[s.name, o.name, o.company_name, c.name, d.title, d.file_name]) as name
-    from core.walled_record w
-    left join core.sponsor s on w.entity = 'sponsor' and s.id = w.entity_id
-    left join deal.opportunity o on w.entity = 'opportunity' and o.id = w.entity_id
-    left join core.investment i on w.entity = 'investment' and i.id = w.entity_id
-    left join core.portfolio_company c on c.id = i.portfolio_company_id
-    left join doc.document d on w.entity = 'document' and d.id = w.entity_id`;
+/**
+ * Every name on record that the person who asks may read, and whether a wall keeps it from others.
+ * A wall around a sponsor hides its funds, its people and what is held with it; a company has no
+ * wall of its own and is hidden while nothing in the open is about it.
+ */
+const NAMES_ON_RECORD = sql`
+  with walled as (select entity_id as id from core.walled_record),
+  sponsor as (select id, name, id in (select id from walled) as hidden from core.sponsor),
+  fund as (select f.id, f.name, s.hidden from core.sponsor_fund f join sponsor s on s.id = f.sponsor_id),
+  position as (
+    select i.investment_number as name, i.portfolio_company_id as company, s.hidden or i.id in (select id from walled) as hidden
+      from core.investment i join sponsor s on s.id = i.sponsor_id),
+  deal as (
+    select name, company_name, portfolio_company_id as company, id in (select id from walled) as hidden
+      from deal.opportunity),
+  company as (
+    select c.id, c.name, coalesce(bool_and(about.hidden), false) as hidden
+      from core.portfolio_company c
+      left join (select company, hidden from position union all select company, hidden from deal) about
+        on about.company = c.id
+     group by c.id)
+  select name, hidden from sponsor
+  union all select a.alias, s.hidden from core.record_alias a join sponsor s on s.id = a.sponsor_id
+  union all select name, hidden from fund
+  union all select a.alias, f.hidden from core.fund_alias a join fund f on f.id = a.sponsor_fund_id
+  union all select p.full_name, s.hidden from rel.contact p join sponsor s on s.id = p.sponsor_id
+  union all select name, hidden from position
+  union all select unnest(array[name, company_name]), hidden from deal
+  union all select name, hidden from company
+  union all select a.alias, c.hidden from core.company_alias a join company c on c.id = a.portfolio_company_id
+  union all select unnest(array[title, file_name]),
+    exists (select 1 from walled w where w.id in (d.id, d.investment_id, d.opportunity_id)) from doc.document d
+  union all select name, false from core.vehicle
+  union all select name, false from core.client
+  union all select label, false from core.taxonomy_term`;
 
 /**
  * The views that are kept of a page's list (decision 0041, D31). A view holds what an address says
@@ -117,7 +143,8 @@ export class ViewsService {
         refuseOthers(principal, was);
         const { page } = was;
         const { name = was.name, filters = was.filters, shared = was.isShared } = change;
-        refuseUnknown(page, filters);
+        // Only what is new is held to the page: a filter it had once keeps nobody from the rest.
+        if (change.filters !== undefined) refuseUnknown(page, change.filters);
         if (shared) await this.refuseWalledNames(tx, page, name, filters);
         await this.refuseTakenName(tx, principal, page, name, id);
         await tx
@@ -250,15 +277,19 @@ export class ViewsService {
     name: string,
     filters: Filters,
   ): Promise<void> {
-    const typed = [name, ...valuesOf('words', page, filters)];
-    const { rows } = await tx.execute<{ name: string | null }>(WALLED_NAMES);
-    const names = rows.flatMap((row) => row.name ?? []);
-    if (names.some((of) => typed.some((it) => namesHold([of], it) || namesHold([it], of))))
-      throw new ProblemError(
-        422,
-        'names-a-walled-record',
-        'The name or the search of this view names a record behind a wall, and the whole team would read it. Keep the view for yourself, or put it in other words.',
-      );
+    const { rows } = await tx.execute<{ name: string; hidden: boolean }>(NAMES_ON_RECORD);
+    const namesThat = (isHidden: boolean): string[] =>
+      rows.filter(({ hidden }) => hidden === isHidden).map((row) => row.name);
+    const [behindWalls, inTheOpen] = [namesThat(true), namesThat(false)];
+    for (const text of [name, ...valuesOf('words', page, filters)]) {
+      const named = givenAway(text, behindWalls, inTheOpen);
+      if (named !== undefined)
+        throw new ProblemError(
+          422,
+          'names-a-walled-record',
+          `This view names ${named}, which is behind a wall, and the whole team would read it. Keep the view for yourself, or put it in other words.`,
+        );
+    }
   }
 }
 

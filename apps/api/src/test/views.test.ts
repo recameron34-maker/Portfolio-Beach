@@ -120,6 +120,26 @@ describe('changing a view', () => {
   });
 });
 
+describe('a view of a page that lost a filter since', () => {
+  it('opens without it and is still renamed, shared and given other filters', async () => {
+    const view = await kept('deal.one', { page: '/sponsors', name: 'Old', filters: {} });
+    await h.runtime.db.query(
+      `update ops.kept_view set filters = '{"tier": "core", "q": "growth"}' where id = $1`,
+      [view.id],
+    );
+    const now = async (): Promise<KeptView | undefined> =>
+      (await views('deal.one')).find((v) => v.id === view.id);
+    expect(await now()).toMatchObject({ filters: { q: 'growth' }, leftOut: 1 });
+    const change = (body: Record<string, unknown>) =>
+      h.http().patch(`${PATH}/${view.id}`).set('authorization', h.as('deal.one')).send(body);
+    await change({ name: 'Renamed' }).expect(200);
+    await change({ shared: true }).expect(200);
+    expect(await now()).toMatchObject({ name: 'Renamed', shared: true, leftOut: 1 });
+    await change({ filters: { q: 'capital' } }).expect(200);
+    expect(await now()).toMatchObject({ filters: { q: 'capital' }, leftOut: 0 });
+  });
+});
+
 describe('a view the team shares', () => {
   it('is opened by everyone and changed by its owner alone', async () => {
     const view = await kept('ops.one', {
@@ -227,19 +247,40 @@ describe('a view and a wall (SEC-5.3)', () => {
     if (user === undefined) throw new Error('nobody of the deal team is inside the wall');
     return user.externalId;
   };
-  /** Puts a sponsor nobody holds anything of behind the first wall. */
+  /** Puts a sponsor behind the first wall, with its other name, a fund, a person and a position. */
   const walledSponsor = async (): Promise<{ id: string; name: string }> => {
     const sponsor = { id: '00000000-0000-4000-8000-0000000abc01', name: 'Quillon Test Partners' };
     const { query } = h.runtime.db;
+    if ((await query('select 1 from core.sponsor where id = $1', [sponsor.id])).length > 0)
+      return sponsor;
     await query(
       `insert into core.sponsor (id, name, canonical_name, tier)
-       values ($1, $2, lower($2), 'sponsor_tier.watch') on conflict (id) do nothing`,
+       values ($1, $2, lower($2), 'sponsor_tier.watch')`,
       [sponsor.id, sponsor.name],
     );
     await query(
-      `insert into core.walled_record (wall_id, entity, entity_id) values ($1, 'sponsor', $2)
-       on conflict do nothing`,
+      `insert into core.walled_record (wall_id, entity, entity_id) values ($1, 'sponsor', $2)`,
       [h.dataset.walls[0]?.id, sponsor.id],
+    );
+    await query(
+      `insert into core.record_alias (sponsor_id, alias) values ($1, 'Quandary Capital')`,
+      [sponsor.id],
+    );
+    await query(
+      `insert into core.sponsor_fund (sponsor_id, name, canonical_name) values ($1, 'Quorvex Fund II', 'quorvex fund ii')`,
+      [sponsor.id],
+    );
+    await query(
+      `insert into rel.contact (sponsor_id, full_name, email) values ($1, 'Quenby Sample', 'quenby@sample.example')`,
+      [sponsor.id],
+    );
+    const [company] = await query<{ id: string }>(
+      `insert into core.portfolio_company (name, canonical_name) values ('Quasselt Holdings', 'quasselt holdings') returning id`,
+    );
+    await query(
+      `insert into core.investment (investment_number, vehicle_id, portfolio_company_id, sponsor_id, deal_type, entry_date)
+       values ('QWALL-001', $1, $2, $3, $4, '2024-02-15')`,
+      [h.dataset.vehicles[0]?.id, company?.id, sponsor.id, h.dataset.investments[0]?.dealType],
     );
     return sponsor;
   };
@@ -265,14 +306,23 @@ describe('a view and a wall (SEC-5.3)', () => {
   it('is not shared while its name or its search names a record behind a wall', async () => {
     await walledSponsor();
     const view = { page: '/sponsors', name: 'One to watch', filters: {}, shared: true };
-    for (const telling of [
-      { ...view, name: 'Quillon Test Partners' },
-      { ...view, name: 'What Quillon Test Partners IV holds' },
-      { ...view, filters: { q: 'quillon' } },
-    ]) {
+    for (const [telling, named] of [
+      [{ ...view, name: 'Quillon Test Partners' }, 'Quillon Test Partners'],
+      [{ ...view, name: 'What Quillon Test Partners IV holds' }, 'Quillon Test Partners'],
+      [{ ...view, filters: { q: 'quillo' } }, 'Quillon Test Partners'],
+      // As people write it: one word of the name, its other name, and what hangs on it.
+      [{ ...view, name: 'Quillon, what is late' }, 'Quillon Test Partners'],
+      [{ ...view, name: 'Quandary to call back' }, 'Quandary Capital'],
+      [{ ...view, name: 'Quorvex commitments' }, 'Quorvex Fund II'],
+      [{ ...view, filters: { q: 'quenby' } }, 'Quenby Sample'],
+      [{ ...view, name: "Quasselt's quarter" }, 'Quasselt Holdings'],
+      [{ ...view, page: '/portfolio', filters: { q: 'qwall-001' } }, 'QWALL-001'],
+    ] as const) {
       const answer = await keep(insider(), telling);
-      expect(answer.status).toBe(422);
-      expect((answer.body as { detail: string }).detail).toMatch(/behind a wall/);
+      expect(answer.status, JSON.stringify(telling)).toBe(422);
+      expect((answer.body as { detail: string }).detail).toContain(
+        `This view names ${named}, which is behind a wall`,
+      );
       // For oneself it is as good as any other, until it is to be shared.
       const own = await kept(insider(), { ...telling, shared: false });
       const shared = await h
@@ -283,6 +333,9 @@ describe('a view and a wall (SEC-5.3)', () => {
       expect(shared.status).toBe(422);
       await h.http().delete(`${PATH}/${own.id}`).set('authorization', h.as(insider())).expect(200);
     }
+    // Words that others are called by as well give nobody away.
+    for (const name of ['Partners', 'Funds II and III', 'All of them'])
+      await kept(insider(), { ...view, name });
     // To someone outside the wall nothing is said: the same words are only words.
     await kept('deal.one', { ...view, filters: { q: 'quillon' } });
   });

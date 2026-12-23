@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WORD_ENDS, namesHold, searchWords } from './words.js';
+import { WORD_ENDS, givenAway, namesHold, searchWords } from './words.js';
 
 describe('how a name is found by what a person types', () => {
   it('finds a word by how it begins, whatever its case', () => {
@@ -31,5 +31,38 @@ describe('how a name is found by what a person types', () => {
 
   it('names each sign once', () => {
     expect(new Set(WORD_ENDS).size).toBe(WORD_ENDS.length);
+  });
+});
+
+describe('what a text gives away of a name behind a wall', () => {
+  const open = ['Example Growth Partners III', 'Trial Harbor Clinics', 'Sample Foods', 'QRT-002'];
+  const says = (text: string, behind = 'Quillon Harbor Partners'): boolean =>
+    givenAway(text, [behind], open) !== undefined;
+
+  it('is told by one word that no name in the open has, as people write it', () => {
+    for (const text of ['Quillon', "Quillon's, what is late", 'To do for quillon', 'quil'])
+      expect(says(text), text).toBe(true);
+    expect(givenAway('Quillon', ['Sample Reef', 'Quillon Harbor Partners'], open)).toBe(
+      'Quillon Harbor Partners',
+    );
+  });
+
+  it('is told by words that stand together in no name in the open', () => {
+    expect(says('Harbor partners')).toBe(true);
+    expect(says('Harbor')).toBe(false);
+    expect(says('Partners')).toBe(false);
+    expect(says('Growth partners')).toBe(false);
+  });
+
+  it('is not told by a short beginning, and is by a short name', () => {
+    expect(says('All of them', 'Alliance Works')).toBe(false);
+    expect(says('Owl papers', 'Project Owl')).toBe(true);
+    expect(says('Own papers', 'Project Owl')).toBe(false);
+  });
+
+  it('is told by nothing when the text has no word of it', () => {
+    expect(says('Waiting for approval')).toBe(false);
+    expect(says(' & ')).toBe(false);
+    expect(givenAway('Quillon', [], open)).toBeUndefined();
   });
 });
