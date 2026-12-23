@@ -347,7 +347,7 @@ export const READ_MATRIX: Record<string, Row> = {
   // the open fund, the supersession among them.
   'mon.fund_holding_value': row(2, 2, 2, 2, 2, 2, 2, 3, 3),
   'mon.fund_holding_value_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
-  // What a currency was worth in US dollars on a day (migration 0093, decision 0041 D26): of no
+  // What a currency was worth in US dollars on a day (migration 0101, decision 0041 D26): of no
   // position and no client, so everyone reads it, the superseded one and the two in force. Four
   // images in the history, which reads like every history.
   'core.exchange_rate': row(3, 3, 3, 3, 3, 3, 3, 3, 3),

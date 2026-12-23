@@ -1012,7 +1012,7 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.fundHoldingValueOpen}', '${ids.sponsorFund}', '${ids.company1}', '2024-06-30', 60000000, 90000000, 0.62, 'record_status.approved', 'Fund holdings row 2', '${u.operations}', '2024-08-01T09:00:00Z'),
       ('${ids.fundHoldingValueWalled}', '${ids.sponsorFundWalled}', '${ids.company2}', '2024-06-30', 40000000, 52000000, 0.55, 'record_status.approved', 'Fund holdings row 3', '${u.operations}', '2024-08-01T09:00:00Z');
   `);
-  // What a euro and a pound were in US dollars on a day (migration 0093), one of them corrected.
+  // What a euro and a pound were in US dollars on a day (migration 0101), one of them corrected.
   await handle.exec(`
     insert into core.exchange_rate (id, rate_date, currency, dollars, note, status, source_locator, approved_by, approved_at) values
       ('${ids.exchangeRateReplaced}', '2024-06-28', 'EUR', 1.70, 'Custodian', 'record_status.approved', 'Exchange rates row 2', '${u.operations}', '2024-07-20T09:00:00Z');

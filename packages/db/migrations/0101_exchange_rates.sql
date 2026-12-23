@@ -1,4 +1,4 @@
--- 0093 Exchange rates, and records in more than one currency (docs/03 sections 2 and 3, docs/05
+-- 0101 Exchange rates, and records in more than one currency (docs/03 sections 2 and 3, docs/05
 -- SEC-2.1 and SEC-5.1, docs/08 section 19, decision 0041 D26).
 -- One table is added: core.exchange_rate, what one unit of a currency was in US dollars on a day.
 -- Every amount on record keeps the currency it was given in; what stands between two of them is this

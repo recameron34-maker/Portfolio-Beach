@@ -188,7 +188,7 @@ export const lpCommitment = core.table('lp_commitment', {
 });
 
 /**
- * What one unit of a currency was in US dollars on a day (migration 0093, docs/08 section 19, decision
+ * What one unit of a currency was in US dollars on a day (migration 0101, docs/08 section 19, decision
  * 0041 D26). The dollar has no row. A corrected rate supersedes the row, which stays readable.
  */
 export const exchangeRate = core.table('exchange_rate', {

@@ -1,6 +1,6 @@
 # More than one currency: what is left
 
-The part is built: decision 0041, D26 says what was decided, `docs/08` section 19 has the rules, migration 0093 the table. What stands here was left out. None of it puts a wrong figure on a page: a figure is refused, left open or named in words. A line is taken out by the change that settles it.
+The part is built: decision 0041, D26 says what was decided, `docs/08` section 19 has the rules, migration 0101 the table. What stands here was left out. None of it puts a wrong figure on a page: a figure is refused, left open or named in words. A line is taken out by the change that settles it.
 
 ## In the database
 

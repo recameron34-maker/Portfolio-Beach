@@ -11,11 +11,11 @@ import { expectDbRejection } from '../test-utils.js';
 import { ids, loadFixture } from './fixture.js';
 
 /**
- * Migration 0093 (decision 0041 D26): what a currency was worth in US dollars on a day, and the
+ * Migration 0101 (decision 0041 D26): what a currency was worth in US dollars on a day, and the
  * four tables that could hold dollars alone. Who writes a rate is in the matrix; here is what the
  * tables hold to, and that a book saved before the migration opens with it as it was.
  */
-describe('exchange rates and records in more than one currency (migration 0093)', () => {
+describe('exchange rates and records in more than one currency (migration 0101)', () => {
   let handle: DbHandle;
   beforeAll(async () => {
     handle = await createTestDb();
@@ -106,7 +106,7 @@ describe('exchange rates and records in more than one currency (migration 0093)'
     try {
       await migrate(
         old,
-        all.filter((m) => m.id < '0093'),
+        all.filter((m) => m.id < '0101'),
       );
       await old.exec(`insert into core.sponsor (id, name, canonical_name, tier)
           values ('${ids.sponsor}', 'Sample Harbor Partners', 'sample harbor partners', 'sponsor_tier.core');
@@ -128,7 +128,7 @@ describe('exchange rates and records in more than one currency (migration 0093)'
         );
       const before = await held();
       const done = await migrate(old, all);
-      expect(done.applied).toContain('0093');
+      expect(done.applied).toContain('0101');
       expect(await held()).toEqual(before);
       expect(before).toHaveLength(3);
     } finally {

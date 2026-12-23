@@ -316,8 +316,8 @@ describe('a saved book', () => {
   });
 
   it('opens one saved before the securities (0060 to 0062) with every row as it was, and their tables empty', async () => {
-    // The exchange rates (0093) came later, and relax a check of these tables: that book has neither.
-    const later = ['0060', '0061', '0062', '0093'];
+    // The exchange rates (0101) came later, and relax a check of these tables: that book has neither.
+    const later = ['0060', '0061', '0062', '0101'];
     const db = keep(await createDb({ kind: 'pglite' }));
     await migrate(
       db,
@@ -417,11 +417,11 @@ describe('a saved book', () => {
     expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
   });
 
-  it('opens one saved before the exchange rates (0093) with every row as it was, and no rate on record', async () => {
+  it('opens one saved before the exchange rates (0101) with every row as it was, and no rate on record', async () => {
     const db = keep(await createDb({ kind: 'pglite' }));
     await migrate(
       db,
-      all.filter((m) => m.id !== '0093'),
+      all.filter((m) => m.id !== '0101'),
     );
     await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
     // A base case could be in US dollars alone, as could the terms and the movements of a class.
