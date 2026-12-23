@@ -941,7 +941,7 @@ describe('securities held in a company', () => {
         { changed_by: `array['${u.operations}']::uuid[]` },
         /approver_is_not_maker/,
       ],
-      ['US dollars only', { currency: "'EUR'" }, /currency_check/],
+      ['a currency by its three letters', { currency: "'eur'" }, /currency_check/],
       ['a discount below one', { discount_rate: '1' }, /discount_rate_check/],
       // NaN orders above every number, so a range check alone passes it.
       ['a figure is a number, never NaN', { votes_per_share: "'NaN'" }, /figures_are_numbers/],
@@ -1784,7 +1784,7 @@ describe('securities held in a company', () => {
           /event_kind_check/,
         ],
         ['a kind that exists', { event_kind: "'capital_event_kind.merger'" }, /foreign key/],
-        ['US dollars only', { currency: "'EUR'" }, /currency_check/],
+        ['a currency by its three letters', { currency: "'eur'" }, /currency_check/],
       ];
       for (const [rule, over, pattern] of EVENT)
         it(`event: ${rule}`, async () => {
@@ -2502,7 +2502,7 @@ describe('securities held in a company', () => {
           });
 
       const MOVEMENT: [string, Record<string, string>, RegExp][] = [
-        ['US dollars only', { currency: "'EUR'" }, /currency_check/],
+        ['a currency by its three letters', { currency: "'eur'" }, /currency_check/],
         [
           'a kind of its own domain',
           { movement_kind: "'capital_event_kind.issuance'" },

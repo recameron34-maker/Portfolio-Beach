@@ -101,6 +101,8 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'core.client': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'core.commitment': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'core.lp_commitment': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  // Published rates (migration 0093): of no position and no client, and every converted figure stands on them.
+  'core.exchange_rate': { default: 'internal', retention: 'books_and_records' },
   'core.match_guard': { default: 'internal', retention: 'permanent' },
   'core.wall': { default: 'internal', retention: 'books_and_records' },
   'core.wall_member': { default: 'confidential_personal', retention: 'books_and_records' },

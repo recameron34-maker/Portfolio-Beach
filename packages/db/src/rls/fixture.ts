@@ -302,6 +302,9 @@ export const ids = {
   fundHoldingValueWalled: 'f5700000-0000-4000-8000-000000000004',
   // What the vehicle plans to commit in a year (migration 0059, decision 0041 D22): planned twice,
   // the later plan in force.
+  exchangeRateReplaced: 'f9300000-0000-4000-8000-000000000001',
+  exchangeRateOpen: 'f9300000-0000-4000-8000-000000000002',
+  exchangeRateOther: 'f9300000-0000-4000-8000-000000000003',
   pacingPlanReplaced: 'f5900000-0000-4000-8000-000000000001',
   pacingPlanOpen: 'f5900000-0000-4000-8000-000000000002',
   // Securities held in a company (migration 0060, decision 0035, D21). A follow-on co-investment
@@ -1008,6 +1011,15 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into mon.fund_holding_value (id, sponsor_fund_id, portfolio_company_id, as_of, cost, value, ownership, status, source_locator, approved_by, approved_at) values
       ('${ids.fundHoldingValueOpen}', '${ids.sponsorFund}', '${ids.company1}', '2024-06-30', 60000000, 90000000, 0.62, 'record_status.approved', 'Fund holdings row 2', '${u.operations}', '2024-08-01T09:00:00Z'),
       ('${ids.fundHoldingValueWalled}', '${ids.sponsorFundWalled}', '${ids.company2}', '2024-06-30', 40000000, 52000000, 0.55, 'record_status.approved', 'Fund holdings row 3', '${u.operations}', '2024-08-01T09:00:00Z');
+  `);
+  // What a euro and a pound were in US dollars on a day (migration 0093), one of them corrected.
+  await handle.exec(`
+    insert into core.exchange_rate (id, rate_date, currency, dollars, note, status, source_locator, approved_by, approved_at) values
+      ('${ids.exchangeRateReplaced}', '2024-06-28', 'EUR', 1.70, 'Custodian', 'record_status.approved', 'Exchange rates row 2', '${u.operations}', '2024-07-20T09:00:00Z');
+    update core.exchange_rate set status = 'record_status.superseded' where id = '${ids.exchangeRateReplaced}';
+    insert into core.exchange_rate (id, rate_date, currency, dollars, note, status, source_locator, approved_by, approved_at) values
+      ('${ids.exchangeRateOpen}', '2024-06-28', 'EUR', 1.07, 'Custodian', 'record_status.approved', 'Exchange rates row 2', '${u.operations}', '2024-08-01T09:00:00Z'),
+      ('${ids.exchangeRateOther}', '2024-06-28', 'GBP', 1.26, null, 'record_status.approved', 'Exchange rates row 3', '${u.operations}', '2024-08-01T09:00:00Z');
   `);
   // What the vehicle plans to commit in 2025 (migration 0059).
   await handle.exec(`

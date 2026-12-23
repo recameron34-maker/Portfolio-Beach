@@ -11,7 +11,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { approvalColumns, lineageColumns, standardColumns } from './columns.js';
 
 export const core = pgSchema('core');
 
@@ -184,6 +184,23 @@ export const lpCommitment = core.table('lp_commitment', {
   closingNumber: integer('closing_number').notNull().default(1),
   ownershipPct: numeric('ownership_pct', { precision: 12, scale: 8 }),
   sideLetterFlags: jsonb('side_letter_flags').notNull().default({}),
+  ...standardColumns,
+});
+
+/**
+ * What one unit of a currency was in US dollars on a day (migration 0093, docs/08 section 19, decision
+ * 0041 D26). The dollar has no row. A corrected rate supersedes the row, which stays readable.
+ */
+export const exchangeRate = core.table('exchange_rate', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  rateDate: date('rate_date').notNull(),
+  currency: char('currency', { length: 3 }).notNull(),
+  dollars: numeric('dollars', { precision: 20, scale: 8 }).notNull(),
+  /** Who published it or where it was read. */
+  note: text('note'),
+  status: text('status').notNull().default('record_status.draft'),
+  ...lineageColumns,
+  ...approvalColumns,
   ...standardColumns,
 });
 
