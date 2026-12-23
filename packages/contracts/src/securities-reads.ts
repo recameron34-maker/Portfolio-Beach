@@ -420,6 +420,13 @@ export const securityHolding = z.object({
       missing: z.array(recordLacking),
     })
     .nullable(),
+  /**
+   * The day since which a dividend or an interest that is paid in cash counts as still owed, for
+   * want of a payment on record (docs/08 section 15). Null where none of it does, and while the
+   * first payment may still be to come. It defaults to null on parse so answers recorded before
+   * the field existed still read.
+   */
+  unpaidSince: isoDate.nullable().default(null),
   /** Common shares a unit converts into (rules 15.3 and 15.6), for a class that may convert. */
   conversion: z
     .object({

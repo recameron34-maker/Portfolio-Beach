@@ -528,6 +528,14 @@ describe('Securities tab', () => {
       expect(within(screen.getByTestId('securities-held')).getByText(words)).toBeVisible();
     });
 
+    it('says beside a sale that a dividend in cash counts as owed though it may be paid', async () => {
+      show({ securities: { classes: [COMMON, { ...SERIES_B, unpaidSince: '2021-06-30' }] } });
+      const words =
+        /No payment of the dividend on Series B Preferred is on record, so a sale counts all of it since Jun 30, 2021 as still owed/;
+      expect(await screen.findByTestId('sale-tiles')).toBeVisible();
+      expect(within(screen.getByTestId('securities-sale')).getByText(words)).toBeVisible();
+    });
+
     it('says beside what we receive that ours may have grown by a dividend in shares', async () => {
       const cls = {
         ...SERIES_B,

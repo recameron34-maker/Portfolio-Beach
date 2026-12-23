@@ -345,6 +345,58 @@ describe('a conversion price and a ratio', () => {
   });
 });
 
+describe('what a row of a later day cannot say on its own', () => {
+  const says = (stated: TermsGiven['stated'], more: Partial<TermsGiven>) =>
+    read('preferred', stated, more).told.map(({ code, message }) => [code, message]);
+  const FIRST = { ...ONE_TO_ONE, issuePrice: '10' };
+
+  it('is asked about another issue price, which every share of the class then has', () => {
+    // 1,000,000 shares at $10.00 and 250,000 at $12.00 are owed 13.0M, and 15.0M at one price.
+    expect(says({ issuePrice: '12' }, { before: FIRST })).toEqual([
+      [
+        'issue_price_moves',
+        'The issue price of this class was $10.00 before this day and is $12.00 from it on, for every share of it: a sale then owes the earlier ones by $12.00 as well. After a split that is right. If only later shares were issued at $12.00, record them as a class of their own. If it is what was paid for them, give it under "Cost per share" and leave the issue price empty.',
+      ],
+    ]);
+    expect(says({ issuePrice: '10.00' }, { before: FIRST })).toEqual([]);
+    expect(says({ issuePrice: '12' }, { before: ONE_TO_ONE })).toEqual([]);
+    // Said before, and approved with the question beside it.
+    expect(says({ issuePrice: '12' }, { before: FIRST, held: { issuePrice: '12' } })).toEqual([]);
+  });
+
+  it('is told that the day a dividend accrues from is that of the first terms', () => {
+    const accrues = {
+      ...FIRST,
+      dividendRate: '0.08',
+      dividendForm: 'dividend_form.pik_accrete',
+      accruesFrom: '2021-06-30',
+    };
+    const later = { dividendRate: '0.1', accruesFrom: '2024-06-30' };
+    expect(says(later, { before: accrues })).toEqual([
+      [
+        'accrues_from_first_terms',
+        'What has built up is counted from Jun 30, 2021, which the first terms of this class give, at the rate of each day. The day here does not move it: if nothing was owed on Jun 30, 2024 any more, correct the day in those terms.',
+      ],
+    ]);
+    expect(says(later, { before: { ...accrues, accruesFrom: null } })).toEqual([
+      [
+        'accrues_from_first_terms',
+        'What has built up is counted from the day the first terms of this class give, and they give none. Give it there: the day here is not used.',
+      ],
+    ]);
+    for (const [stated, more] of [
+      [{ ...later, accruesFrom: '2021-06-30' }, { before: accrues }],
+      [later, { before: accrues, held: { accruesFrom: '2024-06-30' } }],
+      // No dividend until now: these are the first terms that give one.
+      [
+        { ...later, dividendForm: 'dividend_form.pik_accrete' },
+        { before: { ...FIRST, dividendRate: '0' } },
+      ],
+    ] as const)
+      expect(says(stated, more)).toEqual([]);
+  });
+});
+
 describe('figures in another unit', () => {
   it('are refused when they cannot be what they stand for', () => {
     expect(told('preferred', { ...ONE_TO_ONE, issuePrice: '0' })).toEqual([
@@ -366,12 +418,10 @@ describe('figures in another unit', () => {
       'warning preference_scale preferenceMultiple',
     ]);
     // Three times is seen; more is as likely an amount a share in the column of the multiple.
-    const times = (preferenceMultiple: string, issuePrice?: string) =>
-      read('preferred', {
-        ...ONE_TO_ONE,
-        preferenceMultiple,
-        ...(issuePrice === undefined ? {} : { issuePrice }),
-      }).told.map(({ severity, code, message }) => [severity, code, message]);
+    const times = (preferenceMultiple: string, issuePrice: string | null = null) =>
+      read('preferred', { ...ONE_TO_ONE, preferenceMultiple, issuePrice }).told.map(
+        ({ severity, code, message }) => [severity, code, message],
+      );
     expect(times('3', '10')).toEqual([]);
     expect(times('8', '10')).toEqual([
       [

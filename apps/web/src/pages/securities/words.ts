@@ -358,11 +358,14 @@ function earnsOf(cls: SecurityHolding, asOf: string): Said {
   const form = cls.terms?.dividendForm ?? null;
   const owed = cls.preference?.perShare ?? null;
   const then = `${formatPerShare(owed)} a share on ${formatDate(asOf)}`;
-  const builtUp = !isSomething(cls.preference?.accrued)
-    ? ''
-    : form === 'dividend_form.pik_accrete'
-      ? `: ${then}`
-      : `. With what has built up they are owed ${then}`;
+  const builtUp =
+    cls.unpaidSince !== null
+      ? `. No payment of it is on record, so all of it since ${formatDate(cls.unpaidSince)} counts as still owed${owed === null ? '' : `: ${then}`}`
+      : !isSomething(cls.preference?.accrued)
+        ? ''
+        : form === 'dividend_form.pik_accrete'
+          ? `: ${then}`
+          : `. With what has built up they are owed ${then}`;
   const paid = form === null ? '' : (paidIn(one)[form] ?? '');
   return {
     text: `${one ? 'It earns' : 'They earn'} ${formatPct(rate, 2)} a year${paid}${builtUp}.`,
@@ -599,6 +602,18 @@ export function costWords({ costApart }: Pick<PositionSecurities, 'costApart'>):
     `By the classes on record what we hold cost ${formatWholeDollars(classes)}, and ${other}. A class, a purchase or a cost is missing here or wrong. Until it is put right, what we paid and the multiple of a sale are those of the classes alone.`,
   ];
 }
+
+/**
+ * The classes whose dividend or interest in cash counts as owed for want of a payment on record: a
+ * sale pays it again where it was paid, and only the day it accrues from says up to when it was.
+ */
+export const unpaidWords = ({ classes }: Pick<PositionSecurities, 'classes'>): string[] =>
+  inOrder(classes)
+    .filter(({ unpaidSince }) => unpaidSince !== null)
+    .map(
+      (cls) =>
+        `No payment of the ${isNote(cls) ? 'interest' : 'dividend'} on ${cls.shortName} is on record, so a sale counts all of it since ${formatDate(cls.unpaidSince)} as still owed. If it was paid up to a later day, correct the day it accrues from.`,
+    );
 
 /** The classes a sale on a day leaves out because their terms start after it. */
 export const notBegunWords = (
