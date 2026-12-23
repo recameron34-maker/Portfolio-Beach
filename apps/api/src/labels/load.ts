@@ -1,7 +1,7 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { bookScale } from '@pb/contracts';
+import { bookScale, paperKind as paperKinds } from '@pb/contracts';
 import type { BookKind, BookScale, PaperKind } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
@@ -68,6 +68,15 @@ export const BOOK_KIND_OF: Readonly<Record<PaperKind, BookKind>> = {
   company_report: 'quarter',
   fund_report: 'fund_holding',
 };
+
+/** What the rows of papers of a kind write, or of any. */
+const entitiesOf = (kind: PaperKind | undefined): NamedKind[] => [
+  ...new Set(
+    (kind === undefined ? paperKinds.options : [kind]).map(
+      (one) => TARGET_ENTITY[BOOK_KIND_OF[one]],
+    ),
+  ),
+];
 
 /**
  * What has no page although nobody typed it: the currency of a paper that prints none, and the
@@ -169,9 +178,8 @@ export async function loadPaperRows(
         isOfPaper,
         fileId === undefined ? undefined : eq(f.id, fileId),
         managerId === undefined ? undefined : eq(sponsor.id, managerId),
-        paperKind === undefined
-          ? undefined
-          : eq(r.targetEntity, TARGET_ENTITY[BOOK_KIND_OF[paperKind]]),
+        // Asked before the rule that says who may read a row, so it is asked of these alone.
+        inArray(r.targetEntity, entitiesOf(paperKind)),
       ),
     );
   if (found.length === 0) return [];

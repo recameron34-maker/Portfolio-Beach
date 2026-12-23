@@ -587,6 +587,53 @@ describe('a label that is not remembered', () => {
   });
 });
 
+describe('a label that waits while papers are added', () => {
+  const FUND = 'Trial Birch Growth V';
+  beforeAll(async () => {
+    await takeAndApprove(bookAs(h, BOTH), [
+      {
+        kind: 'commitment',
+        values: {
+          ...{ vehicle: PROGRAM, fund: FUND, sponsor: 'Trial Birch Partners' },
+          ...{ committed: '15000000.00', commitmentDate: '2023-04-20' },
+        },
+      },
+    ]);
+  });
+  const theirs = (asOf: string, lines: readonly Line[]) => statement(asOf, lines, FUND);
+
+  it('is tried once more before it is in use, and the paper that came since is named', async () => {
+    const first = await onRecord(
+      'Birch V March',
+      theirs('March 31, 2025', [
+        ['Ending balance', '$ 9,100,000'],
+        ['Room left for calls', '2,900,000'],
+      ]),
+      { press: { unfunded: '2,900,000' } },
+    );
+    const waiting = await proposed(first, 'unfunded');
+    // A quarter later the same words stand over what the whole fund has left.
+    await onRecord(
+      'Birch V June',
+      theirs('June 30, 2025', [
+        ['Ending balance', '$ 9,900,000'],
+        ['Room left for calls', '61,000,000'],
+        ['Of which yours', '2,100,000'],
+      ]),
+      { press: { unfunded: '2,100,000' } },
+    );
+    const refusal = await command('head.one', waiting, { command: 'approve' }).expect(422);
+    expect(refusal.body).toMatchObject({
+      detail:
+        '"Room left for calls" cannot be put in use: a paper on record would be read otherwise than it was approved. In Birch V June.pdf, page 1, "Unfunded" was approved as 2,100,000 and would be read as 61,000,000.',
+    });
+    expect((await labelsOf('ops.one', first)).items[0]?.remembered?.state).toBe('proposed');
+    // One that was turned down comes back by the same door, and is held to the same papers.
+    const down = await moved('ops.one', waiting, { command: 'turn_down' });
+    await command('head.one', down, { command: 'switch_on' }).expect(422);
+  });
+});
+
 describe('the papers of a manager when a label is tried', () => {
   const growth = async (): Promise<string> =>
     (await query<{ id: string }>('select id from core.sponsor where name = $1', [GROWTH]))[0]?.id ??
@@ -605,12 +652,13 @@ describe('the papers of a manager when a label is tried', () => {
       press: { ebitdaLtm: '41.2' },
       who: INSIDER,
     });
+    const before = await countOf(h, 'doc.remembered_label');
     const store = vi.spyOn(h.runtime.adapters.documents, 'read');
     const words = 'The kept papers cannot be reached. Try again in a minute.';
     store.mockRejectedValue(new AdapterError(words, 'unreachable', 'documents.kept_files'));
     const res = await propose('ops.one', file, 'ebitdaLtm').expect(503);
     expect(res.body).toMatchObject({ detail: words });
-    expect(await countOf(h, 'doc.remembered_label')).toBe(4);
+    expect(await countOf(h, 'doc.remembered_label')).toBe(before);
   });
 
   it('are counted when they are behind a wall, and not named to whoever may not open them', async () => {
@@ -640,10 +688,9 @@ describe('the papers of a manager when a label is tried', () => {
     expect(label).toMatchObject({ manager: { name: GROWTH }, state: 'in_use' });
     if (label === undefined) return;
     await wall('Project Marram', 'sponsor', await growth());
-    expect((await everything('head.one')).labels).toEqual([]);
-    expect((await everything('head.one')).papers.map(({ manager }) => manager.name)).not.toContain(
-      GROWTH,
-    );
+    const outside = await everything('head.one');
+    expect(outside.labels.map(({ manager }) => manager.name)).toEqual(['Trial Birch Partners']);
+    expect(outside.papers.map(({ manager }) => manager.name)).not.toContain(GROWTH);
     await command('head.one', label, OFF).expect(404);
     expect((await everything(INSIDER)).labels.map(({ id }) => id)).toContain(label.id);
     // It reads for the people inside alone.
