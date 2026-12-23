@@ -193,6 +193,10 @@ export function leaveOutFault(entry: ScheduleDays, day: string): string | null {
     : 'It comes on no other day any more: cancel it in place of leaving this one out.';
 }
 
+/** Why a day cannot be put back, in words; null when it can. */
+export const putBackFault = (entry: ScheduleDays, day: string): string | null =>
+  entry.leftOut.includes(day) ? null : 'That day is not left out.';
+
 /* ---- Who is away ---- */
 
 /** An entry as the calendar has it, as far as it says who is where. */

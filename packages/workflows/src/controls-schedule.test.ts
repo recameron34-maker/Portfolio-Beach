@@ -5,6 +5,7 @@ import {
   awayDuring,
   beginsThen,
   leaveOutFault,
+  putBackFault,
   scheduleFaults,
   scheduleTimes,
   stillLeftOut,
@@ -320,6 +321,15 @@ describe('leaving one day out', () => {
     expect(leaveOutFault(last, '2026-03-16')).toMatch(/^It comes on no other day any more/);
     expect(leaveOutFault({ ...last, repeatsUntil: null }, '2026-03-16')).toBeNull();
     expect(leaveOutFault(days('2026-03-02'), '2026-03-02')).toMatch(/^It comes only once/);
+  });
+});
+
+describe('putting a day back', () => {
+  it('is for a day that was left out, and only for one', () => {
+    const weekly = days('2026-03-02', { repeats: 'weekly', leftOut: ['2026-03-09'] });
+    expect(putBackFault(weekly, '2026-03-09')).toBeNull();
+    expect(putBackFault(weekly, '2026-03-02')).toBe('That day is not left out.');
+    expect(putBackFault(days('2026-03-02'), '2026-03-02')).toBe('That day is not left out.');
   });
 });
 
