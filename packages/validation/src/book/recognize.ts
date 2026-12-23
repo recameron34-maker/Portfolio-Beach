@@ -26,6 +26,7 @@ import { areOfFigures, comesBack, datedRows } from './history.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { namesAre } from './names-alone.js';
+import { partsOfNames } from './people.js';
 import type { BookQuestion } from './questions.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
@@ -808,18 +809,25 @@ class Trial {
       money.field = 'amount';
   }
 
-  /** First and last names in two columns are one name. */
+  /** First, middle and last names in columns of their own are one name. */
   private joinNames(uses: ColumnUse[]): void {
-    const by = (...keys: string[]): ColumnUse | undefined =>
-      uses.find(({ column }) => keys.some((key) => headingKey(key) === column.heading.key));
-    const first = by('first name', 'given name', 'forename');
-    const last = by('last name', 'surname', 'family name');
-    if (first === undefined || last === undefined) return;
-    for (const use of uses) if (use.field === 'fullName' && use !== first && use !== last) return;
-    Object.assign(first, { field: 'fullName', strength: 'strong', reason: null });
-    Object.assign(last, { field: 'fullName', strength: 'strong', reason: null, also: 'add' });
-    delete first.unknown;
-    delete last.unknown;
+    const places = partsOfNames(
+      uses.map(({ column }) => ({
+        key: column.heading.key,
+        texts: this.contentsOf(column).texts,
+      })),
+    );
+    // What a person has chosen for one of them stands, and the others are the name without it.
+    const isChosen = ({ strength, field }: ColumnUse): boolean =>
+      strength === 'given' && field !== 'fullName';
+    const parts = (places ?? []).flatMap((at) => uses[at] ?? []).filter((use) => !isChosen(use));
+    for (const use of uses) if (use.field === 'fullName' && !parts.includes(use)) return;
+    for (const [place, use] of parts.entries()) {
+      Object.assign(use, { field: 'fullName', reason: null });
+      if (use.strength !== 'given') use.strength = 'strong';
+      if (place > 0) use.also = 'add';
+      delete use.unknown;
+    }
   }
 
   /** Of two columns for one figure at two dates, the later one is read. */

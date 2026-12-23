@@ -22,6 +22,7 @@ import type { NamedLine } from './named-totals.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
 import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
+import { firmsFromAbove } from './people.js';
 import { NOT_ON_RECORD, isOfPlans, isPlanned, planOf } from './plan-words.js';
 import { isOwnTotal } from './position-totals.js';
 import { namesInTitle } from './sheet-facts.js';
@@ -2081,7 +2082,10 @@ class Sorter {
         isProven,
         isOutline,
       });
-      if (how === null) continue;
+      if (how === null) {
+        this.carryFirm(column, rows, put);
+        continue;
+      }
       const under: number[] = [];
       for (const [row, from] of this.fromAbove(column, groups, sorts, { records, begins })) {
         put(row, column.index, from);
@@ -2106,6 +2110,32 @@ class Sorter {
       });
     }
     return carried;
+  }
+
+  /** A firm written once over its people, found by where their addresses are. */
+  private carryFirm(
+    { field, index, letter }: ReadColumn,
+    rows: readonly number[],
+    put: (row: number, column: number, from: number) => void,
+  ): void {
+    const email = this.input.columns.find((column) => column.field.key === 'email');
+    if (this.input.kind !== 'contact' || field.key !== 'sponsor' || email === undefined) return;
+    const people = rows.map((row) => ({
+      row,
+      hasFirm: this.cell(row, index) !== undefined,
+      email: this.textOf(row, email.index),
+    }));
+    const from = firmsFromAbove(people);
+    for (const [row, above] of from) put(row, index, above);
+    if (from.size === 0) return;
+    this.out.findings.push(
+      say(
+        'carried_down',
+        'note',
+        `Column ${letter} gives a ${inSentence(field.label)} once over its people: a blank cell is read as the one above it where the address is at the same place.`,
+        field.key,
+      ),
+    );
   }
 
   /** The rows where the next group outside the ones of a column begins: the next vehicle, over its sectors. */
